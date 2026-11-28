@@ -41,6 +41,7 @@ local SPROUT, BLOOM, SEEDS, RELIC = "Fern", "Glimmer bloom", "Glimmer seeds", "S
 local MOST_GEODES, MOST_GROTTOS = 200, 32
 local DEEP_GROTTO = -40 -- grottos only open below here
 local RELIC_CHANCE = 0.03 -- a singing crystal in a bud
+local COCOON, COCOON_CHANCE = "Glimmer cocoon", 0.04 -- the Glimmerflies', in a bud
 
 -- what may be used
 local NATURAL: { [string]: boolean } = {
@@ -404,6 +405,9 @@ world.on("block_broken", function(player, at: vector, block: string)
 		if world.random() < knobs.seeds then
 			world.give(player, SEEDS, math.floor(world.random(1, 2.999)))
 			tell(player, "There were glimmer seeds in the crystal.")
+		end
+		if (pcall(world.kind, COCOON)) and world.random() < COCOON_CHANCE and world.give(player, COCOON, 1) > 0 then
+			tell(player, "A glimmer cocoon was in the crystal.")
 		end
 		if world.random() < RELIC_CHANCE and world.give(player, RELIC, 1) > 0 then
 			sound.play("chime", { at = at, caption = "A crystal hums" })

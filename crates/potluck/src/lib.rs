@@ -103,6 +103,8 @@ pub fn sim(app: &mut App, seed: u32) {
         app.add_systems(Update, check::keep_checking);
         // and arrows, stones and spears in the air
         app.add_systems(Update, shots::draw.after(Sim));
+        // and the light of creatures that give it (world 0.27)
+        app.add_systems(Update, creatures::lights.after(Sim));
         // and the worlds the player keeps, saved as they play
         app.init_resource::<worlds::Current>()
             .add_systems(Update, (worlds::acts.after(chat::acts).before(game::do_acts), worlds::autosave.after(Sim)));

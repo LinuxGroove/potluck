@@ -82,6 +82,7 @@ local PRIZES: { Prize } = {
 	{ thing = "Raw moonsilver", least = 1, most = 2, chance = 0.15, below = -80 },
 	-- the Curator's, when she's in this world
 	{ thing = "Old coin", least = 1, most = 2, chance = 0.15 },
+	{ thing = "Wooden music box", least = 1, most = 1, chance = 0.06, below = 0 },
 }
 
 type Find = { thing: string, n: number }

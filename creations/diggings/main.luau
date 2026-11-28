@@ -86,6 +86,7 @@ local PRIZES: { [string]: { Prize } } = {
 		{ thing = "Moonsilver ingot", chance = 0.12, least = 1, most = 1 },
 		{ thing = "Torn map", chance = 0.6, least = 1, most = 1 },
 		{ thing = "Carved gnome", chance = 0.35, least = 1, most = 1 },
+		{ thing = "Gnome music box", chance = 0.25, least = 1, most = 1 },
 	},
 	-- buried where a torn map's cross is
 	buried = {
@@ -94,6 +95,7 @@ local PRIZES: { [string]: { Prize } } = {
 		{ thing = "Crystal", chance = 0.5, least = 1, most = 3 },
 		{ thing = "Moonsilver ingot", chance = 0.25, least = 1, most = 2 },
 		{ thing = "Brass compass", chance = 0.3, least = 1, most = 1 },
+		{ thing = "Gnome music box", chance = 0.2, least = 1, most = 1 },
 		{ thing = "Torn map", chance = 0.35, least = 1, most = 1 },
 	},
 }

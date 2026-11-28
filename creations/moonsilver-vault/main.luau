@@ -62,6 +62,7 @@ local PRIZES: { Prize } = {
 	{ thing = "Gold ingot", chance = 0.5, least = 2, most = 4 },
 	{ thing = "Crystal", chance = 0.4, least = 2, most = 5 },
 	{ thing = "Star chart", chance = 0.5, least = 1, most = 1 },
+	{ thing = "Moonsilver music box", chance = 0.4, least = 1, most = 1 },
 }
 local SEAL_XP, COFFER_XP = 15, 20
 local PEACEFUL_INGOTS = 3

@@ -64,6 +64,7 @@ local PRIZES: { Prize } = {
 	{ thing = "Gloom dust", chance = 0.5, least = 1, most = 3 },
 	{ thing = "Old coin", chance = 0.35, least = 1, most = 2 },
 	{ thing = "Gloom pearl", chance = 0.3, least = 1, most = 1 },
+	{ thing = "Glimmer cocoon", chance = 0.2, least = 1, most = 1 },
 }
 local NEST_XP = 6
 

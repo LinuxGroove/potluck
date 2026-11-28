@@ -1,0 +1,295 @@
+name = "The Deep Kitchen"
+by = "Potluck"
+kind = "world"
+about = "Long ago the island's first potluck was held in a feast hall that's now deep under the ground. Wander far enough down and you may break into it: long tables laid with candles, a hearth with its cooking pot, a larder and a shelf of old recipes. Each recipe card teaches the cooking pot a dish found nowhere else, from glowcap soup to potluck stew, as long as you carry it. And somewhere on the shelf is the menu from that first potluck, for the Curator."
+main = "main.luau"
+version = 1
+licence = "CC-BY-4.0"
+
+[needs]
+world = "0.27"
+tweak = "0.1"
+store = "0.1"
+ui = "0.2"
+sound = "0.2"
+
+# The Deep Kitchen's dishes (world 0.27): a cooking pot over a fire cooks
+# each from what its `cook` says, for a cook carrying its recipe `card`.
+# Hunger eats them as it eats any food.
+
+[items.glowcap_soup]
+name = "Glowcap soup"
+kind = "food"
+food = 10
+says = "You ate some glowcap soup. It glows all the way down."
+cook = { Glowcap = 2, Potatoes = 1, "Milk bucket" = 1 }
+makes = 2
+card = "Glowcap soup recipe"
+colors = { b = "#7a4a2a", d = "#5a3418", s = "#6fd0c0", g = "#c8fff0", m = "#3a9890" }
+picture = """
+................
+.....g.....g....
+......g...g.....
+.....g.....g....
+................
+.bbbbbbbbbbbbbb.
+.bssssssssssssb.
+.bsgssmmmssgssb.
+.bsssmmmmmssssb.
+.bssssssssssssb.
+..bssssssssssb..
+..bbbbbbbbbbbb..
+...bddddddddb...
+....bbbbbbbb....
+................
+................
+"""
+
+[items.miners_pasty]
+name = "Miner's pasty"
+kind = "food"
+food = 11
+says = "You ate a miner's pasty, still warm in the middle."
+cook = { "Cooked meat" = 1, Potatoes = 1, Carrots = 1, Wheat = 2 }
+makes = 3
+card = "Miner's pasty recipe"
+colors = { c = "#d8a050", e = "#a87028", h = "#f2cc80" }
+picture = """
+................
+................
+................
+................
+.......hhh......
+.....hhcccch....
+....hcccccccc...
+...hccccccccce..
+..hcccchccccccc.
+..ccccccccccccc.
+..eceeceeceecee.
+...e.e..e..e.e..
+................
+................
+................
+................
+"""
+
+[items.honey_carrots]
+name = "Honey carrots"
+kind = "food"
+food = 8
+says = "You ate some honey carrots. Sticky and sweet."
+cook = { Carrots = 3, Honey = 1 }
+makes = 3
+card = "Honey carrots recipe"
+colors = { o = "#e8782a", h = "#f8a860", g = "#4f9a3a", y = "#f0c040" }
+picture = """
+................
+.......g..g.....
+......gg.gg..g..
+.....oo.oo..gg..
+....oooooo.oo...
+...ooohoooooo...
+...ooooohooo....
+..ooohooooo.....
+..oooooohoo.....
+.yyoyooooo......
+.yyyyyoyo.......
+..yyyyyy........
+...yyyy.........
+................
+................
+................
+"""
+
+[items.feast_pie]
+name = "Feast pie"
+kind = "food"
+food = 14
+says = "You ate a slice of feast pie. It tastes like a party."
+cook = { Pumpkin = 1, Berries = 2, Apple = 1, Egg = 1, Wheat = 2 }
+makes = 3
+card = "Feast pie recipe"
+colors = { c = "#e0a858", h = "#f4cc88", r = "#a8283a", e = "#b8803a", p = "#c8ccd8", d = "#9aa0b0" }
+picture = """
+................
+................
+................
+.....hhhhhh.....
+...hhcrccrcch...
+..hcrcccrccrcc..
+..crccrcccrccre.
+..cccrccrccrcce.
+..eeeeeeeeeeeee.
+..ppppppppppppp.
+...pdpdpdpdpdp..
+....pppppppppp..
+................
+................
+................
+................
+"""
+
+[items.potluck_stew]
+name = "Potluck stew"
+kind = "food"
+food = 13
+says = "You ate some potluck stew: a bit of everything."
+cook = { Beans = 1, Potatoes = 1, Carrots = 1, Pumpkin = 1, "Raw fish" = 1, Glowcap = 1 }
+makes = 6
+card = "Potluck stew recipe"
+colors = { k = "#3a3a42", b = "#8a5a30", o = "#e8782a", g = "#6fd0c0", y = "#e8d070", s = "#d8d8e0", f = "#e86a20" }
+picture = """
+................
+......s...s.....
+.......s.s......
+......s...s.....
+...kkkkkkkkkk...
+..kbbbbbbbbbbk..
+..kbobgbybobbk..
+.kkbbybbbobgbkk.
+.k.kbbbbbbbbk.k.
+....kkkkkkkkk...
+.....kkkkkkk....
+....f.f.f.f.f...
+.....fffffff....
+................
+................
+................
+"""
+
+# The recipe cards, one for each dish, found on the kitchen's shelf. Hold
+# one and Interact looking at the sky to read it.
+
+[items.glowcap_soup_recipe]
+name = "Glowcap soup recipe"
+colors = { k = "#7a5a3a", w = "#efe4c8", l = "#8a7a66", a = "#3a9890", d = "#6fd0c0" }
+picture = """
+................
+.kkkkkkkkkkkkkk.
+.kwwwwwwwwwwwwk.
+.kwaaaaaaaaaawk.
+.kwwwwwwwwwwwwk.
+.kwllllllllwwwk.
+.kwwwwwwwwwwwwk.
+.kwlllllllwwwwk.
+.kwwwwwwwwwwwwk.
+.kwllllllllllwk.
+.kwwwwwwwwwwwwk.
+.kwlllllwwwwwwk.
+.kwwwwwwwwwddwk.
+.kwwwwwwwwwddwk.
+.kkkkkkkkkkkkkk.
+................
+"""
+
+[items.miners_pasty_recipe]
+name = "Miner's pasty recipe"
+colors = { k = "#7a5a3a", w = "#efe4c8", l = "#8a7a66", a = "#a87028", d = "#d8a050" }
+picture = """
+................
+.kkkkkkkkkkkkkk.
+.kwwwwwwwwwwwwk.
+.kwaaaaaaaaaawk.
+.kwwwwwwwwwwwwk.
+.kwllllllllwwwk.
+.kwwwwwwwwwwwwk.
+.kwlllllllwwwwk.
+.kwwwwwwwwwwwwk.
+.kwllllllllllwk.
+.kwwwwwwwwwwwwk.
+.kwlllllwwwwwwk.
+.kwwwwwwwwwddwk.
+.kwwwwwwwwwddwk.
+.kkkkkkkkkkkkkk.
+................
+"""
+
+[items.honey_carrots_recipe]
+name = "Honey carrots recipe"
+colors = { k = "#7a5a3a", w = "#efe4c8", l = "#8a7a66", a = "#e8782a", d = "#f0c040" }
+picture = """
+................
+.kkkkkkkkkkkkkk.
+.kwwwwwwwwwwwwk.
+.kwaaaaaaaaaawk.
+.kwwwwwwwwwwwwk.
+.kwllllllllwwwk.
+.kwwwwwwwwwwwwk.
+.kwlllllllwwwwk.
+.kwwwwwwwwwwwwk.
+.kwllllllllllwk.
+.kwwwwwwwwwwwwk.
+.kwlllllwwwwwwk.
+.kwwwwwwwwwddwk.
+.kwwwwwwwwwddwk.
+.kkkkkkkkkkkkkk.
+................
+"""
+
+[items.feast_pie_recipe]
+name = "Feast pie recipe"
+colors = { k = "#7a5a3a", w = "#efe4c8", l = "#8a7a66", a = "#a8283a", d = "#e0a858" }
+picture = """
+................
+.kkkkkkkkkkkkkk.
+.kwwwwwwwwwwwwk.
+.kwaaaaaaaaaawk.
+.kwwwwwwwwwwwwk.
+.kwllllllllwwwk.
+.kwwwwwwwwwwwwk.
+.kwlllllllwwwwk.
+.kwwwwwwwwwwwwk.
+.kwllllllllllwk.
+.kwwwwwwwwwwwwk.
+.kwlllllwwwwwwk.
+.kwwwwwwwwwddwk.
+.kwwwwwwwwwddwk.
+.kkkkkkkkkkkkkk.
+................
+"""
+
+[items.potluck_stew_recipe]
+name = "Potluck stew recipe"
+colors = { k = "#7a5a3a", w = "#efe4c8", l = "#8a7a66", a = "#5a3a20", d = "#e86a20" }
+picture = """
+................
+.kkkkkkkkkkkkkk.
+.kwwwwwwwwwwwwk.
+.kwaaaaaaaaaawk.
+.kwwwwwwwwwwwwk.
+.kwllllllllwwwk.
+.kwwwwwwwwwwwwk.
+.kwlllllllwwwwk.
+.kwwwwwwwwwwwwk.
+.kwllllllllllwk.
+.kwwwwwwwwwwwwk.
+.kwlllllwwwwwwk.
+.kwwwwwwwwwddwk.
+.kwwwwwwwwwddwk.
+.kkkkkkkkkkkkkk.
+................
+"""
+
+# A relic (world 0.26): the Curator collects it and tells its story.
+[items.first_potluck_menu]
+name = "First potluck menu"
+relic = "The menu from the island's first potluck, written in six different hands. At the bottom someone has added more stew, twice."
+colors = { k = "#7a5a3a", w = "#efe4c8", l = "#8a7a66", a = "#a8283a", r = "#e86a20" }
+picture = """
+................
+...kkkkkkkkkk...
+..kwwwwwwwwwwk..
+..kwaawwwwaawk..
+..kwwwwwwwwwwk..
+..kwllllllllwk..
+..kwwwwwwwwwwk..
+..kwlllllllwwk..
+..kwwwwwwwwwwk..
+..kwllllllllwk..
+..kwwwwwwwwwwk..
+..kwlllllwwwwk..
+..kwwwwwwwrrwk..
+..kwwwwwwwwwwk..
+...kkkkkkkkkk...
+................
+"""
