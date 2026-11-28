@@ -83,9 +83,12 @@ pub struct HeldLooks {
 /// it would at arm's length.
 const FLAME_FILL: f32 = 0.3;
 
-/// How bright a flame in the view's hand burns, as much as one set down:
-/// up at the eye it would fill the view with white.
+/// How bright a flame in the view's hand burns: at most this share of one
+/// set down, and no brighter on the screen than `VIEW_PEAK` at its hottest
+/// texel. Up at the eye a lantern's panes fill a fair part of the view, and
+/// at a set-down flame's brightness they burned out white.
 const VIEW_GLOW: f32 = 0.4;
+const VIEW_PEAK: f32 = 3.0;
 
 /// What making how a thing in hand looks needs.
 #[derive(bevy::ecs::system::SystemParam)]
@@ -181,7 +184,9 @@ impl Making<'_> {
             if glows.contains(&m.id()) {
                 // ray traced, the eye's exposure takes care of it
                 if !rt {
-                    copy.emissive = copy.emissive * VIEW_GLOW;
+                    let e = copy.emissive;
+                    let most = e.red.max(e.green).max(e.blue).max(1e-6);
+                    copy.emissive = e * (VIEW_PEAK / most).min(VIEW_GLOW);
                 }
             } else {
                 // warm light on its own colours: on the screen drawn

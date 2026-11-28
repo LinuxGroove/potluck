@@ -195,6 +195,7 @@ fn main() {
         .init_resource::<creatures::PartMaterials>()
         .init_resource::<held::HeldLooks>()
         .init_resource::<worn::WornLooks>()
+        .init_resource::<render::Wet>()
         .init_resource::<ui::Labels>()
         .insert_resource(waypoints::Waypoints::load())
         .init_resource::<waypoints::Travel>()
@@ -230,8 +231,8 @@ fn main() {
             Update,
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
-                (focus_mesh, view_distance, mesh::show, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
-                ((render::sky, render::cave_air, render::murk::follow).chain(), render::clouds::drift, render::dome::follow, (render::lanterns, held::hand_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), game::labels, ui::update_hud, ui::cursor, ui::outline),
+                (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
+                ((render::sky, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, (render::lanterns, held::hand_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), game::labels, ui::update_hud, ui::cursor, ui::outline),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw),
             )
                 .chain()
