@@ -1,0 +1,147 @@
+name = "Gloom Hollow"
+by = "Potluck"
+kind = "world"
+about = "Where do Gloomlings go by day? Deep in the rock, wander far enough underground and you may find a hollow where they sleep, curled up on gloom moss round their nests of shiny things. Bring a light and they fade away; creep in without one and they wake and nip. Their nests hold gold, crystal, old coins and, now and then, a gloom pearl for the Curator."
+main = "main.luau"
+version = 1
+licence = "CC-BY-4.0"
+
+[needs]
+world = "0.26"
+tweak = "0.1"
+store = "0.1"
+ui = "0.2"
+sound = "0.2"
+
+# soft dark moss with specks that shine a little in the dark
+[blocks.gloom_moss]
+name = "Gloom moss"
+kind = "soft"
+hardness = 0.6
+glow = "y"
+colors = { k = "#15121f", a = "#221d33", b = "#2e2744", c = "#3b3157", y = "#8f7ad6" }
+top = """
+aabaaakaabaaakaa
+abcbaaaabcbaaaab
+aabaakaaabaaakaa
+kaaaaaaykaaaaaaa
+aaakaabaaaakaaba
+aabaabcbaabaaabc
+ayaaaabaaaaaaaba
+aaaakaaaaakaaaaa
+abaaaaaabaaaayaa
+bcbaaakabcbaaaaa
+abaaaaaaabaaakaa
+aaaykaaaaaaaaaaa
+akaaaaabaaaabaaa
+aaaabaabcbaabcba
+abaabcbabaaaabaa
+aaaaabaaaaykaaaa
+"""
+side = """
+aabaaakaabaaakaa
+abcbaaaabcbaaaab
+aayaakaaabaaakaa
+kkakkkakkkakkkak
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+"""
+bottom = """
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+kkkkkkkkkkkkkkkk
+"""
+
+# a low nest of black twigs with shiny things caught in it
+[blocks.gloom_nest]
+name = "Gloom nest"
+kind = "plant"
+hardness = 0.8
+solid = false
+boxes = [[1, 0, 1, 15, 5, 15]]
+glow = "gsc"
+colors = { k = "#120f18", t = "#2a2333", w = "#3d3349", g = "#e2b84a", s = "#d6dde3", c = "#7fd6e0" }
+picture = """
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+.wtkwtgwtkwtwkt.
+.twtktwtgtwkstw.
+.ktwgtkwtktctwk.
+.tkwtwtktswtwtk.
+.ktktktktktktkt.
+"""
+top = """
+................
+.twktwtktwktwkt.
+.kwtwgtwktwtwtw.
+.tktkkkkkkkkktw.
+.wtkkgkkskkkkwt.
+.twkkkkkkkkkkkw.
+.ktkkkkckkkkkkt.
+.twkskkkkkgkkwk.
+.wkkkkkkkkkkktw.
+.twkkkkkgkkkkwt.
+.ktkckkkkkkkkkt.
+.wtkkkkkkskkktw.
+.twkkkkkkkkkktw.
+.ktwtktwtwktwtk.
+.wkwtktwtwktwtw.
+................
+"""
+
+# a gloom pearl: for the Curator (world 0.26)
+[items.gloom_pearl]
+name = "Gloom pearl"
+stack = 16
+relic = "A pearl as dark as a night with no moon, with a light deep inside. Gloomlings hoard shiny things, but this one they made themselves, out of the dark."
+colors = { k = "#0e0b16", a = "#231c38", b = "#3a2f5e", l = "#8f7ad6", w = "#e6dcff" }
+picture = """
+................
+................
+................
+......kkkk......
+....kkaaaakk....
+...kaabbbbaak...
+...kabbllbbak...
+..kabbllwlbbak..
+..kabblwllbbak..
+..kaabbllbbaak..
+...kaabbbbaak...
+...kkaaaaaakk...
+.....kkkkkk.....
+................
+................
+................
+"""

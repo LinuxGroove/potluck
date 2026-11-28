@@ -15,7 +15,7 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 ## The API
 
-Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.25")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.25. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
+Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.26")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.26. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
 ### `@potluck/world` 0.25
 
@@ -436,6 +436,7 @@ picture = """
 
 - `picture` is the icon, 8, 16, 32 or 64 pixels square, with `.` for see-through. `stack` is how many fit in a slot: 99 for materials and food unless it says, one for the rest.
 - What each kind says, read by the base game's creations: `food` with `food` and `says` (Hunger eats it when hungry, the most filling that fits); `armor` with `slot` (`"head"`, `"body"`, `"legs"`, `"feet"` or `"arm"`), `guard` (0 to 10: each point keeps off 3.5% of a hurt) and `warm = true` if it keeps the cold off as wool does (Armor puts it on); `weapon` with `power`, how hard it bops (0 to 20; a hand is 1 and an iron sword 4); and `tool` with `digs`, speeds by kind of block and a level, as `world.digging` takes them (`digs = { hard = 3, level = 2 }`), which the game gives the creation's tool as it starts. Anything with a `recipe` is on the Workbench, under its kind's page.
+- Any item can be a relic (new in 0.26): `relic = "A coin worn smooth, from before anyone remembers."` is its story, 200 letters at most. The base game's Curator, Hazel on the Green, collects relics from players, tells each one's story and gives XP and a gift for the first of each in the world's collection, so a creation that hides old things to find makes them relics.
 - `world.item(name)` reads one back: for a creation's item, its table as written (without the picture and colours), with `name`, `kind`, `stack` and `by`, the creation that made it; for one of the game's own, just `{ name, stack, by = "game" }`; nil for a block or nothing. `world.items()` is the names of every item creations made in this world, so a creation can find foods, armor or recipes it didn't make.
 
 ```luau

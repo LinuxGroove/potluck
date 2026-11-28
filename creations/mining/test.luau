@@ -2,7 +2,7 @@
 -- Mining's own tests: `potluck-server --test=mining`.
 
 local test = require("@potluck/test@0.7")
-local world = require("@potluck/world@0.22")
+local world = require("@potluck/world@0.26")
 
 -- the tools creation gives pickaxes their levels; its own tests don't run it
 world.digging("Wooden pickaxe", { hard = 2.5, level = 1 })
@@ -133,4 +133,11 @@ test.case("gravel turns up flint now and then", function()
 	end
 	test.check(flint >= 1 and flint < 30, "some flint, not every time: " .. flint)
 	test.check(world.has(p, "Gravel") >= 60, "and the gravel too")
+end)
+
+test.case("the fossil shell is a relic, with its story", function()
+	local it = world.item("Fossil shell") :: any
+	test.check(it ~= nil, "an item")
+	test.same(it.by, "mining")
+	test.check(type(it.relic) == "string" and #it.relic > 20, "its story")
 end)

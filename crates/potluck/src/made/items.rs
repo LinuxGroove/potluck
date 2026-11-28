@@ -15,8 +15,9 @@
 //! `food`, Armor wears `armor` by its `slot` and `guard`, wild creatures take
 //! a `weapon`'s `power` as a sword's, the Workbench makes anything with a
 //! `recipe`, and a `tool` digs as its `digs` says, which the engine gives
-//! the making creation as its `world.digging`. Any creation reads the table
-//! with `world.item(name)`.
+//! the making creation as its `world.digging`. Any item can be a relic
+//! (world 0.26): its `relic` is its story, and the Curator collects them.
+//! Any creation reads the table with `world.item(name)`.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,12 +41,14 @@ pub const SLOTS: [&str; 5] = crate::script::WEAR_SLOTS;
 pub const MOST_FOOD: f64 = 20.0;
 pub const MOST_GUARD: f64 = 10.0;
 pub const MOST_POWER: f64 = 20.0;
+/// The longest story a relic tells (world 0.26).
+pub const LONGEST_RELIC: usize = 200;
 
 /// The most things a recipe takes, and of each.
 pub const RECIPE_THINGS: usize = 6;
 pub const RECIPE_MOST: f64 = 64.0;
 
-const KEYS: &[&str] = &["name", "kind", "stack", "colors", "picture", "recipe", "makes", "food", "says", "slot", "guard", "warm", "digs", "power"];
+const KEYS: &[&str] = &["name", "kind", "stack", "colors", "picture", "recipe", "makes", "food", "says", "slot", "guard", "warm", "digs", "power", "relic"];
 
 /// One made item as a world keeps it and sends it: its id here, the creation
 /// that made it, its name there, and its table as written.
@@ -174,6 +177,12 @@ pub fn read(key: &str, spec: &Value) -> Result<Def, String> {
         Some(Value::String(s)) if !s.trim().is_empty() && s.chars().count() <= 80 => {}
         None => {}
         Some(_) => return Err(format!("{what}: says is what a player is told when they eat it, 80 letters at most")),
+    }
+    // a relic's story, which the Curator tells (world 0.26)
+    match t.get("relic") {
+        Some(Value::String(s)) if !s.trim().is_empty() && s.chars().count() <= LONGEST_RELIC => {}
+        None => {}
+        Some(_) => return Err(format!("{what}: relic is its story, {LONGEST_RELIC} letters at most")),
     }
     // what a workbench makes it from (the Workbench creation reads it)
     match t.get("recipe") {
