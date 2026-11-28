@@ -1098,9 +1098,14 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             } else {
                                 def.faces[f.s]
                             };
+                            let glass_sides = (id == GLASS).then(|| glass_joins(w, [x, y, z], f));
+                            let name = if glass_sides.is_some_and(|j| j.contains(&true)) { "glass_plain" } else { name };
                             let tile = atlas.tile(name);
                             let layer = if plain != GLOW && atlas.glows(tile) { FAINT } else { plain };
-                            let rect = BlockAtlas::uv(tile);
+                            let rect = match glass_sides {
+                                Some(j) => glass_rect(j, BlockAtlas::uv(tile)),
+                                None => BlockAtlas::uv(tile),
+                            };
                             let mut light = [1.0; 4];
                             let mut occ = [0usize; 4];
                             let axes: Vec<usize> = (0..3).filter(|&i| f.n[i] == 0).collect();
@@ -1169,6 +1174,47 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
         Sky::new(w, o, detail).shade(&mut layers);
     }
     ChunkMesh { layers, varies, rock, lamps }
+}
+
+/// Which sides of a glass face join more glass, in the order [left, right,
+/// bottom, top] of its picture (u0, u1, v1, v0).
+fn glass_joins(w: &Voxels, at: [i32; 3], f: &Face) -> [bool; 4] {
+    // along a face's picture: u runs from corner 0 to corner 1, v up from
+    // corner 3 (v0) to corner 0 (v1)
+    let axis = |a: [i32; 3], b: [i32; 3]| (0..3).find(|&i| a[i] != b[i]).unwrap_or(0);
+    let (ua, va) = (axis(f.c[0], f.c[1]), axis(f.c[0], f.c[3]));
+    let joins = |ax: usize, dir: i32| {
+        let mut p = [at[0] + f.n[0], at[1] + f.n[1], at[2] + f.n[2]];
+        p[ax] += dir;
+        // glass beside the face's block, in the face's own plane
+        let mut q = at;
+        q[ax] += dir;
+        w.get(q[0], q[1], q[2]) == GLASS && !blocks::is_opaque(w.get(p[0], p[1], p[2]))
+    };
+    let (lo_u, lo_v) = (if f.c[0][ua] == 1 { 1 } else { -1 }, if f.c[0][va] == 1 { 1 } else { -1 });
+    [joins(ua, lo_u), joins(ua, -lo_u), joins(va, lo_v), joins(va, -lo_v)]
+}
+
+/// A glass face's picture, with the frame left off every side that joins
+/// more glass, so panes and walls show only their outer border and look
+/// clean and crisp through. The tile's frame is one texel of 32; a texel and
+/// a half is cut so filtering never brings it back.
+fn glass_rect(joined: [bool; 4], rect: [f32; 4]) -> [f32; 4] {
+    let [mut u0, mut v0, mut u1, mut v1] = rect;
+    let cut = (u1 - u0) * 1.5 / 32.0;
+    if joined[0] {
+        u0 += cut;
+    }
+    if joined[1] {
+        u1 -= cut;
+    }
+    if joined[2] {
+        v1 -= cut;
+    }
+    if joined[3] {
+        v0 += cut;
+    }
+    [u0, v0, u1, v1]
 }
 
 #[derive(Resource)]
@@ -1514,5 +1560,36 @@ pub fn remesh(
             slot[i] = Some(e.id());
         }
         chunks.sizes.insert(c, sizes);
+    }
+}
+
+#[cfg(test)]
+mod glass_tests {
+    use super::*;
+
+    /// A face's picture width and height, as fractions of its tile's.
+    fn size(r: [f32; 4], tile: [f32; 4]) -> (f32, f32) {
+        ((r[2] - r[0]) / (tile[2] - tile[0]), (r[3] - r[1]) / (tile[3] - tile[1]))
+    }
+
+    #[test]
+    fn glass_walls_show_only_their_outer_border() {
+        let mut w = crate::tests::world();
+        // a row of three panes and a lone one, high over the island
+        let (y, z) = (100, 100);
+        for x in 100..103 {
+            w.set(IVec3::new(x, y, z), GLASS);
+        }
+        w.set(IVec3::new(110, y, z), GLASS);
+        let tile = BlockAtlas::uv(1);
+        let front = &FACES[4];
+        assert_eq!(front.n[2], 1, "face 4 looks along +z");
+        let rect = |x: i32| glass_rect(glass_joins(&w, [x, y, z], front), tile);
+        let (lone_w, lone_h) = size(rect(110), tile);
+        assert_eq!((lone_w, lone_h), (1.0, 1.0), "a lone pane keeps its whole frame");
+        let (end_w, _) = size(rect(100), tile);
+        let (mid_w, mid_h) = size(rect(101), tile);
+        assert!(end_w < 1.0 && end_w > mid_w, "an end pane loses one side only ({end_w}, {mid_w})");
+        assert!(mid_w < end_w && mid_h == 1.0, "a middle pane loses both its sides and keeps top and bottom ({mid_w}, {mid_h})");
     }
 }

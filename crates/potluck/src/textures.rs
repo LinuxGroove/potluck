@@ -663,6 +663,12 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
         let glint = (xi - yi).abs() < 2 && (8..14).contains(&xi) || (xi - yi - 6).abs() < 1 && (14..18).contains(&xi);
         if frame { ([196.0, 214.0, 222.0, 255.0], 0.8) } else if glint { ([235.0, 245.0, 250.0, 255.0], 0.5) } else { NONE }
     })));
+    // glass joined to more glass: the frame alone (it's cut off the joined
+    // sides), with no shine marks repeating over a wall
+    t.push(("glass_plain", make("glass_plain", 1.0, |x, y, _| {
+        let (xi, yi) = (x as i32, y as i32);
+        if xi < 1 || xi > 30 || yi < 1 || yi > 30 { ([196.0, 214.0, 222.0, 255.0], 0.8) } else { NONE }
+    })));
     t.push(("bedrock", make_lum("bedrock", 3.0, |x, y, r| ramp(&[0x1d1f22, 0x2c2f33, 0x3d4146], speck(r, tnoise(x, y, 8, 7), 0.4)))));
     // cross sprites
     t.push(("tallgrass", make("tallgrass", 1.0, |x, y, r| {
