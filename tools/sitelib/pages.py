@@ -752,6 +752,8 @@ class Pages:
             facts.append(("Needs", needs))
         dl = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in facts)
         parts = [f'<div class="creation-head">{pic}<div><p class="kicker"><a href="index.html">Creations</a></p><h1>{esc(c["name"])}</h1><p class="lead">{esc(c["about"])}</p><dl>{dl}</dl></div></div>']
+        if (self.site.out / "img" / "shots" / f"creature-{cid}-1600.jpg").exists():
+            parts.append(f'<figure class="creation-shot">{self.shot(P, f"creature-{cid}", f"{c['name']} in the game", "", "(max-width: 900px) 100vw, 760px")}<figcaption>In the game, on the Ultra lighting tier.</figcaption></figure>')
         rail = []
         # knobs
         if c.get("knobs"):

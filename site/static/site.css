@@ -308,3 +308,6 @@ a.thing:hover { text-decoration: underline; }
   .hero .title { animation: rise 0.7s ease-out both; }
   @keyframes rise { from { transform: translateY(10px); } to { transform: none; } }
 }
+.creation-shot { margin: 1.5rem 0 0; max-width: 760px; }
+.creation-shot img { display: block; width: 100%; height: auto; border-radius: 4px; }
+.creation-shot figcaption { font-size: var(--step--1); color: var(--muted); margin-top: 0.4rem; }

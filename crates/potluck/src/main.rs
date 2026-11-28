@@ -319,7 +319,7 @@ fn main() {
                 }
             }).after(Sim));
         }
-        app.insert_resource(Shot { path, after, at, exact, tod, screen, creature, person, hold, wear, lines, done: false, frames: 0 });
+        app.insert_resource(Shot { path, after, at, exact, tod, screen, creature, person, hold, wear, lines, view: None, done: false, frames: 0 });
         app.add_systems(Update, shot.after(Sim));
         // no outline round the block in the crosshair
         app.add_systems(Startup, |mut gizmos: ResMut<GizmoConfigStore>| gizmos.config_mut::<DefaultGizmoConfigGroup>().0.enabled = false);
@@ -361,9 +361,38 @@ struct Shot {
     wear: Option<[items::Thing; 5]>,
     /// Lines of chat to show.
     lines: bool,
+    /// The creature looked at and which of `SHOT_TURNS` it's seen from.
+    view: Option<(u64, usize)>,
     done: bool,
     /// Frames drawn in the last three seconds before the picture, for the frame rate.
     frames: u32,
+}
+
+/// The sides a creature is looked at from, in degrees round from its face.
+const SHOT_TURNS: [f32; 10] = [0.0, 35.0, -35.0, 70.0, -70.0, 110.0, -110.0, 150.0, -150.0, 180.0];
+
+/// Where to stand to look at a creature from one of `SHOT_TURNS`: the eye,
+/// the yaw and pitch, and whether nothing (a block, or another creature)
+/// stands between. Small creatures are looked down on from at least a
+/// block up, so grass doesn't hide them.
+fn shot_view(herd: &creatures::Herd, voxels: &world::Voxels, id: u64, turn: usize) -> Option<(Vec3, f32, f32, bool)> {
+    let b = herd.bodies.get(&id)?;
+    let (lo, hi) = b.bounds();
+    let middle = b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0);
+    // creatures face -z, turned by their yaw; stand a few blocks off, a little above
+    let dir = Quat::from_rotation_y(b.yaw + SHOT_TURNS[turn].to_radians()) * Vec3::NEG_Z;
+    let reach = 1.5 + b.reach() * 1.8;
+    let eye = b.pos + dir * reach + Vec3::Y * (b.half.y * 1.1).max(1.0);
+    let to = middle - eye;
+    let yaw = dir.x.atan2(dir.z);
+    let pitch = to.y.atan2(to.xz().length());
+    let blocks_view = |p: Vec3| matches!(blocks::shape(voxels.get(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)), blocks::Shape::Solid | blocks::Shape::Cutout | blocks::Shape::Model);
+    let ray = to.normalize_or_zero();
+    let far = b.ray(eye, ray).unwrap_or(to.length());
+    let steps = (far / 0.1) as usize;
+    let walled = blocks_view(eye) || (0..steps).any(|i| blocks_view(eye + ray * (i as f32 * 0.1)));
+    let crowded = herd.bodies.iter().any(|(&other, o)| other != id && o.ray(eye, ray).is_some_and(|t| t < far));
+    Some((eye, yaw, pitch, !walled && !crowded))
 }
 
 fn shot(
@@ -425,16 +454,23 @@ fn shot(
     if let Some(n) = s.creature.clone() {
         let mut ids: Vec<_> = herd.bodies.iter().filter(|(_, b)| n.parse::<usize>().is_ok() || n.is_empty() || b.creation == n).map(|(id, _)| *id).collect();
         ids.sort();
-        let n = n.parse::<usize>().unwrap_or(0);
-        if let Some(b) = ids.get(n).and_then(|id| herd.bodies.get(id)) {
-            // creatures face -z, turned by their yaw; stand a few blocks in
-            // front, a little above, looking back at it
-            let fwd = Quat::from_rotation_y(b.yaw) * Vec3::NEG_Z;
-            let reach = 1.5 + b.reach() * 1.8;
-            me.pos = b.pos + fwd * reach + Vec3::Y * (b.half.y * 1.1 - player::EYE);
+        // a number is the nth of them all; a name is any of that creation's,
+        // the first one nothing stands in front of
+        let ids = match n.parse::<usize>() {
+            Ok(i) => ids.get(i).copied().into_iter().collect(),
+            Err(_) => ids,
+        };
+        let clear = |id: u64, turn: usize| shot_view(&herd, &voxels, id, turn).filter(|v| v.3).map(|_| (id, turn));
+        // keep the view once found, so the camera doesn't hop from side to
+        // side while the picture settles, unless something walks in front
+        let kept = s.view.filter(|&(id, turn)| ids.contains(&id) && clear(id, turn).is_some());
+        let found = kept.or_else(|| ids.iter().find_map(|&id| (0..SHOT_TURNS.len()).find_map(|t| clear(id, t))));
+        s.view = found;
+        if let Some((eye, yaw, pitch, _)) = found.or(ids.first().map(|&id| (id, 0))).and_then(|(id, t)| shot_view(&herd, &voxels, id, t)) {
+            me.pos = eye - Vec3::Y * player::EYE;
             me.vel = Vec3::ZERO;
-            me.yaw = fwd.x.atan2(fwd.z);
-            me.pitch = -0.15;
+            me.yaw = yaw;
+            me.pitch = pitch;
             me.flying = true;
         }
     }
@@ -514,6 +550,9 @@ fn shot(
                     who: "friends".into(),
                     name: "Ken's world".into(),
                     sent_addrs,
+                    // no heartbeat to the market, which a build without the
+                    // game server's key can't sign in to
+                    since_beat: -1.0e9,
                     ..Default::default()
                 });
             }

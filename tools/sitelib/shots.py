@@ -1,6 +1,6 @@
-"""The website's screenshots (tools/site-shots.sh's PNGs) made into the
-JPEGs site/img/shots keeps: each at 1600 and 800 pixels wide, and the
-frame rates the lighting tiers' shots logged.
+"""The website's screenshots (tools/site-shots.sh's PNGs, or JPEGs made
+from them) made into the JPEGs site/img/shots keeps: each at 1600 and 800
+pixels wide, and the frame rates the lighting tiers' shots logged.
 """
 
 import json
@@ -16,7 +16,7 @@ def import_shots(src, dest):
     src, dest = Path(src), Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     made = 0
-    for png in sorted(src.glob("*.png")):
+    for png in sorted([*src.glob("*.png"), *src.glob("*.jpg")]):
         for w in WIDTHS:
             pictures.web_jpeg(png, dest / f"{png.stem}-{w}.jpg", w)
         made += 1
