@@ -557,7 +557,11 @@ pub fn part_mesh(size: Vec3, skin: Skin, colours: bool) -> Mesh {
         for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             let p = n * hn + r * hr * a + up * hu * b;
             pos.push(p.to_array());
-            norm.push(n.to_array());
+            // normals lean out toward the corners, so the light rolls round
+            // a box's edges as if they were rounded (not on thin pieces
+            // like eyes, which would shade unevenly)
+            let soft = if size.min_element() > 0.06 { 0.3 } else { 0.0 };
+            norm.push((n + (r * a + up * b) * soft).normalize().to_array());
             uv.push([(a + 1.0) * hr / tile, (1.0 - b) * hu / tile]);
             // lighter on top, darker underneath, and the sides a little
             // darker than the top, so a body keeps its shape in the shade
