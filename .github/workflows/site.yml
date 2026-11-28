@@ -28,7 +28,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Write what the game holds
-        run: POTLUCK_SITE_DATA=$PWD/build/site-data cargo test --locked -p potluck site::
+        run: "POTLUCK_SITE_DATA=$PWD/build/site-data cargo test --locked -p potluck site::"
       - name: Build the pages
         run: python3 tools/website.py
       - uses: actions/upload-pages-artifact@v3
