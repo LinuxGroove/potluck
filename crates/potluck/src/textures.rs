@@ -933,7 +933,7 @@ pub fn build(images: &mut Assets<Image>) -> BlockAtlas {
         .iter()
         // bakes take the place of the old 32 px drawings, but not of glowing
         // tiles or of the 64 px art in the style Ken picked
-        .map(|(name, t)| match baked.get(*name).filter(|_| !t.glow && t.size < ART) {
+        .map(|(name, t)| match baked.get(*name).filter(|_| takes_bake(t)) {
             Some(color) => {
                 let mut color = color.clone();
                 // leaves: the see-through map sets alpha
@@ -1033,6 +1033,37 @@ fn sky_image() -> Image {
     );
     image.sampler = ImageSampler::linear();
     image
+}
+
+/// Whether a bake takes a drawn tile's place: not a glowing tile, and not
+/// the 64 px art in the style Ken picked.
+fn takes_bake(t: &Tex) -> bool {
+    !t.glow && t.size < ART
+}
+
+/// Every tile's colours as the game shows them (the bake where one takes
+/// the drawing's place), by name, with its size: for the website's pictures
+/// of blocks and items.
+pub fn colour_tiles() -> Vec<(&'static str, usize, Vec<[u8; 4]>)> {
+    let (baked, full) = baked();
+    let byte = |p: [f32; 4]| p.map(|v| v.round().clamp(0.0, 255.0) as u8);
+    draw_all()
+        .into_iter()
+        .map(|(name, t)| match baked.get(name).filter(|_| takes_bake(&t)) {
+            Some(color) => {
+                let alpha = baked.get(format!("{name}_a").as_str());
+                let px = color.iter().enumerate().map(|(i, &c)| {
+                    let mut p = byte(c);
+                    if let Some(a) = alpha {
+                        p[3] = if a[i][0] > 127.0 { 255 } else { 0 };
+                    }
+                    p
+                });
+                (name, full, px.collect())
+            }
+            None => (name, t.size, t.rgba.iter().map(|&p| byte(p)).collect()),
+        })
+        .collect()
 }
 
 /// Writes every drawn tile to `dir` as PPM pictures at its own size:

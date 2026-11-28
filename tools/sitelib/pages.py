@@ -1,0 +1,841 @@
+"""Every page of the website (tools/website.py): the hand-written ones in
+site/pages with their {{ slots }} filled, and the field guide and the
+creation API made whole from the game's own files.
+"""
+
+import html
+import json
+import re
+import shlex
+from pathlib import Path
+
+from . import markup
+
+esc = html.escape
+
+
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+def seq(v):
+    """A Luau list as the catalogue keeps it ({"#1": a, "#2": b}) as a list."""
+    if isinstance(v, dict) and v and all(re.fullmatch(r"#\d+", k) for k in v):
+        return [v[k] for k in sorted(v, key=lambda k: int(k[1:]))]
+    return v
+
+
+def first_sentence(s, most=150):
+    """A creation's about, to its first full stop, and cut at a comma if
+    that's still long."""
+    m = re.match(r"(.+?[.!?])(\s|$)", s or "")
+    s = m.group(1) if m else (s or "")
+    if len(s) > most:
+        cut = s.rfind(", ", 0, most)
+        s = (s[:cut] if cut > 40 else s[:most].rsplit(" ", 1)[0]) + "…"
+    return s
+
+
+def article(t):
+    """a shovel, an axe, shears"""
+    if t.endswith("s"):
+        return t
+    return ("an " if t[0] in "aeiou" else "a ") + t
+
+
+def own_files(c):
+    """A creation's own files: not the API's guide and types every one carries."""
+    return [f for f in c["files"] if f["name"] != "AGENTS.md" and not f["name"].startswith("types/")]
+
+
+def plural(n, one, many=None):
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def number(x):
+    if isinstance(x, float):
+        return f"{x:g}" if abs(x - round(x)) > 1e-6 else str(int(round(x)))
+    return str(x)
+
+
+# what stands for a creation with no creature of its own
+ICONS = {
+    "mining": "Raw iron", "tools": "Iron pickaxe", "furnace": "Furnace", "farming": "Wheat", "hunger": "Bread",
+    "armor": "Iron helmet", "ranged": "Bow", "fire": "Flint and steel", "circuits": "Copper lamp", "rails": "Rail",
+    "storage": "Crate", "charms": "Charm table", "water": "Fishing rod", "brickworks": "Red bricks", "workbench": "Table",
+    "weather": "Snow", "music-boxes": "Brass music box", "crystal-grottos": "Singing crystal", "deep-kitchen": "Feast pie",
+    "diggings": "Gnome crate", "gloom-hollow": "Gloom pearl", "lost-workshop": "Clockwork bird", "moonsilver-vault": "Moon crown",
+    "mole-runs": "Lost ring", "old-greens": "Brazier", "lost-packs": "Lost pack",
+}
+
+LEVEL_TOOL = {1: "a wooden pickaxe", 2: "a stone pickaxe", 3: "a copper pickaxe", 4: "an iron pickaxe", 5: "a moonsilver pickaxe"}
+DIG_WORDS = {"soft": "earth and sand", "hard": "stone", "wood": "wood", "plant": "plants", "glass": "glass"}
+
+
+class Pages:
+    def __init__(self, site):
+        self.site = site
+        self.cat = site.cat
+        self.cr = site.creations
+        self.const = {cid: c.get("constants") or {} for cid, c in self.cr.items()}
+        self.items = {it["name"]: it for it in self.cat["items"]}
+        self.blocks = {b["name"]: b for b in self.cat["blocks"]}
+        self.sources = {}  # thing name -> [html saying where it comes from]
+        self.uses = {}  # thing name -> [html saying what it goes into]
+        self._recipes()
+
+    # ---------- small pieces ----------
+    def c(self, cid, name, default=None):
+        return seq(self.const.get(cid, {}).get(name, default))
+
+    def creation_link(self, page, cid, text=None):
+        c = self.cr.get(cid)
+        if not c:
+            return esc(text or cid)
+        return f'<a href="{self.site.rel(page, "field-guide/creations/" + cid + ".html")}">{esc(text or c["name"])}</a>'
+
+    def shot(self, page, name, alt, cls="", sizes="100vw", eager=False):
+        img = self.site.out / "img" / "shots"
+        rel = lambda w: self.site.rel(page, f"img/shots/{name}-{w}.jpg")
+        load = "eager" if eager else "lazy"
+        c = f' class="{cls}"' if cls else ""
+        if not (img / f"{name}-1600.jpg").exists():
+            return f'<div{c} role="img" aria-label="{esc(alt)}" style="aspect-ratio:16/9;background:var(--raise);display:grid;place-items:center;color:var(--muted)">{esc(alt)}</div>'
+        return (f'<img{c} src="{rel(1600)}" srcset="{rel(800)} 800w, {rel(1600)} 1600w" sizes="{sizes}" '
+                f'alt="{esc(alt)}" loading="{load}" decoding="async" width="1600" height="900">')
+
+    def creature_pic(self, page, cr, size=160):
+        if not cr.get("picture"):
+            return ""
+        return f'<img src="{self.site.rel(page, cr["picture"])}" alt="" width="{size}" height="{size}" loading="lazy">'
+
+    # ---------- what makes what ----------
+    def _recipes(self):
+        """Every recipe the base creations keep, as tables for the recipes
+        page, and who makes and uses each thing, for the cards."""
+        self.recipe_groups = []  # (title, creation, intro, rows[(gives, n, wants: {name: n}, note)])
+
+        def add(group, gives, n, wants, note=""):
+            group[3].append((gives, n, wants, note))
+            self.sources.setdefault(gives, []).append(group[0])
+            for w in wants:
+                self.uses.setdefault(w, []).append(gives)
+
+        recipes = self.c("workbench", "RECIPES") or {}
+        for kind in seq(self.c("workbench", "KINDS") or {}) or []:
+            g = (f"Workbench: {kind.lower()}", "workbench", "", [])
+            for r in seq(recipes.get(kind, {})) or []:
+                add(g, r["give"], r.get("n", 1), r.get("want", {}))
+            # made items with a recipe go in their kind's list
+            made_kinds = self.c("workbench", "MADE_KINDS") or {}
+            for it in self.cat["items"]:
+                t = it.get("table") or {}
+                if t.get("recipe") and made_kinds.get(t.get("kind")) == kind:
+                    add(g, it["name"], t.get("makes", 1), t["recipe"], "made by " + self.cr[it["made_by"]]["name"])
+            if g[3]:
+                self.recipe_groups.append(g)
+        metals = seq(self.c("tools", "ANVIL_METALS") or {}) or []
+        makes = self.c("tools", "ANVIL_MAKES") or {}
+        g = ("Anvil", "tools", "Iron and moonsilver tools and armor. The anvil also mends the tool in your hand with one more of what it's made of.", [])
+        for metal in metals:
+            for kind in seq(self.c("tools", "ANVIL_KINDS") or {}) or []:
+                for m in seq(makes.get(kind, {})) or []:
+                    name = f"{metal} {m['tool']}"
+                    if name not in self.items:
+                        continue
+                    wants = {f"{metal} ingot": m["metal"]}
+                    if m.get("planks"):
+                        wants["Planks"] = m["planks"]
+                    add(g, name, 1, wants)
+        if g[3]:
+            self.recipe_groups.append(g)
+        g = ("Furnace: smelting", "furnace", "Burns fuel from your pockets.", [])
+        for r in seq(self.c("furnace", "SMELTS") or {}) or []:
+            add(g, r["gives"], r.get("n", 1), {r["from"]: r.get("count", 1)})
+        self.recipe_groups.append(g)
+        g = ("Furnace and campfire: cooking", "furnace", "A campfire cooks with no fuel.", [])
+        for r in seq(self.c("furnace", "COOKS") or {}) or []:
+            add(g, r["gives"], r.get("n", 1), {r["from"]: r.get("count", 1)})
+        self.recipe_groups.append(g)
+        g = ("Cooking pot", "furnace", "Set over a campfire, a fire or a lit furnace.", [])
+        for r in seq(self.c("furnace", "DISHES") or {}) or []:
+            add(g, r["give"], r.get("n", 1), r.get("want", {}), f"gives the {r['back'].lower()} back" if r.get("back") else "")
+        for it in self.cat["items"]:
+            t = it.get("table") or {}
+            if t.get("cook"):
+                note = f"needs the {t['card']} in your pockets" if t.get("card") else ""
+                add(g, it["name"], t.get("makes", 1), t["cook"], note)
+        self.recipe_groups.append(g)
+        g = ("Kiln", "brickworks", "", [])
+        for r in seq(self.c("brickworks", "FIRINGS") or {}) or []:
+            add(g, r["give"], r.get("n", 1), r.get("want", {}))
+        self.recipe_groups.append(g)
+        names = self.c("villagers", "NAMES") or {}
+        for trade, rows in (self.c("villagers", "TRADES") or {}).items():
+            who = names.get(trade)
+            g = (f"Trading with {who}, the {trade.lower()}" if who else f"Trading with the {trade.lower()}", "villagers", "In survival, on the Green.", [])
+            for r in seq(rows) or []:
+                add(g, r["give"], r.get("n", 1), r.get("want", {}))
+            self.recipe_groups.append(g)
+        self.fuels = seq(self.c("furnace", "FUELS") or {}) or []
+        self.charms = seq(self.c("charms", "CHARMS") or {}) or []
+        # where things are found
+        self.found = {}
+
+        def found(thing, text):
+            self.found.setdefault(thing, []).append(text)
+
+        for p in seq(self.c("mining", "PRIZES") or {}) or []:
+            found(p["thing"], "old chests" + (f" below y {p['below']}" if "below" in p else ""))
+        for cid, label in (("diggings", "gnome crates"), ("gloom-hollow", "gloom nests"), ("lost-workshop", "the tinker's vault"),
+                           ("moonsilver-vault", "the moonsilver coffer"), ("mole-runs", "the moles' hoard")):
+            prizes = self.c(cid, "PRIZES")
+            for p in self._prize_things(prizes):
+                found(p, label)
+        for p in seq(self.c("water", "CATCHES") or {}) or []:
+            found(p["thing"], "fishing")
+        for b in self.cat["blocks"]:
+            d = b.get("drop")
+            if d and d.get("gives") and d["gives"] != b["name"]:
+                found(d["gives"], f"breaking {b['name'].lower()}")
+
+    def _prize_things(self, prizes):
+        out = []
+
+        def walk(v):
+            if isinstance(v, dict):
+                for k in ("thing", "give", "gives", "name"):
+                    if isinstance(v.get(k), str) and (v[k] in self.items or v[k] in self.blocks):
+                        out.append(v[k])
+                for x in v.values():
+                    walk(x)
+            elif isinstance(v, list):
+                for x in v:
+                    walk(x)
+            elif isinstance(v, str) and (v in self.items or v in self.blocks):
+                out.append(v)
+        walk(prizes)
+        return list(dict.fromkeys(out))
+
+    # ---------- slots in hand-written pages ----------
+    def fill(self, page, text):
+        def one(m):
+            args = shlex.split(m.group(1))
+            name, rest = args[0], args[1:]
+            f = getattr(self, "slot_" + name.replace("-", "_"), None)
+            if not f:
+                raise SystemExit(f"{page}: no slot called {name}")
+            return f(page, *rest)
+        return re.sub(r"\{\{\s*(.+?)\s*\}\}", one, text)
+
+    def slot_count(self, page, what):
+        cat = self.cat
+        n = {
+            "blocks": len([b for b in cat["blocks"] if b["shape"] != "air" and "Unknown" not in b["name"]]),
+            "items": len(cat["items"]),
+            "creatures": len({c["creation"] + c["name"].split(" (")[0] for c in cat["creatures"]}),
+            "creations": len(cat["creations"]),
+            "recipes": sum(len(g[3]) for g in self.recipe_groups),
+            "relics": len([i for i in cat["items"] if (i.get("table") or {}).get("relic")]),
+            "modules": len(cat["modules"]),
+            "made-blocks": len([b for b in cat["blocks"] if b.get("made_by")]),
+            "made-items": len([i for i in cat["items"] if i.get("made_by")]),
+            "pockets": cat["pockets"]["all"],
+            "lines": sum(f["lines"] for c in cat["creations"] for f in own_files(c) if f["name"].endswith(".luau")),
+        }[what]
+        return f"{n:,}"
+
+    def slot_shot(self, page, name, alt, cls="", sizes="100vw"):
+        return self.shot(page, name, alt, cls, sizes, eager=cls == "bg")
+
+    def slot_link(self, page, target):
+        return self.site.rel(page, target)
+
+    def slot_creation(self, page, cid, text=None):
+        return self.creation_link(page, cid, text)
+
+    def slot_thing(self, page, name):
+        return self.site.thing(page, name)
+
+    def slot_module(self, page, name):
+        v = {m["name"]: m["version"] for m in self.cat["modules"]}[name]
+        return f"<code>@potluck/{esc(name)}@{esc(v)}</code>"
+
+    def slot_lines(self, page, cid, name):
+        text = (self.site.ROOT / "creations" / cid / name).read_text()
+        return str(text.rstrip("\n").count("\n") + 1)
+
+    def slot_code(self, page, cid, name):
+        text = (self.site.ROOT / "creations" / cid / name).read_text()
+        lang = "toml" if name.endswith(".toml") else "luau"
+        return self.numbered(text, lang)
+
+    def slot_status(self, page, what, short=None):
+        cfg = self.site.config
+        if what == "market" and not cfg.get("market_live") and short:
+            return '<p class="muted">The market, jams and worlds shared from home open when the market goes up.</p>'
+        if what == "market" and not cfg.get("market_live"):
+            return ('<div class="note"><p><b>The market isn\'t open yet.</b> Everything on this page is in the game today, '
+                    'and sharing to Everyone, jams, friends and worlds shared from home wait on the market going up at '
+                    f'<code>{esc(cfg.get("market", "").replace("https://", ""))}</code>. Hosting a world on your network and '
+                    '<code>potluck-server</code> work now.</p></div>')
+        return ""
+
+    def slot_get(self, page):
+        cfg = self.site.config
+        repo = "https://github.com/LinuxGroove/potluck"
+        if cfg.get("snap_published"):
+            linux = ('<p>From the Snap Store, on any Linux that has snaps:</p><pre class="code"><code>sudo snap install potluck</code></pre>'
+                     '<p><a class="btn go" href="https://snapcraft.io/potluck" rel="noopener">Potluck in the Snap Store</a></p>')
+        else:
+            linux = ('<p>Potluck is coming to the Snap Store as <code>potluck</code>, with <code>potluck-server</code> beside it. '
+                     "Until it's there, build it from source (below): it takes one command.</p>")
+        if cfg.get("releases"):
+            desk = f'<p><a class="btn go" href="{repo}/releases/latest" rel="noopener">The latest release</a></p>'
+        else:
+            desk = (f"<p>There's no release yet. Every change to the game builds both, and the newest are kept for five days on "
+                    f'<a href="{repo}/actions/workflows/desktop.yml" rel="noopener">the Windows and macOS workflow</a> '
+                    '(open its latest run, signed in to GitHub, and download the zip).</p>')
+        win = desk + '<p class="muted">A single folder: unzip it and run <code>potluck.exe</code>. It isn\'t signed by Microsoft, so Windows asks before the first run.</p>'
+        mac = desk + '<p class="muted">A universal app for Apple silicon and Intel. It isn\'t signed by Apple, so the first time, allow it in System Settings, Privacy and Security.</p>'
+        tile = lambda h, b: f'<div class="tile"><div><h3>{h}</h3>{b}</div></div>'
+        return '<div class="tiles get">' + tile("Linux", linux) + tile("Windows", win) + tile("macOS", mac) + "</div>"
+
+    def slot_modules(self, page):
+        about = {
+            "world": "blocks, creatures, items, players, healing, digging, XP: the world itself",
+            "tweak": "knobs anyone can turn in Tweak, no code needed",
+            "game": "mini games: rounds, boards, sending players to other servers",
+            "store": "what a creation keeps between visits, saved with the world",
+            "input": "buttons of its own, which players can move",
+            "ui": "pieces on the screen, meters and questions",
+            "sound": "sounds made from numbers, its own too",
+            "net": "talking to its client half on each player's game",
+            "test": "its own tests, each in a world of their own",
+            "sky": "weather and seasons",
+        }
+        rows = "".join(f"<tr><td><code>@potluck/{esc(m['name'])}</code></td><td class=num>{esc(m['version'])}</td><td>{esc(about.get(m['name'], ''))}</td></tr>" for m in self.cat["modules"])
+        return f'<div class="table"><table><thead><tr><th>Module</th><th class=num>Version</th><th>What it is for</th></tr></thead><tbody>{rows}</tbody></table></div>'
+
+    def slot_bridge_tools(self, page):
+        rows = "".join(f"<tr><td><code>{esc(n)}</code></td><td>{esc(d)}</td></tr>" for n, _t, d in self.site.bridge_tools)
+        return f'<div class="table"><table><thead><tr><th>Tool</th><th>What it does</th></tr></thead><tbody>{rows}</tbody></table></div>'
+
+    def slot_tile(self, page, cid, thing):
+        c = self.cr[cid]
+        t = self.site.things.get(re.sub(r"[\s_-]+", "", thing.lower()))
+        icon = f'<img src="{self.site.rel(page, t[2])}" alt="" width="48" height="48" loading="lazy">' if t and t[2] else ""
+        return (f'<a class="tile" href="{self.site.rel(page, "field-guide/creations/" + cid + ".html")}">{icon}'
+                f'<div><h3>{esc(c["name"])}</h3><p>{esc(first_sentence(c["about"]))}</p></div></a>')
+
+    def slot_parade(self, page, limit="18"):
+        seen, out = set(), []
+        for cr in self.cat["creatures"]:
+            if cr["creation"] in seen or not cr.get("picture") or cr["creation"] == "balloon" and "empty" not in cr["name"]:
+                continue
+            seen.add(cr["creation"])
+            name = cr["name"].split(" (")[0]
+            out.append(f'<a href="{self.site.rel(page, "field-guide/creatures.html")}#{cr["anchor"]}" title="{esc(name)}">{self.creature_pic(page, cr, 120)}<span>{esc(name)}</span></a>')
+            if len(out) >= int(limit):
+                break
+        return '<div class="parade">' + "".join(out) + "</div>"
+
+    def slot_tweak(self, page):
+        """The front page's Mossback, drawn from its real body, with its real knobs."""
+        moss = next(c for c in self.cat["creatures"] if c["creation"] == "mossback")
+        knobs = {k["key"]: k for k in self.cr["mossback"]["knobs"]}
+        data = {"parts": [{k: p[k] for k in ("name", "size", "at", "color", "leg", "head", "glow")} for p in moss["parts"]], "paint": ["shell"]}
+        speed, buck, shell = knobs["speed"], knobs["buck"], knobs["shell"]
+        swatches = "".join(f'<button type="button" data-color="{c}" aria-label="Shell colour {c}"></button>' for c in (shell["value"], "#3a6f8f", "#b5523b", "#7b5aa6", "#d9a441", "#e8e2d0"))
+        code = (
+            '<pre class="code" data-lang="luau" data-knob-code><code>'
+            '<span class="k">local</span> knobs = tweak {\n'
+            f'\tspeed = {{ <span class="n" data-value="knob-speed">{number(speed["value"])}</span>, min = <span class="n">{number(speed["min"])}</span>, max = <span class="n">{number(speed["max"])}</span>, label = <span class="s">"{esc(speed["label"])}"</span> }},\n'
+            f'\tbuck = {{ <span class="n" data-value="knob-buck">{number(buck["value"])}</span>, min = <span class="n">{number(buck["min"])}</span>, max = <span class="n">{number(buck["max"])}</span>, label = <span class="s">"{esc(buck["label"])}"</span> }},\n'
+            f'\tshell = {{ <span class="s" data-value="knob-shell">"{esc(shell["value"])}"</span>, label = <span class="s">"{esc(shell["label"])}"</span> }},\n'
+            '}</code></pre>'
+        )
+        return f"""<div class="tweak" data-tweak="mossback-body">
+  <canvas width="640" height="480" tabindex="0" aria-label="The Mossback, drawn from its creation's own body. Drag or use the arrow keys to turn it."></canvas>
+  <div class="knobs">
+    <h3>Tweak: Mossback</h3>
+    <div class="knob"><label for="knob-speed">{esc(speed["label"])}</label>
+      <input type="range" id="knob-speed" min="{number(speed["min"])}" max="{number(speed["max"])}" step="0.1" value="{number(speed["value"])}"><output for="knob-speed"></output></div>
+    <div class="knob"><label for="knob-buck">{esc(buck["label"])}</label>
+      <input type="range" id="knob-buck" min="{number(buck["min"])}" max="{number(buck["max"])}" step="1" value="{number(buck["value"])}"><output for="knob-buck"></output></div>
+    <div class="knob"><label for="knob-shell">{esc(shell["label"])}</label>
+      <div class="swatches">{swatches}<input type="color" id="knob-shell" value="{esc(shell["value"])}" aria-label="Any colour"></div></div>
+    <div class="buttons"><button type="button" class="btn go" data-buck>Make it buck</button></div>
+    {code}
+    <p class="muted">These are the Mossback's real knobs and the boxes of its real body, read from <a href="{self.site.rel(page, "field-guide/creations/mossback.html")}">its creation</a>. In the game, whoever is riding one feels the buck.</p>
+  </div>
+  <script type="application/json" id="mossback-body">{json.dumps(data)}</script>
+</div>"""
+
+    # tables for the guide
+    def table(self, head, rows, nums=()):
+        h = "".join(f'<th{" class=num" if i in nums else ""}>{x}</th>' for i, x in enumerate(head))
+        b = "".join("<tr>" + "".join(f'<td{" class=num" if i in nums else ""}>{x}</td>' for i, x in enumerate(r)) + "</tr>" for r in rows)
+        return f'<div class="table"><table><thead><tr>{h}</tr></thead><tbody>{b}</tbody></table></div>'
+
+    def slot_tool_levels(self, page):
+        rows = []
+        for m in seq(self.c("tools", "MATERIALS") or {}) or []:
+            breaks = [b for b in self.cat["blocks"] if (b.get("drop") or {}).get("level") == m["level"] and b["name"].endswith(" ore")]
+            rows.append([
+                f'{m["level"]}',
+                esc(m["name"]),
+                self.site.thing(page, m["made"]),
+                number(m["speed"]) + "×",
+                str(m["uses"]),
+                ", ".join(self.site.thing(page, b["name"]) for b in breaks) or "",
+            ])
+        return self.table(["Level", "Tools", "Made from", "Speed", "Uses", "Lets you mine"], rows, nums=(0, 3, 4))
+
+    def slot_ores(self, page):
+        ores = self.c("mining", "ORES") or {}
+        heights = {o["block"]: o for o in self.cat.get("ores", [])}
+        rows = []
+        for name, o in sorted(ores.items(), key=lambda kv: (kv[1]["level"], -heights.get(kv[0], {}).get("to", 0))):
+            h = heights.get(name)
+            rows.append([
+                self.site.thing(page, name),
+                f'y {h["from"]} to {h["to"]}' if h else "",
+                LEVEL_TOOL.get(o["level"], f'level {o["level"]}'),
+                self.site.thing(page, o["gives"], f'{o["least"]}–{o["most"]}' if o["most"] != o["least"] else o["least"]),
+                str(o.get("xp", "")),
+            ])
+        return self.table(["Ore", "Found between", "Needs", "Breaks into", "XP"], rows, nums=(4,))
+
+    def slot_foods(self, page):
+        foods = seq(self.c("hunger", "FOODS") or {}) or []
+        made = [{"name": i["name"], "fills": i["table"]["food"]} for i in self.cat["items"] if (i.get("table") or {}).get("food")]
+        rows = sorted(foods + made, key=lambda f: -f["fills"])
+        rows = list({f["name"]: f for f in rows}.values())
+        return self.table(["Food", "Fills"], [[self.site.thing(page, f["name"]), str(f["fills"])] for f in rows], nums=(1,))
+
+    def slot_armor(self, page):
+        armor = self.c("armor", "ARMOR") or {}
+        for i in self.cat["items"]:
+            t = i.get("table") or {}
+            if t.get("slot"):
+                armor[i["name"]] = {"guard": t.get("guard", 0), "slot": t["slot"], "warm": t.get("warm")}
+        order = {"head": 0, "body": 1, "legs": 2, "feet": 3, "arm": 4}
+        rows = sorted(armor.items(), key=lambda kv: (-kv[1]["guard"], order.get(kv[1]["slot"], 9), kv[0]))
+        return self.table(["Piece", "Worn on", "Guard"], [[self.site.thing(page, k), esc(v["slot"]), str(v["guard"])] for k, v in rows], nums=(2,))
+
+    def slot_weapons(self, page):
+        rows = []
+        for name, w in (self.c("ranged", "WEAPONS") or {}).items():
+            rows.append([self.site.thing(page, name), self.site.thing(page, w["ammo"]) if w.get("ammo") else "comes back", str(w["power"]), number(w["wait"]) + " s"])
+        return self.table(["Weapon", "Shoots", "Power", "Between shots"], rows, nums=(2, 3))
+
+    def slot_charms(self, page):
+        rows = []
+        for ch in self.charms:
+            fits = ", ".join(f.strip() + ("s" if f.startswith(" ") else "") for f in seq(ch["fits"]))
+            rows.append([f'<b>{esc(ch["name"])}</b>', esc(ch["does"]), esc(fits), self.site.wants(page, ch["wants"]), str(ch["xp"])])
+        return self.table(["Charm", "Does", "Goes on", "Takes", "XP"], rows, nums=(4,))
+
+    def slot_fuels(self, page):
+        return self.table(["Fuel", "Smelts"], [[self.site.thing(page, f["name"]), str(f["lots"])] for f in self.fuels], nums=(1,))
+
+    def slot_crops(self, page):
+        rows = []
+        for crop, c in (self.c("farming", "CROPS") or {}).items():
+            rows.append([self.site.thing(page, crop), self.site.thing(page, c["seed"]), self.site.thing(page, c["shoot"])])
+        return self.table(["Crop", "Plant", "Grows as"], rows)
+
+    def slot_relics(self, page, limit=None):
+        out = []
+        for it in self.cat["items"]:
+            t = it.get("table") or {}
+            if not t.get("relic"):
+                continue
+            pic = f'<img src="{self.site.rel(page, it["picture"])}" alt="" width="64" height="64" loading="lazy">' if it.get("picture") else ""
+            out.append(f'<figure class="relic">{pic}<figcaption><b>{esc(it["name"])}</b> <span class="muted">from {self.creation_link(page, it["made_by"])}</span><p>{esc(t["relic"])}</p></figcaption></figure>')
+        return "".join(out[: int(limit)] if limit else out)
+
+    def slot_sea(self, page):
+        return str(self.cat["world"]["sea"])
+
+    def slot_bottom(self, page):
+        return str(self.cat["world"]["bottom"])
+
+    def slot_seasons(self, page):
+        return ", ".join(esc(s) for s in seq(self.c("weather", "SEASONS") or {}) or [])
+
+    def slot_dangers(self, page):
+        return "Peaceful, Gentle, Normal and Hard"
+
+    # ---------- the frame's pages ----------
+    def hand_written(self):
+        for src in sorted((self.site.SITE / "pages").glob("**/*.html")):
+            page = src.relative_to(self.site.SITE / "pages").as_posix()
+            text = src.read_text()
+            m = re.match(r"\s*<!--(.*?)-->\s*", text, re.S)
+            meta = {}
+            if m:
+                for line in m.group(1).strip().splitlines():
+                    k, _, v = line.partition(":")
+                    meta[k.strip()] = v.strip()
+                text = text[m.end():]
+            body = self.fill(page, text)
+            self.site.write(page, meta.get("title", "Potluck"), meta.get("description", ""), body, meta.get("section"))
+
+    # ---------- the field guide ----------
+    def field_guide(self):
+        P = "field-guide/index.html"
+        cards = [
+            ("blocks.html", "Blocks", f'{self.slot_count(P, "blocks")} blocks: what breaks them, what they give, which creation made them.', "Grass"),
+            ("items.html", "Things to carry", f'{self.slot_count(P, "items")} tools, weapons, armor, food, materials and relics, and where each comes from.', "Iron pickaxe"),
+            ("creatures.html", "Creatures", f'{self.slot_count(P, "creatures")} creatures, drawn from the boxes their creations give them.', None),
+            ("recipes.html", "Recipes", f'{self.slot_count(P, "recipes")} recipes: the workbench, the anvil, the furnace, the cooking pot, the kiln and the villagers\' trades.', "Furnace"),
+            ("creations/index.html", "Creations", f'All {self.slot_count(P, "creations")} creations of the base game, with every line of their code.', "Crate"),
+        ]
+        out = []
+        for href, title, text, icon in cards:
+            pic = ""
+            if icon:
+                t = self.site.things.get(re.sub(r"[\s_-]+", "", icon.lower()))
+                if t and t[2]:
+                    pic = f'<img src="{self.site.rel(P, t[2])}" alt="" width="64" height="64">'
+            else:
+                moss = next(c for c in self.cat["creatures"] if c["creation"] == "mossback")
+                pic = self.creature_pic(P, moss, 64)
+            out.append(f'<a class="tile" href="{href}">{pic}<div><h3>{esc(title)}</h3><p>{text}</p></div></a>')
+        body = f"""<section class="band"><div class="wrap">
+<header><p class="kicker">Field guide</p><h1>Everything on the island</h1>
+<p class="lead">Every block, thing, creature and recipe in the base game, made from the game's own files each time it changes, so nothing here is out of date or made up. Everything in it is a creation you can read, down to the last line.</p></header>
+<div class="tiles">{''.join(out)}</div>
+</div></section>"""
+        self.site.write(P, "Field guide", "Every block, item, creature, recipe and creation in Potluck, made from the game's own files.", body, "field-guide")
+        self.blocks_page()
+        self.items_page()
+        self.creatures_page()
+        self.recipes_page()
+        self.creations_pages()
+
+    def guide_head(self, page, kicker, title, lead, filter_id=None, tags=()):
+        f = ""
+        if filter_id:
+            buttons = "".join(f'<button type="button" data-tag="{esc(t)}" aria-pressed="false">{esc(label)}</button>' for t, label in tags)
+            f = f'<div class="filter" data-filter="{filter_id}"><input type="search" placeholder="Search {esc(title.lower())}" aria-label="Search {esc(title.lower())}">{buttons}<span class="found" aria-live="polite"></span></div>'
+        crumbs = f'<a href="{self.site.rel(page, "field-guide/index.html")}">Field guide</a>'
+        return f'<header><p class="kicker">{crumbs}</p><h1>{esc(title)}</h1><p class="lead">{lead}</p>{f}</header>'
+
+    def fastest(self):
+        """Which tools speed each kind of digging, from the game's digging rules."""
+        out = {}
+        for d in self.cat["digging"]:
+            base = d["thing"].split(" ")[-1].lower() if d["thing"].split(" ")[0] in ("Wooden", "Stone", "Copper", "Iron", "Moonsilver") else d["thing"].lower()
+            for kind, s in d["speeds"].items():
+                if s > 1.0:
+                    out.setdefault(kind, [])
+                    if base not in out[kind]:
+                        out[kind].append(base)
+        return out
+
+    def blocks_page(self):
+        P = "field-guide/blocks.html"
+        fast = self.fastest()
+        cards = []
+        for b in self.cat["blocks"]:
+            if b["shape"] == "air" or "Unknown" in b["name"] or b["name"].endswith((">1", ">2", ">3")):
+                continue
+            tags = [b["shape"]]
+            if b["name"].endswith(" ore"):
+                tags.append("ore")
+            if b["light"]:
+                tags.append("light")
+            if b.get("made_by"):
+                tags.append("made")
+            pic = f'<div class="pic"><img src="{self.site.rel(P, b["icon"])}" alt="" width="96" height="96" loading="lazy"></div>' if b.get("icon") else '<div class="pic soft"></div>'
+            dl = []
+            if b["dig"] and b["solid"] or b["shape"] in ("plant", "model", "cutout"):
+                tools = fast.get(b["dig"], [])
+                dl.append(("Fastest with", esc(" or ".join(article(t) for t in tools[:3])) if tools else "your hand"))
+            dl.append(("Hardness", number(round(b["hardness"], 2))))
+            d = b.get("drop")
+            if d:
+                if d.get("level"):
+                    dl.append(("Needs", LEVEL_TOOL.get(d["level"], f'level {d["level"]}')))
+                if d.get("gives") and d["gives"] != b["name"]:
+                    n = f'{d["least"]}–{d["most"]}' if d["most"] != d["least"] else d["least"]
+                    dl.append(("Breaks into", self.site.thing(P, d["gives"], n) if d["gives"] else "nothing"))
+                elif not d.get("gives"):
+                    dl.append(("Breaks into", "nothing"))
+            if b["light"]:
+                dl.append(("Light", "gives light"))
+            if b.get("turns"):
+                dl.append(("Turns", "faces away from you as you put it down"))
+            if b.get("made_by"):
+                dl.append(("Made by", self.creation_link(P, b["made_by"])))
+            where = self.sources.get(b["name"])
+            if where:
+                dl.append(("Made at", esc(", ".join(dict.fromkeys(w.split(":")[0] for w in where)))))
+            dls = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl)
+            search = " ".join([b["name"], b.get("made_by") or "", " ".join(tags)])
+            cards.append(f'<article class="card" id="block-{slug(b["name"])}" data-tags="{" ".join(tags)}" data-search="{esc(search.lower())}">{pic}<h3>{esc(b["name"])}</h3><p class="tags"><span class="chip">#{b["id"]}</span></p><dl>{dls}</dl></article>')
+        lead = (f"Every block in the game, {len(cards)} of them. Blocks from {self.cat['first']['made_block']} up are made by creations, "
+                "drawn in letters in their <code>potluck.toml</code>, and work like the game's own.")
+        head = self.guide_head(P, "Field guide", "Blocks", lead, "block-grid", [("ore", "Ores"), ("light", "Lights"), ("plant", "Plants"), ("model", "Models"), ("made", "Made by creations")])
+        body = f'<section class="band"><div class="wrap">{head}<div class="grid" id="block-grid">{"".join(cards)}</div></div></section>'
+        self.site.write(P, "Blocks", "Every block in Potluck: what breaks it, what it gives and which creation made it.", body, "field-guide")
+
+    def item_kind(self, it):
+        t = it.get("table") or {}
+        n = it["name"]
+        if t.get("relic"):
+            return "relic"
+        if t.get("kind") in ("tool", "weapon", "armor", "food"):
+            return t["kind"]
+        if n in (self.c("armor", "ARMOR") or {}):
+            return "armor"
+        if n in (self.c("ranged", "WEAPONS") or {}) or n.endswith("sword") or n == "Arrow":
+            return "weapon"
+        if any(d["thing"] == n for d in self.cat["digging"]) or n in (self.c("tools", "TOOLS") or {}):
+            return "tool"
+        foods = {f["name"] for f in seq(self.c("hunger", "FOODS") or {}) or []}
+        if n in foods:
+            return "food"
+        return "material"
+
+    def items_page(self):
+        P = "field-guide/items.html"
+        armor = self.c("armor", "ARMOR") or {}
+        foods = {f["name"]: f for f in seq(self.c("hunger", "FOODS") or {}) or []}
+        weapons = self.c("ranged", "WEAPONS") or {}
+        tools = self.c("tools", "TOOLS") or {}
+        digs = {d["thing"]: d for d in self.cat["digging"]}
+        cards = []
+        for it in self.cat["items"]:
+            kind = self.item_kind(it)
+            t = it.get("table") or {}
+            pic = f'<div class="pic"><img src="{self.site.rel(P, it["picture"])}" alt="" width="96" height="96" loading="lazy"></div>' if it.get("picture") else '<div class="pic soft"></div>'
+            dl = []
+            n = it["name"]
+            d = digs.get(n)
+            if d:
+                fast = [f"{DIG_WORDS.get(k, k)} {number(s)}×" for k, s in d["speeds"].items() if s > 1.0]
+                if fast:
+                    dl.append(("Digs", esc(", ".join(fast))))
+                if d["level"]:
+                    dl.append(("Level", str(d["level"])))
+            if n in tools:
+                dl.append(("Uses", str(tools[n]["uses"])))
+            if n in armor or t.get("slot"):
+                a = armor.get(n) or t
+                dl.append(("Guard", f'{a["guard"]} ({esc(a["slot"])})'))
+            if n in weapons:
+                dl.append(("Power", str(weapons[n]["power"])))
+            if t.get("power"):
+                dl.append(("Power", str(t["power"])))
+            if n in foods or t.get("food"):
+                dl.append(("Fills", str(foods[n]["fills"] if n in foods else t["food"])))
+            dl.append(("Stacks", str(it["stack"])))
+            if self.sources.get(n):
+                dl.append(("Made at", esc(", ".join(dict.fromkeys(self.sources[n])))))
+            if self.found.get(n):
+                dl.append(("Found in", esc(", ".join(dict.fromkeys(self.found[n]))[:160])))
+            uses = list(dict.fromkeys(self.uses.get(n, [])))
+            if uses:
+                more = f" and {len(uses) - 6} more" if len(uses) > 6 else ""
+                dl.append(("Goes into", ", ".join(self.site.thing(P, u) for u in uses[:6]) + more))
+            if it.get("made_by"):
+                dl.append(("Made by", self.creation_link(P, it["made_by"])))
+            story = f'<p>{esc(t["relic"])}</p>' if t.get("relic") else (f'<p class="muted">“{esc(t["says"])}”</p>' if t.get("says") else "")
+            dls = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl)
+            cards.append(f'<article class="card" id="item-{slug(n)}" data-tags="{kind}{" made" if it.get("made_by") else ""}" data-search="{esc((n + " " + kind + " " + (it.get("made_by") or "")).lower())}">{pic}<h3>{esc(n)}</h3><p class="tags"><span class="chip">{esc(kind)}</span><span class="chip">#{it["id"]}</span></p>{story}<dl>{dls}</dl></article>')
+        lead = (f"Everything you can carry that isn't a block: {len(cards)} things. The game's own start at {self.cat['first']['item']}; "
+                f"creations' own start at {self.cat['first']['made_item']}. Your pockets hold {self.cat['pockets']['all']} slots, the hotbar's {self.cat['pockets']['hotbar']} first.")
+        head = self.guide_head(P, "Field guide", "Things to carry", lead, "item-grid",
+                               [("tool", "Tools"), ("weapon", "Weapons"), ("armor", "Armor"), ("food", "Food"), ("material", "Materials"), ("relic", "Relics"), ("made", "Made by creations")])
+        body = f'<section class="band"><div class="wrap">{head}<div class="grid" id="item-grid">{"".join(cards)}</div></div></section>'
+        self.site.write(P, "Things to carry", "Every tool, weapon, piece of armor, food, material and relic in Potluck, and where each comes from.", body, "field-guide")
+
+    def creatures_page(self):
+        P = "field-guide/creatures.html"
+        cards = []
+        words = {"wander": "wanders", "follow_food": "follows food", "follow_when_used": "follows you when used", "flee_when_hit": "runs when hit", "hop_when_hit": "hops when hit", "chatter": "chatters"}
+        for cr in self.cat["creatures"]:
+            c = self.cr[cr["creation"]]
+            pic = f'<div class="pic">{self.creature_pic(P, cr, 200)}</div>'
+            dl = [("Creation", self.creation_link(P, cr["creation"])), ("Speed", number(round(cr["speed"], 2)))]
+            if cr.get("count"):
+                dl.append(("On a new world", str(cr["count"])))
+            does = []
+            if cr["rideable"]:
+                does.append("you can ride it")
+            if cr["flies"]:
+                does.append("flies")
+            b = cr.get("behaviours") or {}
+            for k, v in b.items():
+                if not v or k == "sound":
+                    continue
+                if k == "follow_food" and isinstance(v, (list, dict)):
+                    does.append("follows " + ", ".join(seq(v) if isinstance(v, dict) else v).lower())
+                elif k in words:
+                    does.append(words[k])
+            if does:
+                dl.append(("Does", esc(", ".join(does))))
+            dl.append(("Body", f'{len(cr["parts"])} boxes'))
+            dls = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl)
+            tags = [c["kind"]] + (["ride"] if cr["rideable"] else []) + (["flies"] if cr["flies"] else [])
+            if any(w in (c.get("about") or "").lower() for w in ("nip", "hurt", "charge", "sting", "hits hard")) and c["kind"] == "creature":
+                tags.append("wild")
+            cards.append(f'<article class="card big" id="{cr["anchor"]}" data-tags="{" ".join(tags)}" data-search="{esc((cr["name"] + " " + c["name"]).lower())}">{pic}<h3>{esc(cr["name"])}</h3><p>{esc(first_sentence(c["about"]))}</p><dl>{dls}</dl></article>')
+        lead = ("Every creature is boxes and a little Luau. These pictures are drawn by this website straight from the boxes in each creation's code, "
+                "so a remix with a bigger shell would show a bigger shell.")
+        head = self.guide_head(P, "Field guide", "Creatures", lead, "creature-grid", [("ride", "You can ride"), ("flies", "Fly"), ("wild", "Wild"), ("game", "Mini games")])
+        body = f'<section class="band"><div class="wrap">{head}<div class="grid" id="creature-grid">{"".join(cards)}</div></div></section>'
+        self.site.write(P, "Creatures", "Every creature in Potluck, drawn from its creation's own body.", body, "field-guide")
+
+    def recipes_page(self):
+        P = "field-guide/recipes.html"
+        sections, rail = [], []
+        for title, cid, intro, rows in self.recipe_groups:
+            hid = slug(title)
+            rail.append((f"#{hid}", esc(title)))
+            trs = [[self.site.thing(P, g, n), self.site.wants(P, w), esc(note)] for g, n, w, note in rows]
+            has_note = any(r[2] for r in trs)
+            table = self.table(["Makes", "Takes"] + (["Note"] if has_note else []), [r if has_note else r[:2] for r in trs])
+            sections.append(f'<h2 id="{hid}">{esc(title)}</h2><p class="muted">From {self.creation_link(P, cid)}. {esc(intro)}</p>{table}')
+        rail.append(("#fuel", "Fuel"))
+        sections.append(f'<h2 id="fuel">Fuel</h2><p class="muted">What a furnace burns from your pockets, and how many things each smelts.</p>{self.slot_fuels(P)}')
+        rail.append(("#charms", "Charms"))
+        sections.append(f'<h2 id="charms">Charms</h2><p class="muted">From {self.creation_link(P, "charms")}, at a charm table.</p>{self.slot_charms(P)}')
+        head = self.guide_head(P, "Field guide", "Recipes", f"Every recipe the base game's creations know, {self.slot_count(P, 'recipes')} of them, read from their code. Remix the Workbench and add a line, and it makes something new.")
+        body = f'<section class="band top"><div class="wrap">{head}</div></section><div class="page wrap">{self.site.rail(P, [("Recipes", rail)])}<div class="prose">{"".join(sections)}</div></div>'
+        self.site.write(P, "Recipes", "Every recipe in Potluck: workbench, anvil, furnace, cooking pot, kiln and trades.", body, "field-guide")
+
+    # ---------- every creation, with its code ----------
+    def creations_pages(self):
+        P = "field-guide/creations/index.html"
+        kinds = {"creature": "Creatures", "game": "Mini games", "mod": "Ways to play", "world": "Places to find"}
+        groups = {}
+        for c in self.cat["creations"]:
+            groups.setdefault(c["kind"], []).append(c)
+        out = []
+        for kind, label in kinds.items():
+            if kind not in groups:
+                continue
+            tiles = []
+            for c in sorted(groups[kind], key=lambda c: c["name"]):
+                cr = next((x for x in self.cat["creatures"] if x["creation"] == c["id"] and x.get("picture")), None)
+                pic = self.creature_pic(P, cr, 64) if cr else self._creation_icon(P, c)
+                lines = sum(f["lines"] for f in own_files(c) if f["name"].endswith(".luau"))
+                tiles.append(f'<a class="tile" href="{c["id"]}.html">{pic}<div><h3>{esc(c["name"])}</h3><p>{esc(first_sentence(c["about"]))} <span class="muted">{plural(lines, "line")} of Luau.</span></p></div></a>')
+            out.append(f'<h2>{label}</h2><div class="tiles">{"".join(tiles)}</div>')
+        head = self.guide_head(P, "Field guide", "Creations", f'The base game is {self.slot_count(P, "creations")} creations and {self.slot_count(P, "lines")} lines of Luau, the same as anyone could write. Every one is here whole. In the game, Look inside shows the same code, and Remix gives you your own copy.')
+        body = f'<section class="band"><div class="wrap">{head}{"".join(out)}</div></section>'
+        self.site.write(P, "Creations", "All of Potluck's base creations, with every line of their code.", body, "field-guide")
+        for c in self.cat["creations"]:
+            self.creation_page(c)
+
+    def _creation_icon(self, page, c):
+        for name in ([ICONS[c["id"]]] if c["id"] in ICONS else []) + [b["name"] for b in self.cat["blocks"] if b.get("made_by") == c["id"]] + [i["name"] for i in self.cat["items"] if i.get("made_by") == c["id"]]:
+            t = self.site.things.get(re.sub(r"[\s_-]+", "", name.lower()))
+            if t and t[2]:
+                return f'<img src="{self.site.rel(page, t[2])}" alt="" width="64" height="64" loading="lazy">'
+        return ""
+
+    def creation_page(self, c):
+        cid = c["id"]
+        P = f"field-guide/creations/{cid}.html"
+        folder = self.site.ROOT / "creations" / cid
+        crs = [x for x in self.cat["creatures"] if x["creation"] == cid]
+        pic = self.creature_pic(P, crs[0], 200) if crs and crs[0].get("picture") else self._creation_icon(P, c)
+        needs = ", ".join(f'<code>@potluck/{esc(k)}@{esc(v)}</code>' for k, v in sorted((c.get("needs") or {}).items()))
+        facts = [("By", esc(c["by"])), ("Kind", esc(c["kind"])), ("Version", str(c["version"])), ("Licence", esc(c["licence"]))]
+        if needs:
+            facts.append(("Needs", needs))
+        dl = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in facts)
+        parts = [f'<div class="creation-head">{pic}<div><p class="kicker"><a href="index.html">Creations</a></p><h1>{esc(c["name"])}</h1><p class="lead">{esc(c["about"])}</p><dl>{dl}</dl></div></div>']
+        if (self.site.out / "img" / "shots" / f"creature-{cid}-1600.jpg").exists():
+            parts.append(f'<figure class="creation-shot">{self.shot(P, f"creature-{cid}", f"{c['name']} in the game", "", "(max-width: 900px) 100vw, 760px")}<figcaption>In the game, on the Ultra lighting tier.</figcaption></figure>')
+        rail = []
+        # knobs
+        if c.get("knobs"):
+            rows = [[esc(k["label"]), f'<code>{esc(k["key"])}</code>', esc(json.dumps(k["value"]) if isinstance(k["value"], str) else number(k["value"])),
+                     (f'{number(k["min"])} to {number(k["max"])}' if not isinstance(k["value"], (str, bool)) and k.get("min") is not None and k.get("max") is not None and k["min"] != k["max"] else "")] for k in sorted(c["knobs"], key=lambda k: (k.get("order") or 99, k["key"]))]
+            parts.append('<h2 id="knobs">Knobs</h2><p>What Tweak can turn, with no code.</p>' + self.table(["Knob", "Key", "Starts at", "Goes"], rows))
+            rail.append(("#knobs", "Knobs"))
+        if c.get("actions"):
+            rows = [[esc(a.get("name", k)), esc(a.get("keys", "")), esc(a.get("pad", ""))] for k, a in c["actions"].items()]
+            parts.append('<h2 id="buttons">Buttons</h2><p>Players can move them in Settings, Creations\' buttons.</p>' + self.table(["Action", "Keys", "Pad"], rows))
+            rail.append(("#buttons", "Buttons"))
+        if crs:
+            tiles = "".join(f'<a class="tile" href="../creatures.html#{x["anchor"]}">{self.creature_pic(P, x, 64)}<div><h3>{esc(x["name"])}</h3><p>{plural(len(x["parts"]), "box", "boxes")}, speed {number(round(x["speed"], 2))}{", rideable" if x["rideable"] else ""}{", flies" if x["flies"] else ""}</p></div></a>' for x in crs)
+            parts.append(f'<h2 id="creatures">Creatures</h2><div class="tiles">{tiles}</div>')
+            rail.append(("#creatures", "Creatures"))
+        made_b = [b for b in self.cat["blocks"] if b.get("made_by") == cid and not b["name"].endswith((">1", ">2", ">3"))]
+        made_i = [i for i in self.cat["items"] if i.get("made_by") == cid]
+        if made_b or made_i:
+            things = " ".join(self.site.thing(P, x["name"]) for x in made_b + made_i)
+            parts.append(f'<h2 id="makes">Blocks and things it makes</h2><p class="strip-things">{things}</p>')
+            rail.append(("#makes", "What it makes"))
+        if c.get("sounds"):
+            parts.append(f'<h2 id="sounds">Sounds of its own</h2><p>{", ".join("<code>" + esc(s) + "</code>" for s in c["sounds"])}: made from numbers in its <code>potluck.toml</code>, like every sound in the game.</p>')
+            rail.append(("#sounds", "Sounds"))
+        # the files
+        files = []
+        for f in own_files(c):
+            name = f["name"]
+            path = folder / name
+            if not path.exists():
+                continue
+            fid = "file-" + slug(name)
+            rail.append((f"#{fid}", esc(name), "sub"))
+            if name.endswith(".bbmodel"):
+                try:
+                    model = json.loads(path.read_text())
+                    n = len(model.get("elements", []))
+                except ValueError:
+                    n = 0
+                files.append(f'<h3 id="{fid}">{esc(name)}</h3><p>A <a href="https://www.blockbench.net" rel="noopener">Blockbench</a> model, {plural(n, "cube")}, its picture inside it. <a href="{self.site.source}creations/{cid}/{esc(name)}" rel="noopener">The file on GitHub</a>.</p>')
+                continue
+            text = path.read_text(errors="replace")
+            lang = "toml" if name.endswith(".toml") else "luau" if name.endswith(".luau") else ""
+            files.append(f'<h3 id="{fid}">{esc(name)} <span class="muted">{plural(text.count(chr(10)) + 1, "line")}</span></h3>{self.numbered(text, lang)}')
+        if files:
+            parts.append(f'<h2 id="files">Its files</h2><p>Every file, as the game embeds it. In the game, Look inside shows the same, and Remix copies them into a folder of your own, with <a href="{self.site.rel(P, "make/api.html")}">AGENTS.md</a> and the API\'s types beside them. <a href="{self.site.source}creations/{cid}" rel="noopener">On GitHub</a>.</p><div class="files">{"".join(files)}</div>')
+            rail.insert(len(rail) - len(files), ("#files", "Its files"))
+        body = f'<div class="page wrap">{self.site.rail(P, [(c["name"], rail)])}<div class="prose">{"".join(parts)}</div></div>'
+        self.site.write(P, c["name"], first_sentence(c["about"]) + " A Potluck creation, with all its code.", body, "field-guide")
+
+    def numbered(self, text, lang):
+        """A file as code with its line numbers, which copying leaves out."""
+        block = markup.code_block(text.rstrip("\n"), lang)
+        head, body = block.split("<code>", 1)
+        body, tail = body.rsplit("</code>", 1)
+        lines = body.split("\n")
+        body = "\n".join(f'<span class="ln" aria-hidden="true">{i}</span>{line}' for i, line in enumerate(lines, 1))
+        return head.replace('<pre class="code"', '<pre class="code lines"', 1) + "<code>" + body + "</code>" + tail
+
+    # ---------- the creation API ----------
+    def api_pages(self):
+        root = self.site.ROOT
+        for src, page, title, desc, kicker in (
+            (root / "creations" / "AGENTS.md", "make/api.html", "The creation API", "Every module of Potluck's creation API, as the game copies it into every remix for you and your coding helper.", "AGENTS.md"),
+            (root / "docs" / "api.md", "make/promise.html", "The API's promise", "What stays working in Potluck's creation API as it grows, and the sandbox's limits.", "docs/api.md"),
+        ):
+            toc = []
+            text = src.read_text()
+            # the document's own title is the page's
+            text = re.sub(r"\A#\s+.*\n", "", text)
+            prose = markup.markdown(text, toc=toc)
+            rail = [(f"#{hid}", content, "" if level <= 2 else "sub") for level, hid, content in toc if level <= 3]
+            head = (f'<p class="kicker"><a href="index.html">Make</a></p><h1>{esc(title)}</h1>'
+                    f'<p class="lead">This page is <a href="{self.site.source}{src.relative_to(root).as_posix()}" rel="noopener">{kicker}</a> from the game, whole. '
+                    + ("Every remix gets a copy of it, and the dev bridge hands it to your coding helper, so you and Claude read the same thing." if page == "make/api.html" else "It changes with every module that does.")
+                    + "</p>")
+            body = f'<div class="page wrap">{self.site.rail(page, [(title, rail)])}<div class="prose">{head}{prose}</div></div>'
+            self.site.write(page, title, desc, body, "make")
+
+
+def build(site):
+    p = Pages(site)
+    p.hand_written()
+    p.field_guide()
+    p.api_pages()

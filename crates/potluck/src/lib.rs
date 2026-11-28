@@ -126,4 +126,6 @@ fn start(
 }
 
 #[cfg(test)]
+mod site;
+#[cfg(test)]
 mod tests;

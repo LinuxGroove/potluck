@@ -6,3 +6,4 @@
 .DS_Store
 # snaps built here, which tools/server-snap.sh would copy
 *.snap
+__pycache__/
