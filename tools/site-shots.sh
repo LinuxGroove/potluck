@@ -20,6 +20,8 @@ bin=${3:-target/release/potluck}
 only=${4:-}
 mkdir -p "$out"
 export POTLUCK_HOME="$out/home"
+# the player's name in the pictures, which the game takes from USER
+export USER=Robin
 lock=${POTLUCK_SHOT_LOCK:-/tmp/potluck-capture.lock}
 
 # name | lighting | the shot's own options (see `--shot` in src/main.rs:
