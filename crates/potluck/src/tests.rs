@@ -1687,8 +1687,9 @@ fn every_base_creation_runs_and_answers_players() {
     let kinds: std::collections::BTreeSet<String> = herd.bodies.values().map(|b| b.kind.clone()).collect();
     // everything but the wild creatures that only turn up near survival players (Gloomlings
     // at night, and the woods' and caves' ones), mods with no bodies, balloons (which only
-    // come from a basket put down) and the Old Greens (which only build)
-    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings"];
+    // come from a basket put down), the Old Greens, the Diggings and the Crystal Grottos
+    // (which only build) and Gloom Hollow (whose sleepers are only in hollows deep underground)
+    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs"];
     for c in base.iter().filter(|c| !only_near.contains(&c.id.as_str()) && c.manifest.kind != "mod") {
         assert!(herd.bodies.values().any(|b| b.creation == c.id), "{}'s creatures appear", c.manifest.name);
     }
@@ -7127,6 +7128,93 @@ fn dispensers_and_powered_rails_run_off_circuits() {
     }
 }
 
+/// A lost workshop's vault opens on Circuits' power, with both creations
+/// running: Circuits picks up the old wire the workshop laid (it never heard
+/// it put down), Ada mends its two breaks with the wire from the tinker's
+/// box and pulls the lever, and the vault door swings open for good.
+#[test]
+fn lost_workshops_open_with_circuits() {
+    use crate::blocks::{by_name, AIR, STONE};
+    home();
+    let mut lib = Library::load().list;
+    let circuits = lib.remove("circuits").expect("the base game has circuits");
+    let workshop = lib.remove("lost-workshop").expect("the base game has lost workshops");
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.start(&circuits, &mut herd).unwrap();
+    scripts.start(&workshop, &mut herd).unwrap();
+    let b = |n: &str| by_name(n).unwrap_or_else(|| panic!("a block called {n}"));
+    let (wire, live, lever) = (b("Copper wire"), b("Live wire"), b("Lever"));
+    // Ada in survival, in a little cave deep under the island, far from the Green
+    let (x, y, z) = (world::GREEN.x as i32 + 140, -20, world::GREEN.z as i32 - 40);
+    for dx in -2..=2 {
+        for dz in -2..=2 {
+            for dy in 0..3 {
+                voxels.set(IVec3::new(x + dx, y + dy, z + dz), AIR);
+            }
+            voxels.set(IVec3::new(x + dx, y - 1, z + dz), STONE);
+        }
+    }
+    let mut ada = PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5) };
+    scripts.players = vec![ada.clone()];
+    scripts.set_pockets(7, true, &[], 0);
+    let shop = |scripts: &Scripts| {
+        let sh = scripts.shared.lock().unwrap();
+        sh.store.get("lost-workshop", "workshops").and_then(|l| l.get("#1").cloned())
+    };
+    for _ in 0..40 {
+        if shop(&scripts).is_some_and(|w| w["built"] == serde_json::Value::Bool(true)) {
+            break;
+        }
+        run(&mut scripts, &mut voxels, &mut herd, 1.0);
+    }
+    let w = shop(&scripts).expect("a workshop opened near Ada");
+    assert_eq!(w["built"], serde_json::Value::Bool(true), "{w}");
+    let v = &w["at"]["__vector"];
+    let at = IVec3::new(v[0].as_f64().unwrap() as i32, v[1].as_f64().unwrap() as i32, v[2].as_f64().unwrap() as i32);
+    let s = w["side"].as_i64().unwrap() as i32;
+    let cell = |dx: i32, dy: i32, dz: i32| at + IVec3::new(dx, dy, dz);
+    // the old wire from the lever to the door, broken in two places
+    let mut line: Vec<IVec3> = (1..=3).rev().map(|dx| cell(dx * s, 0, 2)).collect();
+    line.extend((-4..=2).rev().map(|dz| cell(0, 0, dz)));
+    let breaks: Vec<IVec3> = line.iter().copied().filter(|c| voxels.at(*c) == AIR).collect();
+    assert_eq!(breaks.len(), 2, "two breaks in {:?}", line.iter().map(|c| crate::blocks::block(voxels.at(*c)).name).collect::<Vec<_>>());
+    assert!(line.iter().all(|c| [AIR, wire].contains(&voxels.at(*c))), "the rest is wire");
+    assert_eq!(voxels.at(cell(4 * s, 0, 2)), lever, "the lever");
+    let doors = [cell(0, 0, -5), cell(0, 1, -5)];
+    assert!(doors.iter().all(|d| voxels.at(*d) == b("Vault door")), "shut");
+    // pulling the lever with the wire broken does nothing to the vault
+    ada.pos = (cell(3 * s, 0, 3)).as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    scripts.players = vec![ada.clone()];
+    scripts.use_block(7, cell(4 * s, 0, 2), lever);
+    run(&mut scripts, &mut voxels, &mut herd, 1.0);
+    assert_eq!(voxels.at(line[0]), live, "the wire beside the lever is live");
+    assert!(doors.iter().all(|d| voxels.at(*d) == b("Vault door")), "still shut");
+    // the tinker's pot has wire to mend it
+    scripts.use_block(7, cell(-3 * s, 1, 3), b("Clay pot"));
+    run(&mut scripts, &mut voxels, &mut herd, 0.3);
+    assert_eq!(scripts.carried(7, wire), 3, "three pieces of wire");
+    assert_eq!(scripts.carried(7, crate::items::by_name("Tinker's goggles").unwrap()), 1, "and the goggles");
+    let note = scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned()).expect("a note in the pot");
+    assert!(note.text.contains("pull the lever"), "{}", note.text);
+    // Ada mends both breaks, and the lever's power reaches the door
+    for c in &breaks {
+        voxels.set(*c, wire);
+        scripts.player_block(7, *c, AIR, wire);
+        run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    }
+    run(&mut scripts, &mut voxels, &mut herd, 1.0);
+    assert!(line.iter().all(|c| voxels.at(*c) == live), "live right along");
+    assert!(doors.iter().all(|d| voxels.at(*d) == AIR), "the vault door swings open");
+    // and stays open when the power goes
+    scripts.use_block(7, cell(4 * s, 0, 2), b("Pulled lever"));
+    run(&mut scripts, &mut voxels, &mut herd, 1.0);
+    assert_eq!(voxels.at(line[0]), wire, "the lever's off");
+    assert!(doors.iter().all(|d| voxels.at(*d) == AIR), "open for good");
+    assert_eq!(shop(&scripts).unwrap()["open"], serde_json::Value::Bool(true), "and kept open");
+}
+
 const DISPENSERS: &str = r##"
 local test = require("@potluck/test@0.7")
 local world = require("@potluck/world@0.15")
@@ -7626,6 +7714,7 @@ picture = ["........", "..aaaa..", ".aaaaaa.", ".aaaaaa.", "aaaaaaaa", "aaaaaaaa
 [items.club]
 kind = "weapon"
 power = 7
+relic = "A club from the first days of the island."
 colors = { a = "#806040" }
 picture = ["......aa", ".....aaa", "....aaa.", "...aaa..", "..aaa...", ".aa.....", "aa......", "a......."]
 
@@ -7640,7 +7729,7 @@ picture = ["aaaaaa..", "......a.", "....b..a", "...b...a", "..b.....", ".b......
 
 /// world 0.25: creations make items of their own, which Hunger eats, Armor
 /// wears, the Workbench makes and tools dig with, and guests take as the
-/// host gave them.
+/// host gave them; 0.26 lets one be a relic.
 #[test]
 fn creations_make_items_of_their_own() {
     use crate::items::{self, FIRST_MADE_ITEM};
@@ -7663,6 +7752,8 @@ fn creations_make_items_of_their_own() {
         (format!("recipe = {{ Coal = 0.5 }}\n{pic}"), "recipe"),
         (format!("smell = \"sweet\"\n{pic}"), "there's no smell for an item"),
         ("colors = { a = \"#fff\" }".to_string(), "needs a picture"),
+        (format!("relic = 3\n{pic}"), "relic is its story"),
+        (format!("relic = \"{}\"\n{pic}", "old ".repeat(60)), "relic is its story"),
     ] {
         let e = made::read("thing", &spec(&bad)).err().unwrap_or_else(|| panic!("{bad} should be refused"));
         assert!(e.contains(says), "{bad}: {e}");
@@ -7694,6 +7785,7 @@ print(pick and pick.by, tostring(world.item("Stone") == nil), #world.items())"#;
     assert_eq!(kind, "armor");
     assert_eq!((info["slot"].as_str(), info["guard"].as_f64(), info["by"].as_str()), (Some("head"), Some(4.0), Some("test-pantry")));
     assert!(info.get("picture").is_none(), "its picture is the game's to draw");
+    assert_eq!(made::info(club).unwrap().0["relic"].as_str(), Some("A club from the first days of the island."), "a relic's story (world 0.26)");
 
     // its code reads them as soon as it starts, and its tools dig
     let mut voxels = world();

@@ -1,0 +1,182 @@
+name = "Lost Workshops"
+by = "Potluck"
+kind = "world"
+about = "Long ago tinkerers worked down in the rock, and some of their workshops are still there. Wander deep enough underground and you may find one: bookshelves, a workbench, a tinker's pot and a vault in riveted iron that no pickaxe can cut. The vault opens with power. The old wire to it is broken, so mend it and pull the lever. Inside are ingots, circuit parts, tools and now and then a clockwork bird for the Curator."
+main = "main.luau"
+version = 1
+licence = "CC-BY-4.0"
+
+[needs]
+world = "0.26"
+tweak = "0.1"
+store = "0.1"
+ui = "0.2"
+sound = "0.2"
+
+# iron plates riveted together: nothing a tinkerer feared could cut it
+[blocks.riveted_iron]
+name = "Riveted iron"
+kind = "hard"
+hardness = 20
+colors = { k = "#26282c", a = "#41454b", b = "#53585f", c = "#666c74", r = "#9aa0a8" }
+picture = """
+kkkkkkkkkkkkkkkk
+krcccccrkrcccccr
+kcbbbbbakcbbbbba
+kcbbbbbakcbbbbba
+kcbbbbbakcbbbbba
+kcbbbbbakcbbbbba
+kcbbbbbakcbbbbba
+kraaaaarkraaaaar
+kkkkkkkkkkkkkkkk
+kcccrkrcccccrkrc
+kbbbakcbbbbbakcb
+kbbbakcbbbbbakcb
+kbbbakcbbbbbakcb
+kbbbakcbbbbbakcb
+kbbbakcbbbbbakcb
+kaaarkraaaaarkra
+"""
+
+# the vault's door: dark iron with a brass wheel, shut fast
+[blocks.vault_door]
+name = "Vault door"
+kind = "hard"
+hardness = 20
+colors = { k = "#1c1e21", a = "#373b40", b = "#4a4f56", c = "#5d636a", w = "#c09640", d = "#7a5c20", r = "#9aa0a8" }
+picture = """
+kkkkkkkkkkkkkkkk
+kcccccccccccccak
+kcrbbbbbbbbbbrak
+kcbbbbbbbbbbbbak
+kcbbbbwwwwbbbbak
+kcbbbwbbbbwbbbak
+kcbbwbbddbbwbbak
+kcbbwbddddbwbbak
+kcbbwbddddbwbbak
+kcbbwbbddbbwbbak
+kcbbbwbbbbwbbbak
+kcbbbbwwwwbbbbak
+kcbbbbbbbbbbbbak
+kcrbbbbbbbbbbrak
+kcaaaaaaaaaaaaak
+kkkkkkkkkkkkkkkk
+"""
+
+# an iron-bound chest with a brass lock
+[blocks.vault_chest]
+name = "Vault chest"
+kind = "wood"
+hardness = 2.5
+colors = { k = "#1a140c", a = "#5a3a1e", b = "#7a5030", i = "#4a4f56", j = "#6a7078", g = "#c8a040" }
+picture = """
+kkkkkkkkkkkkkkkk
+kiiiiiiiiiiiiiik
+kibbbbbbbbbbbbik
+kibbbbbbbbbbbbik
+kiaaaaaaaaaaaaik
+kijjjjjggjjjjjik
+kibbbbbggbbbbbik
+kibbbbbkkbbbbbik
+kibbbbbbbbbbbbik
+kiaaaaaaaaaaaaik
+kibbbbbbbbbbbbik
+kibbbbbbbbbbbbik
+kiaaaaaaaaaaaaik
+kibbbbbbbbbbbbik
+kiiiiiiiiiiiiiik
+kkkkkkkkkkkkkkkk
+"""
+top = """
+kkkkkkkkkkkkkkkk
+kiiiiiiiiiiiiiik
+kibbbbbbbbbbbbik
+kiaaaaaaaaaaaaik
+kibbbbbbbbbbbbik
+kiiiiiiiiiiiiiik
+kibbbbbbbbbbbbik
+kiaaaaaaaaaaaaik
+kibbbbbbbbbbbbik
+kiaaaaaaaaaaaaik
+kiiiiiiiiiiiiiik
+kibbbbbbbbbbbbik
+kiaaaaaaaaaaaaik
+kibbbbbbbbbbbbik
+kiiiiiiiiiiiiiik
+kkkkkkkkkkkkkkkk
+"""
+
+[sounds.creak]
+caption = "The vault door swings open"
+wave = "noise"
+pitch = [260, 140]
+length = 1.4
+attack = 0.05
+decay = 0.6
+lowpass = 700
+
+[[sounds.creak.layers]]
+wave = "saw"
+pitch = [90, 70]
+length = 1.2
+gain = 0.25
+
+[sounds.tweet]
+caption = "The clockwork bird sings"
+wave = "sine"
+pitch = [1800, 2200]
+length = 0.22
+attack = 0.005
+decay = 0.12
+wobble = [12, 30]
+
+# A relic: wind it and it sings.
+[items.clockwork_bird]
+name = "Clockwork bird"
+stack = 1
+relic = "A tin bird with a key in its back. Wind it and it sings three notes, then stops, as if it's waiting for an answer."
+colors = { k = "#2a2c30", t = "#9aa2ac", l = "#c8d0d8", d = "#5c646e", g = "#c8a040", o = "#e08a30" }
+picture = """
+................
+................
+..........gg....
+.........g..g...
+..........gg....
+...........g....
+.....kkkk..g....
+....kllttk.g....
+...oklkttttk....
+....ktttttttk...
+.....kttdtdtk...
+......kttttk....
+.......kkkk.....
+........k.k.....
+.......kk.kk....
+................
+"""
+
+# brass goggles from the tinker's pot: they keep the sparks out
+[items.tinkers_goggles]
+name = "Tinker's goggles"
+kind = "armor"
+slot = "head"
+guard = 1
+colors = { k = "#1e1a16", b = "#5a3a1e", g = "#c8a040", l = "#7ad0e0", w = "#e8f8fc" }
+picture = """
+................
+................
+................
+................
+................
+................
+bb.kkkk..kkkk.bb
+bbkggggkkggggkbb
+.kgllwgkkgllwgk.
+.kgllllggllllgk.
+.kgllllkkllllgk.
+..kggggk..kggggk
+...kkkk....kkkk.
+................
+................
+................
+"""

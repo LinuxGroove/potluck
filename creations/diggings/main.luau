@@ -12,12 +12,14 @@
 -- own pick (an item of this creation's, world 0.25, that digs as a copper
 -- pickaxe and never wears out), a brass compass whose needle points to the
 -- nearest diggings, and torn maps. Use a torn map on nothing to see where
--- its cross is; walk there and a crate is buried under your feet.
+-- its cross is; walk there and a crate is buried under your feet. The
+-- compass, a gnome's teapot and a carved gnome are relics (world 0.26):
+-- the Curator on the Green collects them and tells their stories.
 --
 -- Only natural ground is dug: a hillside with anything built in it, or
 -- water, is left alone.
 
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.26")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
@@ -61,6 +63,7 @@ local PRIZES: { [string]: { Prize } } = {
 		{ thing = "Raw copper", chance = 0.5, least = 1, most = 4 },
 		{ thing = "Raw iron", chance = 0.35, least = 1, most = 3 },
 		{ thing = "Torn map", chance = 0.5, least = 1, most = 1 },
+		{ thing = "Gnome's teapot", chance = 0.25, least = 1, most = 1 },
 	},
 	-- the forge: metal and tools
 	forge = {
@@ -71,6 +74,7 @@ local PRIZES: { [string]: { Prize } } = {
 		{ thing = "Bucket", chance = 0.3, least = 1, most = 1 },
 		{ thing = "Iron pickaxe", chance = 0.12, least = 1, most = 1 },
 		{ thing = "Gnome's pick", chance = 0.2, least = 1, most = 1 },
+		{ thing = "Carved gnome", chance = 0.15, least = 1, most = 1 },
 	},
 	-- the end of the drift, deepest in: the best of it
 	deep = {
@@ -81,6 +85,7 @@ local PRIZES: { [string]: { Prize } } = {
 		{ thing = "Gnome's pick", chance = 0.3, least = 1, most = 1 },
 		{ thing = "Moonsilver ingot", chance = 0.12, least = 1, most = 1 },
 		{ thing = "Torn map", chance = 0.6, least = 1, most = 1 },
+		{ thing = "Carved gnome", chance = 0.35, least = 1, most = 1 },
 	},
 	-- buried where a torn map's cross is
 	buried = {

@@ -161,6 +161,8 @@ export type ItemInfo = {
 	warm: boolean?,
 	digs: { [string]: number }?,
 	power: number?,
+	-- 0.26: a relic's story
+	relic: string?,
 }
 
 -- world.shoot's options (0.19), and the shot a creature's hit hears

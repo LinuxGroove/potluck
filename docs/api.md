@@ -9,7 +9,7 @@ Every creature, block and mini game in Potluck is a creation: Luau code that ask
 A creation asks for a module by name, and can name the version it was made for:
 
 ```luau
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.26")
 local store = require("@potluck/store")      -- any version this game has
 ```
 
@@ -17,13 +17,13 @@ and lists what it needs in `potluck.toml`, which the market checks before sharin
 
 ```toml
 [needs]
-world = "0.25"
+world = "0.26"
 store = "0.1"
 ```
 
 | Module | Version | What |
 |---|---|---|
-| `@potluck/world` | 0.25 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbours) and lights, items of its own (food, tools, weapons, armor and materials, with recipes), creatures (walking or flying, changing kind, behaviours that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers and world events |
+| `@potluck/world` | 0.26 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbours) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, and relics with their stories), creatures (walking or flying, changing kind, behaviours that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers and world events |
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
 | `@potluck/game` | 0.1 | Boards of players' bests, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
@@ -108,6 +108,7 @@ What a creation can never do, at any version: read or write files, reach the net
 
 ### `@potluck/world`
 
+- **0.26**: an item a creation makes can be a relic: `relic` in its `[items.name]` is its story, which `world.item(name).relic` reads. The base game gains the Curator, Hazel on the Green, who collects relics, tells their stories and gives XP and a gift for the first of each; relics of her own (old coins dug from the earth and found in old chests), Mining's (fossil shells in deep stone) the Gnome Diggings' (the brass compass, a gnome's teapot and a carved gnome) Gloom Hollow's gloom pearl, from hollows deep in the rock where gloomlings sleep by day, the Crystal Grottos' singing crystal, from geodes beside caves and grottos far down, which also give glimmer seeds that grow into glowing flowers, and the Lost Workshops' clockwork bird, from vaults underground that open when a player mends their broken wire and pulls the lever (Circuits now picks up wire and parts other creations put down when a part beside them is put down or used), the Moonsilver Vaults' star chart, from sealed sanctums far down that a sentinel core opens (with the moonblade and the moon crown, the best weapon and helmet there are), and the Mole Runs' lost ring, from the hoards in dens under the meadows' molehills.
 - **0.25**: a creation makes items of its own in `potluck.toml` (`[items.name]`, with a kind, a picture and what that kind says: food fills, armor's slot, guard and warmth, a weapon's power, a tool's digging, and a recipe), and `world.item(name)` and `world.items()` read them. The base game's Hunger eats made food, Armor wears made armor, the wild creatures feel made weapons and the Workbench makes anything with a recipe. The Gnome Diggings (timbered tunnels in far hillsides with crates of prizes, torn maps to buried crates and a brass compass) is the first base creation to make items of its own.
 - **0.24**: `world.wear(player, slot, thing)` says what every game draws a player wearing on their head, body, legs and feet and on their arm (nil for nothing); the base game's Armor says what each player in survival has on.
 - **0.23**: `self:follow(points, speed?, more?)` sends a creature along a path of points with no gravity, gathering and losing speed gently and slowing by itself to stop at the end, and `self:following()` says how far it has left, how fast it's going and how many points are left; a kind's `steer = false` stops its rider steering it. `world.spawn` puts a creature where it says when that isn't in a solid block. A creation can make 32 blocks (16 before). The base game gains Rails and carts (rails that join round corners and up slopes by themselves, carts that roll along them, powered rails), pistons and note blocks in Circuits, and dispensers and chutes in Storage.
