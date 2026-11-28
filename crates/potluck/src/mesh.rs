@@ -1098,9 +1098,14 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             } else {
                                 def.faces[f.s]
                             };
+                            let glass_sides = (id == GLASS).then(|| glass_joins(w, [x, y, z], f));
+                            let name = if glass_sides.is_some_and(|j| j.contains(&true)) { "glass_plain" } else { name };
                             let tile = atlas.tile(name);
                             let layer = if plain != GLOW && atlas.glows(tile) { FAINT } else { plain };
-                            let rect = if id == GLASS { glass_rect(w, [x, y, z], f, BlockAtlas::uv(tile)) } else { BlockAtlas::uv(tile) };
+                            let rect = match glass_sides {
+                                Some(j) => glass_rect(j, BlockAtlas::uv(tile)),
+                                None => BlockAtlas::uv(tile),
+                            };
                             let mut light = [1.0; 4];
                             let mut occ = [0usize; 4];
                             let axes: Vec<usize> = (0..3).filter(|&i| f.n[i] == 0).collect();
@@ -1171,13 +1176,9 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     ChunkMesh { layers, varies, rock, lamps }
 }
 
-/// A glass face's picture, with the frame left off every side that joins
-/// more glass, so panes and walls show only their outer border and look
-/// clean and crisp through. The tile's frame is one texel of 32; a texel and
-/// a half is cut so filtering never brings it back.
-fn glass_rect(w: &Voxels, at: [i32; 3], f: &Face, rect: [f32; 4]) -> [f32; 4] {
-    let [mut u0, mut v0, mut u1, mut v1] = rect;
-    let cut = (u1 - u0) * 1.5 / 32.0;
+/// Which sides of a glass face join more glass, in the order [left, right,
+/// bottom, top] of its picture (u0, u1, v1, v0).
+fn glass_joins(w: &Voxels, at: [i32; 3], f: &Face) -> [bool; 4] {
     // along a face's picture: u runs from corner 0 to corner 1, v up from
     // corner 3 (v0) to corner 0 (v1)
     let axis = |a: [i32; 3], b: [i32; 3]| (0..3).find(|&i| a[i] != b[i]).unwrap_or(0);
@@ -1191,16 +1192,26 @@ fn glass_rect(w: &Voxels, at: [i32; 3], f: &Face, rect: [f32; 4]) -> [f32; 4] {
         w.get(q[0], q[1], q[2]) == GLASS && !blocks::is_opaque(w.get(p[0], p[1], p[2]))
     };
     let (lo_u, lo_v) = (if f.c[0][ua] == 1 { 1 } else { -1 }, if f.c[0][va] == 1 { 1 } else { -1 });
-    if joins(ua, lo_u) {
+    [joins(ua, lo_u), joins(ua, -lo_u), joins(va, lo_v), joins(va, -lo_v)]
+}
+
+/// A glass face's picture, with the frame left off every side that joins
+/// more glass, so panes and walls show only their outer border and look
+/// clean and crisp through. The tile's frame is one texel of 32; a texel and
+/// a half is cut so filtering never brings it back.
+fn glass_rect(joined: [bool; 4], rect: [f32; 4]) -> [f32; 4] {
+    let [mut u0, mut v0, mut u1, mut v1] = rect;
+    let cut = (u1 - u0) * 1.5 / 32.0;
+    if joined[0] {
         u0 += cut;
     }
-    if joins(ua, -lo_u) {
+    if joined[1] {
         u1 -= cut;
     }
-    if joins(va, lo_v) {
+    if joined[2] {
         v1 -= cut;
     }
-    if joins(va, -lo_v) {
+    if joined[3] {
         v0 += cut;
     }
     [u0, v0, u1, v1]
@@ -1573,7 +1584,7 @@ mod glass_tests {
         let tile = BlockAtlas::uv(1);
         let front = &FACES[4];
         assert_eq!(front.n[2], 1, "face 4 looks along +z");
-        let rect = |x: i32| glass_rect(&w, [x, y, z], front, tile);
+        let rect = |x: i32| glass_rect(glass_joins(&w, [x, y, z], front), tile);
         let (lone_w, lone_h) = size(rect(110), tile);
         assert_eq!((lone_w, lone_h), (1.0, 1.0), "a lone pane keeps its whole frame");
         let (end_w, _) = size(rect(100), tile);
