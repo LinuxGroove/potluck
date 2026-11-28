@@ -458,8 +458,8 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
         commands.spawn(air);
     }
     // for measuring what High costs: POTLUCK_HIGH_OFF=ssao,contact,haze,taa,shadowmap
-    let off = std::env::var("POTLUCK_HIGH_OFF").unwrap_or_default();
-    let on = |what: &str| !off.split(',').any(|o| o.trim() == what);
+    let high_off = std::env::var("POTLUCK_HIGH_OFF").unwrap_or_default();
+    let on = |what: &str| !high_off.split(',').any(|o| o.trim() == what);
     if high {
         // TAA in place of MSAA: SSAO and contact shadows need it, and it
         // smooths the shadow filter and the haze's ray marching too
@@ -522,6 +522,27 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
             bevy::solari::prelude::SolariLighting::default(),
             TemporalAntiAliasing::default(),
         ));
+        // rain and snow drawn after the main camera's TAA, over its depth: the
+        // tracer's noisy picture widens TAA's history clip so far that falling
+        // flakes left grainy trails down the ground behind them
+        let mut overlay = commands.spawn((
+            Camera3d { depth_load_op: bevy::camera::Camera3dDepthLoadOp::Load, ..default() },
+            Camera { order: 1, clear_color: ClearColorConfig::None, ..default() },
+            bevy::camera::Hdr,
+            Msaa::Off,
+            bevy::camera::CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING),
+            // the main camera has already tonemapped what's under it
+            Tonemapping::None,
+            Projection::Perspective(PerspectiveProjection { fov: settings.fov.clamp(70.0, 110.0).to_radians() * 0.75, near: 0.05, far: 900.0, ..default() }),
+            Transform::IDENTITY,
+            bevy::camera::visibility::RenderLayers::layer(fall::LAYER),
+            fall::Overlay,
+            ChildOf(cam),
+        ));
+        if let Some(off) = off {
+            overlay.insert((bevy::camera::RenderTarget::Image(off.image.clone().into()), IsDefaultUiCamera));
+            commands.entity(cam).remove::<IsDefaultUiCamera>();
+        }
     }
     let mut sun = commands.spawn((
         DirectionalLight { shadow_maps_enabled: !rt.0, contact_shadows_enabled: high && ultra && on("contact"), illuminance: lux::RAW_SUNLIGHT, ..default() },
