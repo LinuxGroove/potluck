@@ -200,6 +200,7 @@ fn main() {
         .insert_resource(waypoints::Waypoints::load())
         .init_resource::<waypoints::Travel>()
         .init_resource::<map::MapView>()
+        .init_resource::<map::ScreenSize>()
         .init_resource::<map::MapImage>()
         .add_systems(Startup, ((ui::fonts, setup, ui::spawn_hud, map::spawn_hud, map::spawn_map, chat::spawn_feed, waypoints::spawn_fade).chain(), render::motes::setup, render::fall::setup))
         .add_systems(PostStartup, map::palette)
@@ -210,6 +211,7 @@ fn main() {
                     input::read,
                     keyboard::input,
                     ui::menu_input,
+                    map::screen_size,
                     map::map_input,
                     ui::menu_owns,
                     map::map_acts,
@@ -258,7 +260,7 @@ fn main() {
     // unless --exact takes it as it is, for caves; --put=x,y,z,Block puts one down;
     // --at=creature looks a creature in the face, --at=creature:2 the third,
     // --at=creature:hens the hen least hidden, from whichever side is clearest;
-    // --person[=hue] stands a player in view)
+    // --person[=hue] stands a player in view; --clean hides the HUD and the hand)
     if let Some(path) = opt("shot") {
         let after: f32 = opt("after").and_then(|v| v.parse().ok()).unwrap_or(8.0);
         let at: Option<Vec<f32>> = opt("at").map(|v| v.split(',').filter_map(|n| n.parse().ok()).collect());
@@ -270,6 +272,10 @@ fn main() {
         // --lines puts a few lines of chat on the screen, as friends might say
         let lines = args.iter().any(|a| a == "--lines");
         let exact = args.iter().any(|a| a == "--exact");
+        // --clean leaves out the HUD, the map and what's in hand (a picture
+        // of the world alone); --hand keeps what's in hand, and its light
+        let clean = args.iter().any(|a| a == "--clean");
+        let hand = args.iter().any(|a| a == "--hand");
         // --hold=Torch puts a thing in hand (and the --person's)
         let hold = opt("hold").and_then(|n| items::by_name(&n));
         // --wear="Iron helmet,Iron coat,Iron leggings,Iron boots,Shield" dresses the --person
@@ -322,6 +328,16 @@ fn main() {
         }
         app.insert_resource(Shot { path, after, at, exact, tod, screen, creature, person, hold, wear, lines, view: None, stepped: false, done: false, frames: 0 });
         app.add_systems(Update, shot.after(Sim));
+        if clean {
+            app.add_systems(PostUpdate, (move |mut q: Query<(&mut Visibility, Has<held::InView>), Or<(With<ui::Hud>, With<map::Minimap>, With<held::InView>)>>| {
+                for (mut v, in_hand) in &mut q {
+                    if !(in_hand && hand) {
+                        v.set_if_neq(Visibility::Hidden);
+                    }
+                }
+            })
+            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
+        }
         // no outline round the block in the crosshair
         app.add_systems(Startup, |mut gizmos: ResMut<GizmoConfigStore>| gizmos.config_mut::<DefaultGizmoConfigGroup>().0.enabled = false);
     }
