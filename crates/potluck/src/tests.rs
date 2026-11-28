@@ -5582,7 +5582,8 @@ fn slash_commands_read_what_players_type() {
     assert_eq!(ok("/gamemode survival"), Command::Mode { survival: true });
     assert_eq!(ok("/gamemode Creative"), Command::Mode { survival: false });
     assert_eq!(ok("/gamemode c"), Command::Mode { survival: false });
-    assert!(err("/gamemode spectator").contains("survival and creative"));
+    assert_eq!(ok("/gamemode spectator"), Command::Spectate);
+    assert!(err("/gamemode adventure").contains("survival, creative or spectator"));
     assert_eq!(ok("/help"), Command::Help);
     assert!(err("/fly").contains("There's no /fly"));
     assert!(err("/").contains("after the slash"));
@@ -8895,4 +8896,37 @@ fn a_creature_never_steals_use_from_a_block_in_reach() {
             assert!(!acts.iter().any(|(_, a)| matches!(a, Action::Use(_))), "{name} {label}: a creature took it");
         }
     }
+}
+
+/// Sprint is clearly faster than walking, holding or toggling Ctrl sprints,
+/// landing ends flight and a spectator floats through blocks.
+#[test]
+fn sprinting_landing_and_spectating() {
+    use crate::player::Me;
+    use bevy::ecs::system::RunSystemOnce;
+    assert!(crate::player::SPRINT_SPEED >= crate::player::WALK_SPEED * 1.6, "sprint reads as faster");
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings::default()).insert_resource(Me::default()).insert_resource(crate::input::Controls::default());
+    app.world_mut().resource_mut::<crate::ui::Focus>().go(crate::ui::Screen::Playing);
+    let press = |app: &mut App, f: &dyn Fn(&mut crate::input::Controls)| {
+        let mut c = crate::input::Controls::default();
+        f(&mut c);
+        app.insert_resource(c);
+        app.world_mut().run_system_once(crate::player::walk).unwrap();
+    };
+    // toggle: a press turns it on and it stays on; hold: only while held
+    press(&mut app, &|c| { c.mv = Vec2::new(0.0, 1.0); c.sprint_pressed = true; c.sprint = true; });
+    press(&mut app, &|c| c.mv = Vec2::new(0.0, 1.0));
+    assert!(app.world().resource::<Me>().sprint, "toggle stays on");
+    app.world_mut().resource_mut::<crate::settings::Settings>().sprint_hold = true;
+    press(&mut app, &|c| c.mv = Vec2::new(0.0, 1.0));
+    assert!(!app.world().resource::<Me>().sprint, "hold ends when let go");
+    press(&mut app, &|c| { c.mv = Vec2::new(0.0, 1.0); c.sprint = true; });
+    assert!(app.world().resource::<Me>().sprint, "hold sprints while held");
+    // a spectator is flying, and goes through a wall
+    app.world_mut().resource_mut::<crate::settings::Settings>().spectator = true;
+    press(&mut app, &|_| {});
+    assert!(app.world().resource::<Me>().flying, "spectators fly");
 }

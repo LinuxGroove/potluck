@@ -95,6 +95,8 @@ pub struct Controls {
     pub jump_pressed: bool,
     pub crouch: bool,
     pub sprint_pressed: bool,
+    /// Sprint held down (for the hold-to-sprint setting).
+    pub sprint: bool,
     pub break_held: bool,
     pub break_pressed: bool,
     pub place_pressed: bool,
@@ -186,6 +188,7 @@ pub fn read(
     c.jump_pressed = kp(KeyCode::Space);
     c.crouch = k(KeyCode::ShiftLeft) || k(KeyCode::ShiftRight);
     c.sprint_pressed = kp(KeyCode::ControlLeft);
+    c.sprint = k(KeyCode::ControlLeft);
     c.break_held = mouse.pressed(MouseButton::Left);
     c.break_pressed = mouse.just_pressed(MouseButton::Left);
     c.place_pressed = mouse.just_pressed(MouseButton::Right);
@@ -265,6 +268,7 @@ pub fn read(
         c.jump_pressed |= jp(GamepadButton::South);
         c.crouch |= p(GamepadButton::East);
         c.sprint_pressed |= jp(GamepadButton::LeftThumb);
+        c.sprint |= p(GamepadButton::LeftThumb);
         c.break_held |= p(GamepadButton::RightTrigger2);
         c.break_pressed |= jp(GamepadButton::RightTrigger2);
         c.place_pressed |= jp(GamepadButton::LeftTrigger2);
