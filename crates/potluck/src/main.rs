@@ -174,6 +174,7 @@ fn main() {
     render::add_menu_blur(&mut app);
     render::murk::add(&mut app);
     render::fall::add(&mut app);
+    render::add_rim(&mut app);
     if offscreen {
         app.insert_resource(OffscreenSize(size));
     }

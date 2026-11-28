@@ -221,6 +221,28 @@ impl bevy::pbr::MaterialExtension for OwnNormals {
     }
 }
 
+/// People's parts: the standard material with a soft rim of light round
+/// their edges (`rim.wesl`), so a body stands off the world behind it. Ray
+/// traced, they keep the plain material, which the tracer reads.
+pub type RimMaterial = bevy::pbr::ExtendedMaterial<StandardMaterial, Rim>;
+
+const RIM: Handle<Shader> = bevy::asset::uuid_handle!("3b7e9a14-c2d5-4f86-9a31-5d0e8c7f2b49");
+
+#[derive(Asset, bevy::render::render_resource::AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct Rim {}
+
+impl bevy::pbr::MaterialExtension for Rim {
+    fn fragment_shader() -> bevy::shader::ShaderRef {
+        RIM.into()
+    }
+}
+
+/// The rim's shader and material, for the game (not the server).
+pub fn add_rim(app: &mut App) {
+    bevy::asset::load_internal_asset!(app, RIM, "render/rim.wesl", Shader::from_wesl);
+    app.add_plugins(MaterialPlugin::<RimMaterial>::default());
+}
+
 pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut Assets<StandardMaterial>, waters: &mut Assets<WaterMaterial>, rt: Raytraced, tier: Tier) -> BlockMaterials {
     let solid = StandardMaterial {
         base_color_texture: Some(atlas.color.clone()),
