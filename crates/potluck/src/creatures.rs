@@ -557,7 +557,11 @@ pub fn part_mesh(size: Vec3, skin: Skin, colours: bool) -> Mesh {
         for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             let p = n * hn + r * hr * a + up * hu * b;
             pos.push(p.to_array());
-            norm.push(n.to_array());
+            // normals lean out toward the corners, so the light rolls round
+            // a box's edges as if they were rounded (not on thin pieces
+            // like eyes, which would shade unevenly)
+            let soft = if size.min_element() > 0.06 { 0.3 } else { 0.0 };
+            norm.push((n + (r * a + up * b) * soft).normalize().to_array());
             uv.push([(a + 1.0) * hr / tile, (1.0 - b) * hu / tile]);
             // lighter on top, darker underneath, and the sides a little
             // darker than the top, so a body keeps its shape in the shade
@@ -1013,12 +1017,26 @@ pub fn people(
         let want = (moved / dt / 4.0).min(1.0);
         p.stride += (want - p.stride) * (dt * 8.0).min(1.0);
         let Some(children) = children else { continue };
+        // everything over the hips bobs a little with each step and
+        // breathes when standing (the body only: no camera follows it)
+        let still = 1.0 - p.stride;
+        let breath = (time.elapsed_secs() * 2.1 + e.index().index() as f32 * 1.7).sin();
+        let lift = (p.phase * 2.0).sin().abs() * 0.035 * p.stride + breath * 0.008 * still;
         for c in children.iter() {
             let Ok((v, mut lt)) = limbs.get_mut(c) else { continue };
-            let (Some(q), Some(Some((pivot, start)))) = (p.parts.get(v.index), p.limbs.get(v.index)) else { continue };
-            let rot = Quat::from_rotation_x((p.phase + start).sin() * 0.6 * p.stride);
-            lt.translation = *pivot + rot * (q.at - *pivot);
-            lt.rotation = rot;
+            let Some(q) = p.parts.get(v.index) else { continue };
+            match p.limbs.get(v.index) {
+                Some(Some((pivot, start))) => {
+                    let arm = pivot.y == SHOULDER;
+                    // arms hang a touch out and sway with the breath
+                    let sway = if arm { breath * 0.025 * still } else { 0.0 };
+                    let rot = Quat::from_rotation_x((p.phase + start).sin() * 0.6 * p.stride + sway);
+                    lt.translation = *pivot + rot * (q.at - *pivot) + if arm { Vec3::Y * lift } else { Vec3::ZERO };
+                    lt.rotation = rot;
+                }
+                _ if q.at.y > HIP => lt.translation = q.at + Vec3::Y * lift,
+                _ => {}
+            }
         }
     }
 }
