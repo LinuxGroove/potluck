@@ -799,10 +799,13 @@ pub fn sky(
         // cool and quieter at night, plain at noon
         let golden = low * day;
         let night = 1.0 - day;
-        grade.global.temperature = 0.035 * golden - 0.03 * night;
+        // by day a touch warm and bright, with the shadows opened a little
+        // a little, so the world reads cheerful and painted, not murky
+        grade.global.temperature = 0.02 * day + 0.035 * golden - 0.03 * night;
         grade.global.tint = 0.015 * golden;
-        grade.global.post_saturation = 1.0 + 0.12 * golden - 0.18 * night;
-        grade.shadows.lift = -0.008 * golden;
+        grade.global.post_saturation = 1.0 + 0.08 * day + 0.12 * golden - 0.18 * night;
+        grade.shadows.lift = 0.005 * (day - golden) - 0.008 * golden;
+        grade.shadows.saturation = 1.0 + 0.1 * day;
         grade.highlights.gain = 1.0 + 0.04 * golden;
         // an overcast day is a little greyer and cooler
         grade.global.post_saturation *= 1.0 - 0.22 * gloom.cover;
