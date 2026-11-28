@@ -280,9 +280,9 @@ pub struct Chat {
     /// Who last sent each player a private line (the host's), for `/r`.
     pub replies: HashMap<u32, u32>,
     /// This player asked the host where someone is (`/tp NAME`), and the
-    /// answers: (their name, where they are).
+    /// answers, with where ops sent this player.
     pub asked: bool,
-    pub found: Vec<(String, Vec3)>,
+    pub found: Vec<crate::commands::Going>,
     /// The next number for a line only this game shows (`note`).
     local: u64,
 }
@@ -496,9 +496,9 @@ pub fn run(
             let owner = me.as_ref().map(|_| net.my_id);
             // everyone here, for commands that name someone
             let here: Vec<crate::commands::Player> = if says.iter().any(|(_, s)| s.text.trim_start().starts_with('/')) {
-                let mut all: Vec<_> = net.remote_players().iter().map(|p| crate::commands::Player { id: p.id, name: p.name.clone(), young: p.young, pos: p.pos }).collect();
+                let mut all: Vec<_> = net.remote_players().iter().map(|p| crate::commands::Player { id: p.id, name: p.name.clone(), young: p.young, pos: p.pos, op: net.op_of(p.id) }).collect();
                 if let Some(me) = &me {
-                    all.push(crate::commands::Player { id: net.my_id, name: name.chars().take(20).collect(), young, pos: me.pos });
+                    all.push(crate::commands::Player { id: net.my_id, name: name.chars().take(20).collect(), young, pos: me.pos, op: true });
                 }
                 all
             } else {
@@ -506,17 +506,14 @@ pub fn run(
             };
             let mut lines = vec![];
             let mut private = vec![];
+            let mut answers = vec![];
             for (pid, say) in says {
                 let own = owner == Some(pid);
                 let (who, is_young) = if own { (name.clone(), young) } else { (net.name_of(pid).unwrap_or_default(), net.young_of(pid)) };
                 let who = Speaker { id: pid, name: &who, young: is_young };
                 let said = if say.text.trim_start().starts_with('/') {
-                    use crate::commands::Answer;
-                    crate::commands::host(&mut chat, who, &say.text, &here, owner, allowed, now).map(|answer| match answer {
-                        Answer::Private(line) => private.push(line),
-                        Answer::Found { name, at } if own => chat.found.push((name, at)),
-                        Answer::Found { name, at } => net.send_to(pid, crate::net::Msg::Found { name, at: at.to_array() }),
-                    })
+                    let kept = |id: u32| net.kept_of(id);
+                    crate::commands::host(&mut chat, who, &say.text, &here, owner, &kept, allowed, now).map(|a| answers.extend(a))
                 } else {
                     chat.hear(who, say, allowed, now).map(|line| lines.push(line))
                 };
@@ -525,6 +522,19 @@ pub fn run(
                     Err(why) if why.is_empty() => {}
                     Err(why) if own => toasts.push(why),
                     Err(why) => net.tell(pid, &why),
+                }
+            }
+            for answer in answers {
+                use crate::commands::Answer;
+                match answer {
+                    Answer::Private(line) => private.push(line),
+                    Answer::Go { who, going } if owner == Some(who) => chat.found.push(going),
+                    Answer::Go { who, going } => net.send_to(who, crate::net::Msg::Found { name: going.name, at: going.at.to_array(), by: going.by }),
+                    // the host's own player is always an op, and never kept
+                    Answer::Powers { who, .. } if owner == Some(who) => {}
+                    Answer::Powers { who, op, kept } => net.set_powers(who, op, kept),
+                    Answer::Tell { who, text } if owner == Some(who) => toasts.push(text),
+                    Answer::Tell { who, text } => net.tell(who, &text),
                 }
             }
             // a private line goes to the one it's for and back to who sent it;
@@ -747,6 +757,21 @@ pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> 
     v
 }
 
+/// Keeps this player in the mode the world keeps them in, and gives them
+/// their own back when it stops (leaving, say). Settings' Survival switch
+/// flips back too, with a word on why.
+pub fn keep_mode(kept: Option<bool>, settings: &mut Settings, toasts: &mut crate::ui::Toasts) {
+    match kept {
+        Some(survival) if settings.survival != survival => {
+            settings.own_survival.get_or_insert(settings.survival);
+            settings.survival = survival;
+            toasts.push(crate::commands::kept_line(survival));
+        }
+        None if settings.own_survival.is_some() => settings.survival = settings.own_survival.take().unwrap_or(settings.survival),
+        _ => {}
+    }
+}
+
 /// What chat's buttons do: saying something (or a command), and sharing
 /// where you are; and going to whoever the host found for `/tp NAME`.
 #[allow(clippy::too_many_arguments)]
@@ -763,9 +788,13 @@ pub fn acts(
     mut toasts: ResMut<crate::ui::Toasts>,
 ) {
     use crate::ui::Act;
-    let teleport = net.teleport_allowed();
+    let kept = net.kept();
+    if kept.map_or(settings.own_survival.is_some(), |s| s != settings.survival) {
+        keep_mode(kept, &mut settings, &mut toasts);
+    }
+    let trips = net.trip_rules(settings.survival);
     if !chat.found.is_empty() {
-        crate::commands::found(&mut chat, &settings, &me, &mut travel, teleport, &mut toasts);
+        crate::commands::found(&mut chat, trips, &me, &mut travel, &mut toasts);
     }
     let mut rest = vec![];
     for act in std::mem::take(&mut acts.0) {
@@ -776,7 +805,9 @@ pub fn acts(
                 focus.fields.remove("say");
                 focus.go(Screen::Playing);
                 if let Some(cmd) = crate::commands::parse(&text) {
-                    let here = crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &me, travel: &mut travel, toasts: &mut toasts, teleport, now: time.elapsed_secs_f64() };
+                    // alone, there's nobody to be an op among
+                    let op = net.op() && !matches!(net.role, crate::net::Role::Solo);
+                    let here = crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &me, travel: &mut travel, toasts: &mut toasts, trips, op, kept: net.kept(), now: time.elapsed_secs_f64() };
                     crate::commands::local(cmd, &text, here);
                 } else if !text.is_empty() {
                     chat.out.push(Say { text, place: None });

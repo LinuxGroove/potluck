@@ -24,6 +24,11 @@ pub struct Settings {
     pub device: String,
     /// Survive (health, breaking takes time, blocks run out) or Build.
     pub survival: bool,
+    /// The player's own choice of `survival`, while the world they're in
+    /// keeps them in another mode (a server's `mode`, or an op's
+    /// `/gamemode`): what's saved, and what they go back to on leaving.
+    #[serde(skip)]
+    pub own_survival: Option<bool>,
     /// The player was asked their age, the first time they went online.
     pub age_asked: bool,
     /// Under 13: sharing by code only, with friends; only all-ages servers
@@ -96,6 +101,7 @@ impl Default for Settings {
             market: crate::share::DEFAULT_MARKET.into(),
             device: String::new(),
             survival: false,
+            own_survival: None,
             age_asked: false,
             young: false,
             sharing: true,
@@ -188,9 +194,17 @@ impl Settings {
         !self.parent_pin.is_empty() && self.pin_hash(pin) == self.parent_pin
     }
 
+    /// What's saved: the player's own mode, not one the world keeps them in.
+    pub fn as_saved(&self) -> std::borrow::Cow<'_, Settings> {
+        match self.own_survival {
+            Some(survival) => std::borrow::Cow::Owned(Settings { survival, ..self.clone() }),
+            None => std::borrow::Cow::Borrowed(self),
+        }
+    }
+
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
-        if let Ok(t) = toml::to_string_pretty(self) {
+        if let Ok(t) = toml::to_string_pretty(&self.as_saved()) {
             let _ = std::fs::write(Self::path(), t);
         }
     }

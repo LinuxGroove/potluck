@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 35;
+pub const PROTOCOL: u32 = 36;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -179,8 +179,18 @@ pub enum Msg {
     Say(crate::chat::Say),
     /// Lines of chat, as the host keeps them (from the host).
     Chat(Vec<crate::chat::Line>),
-    /// Where the player you asked for is (`/tp NAME`), to go there.
-    Found { name: String, at: [f32; 3] },
+    /// Where the player you asked for is (`/tp NAME`), to go there; or
+    /// where an op sends you (`by`, `/tp NAME OTHER`), to go at once.
+    Found {
+        name: String,
+        at: [f32; 3],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
+    /// What you may do here: whether you're an op, and the mode the world
+    /// keeps you in (Some(true) survival), if it does. Sent when either
+    /// changes, and after the welcome if you're an op or kept.
+    Powers { op: bool, kept: Option<bool> },
 }
 
 pub enum Event {
@@ -245,6 +255,10 @@ pub struct Remote {
     pub young: bool,
     /// Came peer to peer: their key, and whether through the relay now.
     pub link: Option<Link>,
+    /// An op here (the host's): on the server's list, or made one by an op.
+    pub op: bool,
+    /// The mode the world keeps them in (Some(true) survival), if it does.
+    pub kept: Option<bool>,
     out: Option<Sender<Vec<u8>>>,
     welcomed: bool,
     /// What this player has been told, so only changes go out.
@@ -272,7 +286,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, young: false, link: None, out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, young: false, link: None, op: false, kept: None, out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -322,8 +336,12 @@ pub struct ClientNet {
     chat: bool,
     /// Lines of chat from the host, for chat to take.
     lines: Vec<crate::chat::Line>,
-    /// Players the host found for `/tp NAME`, for chat to take.
-    found: Vec<(String, Vec3)>,
+    /// Players the host found for `/tp NAME`, and where ops sent this
+    /// player, for chat to take.
+    found: Vec<crate::commands::Going>,
+    /// What the host said this player may do (`Msg::Powers`).
+    op: bool,
+    kept: Option<bool>,
     /// What to call the world in messages: its address, or its name when it
     /// was shared from home.
     shown: String,
@@ -398,6 +416,8 @@ impl ClientNet {
             chat: true,
             lines: vec![],
             found: vec![],
+            op: false,
+            kept: None,
             shown: shown.to_string(),
             link: None,
             p2p: false,
@@ -812,6 +832,8 @@ pub fn host_net(
                             continue;
                         }
                     };
+                    p.op = rules.is_op(handle.as_deref());
+                    p.kept = rules.mode.kept();
                     p.name = shown;
                     p.handle = handle;
                     p.young = young;
@@ -847,6 +869,10 @@ pub fn host_net(
                     }
                     // and the weather
                     let _ = out.send(frame_msg(&Msg::Sky(scripts.sky())));
+                    // and what they may do here, when it's more than most
+                    if p.op || p.kept.is_some() {
+                        let _ = out.send(frame_msg(&Msg::Powers { op: p.op, kept: p.kept }));
+                    }
                     p.welcomed = true;
                     h.welcomed.push(id);
                     h.sent.0 += sent;
@@ -1115,8 +1141,9 @@ impl Net {
         }
     }
 
-    /// Players the host found for `/tp NAME` since last asked (a guest).
-    pub fn take_found(&mut self) -> Vec<(String, Vec3)> {
+    /// Players the host found for `/tp NAME`, and where ops sent this
+    /// player, since last asked (a guest).
+    pub fn take_found(&mut self) -> Vec<crate::commands::Going> {
         match &mut self.role {
             Role::Client(c) => std::mem::take(&mut c.found),
             _ => vec![],
@@ -1205,6 +1232,67 @@ impl Net {
             Role::Solo => true,
             Role::Host(h) => h.rules.chat,
             Role::Client(c) => c.chat,
+        }
+    }
+
+    /// Whether this game's player is an op: always alone or hosting (it's
+    /// their world), and on a guest when the host says so.
+    pub fn op(&self) -> bool {
+        match &self.role {
+            Role::Client(c) => c.op,
+            _ => true,
+        }
+    }
+
+    /// The mode the world keeps this game's player in (Some(true)
+    /// survival), if it does. Never the host's own player: it's their world.
+    pub fn kept(&self) -> Option<bool> {
+        match &self.role {
+            Role::Client(c) => c.kept,
+            _ => None,
+        }
+    }
+
+    /// What a trip goes by for this game's player: (survival, whether the
+    /// world lets them go). Ops go anywhere at once, even where the world
+    /// keeps them in survival or turned teleporting off; survival they
+    /// chose themselves still counts, as it does for everyone.
+    pub fn trip_rules(&self, survival: bool) -> (bool, bool) {
+        if self.op() {
+            (survival && self.kept().is_none(), true)
+        } else {
+            (survival, self.teleport_allowed())
+        }
+    }
+
+    /// Whether a player here is an op (the host): the host's own player
+    /// always is.
+    pub fn op_of(&self, pid: u32) -> bool {
+        match &self.role {
+            Role::Host(h) => pid == self.my_id || h.players.get(&pid).is_some_and(|p| p.op),
+            Role::Solo => pid == self.my_id,
+            Role::Client(_) => false,
+        }
+    }
+
+    /// The mode the world keeps a player here in, if it does (the host).
+    pub fn kept_of(&self, pid: u32) -> Option<bool> {
+        match &self.role {
+            Role::Host(h) => h.players.get(&pid).and_then(|p| p.kept),
+            _ => None,
+        }
+    }
+
+    /// Makes a player here an op, or not, and keeps them in a mode (the
+    /// host), telling their game.
+    pub fn set_powers(&mut self, pid: u32, op: bool, kept: Option<bool>) {
+        if let Role::Host(h) = &mut self.role {
+            if let Some(p) = h.players.get_mut(&pid).filter(|p| p.welcomed) {
+                (p.op, p.kept) = (op, kept);
+                if let Some(o) = &p.out {
+                    let _ = o.send(frame_msg(&Msg::Powers { op, kept }));
+                }
+            }
         }
     }
 
@@ -1494,10 +1582,18 @@ pub fn client_net(
                         }
                     }
                 }
-                Msg::Found { name, at } => {
+                Msg::Found { name, at, by } => {
                     if let Role::Client(c) = &mut net.role {
                         c.found.truncate(4);
-                        c.found.push((name, Vec3::from_array(at)));
+                        c.found.push(crate::commands::Going { name, at: Vec3::from_array(at), by });
+                    }
+                }
+                Msg::Powers { op, kept } => {
+                    if let Role::Client(c) = &mut net.role {
+                        if op != c.op {
+                            toasts.push(if op { "You're an op here: /help lists what ops can do." } else { "You're not an op here any more." });
+                        }
+                        (c.op, c.kept) = (op, kept);
                     }
                 }
                 Msg::Go { address, note } => {

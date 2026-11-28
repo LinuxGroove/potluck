@@ -1401,9 +1401,10 @@ pub fn map_acts(
     mut toasts: ResMut<Toasts>,
 ) {
     let mut rest = vec![];
-    let world_allows = net.teleport_allowed();
+    // ops go anywhere (`Net::trip_rules`), as their /tp does
+    let (survival, world_allows) = net.trip_rules(settings.survival);
     for act in std::mem::take(&mut acts.0) {
-        let mut go = |to: Vec3, exact: bool, name: &str, goal: Goal, focus: &mut Focus, me: &Me, travel: &mut Travel| match waypoints::may_go(&goal, settings.survival, world_allows, me.riding.is_some(), travel.rest) {
+        let mut go = |to: Vec3, exact: bool, name: &str, goal: Goal, focus: &mut Focus, me: &Me, travel: &mut Travel| match waypoints::may_go(&goal, survival, world_allows, me.riding.is_some(), travel.rest) {
             Ok(wait) => {
                 travel.start(me, to, exact, name, wait);
                 focus.go(Screen::Playing);
@@ -1574,8 +1575,7 @@ pub fn fill(
     if !on_map(&focus.screen) {
         return;
     }
-    let survival = settings.survival;
-    let allowed = net.teleport_allowed();
+    let (survival, allowed) = net.trip_rules(settings.survival);
     let can_say = net.chat_allowed() && settings.chat;
     let far = |at: Vec3| distance(Vec2::new(at.x - me.pos.x, at.z - me.pos.z).length());
     let mut v = vec![];
