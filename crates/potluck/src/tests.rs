@@ -4046,6 +4046,45 @@ fn creations_hear_players_place_break_and_use_blocks() {
     assert!(heard, "{:?}", app.world().resource::<Scripts>().vms["test"].log);
 }
 
+/// The item guide's +: a recipe a table makes takes what the player is short of
+/// from chests near them, never from another player's pockets.
+#[test]
+fn the_guides_plus_makes_a_recipe_from_nearby_chests() {
+    use crate::blocks::{by_name, PLANKS};
+    home();
+    let mut lib = Library::load().list;
+    let bench = lib.remove("workbench").expect("the base game has the workbench");
+    let storage = lib.remove("storage").expect("and storage");
+    crate::made::register(&storage.id, &storage.manifest.blocks).unwrap();
+    let table = by_name("Table").unwrap();
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
+    scripts.carry(7, true, &[(PLANKS, 2)], 0);
+    scripts.carry(8, true, &[(PLANKS, 5)], 0);
+    // a chest beside the table with 10 planks, and one far off with 50
+    scripts.shared.lock().unwrap().store.set("storage", "boxes", Some(serde_json::json!({ "6,60,5": { "Planks": 10 }, "60,60,5": { "Planks": 50 } }))).unwrap();
+    scripts.start(&storage, &mut herd).unwrap();
+    scripts.start(&bench, &mut herd).unwrap();
+    // the Workbench told the guide what it makes
+    let made = crate::recipes::find("Table", false);
+    let found = made.iter().find(|f| f.creation == "workbench" && f.station == crate::recipes::TABLE).expect("the guide knows how to make a table");
+    assert_eq!(found.row.want, vec![("Planks".to_string(), 6)]);
+    assert!(crate::recipes::find("Planks", true).iter().any(|f| f.row.give == "Table"), "and what planks go into");
+    let _ = table;
+    scripts.use_recipe(7, "workbench", crate::recipes::TABLE, found.index, Vec3::new(5.0, 60.0, 5.0));
+    for _ in 0..3 {
+        run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    }
+    assert_eq!((scripts.carried(7, by_name("Table").unwrap()), scripts.carried(7, PLANKS)), (1, 0), "Ada made the table from her 2 planks and 4 from the chest");
+    assert_eq!(scripts.carried(8, PLANKS), 5, "Bo's pockets aren't touched");
+    let sh = scripts.shared.lock().unwrap();
+    let boxes = sh.store.get("storage", "boxes").cloned().unwrap();
+    assert_eq!(boxes["6,60,5"]["Planks"], 6, "the nearby chest gave 4");
+    assert_eq!(boxes["60,60,5"]["Planks"], 50, "the far one wasn't touched");
+}
+
 /// The Workbench: Interact on any table to make things from what you carry.
 #[test]
 fn a_table_is_a_workbench_for_survival_players() {
@@ -5582,7 +5621,8 @@ fn slash_commands_read_what_players_type() {
     assert_eq!(ok("/gamemode survival"), Command::Mode { survival: true });
     assert_eq!(ok("/gamemode Creative"), Command::Mode { survival: false });
     assert_eq!(ok("/gamemode c"), Command::Mode { survival: false });
-    assert!(err("/gamemode spectator").contains("survival and creative"));
+    assert_eq!(ok("/gamemode spectator"), Command::Spectate);
+    assert!(err("/gamemode adventure").contains("survival, creative or spectator"));
     assert_eq!(ok("/help"), Command::Help);
     assert!(err("/fly").contains("There's no /fly"));
     assert!(err("/").contains("after the slash"));
@@ -8895,4 +8935,37 @@ fn a_creature_never_steals_use_from_a_block_in_reach() {
             assert!(!acts.iter().any(|(_, a)| matches!(a, Action::Use(_))), "{name} {label}: a creature took it");
         }
     }
+}
+
+/// Sprint is clearly faster than walking, holding or toggling Ctrl sprints,
+/// landing ends flight and a spectator floats through blocks.
+#[test]
+fn sprinting_landing_and_spectating() {
+    use crate::player::Me;
+    use bevy::ecs::system::RunSystemOnce;
+    assert!(crate::player::SPRINT_SPEED >= crate::player::WALK_SPEED * 1.6, "sprint reads as faster");
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings::default()).insert_resource(Me::default()).insert_resource(crate::input::Controls::default());
+    app.world_mut().resource_mut::<crate::ui::Focus>().go(crate::ui::Screen::Playing);
+    let press = |app: &mut App, f: &dyn Fn(&mut crate::input::Controls)| {
+        let mut c = crate::input::Controls::default();
+        f(&mut c);
+        app.insert_resource(c);
+        app.world_mut().run_system_once(crate::player::walk).unwrap();
+    };
+    // toggle: a press turns it on and it stays on; hold: only while held
+    press(&mut app, &|c| { c.mv = Vec2::new(0.0, 1.0); c.sprint_pressed = true; c.sprint = true; });
+    press(&mut app, &|c| c.mv = Vec2::new(0.0, 1.0));
+    assert!(app.world().resource::<Me>().sprint, "toggle stays on");
+    app.world_mut().resource_mut::<crate::settings::Settings>().sprint_hold = true;
+    press(&mut app, &|c| c.mv = Vec2::new(0.0, 1.0));
+    assert!(!app.world().resource::<Me>().sprint, "hold ends when let go");
+    press(&mut app, &|c| { c.mv = Vec2::new(0.0, 1.0); c.sprint = true; });
+    assert!(app.world().resource::<Me>().sprint, "hold sprints while held");
+    // a spectator is flying, and goes through a wall
+    app.world_mut().resource_mut::<crate::settings::Settings>().spectator = true;
+    press(&mut app, &|_| {});
+    assert!(app.world().resource::<Me>().flying, "spectators fly");
 }

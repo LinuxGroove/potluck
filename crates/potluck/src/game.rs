@@ -50,6 +50,27 @@ pub enum Action {
     /// Make things by hand, from the backpack: creations hear `block_used`
     /// on a table at the player's feet, where there's no block at all.
     HandCraft,
+    /// Make a recipe from the item guide at a table: the creation and
+    /// station that keep it, and its place there.
+    UseRecipe { creation: String, station: String, index: u16 },
+}
+
+/// How far from a player a table counts as theirs to craft at.
+pub const TABLE_REACH: i32 = 5;
+
+/// Whether a table stands within reach of someone at `pos`.
+pub fn table_near(voxels: &Voxels, pos: Vec3) -> bool {
+    let c = pos.floor().as_ivec3();
+    for x in -TABLE_REACH..=TABLE_REACH {
+        for y in -2..=3 {
+            for z in -TABLE_REACH..=TABLE_REACH {
+                if voxels.at(c + IVec3::new(x, y, z)) == crate::blocks::TABLE {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// How far from a player another they hit can be: arm's reach, and a
@@ -179,6 +200,10 @@ pub fn interact(
             me.aim_arch = Some((i, text));
         }
     }
+    // a spectator only looks
+    if settings.spectator {
+        return;
+    }
     // the middle button: the block you aim at, into your hand
     if let Some(hit) = me.target.filter(|_| c.pick && !settings.survival && me.aim_body.is_none()) {
         acts.0.push(Act::Hold(crate::items::of_block(crate::blocks::base(hit.id))));
@@ -207,6 +232,9 @@ pub fn interact(
         // creations hear it; the world's rules say whether it hurts
         if c.break_pressed {
             actions.0.push((pid, Action::HitPlayer(id)));
+            if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id) {
+                me.strikes.push((p.pos + Vec3::Y * 0.95, Vec3::new(0.8, 1.9, 0.8), 0.0));
+            }
         }
     } else if let Some(id) = me.aim_body {
         if c.interact {
@@ -214,6 +242,10 @@ pub fn interact(
         }
         if c.break_pressed {
             actions.0.push((pid, Action::Hit(id)));
+            if let Some(b) = herd.bodies.get(&id) {
+                let (lo, hi) = b.hit_box();
+                me.strikes.push((b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0), hi - lo, b.yaw));
+            }
         }
         if c.look_inside {
             if let Some(b) = herd.bodies.get(&id) {
@@ -332,6 +364,12 @@ pub fn host_step(
                 let aim = Vec3::from_array(aim);
                 if aim.is_finite() {
                     scripts.use_item(pid, aim);
+                }
+            }
+            Action::UseRecipe { creation, station, index } => {
+                // only at a table, and only recipes a table makes
+                if station == crate::recipes::TABLE && table_near(&voxels, player.pos) {
+                    scripts.use_recipe(pid, &creation, &station, index as usize, player.pos);
                 }
             }
             Action::HandCraft => {
@@ -633,6 +671,7 @@ pub fn do_acts(
     mut green: ResMut<Green>,
     mut actions: ResMut<Actions>,
     mut exit: MessageWriter<AppExit>,
+    mut boxes: Option<ResMut<crate::hitfx::HitBoxes>>,
 ) {
     // what the Green's arches can offer, asked for now and then while playing
     if info.in_world && green.asked.is_none_or(|t| t.elapsed().as_secs_f32() > green::ASK_EVERY) {
@@ -643,6 +682,13 @@ pub fn do_acts(
     // the backpack shows what's carried now (a creation may give or take while it's open)
     if focus.screen == Screen::Backpack && focus.pockets != me.pockets {
         focus.pockets = me.pockets;
+    }
+    // the item guide's + shows while a table is in reach
+    if focus.screen == Screen::Guide {
+        let near = table_near(&voxels, me.pos);
+        if near != focus.near_table {
+            focus.near_table = near;
+        }
     }
     let mut later = vec![];
     for act in std::mem::take(&mut acts.0) {
@@ -669,6 +715,22 @@ pub fn do_acts(
         }
         match act {
             Act::Resume => focus.go(Screen::Playing),
+            Act::ThrowAway => {
+                toasts.push(me.throw_away(false, settings.survival));
+                focus.go(Screen::Playing);
+            }
+            Act::HitBoxes => {
+                if let Some(b) = boxes.as_mut() {
+                    b.0 = !b.0;
+                    toasts.push(if b.0 { "Hit boxes shown".to_string() } else { "Hit boxes hidden".to_string() });
+                }
+                focus.go(Screen::Playing);
+            }
+            Act::Spectate => {
+                settings.spectator = !settings.spectator;
+                toasts.push(if settings.spectator { "Spectator: you float and watch".to_string() } else { "You're back in the game".to_string() });
+                focus.go(Screen::Playing);
+            }
             Act::SetAge(young) => {
                 settings.age_asked = true;
                 settings.young = young;
@@ -912,6 +974,27 @@ pub fn do_acts(
                     focus.pockets = me.pockets;
                 }
             },
+            Act::OpenGuide => {
+                focus.guide_page = 0;
+                focus.near_table = table_near(&voxels, me.pos);
+                focus.go(Screen::Guide);
+                // ready to type a search
+                let (_, items) = crate::ui::menu_items(&focus, &lib, &scripts, &settings, &info);
+                focus.sel = items.iter().position(|i| matches!(i.kind, crate::ui::Kind::Field { .. })).unwrap_or(0);
+            }
+            Act::Guide(t, used) => {
+                focus.guide = Some((t, used));
+                focus.guide_page = 0;
+            }
+            Act::GuideMore => {
+                let pages = crate::ui::guide_recipes(&focus).len().div_ceil(crate::ui::GUIDE_RECIPES).max(1);
+                focus.guide_page = (focus.guide_page + 1) % pages;
+            }
+            Act::UseRecipe(creation, station, index) => {
+                if focus.near_table {
+                    actions.0.push((net.my_id, Action::UseRecipe { creation, station, index: index as u16 }));
+                }
+            }
             Act::HandCraft => {
                 actions.0.push((net.my_id, Action::HandCraft));
                 focus.go(Screen::Playing);

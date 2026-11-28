@@ -88,6 +88,9 @@ pub enum Screen {
     Forget(String),
     /// What the player carries: the backpack and the hotbar (survival).
     Backpack,
+    /// The item guide: every block and item to look up, what makes each and
+    /// what it makes (`recipes`), with a table's + to make one.
+    Guide,
     /// Choosing how you look (`skins`), with yourself in the mirror.
     Look,
     /// Making a look of your own from the maker's lists (`skins::FIELDS`),
@@ -105,6 +108,12 @@ impl Screen {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     Resume,
+    /// Pause menu: throw away one of what's in hand.
+    ThrowAway,
+    /// Pause menu: show or hide hit boxes (F4).
+    HitBoxes,
+    /// Pause menu: float and watch, or stop.
+    Spectate,
     /// Into the world as it is (the title's own, which isn't kept): `--play`.
     PlayAlone,
     /// The kept worlds, to play alone or (true) to host for friends.
@@ -216,6 +225,14 @@ pub enum Act {
     OpenBlocks,
     /// Make things by hand, from the backpack (survival).
     HandCraft,
+    /// The item guide, from Blocks or the backpack.
+    OpenGuide,
+    /// A thing in the item guide: its recipes (false), or those that use it (true).
+    Guide(crate::items::Thing, bool),
+    /// The next recipes of the thing in the item guide.
+    GuideMore,
+    /// Make a recipe from the item guide at a table (creation, station, place).
+    UseRecipe(String, String, usize),
     /// Put a block in your hand from Blocks.
     Hold(crate::items::Thing),
     OpenShareWorld,
@@ -373,6 +390,12 @@ pub struct Focus {
     pub shelf: usize,
     /// The page of Blocks open (`BLOCK_PAGES`).
     pub blocks_page: usize,
+    /// The thing the item guide shows, and whether it's the recipes that use it.
+    pub guide: Option<(crate::items::Thing, bool)>,
+    /// Which recipes of it are showing, `GUIDE_RECIPES` at a time.
+    pub guide_page: usize,
+    /// Whether a table is within reach, as the item guide last heard (`game`).
+    pub near_table: bool,
     /// The page of the look maker open (`skins::MAKER_PAGES`).
     pub maker_page: usize,
     /// The look being made.
@@ -441,6 +464,9 @@ impl Default for Focus {
             settings_page: 0,
             shelf: 0,
             blocks_page: 0,
+            guide: None,
+            guide_page: 0,
+            near_table: false,
             maker_page: 0,
             maker: Default::default(),
             first_look: false,
@@ -551,6 +577,25 @@ pub fn thing_shelf(page: &str) -> Vec<crate::items::Thing> {
         v.extend((items::FIRST_MADE_ITEM..items::FIRST_MADE_ITEM + items::MADE_ITEMS as items::Thing).filter(|&t| items::made_item(t).is_some()));
     }
     v
+}
+
+/// How many recipes the item guide shows at a time.
+pub const GUIDE_RECIPES: usize = 4;
+
+/// Every block and item to look up in the item guide, in the order of
+/// Blocks' pages, that match what's typed in its search (any part of a
+/// name, whatever the case).
+pub fn guide_things(search: &str) -> Vec<crate::items::Thing> {
+    let q = search.trim().to_lowercase();
+    BLOCK_PAGES.iter().flat_map(|p| thing_shelf(p)).filter(|&t| q.is_empty() || crate::items::name(t).to_lowercase().contains(&q)).collect()
+}
+
+/// The recipes the item guide shows for what it's on now, all of them.
+pub fn guide_recipes(focus: &Focus) -> Vec<crate::recipes::Found> {
+    match focus.guide {
+        Some((t, used)) => crate::recipes::find(crate::items::name(t), used),
+        None => vec![],
+    }
 }
 
 /// A screen's pages (LB and RB, or Tab), and the one open.
@@ -1059,11 +1104,30 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Tidy the backpack", Act::Tidy));
             ("Backpack".into(), v)
         }
+        Screen::Guide => {
+            let typed = focus.fields.get("guide").cloned().unwrap_or_default();
+            let mut v: Vec<Item> = guide_things(&typed).into_iter().map(|t| Item { label: crate::items::name(t).to_string(), kind: Kind::Tile(t) }).collect();
+            // what makes or uses the thing: a + for each a table can make
+            let all = guide_recipes(focus);
+            let first = focus.guide_page * GUIDE_RECIPES;
+            if focus.near_table && settings.survival {
+                for f in all.iter().skip(first).take(GUIDE_RECIPES).filter(|f| f.station == crate::recipes::TABLE) {
+                    v.push(Item { label: format!("Make {}", f.row.give), kind: Kind::Chip(Act::UseRecipe(f.creation.clone(), f.station.clone(), f.index)) });
+                }
+            }
+            if all.len() > GUIDE_RECIPES {
+                v.push(button("More recipes", Act::GuideMore));
+            }
+            // last, so down from the squares reaches it
+            v.push(field("Search", "guide", typed));
+            ("Item guide".into(), v)
+        }
         Screen::Blocks => {
             let page = pages(focus, info).map(|(list, n)| list[n]).unwrap_or("Building");
             let mut v: Vec<Item> = thing_shelf(page).into_iter().map(|t| Item { label: crate::items::name(t).to_string(), kind: Kind::Tile(t) }).collect();
-            if v.is_empty() {
-                v.push(note("No creation here makes blocks or items of its own yet. Brickworks does: bring it in from Creations, or remix it to draw your own."));
+            v.push(button("Item guide", Act::OpenGuide));
+            if v.len() == 1 {
+                v.insert(0, note("No creation here makes blocks or items of its own yet. Brickworks does: bring it in from Creations, or remix it to draw your own."));
             }
             ("Blocks".into(), v)
         }
@@ -1292,6 +1356,10 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     Item { label: "Mouse speed".into(), kind: Kind::Slider { key: "mouse".into(), value: settings.mouse_sensitivity as f64, min: 0.2, max: 3.0 } },
                     Item { label: "Stick speed".into(), kind: Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } },
                     Item { label: "Look up and down the other way".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
+                    Item { label: "Hold Ctrl to sprint (off: Ctrl switches it on and off)".into(), kind: Kind::Toggle { key: "sprint_hold".into(), value: settings.sprint_hold } },
+                    button(if settings.spectator { "Stop spectating" } else { "Spectate (float and watch)" }, Act::Spectate),
+                    button("Throw away one of what's in hand", Act::ThrowAway),
+                    button("Show or hide hit boxes", Act::HitBoxes),
                     button("Creations' buttons", Act::OpenControls),
                 ],
                 "Picture and sound" => vec![
@@ -1487,7 +1555,7 @@ pub fn menu_input(
     let selectable: Vec<usize> = items.iter().enumerate().filter(|(_, i)| i.selectable()).map(|(n, _)| n).collect();
     if selectable.is_empty() {
         // an empty shelf still goes back
-        if focus.screen == Screen::Blocks && (c.back || c.blocks || prompt == Some(MenuPrompt::Back)) {
+        if matches!(focus.screen, Screen::Blocks | Screen::Guide) && (c.back || c.blocks || prompt == Some(MenuPrompt::Back)) {
             acts.0.push(Act::Resume);
         } else if c.back || prompt == Some(MenuPrompt::Back) {
             acts.0.push(Act::Back);
@@ -1521,9 +1589,13 @@ pub fn menu_input(
         let cols = focus.cols.max(1) as i32;
         let last = selectable.len() as i32 - 1;
         let mut p = pos as i32;
-        p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32) * cols;
+        p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32 + c.wheel) * cols;
         pos = if c.down && p > last && (pos as i32) / cols < last / cols { last } else { p.clamp(0, last) } as usize;
     } else {
+        if c.wheel != 0 && !matches!(focus.screen, Screen::Inside(_)) {
+            // the wheel scrolls a list without wrapping round
+            pos = (pos as i32 + c.wheel).clamp(0, selectable.len() as i32 - 1) as usize;
+        }
         if c.down || chip && c.right {
             pos = (pos + 1) % selectable.len();
         }
@@ -1539,7 +1611,8 @@ pub fn menu_input(
     let item = items[focus.sel].clone();
     let step = (c.right as i32 - c.left as i32) as f64;
     let accept = c.accept || clicked || prompt == Some(MenuPrompt::Accept);
-    let interact = c.interact || prompt == Some(MenuPrompt::Interact);
+    // in the item guide a right click on a thing asks what uses it
+    let interact = c.interact || prompt == Some(MenuPrompt::Interact) || (c.place_pressed && focus.screen == Screen::Guide);
     match &item.kind {
         Kind::Button(act) | Kind::Chip(act) => {
             if accept {
@@ -1556,6 +1629,13 @@ pub fn menu_input(
             if let (Act::Inside(id), true, true) = (act, interact, info.in_world) {
                 heard.click();
                 acts.0.push(if lib.running.contains(id) { Act::Stop(id.clone()) } else { Act::Run(id.clone()) });
+            }
+        }
+        Kind::Tile(id) if focus.screen == Screen::Guide => {
+            // what makes it, or (X, F or a right click) what uses it
+            if accept || interact {
+                heard.click();
+                acts.0.push(Act::Guide(*id, interact && !accept));
             }
         }
         Kind::Tile(id) => {
@@ -1638,7 +1718,7 @@ pub fn menu_input(
         _ => {}
     }
     // the key that opened Blocks closes it
-    let shut = matches!(focus.screen, Screen::Blocks | Screen::Backpack) && c.blocks;
+    let shut = matches!(focus.screen, Screen::Blocks | Screen::Backpack | Screen::Guide) && c.blocks && !matches!(item.kind, Kind::Field { .. });
     if (c.back || shut || prompt == Some(MenuPrompt::Back)) && !matches!(item.kind, Kind::Field { .. } if c.backspace) {
         let back = match &focus.screen {
             Screen::Title => None,
@@ -1652,6 +1732,8 @@ pub fn menu_input(
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::Panel => Some(Act::Answer(None)),
             Screen::Map | Screen::Chat | Screen::Blocks => Some(Act::Resume),
+            Screen::Guide if shut => Some(Act::Resume),
+            Screen::Guide => Some(Act::OpenBlocks),
             // putting back what was being moved, then away
             Screen::Backpack if focus.moving.is_some() && !shut => {
                 focus.moving = None;
@@ -1718,6 +1800,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("stick", KnobValue::Number(n)) => settings.stick_sensitivity = n as f32,
         ("fov", KnobValue::Number(n)) => settings.fov = n.round() as f32,
         ("invert", KnobValue::Toggle(b)) => settings.invert_y = b,
+        ("sprint_hold", KnobValue::Toggle(b)) => settings.sprint_hold = b,
         ("survival", KnobValue::Toggle(b)) => settings.survival = b,
         ("volume", KnobValue::Number(n)) => settings.volume = n.clamp(0.0, 1.0) as f32,
         ("subtitles", KnobValue::Toggle(b)) => settings.subtitles = b,
@@ -1780,6 +1863,10 @@ pub struct HotbarSlot(usize);
 pub struct HotbarCount(usize);
 #[derive(Component)]
 pub struct Prompt;
+/// The prompt near the top: what you're looking at (the one above the
+/// hotbar says what you hold).
+#[derive(Component)]
+pub struct LookText;
 #[derive(Component)]
 pub struct ToastText;
 #[derive(Component)]
@@ -1854,14 +1941,33 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 BackgroundColor(Color::srgba(0.07, 0.08, 0.1, 0.8)),
                 Visibility::Hidden,
             ));
-            h.spawn((
-                Prompt,
-                Text::new(""),
-                TextFont { font: ui.clone().into(), font_size: FontSize::Px(17.0), ..default() },
-                TextColor(INK),
-                TextLayout::justify(Justify::Center),
-                Node { position_type: PositionType::Absolute, bottom: px(96), width: percent(100), justify_content: JustifyContent::Center, ..default() },
-            ));
+            // what you hold, above the hotbar, and what you look at, near the top
+            for (look, top, bottom) in [(false, None, Some(px(96))), (true, Some(px(74)), None)] {
+                let mut row = Node { position_type: PositionType::Absolute, width: percent(100), justify_content: JustifyContent::Center, ..default() };
+                if let Some(t) = top {
+                    row.top = t;
+                }
+                if let Some(b) = bottom {
+                    row.bottom = b;
+                }
+                let text = (
+                    Prompt,
+                    Text::new(""),
+                    TextFont { font: ui.clone().into(), font_size: FontSize::Px(17.0), ..default() },
+                    TextColor(INK),
+                    TextLayout::justify(Justify::Center),
+                    Node { padding: UiRect::axes(px(12), px(5)), border_radius: BorderRadius::all(px(8)), ..default() },
+                    BackgroundColor(Color::srgba(0.05, 0.06, 0.08, 0.55)),
+                    Visibility::Hidden,
+                );
+                h.spawn((row, Pickable::IGNORE)).with_children(|r| {
+                    if look {
+                        r.spawn((text, LookText));
+                    } else {
+                        r.spawn(text);
+                    }
+                });
+            }
             // health, and creations' meters beside it (`ui.meter`), sharing the row above the hotbar
             let track = || (Node { flex_grow: 1.0, flex_basis: px(0), height: percent(100), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)));
             h.spawn(Node { position_type: PositionType::Absolute, bottom: px(84), left: percent(50), margin: UiRect::left(px(-240)), width: px(480), height: px(6), column_gap: px(10), ..default() }).with_children(|row| {
@@ -1968,11 +2074,11 @@ pub fn update_hud(
     labels: Res<Labels>,
     time: Res<Time>,
     mut toasts: ResMut<Toasts>,
-    mut hud: Query<&mut Visibility, (With<Hud>, Without<LabelText>)>,
+    mut hud: Query<&mut Visibility, (With<Hud>, Without<LabelText>, Without<Prompt>)>,
     mut slots: Query<(&HotbarSlot, &mut ImageNode, &mut BorderColor)>,
     mut texts: ParamSet<(
         Query<(&HotbarCount, &mut Text)>,
-        Query<&mut Text, With<Prompt>>,
+        Query<(&mut Text, &mut Visibility, Has<LookText>), With<Prompt>>,
         Query<(&mut Text, &mut Visibility), (With<ToastText>, Without<Hud>)>,
         Query<&mut Text, With<InfoText>>,
         Query<(&LabelText, &mut Text, &mut Node, &mut Visibility)>,
@@ -2039,8 +2145,17 @@ pub fn update_hud(
         // a menu is open: what pressing would do in the world doesn't apply
         prompt.clear();
     }
-    if let Ok(mut t) = texts.p1().single_mut() {
-        t.0 = prompt;
+    let held = if focus.screen == Screen::Playing && me.riding.is_none() && show {
+        match me.held(settings.survival) {
+            0 => String::new(),
+            t => crate::items::name(t).to_string(),
+        }
+    } else {
+        String::new()
+    };
+    for (mut t, mut v, look) in &mut texts.p1() {
+        t.0 = if look { prompt.clone() } else { held.clone() };
+        *v = if t.0.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
     }
     for t in &mut toasts.0 {
         t.1 -= time.delta_secs();

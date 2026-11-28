@@ -194,6 +194,7 @@ fn main() {
     app.insert_resource(settings)
         .init_resource::<input::Controls>()
         .init_resource::<player::Me>()
+        .init_resource::<hitfx::HitBoxes>()
         .init_resource::<mesh::ChunkEntities>()
         .init_resource::<mesh::cull::Culling>()
         .init_resource::<render::Eye>()
@@ -244,7 +245,7 @@ fn main() {
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
                 (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
-                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), game::labels, ui::update_hud, ui::cursor, ui::outline),
+                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), game::labels, ui::update_hud, ui::cursor, ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw),
             )
                 .chain()
@@ -569,7 +570,7 @@ fn shot(
             let id = s.creature.clone().filter(|c| !c.is_empty() && c.parse::<usize>().is_err()).or_else(|| herd.bodies.values().next().map(|b| b.creation.clone())).unwrap_or("mossback".into());
             // a page of Settings or a shelf of Creations: settings:2
             let (sc, page) = sc.split_once(':').map(|(a, b)| (a.to_string(), b.parse().unwrap_or(0))).unwrap_or((sc, 0));
-            focus.go(match sc.as_str() {
+            let to = match sc.as_str() {
                 "inside" => ui::Screen::Inside(id.clone()),
                 "tweak" => ui::Screen::Tweak(id.clone()),
                 "title" => ui::Screen::Title,
@@ -585,10 +586,17 @@ fn shot(
                 "friends" => ui::Screen::Friends,
                 "worlds" => ui::Screen::Worlds(false),
                 "backpack" => ui::Screen::Backpack,
+                "guide" => {
+                    // on what makes planks, with a table beside you
+                    focus.guide = items::by_name("Planks").map(|t| (t, false));
+                    focus.near_table = true;
+                    ui::Screen::Guide
+                }
                 "look" | "first" => ui::Screen::Look,
                 "maker" => ui::Screen::Maker,
                 _ => ui::Screen::Playing,
-            });
+            };
+            focus.go(to);
             focus.settings_page = page;
             focus.shelf = page;
             focus.blocks_page = page;
