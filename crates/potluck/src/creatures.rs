@@ -512,6 +512,8 @@ pub struct PartMaterials {
     pictures: HashMap<(String, String, u32, u32), Option<Handle<Image>>>,
     painted_mats: HashMap<(AssetId<Image>, [u16; 3], bool), Handle<StandardMaterial>>,
     painted_meshes: HashMap<([u16; 3], [[u16; 4]; 6]), Handle<Mesh>>,
+    /// People's rimmed materials, by the plain one they're made from.
+    rims: HashMap<AssetId<StandardMaterial>, Handle<crate::render::RimMaterial>>,
 }
 
 /// A part's box, `size` across, showing each face's rectangle of a model's
@@ -1008,6 +1010,7 @@ pub fn people(
     mut images: ResMut<Assets<Image>>,
     mut cache: ResMut<PartMaterials>,
     rt: Option<Res<crate::render::Raytraced>>,
+    mut rims: Option<ResMut<Assets<crate::render::RimMaterial>>>,
 ) {
     let mut looks = Looks { meshes: &mut meshes, mats: &mut mats, images: &mut images, cache: &mut cache, rt: rt.is_some_and(|r| r.0), lib: None };
     let dt = time.delta_secs().max(1e-4);
@@ -1022,9 +1025,22 @@ pub fn people(
             }
             commands.entity(e).remove::<crate::worn::WornDrawn>();
             let parts: Vec<_> = p.parts.iter().map(|q| (looks.mesh(q, Skin::of(&q.name)), looks.material(q, Skin::of(&q.name)), Transform::from_translation(q.at), looks.glint(q))).collect();
+            // with a rim of light round them, unless ray traced
+            let rimmed: Vec<_> = parts
+                .iter()
+                .map(|(_, mat, _, _)| {
+                    let rims = rims.as_deref_mut().filter(|_| !looks.rt)?;
+                    let base = looks.mats.get(mat)?.clone();
+                    Some(looks.cache.rims.entry(mat.id()).or_insert_with(|| rims.add(crate::render::RimMaterial { base, extension: crate::render::Rim {} })).clone())
+                })
+                .collect();
             commands.entity(e).with_children(|c| {
-                for (i, (mesh, mat, t, glint)) in parts.into_iter().enumerate() {
-                    let mut part = c.spawn((Mesh3d(mesh), MeshMaterial3d(mat), t, PartView { index: i }));
+                for (i, ((mesh, mat, t, glint), rim)) in parts.into_iter().zip(rimmed).enumerate() {
+                    let mut part = c.spawn((Mesh3d(mesh), t, PartView { index: i }));
+                    match rim {
+                        Some(rim) => part.insert(MeshMaterial3d(rim)),
+                        None => part.insert(MeshMaterial3d(mat)),
+                    };
                     if let Some((mesh, mat, t)) = glint {
                         part.with_child((Mesh3d(mesh), MeshMaterial3d(mat), t));
                     }
