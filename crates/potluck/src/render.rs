@@ -228,7 +228,12 @@ pub type RimMaterial = bevy::pbr::ExtendedMaterial<StandardMaterial, Rim>;
 
 const RIM: Handle<Shader> = bevy::asset::uuid_handle!("3b7e9a14-c2d5-4f86-9a31-5d0e8c7f2b49");
 
+/// Bindless like the standard material it extends: Bevy batches an extended
+/// material bindlessly only when both halves are, and without it every part
+/// of every person got its own batch (2.5 ms a person). Its own index table
+/// sits at binding 100, clear of the standard material's at 0.
 #[derive(Asset, bevy::render::render_resource::AsBindGroup, Reflect, Debug, Clone, Default)]
+#[bindless(index_table(range(50..51), binding(100)))]
 pub struct Rim {}
 
 impl bevy::pbr::MaterialExtension for Rim {
