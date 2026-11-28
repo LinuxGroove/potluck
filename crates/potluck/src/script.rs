@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 26), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 8), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 27), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 8), ("sky", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -1390,7 +1390,12 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
             let size = vec_of(&part.get::<Value>("size")?).unwrap_or(Vec3::splat(0.5)).clamp(Vec3::splat(0.02), Vec3::splat(6.0));
             let at = vec_of(&part.get::<Value>("at")?).unwrap_or(Vec3::ZERO).clamp(Vec3::splat(-8.0), Vec3::splat(8.0));
             let color = part.get::<Option<String>>("color")?.and_then(|c| parse_color(&c)).unwrap_or(Color::srgb(0.6, 0.6, 0.6));
-            let glow = part.get::<Option<bool>>("glow")?.unwrap_or(false);
+            // a part that gives light glows too (world 0.27)
+            let light = part.get::<Option<f32>>("light")?.unwrap_or(0.0);
+            if !(0.0..=1.0).contains(&light) {
+                return Err(bad(format!("{name}'s {pname} has light = {light}: a part's light is 0 to 1, 1 as bright as a lantern")));
+            }
+            let glow = part.get::<Option<bool>>("glow")?.unwrap_or(false) || light > 0.0;
             let paint = match part.get::<Option<Table>>("texture")? {
                 Some(t) => Some(Box::new(painted(&t, color)?)),
                 None => None,
@@ -1404,6 +1409,7 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
                 leg: part.get::<Option<bool>>("leg")?.unwrap_or(false),
                 head: part.get::<Option<bool>>("head")?.unwrap_or(false),
                 glow,
+                light,
             });
             if parts.len() >= crate::model::MAX_PARTS {
                 break;
@@ -2577,11 +2583,14 @@ impl Vm {
                 let p = vec_of(&p).ok_or_else(|| bad("world.find_light needs a position"))?.floor().as_ivec3();
                 let r = radius.clamp(0.0, 16.0) as i32;
                 let ctx = c.borrow();
-                let best = ctx.voxels.lanterns.iter()
-                    .map(|q| ((*q - p).length_squared(), *q))
-                    .filter(|(d, q)| *d <= r * r && (*q - p).abs().max_element() <= r)
-                    .min_by_key(|(d, q)| (*d, q.x, q.y, q.z));
-                Ok(best.map(|(_, q)| vector(q.as_vec3() + Vec3::splat(0.5))))
+                // the blocks that give light, at their middles, and (world
+                // 0.27) creatures with a lit part, where that part is
+                let lit = ctx.herd.bodies.values().filter_map(crate::creatures::light_of).map(|(at, ..)| (at.floor().as_ivec3(), at));
+                let best = ctx.voxels.lanterns.iter().map(|q| (*q, q.as_vec3() + Vec3::splat(0.5))).chain(lit)
+                    .map(|(q, at)| ((q - p).length_squared(), q, at))
+                    .filter(|(d, q, _)| *d <= r * r && (*q - p).abs().max_element() <= r)
+                    .min_by(|a, b| (a.0, a.1.x, a.1.y, a.1.z).cmp(&(b.0, b.1.x, b.1.y, b.1.z)).then(a.2.x.total_cmp(&b.2.x)).then(a.2.z.total_cmp(&b.2.z)));
+                Ok(best.map(|(_, _, at)| vector(at)))
             })?)?;
             world.set("players", s.create_function(move |lua, ()| {
                 let t = lua.create_table()?;

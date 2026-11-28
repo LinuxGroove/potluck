@@ -1,0 +1,288 @@
+name = "Music boxes"
+by = "Potluck"
+kind = "mod"
+about = "Old music boxes turn up in the island's lost places: a gnome's in the diggings, a brass one in the workshops' vaults, one of moonsilver behind the moon seal and a little wooden one in old chests. Hold one and Interact looking at the sky to wind it, and it plays its tune for everyone near."
+main = "main.luau"
+version = 1
+licence = "CC-BY-4.0"
+
+[needs]
+world = "0.27"
+ui = "0.2"
+sound = "0.2"
+
+# Each box plays its tune in two halves, a sound each: the tune's notes over
+# a low part, plucked like a music box's comb. Remix them for tunes of your
+# own (32 notes a layer at most, 3 seconds a sound).
+
+[sounds.brass_a]
+caption = "A music box plays Island waltz"
+wave = "triangle"
+notes = ["E5", "G5", "C6", "B5", "G5", "E5", "D5", "F5", "A5", "G5", "-", "-", "E5", "G5", "C6"]
+each = 0.2
+attack = 0.003
+decay = 0.32
+lowpass = 4200
+
+[[sounds.brass_a.layers]]
+wave = "sine"
+notes = ["E5", "G5", "C6", "B5", "G5", "E5", "D5", "F5", "A5", "G5", "-", "-", "E5", "G5", "C6"]
+each = 0.2
+gain = 0.25
+highpass = 900
+
+[[sounds.brass_a.layers]]
+wave = "sine"
+notes = ["C4", "-", "-", "C4", "-", "-", "D4", "-", "-", "G3", "-", "-", "C4", "-", "-"]
+each = 0.2
+gain = 0.5
+
+[sounds.brass_b]
+caption = "A music box plays Island waltz"
+wave = "triangle"
+notes = ["D6", "C6", "A5", "G5", "E5", "C5", "D5", "E5", "F5", "E5", "D5", "B4", "C5", "-", "-"]
+each = 0.2
+attack = 0.003
+decay = 0.32
+lowpass = 4200
+
+[[sounds.brass_b.layers]]
+wave = "sine"
+notes = ["D6", "C6", "A5", "G5", "E5", "C5", "D5", "E5", "F5", "E5", "D5", "B4", "C5", "-", "-"]
+each = 0.2
+gain = 0.25
+highpass = 900
+
+[[sounds.brass_b.layers]]
+wave = "sine"
+notes = ["F3", "-", "-", "C4", "-", "-", "D4", "-", "-", "G3", "-", "-", "C4", "-", "-"]
+each = 0.2
+gain = 0.5
+
+[sounds.gnome_a]
+caption = "A music box plays Digger's jig"
+wave = "triangle"
+notes = ["C5", "D5", "E5", "C5", "G5", "E5", "C5", "-", "D5", "E5", "F5", "D5", "A5", "F5", "D5", "-", "E5", "D5", "C5", "-"]
+each = 0.15
+attack = 0.003
+decay = 0.24
+lowpass = 4200
+
+[[sounds.gnome_a.layers]]
+wave = "sine"
+notes = ["C5", "D5", "E5", "C5", "G5", "E5", "C5", "-", "D5", "E5", "F5", "D5", "A5", "F5", "D5", "-", "E5", "D5", "C5", "-"]
+each = 0.15
+gain = 0.25
+highpass = 900
+
+[[sounds.gnome_a.layers]]
+wave = "sine"
+notes = ["C4", "-", "G3", "-", "C4", "-", "G3", "-", "D4", "-", "A3", "-", "D4", "-", "A3", "-", "C4", "-", "G3", "-"]
+each = 0.15
+gain = 0.5
+
+[sounds.gnome_b]
+caption = "A music box plays Digger's jig"
+wave = "triangle"
+notes = ["G5", "F5", "E5", "D5", "C5", "D5", "E5", "C5", "A4", "B4", "C5", "D5", "E5", "D5", "C5", "-", "G4", "-", "C5", "-"]
+each = 0.15
+attack = 0.003
+decay = 0.24
+lowpass = 4200
+
+[[sounds.gnome_b.layers]]
+wave = "sine"
+notes = ["G5", "F5", "E5", "D5", "C5", "D5", "E5", "C5", "A4", "B4", "C5", "D5", "E5", "D5", "C5", "-", "G4", "-", "C5", "-"]
+each = 0.15
+gain = 0.25
+highpass = 900
+
+[[sounds.gnome_b.layers]]
+wave = "sine"
+notes = ["C4", "-", "G3", "-", "C4", "-", "G3", "-", "F3", "-", "C4", "-", "G3", "-", "C4", "-", "G3", "-", "C4", "-"]
+each = 0.15
+gain = 0.5
+
+[sounds.moonsilver_a]
+caption = "A music box plays Lullaby of the deep"
+wave = "triangle"
+notes = ["A4", "C5", "E5", "D5", "C5", "B4", "A4", "-", "E5", "-"]
+each = 0.3
+attack = 0.003
+decay = 0.48
+lowpass = 4200
+
+[[sounds.moonsilver_a.layers]]
+wave = "sine"
+notes = ["A4", "C5", "E5", "D5", "C5", "B4", "A4", "-", "E5", "-"]
+each = 0.3
+gain = 0.25
+highpass = 900
+
+[[sounds.moonsilver_a.layers]]
+wave = "sine"
+notes = ["A3", "-", "-", "-", "F3", "-", "E3", "-", "-", "-"]
+each = 0.3
+gain = 0.5
+
+[sounds.moonsilver_b]
+caption = "A music box plays Lullaby of the deep"
+wave = "triangle"
+notes = ["F5", "E5", "D5", "C5", "B4", "G4", "A4", "-", "-", "-"]
+each = 0.3
+attack = 0.003
+decay = 0.48
+lowpass = 4200
+
+[[sounds.moonsilver_b.layers]]
+wave = "sine"
+notes = ["F5", "E5", "D5", "C5", "B4", "G4", "A4", "-", "-", "-"]
+each = 0.3
+gain = 0.25
+highpass = 900
+
+[[sounds.moonsilver_b.layers]]
+wave = "sine"
+notes = ["D3", "-", "-", "-", "E3", "-", "A3", "-", "-", "-"]
+each = 0.3
+gain = 0.5
+
+[sounds.wooden_a]
+caption = "A music box plays Potluck polka"
+wave = "triangle"
+notes = ["C5", "A4", "C5", "F5", "-", "A5", "G5", "F5", "E5", "G5", "C5", "-", "E5", "G5", "C6", "A5", "G5", "F5", "-", "-"]
+each = 0.15
+attack = 0.003
+decay = 0.24
+lowpass = 4200
+
+[[sounds.wooden_a.layers]]
+wave = "sine"
+notes = ["C5", "A4", "C5", "F5", "-", "A5", "G5", "F5", "E5", "G5", "C5", "-", "E5", "G5", "C6", "A5", "G5", "F5", "-", "-"]
+each = 0.15
+gain = 0.25
+highpass = 900
+
+[[sounds.wooden_a.layers]]
+wave = "sine"
+notes = ["F3", "-", "C4", "-", "F3", "-", "C4", "-", "C3", "-", "G3", "-", "C3", "-", "G3", "-", "F3", "-", "C4", "-"]
+each = 0.15
+gain = 0.5
+
+[sounds.wooden_b]
+caption = "A music box plays Potluck polka"
+wave = "triangle"
+notes = ["D5", "F5", "A5", "D6", "C6", "A5", "F5", "D5", "C5", "E5", "G5", "C6", "A5", "F5", "-", "F5", "-", "F4", "-", "-"]
+each = 0.15
+attack = 0.003
+decay = 0.24
+lowpass = 4200
+
+[[sounds.wooden_b.layers]]
+wave = "sine"
+notes = ["D5", "F5", "A5", "D6", "C6", "A5", "F5", "D5", "C5", "E5", "G5", "C6", "A5", "F5", "-", "F5", "-", "F4", "-", "-"]
+each = 0.15
+gain = 0.25
+highpass = 900
+
+[[sounds.wooden_b.layers]]
+wave = "sine"
+notes = ["D3", "-", "A3", "-", "D3", "-", "A3", "-", "C3", "-", "G3", "-", "F3", "-", "C4", "-", "F3", "-", "F3", "-"]
+each = 0.15
+gain = 0.5
+
+# plays Island waltz
+[items.brass_music_box]
+name = "Brass music box"
+stack = 1
+colors = { k = "#5a3a1a", a = "#d8a840", b = "#b88a30", t = "#f0d070", c = "#7a5a20", d = "#f0d070", h = "#c0c4c8" }
+picture = """
+................
+................
+................
+.............hh.
+............h...
+...kkkkkkkkkkh..
+..kaaaaaaaaaak..
+.kaaaaaaaaaaakk.
+.kbbbbbbbbbbbbk.
+.kbtbbbbbbbbtbk.
+.kbbbbccccbbbbk.
+.kbbbbcddcbbbbk.
+.kbbbbccccbbbbk.
+.kbtbbbbbbbbtbk.
+.kkkkkkkkkkkkkk.
+................
+"""
+
+# plays Digger's jig
+[items.gnome_music_box]
+name = "Gnome music box"
+stack = 1
+colors = { k = "#3a2a1a", a = "#a83a30", b = "#6a4a2a", t = "#e8d060", c = "#3a5a30", d = "#e8e0c8", h = "#a87040" }
+picture = """
+................
+................
+................
+.............hh.
+............h...
+...kkkkkkkkkkh..
+..kaaaaaaaaaak..
+.kaaaaaaaaaaakk.
+.kbbbbbbbbbbbbk.
+.kbtbbbbbbbbtbk.
+.kbbbbccccbbbbk.
+.kbbbbcddcbbbbk.
+.kbbbbccccbbbbk.
+.kbtbbbbbbbbtbk.
+.kkkkkkkkkkkkkk.
+................
+"""
+
+# plays Lullaby of the deep
+[items.moonsilver_music_box]
+name = "Moonsilver music box"
+stack = 1
+colors = { k = "#3a3e4a", a = "#c8d4e8", b = "#8a96aa", t = "#9ff0ec", c = "#5a6478", d = "#9ff0ec", h = "#e0e8f0" }
+picture = """
+................
+................
+................
+.............hh.
+............h...
+...kkkkkkkkkkh..
+..kaaaaaaaaaak..
+.kaaaaaaaaaaakk.
+.kbbbbbbbbbbbbk.
+.kbtbbbbbbbbtbk.
+.kbbbbccccbbbbk.
+.kbbbbcddcbbbbk.
+.kbbbbccccbbbbk.
+.kbtbbbbbbbbtbk.
+.kkkkkkkkkkkkkk.
+................
+"""
+
+# plays Potluck polka
+[items.wooden_music_box]
+name = "Wooden music box"
+stack = 1
+colors = { k = "#4a2e18", a = "#a8763e", b = "#8a5a2a", t = "#e8c070", c = "#6a3a1a", d = "#e86a20", h = "#a8763e" }
+picture = """
+................
+................
+................
+.............hh.
+............h...
+...kkkkkkkkkkh..
+..kaaaaaaaaaak..
+.kaaaaaaaaaaakk.
+.kbbbbbbbbbbbbk.
+.kbtbbbbbbbbtbk.
+.kbbbbccccbbbbk.
+.kbbbbcddcbbbbk.
+.kbbbbccccbbbbk.
+.kbtbbbbbbbbtbk.
+.kkkkkkkkkkkkkk.
+................
+"""

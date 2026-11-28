@@ -1688,8 +1688,9 @@ fn every_base_creation_runs_and_answers_players() {
     // everything but the wild creatures that only turn up near survival players (Gloomlings
     // at night, and the woods' and caves' ones), mods with no bodies, balloons (which only
     // come from a basket put down), the Old Greens, the Diggings and the Crystal Grottos
-    // (which only build) and Gloom Hollow (whose sleepers are only in hollows deep underground)
-    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs"];
+    // (which only build), Gloom Hollow (whose sleepers are only in hollows deep underground)
+    // and Glimmerflies (which only hatch from a cocoon)
+    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly"];
     for c in base.iter().filter(|c| !only_near.contains(&c.id.as_str()) && c.manifest.kind != "mod") {
         assert!(herd.bodies.values().any(|b| b.creation == c.id), "{}'s creatures appear", c.manifest.name);
     }
@@ -7128,6 +7129,55 @@ fn dispensers_and_powered_rails_run_off_circuits() {
     }
 }
 
+/// The Deep Kitchen's recipe cards teach the Furnaces' cooking pot their
+/// dishes (world 0.27: an item's `cook` and `card`): the pot offers one only
+/// to a cook carrying its card, and cooks it from what `cook` says.
+#[test]
+fn deep_kitchen_cards_teach_the_cooking_pot() {
+    use crate::blocks::by_name;
+    home();
+    let mut lib = Library::load().list;
+    let furnace = lib.remove("furnace").expect("the base game has furnaces");
+    let kitchen = lib.remove("deep-kitchen").expect("the base game has the deep kitchen");
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    // Ada up in the sky, so no kitchen opens round her
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(5.5, 120.0, 5.5) }];
+    scripts.start(&furnace, &mut herd).unwrap();
+    scripts.start(&kitchen, &mut herd).unwrap();
+    let thing = |n: &str| crate::items::by_name(n).unwrap_or_else(|| panic!("a thing called {n}"));
+    let (carrots, honey, card, dish) = (thing("Carrots"), thing("Honey"), thing("Honey carrots recipe"), thing("Honey carrots"));
+    let pot = by_name("Cooking pot").unwrap();
+    let at = IVec3::new(5, 60, 5);
+    voxels.set(at, pot);
+    voxels.set(at + IVec3::X, by_name("Campfire").unwrap());
+    let asked = |scripts: &Scripts| scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned());
+    let dishes = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd| {
+        if let Some(q) = asked(scripts) {
+            scripts.answer(7, q.ask, None);
+            run(scripts, voxels, herd, 0.2);
+        }
+        scripts.use_block(7, at, pot);
+        run(scripts, voxels, herd, 0.2);
+        asked(scripts).expect("the pot asks what to cook")
+    };
+    // without the card, no honey carrots
+    scripts.carry(7, true, &[(carrots, 3), (honey, 1)], 0);
+    let q = dishes(&mut scripts, &mut voxels, &mut herd);
+    assert!(!q.choices.iter().any(|c| c.contains("Honey carrots")), "{:?}", q.choices);
+    // with it, they're on the card, and cook from what they take
+    scripts.carry(7, true, &[(carrots, 3), (honey, 1), (card, 1)], 0);
+    let q = dishes(&mut scripts, &mut voxels, &mut herd);
+    let i = q.choices.iter().position(|c| c == "3 Honey carrots").unwrap_or_else(|| panic!("honey carrots offered: {:?}", q.choices));
+    assert!(q.text.contains("Honey carrots: 3 Carrots, Honey"), "{}", q.text);
+    scripts.answer(7, q.ask, Some(i as u32));
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    assert_eq!((scripts.carried(7, dish), scripts.carried(7, carrots), scripts.carried(7, honey), scripts.carried(7, card)), (3, 0, 0, 1), "cooked, and the card kept");
+    let q = asked(&scripts).expect("it asks again");
+    assert!(q.text.starts_with("You cooked 3 Honey carrots."), "{}", q.text);
+}
+
 /// A lost workshop's vault opens on Circuits' power, with both creations
 /// running: Circuits picks up the old wire the workshop laid (it never heard
 /// it put down), Ada mends its two breaks with the wire from the tinker's
@@ -7729,7 +7779,8 @@ picture = ["aaaaaa..", "......a.", "....b..a", "...b...a", "..b.....", ".b......
 
 /// world 0.25: creations make items of their own, which Hunger eats, Armor
 /// wears, the Workbench makes and tools dig with, and guests take as the
-/// host gave them; 0.26 lets one be a relic.
+/// host gave them; 0.26 lets one be a relic, and 0.27 a dish a cooking
+/// pot cooks, for a cook with its card.
 #[test]
 fn creations_make_items_of_their_own() {
     use crate::items::{self, FIRST_MADE_ITEM};
@@ -7748,7 +7799,11 @@ fn creations_make_items_of_their_own() {
         (format!("kind = \"weapon\"\npower = 50\n{pic}"), "power is"),
         (format!("kind = \"tool\"\ndigs = {{ metal = 2 }}\n{pic}"), "digs knows"),
         (format!("recipe = {{}}\n{pic}"), "recipe is"),
-        (format!("makes = 2\n{pic}"), "give it a recipe too"),
+        (format!("makes = 2\n{pic}"), "give it a recipe or a cook too"),
+        (format!("cook = {{}}\n{pic}"), "cook is"),
+        (format!("cook = {{ Wheat = 0 }}\n{pic}"), "cook"),
+        (format!("card = \"Jam card\"\n{pic}"), "give it a cook too"),
+        (format!("cook = {{ Berries = 2 }}\ncard = \"{}\"\n{pic}", "long ".repeat(6)), "card is"),
         (format!("recipe = {{ Coal = 0.5 }}\n{pic}"), "recipe"),
         (format!("smell = \"sweet\"\n{pic}"), "there's no smell for an item"),
         ("colors = { a = \"#fff\" }".to_string(), "needs a picture"),
@@ -7759,6 +7814,7 @@ fn creations_make_items_of_their_own() {
         assert!(e.contains(says), "{bad}: {e}");
     }
     let def = made::read("lamp_oil", &spec(pic)).unwrap();
+    assert!(made::read("jam", &spec(&format!("kind = \"food\"\ncook = {{ Berries = 2, Honey = 1 }}\nmakes = 2\ncard = \"Jam recipe\"\n{pic}"))).is_ok(), "a dish for the pot, with its card (world 0.27)");
     assert_eq!((def.name.as_str(), def.kind, def.stack), ("Lamp oil", "material", items::BLOCK_STACK));
     assert_eq!(made::read("shiv", &spec(&format!("kind = \"weapon\"\n{pic}"))).unwrap().stack, 1, "a weapon stacks one to a slot");
 
@@ -8106,4 +8162,75 @@ fn leaves_turn_and_snow_lies_with_the_seasons() {
     assert_eq!(summer.0, 0, "no snow in summer");
     assert!(deep.0 > 400, "snow on the grass: {deep:?}");
     assert!(deep.1 < summer.1 / 2, "over the tufts: {deep:?} against {summer:?}");
+}
+
+#[test]
+fn creatures_with_lit_parts_light_the_way_round_the_player() {
+    use creatures::CreatureLight;
+    home();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.start(&Library::load().list.remove("glimmerfly").expect("the base game has glimmerflies"), &mut herd).unwrap();
+    let k = scripts.vms["glimmerfly"].kinds[0].clone();
+    let tail = k.parts.iter().find(|p| p.light > 0.0).expect("a glimmerfly's tail gives light");
+    assert!(tail.glow && (tail.light - 0.55).abs() < 1e-6, "{tail:?}");
+    // a part's light is 0 to 1
+    let mut bad = Scripts::default();
+    let mut c = Library::load().list.remove("glimmerfly").unwrap();
+    c.files.insert("main.luau".into(), "local world = require(\"@potluck/world@0.27\")\nworld.creature { name = \"Lamp\", body = { { \"glow\", light = 3 } } }".into());
+    let err = bad.start(&c, &mut Herd::default()).unwrap_err();
+    assert!(err.contains("light is 0 to 1"), "{err}");
+    // six of them near the player, and one far off
+    let mut herd = Herd::default();
+    let near: Vec<u64> = (0..6).map(|i| herd.spawn("glimmerfly", &k, Vec3::new(10.0 + i as f32 * 2.0, 30.0, 10.0))).collect();
+    let far = herd.spawn("glimmerfly", &k, Vec3::new(200.0, 30.0, 10.0));
+    let b = &herd.bodies[&near[0]];
+    let tail_at = b.pos + Quat::from_rotation_y(b.yaw) * Vec3::new(0.0, 0.19, 0.19);
+    assert_eq!(creatures::light_of(b).map(|l| l.0), Some(tail_at), "its light is at its tail");
+    let mut me = crate::player::Me::default();
+    me.pos = Vec3::new(10.0, 30.0, 10.0);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(100)))
+        .insert_resource(herd)
+        .insert_resource(me)
+        .insert_resource(crate::settings::Settings::default())
+        .init_resource::<crate::render::Clock>()
+        .init_resource::<crate::render::Eye>()
+        .add_systems(Update, creatures::lights);
+    app.update();
+    let lit = |app: &mut App| app.world_mut().query::<(&CreatureLight, &Transform, &PointLight)>().iter(app.world()).map(|(c, t, l)| (c.id, t.translation, l.intensity)).collect::<Vec<_>>();
+    let shown = lit(&mut app);
+    assert_eq!(shown.len(), 4, "the four nearest give real light: {shown:?}");
+    assert!(shown.iter().all(|(.., i)| *i == 0.0), "each fades in from nothing: {shown:?}");
+    let once = |app: &mut App| lit(app).iter().find(|(id, ..)| *id == near[0]).map(|l| l.2).unwrap();
+    app.update();
+    let first = once(&mut app);
+    for _ in 0..8 {
+        app.update();
+    }
+    let full = once(&mut app);
+    assert!(first > 0.0 && full > first * 1.5, "and brightens over half a second: {first} then {full}");
+    let lantern = crate::render::flame_lumens(&crate::render::Clock::default(), &crate::render::Eye::default());
+    assert!(full < lantern * 0.25, "a glow, well under a lantern: {full} against {lantern}");
+    assert!(app.world_mut().query::<&PointLight>().iter(app.world()).all(|l| !l.shadow_maps_enabled && l.range <= 8.0), "no shadows, and a short reach");
+    let shown = lit(&mut app);
+    assert!(shown.iter().all(|(id, ..)| near[..4].contains(id) && *id != far), "{shown:?}");
+    // the light is at the tail, behind the body's middle
+    let (_, at, bright) = shown.iter().find(|(id, ..)| *id == near[0]).copied().unwrap();
+    assert!((at - tail_at).length() < 0.01 && bright > 0.0, "{at} {bright}");
+    // on Low, two (the others fade out); and none once the player's far
+    // from them all
+    app.world_mut().resource_mut::<crate::settings::Settings>().lighting = "low".into();
+    app.update();
+    assert_eq!(lit(&mut app).len(), 4, "the two left out fade rather than go out at once");
+    for _ in 0..8 {
+        app.update();
+    }
+    assert_eq!(lit(&mut app).len(), 2, "two on Low");
+    app.world_mut().resource_mut::<crate::player::Me>().pos = Vec3::new(10.0, 30.0, 400.0);
+    for _ in 0..8 {
+        app.update();
+    }
+    assert!(lit(&mut app).is_empty(), "none when nobody lit is near");
 }

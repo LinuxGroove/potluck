@@ -77,6 +77,7 @@ local PRIZES: { Prize } = {
 	{ thing = "Iron pickaxe", chance = 0.15, least = 1, most = 1 },
 	{ thing = "Old coin", chance = 0.3, least = 1, most = 3 },
 	{ thing = "Clockwork bird", chance = 0.45, least = 1, most = 1 },
+	{ thing = "Brass music box", chance = 0.3, least = 1, most = 1 },
 }
 local VAULT_XP, CHEST_XP = 10, 8
 local WIRE_IN_BOX = 3

@@ -18,6 +18,8 @@ export type Part = {
 	leg: boolean?,
 	head: boolean?,
 	glow: boolean?,
+	-- 0.27: how much it lights what's round it, 0 to 1 (1 a lantern's light); it glows too
+	light: number?,
 	-- 0.11: where its picture is in one of the creation's Blockbench models (world.model fills it in)
 	texture: { file: string, index: number?, color: string?, stamp: number?, faces: { [string]: { number } }? }?,
 }
@@ -153,6 +155,9 @@ export type ItemInfo = {
 	by: string,
 	kind: ("material" | "food" | "tool" | "weapon" | "armor")?,
 	recipe: { [string]: number }?,
+	-- 0.27: what a cooking pot cooks it from, and a card a cook carries to cook it
+	cook: { [string]: number }?,
+	card: string?,
 	makes: number?,
 	food: number?,
 	says: string?,
