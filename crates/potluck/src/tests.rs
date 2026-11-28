@@ -8042,6 +8042,11 @@ fn rain_stops_under_roofs_and_the_sky_greys_over_as_it_clouds_up() {
     let (lit, steady) = (Gloom::of(&w, false), Gloom::of(&w, true));
     assert!(lit.glow > 0.4 && steady.glow == 0.0);
     assert!(lit.grey(1.0, 0.0).x > steady.grey(1.0, 0.0).x + 0.15, "lit up");
+
+    // the rain soaks the blocks: darker and glossier, and as they were dry
+    assert_eq!(crate::render::wet_look(0.0), (1.0, 1.0, 0.3), "dry blocks are as they always were");
+    let (dark, rough, reflect) = crate::render::wet_look(1.0);
+    assert!(dark < 0.85 && rough < 0.6 && reflect > 0.4);
 }
 
 /// The seasons on the land: an oak's leaves turn gold, orange and red in

@@ -850,6 +850,57 @@ pub fn sky(
     let _ = PI;
 }
 
+/// How wet the world is after rain, 0 to 1: it soaks in over half a minute
+/// of rain and dries over a few minutes after.
+#[derive(Resource, Default)]
+pub struct Wet(pub f32);
+
+/// What the wet does to the blocks' surfaces: darker, and glossier, so the
+/// sky shines off them. (base colour, roughness, reflectance)
+pub fn wet_look(wet: f32) -> (f32, f32, f32) {
+    let w = wet.clamp(0.0, 1.0);
+    (1.0 - 0.22 * w, 1.0 - 0.5 * w, 0.3 + 0.2 * w)
+}
+
+/// Blocks darken and shine as the rain soaks them, and dry slowly after;
+/// not where the player is deep underground, where it never rains.
+#[allow(clippy::too_many_arguments)]
+pub fn wet(
+    time: Res<Time>,
+    weather: Res<crate::sky::Weather>,
+    eye: Res<Eye>,
+    mut wet: ResMut<Wet>,
+    blocks: Option<Res<BlockMaterials>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut shown: Local<f32>,
+    mut last: Local<f32>,
+) {
+    let dt = time.delta_secs().min(0.5);
+    let to = weather.rain.clamp(0.0, 1.0);
+    // rain that came all at once (a world starting in it, or joining one)
+    // has soaked everything already
+    if (to - *last).abs() > 0.1 {
+        wet.0 = to;
+    }
+    *last = to;
+    let rate = if to > wet.0 { dt / 30.0 } else { dt / 200.0 };
+    wet.0 += (to - wet.0).clamp(-rate, rate);
+    let now = wet.0 * (1.0 - eye.below);
+    if (now - *shown).abs() < 0.01 {
+        return;
+    }
+    *shown = now;
+    let Some(blocks) = blocks else { return };
+    let (dark, rough, reflect) = wet_look(now);
+    for h in [&blocks.layers[0], &blocks.layers[1]] {
+        if let Some(mut m) = mats.get_mut(h) {
+            m.base_color = Color::linear_rgb(dark, dark, dark);
+            m.perceptual_roughness = rough;
+            m.reflectance = reflect;
+        }
+    }
+}
+
 /// How bright a glowing block's light is (a lantern's is 1), how high in the
 /// block it sits, its colour and how much its flame flickers (open flames
 /// more than one behind glass).
