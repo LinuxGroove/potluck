@@ -346,7 +346,9 @@ pub fn acts(
     mut current: ResMut<Current>,
 ) {
     let mut rest = vec![];
-    for act in std::mem::take(&mut acts.0) {
+    // a new world is played in this same frame: its act goes to the front
+    let mut queue: std::collections::VecDeque<Act> = std::mem::take(&mut acts.0).into();
+    while let Some(act) = queue.pop_front() {
         match act {
             Act::OpenWorlds(host) => {
                 focus.worlds = list();
@@ -354,7 +356,7 @@ pub fn acts(
                 focus.go(Screen::Worlds(host));
             }
             Act::NewWorld(host) => match make(None) {
-                Ok(k) => rest.push(Act::PlayWorld(k.id, host)),
+                Ok(k) => queue.push_front(Act::PlayWorld(k.id, host)),
                 Err(e) => focus.status = format!("Couldn't make a world: {e}"),
             },
             Act::PlayWorld(id, host) => match load(&id) {

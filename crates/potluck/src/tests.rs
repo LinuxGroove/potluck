@@ -233,7 +233,7 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         .add_systems(Update, worlds::acts);
     let act = |app: &mut App, a: Act| {
         app.world_mut().resource_mut::<Acts>().0.push(a);
-        app.update();
+        // one frame is enough: a new world is entered in the frame it's made
         app.update();
         // what's left is `game::do_acts`'s, which this test hasn't got
         app.world_mut().resource_mut::<Acts>().0.clear();
