@@ -164,8 +164,9 @@ fn texel(skin: Skin, x: f32, y: f32) -> (f32, f32, f32) {
             let (u, v) = (x * std::f32::consts::TAU / 8.0, y * std::f32::consts::TAU / 8.0);
             let over = if ((x / 4.0).floor() as i32 + (y / 4.0).floor() as i32) % 2 == 0 { u.sin().abs() } else { v.sin().abs() };
             let fuzz = vn(x, y, 32, 32, 61);
-            let h = 0.7 * over + 0.3 * fuzz;
-            (0.8 + 0.2 * h, h, 0.92)
+            // kept soft, so clothes read as painted colour, not knitting
+            let h = 0.5 + 0.3 * (0.7 * over + 0.3 * fuzz);
+            (0.94 + 0.06 * h, h, 0.92)
         }
         Skin::Bare => {
             // even skin, faintly mottled, with a fine grain
@@ -209,7 +210,8 @@ pub fn paint(skin: Skin) -> SkinImages {
     let h = |x: i32, y: i32| px[(y.rem_euclid(n as i32) as usize) * n + x.rem_euclid(n as i32) as usize].1;
     let bump = match skin {
         Skin::Fluff | Skin::Shell => 2.2,
-        Skin::Fur | Skin::Cloth => 1.4,
+        Skin::Fur => 1.4,
+        Skin::Cloth => 0.5,
         _ => 0.8,
     };
     let mut color = Vec::with_capacity(n * n * 4);

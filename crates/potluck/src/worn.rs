@@ -265,7 +265,15 @@ pub fn wear(
         for (slot, &thing) in wears.0.iter().enumerate() {
             let Some(stuff) = Stuff::of(thing) else { continue };
             for &(part, spot, side) in &spots {
+                // the looks are drawn chunky (`skins::chunky`): a bigger
+                // head and shorter legs than the boxes are written for
+                let k = match spot {
+                    Spot::Head => Vec3::splat(crate::skins::HEAD),
+                    Spot::Leg => Vec3::new(1.0, crate::skins::LEGS, 1.0),
+                    _ => Vec3::ONE,
+                };
                 for (size, at, trim) in boxes(slot, stuff, spot, side) {
+                    let (size, at) = (size * k, at * k);
                     let (mesh, mat) = dressing.look(size, stuff, trim);
                     commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at), Visibility::Inherited, Piece(thing), ChildOf(part)));
                 }

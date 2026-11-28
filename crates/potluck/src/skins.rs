@@ -401,11 +401,44 @@ impl Made {
         beard_style(&mut d, beard, hair, skin);
         dress_top(&mut d, top_kind, &c, trim);
         shoes(&mut d, self.get(SHOES), c.shoes);
+        chunky(&mut d.parts);
         d.parts
     }
 }
 
 // ---------- dressing people ----------
+
+/// Where the legs meet the body as the looks are written, before `chunky`.
+const WAIST: f32 = 0.82;
+/// Where the head sits on the body as the looks are written.
+const NECK: f32 = 1.48;
+/// How long the legs are kept, and how much bigger the head is drawn.
+pub const LEGS: f32 = 0.75;
+pub const HEAD: f32 = 1.3;
+/// How far everything over the legs comes down.
+pub const DROP: f32 = WAIST * (1.0 - LEGS);
+/// The hips and shoulders, as people are drawn (`Person` swings from them).
+pub const HIP: f32 = 0.8 - DROP;
+pub const SHOULDER: f32 = 1.47 - DROP;
+
+/// Turns the looks, written tall, into chunky, friendly people: shorter
+/// legs, and a bigger head (with its face, hair and anything on it) set on
+/// the same shoulders.
+fn chunky(parts: &mut [Part]) {
+    for p in parts {
+        if p.at.y - p.size.y / 2.0 >= NECK - 0.03 {
+            let neck = Vec3::new(0.0, NECK, 0.0);
+            p.at = neck + (p.at - neck) * HEAD;
+            p.size *= HEAD;
+            p.at.y -= DROP;
+        } else if p.at.y < WAIST {
+            p.at.y *= LEGS;
+            p.size.y *= LEGS;
+        } else {
+            p.at.y -= DROP;
+        }
+    }
+}
 
 /// Broad shoulders and arms, or slim ones. Either way the parts armor
 /// hangs on keep their names, and the hips, head and legs their places.
@@ -547,18 +580,22 @@ fn body(build: Build, c: &Colours) -> Dress {
     d.add("shirt cloth", [chest[0], 0.68, chest[1]], [0.0, 1.14, 0.0], c.shirt);
     d.add("belt", [chest[0] + 0.015, 0.07, chest[1] + 0.01], [0.0, 0.84, 0.0], c.belt);
     d.add("face", [0.44, 0.44, 0.42], [0.0, HEAD_Y, 0.0], c.skin);
-    d.pair("eye", [0.1, 0.07, 0.02], [0.1, 1.74, ON_FACE], [0.95, 0.95, 0.92], false);
-    d.pair("pupil", [0.05, 0.07, 0.02], [0.08, 1.74, ON_FACE - 0.01], c.iris, false);
-    d.pair("brow", [0.12, 0.028, 0.02], [0.1, 1.8, ON_FACE], mul(c.hair, 0.8), false);
-    d.on_face("face", [0.13, 0.03], 0.0, 1.6, c.mouth);
+    // big eyes: a white, the iris to the inside, a dark middle and a glint
+    // (matte, as skin is, so they don't mirror the sky; only the glint shines)
+    d.pair("white face", [0.11, 0.12, 0.02], [0.1, 1.72, ON_FACE], [0.97, 0.97, 0.95], false);
+    d.pair("iris face", [0.075, 0.1, 0.02], [0.085, 1.715, ON_FACE - 0.006], c.iris, false);
+    d.pair("dark face", [0.045, 0.065, 0.02], [0.08, 1.71, ON_FACE - 0.012], [0.06, 0.05, 0.05], false);
+    d.pair("eye", [0.024, 0.024, 0.02], [0.1, 1.745, ON_FACE - 0.018], [1.0, 1.0, 1.0], false);
+    d.pair("brow", [0.12, 0.028, 0.02], [0.1, 1.805, ON_FACE], mul(c.hair, 0.8), false);
+    d.on_face("face", [0.09, 0.025], 0.0, 1.6, c.mouth);
     d
 }
 
 /// Lashes over the eyes, flicked out at the ends.
 fn lashes(d: &mut Dress) {
     let dark = [0.09, 0.07, 0.06];
-    d.pair("lash", [0.12, 0.02, 0.02], [0.1, 1.78, ON_FACE - 0.008], dark, false);
-    d.pair("lash", [0.03, 0.03, 0.02], [0.165, 1.79, ON_FACE - 0.008], dark, false);
+    d.pair("lash", [0.12, 0.02, 0.02], [0.1, 1.785, ON_FACE - 0.008], dark, false);
+    d.pair("lash", [0.03, 0.03, 0.02], [0.165, 1.795, ON_FACE - 0.008], dark, false);
 }
 
 /// Soft colour on the cheeks.

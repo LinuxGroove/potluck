@@ -924,8 +924,7 @@ pub struct Person {
 }
 
 /// Where arms swing from (their shoulders) and legs (their hips).
-const SHOULDER: f32 = 1.47;
-const HIP: f32 = 0.8;
+use crate::skins::{HIP, SHOULDER};
 
 impl Person {
     pub fn new(look: &crate::skins::Look) -> Self {
@@ -936,7 +935,7 @@ impl Person {
             .iter()
             .map(|q| {
                 q.leg.then(|| {
-                    let arm = q.at.y > 0.9 || q.name.contains("hand");
+                    let arm = q.at.y > 0.9 - crate::skins::DROP || q.name.contains("hand");
                     let left = q.at.x < 0.0;
                     (Vec3::new(q.at.x, if arm { SHOULDER } else { HIP }, q.at.z), if left != arm { 0.0 } else { std::f32::consts::PI })
                 })

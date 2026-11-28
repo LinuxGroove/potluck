@@ -1821,6 +1821,14 @@ fn people_wear_clothes_a_face_and_hair() {
     }
 }
 
+/// A head part where the looks write it, before `skins::chunky` grows the
+/// head (armor's boxes are written for that size too, and grown with it).
+fn as_written(p: &crate::creatures::Part) -> (Vec3, Vec3) {
+    let neck = Vec3::new(0.0, 1.48, 0.0);
+    let at = p.at + Vec3::Y * crate::skins::DROP;
+    (neck + (at - neck) / crate::skins::HEAD, p.size / crate::skins::HEAD)
+}
+
 /// The game's own four looks: two broad and two slim, each its own, and
 /// every one with the parts armor hangs on and the hand things are held in,
 /// in the same places, with nothing on the head that pokes through a cap
@@ -1837,7 +1845,8 @@ fn four_looks_two_by_two_that_armor_still_fits() {
         let named = |n: &str| parts.iter().filter(|p| p.name == n).collect::<Vec<_>>();
         let head: Vec<_> = named("face").into_iter().filter(|p| p.size.x > 0.3).collect();
         assert_eq!(head.len(), 1, "{}: one head", look.name);
-        assert!((head[0].at.y - 1.7).abs() < 1e-3);
+        let head_y = 1.48 + 0.22 * crate::skins::HEAD - crate::skins::DROP;
+        assert!((head[0].at.y - head_y).abs() < 1e-3, "{}: head at {}", look.name, head[0].at.y);
         assert_eq!(named("shirt cloth").len(), 1, "{}", look.name);
         assert_eq!(named("sleeve cloth").len(), 2, "{}", look.name);
         assert_eq!(named("leg cloth").len(), 2, "{}", look.name);
@@ -1850,13 +1859,13 @@ fn four_looks_two_by_two_that_armor_still_fits() {
         shirts.push(named("shirt cloth")[0].color);
         // everything that swings is an arm (out past the chest) or below the hips
         for p in parts.iter().filter(|p| p.leg) {
-            let arm = p.at.y > 0.9 || p.name.contains("hand");
-            assert!(if arm { p.at.x.abs() > 0.3 } else { p.at.y + p.size.y / 2.0 <= 0.81 }, "{}: {} swings from its shoulder or hip", look.name, p.name);
+            let arm = p.at.y > 0.9 - crate::skins::DROP || p.name.contains("hand");
+            assert!(if arm { p.at.x.abs() > 0.3 } else { p.at.y + p.size.y / 2.0 <= 0.81 * crate::skins::LEGS }, "{}: {} swings from its shoulder or hip", look.name, p.name);
         }
         // hair over a cap's rim stays inside the cap (and the helmet, which is bigger)
-        for p in parts.iter().filter(|p| p.name == "hair" && p.at.y > 1.85) {
-            let (lo, hi) = (p.at - p.size / 2.0, p.at + p.size / 2.0);
-            assert!(lo.x >= -0.25 && hi.x <= 0.25 && hi.y <= 2.02 && lo.z >= -0.245 && hi.z <= 0.265, "{}: hair at {:?} pokes through a cap", look.name, p.at);
+        for (at, size) in parts.iter().filter(|p| p.name == "hair").map(as_written).filter(|(at, _)| at.y > 1.85) {
+            let (lo, hi) = (at - size / 2.0, at + size / 2.0);
+            assert!(lo.x >= -0.25 && hi.x <= 0.25 && hi.y <= 2.02 && lo.z >= -0.245 && hi.z <= 0.265, "{}: hair at {:?} pokes through a cap", look.name, at);
         }
     }
     assert_eq!(slim, 2, "two looks are slim, two broad");
@@ -1888,12 +1897,12 @@ fn the_look_maker_makes_looks_armor_fits() {
                 let low = parts.iter().map(|p| p.at.y - p.size.y / 2.0).fold(9.0f32, f32::min);
                 assert!(low.abs() < 1e-3, "{what}: feet on the ground");
                 for p in parts.iter().filter(|p| p.leg) {
-                    let arm = p.at.y > 0.9 || p.name.contains("hand");
-                    assert!(if arm { p.at.x.abs() > 0.3 } else { p.at.y + p.size.y / 2.0 <= 0.81 }, "{what}: {} swings from its shoulder or hip", p.name);
+                    let arm = p.at.y > 0.9 - crate::skins::DROP || p.name.contains("hand");
+                    assert!(if arm { p.at.x.abs() > 0.3 } else { p.at.y + p.size.y / 2.0 <= 0.81 * crate::skins::LEGS }, "{what}: {} swings from its shoulder or hip", p.name);
                 }
-                for p in parts.iter().filter(|p| p.name == "hair" && p.at.y > 1.85) {
-                    let (lo, hi) = (p.at - p.size / 2.0, p.at + p.size / 2.0);
-                    assert!(lo.x >= -0.25 && hi.x <= 0.25 && hi.y <= 2.02 && lo.z >= -0.245 && hi.z <= 0.265, "{what}: hair at {:?} pokes through a cap", p.at);
+                for (at, size) in parts.iter().filter(|p| p.name == "hair").map(as_written).filter(|(at, _)| at.y > 1.85) {
+                    let (lo, hi) = (at - size / 2.0, at + size / 2.0);
+                    assert!(lo.x >= -0.25 && hi.x <= 0.25 && hi.y <= 2.02 && lo.z >= -0.245 && hi.z <= 0.265, "{what}: hair at {:?} pokes through a cap", at);
                 }
                 // its code spells it, fits what hosts pass on, and comes back
                 let look = Look::of(made);
