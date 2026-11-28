@@ -114,6 +114,10 @@ Remix anything from Look inside, or put a folder in `creations/` of your Potluck
 
 The API comes in modules, each with its own version (`@potluck/world` 0.12, `tweak` 0.1, `game` 0.1, `store` 0.1, `input` 0.1, `ui` 0.2, `sound` 0.2, `net` 0.2, `test` 0.3), never tied to the game's version. [docs/api.md](docs/api.md) is the promise that goes with them: what stays working as the API grows, and the sandbox's limits.
 
+## The website
+
+[site/](site) is Potluck's website: why to play it, how to play it, a field guide to every block, item, creature, recipe and base creation (made from the game's own data, so it stays true), and how to make and share creations with a coding helper. [site/README.md](site/README.md) says how it's built.
+
 ## Building from source
 
 Rust 1.97 or newer, and on Linux Bevy's usual dependencies:

@@ -1,0 +1,121 @@
+<!--
+title: Make with Claude
+description: Make Potluck creations by describing them: the dev bridge lets Claude Code read the API, write the files, reload, look around, screenshot and test inside your running game.
+section: make
+-->
+<section class="band">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">Make</p>
+      <h1>Describe it, and watch it walk into your world</h1>
+      <p class="lead">A creation is a folder of plain text: a <code>potluck.toml</code> that says what it is, and a little Luau. You can write it yourself in any editor, or you can tell Claude what you want and keep playing while it's made.</p>
+      <p>The game saves you the hard parts. Save a file and it runs within a second, keeping every creature where it was and what it remembers. If the code has a mistake, the last good version keeps running and the game shows the line. And whatever a creation does, it does in a sandbox: no files, no network, a memory cap and a time limit, so anything you or anyone else makes is safe to run.</p>
+    </div>
+    <figure>{{ shot screen-inside "Look inside: a creation's code, knobs and creatures in the game" "" "(max-width: 820px) 100vw, 50vw" }}<figcaption>Look inside shows any creation's code, in the game.</figcaption></figure>
+  </div>
+</section>
+
+<section class="band alt" id="set-up">
+  <div class="wrap">
+    <header>
+      <p class="kicker">Set up</p>
+      <h2>Claude in your game, in four steps</h2>
+      <p>The dev bridge is a small MCP server inside the game. It answers only programs on your own computer, and it's off until you turn it on.</p>
+    </header>
+    <ol class="loop">
+      <li><h3>Play</h3><p><a href="{{ link get.html }}">Get Potluck</a> and start a world with Play alone. Creative is easiest for making things.</p></li>
+      <li><h3>Turn on the bridge</h3><p>In <b>Settings</b>, turn on <b>Dev bridge for coding helpers on this computer</b>. (From the command line, <code>--bridge</code> does the same.)</p></li>
+      <li><h3>Tell Claude Code</h3><p>Once, in a terminal, add the game as an MCP server over HTTP, with the command just below.</p></li>
+      <li><h3>Ask</h3><p>Open Claude Code in your creations folder and say what you'd like. It reads the API's guide from the game before it writes a line.</p></li>
+    </ol>
+    <pre class="code" style="margin-top:1.5rem"><code>claude mcp add --transport http potluck http://127.0.0.1:47130/mcp</code></pre>
+    <div class="note">
+      <p><b>Where creations live.</b> Your own go in the <code>creations</code> folder of Potluck's folder: <code>~/snap/potluck/common/creations</code> for the snap, <code>~/.local/share/potluck/creations</code> built from source. Remix anything from Look inside and the game makes a folder there for you, with a copy of the API's guide (<code>AGENTS.md</code>) and its types beside the code, so any coding helper knows what's there, bridge or not.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">What Claude can do</p>
+      <h2>It sees what you see</h2>
+      <p>With the bridge on, Claude isn't writing blind. It can reload what it wrote and read the errors, run a line of Luau inside a creation to check the world, turn a knob, find out where you're standing and what's near you, take a screenshot to see whether the hedgehog really is pink now, and run the creation's own tests in a world of their own, so nothing it tries reaches the world you're playing in.</p>
+    </div>
+    <div class="chat" aria-label="An example of working with Claude through the dev bridge">
+      <p class="say">Make a lantern block that glows blue and flickers.</p>
+      <div class="does">
+        <span class="tool"><b>guide</b> blocks of its own, moving pictures</span>
+        <span class="tool"><b>reload</b> blue-lantern: started</span>
+        <span class="tool"><b>check</b> no problems</span>
+        <span class="tool"><b>screenshot</b> the lantern by your feet</span>
+        <p>It's in your Blocks page under Blue lantern: four frames of flicker, drawn in letters in its potluck.toml. Reduce flashing holds it on the first frame.</p>
+      </div>
+    </div>
+  </div>
+  <div class="wrap" style="margin-top:2rem">
+    {{ bridge-tools }}
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <header>
+      <p class="kicker">Ideas</p>
+      <h2>Things to ask for</h2>
+      <p>Everything below is something the API does today. Start small, play with it, then ask for the next thing.</p>
+    </header>
+    <div class="tiles ideas">
+      <div class="tile"><div><h3>A new friend</h3><p>“A cat that follows anyone holding raw fish, purrs when you pat it, and naps by lanterns at night.”</p></div></div>
+      <div class="tile"><div><h3>A block of your own</h3><p>“Checkerboard tiles in teal and cream, and a version that turns to face me.” Blocks are drawn in letters, sixteen to a side.</p></div></div>
+      <div class="tile"><div><h3>A recipe</h3><p>“Remix the Workbench so crystal and glass make a crystal lamp.” Any creation's recipes are a list you can add a line to.</p></div></div>
+      <div class="tile"><div><h3>A mini game</h3><p>“Hide and seek on the Green: a round every five minutes and a board of who's found most.” Boards keep scores between visits.</p></div></div>
+      <div class="tile"><div><h3>Food</h3><p>“A honey sandwich that fills 9, made at the cooking pot from bread and honey.” Hunger eats anything with <code>food</code>.</p></div></div>
+      <div class="tile"><div><h3>A sound</h3><p>“Give the frogs a deeper croak at dusk.” Sounds are made from numbers in potluck.toml: a wave, a pitch, a length.</p></div></div>
+      <div class="tile"><div><h3>Something only you see</h3><p>“A line at the top of my screen with the time of day and how deep I am.” That's a client half, run on each player's own game.</p></div></div>
+      <div class="tile"><div><h3>New rules</h3><p>“Make winter twice as long and the snow come down harder.” Weather and seasons is a creation too.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">A whole creation</p>
+      <h2>The Hedgehog, in {{ lines hedgehog main.luau }} lines</h2>
+      <p>The hedgehog on the hill has no code of its own beyond this. Its body is a model made in <a href="https://www.blockbench.net" rel="noopener">Blockbench</a>, two knobs make it Tweakable, and <code>behaviours</code> from the library do the rest: follow carrots, run off when bopped, snuffle now and then. Its sound is made from numbers in its <code>potluck.toml</code>.</p>
+      <p>Remix it and open <code>hedgehog.bbmodel</code> in Blockbench to give it a new shape and a new coat. Save, and the hedgehogs on the hill change as you watch.</p>
+      <p><a href="{{ link field-guide/creations/hedgehog.html }}">The Hedgehog in the field guide</a>, with its model, sound and tests.</p>
+    </div>
+    <div>{{ code hedgehog main.luau }}</div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <header>
+      <p class="kicker">Checked and tested</p>
+      <h2>Know it works before your friends find out it doesn't</h2>
+    </header>
+    <div class="tiles">
+      <div class="tile"><div><h3>Its own tests</h3><p>A <code>test.luau</code> beside the code plays cases in a world of its own: make a player, give them carrots, wait two seconds, check the hedgehog came. Claude runs them with the bridge's <code>test</code>, scripts with <code>potluck-server --test=FOLDER</code>.</p></div></div>
+      <div class="tile"><div><h3>The type checker</h3><p>As you save, Look inside lists what Luau's type checker is sure is wrong, with the line: a misspelt name, a call given the wrong number of values, text where a number goes. It stays quiet about guesses.</p></div></div>
+      <div class="tile"><div><h3>A promise</h3><p>Every module has its own version, and a newer minor version only adds: a creation made for <code>world 0.1</code> runs on {{ module world }}. <a href="{{ link make/promise.html }}">The API's promise</a> says what stays working, and the sandbox's limits.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <header>
+      <p class="kicker">The creation API</p>
+      <h2>{{ count modules }} modules, each with its own version</h2>
+      <p><a href="{{ link make/api.html }}">The whole guide</a> is the same <code>AGENTS.md</code> every remix carries and the bridge hands to Claude. Every base creation is an example of it, <a href="{{ link field-guide/creations/index.html }}">with all its code</a>.</p>
+    </header>
+    {{ modules }}
+    <div class="buttons" style="margin-top:2rem">
+      <a class="btn go" href="{{ link make/api.html }}">Read the creation API</a>
+      <a class="btn" href="{{ link share.html }}">Share what you made</a>
+    </div>
+  </div>
+</section>

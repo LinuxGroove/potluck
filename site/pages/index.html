@@ -1,0 +1,208 @@
+<!--
+title: Potluck
+description: A block sandbox where every creature, block and mini game is a small creation you can look inside, tweak, remix and share with a code. Free and open source.
+-->
+<section class="hero">
+  {{ shot hero-green-evening "The Green at dusk: lanterns lit round the well, the paddock and the hill behind" bg }}
+  <div class="wrap">
+    <img class="title" src="{{ link static/title.png }}" alt="Potluck" width="1024" height="208">
+    <h1>Everything here was made by someone you know.</h1>
+    <p>A block sandbox where every creature, block and mini game is a small creation you can open up. Read how it works, turn its knobs, make it your own, and pass it on with a code.</p>
+    <div class="buttons">
+      <a class="btn go" href="{{ link get.html }}">Get Potluck</a>
+      <a class="btn" href="#look-inside">See how it works</a>
+    </div>
+    <p class="facts"><span>Free and open source</span><span>Linux, Windows and macOS</span><span>Alone, with friends or on a server</span><span>Pad, or keyboard and mouse</span></p>
+  </div>
+  <p class="credit">The Green at dusk, in the game</p>
+</section>
+
+<section class="band" id="look-inside">
+  <div class="wrap">
+    <header>
+      <p class="kicker">Bring something to share</p>
+      <h2>Nothing on the island is a black box</h2>
+      <p>At a potluck everyone brings a dish. Potluck the game works the same way: the Mossbacks in the paddock, the bricks in the walls, the rodeo on the Green and the furnace you smelt in are all creations, a few files of Luau each, written by people. Yours go right beside them, and work the same.</p>
+    </header>
+    <ol class="loop">
+      <li><figure>{{ shot screen-inside "Look inside a Mossback: its code, its knobs and its creatures" "" "(max-width: 900px) 50vw, 25vw" }}</figure>
+        <h3>Look inside</h3>
+        <p>Aim at anything and press <kbd>L</kbd>, or hold <kbd>Y</kbd> on a pad. There's its code, every line of it, and what it's made of.</p></li>
+      <li><figure>{{ shot screen-tweak "Tweak: the Mossback's walking speed, buck force and shell colour" "" "(max-width: 900px) 50vw, 25vw" }}</figure>
+        <h3>Tweak</h3>
+        <p>Knobs change it with no code at all: how fast a Mossback walks, the colour of its shell, how hard it bucks. Everyone in the world sees it at once.</p></li>
+      <li><figure>{{ shot screen-creations "Creations: the shelf of everything in this world and your own" "" "(max-width: 900px) 50vw, 25vw" }}</figure>
+        <h3>Remix</h3>
+        <p>Your own copy, in a folder, with the guide to the API beside it. Save in any editor and it changes in the world as you watch, creatures and all.</p></li>
+      <li><figure>{{ shot screen-share "Share: a creation's code, ready to give to a friend" "" "(max-width: 900px) 50vw, 25vw" }}</figure>
+        <h3>Share</h3>
+        <p>Eight letters, and a friend's game loads it. Or put it on the market, where people try it, remix it and send their changes back to you.</p></li>
+    </ol>
+
+    {{ tweak }}
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <header>
+      <p class="kicker">What's in the box</p>
+      <h2>A whole game, and you can read all of it</h2>
+      <p>The base game is {{ count creations }} creations and {{ count lines }} lines of Luau. The field guide lists every piece, made from the game's own files.</p>
+    </header>
+    <div class="counts">
+      <a href="{{ link field-guide/creations/index.html }}"><b>{{ count creations }}</b><span>creations</span></a>
+      <a href="{{ link field-guide/blocks.html }}"><b>{{ count blocks }}</b><span>blocks</span></a>
+      <a href="{{ link field-guide/items.html }}"><b>{{ count items }}</b><span>things to carry</span></a>
+      <a href="{{ link field-guide/creatures.html }}"><b>{{ count creatures }}</b><span>creatures</span></a>
+      <a href="{{ link field-guide/recipes.html }}"><b>{{ count recipes }}</b><span>recipes</span></a>
+      <a href="{{ link field-guide/items.html#item-old-coin }}"><b>{{ count relics }}</b><span>relics to find</span></a>
+    </div>
+    {{ parade 18 }}
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split">
+    <figure>{{ shot misty-forest "Morning mist in the birch woods north of the Green" "" "(max-width: 820px) 100vw, 50vw" }}
+      <figcaption>Birch woods in the morning mist.</figcaption></figure>
+    <div class="words">
+      <p class="kicker">The world</p>
+      <h2>An island, and then the rest of the world</h2>
+      <p>Every world starts on the same hilly island, with the Green at its middle: a well, a paddock of Mossbacks, villagers who trade and a gnome who'll tell you how things work. Past the sea it goes on for good: meadows and woods, pine forests, snowfields, deserts, marshes and mountains, with rivers running through.</p>
+      <p>Days turn into seasons ({{ seasons }}). Oak leaves go gold and red, snow lies in spreading patches, rain and storms roll in on the wind, and the light on the land follows all of it.</p>
+      <p><a href="{{ link guide.html }}">How to play</a></p>
+    </div>
+  </div>
+  <div class="wrap" style="margin-top:2rem">
+    <div class="strip">
+      <figure>{{ shot season-autumn "The Green in autumn" "" "(max-width: 700px) 50vw, 25vw" }}<figcaption>Autumn</figcaption></figure>
+      <figure>{{ shot season-winter "The Green in winter, snow on the roofs" "" "(max-width: 700px) 50vw, 25vw" }}<figcaption>Winter</figcaption></figure>
+      <figure>{{ shot weather-storm "A storm over the hill" "" "(max-width: 700px) 50vw, 25vw" }}<figcaption>Storm</figcaption></figure>
+      <figure>{{ shot green-night "The Green at night, lanterns lit" "" "(max-width: 700px) 50vw, 25vw" }}<figcaption>Night</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap split flip">
+    <figure>{{ shot cave-torch "A torch in a cave far under the island" "" "(max-width: 820px) 100vw, 50vw" }}
+      <figcaption>A long way under the Green.</figcaption></figure>
+    <div class="words">
+      <p class="kicker">Underneath</p>
+      <h2>Down where the gloom lives</h2>
+      <p>Caves wind down through the rock to bedrock, with ore in the walls: coal near the top, then copper, iron, gold and crystal, and moonsilver far down. Each needs a better pickaxe than the last.</p>
+      <p>Down there are places to find: an old gnome digging framed in logs, a gloom hollow where gloomlings sleep round their nests, geodes lined with glowing crystal, a tinker's workshop whose vault opens only with power, a moonstone hall the Stone Sentinels still guard, and the buried kitchen of the island's first potluck.</p>
+      <p>Bring Hazel the relics you find, and she tells you their story.</p>
+    </div>
+  </div>
+  <div class="wrap" style="margin-top:2rem">
+    <div class="relics">{{ relics 3 }}</div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <header>
+      <p class="kicker">Survival</p>
+      <h2>Survival, and every bit of it a creation</h2>
+      <p>Switch on survival and the island pushes back: hunger, the dark, tools that wear out, things in the woods that charge. Each part of that is a creation like any other, so you can read exactly how it works, and change it.</p>
+    </header>
+    <div class="tiles">
+      {{ tile mining "Raw iron" }}
+      {{ tile tools "Iron pickaxe" }}
+      {{ tile furnace "Furnace" }}
+      {{ tile farming "Wheat" }}
+      {{ tile hunger "Bread" }}
+      {{ tile armor "Iron helmet" }}
+      {{ tile ranged "Bow" }}
+      {{ tile fire "Flint and steel" }}
+      {{ tile circuits "Copper lamp" }}
+      {{ tile rails "Rail" }}
+      {{ tile storage "Crate" }}
+      {{ tile charms "Charm table" }}
+    </div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">Make with Claude</p>
+      <h2>Say what you want, and watch it walk out of the paddock</h2>
+      <p>You don't need to know Luau to make something. Turn on the dev bridge in Settings, and a coding helper like Claude Code can work with the game while you play: read the API, write the files, reload the creation, look round you, take a screenshot and run the creation's own tests.</p>
+      <p>Every remix comes with the API's guide and types in its folder, so your helper knows what's there. And because it's all creations, you can ask it to change anything: the duck, the furnace, the rules of survival.</p>
+      <p><a class="btn go" href="{{ link make/index.html }}">Make something</a></p>
+    </div>
+    <div class="chat" aria-label="An example of working with a coding helper">
+      <p class="say">Remix the duck so it follows anyone holding bread, and quacks louder at night.</p>
+      <div class="does">
+        <span class="tool"><b>guide</b> read the creation API</span>
+        <span class="tool"><b>reload</b> duck-remix: started, 4 ducks</span>
+        <span class="tool"><b>look_around</b> 2 ducks within 6 blocks</span>
+        <span class="tool"><b>test</b> duck-remix: 3 of 3 passed</span>
+        <p>Done: your ducks now waddle after bread, and they quack louder after dark. They're by the creek if you want to look.</p>
+      </div>
+      <p class="say">Make the night quack a knob so friends can turn it down.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split flip">
+    <figure>{{ shot person-green "A friend on the Green with a stone pickaxe" "" "(max-width: 820px) 100vw, 50vw" }}
+      <figcaption>Friends see each other's creations as soon as they're brought in.</figcaption></figure>
+    <div class="words">
+      <p class="kicker">Share</p>
+      <h2>Better with friends</h2>
+      <ul>
+        <li><b>Share by code.</b> Eight letters, and your friend's game loads the creation.</li>
+        <li><b>The market.</b> Share to Everyone and anyone can try it, read its code and its family tree of remixes, and suggest a change you can merge from inside the game.</li>
+        <li><b>Jams.</b> A theme each week. The favourites go on the arches of every new world's Green for a month.</li>
+        <li><b>Play together.</b> Host a world on your network, share one from home with a code, or run <code>potluck-server</code> for a world that never sleeps.</li>
+      </ul>
+      {{ status market short }}
+      <p><a href="{{ link share.html }}">How sharing works</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <header>
+      <p class="kicker">Looks</p>
+      <h2>From a handheld to a ray traced desktop</h2>
+      <p>Four lighting tiers: Low for integrated graphics and handhelds, Medium (the default), High for desktop cards, and Ultra, ray traced with Bevy's Solari in builds made with it. Every tier keeps the camera steady: no head bob, no shake.</p>
+    </header>
+    <div class="strip">
+      <figure>{{ shot tiers-low "The Green on Low" "" "(max-width: 700px) 50vw, 25vw" }}<figcaption>Low</figcaption></figure>
+      <figure>{{ shot tiers-medium "The Green on Medium" "" "(max-width: 700px) 50vw, 25vw" }}<figcaption>Medium</figcaption></figure>
+      <figure>{{ shot tiers-high "The Green on High" "" "(max-width: 700px) 50vw, 25vw" }}<figcaption>High</figcaption></figure>
+      <figure>{{ shot hero-green-evening "The Green on Ultra, ray traced" "" "(max-width: 700px) 50vw, 25vw" }}<figcaption>Ultra</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">For younger players</p>
+      <h2>Safe to hand to a kid</h2>
+      <p>The first time anything would reach other people, the game asks once who's playing. Younger players share by code with friends, chat with quick lines, see only servers and creations checked for all ages, and never get private messages. Parent settings sit behind a PIN, and playing alone never asks a thing.</p>
+      <p>There are no passwords and no emails: the game signs in with a random id for your device.</p>
+    </div>
+    <figure>{{ shot screen-settings "Settings in the game" "" "(max-width: 820px) 100vw, 50vw" }}</figure>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap cta">
+    <p class="kicker">Pull up a chair</p>
+    <h2>Come and see what everyone brought.</h2>
+    <p class="lead">Free, open source, and yours to take apart.</p>
+    <div class="buttons">
+      <a class="btn go" href="{{ link get.html }}">Get Potluck</a>
+      <a class="btn" href="{{ link field-guide/index.html }}">Browse the field guide</a>
+    </div>
+  </div>
+</section>

@@ -7,8 +7,8 @@
 # Defaults: /tmp/potluck-site-shots, 2560x1440 and target/release/potluck
 # (build it with `cargo build --release --bin potluck --features raytracing`).
 # `only` is a word a shot's name must contain (`creature`, `screen`). Each
-# shot is <name>.png, its log <name>.log. tools/site.py turns them into the
-# JPEGs the site uses (site/img/shots/<name>.jpg).
+# shot is <name>.png, its log <name>.log. tools/website.py turns them into the
+# JPEGs the site uses (site/img/shots/<name>-1600.jpg and -800.jpg).
 set -eu
 out=${1:-/tmp/potluck-site-shots}
 size=${2:-2560x1440}

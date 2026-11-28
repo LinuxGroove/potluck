@@ -17,7 +17,7 @@ use crate::script::{KnobValue, PlayerInfo, Scripts};
 use crate::transport::{self, Wire};
 use crate::world::{self, Voxels};
 
-fn home() {
+pub(crate) fn home() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let dir = std::env::temp_dir().join(format!("potluck-test-{}", std::process::id()));
@@ -32,14 +32,14 @@ fn mossback() -> Creation {
     Library::load().list.remove("mossback").expect("the base game has the mossback")
 }
 
-fn world() -> Voxels {
+pub(crate) fn world() -> Voxels {
     static WORLD: Mutex<Option<Vec<u8>>> = Mutex::new(None);
     let mut w = WORLD.lock().unwrap();
     let bytes = w.get_or_insert_with(|| world::generate(crate::SEED).encode()).clone();
     Voxels::decode(crate::SEED, &bytes).unwrap()
 }
 
-fn run(scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, secs: f32) {
+pub(crate) fn run(scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, secs: f32) {
     let mut rng = Rng::new(1);
     for _ in 0..(secs * 20.0) as usize {
         creatures::step(herd, voxels, 0.05, &mut rng);

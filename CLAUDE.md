@@ -23,6 +23,7 @@ python3 tools/memory_watch.py [~/potluck-memory] [2]   # writes down every Potlu
 tools/snap-project.sh potluck-server && (cd build/potluck-server && snapcraft pack)   # the server snap (potluck-market for the market's)
 CYCLES_DEVICE=OPTIX python tools/blocks.py -- assets/blocks 256 [only=grass_top,dirt]   # bake block textures (bpy wheel in a venv; drop CYCLES_DEVICE without a GPU)
 POTLUCK_DUMP_TEX=/tmp/tex cargo test -p potluck dump_textures && python3 tools/title.py /tmp/tex assets/title/potluck.png   # the title picture: Bungee in the game's own dirt and grass (Pillow, numpy)
+POTLUCK_SITE_DATA=$PWD/build/site-data cargo test -p potluck site:: && python3 tools/website.py   # the website in build/site, from the game's own data (site/README.md; tools/site-shots.sh shoots its pictures)
 ```
 
 Run the tests before every commit. Set `POTLUCK_HOME` to a scratch folder for runs that shouldn't touch your own world and settings. Without a GPU, launches take a minute or more under lavapipe (most of it Bevy's pipelines compiling); `libxkbcommon-x11-0` and `mesa-vulkan-drivers` must be installed. A local `.cargo/config.toml` with clang and mold speeds up linking; it isn't committed.
@@ -73,6 +74,7 @@ Run the tests before every commit. Set `POTLUCK_HOME` to a scratch folder for ru
 | `deploy/market/` | The market's word list, a config for running it by hand, and `test.sh` |
 | `snap/`, `packaging/potluck-server/snap/`, `packaging/potluck-market/snap/` | The game's snap, the server's (with Caddy for `domain`) and the market's (potluck-share, Forgejo, Caddy and the relay, each a service, set up by `snap set`); `tools/snap-project.sh` makes the project folder for the other two |
 | `docs/api.md` | The creation API's modules, limits and the promise that goes with them |
+| `site/`, `tools/website.py`, `tools/sitelib/` | The website: the hand-written pages, and the field guide (every block, item, creature, recipe and base creation) and the creation API made from what `site.rs` exports; published by `.github/workflows/site.yml` (site/README.md) |
 | `docs/hosting.md` | Hosting: measured costs of a world, a player and a creation, minimum machines, deploying worlds and the market, the scaling plan and the code changes it needs |
 
 ## How the game is built

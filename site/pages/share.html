@@ -1,0 +1,87 @@
+<!--
+title: Share
+description: How sharing works in Potluck: codes, the market, remixes and suggested changes, jams, worlds shared from home, LAN games and potluck-server.
+section: share.html
+-->
+<section class="band">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">Share</p>
+      <h1>Made something? Pass it round the table</h1>
+      <p class="lead">A potluck only works if people bring things. Everything you make in Potluck is one button from your friends, and every creation anyone shares can be read, remixed and improved by the next person, with their name on what they changed.</p>
+      {{ status market }}
+    </div>
+    <figure>{{ shot screen-share "Share in the game: a creation's code and where it can go" "" "(max-width: 820px) 100vw, 50vw" }}</figure>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <header>
+      <p class="kicker">Creations</p>
+      <h2>Three ways to share a creation</h2>
+    </header>
+    <div class="tiles">
+      <div class="tile"><div><h3>By code</h3><p>From Look inside, <b>Share by code only</b> gives a creation an eight letter code for the people you tell. They type it in <b>Load a creation from a code</b>, and it's in their world. Each creation keeps one code, and sharing it again makes its next version.</p></div></div>
+      <div class="tile"><div><h3>To Everyone</h3><p><b>Share to Everyone</b> puts it on the market once a moderator has looked at it. On the web anyone can read its code, its versions and what changed in each, and its family tree of remixes. The market checks every version and signs what it serves, so the game knows a code brought what was checked.</p></div></div>
+      <div class="tile"><div><h3>By bringing it</h3><p>Anything you bring into a world is sent to everyone who joins, and Tweak changes show for everyone at once. The four arches on the Green show what's been brought, and in the arches left over, what the market offers.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split flip">
+    <figure>{{ shot screen-market "The market in the game: creations to bring into your world" "" "(max-width: 820px) 100vw, 50vw" }}</figure>
+    <div class="words">
+      <p class="kicker">Remixes</p>
+      <h2>Send your change back to the maker</h2>
+      <p>Remix something from the market and change it, and <b>Suggest my change to the original</b> sends your change to whoever made it. They see it under <b>Changes others suggested</b>, try your remix in their own world, and merge it into theirs from the game, with your name on the change.</p>
+      <p>Under the market sits <a href="https://forgejo.org/" rel="noopener">Forgejo</a>: every creation is a git repository with its whole history, and a remix of a remix keeps its family tree. You never have to see any of that, but it's there if you want it.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">Jams</p>
+      <h2>A theme a week</h2>
+      <p>Each week a moderator sets a theme (“Things that float”) on the market's Jams page. Make something for it, share it to Everyone and choose <b>Enter it in this week's jam</b>; a maker can enter three. When it ends, the four entries that got the most stars are its favourites, and they stand on the arches of every new world's Green for a month.</p>
+    </div>
+    <figure>{{ shot green-noon "The Green at noon, its four stone arches on the north side" "" "(max-width: 820px) 100vw, 50vw" }}<figcaption>The arches on the north side of the Green.</figcaption></figure>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <header>
+      <p class="kicker">Playing together</p>
+      <h2>Bring your friends to the table</h2>
+    </header>
+    <div class="tiles">
+      <div class="tile"><div><h3>On your network</h3><p>One player chooses <b>Host a world for friends</b>; the others choose <b>Join a friend's world</b>, where it shows up by itself. No internet needed, chat included.</p></div></div>
+      <div class="tile"><div><h3>From home</h3><p><b>Share this world</b> on the pause menu gives a six letter world code. Friends type it in Join a friend's world, and their games reach yours directly, or through LinuxGroove's relay when they can't. Choose Friends or Anyone with the code. With <b>Always connect through LinuxGroove</b> on, nobody learns your address.</p></div></div>
+      <div class="tile"><div><h3>Friends</h3><p>Swap eight letter friend codes and you'll see each other's worlds to join. Answer a request and you're friends; block anyone and to them it looks like a wrong code.</p></div></div>
+      <div class="tile"><div><h3>Always on</h3><p><code>potluck-server</code> is a world that runs with nobody at the keyboard, with HTTPS, rules for who may join and build, boards for its mini games, links to other servers and a place on the market's server list. <a href="https://github.com/LinuxGroove/potluck/blob/main/docs/hosting.md" rel="noopener">The hosting guide</a> has the measured costs.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">Safe for everyone</p>
+      <h2>Younger players and parents</h2>
+      <p>The first time a player does something that reaches other people, the game asks once who's playing: <b>Under 13</b> or <b>13 or older</b>. Playing alone never asks.</p>
+      <ul>
+        <li>Younger players share by code only, for friends, and can't send suggestions to other makers.</li>
+        <li>Their worlds shared from home are for Friends only, and they join only friends' worlds set to Friends.</li>
+        <li>New friends need a parent's PIN, unless a parent turned that off.</li>
+        <li>They see only servers and creations marked for all ages, chat with quick lines, and never get private messages.</li>
+        <li><b>Parent settings</b> change the age, and can turn sharing, servers and chat off, behind a PIN kept only as a hash.</li>
+      </ul>
+      <p>There are no passwords and no emails anywhere: the game signs in with a random id for your device, and one account can be linked across devices with a code.</p>
+    </div>
+    <figure>{{ shot screen-friends "Friends in the game: your friend code and requests" "" "(max-width: 820px) 100vw, 50vw" }}</figure>
+  </div>
+</section>
