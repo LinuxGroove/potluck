@@ -260,6 +260,22 @@ impl Me {
         }
     }
 
+    /// Throws away one of what's in hand, or all of it, and says what
+    /// happened. Nothing lies on the ground yet, so it's gone.
+    pub fn throw_away(&mut self, all: bool, survival: bool) -> String {
+        let slot = self.slot.min(HOTBAR - 1);
+        let s = self.pockets.0[slot];
+        if !survival {
+            "In creative you have everything, so there's nothing to throw away".to_string()
+        } else if s.empty() {
+            "Nothing in hand to throw away".to_string()
+        } else {
+            let n = if all { s.count } else { 1 };
+            self.pockets.0[slot].count -= n;
+            format!("Threw away {}{}", if n > 1 { format!("{n} ") } else { String::new() }, crate::items::name(s.thing))
+        }
+    }
+
     /// What's in hand: the hotbar's chosen slot, or nothing (0) when it's
     /// an empty one in survival.
     pub fn held(&self, survival: bool) -> Thing {
@@ -686,15 +702,7 @@ pub fn build(
         return;
     }
     if c.drop {
-        let slot = me.slot.min(HOTBAR - 1);
-        let s = me.pockets.0[slot];
-        if !settings.survival {
-            toasts.push("In creative you have everything, so there's nothing to drop".to_string());
-        } else if !s.empty() {
-            let n = if c.sprint { s.count } else { 1 };
-            me.pockets.0[slot].count -= n;
-            toasts.push(format!("Threw away {}{} (Q throws one, Ctrl+Q all)", if n > 1 { format!("{n} ") } else { String::new() }, crate::items::name(s.thing)));
-        }
+        toasts.push(me.throw_away(c.sprint, settings.survival));
     }
     if c.hotbar_step != 0 {
         me.slot = (me.slot as i32 + c.hotbar_step).rem_euclid(HOTBAR as i32) as usize;

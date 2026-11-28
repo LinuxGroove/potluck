@@ -644,6 +644,7 @@ pub fn do_acts(
     mut green: ResMut<Green>,
     mut actions: ResMut<Actions>,
     mut exit: MessageWriter<AppExit>,
+    mut boxes: Option<ResMut<crate::hitfx::HitBoxes>>,
 ) {
     // what the Green's arches can offer, asked for now and then while playing
     if info.in_world && green.asked.is_none_or(|t| t.elapsed().as_secs_f32() > green::ASK_EVERY) {
@@ -680,6 +681,22 @@ pub fn do_acts(
         }
         match act {
             Act::Resume => focus.go(Screen::Playing),
+            Act::ThrowAway => {
+                toasts.push(me.throw_away(false, settings.survival));
+                focus.go(Screen::Playing);
+            }
+            Act::HitBoxes => {
+                if let Some(b) = boxes.as_mut() {
+                    b.0 = !b.0;
+                    toasts.push(if b.0 { "Hit boxes shown".to_string() } else { "Hit boxes hidden".to_string() });
+                }
+                focus.go(Screen::Playing);
+            }
+            Act::Spectate => {
+                settings.spectator = !settings.spectator;
+                toasts.push(if settings.spectator { "Spectator: you float and watch".to_string() } else { "You're back in the game".to_string() });
+                focus.go(Screen::Playing);
+            }
             Act::SetAge(young) => {
                 settings.age_asked = true;
                 settings.young = young;

@@ -105,6 +105,12 @@ impl Screen {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     Resume,
+    /// Pause menu: throw away one of what's in hand.
+    ThrowAway,
+    /// Pause menu: show or hide hit boxes (F4).
+    HitBoxes,
+    /// Pause menu: float and watch, or stop.
+    Spectate,
     /// Into the world as it is (the title's own, which isn't kept): `--play`.
     PlayAlone,
     /// The kept worlds, to play alone or (true) to host for friends.
@@ -1293,6 +1299,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     Item { label: "Stick speed".into(), kind: Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } },
                     Item { label: "Look up and down the other way".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
                     Item { label: "Hold Ctrl to sprint (off: Ctrl switches it on and off)".into(), kind: Kind::Toggle { key: "sprint_hold".into(), value: settings.sprint_hold } },
+                    button(if settings.spectator { "Stop spectating" } else { "Spectate (float and watch)" }, Act::Spectate),
+                    button("Throw away one of what's in hand", Act::ThrowAway),
+                    button("Show or hide hit boxes", Act::HitBoxes),
                     button("Creations' buttons", Act::OpenControls),
                 ],
                 "Picture and sound" => vec![
