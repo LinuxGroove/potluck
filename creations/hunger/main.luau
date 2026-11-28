@@ -62,18 +62,22 @@ local empty: { [number]: number } = {} -- seconds on an empty belly
 
 -- Whether a food is in this world: potatoes, beans and eggs come from
 -- other creations (Farming, Hens), so a world without them has none.
-local here: { [string]: boolean } = {}
 local function exists(name: string): boolean
-	if not here[name] and pcall(world.kind, name) then
-		here[name] = true
-	end
-	return here[name] == true
+	return (pcall(world.kind, name))
 end
 
 -- FOODS and the foods other creations made ([items.*] with kind = "food",
--- world.item): each made one goes in by how filling it is, before honey
--- and milk.
+-- world.item), each made one by how filling it is, before honey and milk;
+-- only those in this world. Worked out again every MENU_EVERY seconds, as
+-- creations come and go, rather than for every bite.
+local MENU_EVERY = 10
+local menu_list: { Food }? = nil
+local menu_at = -math.huge
 local function menu(): { Food }
+	local now = world.time()
+	if menu_list and now - menu_at < MENU_EVERY then
+		return menu_list
+	end
 	local list = table.clone(FOODS)
 	for _, name in world.items() do
 		local it = world.item(name)
@@ -89,13 +93,22 @@ local function menu(): { Food }
 			table.insert(list, at, { name = name, fills = fills, says = it.says or ("You ate some " .. string.lower(name) .. ".") })
 		end
 	end
-	return list
+	local here: { Food } = {}
+	for _, kind in list do
+		if exists(kind.name) then
+			table.insert(here, kind)
+		end
+	end
+	menu_list, menu_at = here, now
+	return here
 end
 
--- has a bite of something that fits, if they carry any
-local function eat(p, f: number): number
+-- has a bite of something that fits, if they carry any. What they carry
+-- is read once (`pockets`): asking world.has about every food for each of
+-- fifty hungry players was most of a tick on a busy server.
+local function eat(p, f: number, pockets: { [string]: number }): number
 	for _, kind in menu() do
-		if f + kind.fills <= FULL and exists(kind.name) and world.has(p, kind.name) >= 1 and world.take(p, kind.name, 1) then
+		if f + kind.fills <= FULL and (pockets[kind.name] or 0) >= 1 and world.take(p, kind.name, 1) then
 			if kind.back then
 				world.give(p, kind.back, 1)
 			end
@@ -113,7 +126,8 @@ end
 world.every(1, function()
 	local now = world.time()
 	for _, p in world.players() do
-		if world.pockets(p) == nil then
+		local pockets = world.pockets(p)
+		if pockets == nil then
 			-- creative: no hunger
 			if food[p.id] then
 				food[p.id] = nil
@@ -125,7 +139,7 @@ world.every(1, function()
 		local f = (food[p.id] or FULL) - FULL / (knobs.minutes * 60)
 		f = math.max(f, 0)
 		if f <= HUNGRY then
-			f = eat(p, f)
+			f = eat(p, f, pockets)
 		end
 		food[p.id] = f
 		-- the bar moves in whole steps, so it isn't sent every second

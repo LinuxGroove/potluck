@@ -106,6 +106,8 @@ pub enum Act {
     RenameWorld(String),
     /// The next danger round for a kept world.
     WorldDanger(String),
+    /// One of a kept world's rules turned round, by `world.rule`'s name.
+    WorldRule(String, String),
     Host,
     JoinAddress(String),
     OpenJoin,
@@ -908,6 +910,10 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 crate::script::Danger::Normal => "More creatures, and they bite harder. Fall and what you carry is left where you fell.",
                 crate::script::Danger::Hard => "Many creatures, and they bite hard. Fall and what you carry is left where you fell.",
             }));
+            let on = |b: bool| if b { "On" } else { "Off" };
+            v.push(button(format!("Fire spreads: {}", on(k.rules.fire_spreads)), Act::WorldRule(id.clone(), "fire_spreads".into())));
+            v.push(button(format!("Creatures start fires: {}", on(k.rules.mob_griefing)), Act::WorldRule(id.clone(), "mob_griefing".into())));
+            v.push(button(format!("Players can hurt each other: {}", on(k.rules.pvp)), Act::WorldRule(id.clone(), "pvp".into())));
             v.push(note("Deleting a world is for good: everything built in it goes too."));
             v.push(button(format!("Delete {} for good", k.name), Act::ForgetWorld(id.clone())));
             if !focus.status.is_empty() {
@@ -2022,7 +2028,7 @@ pub fn cursor(
 
 /// A white outline round the block in the crosshair.
 pub fn outline(me: Res<Me>, focus: Res<Focus>, mut gizmos: Gizmos) {
-    if !focus.playing() || me.aim_body.is_some() {
+    if !focus.playing() || me.aim_body.is_some() || me.aim_player.is_some() {
         return;
     }
     if let Some(hit) = me.target {

@@ -5394,6 +5394,69 @@ fn a_server_can_turn_teleporting_and_chat_off() {
     assert!(all.teleport && all.chat, "both on unless a server says");
 }
 
+/// A world's rules (world 0.28) come from a server's settings or the kept
+/// world: fire spreads and creatures change the world unless they say, and
+/// players hurt each other only if they do. Worlds from before get those.
+#[test]
+fn a_world_has_rules_for_fire_creatures_and_players_hurting_each_other() {
+    use crate::script::WorldRules;
+    let d = WorldRules::default();
+    assert!(d.fire_spreads && d.mob_griefing && !d.pvp);
+    assert_eq!(crate::hosting::ServerConfig::default().world_rules(), d);
+    let cfg: crate::hosting::ServerConfig = toml::from_str("pvp = true\nfire_spreads = false").unwrap();
+    assert_eq!(cfg.world_rules(), WorldRules { fire_spreads: false, mob_griefing: true, pvp: true });
+    let example: crate::hosting::ServerConfig = toml::from_str(include_str!("../../../packaging/server.toml")).unwrap();
+    assert_eq!(example.world_rules(), d, "the example server.toml says the defaults");
+    let k: crate::worlds::Kept = serde_json::from_str(r#"{"name":"World 1","seed":1,"created":0,"played":0}"#).unwrap();
+    assert_eq!(k.rules, d, "a world kept before rules");
+    let mut r = d;
+    r.flip("pvp");
+    assert!(r.pvp && r.get("pvp") == Some(true));
+    assert_eq!(r.get("griefing"), None);
+    for name in WorldRules::NAMES {
+        assert!(d.get(name).is_some(), "{name}");
+    }
+    // creations read them, and only those names, and hear one player hit another
+    home();
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.set_rules(r);
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(60.5, 41.0, 60.5) }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::new(61.5, 41.0, 60.5) }];
+    scripts.start(&creation(r#"
+local world = require("@potluck/world@0.28")
+print("pvp " .. tostring(world.rule("pvp")) .. " fire " .. tostring(world.rule("fire_spreads")))
+print("other " .. tostring((pcall(world.rule, "griefing"))))
+world.on("player_hit", function(a, v)
+	print("hit " .. a.name .. " " .. v.name)
+end)
+"#), &mut herd).unwrap();
+    scripts.player_hit(7, 8);
+    scripts.player_hit(8, 8);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    let l = scripts.vms["test"].log.join("\n");
+    assert_eq!(scripts.vms["test"].error, None, "{l}");
+    assert!(l.contains("pvp true fire true") && l.contains("other false"), "{l}");
+    assert_eq!(l.matches("hit ").count(), 1, "nobody hits themselves: {l}");
+    assert!(l.contains("hit Ada Bo"), "{l}");
+}
+
+/// Who a player's crosshair is on: another player's box, 0.8 across and
+/// 1.9 high from their feet, along the way they look.
+#[test]
+fn a_player_aims_at_another_by_their_box() {
+    use crate::game::ray_player;
+    let feet = Vec3::new(0.0, 70.0, -3.0);
+    let eye = Vec3::new(0.0, 71.6, 0.0);
+    let t = ray_player(feet, eye, Vec3::NEG_Z).expect("straight at them");
+    assert!((t - 2.6).abs() < 1e-4, "{t}");
+    assert!(ray_player(feet, eye, Vec3::X).is_none(), "looking aside");
+    assert!(ray_player(feet, eye, Vec3::Z).is_none(), "looking away");
+    assert!(ray_player(feet, eye, (Vec3::NEG_Z + Vec3::Y).normalize()).is_none(), "over their head");
+    assert!(ray_player(feet + Vec3::new(0.3, 0.0, 0.0), eye, Vec3::NEG_Z).is_some(), "a little to one side is still them");
+    assert!(ray_player(feet + Vec3::new(0.5, 0.0, 0.0), eye, Vec3::NEG_Z).is_none(), "past their shoulder isn't");
+}
+
 #[test]
 fn the_keyboard_on_the_screen_types_with_a_pad() {
     use crate::keyboard::Keys;

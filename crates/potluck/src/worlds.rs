@@ -44,6 +44,9 @@ pub struct Kept {
     /// How dangerous it is (`world.danger`); gentle for one from before.
     #[serde(default)]
     pub danger: crate::script::Danger,
+    /// What it allows (`world.rule`); the defaults for one from before.
+    #[serde(default)]
+    pub rules: crate::script::WorldRules,
 }
 
 /// Where the player stood and what they had, saved with the world. Things
@@ -183,7 +186,7 @@ pub fn make(seed: Option<u32>) -> Result<Kept, String> {
         let t = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         (t as u32) ^ ((t >> 32) as u32).rotate_left(7) ^ std::process::id()
     });
-    let kept = Kept { id: format!("world-{n}"), name: format!("World {n}"), seed, created: now(), played: now(), danger: Default::default() };
+    let kept = Kept { id: format!("world-{n}"), name: format!("World {n}"), seed, created: now(), played: now(), danger: Default::default(), rules: Default::default() };
     let d = dir(&kept.id).ok_or("a world needs a plain name")?;
     std::fs::create_dir_all(&d).map_err(|e| format!("couldn't make {}: {e}", d.display()))?;
     write(&d.join("meta.json"), serde_json::to_string_pretty(&kept).unwrap_or_default().as_bytes())?;
@@ -208,6 +211,16 @@ pub fn set_danger(id: &str, danger: crate::script::Danger) -> Result<(), String>
     let mut k: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
     k.danger = danger;
     write(&d.join("meta.json"), serde_json::to_string_pretty(&k).unwrap_or_default().as_bytes())
+}
+
+/// Turns one of a world's rules round (`world.rule`'s names), and says
+/// what they are now.
+pub fn flip_rule(id: &str, rule: &str) -> Result<crate::script::WorldRules, String> {
+    let d = dir(id).ok_or("no such world")?;
+    let mut k: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    k.rules.flip(rule);
+    write(&d.join("meta.json"), serde_json::to_string_pretty(&k).unwrap_or_default().as_bytes())?;
+    Ok(k.rules)
 }
 
 /// Deletes a world for good.
@@ -293,6 +306,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
         sh.store = loaded.store;
         sh.boards = loaded.boards;
         sh.danger = loaded.kept.danger;
+        sh.rules = loaded.kept.rules;
     }
     crate::game::start_world(lib, scripts, herd, net, toasts);
     for r in loaded.ran {
@@ -392,6 +406,16 @@ pub fn acts(
                     Err(e) => focus.status = e,
                 }
             }
+            Act::WorldRule(id, rule) => match flip_rule(&id, &rule) {
+                Ok(rules) => {
+                    // the open world changes straight away
+                    if current.id.as_deref() == Some(id.as_str()) {
+                        scripts.set_rules(rules);
+                    }
+                    focus.worlds = list();
+                }
+                Err(e) => focus.status = e,
+            },
             Act::RenameWorld(id) => {
                 let name = focus.fields.get("world_name").cloned().unwrap_or_default();
                 match rename(&id, &name) {

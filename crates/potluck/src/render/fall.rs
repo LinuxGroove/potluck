@@ -76,6 +76,14 @@ impl Material for FallMaterial {
     }
 }
 
+/// The render layer rain and snow go on when ray traced, drawn by the
+/// `Overlay` camera after the main camera's TAA.
+pub const LAYER: usize = 2;
+
+/// The camera that draws rain and snow over the ray traced picture.
+#[derive(Component)]
+pub struct Overlay;
+
 /// Rain (or snow) falling round the player.
 #[derive(Component)]
 pub struct Falling {
@@ -190,7 +198,9 @@ pub fn fall(
     roofs: Option<Res<Roofs>>,
     info: Res<crate::ui::WorldInfo>,
     cam: Query<(&GlobalTransform, &Projection), With<MainCamera>>,
-    mut falling: Query<(&Falling, &mut Visibility, &mut Transform)>,
+    mut overlay: Query<&mut Projection, (With<Overlay>, Without<MainCamera>)>,
+    mut falling: Query<(Entity, &Falling, &mut Visibility, &mut Transform, Has<bevy::camera::visibility::RenderLayers>)>,
+    mut commands: Commands,
     mut mats: ResMut<Assets<FallMaterial>>,
     settings: Res<crate::settings::Settings>,
 ) {
@@ -198,11 +208,23 @@ pub fn fall(
     let Some(roofs) = roofs else { return };
     let view_proj = proj.get_clip_from_view() * gt.affine().inverse();
     let eye = gt.translation();
+    // the overlay sees just what the main camera sees (its fov is a setting)
+    let over = !overlay.is_empty();
+    for mut p in &mut overlay {
+        if let (Projection::Perspective(mine), Projection::Perspective(theirs)) = (&*p, proj)
+            && mine.fov != theirs.fov
+        {
+            *p = proj.clone();
+        }
+    }
     // dim at night, greyer in a storm, and lit up by lightning
     let day = clock.daylight();
     let light = (0.06 + 0.7 * day) * (1.0 - 0.35 * weather.storm) + 0.8 * weather.glow(settings.reduce_flashing);
     let t = (time.elapsed_secs_f64() % 3600.0) as f32;
-    for (f, mut vis, mut at) in &mut falling {
+    for (e, f, mut vis, mut at, layered) in &mut falling {
+        if over && !layered {
+            commands.entity(e).insert(bevy::camera::visibility::RenderLayers::layer(LAYER));
+        }
         // where it's drawn is the shader's; this only sorts it with the
         // other see-through things, nearest of all, so the clouds never
         // cover it
@@ -221,6 +243,8 @@ pub fn fall(
         };
         // flakes ride the wind more than drops do
         let wind = weather.wind * if f.snow { 0.6 } else { 0.35 };
+        // over a picture already tonemapped, so near what tonemapping gives
+        let look = if over { look * Vec4::new(0.75, 0.75, 0.75, 1.0) } else { look };
         m.fall = FallUniform {
             view_proj,
             eye: eye.extend(t),
