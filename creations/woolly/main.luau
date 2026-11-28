@@ -28,6 +28,49 @@ local FOOD = "Wheat"
 -- room for everything else of this creation's under the 64 a creation may have
 local MOST = 48
 
+-- one sheep's body at scale `k`: a lumpy fleece (or a clipped one), a big
+-- friendly head with a pink muzzle and bright eyes, sturdy legs
+local DARK = "#3b3430"
+local function sheep(k: number, fleecy: boolean): { any }
+	local function part(name: string, size: { number }, at: { number }, color: string, kind: string?): any
+		local p: any = { name, size = { size[1] * k, size[2] * k, size[3] * k }, at = { at[1] * k, at[2] * k, at[3] * k }, color = color }
+		if kind == "head" then
+			p.head = true
+		elseif kind == "leg" then
+			p.leg = true
+		end
+		return p
+	end
+	local b: { any } = {}
+	local hy, hz = 1.05, -0.8
+	if fleecy then
+		table.insert(b, part("fleece", { 1.0, 0.8, 1.3 }, { 0, 0.85, 0.05 }, knobs.wool))
+		table.insert(b, part("fleece_shoulders", { 1.1, 0.5, 0.5 }, { 0, 0.95, -0.32 }, knobs.wool))
+		table.insert(b, part("fleece_rump", { 1.1, 0.5, 0.5 }, { 0, 0.95, 0.45 }, knobs.wool))
+		table.insert(b, part("fleece_top", { 0.8, 0.2, 1.0 }, { 0, 1.32, 0.05 }, knobs.wool))
+		table.insert(b, part("fleece_chest", { 0.7, 0.4, 0.2 }, { 0, 0.8, -0.62 }, knobs.wool))
+		table.insert(b, part("tail", { 0.24, 0.22, 0.16 }, { 0, 1.0, 0.75 }, knobs.wool))
+	else
+		hy, hz = 1.0, -0.72
+		table.insert(b, part("fleece", { 0.78, 0.58, 1.12 }, { 0, 0.8, 0.05 }, knobs.wool))
+		table.insert(b, part("tail", { 0.16, 0.14, 0.12 }, { 0, 0.95, 0.64 }, knobs.wool))
+	end
+	table.insert(b, part("head", { 0.56, 0.56, 0.54 }, { 0, hy, hz }, DARK, "head"))
+	if fleecy then
+		table.insert(b, part("fleece_crown", { 0.4, 0.14, 0.36 }, { 0, hy + 0.33, hz + 0.06 }, knobs.wool, "head"))
+	end
+	table.insert(b, part("muzzle", { 0.24, 0.16, 0.08 }, { 0, hy - 0.1, hz - 0.3 }, "#e8b7ad", "head"))
+	for _, side in { -1, 1 } do
+		local n = if side < 0 then "left" else "right"
+		table.insert(b, part("ear_" .. n, { 0.26, 0.1, 0.14 }, { side * 0.4, hy + 0.1, hz + 0.06 }, "#4a403a", "head"))
+		table.insert(b, part("eye_" .. n, { 0.13, 0.13, 0.04 }, { side * 0.14, hy + 0.08, hz - 0.29 }, "#f4f1e8", "head"))
+		table.insert(b, part("pupil_" .. n, { 0.07, 0.09, 0.04 }, { side * 0.14, hy + 0.07, hz - 0.31 }, "#15110f", "head"))
+		table.insert(b, part("leg_front_" .. n, { 0.2, 0.44, 0.2 }, { side * 0.3, 0.22, -0.4 }, DARK, "leg"))
+		table.insert(b, part("leg_back_" .. n, { 0.2, 0.44, 0.2 }, { side * 0.3, 0.22, 0.45 }, DARK, "leg"))
+	end
+	return b
+end
+
 -- what a sheep does by itself, sheared or not
 local SHEEP = {
 	follow_food = FOOD,
@@ -44,20 +87,7 @@ local Woolly = world.creature {
 	count = math.floor(knobs.flock),
 	home = "green",
 	behaviours = SHEEP,
-	body = {
-		{ "fleece", size = { 1.0, 0.8, 1.3 }, at = { 0, 0.85, 0.05 }, color = knobs.wool },
-		{ "fleece_top", size = { 0.8, 0.2, 1.0 }, at = { 0, 1.32, 0.05 }, color = knobs.wool },
-		{ "head", size = { 0.46, 0.5, 0.5 }, at = { 0, 1.05, -0.78 }, color = "#3b3430", head = true },
-		{ "ear_left", size = { 0.2, 0.08, 0.14 }, at = { -0.3, 1.18, -0.72 }, color = "#3b3430", head = true },
-		{ "ear_right", size = { 0.2, 0.08, 0.14 }, at = { 0.3, 1.18, -0.72 }, color = "#3b3430", head = true },
-		{ "eye_left", size = { 0.08, 0.08, 0.04 }, at = { -0.13, 1.12, -1.04 }, color = "#f4f1e8", head = true },
-		{ "eye_right", size = { 0.08, 0.08, 0.04 }, at = { 0.13, 1.12, -1.04 }, color = "#f4f1e8", head = true },
-		{ "leg_front_left", size = { 0.18, 0.5, 0.18 }, at = { -0.3, 0.25, -0.4 }, color = "#3b3430", leg = true },
-		{ "leg_front_right", size = { 0.18, 0.5, 0.18 }, at = { 0.3, 0.25, -0.4 }, color = "#3b3430", leg = true },
-		{ "leg_back_left", size = { 0.18, 0.5, 0.18 }, at = { -0.3, 0.25, 0.45 }, color = "#3b3430", leg = true },
-		{ "leg_back_right", size = { 0.18, 0.5, 0.18 }, at = { 0.3, 0.25, 0.45 }, color = "#3b3430", leg = true },
-		{ "tail", size = { 0.24, 0.22, 0.16 }, at = { 0, 1.0, 0.75 }, color = knobs.wool },
-	},
+	body = sheep(1, true),
 }
 
 -- the same sheep with its fleece clipped short
@@ -67,19 +97,7 @@ local Shorn = world.creature {
 	count = 0,
 	home = "green",
 	behaviours = SHEEP,
-	body = {
-		{ "fleece", size = { 0.78, 0.58, 1.12 }, at = { 0, 0.8, 0.05 }, color = knobs.wool },
-		{ "head", size = { 0.46, 0.5, 0.5 }, at = { 0, 1.0, -0.7 }, color = "#3b3430", head = true },
-		{ "ear_left", size = { 0.2, 0.08, 0.14 }, at = { -0.3, 1.13, -0.64 }, color = "#3b3430", head = true },
-		{ "ear_right", size = { 0.2, 0.08, 0.14 }, at = { 0.3, 1.13, -0.64 }, color = "#3b3430", head = true },
-		{ "eye_left", size = { 0.08, 0.08, 0.04 }, at = { -0.13, 1.07, -0.96 }, color = "#f4f1e8", head = true },
-		{ "eye_right", size = { 0.08, 0.08, 0.04 }, at = { 0.13, 1.07, -0.96 }, color = "#f4f1e8", head = true },
-		{ "leg_front_left", size = { 0.16, 0.5, 0.16 }, at = { -0.26, 0.25, -0.36 }, color = "#3b3430", leg = true },
-		{ "leg_front_right", size = { 0.16, 0.5, 0.16 }, at = { 0.26, 0.25, -0.36 }, color = "#3b3430", leg = true },
-		{ "leg_back_left", size = { 0.16, 0.5, 0.16 }, at = { -0.26, 0.25, 0.4 }, color = "#3b3430", leg = true },
-		{ "leg_back_right", size = { 0.16, 0.5, 0.16 }, at = { 0.26, 0.25, 0.4 }, color = "#3b3430", leg = true },
-		{ "tail", size = { 0.16, 0.14, 0.12 }, at = { 0, 0.95, 0.64 }, color = knobs.wool },
-	},
+	body = sheep(1, false),
 }
 
 -- a young one, small and woolly, too young to shear
@@ -95,18 +113,7 @@ local Lamb = world.creature {
 		chatter = { "Meh!", "Baa?" },
 		sound = "bleat",
 	},
-	body = {
-		{ "fleece", size = { 0.56, 0.46, 0.72 }, at = { 0, 0.55, 0.03 }, color = knobs.wool },
-		{ "head", size = { 0.3, 0.32, 0.32 }, at = { 0, 0.72, -0.44 }, color = "#3b3430", head = true },
-		{ "ear_left", size = { 0.13, 0.05, 0.09 }, at = { -0.2, 0.8, -0.4 }, color = "#3b3430", head = true },
-		{ "ear_right", size = { 0.13, 0.05, 0.09 }, at = { 0.2, 0.8, -0.4 }, color = "#3b3430", head = true },
-		{ "eye_left", size = { 0.05, 0.05, 0.03 }, at = { -0.08, 0.77, -0.61 }, color = "#f4f1e8", head = true },
-		{ "eye_right", size = { 0.05, 0.05, 0.03 }, at = { 0.08, 0.77, -0.61 }, color = "#f4f1e8", head = true },
-		{ "leg_front_left", size = { 0.11, 0.34, 0.11 }, at = { -0.16, 0.17, -0.22 }, color = "#3b3430", leg = true },
-		{ "leg_front_right", size = { 0.11, 0.34, 0.11 }, at = { 0.16, 0.17, -0.22 }, color = "#3b3430", leg = true },
-		{ "leg_back_left", size = { 0.11, 0.34, 0.11 }, at = { -0.16, 0.17, 0.26 }, color = "#3b3430", leg = true },
-		{ "leg_back_right", size = { 0.11, 0.34, 0.11 }, at = { 0.16, 0.17, 0.26 }, color = "#3b3430", leg = true },
-	},
+	body = sheep(0.55, true),
 }
 
 -- ---- lambs: two fed woollies have one ----
