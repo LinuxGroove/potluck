@@ -1,0 +1,490 @@
+//! Every menu laid out for real (Bevy's UI layout and text, with no window
+//! or graphics card) at the screen sizes people play on, and checked: no
+//! words or pictures off the screen, cut off by their box or under the
+//! prompts, and no menu that has to scroll when it has an ordinary amount
+//! on it.
+
+use bevy::camera::CameraPlugin;
+use bevy::ui::{CalculatedClip, ComputedNode, UiGlobalTransform};
+use bevy::window::{ExitCondition, WindowResolution};
+
+use super::draw::CodeView;
+use super::*;
+use crate::creations::{FromRef, Mark};
+
+/// Screens players have: 16:9 from small to 4K, 16:10 (the Steam Deck and
+/// most laptops), the Claw, 4:3 and 5:4, and a window on a 1080p desktop.
+pub const SIZES: &[(u32, u32)] = &[
+    (1280, 720),
+    (1280, 800),
+    (1366, 768),
+    (1440, 900),
+    (1920, 1080),
+    (1920, 1200),
+    (1920, 1017),
+    (2560, 1440),
+    (2560, 1600),
+    (3840, 2160),
+    (1024, 768),
+    (1280, 1024),
+    (960, 540),
+];
+
+/// A menu with what it would ordinarily show.
+pub struct Case {
+    pub name: &'static str,
+    set: fn(&mut World),
+    /// More than fits on one screen, so it may scroll (but still fit).
+    long: bool,
+}
+
+fn focus(w: &mut World) -> Mut<'_, Focus> {
+    w.resource_mut::<Focus>()
+}
+
+fn jam(w: &mut World) {
+    focus(w).jam = Some(crate::share::JamNow { slug: "tiny-towns".into(), theme: "Tiny towns".into(), ends: 0 });
+}
+
+fn friends() -> crate::share::Friends {
+    use crate::share::{Asking, Friend};
+    let f = |n: &str| Friend { handle: n.to_lowercase(), name: n.into() };
+    crate::share::Friends {
+        code: "B7K2QX9M".into(),
+        friends: vec![f("Drew"), f("Kaden"), f("Sam"), f("Robin")],
+        asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false }],
+        asked: vec![f("Jo")],
+        blocked: vec![f("Pat")],
+    }
+}
+
+fn kept(n: usize) -> Vec<crate::worlds::Kept> {
+    let names = ["Ken's island", "The big build", "Survival with Drew", "Quiet meadow", "Castle test", "Rails and carts"];
+    (0..n).map(|i| crate::worlds::Kept { id: format!("w{i}"), name: names[i % names.len()].into(), seed: i as u32, created: 0, played: 0, ..default() }).collect()
+}
+
+/// A creation of the player's own: a shared remix of the mossback, here.
+fn mine(w: &mut World) -> String {
+    let mut lib = w.resource_mut::<Library>();
+    let mut c = lib.list.get("mossback").cloned().expect("the base game has the mossback");
+    c.id = "my-mossback".into();
+    c.origin = Origin::Mine;
+    c.manifest.name = "Mossback, but faster".into();
+    c.manifest.remix_of = Some("Mossback".into());
+    c.manifest.from = Some(FromRef { code: None, base: Some("mossback".into()), version: 1 });
+    c.code = Some("N8GT3WFA".into());
+    lib.marks.insert(c.id.clone(), Mark { code: "N8GT3WFA".into(), version: 3, everyone: true });
+    lib.running.push(c.id.clone());
+    let id = c.id.clone();
+    lib.list.insert(id.clone(), c);
+    id
+}
+
+/// Every menu, with a full but ordinary amount on it.
+pub fn cases() -> Vec<Case> {
+    fn go(w: &mut World, s: Screen) {
+        focus(w).go(s);
+    }
+    vec![
+        Case { long: false, name: "title", set: |w| { jam(w); go(w, Screen::Title) } },
+        Case {
+            long: false,
+            name: "pause",
+            set: |w| {
+                jam(w);
+                w.resource_mut::<WorldInfo>().line = "Shared as K7F-Q2M  ·  2 friends (1 through LinuxGroove)".into();
+                focus(w).shared = Some(SharedWorld { code: "K7FQ2M".into(), ..default() });
+                go(w, Screen::Pause)
+            },
+        },
+        Case { long: false, name: "settings: you", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 0 } },
+        Case { long: false, name: "settings: controls", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 1 } },
+        Case { long: false, name: "settings: picture and sound", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 2 } },
+        Case {
+            long: false,
+            name: "settings: online",
+            set: |w| {
+                w.resource_mut::<Settings>().dev_bridge = true;
+                go(w, Screen::Settings);
+                let mut f = focus(w);
+                f.settings_page = 3;
+                f.bridge = Some("Coding helpers find it at http://127.0.0.1:47130/mcp".into());
+            },
+        },
+        Case { long: false, name: "settings: family", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 4 } },
+        Case { long: false, name: "parent settings", set: |w| { go(w, Screen::Parents); focus(w).parents_open = true } },
+        Case { long: false, name: "parent settings, locked", set: |w| go(w, Screen::Parents) },
+        Case {
+            long: false,
+            name: "link a device",
+            set: |w| {
+                go(w, Screen::Devices);
+                let mut f = focus(w);
+                f.account = Some(crate::share::Account { handle: "ken".into(), name: "Ken".into(), linked: true });
+                f.link_code = Some("4KQ-9TX".into());
+                f.status = "Linked. This device plays as Ken now.".into();
+            },
+        },
+        Case { long: false, name: "who's playing", set: |w| go(w, Screen::Age(Box::new(Act::OpenJoin))) },
+        Case { long: false, name: "creations' buttons", set: |w| go(w, Screen::Controls) },
+        Case {
+            long: false,
+            name: "moving a button",
+            set: |w| {
+                go(w, Screen::Controls);
+                focus(w).rebinding = Some(("balloon".into(), "burner".into()));
+            },
+        },
+        Case {
+            long: false,
+            name: "chat",
+            set: |w| {
+                use crate::chat::{Chat, Line, Source};
+                go(w, Screen::Chat);
+                let mut chat = Chat::default();
+                let said = ["Hi!", "Anyone seen the balloon?", "It's up by the farm, past the big oak", "Over here!", "Nice build!", "Want to play tag after this?", "Be right back"];
+                for (n, text) in said.iter().cycle().take(12).enumerate() {
+                    let (id, name) = (n as u32 % 3 + 2, ["Drew", "Kaden", "Alex"][n % 3]);
+                    chat.lines.push_back((Line { id: n as u64, name: name.into(), from: Source::Player(id), text: text.to_string(), place: None, young: false, to: None, at: 0 }, 0.0));
+                }
+                let v = crate::chat::items(w.resource::<Focus>(), &chat, true, w.resource::<Settings>());
+                focus(w).made = ("Chat".into(), v);
+            },
+        },
+        Case {
+            long: false,
+            name: "join a friend",
+            set: |w| {
+                go(w, Screen::Join);
+                let mut f = focus(w);
+                f.open_worlds = vec![
+                    crate::share::OpenWorld { code: "K7FQ2M".into(), name: "The big build".into(), by: "Drew".into(), players: 3, invited: true, ..default() },
+                    crate::share::OpenWorld { code: "P2M8XR".into(), name: "Kaden's island".into(), by: "Kaden".into(), players: 1, ..default() },
+                ];
+                f.lan = vec![("Sam's world".into(), "192.168.1.24:47126".into())];
+            },
+        },
+        Case {
+            long: false,
+            name: "servers",
+            set: |w| {
+                go(w, Screen::Servers);
+                let s = |n: &str| crate::share::Listed { name: n.into(), about: "Friendly builders, a weekly jam and a big rail network.".into(), address: "wss://example.org".into(), players: 12, max_players: 40, creations: vec!["Rails and carts".into(), "Hot air balloon".into()], join: "signed-in".into(), ..default() };
+                focus(w).servers = vec![s("Cosy Commons"), s("Moss Valley"), s("The Long Field")];
+            },
+        },
+        Case { long: false, name: "your worlds", set: |w| { go(w, Screen::Worlds(false)); focus(w).worlds = kept(5) } },
+        Case { long: false, name: "host a world", set: |w| { go(w, Screen::Worlds(true)); focus(w).worlds = kept(5) } },
+        Case { long: false, name: "which world", set: |w| { go(w, Screen::Forget(String::new())); focus(w).worlds = kept(6) } },
+        Case {
+            long: false,
+            name: "change or delete a world",
+            set: |w| {
+                focus(w).worlds = kept(3);
+                go(w, Screen::Forget("w0".into()));
+                focus(w).status = "Renamed it.".into();
+            },
+        },
+        Case { long: false, name: "load a code", set: |w| { go(w, Screen::Code); focus(w).status = "No creation has that code. Check it and try again.".into() } },
+        Case { long: false, name: "look inside", set: |w| go(w, Screen::Inside("mossback".into())) },
+        Case {
+            long: false,
+            name: "look inside my own",
+            set: |w| {
+                let id = mine(w);
+                go(w, Screen::Inside(id))
+            },
+        },
+        Case {
+            long: false,
+            name: "tweak",
+            set: |w| {
+                let c = w.resource::<Library>().list["mossback"].clone();
+                let mut herd = crate::creatures::Herd::default();
+                w.resource_mut::<Scripts>().start(&c, &mut herd).expect("the mossback starts");
+                go(w, Screen::Tweak("mossback".into()))
+            },
+        },
+        Case {
+            long: false,
+            name: "share",
+            set: |w| {
+                jam(w);
+                let id = mine(w);
+                go(w, Screen::Share(id));
+                focus(w).status = "Shared. It's on the market as N8GT-3WFA.".into();
+            },
+        },
+        Case { long: false, name: "suggest a change", set: |w| { let id = mine(w); go(w, Screen::Suggest(id)) } },
+        Case {
+            long: false,
+            name: "suggested changes",
+            set: |w| {
+                let id = mine(w);
+                go(w, Screen::Suggestions(id));
+                let s = |n: i64, t: &str, by: &str| crate::share::Suggestion { id: n, title: t.into(), by: by.into(), from_code: "Q8RT2PXA".into(), from_name: "Speedy Mossback".into(), from_version: 2 };
+                focus(w).suggestions = vec![s(1, "Faster walking and a bigger jump", "Drew"), s(2, "A hat", "Kaden")];
+            },
+        },
+        Case { long: false, name: "report it", set: |w| go(w, Screen::Report("mossback".into())) },
+        Case {
+            long: false,
+            name: "the market",
+            set: |w| {
+                go(w, Screen::Link);
+                focus(w).link = Some(("https://potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
+            },
+        },
+        Case { long: false, name: "share this world", set: |w| go(w, Screen::ShareWorld) },
+        Case {
+            long: false,
+            name: "this world is shared",
+            set: |w| {
+                go(w, Screen::ShareWorld);
+                focus(w).shared = Some(SharedWorld {
+                    code: "K7FQ2M".into(),
+                    url: "https://potluck.linuxgroove.com/w/K7FQ2M".into(),
+                    who: "friends".into(),
+                    name: "Ken's world".into(),
+                    players: vec![("Drew".into(), false), ("Kaden".into(), true)],
+                    ..default()
+                });
+            },
+        },
+        Case { long: false, name: "invite a friend", set: |w| { go(w, Screen::Invite); focus(w).friends = Some(friends()) } },
+        Case { long: false, name: "friends", set: |w| { go(w, Screen::Friends); focus(w).friends = Some(friends()) } },
+        Case { long: false, name: "a friend", set: |w| { focus(w).friends = Some(friends()); go(w, Screen::Friend("drew".into())) } },
+        Case { long: false, name: "a parent's OK", set: |w| go(w, Screen::ParentOk(Box::new(Act::OpenFriends))) },
+        Case {
+            long: false,
+            name: "a creation's question",
+            set: |w| {
+                go(w, Screen::Panel);
+                focus(w).panel = Some(crate::script::Panel {
+                    creation: "mossback".into(),
+                    ask: 1,
+                    title: "Ride me?".into(),
+                    text: "I'll take you up the hill, but you'll have to hold on.".into(),
+                    choices: vec!["Climb on".into(), "Feed it first".into(), "Not now".into()],
+                });
+            },
+        },
+        Case { long: false, name: "creations", set: |w| { jam(w); go(w, Screen::Library) } },
+        Case { long: false, name: "blocks", set: |w| go(w, Screen::Blocks) },
+        Case {
+            long: false,
+            name: "backpack",
+            set: |w| {
+                go(w, Screen::Backpack);
+                let mut p = crate::items::Slots::default();
+                for name in ["Planks", "Stone pickaxe", "Cobblestone", "Oak log", "Lantern", "Coal"] {
+                    if let Some(t) = crate::items::by_name(name) {
+                        p.give(t, 12);
+                    }
+                }
+                focus(w).pockets = p;
+            },
+        },
+        // more than a screen's worth: these scroll, and still fit
+        Case {
+            long: true,
+            name: "join a friend, with many worlds near",
+            set: |w| {
+                go(w, Screen::Join);
+                focus(w).lan = (1..=14).map(|n| (format!("World {n}"), format!("192.168.1.{n}:47126"))).collect();
+            },
+        },
+        Case {
+            long: true,
+            name: "friends, with many friends",
+            set: |w| {
+                go(w, Screen::Friends);
+                let mut f = friends();
+                f.friends = (1..=16).map(|n| crate::share::Friend { handle: format!("f{n}"), name: format!("Friend {n}") }).collect();
+                focus(w).friends = Some(f);
+            },
+        },
+        Case { long: true, name: "your worlds, with many", set: |w| { go(w, Screen::Worlds(false)); focus(w).worlds = kept(16) } },
+        Case {
+            long: true,
+            name: "this world is shared, with many here",
+            set: |w| {
+                go(w, Screen::ShareWorld);
+                focus(w).shared = Some(SharedWorld {
+                    code: "K7FQ2M".into(),
+                    url: "https://potluck.linuxgroove.com/w/K7FQ2M".into(),
+                    who: "friends".into(),
+                    players: (1..=9).map(|n| (format!("Friend {n}"), n % 2 == 0)).collect(),
+                    ..default()
+                });
+            },
+        },
+    ]
+}
+
+/// A headless app that draws menus and lays them out, at a window size.
+pub fn app(size: (u32, u32)) -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        TransformPlugin,
+        bevy::input::InputPlugin,
+        WindowPlugin {
+            primary_window: Some(Window { resolution: WindowResolution::new(size.0, size.1).with_scale_factor_override(1.0), ..default() }),
+            exit_condition: ExitCondition::DontExit,
+            close_when_requested: false,
+            ..default()
+        },
+        AssetPlugin::default(),
+        bevy::image::ImagePlugin::default(),
+        bevy::image::TextureAtlasPlugin,
+        bevy::mesh::MeshPlugin,
+        CameraPlugin,
+        bevy::text::TextPlugin,
+        bevy::picking::DefaultPickingPlugins,
+        bevy::ui::UiPlugin,
+    ));
+    app.insert_resource(Library::load())
+        .init_resource::<Scripts>()
+        .init_resource::<Settings>()
+        .init_resource::<WorldInfo>()
+        .init_resource::<Focus>()
+        .init_resource::<crate::halves::Halves>()
+        .init_resource::<Controls>()
+        .init_resource::<crate::photos::Photos>()
+        .init_resource::<crate::check::Hints>()
+        .add_systems(Startup, fonts);
+    // the camera knows its target's size from the renderer, which isn't here
+    let target = bevy::camera::RenderTargetInfo { physical_size: UVec2::new(size.0, size.1), scale_factor: 1.0 };
+    app.world_mut().spawn((Camera2d, Camera { computed: bevy::camera::ComputedCameraValues { target_info: Some(target), ..default() }, ..default() }));
+    app.add_systems(Update, draw_menu);
+    app.finish();
+    app.cleanup();
+    app.update();
+    app
+}
+
+/// Draws a case's menu, with its selection on `sel` (or the last thing to choose).
+pub fn draw(app: &mut App, case: &Case, last: bool) {
+    let w = app.world_mut();
+    *w.resource_mut::<WorldInfo>() = WorldInfo { in_world: true, ..default() };
+    (case.set)(w);
+    let (lib, scripts, settings, info) = (w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>());
+    let (_, items) = menu_items(w.resource::<Focus>(), lib, scripts, settings, info);
+    let pick = |mut it: Box<dyn Iterator<Item = (usize, &Item)>>| it.find(|(_, i)| i.selectable()).map(|(n, _)| n).unwrap_or(0);
+    let sel = if last { pick(Box::new(items.iter().enumerate().rev())) } else { pick(Box::new(items.iter().enumerate())) };
+    let mut f = focus(w);
+    f.sel = sel;
+    f.sig.clear();
+    // layout settles over a couple of frames as fonts and text come in
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+/// What's wrong with the menu drawn now: everything that doesn't fit, as lines.
+pub fn problems(app: &mut App) -> Vec<String> {
+    let w = app.world_mut();
+    let win = w.query_filtered::<&Window, With<PrimaryWindow>>().single(w).map(|w| Vec2::new(w.width(), w.height())).unwrap();
+    let rect = |n: &ComputedNode, t: &UiGlobalTransform| Rect::from_center_size(t.translation, n.size());
+    let prompts: Vec<Rect> = w.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<MenuPrompt>>().iter(w).map(|(n, t)| rect(n, t)).collect();
+    let tree: std::collections::HashMap<Entity, (Option<Entity>, bool)> = w.query::<(Entity, Option<&ChildOf>, Has<MenuPrompt>)>().iter(w).map(|(e, c, p)| (e, (c.map(|c| c.parent()), p))).collect();
+    let in_prompt = |mut e: Entity| loop {
+        match tree.get(&e) {
+            Some((_, true)) => return true,
+            Some((Some(up), false)) => e = *up,
+            _ => return false,
+        }
+    };
+    let mut out = vec![];
+    let mut things = w.query_filtered::<(Entity, &ComputedNode, &UiGlobalTransform, Option<&CalculatedClip>, Option<&Text>, Has<CodeView>), Or<(With<Text>, With<ImageNode>)>>();
+    let found: Vec<_> = things.iter(w).map(|(e, n, t, clip, text, code)| (e, rect(n, t), clip.cloned(), text.map(|t| t.0.clone()).unwrap_or_else(|| "a picture".into()), code)).collect();
+    for (e, r, clip, what, code) in found {
+        if r.width() < 0.5 || r.height() < 0.5 {
+            continue;
+        }
+        let what: String = what.chars().take(40).collect::<String>().replace('\n', " ");
+        if what.starts_with("More above") || what.starts_with("More below") {
+            out.push("it scrolls".into());
+            continue;
+        }
+        // the code beside Look inside runs past its box on purpose: it's scrolled
+        if code {
+            continue;
+        }
+        let slack = 1.0;
+        if r.min.y < -slack || r.max.y > win.y + slack {
+            out.push(format!("\u{201c}{what}\u{201d} runs off the {} of the screen ({:.0} to {:.0} of {:.0})", if r.min.y < 0.0 { "top" } else { "bottom" }, r.min.y, r.max.y, win.y));
+        }
+        if r.min.x < -slack || r.max.x > win.x + slack {
+            out.push(format!("\u{201c}{what}\u{201d} runs off the side of the screen ({:.0} to {:.0} of {:.0})", r.min.x, r.max.x, win.x));
+        }
+        // cut off by a box above or below
+        {
+            match clip {
+                Some(CalculatedClip::FullyClipped) => out.push(format!("\u{201c}{what}\u{201d} is hidden by its box")),
+                Some(CalculatedClip::Rects(rects)) => {
+                    for c in rects {
+                        let (a, b) = (c.world_to_clip_local.transform_point2(r.min), c.world_to_clip_local.transform_point2(r.max));
+                        if a.y < c.rect.min.y - slack || b.y > c.rect.max.y + slack {
+                            out.push(format!("\u{201c}{what}\u{201d} is cut off by its box"));
+                            break;
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+        if !in_prompt(e) && prompts.iter().any(|p| !p.intersect(r).is_empty() && p.intersect(r).height() > 2.0 && p.intersect(r).width() > 2.0) {
+            out.push(format!("\u{201c}{what}\u{201d} is under the prompts"));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Every case at every size, and what's wrong with each.
+pub fn report(sizes: &[(u32, u32)]) -> Vec<(String, (u32, u32), Vec<String>)> {
+    let mut out = vec![];
+    for &size in sizes {
+        let mut a = app(size);
+        for case in cases() {
+            for last in [false, true] {
+                // a fresh start for each, as the menus would be opened
+                let w = a.world_mut();
+                *w.resource_mut::<Focus>() = Focus::default();
+                *w.resource_mut::<Settings>() = Settings::default();
+                *w.resource_mut::<Scripts>() = Scripts::default();
+                let mut lib = w.resource_mut::<Library>();
+                lib.list.remove("my-mossback");
+                lib.marks.remove("my-mossback");
+                lib.running.clear();
+                draw(&mut a, &case, last);
+                let mut p = problems(&mut a);
+                // chat and the map are drawn at their own size, never smaller,
+                // so under 600 lines chat's quick lines go under More below
+                if case.long || (case.name == "chat" && size.1 < 600) {
+                    p.retain(|l| l != "it scrolls");
+                }
+                if !p.is_empty() {
+                    out.push((format!("{}{}", case.name, if last { " (at the bottom)" } else { "" }), size, p));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn every_menu_fits_on_the_screen() {
+    crate::tests::home();
+    let bad = report(SIZES);
+    for (name, (w, h), p) in &bad {
+        println!("{name} at {w}x{h}:");
+        for l in p {
+            println!("    {l}");
+        }
+    }
+    assert!(bad.is_empty(), "{} menus don't fit", bad.len());
+}

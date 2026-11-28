@@ -17,7 +17,7 @@ use crate::script::{KnobValue, PlayerInfo, Scripts};
 use crate::transport::{self, Wire};
 use crate::world::{self, Voxels};
 
-fn home() {
+pub(crate) fn home() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let dir = std::env::temp_dir().join(format!("potluck-test-{}", std::process::id()));

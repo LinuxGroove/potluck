@@ -18,6 +18,8 @@ use crate::textures::BlockAtlas;
 
 pub mod draw;
 pub use draw::draw_menu;
+#[cfg(test)]
+mod fits;
 
 pub const INK: Color = Color::srgb(0.98, 0.96, 0.9);
 pub const DIM: Color = Color::srgba(0.98, 0.96, 0.9, 0.62);

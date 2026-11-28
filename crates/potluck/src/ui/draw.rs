@@ -27,6 +27,10 @@ fn amber(a: f32) -> Color {
     Color::srgba(1.0, 0.77, 0.36, a)
 }
 
+/// The code beside Look inside, which runs past its box: it's scrolled.
+#[derive(Component)]
+pub struct CodeView;
+
 /// How a screen is laid out.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Look {
@@ -68,6 +72,42 @@ enum Rows {
 /// Sizes here are for the menus' first fonts; Bungee draws wider and Barlow a little smaller.
 const HEADING_SCALE: f32 = 0.9;
 const LINE_SCALE: f32 = 1.04;
+/// How tall a line of text is for its size (Bevy's line height).
+const LINE: f32 = 1.2;
+
+/// A row's text size and the room above and below it, before scaling.
+fn row_size(rows: Rows) -> (f32, f32) {
+    match rows {
+        Rows::Menu => (23.0, 6.0),
+        Rows::Values => (20.0, 7.0),
+        Rows::Small => (19.0, 8.0),
+    }
+}
+
+/// The room between rows in an open air list.
+fn row_gap(rows: Rows) -> f32 {
+    match rows {
+        Rows::Menu => 2.0,
+        Rows::Values => 3.0,
+        // the map's list and chat
+        Rows::Small => 4.0,
+    }
+}
+
+/// A screen's title: its size, and the room under the head.
+const TITLE: f32 = 42.0;
+const SHEET_TITLE: f32 = 36.0;
+/// The title screen's picture of the name is this wide.
+const LOGO: f32 = 500.0;
+/// A code shown big (to read out or type in).
+const BIG: f32 = 50.0;
+/// A QR code's side.
+const QR: f32 = 190.0;
+/// The open air column's room above and below, and where the prompts sit.
+const AIR_TOP: f32 = 30.0;
+const AIR_LEFT: f32 = 96.0;
+const AIR_BOTTOM: f32 = 80.0;
+const PROMPTS_AT: f32 = 30.0;
 
 struct Ctx {
     s: f32,
@@ -105,21 +145,39 @@ impl Ctx {
     }
 }
 
-/// Roughly how tall an item draws (before scaling), for fitting a long menu.
-fn item_height(item: &Item, wide: f32, rows: Rows) -> f32 {
-    let lines = |s: &str, size: f32| ((s.chars().count() as f32 * size * 0.55 / wide).ceil()).max(1.0);
+/// How many lines some text takes at a size in a width (a little over, to be safe).
+fn lines(s: &str, size: f32, wide: f32) -> f32 {
+    (s.chars().count() as f32 * size * 0.55 / wide.max(40.0)).ceil().max(1.0)
+}
+
+/// How tall an item draws (before scaling), with the room after it, for
+/// fitting a long menu. `after_row` is a note right under a setting (its hint).
+fn item_height(item: &Item, wide: f32, rows: Rows, after_row: bool) -> f32 {
+    let gap = row_gap(rows);
     match &item.kind {
         Kind::Note if item.label.is_empty() => 0.0,
-        Kind::Note => lines(&item.label, 15.0) * 21.0 + 8.0,
-        Kind::Line { words, .. } => lines(&format!("{}  {words}", item.label), 16.0) * 22.0 + 6.0,
-        Kind::Big => 86.0,
-        Kind::Qr => 250.0,
+        Kind::Note if after_row && rows == Rows::Values => lines(&item.label, 14.0, wide) * 14.0 * LINE + gap,
+        Kind::Note => lines(&item.label, 15.0, wide) * 15.0 * LINE + 6.0 + gap,
+        Kind::Line { words, .. } => lines(&format!("{}  {words}", item.label), 16.0, wide) * 16.0 * LINE + 6.0,
+        Kind::Big => BIG * HEADING_SCALE * LINE + 8.0 + gap,
+        Kind::Qr => QR + 14.0 + gap,
         Kind::Chip(_) => 24.0,
-        _ => match rows {
-            Rows::Menu => 52.0,
-            Rows::Values => 51.0,
-            Rows::Small => 44.0,
-        },
+        kind => {
+            let (size, pad) = row_size(rows);
+            let size = size * LINE_SCALE;
+            // what it's set to takes the right of the row
+            let value = match kind {
+                Kind::Slider { .. } => 230.0,
+                Kind::Toggle { .. } => 62.0,
+                Kind::Choice { .. } | Kind::Swatch { .. } => 160.0,
+                Kind::Field { .. } => 216.0,
+                _ => 30.0,
+            };
+            let text = lines(&item.label, size, wide - 44.0 - value) * size * LINE;
+            // a field's box is taller than a line
+            let inner = if matches!(kind, Kind::Field { .. }) { text.max(16.0 * LINE + 14.0) } else { text };
+            inner + 2.0 * pad + gap
+        }
     }
 }
 
@@ -284,11 +342,19 @@ pub fn draw_menu(
         _ if rows == Rows::Values => 680.0 * s,
         _ => 620.0 * s,
     };
-    // the list's own width, for wrapping
+    // on a squarer screen (4:3, 5:4) the words wrap rather than run off the side
+    let width = match look {
+        Look::Air => width.min(win.x - (AIR_LEFT + 36.0) * s),
+        Look::Sheet if matches!(focus.screen, Screen::Inside(_)) => width.min((win.x - (2.0 * 40.0 + 2.0 * 30.0 + 28.0) * s) * 0.5),
+        Look::Sheet => width.min(win.x - (2.0 * 30.0 + 24.0) * s),
+        _ => width,
+    };
+    // the list's own width, for wrapping (the map and chat are drawn unscaled)
+    let unscaled = look == Look::Map || look == Look::Chat;
     let list_w = match focus.screen {
         Screen::Settings => width - 340.0 * s,
         _ => width,
-    } / s;
+    } / if unscaled { 1.0 } else { s };
     // what fits: cards (or blocks) by rows, anything else by height
     let cards: Vec<usize> = items.iter().enumerate().filter(|(_, i)| matches!(i.kind, Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_))).map(|(n, _)| n).collect();
     let grid = match focus.screen {
@@ -297,6 +363,9 @@ pub fn draw_menu(
         Screen::Backpack => Grid { on: true, cols: crate::items::HOTBAR, rows: crate::items::POCKETS / crate::items::HOTBAR },
         _ => Grid::new(win, s, !cards.is_empty() && look == Look::Sheet),
     };
+    let title_screen = focus.screen == Screen::Title;
+    // chat's oldest lines that don't fit, let go rather than scrolled to
+    let mut gone = 0;
     let (first, end) = if grid.on {
         let k = cards.iter().position(|&i| i == focus.sel).unwrap_or(0);
         let row = k / grid.cols;
@@ -307,18 +376,91 @@ pub fn draw_menu(
         (top * grid.cols, (top * grid.cols + grid.cols * grid.rows).min(cards.len()))
     } else {
         let list = &items[skip.min(items.len())..];
-        let h: Vec<f32> = list.iter().map(|i| item_height(i, list_w - 52.0, rows) * if look == Look::Map || look == Look::Chat { 1.0 } else { s }).collect();
-        let head = if title.is_empty() { 0.0 } else { 70.0 } + if sub.is_some() { 34.0 } else { 0.0 } + if kicker.is_some() { 22.0 } else { 0.0 };
+        let mut h: Vec<f32> = list.iter().enumerate().map(|(n, i)| item_height(i, list_w - 30.0, rows, n > 0 && is_row(&list[n - 1])) * if unscaled { 1.0 } else { s }).collect();
+        // what's drawn beside something takes no height of its own
+        for n in 0..list.len() {
+            let with = beside(list, n);
+            if with == 0 {
+                continue;
+            }
+            let k = if unscaled { 1.0 } else { s };
+            h[n] = if list[n].kind == Kind::Big {
+                let code = list[n].label.chars().count() as f32 * BIG * HEADING_SCALE * 0.8;
+                let note = lines(&list[n + 1].label, 15.0, BESIDE_BIG.min(list_w - code - 26.0)) * 15.0 * LINE;
+                h[n].max(note * k)
+            } else {
+                (34.0 + 8.0 + row_gap(rows)) * k
+            };
+            h[n + 1..=n + with].fill(0.0);
+        }
+        // a run of chips wraps in rows, measured on the first
+        let mut n = 0;
+        while n < list.len() {
+            if !matches!(list[n].kind, Kind::Chip(_)) || h[n] == 0.0 {
+                n += 1;
+                continue;
+            }
+            let start = n;
+            while n < list.len() && matches!(list[n].kind, Kind::Chip(_)) {
+                n += 1;
+            }
+            let (mut rows_n, mut x) = (1.0, 0.0);
+            for c in &list[start..n] {
+                let w = c.label.chars().count() as f32 * 16.0 * 0.55 + 32.0;
+                if x > 0.0 && x + 8.0 + w > list_w - 30.0 {
+                    (rows_n, x) = (rows_n + 1.0, w);
+                } else {
+                    x += w + if x > 0.0 { 8.0 } else { 0.0 };
+                }
+            }
+            h[start] = (rows_n * (16.0 * LINE + 18.0) + (rows_n - 1.0) * 8.0 + 8.0) * if unscaled { 1.0 } else { s };
+            h[start + 1..n].fill(0.0);
+        }
+        let sheet = look == Look::Sheet;
+        // a sheet draws its QR code (and what's beside it) above the list, always
+        let qr_row = match list.iter().position(|i| i.kind == Kind::Qr) {
+            Some(q) if sheet => {
+                h[q..q + qr_beside(list, q)].fill(0.0);
+                (QR + 14.0 + row_gap(rows)) * s
+            }
+            _ => 0.0,
+        };
+        let title_h = match () {
+            _ if title.is_empty() => 0.0,
+            _ if title_screen => LOGO / logo_aspect,
+            _ if sheet => SHEET_TITLE * HEADING_SCALE * LINE,
+            _ => TITLE * HEADING_SCALE * LINE,
+        };
+        let head = title_h
+            + sub.as_ref().map_or(0.0, |t| lines(t, 17.0, list_w) * 17.0 * LINE + 6.0)
+            + if kicker.is_some() { 12.5 * LINE + 6.0 } else { 0.0 }
+            + if title_screen { 24.0 } else if sheet { 16.0 } else { 18.0 };
+        // a sheet's padding and its prompts; for Look inside, the sheet fills the screen
         let room = match look {
             Look::Map => win.y - 40.0 - 52.0 - 52.0 - 26.0 - 60.0,
             Look::Chat => win.y - 80.0 - 52.0 - 26.0 - 60.0,
-            Look::Sheet => win.y - (60.0 + 48.0 + 70.0 + head + 30.0) * s,
-            Look::Air => win.y - (40.0 + 110.0 + head + 26.0) * s,
+            Look::Sheet if side.is_some() => win.y - (2.0 * 24.0 + 22.0 + 18.0 + head + 16.0 + 26.0) * s,
+            Look::Sheet => win.y * 0.94 - (26.0 + 22.0 + head + 16.0 + 26.0) * s,
+            Look::Air => win.y - (AIR_TOP + AIR_BOTTOM + head) * s,
         }
-        .max(200.0);
-        let (a, b) = fit(list, &h, focus.sel.saturating_sub(skip), focus.first.saturating_sub(skip), room);
+        .max(200.0)
+            - qr_row;
+        // chat keeps its newest lines, what to say and the quick lines on
+        // the screen, and lets the oldest lines go
+        let mut total: f32 = h.iter().sum();
+        if look == Look::Chat {
+            while total > room && matches!(list.get(gone).map(|i| &i.kind), Some(Kind::Line { .. })) {
+                total -= h[gone];
+                gone += 1;
+            }
+        }
+        let (list, h, skip) = (&list[gone..], &h[gone..], skip + gone);
+        // when it doesn't all fit, "More above" and "More below" take room too
+        let room = if total > room { room - 2.0 * (12.0 * LINE + 4.0) * if unscaled { 1.0 } else { s } } else { room };
+        let (a, b) = fit(list, h, focus.sel.saturating_sub(skip), focus.first.saturating_sub(skip), room);
         (a + skip, b + skip)
     };
+    let skip = skip + gone;
     let running: Vec<&String> = if focus.screen == Screen::Library { lib.running.iter().collect() } else { vec![] };
     // made blocks' pictures arrive after their tiles
     let pictures = photos.version + atlas.as_ref().map_or(0, |a| a.icons.len() as u64);
@@ -449,13 +591,13 @@ fn head(p: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, big: bool, size: f32)
     if !m.title.is_empty() {
         if big {
             // the game's name in dirt with grass on top (tools/title.py)
-            p.spawn((ImageNode::new(ctx.fonts.logo.clone()), Node { width: ctx.u(560.0), aspect_ratio: Some(ctx.logo_aspect), ..default() }));
+            p.spawn((ImageNode::new(ctx.fonts.logo.clone()), Node { width: ctx.u(LOGO), aspect_ratio: Some(ctx.logo_aspect), ..default() }));
         } else {
             p.spawn((Text::new(m.title.clone()), ctx.heading(size), TextColor(INK), ctx.shadow(3.0, 0.28)));
         }
     }
     if let Some(sub) = &m.sub {
-        p.spawn((Text::new(sub.clone()), ctx.plain(17.0), TextColor(SOFT), Node { margin: UiRect::top(ctx.u(8.0)), ..default() }));
+        p.spawn((Text::new(sub.clone()), ctx.plain(17.0), TextColor(SOFT), Node { margin: UiRect::top(ctx.u(6.0)), ..default() }));
     }
 }
 
@@ -467,23 +609,24 @@ fn air(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, info: &World
         root.spawn((Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }, shade(settings || m.rows == Rows::Values)));
         root.spawn(Node {
             position_type: PositionType::Absolute,
-            left: ctx.u(96.0),
-            top: ctx.u(40.0),
-            bottom: ctx.u(96.0),
+            left: ctx.u(AIR_LEFT),
+            top: ctx.u(AIR_TOP),
+            bottom: ctx.u(AIR_BOTTOM),
             width: px(m.width),
             flex_direction: FlexDirection::Column,
-            justify_content: JustifyContent::Center,
             ..default()
         })
         .with_children(|col| {
-            col.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::bottom(ctx.u(if title_screen { 34.0 } else { 26.0 })), flex_shrink: 0.0, ..default() }).with_children(|h| head(h, ctx, m, title_screen, 46.0));
+            // in the middle, by margins that give way (to the top) if it ever doesn't fit
+            col.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::new(px(0), px(0), Val::Auto, ctx.u(if title_screen { 24.0 } else { 18.0 })), flex_shrink: 0.0, ..default() }).with_children(|h| head(h, ctx, m, title_screen, TITLE));
             if let Some((pages, on)) = m.pages {
-                col.spawn(Node { column_gap: ctx.u(44.0), ..default() }).with_children(|body| {
+                col.spawn(Node { column_gap: ctx.u(44.0), margin: UiRect::bottom(Val::Auto), ..default() }).with_children(|body| {
                     tabs_down(body, ctx, pages, on);
                     body.spawn(Node {
                         flex_direction: FlexDirection::Column,
                         flex_grow: 1.0,
-                        row_gap: ctx.u(6.0),
+                        min_width: px(0),
+                        row_gap: ctx.u(row_gap(m.rows)),
                         border: UiRect::left(ctx.u(2.0)),
                         padding: UiRect::left(ctx.u(34.0)),
                         ..default()
@@ -492,10 +635,10 @@ fn air(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, info: &World
                     .with_children(|l| list(l, ctx, m));
                 });
             } else {
-                col.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(if m.rows == Rows::Menu { 2.0 } else { 6.0 }), ..default() }).with_children(|l| list(l, ctx, m));
+                col.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(row_gap(m.rows)), margin: UiRect::bottom(Val::Auto), ..default() }).with_children(|l| list(l, ctx, m));
             }
         });
-        prompt_bar(root, ctx, &m.prompts, Some(ctx.u(96.0)));
+        prompt_bar(root, ctx, &m.prompts, Some(ctx.u(AIR_LEFT)));
         if title_screen {
             // this week's jam and the version, in the corner
             root.spawn(Node { position_type: PositionType::Absolute, right: ctx.u(36.0), bottom: ctx.u(30.0), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: ctx.u(4.0), ..default() }).with_children(|c| {
@@ -559,6 +702,27 @@ fn list(p: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu) {
     }
     let mut i = from;
     while i < m.end {
+        let with = beside(m.items, i).min(m.end - i - 1);
+        if with > 0 {
+            let big = m.items[i].kind == Kind::Big;
+            p.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(if big { 26.0 } else { 16.0 }), margin: UiRect::vertical(ctx.u(if big { 0.0 } else { 4.0 })), flex_shrink: 0.0, ..default() }).with_children(|r| {
+                if big {
+                    // the code, and what it's for beside it
+                    r.spawn(Node { flex_shrink: 0.0, ..default() }).with_children(|c| item(c, ctx, i, &m.items[i], false, m.rows, false));
+                    r.spawn((Text::new(m.items[i + 1].label.clone()), ctx.plain(15.0), TextColor(SOFT), Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), max_width: ctx.u(BESIDE_BIG), ..default() }));
+                } else {
+                    // a question, and its answers after it
+                    r.spawn((Text::new(m.items[i].label.clone()), ctx.plain(15.0), TextColor(SOFT), Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), ..default() }));
+                    r.spawn(Node { column_gap: ctx.u(8.0), flex_shrink: 0.0, ..default() }).with_children(|c| {
+                        for n in i + 1..=i + with {
+                            item(c, ctx, n, &m.items[n], n == m.sel, m.rows, true);
+                        }
+                    });
+                }
+            });
+            i += 1 + with;
+            continue;
+        }
         if matches!(m.items[i].kind, Kind::Chip(_)) {
             // a run of chips wraps in rows
             let start = i;
@@ -580,6 +744,26 @@ fn list(p: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu) {
     }
 }
 
+/// The note beside a code shown big is at most this wide.
+const BESIDE_BIG: f32 = 380.0;
+
+/// How many of the items after `i` a list draws beside it, on its line: the
+/// note after a code shown big (what it's for), or the small buttons after a
+/// note (the answers to a friend's request).
+/// Only short codes and two or three answers go beside: a long line shown
+/// big (Press a button...) or a run of chips (chat's quick lines) keeps its own.
+fn beside(items: &[Item], i: usize) -> usize {
+    let note = |n: usize| items.get(n).is_some_and(|it| it.kind == Kind::Note && !it.label.is_empty());
+    match items.get(i).map(|it| &it.kind) {
+        Some(Kind::Big) if note(i + 1) && items[i].label.chars().count() <= 12 => 1,
+        Some(Kind::Note) if note(i) => match items[i + 1..].iter().take_while(|it| matches!(it.kind, Kind::Chip(_))).count() {
+            n @ 1..=3 => n,
+            _ => 0,
+        },
+        _ => 0,
+    }
+}
+
 fn is_row(i: &Item) -> bool {
     matches!(i.kind, Kind::Slider { .. } | Kind::Toggle { .. } | Kind::Swatch { .. } | Kind::Field { .. } | Kind::Choice { .. })
 }
@@ -592,9 +776,9 @@ fn item(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, item: &Item, picked: 
                 return;
             }
             if after_row && rows == Rows::Values {
-                p.spawn((Text::new(item.label.clone()), ctx.plain(14.0), TextColor(FAINT), Node { margin: UiRect::new(px(0), px(0), ctx.u(-4.0), ctx.u(4.0)), ..default() }));
+                p.spawn((Text::new(item.label.clone()), ctx.plain(14.0), TextColor(FAINT), Node { margin: UiRect::new(px(0), px(0), ctx.u(-3.0), ctx.u(3.0)), ..default() }));
             } else {
-                p.spawn((Text::new(item.label.clone()), ctx.plain(15.5), TextColor(SOFT), Node { margin: UiRect::vertical(ctx.u(4.0)), ..default() }));
+                p.spawn((Text::new(item.label.clone()), ctx.plain(15.0), TextColor(SOFT), Node { margin: UiRect::vertical(ctx.u(3.0)), ..default() }));
             }
         }
         Kind::Line { color, words } => {
@@ -603,11 +787,11 @@ fn item(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, item: &Item, picked: 
         }
         Kind::Qr => {
             if let Some(h) = &ctx.qr {
-                p.spawn((ImageNode::new(h.clone()), Node { width: ctx.u(230.0), height: ctx.u(230.0), flex_shrink: 0.0, border_radius: BorderRadius::all(ctx.u(12.0)), ..default() }));
+                p.spawn((ImageNode::new(h.clone()), Node { width: ctx.u(QR), height: ctx.u(QR), flex_shrink: 0.0, border_radius: BorderRadius::all(ctx.u(12.0)), ..default() }));
             }
         }
         Kind::Big => {
-            p.spawn((Text::new(item.label.clone()), ctx.heading(60.0), TextColor(MINT), ctx.shadow(3.0, 0.3), Node { margin: UiRect::vertical(ctx.u(4.0)), ..default() }));
+            p.spawn((Text::new(item.label.clone()), ctx.heading(BIG), TextColor(MINT), ctx.shadow(3.0, 0.3), Node { margin: UiRect::vertical(ctx.u(4.0)), ..default() }));
         }
         Kind::Chip(_) => {
             p.spawn((
@@ -625,11 +809,7 @@ fn item(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, item: &Item, picked: 
 
 /// A row you can choose: the label, and on the right what it's set to.
 fn row(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, item: &Item, picked: bool, rows: Rows) {
-    let (size, pad_y) = match rows {
-        Rows::Menu => (25.0, 9.0),
-        Rows::Values => (21.0, 10.0),
-        Rows::Small => (19.0, 8.0),
-    };
+    let (size, pad_y) = row_size(rows);
     let colour = match (picked, rows) {
         (true, _) => WHITE,
         (false, Rows::Menu) => SOFT,
@@ -760,7 +940,7 @@ fn prompt_bar(p: &mut ChildSpawnerCommands, ctx: &Ctx, prompts: &[(MenuPrompt, &
     if let Some(l) = left {
         node.position_type = PositionType::Absolute;
         node.left = l;
-        node.bottom = ctx.u(34.0);
+        node.bottom = ctx.u(PROMPTS_AT);
     } else {
         node.margin = UiRect::top(ctx.u(16.0));
     }
@@ -812,20 +992,25 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Libr
             } else if let Some(side) = side {
                 inside(sh, ctx, m, side, focus.scroll);
             } else {
-                sh.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::bottom(ctx.u(18.0)), flex_shrink: 0.0, ..default() }).with_children(|h| head(h, ctx, m, false, 40.0));
-                sh.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(4.0), padding: UiRect::left(ctx.u(4.0)), flex_shrink: 1.0, overflow: Overflow::clip(), ..default() }).with_children(|l| {
+                sh.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::bottom(ctx.u(16.0)), flex_shrink: 0.0, ..default() }).with_children(|h| head(h, ctx, m, false, SHEET_TITLE));
+                sh.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::left(ctx.u(4.0)), flex_shrink: 1.0, overflow: Overflow::clip(), ..default() }).with_children(|l| {
                     // the market's QR code beside what it's for
                     if let Some(q) = m.items.iter().position(|i| i.kind == Kind::Qr) {
-                        l.spawn(Node { column_gap: ctx.u(26.0), align_items: AlignItems::Center, margin: UiRect::bottom(ctx.u(14.0)), ..default() }).with_children(|w| {
+                        let beside = qr_beside(m.items, q);
+                        l.spawn(Node { column_gap: ctx.u(26.0), align_items: AlignItems::Center, margin: UiRect::bottom(ctx.u(14.0)), flex_shrink: 0.0, ..default() }).with_children(|w| {
                             item(w, ctx, q, &m.items[q], false, m.rows, false);
                             w.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_shrink: 1.0, row_gap: ctx.u(8.0), ..default() }).with_children(|t| {
                                 t.spawn((Text::new("ON A PHONE"), ctx.kicker(12.5, 1.4), TextColor(MINT)));
                                 if let Some(n) = m.items.get(q + 1).filter(|i| i.kind == Kind::Note) {
                                     t.spawn((Text::new(n.label.clone()), ctx.plain(16.0), TextColor(SOFT)));
                                 }
+                                // a world's code, and where friends type it, go here too
+                                for n in q + 2..q + beside {
+                                    item(t, ctx, n, &m.items[n], false, m.rows, false);
+                                }
                             });
                         });
-                        let rest = Menu { first: (q + 2).max(m.first), skip: (q + 2).max(m.skip), ..clone_menu(m) };
+                        let rest = Menu { first: (q + beside).max(m.first), skip: (q + beside).max(m.skip), ..clone_menu(m) };
                         list(l, ctx, &rest);
                     } else {
                         list(l, ctx, m);
@@ -835,6 +1020,17 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Libr
             prompt_bar(sh, ctx, &m.prompts, None);
         });
     });
+}
+
+/// How many items from a QR code on are drawn beside it: the code, the note
+/// on what it's for, and a code shown big with its note when there's one.
+fn qr_beside(items: &[Item], q: usize) -> usize {
+    let note = |n: usize| items.get(n).is_some_and(|i| i.kind == Kind::Note);
+    let mut k = 1 + note(q + 1) as usize;
+    if items.get(q + k).is_some_and(|i| i.kind == Kind::Big) {
+        k += 1 + note(q + k + 1) as usize;
+    }
+    k
 }
 
 fn clone_menu<'a>(m: &Menu<'a>) -> Menu<'a> {
@@ -848,8 +1044,8 @@ const HINTS_SHOWN: usize = 5;
 fn inside(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, side: Side, scroll: i32) {
     sh.spawn(Node { column_gap: ctx.u(28.0), flex_grow: 1.0, min_height: px(0), ..default() }).with_children(|body| {
         body.spawn(Node { flex_direction: FlexDirection::Column, width: px(m.width), flex_shrink: 0.0, ..default() }).with_children(|left| {
-            left.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::bottom(ctx.u(14.0)), ..default() }).with_children(|h| head(h, ctx, m, false, 40.0));
-            left.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(2.0), padding: UiRect::left(ctx.u(4.0)), ..default() }).with_children(|l| list(l, ctx, m));
+            left.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::bottom(ctx.u(14.0)), ..default() }).with_children(|h| head(h, ctx, m, false, SHEET_TITLE));
+            left.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::left(ctx.u(4.0)), ..default() }).with_children(|l| list(l, ctx, m));
         });
         body.spawn((
             Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), padding: UiRect::all(ctx.u(20.0)), row_gap: ctx.u(6.0), border_radius: BorderRadius::all(ctx.u(14.0)), overflow: Overflow::clip(), ..default() },
@@ -863,7 +1059,7 @@ fn inside(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, side: Side, scroll
             let lines: Vec<&str> = side.src.lines().collect();
             let start = (scroll as usize).min(lines.len().saturating_sub(1));
             let shown: String = lines.iter().enumerate().skip(start).take(34).map(|(n, l)| format!("{:>3}  {}\n", n + 1, l.replace('\t', "    "))).collect();
-            p.spawn((Text::new(shown), ctx.mono(15.0), TextColor(Color::srgb(0.85, 0.9, 0.86)), TextLayout::no_wrap(), Node { flex_shrink: 1.0, overflow: Overflow::clip(), ..default() }));
+            p.spawn((CodeView, Text::new(shown), ctx.mono(15.0), TextColor(Color::srgb(0.85, 0.9, 0.86)), TextLayout::no_wrap(), Node { flex_shrink: 1.0, overflow: Overflow::clip(), ..default() }));
             if let Some(e) = side.err {
                 p.spawn((Text::new(format!("Problem: {e}")), ctx.plain(15.0), TextColor(RED)));
             }

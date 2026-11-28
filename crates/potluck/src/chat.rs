@@ -704,14 +704,20 @@ pub fn keys(c: Res<crate::input::Controls>, mut focus: ResMut<Focus>, info: Res<
 /// The chat screen's items: the last lines, a field to type in (with a pad,
 /// the keyboard on the screen), quick lines and sharing where you are.
 pub fn fill(mut focus: ResMut<Focus>, chat: Res<Chat>, net: Res<Net>, settings: Res<Settings>) {
-    use crate::ui::{button, field, note, Act, Item, Kind};
     if focus.screen != Screen::Chat {
         return;
     }
+    let v = items(&focus, &chat, net.chat_allowed(), &settings);
+    focus.made = ("Chat".into(), v);
+}
+
+/// What the chat screen shows, with chat `allowed` in this world.
+pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> Vec<crate::ui::Item> {
+    use crate::ui::{button, field, note, Act, Item, Kind};
     let mut v = vec![];
     if !settings.chat {
         v.push(note("A parent turned chat off."));
-    } else if !net.chat_allowed() {
+    } else if !allowed {
         v.push(note("Chat is off in this world."));
     } else {
         let lines = screen_lines(&chat, SCREEN_LINES);
@@ -738,7 +744,7 @@ pub fn fill(mut focus: ResMut<Focus>, chat: Res<Chat>, net: Res<Net>, settings: 
         }
     }
     v.push(button("Close", Act::Resume));
-    focus.made = ("Chat".into(), v);
+    v
 }
 
 /// What chat's buttons do: saying something (or a command), and sharing
