@@ -18,6 +18,8 @@ export type Part = {
 	leg: boolean?,
 	head: boolean?,
 	glow: boolean?,
+	-- 0.27: how much it lights what's round it, 0 to 1 (1 a lantern's light); it glows too
+	light: number?,
 	-- 0.11: where its picture is in one of the creation's Blockbench models (world.model fills it in)
 	texture: { file: string, index: number?, color: string?, stamp: number?, faces: { [string]: { number } }? }?,
 }
@@ -101,7 +103,8 @@ export type World = {
 	on: ((event: "player_joined" | "player_left", fn: (player: Player) -> ()) -> ())
 		& ((event: "block_placed" | "block_broken" | "block_used", fn: (player: Player, at: vector, block: string) -> ()) -> ())
 		& ((event: "item_used", fn: (player: Player, item: string?, aim: vector) -> ()) -> ())
-		& ((event: "player_fell", fn: (player: Player, at: vector) -> ()) -> ()),
+		& ((event: "player_fell", fn: (player: Player, at: vector) -> ()) -> ())
+		& ((event: "player_hit", fn: (attacker: Player, victim: Player) -> ()) -> ()), -- 0.28
 	-- 0.3
 	pockets: (player: Player | number) -> { [string]: number }?,
 	has: (player: Player | number, block: string) -> number,
@@ -126,10 +129,11 @@ export type World = {
 	-- "legs", "feet" or "arm"); nil for nothing
 	wear: (player: Player | number, slot: string, thing: string?) -> boolean,
 	-- 0.19
-	shoot: (player: Player | number, opts: ShotOptions, landed: ((at: vector, block: string?, creature: number?) -> ())?) -> number?,
+	shoot: (player: Player | number, opts: ShotOptions, landed: ((at: vector, block: string?, creature: number?, player: Player?) -> ())?) -> number?,
 	aims: (item: string, on: boolean?) -> (),
 	-- 0.21
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
+	rule: (name: "fire_spreads" | "mob_griefing" | "pvp") -> boolean, -- 0.28: what the world allows
 	-- 0.22
 	reward: (player: Player | number, xp: number) -> number,
 	xp: (player: Player | number) -> (number, number),
@@ -153,6 +157,9 @@ export type ItemInfo = {
 	by: string,
 	kind: ("material" | "food" | "tool" | "weapon" | "armor")?,
 	recipe: { [string]: number }?,
+	-- 0.27: what a cooking pot cooks it from, and a card a cook carries to cook it
+	cook: { [string]: number }?,
+	card: string?,
 	makes: number?,
 	food: number?,
 	says: string?,
@@ -161,6 +168,8 @@ export type ItemInfo = {
 	warm: boolean?,
 	digs: { [string]: number }?,
 	power: number?,
+	-- 0.26: a relic's story
+	relic: string?,
 }
 
 -- world.shoot's options (0.19), and the shot a creature's hit hears
@@ -261,7 +270,7 @@ export type Test = {
 	use_block: (player: Player, at: Position) -> (),
 	use_item: (player: Player, aim: Position?) -> (),
 	use: (player: Player, creature: Creature | number) -> (),
-	hit: (player: Player, creature: Creature | number) -> (),
+	hit: (player: Player, target: Creature | number | Player) -> (), -- 0.9: another player too
 	ride: (player: Player, creature: Creature | number) -> (),
 	get_off: (player: Player) -> (),
 	press: (player: Player, action: string) -> (),
@@ -270,6 +279,7 @@ export type Test = {
 	hold: (player: Player, block: string?) -> (),
 	from_half: (player: Player, topic: string, value: Stored?) -> (), -- 0.3
 	danger: (level: "peaceful" | "gentle" | "normal" | "hard") -> (), -- 0.7: the world's, for this case
+	rule: (name: "fire_spreads" | "mob_griefing" | "pvp", on: boolean) -> (), -- 0.9: the world's, for this case
 	daytime: (time: number) -> (), -- 0.8: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset; it stays there
 	-- these only look
 	kind: (name: string) -> any,

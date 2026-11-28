@@ -70,6 +70,8 @@ pub struct Me {
     pub water: Option<IVec3>,
     /// The creature in the crosshair, nearer than any block.
     pub aim_body: Option<u64>,
+    /// Another player in the crosshair, within reach.
+    pub aim_player: Option<u32>,
     /// The Green's arch in the crosshair, and what the HUD says about it.
     pub aim_arch: Option<(usize, String)>,
     /// The creation that has this player's controls (`input.focus`), as
@@ -148,6 +150,7 @@ impl Default for Me {
             target: None,
             water: None,
             aim_body: None,
+            aim_player: None,
             aim_arch: None,
             focus: None,
             pressing: (None, vec![]),
@@ -675,7 +678,7 @@ pub fn build(
         me.breaking = None;
         return;
     };
-    if me.aim_body.is_some() {
+    if me.aim_body.is_some() || me.aim_player.is_some() {
         me.breaking = None;
         return;
     }

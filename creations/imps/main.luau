@@ -8,7 +8,7 @@
 -- whoever popped it. How many come, how often they throw and how hard
 -- embers sting go by the world's danger (world.danger): none on Peaceful.
 
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.28")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local sound = require("@potluck/sound@0.2")
@@ -154,9 +154,10 @@ local function burnable(at: vector): boolean
 end
 
 -- a small fire at or beside where an ember came down, if fire is in this
--- world (the Fire creation's block) and there's room
+-- world (the Fire creation's block), its rules let creatures start fires
+-- (world.rule, world 0.28) and there's room
 local function kindle(at: vector)
-	if not knobs.fires or #lit >= 32 or not pcall(world.kind, FIRE) then
+	if not knobs.fires or not world.rule("mob_griefing") or #lit >= 32 or not pcall(world.kind, FIRE) then
 		return
 	end
 	local here = vector.create(math.floor(at.x), math.floor(at.y), math.floor(at.z))

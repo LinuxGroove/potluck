@@ -20,10 +20,18 @@ pub struct Part {
     pub leg: bool,
     pub head: bool,
     pub glow: bool,
+    /// How much it lights what's round it (world 0.27): 0 not at all, 1 as
+    /// much as a lantern.
+    #[serde(default, skip_serializing_if = "unlit")]
+    pub light: f32,
     /// Its picture from a Blockbench model (world 0.11), drawn in place of
     /// its colour and skin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint: Option<Box<Painted>>,
+}
+
+fn unlit(light: &f32) -> bool {
+    *light <= 0.0
 }
 
 /// Where a part's picture is: a texture of one of its creation's Blockbench
@@ -622,6 +630,116 @@ pub fn draw(
     }
 }
 
+/// Where a creature's light is, how bright and in what colour, if it has
+/// one (a part's `light`, world 0.27): its brightest lit part.
+pub fn light_of(b: &Body) -> Option<(Vec3, f32, [f32; 3])> {
+    let p = lit_part(b)?;
+    Some((b.pos + Quat::from_rotation_y(b.yaw) * p.at, p.light, p.color))
+}
+
+fn lit_part(b: &Body) -> Option<&Part> {
+    b.parts.iter().filter(|p| p.light > 0.0).max_by(|x, y| x.light.total_cmp(&y.light))
+}
+
+/// A real light for a creature's lit part, on a game that draws it: whose
+/// it is, how bright it is at full, and how far it's faded in.
+#[derive(Component)]
+pub struct CreatureLight {
+    pub id: u64,
+    pub bright: f32,
+    pub level: f32,
+}
+
+/// How many creatures' lights are real at once, the nearest the player's
+/// first (fewer on Low, where each costs integrated graphics dearly); the
+/// rest still glow.
+const CREATURE_LIGHTS: usize = 4;
+const CREATURE_LIGHTS_LOW: usize = 2;
+const CREATURE_LIGHT_REACH: f32 = 48.0;
+/// A lit part's light at 1 against a lantern's: a glow round it, not a torch.
+const CREATURE_LUMENS: f32 = 0.3;
+/// How fast a light fades in or out as its creature comes among the nearest
+/// or leaves them, a share of its brightness a second, so none pops on.
+const CREATURE_FADE: f32 = 2.0;
+
+/// Real lights for the lit creatures nearest the player: steady (they don't
+/// flicker), with no shadows and a short reach, at the part as it's drawn,
+/// fading in and out as creatures come and go among the nearest. Ray
+/// traced there are none: the glowing part is the light (the tracer
+/// treats every glowing mesh as a lamp and doesn't see point lights).
+#[allow(clippy::too_many_arguments)]
+pub fn lights(
+    mut commands: Commands,
+    herd: Res<Herd>,
+    me: Option<Res<Me>>,
+    settings: Option<Res<crate::settings::Settings>>,
+    clock: Res<crate::render::Clock>,
+    eye: Option<Res<crate::render::Eye>>,
+    rt: Option<Res<crate::render::Raytraced>>,
+    time: Res<Time>,
+    views: Query<(&BodyView, &Transform)>,
+    mut have: Query<(Entity, &mut CreatureLight, &mut Transform, &mut PointLight), Without<BodyView>>,
+) {
+    let lumens = match eye.as_deref() {
+        Some(e) => crate::render::flame_lumens(&clock, e),
+        None => crate::render::flame_lumens(&clock, &crate::render::Eye::default()),
+    } * CREATURE_LUMENS;
+    let drawn: HashMap<u64, &Transform> = views.iter().map(|(v, t)| (v.id, t)).collect();
+    // where each lit creature's light is: at the part as it's drawn, which
+    // eases after where the host says
+    let lit_at = |b: &Body| {
+        let p = lit_part(b)?;
+        let at = match drawn.get(&b.id) {
+            Some(t) => t.translation + t.rotation * p.at,
+            None => b.pos + Quat::from_rotation_y(b.yaw) * p.at,
+        };
+        Some((at, p.light, p.color))
+    };
+    let mut near: Vec<(u64, Vec3, f32, [f32; 3])> = Vec::new();
+    if let (Some(me), false) = (me.as_deref(), rt.is_some_and(|r| r.0)) {
+        for b in herd.bodies.values() {
+            if let Some((at, light, color)) = lit_at(b).filter(|(at, ..)| at.distance(me.pos) < CREATURE_LIGHT_REACH) {
+                near.push((b.id, at, light, color));
+            }
+        }
+        near.sort_by(|a, b| a.1.distance(me.pos).total_cmp(&b.1.distance(me.pos)).then(a.0.cmp(&b.0)));
+        let low = settings.is_some_and(|s| crate::render::Tier::of(&s.lighting) == crate::render::Tier::Low);
+        near.truncate(if low { CREATURE_LIGHTS_LOW } else { CREATURE_LIGHTS });
+    }
+    let step = time.delta_secs() * CREATURE_FADE;
+    let mut shown = std::collections::HashSet::new();
+    for (e, mut c, mut t, mut l) in &mut have {
+        if let Some((_, at, light, color)) = near.iter().find(|n| n.0 == c.id) {
+            shown.insert(c.id);
+            c.level = (c.level + step).min(1.0);
+            c.bright = lumens * light;
+            t.translation = *at;
+            l.range = 6.0 + 2.0 * light;
+            l.color = Color::srgb(color[0], color[1], color[2]);
+        } else {
+            c.level -= step;
+            match herd.bodies.get(&c.id).and_then(|b| lit_at(b)) {
+                Some((at, ..)) if c.level > 0.0 => t.translation = at,
+                _ => {
+                    commands.entity(e).despawn();
+                    continue;
+                }
+            }
+        }
+        l.intensity = c.bright * c.level;
+    }
+    for (id, at, light, color) in near {
+        if !shown.contains(&id) {
+            let color = Color::srgb(color[0], color[1], color[2]);
+            commands.spawn((
+                CreatureLight { id, bright: lumens * light, level: 0.0 },
+                PointLight { intensity: 0.0, range: 6.0 + 2.0 * light, color, shadow_maps_enabled: false, ..default() },
+                Transform::from_translation(at),
+            ));
+        }
+    }
+}
+
 /// How fast a step up is shown climbing, in blocks a second.
 const CLIMB_SHOWN: f32 = 6.0;
 
@@ -851,6 +969,7 @@ pub fn person_parts(hue: f32) -> Vec<Part> {
         leg,
         head: false,
         glow: false,
+        light: 0.0,
         paint: None,
     };
     let mut parts = vec![

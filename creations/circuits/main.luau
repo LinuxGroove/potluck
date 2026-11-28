@@ -153,6 +153,33 @@ local function add(at: vector, block: string): Part?
 	return p
 end
 
+-- Parts put down before this creation was here, or by another creation
+-- (the old wire in a lost workshop), join in when a part beside them is
+-- put down or used: everything they reach through each other, a few
+-- hundred at a time.
+local function join(from: vector)
+	local todo = { from }
+	local n = 0
+	while #todo > 0 and n < 256 do
+		local at = table.remove(todo) :: vector
+		local p = parts[key(at)]
+		for _, list in { SIDES, STEPS } do
+			for _, d in list do
+				local q = at + d
+				if not parts[key(q)] then
+					local b = world.block(q)
+					local k = KIND[b]
+					-- wire joins wire a step up or down, and parts beside it
+					if k and (list == SIDES or (k.kind == "wire" and p ~= nil and p.kind == "wire")) and add(q, b) then
+						n += 1
+						table.insert(todo, q)
+					end
+				end
+			end
+		end
+	end
+end
+
 -- Wire into networks: everything one piece of wire can reach through others.
 local function shape()
 	shaped = false
@@ -475,7 +502,9 @@ world.on("block_placed", function(_player, at: vector, block: string)
 		parts[key(at)] = nil
 		shaped, changed = true, true
 	end
-	add(at, block)
+	if add(at, block) then
+		join(at)
+	end
 end)
 
 world.on("block_broken", function(_player, at: vector, _block: string)
@@ -498,6 +527,7 @@ world.on("block_used", function(player, at: vector, block: string)
 			return
 		end
 		p = add(at, block)
+		join(at)
 	end
 	if not p then
 		return

@@ -2,7 +2,7 @@
 -- The Gnome Diggings' own tests: `potluck-server --test=diggings`.
 
 local test = require("@potluck/test@0.8")
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.26")
 local store = require("@potluck/store")
 
 local function on_ground(x: number, z: number): vector
@@ -139,4 +139,11 @@ test.case("the diggers' pick digs stone as a copper pickaxe does", function()
 	test.same(it.digs.level, 3)
 	test.same(it.stack, 1)
 	test.same(it.by, "diggings")
+end)
+
+test.case("the compass, the teapot and the carved gnome are relics", function()
+	for _, name in { "Brass compass", "Gnome's teapot", "Carved gnome" } do
+		local it = world.item(name) :: any
+		test.check(it ~= nil and type(it.relic) == "string", name .. " has a story")
+	end
 end)

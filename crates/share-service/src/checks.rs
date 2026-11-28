@@ -328,7 +328,7 @@ pub const MAX_ITEMS: usize = 32;
 const ITEM_KINDS: [&str; 5] = ["material", "food", "tool", "weapon", "armor"];
 const WEAR_SLOTS: [&str; 5] = ["head", "body", "legs", "feet", "arm"];
 const DIG_KINDS: [&str; 5] = ["soft", "hard", "wood", "plant", "glass"];
-const ITEM_KEYS: [&str; 14] = ["name", "kind", "stack", "colors", "picture", "recipe", "makes", "food", "says", "slot", "guard", "warm", "digs", "power"];
+const ITEM_KEYS: [&str; 17] = ["name", "kind", "stack", "colors", "picture", "recipe", "cook", "card", "makes", "food", "says", "slot", "guard", "warm", "digs", "power", "relic"];
 
 fn number(v: &toml::Value) -> Option<f64> {
     v.as_float().or(v.as_integer().map(|i| i as f64))
@@ -380,6 +380,9 @@ pub fn item_problems(items: &BTreeMap<String, toml::Value>) -> Vec<String> {
         if t.get("says").is_some_and(|s| s.as_str().is_none_or(|s| s.trim().is_empty() || s.chars().count() > 80)) {
             out.push(format!("{what}'s says is what eating it says, 80 letters at most"));
         }
+        if t.get("relic").is_some_and(|s| s.as_str().is_none_or(|s| s.trim().is_empty() || s.chars().count() > 200)) {
+            out.push(format!("{what}'s relic is its story, 200 letters at most"));
+        }
         if kind == "armor" && !t.get("slot").and_then(|s| s.as_str()).is_some_and(|s| WEAR_SLOTS.contains(&s)) {
             out.push(format!("{what} is armor, so it needs a slot: {}", WEAR_SLOTS.join(", ")));
         }
@@ -403,18 +406,26 @@ pub fn item_problems(items: &BTreeMap<String, toml::Value>) -> Vec<String> {
                 out.push(format!("{what}'s digs is speeds by kind of block ({}) from 0 to 10, and a level from 0 to 9", DIG_KINDS.join(", ")));
             }
         }
-        match t.get("recipe") {
-            None if t.contains_key("makes") => out.push(format!("{what} has makes but no recipe")),
-            None => {}
-            Some(r) => {
+        // what a workbench makes it from, and what a cooking pot cooks it from
+        for field in ["recipe", "cook"] {
+            if let Some(r) = t.get(field) {
                 let ok = r.as_table().is_some_and(|r| !r.is_empty() && r.len() <= 6 && r.iter().all(|(k, v)| !k.trim().is_empty() && number(v).is_some_and(|n| n.fract() == 0.0 && (1.0..=64.0).contains(&n))));
                 if !ok {
-                    out.push(format!("{what}'s recipe is 1 to 6 things by name and how many of each, 1 to 64"));
+                    out.push(format!("{what}'s {field} is 1 to 6 things by name and how many of each, 1 to 64"));
                 }
             }
         }
+        if t.contains_key("makes") && !t.contains_key("recipe") && !t.contains_key("cook") {
+            out.push(format!("{what} has makes but no recipe or cook"));
+        }
         if !in_range("makes", 1.0, 99.0) || !whole("makes") {
-            out.push(format!("{what}'s makes is how many a recipe makes"));
+            out.push(format!("{what}'s makes is how many a recipe or a cook makes"));
+        }
+        match t.get("card") {
+            None => {}
+            Some(_) if !t.contains_key("cook") => out.push(format!("{what} has a card but no cook")),
+            Some(c) if c.as_str().is_some_and(|c| !c.trim().is_empty() && c.chars().count() <= 24) => {}
+            Some(_) => out.push(format!("{what}'s card is the name of what a cook carries to cook it, 24 letters at most")),
         }
         let colors: Vec<char> = match t.get("colors").and_then(|c| c.as_table()) {
             Some(c) => {
@@ -453,7 +464,7 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.25"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.2"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.8"), ("sky", "0.1")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.28"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.2"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.9"), ("sky", "0.1")];
 pub const KINDS: &[&str] = &["creature", "block", "tool", "game", "mod", "world", "thing"];
 pub const LICENCES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 
@@ -794,7 +805,7 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
         if let Some(m) = &manifest {
             for (key, b) in m.blocks.iter().chain(&m.items) {
                 in_code.extend(words.find(key));
-                for said in ["name", "says"] {
+                for said in ["name", "says", "relic", "card"] {
                     if let Some(n) = b.get(said).and_then(|n| n.as_str()) {
                         in_code.extend(words.find(n));
                     }
@@ -977,6 +988,8 @@ mod tests {
         assert_eq!((i.result.as_str(), i.note.as_str()), ("pass", "makes 3 items of its own"), "{i:?}");
         assert_eq!(find(&good, "Words").result, "pass");
         assert_eq!(find(&with(&format!("[items.jam]\nkind = \"food\"\nsays = \"Grumble, that was good\"\n{pic}\n")), "Words").result, "warn", "what eating it says is read");
+        assert_eq!(find(&with(&format!("[items.coin]\nrelic = \"An old coin. Grumble, it's worn smooth\"\n{pic}\n")), "Words").result, "warn", "a relic's story is read");
+        assert_eq!(find(&with(&format!("[items.coin]\nrelic = \"An old coin, worn smooth\"\n{pic}\n")), "Items").result, "pass", "a relic");
         for bad in [
             format!("[items.Jam]\n{pic}"),
             "[items.jam]\ncolors = { a = \"#fff\" }".to_string(),
@@ -988,6 +1001,7 @@ mod tests {
             format!("[items.jam]\nrecipe = {{ Berries = 0 }}\n{pic}"),
             format!("[items.jam]\nmakes = 2\n{pic}"),
             format!("[items.jam]\nsmell = \"sweet\"\n{pic}"),
+            format!("[items.coin]\nrelic = \"{}\"\n{pic}", "old ".repeat(60)),
         ] {
             assert_eq!(find(&with(&bad), "Items").result, "fail", "{bad}");
         }

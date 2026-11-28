@@ -15,8 +15,11 @@
 //! `food`, Armor wears `armor` by its `slot` and `guard`, wild creatures take
 //! a `weapon`'s `power` as a sword's, the Workbench makes anything with a
 //! `recipe`, and a `tool` digs as its `digs` says, which the engine gives
-//! the making creation as its `world.digging`. Any creation reads the table
-//! with `world.item(name)`.
+//! the making creation as its `world.digging`. Any item can be a relic
+//! (world 0.26): its `relic` is its story, and the Curator collects them.
+//! A cooking pot cooks anything with a `cook` (world 0.27), for a cook
+//! carrying its `card` when it has one. Any creation reads the table with
+//! `world.item(name)`.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,12 +43,14 @@ pub const SLOTS: [&str; 5] = crate::script::WEAR_SLOTS;
 pub const MOST_FOOD: f64 = 20.0;
 pub const MOST_GUARD: f64 = 10.0;
 pub const MOST_POWER: f64 = 20.0;
+/// The longest story a relic tells (world 0.26).
+pub const LONGEST_RELIC: usize = 200;
 
 /// The most things a recipe takes, and of each.
 pub const RECIPE_THINGS: usize = 6;
 pub const RECIPE_MOST: f64 = 64.0;
 
-const KEYS: &[&str] = &["name", "kind", "stack", "colors", "picture", "recipe", "makes", "food", "says", "slot", "guard", "warm", "digs", "power"];
+const KEYS: &[&str] = &["name", "kind", "stack", "colors", "picture", "recipe", "cook", "card", "makes", "food", "says", "slot", "guard", "warm", "digs", "power", "relic"];
 
 /// One made item as a world keeps it and sends it: its id here, the creation
 /// that made it, its name there, and its table as written.
@@ -95,6 +100,27 @@ pub fn generation() -> u64 {
 
 fn number(what: &str, key: &str, v: &Value, lo: f64, hi: f64, says: &str) -> Result<f64, String> {
     v.as_f64().filter(|n| n.is_finite() && (lo..=hi).contains(n)).ok_or_else(|| format!("{what}: {key} is {says}, {lo} to {hi}"))
+}
+
+/// What a `recipe` or a `cook` takes: 1 to `RECIPE_THINGS` things by name
+/// and how many of each.
+fn takes(what: &str, field: &str, says: &str, v: &Value) -> Result<(), String> {
+    let Value::Object(r) = v else {
+        return Err(format!("{what}: {field} is {says}, 1 to {RECIPE_THINGS} things by name and how many, like {{ Planks = 2, Coal = 1 }}"));
+    };
+    if r.is_empty() || r.len() > RECIPE_THINGS {
+        return Err(format!("{what}: {field} is {says}, 1 to {RECIPE_THINGS} things by name and how many, like {{ Planks = 2, Coal = 1 }}"));
+    }
+    for (thing, n) in r {
+        if thing.trim().is_empty() || thing.chars().count() > 40 {
+            return Err(format!("{what}: {field} takes things by name, like {{ Planks = 2 }}"));
+        }
+        let n = number(what, &format!("{field}'s {thing}"), n, 1.0, RECIPE_MOST, "how many it takes")?;
+        if n.fract() != 0.0 {
+            return Err(format!("{what}: {field} takes whole things, 1 to {RECIPE_MOST}"));
+        }
+    }
+    Ok(())
 }
 
 /// A tool's `digs`: speeds by kind of block and a level, as `world.digging`
@@ -175,28 +201,32 @@ pub fn read(key: &str, spec: &Value) -> Result<Def, String> {
         None => {}
         Some(_) => return Err(format!("{what}: says is what a player is told when they eat it, 80 letters at most")),
     }
-    // what a workbench makes it from (the Workbench creation reads it)
-    match t.get("recipe") {
-        None => {
-            if t.contains_key("makes") {
-                return Err(format!("{what}: makes is how many a recipe makes; give it a recipe too"));
-            }
-        }
-        Some(Value::Object(r)) if !r.is_empty() && r.len() <= RECIPE_THINGS => {
-            for (thing, n) in r {
-                if thing.trim().is_empty() || thing.chars().count() > 40 {
-                    return Err(format!("{what}: a recipe takes things by name, like {{ Planks = 2 }}"));
-                }
-                let n = number(&what, &format!("recipe's {thing}"), n, 1.0, RECIPE_MOST, "how many it takes")?;
-                if n.fract() != 0.0 {
-                    return Err(format!("{what}: a recipe takes whole things, 1 to {RECIPE_MOST}"));
-                }
-            }
-        }
-        Some(_) => return Err(format!("{what}: recipe is what it's made from, 1 to {RECIPE_THINGS} things by name and how many, like {{ Planks = 2, Coal = 1 }}")),
+    // a relic's story, which the Curator tells (world 0.26)
+    match t.get("relic") {
+        Some(Value::String(s)) if !s.trim().is_empty() && s.chars().count() <= LONGEST_RELIC => {}
+        None => {}
+        Some(_) => return Err(format!("{what}: relic is its story, {LONGEST_RELIC} letters at most")),
+    }
+    // what a workbench makes it from (the Workbench creation reads it), and
+    // what a cooking pot cooks it from (world 0.27: the Furnace's pot reads it)
+    if let Some(v) = t.get("recipe") {
+        takes(&what, "recipe", "what a workbench makes it from", v)?;
+    }
+    if let Some(v) = t.get("cook") {
+        takes(&what, "cook", "what a cooking pot cooks it from", v)?;
+    }
+    if t.contains_key("makes") && !t.contains_key("recipe") && !t.contains_key("cook") {
+        return Err(format!("{what}: makes is how many a recipe or a cook makes; give it a recipe or a cook too"));
+    }
+    // a card a cook carries to cook it: its recipe card
+    match t.get("card") {
+        None => {}
+        Some(_) if !t.contains_key("cook") => return Err(format!("{what}: card is what a cook carries to cook it; give it a cook too")),
+        Some(Value::String(c)) if !c.trim().is_empty() && c.chars().count() <= LONGEST_NAME => {}
+        Some(_) => return Err(format!("{what}: card is the name of what a cook carries to cook it, {LONGEST_NAME} letters at most")),
     }
     if let Some(v) = t.get("makes") {
-        let n = number(&what, "makes", v, 1.0, stack as f64, "how many a recipe makes, up to a stack")?;
+        let n = number(&what, "makes", v, 1.0, stack as f64, "how many a recipe or a cook makes, up to a stack")?;
         if n.fract() != 0.0 {
             return Err(format!("{what}: makes is a whole number"));
         }

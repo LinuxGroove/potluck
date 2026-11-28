@@ -1687,8 +1687,10 @@ fn every_base_creation_runs_and_answers_players() {
     let kinds: std::collections::BTreeSet<String> = herd.bodies.values().map(|b| b.kind.clone()).collect();
     // everything but the wild creatures that only turn up near survival players (Gloomlings
     // at night, and the woods' and caves' ones), mods with no bodies, balloons (which only
-    // come from a basket put down) and the Old Greens (which only build)
-    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings"];
+    // come from a basket put down), the Old Greens, the Diggings and the Crystal Grottos
+    // (which only build), Gloom Hollow (whose sleepers are only in hollows deep underground)
+    // and Glimmerflies (which only hatch from a cocoon)
+    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly"];
     for c in base.iter().filter(|c| !only_near.contains(&c.id.as_str()) && c.manifest.kind != "mod") {
         assert!(herd.bodies.values().any(|b| b.creation == c.id), "{}'s creatures appear", c.manifest.name);
     }
@@ -5392,6 +5394,69 @@ fn a_server_can_turn_teleporting_and_chat_off() {
     assert!(all.teleport && all.chat, "both on unless a server says");
 }
 
+/// A world's rules (world 0.28) come from a server's settings or the kept
+/// world: fire spreads and creatures change the world unless they say, and
+/// players hurt each other only if they do. Worlds from before get those.
+#[test]
+fn a_world_has_rules_for_fire_creatures_and_players_hurting_each_other() {
+    use crate::script::WorldRules;
+    let d = WorldRules::default();
+    assert!(d.fire_spreads && d.mob_griefing && !d.pvp);
+    assert_eq!(crate::hosting::ServerConfig::default().world_rules(), d);
+    let cfg: crate::hosting::ServerConfig = toml::from_str("pvp = true\nfire_spreads = false").unwrap();
+    assert_eq!(cfg.world_rules(), WorldRules { fire_spreads: false, mob_griefing: true, pvp: true });
+    let example: crate::hosting::ServerConfig = toml::from_str(include_str!("../../../packaging/server.toml")).unwrap();
+    assert_eq!(example.world_rules(), d, "the example server.toml says the defaults");
+    let k: crate::worlds::Kept = serde_json::from_str(r#"{"name":"World 1","seed":1,"created":0,"played":0}"#).unwrap();
+    assert_eq!(k.rules, d, "a world kept before rules");
+    let mut r = d;
+    r.flip("pvp");
+    assert!(r.pvp && r.get("pvp") == Some(true));
+    assert_eq!(r.get("griefing"), None);
+    for name in WorldRules::NAMES {
+        assert!(d.get(name).is_some(), "{name}");
+    }
+    // creations read them, and only those names, and hear one player hit another
+    home();
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.set_rules(r);
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(60.5, 41.0, 60.5) }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::new(61.5, 41.0, 60.5) }];
+    scripts.start(&creation(r#"
+local world = require("@potluck/world@0.28")
+print("pvp " .. tostring(world.rule("pvp")) .. " fire " .. tostring(world.rule("fire_spreads")))
+print("other " .. tostring((pcall(world.rule, "griefing"))))
+world.on("player_hit", function(a, v)
+	print("hit " .. a.name .. " " .. v.name)
+end)
+"#), &mut herd).unwrap();
+    scripts.player_hit(7, 8);
+    scripts.player_hit(8, 8);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    let l = scripts.vms["test"].log.join("\n");
+    assert_eq!(scripts.vms["test"].error, None, "{l}");
+    assert!(l.contains("pvp true fire true") && l.contains("other false"), "{l}");
+    assert_eq!(l.matches("hit ").count(), 1, "nobody hits themselves: {l}");
+    assert!(l.contains("hit Ada Bo"), "{l}");
+}
+
+/// Who a player's crosshair is on: another player's box, 0.8 across and
+/// 1.9 high from their feet, along the way they look.
+#[test]
+fn a_player_aims_at_another_by_their_box() {
+    use crate::game::ray_player;
+    let feet = Vec3::new(0.0, 70.0, -3.0);
+    let eye = Vec3::new(0.0, 71.6, 0.0);
+    let t = ray_player(feet, eye, Vec3::NEG_Z).expect("straight at them");
+    assert!((t - 2.6).abs() < 1e-4, "{t}");
+    assert!(ray_player(feet, eye, Vec3::X).is_none(), "looking aside");
+    assert!(ray_player(feet, eye, Vec3::Z).is_none(), "looking away");
+    assert!(ray_player(feet, eye, (Vec3::NEG_Z + Vec3::Y).normalize()).is_none(), "over their head");
+    assert!(ray_player(feet + Vec3::new(0.3, 0.0, 0.0), eye, Vec3::NEG_Z).is_some(), "a little to one side is still them");
+    assert!(ray_player(feet + Vec3::new(0.5, 0.0, 0.0), eye, Vec3::NEG_Z).is_none(), "past their shoulder isn't");
+}
+
 #[test]
 fn the_keyboard_on_the_screen_types_with_a_pad() {
     use crate::keyboard::Keys;
@@ -7127,6 +7192,142 @@ fn dispensers_and_powered_rails_run_off_circuits() {
     }
 }
 
+/// The Deep Kitchen's recipe cards teach the Furnaces' cooking pot their
+/// dishes (world 0.27: an item's `cook` and `card`): the pot offers one only
+/// to a cook carrying its card, and cooks it from what `cook` says.
+#[test]
+fn deep_kitchen_cards_teach_the_cooking_pot() {
+    use crate::blocks::by_name;
+    home();
+    let mut lib = Library::load().list;
+    let furnace = lib.remove("furnace").expect("the base game has furnaces");
+    let kitchen = lib.remove("deep-kitchen").expect("the base game has the deep kitchen");
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    // Ada up in the sky, so no kitchen opens round her
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(5.5, 120.0, 5.5) }];
+    scripts.start(&furnace, &mut herd).unwrap();
+    scripts.start(&kitchen, &mut herd).unwrap();
+    let thing = |n: &str| crate::items::by_name(n).unwrap_or_else(|| panic!("a thing called {n}"));
+    let (carrots, honey, card, dish) = (thing("Carrots"), thing("Honey"), thing("Honey carrots recipe"), thing("Honey carrots"));
+    let pot = by_name("Cooking pot").unwrap();
+    let at = IVec3::new(5, 60, 5);
+    voxels.set(at, pot);
+    voxels.set(at + IVec3::X, by_name("Campfire").unwrap());
+    let asked = |scripts: &Scripts| scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned());
+    let dishes = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd| {
+        if let Some(q) = asked(scripts) {
+            scripts.answer(7, q.ask, None);
+            run(scripts, voxels, herd, 0.2);
+        }
+        scripts.use_block(7, at, pot);
+        run(scripts, voxels, herd, 0.2);
+        asked(scripts).expect("the pot asks what to cook")
+    };
+    // without the card, no honey carrots
+    scripts.carry(7, true, &[(carrots, 3), (honey, 1)], 0);
+    let q = dishes(&mut scripts, &mut voxels, &mut herd);
+    assert!(!q.choices.iter().any(|c| c.contains("Honey carrots")), "{:?}", q.choices);
+    // with it, they're on the card, and cook from what they take
+    scripts.carry(7, true, &[(carrots, 3), (honey, 1), (card, 1)], 0);
+    let q = dishes(&mut scripts, &mut voxels, &mut herd);
+    let i = q.choices.iter().position(|c| c == "3 Honey carrots").unwrap_or_else(|| panic!("honey carrots offered: {:?}", q.choices));
+    assert!(q.text.contains("Honey carrots: 3 Carrots, Honey"), "{}", q.text);
+    scripts.answer(7, q.ask, Some(i as u32));
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    assert_eq!((scripts.carried(7, dish), scripts.carried(7, carrots), scripts.carried(7, honey), scripts.carried(7, card)), (3, 0, 0, 1), "cooked, and the card kept");
+    let q = asked(&scripts).expect("it asks again");
+    assert!(q.text.starts_with("You cooked 3 Honey carrots."), "{}", q.text);
+}
+
+/// A lost workshop's vault opens on Circuits' power, with both creations
+/// running: Circuits picks up the old wire the workshop laid (it never heard
+/// it put down), Ada mends its two breaks with the wire from the tinker's
+/// box and pulls the lever, and the vault door swings open for good.
+#[test]
+fn lost_workshops_open_with_circuits() {
+    use crate::blocks::{by_name, AIR, STONE};
+    home();
+    let mut lib = Library::load().list;
+    let circuits = lib.remove("circuits").expect("the base game has circuits");
+    let workshop = lib.remove("lost-workshop").expect("the base game has lost workshops");
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.start(&circuits, &mut herd).unwrap();
+    scripts.start(&workshop, &mut herd).unwrap();
+    let b = |n: &str| by_name(n).unwrap_or_else(|| panic!("a block called {n}"));
+    let (wire, live, lever) = (b("Copper wire"), b("Live wire"), b("Lever"));
+    // Ada in survival, in a little cave deep under the island, far from the Green
+    let (x, y, z) = (world::GREEN.x as i32 + 140, -20, world::GREEN.z as i32 - 40);
+    for dx in -2..=2 {
+        for dz in -2..=2 {
+            for dy in 0..3 {
+                voxels.set(IVec3::new(x + dx, y + dy, z + dz), AIR);
+            }
+            voxels.set(IVec3::new(x + dx, y - 1, z + dz), STONE);
+        }
+    }
+    let mut ada = PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5) };
+    scripts.players = vec![ada.clone()];
+    scripts.set_pockets(7, true, &[], 0);
+    let shop = |scripts: &Scripts| {
+        let sh = scripts.shared.lock().unwrap();
+        sh.store.get("lost-workshop", "workshops").and_then(|l| l.get("#1").cloned())
+    };
+    for _ in 0..40 {
+        if shop(&scripts).is_some_and(|w| w["built"] == serde_json::Value::Bool(true)) {
+            break;
+        }
+        run(&mut scripts, &mut voxels, &mut herd, 1.0);
+    }
+    let w = shop(&scripts).expect("a workshop opened near Ada");
+    assert_eq!(w["built"], serde_json::Value::Bool(true), "{w}");
+    let v = &w["at"]["__vector"];
+    let at = IVec3::new(v[0].as_f64().unwrap() as i32, v[1].as_f64().unwrap() as i32, v[2].as_f64().unwrap() as i32);
+    let s = w["side"].as_i64().unwrap() as i32;
+    let cell = |dx: i32, dy: i32, dz: i32| at + IVec3::new(dx, dy, dz);
+    // the old wire from the lever to the door, broken in two places
+    let mut line: Vec<IVec3> = (1..=3).rev().map(|dx| cell(dx * s, 0, 2)).collect();
+    line.extend((-4..=2).rev().map(|dz| cell(0, 0, dz)));
+    let breaks: Vec<IVec3> = line.iter().copied().filter(|c| voxels.at(*c) == AIR).collect();
+    assert_eq!(breaks.len(), 2, "two breaks in {:?}", line.iter().map(|c| crate::blocks::block(voxels.at(*c)).name).collect::<Vec<_>>());
+    assert!(line.iter().all(|c| [AIR, wire].contains(&voxels.at(*c))), "the rest is wire");
+    assert_eq!(voxels.at(cell(4 * s, 0, 2)), lever, "the lever");
+    let doors = [cell(0, 0, -5), cell(0, 1, -5)];
+    assert!(doors.iter().all(|d| voxels.at(*d) == b("Vault door")), "shut");
+    // pulling the lever with the wire broken does nothing to the vault
+    ada.pos = (cell(3 * s, 0, 3)).as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    scripts.players = vec![ada.clone()];
+    scripts.use_block(7, cell(4 * s, 0, 2), lever);
+    run(&mut scripts, &mut voxels, &mut herd, 1.0);
+    assert_eq!(voxels.at(line[0]), live, "the wire beside the lever is live");
+    assert!(doors.iter().all(|d| voxels.at(*d) == b("Vault door")), "still shut");
+    // the tinker's pot has wire to mend it
+    scripts.use_block(7, cell(-3 * s, 1, 3), b("Clay pot"));
+    run(&mut scripts, &mut voxels, &mut herd, 0.3);
+    assert_eq!(scripts.carried(7, wire), 3, "three pieces of wire");
+    assert_eq!(scripts.carried(7, crate::items::by_name("Tinker's goggles").unwrap()), 1, "and the goggles");
+    let note = scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned()).expect("a note in the pot");
+    assert!(note.text.contains("pull the lever"), "{}", note.text);
+    // Ada mends both breaks, and the lever's power reaches the door
+    for c in &breaks {
+        voxels.set(*c, wire);
+        scripts.player_block(7, *c, AIR, wire);
+        run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    }
+    run(&mut scripts, &mut voxels, &mut herd, 1.0);
+    assert!(line.iter().all(|c| voxels.at(*c) == live), "live right along");
+    assert!(doors.iter().all(|d| voxels.at(*d) == AIR), "the vault door swings open");
+    // and stays open when the power goes
+    scripts.use_block(7, cell(4 * s, 0, 2), b("Pulled lever"));
+    run(&mut scripts, &mut voxels, &mut herd, 1.0);
+    assert_eq!(voxels.at(line[0]), wire, "the lever's off");
+    assert!(doors.iter().all(|d| voxels.at(*d) == AIR), "open for good");
+    assert_eq!(shop(&scripts).unwrap()["open"], serde_json::Value::Bool(true), "and kept open");
+}
+
 const DISPENSERS: &str = r##"
 local test = require("@potluck/test@0.7")
 local world = require("@potluck/world@0.15")
@@ -7626,6 +7827,7 @@ picture = ["........", "..aaaa..", ".aaaaaa.", ".aaaaaa.", "aaaaaaaa", "aaaaaaaa
 [items.club]
 kind = "weapon"
 power = 7
+relic = "A club from the first days of the island."
 colors = { a = "#806040" }
 picture = ["......aa", ".....aaa", "....aaa.", "...aaa..", "..aaa...", ".aa.....", "aa......", "a......."]
 
@@ -7640,7 +7842,8 @@ picture = ["aaaaaa..", "......a.", "....b..a", "...b...a", "..b.....", ".b......
 
 /// world 0.25: creations make items of their own, which Hunger eats, Armor
 /// wears, the Workbench makes and tools dig with, and guests take as the
-/// host gave them.
+/// host gave them; 0.26 lets one be a relic, and 0.27 a dish a cooking
+/// pot cooks, for a cook with its card.
 #[test]
 fn creations_make_items_of_their_own() {
     use crate::items::{self, FIRST_MADE_ITEM};
@@ -7659,15 +7862,22 @@ fn creations_make_items_of_their_own() {
         (format!("kind = \"weapon\"\npower = 50\n{pic}"), "power is"),
         (format!("kind = \"tool\"\ndigs = {{ metal = 2 }}\n{pic}"), "digs knows"),
         (format!("recipe = {{}}\n{pic}"), "recipe is"),
-        (format!("makes = 2\n{pic}"), "give it a recipe too"),
+        (format!("makes = 2\n{pic}"), "give it a recipe or a cook too"),
+        (format!("cook = {{}}\n{pic}"), "cook is"),
+        (format!("cook = {{ Wheat = 0 }}\n{pic}"), "cook"),
+        (format!("card = \"Jam card\"\n{pic}"), "give it a cook too"),
+        (format!("cook = {{ Berries = 2 }}\ncard = \"{}\"\n{pic}", "long ".repeat(6)), "card is"),
         (format!("recipe = {{ Coal = 0.5 }}\n{pic}"), "recipe"),
         (format!("smell = \"sweet\"\n{pic}"), "there's no smell for an item"),
         ("colors = { a = \"#fff\" }".to_string(), "needs a picture"),
+        (format!("relic = 3\n{pic}"), "relic is its story"),
+        (format!("relic = \"{}\"\n{pic}", "old ".repeat(60)), "relic is its story"),
     ] {
         let e = made::read("thing", &spec(&bad)).err().unwrap_or_else(|| panic!("{bad} should be refused"));
         assert!(e.contains(says), "{bad}: {e}");
     }
     let def = made::read("lamp_oil", &spec(pic)).unwrap();
+    assert!(made::read("jam", &spec(&format!("kind = \"food\"\ncook = {{ Berries = 2, Honey = 1 }}\nmakes = 2\ncard = \"Jam recipe\"\n{pic}"))).is_ok(), "a dish for the pot, with its card (world 0.27)");
     assert_eq!((def.name.as_str(), def.kind, def.stack), ("Lamp oil", "material", items::BLOCK_STACK));
     assert_eq!(made::read("shiv", &spec(&format!("kind = \"weapon\"\n{pic}"))).unwrap().stack, 1, "a weapon stacks one to a slot");
 
@@ -7694,6 +7904,7 @@ print(pick and pick.by, tostring(world.item("Stone") == nil), #world.items())"#;
     assert_eq!(kind, "armor");
     assert_eq!((info["slot"].as_str(), info["guard"].as_f64(), info["by"].as_str()), (Some("head"), Some(4.0), Some("test-pantry")));
     assert!(info.get("picture").is_none(), "its picture is the game's to draw");
+    assert_eq!(made::info(club).unwrap().0["relic"].as_str(), Some("A club from the first days of the island."), "a relic's story (world 0.26)");
 
     // its code reads them as soon as it starts, and its tools dig
     let mut voxels = world();
@@ -8014,4 +8225,75 @@ fn leaves_turn_and_snow_lies_with_the_seasons() {
     assert_eq!(summer.0, 0, "no snow in summer");
     assert!(deep.0 > 400, "snow on the grass: {deep:?}");
     assert!(deep.1 < summer.1 / 2, "over the tufts: {deep:?} against {summer:?}");
+}
+
+#[test]
+fn creatures_with_lit_parts_light_the_way_round_the_player() {
+    use creatures::CreatureLight;
+    home();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.start(&Library::load().list.remove("glimmerfly").expect("the base game has glimmerflies"), &mut herd).unwrap();
+    let k = scripts.vms["glimmerfly"].kinds[0].clone();
+    let tail = k.parts.iter().find(|p| p.light > 0.0).expect("a glimmerfly's tail gives light");
+    assert!(tail.glow && (tail.light - 0.55).abs() < 1e-6, "{tail:?}");
+    // a part's light is 0 to 1
+    let mut bad = Scripts::default();
+    let mut c = Library::load().list.remove("glimmerfly").unwrap();
+    c.files.insert("main.luau".into(), "local world = require(\"@potluck/world@0.27\")\nworld.creature { name = \"Lamp\", body = { { \"glow\", light = 3 } } }".into());
+    let err = bad.start(&c, &mut Herd::default()).unwrap_err();
+    assert!(err.contains("light is 0 to 1"), "{err}");
+    // six of them near the player, and one far off
+    let mut herd = Herd::default();
+    let near: Vec<u64> = (0..6).map(|i| herd.spawn("glimmerfly", &k, Vec3::new(10.0 + i as f32 * 2.0, 30.0, 10.0))).collect();
+    let far = herd.spawn("glimmerfly", &k, Vec3::new(200.0, 30.0, 10.0));
+    let b = &herd.bodies[&near[0]];
+    let tail_at = b.pos + Quat::from_rotation_y(b.yaw) * Vec3::new(0.0, 0.19, 0.19);
+    assert_eq!(creatures::light_of(b).map(|l| l.0), Some(tail_at), "its light is at its tail");
+    let mut me = crate::player::Me::default();
+    me.pos = Vec3::new(10.0, 30.0, 10.0);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(100)))
+        .insert_resource(herd)
+        .insert_resource(me)
+        .insert_resource(crate::settings::Settings::default())
+        .init_resource::<crate::render::Clock>()
+        .init_resource::<crate::render::Eye>()
+        .add_systems(Update, creatures::lights);
+    app.update();
+    let lit = |app: &mut App| app.world_mut().query::<(&CreatureLight, &Transform, &PointLight)>().iter(app.world()).map(|(c, t, l)| (c.id, t.translation, l.intensity)).collect::<Vec<_>>();
+    let shown = lit(&mut app);
+    assert_eq!(shown.len(), 4, "the four nearest give real light: {shown:?}");
+    assert!(shown.iter().all(|(.., i)| *i == 0.0), "each fades in from nothing: {shown:?}");
+    let once = |app: &mut App| lit(app).iter().find(|(id, ..)| *id == near[0]).map(|l| l.2).unwrap();
+    app.update();
+    let first = once(&mut app);
+    for _ in 0..8 {
+        app.update();
+    }
+    let full = once(&mut app);
+    assert!(first > 0.0 && full > first * 1.5, "and brightens over half a second: {first} then {full}");
+    let lantern = crate::render::flame_lumens(&crate::render::Clock::default(), &crate::render::Eye::default());
+    assert!(full < lantern * 0.25, "a glow, well under a lantern: {full} against {lantern}");
+    assert!(app.world_mut().query::<&PointLight>().iter(app.world()).all(|l| !l.shadow_maps_enabled && l.range <= 8.0), "no shadows, and a short reach");
+    let shown = lit(&mut app);
+    assert!(shown.iter().all(|(id, ..)| near[..4].contains(id) && *id != far), "{shown:?}");
+    // the light is at the tail, behind the body's middle
+    let (_, at, bright) = shown.iter().find(|(id, ..)| *id == near[0]).copied().unwrap();
+    assert!((at - tail_at).length() < 0.01 && bright > 0.0, "{at} {bright}");
+    // on Low, two (the others fade out); and none once the player's far
+    // from them all
+    app.world_mut().resource_mut::<crate::settings::Settings>().lighting = "low".into();
+    app.update();
+    assert_eq!(lit(&mut app).len(), 4, "the two left out fade rather than go out at once");
+    for _ in 0..8 {
+        app.update();
+    }
+    assert_eq!(lit(&mut app).len(), 2, "two on Low");
+    app.world_mut().resource_mut::<crate::player::Me>().pos = Vec3::new(10.0, 30.0, 400.0);
+    for _ in 0..8 {
+        app.update();
+    }
+    assert!(lit(&mut app).is_empty(), "none when nobody lit is near");
 }

@@ -1,7 +1,7 @@
 --!strict
 -- Fire's own tests: `potluck-server --test=fire`.
 
-local test = require("@potluck/test@0.4")
+local test = require("@potluck/test@0.9")
 local world = require("@potluck/world@0.14")
 local sky = require("@potluck/sky@0.1")
 
@@ -110,6 +110,22 @@ test.case("fire spreads along wood, and burns it away", function()
 		end
 	end
 	test.check(left < 6, "some planks burnt away")
+end)
+
+test.case("where the world's rules say fire doesn't spread, it stays where it's lit", function()
+	test.rule("fire_spreads", false)
+	local p = test.player("Di")
+	local start = ground(p, 4)
+	for i = 0, 5 do
+		world.set_block(start + vector.create(i, 0, 0), "Planks")
+	end
+	test.place(p, start + vector.create(0, 1, 0), "Fire")
+	local most = 0
+	for _ = 1, 15 do
+		test.wait(2)
+		most = math.max(most, fires_near(start + vector.create(3, 0, 0), 4))
+	end
+	test.check(most <= 1, "it didn't spread: " .. most .. " fires at most")
 end)
 
 test.case("standing in fire hurts, in survival", function()

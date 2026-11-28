@@ -10,13 +10,15 @@
 --
 -- A cooking pot set over a campfire, a fire or a lit furnace (under it or
 -- beside it) cooks dishes of several things at once: pies, stews, porridge
--- and honey cake (DISHES below). Use it and pick one.
+-- and honey cake (DISHES below), and any item another creation makes with a
+-- `cook` (world 0.27), for a cook carrying its `card` if it has one, as the
+-- Deep Kitchen's recipe cards are. Use it and pick one.
 --
 -- SMELTS, COOKS, DISHES and FUELS below say what goes in, what comes out
 -- and how far fuel goes, so a remix can add its own. The blocks are in potluck.toml;
 -- the lit furnace and the campfire flicker through pictures of their own.
 
-local world = require("@potluck/world@0.22")
+local world = require("@potluck/world@0.27")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
@@ -268,11 +270,11 @@ local POT = "Cooking pot"
 local HEAT: { [string]: boolean } = { [CAMPFIRE] = true, [LIT] = true, Fire = true }
 local NEAR = { vector.create(0, -1, 0), vector.create(1, 0, 0), vector.create(-1, 0, 0), vector.create(0, 0, 1), vector.create(0, 0, -1) }
 
--- A dish: what it takes, what it makes and how many, and what comes back
--- (the bucket the milk was in). Eggs come from the Hens creation, honey
--- from Bees and the rest from Farming, and a dish shows only when all it
--- takes is in the world.
-type Dish = { want: { [string]: number }, give: string, n: number, back: string? }
+-- A dish: what it takes, what it makes and how many, what comes back (the
+-- bucket the milk was in) and a card its cook carries, if it needs one.
+-- Eggs come from the Hens creation, honey from Bees and the rest from
+-- Farming, and a dish shows only when all it takes is in the world.
+type Dish = { want: { [string]: number }, give: string, n: number, back: string?, card: string? }
 local DISHES: { Dish } = {
 	{ want = { Pumpkin = 1, Egg = 1, Wheat = 2 }, give = "Pumpkin pie", n = 2 },
 	{ want = { Berries = 4, Egg = 1, Wheat = 2 }, give = "Berry pie", n = 2 },
@@ -281,6 +283,28 @@ local DISHES: { Dish } = {
 	{ want = { Wheat = 2, ["Milk bucket"] = 1 }, give = "Porridge", n = 2, back = "Bucket" },
 	{ want = { Wheat = 3, Egg = 1, Honey = 1, ["Milk bucket"] = 1 }, give = "Honey cake", n = 2, back = "Bucket" },
 }
+
+-- Dishes other creations' items say a pot cooks: `cook` is what it takes,
+-- `makes` how many and `card` what its cook carries (world 0.27).
+local function made_dishes(): { Dish }
+	local out: { Dish } = {}
+	for _, name in world.items() do
+		local it = world.item(name)
+		if it and it.cook then
+			local back: string? = nil
+			for thing in it.cook do
+				if thing == "Milk bucket" then
+					back = "Bucket"
+				end
+			end
+			table.insert(out, { want = it.cook, give = name, n = it.makes or 1, back = back, card = it.card })
+		end
+	end
+	table.sort(out, function(a, b)
+		return a.give < b.give
+	end)
+	return out
+end
 
 local function hot(at: vector): boolean
 	for _, d in NEAR do
@@ -301,8 +325,21 @@ local function takes(d: Dish): string
 	return table.concat(parts, " and ")
 end
 
+-- what a dish takes, shorter, for the list: "Egg, Pumpkin, 2 Wheat"
+local function short(d: Dish): string
+	local parts = {}
+	for name, n in d.want do
+		table.insert(parts, if n == 1 then name else n .. " " .. name)
+	end
+	table.sort(parts)
+	return table.concat(parts, ", ")
+end
+
 -- Cooks one, or says why not.
 local function cook(player, d: Dish): (boolean, string)
+	if d.card and world.has(player, d.card) < 1 then
+		return false, "You'll need the " .. d.card .. " with you."
+	end
 	for name, n in d.want do
 		if world.has(player, name) < n then
 			return false, "You'll need " .. takes(d) .. " for that."
@@ -325,7 +362,10 @@ local function cook(player, d: Dish): (boolean, string)
 	return true, "You cooked " .. some(given, d.give) .. "."
 end
 
-local function stir(player, at: vector, said: string?)
+-- dishes on a page of the pot's card, when there are more than fit
+local PAGE = 6
+
+local function stir(player, at: vector, said: string?, page: number?)
 	if world.pockets(player) == nil then
 		ui.ask(player, { title = "Cooking pot", text = "In survival, a cooking pot over a campfire cooks pies, stews, porridge and honey cake.", choices = { "OK" } }, function() end)
 		return
@@ -334,24 +374,50 @@ local function stir(player, at: vector, said: string?)
 		ui.ask(player, { title = "Cooking pot", text = "It's cold. Set it over a campfire, a fire or a lit furnace, or right beside one.", choices = { "OK" } }, function() end)
 		return
 	end
-	local list, choices, lines = {}, {}, {}
+	-- every dish this world has, for this cook (a dish with a card only
+	-- with the card in their pockets)
+	local all: { Dish } = {}
 	for _, d in DISHES do
-		local ok = exists(d.give)
+		table.insert(all, d)
+	end
+	for _, d in made_dishes() do
+		table.insert(all, d)
+	end
+	local can: { Dish } = {}
+	for _, d in all do
+		local ok = exists(d.give) and (d.card == nil or world.has(player, d.card) > 0)
 		for name in d.want do
 			ok = ok and exists(name)
 		end
-		if ok and #list < 8 then
-			table.insert(list, d)
-			table.insert(choices, some(d.n, d.give))
-			table.insert(lines, d.give .. ": " .. takes(d))
+		if ok then
+			table.insert(can, d)
 		end
 	end
-	if #list == 0 then
+	if #can == 0 then
 		ui.ask(player, { title = "Cooking pot", text = "There's nothing to cook in this world yet.", choices = { "OK" } }, function() end)
 		return
 	end
-	local text = (if said then said .. "\n\n" else "") .. "What would you like to cook?\n\n" .. table.concat(lines, "\n")
+	-- up to eight on one card, or pages of six and a way to the next
+	local pages = if #can <= 8 then 1 else math.ceil(#can / PAGE)
+	local this = if pages == 1 then 1 else ((page or 1) - 1) % pages + 1
+	local per = if pages == 1 then #can else PAGE
+	local list, choices, lines = {}, {}, {}
+	for i = (this - 1) * per + 1, math.min(this * per, #can) do
+		local d = can[i]
+		table.insert(list, d)
+		table.insert(choices, some(d.n, d.give))
+		table.insert(lines, d.give .. ": " .. short(d))
+	end
+	if pages > 1 then
+		table.insert(choices, "More dishes")
+	end
+	local ask = if pages > 1 then "What would you like to cook? (" .. this .. " of " .. pages .. ")" else "What would you like to cook?"
+	local text = (if said then said .. "\n\n" else "") .. ask .. "\n\n" .. table.concat(lines, "\n")
 	ui.ask(player, { title = "Cooking pot", text = text, choices = choices }, function(who, choice)
+		if pages > 1 and choice == #choices then
+			stir(who, at, nil, this + 1)
+			return
+		end
 		local d = choice and list[choice]
 		if not d then
 			return
@@ -360,8 +426,8 @@ local function stir(player, at: vector, said: string?)
 		if cooked then
 			sound.play("crackle", { at = at, volume = 0.5, caption = "Something's cooking" })
 		end
-		-- ask again, so cooking several is quick
-		stir(who, at, said)
+		-- ask again, on the same page, so cooking several is quick
+		stir(who, at, said, this)
 	end)
 end
 

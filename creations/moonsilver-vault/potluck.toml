@@ -1,0 +1,183 @@
+name = "Moonsilver Vaults"
+by = "Potluck"
+kind = "world"
+about = "Far down in the slate, where the moonsilver runs, the old stone people built vaults: pillared halls of pale moonstone, lit by lanterns that have never gone out, with veins of moonsilver in the walls that Stone Sentinels still guard. At the far end a moon seal closes the sanctum. It has a round hollow the size of a sentinel's core. Inside lies the best gear on the island: moonsilver, a moonblade and a moon crown, and now and then a star chart for the Curator."
+main = "main.luau"
+version = 1
+licence = "CC-BY-4.0"
+
+[needs]
+world = "0.26"
+tweak = "0.1"
+store = "0.1"
+ui = "0.2"
+sound = "0.2"
+
+# pale carved stone that no pickaxe cuts
+[blocks.moonstone]
+name = "Moonstone"
+kind = "hard"
+hardness = 20
+colors = { a = "#b8bccb", b = "#c8ccd9", c = "#d6d9e3", d = "#9fa4b5", s = "#e9ecf4" }
+picture = """
+dddddddddddddddd
+dbbbbbbbdbbbbbbb
+dbcbbbbbdbbbcbbb
+dbbbbsbbdbbbbbbb
+dbbbbbbbdbbsbbbb
+dbbcbbbbdbbbbbcb
+dbbbbbbbdbbbbbbb
+dbbbbbcbdbcbbbbb
+dddddddddddddddd
+dbbbbbbbdbbbbbbb
+dbbsbbbbdbbbbcbb
+dbbbbbbbdbbbbbbb
+dbbbbcbbdbsbbbbb
+dbcbbbbbdbbbbbbb
+dbbbbbbbdbbbbbsb
+dbbbbbbbdbbbbbbb
+"""
+
+# the sanctum's seal: a moon of moonsilver with a round hollow in it
+[blocks.moon_seal]
+name = "Moon seal"
+kind = "hard"
+hardness = 20
+glow = "m"
+colors = { d = "#8a8fa2", b = "#b8bccb", m = "#9ff0ec", k = "#3a3f52", s = "#e9ecf4" }
+picture = """
+dddddddddddddddd
+dbbbbbbbbbbbbbbd
+dbbbbbmmmmbbbbbd
+dbbbmmbbbbmmbbbd
+dbbmbbbbbbbbmbbd
+dbbmbbbbbbbbmbbd
+dbmbbbbkkbbbbmbd
+dbmbbbkkkkbbbmbd
+dbmbbbkkkkbbbmbd
+dbmbbbbkkbbbbmbd
+dbbmbbbbbbbbmbbd
+dbbmbbbbbbbbmbbd
+dbbbmmbbbbmmbbbd
+dbbbbbmmmmbbbbbd
+dbbbbbbbbbbbbbbd
+dddddddddddddddd
+"""
+
+# a coffer bound in moonsilver
+[blocks.moonsilver_coffer]
+name = "Moonsilver coffer"
+kind = "hard"
+hardness = 3
+glow = "m"
+colors = { k = "#2a2d3a", a = "#4a4f63", b = "#5c6278", m = "#9ff0ec", s = "#d6f8f6" }
+picture = """
+kkkkkkkkkkkkkkkk
+kmmmmmmmmmmmmmmk
+kmbbbbbbbbbbbbmk
+kmbbbbbbbbbbbbmk
+kmaaaaaaaaaaaamk
+kmmmmmmssmmmmmmk
+kmbbbbbssbbbbbmk
+kmbbbbbkkbbbbbmk
+kmbbbbbbbbbbbbmk
+kmaaaaaaaaaaaamk
+kmbbbbbbbbbbbbmk
+kmbbbbbbbbbbbbmk
+kmaaaaaaaaaaaamk
+kmbbbbbbbbbbbbmk
+kmmmmmmmmmmmmmmk
+kkkkkkkkkkkkkkkk
+"""
+
+[sounds.seal]
+caption = "The moon seal rolls away"
+wave = "noise"
+pitch = [180, 90]
+length = 1.8
+attack = 0.1
+decay = 0.8
+lowpass = 500
+
+[[sounds.seal.layers]]
+wave = "sine"
+pitch = [440, 660]
+length = 1.6
+gain = 0.3
+
+# The best sword there is: moonsilver folded with a sentinel's core.
+[items.moonblade]
+name = "Moonblade"
+kind = "weapon"
+power = 7
+colors = { k = "#2a2d3a", m = "#9ff0ec", s = "#e6fffd", h = "#5a3a1e", g = "#c8a040" }
+picture = """
+..............ks
+.............ksm
+............ksmk
+...........ksmk.
+..........ksmk..
+.........ksmk...
+........ksmk....
+.......ksmk.....
+..g...ksmk......
+...g.ksmk.......
+....gsmk........
+....hgk.........
+...hk.g.........
+..hk............
+.kk.............
+................
+"""
+
+# a crown the old stone people's keepers wore: it guards like nothing else
+[items.moon_crown]
+name = "Moon crown"
+kind = "armor"
+slot = "head"
+guard = 4
+warm = true
+colors = { k = "#2a2d3a", m = "#9ff0ec", s = "#e6fffd", b = "#b8bccb" }
+picture = """
+................
+................
+................
+................
+..s....s....s...
+..ms..sms..sm...
+..mms.mmm.smm...
+..mmmsmmmsmmm...
+..mmmmmmmmmmm...
+..bbbbbbbbbbb...
+..bsbbbmbbbsb...
+..bbbbbbbbbbb...
+..kkkkkkkkkkk...
+................
+................
+................
+"""
+
+# A relic: the sky as the old stone people saw it.
+[items.star_chart]
+name = "Star chart"
+stack = 1
+relic = "A sheet of beaten moonsilver pricked with holes. Hold it up to a lamp and the stars come through, though not quite as they hang over the island now."
+colors = { k = "#4a4f63", m = "#b8bccb", s = "#e6fffd" }
+picture = """
+................
+.kkkkkkkkkkkkkk.
+.kmmmmmmmmmmmmk.
+.kmsmmmmmmmsmmk.
+.kmmmmmsmmmmmmk.
+.kmmmmmmmmmmmmk.
+.kmmsmmmmmsmmmk.
+.kmmmmmmmmmmmmk.
+.kmmmmmsmmmmmmk.
+.kmsmmmmmmmmsmk.
+.kmmmmmmmsmmmmk.
+.kmmmmsmmmmmmmk.
+.kmmmmmmmmmmmmk.
+.kmmmmmmmmmsmmk.
+.kkkkkkkkkkkkkk.
+................
+"""
