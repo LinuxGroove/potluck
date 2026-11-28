@@ -497,3 +497,15 @@ pub fn squashes_to(name: &str, key: &str) -> bool {
     let mut k = key.chars();
     name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).all(|c| k.next() == Some(c)) && k.next().is_none()
 }
+
+/// What using a block does, said as a hint ("Open" a chest), for the blocks
+/// the base game's creations answer. Right click uses these too.
+pub fn use_verb(name: &str) -> Option<&'static str> {
+    match name {
+        "Chest" | "Crate" | "Barrel" | "Dispenser" | "Chute" | "Gnome crate" => Some("Open"),
+        "Table" | "Workbench" => Some("Craft"),
+        "Furnace" => Some("Cook"),
+        "Anvil" => Some("Smith"),
+        _ => None,
+    }
+}

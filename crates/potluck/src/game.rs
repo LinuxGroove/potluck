@@ -257,7 +257,7 @@ pub fn interact(
     } else if let Some(at) = me.water.filter(|_| c.interact && crate::items::is_item(me.held(settings.survival))) {
         // water, with an item in hand: a bucket to fill, a rod to cast
         actions.0.push((pid, Action::UseBlock(at.to_array())));
-    } else if let Some(hit) = me.target.filter(|_| c.interact) {
+    } else if let Some(hit) = me.target.filter(|h| c.interact || c.place_pressed && !c.crouch && crate::blocks::use_verb(crate::blocks::block(h.id).name).is_some()) {
         // a block: creations may answer it (a table to craft at, say)
         actions.0.push((pid, Action::UseBlock(hit.block.to_array())));
     } else if c.interact {

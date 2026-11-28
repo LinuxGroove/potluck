@@ -781,8 +781,8 @@ pub fn build(
         me.breaking = None;
         me.repeat = 0.0;
     }
-    // placing
-    if c.place_pressed {
+    // placing (aimed at something usable, the click uses it instead; sneak to place)
+    if c.place_pressed && !(blocks::use_verb(blocks::block(hit.id).name).is_some() && !c.crouch) {
         let slot = me.pockets.0[me.slot];
         let Some(id) = items::block(slot.thing) else { return };
         if settings.survival && slot.empty() {

@@ -2137,6 +2137,9 @@ pub fn update_hud(
     } else if let Some(hit) = me.target {
         let b = blocks::block(hit.id);
         prompt = b.name.to_string();
+        if let Some(verb) = blocks::use_verb(b.name) {
+            prompt = if pad { format!("{}\n{} {verb}", b.name, glyph(pad, "interact")) } else { format!("{}\n{} or {} {verb}", b.name, glyph(pad, "interact"), glyph(pad, "place")) };
+        }
         if let Some((_, p)) = me.breaking {
             prompt = format!("{}  {:.0}%", b.name, p * 100.0);
         }

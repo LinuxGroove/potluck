@@ -8989,3 +8989,33 @@ fn creatures_cannot_walk_through_players() {
     crate::creatures::keep_off(&mut herd, &[player]);
     assert_eq!(herd.bodies[&high].pos, Vec3::new(10.1, 34.0, 10.0));
 }
+
+/// Right click (or the pad's place trigger) uses a chest like the use key
+/// does, and sneaking places instead; a plain block is still placed.
+#[test]
+fn right_click_opens_what_can_be_opened() {
+    use crate::game::{Action, Actions};
+    use crate::player::{Hit, Me};
+    use crate::ui::{Focus, Screen};
+    use bevy::ecs::system::RunSystemOnce;
+    for (name, crouch, uses) in [("Chest", false, true), ("Chest", true, false), ("Stone", false, false)] {
+        let id = crate::blocks::by_name(name).unwrap();
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        crate::sim(&mut app, crate::SEED);
+        app.insert_resource(crate::settings::Settings::default()).insert_resource(Me::default());
+        let mut c = crate::input::Controls::default();
+        c.place_pressed = true;
+        c.crouch = crouch;
+        app.insert_resource(c);
+        app.world_mut().resource_mut::<Focus>().go(Screen::Playing);
+        let block = IVec3::new(5, 40, 5);
+        app.world_mut().resource_mut::<Me>().target = Some(Hit { block, normal: IVec3::Z, id });
+        app.world_mut().run_system_once(crate::game::interact).unwrap();
+        let acts = app.world().resource::<Actions>().0.clone();
+        let used = acts.iter().any(|(_, a)| matches!(a, Action::UseBlock(_)));
+        assert_eq!(used, uses, "{name} sneaking {crouch}: {acts:?}");
+    }
+    assert_eq!(crate::blocks::use_verb("Chest"), Some("Open"));
+    assert_eq!(crate::blocks::use_verb("Stone"), None);
+}
