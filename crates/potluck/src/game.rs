@@ -392,6 +392,7 @@ pub fn host_step(
     }
     let w = &*voxels;
     creatures::step(&mut herd, w, dt, &mut rng.0);
+    creatures::keep_off(&mut herd, &players.iter().map(|p| p.pos).collect::<Vec<_>>());
     let (v, h) = (&mut *voxels, &mut *herd);
     scripts.tick(v, h, dt);
     for t in std::mem::take(&mut scripts.out.toasts) {
