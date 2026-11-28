@@ -316,7 +316,8 @@ pub fn host_step(
             }
             Action::Answer { ask, choice } => scripts.answer(pid, ask, choice),
             Action::Net(note) => scripts.hear(pid, note),
-            Action::Pockets { survival, slots, seen } => scripts.set_pockets(pid, survival, &slots[..slots.len().min(crate::items::POCKETS)], seen),
+            // a world that keeps them in a mode treats them by it, whatever their game says
+            Action::Pockets { survival, slots, seen } => scripts.set_pockets(pid, net.kept_of(pid).unwrap_or(survival), &slots[..slots.len().min(crate::items::POCKETS)], seen),
             Action::Held(b) => scripts.set_held(pid, b),
             Action::Fell(at) => scripts.fell(pid, Vec3::from_array(at)),
             Action::HitPlayer(id) => {

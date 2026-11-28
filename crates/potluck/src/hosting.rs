@@ -31,6 +31,28 @@ pub enum Bring {
     Nobody,
 }
 
+/// What mode a world plays in: each player's own choice (the Survival
+/// switch in Settings), or one the world keeps everyone in.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mode {
+    #[default]
+    Choose,
+    Survival,
+    Creative,
+}
+
+impl Mode {
+    /// The mode players are kept in, if any: Some(true) for survival.
+    pub fn kept(self) -> Option<bool> {
+        match self {
+            Mode::Choose => None,
+            Mode::Survival => Some(true),
+            Mode::Creative => Some(false),
+        }
+    }
+}
+
 /// A dedicated server's settings. Every field has a default, so an empty
 /// server.toml (or none) is a working server.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -53,6 +75,13 @@ pub struct ServerConfig {
     pub allow: Vec<String>,
     /// Handles that may never join.
     pub ban: Vec<String>,
+    /// Handles of the server's ops, who may `/tp` anyone anywhere, keep
+    /// players in a mode and make others ops (`commands.rs`). They join
+    /// signed in to the market, so their handle is theirs.
+    pub ops: Vec<String>,
+    /// "choose" (each player's own Survival switch), or "survival" or
+    /// "creative" to keep everyone in that mode.
+    pub mode: Mode,
     pub bring: Bring,
     /// Whether players may place and break blocks.
     pub build: bool,
@@ -101,6 +130,8 @@ impl Default for ServerConfig {
             join: Join::Anyone,
             allow: vec![],
             ban: vec![],
+            ops: vec![],
+            mode: Mode::Choose,
             bring: Bring::Anyone,
             build: true,
             beacon: true,
@@ -169,6 +200,8 @@ impl ServerConfig {
             join: self.join,
             allow: self.allow.iter().map(|h| h.trim_start_matches('@').to_lowercase()).collect(),
             ban: self.ban.iter().map(|h| h.trim_start_matches('@').to_lowercase()).collect(),
+            ops: self.ops.iter().map(|h| h.trim_start_matches('@').to_lowercase()).collect(),
+            mode: self.mode,
             bring: self.bring,
             build: self.build,
             address: self.address.clone(),
@@ -195,6 +228,10 @@ pub struct Rules {
     pub join: Join,
     pub allow: Vec<String>,
     pub ban: Vec<String>,
+    /// Handles of ops, lowercased.
+    pub ops: Vec<String>,
+    /// The mode the world keeps players in, if it does.
+    pub mode: Mode,
     pub bring: Bring,
     pub build: bool,
     /// The address passes must name, if this world has one.
@@ -214,7 +251,7 @@ pub struct Rules {
 
 impl Default for Rules {
     fn default() -> Self {
-        Rules { max_players: 16, join: Join::Anyone, allow: vec![], ban: vec![], bring: Bring::Anyone, build: true, address: String::new(), links: BTreeMap::new(), market_key: None, listed: false, all_ages: false, teleport: true, chat: true }
+        Rules { max_players: 16, join: Join::Anyone, allow: vec![], ban: vec![], ops: vec![], mode: Mode::Choose, bring: Bring::Anyone, build: true, address: String::new(), links: BTreeMap::new(), market_key: None, listed: false, all_ages: false, teleport: true, chat: true }
     }
 }
 
@@ -281,6 +318,11 @@ impl Pass {
 }
 
 impl Rules {
+    /// Whether a player who came with this handle is one of the world's ops.
+    pub fn is_op(&self, handle: Option<&str>) -> bool {
+        handle.is_some_and(|h| self.ops.iter().any(|o| o == &h.to_lowercase()))
+    }
+
     /// Whether someone may come in, and as whom: (name, handle). `players`
     /// is how many are here already.
     pub fn admit(&self, name: &str, pass: Option<&str>, players: usize) -> Result<(String, Option<String>), String> {
@@ -508,6 +550,15 @@ mod tests {
         assert!(toml::from_str::<ServerConfig>("nmae = \"typo\"").is_err(), "typos are caught");
         let listed: ServerConfig = toml::from_str("list = true").unwrap();
         assert!(listed.check().is_err(), "listing needs an address and a token");
+        // ops by handle, and a mode everyone's kept in
+        let r = ServerConfig::default().rules();
+        assert!(r.ops.is_empty() && r.mode.kept().is_none(), "no ops, and everyone chooses, unless a server says");
+        let r = toml::from_str::<ServerConfig>("ops = [\"@Ada\", \"bo\"]\nmode = \"survival\"").unwrap().rules();
+        assert_eq!(r.ops, ["ada", "bo"]);
+        assert!(r.is_op(Some("ada")) && r.is_op(Some("Bo")) && !r.is_op(Some("cy")) && !r.is_op(None), "by handle, signed in");
+        assert_eq!(r.mode.kept(), Some(true));
+        assert_eq!(toml::from_str::<ServerConfig>("mode = \"creative\"").unwrap().mode.kept(), Some(false));
+        assert!(toml::from_str::<ServerConfig>("mode = \"hardcore\"").is_err());
     }
 
     #[test]

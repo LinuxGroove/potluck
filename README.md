@@ -48,6 +48,16 @@ A line that starts with a slash is a command, as in Minecraft (`/help` lists the
 
 Commands follow the same rules as the menus: `/tp` goes where the map would let you (anywhere outside survival, nowhere in survival, and not at all where the world turned teleporting off), and nobody but the world's host can `/tp` to a younger player. Private messages are filtered like any line, never leave the world, and a server keeps them in its chat log; younger players neither send nor get them.
 
+Ops run a world: whoever hosts it always is one, a server names its own by market handle (`ops` in server.toml), and an op can make anyone else one until they leave. Ops go anywhere, on the map and with `/tp`, even where the world keeps them in survival or turned teleporting off, and have a few commands more:
+
+| Command | What it does |
+|---|---|
+| `/tp NAME OTHER` | Sends NAME to OTHER. |
+| `/gamemode MODE NAME` | Keeps NAME in survival or creative: their Settings switch stays put until an op changes it. |
+| `/op NAME`, `/deop NAME` | Makes NAME an op until they leave, or not. |
+
+A server can keep everyone in one mode (`mode = "survival"` or `"creative"`); leaving, each player's game goes back to the mode they chose. Younger players go to and are sent to nobody but by the world's host, op or not.
+
 The four stone arches on the north side of the Green show what's in this world that someone brought (a friend's creations, or yours) and, in the arches left over, what the market offers: favourites of the last month's jams, entries in this week's, and what's trending. Walk up to one and Interact to bring it into your world, or to look inside one that's here already. Younger players only see creations a moderator checked for all ages.
 
 ### Playing with friends

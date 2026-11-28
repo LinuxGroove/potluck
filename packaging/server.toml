@@ -25,6 +25,18 @@ join = "anyone"
 allow = []
 ban = []
 
+# Ops, by market handle (they join signed in, so the handle is theirs).
+# Ops go anywhere with /tp, even in survival or with teleport off, send
+# players to each other (/tp NAME OTHER), keep players in a mode
+# (/gamemode MODE NAME) and make others ops until they leave (/op NAME,
+# /deop NAME). Nobody but the world's host sends a younger player anywhere.
+ops = []
+
+# The mode players play in: "choose" (each player's Survival switch in
+# Settings), or "survival" or "creative" to keep everyone in it. Ops can
+# still switch themselves and others with /gamemode.
+mode = "choose"
+
 # Whether players may bring their own creations: "anyone", "signed-in" or
 # "nobody". The creations below run either way.
 bring = "anyone"

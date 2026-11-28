@@ -5209,7 +5209,7 @@ fn slash_commands_read_what_players_type() {
     assert!(err("/").contains("after the slash"));
     assert_eq!(Coord::On(-3.0).of(10.0), 7.0);
     // names, longest first, in any case
-    let here = |id: u32, name: &str| crate::commands::Player { id, name: name.into(), young: false, pos: Vec3::ZERO };
+    let here = |id: u32, name: &str| crate::commands::Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op: false };
     let all = [here(2, "Ken"), here(3, "Ken V"), here(4, "Bo"), here(5, "bo")];
     let (p, rest) = crate::commands::named(&all, "ken v hello there").unwrap();
     assert_eq!((p.id, rest), (3, "hello there"));
@@ -5256,7 +5256,7 @@ fn private_messages_reach_only_whoever_theyre_for_and_never_younger_players() {
                         Some(Event::Msg(_, Msg::Welcome { id, .. })) => g.id = Some(id),
                         Some(Event::Msg(_, Msg::Chat(l))) => g.lines.extend(l),
                         Some(Event::Msg(_, Msg::Toast(t))) => g.toasts.push(t),
-                        Some(Event::Msg(_, Msg::Found { name, at })) => g.found.push((name, at)),
+                        Some(Event::Msg(_, Msg::Found { name, at, .. })) => g.found.push((name, at)),
                         _ => {}
                     }
                 }
@@ -5354,24 +5354,32 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     assert!(toasts(&mut app).iter().any(|t| t.contains("In survival")));
     run(&mut app, "/gamemode creative");
     assert!(!app.world().resource::<Settings>().survival);
-    // a world that doesn't let players teleport
+    // a world that doesn't let players teleport: but its host's own player is an op
     app.world_mut().resource_mut::<crate::net::Net>().host_with(crate::net::HostOptions { name: "x".into(), port: free_port(), tls: None, beacon: false, rules: crate::hosting::Rules { teleport: false, ..Default::default() } }).unwrap();
     run(&mut app, "/tp 1 2 3");
-    assert!(app.world().resource::<Travel>().trip.is_none());
-    assert!(toasts(&mut app).iter().any(|t| t.contains("doesn't let players teleport")));
+    assert!(app.world_mut().resource_mut::<Travel>().trip.take().is_some(), "ops go anyway");
     app.world_mut().resource_mut::<crate::net::Net>().leave();
+    // and anyone else stays, with a word on why
+    {
+        use crate::commands::{local, parse, Here};
+        let (mut chat, mut settings, me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), Travel::default(), Toasts::default());
+        let here = Here { chat: &mut chat, settings: &mut settings, me: &me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, now: 0.0 };
+        local(parse("/tp 1 2 3").unwrap(), "/tp 1 2 3", here);
+        assert!(travel.trip.is_none());
+        assert!(toasts.0.iter().any(|(t, _)| t.contains("doesn't let players teleport")), "{:?}", toasts.0);
+    }
     // the host's commands go to it as lines would, and /tp NAME waits for its answer
     run(&mut app, "/msg Kaden hi");
     run(&mut app, "/tp Kaden");
     let out: Vec<String> = app.world().resource::<crate::chat::Chat>().out.iter().map(|s| s.text.clone()).collect();
     assert_eq!(out, ["/msg Kaden hi", "/tp Kaden"]);
-    app.world_mut().resource_mut::<crate::chat::Chat>().found.push(("Kaden".into(), Vec3::new(50.0, 20.0, 50.0)));
+    app.world_mut().resource_mut::<crate::chat::Chat>().found.push(crate::commands::Going { name: "Kaden".into(), at: Vec3::new(50.0, 20.0, 50.0), by: None });
     app.world_mut().run_system_once(crate::chat::acts).unwrap();
     let trip = app.world().resource::<Travel>().trip.clone().expect("off to Kaden");
     assert_eq!((trip.to, trip.name.as_str()), (Vec3::new(50.0, 20.0, 50.0), "Kaden"));
     app.world_mut().resource_mut::<Travel>().trip = None;
     // an answer nobody asked for goes nowhere
-    app.world_mut().resource_mut::<crate::chat::Chat>().found.push(("Kaden".into(), Vec3::ZERO));
+    app.world_mut().resource_mut::<crate::chat::Chat>().found.push(crate::commands::Going { name: "Kaden".into(), at: Vec3::ZERO, by: None });
     app.world_mut().run_system_once(crate::chat::acts).unwrap();
     assert!(app.world().resource::<Travel>().trip.is_none());
     // /help, for this player only; typos say so
@@ -5383,6 +5391,168 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     assert!(chat.history(false).is_empty(), "nobody else gets it");
     run(&mut app, "/gamemod creative");
     assert!(toasts(&mut app).iter().any(|t| t.contains("There's no /gamemod")));
+}
+
+/// Ops (`commands.rs`): the world's host always is one and makes others,
+/// and ops send players to each other, keep them in a mode (as a server's
+/// `mode` keeps everyone) and go anywhere. Nobody else can, a kept player's
+/// own game stays in the world's mode and goes back to theirs on leaving,
+/// and younger players are sent nowhere and to nobody but by the host.
+#[test]
+fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::chat::Say;
+    use crate::net::{self, Event, Msg};
+    use crate::settings::Settings;
+    use crate::ui::{Act, Acts, Toasts};
+    use crate::waypoints::Travel;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let mut me = crate::player::Me::default();
+    me.pos = Vec3::new(1.5, 30.0, 2.5);
+    app.insert_resource(Settings { name: "Ken".into(), ..Default::default() }).insert_resource(me);
+    app.update();
+    let port = free_port();
+    // a world that keeps everyone in survival, as `mode = "survival"` does
+    let rules = crate::hosting::Rules { mode: crate::hosting::Mode::Survival, ..Default::default() };
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules }).unwrap();
+    struct Guest {
+        to: std::sync::mpsc::Sender<Vec<u8>>,
+        from: Receiver<Wire>,
+        id: Option<u32>,
+        toasts: Vec<String>,
+        found: Vec<(String, [f32; 3], Option<String>)>,
+        powers: Vec<(bool, Option<bool>)>,
+    }
+    let join = |name: &str, young: bool| {
+        let (tx, rx) = channel();
+        let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young })).unwrap();
+        Guest { to, from: rx, id: None, toasts: vec![], found: vec![], powers: vec![] }
+    };
+    // Kaden plays on a game of their own, to see what it does with what it hears
+    let mut kaden = App::new();
+    kaden.add_plugins(MinimalPlugins);
+    crate::sim(&mut kaden, crate::SEED);
+    kaden.init_resource::<crate::player::Me>().init_resource::<crate::mesh::ChunkEntities>().init_resource::<Travel>().insert_resource(crate::KnobEdits::default()).add_systems(Update, net::client_net);
+    kaden.insert_resource(Settings { name: "Kaden".into(), ..Default::default() });
+    kaden.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    kaden.update();
+    kaden.world_mut().resource_mut::<net::Net>().join(&format!("127.0.0.1:{port}"), "Kaden", None, false).unwrap();
+    let pump = |app: &mut App, kaden: &mut App, guests: &mut [&mut Guest], until: &dyn Fn(&App, &[&mut Guest]) -> bool| {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(20) && !until(kaden, guests) {
+            app.update();
+            kaden.update();
+            kaden.world_mut().run_system_once(crate::chat::acts).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+            for g in guests.iter_mut() {
+                for w in g.from.try_iter() {
+                    match net::decode(w) {
+                        Some(Event::Msg(_, Msg::Welcome { id, .. })) => g.id = Some(id),
+                        Some(Event::Msg(_, Msg::Toast(t))) => g.toasts.push(t),
+                        Some(Event::Msg(_, Msg::Found { name, at, by })) => g.found.push((name, at, by)),
+                        Some(Event::Msg(_, Msg::Powers { op, kept })) => g.powers.push((op, kept)),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    };
+    let say = |g: &Guest, t: &str| g.to.send(net::frame_msg(&Msg::Say(Say { text: t.into(), place: None }))).unwrap();
+    let ken_says = |app: &mut App, t: &str| app.world_mut().resource_mut::<crate::chat::Chat>().out.push(Say { text: t.into(), place: None });
+    let kaden_says = |kaden: &mut App, t: &str| {
+        kaden.world_mut().resource_mut::<Acts>().0.push(Act::Say(t.into()));
+        kaden.world_mut().run_system_once(crate::chat::acts).unwrap();
+    };
+    let toasts = |a: &mut App| std::mem::take(&mut a.world_mut().resource_mut::<Toasts>().0).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    let kept = |k: &App| k.world().resource::<net::Net>().kept();
+    let survival = |k: &App| k.world().resource::<Settings>().survival;
+    let mut drew = join("Drew", false);
+    let mut cy = join("Cy", true);
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, g| g.iter().all(|g| !g.powers.is_empty()) && kept(k).is_some() && survival(k));
+    // everyone's kept in survival, and only Ken is an op
+    assert_eq!((drew.powers[0], cy.powers[0]), ((false, Some(true)), (false, Some(true))));
+    assert_eq!(kept(&kaden), Some(true));
+    assert!(survival(&kaden), "Kaden's game plays survival here");
+    assert_eq!(kaden.world().resource::<Settings>().as_saved().survival, false, "but keeps their own choice for later");
+    assert!(toasts(&mut kaden).iter().any(|t| t == "This world keeps you in survival."));
+    // Settings' switch, and /gamemode, stay put for whoever isn't an op
+    kaden.world_mut().resource_mut::<Settings>().survival = false;
+    kaden_says(&mut kaden, "/gamemode creative");
+    assert!(survival(&kaden));
+    assert!(toasts(&mut kaden).iter().all(|t| t == "This world keeps you in survival."));
+    // the host hears Drew's pockets as survival's, whatever Drew's game says
+    let did = drew.id.unwrap();
+    drew.to.send(net::frame_msg(&Msg::Act(crate::game::Action::Pockets { survival: false, slots: vec![], seen: 0 }))).unwrap();
+    drew.to.send(net::frame_msg(&Msg::Me { pos: [40.5, 32.0, -12.5], yaw: 0.0 })).unwrap();
+    let in_survival = |app: &App| app.world().resource::<crate::script::Scripts>().shared.lock().unwrap().pockets.get(&did).map(|p| p.survival);
+    let t = Instant::now();
+    while in_survival(&app) != Some(true) && t.elapsed() < Duration::from_secs(10) {
+        app.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(in_survival(&app), Some(true));
+    // nobody but an op can do ops' things
+    say(&drew, "/op Kaden");
+    say(&drew, "/tp Kaden Cy");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].toasts.len() >= 2);
+    assert!(drew.toasts.iter().all(|t| t == "Only ops can do that here."), "{:?}", drew.toasts);
+    drew.toasts.clear();
+    // Ken makes Drew one
+    ken_says(&mut app, "/op Drew");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].powers.len() >= 2);
+    assert_eq!(drew.powers[1], (true, Some(true)));
+    assert!(toasts(&mut app).iter().any(|t| t == "Drew is an op until they leave."));
+    // Drew lets Kaden build, and brings them over
+    say(&drew, "/gamemode creative Kaden");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| !survival(k));
+    assert_eq!(kept(&kaden), Some(false));
+    say(&drew, "/tp Kaden Drew");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, g| k.world().resource::<Travel>().trip.is_some() && g[0].toasts.len() >= 2);
+    let trip = kaden.world_mut().resource_mut::<Travel>().trip.take().unwrap();
+    assert_eq!((trip.to, trip.name.as_str()), (Vec3::new(40.5, 32.0, -12.5), "Drew"));
+    let said = toasts(&mut kaden);
+    assert!(said.iter().any(|t| t == "Drew keeps you in creative.") && said.iter().any(|t| t == "Drew brought you to them."), "{said:?}");
+    assert!(drew.toasts.iter().any(|t| t == "Kaden is in creative now.") && drew.toasts.iter().any(|t| t == "Sent Kaden to Drew."), "{:?}", drew.toasts);
+    drew.toasts.clear();
+    // but younger players go to and are sent to nobody but by the host, and the host stays an op
+    say(&drew, "/tp Kaden Cy");
+    say(&drew, "/tp Cy Kaden");
+    say(&drew, "/deop Ken");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].toasts.len() >= 3);
+    assert_eq!(drew.toasts, ["You can't teleport to Cy.", "You can't teleport Cy.", "Ken is the world's host, and always an op."]);
+    ken_says(&mut app, "/tp Cy Drew");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| !g[1].found.is_empty());
+    assert_eq!(cy.found, [("Drew".to_string(), [40.5, 32.0, -12.5], Some("Ken".to_string()))]);
+    // an op kept in a mode switches it, and goes anywhere even in survival
+    say(&drew, "/op Kaden");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| k.world().resource::<net::Net>().op());
+    assert!(toasts(&mut kaden).iter().any(|t| t.starts_with("You're an op here")));
+    kaden_says(&mut kaden, "/gamemode survival");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|k, _| survival(k));
+    kaden_says(&mut kaden, "/tp 100 40 -20");
+    let trip = kaden.world_mut().resource_mut::<Travel>().trip.take().expect("ops go");
+    assert_eq!(trip.to, Vec3::new(100.0, 40.0, -20.0));
+    kaden_says(&mut kaden, "/help");
+    let chat = kaden.world().resource::<crate::chat::Chat>();
+    assert_eq!(chat.seen().count(), crate::commands::HELP.len() + crate::commands::OPS.len(), "ops' /help lists theirs too");
+    // and stops being one
+    say(&drew, "/deop Drew");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].powers.len() >= 3);
+    assert_eq!(drew.powers[2], (false, Some(true)));
+    assert_eq!(drew.toasts.last().map(|t| t.as_str()), Some("Kaden is an op until they leave."));
+    let before = drew.toasts.len();
+    say(&drew, "/op Cy");
+    pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].toasts.len() > before);
+    assert_eq!(drew.toasts.last().map(|t| t.as_str()), Some("Only ops can do that here."));
+    // leaving, Kaden's game goes back to their own choice
+    kaden.world_mut().resource_mut::<net::Net>().leave();
+    kaden.world_mut().run_system_once(crate::chat::acts).unwrap();
+    let s = kaden.world().resource::<Settings>();
+    assert!(!s.survival && s.own_survival.is_none(), "creative, as Kaden had it");
 }
 
 #[test]
