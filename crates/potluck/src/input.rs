@@ -136,6 +136,10 @@ pub struct Controls {
     /// A menu's next page (1) or the one before (-1): RB and LB, or Tab and
     /// Shift+Tab.
     pub page: i32,
+    /// Mouse wheel notches this frame (down is more), for scrolling menus.
+    pub wheel: i32,
+    /// Q: throw away one of what's in hand (with Ctrl, all of it).
+    pub drop: bool,
     stick_latch: bool,
     y_held: f32,
     /// Buttons a creation could ask for, held now and pressed this frame:
@@ -192,6 +196,7 @@ pub fn read(
     c.break_held = mouse.pressed(MouseButton::Left);
     c.break_pressed = mouse.just_pressed(MouseButton::Left);
     c.place_pressed = mouse.just_pressed(MouseButton::Right);
+    c.wheel = if scroll.delta.y > 0.0 { -1 } else if scroll.delta.y < 0.0 { 1 } else { 0 };
     if scroll.delta.y > 0.0 { c.hotbar_step -= 1 }
     if scroll.delta.y < 0.0 { c.hotbar_step += 1 }
     let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9];
@@ -206,6 +211,7 @@ pub fn read(
     c.pick = mouse.just_pressed(MouseButton::Middle);
     c.pause = kp(KeyCode::Escape);
     c.share = kp(KeyCode::KeyP);
+    c.drop = kp(KeyCode::KeyQ);
     c.camera = kp(KeyCode::F5);
     c.map = kp(KeyCode::KeyM);
     c.mark = kp(KeyCode::KeyB);

@@ -1522,9 +1522,13 @@ pub fn menu_input(
         let cols = focus.cols.max(1) as i32;
         let last = selectable.len() as i32 - 1;
         let mut p = pos as i32;
-        p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32) * cols;
+        p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32 + c.wheel) * cols;
         pos = if c.down && p > last && (pos as i32) / cols < last / cols { last } else { p.clamp(0, last) } as usize;
     } else {
+        if c.wheel != 0 && !matches!(focus.screen, Screen::Inside(_)) {
+            // the wheel scrolls a list without wrapping round
+            pos = (pos as i32 + c.wheel).clamp(0, selectable.len() as i32 - 1) as usize;
+        }
         if c.down || chip && c.right {
             pos = (pos + 1) % selectable.len();
         }

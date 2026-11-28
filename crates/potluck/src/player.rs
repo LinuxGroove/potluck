@@ -685,6 +685,17 @@ pub fn build(
         me.breaking = None;
         return;
     }
+    if c.drop {
+        let slot = me.slot.min(HOTBAR - 1);
+        let s = me.pockets.0[slot];
+        if !settings.survival {
+            toasts.push("In creative you have everything, so there's nothing to drop".to_string());
+        } else if !s.empty() {
+            let n = if c.sprint { s.count } else { 1 };
+            me.pockets.0[slot].count -= n;
+            toasts.push(format!("Threw away {}{} (Q throws one, Ctrl+Q all)", if n > 1 { format!("{n} ") } else { String::new() }, crate::items::name(s.thing)));
+        }
+    }
     if c.hotbar_step != 0 {
         me.slot = (me.slot as i32 + c.hotbar_step).rem_euclid(HOTBAR as i32) as usize;
     }
