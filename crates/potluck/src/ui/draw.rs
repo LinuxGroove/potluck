@@ -986,7 +986,7 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Libr
         }
         root.spawn((node, BackgroundColor(slate(0.965)), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: px(0), y_offset: ctx.u(20.0), spread_radius: px(0), blur_radius: ctx.u(60.0) }]))).with_children(|sh| {
             if focus.screen == Screen::Library {
-                creations(sh, ctx, m, focus, lib, photos, grid, cards);
+                creations(sh, ctx, m, focus, lib, photos, grid, cards, atlas);
             } else if focus.screen == Screen::Blocks {
                 block_sheet(sh, ctx, m, lib, grid, cards, atlas);
             } else if focus.screen == Screen::Backpack {
@@ -1083,7 +1083,7 @@ fn inside(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, side: Side, scroll
 /// The Creations sheet: shelves across the top, cards with pictures, and
 /// the chosen one's details beside them.
 #[allow(clippy::too_many_arguments)]
-fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Library, photos: &crate::photos::Photos, grid: &Grid, cards: &[usize]) {
+fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Library, photos: &crate::photos::Photos, grid: &Grid, cards: &[usize], atlas: Option<&BlockAtlas>) {
     sh.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, column_gap: ctx.u(20.0), flex_shrink: 0.0, ..default() }).with_children(|top| {
         top.spawn((Text::new(m.title.clone()), ctx.heading(36.0), TextColor(INK), ctx.shadow(3.0, 0.28)));
         if let Some((pages, on)) = m.pages {
@@ -1106,7 +1106,7 @@ fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, 
                     let Some(&n) = cards.get(k) else { continue };
                     let Kind::Card(Act::Inside(id)) = &m.items[n].kind else { continue };
                     let Some(c) = lib.list.get(id) else { continue };
-                    card(g, ctx, n, c, n == m.sel, lib.running.contains(id), photos.get(id));
+                    card(g, ctx, n, c, n == m.sel, lib.running.contains(id), photos.get(id), made_icon(atlas, c));
                 }
             });
             let more = (m.first > 0, m.end < cards.len());
@@ -1116,7 +1116,7 @@ fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, 
             }
         });
         if let Some(c) = chosen {
-            detail(body, ctx, c, lib.running.contains(&c.id), photos.get(&c.id));
+            detail(body, ctx, c, lib.running.contains(&c.id), photos.get(&c.id), made_icon(atlas, c));
         }
     });
     let _ = focus;
@@ -1346,8 +1346,17 @@ fn kind_colours(kind: &str) -> (Color, Color) {
     }
 }
 
+/// One of the things a creation makes, to stand for it on its card when there's
+/// no creature of its in the world to photograph: an item's icon, else a block's.
+fn made_icon(atlas: Option<&BlockAtlas>, c: &crate::creations::Creation) -> Option<Handle<Image>> {
+    let a = atlas?;
+    let item = c.manifest.items.keys().find_map(|k| a.icons.get(format!("{}/{k}/item", c.id).as_str()));
+    let block = || c.manifest.blocks.keys().find_map(|k| a.icons.get(format!("{}/{k}/top", c.id).as_str()).or_else(|| a.icons.get(format!("{}/{k}/side", c.id).as_str())));
+    item.or_else(block).cloned()
+}
+
 /// A creation's picture, or its kind's colours and its first letter.
-fn picture(p: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Creation, photo: Option<Handle<Image>>, here: bool, letter: f32) {
+fn picture(p: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Creation, photo: Option<Handle<Image>>, icon: Option<Handle<Image>>, here: bool, letter: f32) {
     let (a, b) = kind_colours(&c.manifest.kind);
     let mut pic = p.spawn((
         Node { width: percent(100), aspect_ratio: Some(PICTURE), justify_content: JustifyContent::Center, align_items: AlignItems::Center, flex_shrink: 0.0, overflow: Overflow::clip(), ..default() },
@@ -1357,6 +1366,10 @@ fn picture(p: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Creati
         match photo {
             Some(h) => {
                 pic.spawn((ImageNode::new(h), Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }));
+            }
+            None if icon.is_some() => {
+                // no creature to photograph: one of the things it makes
+                pic.spawn((ImageNode::new(icon.unwrap()), Node { height: percent(58), aspect_ratio: Some(1.0), ..default() }));
             }
             None => {
                 let first: String = c.manifest.name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
@@ -1373,7 +1386,7 @@ fn picture(p: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Creati
     });
 }
 
-fn card(g: &mut ChildSpawnerCommands, ctx: &Ctx, n: usize, c: &crate::creations::Creation, picked: bool, here: bool, photo: Option<Handle<Image>>) {
+fn card(g: &mut ChildSpawnerCommands, ctx: &Ctx, n: usize, c: &crate::creations::Creation, picked: bool, here: bool, photo: Option<Handle<Image>>, icon: Option<Handle<Image>>) {
     let mut e = g.spawn((
         Interaction::default(),
         MenuButton(n),
@@ -1384,7 +1397,7 @@ fn card(g: &mut ChildSpawnerCommands, ctx: &Ctx, n: usize, c: &crate::creations:
         e.insert((Outline::new(ctx.u(3.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.35), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(24.0) }])));
     }
     e.with_children(|card| {
-        picture(card, ctx, c, photo, here, 64.0);
+        picture(card, ctx, c, photo, icon, here, 64.0);
         card.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::new(ctx.u(12.0), ctx.u(12.0), ctx.u(8.0), ctx.u(9.0)), row_gap: ctx.u(1.0), ..default() }).with_children(|meta| {
             meta.spawn((Text::new(c.manifest.name.clone()), ctx.round(17.0, 600), TextColor(if picked { WHITE } else { INK }), TextLayout::no_wrap()));
             meta.spawn((Text::new(format!("{} \u{b7} by {}", kind_name(&c.manifest.kind), c.manifest.by)), ctx.plain(12.5), TextColor(FAINT), TextLayout::no_wrap()));
@@ -1393,14 +1406,14 @@ fn card(g: &mut ChildSpawnerCommands, ctx: &Ctx, n: usize, c: &crate::creations:
 }
 
 /// The chosen creation, bigger, with what it is and where it's from.
-fn detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Creation, here: bool, photo: Option<Handle<Image>>) {
+fn detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Creation, here: bool, photo: Option<Handle<Image>>, icon: Option<Handle<Image>>) {
     let m = &c.manifest;
     body.spawn((
         Node { flex_direction: FlexDirection::Column, width: ctx.u(Grid::DETAIL), flex_shrink: 0.0, border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
         BackgroundColor(white(0.05)),
     ))
     .with_children(|d| {
-        picture(d, ctx, c, photo, false, 96.0);
+        picture(d, ctx, c, photo, icon, false, 96.0);
         d.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::all(ctx.u(18.0)), row_gap: ctx.u(10.0), ..default() }).with_children(|t| {
             t.spawn((Text::new(format!("{} by {}", kind_name(&m.kind), m.by).to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(MINT)));
             t.spawn((Text::new(m.name.clone()), ctx.heading(30.0), TextColor(INK)));
