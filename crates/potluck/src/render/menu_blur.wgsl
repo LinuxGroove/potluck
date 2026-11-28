@@ -23,13 +23,15 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let texel = 1.0 / size;
     let r = blur.amount * size.y / 1080.0 * 3.5;
     let centre = textureSample(screen_texture, screen_sampler, in.uv);
-    var sum = centre * 0.16;
+    // a lamp's glow is far brighter than the sky, so a few taps of it would
+    // show as separate white blobs: every tap is held to a plain white
+    var sum = vec4<f32>(min(centre.rgb, vec3<f32>(1.0)), centre.a) * 0.16;
     for (var i = 0; i < 8; i++) {
         let a = f32(i) * 0.785398;
         let inner = vec2<f32>(cos(a), sin(a)) * r;
         let outer = vec2<f32>(cos(a + 0.392699), sin(a + 0.392699)) * r * 2.1;
-        sum += textureSample(screen_texture, screen_sampler, in.uv + inner * texel) * 0.07;
-        sum += textureSample(screen_texture, screen_sampler, in.uv + outer * texel) * 0.035;
+        sum += vec4<f32>(min(textureSample(screen_texture, screen_sampler, in.uv + inner * texel).rgb, vec3<f32>(1.0)), 1.0) * 0.07;
+        sum += vec4<f32>(min(textureSample(screen_texture, screen_sampler, in.uv + outer * texel).rgb, vec3<f32>(1.0)), 1.0) * 0.035;
     }
     let dim = 1.0 - 0.14 * blur.amount;
     return vec4<f32>(sum.rgb * dim, centre.a);
