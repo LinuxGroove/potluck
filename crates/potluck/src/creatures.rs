@@ -353,6 +353,41 @@ pub fn step_up(voxels: &Voxels, from: Vec3, d: Vec3, half: Vec3) -> Option<Vec3>
 }
 
 /// Moves every creature one frame (on the host, or alone).
+/// Keeps creatures out of the players standing among them: one that
+/// ends up overlapping a player is moved out along the line between them,
+/// and stops moving toward them. Players aren't pushed, and a creature
+/// being ridden stays with its rider.
+pub fn keep_off(herd: &mut Herd, players: &[Vec3]) {
+    const PLAYER_R: f32 = 0.4;
+    const PLAYER_H: f32 = 1.8;
+    for b in herd.bodies.values_mut() {
+        if b.rider.is_some() {
+            continue;
+        }
+        let r = b.half.x.max(b.half.z).max(0.15) + PLAYER_R;
+        for p in players {
+            // above or below the player: no touching
+            if b.pos.y >= p.y + PLAYER_H || b.pos.y + b.half.y * 2.0 <= p.y {
+                continue;
+            }
+            let d = Vec2::new(b.pos.x - p.x, b.pos.z - p.z);
+            let len = d.length();
+            if len >= r {
+                continue;
+            }
+            // right on top of each other: out whichever way it faces
+            let out = if len > 0.001 { d / len } else { Vec2::new(-b.yaw.sin(), -b.yaw.cos()) };
+            b.pos.x = p.x + out.x * r;
+            b.pos.z = p.z + out.y * r;
+            let toward = -(b.vel.x * out.x + b.vel.z * out.y);
+            if toward > 0.0 {
+                b.vel.x += out.x * toward;
+                b.vel.z += out.y * toward;
+            }
+        }
+    }
+}
+
 pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
     let riders = herd.riders.clone();
     for b in herd.bodies.values_mut() {

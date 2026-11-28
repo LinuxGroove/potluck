@@ -233,7 +233,7 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         .add_systems(Update, worlds::acts);
     let act = |app: &mut App, a: Act| {
         app.world_mut().resource_mut::<Acts>().0.push(a);
-        app.update();
+        // one frame is enough: a new world is entered in the frame it's made
         app.update();
         // what's left is `game::do_acts`'s, which this test hasn't got
         app.world_mut().resource_mut::<Acts>().0.clear();
@@ -8968,4 +8968,24 @@ fn sprinting_landing_and_spectating() {
     app.world_mut().resource_mut::<crate::settings::Settings>().spectator = true;
     press(&mut app, &|_| {});
     assert!(app.world().resource::<Me>().flying, "spectators fly");
+}
+
+/// A creature walking at a player is stopped by them, not walked through.
+#[test]
+fn creatures_cannot_walk_through_players() {
+    let k = pup();
+    let mut herd = Herd::default();
+    let id = herd.spawn("pup", &k, Vec3::new(10.3, 30.0, 10.0));
+    let player = Vec3::new(10.0, 30.0, 10.0);
+    herd.bodies.get_mut(&id).unwrap().vel = Vec3::new(-3.0, 0.0, 0.0);
+    crate::creatures::keep_off(&mut herd, &[player]);
+    let b = &herd.bodies[&id];
+    let apart = Vec2::new(b.pos.x - player.x, b.pos.z - player.z).length();
+    assert!(apart >= 0.4 + b.half.x.max(b.half.z) - 0.001, "pushed out of the player: {apart}");
+    assert!(b.vel.x >= 0.0, "no longer moving into them");
+    // one high above, or a ridden one, is left alone
+    let mut herd = Herd::default();
+    let high = herd.spawn("pup", &k, Vec3::new(10.1, 34.0, 10.0));
+    crate::creatures::keep_off(&mut herd, &[player]);
+    assert_eq!(herd.bodies[&high].pos, Vec3::new(10.1, 34.0, 10.0));
 }
