@@ -182,6 +182,13 @@ const VEINS: [Vein; 6] = [
     Vein { ore: blocks::MOONSILVER_ORE, from: -124, to: -88, cell: 21, chance: 0.3, least: 0.9, most: 1.4 },
 ];
 
+/// Each ore's block and the heights its veins are found between, for the
+/// website's field guide.
+#[cfg(test)]
+pub(crate) fn ore_heights() -> Vec<(BlockId, i32, i32)> {
+    VEINS.iter().map(|v| (v.ore, v.from, v.to)).collect()
+}
+
 /// A vein's middle and size in one cell, or nothing there.
 type VeinAt = Option<(i32, i32, i32, f32)>;
 

@@ -1128,6 +1128,23 @@ struct Mark {
     label: String,
 }
 
+/// The size of the screen the map is laid out for: the window, or, where
+/// the tools draw offscreen (`--shot`), the picture they're making, which
+/// the window only shows scaled.
+#[derive(Resource, Default, Clone, Copy)]
+pub struct ScreenSize(pub Vec2);
+
+pub fn screen_size(windows: Query<&Window, With<PrimaryWindow>>, off: Option<Res<crate::render::Offscreen>>, mut size: ResMut<ScreenSize>) {
+    let now = match (off, windows.single()) {
+        (Some(o), _) => o.size.as_vec2(),
+        (None, Ok(w)) => Vec2::new(w.width(), w.height()),
+        _ => return,
+    };
+    if size.0 != now {
+        size.0 = now;
+    }
+}
+
 /// The full map, each frame it's open.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_map(
@@ -1139,7 +1156,7 @@ pub fn draw_map(
     chat: Res<Chat>,
     waypoints: Res<Waypoints>,
     c: Res<Controls>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    screen: Res<ScreenSize>,
     mut layer: Query<&mut Visibility, (With<MapLayer>, Without<MapMarker>)>,
     mut picture: Query<(&mut Node, &mut ImageNode), (With<MapPicture>, Without<MapMe>, Without<MapMarker>, Without<MapCursor>)>,
     mut arrow: Query<(&mut Node, &mut UiTransform), (With<MapMe>, Without<MapPicture>, Without<MapMarker>, Without<MapCursor>)>,
@@ -1155,8 +1172,7 @@ pub fn draw_map(
     if !open {
         return;
     }
-    let Ok(window) = windows.single() else { return };
-    let win = Vec2::new(window.width(), window.height());
+    let win = screen.0;
     // the picture of the part round the middle, cut to what's on the screen
     if let Ok((mut node, mut img)) = picture.single_mut() {
         let o = map.origin.as_vec2();
@@ -1271,6 +1287,7 @@ pub fn map_input(
     scroll: Res<AccumulatedMouseScroll>,
     pads: Query<&bevy::input::gamepad::Gamepad>,
     windows: Query<&Window, With<PrimaryWindow>>,
+    screen: Res<ScreenSize>,
     mut acts: ResMut<Acts>,
     mut was_open: Local<bool>,
 ) {
@@ -1285,7 +1302,7 @@ pub fn map_input(
         return;
     }
     let Ok(window) = windows.single() else { return };
-    let win = Vec2::new(window.width(), window.height());
+    let win = screen.0;
     let me2 = Vec2::new(me.pos.x, me.pos.z);
     if !*was_open {
         // opening it: centred on you, the spot picked where you stand

@@ -1,0 +1,49 @@
+<!--
+title: Get Potluck
+description: Get Potluck for Linux, Windows or macOS, or build it from source. Free and open source.
+section: get.html
+-->
+<section class="band">
+  <div class="wrap">
+    <header>
+      <p class="kicker">Get Potluck</p>
+      <h1>Pull up a chair</h1>
+      <p class="lead">Potluck is free and open source: the code is MIT, and the base game's creations are CC-BY-4.0, so you can take them apart, remix them and share what you make.</p>
+    </header>
+    {{ get }}
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">From source</p>
+      <h2>Build it yourself</h2>
+      <p>On Linux you need Rust 1.97 or newer and Bevy's usual libraries. The first build takes a while; after that it's quick.</p>
+      <pre class="code"><code>sudo apt install pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+git clone https://github.com/LinuxGroove/potluck
+cd potluck
+cargo run --release --bin potluck -- --play</code></pre>
+      <p>Add <code>--features raytracing</code> for the ray traced Ultra tier on cards that can (NVIDIA RTX, recent AMD and Intel Arc). <code>POTLUCK_HOME</code> sets where the game keeps its worlds, settings and creations. Builds from source share codes only with a local game server, since the public server's key is added by the project's own builds.</p>
+    </div>
+    <div class="words">
+      <p class="kicker">A world for everyone</p>
+      <h2>Run a server</h2>
+      <p><code>potluck-server</code> is a world that keeps running with nobody at the keyboard, and keeps its creations and builds between restarts. A browser pointed at its address shows who's playing.</p>
+      <pre class="code"><code>cargo run --release --bin potluck-server -- --port=47126</code></pre>
+      <p>Its settings live in <code>server.toml</code>, written on the first start with every setting explained: who may join, what they may do, chat, which creations it always runs, a place on the market's server list, and links to other servers. <a href="https://github.com/LinuxGroove/potluck#potluck-server" rel="noopener">The README</a> covers the snap, HTTPS and the rest, and <a href="https://github.com/LinuxGroove/potluck/blob/main/docs/hosting.md" rel="noopener">the hosting guide</a> has what a world, a player and a creation cost to run.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">What it runs on</p>
+      <h2>Your graphics card decides the light, not whether you can play</h2>
+      <p>Low is made for integrated graphics and handhelds, Medium is the default, and High and Ultra are for desktop cards. Everything works on a pad, and the keyboard and mouse always work too.</p>
+      <p>Found a problem? <a href="https://github.com/LinuxGroove/potluck/issues" rel="noopener">Tell us on GitHub</a>.</p>
+    </div>
+    <figure>{{ shot screen-title "Potluck's title screen" "" "(max-width: 820px) 100vw, 50vw" }}</figure>
+  </div>
+</section>
