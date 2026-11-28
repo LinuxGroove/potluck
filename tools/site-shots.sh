@@ -34,15 +34,12 @@ paddock='--at=228,-6,252,90,-10'
 forest='--at=204,-5,157,200,-5'
 camp='--at=291,-1.7,328,90,2'
 shots="hero-green-evening|ultra|$green --time=0.71 --clean
-hero-green-morning|ultra|$green --time=0.33 --clean
 green-noon|high|$green --time=0.47 --clean
 paddock-evening|ultra|$paddock --time=0.7 --clean
 green-night|ultra|$green --time=0.92 --clean
 rooftop-sunset|ultra|--at=58,33.6,212,80,-6 --time=0.735 --clean
 misty-forest|ultra|$forest --time=0.3 --weather=fog:0.25 --clean
 camp-meadow|ultra|$camp --time=0.47 --clean
-camp-above|ultra|--at=300,-44,360,40,-22 --time=0.72 --clean
-balcony-dusk|high|--at=46.4,27.4,207.2,82,-3 --time=0.745 --clean
 library|ultra|--at=61,27.6,206,90,4 --time=0.6 --clean
 farm-night|ultra|--at=241,-1.7,309,90,8 --time=0.93 --clean
 season-autumn|ultra|$forest --time=0.42 --season=autumn:0.6 --clean
@@ -51,11 +48,9 @@ weather-rain|ultra|$paddock --time=0.55 --weather=rain:0.8:3,1 --clean
 weather-storm|ultra|$green --time=0.62 --weather=storm:0.9:6,2 --clean
 weather-fog|ultra|$forest --time=0.28 --weather=fog:0.8 --clean
 cave-torch|high|--at=181.5,-95,282.5,-90,-46 --exact --time=0.5 --put=184,-95,283,Torch --hold=Torch --clean --hand
-cave-torch-ultra|ultra|--at=181.5,-95,282.5,-90,-46 --exact --time=0.5 --put=184,-95,283,Torch --hold=Torch --clean --hand
 cave-moonsilver|high|--at=181.3,-100.3,328.1,-79,-42 --exact --time=0.5 --hold=Torch --clean --hand
 cave-gold|high|--at=193.5,-73,261.5,72,43 --exact --time=0.5 --hold=Torch --clean --hand
 cave-workings|high|--at=169.5,-6,299.5,-164,-9 --exact --time=0.5 --hold=Torch --clean --hand
-cave-workings-ultra|ultra|--at=169.5,-6,299.5,-164,-9 --exact --time=0.5 --hold=Torch --clean --hand
 person-armor|ultra|--at=291,-2.2,328,90,-16 --time=0.74 --person=30 --wear=Iron helmet,Iron coat,Iron leggings,Iron boots,Shield --hold=Torch --clean
 person-green|ultra|--at=186,0,293,-8,-8 --time=0.68 --person=200 --hold=Stone pickaxe --lines
 tiers-low|low|$green --time=0.71 --clean
@@ -88,7 +83,6 @@ screen-share|high|$green --time=0.5 --screen=share
 screen-map|high|$green --time=0.5 --screen=map
 screen-backpack|high|$green --time=0.5 --screen=backpack
 screen-blocks|high|$green --time=0.5 --screen=blocks
-screen-question|high|--at=creature:gnome --time=0.45 --screen=question
 screen-chat|high|$green --time=0.5 --screen=chat --lines
 screen-settings|high|$green --time=0.5 --screen=settings
 screen-friends|high|$green --time=0.5 --screen=friends
