@@ -1,7 +1,7 @@
 name = "Storage"
 by = "Potluck"
 kind = "mod"
-about = "Chests, crates and barrels keep what you put in them, in survival: use one holding something to put it in, or to take things out. A chest holds more kinds of thing than a crate, and two chests side by side are one double chest that holds twice as much. A dispenser gives out what it holds, a thing each time power reaches it: it puts a block down in front of it, pours water, fills a bucket or hands the thing to someone near. A chute moves things down from what's over it into what's under it, a crate, barrel, dispenser or another chute, unless it has power. Make them at a workbench."
+about = "Chests, crates and barrels keep what you put in them, in survival. A chest holds more kinds of thing, and two chests side by side are one double chest with twice the room. A dispenser gives out what it holds each time power reaches it: it puts a block down, pours water, fills a bucket or hands the thing to someone near. A chute moves things down from what is over it into what is under it, unless it has power. Make them at a workbench."
 main = "main.luau"
 version = 1
 licence = "CC-BY-4.0"
