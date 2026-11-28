@@ -813,7 +813,7 @@ pub fn place_camera(
 ) {
     let Ok((mut t, proj)) = cam.single_mut() else { return };
     // choosing your look: the camera stands in front of you, still
-    if focus.screen == crate::ui::Screen::Look {
+    if focus.screen.mirror() {
         let (way, far) = crate::skins::mirror_spot(&voxels, me.pos, me.yaw);
         (mirror.way, mirror.far) = (way, far);
         let aspect = match proj {

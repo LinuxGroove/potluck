@@ -130,6 +130,34 @@ pub fn cases() -> Vec<Case> {
         Case { long: false, name: "your look", set: |w| go(w, Screen::Look) },
         Case {
             long: false,
+            name: "your look, the first time, with your own",
+            set: |w| {
+                w.resource_mut::<Settings>().made = Some(crate::skins::Made([1, 7, 3, 12, 4, 5, 7, 5, 16, 17, 3, 2, 19]).code());
+                go(w, Screen::Look);
+                focus(w).first_look = true;
+            },
+        },
+        Case {
+            long: false,
+            name: "look maker: body and face",
+            set: |w| {
+                go(w, Screen::Maker);
+                // the longest names
+                focus(w).maker = crate::skins::Made([1, 7, 3, 12, 3, 5, 7, 0, 16, 17, 3, 2, 19]);
+            },
+        },
+        Case {
+            long: false,
+            name: "look maker: clothes",
+            set: |w| {
+                go(w, Screen::Maker);
+                let mut f = focus(w);
+                f.maker_page = 1;
+                f.maker = crate::skins::Made([1, 7, 3, 12, 3, 5, 7, 0, 16, 17, 3, 2, 19]);
+            },
+        },
+        Case {
+            long: false,
             name: "moving a button",
             set: |w| {
                 go(w, Screen::Controls);

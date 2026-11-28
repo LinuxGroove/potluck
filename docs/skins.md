@@ -1,10 +1,10 @@
 # Players' looks
 
-How a player looks to everyone else: the four looks the game has now, and a plan for looks players make, upload, or make from a photo. Nothing past the first section is built yet; the questions at the end are Ken's to answer before it is.
+How a player looks to everyone else: the four looks the game has, the look maker, and a plan for looks players upload, or make from a photo. Nothing past the first section is built yet.
 
 ## What's built
 
-**Four looks** (`skins.rs`, `LOOKS`): Rambler and Tinker on a broad body, Gardener and Skipper on a slim one. Each is a body of boxes like every other `Person`: legs, shoes, sleeves, hands, a shirt, a belt and a head, with hair, faces and clothes made of more boxes on top (a scarf, a bib and straps, a daisy in the hair, a ponytail, stripes). The boxes' names choose their textures (`textures::skins::Skin::of`: cloth, bare skin, hair, smooth), so the looks are drawn from code, need no picture files, and look the same at every lighting tier, ray traced too. They keep the armor's part names and sizes, so caps, coats, leggings, boots, shields and what's in hand fit all four (a test checks hair stays under a cap).
+**Four looks** (`skins.rs`, `LOOKS`), keeping the names they have (Ken, 2026-11-28): Rambler and Tinker on a broad body, Gardener and Skipper on a slim one. Each is a body of boxes like every other `Person`: legs, shoes, sleeves, hands, a shirt, a belt and a head, with hair, faces and clothes made of more boxes on top (a scarf, a bib and straps, a daisy in the hair, a ponytail, stripes). The boxes' names choose their textures (`textures::skins::Skin::of`: cloth, bare skin, hair, smooth), so the looks are drawn from code, need no picture files, and look the same at every lighting tier, ray traced too. They keep the armor's part names and sizes, so caps, coats, leggings, boots, shields and what's in hand fit all four (a test checks hair stays under a cap).
 
 **The choice** is `Settings::skin`, kept in `settings.toml`:
 
@@ -14,7 +14,11 @@ source = "builtin"
 id = "tinker"
 ```
 
-A player who never chose gets one of the four from their device's id, the same every time (`skins::pick`), so a crowd that never opens the picker still looks mixed.
+**The first time the game starts** it asks for a look before the title (`Act::FirstLook`: "Choose your look", with no Back, the cursor on the one the device would pick). It isn't asked with `--play`, `--shot`, `--demo` or `--look`. Anyone who still has none (bots, older settings files, those runs) gets one of the four from their device's id, the same every time (`skins::pick`), so a crowd that never opens the picker still looks mixed.
+
+**The look maker** (Your look, Make your own; `Screen::Maker`) starts from what the player wears and has two pages, Body and face (body, skin, hair, hair colour, beard, eyes, face) and Clothes (top, its colour, its trim, trousers, shoes, their colour), each row a choice turned with left and right, colours shown as colours, with the player in the mirror as it changes (X or F turns them round, since left and right are the rows). Wear this wears it and goes back to Your look, which offers it as Your own from then on (`Settings::made`), beside the four. The four are maker choices too (`Made`), so making one of them again wears it by its own key.
+
+A made look's id is a code that spells its choices, `m1-` and one letter or digit per row in the order of `skins::FIELDS` (`m1-1656024571413`: slim, the seventh skin tone, a bun, blonde, ...). It's a `builtin` skin, drawn from code by every game that has the maker, so it needs no pictures and no moderation and younger players can wear it. The lists only grow at their ends and new rows would come as `m2-`, so a look keeps its code; a game that doesn't know a code (older games, or a choice added later) draws the player's fallback pick. No protocol change was needed.
 
 **A skin is a source and an id** (`skins::SkinId`). The source is `builtin`, `uploaded` or `generated`; a source a newer game knows and this one doesn't loads as `unknown`, so old games never fail to read new settings or messages. Only `builtin` ids are drawn today. Anything a game can't draw (an unknown id, any other source) is drawn as the player's fallback pick, so a new kind of look never breaks an older game: its player just looks like one of the four there.
 
@@ -23,10 +27,6 @@ A player who never chose gets one of the four from their device's id, the same e
 **Your look** is on Settings, You. The camera comes round to face the player, like a mirror, with a light on them (and a stand-in for it when ray traced), and turns them with left and right or a click on Turn round; the look under the cursor is shown on them before it's chosen (with empty hands, so nothing hides it), and choosing one wears it straight away, in a world or on the title.
 
 ## Looks players make (later)
-
-### Before uploads: a look maker
-
-The cheapest next step needs no uploads at all: a maker in the game that picks a body (broad or slim), a skin tone, a hair style and colour, eyes, and clothes with their colours, all from lists the game has. Its result is a short `builtin` id that spells out the choices (`m-b2-s4-h7c3-...`), drawn from code like the four, so every game draws it, nothing needs moderating, and younger players can use it. It's also the editor the later steps build on.
 
 ### Uploaded looks
 
@@ -47,7 +47,7 @@ The cheapest next step needs no uploads at all: a maker in the game that picks a
 
 **Getting it to other players.** The id travels as it does now. Each game fetches looks from the market itself. Where it can't (a LAN with no internet), the host can pass on files it holds with the market's signature, once per look per player and at most 64 KB each, so nobody can pass unchecked pictures round a LAN. Worlds shared from home and the relay carry the same messages, so they need nothing more.
 
-## Looks made from a photo (much later, if ever)
+## Looks made from a photo (left for later, Ken 2026-11-28)
 
 **What.** A player picks or takes a photo of themselves; the game turns it into a look (skin tone, hair colour and length, glasses, clothes' colours), which they finish in the look maker. What comes out is an ordinary look, uploaded and moderated like any other, with the source `generated`, so nothing new travels.
 
@@ -62,11 +62,11 @@ The cheapest next step needs no uploads at all: a maker in the game that picks a
 
 **Legal.** Have a lawyer read this before building either way. Photos of faces are personal data under COPPA (US) and the GDPR; measuring a face can count as biometric data (GDPR article 9, Illinois' BIPA, Texas' CUBI) even when it never leaves the device; and the UK's Age Appropriate Design Code asks for privacy by default for anyone who might be a child.
 
-## Questions for Ken
+## Decided and still open
 
-1. **Names.** The four are named for their clothes (Rambler, Tinker, Gardener, Skipper), and the game never says man or woman. Keep those names, or call them Look 1 to 4?
-2. **When to choose.** Ask new players to pick a look the first time they play, or leave it in Settings, You?
-3. **Next step.** Build the look maker (skin tones, hair, colours from lists, fine for younger players) before uploads?
-4. **Upload format.** Our own template painted in Blockbench, a flat PNG over the template, or both? Taking the 64 x 64 skin layout other block games use would bring people's skins with them, but our bodies are a different shape (they'd stretch), and it invites uploading other people's art.
-5. **Image moderation.** Moderators only, or an automatic check on the market's machine as well?
-6. **Photo looks.** Measure and pick (small, safe, no moderation), generate (bigger and more striking), or not at all? Either way, after a lawyer has looked.
+Ken (2026-11-28): keep the four names; ask new players for a look the first time; build the look maker first (done); leave photo looks for later.
+
+Still open, for when uploads come:
+
+1. **Upload format.** Our own template painted in Blockbench, a flat PNG over the template, or both? Taking the 64 x 64 skin layout other block games use would bring people's skins with them, but our bodies are a different shape (they'd stretch), and it invites uploading other people's art.
+2. **Image moderation.** Moderators only, or an automatic check on the market's machine as well?

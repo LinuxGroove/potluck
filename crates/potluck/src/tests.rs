@@ -1828,7 +1828,7 @@ fn people_wear_clothes_a_face_and_hair() {
 #[test]
 fn four_looks_two_by_two_that_armor_still_fits() {
     use crate::skins::LOOKS;
-    let keys: std::collections::HashSet<&str> = LOOKS.iter().map(|l| l.key).collect();
+    let keys: std::collections::HashSet<&str> = LOOKS.iter().map(|l| l.key.as_ref()).collect();
     assert_eq!(keys.len(), 4);
     let mut slim = 0;
     let mut shirts = vec![];
@@ -1864,6 +1864,133 @@ fn four_looks_two_by_two_that_armor_still_fits() {
     assert_eq!(shirts.len(), 4, "each look has its own colours");
 }
 
+/// The look maker: every choice on every row, from each of the four, keeps
+/// a body armor fits and things are held in, nothing on the head pokes
+/// through a cap, and nothing swings that shouldn't; a made look's code
+/// spells its choices and comes back the same, codes this game can't draw
+/// fall back to the four, and the four made again are the four.
+#[test]
+fn the_look_maker_makes_looks_armor_fits() {
+    use crate::skins::{by_key, Look, Made, SkinId, FIELDS, LOOKS, OWN};
+    let mut tried = 0;
+    for base in LOOKS.iter() {
+        assert_eq!(Look::of(base.made).key, base.key, "{} made again is itself", base.name);
+        for (f, field) in FIELDS.iter().enumerate() {
+            for v in 0..field.options.len() {
+                let mut made = base.made;
+                made.0[f] = v as u8;
+                let parts = made.parts();
+                tried += 1;
+                let named = |n: &str| parts.iter().filter(|p| p.name == n).count();
+                let what = format!("{} with {} {}", base.name, field.label, field.options.name(v));
+                assert_eq!(parts.iter().filter(|p| p.name == "face" && p.size.x > 0.3).count(), 1, "{what}");
+                assert_eq!((named("shirt cloth"), named("sleeve cloth"), named("leg cloth"), named("hand")), (1, 2, 2, 2), "{what}");
+                let low = parts.iter().map(|p| p.at.y - p.size.y / 2.0).fold(9.0f32, f32::min);
+                assert!(low.abs() < 1e-3, "{what}: feet on the ground");
+                for p in parts.iter().filter(|p| p.leg) {
+                    let arm = p.at.y > 0.9 || p.name.contains("hand");
+                    assert!(if arm { p.at.x.abs() > 0.3 } else { p.at.y + p.size.y / 2.0 <= 0.81 }, "{what}: {} swings from its shoulder or hip", p.name);
+                }
+                for p in parts.iter().filter(|p| p.name == "hair" && p.at.y > 1.85) {
+                    let (lo, hi) = (p.at - p.size / 2.0, p.at + p.size / 2.0);
+                    assert!(lo.x >= -0.25 && hi.x <= 0.25 && hi.y <= 2.02 && lo.z >= -0.245 && hi.z <= 0.265, "{what}: hair at {:?} pokes through a cap", p.at);
+                }
+                // its code spells it, fits what hosts pass on, and comes back
+                let look = Look::of(made);
+                if look.name == OWN {
+                    let code = made.code();
+                    assert_eq!(Made::parse(&code), Some(made));
+                    assert_eq!(SkinId::builtin(&code).cleaned(true), Some(SkinId::builtin(&code)), "younger players can wear what they make");
+                    assert_eq!(SkinId::builtin(&code).look(0).made, made);
+                }
+            }
+        }
+    }
+    assert!(tried > 300, "{tried}");
+    // stepping goes round both ways
+    let mut m = Made::default();
+    m.step(crate::skins::HAIR, -1);
+    assert_eq!(m.get(crate::skins::HAIR), FIELDS[crate::skins::HAIR].options.len() - 1);
+    m.step(crate::skins::HAIR, 1);
+    assert_eq!(m, Made::default());
+    // what this game can't draw: a newer choice, a short code, odd letters
+    let code = Made::default().code();
+    let mut far = code.clone().into_bytes();
+    far[3 + crate::skins::HAIR] = b'z';
+    for bad in [String::from_utf8(far).unwrap(), code[..10].to_string(), format!("{code}0"), code.replace("m1-", "m9-"), code.to_uppercase()] {
+        assert_eq!(Made::parse(&bad), None, "{bad}");
+        assert_eq!(by_key(&bad), None);
+        assert_eq!(SkinId::builtin(&bad).look(7).key, crate::skins::pick(7).key);
+    }
+}
+
+/// The first time the game starts, a player chooses their look before the
+/// title, with no way back; choosing one, or making one, goes on to the
+/// title. Your look offers what they made again later.
+#[test]
+fn a_new_player_chooses_a_look_first_and_can_make_one() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::settings::Settings;
+    use crate::skins::{FIELDS, HAIR, LOOKS, OWN, TOP};
+    use crate::ui::{menu_items, Act, Acts, Focus, Item, Kind, Screen, WorldInfo};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let offline = Settings { market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), device: "0123456789abcdef0123456789abcdef".into(), ..Default::default() };
+    app.insert_resource(offline).insert_resource(crate::player::Me::default());
+    let run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    let menu = |app: &App| -> (String, Vec<Item>) {
+        let w = app.world();
+        menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>())
+    };
+    run(&mut app, Act::FirstLook);
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Look);
+    let (title, items) = menu(&app);
+    assert_eq!(title, "Choose your look");
+    assert!(!items.iter().any(|i| i.label == "Back"), "no way back the first time");
+    assert!(items.iter().any(|i| i.kind == Kind::Button(Act::OpenMaker)));
+    // make one: the next hair, the top before
+    run(&mut app, Act::OpenMaker);
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Maker);
+    let start = app.world().resource::<Focus>().maker;
+    assert_eq!(start, app.world().resource::<Settings>().look().made, "the maker starts from what you wear");
+    let (_, rows) = menu(&app);
+    assert_eq!(rows.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), FIELDS.iter().filter(|f| f.page == 0).count());
+    assert!(rows.iter().any(|i| matches!(&i.kind, Kind::Choice { colour: Some(_), .. })), "colours show as colours");
+    run(&mut app, Act::Make(HAIR as u8, 1));
+    run(&mut app, Act::Make(TOP as u8, -1));
+    let made = app.world().resource::<Focus>().maker;
+    let tops = FIELDS[TOP].options.len();
+    assert_eq!(made.get(HAIR), (start.get(HAIR) + 1) % FIELDS[HAIR].options.len());
+    assert_eq!(made.get(TOP), (start.get(TOP) + tops - 1) % tops);
+    run(&mut app, Act::WearMade);
+    let focus = app.world().resource::<Focus>();
+    assert_eq!(focus.screen, Screen::Title, "on to the title");
+    assert!(!focus.first_look);
+    let settings = app.world().resource::<Settings>();
+    assert_eq!(settings.look().made, made);
+    assert_eq!(settings.made.as_deref(), Some(made.code().as_str()));
+    // later, Your look offers it beside the four, and wearing one of them keeps it
+    run(&mut app, Act::Wear(LOOKS[1].key.to_string()));
+    run(&mut app, Act::OpenLook);
+    let (title, items) = menu(&app);
+    assert_eq!(title, "Your look");
+    assert!(items.iter().any(|i| i.label == OWN && i.kind == Kind::Button(Act::Wear(made.code()))), "{items:?}");
+    assert!(items.iter().any(|i| i.label == "Back"));
+    // one of the four made again is worn as itself, and your own stays
+    app.world_mut().resource_mut::<Focus>().maker = LOOKS[2].made;
+    run(&mut app, Act::WearMade);
+    let settings = app.world().resource::<Settings>();
+    assert_eq!(settings.look().key, LOOKS[2].key);
+    assert_eq!(settings.made.as_deref(), Some(made.code().as_str()));
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Look);
+}
+
 /// Skins say where they come from and which one: the game's own looks by
 /// key; uploaded and generated skins (later) by their picture's hash. A
 /// source or key this game doesn't know draws as one of the four, the
@@ -1895,13 +2022,13 @@ fn skins_say_where_they_come_from_and_fall_back_to_the_four() {
     assert_eq!(SkinId::builtin("../../etc").cleaned(false), None);
     assert_eq!(SkinId::builtin(&"a".repeat(200)).cleaned(false), None);
     // every look turns up among players who never chose
-    let picked: std::collections::HashSet<&str> = (0..64).map(|n| pick(n).key).collect();
+    let picked: std::collections::HashSet<&str> = (0..64).map(|n| pick(n).key.as_ref()).collect();
     assert_eq!(picked.len(), LOOKS.len());
     // settings: none chosen keeps the device's pick; a choice comes back from the file
     let mut s = crate::settings::Settings { device: "0123456789abcdef0123456789abcdef".into(), ..Default::default() };
     let first = s.look().key;
     assert_eq!(s.look().key, first);
-    assert_eq!(s.skin_id(), SkinId::builtin(first));
+    assert_eq!(s.skin_id(), SkinId::builtin(&first));
     let old: crate::settings::Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
     assert!(old.skin.is_none(), "a settings file from before looks loads with none chosen");
     s.skin = Some(SkinId::builtin("skipper"));
