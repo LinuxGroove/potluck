@@ -468,7 +468,7 @@ fn a_friend_joins_a_hosted_world_and_gets_it_with_its_creations() {
 
     let (tx, rx) = channel();
     let to_host = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false })).unwrap();
+    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None })).unwrap();
 
     let (mut welcome, mut world, mut mossback, mut herd) = (None, None, false, std::collections::HashSet::new());
     let t = Instant::now();
@@ -860,7 +860,7 @@ fn a_listed_server_lets_in_who_the_market_vouches_for() {
     let mut knock = |pass: Option<String>, name: &str| -> Result<String, String> {
         let (tx, rx) = channel();
         let to_host = transport::connect(&address, port, tx).unwrap();
-        to_host.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass, young: false })).unwrap();
+        to_host.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass, young: false, skin: None })).unwrap();
         let t = Instant::now();
         let mut welcomed = false;
         while t.elapsed() < Duration::from_secs(20) {
@@ -1119,7 +1119,7 @@ fn a_world_shared_from_home_lets_friends_in_peer_to_peer() {
     let knock = |host: &mut App, w: WorldWay, through: bool, hello: &str, young: bool, key: Option<iroh::SecretKey>| -> Result<(String, bool, std::sync::mpsc::Sender<Vec<u8>>), String> {
         let (tx, rx) = channel();
         let out = crate::p2p::dial(key.unwrap_or(w.secret), crate::p2p::Relay::parse(&w.relay), through, &w.key, &w.addrs, tx).unwrap();
-        out.send(net::frame_msg(&Msg::Hello { name: hello.into(), protocol: net::PROTOCOL, pass: Some(w.pass), young })).unwrap();
+        out.send(net::frame_msg(&Msg::Hello { name: hello.into(), protocol: net::PROTOCOL, pass: Some(w.pass), young, skin: None })).unwrap();
         let t = Instant::now();
         let (mut name, mut relayed) = (None, vec![]);
         while t.elapsed() < Duration::from_secs(40) {
@@ -1803,14 +1803,14 @@ fn the_sky_seen_is_less_under_a_roof() {
 #[test]
 fn people_wear_clothes_a_face_and_hair() {
     use crate::textures::skins::Skin;
-    for hue in [0.0, 67.0, 134.0, 200.0, 335.0] {
-        let parts = crate::creatures::person_parts(hue);
+    for look in crate::skins::LOOKS.iter() {
+        let parts = look.parts();
         let skins: Vec<Skin> = parts.iter().map(|p| Skin::of(&p.name)).collect();
         for want in [Skin::Cloth, Skin::Bare, Skin::Fur, Skin::Eye] {
-            assert!(skins.contains(&want), "a person wears {want:?}");
+            assert!(skins.contains(&want), "the {} wears {want:?}", look.name);
         }
-        // legs, arms and hands swing
-        assert_eq!(parts.iter().filter(|p| p.leg).count(), 6);
+        // legs, arms, hands and shoes swing
+        assert!(parts.iter().filter(|p| p.leg).count() >= 8, "{}", look.name);
         // stands on the ground, the eyes at eye height and on the face's front
         let low = parts.iter().map(|p| p.at.y - p.size.y / 2.0).fold(9.0f32, f32::min);
         assert!(low.abs() < 1e-3, "feet on the ground ({low})");
@@ -1819,6 +1819,232 @@ fn people_wear_clothes_a_face_and_hair() {
         let face = parts.iter().find(|p| p.name == "face").unwrap();
         assert!(eye.at.z < face.at.z - face.size.z / 2.0 + 0.01, "eyes on the front, which is -z");
     }
+}
+
+/// The game's own four looks: two broad and two slim, each its own, and
+/// every one with the parts armor hangs on and the hand things are held in,
+/// in the same places, with nothing on the head that pokes through a cap
+/// or a helmet.
+#[test]
+fn four_looks_two_by_two_that_armor_still_fits() {
+    use crate::skins::LOOKS;
+    let keys: std::collections::HashSet<&str> = LOOKS.iter().map(|l| l.key).collect();
+    assert_eq!(keys.len(), 4);
+    let mut slim = 0;
+    let mut shirts = vec![];
+    for look in LOOKS.iter() {
+        let parts = look.parts();
+        let named = |n: &str| parts.iter().filter(|p| p.name == n).collect::<Vec<_>>();
+        let head: Vec<_> = named("face").into_iter().filter(|p| p.size.x > 0.3).collect();
+        assert_eq!(head.len(), 1, "{}: one head", look.name);
+        assert!((head[0].at.y - 1.7).abs() < 1e-3);
+        assert_eq!(named("shirt cloth").len(), 1, "{}", look.name);
+        assert_eq!(named("sleeve cloth").len(), 2, "{}", look.name);
+        assert_eq!(named("leg cloth").len(), 2, "{}", look.name);
+        let hands = named("hand");
+        assert_eq!(hands.len(), 2, "{}", look.name);
+        assert!(hands.iter().any(|h| h.at.x > 0.0) && hands.iter().any(|h| h.at.x < 0.0), "a right hand to hold things in");
+        if named("sleeve cloth")[0].size.x < 0.17 {
+            slim += 1;
+        }
+        shirts.push(named("shirt cloth")[0].color);
+        // everything that swings is an arm (out past the chest) or below the hips
+        for p in parts.iter().filter(|p| p.leg) {
+            let arm = p.at.y > 0.9 || p.name.contains("hand");
+            assert!(if arm { p.at.x.abs() > 0.3 } else { p.at.y + p.size.y / 2.0 <= 0.81 }, "{}: {} swings from its shoulder or hip", look.name, p.name);
+        }
+        // hair over a cap's rim stays inside the cap (and the helmet, which is bigger)
+        for p in parts.iter().filter(|p| p.name == "hair" && p.at.y > 1.85) {
+            let (lo, hi) = (p.at - p.size / 2.0, p.at + p.size / 2.0);
+            assert!(lo.x >= -0.25 && hi.x <= 0.25 && hi.y <= 2.02 && lo.z >= -0.245 && hi.z <= 0.265, "{}: hair at {:?} pokes through a cap", look.name, p.at);
+        }
+    }
+    assert_eq!(slim, 2, "two looks are slim, two broad");
+    shirts.dedup();
+    assert_eq!(shirts.len(), 4, "each look has its own colours");
+}
+
+/// Skins say where they come from and which one: the game's own looks by
+/// key; uploaded and generated skins (later) by their picture's hash. A
+/// source or key this game doesn't know draws as one of the four, the
+/// same for the same player everywhere; hosts keep only plain ids, and only
+/// the game's own looks for younger players; settings keep the choice,
+/// and a player who never chose keeps the look their device picks.
+#[test]
+fn skins_say_where_they_come_from_and_fall_back_to_the_four() {
+    use crate::skins::{pick, Source, SkinId, LOOKS};
+    let tinker = SkinId::builtin("tinker");
+    let json = serde_json::to_string(&tinker).unwrap();
+    assert_eq!(json, r#"{"source":"builtin","id":"tinker"}"#);
+    assert_eq!(serde_json::from_str::<SkinId>(&json).unwrap(), tinker);
+    assert_eq!(tinker.look(3).key, "tinker");
+    // no source is the game's own
+    assert_eq!(serde_json::from_str::<SkinId>(r#"{"id":"gardener"}"#).unwrap().look(0).key, "gardener");
+    // a newer game's source still reads, and draws as the player's fallback
+    let odd: SkinId = serde_json::from_str(r#"{"source":"hologram","id":"x1"}"#).unwrap();
+    assert_eq!(odd.source, Source::Unknown);
+    assert_eq!(odd.look(7).key, pick(7).key);
+    let sha = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    let uploaded = SkinId { source: Source::Uploaded, id: sha.into() };
+    assert_eq!(uploaded.look(5).key, pick(5).key, "nothing uploaded draws yet");
+    assert_eq!(SkinId::builtin("cowboy").look(9).key, pick(9).key);
+    // what a host keeps
+    assert_eq!(uploaded.clone().cleaned(false), Some(uploaded.clone()));
+    assert_eq!(uploaded.cleaned(true), None, "younger players wear only the game's own");
+    assert_eq!(SkinId::builtin("skipper").cleaned(true), Some(SkinId::builtin("skipper")));
+    assert_eq!(SkinId::builtin("../../etc").cleaned(false), None);
+    assert_eq!(SkinId::builtin(&"a".repeat(200)).cleaned(false), None);
+    // every look turns up among players who never chose
+    let picked: std::collections::HashSet<&str> = (0..64).map(|n| pick(n).key).collect();
+    assert_eq!(picked.len(), LOOKS.len());
+    // settings: none chosen keeps the device's pick; a choice comes back from the file
+    let mut s = crate::settings::Settings { device: "0123456789abcdef0123456789abcdef".into(), ..Default::default() };
+    let first = s.look().key;
+    assert_eq!(s.look().key, first);
+    assert_eq!(s.skin_id(), SkinId::builtin(first));
+    let old: crate::settings::Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+    assert!(old.skin.is_none(), "a settings file from before looks loads with none chosen");
+    s.skin = Some(SkinId::builtin("skipper"));
+    let back: crate::settings::Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+    assert_eq!(back.look().key, "skipper");
+}
+
+/// What a person looks like goes to the players who see them when they
+/// first come into view, and again only when it changes.
+#[test]
+fn friends_hear_your_look_once_and_again_when_it_changes() {
+    use crate::net::{news_for, Msg, PlayerSnap, Seen};
+    use crate::skins::SkinId;
+    let herd = Herd::default();
+    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)) };
+    let mut seen = Seen::default();
+    let mut hear = |seen: &mut Seen, p: PlayerSnap| {
+        news_for(1, Vec3::new(0.0, 10.0, 0.0), [0; 5], seen, &[p], &[], &herd).into_iter().find_map(|m| if let Msg::People { list, .. } = m { list.into_iter().next() } else { None })
+    };
+    assert_eq!(hear(&mut seen, friend("gardener")).unwrap().skin, Some(SkinId::builtin("gardener")));
+    assert!(hear(&mut seen, friend("gardener")).is_none(), "nothing changed, nothing goes");
+    assert_eq!(hear(&mut seen, friend("skipper")).unwrap().skin, Some(SkinId::builtin("skipper")));
+    let moved = PlayerSnap { pos: [4.0, 10.0, 0.0], ..friend("skipper") };
+    assert_eq!(hear(&mut seen, moved).unwrap().skin, None, "moving doesn't send the look again");
+}
+
+/// A friend says how they look when they join and when they change it;
+/// the host keeps it (all but a younger player's uploads) and tells them
+/// how the host looks.
+#[test]
+fn a_friend_says_their_look_and_hears_the_hosts() {
+    use crate::net::{self, Event, Msg};
+    use crate::skins::{SkinId, Source};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), skin: Some(SkinId::builtin("skipper")), ..Default::default() });
+    app.insert_resource(crate::player::Me::default());
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    let join = |name: &str, young: bool, skin: SkinId| {
+        let (tx, rx) = channel();
+        let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: Some(skin) })).unwrap();
+        (to, rx)
+    };
+    let (drew, from_host) = join("Drew", false, SkinId::builtin("tinker"));
+    let (_kaden, _kaden_hears) = join("Kaden", true, SkinId { source: Source::Uploaded, id: "ab12".into() });
+    let skins = |app: &App| -> Vec<(String, Option<SkinId>)> {
+        let mut v: Vec<_> = app.world().resource::<net::Net>().remote_players().iter().map(|p| (p.name.clone(), p.skin.clone())).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    };
+    let mut hosts = None;
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(20) && (skins(&app).len() < 2 || hosts.is_none()) {
+        app.update();
+        std::thread::sleep(Duration::from_millis(10));
+        for w in from_host.try_iter() {
+            if let Some(Event::Msg(_, Msg::People { list, .. })) = net::decode(w) {
+                if let Some(p) = list.into_iter().find(|p| p.id == 1 && p.skin.is_some()) {
+                    hosts = p.skin;
+                }
+            }
+        }
+    }
+    assert_eq!(skins(&app), vec![("Drew".into(), Some(SkinId::builtin("tinker"))), ("Kaden".into(), None)], "a younger player's upload isn't kept");
+    assert_eq!(hosts, Some(SkinId::builtin("skipper")), "the friend sees the host's look");
+    // a new look, chosen in the world
+    drew.send(net::frame_msg(&Msg::Skin(SkinId::builtin("gardener")))).unwrap();
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(10) && skins(&app)[0].1 != Some(SkinId::builtin("gardener")) {
+        app.update();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(skins(&app)[0].1, Some(SkinId::builtin("gardener")));
+}
+
+/// Your look's mirror stands back where nothing's in the way: straight
+/// ahead in the open, round a wall that's only knee high, and when walled in
+/// the roomiest way, with a wider view so the body still fits.
+#[test]
+fn the_mirror_finds_room_to_stand_back() {
+    use crate::skins::{mirror_fov, mirror_spot};
+    let feet = Vec3::new(16.5, 10.0, 16.5);
+    let mut w = Voxels::empty(1);
+    let (way, far) = mirror_spot(&w, feet, 0.0);
+    assert_eq!(way, 0.0);
+    assert!(far > 4.0, "{far}");
+    assert!(mirror_fov(far) < 33.0);
+    for x in 10..24 {
+        w.set(IVec3::new(x, 10, 14), crate::blocks::STONE);
+    }
+    let (way, round) = mirror_spot(&w, feet, 0.0);
+    assert!(way != 0.0 && round >= far - 0.01, "{way} {round}");
+    for x in 13..=19 {
+        for z in 13..=19 {
+            if (x - 16i32).abs().max((z - 16i32).abs()) == 3 {
+                for y in 10..=12 {
+                    w.set(IVec3::new(x, y, z), crate::blocks::STONE);
+                }
+            }
+        }
+    }
+    let (_, close) = mirror_spot(&w, feet, 0.0);
+    assert!((0.5..3.0).contains(&close), "{close}");
+    assert!(mirror_fov(close) > 40.0);
+}
+
+/// A body puts on another look in place: new parts, still holding what it
+/// held and wearing its armor on them.
+#[test]
+fn a_person_changes_look_and_keeps_their_armor() {
+    use crate::items::by_name;
+    use crate::skins::LOOKS;
+    use crate::worn::{self, Piece, Wears};
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<creatures::PartMaterials>()
+        .init_resource::<worn::WornLooks>()
+        .init_resource::<Assets<Image>>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .add_systems(Update, (creatures::people, worn::wear).chain());
+    let helmet = by_name("Iron helmet").unwrap();
+    let body = app.world_mut().spawn((Transform::default(), Visibility::default(), creatures::Person::new(&LOOKS[0]), Wears([helmet, 0, 0, 0, 0]))).id();
+    for _ in 0..3 {
+        app.update();
+    }
+    let parts = |app: &mut App| app.world_mut().query::<&creatures::PartView>().iter(app.world()).count();
+    let pieces = |app: &mut App| app.world_mut().query::<&Piece>().iter(app.world()).count();
+    assert_eq!(parts(&mut app), LOOKS[0].parts().len());
+    let helmet_boxes = pieces(&mut app);
+    assert!(helmet_boxes > 0);
+    app.world_mut().get_mut::<creatures::Person>(body).unwrap().wear(&LOOKS[2]);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(app.world().get::<creatures::Person>(body).unwrap().look(), LOOKS[2].key);
+    assert_eq!(parts(&mut app), LOOKS[2].parts().len(), "the old look's parts are gone");
+    assert_eq!(pieces(&mut app), helmet_boxes, "the helmet's on the new head");
 }
 
 /// Jams from the game: the Green's arches show what the market offers (an
@@ -3665,7 +3891,7 @@ fn creations_hear_players_place_break_and_use_blocks() {
     app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
     let (tx, rx) = channel();
     let to_host = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false })).unwrap();
+    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None })).unwrap();
     let spot = IVec3::new(world::GREEN.x as i32 + 3, 100, world::GREEN.z as i32 + 3);
     let (mut welcomed, mut heard) = (false, false);
     let t = Instant::now();
@@ -5123,7 +5349,7 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
     let join = |name: &str, young: bool| {
         let (tx, rx) = channel();
         let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young })).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None })).unwrap();
         Guest { to, from: rx, lines: vec![], toasts: vec![], welcome: None }
     };
     let pump = |app: &mut App, guests: &mut [&mut Guest], until: &dyn Fn(&[&mut Guest]) -> bool| {
@@ -5242,7 +5468,7 @@ fn private_messages_reach_only_whoever_theyre_for_and_never_younger_players() {
     let join = |name: &str, young: bool| {
         let (tx, rx) = channel();
         let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young })).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None })).unwrap();
         Guest { to, from: rx, lines: vec![], toasts: vec![], found: vec![], id: None }
     };
     let pump = |app: &mut App, guests: &mut [&mut Guest], until: &dyn Fn(&[&mut Guest]) -> bool| {
@@ -7647,7 +7873,7 @@ fn a_flame_in_hand_lights_the_way_and_people_hold_things_in_their_right_hand() {
         .init_resource::<Assets<Mesh>>()
         .init_resource::<Assets<StandardMaterial>>()
         .add_systems(Update, (held::hand_light, (creatures::people, held::hands).chain()));
-    let body = app.world_mut().spawn((Transform::default(), Visibility::default(), creatures::Person::new(30.0), Holds(pick))).id();
+    let body = app.world_mut().spawn((Transform::default(), Visibility::default(), creatures::Person::new(&crate::skins::LOOKS[0]), Holds(pick))).id();
     for _ in 0..3 {
         app.update();
     }
@@ -7992,7 +8218,7 @@ fn players_hear_what_others_hold_and_wear_and_what_they_wear_only_when_it_change
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     let herd = Herd::default();
     let (pick, helmet, shield) = (by_name("Iron pickaxe").unwrap(), by_name("Iron helmet").unwrap(), by_name("Shield").unwrap());
-    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn) };
+    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None };
     let mut seen = Seen::default();
     let people = |msgs: Vec<Msg>| msgs.into_iter().find_map(|m| if let Msg::People { list, gone, wear } = m { Some((list, gone, wear)) } else { None });
     let mut hear = |seen: &mut Seen, everyone: &[PlayerSnap], wear: [Thing; 5]| people(news_for(1, Vec3::new(0.0, 10.0, 0.0), wear, seen, everyone, &[], &herd));
@@ -8039,7 +8265,7 @@ fn armor_hangs_on_the_parts_it_covers_and_comes_off_again() {
         .init_resource::<Assets<StandardMaterial>>()
         .add_systems(Update, (creatures::people, worn::wear).chain());
     let iron = ["Iron helmet", "Iron coat", "Iron leggings", "Iron boots", "Shield"].map(|n| by_name(n).unwrap());
-    let body = app.world_mut().spawn((Transform::default(), Visibility::default(), creatures::Person::new(30.0), Wears(iron))).id();
+    let body = app.world_mut().spawn((Transform::default(), Visibility::default(), creatures::Person::new(&crate::skins::LOOKS[0]), Wears(iron))).id();
     for _ in 0..3 {
         app.update();
     }

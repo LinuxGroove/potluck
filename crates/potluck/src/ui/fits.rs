@@ -127,6 +127,7 @@ pub fn cases() -> Vec<Case> {
         },
         Case { long: false, name: "who's playing", set: |w| go(w, Screen::Age(Box::new(Act::OpenJoin))) },
         Case { long: false, name: "creations' buttons", set: |w| go(w, Screen::Controls) },
+        Case { long: false, name: "your look", set: |w| go(w, Screen::Look) },
         Case {
             long: false,
             name: "moving a button",

@@ -69,6 +69,10 @@ pub struct Settings {
     pub join_worlds: bool,
     /// A younger player's new friends need a parent's OK (their PIN) first.
     pub friends_ok: bool,
+    /// How this player looks to everyone (`skins`), as they chose it on
+    /// Your look. None until they do: then the game picks one from this
+    /// device's id (`look`).
+    pub skin: Option<crate::skins::SkinId>,
 }
 
 /// A creation's action on buttons the player chose.
@@ -112,6 +116,7 @@ impl Default for Settings {
             share_worlds: true,
             join_worlds: true,
             friends_ok: true,
+            skin: None,
         }
     }
 }
@@ -149,6 +154,18 @@ impl Settings {
             s.save();
         }
         s
+    }
+
+    /// The look this player wears: the one they chose, or one picked from
+    /// this device's id, the same every time.
+    pub fn look(&self) -> &'static crate::skins::Look {
+        let n = crate::skins::device_number(&self.device);
+        self.skin.as_ref().map_or_else(|| crate::skins::pick(n), |s| s.look(n))
+    }
+
+    /// The skin to tell other games about.
+    pub fn skin_id(&self) -> crate::skins::SkinId {
+        self.skin.clone().unwrap_or_else(|| self.look().skin())
     }
 
     /// A PIN as it's kept: never the digits themselves.

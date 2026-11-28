@@ -1037,6 +1037,19 @@ pub fn do_acts(
                 shares.link(&Who::of(&settings), &next, &title);
                 focus.go(Screen::Link);
             }
+            Act::OpenLook => {
+                focus.go(Screen::Look);
+                // the cursor on what you wear now
+                let wearing = settings.look().key;
+                let (_, items) = crate::ui::menu_items(&focus, &lib, &scripts, &settings, &info);
+                focus.sel = items.iter().position(|i| i.kind == crate::ui::Kind::Button(Act::Wear(wearing.into()))).unwrap_or(1);
+            }
+            Act::Wear(key) => {
+                if let Some(l) = crate::skins::by_key(&key) {
+                    settings.skin = Some(l.skin());
+                    settings.save();
+                }
+            }
             Act::OpenDevices => {
                 focus.status.clear();
                 focus.link_code = None;

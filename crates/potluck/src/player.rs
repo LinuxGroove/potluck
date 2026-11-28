@@ -804,8 +804,25 @@ pub fn settle_plants(mut voxels: ResMut<Voxels>) {
 #[derive(Component)]
 pub struct MainCamera;
 
-pub fn place_camera(me: Res<Me>, voxels: Res<Voxels>, mut cam: Query<&mut Transform, With<MainCamera>>) {
-    let Ok(mut t) = cam.single_mut() else { return };
+pub fn place_camera(
+    me: Res<Me>,
+    voxels: Res<Voxels>,
+    focus: Res<crate::ui::Focus>,
+    mut mirror: ResMut<crate::skins::Mirror>,
+    mut cam: Query<(&mut Transform, &Projection), With<MainCamera>>,
+) {
+    let Ok((mut t, proj)) = cam.single_mut() else { return };
+    // choosing your look: the camera stands in front of you, still
+    if focus.screen == crate::ui::Screen::Look {
+        let (way, far) = crate::skins::mirror_spot(&voxels, me.pos, me.yaw);
+        (mirror.way, mirror.far) = (way, far);
+        let aspect = match proj {
+            Projection::Perspective(p) => p.aspect_ratio,
+            _ => 16.0 / 9.0,
+        };
+        *t = crate::skins::mirror_camera(me.pos, way, far, aspect);
+        return;
+    }
     let rot = Quat::from_euler(EulerRot::YXZ, me.yaw, me.pitch, 0.0);
     let eye = me.eye();
     if me.third_person {

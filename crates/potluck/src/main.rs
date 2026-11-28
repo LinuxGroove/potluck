@@ -113,6 +113,10 @@ fn main() {
     if let Some(l) = opt("lighting") {
         settings.lighting = render::Tier::NAMES[render::Tier::of(&l) as usize].into();
     }
+    // and a look: --look=gardener
+    if let Some(l) = opt("look").and_then(|k| skins::by_key(&k)) {
+        settings.skin = Some(l.skin());
+    }
     let size = opt("size").and_then(|s| s.split_once('x').and_then(|(w, h)| Some(UVec2::new(w.parse().ok()?, h.parse().ok()?)))).unwrap_or(UVec2::new(1600, 900));
     // screenshots and recordings draw offscreen at exactly --size, in a window
     // that fits the screen; --onscreen draws a shot straight to a window of
@@ -195,6 +199,7 @@ fn main() {
         .init_resource::<creatures::PartMaterials>()
         .init_resource::<held::HeldLooks>()
         .init_resource::<worn::WornLooks>()
+        .init_resource::<skins::Mirror>()
         .init_resource::<render::Wet>()
         .init_resource::<ui::Labels>()
         .insert_resource(waypoints::Waypoints::load())
@@ -220,6 +225,7 @@ fn main() {
                     ui::draw_menu,
                     photos::take,
                     game::title_view,
+                    skins::mirror,
                 )
                     .chain(),
                 (player::look, player::walk, game::interact, player::build, player::settle_plants, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),
@@ -232,7 +238,7 @@ fn main() {
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
                 (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
-                ((render::sky, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, (render::lanterns, held::hand_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), game::labels, ui::update_hud, ui::cursor, ui::outline),
+                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), game::labels, ui::update_hud, ui::cursor, ui::outline),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw),
             )
                 .chain()
@@ -257,15 +263,24 @@ fn main() {
     // (a y of 0 or less is that far above the ground: --at=186,-1.5,286,0,-5,
     // unless --exact takes it as it is, for caves; --put=x,y,z,Block puts one down;
     // --at=creature looks a creature in the face, --at=creature:2 the third;
-    // --person[=hue] stands a player in view)
+    // --person[=look] stands a player in view, in one of the four looks)
     if let Some(path) = opt("shot") {
         let after: f32 = opt("after").and_then(|v| v.parse().ok()).unwrap_or(8.0);
         let at: Option<Vec<f32>> = opt("at").map(|v| v.split(',').filter_map(|n| n.parse().ok()).collect());
         let tod: Option<f32> = opt("time").and_then(|v| v.parse().ok());
         let screen = opt("screen");
         let creature = opt("at").and_then(|a| a.strip_prefix("creature").map(|n| n.trim_start_matches(':').to_string()));
-        // --person[=hue] stands a player a few blocks ahead, facing you
-        let person = args.iter().find(|a| a.starts_with("--person")).map(|a| a.strip_prefix("--person=").and_then(|h| h.parse().ok()).unwrap_or(30.0));
+        // --person[=look] stands a player a few blocks ahead, facing you
+        // (in a look by its key or number, or the Rambler); several, side by
+        // side, with --person=rambler,gardener or --person=all
+        let person: Vec<&'static skins::Look> = args.iter().find(|a| a.starts_with("--person")).map(|a| {
+            let k = a.strip_prefix("--person=").unwrap_or("");
+            if k == "all" {
+                return skins::LOOKS.iter().collect();
+            }
+            let one = |k: &str| skins::by_key(k).or_else(|| k.parse::<usize>().ok().and_then(|n| skins::LOOKS.get(n))).unwrap_or(&skins::LOOKS[0]);
+            k.split(',').map(one).collect()
+        }).unwrap_or_default();
         // --lines puts a few lines of chat on the screen, as friends might say
         let lines = args.iter().any(|a| a == "--lines");
         let exact = args.iter().any(|a| a == "--exact");
@@ -354,8 +369,8 @@ struct Shot {
     screen: Option<String>,
     /// Which creature to look in the face, counting by id, or the first of a creation's.
     creature: Option<String>,
-    /// A player to stand in view, by their shirt's hue, until it's placed.
-    person: Option<f32>,
+    /// Players to stand in view, side by side in their looks, until they're placed.
+    person: Vec<&'static skins::Look>,
     hold: Option<items::Thing>,
     /// What the person wears: head, body, legs, feet and arm.
     wear: Option<[items::Thing; 5]>,
@@ -382,6 +397,7 @@ fn shot(
     mut exit: MessageWriter<AppExit>,
     mut chat: ResMut<chat::Chat>,
     mut sharing: ResMut<net::Net>,
+    settings: Res<settings::Settings>,
 ) {
     use bevy::render::view::screenshot::save_to_disk;
     if let Some(t) = s.tod {
@@ -442,11 +458,14 @@ fn shot(
         me.slot = 0;
         me.pockets.0[0] = items::Slot { thing: h, count: 1 };
     }
-    if let Some(hue) = s.person.take() {
+    let people = std::mem::take(&mut s.person);
+    let n = people.len() as f32;
+    for (i, look) in people.into_iter().enumerate() {
         let fwd = Vec3::new(-me.yaw.sin(), 0.0, -me.yaw.cos());
-        let mut at = me.pos + fwd * 2.4;
+        let right = Vec3::new(me.yaw.cos(), 0.0, -me.yaw.sin());
+        let mut at = me.pos + fwd * (2.4 + 0.8 * (n - 1.0)) + right * (i as f32 - (n - 1.0) / 2.0);
         at.y = voxels.top(at.x.floor() as i32, at.z.floor() as i32) as f32 + 1.0;
-        commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(me.yaw + std::f32::consts::PI)), Visibility::default(), creatures::Person::new(hue), held::Holds(s.hold.unwrap_or(0)), worn::Wears(s.wear.unwrap_or_default())));
+        commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(me.yaw + std::f32::consts::PI)), Visibility::default(), creatures::Person::new(look), held::Holds(s.hold.unwrap_or(0)), worn::Wears(s.wear.unwrap_or_default())));
     }
     let t = time.elapsed_secs();
     if t > 1.0 && focus.screen == ui::Screen::Title {
@@ -471,11 +490,16 @@ fn shot(
                 "friends" => ui::Screen::Friends,
                 "worlds" => ui::Screen::Worlds(false),
                 "backpack" => ui::Screen::Backpack,
+                "look" => ui::Screen::Look,
                 _ => ui::Screen::Playing,
             });
             focus.settings_page = page;
             focus.shelf = page;
             focus.blocks_page = page;
+            if sc == "look" {
+                // the cursor on what you wear, as Settings opens it (after the note)
+                focus.sel = 1 + skins::LOOKS.iter().position(|l| l.key == settings.look().key).unwrap_or(0);
+            }
             if sc == "market" {
                 // what the market would send: a sign-in link for the phone
                 focus.link = Some(("https://potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));

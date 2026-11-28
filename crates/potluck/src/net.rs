@@ -25,13 +25,14 @@ use crate::player::{Me, MAX_HEALTH};
 use crate::render::Clock;
 use crate::script::Scripts;
 use crate::settings::Settings;
+use crate::skins::SkinId;
 use crate::ui::{Focus, Screen, Toasts, WorldInfo};
 use crate::transport::{self, Link, TlsFiles, Wire};
 use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 34;
+pub const PROTOCOL: u32 = 35;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -54,6 +55,9 @@ pub struct PlayerSnap {
     /// (`world.wear`), sent when it changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worn: Option<[Thing; 5]>,
+    /// Their skin (`skins`), sent when they first come into view or change it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<SkinId>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -95,7 +99,12 @@ pub enum Msg {
         /// Under 13: chat with quick lines, nothing from outside the world.
         #[serde(default)]
         young: bool,
+        /// How they look (`skins`): the game picks one when they don't say.
+        #[serde(default)]
+        skin: Option<SkinId>,
     },
+    /// A player wears another skin now (to the host).
+    Skin(SkinId),
     /// `teleport` and `chat`: what this world lets players do.
     Welcome { id: u32, seed: u32, time: f32, host: String, teleport: bool, chat: bool },
     Refused(String),
@@ -230,6 +239,8 @@ pub struct Remote {
     /// `worn::Wears`).
     pub held: Thing,
     pub worn: [Thing; 5],
+    /// Their skin, as they said (none: the game picks one by their number).
+    pub skin: Option<SkinId>,
     /// Under 13, as the player said when they joined.
     pub young: bool,
     /// Came peer to peer: their key, and whether through the relay now.
@@ -261,7 +272,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], young: false, link: None, out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, young: false, link: None, out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -319,6 +330,8 @@ pub struct ClientNet {
     /// Peer to peer: which way the connection goes now, once it's up.
     link: Option<Link>,
     p2p: bool,
+    /// The skin the host was last told this player wears.
+    told: Option<SkinId>,
 }
 
 pub enum Role {
@@ -337,11 +350,14 @@ pub struct Net {
     pending: Vec<Msg>,
     /// What this player wears (`world.wear`), for drawing them from behind.
     pub worn: [Thing; 5],
+    /// This player's skin, as settings say (`skins::keep`): sent with the
+    /// hello, and to the host whenever it changes.
+    pub skin: Option<SkinId>,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None }
     }
 }
 
@@ -385,6 +401,7 @@ impl ClientNet {
             shown: shown.to_string(),
             link: None,
             p2p: false,
+            told: None,
         }
     }
 }
@@ -508,8 +525,9 @@ impl Net {
         self.leave();
         let (tx, rx) = channel();
         let out = crate::p2p::dial(secret, relay, through_relay, host_key, addrs, tx)?;
-        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young }));
+        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young, skin: self.skin.clone() }));
         let mut c = ClientNet::new(rx, out, &format!("p2p:{code}"), shown);
+        c.told = self.skin.clone();
         c.p2p = true;
         self.role = Role::Client(c);
         Ok(())
@@ -528,8 +546,10 @@ impl Net {
         self.leave();
         let (tx, rx) = channel();
         let out = transport::connect(addr, PORT, tx)?;
-        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young }));
-        self.role = Role::Client(ClientNet::new(rx, out, addr, addr));
+        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone() }));
+        let mut c = ClientNet::new(rx, out, addr, addr);
+        c.told = self.skin.clone();
+        self.role = Role::Client(c);
         Ok(())
     }
 
@@ -762,7 +782,7 @@ pub fn host_net(
                 }
             }
             Event::Msg(id, m) => match m {
-                Msg::Hello { name, protocol, pass, young } => {
+                Msg::Hello { name, protocol, pass, young, skin } => {
                     let Role::Host(h) = &mut net.role else { continue };
                     let here = h.players.values().filter(|p| p.welcomed).count() + usize::from(me.is_some());
                     let peer = h.players.get(&id).and_then(|p| p.link.as_ref()).map(|l| l.peer.clone());
@@ -795,6 +815,7 @@ pub fn host_net(
                     p.name = shown;
                     p.handle = handle;
                     p.young = young;
+                    p.skin = skin.and_then(|s| s.cleaned(young));
                     // where they'll appear, until they say where they are
                     p.pos = Vec3::new(crate::world::START.x, 0.0, crate::world::START.z);
                     // the world, then everything in it
@@ -859,6 +880,13 @@ pub fn host_net(
                     }
                 }
                 Msg::Act(a) => actions.0.push((id, a)),
+                Msg::Skin(skin) => {
+                    if let Role::Host(h) = &mut net.role {
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
+                            p.skin = skin.cleaned(p.young);
+                        }
+                    }
+                }
                 Msg::Say(say) => {
                     if let Role::Host(h) = &mut net.role {
                         if h.players.get(&id).is_some_and(|p| p.welcomed) && h.says.len() < 256 {
@@ -929,9 +957,9 @@ pub fn host_net(
         let mut everyone = vec![];
         if let Some(me) = &me {
             let (held, worn) = (Some(me.held(settings.survival)), Some(net.worn));
-            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn });
+            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.skin_id()) });
         }
-        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn) }));
+        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone() }));
         let bodies = snap_bodies(&herd);
         if let Role::Host(h) = &mut net.role {
             let mut sent = 0;
@@ -1224,12 +1252,15 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
         if old.is_some() && later(p.id as u64, p.pos) {
             continue;
         }
-        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn) {
+        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin) {
             let mut snap = p.clone();
             if let Some(o) = old {
                 // only what changed goes again
                 if o.name == p.name {
                     snap.name.clear();
+                }
+                if o.skin == p.skin {
+                    snap.skin = None;
                 }
                 if o.held == p.held {
                     snap.held = None;
@@ -1443,6 +1474,9 @@ pub fn client_net(
                             if let Some(w) = p.worn {
                                 r.worn = w;
                             }
+                            if p.skin.is_some() {
+                                r.skin = p.skin;
+                            }
                         }
                     }
                 }
@@ -1572,6 +1606,15 @@ pub fn client_net(
     if tick {
         net.since_send = 0.0;
         net.send_host(&Msg::Me { pos: me.pos.to_array(), yaw: me.yaw });
+        // a new look, chosen while here
+        let skin = net.skin.clone();
+        let changed = matches!(&net.role, Role::Client(c) if c.welcomed && c.told != skin);
+        if let (true, Some(s)) = (changed, skin.clone()) {
+            net.send_host(&Msg::Skin(s));
+            if let Role::Client(c) = &mut net.role {
+                c.told = skin;
+            }
+        }
     }
     if let Role::Client(c) = &net.role {
         let way = match (&c.link, c.p2p) {
@@ -1623,19 +1666,26 @@ pub struct PlayerView(u32);
 
 /// A person made of painted boxes (`creatures::Person`), for other players
 /// and for yourself seen from behind.
-fn spawn_person<'a>(commands: &'a mut Commands, hue: f32, pos: Vec3) -> EntityCommands<'a> {
-    commands.spawn((Transform::from_translation(pos), Visibility::default(), crate::creatures::Person::new(hue), crate::held::Holds::default(), crate::worn::Wears::default()))
+fn spawn_person<'a>(commands: &'a mut Commands, look: &'static crate::skins::Look, pos: Vec3) -> EntityCommands<'a> {
+    commands.spawn((Transform::from_translation(pos), Visibility::default(), crate::creatures::Person::new(look), crate::held::Holds::default(), crate::worn::Wears::default()))
 }
 
-/// Other players' bodies where they are, holding and wearing what they do.
+/// The look another player wears: their skin, or for one who didn't say,
+/// the one their number picks.
+fn look_of_player(p: &Remote) -> &'static crate::skins::Look {
+    p.skin.as_ref().map_or_else(|| crate::skins::pick(p.id as u64), |s| s.look(p.id as u64))
+}
+
+/// Other players' bodies where they are, holding and wearing what they do,
+/// in the looks they chose.
 pub fn draw_players(
     mut commands: Commands,
     net: Res<Net>,
-    mut views: Query<(Entity, &PlayerView, &mut Transform, &mut crate::held::Holds, &mut crate::worn::Wears)>,
+    mut views: Query<(Entity, &PlayerView, &mut Transform, &mut crate::held::Holds, &mut crate::worn::Wears, &mut crate::creatures::Person)>,
 ) {
     let players = net.remote_players();
     let mut seen = std::collections::HashSet::new();
-    for (e, v, mut t, mut holds, mut wears) in &mut views {
+    for (e, v, mut t, mut holds, mut wears, mut person) in &mut views {
         match players.iter().find(|p| p.id == v.0) {
             Some(p) => {
                 seen.insert(p.id);
@@ -1643,6 +1693,10 @@ pub fn draw_players(
                 t.rotation = Quat::from_rotation_y(p.yaw);
                 holds.set_if_neq(crate::held::Holds(p.held));
                 wears.set_if_neq(crate::worn::Wears(p.worn));
+                let look = look_of_player(p);
+                if person.look() != look.key {
+                    person.wear(look);
+                }
             }
             None => commands.entity(e).despawn(),
         }
@@ -1651,29 +1705,39 @@ pub fn draw_players(
         if seen.contains(&p.id) {
             continue;
         }
-        let hue = (p.id as f32 * 67.0) % 360.0;
-        spawn_person(&mut commands, hue, p.pos).insert(PlayerView(p.id));
+        spawn_person(&mut commands, look_of_player(p), p.pos).insert(PlayerView(p.id));
     }
 }
 
 #[derive(Component)]
 pub struct MyView;
 
-/// You, when the camera is behind you, wearing what you wear.
+/// You, when the camera is behind you, wearing what you wear; and in the
+/// mirror while you choose your look, in the one you're looking at,
+/// turned to face the camera (`skins::Mirror`).
 pub fn draw_me(
     mut commands: Commands,
     me: Res<Me>,
     net: Res<Net>,
-    mut view: Query<(&mut Transform, &mut Visibility, &mut crate::worn::Wears), With<MyView>>,
+    settings: Res<Settings>,
+    focus: Res<Focus>,
+    mirror: Res<crate::skins::Mirror>,
+    mut view: Query<(&mut Transform, &mut Visibility, &mut crate::worn::Wears, &mut crate::creatures::Person), With<MyView>>,
 ) {
-    let Ok((mut t, mut vis, mut wears)) = view.single_mut() else {
-        spawn_person(&mut commands, 200.0, me.pos).insert((MyView, Visibility::Hidden));
+    let Ok((mut t, mut vis, mut wears, mut person)) = view.single_mut() else {
+        spawn_person(&mut commands, settings.look(), me.pos).insert((MyView, Visibility::Hidden));
         return;
     };
     wears.set_if_neq(crate::worn::Wears(net.worn));
+    let mirror_on = focus.screen == Screen::Look;
+    // in the mirror, the look under the picker's cursor
+    let look = mirror.preview.filter(|_| mirror_on).unwrap_or(settings.look());
+    if person.look() != look.key {
+        person.wear(look);
+    }
     t.translation = me.pos;
-    t.rotation = Quat::from_rotation_y(me.yaw);
-    let want = if me.third_person { Visibility::Inherited } else { Visibility::Hidden };
+    t.rotation = Quat::from_rotation_y(if mirror_on { mirror.way + mirror.turn } else { me.yaw });
+    let want = if me.third_person || mirror_on { Visibility::Inherited } else { Visibility::Hidden };
     if *vis != want {
         *vis = want;
     }

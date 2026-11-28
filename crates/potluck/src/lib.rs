@@ -34,6 +34,7 @@ pub mod script;
 pub mod settings;
 pub mod share;
 pub mod shots;
+pub mod skins;
 pub mod sky;
 pub mod sound;
 pub mod testing;
@@ -85,7 +86,7 @@ pub fn sim(app: &mut App, seed: u32) {
         .add_systems(First, hosting::tick_begins)
         .add_systems(Last, hosting::tick_ends)
         .add_systems(Startup, start)
-        .add_systems(Update, (world::stream::stream, halves::run, player::report_pockets).before(Sim))
+        .add_systems(Update, (world::stream::stream, halves::run, player::report_pockets, skins::keep).before(Sim))
         .add_systems(
             Update,
             (game::host_step, net::host_net, game::reloads, game::share_results, game::share_heartbeat).chain().in_set(Sim),

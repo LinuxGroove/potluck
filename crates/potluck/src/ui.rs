@@ -88,6 +88,8 @@ pub enum Screen {
     Forget(String),
     /// What the player carries: the backpack and the hotbar (survival).
     Backpack,
+    /// Choosing how you look (`skins`), with yourself in the mirror.
+    Look,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -235,6 +237,10 @@ pub enum Act {
     Slot(usize, bool),
     /// Put the backpack in order.
     Tidy,
+    /// Your look: the game's own four, to choose from.
+    OpenLook,
+    /// Wear one of the game's own looks, by its key.
+    Wear(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1168,11 +1174,22 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Back", Act::OpenFriends));
             ("A parent's OK".into(), v)
         }
+        Screen::Look => {
+            let wearing = settings.look().key;
+            let mut v = vec![note("How everyone sees you in the world.")];
+            for l in crate::skins::LOOKS.iter() {
+                let label = if l.key == wearing { format!("{}  \u{b7}  wearing", l.name) } else { l.name.to_string() };
+                v.push(button(label, Act::Wear(l.key.to_string())));
+            }
+            v.push(button("Back", Act::OpenSettings));
+            ("Your look".into(), v)
+        }
         Screen::Settings => {
             let field_of = |key: &str, now: &str| focus.fields.get(key).cloned().unwrap_or_else(|| now.to_string());
             let mut v = match SETTINGS_PAGES[focus.settings_page.min(SETTINGS_PAGES.len() - 1)] {
                 "You" => vec![
                     Item { label: "Your name".into(), kind: Kind::Field { key: "name".into(), value: field_of("name", &settings.name) } },
+                    button(format!("Your look: {}", settings.look().name), Act::OpenLook),
                     Item { label: "Survival".into(), kind: Kind::Toggle { key: "survival".into(), value: settings.survival } },
                     note("Health, and blocks that run out. Off, you build with everything."),
                     button("Your profile on the market", Act::Market("/me/profile".into(), "Your profile".into())),
@@ -1531,7 +1548,7 @@ pub fn menu_input(
             Screen::Title => None,
             Screen::Pause => Some(Act::Resume),
             Screen::Tweak(id) | Screen::Share(id) | Screen::Suggest(id) | Screen::Suggestions(id) | Screen::Report(id) => Some(Act::Inside(id.clone())),
-            Screen::Devices | Screen::Parents | Screen::Controls => Some(Act::OpenSettings),
+            Screen::Devices | Screen::Parents | Screen::Controls | Screen::Look => Some(Act::OpenSettings),
             Screen::Invite => Some(Act::OpenShareWorld),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::Panel => Some(Act::Answer(None)),
@@ -1650,6 +1667,8 @@ pub enum MenuPrompt {
     Back,
     Page,
     Interact,
+    /// Turns the body in the mirror (`skins::mirror`).
+    Turn,
 }
 
 // ---------- the HUD ----------
@@ -1873,7 +1892,8 @@ pub fn update_hud(
     cam: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
 ) {
     // menus that cover the world hide the hotbar and the crosshair too
-    let show = focus.screen != Screen::Title && info.in_world && !draw::blurs(&focus.screen);
+    // not over the mirror either, where you see yourself
+    let show = focus.screen != Screen::Title && focus.screen != Screen::Look && info.in_world && !draw::blurs(&focus.screen);
     for mut v in &mut hud {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }

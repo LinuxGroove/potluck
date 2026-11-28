@@ -55,9 +55,9 @@ pub fn look(s: &Screen) -> Look {
 
 /// Whether the world behind a screen is softened (`render::MenuBlur`):
 /// not on the title, where the island is the picture, nor where you watch
-/// the world change (Tweak) or talk over it.
+/// the world change (Tweak), talk over it or see yourself in it (Your look).
 pub fn blurs(s: &Screen) -> bool {
-    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_))
+    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look)
 }
 
 /// Rows with something to change on the right (settings) draw smaller and
@@ -246,6 +246,7 @@ fn prompts(screen: &Screen, item: Option<&Item>, info: &WorldInfo, moving: bool)
         Some(Kind::Tile(_)) => "Hold it",
         Some(Kind::Slot(_)) if moving => "Put it here",
         Some(Kind::Slot(_)) => "Move",
+        Some(Kind::Button(Act::Wear(_))) => "Wear",
         _ => "Choose",
     };
     let mut v = vec![(MenuPrompt::Accept, "A", "Enter", choose)];
@@ -260,6 +261,7 @@ fn prompts(screen: &Screen, item: Option<&Item>, info: &WorldInfo, moving: bool)
         Screen::Title => return v,
         Screen::Settings | Screen::Library | Screen::Blocks => v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages")),
         Screen::Tweak(_) => v.push((MenuPrompt::Accept, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn")),
+        Screen::Look => v.push((MenuPrompt::Turn, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn round")),
         _ => {}
     }
     if *screen == Screen::Library && info.in_world {

@@ -112,7 +112,7 @@ fn spot(p: &Part) -> Option<Spot> {
     }
 }
 
-/// A piece's boxes on one part (`creatures::person_parts`): each one's
+/// A piece's boxes on one part (`skins::LOOKS`' bodies): each one's
 /// size, its middle from the part's, and whether it's trim. Each reaches
 /// a little past the top of what it covers, so no shirt shows through. `slot` is
 /// `Wears`' (0 head to 4 arm) and `side` the part's (+1 right, -1 left).

@@ -1,8 +1,9 @@
 //! Creatures' skins: small tiling textures painted from code, in grey so a
 //! part's own colour tints them. Which one a part wears comes from its name
 //! (`Skin::of`): fur for most, fluff for fleece and moss, plates for shells,
-//! a smooth sheen for jelly, fine streaks for horns and beaks, a weave for
-//! hats and belts, bare skin for faces and hands, and glossy eyes. Each has a height (for the normal map)
+//! a smooth sheen for jelly (and petals, buttons and wellies), fine streaks
+//! for horns and beaks, a weave for hats and belts, bare skin for faces and
+//! hands (and smooth hide for shoes), and glossy eyes. Each has a height (for the normal map)
 //! and a roughness, like the blocks' art.
 
 use bevy::asset::RenderAssetUsages;
@@ -35,13 +36,13 @@ impl Skin {
         let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
         if has(&["eye", "pupil"]) {
             Skin::Eye
-        } else if has(&["face", "hand", "bare"]) {
+        } else if has(&["face", "hand", "bare", "shoe"]) {
             Skin::Bare
         } else if has(&["shell", "plate", "scale"]) {
             Skin::Shell
         } else if has(&["fleece", "wool", "moss", "tuft", "beard", "mane", "fluff"]) {
             Skin::Fluff
-        } else if has(&["jelly", "bulb", "glow", "antenna", "slime", "bubble", "light"]) {
+        } else if has(&["jelly", "bulb", "glow", "antenna", "slime", "bubble", "light", "petal", "button", "welly"]) {
             Skin::Smooth
         } else if has(&["horn", "claw", "bill", "beak", "nose", "snout", "tusk", "hoof", "tooth", "teeth"]) {
             Skin::Horn
