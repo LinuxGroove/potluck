@@ -53,6 +53,9 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Planks = 6 }, give = "Table", n = 1 },
 		{ want = { Planks = 2 }, give = "Stool", n = 1 },
 		{ want = { Planks = 6 }, give = "Barrel", n = 1 },
+		-- eight planks round a hole, as a chest is made; two side by side
+		-- are a double chest (the Storage creation)
+		{ want = { Planks = 8 }, give = "Chest", n = 1 },
 		{ want = { Planks = 4 }, give = "Crate", n = 1 },
 		{ want = { Planks = 6 }, give = "Bookshelf", n = 1 },
 		-- cooks pies and stews over a fire (Furnaces and campfires)
@@ -169,7 +172,7 @@ local MADE_KINDS: { [string]: string } = {
 -- What hands can make without a table: planks and the table itself, wooden
 -- tools and torches, the first things to find your feet with.
 local HAND: { [string]: boolean } = {
-	Planks = true, Table = true, Stool = true, Torch = true, Candle = true, Fence = true,
+	Planks = true, Table = true, Chest = true, Stool = true, Torch = true, Candle = true, Fence = true,
 	["Wooden pickaxe"] = true, ["Wooden axe"] = true, ["Wooden shovel"] = true, ["Wooden sword"] = true,
 	["Stone pickaxe"] = true, ["Stone sword"] = true, Lever = true, Button = true, ["Pressure plate"] = true,
 }
