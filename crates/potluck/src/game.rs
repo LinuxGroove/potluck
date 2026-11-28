@@ -1038,17 +1038,43 @@ pub fn do_acts(
                 shares.link(&Who::of(&settings), &next, &title);
                 focus.go(Screen::Link);
             }
-            Act::OpenLook => {
+            Act::OpenLook | Act::FirstLook => {
+                if act == Act::FirstLook {
+                    focus.first_look = true;
+                }
                 focus.go(Screen::Look);
                 // the cursor on what you wear now
                 let wearing = settings.look().key;
                 let (_, items) = crate::ui::menu_items(&focus, &lib, &scripts, &settings, &info);
-                focus.sel = items.iter().position(|i| i.kind == crate::ui::Kind::Button(Act::Wear(wearing.into()))).unwrap_or(1);
+                focus.sel = items.iter().position(|i| i.kind == crate::ui::Kind::Button(Act::Wear(wearing.to_string()))).unwrap_or(1);
             }
             Act::Wear(key) => {
                 if let Some(l) = crate::skins::by_key(&key) {
                     settings.skin = Some(l.skin());
                     settings.save();
+                    // chosen the first time: on to the title
+                    if focus.first_look {
+                        focus.first_look = false;
+                        focus.go(Screen::Title);
+                    }
+                }
+            }
+            Act::OpenMaker => {
+                focus.maker = settings.look().made;
+                focus.maker_page = 0;
+                focus.go(Screen::Maker);
+            }
+            Act::Make(field, by) => focus.maker.step(field as usize, by as i32),
+            Act::WearMade => {
+                let l = crate::skins::Look::of(focus.maker);
+                // one of the four, made again, doesn't take the place of your own
+                if l.name == crate::skins::OWN {
+                    settings.made = Some(l.key.to_string());
+                }
+                // the first time, wearing it goes on to the title; else back to Your look
+                acts.0.push(Act::Wear(l.key.to_string()));
+                if !focus.first_look {
+                    acts.0.push(Act::OpenLook);
                 }
             }
             Act::OpenDevices => {

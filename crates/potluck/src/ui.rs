@@ -90,6 +90,16 @@ pub enum Screen {
     Backpack,
     /// Choosing how you look (`skins`), with yourself in the mirror.
     Look,
+    /// Making a look of your own from the maker's lists (`skins::FIELDS`),
+    /// in the mirror as it's made.
+    Maker,
+}
+
+impl Screen {
+    /// Whether the player sees themselves in the mirror here (`skins::Mirror`).
+    pub fn mirror(&self) -> bool {
+        matches!(self, Screen::Look | Screen::Maker)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -239,8 +249,17 @@ pub enum Act {
     Tidy,
     /// Your look: the game's own four, to choose from.
     OpenLook,
-    /// Wear one of the game's own looks, by its key.
+    /// Wear a built-in look, by its key or code.
     Wear(String),
+    /// Your look, asked the first time the game starts: no way back, and
+    /// choosing goes on to the title.
+    FirstLook,
+    /// The look maker, starting from what you wear.
+    OpenMaker,
+    /// Move a row of the maker on (1) or back (-1).
+    Make(u8, i8),
+    /// Wear the look made in the maker.
+    WearMade,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -262,8 +281,9 @@ pub enum Kind {
     /// A creation on the Creations sheet, as a card with its picture; the
     /// act is what A does (Look inside).
     Card(Act),
-    /// One of a few choices, turned with left and right (the act moves it on).
-    Choice { act: Act, value: String },
+    /// One of a few choices, turned with left and right (the act moves it
+    /// on), with a colour beside it when it's a colour.
+    Choice { act: Act, value: String, colour: Option<[f32; 3]> },
     /// A block on the Blocks sheet, as its picture; A puts it in your hand.
     Tile(blocks::BlockId),
     /// A slot of the pockets on the backpack (`items::POCKETS`): A moves
@@ -351,6 +371,12 @@ pub struct Focus {
     pub shelf: usize,
     /// The page of Blocks open (`BLOCK_PAGES`).
     pub blocks_page: usize,
+    /// The page of the look maker open (`skins::MAKER_PAGES`).
+    pub maker_page: usize,
+    /// The look being made.
+    pub maker: crate::skins::Made,
+    /// Your look is open the first time the game starts (`Act::FirstLook`).
+    pub first_look: bool,
     /// How many cards a row of the Creations sheet holds, as last drawn.
     pub cols: usize,
     /// The first item drawn, when a menu is taller than the window.
@@ -413,6 +439,9 @@ impl Default for Focus {
             settings_page: 0,
             shelf: 0,
             blocks_page: 0,
+            maker_page: 0,
+            maker: Default::default(),
+            first_look: false,
             cols: 4,
             first: 0,
             qr: None,
@@ -440,6 +469,7 @@ impl Focus {
             Screen::Settings => Some(&mut self.settings_page),
             Screen::Library => Some(&mut self.shelf),
             Screen::Blocks => Some(&mut self.blocks_page),
+            Screen::Maker => Some(&mut self.maker_page),
             _ => None,
         }
     }
@@ -497,6 +527,7 @@ pub fn pages(focus: &Focus, info: &WorldInfo) -> Option<(&'static [&'static str]
             Some((list, focus.shelf.min(list.len() - 1)))
         }
         Screen::Blocks => Some((BLOCK_PAGES, focus.blocks_page.min(BLOCK_PAGES.len() - 1))),
+        Screen::Maker => Some((crate::skins::MAKER_PAGES, focus.maker_page.min(crate::skins::MAKER_PAGES.len() - 1))),
         _ => None,
     }
 }
@@ -1054,7 +1085,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                         if settings.young {
                             v.push(note("Who can join: your friends."));
                         } else {
-                            v.push(Item { label: "Who can join".into(), kind: Kind::Choice { act: Act::WorldWho, value: who(&settings.world_who).into() } });
+                            v.push(Item { label: "Who can join".into(), kind: Kind::Choice { act: Act::WorldWho, value: who(&settings.world_who).into(), colour: None } });
                         }
                         v.push(button("Share it", Act::ShareWorld));
                     }
@@ -1069,7 +1100,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                         if settings.young {
                             v.push(note("Who can join: your friends."));
                         } else {
-                            v.push(Item { label: "Who can join".into(), kind: Kind::Choice { act: Act::WorldWho, value: who(&w.who).into() } });
+                            v.push(Item { label: "Who can join".into(), kind: Kind::Choice { act: Act::WorldWho, value: who(&w.who).into(), colour: None } });
                         }
                         v.push(button("Invite a friend", Act::OpenInvite));
                         for (name, relayed) in &w.players {
@@ -1176,13 +1207,36 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         }
         Screen::Look => {
             let wearing = settings.look().key;
-            let mut v = vec![note("How everyone sees you in the world.")];
-            for l in crate::skins::LOOKS.iter() {
+            let first = focus.first_look;
+            let mut v = vec![note(if first { "Choose how everyone sees you in the world. You can change it any time in Settings." } else { "How everyone sees you in the world." })];
+            // the four, and the one you made
+            let own = settings.made.as_deref().and_then(crate::skins::by_key).filter(|l| l.name == crate::skins::OWN);
+            for l in crate::skins::LOOKS.iter().chain(own.iter()) {
                 let label = if l.key == wearing { format!("{}  \u{b7}  wearing", l.name) } else { l.name.to_string() };
                 v.push(button(label, Act::Wear(l.key.to_string())));
             }
-            v.push(button("Back", Act::OpenSettings));
-            ("Your look".into(), v)
+            v.push(button("Make your own", Act::OpenMaker));
+            if !first {
+                v.push(button("Back", Act::OpenSettings));
+            }
+            ((if first { "Choose your look" } else { "Your look" }).into(), v)
+        }
+        Screen::Maker => {
+            use crate::skins::{FIELDS, MAKER_PAGES};
+            let page = focus.maker_page.min(MAKER_PAGES.len() - 1);
+            let made = focus.maker;
+            let mut v: Vec<Item> = FIELDS
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.page == page)
+                .map(|(n, f)| {
+                    let i = made.get(n);
+                    Item { label: made.label(n).into(), kind: Kind::Choice { act: Act::Make(n as u8, 1), value: f.options.name(i).into(), colour: f.options.colour(i) } }
+                })
+                .collect();
+            v.push(button("Wear this", Act::WearMade));
+            v.push(button("Back", Act::OpenLook));
+            ("Make your own".into(), v)
         }
         Screen::Settings => {
             let field_of = |key: &str, now: &str| focus.fields.get(key).cloned().unwrap_or_else(|| now.to_string());
@@ -1203,7 +1257,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     button("Creations' buttons", Act::OpenControls),
                 ],
                 "Picture and sound" => vec![
-                    Item { label: "Lighting".into(), kind: Kind::Choice { act: Act::Lighting, value: cap(&settings.lighting) } },
+                    Item { label: "Lighting".into(), kind: Kind::Choice { act: Act::Lighting, value: cap(&settings.lighting), colour: None } },
                     note("Low for handhelds and laptops, High and Ultra for graphics cards. Takes effect after a restart."),
                     Item { label: "Field of view".into(), kind: Kind::Slider { key: "fov".into(), value: settings.fov as f64, min: 70.0, max: 110.0 } },
                     Item { label: "Full screen (F11)".into(), kind: Kind::Toggle { key: "fullscreen".into(), value: settings.fullscreen } },
@@ -1481,7 +1535,11 @@ pub fn menu_input(
         Kind::Choice { act, .. } => {
             if accept || step != 0.0 {
                 heard.click();
-                acts.0.push(act.clone());
+                // the maker's rows go back as well as on
+                acts.0.push(match act {
+                    Act::Make(f, _) => Act::Make(*f, if step < 0.0 { -1 } else { 1 }),
+                    a => a.clone(),
+                });
             }
         }
         Kind::Toggle { key, value } => {
@@ -1548,7 +1606,10 @@ pub fn menu_input(
             Screen::Title => None,
             Screen::Pause => Some(Act::Resume),
             Screen::Tweak(id) | Screen::Share(id) | Screen::Suggest(id) | Screen::Suggestions(id) | Screen::Report(id) => Some(Act::Inside(id.clone())),
+            // the first time, a look is chosen before anything else
+            Screen::Look if focus.first_look => None,
             Screen::Devices | Screen::Parents | Screen::Controls | Screen::Look => Some(Act::OpenSettings),
+            Screen::Maker => Some(Act::OpenLook),
             Screen::Invite => Some(Act::OpenShareWorld),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::Panel => Some(Act::Answer(None)),
@@ -1893,7 +1954,7 @@ pub fn update_hud(
 ) {
     // menus that cover the world hide the hotbar and the crosshair too
     // not over the mirror either, where you see yourself
-    let show = focus.screen != Screen::Title && focus.screen != Screen::Look && info.in_world && !draw::blurs(&focus.screen);
+    let show = focus.screen != Screen::Title && !focus.screen.mirror() && info.in_world && !draw::blurs(&focus.screen);
     for mut v in &mut hud {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }

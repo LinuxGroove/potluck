@@ -920,7 +920,7 @@ pub struct Person {
     phase: f32,
     stride: f32,
     /// The look it wears (`skins::Look::key`).
-    look: &'static str,
+    look: String,
 }
 
 /// Where arms swing from (their shoulders) and legs (their hips).
@@ -928,7 +928,7 @@ const SHOULDER: f32 = 1.47;
 const HIP: f32 = 0.8;
 
 impl Person {
-    pub fn new(look: &'static crate::skins::Look) -> Self {
+    pub fn new(look: &crate::skins::Look) -> Self {
         let parts = look.parts();
         // hands hang from the shoulders, shoes from the hips; each arm
         // swings with the other leg
@@ -942,20 +942,20 @@ impl Person {
                 })
             })
             .collect();
-        Self { parts, limbs, dressed: false, last: None, phase: 0.0, stride: 0.0, look: look.key }
+        Self { parts, limbs, dressed: false, last: None, phase: 0.0, stride: 0.0, look: look.key.to_string() }
     }
 
     /// Puts on another look: `people` dresses the body again (and `worn`
     /// hangs its armor on the new parts), mid-stride as it was.
-    pub fn wear(&mut self, look: &'static crate::skins::Look) {
+    pub fn wear(&mut self, look: &crate::skins::Look) {
         if self.look != look.key {
             let (last, phase, stride) = (self.last, self.phase, self.stride);
             *self = Self { last, phase, stride, ..Self::new(look) };
         }
     }
 
-    pub fn look(&self) -> &'static str {
-        self.look
+    pub fn look(&self) -> &str {
+        &self.look
     }
 
     /// Whether this part is the person's right hand, where `held` puts what

@@ -113,6 +113,9 @@ fn main() {
     if let Some(l) = opt("lighting") {
         settings.lighting = render::Tier::NAMES[render::Tier::of(&l) as usize].into();
     }
+    // a player who never chose a look chooses one first (not in shots,
+    // recordings or straight into play)
+    let first_look = settings.skin.is_none() && !args.iter().any(|a| a == "--play" || a.starts_with("--shot") || a.starts_with("--demo") || a.starts_with("--look"));
     // and a look: --look=gardener
     if let Some(l) = opt("look").and_then(|k| skins::by_key(&k)) {
         settings.skin = Some(l.skin());
@@ -256,6 +259,9 @@ fn main() {
     }
     if args.iter().any(|a| a == "--play") {
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::PlayAlone));
+    } else if first_look {
+        // the first time the game starts, a look is chosen before anything else
+        app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::FirstLook));
     }
     // a scripted play-through, recorded: --demo=DIR [--size=1280x720]
     if let Some(dir) = opt("demo") {
@@ -277,12 +283,12 @@ fn main() {
         // --person[=look] stands a player a few blocks ahead, facing you
         // (in a look by its key or number, or the Rambler); several, side by
         // side, with --person=rambler,gardener or --person=all
-        let person: Vec<&'static skins::Look> = args.iter().find(|a| a.starts_with("--person")).map(|a| {
+        let person: Vec<skins::Look> = args.iter().find(|a| a.starts_with("--person")).map(|a| {
             let k = a.strip_prefix("--person=").unwrap_or("");
             if k == "all" {
-                return skins::LOOKS.iter().collect();
+                return skins::LOOKS.to_vec();
             }
-            let one = |k: &str| skins::by_key(k).or_else(|| k.parse::<usize>().ok().and_then(|n| skins::LOOKS.get(n))).unwrap_or(&skins::LOOKS[0]);
+            let one = |k: &str| skins::by_key(k).or_else(|| k.parse::<usize>().ok().and_then(|n| skins::LOOKS.get(n)).cloned()).unwrap_or_else(|| skins::LOOKS[0].clone());
             k.split(',').map(one).collect()
         }).unwrap_or_default();
         // --lines puts a few lines of chat on the screen, as friends might say
@@ -388,7 +394,7 @@ struct Shot {
     /// Which creature to look in the face, counting by id, or the first of a creation's.
     creature: Option<String>,
     /// Players to stand in view, side by side in their looks, until they're placed.
-    person: Vec<&'static skins::Look>,
+    person: Vec<skins::Look>,
     hold: Option<items::Thing>,
     /// What the person wears: head, body, legs, feet and arm.
     wear: Option<[items::Thing; 5]>,
@@ -553,7 +559,7 @@ fn shot(
         let right = Vec3::new(me.yaw.cos(), 0.0, -me.yaw.sin());
         let mut at = me.pos + fwd * (2.4 + 0.8 * (n - 1.0)) + right * (i as f32 - (n - 1.0) / 2.0);
         at.y = voxels.top(at.x.floor() as i32, at.z.floor() as i32) as f32 + 1.0;
-        commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(me.yaw + std::f32::consts::PI)), Visibility::default(), creatures::Person::new(look), held::Holds(s.hold.unwrap_or(0)), worn::Wears(s.wear.unwrap_or_default())));
+        commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(me.yaw + std::f32::consts::PI)), Visibility::default(), creatures::Person::new(&look), held::Holds(s.hold.unwrap_or(0)), worn::Wears(s.wear.unwrap_or_default())));
     }
     let t = time.elapsed_secs();
     if t > 1.0 && focus.screen == ui::Screen::Title {
@@ -578,15 +584,26 @@ fn shot(
                 "friends" => ui::Screen::Friends,
                 "worlds" => ui::Screen::Worlds(false),
                 "backpack" => ui::Screen::Backpack,
-                "look" => ui::Screen::Look,
+                "look" | "first" => ui::Screen::Look,
+                "maker" => ui::Screen::Maker,
                 _ => ui::Screen::Playing,
             });
             focus.settings_page = page;
             focus.shelf = page;
             focus.blocks_page = page;
-            if sc == "look" {
+            if sc == "look" || sc == "first" {
                 // the cursor on what you wear, as Settings opens it (after the note)
                 focus.sel = 1 + skins::LOOKS.iter().position(|l| l.key == settings.look().key).unwrap_or(0);
+                // the first time the game starts: on the title's island
+                if sc == "first" {
+                    focus.first_look = true;
+                    info.in_world = false;
+                }
+            }
+            if sc == "maker" {
+                // making a look from what you wear, on the page asked for: maker:1
+                focus.maker = settings.look().made;
+                focus.maker_page = page;
             }
             if sc == "market" {
                 // what the market would send: a sign-in link for the phone

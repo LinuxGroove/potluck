@@ -57,7 +57,7 @@ pub fn look(s: &Screen) -> Look {
 /// not on the title, where the island is the picture, nor where you watch
 /// the world change (Tweak), talk over it or see yourself in it (Your look).
 pub fn blurs(s: &Screen) -> bool {
-    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look)
+    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look | Screen::Maker)
 }
 
 /// Rows with something to change on the right (settings) draw smaller and
@@ -169,7 +169,8 @@ fn item_height(item: &Item, wide: f32, rows: Rows, after_row: bool) -> f32 {
             let value = match kind {
                 Kind::Slider { .. } => 230.0,
                 Kind::Toggle { .. } => 62.0,
-                Kind::Choice { .. } | Kind::Swatch { .. } => 160.0,
+                Kind::Choice { value, colour, .. } => (value.chars().count() as f32 * 19.0 * 0.55 + 50.0 + if colour.is_some() { 34.0 } else { 0.0 }).max(160.0),
+                Kind::Swatch { .. } => 160.0,
                 Kind::Field { .. } => 216.0,
                 _ => 30.0,
             };
@@ -262,6 +263,10 @@ fn prompts(screen: &Screen, item: Option<&Item>, info: &WorldInfo, moving: bool)
         Screen::Settings | Screen::Library | Screen::Blocks => v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages")),
         Screen::Tweak(_) => v.push((MenuPrompt::Accept, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn")),
         Screen::Look => v.push((MenuPrompt::Turn, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn round")),
+        Screen::Maker => {
+            v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages"));
+            v.push((MenuPrompt::Turn, "X", "F", "Turn round"));
+        }
         _ => {}
     }
     if *screen == Screen::Library && info.in_world {
@@ -341,6 +346,8 @@ pub fn draw_menu(
         (_, Screen::Settings) => 1020.0 * s,
         (Look::Sheet, Screen::Inside(_)) => 470.0 * s,
         (Look::Sheet, _) => 700.0 * s,
+        // the look maker stays clear of the mirror on the right
+        (_, Screen::Maker) => 560.0 * s,
         _ if rows == Rows::Values => 680.0 * s,
         _ => 620.0 * s,
     };
@@ -436,7 +443,9 @@ pub fn draw_menu(
         let head = title_h
             + sub.as_ref().map_or(0.0, |t| lines(t, 17.0, list_w) * 17.0 * LINE + 6.0)
             + if kicker.is_some() { 12.5 * LINE + 6.0 } else { 0.0 }
-            + if title_screen { 24.0 } else if sheet { 16.0 } else { 18.0 };
+            + if title_screen { 24.0 } else if sheet { 16.0 } else { 18.0 }
+            // the maker's pages, across the top of its list
+            + if focus.screen == Screen::Maker { ACROSS_TABS + ACROSS_GAP + row_gap(rows) } else { 0.0 };
         // a sheet's padding and its prompts; for Look inside, the sheet fills the screen
         let room = match look {
             Look::Map => win.y - 40.0 - 52.0 - 52.0 - 26.0 - 60.0,
@@ -484,7 +493,11 @@ pub fn draw_menu(
     }
     let sel = focus.sel;
     let item_sel = items.get(sel);
-    let bottom = prompts(&focus.screen, item_sel, &info, focus.moving.is_some());
+    let mut bottom = prompts(&focus.screen, item_sel, &info, focus.moving.is_some());
+    // the first time, a look is chosen before anything else
+    if focus.first_look && focus.screen == Screen::Look {
+        bottom.retain(|p| p.0 != MenuPrompt::Back);
+    }
     let m = Menu { title, items: &items, skip, first, end, sel, kicker, sub, rows, width, pages, prompts: bottom };
     match look {
         Look::Air => air(&mut commands, &ctx, &m, &focus, &info),
@@ -621,7 +634,13 @@ fn air(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, info: &World
         .with_children(|col| {
             // in the middle, by margins that give way (to the top) if it ever doesn't fit
             col.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::new(px(0), px(0), Val::Auto, ctx.u(if title_screen { 24.0 } else { 18.0 })), flex_shrink: 0.0, ..default() }).with_children(|h| head(h, ctx, m, title_screen, TITLE));
-            if let Some((pages, on)) = m.pages {
+            if let (Some((pages, on)), Screen::Maker) = (m.pages, &focus.screen) {
+                // the maker's pages across the top, so the list stays clear of the mirror
+                col.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(row_gap(m.rows)), margin: UiRect::bottom(Val::Auto), ..default() }).with_children(|l| {
+                    l.spawn(Node { margin: UiRect::bottom(ctx.u(ACROSS_GAP)), ..default() }).with_children(|t| tabs_across(t, ctx, pages, on));
+                    list(l, ctx, m);
+                });
+            } else if let Some((pages, on)) = m.pages {
                 col.spawn(Node { column_gap: ctx.u(44.0), margin: UiRect::bottom(Val::Auto), ..default() }).with_children(|body| {
                     tabs_down(body, ctx, pages, on);
                     body.spawn(Node {
@@ -667,6 +686,11 @@ fn tabs_down(p: &mut ChildSpawnerCommands, ctx: &Ctx, pages: &[&str], on: usize)
         }
     });
 }
+
+/// How tall a row of pages across is (`tabs_across`), and the room under it
+/// in the look maker.
+const ACROSS_TABS: f32 = 18.0 * LINE + 14.0;
+const ACROSS_GAP: f32 = 8.0;
 
 /// Pages across the top of a sheet: the open one a cream tab.
 fn tabs_across(p: &mut ChildSpawnerCommands, ctx: &Ctx, pages: &[&str], on: usize) {
@@ -874,9 +898,13 @@ fn value(b: &mut ChildSpawnerCommands, ctx: &Ctx, item: &Item, picked: bool) {
                 BackgroundColor(if *value { WHITE } else { Color::srgb(0.84, 0.86, 0.89) }),
             ));
         }
-        Kind::Choice { value, .. } => {
+        Kind::Choice { value, colour, .. } => {
             b.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(12.0), flex_shrink: 0.0, ..default() }).with_children(|v| {
                 arrow(v, "\u{2039}");
+                // a colour shows beside its name
+                if let Some([r, g, bl]) = colour {
+                    v.spawn((Node { width: ctx.u(22.0), height: ctx.u(18.0), border_radius: BorderRadius::all(ctx.u(4.0)), border: UiRect::all(ctx.u(1.5)), ..default() }, BackgroundColor(Color::srgb(*r, *g, *bl)), BorderColor::all(white(0.35))));
+                }
                 v.spawn((Text::new(value.clone()), ctx.round(19.0, 600), TextColor(INK)));
                 arrow(v, "\u{203a}");
             });

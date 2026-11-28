@@ -382,14 +382,14 @@ pub fn mine(
     let held = me.held(settings.survival);
     if let Ok(mut h) = body.single_mut() {
         // empty hands in Your look's mirror, so nothing hides the look
-        h.set_if_neq(Holds(if focus.screen == crate::ui::Screen::Look { 0 } else { held }));
+        h.set_if_neq(Holds(if focus.screen.mirror() { 0 } else { held }));
     }
     let Ok(cam) = cam.single() else { return };
     let Ok((e, mut v, mut t, mut vis, children)) = view.single_mut() else {
         commands.entity(cam).with_child((InView { shown: 0, dip: 1.0 }, Transform::default(), Visibility::Hidden));
         return;
     };
-    let show = !me.third_person && !matches!(focus.screen, crate::ui::Screen::Title | crate::ui::Screen::Look) && info.in_world && !crate::ui::draw::blurs(&focus.screen);
+    let show = !me.third_person && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen);
     vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
     let step = time.delta_secs() / DIP;
     let have = children.is_some_and(|c| c.iter().any(|c| things.contains(c)));

@@ -1762,14 +1762,14 @@ pub struct PlayerView(u32);
 
 /// A person made of painted boxes (`creatures::Person`), for other players
 /// and for yourself seen from behind.
-fn spawn_person<'a>(commands: &'a mut Commands, look: &'static crate::skins::Look, pos: Vec3) -> EntityCommands<'a> {
+fn spawn_person<'a>(commands: &'a mut Commands, look: &crate::skins::Look, pos: Vec3) -> EntityCommands<'a> {
     commands.spawn((Transform::from_translation(pos), Visibility::default(), crate::creatures::Person::new(look), crate::held::Holds::default(), crate::worn::Wears::default()))
 }
 
 /// The look another player wears: their skin, or for one who didn't say,
 /// the one their number picks.
-fn look_of_player(p: &Remote) -> &'static crate::skins::Look {
-    p.skin.as_ref().map_or_else(|| crate::skins::pick(p.id as u64), |s| s.look(p.id as u64))
+fn look_of_player(p: &Remote) -> crate::skins::Look {
+    p.skin.as_ref().map_or_else(|| crate::skins::pick(p.id as u64).clone(), |s| s.look(p.id as u64))
 }
 
 /// Other players' bodies where they are, holding and wearing what they do,
@@ -1791,7 +1791,7 @@ pub fn draw_players(
                 wears.set_if_neq(crate::worn::Wears(p.worn));
                 let look = look_of_player(p);
                 if person.look() != look.key {
-                    person.wear(look);
+                    person.wear(&look);
                 }
             }
             None => commands.entity(e).despawn(),
@@ -1801,7 +1801,7 @@ pub fn draw_players(
         if seen.contains(&p.id) {
             continue;
         }
-        spawn_person(&mut commands, look_of_player(p), p.pos).insert(PlayerView(p.id));
+        spawn_person(&mut commands, &look_of_player(p), p.pos).insert(PlayerView(p.id));
     }
 }
 
@@ -1821,15 +1821,15 @@ pub fn draw_me(
     mut view: Query<(&mut Transform, &mut Visibility, &mut crate::worn::Wears, &mut crate::creatures::Person), With<MyView>>,
 ) {
     let Ok((mut t, mut vis, mut wears, mut person)) = view.single_mut() else {
-        spawn_person(&mut commands, settings.look(), me.pos).insert((MyView, Visibility::Hidden));
+        spawn_person(&mut commands, &settings.look(), me.pos).insert((MyView, Visibility::Hidden));
         return;
     };
     wears.set_if_neq(crate::worn::Wears(net.worn));
-    let mirror_on = focus.screen == Screen::Look;
-    // in the mirror, the look under the picker's cursor
-    let look = mirror.preview.filter(|_| mirror_on).unwrap_or(settings.look());
+    let mirror_on = focus.screen.mirror();
+    // in the mirror, the look under the picker's cursor or the one being made
+    let look = mirror.preview.clone().filter(|_| mirror_on).unwrap_or_else(|| settings.look());
     if person.look() != look.key {
-        person.wear(look);
+        person.wear(&look);
     }
     t.translation = me.pos;
     t.rotation = Quat::from_rotation_y(if mirror_on { mirror.way + mirror.turn } else { me.yaw });

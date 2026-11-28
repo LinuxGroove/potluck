@@ -1,14 +1,18 @@
 //! Players' skins: how a player looks to everyone else, to themselves from
-//! behind, and in the mirror while they choose (`Screen::Look`). A skin is
-//! named by where it comes from and which one it is (`SkinId`). Today
-//! there are the game's own four looks (`LOOKS`), people of boxes in their
-//! own clothes; the names leave room for skins players upload and skins
-//! made for them, which docs/skins.md plans. (Not the painted textures each
-//! part wears: those are `textures::skins`.)
+//! behind, and in the mirror while they choose (`Screen::Look`) or make
+//! one (`Screen::Maker`). A skin is named by where it comes from and which
+//! one it is (`SkinId`). Today every skin is built in: the game's own four
+//! looks (`LOOKS`) or one made in the look maker from its lists
+//! (`FIELDS`, `Made`), people of boxes in their own clothes; the names
+//! leave room for skins players upload and skins made for them, which
+//! docs/skins.md plans. (Not the painted textures each part wears: those
+//! are `textures::skins`.)
 //!
 //! Every look keeps the parts armor hangs on (`worn`) and the right hand
 //! things are held in (`held`) by the same names and in the same places,
 //! and adds its own hair, faces and clothes round them.
+
+use std::borrow::Cow;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -19,7 +23,8 @@ use crate::creatures::Part;
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
-    /// One of the game's own looks, by its key in `LOOKS`.
+    /// One of the game's own looks, by its key in `LOOKS`, or one made in
+    /// the look maker, by its code (`Made::code`).
     #[default]
     Builtin,
     /// A picture a player made and uploaded (not yet: docs/skins.md).
@@ -33,7 +38,7 @@ pub enum Source {
 
 /// A player's skin, as settings keep it and games tell each other: where
 /// it comes from and which one. A built-in look's id is its key
-/// ("rambler"); an uploaded or generated skin's will be the SHA-256 of its
+/// ("rambler") or a made look's code ("m1-0103..."); an uploaded or generated skin's will be the SHA-256 of its
 /// picture, so any game can fetch it and check what it got.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SkinId {
@@ -59,14 +64,15 @@ impl SkinId {
         (fine && (!young || self.source == Source::Builtin)).then_some(self)
     }
 
-    /// The look this skin draws as: a built-in one by its key. Anything
-    /// this game can't draw (yet) draws as the look `pick(fallback)` gives.
-    /// Only the game's own looks draw today, so younger players see nothing
-    /// else; when uploads come, this is where their games skip them.
-    pub fn look(&self, fallback: u64) -> &'static Look {
+    /// The look this skin draws as: a built-in one by its key or code.
+    /// Anything this game can't draw (yet) draws as the look
+    /// `pick(fallback)` gives. Only built-in looks draw today, so younger
+    /// players see nothing else; when uploads come, this is where their
+    /// games skip them.
+    pub fn look(&self, fallback: u64) -> Look {
         match self.source {
-            Source::Builtin => by_key(&self.id).unwrap_or_else(|| pick(fallback)),
-            Source::Uploaded | Source::Generated | Source::Unknown => pick(fallback),
+            Source::Builtin => by_key(&self.id).unwrap_or_else(|| pick(fallback).clone()),
+            Source::Uploaded | Source::Generated | Source::Unknown => pick(fallback).clone(),
         }
     }
 }
@@ -84,41 +90,320 @@ pub fn device_number(device: &str) -> u64 {
     u64::from_str_radix(&device.chars().take(16).collect::<String>(), 16).unwrap_or(0)
 }
 
-pub fn by_key(key: &str) -> Option<&'static Look> {
-    LOOKS.iter().find(|l| l.key == key)
+/// A built-in look by its id: one of the four by its key, or one made in
+/// the look maker by its code (`Made::code`).
+pub fn by_key(key: &str) -> Option<Look> {
+    LOOKS.iter().find(|l| l.key == key).cloned().or_else(|| Made::parse(key).map(Look::of))
 }
 
-/// One of the game's own looks.
+/// What a look made in the maker is called on the picker.
+pub const OWN: &str = "Your own";
+
+/// A look: the choices it's made of, and what it's called. The game's own
+/// four are choices too, so the maker starts from any of them.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Look {
-    /// What settings keep and games send (`SkinId::id`): never changes.
-    pub key: &'static str,
+    /// What settings keep and games send (`SkinId::id`): one of the four's
+    /// key, which never changes, or a made look's code.
+    pub key: Cow<'static, str>,
     /// What the picker calls it.
-    pub name: &'static str,
-    dress: fn() -> Vec<Part>,
+    pub name: Cow<'static, str>,
+    pub made: Made,
 }
 
 impl Look {
     /// A person's parts in this look, feet at the origin, facing -z; legs,
     /// arms and everything on them are marked `leg`, to swing.
     pub fn parts(&self) -> Vec<Part> {
-        (self.dress)()
+        self.made.parts()
     }
 
     pub fn skin(&self) -> SkinId {
-        SkinId::builtin(self.key)
+        SkinId::builtin(&self.key)
     }
+
+    /// The look these choices make: one of the four when they're the same,
+    /// else the player's own, by its code.
+    pub fn of(made: Made) -> Look {
+        LOOKS.iter().find(|l| l.made == made).cloned().unwrap_or_else(|| Look { key: made.code().into(), name: OWN.into(), made })
+    }
+}
+
+const fn preset(key: &'static str, name: &'static str, made: [u8; FIELDS.len()]) -> Look {
+    Look { key: Cow::Borrowed(key), name: Cow::Borrowed(name), made: Made(made) }
 }
 
 /// The game's own looks, in the picker's order: two read as men (short
 /// hair and a scarf; a beard and overalls) and two as women (long hair
 /// with a flower; a ponytail and a striped top). The picker names them by
-/// what they wear.
+/// what they wear. Each is a set of the maker's choices (`FIELDS`).
 pub static LOOKS: [Look; 4] = [
-    Look { key: "rambler", name: "Rambler", dress: rambler },
-    Look { key: "tinker", name: "Tinker", dress: tinker },
-    Look { key: "gardener", name: "Gardener", dress: gardener },
-    Look { key: "skipper", name: "Skipper", dress: skipper },
+    // short tousled red-brown hair, a green field jacket over a cream
+    // shirt, a rust scarf, tan trousers and brown boots
+    preset("rambler", "Rambler", [0, 1, 0, 3, 0, 3, 0, 0, 8, 13, 11, 1, 12]),
+    // cropped black hair and a full beard, denim overalls over a mustard
+    // shirt with its sleeves rolled, and dark work boots
+    preset("tinker", "Tinker", [0, 6, 1, 0, 4, 0, 0, 1, 10, 17, 5, 1, 3]),
+    // long dark hair with a flower in it, a rose blouse with a cream
+    // collar, sage trousers and yellow wellies
+    preset("gardener", "Gardener", [1, 4, 3, 1, 0, 1, 3, 2, 15, 1, 9, 2, 18]),
+    // a honey ponytail with a red tie and a few freckles, a striped top
+    // with a red neckerchief, navy trousers and red shoes
+    preset("skipper", "Skipper", [1, 2, 4, 5, 0, 4, 7, 3, 1, 4, 4, 0, 14]),
 ];
+
+// ---------- the look maker's lists ----------
+
+/// One of the look maker's rows: what it's called, which of the maker's
+/// pages it's on, and what it chooses from.
+pub struct Field {
+    pub label: &'static str,
+    pub page: usize,
+    pub options: Options,
+}
+
+/// What a row chooses from: kinds of thing by name, or colours.
+pub enum Options {
+    Styles(&'static [&'static str]),
+    Colours(&'static [(&'static str, [f32; 3])]),
+}
+
+impl Options {
+    pub fn len(&self) -> usize {
+        match self {
+            Options::Styles(s) => s.len(),
+            Options::Colours(c) => c.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn name(&self, i: usize) -> &'static str {
+        match self {
+            Options::Styles(s) => s[i.min(s.len() - 1)],
+            Options::Colours(c) => c[i.min(c.len() - 1)].0,
+        }
+    }
+
+    /// The colour, for a row of colours (shown beside its name).
+    pub fn colour(&self, i: usize) -> Option<[f32; 3]> {
+        match self {
+            Options::Styles(_) => None,
+            Options::Colours(c) => Some(c[i.min(c.len() - 1)].1),
+        }
+    }
+}
+
+/// The maker's pages.
+pub const MAKER_PAGES: &[&str] = &["Body and face", "Clothes"];
+
+pub const BODY: usize = 0;
+pub const SKIN: usize = 1;
+pub const HAIR: usize = 2;
+pub const HAIR_COLOUR: usize = 3;
+pub const BEARD: usize = 4;
+pub const EYES: usize = 5;
+pub const FACE: usize = 6;
+pub const TOP: usize = 7;
+pub const TOP_COLOUR: usize = 8;
+pub const TRIM: usize = 9;
+pub const TROUSERS: usize = 10;
+pub const SHOES: usize = 11;
+pub const SHOE_COLOUR: usize = 12;
+
+const TONES: &[(&str, [f32; 3])] = &[
+    ("Tone 1", [0.98, 0.86, 0.78]),
+    ("Tone 2", [0.95, 0.79, 0.68]),
+    ("Tone 3", [0.9, 0.72, 0.58]),
+    ("Tone 4", [0.82, 0.62, 0.46]),
+    ("Tone 5", [0.7, 0.5, 0.36]),
+    ("Tone 6", [0.56, 0.38, 0.26]),
+    ("Tone 7", [0.42, 0.28, 0.19]),
+    ("Tone 8", [0.3, 0.2, 0.14]),
+];
+
+const HAIR_COLOURS: &[(&str, [f32; 3])] = &[
+    ("Black", [0.09, 0.07, 0.06]),
+    ("Dark brown", [0.2, 0.12, 0.08]),
+    ("Brown", [0.36, 0.22, 0.12]),
+    ("Auburn", [0.55, 0.27, 0.13]),
+    ("Ginger", [0.8, 0.42, 0.16]),
+    ("Honey", [0.85, 0.66, 0.36]),
+    ("Blonde", [0.94, 0.85, 0.6]),
+    ("Grey", [0.6, 0.6, 0.6]),
+    ("White", [0.93, 0.92, 0.9]),
+    ("Blue", [0.25, 0.45, 0.85]),
+    ("Pink", [0.93, 0.52, 0.72]),
+    ("Green", [0.3, 0.66, 0.42]),
+    ("Purple", [0.56, 0.36, 0.78]),
+];
+
+const EYE_COLOURS: &[(&str, [f32; 3])] = &[
+    ("Dark brown", [0.12, 0.08, 0.05]),
+    ("Brown", [0.2, 0.12, 0.06]),
+    ("Hazel", [0.4, 0.3, 0.12]),
+    ("Green", [0.26, 0.38, 0.22]),
+    ("Blue", [0.2, 0.36, 0.6]),
+    ("Grey", [0.45, 0.5, 0.55]),
+];
+
+/// Cloth, for tops, their trim, trousers and shoes.
+const CLOTH: &[(&str, [f32; 3])] = &[
+    ("White", [0.95, 0.95, 0.93]),
+    ("Cream", [0.94, 0.92, 0.86]),
+    ("Grey", [0.55, 0.56, 0.58]),
+    ("Charcoal", [0.2, 0.2, 0.22]),
+    ("Navy", [0.17, 0.22, 0.38]),
+    ("Denim", [0.24, 0.35, 0.55]),
+    ("Sky", [0.45, 0.65, 0.85]),
+    ("Teal", [0.18, 0.5, 0.5]),
+    ("Green", [0.3, 0.45, 0.3]),
+    ("Sage", [0.48, 0.57, 0.41]),
+    ("Mustard", [0.86, 0.66, 0.25]),
+    ("Tan", [0.66, 0.55, 0.38]),
+    ("Brown", [0.4, 0.26, 0.15]),
+    ("Rust", [0.72, 0.26, 0.18]),
+    ("Red", [0.8, 0.2, 0.18]),
+    ("Rose", [0.86, 0.45, 0.52]),
+    ("Plum", [0.5, 0.25, 0.45]),
+    ("Brass", [0.85, 0.68, 0.3]),
+    ("Yellow", [0.95, 0.76, 0.2]),
+    ("Black", [0.12, 0.11, 0.11]),
+];
+
+const HAIRS: &[&str] = &["Tousled", "Cropped", "Long", "Long, with a daisy", "Ponytail", "Bun", "Bob", "Shaved"];
+const BEARDS: &[&str] = &["None", "Stubble", "Moustache", "Short beard", "Full beard"];
+/// Lashes, blush and freckles, all the ways round (one bit each).
+const FACES: &[&str] = &["Plain", "Lashes", "Blush", "Lashes and blush", "Freckles", "Freckles and lashes", "Freckles and blush", "Freckles, lashes, blush"];
+const TOPS: &[&str] = &["Jacket and scarf", "Overalls", "Blouse", "Striped top", "Jumper", "Hoodie"];
+const FEET: &[&str] = &["Shoes", "Boots", "Wellies"];
+
+/// The look maker's rows, in the order a made look's code spells them.
+/// Lists only grow at their ends and new rows go after the old ones, so a
+/// look made once draws the same in every later game; a code from a newer
+/// game with a choice this one hasn't got draws as the player's fallback.
+pub static FIELDS: [Field; 13] = [
+    Field { label: "Body", page: 0, options: Options::Styles(&["Broad", "Slim"]) },
+    Field { label: "Skin", page: 0, options: Options::Colours(TONES) },
+    Field { label: "Hair", page: 0, options: Options::Styles(HAIRS) },
+    Field { label: "Hair colour", page: 0, options: Options::Colours(HAIR_COLOURS) },
+    Field { label: "Beard", page: 0, options: Options::Styles(BEARDS) },
+    Field { label: "Eyes", page: 0, options: Options::Colours(EYE_COLOURS) },
+    Field { label: "Face", page: 0, options: Options::Styles(FACES) },
+    Field { label: "Top", page: 1, options: Options::Styles(TOPS) },
+    Field { label: "Top colour", page: 1, options: Options::Colours(CLOTH) },
+    Field { label: "Trim", page: 1, options: Options::Colours(CLOTH) },
+    Field { label: "Trousers", page: 1, options: Options::Colours(CLOTH) },
+    Field { label: "Shoes", page: 1, options: Options::Styles(FEET) },
+    Field { label: "Shoe colour", page: 1, options: Options::Colours(CLOTH) },
+];
+
+/// What a look is made of: one choice from each of the maker's rows
+/// (`FIELDS`), in order. Any game draws it from code, so it needs no
+/// pictures, nothing in it needs moderating and younger players can make
+/// one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Made(pub [u8; FIELDS.len()]);
+
+impl Default for Made {
+    fn default() -> Self {
+        LOOKS[0].made
+    }
+}
+
+/// How a made look's code starts: the maker's first set of rows.
+const CODE: &str = "m1-";
+const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+
+impl Made {
+    /// A short id that spells out the choices, one letter or digit a row:
+    /// "m1-0103030..." (16 letters, well inside what hosts pass on).
+    pub fn code(&self) -> String {
+        let mut s = String::from(CODE);
+        s.extend(self.0.iter().map(|&v| DIGITS[(v as usize).min(35)] as char));
+        s
+    }
+
+    /// The choices a code spells, when every one is on this game's lists.
+    pub fn parse(code: &str) -> Option<Made> {
+        let rest = code.strip_prefix(CODE)?.as_bytes();
+        if rest.len() != FIELDS.len() {
+            return None;
+        }
+        let mut v = [0u8; FIELDS.len()];
+        for (i, b) in rest.iter().enumerate() {
+            let d = DIGITS.iter().position(|d| d == b)?;
+            if d >= FIELDS[i].options.len() {
+                return None;
+            }
+            v[i] = d as u8;
+        }
+        Some(Made(v))
+    }
+
+    /// The choice on a row, as its index.
+    pub fn get(&self, field: usize) -> usize {
+        self.0[field] as usize
+    }
+
+    /// Moves a row's choice on (or back), round to the other end.
+    pub fn step(&mut self, field: usize, by: i32) {
+        let Some(f) = FIELDS.get(field) else { return };
+        let n = f.options.len() as i32;
+        self.0[field] = (self.0[field] as i32 + by).rem_euclid(n) as u8;
+    }
+
+    /// What a row is called: the trim is named for what it is on the top
+    /// chosen.
+    pub fn label(&self, field: usize) -> &'static str {
+        if field == TRIM {
+            return ["Scarf", "Buttons", "Collar", "Stripes", "Bands", "Strings"].get(self.get(TOP)).copied().unwrap_or("Trim");
+        }
+        FIELDS[field].label
+    }
+
+    fn colour(&self, field: usize) -> [f32; 3] {
+        FIELDS[field].options.colour(self.get(field)).unwrap_or([1.0; 3])
+    }
+
+    /// A person's parts in this look (`Look::parts`).
+    pub fn parts(&self) -> Vec<Part> {
+        let skin = self.colour(SKIN);
+        let hair = self.colour(HAIR_COLOUR);
+        let top = self.colour(TOP_COLOUR);
+        let trim = self.colour(TRIM);
+        let trousers = self.colour(TROUSERS);
+        let (style, top_kind, beard, face) = (self.get(HAIR), self.get(TOP), self.get(BEARD), self.get(FACE));
+        let c = Colours {
+            skin,
+            hair,
+            iris: self.colour(EYES),
+            mouth: [skin[0] * 0.72, skin[1] * 0.55, skin[2] * 0.6],
+            shirt: top,
+            sleeves: mul(top, if top_kind == 3 { 0.98 } else { 0.92 }),
+            trousers,
+            belt: if top_kind == 1 { mul(trousers, 0.85) } else { [0.33, 0.21, 0.12] },
+            shoes: self.colour(SHOE_COLOUR),
+        };
+        let mut d = body(if self.get(BODY) == 1 { Build::Slim } else { Build::Broad }, &c);
+        if face & 1 != 0 {
+            lashes(&mut d);
+        }
+        if face & 2 != 0 {
+            blush(&mut d, skin);
+        }
+        if face & 4 != 0 {
+            freckles(&mut d, skin);
+        }
+        hair_style(&mut d, style, hair, skin);
+        beard_style(&mut d, beard, hair, skin);
+        dress_top(&mut d, top_kind, &c, trim);
+        shoes(&mut d, self.get(SHOES), c.shoes);
+        d.parts
+    }
+}
 
 // ---------- dressing people ----------
 
@@ -167,6 +452,10 @@ const HEAD_Y: f32 = 1.7;
 const FRONT: f32 = -0.21;
 /// The parts on the face sit just in front of it.
 const ON_FACE: f32 = -0.215;
+/// A red that ties ponytails and neckerchiefs, whatever else is chosen.
+const RED: [f32; 3] = [0.8, 0.2, 0.18];
+/// Cream, for the shirt under a jacket.
+const CREAM: [f32; 3] = [0.9, 0.86, 0.76];
 
 fn mul(c: [f32; 3], k: f32) -> [f32; 3] {
     c.map(|v| (v * k).min(1.0))
@@ -174,6 +463,11 @@ fn mul(c: [f32; 3], k: f32) -> [f32; 3] {
 
 fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+/// How light a colour looks, 0 to 1.
+fn light(c: [f32; 3]) -> f32 {
+    0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
 }
 
 /// A person being dressed, part by part.
@@ -272,176 +566,201 @@ fn blush(d: &mut Dress, skin: [f32; 3]) {
     d.pair("blush face", [0.08, 0.04, 0.012], [0.15, 1.655, FRONT - 0.003], mix(skin, [0.95, 0.5, 0.52], 0.35), false);
 }
 
-/// The crown of the head and the hair down the back of it, which every
-/// look has (`back` is how far down it goes).
+/// A few freckles over the cheeks.
+fn freckles(d: &mut Dress, skin: [f32; 3]) {
+    for (x, y) in [(0.13, 1.69), (0.17, 1.675), (0.15, 1.7)] {
+        d.pair("freckle face", [0.018, 0.018, 0.01], [x, y, FRONT - 0.005], mix(skin, [0.55, 0.32, 0.2], 0.45), false);
+    }
+}
+
+/// The crown of the head and the hair down the back of it (`back` is how
+/// far down it goes).
 fn crown(d: &mut Dress, hair: [f32; 3], back: f32) {
     d.add("hair", [0.47, 0.12, 0.45], [0.0, 1.94, 0.01], hair);
     d.add("hair", [0.47, back, 0.1], [0.0, 1.95 - back / 2.0, 0.2], hair);
 }
 
-/// Short tousled red-brown hair, a green field jacket over a cream shirt,
-/// a rust scarf, tan trousers and brown boots.
-fn rambler() -> Vec<Part> {
-    let c = Colours {
-        skin: [0.95, 0.79, 0.68],
-        hair: [0.55, 0.27, 0.13],
-        iris: [0.26, 0.38, 0.22],
-        mouth: [0.68, 0.42, 0.36],
-        shirt: [0.3, 0.45, 0.3],
-        sleeves: [0.27, 0.41, 0.27],
-        trousers: [0.66, 0.55, 0.38],
-        belt: [0.33, 0.21, 0.12],
-        shoes: [0.36, 0.22, 0.13],
-    };
-    let mut d = body(Build::Broad, &c);
-    crown(&mut d, c.hair, 0.3);
-    d.add("hair", [0.47, 0.08, 0.04], [0.0, 1.86, -0.215], c.hair);
-    // a lock over one brow, and sideburns
-    d.add("hair", [0.17, 0.06, 0.04], [0.11, 1.83, -0.219], c.hair);
-    d.pair("hair", [0.04, 0.17, 0.1], [0.225, 1.8, -0.03], c.hair, false);
-    // the shirt down the open front, and the jacket's pockets
-    d.on_chest("undershirt cloth", [0.12, 0.5], 0.0, 1.2, [0.9, 0.86, 0.76]);
-    d.on_chest("pocket cloth", [0.13, 0.09], 0.15, 1.0, mul(c.shirt, 0.8));
-    d.on_chest("pocket cloth", [0.13, 0.09], -0.15, 1.0, mul(c.shirt, 0.8));
-    // the scarf round the neck, one end down the front
-    let scarf = [0.72, 0.26, 0.18];
-    d.add("scarf", [0.5, 0.1, 0.36], [0.0, 1.46, 0.0], scarf);
-    d.add("scarf", [0.1, 0.26, 0.03], [-0.13, 1.3, -0.168], scarf);
-    d.add("scarf", [0.1, 0.03, 0.035], [-0.13, 1.16, -0.168], mul(scarf, 0.75));
-    d.parts
+/// A fringe across the brow.
+fn fringe(d: &mut Dress, hair: [f32; 3], tall: f32, y: f32) {
+    d.add("hair", [0.47, tall, 0.04], [0.0, y, -0.215], hair);
 }
 
-/// Cropped black hair and a full beard, denim overalls over a mustard
-/// shirt with its sleeves rolled, and dark work boots.
-fn tinker() -> Vec<Part> {
-    let denim = [0.24, 0.35, 0.55];
-    let c = Colours {
-        skin: [0.42, 0.28, 0.19],
-        hair: [0.09, 0.07, 0.06],
-        iris: [0.12, 0.08, 0.05],
-        mouth: [0.3, 0.18, 0.14],
-        shirt: [0.86, 0.66, 0.25],
-        sleeves: [0.82, 0.62, 0.23],
-        trousers: denim,
-        belt: mul(denim, 0.85),
-        shoes: [0.19, 0.17, 0.16],
-    };
-    let mut d = body(Build::Broad, &c);
-    // thicker brows
-    d.pair("brow", [0.13, 0.036, 0.022], [0.1, 1.8, ON_FACE - 0.002], mul(c.hair, 0.9), false);
-    d.add("hair", [0.47, 0.1, 0.45], [0.0, 1.93, 0.01], c.hair);
-    d.add("hair", [0.47, 0.26, 0.08], [0.0, 1.79, 0.2], c.hair);
-    d.add("hair", [0.47, 0.04, 0.03], [0.0, 1.875, -0.214], c.hair);
-    // the beard: round the jaw, under the chin and a moustache over the mouth
-    let beard = mul(c.hair, 1.25);
-    d.add("beard", [0.44, 0.13, 0.05], [0.0, 1.545, -0.225], beard);
-    d.pair("beard", [0.05, 0.2, 0.26], [0.228, 1.6, -0.06], beard, false);
-    d.add("beard", [0.44, 0.05, 0.3], [0.0, 1.47, -0.07], beard);
-    d.add("moustache beard", [0.22, 0.045, 0.035], [0.0, 1.63, -0.228], beard);
-    // the overalls' bib, its pocket and brass buttons, and the straps
-    d.on_chest("bib cloth", [0.34, 0.32], 0.0, 1.03, denim);
-    d.add("pocket cloth", [0.14, 0.1, 0.02], [0.0, 1.07, -0.176], mul(denim, 0.82));
-    d.on_chest("strap", [0.06, 0.29], 0.12, 1.335, denim);
-    d.on_chest("strap", [0.06, 0.29], -0.12, 1.335, denim);
-    d.on_back("strap", [0.06, 0.6], 0.12, 1.18, denim);
-    d.on_back("strap", [0.06, 0.6], -0.12, 1.18, denim);
-    d.pair("button", [0.045, 0.045, 0.02], [0.12, 1.17, -0.178], [0.85, 0.68, 0.3], false);
-    // rolled sleeves
-    d.round_arms("cuff cloth", 0.06, 1.06, mul(c.sleeves, 0.85));
-    d.parts
+/// The hair (`HAIRS`). Everything over a cap's rim stays inside it.
+fn hair_style(d: &mut Dress, style: usize, hair: [f32; 3], skin: [f32; 3]) {
+    match style {
+        // short and tousled: a lock over one brow, and sideburns
+        0 => {
+            crown(d, hair, 0.3);
+            fringe(d, hair, 0.08, 1.86);
+            d.add("hair", [0.17, 0.06, 0.04], [0.11, 1.83, -0.219], hair);
+            d.pair("hair", [0.04, 0.17, 0.1], [0.225, 1.8, -0.03], hair, false);
+        }
+        // cropped close
+        1 => {
+            d.add("hair", [0.47, 0.1, 0.45], [0.0, 1.93, 0.01], hair);
+            d.add("hair", [0.47, 0.26, 0.08], [0.0, 1.79, 0.2], hair);
+            d.add("hair", [0.47, 0.04, 0.03], [0.0, 1.875, -0.214], hair);
+        }
+        // long, a fringe swept to one side and hair down by the face; with
+        // a daisy over the right ear
+        2 | 3 => {
+            crown(d, hair, 0.66);
+            fringe(d, hair, 0.07, 1.875);
+            d.add("hair", [0.2, 0.06, 0.04], [-0.12, 1.83, -0.218], hair);
+            d.pair("hair", [0.04, 0.36, 0.22], [0.228, 1.7, 0.08], hair, false);
+            if style == 3 {
+                for (dy, dz) in [(0.05, 0.0), (-0.05, 0.0), (0.0, 0.05), (0.0, -0.05)] {
+                    d.add("petal", [0.025, 0.055, 0.055], [0.262, 1.84 + dy, -0.02 + dz], [0.97, 0.95, 0.9]);
+                }
+                d.add("petal", [0.03, 0.05, 0.05], [0.268, 1.84, -0.02], [0.98, 0.78, 0.22]);
+            }
+        }
+        // a ponytail out of a red tie at the back
+        4 => {
+            crown(d, hair, 0.3);
+            fringe(d, hair, 0.08, 1.86);
+            d.pair("hair", [0.04, 0.16, 0.1], [0.23, 1.8, -0.1], hair, false);
+            d.add("tie cloth", [0.12, 0.08, 0.06], [0.0, 1.83, 0.28], RED);
+            d.add("hair", [0.14, 0.36, 0.09], [0.0, 1.61, 0.3], hair);
+            d.add("hair", [0.1, 0.1, 0.07], [0.0, 1.39, 0.3], hair);
+        }
+        // a bun low at the back, under a cap's rim
+        5 => {
+            crown(d, hair, 0.3);
+            fringe(d, hair, 0.06, 1.87);
+            d.pair("hair", [0.04, 0.14, 0.1], [0.23, 1.81, -0.08], hair, false);
+            d.add("hair", [0.2, 0.18, 0.13], [0.0, 1.73, 0.29], hair);
+        }
+        // a bob to the chin
+        6 => {
+            crown(d, hair, 0.42);
+            fringe(d, hair, 0.09, 1.855);
+            d.pair("hair", [0.04, 0.3, 0.34], [0.229, 1.72, 0.04], hair, false);
+        }
+        // shaved: a shadow of hair over the crown
+        _ => {
+            let shade = mix(hair, skin, 0.45);
+            d.add("hair", [0.45, 0.02, 0.43], [0.0, 1.925, 0.0], shade);
+            d.add("hair", [0.45, 0.22, 0.02], [0.0, 1.81, 0.215], shade);
+            d.add("hair", [0.44, 0.04, 0.012], [0.0, 1.9, -0.213], shade);
+        }
+    }
 }
 
-/// Long dark hair with a flower in it, a rose blouse with a cream collar,
-/// sage trousers and yellow wellies.
-fn gardener() -> Vec<Part> {
-    let c = Colours {
-        skin: [0.7, 0.5, 0.36],
-        hair: [0.2, 0.12, 0.08],
-        iris: [0.2, 0.12, 0.06],
-        mouth: [0.62, 0.3, 0.3],
-        shirt: [0.86, 0.45, 0.52],
-        sleeves: [0.81, 0.41, 0.48],
-        trousers: [0.48, 0.57, 0.41],
-        belt: [0.78, 0.65, 0.4],
-        shoes: [0.95, 0.76, 0.2],
-    };
-    let mut d = body(Build::Slim, &c);
-    lashes(&mut d);
-    blush(&mut d, c.skin);
-    crown(&mut d, c.hair, 0.66);
-    // a fringe swept to one side, and hair down by the face
-    d.add("hair", [0.47, 0.07, 0.04], [0.0, 1.875, -0.215], c.hair);
-    d.add("hair", [0.2, 0.06, 0.04], [-0.12, 1.83, -0.218], c.hair);
-    d.pair("hair", [0.04, 0.36, 0.22], [0.228, 1.7, 0.08], c.hair, false);
-    // a daisy over the right ear
-    for (dy, dz) in [(0.05, 0.0), (-0.05, 0.0), (0.0, 0.05), (0.0, -0.05)] {
-        d.add("petal", [0.025, 0.055, 0.055], [0.262, 1.84 + dy, -0.02 + dz], [0.97, 0.95, 0.9]);
+/// Beards and moustaches (`BEARDS`), and the thicker brows that go with a
+/// beard.
+fn beard_style(d: &mut Dress, style: usize, hair: [f32; 3], skin: [f32; 3]) {
+    // a dark beard shows lighter than the hair, a light one darker
+    let beard = mul(hair, if light(hair) < 0.25 { 1.25 } else { 0.9 });
+    match style {
+        // a shadow round the jaw
+        1 => {
+            let shade = mix(skin, beard, 0.4);
+            d.add("stubble beard", [0.4, 0.1, 0.012], [0.0, 1.535, FRONT - 0.003], shade);
+            d.pair("stubble beard", [0.012, 0.14, 0.26], [0.221, 1.56, -0.06], shade, false);
+        }
+        2 => d.add("moustache beard", [0.22, 0.045, 0.035], [0.0, 1.63, -0.228], beard),
+        3 | 4 => {
+            d.pair("brow", [0.13, 0.036, 0.022], [0.1, 1.8, ON_FACE - 0.002], mul(hair, 0.9), false);
+            // round the jaw and under the chin, and a moustache over the mouth
+            d.add("beard", [0.44, 0.13, 0.05], [0.0, 1.545, -0.225], beard);
+            d.pair("beard", [0.05, 0.2, 0.26], [0.228, 1.6, -0.06], beard, false);
+            d.add("beard", [0.44, 0.05, 0.3], [0.0, 1.47, -0.07], beard);
+            if style == 4 {
+                d.add("moustache beard", [0.22, 0.045, 0.035], [0.0, 1.63, -0.228], beard);
+            }
+        }
+        _ => {}
     }
-    d.add("petal", [0.03, 0.05, 0.05], [0.268, 1.84, -0.02], [0.98, 0.78, 0.22]);
-    // the blouse's collar and buttons
-    let cream = [0.96, 0.92, 0.84];
-    d.on_chest("collar cloth", [0.13, 0.06], 0.075, 1.45, cream);
-    d.on_chest("collar cloth", [0.13, 0.06], -0.075, 1.45, cream);
-    for y in [1.32, 1.17, 1.02] {
-        d.on_chest("button", [0.035, 0.035], 0.0, y, cream);
-    }
-    // wellies to the shin, with round toes
-    d.pair("welly", [0.26, 0.26, 0.29], [0.13, 0.13, -0.005], c.shoes, true);
-    d.pair("welly", [0.26, 0.1, 0.05], [0.13, 0.05, -0.165], c.shoes, true);
-    d.round_arms("cuff cloth", 0.05, 1.0, mul(c.sleeves, 0.86));
-    d.parts
 }
 
-/// A honey ponytail with a red tie and a few freckles, a striped top with a
-/// red neckerchief, navy trousers and red shoes.
-fn skipper() -> Vec<Part> {
-    let navy = [0.17, 0.22, 0.38];
-    let red = [0.8, 0.2, 0.18];
-    let c = Colours {
-        skin: [0.9, 0.72, 0.58],
-        hair: [0.85, 0.66, 0.36],
-        iris: [0.2, 0.36, 0.6],
-        mouth: [0.72, 0.38, 0.36],
-        shirt: [0.94, 0.92, 0.86],
-        sleeves: [0.92, 0.9, 0.84],
-        trousers: navy,
-        belt: [0.4, 0.26, 0.15],
-        shoes: [0.72, 0.18, 0.16],
-    };
-    let mut d = body(Build::Slim, &c);
-    lashes(&mut d);
-    blush(&mut d, c.skin);
-    for (x, y) in [(0.13, 1.69), (0.17, 1.675), (0.15, 1.7)] {
-        d.pair("freckle face", [0.018, 0.018, 0.01], [x, y, FRONT - 0.005], mix(c.skin, [0.55, 0.32, 0.2], 0.45), false);
+/// The top (`TOPS`), with its trim in the trim's colour.
+fn dress_top(d: &mut Dress, kind: usize, c: &Colours, trim: [f32; 3]) {
+    match kind {
+        // a field jacket open over a cream shirt, with pockets, and a scarf
+        // round the neck, one end down the front
+        0 => {
+            d.on_chest("undershirt cloth", [0.12, 0.5], 0.0, 1.2, CREAM);
+            d.on_chest("pocket cloth", [0.13, 0.09], 0.15, 1.0, mul(c.shirt, 0.8));
+            d.on_chest("pocket cloth", [0.13, 0.09], -0.15, 1.0, mul(c.shirt, 0.8));
+            d.add("scarf", [0.5, 0.1, 0.36], [0.0, 1.46, 0.0], trim);
+            d.add("scarf", [0.1, 0.26, 0.03], [-0.13, 1.3, -0.168], trim);
+            d.add("scarf", [0.1, 0.03, 0.035], [-0.13, 1.16, -0.168], mul(trim, 0.75));
+        }
+        // overalls in the trousers' colour, a bib with a pocket and buttons,
+        // straps over the shoulders, and the shirt's sleeves rolled
+        1 => {
+            let denim = c.trousers;
+            d.on_chest("bib cloth", [0.34, 0.32], 0.0, 1.03, denim);
+            d.add("pocket cloth", [0.14, 0.1, 0.02], [0.0, 1.07, -0.176], mul(denim, 0.82));
+            d.on_chest("strap", [0.06, 0.29], 0.12, 1.335, denim);
+            d.on_chest("strap", [0.06, 0.29], -0.12, 1.335, denim);
+            d.on_back("strap", [0.06, 0.6], 0.12, 1.18, denim);
+            d.on_back("strap", [0.06, 0.6], -0.12, 1.18, denim);
+            d.pair("button", [0.045, 0.045, 0.02], [0.12, 1.17, -0.178], trim, false);
+            d.round_arms("cuff cloth", 0.06, 1.06, mul(c.sleeves, 0.85));
+        }
+        // a blouse with a collar and buttons
+        2 => {
+            d.on_chest("collar cloth", [0.13, 0.06], 0.075, 1.45, trim);
+            d.on_chest("collar cloth", [0.13, 0.06], -0.075, 1.45, trim);
+            for y in [1.32, 1.17, 1.02] {
+                d.on_chest("button", [0.035, 0.035], 0.0, y, trim);
+            }
+            d.round_arms("cuff cloth", 0.05, 1.0, mul(c.sleeves, 0.86));
+        }
+        // stripes round the top and the sleeves, and a red neckerchief
+        3 => {
+            for y in [0.95, 1.08, 1.21, 1.34] {
+                d.round_chest("stripe cloth", 0.05, y, trim);
+            }
+            for y in [1.04, 1.17, 1.3] {
+                d.round_arms("stripe cloth", 0.05, y, trim);
+            }
+            for (w, y) in [(0.24, 1.45), (0.16, 1.41), (0.08, 1.37)] {
+                d.on_chest("scarf", [w, 0.04], 0.0, y, RED);
+            }
+        }
+        // a jumper with bands at the neck, across the chest, at the hem and the cuffs
+        4 => {
+            d.on_chest("rib cloth", [0.22, 0.05], 0.0, 1.455, trim);
+            d.round_chest("band cloth", 0.08, 1.24, trim);
+            d.round_chest("band cloth", 0.05, 0.9, trim);
+            d.round_arms("cuff cloth", 0.05, 1.0, trim);
+        }
+        // a hoodie: the hood down the back, drawstrings and a pocket in front
+        _ => {
+            let z = d.frame.chest[1] / 2.0 + 0.04;
+            d.add("hood cloth", [0.42, 0.2, 0.08], [0.0, 1.4, z], mul(c.shirt, 0.9));
+            d.on_chest("hood cloth", [0.3, 0.05], 0.0, 1.455, mul(c.shirt, 0.9));
+            d.on_chest("string cloth", [0.025, 0.16], 0.06, 1.34, trim);
+            d.on_chest("string cloth", [0.025, 0.16], -0.06, 1.34, trim);
+            d.on_chest("pocket cloth", [0.32, 0.13], 0.0, 1.0, mul(c.shirt, 0.85));
+            d.round_arms("cuff cloth", 0.05, 1.0, mul(c.sleeves, 0.86));
+        }
     }
-    crown(&mut d, c.hair, 0.3);
-    d.add("hair", [0.47, 0.08, 0.04], [0.0, 1.86, -0.215], c.hair);
-    d.pair("hair", [0.04, 0.16, 0.1], [0.23, 1.8, -0.1], c.hair, false);
-    // the ponytail, out of a red tie at the back
-    d.add("tie cloth", [0.12, 0.08, 0.06], [0.0, 1.83, 0.28], red);
-    d.add("hair", [0.14, 0.36, 0.09], [0.0, 1.61, 0.3], c.hair);
-    d.add("hair", [0.1, 0.1, 0.07], [0.0, 1.39, 0.3], c.hair);
-    // navy stripes round the top and the sleeves
-    for y in [0.95, 1.08, 1.21, 1.34] {
-        d.round_chest("stripe cloth", 0.05, y, navy);
+}
+
+/// Shoes (`FEET`): the body's own, boots up the ankle, or wellies to the
+/// shin with round toes.
+fn shoes(d: &mut Dress, kind: usize, colour: [f32; 3]) {
+    match kind {
+        1 => d.pair("shoe", [0.27, 0.12, 0.29], [0.13, 0.17, 0.0], colour, true),
+        2 => {
+            d.pair("welly", [0.26, 0.26, 0.29], [0.13, 0.13, -0.005], colour, true);
+            d.pair("welly", [0.26, 0.1, 0.05], [0.13, 0.05, -0.165], colour, true);
+        }
+        _ => {}
     }
-    for y in [1.04, 1.17, 1.3] {
-        d.round_arms("stripe cloth", 0.05, y, navy);
-    }
-    // the neckerchief, tied in front
-    for (w, y) in [(0.24, 1.45), (0.16, 1.41), (0.08, 1.37)] {
-        d.on_chest("scarf", [w, 0.04], 0.0, y, red);
-    }
-    d.parts
 }
 
 // ---------- the mirror ----------
 
-/// While the player chooses their look (`Screen::Look`) they see their
-/// body from in front, standing on the right of the picture: how far round
-/// it's turned and where it's turning to (left and right turn it, so they
-/// can see it from every side), and where the camera looks from. The
-/// camera keeps still while it turns.
+/// While the player chooses their look (`Screen::Look`) or makes one
+/// (`Screen::Maker`) they see their body from in front, standing on the
+/// right of the picture: how far round it's turned and where it's turning
+/// to (so they can see it from every side), and where the camera looks
+/// from. The camera keeps still while it turns.
 #[derive(Resource)]
 pub struct Mirror {
     pub turn: f32,
@@ -450,8 +769,8 @@ pub struct Mirror {
     /// and how far.
     pub way: f32,
     pub far: f32,
-    /// The look under the picker's cursor.
-    pub preview: Option<&'static Look>,
+    /// The look under the picker's cursor, or the one being made.
+    pub preview: Option<Look>,
 }
 
 /// How far round a body first stands: three quarters on, so its face and
@@ -521,14 +840,18 @@ pub fn mirror_camera(feet: Vec3, way: f32, far: f32, aspect: f32) -> Transform {
     let look = Transform::from_translation(at).looking_at(feet + Vec3::Y * 1.0, Vec3::Y);
     // turned left until the body stands ACROSS of the way to the right edge
     let half_across = (mirror_fov(far).to_radians() / 2.0).tan() * aspect.max(0.5);
-    let off = (ACROSS * half_across).atan();
+    // further right on squarer screens, where the menu takes more of the width
+    let across = (ACROSS * 1.78 / aspect.max(0.5)).clamp(ACROSS, 0.6);
+    let off = (across * half_across).atan();
     Transform { rotation: Quat::from_rotation_y(off) * look.rotation, ..look }
 }
 
-/// Turns the body in the mirror: left and right an eighth of the way round
-/// at a time (or the right stick, or a click on the Turn prompt), eased so
-/// it never jumps; and keeps the look under the picker's cursor to show.
-/// Away from the picker it stands three quarters on again.
+/// Turns the body in the mirror an eighth of the way round at a time (left
+/// and right on the picker; X or F in the maker, where left and right
+/// change what's chosen; a click on the Turn prompt on either) or with the
+/// right stick, eased so it never jumps; and keeps the look under the
+/// picker's cursor, or the one being made, to show. Away from both it
+/// stands three quarters on again.
 #[allow(clippy::too_many_arguments)]
 pub fn mirror(
     c: Res<crate::input::Controls>,
@@ -542,21 +865,30 @@ pub fn mirror(
     mut mirror: ResMut<Mirror>,
 ) {
     use crate::ui::{Act, Kind, Screen};
-    if focus.screen != Screen::Look {
+    if !focus.screen.mirror() {
         if mirror.want != THREE_QUARTERS || mirror.preview.is_some() {
             *mirror = Mirror::default();
         }
         return;
     }
-    let (_, items) = crate::ui::menu_items(&focus, &lib, &scripts, &settings, &info);
-    mirror.preview = match items.get(focus.sel).map(|i| &i.kind) {
-        Some(Kind::Button(Act::Wear(key))) => by_key(key),
-        _ => None,
+    let maker = focus.screen == Screen::Maker;
+    let preview = if maker {
+        Some(Look::of(focus.maker))
+    } else {
+        let (_, items) = crate::ui::menu_items(&focus, &lib, &scripts, &settings, &info);
+        match items.get(focus.sel).map(|i| &i.kind) {
+            Some(Kind::Button(Act::Wear(key))) => by_key(key),
+            _ => None,
+        }
     };
+    if mirror.preview != preview {
+        mirror.preview = preview;
+    }
     let dt = time.delta_secs();
     let step = std::f32::consts::FRAC_PI_4;
     let clicked = clicks.iter().any(|(i, p)| *i == Interaction::Pressed && *p == crate::ui::MenuPrompt::Turn);
-    mirror.want += (c.right as i32 - c.left as i32 + clicked as i32) as f32 * step + c.slide * dt * 2.5;
+    let keys = if maker { c.interact as i32 } else { c.right as i32 - c.left as i32 };
+    mirror.want += (keys + clicked as i32) as f32 * step + c.slide * dt * 2.5;
     let k = (dt * 6.0).min(1.0);
     mirror.turn += (mirror.want - mirror.turn) * k;
 }
@@ -589,7 +921,7 @@ pub fn mirror_light(
     mut meshes: ResMut<Assets<Mesh>>,
     mut light: Query<(Entity, &mut Transform, &mut PointLight), With<MirrorLight>>,
 ) {
-    if focus.screen != crate::ui::Screen::Look {
+    if !focus.screen.mirror() {
         for (e, ..) in &light {
             commands.entity(e).despawn();
         }
@@ -617,7 +949,7 @@ pub fn mirror_light(
 
 /// The mirror's narrower lens, after `render::sky` sets the usual one.
 pub fn mirror_lens(focus: Res<crate::ui::Focus>, mirror: Res<Mirror>, mut cam: Query<&mut Projection, With<crate::player::MainCamera>>) {
-    if focus.screen != crate::ui::Screen::Look {
+    if !focus.screen.mirror() {
         return;
     }
     if let Ok(mut proj) = cam.single_mut() {
