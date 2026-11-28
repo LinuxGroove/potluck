@@ -47,6 +47,9 @@ pub enum Action {
     Fell([f32; 3]),
     /// Hit another player, by their id (creations' `player_hit`).
     HitPlayer(u32),
+    /// Make things by hand, from the backpack: creations hear `block_used`
+    /// on a table at the player's feet, where there's no block at all.
+    HandCraft,
 }
 
 /// How far from a player another they hit can be: arm's reach, and a
@@ -178,7 +181,7 @@ pub fn interact(
     }
     // the middle button: the block you aim at, into your hand
     if let Some(hit) = me.target.filter(|_| c.pick && !settings.survival && me.aim_body.is_none()) {
-        acts.0.push(Act::Hold(crate::blocks::base(hit.id)));
+        acts.0.push(Act::Hold(crate::items::of_block(crate::blocks::base(hit.id))));
     }
     let pid = net.my_id;
     // Share: what you ride or aim at, straight to a code
@@ -330,6 +333,10 @@ pub fn host_step(
                 if aim.is_finite() {
                     scripts.use_item(pid, aim);
                 }
+            }
+            Action::HandCraft => {
+                let at = player.pos.floor().as_ivec3();
+                scripts.use_block(pid, at, crate::blocks::TABLE);
             }
             Action::UseBlock(at) if scripts.aims(pid) => {
                 let at = IVec3::from_array(at).as_vec3() + Vec3::splat(0.5);
@@ -905,6 +912,10 @@ pub fn do_acts(
                     focus.pockets = me.pockets;
                 }
             },
+            Act::HandCraft => {
+                actions.0.push((net.my_id, Action::HandCraft));
+                focus.go(Screen::Playing);
+            }
             Act::Tidy => {
                 me.pockets.tidy();
                 focus.moving = None;
@@ -914,9 +925,9 @@ pub fn do_acts(
                 focus.go(Screen::Blocks);
                 // on the block in your hand, when it's on the page open
                 let page = crate::ui::pages(&focus, &info).map(|(list, n)| list[n]).unwrap_or("");
-                let held = crate::items::block(me.pockets.0[me.slot].thing).unwrap_or(crate::blocks::AIR);
-                if !crate::ui::block_shelf(page).contains(&held) {
-                    if let Some(n) = crate::ui::BLOCK_PAGES.iter().position(|p| crate::ui::block_shelf(p).contains(&held)) {
+                let held = me.pockets.0[me.slot].thing;
+                if !crate::ui::thing_shelf(page).contains(&held) {
+                    if let Some(n) = crate::ui::BLOCK_PAGES.iter().position(|p| crate::ui::thing_shelf(p).contains(&held)) {
                         focus.blocks_page = n;
                     }
                 }
@@ -925,8 +936,8 @@ pub fn do_acts(
             }
             Act::Hold(id) => {
                 // already in the hotbar: that slot; or in the one chosen
-                if !settings.survival && crate::blocks::block(id).shape != crate::blocks::Shape::Air {
-                    let t = crate::items::of_block(id);
+                if !settings.survival && (crate::items::block(id).is_some() || crate::items::item(id).is_some()) {
+                    let t = id;
                     match me.pockets.0[..crate::items::HOTBAR].iter().position(|s| s.thing == t) {
                         Some(i) => me.slot = i,
                         None => {

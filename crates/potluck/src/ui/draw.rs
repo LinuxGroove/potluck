@@ -694,13 +694,15 @@ const ACROSS_GAP: f32 = 8.0;
 
 /// Pages across the top of a sheet: the open one a cream tab.
 fn tabs_across(p: &mut ChildSpawnerCommands, ctx: &Ctx, pages: &[&str], on: usize) {
-    p.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(6.0), ..default() }).with_children(|t| {
+    // a long row of pages (Blocks has eight) is packed closer
+    let (pad, gap) = if pages.len() > 6 { (7.0, 2.0) } else { (14.0, 6.0) };
+    p.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(gap), ..default() }).with_children(|t| {
         glyph(t, ctx, if ctx.pad { "LB" } else { "" });
         for (n, name) in pages.iter().enumerate() {
             t.spawn((
                 Interaction::default(),
                 MenuTab(n),
-                Node { padding: UiRect::axes(ctx.u(14.0), ctx.u(7.0)), border_radius: BorderRadius::all(ctx.u(8.0)), ..default() },
+                Node { padding: UiRect::axes(ctx.u(pad), ctx.u(7.0)), border_radius: BorderRadius::all(ctx.u(8.0)), ..default() },
                 BackgroundColor(if n == on { INK } else { Color::NONE }),
             ))
             .with_child((Text::new(*name), ctx.round(18.0, 600), TextColor(if n == on { DARK } else { FAINT })));
@@ -1153,7 +1155,7 @@ fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, 
 /// The Blocks sheet: pages across the top, every block as its picture, and
 /// the chosen one's name and what it is beside them.
 fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library, grid: &Grid, tiles: &[usize], atlas: Option<&BlockAtlas>) {
-    let icon = |id: blocks::BlockId| atlas.and_then(|a| a.icons.get(blocks::block(id).faces[1]).cloned());
+    let icon = |t: crate::items::Thing| atlas.and_then(|a| a.icons.get(crate::items::icon(t)).cloned());
     sh.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, column_gap: ctx.u(20.0), flex_shrink: 0.0, ..default() }).with_children(|top| {
         top.spawn((Text::new(m.title.clone()), ctx.heading(36.0), TextColor(INK), ctx.shadow(3.0, 0.28)));
         if let Some((pages, on)) = m.pages {
@@ -1192,22 +1194,32 @@ fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library
             }
         });
         let Some(Kind::Tile(id)) = m.items.get(m.sel).map(|i| i.kind.clone()) else { return };
-        let b = blocks::block(id);
-        let from = crate::made::table().into_iter().find(|e| e.id == id).map(|e| lib.list.get(&e.creation).map(|c| c.manifest.name.clone()).unwrap_or(e.creation));
+        let block = crate::items::block(id);
+        let from = block
+            .and_then(|b| crate::made::table().into_iter().find(|e| e.id == b))
+            .map(|e| lib.list.get(&e.creation).map(|c| c.manifest.name.clone()).unwrap_or(e.creation))
+            .or_else(|| (id >= crate::items::FIRST_MADE_ITEM).then(|| "a creation".to_string()));
         let mut facts = vec![];
-        if b.light {
-            facts.push("Gives light");
-        }
-        facts.push(match b.shape {
-            blocks::Shape::Cross => "A plant",
-            blocks::Shape::Water => "Flows",
-            blocks::Shape::Cutout => "See-through",
-            blocks::Shape::Model if !b.solid => "Walk through it",
-            blocks::Shape::Model => "Smaller than a block",
-            _ => "A full block",
-        });
-        if b.hardness == 0.0 {
-            facts.push("Breaks at once");
+        if let Some(b) = block.map(blocks::block) {
+            if b.light {
+                facts.push("Gives light");
+            }
+            facts.push(match b.shape {
+                blocks::Shape::Cross => "A plant",
+                blocks::Shape::Water => "Flows",
+                blocks::Shape::Cutout => "See-through",
+                blocks::Shape::Model if !b.solid => "Walk through it",
+                blocks::Shape::Model => "Smaller than a block",
+                _ => "A full block",
+            });
+            if b.hardness == 0.0 {
+                facts.push("Breaks at once");
+            }
+        } else {
+            facts.push("Hold it to use it");
+            if crate::items::stack(id) > 1 {
+                facts.push("Stacks");
+            }
         }
         body.spawn((
             Node { flex_direction: FlexDirection::Column, width: ctx.u(Grid::DETAIL), flex_shrink: 0.0, padding: UiRect::all(ctx.u(18.0)), row_gap: ctx.u(10.0), border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
@@ -1225,7 +1237,7 @@ fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library
                 None => "Potluck's own".into(),
             };
             d.spawn((Text::new(whose.to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(MINT)));
-            d.spawn((Text::new(b.name), ctx.heading(30.0), TextColor(INK)));
+            d.spawn((Text::new(crate::items::name(id)), ctx.heading(30.0), TextColor(INK)));
             d.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: ctx.u(6.0), row_gap: ctx.u(6.0), ..default() }).with_children(|f| {
                 for fact in facts {
                     f.spawn((Node { padding: UiRect::axes(ctx.u(8.0), ctx.u(4.0)), border_radius: BorderRadius::all(ctx.u(6.0)), ..default() }, BackgroundColor(white(0.08)))).with_child((Text::new(fact), ctx.plain(12.0), TextColor(SOFT)));

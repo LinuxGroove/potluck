@@ -19,6 +19,8 @@ const CRYSTAL: &[u32] = &[0x22183e, 0x3a2a6c, 0x58429a, 0x7a62c6, 0xa688ec, 0xcc
 const MOONSILVER: &[u32] = &[0x26324a, 0x3e5072, 0x5f7598, 0x8aa2c4, 0xb4c8e4, 0xdde9f8];
 const OUTLINE: &[u32] = &[0x121014, 0x1c1a1e];
 const OLD_WOOD: &[u32] = &[0x24180e, 0x352416, 0x46311e, 0x573e27, 0x684c31, 0x7a5b3b];
+const OAK_WOOD: &[u32] = &[0x5a3a1e, 0x7a5230, 0x9a6c40, 0xb68450, 0xcc9c64, 0xdfb67e];
+const BRASS: &[u32] = &[0x4a3410, 0x6e4f18, 0x9a7226, 0xc79a38, 0xe8bd58];
 const BAND: &[u32] = &[0x1d1c1e, 0x2e2d30, 0x434145, 0x5d5a5c, 0x7c776f];
 const STEM: &[u32] = &[0x3e3a33, 0x58524a, 0x6f685d, 0x857c6e];
 const CAP: &[u32] = &[0x0f3a40, 0x17585c, 0x23807a, 0x3aaa98, 0x6ad4b8, 0xa8f4dc];
@@ -203,11 +205,12 @@ fn crystal() -> Tex {
     a.finish(1.5, 0.5)
 }
 
-/// Old boards with dark iron bands, for an old chest's sides: the lid's
+/// Boards with bands, for a chest's sides (old ones dark and iron, new
+/// ones oak and brass): the lid's
 /// rows (8 to 24) over the box's (24 to 64), a latch in the middle.
-fn old_chest_side() -> Tex {
-    let s = seed_of("old_chest");
-    let mut a = Art::new("old_chest", &[OLD_WOOD, BAND]);
+fn chest_side(name: &str, wood: &'static [u32], band: &'static [u32]) -> Tex {
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[wood, band]);
     a.fill(|x, y, _| {
         let grain = ((x * 0.35 + 2.5 * fbm(x, y, 4, 2, s)) * 2.0).sin();
         // boards running across, a dark line between them
@@ -239,9 +242,9 @@ fn old_chest_side() -> Tex {
 }
 
 /// An old chest's lid from above: boards with two bands across.
-fn old_chest_top() -> Tex {
-    let s = seed_of("old_chest_top");
-    let mut a = Art::new("old_chest_top", &[OLD_WOOD, BAND]);
+fn chest_top(name: &str, wood: &'static [u32], band: &'static [u32]) -> Tex {
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[wood, band]);
     a.fill(|x, y, _| {
         let grain = ((y * 0.35 + 2.5 * fbm(x, y, 4, 2, s)) * 2.0).sin();
         let mut p = px(0, 0.45 + 0.12 * grain + 0.1 * (hash((x / 13.0) as i32, 1, s) - 0.5), 0.5 + 0.1 * grain, 0.85);
@@ -330,8 +333,10 @@ pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
         ("ore_gold", ore("ore_gold", Ore::Gold)),
         ("ore_crystal", ore("ore_crystal", Ore::Crystal)),
         ("ore_moonsilver", ore("ore_moonsilver", Ore::Moonsilver)),
-        ("old_chest", old_chest_side()),
-        ("old_chest_top", old_chest_top()),
+        ("old_chest", chest_side("old_chest", OLD_WOOD, BAND)),
+        ("old_chest_top", chest_top("old_chest_top", OLD_WOOD, BAND)),
+        ("chest", chest_side("chest", OAK_WOOD, BRASS)),
+        ("chest_top", chest_top("chest_top", OAK_WOOD, BRASS)),
         ("glowcap", glowcap()),
         ("torch", torch()),
         ("torch_top", torch_top()),

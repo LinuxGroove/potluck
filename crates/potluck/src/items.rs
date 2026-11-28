@@ -55,6 +55,7 @@ pub const ROASTED_CARROTS: Thing = 278;
 /// The first of the metal tools (copper, iron and moonsilver pickaxes,
 /// axes, shovels, swords and hoes, 279 to 293).
 pub const COPPER_PICKAXE: Thing = 279;
+pub const IRON_PICKAXE: Thing = 280;
 pub const MOONSILVER_HOE: Thing = 293;
 /// The tools for the land and water (294 to 300), and fish (301, 302).
 pub const SHEARS: Thing = 294;
@@ -326,10 +327,13 @@ impl Default for Slots {
 }
 
 impl Slots {
-    /// The hotbar's things, as a new player's creative hotbar has them.
+    /// The hotbar's things, as a new player's creative hotbar has them: an
+    /// iron pickaxe in the first slot (so the hand starts on it), then the
+    /// blocks, as many as fit.
     pub fn starting(hotbar: [BlockId; HOTBAR]) -> Self {
         let mut s = Slots::default();
-        for (slot, b) in s.0.iter_mut().zip(hotbar) {
+        s.0[0].thing = IRON_PICKAXE;
+        for (slot, b) in s.0[1..HOTBAR].iter_mut().zip(hotbar) {
             slot.thing = of_block(b);
         }
         s

@@ -119,3 +119,50 @@ test.case("a dispenser faces away from whoever put it down, and keeps things", f
 	test.wait(1)
 	test.same(world.block(d + vector.create(1, 0, 0)), "Air", "and gives nothing out without power")
 end)
+
+-- survival Ada with two chests put down side by side
+local function chests(carrying: { [string]: number }): (any, vector, vector)
+	carrying.Chest = 2
+	local p = test.player("Ada", { survival = true, carrying = carrying })
+	local x, z = p.position.x + 2, p.position.z
+	local a = vector.create(x, world.top(x, z) + 1, z)
+	local b = a + vector.create(1, 0, 0)
+	test.place(p, a, "Chest")
+	return p, a, b
+end
+
+test.case("a chest holds more kinds of thing than a crate", function()
+	local p, at = chests({ Planks = 1, Stone = 1, Dirt = 1, Sand = 1, Gravel = 1, Coal = 1, Hay = 1, Glass = 1 })
+	for _, name in { "Planks", "Stone", "Dirt", "Sand", "Gravel", "Coal", "Hay", "Glass" } do
+		test.hold(p, name)
+		test.use_block(p, at)
+		test.answer(p, 1)
+	end
+	local q = test.asked(p)
+	test.check(q ~= nil and string.find(q.text, "8 kinds") == nil, "still room")
+	test.same(world.has(p, "Glass"), 0, "the eighth kind went in, which a crate would have refused")
+end)
+
+test.case("two chests side by side are one double chest", function()
+	local p, a, b = chests({ Planks = 10, Stone = 4 })
+	test.hold(p, "Planks")
+	test.use_block(p, a)
+	test.answer(p, 1)
+	test.place(p, b, "Chest")
+	-- the new one shows what the first holds, and is called a double
+	test.use_block(p, b)
+	local q = test.asked(p)
+	test.same(q.title, "Double chest")
+	test.check(string.find(q.text, "10 Planks", 1, true) ~= nil, q.text)
+	test.hold(p, "Stone")
+	test.use_block(p, b)
+	test.answer(p, 1)
+	test.use_block(p, a)
+	q = test.asked(p)
+	test.check(string.find(q.text, "4 Stone", 1, true) ~= nil, "both halves share what's in it: " .. q.text)
+	-- breaking one half gives back what that half kept
+	test.dig(p, b)
+	test.use_block(p, a)
+	q = test.asked(p)
+	test.same(q.title, "Chest", "alone again")
+end)

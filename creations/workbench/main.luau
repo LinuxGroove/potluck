@@ -2,6 +2,9 @@
 -- Workbench: crafting for survival. Use any table (Interact while aiming at
 -- it) and pick something to make; it takes what that needs from your
 -- hotbar and gives you what you made (world.has, world.take, world.give).
+-- With no table near, "Make things by hand" in the backpack opens the same
+-- bench with only the simple things (HAND below), as your hands can make.
+-- What you can make now comes first, and what you're short of is said.
 -- Every recipe is in RECIPES below, so a remix can add its own, change the
 -- prices, or craft at a different block. Things other creations make with
 -- a recipe of their own ([items.*], world.item) are on the bench too.
@@ -27,7 +30,7 @@ type Recipe = { want: { [string]: number }, give: string, n: number }
 -- through Farming, armor through the Armor creation, bows and the rest
 -- through Bows, slings and spears, and a basket fills up into a balloon
 -- through the Hot air balloon creation.
-local KINDS = { "Building", "Furniture", "Lights", "Garden and farm", "Tools", "Weapons and armor", "Travel", "Circuits" }
+local KINDS = { "Building", "Home and lights", "Garden and farm", "Tools", "Weapons and armor", "Travel", "Circuits" }
 local RECIPES: { [string]: { Recipe } } = {
 	Building = {
 		{ want = { ["Oak log"] = 1 }, give = "Planks", n = 4 },
@@ -46,18 +49,19 @@ local RECIPES: { [string]: { Recipe } } = {
 		-- mends worn ones
 		{ want = { ["Iron ingot"] = 5, Stone = 2 }, give = "Anvil", n = 1 },
 	},
-	Furniture = {
+	["Home and lights"] = {
 		{ want = { Planks = 6 }, give = "Table", n = 1 },
 		{ want = { Planks = 2 }, give = "Stool", n = 1 },
 		{ want = { Planks = 6 }, give = "Barrel", n = 1 },
+		-- eight planks round a hole, as a chest is made; two side by side
+		-- are a double chest (the Storage creation)
+		{ want = { Planks = 8 }, give = "Chest", n = 1 },
 		{ want = { Planks = 4 }, give = "Crate", n = 1 },
 		{ want = { Planks = 6 }, give = "Bookshelf", n = 1 },
 		-- cooks pies and stews over a fire (Furnaces and campfires)
 		{ want = { ["Iron ingot"] = 3 }, give = "Cooking pot", n = 1 },
 		-- puts charms on tools and weapons for XP (the Charms creation)
 		{ want = { ["Gold ingot"] = 2, Crystal = 1, Planks = 4 }, give = "Charm table", n = 1 },
-	},
-	Lights = {
 		{ want = { Coal = 1, Planks = 1 }, give = "Torch", n = 4 },
 		{ want = { Hay = 1 }, give = "Candle", n = 2 },
 		{ want = { Glass = 1, Cobblestone = 2 }, give = "Lantern", n = 1 },
@@ -165,6 +169,16 @@ local MADE_KINDS: { [string]: string } = {
 	armor = "Weapons and armor",
 }
 
+-- What hands can make without a table: planks and the table itself, wooden
+-- tools and torches, the first things to find your feet with.
+local HAND: { [string]: boolean } = {
+	Planks = true, Table = true, Chest = true, Stool = true, Torch = true, Candle = true, Fence = true,
+	["Wooden pickaxe"] = true, ["Wooden axe"] = true, ["Wooden shovel"] = true, ["Wooden sword"] = true,
+	["Stone pickaxe"] = true, ["Stone sword"] = true, Lever = true, Button = true, ["Pressure plate"] = true,
+}
+
+local READY = "Ready now"
+
 -- a kind's recipes: RECIPES' and those of things other creations make
 local function all(kind: string): { Recipe }
 	local list = table.clone(RECIPES[kind] or {})
@@ -179,6 +193,29 @@ end
 
 local function makes(r: Recipe): number
 	return math.floor(r.n * knobs.generous)
+end
+
+-- whether the player has everything a recipe takes
+local function can(player, r: Recipe): boolean
+	for block, n in r.want do
+		if world.has(player, block) < n then
+			return false
+		end
+	end
+	return true
+end
+
+-- what they're short of: "2 more Iron ingot"
+local function short(player, r: Recipe): string
+	local parts = {}
+	for block, n in r.want do
+		local have = world.has(player, block)
+		if have < n then
+			table.insert(parts, (n - have) .. " more " .. block)
+		end
+	end
+	table.sort(parts)
+	return table.concat(parts, " and ")
 end
 
 -- what it takes: "1 Glass and 2 Cobblestone"
@@ -242,34 +279,67 @@ local function page_of<T>(list: { T }, page: number): ({ T }, number, number)
 	return table.move(list, (page - 1) * PAGE + 1, math.min(page * PAGE, #list), 1, {}), page, pages
 end
 
--- the recipes of one kind, a page of them; `said` is how the last one went
-local function recipes(player, at: vector, kind: string, said: string?, page: number?)
-	local list = {}
-	for _, r in all(kind) do
-		if exists(r.give) then
-			table.insert(list, r)
+-- the recipes of one kind (or all you can make now), those you can make
+-- first; `hand` leaves out what needs a table
+local function listing(player, kind: string, hand: boolean): { Recipe }
+	local kinds = if kind == READY then KINDS else { kind }
+	local ready, rest = {}, {}
+	for _, k in kinds do
+		for _, r in all(k) do
+			if exists(r.give) and (not hand or HAND[r.give]) then
+				if can(player, r) then
+					table.insert(ready, r)
+				elseif kind ~= READY then
+					table.insert(rest, r)
+				end
+			end
 		end
 	end
+	table.move(rest, 1, #rest, #ready + 1, ready)
+	return ready
+end
+
+-- the recipes of one kind, a page of them; `said` is how the last one went
+local function recipes(player, at: vector, kind: string, said: string?, page: number?, hand: boolean?)
+	local hand = hand == true
+	local list = listing(player, kind, hand)
 	local shown, this, pages = page_of(list, page or 1)
-	local choices, more = {}, {}
+	local choices, more, lacks = {}, {}, {}
+	local ready = 0
+	for _, r in list do
+		if can(player, r) then
+			ready += 1
+		end
+	end
 	for _, r in shown do
-		local short, long = label(r)
-		table.insert(choices, short)
+		local name, long = label(r)
+		table.insert(choices, name)
 		if long then
 			table.insert(more, long)
+		end
+		if not can(player, r) then
+			table.insert(lacks, r.give .. ": " .. short(player, r) .. ".")
 		end
 	end
 	if pages > 1 then
 		table.insert(choices, "More")
 	end
 	local text = (if said then said .. "\n\n" else "") .. "What would you like to make?"
+	if ready == 0 then
+		text ..= " You haven't what any of these take yet."
+	elseif ready < #list then
+		text ..= " The first " .. ready .. " you can make now."
+	end
 	if #more > 0 then
 		text ..= "\n\n" .. table.concat(more, "\n")
 	end
-	local title = "Workbench: " .. kind .. (if pages > 1 then " (" .. this .. " of " .. pages .. ")" else "")
+	if #lacks > 0 then
+		text ..= "\n\nStill needed:\n" .. table.concat(lacks, "\n")
+	end
+	local title = (if hand then "By hand: " else "Workbench: ") .. kind .. (if pages > 1 then " (" .. this .. " of " .. pages .. ")" else "")
 	ui.ask(player, { title = title, text = text, choices = choices }, function(who, choice)
 		if pages > 1 and choice == #shown + 1 then
-			recipes(who, at, kind, nil, this + 1)
+			recipes(who, at, kind, nil, this + 1, hand)
 			return
 		end
 		local r = choice and shown[choice]
@@ -281,15 +351,16 @@ local function recipes(player, at: vector, kind: string, said: string?, page: nu
 			sound.play("click", { at = at, caption = "Something's made" })
 		end
 		-- ask again, so making several is quick
-		recipes(who, at, kind, result, this)
+		recipes(who, at, kind, result, this, hand)
 	end)
 end
 
-function choose(player, at: vector, page: number?)
+function choose(player, at: vector, page: number?, hand: boolean?)
+	local hand = hand == true
 	if world.pockets(player) == nil then
 		ui.ask(player, {
 			title = "Workbench",
-			text = "In creative you've every block already. In survival, use a table to make things from what you've gathered.",
+			text = "In creative you've every block and item already: press the Blocks key to pick them. In survival, use a table to make things from what you've gathered.",
 			choices = { "OK" },
 		}, function() end)
 		return
@@ -298,33 +369,43 @@ function choose(player, at: vector, page: number?)
 	local kinds = {}
 	for _, kind in KINDS do
 		for _, r in all(kind) do
-			if exists(r.give) then
+			if exists(r.give) and (not hand or HAND[r.give]) then
 				table.insert(kinds, kind)
 				break
 			end
 		end
+	end
+	-- first, everything that can be made right now
+	if #listing(player, READY, hand) > 0 then
+		table.insert(kinds, 1, READY)
 	end
 	local shown, this, pages = page_of(kinds, page or 1)
 	local choices = table.clone(shown)
 	if pages > 1 then
 		table.insert(choices, "More")
 	end
-	ui.ask(player, { title = "Workbench", text = "What would you like to make?", choices = choices }, function(who, choice)
+	local title = if hand then "By hand" else "Workbench"
+	local text = if hand then "Hands can make the simple things. A table makes much more." else "What would you like to make?"
+	ui.ask(player, { title = title, text = text, choices = choices }, function(who, choice)
 		if pages > 1 and choice == #shown + 1 then
-			choose(who, at, this + 1)
+			choose(who, at, this + 1, hand)
 			return
 		end
 		local kind = choice and shown[choice]
 		if kind then
-			recipes(who, at, kind)
+			recipes(who, at, kind, nil, nil, hand)
 		end
 	end)
 end
 
 world.on("block_used", function(player, at: vector, block: string)
 	if block == BENCH then
-		sound.play("chop", { at = at, volume = 0.3, caption = "Workbench" })
-		choose(player, at)
+		-- the backpack's "Make things by hand" is a table used at your own
+		-- feet, where there is none
+		local feet = player.position
+		local hand = math.floor(feet.x) == math.floor(at.x) and math.floor(feet.y) == math.floor(at.y) and math.floor(feet.z) == math.floor(at.z)
+		sound.play("chop", { at = at, volume = 0.3, caption = if hand then "Hands busy" else "Workbench" })
+		choose(player, at, nil, hand)
 	end
 end)
 

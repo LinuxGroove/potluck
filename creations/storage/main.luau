@@ -1,9 +1,11 @@
 --!strict
--- Storage: crates and barrels keep what you put in them, in survival. Use
+-- Storage: chests, crates and barrels keep what you put in them, in survival. Use
 -- one (Interact while aiming at it) holding something to put it in, or pick
 -- something to take out. What each one holds is kept in the store by where
 -- it stands, so a crate keeps its things across a reload, and on a server
--- across restarts.
+-- across restarts. A chest holds more than a crate, and two chests side by
+-- side are one double chest that holds twice as much (the lower one, by x
+-- then z, keeps it).
 --
 -- A dispenser holds things too, and gives one out each time power reaches
 -- it (from the Circuits creation: live wire, a pulled lever, or a lit
@@ -21,13 +23,14 @@ local sound = require("@potluck/sound@0.1")
 local store = require("@potluck/store@0.1")
 
 local knobs = tweak {
-	kinds = { 6, min = 1, max = 7, label = "Kinds of thing one holds", order = 1 },
+	kinds = { 6, min = 1, max = 7, label = "Kinds of thing a crate or barrel holds", order = 1 },
+	chest = { 12, min = 1, max = 24, label = "Kinds of thing a chest holds (a double chest, twice)", order = 4 },
 	moves = { 2, min = 0.5, max = 8, label = "Things a chute moves a second", order = 2 },
 	reach = { 3, min = 1, max = 8, label = "How near a dispenser hands things to someone", order = 3 },
 }
 
 -- the blocks that hold things
-local HOLDERS: { [string]: boolean } = { Crate = true, Barrel = true, Dispenser = true, Chute = true }
+local HOLDERS: { [string]: boolean } = { Chest = true, Crate = true, Barrel = true, Dispenser = true, Chute = true }
 -- kinds of thing a chute holds (the others hold the knob's)
 local CHUTE_KINDS = 1
 -- how many can hold things in one world (the store has 64 KB)
@@ -45,6 +48,66 @@ end
 
 local function key(at: vector): string
 	return math.floor(at.x) .. "," .. math.floor(at.y) .. "," .. math.floor(at.z)
+end
+
+-- the four ways a chest can have a neighbour, in the order they're tried
+local SIDES = { vector.create(-1, 0, 0), vector.create(0, 0, -1), vector.create(1, 0, 0), vector.create(0, 0, 1) }
+
+-- the chest beside a chest that it's one double chest with: each takes the
+-- first chest it finds beside it, and they're a pair when each took the
+-- other (so of three in a row, the first two are a double and the third
+-- stands alone)
+local function first_chest(at: vector): vector?
+	for _, d in SIDES do
+		local q = at + d
+		if world.block(q) == "Chest" then
+			return q
+		end
+	end
+	return nil
+end
+
+local function partner(at: vector): vector?
+	if world.block(at) ~= "Chest" then
+		return nil
+	end
+	local q = first_chest(at)
+	if q == nil then
+		return nil
+	end
+	local back = first_chest(q)
+	if back ~= nil and key(back) == key(at) then
+		return q
+	end
+	return nil
+end
+
+local function lower(a: vector, b: vector): boolean
+	return a.x < b.x or (a.x == b.x and a.z < b.z)
+end
+
+-- where what's held at `at` is kept: where it stands, or for a double
+-- chest at its lower half, taking in what the other half held on its own
+local function slot(at: vector): string
+	local q = partner(at)
+	if q == nil then
+		return key(at)
+	end
+	local home, other = at, q
+	if lower(q, at) then
+		home, other = q, at
+	end
+	local ok, hk = key(other), key(home)
+	local extra = boxes[ok]
+	if extra then
+		local box = boxes[hk] or {}
+		for name, n in extra do
+			box[name] = (box[name] or 0) + n
+		end
+		boxes[hk] = box
+		boxes[ok] = nil
+	end
+	return hk
 end
 
 local function names(box: Box): { string }
@@ -85,21 +148,24 @@ local open
 
 -- How many kinds of thing a block holds, and how many of each (nil for
 -- as many as you like).
-local function room(block: string): (number, number?)
+local function room(block: string, at: vector): (number, number?)
 	if block == "Chute" then
 		return CHUTE_KINDS, LOAD
+	end
+	if block == "Chest" then
+		return math.floor(knobs.chest) * (if partner(at) then 2 else 1), nil
 	end
 	return math.floor(knobs.kinds), nil
 end
 
 -- How many more of `thing` the holder at `at`, a `block`, takes.
 local function takes(at: vector, block: string, thing: string): number
-	local box = boxes[key(at)] or {}
-	local kinds, each = room(block)
+	local box = boxes[slot(at)] or {}
+	local kinds, each = room(block, at)
 	if box[thing] == nil and #names(box) >= kinds then
 		return 0
 	end
-	if boxes[key(at)] == nil and filled() >= MOST then
+	if boxes[slot(at)] == nil and filled() >= MOST then
 		return 0
 	end
 	return if each then math.max(each - (box[thing] or 0), 0) else LOAD
@@ -107,9 +173,9 @@ end
 
 -- Puts what's in their hand in, or says why not.
 local function put_in(player, at: vector, block: string, thing: string): string
-	local k = key(at)
+	local k = slot(at)
 	local box = boxes[k] or {}
-	local kinds = room(block)
+	local kinds = room(block, at)
 	if box[thing] == nil and #names(box) >= kinds then
 		return if kinds == 1 then "It holds one kind of thing, and has some " .. names(box)[1] .. " in it." else "It's full: it holds " .. #names(box) .. " kinds of thing already."
 	end
@@ -132,7 +198,7 @@ end
 
 -- Takes one kind of thing out, as much as their hotbar has room for.
 local function take_out(player, at: vector, thing: string): string
-	local k = key(at)
+	local k = slot(at)
 	local box = boxes[k]
 	if box == nil or box[thing] == nil then
 		return "There's no " .. thing .. " in it now."
@@ -154,15 +220,16 @@ local function take_out(player, at: vector, thing: string): string
 end
 
 function open(player, at: vector, block: string, said: string?)
+	local title = if block == "Chest" and partner(at) then "Double chest" else block
 	if world.pockets(player) == nil then
 		ui.ask(player, {
-			title = block,
-			text = "In creative you've every block already. In survival, crates, barrels, dispensers and chutes keep what you put in them.",
+			title = title,
+			text = "In creative you've every block already. In survival, chests, crates, barrels, dispensers and chutes keep what you put in them; two chests side by side are a double chest.",
 			choices = { "OK" },
 		}, function() end)
 		return
 	end
-	local box = boxes[key(at)] or {}
+	local box = boxes[slot(at)] or {}
 	local choices: { string } = {}
 	local does: { () -> string } = {}
 	local hand = world.held(player)
@@ -184,10 +251,10 @@ function open(player, at: vector, block: string, said: string?)
 	local text = (if said then said .. "\n\n" else "")
 		.. (if next(box) then "It holds " .. holds(box) .. "." else "It's empty. Use it while you hold something to put that in.")
 	if #choices == 0 then
-		ui.ask(player, { title = block, text = text, choices = { "OK" } }, function() end)
+		ui.ask(player, { title = title, text = text, choices = { "OK" } }, function() end)
 		return
 	end
-	ui.ask(player, { title = block, text = text, choices = choices }, function(who, choice)
+	ui.ask(player, { title = title, text = text, choices = choices }, function(who, choice)
 		local act = choice and does[choice]
 		if act then
 			-- ask again, so moving several things is quick
@@ -319,7 +386,7 @@ end
 
 -- Moves one thing from the holder at `from` (if any) into the one at `to`.
 local function move(from: vector, to: vector): boolean
-	local fk = key(from)
+	local fk = slot(from)
 	local box = boxes[fk]
 	local into = world.block(to)
 	if box == nil or not HOLDERS[into] or not HOLDERS[world.block(from)] then
@@ -328,7 +395,7 @@ local function move(from: vector, to: vector): boolean
 	for _, thing in names(box) do
 		if takes(to, into, thing) > 0 then
 			remove(fk, thing, 1)
-			add(key(to), thing, 1)
+			add(slot(to), thing, 1)
 			dirty = true
 			return true
 		end
