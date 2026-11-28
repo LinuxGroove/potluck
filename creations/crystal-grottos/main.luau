@@ -110,8 +110,19 @@ type Work = { at: vector, name: string }
 local work: { Work } = {}
 local done = 0
 local digging: Grotto? = nil
+-- Plans are fed in a few hundred cells at a time, so that working one out
+-- never takes more than a slice of a tick: it adds to the list it's given
+-- and says whether there's more to come.
+local feeder: ((out: { Work }) -> boolean)? = nil
+local FEED = 200
 
 local function step()
+	if done >= #work and feeder then
+		work, done = {}, 0
+		if not feeder(work) then
+			feeder = nil
+		end
+	end
 	local last = math.min(done + 250, #work)
 	for i = done + 1, last do
 		local w = work[i]
@@ -130,7 +141,7 @@ local function step()
 		end
 	end
 	done = last
-	if done >= #work then
+	if done >= #work and not feeder then
 		work, done = {}, 0
 		local g = digging
 		if g then
@@ -180,24 +191,30 @@ local function geode_near(p): vector?
 end
 
 local function plan_geode(c: vector)
-	for x = -4, 4 do
+	local x = -5
+	feeder = function(out: { Work }): boolean
+		x += 1
 		for y = -4, 4 do
 			for z = -4, 4 do
 				local r = math.sqrt(x * x + y * y + z * z) + hash(c.x + x, c.y + y, c.z + z) * 0.3
 				local at = c + vector.create(x, y, z)
 				if r <= HOLLOW_R then
-					table.insert(work, { at = at, name = "" })
+					table.insert(out, { at = at, name = "" })
 				elseif r <= LINING_R then
-					table.insert(work, { at = at, name = CRYSTAL })
+					table.insert(out, { at = at, name = CRYSTAL })
 				elseif r <= SHELL_R then
-					table.insert(work, { at = at, name = SHELL })
+					table.insert(out, { at = at, name = SHELL })
 				end
 			end
 		end
-	end
-	-- buds on the lining's floor
-	for _, d in { vector.create(0, -1, 0), vector.create(1, -1, 0), vector.create(-1, -1, 0), vector.create(0, -1, 1), vector.create(0, -1, -1) } do
-		table.insert(work, { at = c + d, name = BUD })
+		if x < 4 then
+			return true
+		end
+		-- buds on the lining's floor
+		for _, d in { vector.create(0, -1, 0), vector.create(1, -1, 0), vector.create(-1, -1, 0), vector.create(0, -1, 1), vector.create(0, -1, -1) } do
+			table.insert(out, { at = c + d, name = BUD })
+		end
+		return false
 	end
 end
 
@@ -302,27 +319,51 @@ end
 
 local function plan_grotto(g: Grotto)
 	local c = g.at
-	work, done = {}, 0
-	-- the walls first, then the hollow inside them, then the buds
-	for _, d in WALL do
-		table.insert(work, { at = c + d, name = CRYSTAL })
-	end
-	for _, d in HOLLOW do
-		table.insert(work, { at = c + d, name = "" })
-	end
-	for _, cell in g.way or {} do
-		table.insert(work, { at = cell, name = "" })
-		table.insert(work, { at = cell + vector.create(0, 1, 0), name = "" })
-	end
-	for _, d in HOLLOW do
-		if d.y == FLOOR and hash(c.x + d.x, 7, c.z + d.z) < 0.22 then
-			table.insert(work, { at = c + d, name = BUD })
+	local way = g.way or {}
+	-- the walls first, then the hollow inside them, then the way in, then the buds
+	local phase, i = 1, 0
+	feeder = function(out: { Work }): boolean
+		for _ = 1, FEED do
+			i += 1
+			if phase == 1 then
+				local d = WALL[i]
+				if d then
+					table.insert(out, { at = c + d, name = CRYSTAL })
+				else
+					phase, i = 2, 0
+				end
+			elseif phase == 2 then
+				local d = HOLLOW[i]
+				if d then
+					table.insert(out, { at = c + d, name = "" })
+				else
+					phase, i = 3, 0
+				end
+			elseif phase == 3 then
+				local cell = way[i]
+				if cell then
+					table.insert(out, { at = cell, name = "" })
+					table.insert(out, { at = cell + vector.create(0, 1, 0), name = "" })
+				else
+					phase, i = 4, 0
+				end
+			else
+				local d = HOLLOW[i]
+				if not d then
+					return false
+				end
+				if d.y == FLOOR and hash(c.x + d.x, 7, c.z + d.z) < 0.22 then
+					table.insert(out, { at = c + d, name = BUD })
+				end
+			end
 		end
+		return true
 	end
 end
 
 local function grotto_near(p): (vector?, { vector }?)
-	for _ = 1, 8 do
+	-- one try a time: each is dozens of looks at the rock
+	for _ = 1, 1 do
 		local a = world.random(0, 2 * math.pi)
 		local r = world.random(16, 24)
 		local c = vector.create(
@@ -344,7 +385,7 @@ end
 
 local turn = 0
 world.every(0.1, function()
-	if #work > 0 then
+	if #work > 0 or feeder then
 		step()
 		return
 	end
@@ -374,8 +415,8 @@ world.every(0.1, function()
 			digging = g
 			plan_grotto(g)
 			save()
-			return
 		end
+		return
 	end
 	-- and geodes beside caves
 	if #geodes < MOST_GEODES and not near_any(geodes, pos, knobs.geodes) then

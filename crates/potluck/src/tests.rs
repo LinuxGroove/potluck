@@ -7500,7 +7500,7 @@ fn creatures_are_picked_anywhere_on_their_bodies() {
         let b = herd.bodies.get_mut(&id).unwrap();
         b.yaw = yaw;
         let b = &herd.bodies[&id];
-        let nose = Quat::from_rotation_y(yaw) * Vec3::new(0.0, 0.85, -0.84);
+        let nose = Quat::from_rotation_y(yaw) * Vec3::new(0.0, 0.85, -0.7);
         let side = Quat::from_rotation_y(yaw) * Vec3::X;
         // aimed down at its nose from above and in front
         let eye = nose + Vec3::new(0.0, 1.5, 0.0) - side * 0.01;
@@ -8855,4 +8855,44 @@ fn creatures_with_lit_parts_light_the_way_round_the_player() {
         app.update();
     }
     assert!(lit(&mut app).is_empty(), "none when nobody lit is near");
+}
+
+/// A creature standing close, or one the player stands in, never takes the
+/// use or the hit from the crate, furnace, workbench, anvil or chest aimed at.
+#[test]
+fn a_creature_never_steals_use_from_a_block_in_reach() {
+    use crate::game::{Action, Actions};
+    use crate::player::{Hit, Me};
+    use crate::ui::{Focus, Screen};
+    use bevy::ecs::system::RunSystemOnce;
+    let k = pup();
+    for name in ["Chest", "Table"] {
+        let id = crate::blocks::by_name(name).unwrap();
+        for (label, offset) in [("on the player", Vec3::ZERO), ("beside the player", Vec3::new(0.5, 0.0, 0.0)), ("behind the player", Vec3::new(0.0, 0.0, 1.2)), ("far beyond the block", Vec3::new(0.0, 0.0, -3.5))] {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins);
+            crate::sim(&mut app, crate::SEED);
+            app.insert_resource(crate::settings::Settings::default()).insert_resource(Me::default());
+            let mut c = crate::input::Controls::default();
+            c.interact = true;
+            app.insert_resource(c);
+            app.world_mut().resource_mut::<Focus>().go(Screen::Playing);
+            let (pos, eye, fwd) = {
+                let mut me = app.world_mut().resource_mut::<Me>();
+                me.yaw = 0.0;
+                me.pitch = 0.0;
+                (me.pos, me.eye(), me.forward())
+            };
+            let block = (eye + fwd * 2.0).floor().as_ivec3();
+            app.world_mut().resource_mut::<Me>().target = Some(Hit { block, normal: IVec3::Z, id });
+            app.world_mut().resource_scope(|_, mut herd: Mut<Herd>| {
+                let b = herd.spawn("pup", &k, pos + offset);
+                herd.bodies.get_mut(&b).unwrap().yaw = 0.0;
+            });
+            app.world_mut().run_system_once(crate::game::interact).unwrap();
+            let acts = app.world().resource::<Actions>().0.clone();
+            assert!(acts.iter().any(|(_, a)| matches!(a, Action::UseBlock(at) if *at == block.to_array())), "{name} {label}: {acts:?}");
+            assert!(!acts.iter().any(|(_, a)| matches!(a, Action::Use(_))), "{name} {label}: a creature took it");
+        }
+    }
 }
