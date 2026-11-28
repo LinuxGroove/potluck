@@ -79,6 +79,12 @@ pub struct ServerConfig {
     pub chat: bool,
     /// How dangerous the world is: "peaceful", "gentle", "normal" or "hard".
     pub danger: crate::script::Danger,
+    /// Whether fire spreads to what burns beside it (`world.rule`).
+    pub fire_spreads: bool,
+    /// Whether creatures change the world: embers that start fires.
+    pub mob_griefing: bool,
+    /// Whether players can hurt each other.
+    pub pvp: bool,
 }
 
 impl Default for ServerConfig {
@@ -108,11 +114,19 @@ impl Default for ServerConfig {
             teleport: true,
             chat: true,
             danger: crate::script::Danger::Gentle,
+            fire_spreads: true,
+            mob_griefing: true,
+            pvp: false,
         }
     }
 }
 
 impl ServerConfig {
+    /// The world's rules, as `world.rule` gives them.
+    pub fn world_rules(&self) -> crate::script::WorldRules {
+        crate::script::WorldRules { fire_spreads: self.fire_spreads, mob_griefing: self.mob_griefing, pvp: self.pvp }
+    }
+
     pub fn read(path: &Path) -> Result<ServerConfig, String> {
         match std::fs::read_to_string(path) {
             Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {}", path.display(), e.message())),

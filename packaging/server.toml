@@ -46,6 +46,15 @@ chat = true
 # carry where they fell.
 danger = "gentle"
 
+# The world's rules. Fire spreads slowly to wood, leaves and wool beside it
+# (fire still burns where it's lit, and water and rain put it out).
+fire_spreads = true
+# Creatures change the world: Ember Imps' embers start fires.
+mob_griefing = true
+# Players can hurt each other, by hand, with swords and with what they
+# shoot. Off, they still bump into each other but nobody is hurt.
+pvp = false
+
 # Tell the local network about this world.
 beacon = true
 

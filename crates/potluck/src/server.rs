@@ -262,6 +262,7 @@ fn main() {
         shared.store = script::Store::load(&store_file());
         shared.links = cfg.links.keys().cloned().collect();
         shared.danger = cfg.danger;
+        shared.rules = cfg.world_rules();
     }
     {
         // every line of chat, for the operator; their own word list, if they keep one

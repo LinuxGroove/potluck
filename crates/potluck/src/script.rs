@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 27), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 8), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 28), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -82,7 +82,52 @@ pub const MAX_HANDLERS: usize = 32;
 /// What `sky.on("strike")` is kept as among a creation's handlers.
 const SKY_STRIKE: &str = "sky:strike";
 /// What `world.on` can listen for.
-pub const EVENTS: &[&str] = &["player_joined", "player_left", "block_placed", "block_broken", "block_used", "item_used", "player_fell"];
+pub const EVENTS: &[&str] = &["player_joined", "player_left", "block_placed", "block_broken", "block_used", "item_used", "player_fell", "player_hit"];
+
+/// A world's rules (`world.rule`, world 0.28): what a server, or the host's
+/// own kept world, allows. What each means is up to the creations that
+/// read them, except that players' shots hit other players only with `pvp`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct WorldRules {
+    /// Fire spreads to what burns beside it (the Fire creation).
+    pub fire_spreads: bool,
+    /// Creatures change the world: embers that start fires (Ember Imps).
+    pub mob_griefing: bool,
+    /// Players can hurt each other: by hand and with weapons (Sparring),
+    /// and with what they shoot (Ranged).
+    pub pvp: bool,
+}
+
+impl Default for WorldRules {
+    fn default() -> Self {
+        Self { fire_spreads: true, mob_griefing: true, pvp: false }
+    }
+}
+
+impl WorldRules {
+    /// Every rule's name, as `world.rule` takes them.
+    pub const NAMES: [&'static str; 3] = ["fire_spreads", "mob_griefing", "pvp"];
+
+    pub fn get(&self, name: &str) -> Option<bool> {
+        match name {
+            "fire_spreads" => Some(self.fire_spreads),
+            "mob_griefing" => Some(self.mob_griefing),
+            "pvp" => Some(self.pvp),
+            _ => None,
+        }
+    }
+
+    /// Turns one rule round, by name.
+    pub fn flip(&mut self, name: &str) {
+        match name {
+            "fire_spreads" => self.fire_spreads = !self.fire_spreads,
+            "mob_griefing" => self.mob_griefing = !self.mob_griefing,
+            "pvp" => self.pvp = !self.pvp,
+            _ => {}
+        }
+    }
+}
 
 /// How dangerous a world is (`world.danger`, world 0.21): what its hostile
 /// creatures do is up to them, and whether a fallen player loses what they
@@ -305,6 +350,8 @@ pub struct GameShared {
     pub day: Option<f32>,
     /// How dangerous this world is (`world.danger`).
     pub danger: Danger,
+    /// What this world allows (`world.rule`).
+    pub rules: WorldRules,
     /// Hurts (less than 0) and heals creations gave players since the host
     /// last looked, and the least health each hurt leaves (0 for none).
     pub health: Vec<(u32, f32, f32)>,
@@ -892,6 +939,8 @@ pub struct Scripts {
     item_events: Vec<(u32, Vec3)>,
     /// Players in survival whose health ran out (`player_fell`), and where.
     fell_events: Vec<(u32, Vec3)>,
+    /// Players who hit another player (`player_hit`): (who hit, who was hit).
+    hit_events: Vec<(u32, u32)>,
     /// Lightning that struck since the host last looked, for every game.
     strikes_out: Vec<Vec3>,
     /// Where each creature is with its kind's behaviours.
@@ -1637,6 +1686,14 @@ impl Vm {
                 // world 0.21: how dangerous the world is
                 let sh = shared.clone();
                 world.set("danger", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().danger.as_str()))?)?;
+                // world 0.28: what the world allows
+                let sh = shared.clone();
+                world.set(
+                    "rule",
+                    lua.create_function(move |_, name: String| {
+                        sh.lock().unwrap().rules.get(&name).ok_or_else(|| bad(format!("world.rule knows {}, not \"{name}\"", WorldRules::NAMES.join(", "))))
+                    })?,
+                )?;
                 for (name, sign) in [("hurt", -1.0f32), ("heal", 1.0)] {
                     let sh = shared.clone();
                     world.set(
@@ -3316,6 +3373,24 @@ impl Scripts {
         }
     }
 
+    /// A player hit another (`Action::HitPlayer`): creations hear
+    /// `player_hit` (world 0.28), whatever the rules; whether it hurts is
+    /// theirs to say.
+    pub fn player_hit(&mut self, attacker: u32, victim: u32) {
+        if attacker != victim && self.hit_events.len() < BLOCK_EVENTS_WAITING {
+            self.hit_events.push((attacker, victim));
+        }
+    }
+
+    /// What the world allows, for `world.rule`.
+    pub fn set_rules(&mut self, r: WorldRules) {
+        self.shared.lock().unwrap().rules = r;
+    }
+
+    pub fn world_rules(&self) -> WorldRules {
+        self.shared.lock().unwrap().rules
+    }
+
     /// How dangerous the world is, for `world.danger`.
     pub fn set_danger(&mut self, d: Danger) {
         self.shared.lock().unwrap().danger = d;
@@ -3525,6 +3600,7 @@ impl Scripts {
     /// Shots set off last tick set off, every shot in the air flies on
     /// `step` seconds, and those that came down are told about.
     fn fly_shots(&mut self, voxels: &mut Voxels, herd: &mut Herd, players: &[PlayerInfo], time: f64, step: f32) {
+        let pvp = self.world_rules().pvp;
         for s in std::mem::take(&mut self.out.shots) {
             self.shot_news.push(ShotNews::Flew(s.fly.clone()));
             self.shots.push(s);
@@ -3533,9 +3609,18 @@ impl Scripts {
         let mut i = 0;
         while i < self.shots.len() {
             // never the creature its shooter rides, or the one that threw it;
-            // and only a creature's shots hit players
+            // a creature's shots hit players, and a player's hit other
+            // players only where the world's rules let players hurt each other
             let skip = self.shots[i].by.or_else(|| herd.bodies.values().find(|b| self.shots[i].shooter != 0 && b.rider == Some(self.shots[i].shooter)).map(|b| b.id));
-            let targets: &[PlayerInfo] = if self.shots[i].by.is_some() { players } else { &[] };
+            let others: Vec<PlayerInfo>;
+            let targets: &[PlayerInfo] = if self.shots[i].by.is_some() {
+                players
+            } else if pvp {
+                others = players.iter().filter(|p| p.id != self.shots[i].shooter).cloned().collect();
+                &others
+            } else {
+                &[]
+            };
             match crate::shots::advance(&mut self.shots[i].fly, voxels, herd, skip, targets, step) {
                 Some(l) => {
                     let s = self.shots.swap_remove(i);
@@ -3644,6 +3729,7 @@ impl Scripts {
         };
         // and who fell
         let fell_events = std::mem::take(&mut self.fell_events);
+        let hit_events = std::mem::take(&mut self.hit_events);
         // and where lightning struck, since the last tick
         let struck = std::mem::take(&mut self.shared.lock().unwrap().strikes);
         self.strikes_out.extend(struck.iter().copied());
@@ -3783,6 +3869,16 @@ impl Scripts {
                         let Some(p) = players.iter().find(|p| p.id == *pid) else { continue };
                         for (_, f) in on.iter().filter(|(e, _)| e == "player_fell") {
                             f.call::<()>((player_table(lua, p)?, vector(*at)))?;
+                        }
+                    }
+                }
+                // players hitting players (world 0.28): who hit, and who
+                if !hit_events.is_empty() {
+                    let on = waiting.lock().unwrap().on.clone();
+                    for (by, to) in &hit_events {
+                        let (Some(a), Some(v)) = (players.iter().find(|p| p.id == *by), players.iter().find(|p| p.id == *to)) else { continue };
+                        for (_, f) in on.iter().filter(|(e, _)| e == "player_hit") {
+                            f.call::<()>((player_table(lua, a)?, player_table(lua, v)?))?;
                         }
                     }
                 }
