@@ -586,6 +586,12 @@ fn shot(
                 "friends" => ui::Screen::Friends,
                 "worlds" => ui::Screen::Worlds(false),
                 "backpack" => ui::Screen::Backpack,
+                "guide" => {
+                    // on what makes planks, with a table beside you
+                    focus.guide = items::by_name("Planks").map(|t| (t, false));
+                    focus.near_table = true;
+                    ui::Screen::Guide
+                }
                 "look" | "first" => ui::Screen::Look,
                 "maker" => ui::Screen::Maker,
                 _ => ui::Screen::Playing,

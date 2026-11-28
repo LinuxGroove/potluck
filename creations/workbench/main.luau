@@ -9,7 +9,7 @@
 -- prices, or craft at a different block. Things other creations make with
 -- a recipe of their own ([items.*], world.item) are on the bench too.
 
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.29")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.1")
 local sound = require("@potluck/sound@0.1")
@@ -397,6 +397,35 @@ function choose(player, at: vector, page: number?, hand: boolean?)
 		end
 	end)
 end
+
+-- Every recipe in order, told to the item guide (world.recipes), which shows
+-- what makes and uses each thing and lets someone at a table make one with +.
+-- A remix that adds a recipe adds it to the guide too.
+local BOOK: { Recipe } = {}
+for _, kind in KINDS do
+	for _, r in all(kind) do
+		table.insert(BOOK, r)
+	end
+end
+world.recipes("Table", BOOK)
+
+-- The item guide's + : Storage has brought what nearby chests hold to their
+-- pockets by now (recipe_fetch), so this takes from the pockets as ever.
+world.on("recipe_craft", function(player, station: string, index: number)
+	local r = BOOK[index]
+	if station ~= "Table" or r == nil then
+		return
+	end
+	local ok, result = pcall(craft, player, r)
+	local said = if ok then result else "That can't be made here."
+	ui.show(player, "made", said, { at = "left" })
+	world.after(4, function()
+		ui.hide(player, "made")
+	end)
+	if ok and string.sub(said, 1, 4) == "Made" then
+		sound.play("click", { at = player.position, caption = "Something's made" })
+	end
+end)
 
 world.on("block_used", function(player, at: vector, block: string)
 	if block == BENCH then

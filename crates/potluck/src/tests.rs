@@ -4046,6 +4046,45 @@ fn creations_hear_players_place_break_and_use_blocks() {
     assert!(heard, "{:?}", app.world().resource::<Scripts>().vms["test"].log);
 }
 
+/// The item guide's +: a recipe a table makes takes what the player is short of
+/// from chests near them, never from another player's pockets.
+#[test]
+fn the_guides_plus_makes_a_recipe_from_nearby_chests() {
+    use crate::blocks::{by_name, PLANKS};
+    home();
+    let mut lib = Library::load().list;
+    let bench = lib.remove("workbench").expect("the base game has the workbench");
+    let storage = lib.remove("storage").expect("and storage");
+    crate::made::register(&storage.id, &storage.manifest.blocks).unwrap();
+    let table = by_name("Table").unwrap();
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
+    scripts.carry(7, true, &[(PLANKS, 2)], 0);
+    scripts.carry(8, true, &[(PLANKS, 5)], 0);
+    // a chest beside the table with 10 planks, and one far off with 50
+    scripts.shared.lock().unwrap().store.set("storage", "boxes", Some(serde_json::json!({ "6,60,5": { "Planks": 10 }, "60,60,5": { "Planks": 50 } }))).unwrap();
+    scripts.start(&storage, &mut herd).unwrap();
+    scripts.start(&bench, &mut herd).unwrap();
+    // the Workbench told the guide what it makes
+    let made = crate::recipes::find("Table", false);
+    let found = made.iter().find(|f| f.creation == "workbench" && f.station == crate::recipes::TABLE).expect("the guide knows how to make a table");
+    assert_eq!(found.row.want, vec![("Planks".to_string(), 6)]);
+    assert!(crate::recipes::find("Planks", true).iter().any(|f| f.row.give == "Table"), "and what planks go into");
+    let _ = table;
+    scripts.use_recipe(7, "workbench", crate::recipes::TABLE, found.index, Vec3::new(5.0, 60.0, 5.0));
+    for _ in 0..3 {
+        run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    }
+    assert_eq!((scripts.carried(7, by_name("Table").unwrap()), scripts.carried(7, PLANKS)), (1, 0), "Ada made the table from her 2 planks and 4 from the chest");
+    assert_eq!(scripts.carried(8, PLANKS), 5, "Bo's pockets aren't touched");
+    let sh = scripts.shared.lock().unwrap();
+    let boxes = sh.store.get("storage", "boxes").cloned().unwrap();
+    assert_eq!(boxes["6,60,5"]["Planks"], 6, "the nearby chest gave 4");
+    assert_eq!(boxes["60,60,5"]["Planks"], 50, "the far one wasn't touched");
+}
+
 /// The Workbench: Interact on any table to make things from what you carry.
 #[test]
 fn a_table_is_a_workbench_for_survival_players() {

@@ -48,7 +48,7 @@ pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::ShareWorld => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::ShareWorld => Look::Sheet,
         _ => Look::Air,
     }
 }
@@ -229,7 +229,7 @@ fn head_notes(screen: &Screen, items: &[Item]) -> (Option<String>, Option<String
             Some(k) => (Some(k), None, 1),
             None => (None, None, 0),
         },
-        Screen::Settings | Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Controls | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => (None, None, 0),
+        Screen::Settings | Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Controls | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => (None, None, 0),
         _ => match note_at(0) {
             Some(sub) => (None, Some(sub), 1),
             None => (None, None, 0),
@@ -251,6 +251,14 @@ fn prompts(screen: &Screen, item: Option<&Item>, info: &WorldInfo, moving: bool)
         _ => "Choose",
     };
     let mut v = vec![(MenuPrompt::Accept, "A", "Enter", choose)];
+    if *screen == Screen::Guide {
+        if matches!(item.map(|i| &i.kind), Some(Kind::Tile(_))) {
+            v[0].3 = "What makes it";
+            v.push((MenuPrompt::Interact, "X", "F", "What uses it"));
+        }
+        v.push((MenuPrompt::Back, "B", "Esc", "Back"));
+        return v;
+    }
     if *screen == Screen::Backpack {
         if !moving && matches!(item.map(|i| &i.kind), Some(Kind::Slot(_))) {
             v.push((MenuPrompt::Interact, "X", "F", "Move half"));
@@ -368,6 +376,7 @@ pub fn draw_menu(
     let cards: Vec<usize> = items.iter().enumerate().filter(|(_, i)| matches!(i.kind, Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_))).map(|(n, _)| n).collect();
     let grid = match focus.screen {
         Screen::Blocks => Grid::tiles(win, s),
+        Screen::Guide => Grid::guide(win, s),
         // the backpack's three rows and the hotbar, all at once
         Screen::Backpack => Grid { on: true, cols: crate::items::HOTBAR, rows: crate::items::POCKETS / crate::items::HOTBAR },
         _ => Grid::new(win, s, !cards.is_empty() && look == Look::Sheet),
@@ -475,7 +484,7 @@ pub fn draw_menu(
     let running: Vec<&String> = if focus.screen == Screen::Library { lib.running.iter().collect() } else { vec![] };
     // made blocks' pictures arrive after their tiles
     let pictures = photos.version + atlas.as_ref().map_or(0, |a| a.icons.len() as u64);
-    let sig = format!("{:?}|{title}|{items:?}|{}|{}|{:?}|{first}|{end}|{s}|{}|{}|{pages:?}|{running:?}|{pictures}|{}|{:?}", focus.screen, focus.sel, focus.scroll, side, ctx.pad, info.in_world, grid.cols, focus.moving);
+    let sig = format!("{:?}|{title}|{items:?}|{}|{}|{:?}|{first}|{end}|{s}|{}|{}|{pages:?}|{running:?}|{pictures}|{}|{:?}|{:?}|{}|{}|{}", focus.screen, focus.sel, focus.scroll, side, ctx.pad, info.in_world, grid.cols, focus.moving, focus.guide, focus.guide_page, focus.near_table, crate::recipes::generation());
     if sig == focus.sig {
         return;
     }
@@ -556,7 +565,16 @@ impl Grid {
         let inner = win.x - (2.0 * 40.0 + 2.0 * 30.0 + Self::DETAIL + 24.0) * s;
         let cols = ((inner + 10.0 * s) / ((Self::TILE + 10.0) * s)).floor().clamp(3.0, 14.0) as usize;
         let tile = (inner - 10.0 * s * (cols as f32 - 1.0)) / cols as f32;
-        let room = win.y - (2.0 * 24.0 + 22.0 + 18.0 + 48.0 + 16.0 + 52.0 + 10.0) * s;
+        let room = win.y - (2.0 * 24.0 + 22.0 + 18.0 + 48.0 + 16.0 + 52.0 + 10.0 + 44.0) * s;
+        let rows = ((room + 10.0 * s) / (tile + 10.0 * s)).floor().max(1.0) as usize;
+        Grid { on: true, cols, rows }
+    }
+    /// The item guide's squares, beside the recipes, with its search below.
+    fn guide(win: Vec2, s: f32) -> Grid {
+        let inner = win.x - (2.0 * 40.0 + 2.0 * 30.0 + Self::DETAIL + 24.0) * s;
+        let cols = ((inner + 10.0 * s) / ((Self::TILE + 10.0) * s)).floor().clamp(3.0, 14.0) as usize;
+        let tile = (inner - 10.0 * s * (cols as f32 - 1.0)) / cols as f32;
+        let room = win.y - (2.0 * 24.0 + 22.0 + 18.0 + 48.0 + 16.0 + 52.0 + 10.0 + 62.0) * s;
         let rows = ((room + 10.0 * s) / (tile + 10.0 * s)).floor().max(1.0) as usize;
         Grid { on: true, cols, rows }
     }
@@ -1019,6 +1037,8 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Libr
                 creations(sh, ctx, m, focus, lib, photos, grid, cards, atlas);
             } else if focus.screen == Screen::Blocks {
                 block_sheet(sh, ctx, m, lib, grid, cards, atlas);
+            } else if focus.screen == Screen::Guide {
+                guide_sheet(sh, ctx, m, focus, grid, cards, atlas);
             } else if focus.screen == Screen::Backpack {
                 backpack(sh, ctx, m, focus, atlas);
             } else if let Some(side) = side {
@@ -1164,6 +1184,17 @@ fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library
     });
     sh.spawn(Node { column_gap: ctx.u(24.0), flex_grow: 1.0, min_height: px(0), margin: UiRect::top(ctx.u(16.0)), ..default() }).with_children(|body| {
         body.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), row_gap: ctx.u(10.0), ..default() }).with_children(|left| {
+            // the item guide, as a line of its own above the squares
+            if let Some(n) = m.items.iter().position(|it| it.kind == Kind::Button(Act::OpenGuide)) {
+                let rows = tiles.len().div_ceil(grid.cols);
+                let more = m.first > 0 || m.end < tiles.len();
+                left.spawn(Node { flex_shrink: 0.0, align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|b| {
+                    item(b, ctx, n, &m.items[n], n == m.sel, m.rows, false);
+                    if more {
+                        b.spawn((Text::new(format!("Row {} of {}", m.first / grid.cols + 1, rows.max(1))), ctx.plain(12.0), TextColor(FAINT)));
+                    }
+                });
+            }
             for it in m.items.iter().filter(|i| i.kind == Kind::Note) {
                 left.spawn((Node { padding: UiRect::axes(ctx.u(14.0), ctx.u(10.0)), border_radius: BorderRadius::all(ctx.u(10.0)), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgba(1.0, 0.77, 0.36, 0.12))))
                     .with_child((Text::new(it.label.clone()), ctx.plain(14.5), TextColor(SOFT)));
@@ -1187,11 +1218,6 @@ fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library
                     }
                 }
             });
-            let more = (m.first > 0, m.end < tiles.len());
-            if more.0 || more.1 {
-                let rows = tiles.len().div_ceil(grid.cols);
-                left.spawn((Text::new(format!("Row {} of {}", m.first / grid.cols + 1, rows.max(1))), ctx.plain(12.0), TextColor(FAINT)));
-            }
         });
         let Some(Kind::Tile(id)) = m.items.get(m.sel).map(|i| i.kind.clone()) else { return };
         let block = crate::items::block(id);
@@ -1242,6 +1268,162 @@ fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library
                 for fact in facts {
                     f.spawn((Node { padding: UiRect::axes(ctx.u(8.0), ctx.u(4.0)), border_radius: BorderRadius::all(ctx.u(6.0)), ..default() }, BackgroundColor(white(0.08)))).with_child((Text::new(fact), ctx.plain(12.0), TextColor(SOFT)));
                 }
+            });
+        });
+    });
+}
+
+/// The item guide: what makes the thing (or what uses it) on the left, every
+/// block and item as a square on the right, and what to search for under
+/// them. The squares and the search are the menu's items; the recipes are
+/// drawn from the recipe book, each with a + where a table can make it.
+fn guide_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, grid: &Grid, tiles: &[usize], atlas: Option<&BlockAtlas>) {
+    use crate::ui::GUIDE_RECIPES;
+    let icon = |t: crate::items::Thing| atlas.and_then(|a| a.icons.get(crate::items::icon(t)).cloned());
+    let by_name = |n: &str| crate::items::by_name(n);
+    sh.spawn(Node { align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|top| {
+        top.spawn((Text::new(m.title.clone()), ctx.heading(36.0), TextColor(INK), ctx.shadow(3.0, 0.28)));
+    });
+    sh.spawn(Node { column_gap: ctx.u(24.0), flex_grow: 1.0, min_height: px(0), margin: UiRect::top(ctx.u(16.0)), ..default() }).with_children(|body| {
+        // the recipes
+        let all = crate::ui::guide_recipes(focus);
+        let first = focus.guide_page * GUIDE_RECIPES;
+        let pages = all.len().div_ceil(GUIDE_RECIPES).max(1);
+        body.spawn((
+            Node { flex_direction: FlexDirection::Column, width: ctx.u(Grid::DETAIL), flex_shrink: 0.0, padding: UiRect::all(ctx.u(14.0)), row_gap: ctx.u(8.0), border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
+            BackgroundColor(white(0.05)),
+        ))
+        .with_children(|d| {
+            let Some((thing, used)) = focus.guide else {
+                d.spawn((Text::new("Choose something on the right to see what makes it. X, F or a right click shows what it makes instead."), ctx.plain(14.0), TextColor(SOFT)));
+                return;
+            };
+            d.spawn((Text::new(if used { "USED IN" } else { "MADE BY" }), ctx.kicker(12.5, 1.4), TextColor(MINT)));
+            d.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(8.0), ..default() }).with_children(|h| {
+                if let Some(i) = icon(thing) {
+                    h.spawn((ImageNode::new(i), Node { width: ctx.u(30.0), height: ctx.u(30.0), ..default() }));
+                }
+                h.spawn((Text::new(crate::items::name(thing)), ctx.heading(24.0), TextColor(INK)));
+            });
+            if all.is_empty() {
+                let (made, usedin) = crate::recipes::is_in_book(crate::items::name(thing));
+                let says = match (used, made, usedin) {
+                    (false, _, true) => "Nothing makes it: it's found, dug or grown. Use X to see what it goes into.",
+                    (true, true, _) => "Nothing uses it up. Choose it again to see what makes it.",
+                    _ => "No recipe makes it, and none uses it: it's found, dug or grown.",
+                };
+                d.spawn((Text::new(says), ctx.plain(14.0), TextColor(SOFT)));
+                return;
+            }
+            for (k, f) in all.iter().enumerate().skip(first).take(GUIDE_RECIPES) {
+                let _ = k;
+                d.spawn((Node { flex_direction: FlexDirection::Column, padding: UiRect::all(ctx.u(8.0)), row_gap: ctx.u(5.0), border_radius: BorderRadius::all(ctx.u(10.0)), flex_shrink: 0.0, ..default() }, BackgroundColor(white(0.05)))).with_children(|c| {
+                    c.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(5.0), flex_wrap: FlexWrap::Wrap, row_gap: ctx.u(4.0), ..default() }).with_children(|r| {
+                        // what it takes, then what it makes
+                        let one = |r: &mut ChildSpawnerCommands, name: &str, n: u32| {
+                            r.spawn((Node { align_items: AlignItems::Center, column_gap: ctx.u(2.0), padding: UiRect::axes(ctx.u(5.0), ctx.u(3.0)), border_radius: BorderRadius::all(ctx.u(6.0)), ..default() }, BackgroundColor(white(0.07)))).with_children(|e| {
+                                if let Some(i) = by_name(name).and_then(icon) {
+                                    e.spawn((ImageNode::new(i), Node { width: ctx.u(22.0), height: ctx.u(22.0), ..default() }));
+                                }
+                                if n > 1 {
+                                    e.spawn((Text::new(format!("\u{00d7}{n}")), ctx.round(13.0, 700), TextColor(INK)));
+                                }
+                            });
+                        };
+                        for (w, n) in &f.row.want {
+                            one(r, w, *n);
+                        }
+                        r.spawn((Text::new("\u{203a}"), ctx.round(20.0, 700), TextColor(MINT)));
+                        one(r, &f.row.give, f.row.n);
+                    });
+                    let names: Vec<String> = f.row.want.iter().map(|(w, n)| if *n > 1 { format!("{n} {w}") } else { w.clone() }).collect();
+                    c.spawn((Text::new(format!("{} {} from {}", f.row.n, f.row.give, names.join(", "))), ctx.plain(12.0), TextColor(SOFT)));
+                    let at = if f.row.note.is_empty() { f.station.clone() } else { format!("{}, {}", f.station, f.row.note) };
+                    c.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|b| {
+                        b.spawn((Text::new(at), ctx.plain(12.0), TextColor(FAINT)));
+                        // + makes it, at a table
+                        let plus = m.items.iter().position(|it| matches!(&it.kind, Kind::Chip(Act::UseRecipe(c, s, i)) if *c == f.creation && *s == f.station && *i == f.index));
+                        if let Some(n) = plus {
+                            let picked = n == m.sel;
+                            let mut e = b.spawn((
+                                Interaction::default(),
+                                MenuButton(n),
+                                Node { width: ctx.u(30.0), height: ctx.u(26.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(ctx.u(8.0)), ..default() },
+                                BackgroundColor(mint(if picked { 0.5 } else { 0.28 })),
+                            ));
+                            if picked {
+                                e.insert(Outline::new(ctx.u(2.0), px(0), MINT));
+                            }
+                            e.with_child((Text::new("+"), ctx.round(18.0, 800), TextColor(INK)));
+                        }
+                    });
+                });
+            }
+            if pages > 1 {
+                if let Some(n) = m.items.iter().position(|it| it.kind == Kind::Button(Act::GuideMore)) {
+                    let picked = n == m.sel;
+                    let mut e = d.spawn((
+                        Interaction::default(),
+                        MenuButton(n),
+                        Node { padding: UiRect::axes(ctx.u(12.0), ctx.u(6.0)), align_self: AlignSelf::FlexStart, border_radius: BorderRadius::all(ctx.u(8.0)), flex_shrink: 0.0, ..default() },
+                        BackgroundColor(white(if picked { 0.14 } else { 0.07 })),
+                    ));
+                    if picked {
+                        e.insert(Outline::new(ctx.u(2.0), px(0), MINT));
+                    }
+                    e.with_child((Text::new(format!("More recipes ({} of {pages})", focus.guide_page + 1)), ctx.plain(13.0), TextColor(INK)));
+                }
+            }
+            if all.iter().any(|f| f.station == crate::recipes::TABLE) {
+                d.spawn((Text::new(if focus.near_table { "+ makes it from what you carry and what's in chests near you." } else { "At a table, + makes it." }), ctx.plain(12.0), TextColor(FAINT)));
+            }
+        });
+        // every thing, and the search under them
+        body.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), row_gap: ctx.u(10.0), ..default() }).with_children(|right| {
+            right.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(grid.cols as u16, 1.0), column_gap: ctx.u(10.0), row_gap: ctx.u(10.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), ..default() }).with_children(|g| {
+                for k in m.first..m.end {
+                    let Some(&n) = tiles.get(k) else { continue };
+                    let Kind::Tile(id) = m.items[n].kind else { continue };
+                    let picked = n == m.sel;
+                    let shown = focus.guide.is_some_and(|(t, _)| t == id);
+                    let mut e = g.spawn((
+                        Interaction::default(),
+                        MenuButton(n),
+                        Node { aspect_ratio: Some(1.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(ctx.u(12.0)), min_width: px(0), ..default() },
+                        BackgroundColor(white(if picked { 0.12 } else if shown { 0.09 } else { 0.05 })),
+                    ));
+                    if picked {
+                        e.insert((Outline::new(ctx.u(3.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.35), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(18.0) }])));
+                    } else if shown {
+                        e.insert(Outline::new(ctx.u(2.0), px(0), amber(0.8)));
+                    }
+                    if let Some(h) = icon(id) {
+                        e.with_child((ImageNode::new(h), Node { width: percent(66), height: percent(66), ..default() }));
+                    }
+                }
+            });
+            if tiles.is_empty() {
+                right.spawn((Text::new("Nothing has that in its name."), ctx.plain(15.0), TextColor(SOFT)));
+            }
+            // the search, in the middle at the bottom
+            let Some(n) = m.items.iter().position(|it| matches!(it.kind, Kind::Field { .. })) else { return };
+            let Kind::Field { value, .. } = &m.items[n].kind else { return };
+            let picked = n == m.sel;
+            right.spawn(Node { width: percent(100), justify_content: JustifyContent::Center, margin: UiRect::top(Val::Auto), flex_shrink: 0.0, ..default() }).with_children(|row| {
+                let mut e = row.spawn((
+                    Interaction::default(),
+                    MenuButton(n),
+                    Node { width: percent(60), min_width: ctx.u(220.0), padding: UiRect::axes(ctx.u(16.0), ctx.u(9.0)), align_items: AlignItems::Center, column_gap: ctx.u(8.0), border_radius: BorderRadius::all(ctx.u(14.0)), ..default() },
+                    BackgroundColor(white(if picked { 0.14 } else { 0.07 })),
+                ));
+                if picked {
+                    e.insert((Outline::new(ctx.u(2.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.3), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(14.0) }])));
+                }
+                e.with_children(|f| {
+                    f.spawn((Text::new("SEARCH"), ctx.kicker(12.0, 1.4), TextColor(MINT)));
+                    let (text, colour) = if value.is_empty() { (if picked { "|".to_string() } else { "a block or an item".to_string() }, FAINT) } else { (format!("{value}{}", if picked { "|" } else { "" }), INK) };
+                    f.spawn((Text::new(text), ctx.plain(16.0), TextColor(colour)));
+                });
             });
         });
     });
@@ -1313,8 +1495,13 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
             grid(left, 0..back);
             left.spawn((Text::new("HOTBAR"), ctx.kicker(12.5, 1.4), TextColor(MINT), Node { margin: UiRect::top(ctx.u(10.0)), ..default() }));
             grid(left, back..POCKETS);
-            if let Some(n) = m.items.iter().position(|it| matches!(it.kind, Kind::Button(_))) {
-                left.spawn(Node { margin: UiRect::top(ctx.u(14.0)), flex_shrink: 0.0, ..default() }).with_children(|b| item(b, ctx, n, &m.items[n], n == m.sel, m.rows, false));
+            let buttons: Vec<usize> = m.items.iter().enumerate().filter(|(_, it)| matches!(it.kind, Kind::Button(_))).map(|(n, _)| n).collect();
+            if !buttons.is_empty() {
+                left.spawn(Node { margin: UiRect::top(ctx.u(14.0)), flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, column_gap: ctx.u(10.0), row_gap: ctx.u(6.0), ..default() }).with_children(|b| {
+                    for n in buttons {
+                        item(b, ctx, n, &m.items[n], n == m.sel, m.rows, false);
+                    }
+                });
             }
         });
         // the chosen slot's thing

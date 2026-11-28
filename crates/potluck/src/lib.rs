@@ -28,6 +28,7 @@ pub mod model;
 pub mod net;
 pub mod noise;
 pub mod p2p;
+pub mod recipes;
 pub mod photos;
 pub mod player;
 pub mod render;

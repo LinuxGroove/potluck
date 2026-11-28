@@ -50,6 +50,27 @@ pub enum Action {
     /// Make things by hand, from the backpack: creations hear `block_used`
     /// on a table at the player's feet, where there's no block at all.
     HandCraft,
+    /// Make a recipe from the item guide at a table: the creation and
+    /// station that keep it, and its place there.
+    UseRecipe { creation: String, station: String, index: u16 },
+}
+
+/// How far from a player a table counts as theirs to craft at.
+pub const TABLE_REACH: i32 = 5;
+
+/// Whether a table stands within reach of someone at `pos`.
+pub fn table_near(voxels: &Voxels, pos: Vec3) -> bool {
+    let c = pos.floor().as_ivec3();
+    for x in -TABLE_REACH..=TABLE_REACH {
+        for y in -2..=3 {
+            for z in -TABLE_REACH..=TABLE_REACH {
+                if voxels.at(c + IVec3::new(x, y, z)) == crate::blocks::TABLE {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// How far from a player another they hit can be: arm's reach, and a
@@ -343,6 +364,12 @@ pub fn host_step(
                 let aim = Vec3::from_array(aim);
                 if aim.is_finite() {
                     scripts.use_item(pid, aim);
+                }
+            }
+            Action::UseRecipe { creation, station, index } => {
+                // only at a table, and only recipes a table makes
+                if station == crate::recipes::TABLE && table_near(&voxels, player.pos) {
+                    scripts.use_recipe(pid, &creation, &station, index as usize, player.pos);
                 }
             }
             Action::HandCraft => {
@@ -656,6 +683,13 @@ pub fn do_acts(
     if focus.screen == Screen::Backpack && focus.pockets != me.pockets {
         focus.pockets = me.pockets;
     }
+    // the item guide's + shows while a table is in reach
+    if focus.screen == Screen::Guide {
+        let near = table_near(&voxels, me.pos);
+        if near != focus.near_table {
+            focus.near_table = near;
+        }
+    }
     let mut later = vec![];
     for act in std::mem::take(&mut acts.0) {
         // the first time anything goes online, ask who's playing
@@ -940,6 +974,27 @@ pub fn do_acts(
                     focus.pockets = me.pockets;
                 }
             },
+            Act::OpenGuide => {
+                focus.guide_page = 0;
+                focus.near_table = table_near(&voxels, me.pos);
+                focus.go(Screen::Guide);
+                // ready to type a search
+                let (_, items) = crate::ui::menu_items(&focus, &lib, &scripts, &settings, &info);
+                focus.sel = items.iter().position(|i| matches!(i.kind, crate::ui::Kind::Field { .. })).unwrap_or(0);
+            }
+            Act::Guide(t, used) => {
+                focus.guide = Some((t, used));
+                focus.guide_page = 0;
+            }
+            Act::GuideMore => {
+                let pages = crate::ui::guide_recipes(&focus).len().div_ceil(crate::ui::GUIDE_RECIPES).max(1);
+                focus.guide_page = (focus.guide_page + 1) % pages;
+            }
+            Act::UseRecipe(creation, station, index) => {
+                if focus.near_table {
+                    actions.0.push((net.my_id, Action::UseRecipe { creation, station, index: index as u16 }));
+                }
+            }
             Act::HandCraft => {
                 actions.0.push((net.my_id, Action::HandCraft));
                 focus.go(Screen::Playing);

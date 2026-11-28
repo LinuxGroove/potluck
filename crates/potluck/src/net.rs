@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 37;
+pub const PROTOCOL: u32 = 38;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -116,6 +116,8 @@ pub enum Msg {
     /// Every item creations made in this world (`made::items`), by id: in
     /// the welcome, and again when it changes.
     MadeItems(Vec<crate::made::items::Entry>),
+    /// The recipe book (`recipes`): in the welcome, and again when it changes.
+    Recipes(Vec<crate::recipes::Entry>),
     Blocks(Vec<(i32, i32, i32, u8)>),
     Me { pos: [f32; 3], yaw: f32 },
     /// Players near you that moved (or changed what they hold or wear),
@@ -737,7 +739,7 @@ pub fn host_net(
     mut info: ResMut<WorldInfo>,
     ticks: Res<crate::hosting::TickTimes>,
     mut heard: ResMut<crate::sound::Heard>,
-    mut made_sent: Local<(u64, u64)>,
+    mut made_sent: Local<(u64, u64, u64)>,
 ) {
     let pending = std::mem::take(&mut net.pending);
     info.joined = matches!(net.role, Role::Client(_));
@@ -761,6 +763,10 @@ pub fn host_net(
     if crate::made::items::generation() != made_sent.1 {
         made_sent.1 = crate::made::items::generation();
         net.broadcast(&Msg::MadeItems(crate::made::items::table()));
+    }
+    if crate::recipes::generation() != made_sent.2 {
+        made_sent.2 = crate::recipes::generation();
+        net.broadcast(&Msg::Recipes(crate::recipes::table()));
     }
     for m in &pending {
         net.broadcast(m);
@@ -850,6 +856,9 @@ pub fn host_net(
                     let made = frame_msg(&Msg::MadeItems(crate::made::items::table()));
                     sent += made.len();
                     let _ = out.send(made);
+                    let book = frame_msg(&Msg::Recipes(crate::recipes::table()));
+                    sent += book.len();
+                    let _ = out.send(book);
                     let _ = out.send(world);
                     for cid in &lib.running {
                         if let Some(c) = lib.list.get(cid) {
@@ -1483,6 +1492,7 @@ pub fn client_net(
             Event::Msg(_, m) => match m {
                 Msg::Made(list) => crate::made::adopt(&list),
                 Msg::MadeItems(list) => crate::made::items::adopt(&list),
+                Msg::Recipes(book) => crate::recipes::adopt(&book),
                 Msg::Welcome { id, seed, time, host, teleport, chat } => {
                     net.my_id = id;
                     voxels.seed = seed;

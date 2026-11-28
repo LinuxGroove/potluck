@@ -6,7 +6,7 @@
 -- what you carry into bricks, terracotta, roof tiles, slabs and glass. Make
 -- a kiln, and paper lanterns, at a workbench.
 
-local world = require("@potluck/world@0.12")
+local world = require("@potluck/world@0.29")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.1")
 local sound = require("@potluck/sound@0.2")
@@ -97,3 +97,6 @@ world.on("block_used", function(player, at: vector, block: string)
 		choose(player, at)
 	end
 end)
+
+-- Told to the item guide: what the kiln fires (world.recipes).
+world.recipes("Kiln", FIRINGS)
