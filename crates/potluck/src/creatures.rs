@@ -140,6 +140,28 @@ impl Body {
         (lo, hi)
     }
 
+    /// The box a hit or a use is aimed at, in its own space: what you see
+    /// of it (its parts, or its collision box with none), pulled in a little
+    /// at the sides so a body's loose edges don't catch a ray that missed.
+    pub fn hit_box(&self) -> (Vec3, Vec3) {
+        let (mut lo, mut hi) = if self.parts.is_empty() {
+            (Vec3::new(-self.half.x, 0.0, -self.half.z), Vec3::new(self.half.x, self.half.y, self.half.z))
+        } else {
+            let mut lo = Vec3::splat(f32::MAX);
+            let mut hi = Vec3::splat(f32::MIN);
+            for p in &self.parts {
+                lo = lo.min(p.at - p.size / 2.0);
+                hi = hi.max(p.at + p.size / 2.0);
+            }
+            (lo, hi)
+        };
+        let shrink = Vec3::new(0.12, 0.0, 0.12);
+        let mid = (lo + hi) / 2.0;
+        lo = (lo + shrink).min(mid);
+        hi = (hi - shrink).max(mid);
+        (lo, hi)
+    }
+
     /// How far from its middle it reaches along the ground (to its nose, say).
     pub fn reach(&self) -> f32 {
         let (lo, hi) = self.bounds();
@@ -149,7 +171,7 @@ impl Body {
     /// Where a ray from `from` along `dir` first meets this body, if it
     /// does: anywhere on it, turned the way it faces.
     pub fn ray(&self, from: Vec3, dir: Vec3) -> Option<f32> {
-        let (lo, hi) = self.bounds();
+        let (lo, hi) = self.hit_box();
         let back = Quat::from_rotation_y(-self.yaw);
         let from = back * (from - self.pos);
         let dir = back * dir;
@@ -158,7 +180,8 @@ impl Body {
         let t2 = (hi - from) * inv;
         let tmin = t1.min(t2).max_element();
         let tmax = t1.max(t2).min_element();
-        if tmax >= tmin.max(0.0) { Some(tmin.max(0.0)) } else { None }
+        // a ray that starts inside a body hits nothing: it's behind you
+        if tmin > 0.0 && tmax >= tmin { Some(tmin) } else { None }
     }
 }
 
