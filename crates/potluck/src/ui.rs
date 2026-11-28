@@ -1582,6 +1582,15 @@ pub fn menu_input(
             Interaction::None => {}
         }
     }
+    // the wheel in the item guide scrolls the squares a row at a time and
+    // stops at the first and last, never moving onto the search or the
+    // recipes' buttons below them
+    if focus.screen == Screen::Guide && c.wheel != 0 {
+        let tiles = items.iter().take_while(|i| matches!(i.kind, Kind::Tile(_))).count();
+        if tiles > 0 {
+            pos = guide_wheel(pos, focus.first, tiles, focus.cols.max(1), c.wheel);
+        }
+    }
     // small buttons side by side: left and right go along them too
     let chip = matches!(items.get(focus.sel).map(|i| &i.kind), Some(Kind::Chip(_)));
     if matches!(items.get(selectable[pos]).map(|i| &i.kind), Some(Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_))) {
@@ -1589,10 +1598,11 @@ pub fn menu_input(
         let cols = focus.cols.max(1) as i32;
         let last = selectable.len() as i32 - 1;
         let mut p = pos as i32;
-        p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32 + c.wheel) * cols;
+        let wheel = if focus.screen == Screen::Guide { 0 } else { c.wheel };
+        p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32 + wheel) * cols;
         pos = if c.down && p > last && (pos as i32) / cols < last / cols { last } else { p.clamp(0, last) } as usize;
     } else {
-        if c.wheel != 0 && !matches!(focus.screen, Screen::Inside(_)) {
+        if c.wheel != 0 && !matches!(focus.screen, Screen::Inside(_) | Screen::Guide) {
             // the wheel scrolls a list without wrapping round
             pos = (pos as i32 + c.wheel).clamp(0, selectable.len() as i32 - 1) as usize;
         }
@@ -1747,6 +1757,14 @@ pub fn menu_input(
             acts.0.push(a);
         }
     }
+}
+
+/// Where the wheel puts the item guide's selection: a row of `cols` squares
+/// per notch from where it is (or, from the search or a button, from the
+/// first square drawn), kept among the `tiles` squares.
+pub fn guide_wheel(pos: usize, first: usize, tiles: usize, cols: usize, wheel: i32) -> usize {
+    let from = if pos < tiles { pos } else { first.min(tiles - 1) };
+    (from as i32 + wheel * cols as i32).clamp(0, tiles as i32 - 1) as usize
 }
 
 /// What a text field says now, and the setting it is, if it's one.
@@ -2268,5 +2286,22 @@ pub fn outline(me: Res<Me>, focus: Res<Focus>, mut gizmos: Gizmos) {
     if let Some(hit) = me.target {
         let c = hit.block.as_vec3() + Vec3::splat(0.5);
         gizmos.cube(Transform::from_translation(c).with_scale(Vec3::splat(1.004)), Color::srgba(1.0, 1.0, 1.0, 0.6));
+    }
+}
+
+#[cfg(test)]
+mod wheel_tests {
+    use super::guide_wheel;
+
+    #[test]
+    fn the_wheel_stops_at_both_ends_of_the_guides_squares() {
+        // 20 squares, 6 to a row
+        assert_eq!(guide_wheel(0, 0, 20, 6, 1), 6);
+        assert_eq!(guide_wheel(18, 12, 20, 6, 1), 19, "past the last square stays on it");
+        assert_eq!(guide_wheel(19, 12, 20, 6, 1), 19);
+        assert_eq!(guide_wheel(3, 0, 20, 6, -1), 0);
+        // from the search (past the squares) it goes on from the first row drawn
+        assert_eq!(guide_wheel(22, 12, 20, 6, 1), 18);
+        assert_eq!(guide_wheel(22, 12, 20, 6, -1), 6);
     }
 }
