@@ -256,7 +256,8 @@ fn main() {
     // a screenshot: --shot=out.png [--after=8] [--at=x,y,z,yaw,pitch] [--time=0.5] [--screen=inside]
     // (a y of 0 or less is that far above the ground: --at=186,-1.5,286,0,-5,
     // unless --exact takes it as it is, for caves; --put=x,y,z,Block puts one down;
-    // --at=creature looks a creature in the face, --at=creature:2 the third;
+    // --at=creature looks a creature in the face, --at=creature:2 the third,
+    // --at=creature:hens the hen least hidden, from whichever side is clearest;
     // --person[=hue] stands a player in view)
     if let Some(path) = opt("shot") {
         let after: f32 = opt("after").and_then(|v| v.parse().ok()).unwrap_or(8.0);
@@ -319,7 +320,7 @@ fn main() {
                 }
             }).after(Sim));
         }
-        app.insert_resource(Shot { path, after, at, exact, tod, screen, creature, person, hold, wear, lines, view: None, done: false, frames: 0 });
+        app.insert_resource(Shot { path, after, at, exact, tod, screen, creature, person, hold, wear, lines, view: None, stepped: false, done: false, frames: 0 });
         app.add_systems(Update, shot.after(Sim));
         // no outline round the block in the crosshair
         app.add_systems(Startup, |mut gizmos: ResMut<GizmoConfigStore>| gizmos.config_mut::<DefaultGizmoConfigGroup>().0.enabled = false);
@@ -361,8 +362,10 @@ struct Shot {
     wear: Option<[items::Thing; 5]>,
     /// Lines of chat to show.
     lines: bool,
-    /// The creature looked at and which of `SHOT_TURNS` it's seen from.
+    /// The creature looked at and which of `SHOT_VIEWS` it's seen from.
     view: Option<(u64, usize)>,
+    /// Whether creatures on the same spot as it have stepped aside.
+    stepped: bool,
     done: bool,
     /// Frames drawn in the last three seconds before the picture, for the frame rate.
     frames: u32,
@@ -370,29 +373,44 @@ struct Shot {
 
 /// The sides a creature is looked at from, in degrees round from its face.
 const SHOT_TURNS: [f32; 10] = [0.0, 35.0, -35.0, 70.0, -70.0, 110.0, -110.0, 150.0, -150.0, 180.0];
+/// How far off and how much higher than usual: as usual, closer, and from above.
+const SHOT_STANDS: [(f32, f32); 3] = [(1.0, 0.0), (0.65, 0.0), (1.0, 1.6)];
+/// Every view a creature shot tries: each stand from each side.
+const SHOT_VIEWS: usize = SHOT_TURNS.len() * SHOT_STANDS.len();
 
-/// Where to stand to look at a creature from one of `SHOT_TURNS`: the eye,
-/// the yaw and pitch, and whether nothing (a block, or another creature)
-/// stands between. Small creatures are looked down on from at least a
-/// block up, so grass doesn't hide them.
-fn shot_view(herd: &creatures::Herd, voxels: &world::Voxels, id: u64, turn: usize) -> Option<(Vec3, f32, f32, bool)> {
+/// Where to stand to look at a creature from one of `SHOT_VIEWS`: the eye,
+/// the yaw and pitch, and how much of it is hidden (0 to 1) from there, by
+/// blocks or other creatures, by rays to five points on it. Small creatures
+/// are looked down on from at least a block up, so grass doesn't hide them.
+fn shot_view(herd: &creatures::Herd, voxels: &world::Voxels, id: u64, view: usize) -> Option<(Vec3, f32, f32, f32)> {
     let b = herd.bodies.get(&id)?;
+    let (turn, (far_by, lift)) = (SHOT_TURNS[view % SHOT_TURNS.len()], SHOT_STANDS[view / SHOT_TURNS.len()]);
     let (lo, hi) = b.bounds();
     let middle = b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0);
     // creatures face -z, turned by their yaw; stand a few blocks off, a little above
-    let dir = Quat::from_rotation_y(b.yaw + SHOT_TURNS[turn].to_radians()) * Vec3::NEG_Z;
-    let reach = 1.5 + b.reach() * 1.8;
-    let eye = b.pos + dir * reach + Vec3::Y * (b.half.y * 1.1).max(1.0);
+    let dir = Quat::from_rotation_y(b.yaw + turn.to_radians()) * Vec3::NEG_Z;
+    let reach = (1.5 + b.reach() * 1.8) * far_by;
+    let eye = b.pos + dir * reach + Vec3::Y * ((b.half.y * 1.1).max(1.0) + lift);
     let to = middle - eye;
     let yaw = dir.x.atan2(dir.z);
     let pitch = to.y.atan2(to.xz().length());
-    let blocks_view = |p: Vec3| matches!(blocks::shape(voxels.get(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)), blocks::Shape::Solid | blocks::Shape::Cutout | blocks::Shape::Model);
-    let ray = to.normalize_or_zero();
-    let far = b.ray(eye, ray).unwrap_or(to.length());
-    let steps = (far / 0.1) as usize;
-    let walled = blocks_view(eye) || (0..steps).any(|i| blocks_view(eye + ray * (i as f32 * 0.1)));
-    let crowded = herd.bodies.iter().any(|(&other, o)| other != id && o.ray(eye, ray).is_some_and(|t| t < far));
-    Some((eye, yaw, pitch, !walled && !crowded))
+    let walls = |p: Vec3| matches!(blocks::shape(voxels.get(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)), blocks::Shape::Solid | blocks::Shape::Cutout | blocks::Shape::Model);
+    if walls(eye) {
+        return Some((eye, yaw, pitch, 1.0));
+    }
+    let size = (hi - lo) * 0.3;
+    let side = Vec3::new(-dir.z, 0.0, dir.x);
+    let points = [middle, middle + Vec3::Y * size.y, middle - Vec3::Y * size.y, middle + side * size.x.max(size.z), middle - side * size.x.max(size.z)];
+    let hidden = points
+        .iter()
+        .filter(|&&p| {
+            let ray = (p - eye).normalize_or_zero();
+            let far = b.ray(eye, ray).unwrap_or((p - eye).length());
+            (0..(far / 0.1) as usize).any(|i| walls(eye + ray * (i as f32 * 0.1)))
+                || herd.bodies.iter().any(|(&other, o)| other != id && o.ray(eye, ray).is_some_and(|t| t < far))
+        })
+        .count();
+    Some((eye, yaw, pitch, hidden as f32 / points.len() as f32))
 }
 
 fn shot(
@@ -403,7 +421,7 @@ fn shot(
     mut clock: ResMut<render::Clock>,
     mut focus: ResMut<ui::Focus>,
     mut info: ResMut<ui::WorldInfo>,
-    herd: Res<creatures::Herd>,
+    mut herd: ResMut<creatures::Herd>,
     voxels: Res<world::Voxels>,
     off: Option<Res<render::Offscreen>>,
     diagnostics: Option<Res<bevy::diagnostic::DiagnosticsStore>>,
@@ -454,19 +472,36 @@ fn shot(
     if let Some(n) = s.creature.clone() {
         let mut ids: Vec<_> = herd.bodies.iter().filter(|(_, b)| n.parse::<usize>().is_ok() || n.is_empty() || b.creation == n).map(|(id, _)| *id).collect();
         ids.sort();
-        // a number is the nth of them all; a name is any of that creation's,
-        // the first one nothing stands in front of
+        // a number is the nth of them all; a name is any of that creation's
         let ids = match n.parse::<usize>() {
             Ok(i) => ids.get(i).copied().into_iter().collect(),
             Err(_) => ids,
         };
-        let clear = |id: u64, turn: usize| shot_view(&herd, &voxels, id, turn).filter(|v| v.3).map(|_| (id, turn));
-        // keep the view once found, so the camera doesn't hop from side to
-        // side while the picture settles, unless something walks in front
-        let kept = s.view.filter(|&(id, turn)| ids.contains(&id) && clear(id, turn).is_some());
-        let found = kept.or_else(|| ids.iter().find_map(|&id| (0..SHOT_TURNS.len()).find_map(|t| clear(id, t))));
+        // the Green's helpers all start on one spot, and stand still while
+        // a player's near: the others there step aside, once
+        if let Some(at) = ids.first().and_then(|id| herd.bodies.get(id)).map(|b| b.pos).filter(|_| !s.stepped && time.elapsed_secs() > 2.0) {
+            s.stepped = true;
+            let crowd: Vec<u64> = herd.bodies.iter().filter(|(o, b)| !ids.contains(o) && b.pos.xz().distance(at.xz()) < 1.2).map(|(o, _)| *o).collect();
+            for (i, o) in crowd.into_iter().enumerate() {
+                let a = 1.0 + i as f32 * 2.4;
+                let to = at + Vec3::new(a.cos(), 0.0, a.sin()) * 2.5;
+                if let Some(b) = herd.bodies.get_mut(&o) {
+                    b.pos = Vec3::new(to.x, voxels.top(to.x.floor() as i32, to.z.floor() as i32) as f32 + 1.0, to.z);
+                }
+            }
+        }
+        let herd = &*herd;
+        // the least hidden of every view of each of them, keeping the one
+        // found while nothing hides it more, so the camera doesn't hop from
+        // side to side while the picture settles
+        let hidden = |id: u64, v: usize| shot_view(&herd, &voxels, id, v).map(|x| x.3).unwrap_or(1.0);
+        let best = ids.iter().flat_map(|&id| (0..SHOT_VIEWS).map(move |v| (id, v))).min_by(|a, b| hidden(a.0, a.1).total_cmp(&hidden(b.0, b.1)));
+        let found = match (s.view.filter(|&(id, _)| ids.contains(&id)), best) {
+            (Some(kept), Some(best)) if hidden(kept.0, kept.1) <= hidden(best.0, best.1) => Some(kept),
+            (_, best) => best,
+        };
         s.view = found;
-        if let Some((eye, yaw, pitch, _)) = found.or(ids.first().map(|&id| (id, 0))).and_then(|(id, t)| shot_view(&herd, &voxels, id, t)) {
+        if let Some((eye, yaw, pitch, _)) = found.and_then(|(id, v)| shot_view(&herd, &voxels, id, v)) {
             me.pos = eye - Vec3::Y * player::EYE;
             me.vel = Vec3::ZERO;
             me.yaw = yaw;
@@ -597,6 +632,11 @@ fn shot(
     if t > s.after && !s.done {
         s.done = true;
         info!("Shot: {:.0} frames a second over the last 3 s", s.frames as f32 / 3.0);
+        if let Some((id, v, b)) = s.view.and_then(|(id, v)| Some((id, v, herd.bodies.get(&id)?))) {
+            let hidden = shot_view(&herd, &voxels, id, v).map_or(1.0, |x| x.3);
+            let near: Vec<String> = herd.bodies.values().filter(|o| o.pos.distance(b.pos) < 2.0).map(|o| format!("{} {:.1}", o.creation, o.pos.distance(b.pos))).collect();
+            info!("Shot: {} {id} at {:.1}, view {v}, {:.0}% hidden; near it: {}", b.creation, b.pos, hidden * 100.0, near.join(", "));
+        }
         if let Some(f) = frames {
             f.report(3.0);
         }
