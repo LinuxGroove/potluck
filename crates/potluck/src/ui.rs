@@ -214,8 +214,10 @@ pub enum Act {
     SharePlace,
     /// Every block to choose from (creative); in survival, the backpack.
     OpenBlocks,
+    /// Make things by hand, from the backpack (survival).
+    HandCraft,
     /// Put a block in your hand from Blocks.
-    Hold(blocks::BlockId),
+    Hold(crate::items::Thing),
     OpenShareWorld,
     /// Share this world from home, with a code.
     ShareWorld,
@@ -285,7 +287,7 @@ pub enum Kind {
     /// on), with a colour beside it when it's a colour.
     Choice { act: Act, value: String, colour: Option<[f32; 3]> },
     /// A block on the Blocks sheet, as its picture; A puts it in your hand.
-    Tile(blocks::BlockId),
+    Tile(crate::items::Thing),
     /// A slot of the pockets on the backpack (`items::POCKETS`): A moves
     /// what's in it, X half of it.
     Slot(usize),
@@ -488,7 +490,7 @@ pub fn shelves(in_world: bool) -> &'static [&'static str] {
 }
 
 /// The pages of Blocks.
-pub const BLOCK_PAGES: &[&str] = &["Building", "Nature", "Things", "From creations"];
+pub const BLOCK_PAGES: &[&str] = &["Building", "Nature", "Things", "Tools", "Gear", "Food", "Stuff", "From creations"];
 
 /// The blocks on a page of Blocks: the game's own by what they're for, or
 /// those creations here made. Never air or bedrock.
@@ -516,6 +518,39 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
             on == page
         })
         .collect()
+}
+
+/// What the game's own items are for, by their picture: the page of Blocks
+/// that shows them.
+fn item_page(icon: &str) -> &'static str {
+    const TOOLS: &[&str] = &["pickaxe_", "axe_", "shovel_", "hoe_", "shears", "bucket", "fishing_rod", "watering_can", "sickle", "hammer", "flint_and_steel"];
+    const FOOD: &[&str] = &["bread", "roasted_carrots", "fish_", "berries", "apple", "baked_potato", "pumpkin_pie", "berry_pie", "bean_stew", "fish_stew", "porridge", "honey", "fried_egg", "raw_meat", "cooked_meat", "seeds"];
+    const ARMS: &[&str] = &["sword_", "armor_", "shield", "bow", "arrow", "sling", "spear"];
+    let any = |l: &[&str]| l.iter().any(|p| icon.starts_with(p));
+    if icon == "bucket_milk" {
+        "Food"
+    } else if any(TOOLS) {
+        "Tools"
+    } else if any(FOOD) {
+        "Food"
+    } else if any(ARMS) {
+        "Gear"
+    } else {
+        "Stuff"
+    }
+}
+
+/// The things on a page of Blocks: the blocks of `block_shelf` and the
+/// game's items by what they're for, with what creations made last.
+pub fn thing_shelf(page: &str) -> Vec<crate::items::Thing> {
+    use crate::items;
+    let mut v: Vec<items::Thing> = block_shelf(page).into_iter().map(items::of_block).collect();
+    let game = items::ITEMS.iter().enumerate().filter(|(_, i)| item_page(i.icon) == page).map(|(n, _)| items::FIRST_ITEM + n as items::Thing);
+    v.extend(game);
+    if page == "From creations" {
+        v.extend((items::FIRST_MADE_ITEM..items::FIRST_MADE_ITEM + items::MADE_ITEMS as items::Thing).filter(|&t| items::made_item(t).is_some()));
+    }
+    v
 }
 
 /// A screen's pages (LB and RB, or Tab), and the one open.
@@ -1018,14 +1053,17 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     Item { label, kind: Kind::Slot(i) }
                 })
                 .collect();
+            if info.in_world && settings.survival {
+                v.push(button("Make things by hand", Act::HandCraft));
+            }
             v.push(button("Tidy the backpack", Act::Tidy));
             ("Backpack".into(), v)
         }
         Screen::Blocks => {
             let page = pages(focus, info).map(|(list, n)| list[n]).unwrap_or("Building");
-            let mut v: Vec<Item> = block_shelf(page).into_iter().map(|id| Item { label: blocks::block(id).name.to_string(), kind: Kind::Tile(id) }).collect();
+            let mut v: Vec<Item> = thing_shelf(page).into_iter().map(|t| Item { label: crate::items::name(t).to_string(), kind: Kind::Tile(t) }).collect();
             if v.is_empty() {
-                v.push(note("No creation here makes blocks of its own yet. Brickworks does: bring it in from Creations, or remix it to draw your own."));
+                v.push(note("No creation here makes blocks or items of its own yet. Brickworks does: bring it in from Creations, or remix it to draw your own."));
             }
             ("Blocks".into(), v)
         }

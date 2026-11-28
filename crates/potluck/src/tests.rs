@@ -4091,8 +4091,15 @@ fn a_table_is_a_workbench_for_survival_players() {
     scripts.use_block(7, at, table);
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
     let panel = asked(&scripts, 7).expect("the table asks what to make");
-    assert_eq!(panel.choices, ["Building", "Furniture", "Lights", "Garden and farm", "Tools", "Weapons and armor", "Travel", "Circuits"]);
+    assert_eq!(panel.choices, ["Ready now", "Building", "Home and lights", "Garden and farm", "Tools", "Weapons and armor", "Travel", "Circuits"]);
+    // what she can make now is first, from every kind
     let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
+    assert_eq!(panel.title, "Workbench: Ready now");
+    assert!(panel.choices.iter().any(|c| c.contains("Planks")) && panel.choices.iter().any(|c| c.contains("Lantern")), "{:?}", panel.choices);
+    answer(&mut scripts, &mut voxels, &mut herd, None);
+    scripts.use_block(7, at, table);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(1)).unwrap();
     assert_eq!(panel.choices[0], "4 Planks for 1 Oak log", "{:?}", panel.choices);
     // it asks again with how it went, so making several is quick
     let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).expect("asks again");
@@ -4105,7 +4112,8 @@ fn a_table_is_a_workbench_for_survival_players() {
     assert!(asked(&scripts, 7).is_some(), "using the table again asks again");
     // a choice too long to fit says what it takes in the question
     let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(2)).unwrap();
-    assert!(panel.choices[0].contains("Torch"), "torches come first: {:?}", panel.choices);
+    assert!(panel.choices[0].contains("Stool") && panel.text.contains("The first 3 you can make now"), "what she can make comes first: {} {:?}", panel.text, panel.choices);
+    assert!(panel.text.contains("Barrel: 2 more Planks."), "and what she's short of is said: {}", panel.text);
     assert_eq!(panel.choices[2], "1 Lantern", "{:?}", panel.choices);
     assert!(panel.text.contains("1 Lantern takes 1 Glass and 2 Cobblestone."), "{}", panel.text);
     let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(2)).unwrap();
@@ -4113,8 +4121,18 @@ fn a_table_is_a_workbench_for_survival_players() {
     assert_eq!((scripts.carried(7, b("Lantern")), scripts.carried(7, glass), scripts.carried(7, cobble)), (1, 0, 0));
     // one she can't pay for takes nothing
     let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(3)).unwrap();
-    assert!(panel.text.starts_with("You'll need 1 Oak log and 4 Cobblestone for that."), "{}", panel.text);
-    assert_eq!(scripts.carried(7, oak), 1);
+    assert!(panel.text.starts_with("You'll need 6 Planks for that."), "{}", panel.text);
+    assert_eq!((scripts.carried(7, oak), scripts.carried(7, PLANKS)), (1, 4));
+    answer(&mut scripts, &mut voxels, &mut herd, None);
+    // with no table (the backpack's "Make things by hand"), only the simple things
+    scripts.carry(7, true, &[(oak, 2), (PLANKS, 6), (cobble, 8)], 2000);
+    scripts.use_block(7, IVec3::ZERO, table);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    let panel = asked(&scripts, 7).expect("hands ask too");
+    assert_eq!(panel.title, "By hand");
+    assert!(panel.choices.contains(&"Ready now".to_string()) && !panel.choices.contains(&"Travel".to_string()), "{:?}", panel.choices);
+    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
+    assert!(panel.title.starts_with("By hand: Ready now") && panel.choices.iter().any(|c| c.contains("Stool")) && !panel.choices.iter().any(|c| c.contains("Furnace") || c.contains("Anvil")), "{:?}", panel.choices);
     answer(&mut scripts, &mut voxels, &mut herd, None);
     // in creative there's nothing to make
     scripts.use_block(8, at, table);
@@ -4126,8 +4144,7 @@ fn a_table_is_a_workbench_for_survival_players() {
     // (the kiln and paper lanterns are there when Brickworks is)
     let inputs = [
         vec!["Oak log", "Birch log", "Sand", "Stone", "Cobblestone", "Copper ingot", "Iron ingot", "Silk"],
-        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal"],
-        vec!["Coal", "Planks", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool"],
+        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay"],
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk"],
         vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather"],
@@ -4140,7 +4157,7 @@ fn a_table_is_a_workbench_for_survival_players() {
         scripts.carry(7, true, &carry, 1000);
         scripts.use_block(7, at, table);
         run(&mut scripts, &mut voxels, &mut herd, 0.2);
-        let mut panel = answer(&mut scripts, &mut voxels, &mut herd, Some(kind as u32)).unwrap();
+        let mut panel = answer(&mut scripts, &mut voxels, &mut herd, Some(kind as u32 + 1)).unwrap();
         // a long list comes in pages, with More last, back round to the first
         loop {
             assert!(panel.choices.iter().all(|c| c.chars().count() <= 30), "{:?}", panel.choices);
@@ -6736,24 +6753,34 @@ fn creative_has_every_block_to_choose_from() {
     assert!(block_shelf(page).contains(&held), "{page}");
     let (title, items) = menu_items(f, app.world().resource::<Library>(), app.world().resource::<Scripts>(), app.world().resource::<Settings>(), info);
     assert_eq!(title, "Blocks");
-    assert_eq!(items[f.sel].kind, Kind::Tile(held));
+    assert_eq!(items[f.sel].kind, Kind::Tile(crate::items::of_block(held)));
     // along the row and A: the next one goes in your hand, in the slot chosen
     app.world_mut().resource_mut::<Focus>().cols = 6;
     press(&mut app, &|c| c.right = true);
     let sel = app.world().resource::<Focus>().sel;
-    let Kind::Tile(next) = items[sel].kind else { panic!("a block") };
+    let Kind::Tile(next_thing) = items[sel].kind else { panic!("a block") };
+    let next = crate::items::block(next_thing).expect("a block");
     press(&mut app, &|c| c.accept = true);
-    assert_eq!(app.world().resource::<Acts>().0, [Act::Hold(next)]);
+    assert_eq!(app.world().resource::<Acts>().0, [Act::Hold(next_thing)]);
     app.world_mut().run_system_once(crate::game::do_acts).unwrap();
     assert_eq!((hand(&app, 4), app.world().resource::<crate::player::Me>().slot), (next, 4));
     assert_eq!(app.world().resource::<Focus>().screen, Screen::Playing, "and back to the world");
     // one already in the hotbar: that slot is chosen instead
-    let first = hand(&app, 0);
-    act(&mut app, Act::Hold(first));
-    assert_eq!((app.world().resource::<crate::player::Me>().slot, hand(&app, 4)), (0, next));
+    let first = hand(&app, 1);
+    act(&mut app, Act::Hold(crate::items::of_block(first)));
+    assert_eq!((app.world().resource::<crate::player::Me>().slot, hand(&app, 4)), (1, next));
     // air isn't put in a hand
-    act(&mut app, Act::Hold(blocks::AIR));
-    assert_eq!(hand(&app, 0), first);
+    act(&mut app, Act::Hold(crate::items::of_block(blocks::AIR)));
+    assert_eq!(hand(&app, 1), first);
+    // a creative player starts with a pickaxe in hand, and any item can be held from the sheet
+    assert_eq!(crate::items::Slots::starting(blocks::STARTER_HOTBAR).0[0].thing, crate::items::IRON_PICKAXE);
+    assert!(crate::ui::thing_shelf("Tools").contains(&crate::items::WOODEN_PICKAXE));
+    assert!(crate::ui::thing_shelf("Gear").contains(&crate::items::BOW) && crate::ui::thing_shelf("Gear").contains(&crate::items::WOOL_CAP));
+    assert!(crate::ui::thing_shelf("Food").contains(&crate::items::BREAD) && crate::ui::thing_shelf("Stuff").contains(&crate::items::COAL));
+    let every: usize = BLOCK_PAGES.iter().map(|p| crate::ui::thing_shelf(p).iter().filter(|&&t| crate::items::is_item(t) && t < crate::items::FIRST_MADE_ITEM).count()).sum();
+    assert_eq!(every, crate::items::ITEMS.len(), "each of the game's items is on one page");
+    act(&mut app, Act::Hold(crate::items::STONE_AXE));
+    assert_eq!(app.world().resource::<crate::player::Me>().pockets.0[1].thing, crate::items::STONE_AXE, "the sheet puts an item in hand");
     // the middle button puts the block aimed at in your hand
     app.world_mut().resource_mut::<crate::player::Me>().target = Some(crate::player::Hit { block: IVec3::new(3, 40, 3), normal: IVec3::Y, id: blocks::SAND });
     let mut c = Controls::default();
@@ -6774,7 +6801,7 @@ fn creative_has_every_block_to_choose_from() {
     app.world_mut().resource_mut::<Settings>().survival = true;
     act(&mut app, Act::OpenBlocks);
     assert_eq!(app.world().resource::<Focus>().screen, Screen::Backpack);
-    act(&mut app, Act::Hold(blocks::STONE));
+    act(&mut app, Act::Hold(crate::items::of_block(blocks::STONE)));
     assert!(!app.world().resource::<crate::player::Me>().pockets.0.iter().any(|s| s.thing == blocks::STONE as u16), "nothing new in survival");
 }
 

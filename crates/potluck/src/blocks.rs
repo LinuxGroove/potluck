@@ -77,6 +77,7 @@ pub const OLD_CHEST: BlockId = 70;
 pub const GLOWCAP: BlockId = 71;
 pub const BALLOON_BASKET: BlockId = 72;
 pub const TORCH: BlockId = 73;
+pub const CHEST: BlockId = 74;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
@@ -377,6 +378,9 @@ pub static BLOCKS: &[Block] = &[
     m("Balloon basket", ["basket_top", "basket", "basket_top"], BASKET_BOXES, true, 0.5),
     // 73: a torch, made from coal and planks at a workbench
     lit(m("Torch", ["torch_top", "torch", "torch_top"], TORCH_BOXES, false, 0.0)),
+    // 74: a wooden chest for storage, made of planks at a workbench; two
+    // side by side are a double chest (the storage creation)
+    m("Chest", ["chest_top", "chest", "chest_top"], CHEST_BOXES, true, 0.8),
 ];
 
 /// The blocks creations made, by id less `FIRST_MADE`. Only `set_made`
