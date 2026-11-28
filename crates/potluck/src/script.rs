@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 28), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 29), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -82,7 +82,7 @@ pub const MAX_HANDLERS: usize = 32;
 /// What `sky.on("strike")` is kept as among a creation's handlers.
 const SKY_STRIKE: &str = "sky:strike";
 /// What `world.on` can listen for.
-pub const EVENTS: &[&str] = &["player_joined", "player_left", "block_placed", "block_broken", "block_used", "item_used", "player_fell", "player_hit"];
+pub const EVENTS: &[&str] = &["player_joined", "player_left", "block_placed", "block_broken", "block_used", "item_used", "player_fell", "player_hit", "recipe_fetch", "recipe_craft"];
 
 /// A world's rules (`world.rule`, world 0.28): what a server, or the host's
 /// own kept world, allows. What each means is up to the creations that
@@ -941,6 +941,12 @@ pub struct Scripts {
     fell_events: Vec<(u32, Vec3)>,
     /// Players who hit another player (`player_hit`): (who hit, who was hit).
     hit_events: Vec<(u32, u32)>,
+    /// Recipes players asked to make from the item guide (`Scripts::use_recipe`):
+    /// creations hear `recipe_fetch` first, so what's in nearby chests can
+    /// come to the player, and the recipe's own creation `recipe_craft` on
+    /// the tick after. (player, creation, station, index, where they stand)
+    fetch_events: Vec<(u32, String, String, usize, Vec3)>,
+    craft_events: Vec<(u32, String, String, usize)>,
     /// Lightning that struck since the host last looked, for every game.
     strikes_out: Vec<Vec3>,
     /// Where each creature is with its kind's behaviours.
@@ -1692,6 +1698,44 @@ impl Vm {
                     "rule",
                     lua.create_function(move |_, name: String| {
                         sh.lock().unwrap().rules.get(&name).ok_or_else(|| bad(format!("world.rule knows {}, not \"{name}\"", WorldRules::NAMES.join(", "))))
+                    })?,
+                )?;
+                // world 0.29: what a creation's station makes, for the item guide
+                let me = creation.id.clone();
+                world.set(
+                    "recipes",
+                    lua.create_function(move |_, (station, rows): (String, Table)| {
+                        if station.is_empty() || station.chars().count() > 24 {
+                            return Err(bad("a station's name is 1 to 24 letters, like \"Table\""));
+                        }
+                        let mut out = vec![];
+                        for r in rows.sequence_values::<Table>() {
+                            let r = r.map_err(|_| bad("world.recipes takes a list of recipes, like { give = \"Planks\", n = 4, want = { [\"Oak log\"] = 1 } }"))?;
+                            let give: String = r.get("give").map_err(|_| bad("a recipe needs a give, the name of what it makes"))?;
+                            let n = r.get::<Option<f64>>("n")?.unwrap_or(1.0);
+                            if n.fract() != 0.0 || !(1.0..=MAX_GIVE as f64).contains(&n) {
+                                return Err(bad(format!("a recipe makes a whole number of things from 1 to {MAX_GIVE}")));
+                            }
+                            let mut want = vec![];
+                            if let Some(w) = r.get::<Option<Table>>("want")? {
+                                for pair in w.pairs::<String, f64>() {
+                                    let (name, k) = pair.map_err(|_| bad("a recipe's want is the things it takes by name, like { Planks = 6 }"))?;
+                                    if k.fract() != 0.0 || !(1.0..=MAX_GIVE as f64).contains(&k) {
+                                        return Err(bad("a recipe takes a whole number of each thing"));
+                                    }
+                                    want.push((name, k as u32));
+                                }
+                            }
+                            want.sort();
+                            want.truncate(crate::recipes::MAX_WANT);
+                            let note: String = r.get::<Option<String>>("note")?.unwrap_or_default().chars().take(60).collect();
+                            out.push(crate::recipes::Row { give, n: n as u32, want, note });
+                            if out.len() >= crate::recipes::MAX_ROWS {
+                                break;
+                            }
+                        }
+                        crate::recipes::set(&me, &station, out);
+                        Ok(())
                     })?,
                 )?;
                 for (name, sign) in [("hurt", -1.0f32), ("heal", 1.0)] {
@@ -3151,6 +3195,7 @@ impl Scripts {
         sh.might.retain(|k, _| k.1 != id);
         sh.xp_left.retain(|k, _| k.1 != id);
         sh.aims.retain(|k| k.1 != id);
+        crate::recipes::forget(id);
         // and its tools dig as usual, and its blocks give themselves
         let before = sh.digging.len();
         sh.digging.retain(|k, _| k.1 != id);
@@ -3379,6 +3424,17 @@ impl Scripts {
     pub fn player_hit(&mut self, attacker: u32, victim: u32) {
         if attacker != victim && self.hit_events.len() < BLOCK_EVENTS_WAITING {
             self.hit_events.push((attacker, victim));
+        }
+    }
+
+    /// A player asked, from the item guide, to make recipe `index` of a
+    /// creation's station (world 0.29), standing at `at`. Creations hear
+    /// `recipe_fetch(player, wants, at)` (Storage brings what nearby chests
+    /// hold to the player's pockets), and on the next tick the recipe's own
+    /// creation hears `recipe_craft(player, station, index)` and makes it.
+    pub fn use_recipe(&mut self, player: u32, creation: &str, station: &str, index: usize, at: Vec3) {
+        if at.is_finite() && self.fetch_events.len() < BLOCK_EVENTS_WAITING && crate::recipes::get(creation, station, index).is_some() {
+            self.fetch_events.push((player, creation.to_string(), station.to_string(), index, at));
         }
     }
 
@@ -3730,6 +3786,10 @@ impl Scripts {
         // and who fell
         let fell_events = std::mem::take(&mut self.fell_events);
         let hit_events = std::mem::take(&mut self.hit_events);
+        // recipes: the fetch now, the craft a tick after it
+        let craft_events = std::mem::take(&mut self.craft_events);
+        let fetch_events = std::mem::take(&mut self.fetch_events);
+        self.craft_events = fetch_events.iter().map(|(p, c, s, i, _)| (*p, c.clone(), s.clone(), *i)).collect();
         // and where lightning struck, since the last tick
         let struck = std::mem::take(&mut self.shared.lock().unwrap().strikes);
         self.strikes_out.extend(struck.iter().copied());
@@ -3879,6 +3939,29 @@ impl Scripts {
                         let (Some(a), Some(v)) = (players.iter().find(|p| p.id == *by), players.iter().find(|p| p.id == *to)) else { continue };
                         for (_, f) in on.iter().filter(|(e, _)| e == "player_hit") {
                             f.call::<()>((player_table(lua, a)?, player_table(lua, v)?))?;
+                        }
+                    }
+                }
+                // recipes players asked for from the item guide (world 0.29)
+                if !fetch_events.is_empty() {
+                    let on = waiting.lock().unwrap().on.clone();
+                    for (pid, creation, station, index, at) in &fetch_events {
+                        let (Some(p), Some(row)) = (players.iter().find(|p| p.id == *pid), crate::recipes::get(creation, station, *index)) else { continue };
+                        for (_, f) in on.iter().filter(|(e, _)| e == "recipe_fetch") {
+                            let wants = lua.create_table()?;
+                            for (name, n) in &row.want {
+                                wants.set(name.as_str(), *n)?;
+                            }
+                            f.call::<()>((player_table(lua, p)?, wants, vector(*at)))?;
+                        }
+                    }
+                }
+                if !craft_events.is_empty() {
+                    let on = waiting.lock().unwrap().on.clone();
+                    for (pid, _creation, station, index) in craft_events.iter().filter(|e| e.1 == *id) {
+                        let Some(p) = players.iter().find(|p| p.id == *pid) else { continue };
+                        for (_, f) in on.iter().filter(|(e, _)| e == "recipe_craft") {
+                            f.call::<()>((player_table(lua, p)?, station.as_str(), *index + 1))?;
                         }
                     }
                 }

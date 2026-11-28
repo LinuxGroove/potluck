@@ -18,7 +18,7 @@
 -- and how far fuel goes, so a remix can add its own. The blocks are in potluck.toml;
 -- the lit furnace and the campfire flicker through pictures of their own.
 
-local world = require("@potluck/world@0.27")
+local world = require("@potluck/world@0.29")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
@@ -526,3 +526,25 @@ end
 
 -- A lit furnace breaks into a furnace.
 world.drops(LIT, { gives = FURNACE })
+
+-- Told to the item guide: what the furnace smelts and cooks and what the pot
+-- makes (world.recipes).
+do
+	local function from(list: { Recipe })
+		local book = {}
+		for _, r in list do
+			table.insert(book, { give = r.gives, n = r.count, want = { [r.from] = r.n } })
+		end
+		return book
+	end
+	world.recipes("Furnace", from(SMELTS))
+	world.recipes("Cooking", from(COOKS))
+	local pot = {}
+	for _, d in DISHES do
+		table.insert(pot, { give = d.give, n = d.n, want = d.want, note = if d.back then "gives the " .. string.lower(d.back) .. " back" else nil })
+	end
+	for _, d in made_dishes() do
+		table.insert(pot, { give = d.give, n = d.n, want = d.want, note = if d.card then "needs the " .. d.card else nil })
+	end
+	world.recipes("Cooking pot", pot)
+end

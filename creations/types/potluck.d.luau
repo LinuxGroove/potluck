@@ -104,7 +104,9 @@ export type World = {
 		& ((event: "block_placed" | "block_broken" | "block_used", fn: (player: Player, at: vector, block: string) -> ()) -> ())
 		& ((event: "item_used", fn: (player: Player, item: string?, aim: vector) -> ()) -> ())
 		& ((event: "player_fell", fn: (player: Player, at: vector) -> ()) -> ())
-		& ((event: "player_hit", fn: (attacker: Player, victim: Player) -> ()) -> ()), -- 0.28
+		& ((event: "player_hit", fn: (attacker: Player, victim: Player) -> ()) -> ()) -- 0.28
+		& ((event: "recipe_fetch", fn: (player: Player, wants: { [string]: number }, at: vector) -> ()) -> ())
+		& ((event: "recipe_craft", fn: (player: Player, station: string, index: number) -> ()) -> ()), -- 0.29
 	-- 0.3
 	pockets: (player: Player | number) -> { [string]: number }?,
 	has: (player: Player | number, block: string) -> number,
@@ -134,6 +136,7 @@ export type World = {
 	-- 0.21
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp") -> boolean, -- 0.28: what the world allows
+	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string? } }) -> (), -- 0.29: for the item guide
 	-- 0.22
 	reward: (player: Player | number, xp: number) -> number,
 	xp: (player: Player | number) -> (number, number),

@@ -16,7 +16,7 @@
 -- dispenser or chute over it into the one under it, until power reaches
 -- it.
 
-local world = require("@potluck/world@0.15")
+local world = require("@potluck/world@0.29")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.1")
 local sound = require("@potluck/sound@0.1")
@@ -513,5 +513,47 @@ world.after(0.2, function()
 	end
 	if gone then
 		keep()
+	end
+end)
+
+-- The item guide's + (recipe_fetch): what a recipe takes and the player is
+-- short of comes to their pockets from chests, crates and barrels near them,
+-- so the bench can take it as usual. Only holders near the player are
+-- touched, and only the player's own pockets are given to: never another
+-- player's.
+local FETCH_REACH = 8
+world.on("recipe_fetch", function(player, wants: { [string]: number }, at: vector)
+	if world.pockets(player) == nil then
+		return
+	end
+	local near: { string } = {}
+	for k in boxes do
+		local x, y, z = string.match(k, "^(-?%d+),(-?%d+),(-?%d+)$")
+		if x and math.abs(tonumber(x) :: number - at.x) <= FETCH_REACH and math.abs(tonumber(y) :: number - at.y) <= FETCH_REACH and math.abs(tonumber(z) :: number - at.z) <= FETCH_REACH then
+			table.insert(near, k)
+		end
+	end
+	table.sort(near)
+	local moved = false
+	for thing, n in wants do
+		local ok, have = pcall(world.has, player, thing)
+		local short = if ok then n - (have :: number) else 0
+		for _, k in near do
+			local box = boxes[k]
+			while short > 0 and box and box[thing] and box[thing] > 0 do
+				local given = world.give(player, thing, math.min(box[thing], short, LOAD))
+				if given == 0 then
+					break
+				end
+				remove(k, thing, given)
+				box = boxes[k]
+				short -= given
+				moved = true
+			end
+		end
+	end
+	if moved then
+		save()
+		sound.play("click", { at = at, caption = "Something's taken out" })
 	end
 end)

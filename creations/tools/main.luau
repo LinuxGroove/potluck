@@ -20,7 +20,7 @@
 -- for Gloomlings, who say what a sword does to them, and hoes till for the
 -- farming creation.
 
-local world = require("@potluck/world@0.22")
+local world = require("@potluck/world@0.29")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
@@ -381,3 +381,20 @@ world.on("player_left", function(p)
 	worn[p.id] = nil
 	told[p.id] = nil
 end)
+
+-- Told to the item guide: what the anvil makes (world.recipes).
+do
+	local book = {}
+	for _, metal in ANVIL_METALS do
+		for _, kind in ANVIL_KINDS do
+			for _, m in ANVIL_MAKES[kind] do
+				local want = { [metal .. " ingot"] = m.metal }
+				if m.planks > 0 then
+					want.Planks = m.planks
+				end
+				table.insert(book, { give = metal .. " " .. m.tool, n = 1, want = want })
+			end
+		end
+	end
+	world.recipes("Anvil", book)
+end
