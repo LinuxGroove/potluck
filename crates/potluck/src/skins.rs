@@ -617,9 +617,18 @@ fn crown(d: &mut Dress, hair: [f32; 3], back: f32) {
     d.add("hair", [0.47, back, 0.1], [0.0, 1.95 - back / 2.0, 0.2], hair);
 }
 
-/// A fringe across the brow.
+/// A fringe across the brow, in locks of different lengths that stand a
+/// little apart, so it reads as hair rather than a slab; and a few soft
+/// tufts over the crown (all under a cap's rim).
 fn fringe(d: &mut Dress, hair: [f32; 3], tall: f32, y: f32) {
-    d.add("hair", [0.47, tall, 0.04], [0.0, y, -0.215], hair);
+    let top = y + tall / 2.0;
+    for (x, long, out, shade) in [(-0.176, 1.0, 0.0, 1.0), (-0.059, 1.35, 0.006, 0.92), (0.059, 0.85, 0.0, 1.0), (0.176, 1.2, 0.005, 0.92)] {
+        let t = tall * long;
+        d.add("hair", [0.118, t, 0.04], [x, top - t / 2.0, -0.215 - out], mul(hair, shade));
+    }
+    for (x, z, w, shade) in [(-0.1, -0.08, 0.16, 0.92), (0.09, 0.0, 0.18, 1.06), (-0.05, 0.12, 0.17, 0.95)] {
+        d.add("hair", [w, 0.03, w * 0.9], [x, 2.004, z], mul(hair, shade));
+    }
 }
 
 /// The hair (`HAIRS`). Everything over a cap's rim stays inside it.

@@ -1013,12 +1013,26 @@ pub fn people(
         let want = (moved / dt / 4.0).min(1.0);
         p.stride += (want - p.stride) * (dt * 8.0).min(1.0);
         let Some(children) = children else { continue };
+        // everything over the hips bobs a little with each step and
+        // breathes when standing (the body only: no camera follows it)
+        let still = 1.0 - p.stride;
+        let breath = (time.elapsed_secs() * 2.1 + e.index().index() as f32 * 1.7).sin();
+        let lift = (p.phase * 2.0).sin().abs() * 0.035 * p.stride + breath * 0.008 * still;
         for c in children.iter() {
             let Ok((v, mut lt)) = limbs.get_mut(c) else { continue };
-            let (Some(q), Some(Some((pivot, start)))) = (p.parts.get(v.index), p.limbs.get(v.index)) else { continue };
-            let rot = Quat::from_rotation_x((p.phase + start).sin() * 0.6 * p.stride);
-            lt.translation = *pivot + rot * (q.at - *pivot);
-            lt.rotation = rot;
+            let Some(q) = p.parts.get(v.index) else { continue };
+            match p.limbs.get(v.index) {
+                Some(Some((pivot, start))) => {
+                    let arm = pivot.y == SHOULDER;
+                    // arms hang a touch out and sway with the breath
+                    let sway = if arm { breath * 0.025 * still } else { 0.0 };
+                    let rot = Quat::from_rotation_x((p.phase + start).sin() * 0.6 * p.stride + sway);
+                    lt.translation = *pivot + rot * (q.at - *pivot) + if arm { Vec3::Y * lift } else { Vec3::ZERO };
+                    lt.rotation = rot;
+                }
+                _ if q.at.y > HIP => lt.translation = q.at + Vec3::Y * lift,
+                _ => {}
+            }
         }
     }
 }
