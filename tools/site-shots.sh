@@ -57,7 +57,7 @@ tiers-low|low|$green --time=0.71 --clean
 tiers-medium|medium|$green --time=0.71 --clean
 tiers-high|high|$green --time=0.71 --clean
 creature-mossback|ultra|--at=creature:mossback --time=0.4 --clean
-creature-rodeo-ram|ultra|--at=206.8,25,247.4,27,-24 --time=0.4 --clean
+creature-rodeo-ram|ultra|--at=creature:rodeo-ram --time=0.4 --clean
 creature-woolly|ultra|--at=creature:woolly --time=0.4 --clean
 creature-duck|ultra|--at=creature:duck --time=0.4 --clean
 creature-frog|ultra|--at=creature:frog --time=0.4 --clean
@@ -66,13 +66,13 @@ creature-pup|ultra|--at=creature:pup --time=0.4 --clean
 creature-glowbug|ultra|--at=creature:glowbug --time=0.88 --clean
 creature-gnome|ultra|--at=creature:gnome --time=0.4 --clean
 creature-jelly|ultra|--at=creature:jelly --time=0.4 --clean
-creature-villagers|ultra|--at=creature:villagers --time=0.4 --clean
+creature-villagers|ultra|--at=creature:villagers --time=0.4 --after=10 --clean
 creature-tag-bot|ultra|--at=creature:tag-bot --time=0.4 --clean
 creature-curator|ultra|--at=creature:curator --time=0.4 --clean
 creature-hedgehog|ultra|--at=creature:hedgehog --time=0.4 --clean
-creature-mole|ultra|--at=creature:mole --time=0.4 --after=20 --clean
+creature-mole|ultra|--at=creature:mole --time=0.4 --after=17 --clean
 creature-goats|ultra|--at=creature:goats --time=0.4 --clean
-creature-hens|ultra|--at=creature:hens --time=0.4 --clean
+creature-hens|ultra|--at=creature:hens --time=0.4 --after=12 --clean
 creature-bees|ultra|--at=creature:bees --time=0.4 --clean
 screen-title|high|$green --time=0.71 --screen=title
 screen-inside|high|--at=creature:mossback --time=0.45 --screen=inside

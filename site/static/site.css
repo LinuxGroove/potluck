@@ -229,7 +229,7 @@ a.tile h3 { color: var(--fg); }
 .rail a.on { color: var(--fg); border-left-color: var(--mint); background: linear-gradient(90deg, color-mix(in srgb, var(--mint) 18%, transparent), transparent); }
 .rail a.sub { padding-left: 1.4rem; }
 @media (max-width: 900px) { .page { grid-template-columns: minmax(0, 1fr); } .rail { position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 0.25rem; } .rail b { width: 100%; } .rail a.sub { display: none; } }
-.prose { min-width: 0; display: grid; gap: 1.1rem; }
+.prose { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
 .prose > * { max-width: var(--read); }
 .prose > .table, .prose > pre, .prose > .grid, .prose > .wide { max-width: none; }
 .prose h1 { font-size: var(--step-4); margin-bottom: 0.25rem; }
