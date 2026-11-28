@@ -114,7 +114,7 @@ sudo snap set potluck-server name="Riverbend" domain=riverbend.example.org   # H
 sudo potluck-server.info                                                       # the addresses players type
 ```
 
-Open ports 80 and 443 (Caddy, for `domain`) and 47126 (plain WebSocket, for the LAN or players typing `host:47126`). Everything else is in `/var/snap/potluck-server/common/world/server.toml`; restart after editing it (`sudo snap restart potluck-server`). For a public server, set `join = "signed-in"` so every player has a market handle you can `ban`, `bring = "signed-in"` so creations come from accounts, and list it on the market (`list`, `address`, `market_token`).
+Open ports 80 and 443 (Caddy, for `domain`) and 47126 (plain WebSocket, for the LAN or players typing `host:47126`). Everything else is in `/var/snap/potluck-server/common/world/server.toml`; restart after editing it (`sudo snap restart potluck-server`). For a public server, set `join = "signed-in"` so every player has a market handle you can `ban`, `bring = "signed-in"` so creations come from accounts, and list it on the market (`list`, `address`, `market_token`). The world's rules are there too: `fire_spreads` and `mob_griefing` (on unless you turn them off) and `pvp`, players hurting each other (off unless you turn it on).
 
 What to keep, all in `/var/snap/potluck-server/common/world/` (or `POTLUCK_HOME` outside the snap):
 

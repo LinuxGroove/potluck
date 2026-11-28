@@ -268,40 +268,55 @@ local function passage(c: vector, to: vector): { vector }?
 	return nil
 end
 
-local function plan_grotto(g: Grotto)
-	local c = g.at
-	work, done = {}, 0
-	-- the walls first, then the hollow inside them, then the buds
-	for x = -RX - 1, RX + 1 do
-		for z = -RX - 1, RX + 1 do
-			for y = FLOOR - 1, RY + 1 do
-				if not inside(x, y, z) then
-					local next_to = inside(x + 1, y, z) or inside(x - 1, y, z) or inside(x, y + 1, z) or inside(x, y - 1, z) or inside(x, y, z + 1) or inside(x, y, z - 1)
-					if next_to then
-						table.insert(work, { at = c + vector.create(x, y, z), name = CRYSTAL })
-					end
-				end
-			end
-		end
+-- A grotto's shape round its middle is the same for every grotto: the
+-- hollow, and the wall of crystal round it. It's worked out once, when the
+-- creation starts, since working it out cell by cell for each grotto was
+-- more than one tick's work on a slow machine.
+local HOLLOW: { vector } = {}
+local WALL: { vector } = {}
+do
+	local function k(x: number, y: number, z: number): number
+		return (x + 16) * 1024 + (y + 16) * 32 + (z + 16)
 	end
+	local is: { [number]: boolean } = {}
 	for x = -RX, RX do
 		for z = -RX, RX do
 			for y = FLOOR, RY do
 				if inside(x, y, z) then
-					table.insert(work, { at = c + vector.create(x, y, z), name = "" })
+					is[k(x, y, z)] = true
+					table.insert(HOLLOW, vector.create(x, y, z))
 				end
 			end
 		end
+	end
+	for x = -RX - 1, RX + 1 do
+		for z = -RX - 1, RX + 1 do
+			for y = FLOOR - 1, RY + 1 do
+				if not is[k(x, y, z)] and (is[k(x + 1, y, z)] or is[k(x - 1, y, z)] or is[k(x, y + 1, z)] or is[k(x, y - 1, z)] or is[k(x, y, z + 1)] or is[k(x, y, z - 1)]) then
+					table.insert(WALL, vector.create(x, y, z))
+				end
+			end
+		end
+	end
+end
+
+local function plan_grotto(g: Grotto)
+	local c = g.at
+	work, done = {}, 0
+	-- the walls first, then the hollow inside them, then the buds
+	for _, d in WALL do
+		table.insert(work, { at = c + d, name = CRYSTAL })
+	end
+	for _, d in HOLLOW do
+		table.insert(work, { at = c + d, name = "" })
 	end
 	for _, cell in g.way or {} do
 		table.insert(work, { at = cell, name = "" })
 		table.insert(work, { at = cell + vector.create(0, 1, 0), name = "" })
 	end
-	for x = -RX, RX do
-		for z = -RX, RX do
-			if inside(x, FLOOR, z) and hash(c.x + x, 7, c.z + z) < 0.22 then
-				table.insert(work, { at = c + vector.create(x, FLOOR, z), name = BUD })
-			end
+	for _, d in HOLLOW do
+		if d.y == FLOOR and hash(c.x + d.x, 7, c.z + d.z) < 0.22 then
+			table.insert(work, { at = c + d, name = BUD })
 		end
 	end
 end

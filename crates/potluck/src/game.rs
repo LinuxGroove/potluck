@@ -45,6 +45,25 @@ pub enum Action {
     /// Hurt too badly in survival, from here, and back to the hill now
     /// (creations' `player_fell`).
     Fell([f32; 3]),
+    /// Hit another player, by their id (creations' `player_hit`).
+    HitPlayer(u32),
+}
+
+/// How far from a player another they hit can be: arm's reach, and a
+/// little more for what the host last heard of where each was.
+const HIT_REACH: f32 = 6.0;
+
+/// How far along a ray from `eye` the way `dir` goes (a unit vector)
+/// before it meets a player standing at `feet`, if it does (their box,
+/// 0.8 across and 1.9 high).
+pub fn ray_player(feet: Vec3, eye: Vec3, dir: Vec3) -> Option<f32> {
+    let lo = feet - Vec3::new(0.4, 0.0, 0.4);
+    let hi = feet + Vec3::new(0.4, 1.9, 0.4);
+    let inv = dir.recip();
+    let (a, b) = ((lo - eye) * inv, (hi - eye) * inv);
+    let near = a.min(b).max_element();
+    let far = a.max(b).min_element();
+    (far >= near.max(0.0)).then_some(near.max(0.0))
 }
 
 /// How far from a player a block they use can be.
@@ -72,6 +91,7 @@ pub fn interact(
     settings: Res<Settings>,
 ) {
     me.aim_body = None;
+    me.aim_player = None;
     me.aim_arch = None;
     // a creation's actions: tell the host what was pressed and let go
     let live = if focus.playing() { c.live.clone() } else { None };
@@ -138,7 +158,12 @@ pub fn interact(
     let block_t = me.target.map(|h| (h.block.as_vec3() + Vec3::splat(0.5) - eye).length() - 0.5).unwrap_or(f32::MAX);
     let riding = me.riding;
     let pick = herd.bodies.values().filter(|b| Some(b.id) != riding).filter_map(|b| b.ray(eye, dir).map(|t| (b.id, t))).filter(|(_, t)| *t < 4.5 && *t < block_t).min_by(|a, b| a.1.total_cmp(&b.1));
-    if let Some((id, _)) = pick {
+    // another player, nearer than any creature or block
+    let near = pick.map(|(_, t)| t).unwrap_or(f32::MAX).min(block_t);
+    let other = net.remote_players().into_iter().filter_map(|p| ray_player(p.pos, eye, dir).map(|t| (p.id, t))).filter(|(_, t)| *t < 4.5 && *t < near).min_by(|a, b| a.1.total_cmp(&b.1));
+    if let Some((id, _)) = other.filter(|_| riding.is_none()) {
+        me.aim_player = Some(id);
+    } else if let Some((id, _)) = pick {
         me.aim_body = Some(id);
     } else if riding.is_none() {
         // one of the Green's arches
@@ -175,7 +200,12 @@ pub fn interact(
         }
         return;
     }
-    if let Some(id) = me.aim_body {
+    if let Some(id) = me.aim_player {
+        // creations hear it; the world's rules say whether it hurts
+        if c.break_pressed {
+            actions.0.push((pid, Action::HitPlayer(id)));
+        }
+    } else if let Some(id) = me.aim_body {
         if c.interact {
             actions.0.push((pid, Action::Use(id)));
         }
@@ -289,6 +319,11 @@ pub fn host_step(
             Action::Pockets { survival, slots, seen } => scripts.set_pockets(pid, survival, &slots[..slots.len().min(crate::items::POCKETS)], seen),
             Action::Held(b) => scripts.set_held(pid, b),
             Action::Fell(at) => scripts.fell(pid, Vec3::from_array(at)),
+            Action::HitPlayer(id) => {
+                if players.iter().any(|q| q.id == id && q.pos.distance(player.pos) <= HIT_REACH) {
+                    scripts.player_hit(pid, id);
+                }
+            }
             Action::UseItem(aim) => {
                 let aim = Vec3::from_array(aim);
                 if aim.is_finite() {
@@ -1116,8 +1151,14 @@ pub fn do_acts(
                 // the title's own island again (a kept world saved first, `worlds::acts`)
                 *voxels = crate::world::generate(crate::SEED);
                 herd.bodies.clear();
-                // what creations kept was the old world's, which is gone
-                scripts.shared.lock().unwrap().store = Default::default();
+                // what creations kept was the old world's, which is gone, and
+                // the title's island has the usual danger and rules
+                {
+                    let mut sh = scripts.shared.lock().unwrap();
+                    sh.store = Default::default();
+                    sh.danger = Default::default();
+                    sh.rules = Default::default();
+                }
                 start_world(&mut lib, &mut scripts, &mut herd, &mut net, &mut toasts);
                 me.respawn(&voxels, None);
                 info.in_world = false;

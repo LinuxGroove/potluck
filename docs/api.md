@@ -9,7 +9,7 @@ Every creature, block and mini game in Potluck is a creation: Luau code that ask
 A creation asks for a module by name, and can name the version it was made for:
 
 ```luau
-local world = require("@potluck/world@0.27")
+local world = require("@potluck/world@0.28")
 local store = require("@potluck/store")      -- any version this game has
 ```
 
@@ -17,13 +17,13 @@ and lists what it needs in `potluck.toml`, which the market checks before sharin
 
 ```toml
 [needs]
-world = "0.27"
+world = "0.28"
 store = "0.1"
 ```
 
 | Module | Version | What |
 |---|---|---|
-| `@potluck/world` | 0.27 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbours) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking or flying, lighting what's round them, changing kind, behaviours that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers and world events |
+| `@potluck/world` | 0.28 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbours) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking or flying, lighting what's round them, changing kind, behaviours that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events and the world's rules |
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
 | `@potluck/game` | 0.1 | Boards of players' bests, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
@@ -32,7 +32,7 @@ store = "0.1"
 | `@potluck/ui` | 0.2 | Lines on players' screens, meters beside the health bar, and questions with choices |
 | `@potluck/sound` | 0.2 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
-| `@potluck/test` | 0.8 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
+| `@potluck/test` | 0.9 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
 
 Every module planned for the API is here, and client halves read the world as well as hear their creation.
 
@@ -108,6 +108,7 @@ What a creation can never do, at any version: read or write files, reach the net
 
 ### `@potluck/world`
 
+- **0.28**: a world has rules, `world.rule(name)`: whether fire spreads (`fire_spreads`), creatures change the world (`mob_griefing`) and players can hurt each other (`pvp`). A server sets them in its `server.toml` and a player for each world on its Change page; fire spreading and creatures changing the world are on, and pvp off, unless they say. Creations hear one player hit another by hand (`world.on("player_hit")`), and with pvp a player's shots hit other players, `landed` hearing which. The base game's Fire and Ember Imps follow the rules, Ranged's shots hurt players only with pvp, and it gains Sparring, which makes hits between players hurt by what's in hand where pvp is on.
 - **0.27**: an item a creation makes can be a dish for the cooking pot: `cook` in its `[items.name]` is what a pot over a fire cooks it from, `makes` how many, and `card` something a cook must carry for the pot to offer it (`world.item(name).cook` and `.card` read them). The base game's cooking pot cooks them, a page of six at a time when there are more than eight dishes, and gains the Deep Kitchen, the buried feast hall of the island's first potluck, whose shelf holds recipe cards for glowcap soup, miner's pasty, honey carrots, feast pie and potluck stew, and sometimes the first potluck's menu, a relic for the Curator, and Music boxes, four boxes found among the lost places' prizes that play a tune when wound. A creature's body part can give light (`light`, 0 to 1, as bright as a lantern at 1), which games draw as a real light for the few nearest their player and `world.find_light` finds; Glimmerflies is the example, a glowing moth hatched from a cocoon found in gloom nests and crystal buds that follows its player and lights the dark.
 - **0.26**: an item a creation makes can be a relic: `relic` in its `[items.name]` is its story, which `world.item(name).relic` reads. The base game gains the Curator, Hazel on the Green, who collects relics, tells their stories and gives XP and a gift for the first of each; relics of her own (old coins dug from the earth and found in old chests), Mining's (fossil shells in deep stone) the Gnome Diggings' (the brass compass, a gnome's teapot and a carved gnome) Gloom Hollow's gloom pearl, from hollows deep in the rock where gloomlings sleep by day, the Crystal Grottos' singing crystal, from geodes beside caves and grottos far down, which also give glimmer seeds that grow into glowing flowers, and the Lost Workshops' clockwork bird, from vaults underground that open when a player mends their broken wire and pulls the lever (Circuits now picks up wire and parts other creations put down when a part beside them is put down or used), the Moonsilver Vaults' star chart, from sealed sanctums far down that a sentinel core opens (with the moonblade and the moon crown, the best weapon and helmet there are), and the Mole Runs' lost ring, from the hoards in dens under the meadows' molehills.
 - **0.25**: a creation makes items of its own in `potluck.toml` (`[items.name]`, with a kind, a picture and what that kind says: food fills, armor's slot, guard and warmth, a weapon's power, a tool's digging, and a recipe), and `world.item(name)` and `world.items()` read them. The base game's Hunger eats made food, Armor wears made armor, the wild creatures feel made weapons and the Workbench makes anything with a recipe. The Gnome Diggings (timbered tunnels in far hillsides with crates of prizes, torn maps to buried crates and a brass compass) is the first base creation to make items of its own.
@@ -182,3 +183,4 @@ What a creation can never do, at any version: read or write files, reach the net
 - **0.6**: `test.use_item(player, aim?)`, Interact with nothing in reach, heard as `item_used`.
 - **0.7**: `test.danger(level)`, the world's danger for the case; a survival player whose health runs out is heard as `player_fell`.
 - **0.8**: `test.daytime(time)`, the time of day for the case.
+- **0.9**: `test.rule(name, on)`, one of the world's rules for the case, and `test.hit(player, other_player)`, heard as `player_hit`.

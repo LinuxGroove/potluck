@@ -75,7 +75,14 @@ function test.dig(player, at) return ask("dig", player, at) end
 function test.use_block(player, at) ask("use_block", player, at) end
 function test.use_item(player, aim) ask("use_item", player, aim) end
 function test.use(player, creature) ask("event", "used", player, creature) end
-function test.hit(player, creature) ask("event", "hit", player, creature) end
+function test.hit(player, target)
+	-- another player (0.9): a player's table has a name and no kind
+	if type(target) == "table" and target.kind == nil and target.name ~= nil then
+		ask("hit_player", player, target)
+	else
+		ask("event", "hit", player, target)
+	end
+end
 function test.ride(player, creature) ask("ride", player, creature) end
 function test.get_off(player) ask("get_off", player) end
 function test.press(player, action) ask("press", player, action, true) end
@@ -84,6 +91,7 @@ function test.answer(player, choice) ask("answer", player, choice) end
 function test.hold(player, block) ask("hold", player, block) end
 function test.from_half(player, topic, value) ask("from_half", player, topic, value) end
 function test.danger(level) ask("danger", level) end
+function test.rule(name, on) ask("rule", name, on) end
 function test.daytime(time) ask("daytime", time) end
 -- looking: these only read what the harness said
 function test.kind(name)
@@ -677,6 +685,27 @@ impl Harness {
                     return Err(Stop::Problem("test.daytime needs a time of day from 0 to 1 (0 midnight, 0.5 noon)".into()));
                 }
                 self.scripts.set_day(t as f32);
+                nothing
+            }
+            "hit_player" => {
+                // heard as `player_hit` on the next tick, as the game passes it on
+                let p = self.player(arg(1), "hit")?;
+                let q = self.player(arg(2), "hit")?;
+                self.scripts.player_hit(p.id, q.id);
+                self.pass(0.1);
+                nothing
+            }
+            "rule" => {
+                let name = arg(1).and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap_or_default();
+                let mut rules = self.scripts.world_rules();
+                if rules.get(&name).is_none() {
+                    return Err(Stop::Problem(format!("test.rule: \"{name}\" isn't a rule ({})", script::WorldRules::NAMES.join(", "))));
+                }
+                let on = arg(2).and_then(|v| v.as_boolean()).ok_or_else(|| Stop::Problem("test.rule: say true or false".into()))?;
+                if rules.get(&name) != Some(on) {
+                    rules.flip(&name);
+                }
+                self.scripts.set_rules(rules);
                 nothing
             }
             "danger" => {

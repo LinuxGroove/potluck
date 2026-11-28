@@ -7,9 +7,11 @@
 -- how hard (a Gloomling pops at 2). Arrows that land on a block are
 -- sometimes found again. WEAPONS below says how each shoots, so a remix
 -- can change them or add its own. In creative there's no need to carry
--- arrows or stones.
+-- arrows or stones. Where the world's rules let players hurt each other
+-- (world.rule("pvp"), world 0.28), shots hit other players too, as hard
+-- as their power says, less what their armor keeps off.
 
-local world = require("@potluck/world@0.22")
+local world = require("@potluck/world@0.28")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
@@ -84,8 +86,11 @@ world.on("item_used", function(player, item: string?, aim: vector)
 	local ammo = w.ammo
 	-- a Keen bow, sling or spear hits harder (world.might)
 	local opts = { aim = aim, look = w.look, speed = w.speed, drop = w.drop, power = w.power * knobs.power * world.might(player) }
-	local id = world.shoot(player, opts, function(at: vector, block: string?, creature: number?)
+	local id = world.shoot(player, opts, function(at: vector, block: string?, creature: number?, target)
 		if creature then
+			sound.play("thud", { at = at, volume = 0.7 })
+		elseif target and world.rule("pvp") then
+			world.hurt(target, opts.power)
 			sound.play("thud", { at = at, volume = 0.7 })
 		end
 		if item == "Spear" then

@@ -9,10 +9,12 @@
 -- it hurts.
 --
 -- The fire block is in potluck.toml, drawn in four pictures it shows in turn
--- (frames); with Reduce flashing on, players see the first one only. Knobs
--- turn spreading off, which a server's host may want.
+-- (frames); with Reduce flashing on, players see the first one only. A
+-- knob turns spreading off, and so does a world whose rules say fire
+-- doesn't spread (world.rule, world 0.28: a server's fire_spreads, or the
+-- world's own Change page).
 
-local world = require("@potluck/world@0.21")
+local world = require("@potluck/world@0.28")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local sound = require("@potluck/sound@0.2")
@@ -176,6 +178,7 @@ world.every(0.5, function()
 	local now = world.time()
 	local rain = raining()
 	local spreading: { vector } = {}
+	local spreads = knobs.spreads and world.rule("fire_spreads")
 	local eaten: { vector } = {}
 	for k, f in fires do
 		if world.block(f.at) ~= FIRE then
@@ -210,7 +213,7 @@ world.every(0.5, function()
 			end
 			continue
 		end
-		if knobs.spreads and now >= f.next and not in_rain then
+		if spreads and now >= f.next and not in_rain then
 			f.next = now + knobs.spread * world.random(1, 3)
 			local q = catch(f.at)
 			if q then
@@ -221,7 +224,7 @@ world.every(0.5, function()
 	-- what burnt away may catch, so fire moves through a wooden house
 	for _, p in eaten do
 		world.set_block(p, "Air")
-		if knobs.spreads then
+		if spreads then
 			light(p)
 		end
 	end
