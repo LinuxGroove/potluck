@@ -53,6 +53,8 @@ pub enum Command {
     /// To a player, by name; or, for ops, one player to another.
     TpTo(String),
     Mode { survival: bool },
+    /// Watching: float through everything and touch nothing.
+    Spectate,
     /// Keeps someone in a mode (ops).
     ModeOf { survival: bool, name: String },
     /// Makes someone an op (ops).
@@ -90,7 +92,7 @@ impl Coord {
 }
 
 const TP: &str = "/tp X Y Z, /tp X Z or /tp NAME";
-const MODES: &str = "/gamemode survival, or /gamemode creative";
+const MODES: &str = "/gamemode survival, creative or spectator";
 
 /// What these words ask for, if they're a command: None when they don't
 /// start with a slash, so they're for chat.
@@ -123,6 +125,9 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
                 Some((m, n)) => (m, n.trim()),
                 None => (args, ""),
             };
+            if name.is_empty() && matches!(mode.to_lowercase().as_str(), "spectator" | "sp" | "3") {
+                return Some(Ok(Command::Spectate));
+            }
             let survival = match mode.to_lowercase().as_str() {
                 "survival" | "s" | "0" => Some(true),
                 "creative" | "c" | "1" => Some(false),
@@ -150,6 +155,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("/r words", "answers the last private message"),
     ("/tp X Y Z  or  /tp NAME", "go there, while building"),
     ("/gamemode survival  or  creative", "switch, as in Settings"),
+    ("/gamemode spectator", "float and watch; survival or creative ends it"),
 ];
 
 /// What ops can do too, for their `/help`.
@@ -199,6 +205,17 @@ pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
             for (how, what) in HELP.iter().chain(ops) {
                 h.chat.note(how, what, h.now);
             }
+        }
+        Command::Spectate if h.kept.is_some() && !h.op => h.toasts.push(kept_line(h.settings.survival)),
+        Command::Spectate => {
+            h.settings.spectator = true;
+            h.toasts.push("Spectator: you float and watch. /gamemode creative or survival ends it.");
+        }
+        Command::Mode { survival } if h.settings.spectator => {
+            h.settings.spectator = false;
+            h.settings.survival = survival;
+            h.settings.save();
+            h.toasts.push(if survival { "Survival: health, and blocks that run out." } else { "Creative: build with everything." });
         }
         Command::Mode { survival } if survival == h.settings.survival => h.toasts.push(if survival { "You're in survival already." } else { "You're in creative already." }),
         // kept in a mode: only ops change it, through the host

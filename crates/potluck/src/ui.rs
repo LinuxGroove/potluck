@@ -1350,6 +1350,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     Item { label: "Mouse speed".into(), kind: Kind::Slider { key: "mouse".into(), value: settings.mouse_sensitivity as f64, min: 0.2, max: 3.0 } },
                     Item { label: "Stick speed".into(), kind: Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } },
                     Item { label: "Look up and down the other way".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
+                    Item { label: "Hold Ctrl to sprint (off: Ctrl switches it on and off)".into(), kind: Kind::Toggle { key: "sprint_hold".into(), value: settings.sprint_hold } },
                     button("Creations' buttons", Act::OpenControls),
                 ],
                 "Picture and sound" => vec![
@@ -1579,9 +1580,13 @@ pub fn menu_input(
         let cols = focus.cols.max(1) as i32;
         let last = selectable.len() as i32 - 1;
         let mut p = pos as i32;
-        p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32) * cols;
+        p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32 + c.wheel) * cols;
         pos = if c.down && p > last && (pos as i32) / cols < last / cols { last } else { p.clamp(0, last) } as usize;
     } else {
+        if c.wheel != 0 && !matches!(focus.screen, Screen::Inside(_)) {
+            // the wheel scrolls a list without wrapping round
+            pos = (pos as i32 + c.wheel).clamp(0, selectable.len() as i32 - 1) as usize;
+        }
         if c.down || chip && c.right {
             pos = (pos + 1) % selectable.len();
         }
@@ -1786,6 +1791,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("stick", KnobValue::Number(n)) => settings.stick_sensitivity = n as f32,
         ("fov", KnobValue::Number(n)) => settings.fov = n.round() as f32,
         ("invert", KnobValue::Toggle(b)) => settings.invert_y = b,
+        ("sprint_hold", KnobValue::Toggle(b)) => settings.sprint_hold = b,
         ("survival", KnobValue::Toggle(b)) => settings.survival = b,
         ("volume", KnobValue::Number(n)) => settings.volume = n.clamp(0.0, 1.0) as f32,
         ("subtitles", KnobValue::Toggle(b)) => settings.subtitles = b,
@@ -1848,6 +1854,10 @@ pub struct HotbarSlot(usize);
 pub struct HotbarCount(usize);
 #[derive(Component)]
 pub struct Prompt;
+/// The prompt near the top: what you're looking at (the one above the
+/// hotbar says what you hold).
+#[derive(Component)]
+pub struct LookText;
 #[derive(Component)]
 pub struct ToastText;
 #[derive(Component)]
@@ -1922,14 +1932,33 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 BackgroundColor(Color::srgba(0.07, 0.08, 0.1, 0.8)),
                 Visibility::Hidden,
             ));
-            h.spawn((
-                Prompt,
-                Text::new(""),
-                TextFont { font: ui.clone().into(), font_size: FontSize::Px(17.0), ..default() },
-                TextColor(INK),
-                TextLayout::justify(Justify::Center),
-                Node { position_type: PositionType::Absolute, bottom: px(96), width: percent(100), justify_content: JustifyContent::Center, ..default() },
-            ));
+            // what you hold, above the hotbar, and what you look at, near the top
+            for (look, top, bottom) in [(false, None, Some(px(96))), (true, Some(px(74)), None)] {
+                let mut row = Node { position_type: PositionType::Absolute, width: percent(100), justify_content: JustifyContent::Center, ..default() };
+                if let Some(t) = top {
+                    row.top = t;
+                }
+                if let Some(b) = bottom {
+                    row.bottom = b;
+                }
+                let text = (
+                    Prompt,
+                    Text::new(""),
+                    TextFont { font: ui.clone().into(), font_size: FontSize::Px(17.0), ..default() },
+                    TextColor(INK),
+                    TextLayout::justify(Justify::Center),
+                    Node { padding: UiRect::axes(px(12), px(5)), border_radius: BorderRadius::all(px(8)), ..default() },
+                    BackgroundColor(Color::srgba(0.05, 0.06, 0.08, 0.55)),
+                    Visibility::Hidden,
+                );
+                h.spawn((row, Pickable::IGNORE)).with_children(|r| {
+                    if look {
+                        r.spawn((text, LookText));
+                    } else {
+                        r.spawn(text);
+                    }
+                });
+            }
             // health, and creations' meters beside it (`ui.meter`), sharing the row above the hotbar
             let track = || (Node { flex_grow: 1.0, flex_basis: px(0), height: percent(100), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)));
             h.spawn(Node { position_type: PositionType::Absolute, bottom: px(84), left: percent(50), margin: UiRect::left(px(-240)), width: px(480), height: px(6), column_gap: px(10), ..default() }).with_children(|row| {
@@ -2036,11 +2065,11 @@ pub fn update_hud(
     labels: Res<Labels>,
     time: Res<Time>,
     mut toasts: ResMut<Toasts>,
-    mut hud: Query<&mut Visibility, (With<Hud>, Without<LabelText>)>,
+    mut hud: Query<&mut Visibility, (With<Hud>, Without<LabelText>, Without<Prompt>)>,
     mut slots: Query<(&HotbarSlot, &mut ImageNode, &mut BorderColor)>,
     mut texts: ParamSet<(
         Query<(&HotbarCount, &mut Text)>,
-        Query<&mut Text, With<Prompt>>,
+        Query<(&mut Text, &mut Visibility, Has<LookText>), With<Prompt>>,
         Query<(&mut Text, &mut Visibility), (With<ToastText>, Without<Hud>)>,
         Query<&mut Text, With<InfoText>>,
         Query<(&LabelText, &mut Text, &mut Node, &mut Visibility)>,
@@ -2107,8 +2136,17 @@ pub fn update_hud(
         // a menu is open: what pressing would do in the world doesn't apply
         prompt.clear();
     }
-    if let Ok(mut t) = texts.p1().single_mut() {
-        t.0 = prompt;
+    let held = if focus.screen == Screen::Playing && me.riding.is_none() && show {
+        match me.held(settings.survival) {
+            0 => String::new(),
+            t => crate::items::name(t).to_string(),
+        }
+    } else {
+        String::new()
+    };
+    for (mut t, mut v, look) in &mut texts.p1() {
+        t.0 = if look { prompt.clone() } else { held.clone() };
+        *v = if t.0.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
     }
     for t in &mut toasts.0 {
         t.1 -= time.delta_secs();

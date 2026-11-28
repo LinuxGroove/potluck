@@ -7,6 +7,7 @@ pub mod blocks;
 pub mod bridge;
 pub mod chat;
 pub mod commands;
+pub mod hitfx;
 pub mod check;
 pub mod creations;
 pub mod creatures;

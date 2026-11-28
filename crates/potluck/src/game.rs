@@ -200,6 +200,10 @@ pub fn interact(
             me.aim_arch = Some((i, text));
         }
     }
+    // a spectator only looks
+    if settings.spectator {
+        return;
+    }
     // the middle button: the block you aim at, into your hand
     if let Some(hit) = me.target.filter(|_| c.pick && !settings.survival && me.aim_body.is_none()) {
         acts.0.push(Act::Hold(crate::items::of_block(crate::blocks::base(hit.id))));
@@ -228,6 +232,9 @@ pub fn interact(
         // creations hear it; the world's rules say whether it hurts
         if c.break_pressed {
             actions.0.push((pid, Action::HitPlayer(id)));
+            if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id) {
+                me.strikes.push((p.pos + Vec3::Y * 0.95, Vec3::new(0.8, 1.9, 0.8), 0.0));
+            }
         }
     } else if let Some(id) = me.aim_body {
         if c.interact {
@@ -235,6 +242,10 @@ pub fn interact(
         }
         if c.break_pressed {
             actions.0.push((pid, Action::Hit(id)));
+            if let Some(b) = herd.bodies.get(&id) {
+                let (lo, hi) = b.hit_box();
+                me.strikes.push((b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0), hi - lo, b.yaw));
+            }
         }
         if c.look_inside {
             if let Some(b) = herd.bodies.get(&id) {

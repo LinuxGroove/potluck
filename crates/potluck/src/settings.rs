@@ -29,6 +29,12 @@ pub struct Settings {
     /// `/gamemode`): what's saved, and what they go back to on leaving.
     #[serde(skip)]
     pub own_survival: Option<bool>,
+    /// Holding Ctrl sprints, instead of a press turning sprint on and off.
+    pub sprint_hold: bool,
+    /// Watching: floating through everything, touching nothing (`/gamemode
+    /// spectator`). Not kept between runs.
+    #[serde(skip)]
+    pub spectator: bool,
     /// The player was asked their age, the first time they went online.
     pub age_asked: bool,
     /// Under 13: sharing by code only, with friends; only all-ages servers
@@ -105,6 +111,8 @@ impl Default for Settings {
             device: String::new(),
             survival: false,
             own_survival: None,
+            sprint_hold: false,
+            spectator: false,
             age_asked: false,
             young: false,
             sharing: true,

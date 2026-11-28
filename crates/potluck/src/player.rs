@@ -14,8 +14,10 @@ pub const HEIGHT: f32 = 1.8;
 pub const EYE: f32 = 1.62;
 const GRAVITY: f32 = 30.0;
 const JUMP: f32 = 8.7;
+pub const WALK_SPEED: f32 = WALK;
+pub const SPRINT_SPEED: f32 = SPRINT;
 const WALK: f32 = 4.3;
-const SPRINT: f32 = 5.8;
+const SPRINT: f32 = 7.8;
 const SNEAK: f32 = 1.6;
 const FLY: f32 = 11.0;
 const REACH: f32 = 6.0;
@@ -114,6 +116,9 @@ pub struct Me {
     regen: f32,
     /// Seconds since the last hurt, for the HUD's flash.
     pub hurt: f32,
+    /// Strikes this player made since the last frame, for the red flash:
+    /// (middle, size, yaw).
+    pub strikes: Vec<crate::hitfx::Strike>,
     /// Where the player was last hurt too badly, for the map's marker.
     pub fell_at: Option<Vec3>,
     /// The same, for telling the host (creations' `player_fell`).
@@ -168,6 +173,7 @@ impl Default for Me {
             stride: 0.0,
             regen: 0.0,
             hurt: 9.0,
+            strikes: vec![],
             fell_at: None,
             fell: None,
             xp: None,
@@ -509,8 +515,14 @@ pub fn walk(
     let right = Vec3::new(fwd.z * -1.0, 0.0, fwd.x);
     let wish = (fwd * mv.y + right * mv.x).clamp_length_max(1.0);
 
-    if playing && c.sprint_pressed {
+    if settings.sprint_hold {
+        me.sprint = playing && c.sprint;
+    } else if playing && c.sprint_pressed {
         me.sprint = !me.sprint;
+    }
+    // a spectator floats through everything
+    if settings.spectator {
+        me.flying = true;
     }
     if mv.y <= 0.1 {
         me.sprint = false;
@@ -571,7 +583,12 @@ pub fn walk(
         }
     }
     let mut pos = me.pos;
-    let hit = move_body(&voxels, &mut pos, vel * dt, HALF_W, HEIGHT);
+    let hit = if settings.spectator {
+        pos += vel * dt;
+        BVec3::FALSE
+    } else {
+        move_body(&voxels, &mut pos, vel * dt, HALF_W, HEIGHT)
+    };
     let landed = hit.y && vel.y < 0.0;
     // swimming into a bank one block high: up and out over it
     if me.in_water && !me.flying && (hit.x || hit.z) && wish.length() > 0.3 && can_climb_out(&voxels, pos, wish) {
@@ -598,7 +615,7 @@ pub fn walk(
         }
     }
     me.on_ground = landed;
-    if landed && me.flying && !playing {
+    if landed && me.flying && !settings.spectator {
         me.flying = false;
     }
     if me.on_ground || wet_now || me.flying || vel.y > 0.0 {
@@ -664,9 +681,20 @@ pub fn build(
     let dir = me.forward();
     me.target = raycast(&voxels, me.eye(), dir, REACH);
     me.water = water_ahead(&voxels, me.eye(), dir, REACH);
-    if !focus.playing() || me.riding.is_some() {
+    if !focus.playing() || me.riding.is_some() || settings.spectator {
         me.breaking = None;
         return;
+    }
+    if c.drop {
+        let slot = me.slot.min(HOTBAR - 1);
+        let s = me.pockets.0[slot];
+        if !settings.survival {
+            toasts.push("In creative you have everything, so there's nothing to drop".to_string());
+        } else if !s.empty() {
+            let n = if c.sprint { s.count } else { 1 };
+            me.pockets.0[slot].count -= n;
+            toasts.push(format!("Threw away {}{} (Q throws one, Ctrl+Q all)", if n > 1 { format!("{n} ") } else { String::new() }, crate::items::name(s.thing)));
+        }
     }
     if c.hotbar_step != 0 {
         me.slot = (me.slot as i32 + c.hotbar_step).rem_euclid(HOTBAR as i32) as usize;
