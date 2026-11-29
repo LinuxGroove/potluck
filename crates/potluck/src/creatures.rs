@@ -80,6 +80,8 @@ pub struct Body {
     pub flies: bool,
     /// Swims under water with no gravity, and never leaves it (world 0.31).
     pub swims: bool,
+    /// Rides the water's surface (a kind's `floats`, world 0.35).
+    pub floats: bool,
     /// How fast a flier or swimmer wants to rise (or sink, below 0), in
     /// blocks a second.
     pub climb: f32,
@@ -115,6 +117,7 @@ impl Body {
         self.seat = k.seat;
         self.flies = k.flies;
         self.swims = k.swims;
+        self.floats = k.floats;
         self.steer = k.steer;
         self.doors = k.doors;
         if !k.home_here {
@@ -228,6 +231,7 @@ impl Herd {
             seat: k.seat,
             flies: k.flies,
             swims: k.swims,
+            floats: k.floats,
             climb: 0.0,
             says: None,
             on_ground: false,
@@ -448,7 +452,7 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
                         let a = rng.next() * std::f32::consts::TAU;
                         let r = 2.0 + rng.next() * 5.0;
                         // a swimmer wanders up and down too
-                        let dy = if b.swims { (rng.next() - 0.5) * 3.0 } else { 0.0 };
+                        let dy = if b.swims && !b.floats { (rng.next() - 0.5) * 3.0 } else { 0.0 };
                         let mut g = b.pos + Vec3::new(a.cos() * r, dy, a.sin() * r);
                         // stay within reach of home
                         let off = g - b.home;
@@ -461,7 +465,7 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             }
             if let Some(g) = b.goal {
                 // a swimmer goes up and down to it too, unless it was told to climb
-                let d = Vec3::new(g.x - b.pos.x, if b.swims && b.climb == 0.0 { g.y - b.pos.y } else { 0.0 }, g.z - b.pos.z);
+                let d = Vec3::new(g.x - b.pos.x, if b.swims && !b.floats && b.climb == 0.0 { g.y - b.pos.y } else { 0.0 }, g.z - b.pos.z);
                 if d.length() > 0.7 {
                     let s = if b.wander { b.speed * 0.55 } else { b.speed };
                     want = d.normalize() * s;
@@ -478,7 +482,17 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             // out of the water it can't get about: it only flops
             want = Vec3::ZERO;
         }
-        if swimming && b.rider.is_some() {
+        if swimming && b.floats {
+            // a boat rides the top: it settles to where its middle is just
+            // under the surface, gently and never with a bob
+            let mut top = b.pos.floor().as_ivec3();
+            let mut n = 0;
+            while n < 8 && crate::blocks::is_water(voxels.at(top)) {
+                top.y += 1;
+                n += 1;
+            }
+            want.y = if n < 8 { ((top.y as f32 - b.half.y * 0.5 - 0.06 - b.pos.y) * 0.9).clamp(-1.5, 1.5) } else { 0.0 };
+        } else if swimming && b.rider.is_some() {
             // ridden, it keeps to the top of the water so its rider can breathe
             let over = b.pos + Vec3::Y * (b.half.y + 0.4);
             want.y = if crate::blocks::is_water(voxels.at(over.floor().as_ivec3())) { 1.2 } else { 0.0 };
@@ -490,7 +504,7 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
         if swimming {
             // no gravity: it eases toward the climb it was told, or else
             // the way it's going, up or down
-            let to = if b.rider.is_some() || b.climb == 0.0 { want.y } else { b.climb };
+            let to = if b.rider.is_some() || b.floats || b.climb == 0.0 { want.y } else { b.climb };
             b.vel.y += (to - b.vel.y) * (dt * SWIM_GRIP).min(1.0);
         } else if b.swims && wet {
             // half out at the top: it slips back under

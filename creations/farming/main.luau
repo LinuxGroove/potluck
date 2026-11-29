@@ -2,7 +2,8 @@
 -- Farming. In survival, Interact on grass or dirt to dig it into farmland;
 -- with a hoe in hand (world.held) it digs a square at once, wider the
 -- better the hoe (HOES below). Put a crop on farmland and it's planted:
--- wheat, carrots, potatoes, beans or a pumpkin (CROPS below), or use seeds
+-- wheat, carrots, potatoes, beans, a pumpkin or a melon, sugar cane,
+-- cocoa, rice or beets (CROPS below), or use seeds
 -- on it for wheat. Each starts as a shoot and ripens after a few minutes
 -- (faster by day and near water). A watering can (fill it at water) takes
 -- time off the crops around the one you use it on, and a sickle harvests
@@ -53,13 +54,18 @@ local CROPS: { [string]: Kind } = {
 	Potatoes = { shoot = "Potato shoots", seed = "Potatoes" },
 	Beans = { shoot = "Bean shoots", seed = "Beans" },
 	Pumpkin = { shoot = "Pumpkin vine", seed = "Pumpkin" },
+	Melon = { shoot = "Melon vine", seed = "Melon" },
+	["Sugar cane"] = { shoot = "Sugar cane shoots", seed = "Sugar cane" },
+	Cocoa = { shoot = "Cocoa shoots", seed = "Cocoa" },
+	Rice = { shoot = "Rice shoots", seed = "Rice" },
+	Beets = { shoot = "Beet shoots", seed = "Beets" },
 }
 -- what's planted by using it on farmland, rather than putting it down
 local SOWN: { [string]: string } = { Seeds = "Wheat" }
 -- what a ripe crop gives besides itself: wheat gives seeds to sow again
 local ALSO: { [string]: string } = { Wheat = "Seeds" }
 -- what comes up in the wild, each as likely as its count here
-local WILD = { "Potatoes", "Beans", "Pumpkin", "Berry bush", "Berry bush", "Carrots" }
+local WILD = { "Potatoes", "Beans", "Pumpkin", "Berry bush", "Berry bush", "Carrots", "Melon", "Beets", "Sugar cane" }
 local BUSH, BARE = "Berry bush", "Bare berry bush"
 
 local SOIL = "Farmland"

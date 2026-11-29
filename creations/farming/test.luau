@@ -200,3 +200,23 @@ test.case("rain waters the crops it falls on", function()
 	test.same(world.block(open), "Wheat", "the one in the rain's ripe")
 	test.same(world.block(covered), "Wheat shoots", "the one under the roof isn't yet")
 end)
+
+test.case("melons, sugar cane, cocoa, rice and beets grow and give more", function()
+	local names = { "Melon", "Sugar cane", "Cocoa", "Rice", "Beets" }
+	local shoots = { "Melon vine", "Sugar cane shoots", "Cocoa shoots", "Rice shoots", "Beet shoots" }
+	local p = test.player("Ada", { survival = true, carrying = { Melon = 1, ["Sugar cane"] = 1, Cocoa = 1, Rice = 1, Beets = 1 } })
+	local mid = patch()
+	for i, name in names do
+		local at = mid + vector.create(i - 3, 0, 0)
+		world.set_block(at, "Farmland")
+		test.place(p, at + UP, name)
+		test.same(world.block(at + UP), shoots[i], name .. " planted")
+	end
+	test.wait(500)
+	for i, name in names do
+		local at = mid + vector.create(i - 3, 1, 0)
+		test.same(world.block(at), name, name .. " ripens")
+		test.dig(p, at)
+		test.same(world.has(p, name), 3, name .. " and two more")
+	end
+end)

@@ -2167,6 +2167,7 @@ fn blank_body(id: u64) -> Body {
         seat: 1.0,
         flies: false,
         swims: false,
+        floats: false,
         climb: 0.0,
         says: None,
         on_ground: true,

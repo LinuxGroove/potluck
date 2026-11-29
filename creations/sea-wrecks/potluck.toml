@@ -1,0 +1,168 @@
+name = "Sea wrecks"
+by = "Potluck"
+kind = "world"
+about = "The sea keeps what it takes. Out over deep water, shipwrecks lie broken on the bottom and sunken ruins stand in the dark, each with a sunken chest of pearls, metal and old things for the Curator. A pirate map from a chest leads to treasure buried on the land: use it for the way, and dig where you're standing when you get there."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.34"
+tweak = "0.1"
+store = "0.1"
+ui = "0.2"
+sound = "0.2"
+
+# barnacled planks bound in green copper, a keyhole on the front
+[blocks.sunken_chest]
+name = "Sunken chest"
+kind = "wood"
+hardness = 2.5
+colors = { k = "#1c2a2a", a = "#3a4a3e", b = "#566a58", c = "#6e8a70", g = "#4e9a7e", y = "#d8b84a", w = "#8ab8b0" }
+side = """
+kkkkkkkkkkkkkkkk
+kgggggggggggggak
+kbcbbbbbbbbbcbbk
+kbbbbbbbbbbbbbbk
+kgggggggggggggak
+kbbbbbbyybbbbbbk
+kbbbbbbyybbbbbbk
+kbbwbbbyybbbbwbk
+kaaaaaaaaaaaaaak
+kbbbbbbbbbbbbbbk
+kbcbbbbbbbbbcbbk
+kbbbbbbbbbbbbbbk
+kgggggggggggggak
+kbbbbwbbbbbbbbbk
+kbbbbbbbbbbbbcbk
+kkkkkkkkkkkkkkkk
+"""
+top = """
+kkkkkkkkkkkkkkkk
+kgbbbbbbbbbbbbgk
+kbbbbbbbbbbbbbbk
+kbbbbcbbbbbbwbbk
+kgggggggggggggak
+kbbbbbbbbbbbbbbk
+kbbbbbbbbbbbbbbk
+kbwbbbbbbbbcbbbk
+kbbbbbbbbbbbbbbk
+kbbbbbbbbbbbbbbk
+kgggggggggggggak
+kbbbbbbwbbbbbbbk
+kbbcbbbbbbbbbbbk
+kbbbbbbbbbbbbbbk
+kgbbbbbbbbbbbbgk
+kkkkkkkkkkkkkkkk
+"""
+bottom = """
+kkkkkkkkkkkkkkkk
+kgbbbbbbbbbbbbgk
+kbbbbbbbbbbbbbbk
+kbbbbcbbbbbbwbbk
+kgggggggggggggak
+kbbbbbbbbbbbbbbk
+kbbbbbbbbbbbbbbk
+kbwbbbbbbbbcbbbk
+kbbbbbbbbbbbbbbk
+kbbbbbbbbbbbbbbk
+kgggggggggggggak
+kbbbbbbwbbbbbbbk
+kbbcbbbbbbbbbbbk
+kbbbbbbbbbbbbbbk
+kgbbbbbbbbbbbbgk
+kkkkkkkkkkkkkkkk
+"""
+
+[items.pearl]
+name = "Pearl"
+colors = { w = "#f4f0f2", s = "#d4cdd6", d = "#a89cb4", h = "#ffffff" }
+picture = """
+................
+................
+................
+................
+.....wwwww......
+....wwhhwwws....
+...wwhhwwwwws...
+...wwhwwwwwss...
+...wwwwwwwwss...
+...wwwwwwwssd...
+....wwwwwssd....
+.....ssssdd.....
+................
+................
+................
+................
+"""
+
+[items.pirate_map]
+name = "Pirate map"
+stack = 4
+colors = { p = "#d8c898", d = "#a8946a", k = "#5a4a2a", r = "#b0302a", b = "#4a7a9a" }
+picture = """
+................
+..dppppppppppd..
+..dpbbpppppppd..
+..dpbbbpppkkpd..
+..dppbbpppkppd..
+..dppppppppppd..
+..dpkkpppppppd..
+..dpppkpprpppd..
+..dppppkrrpppd..
+..dppppprpkppd..
+..dpppppppkppd..
+..dpbbpppkkppd..
+..dpbbbpppppdd..
+..dppppppppppd..
+..dddddddddddd..
+................
+"""
+
+[items.ships_bell]
+name = "Ship's bell"
+stack = 1
+relic = "A ship's bell green with the sea, its rope long rotted away. It still rings, a little, when you tip it, and the clapper has the ship's name worn into it."
+colors = { d = "#4a3a1a", b = "#b8923a", h = "#e8d078", g = "#4e8a6e", r = "#7a5a2a" }
+picture = """
+................
+.......rr.......
+......rddr......
+.....dbbbbd.....
+....dbhhbbbd....
+....dbhbgbbd....
+...dbhbbbgbbd...
+...dbbbbbbbgd...
+...dbbbbbbbbd...
+..dbbbbbbbbbbd..
+..dbbbgbbbbbbd..
+.dddddddddddddd.
+.......dd.......
+.......dd.......
+................
+................
+"""
+
+[items.tide_glass]
+name = "Tide glass"
+stack = 1
+relic = "A lens of green glass cut thin as a leaf. Held up to the light it shows the waves as they were, and a ruined stair going down. Whoever lived in the sunken ruins looked through it at the sea."
+colors = { d = "#2a5a5a", g = "#58b8a8", l = "#a8e8d4", w = "#f0fff8", h = "#8a6a3a" }
+picture = """
+................
+.....dddddd.....
+....dgggggld....
+...dgglllwwld...
+..dggglwwwllgd..
+..dgglwwlllggd..
+..dggllllgggdd..
+..dgggggggggdd..
+...dgggggggdd...
+....dddddddd....
+......hhh.......
+.....hhh........
+....hhh.........
+................
+................
+................
+"""

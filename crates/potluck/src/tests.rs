@@ -1753,7 +1753,7 @@ fn every_base_creation_runs_and_answers_players() {
     // and Glimmerflies (which only hatch from a cocoon); the sea's creatures only come where
     // a player is near water, and the night's and caves' only near survival players (the
     // Gloam only in its hollow, under a vault); the Long Dusk's only in the Long Dusk
-    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws", "frostwisps", "sandsnappers", "duskwasps", "fenlures", "danglers", "pilferlings", "gloam", "long-dusk"];
+    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "boats", "sea-wrecks", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws", "frostwisps", "sandsnappers", "duskwasps", "fenlures", "danglers", "pilferlings", "gloam", "long-dusk", "hush", "far-ruins"];
     for c in base.iter().filter(|c| !only_near.contains(&c.id.as_str()) && c.manifest.kind != "mod") {
         assert!(herd.bodies.values().any(|b| b.creation == c.id), "{}'s creatures appear", c.manifest.name);
     }
@@ -4459,13 +4459,13 @@ fn a_table_is_a_workbench_for_survival_players() {
             "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure",
             // the Long Dusk's (no planks, as for the other woods: a slab
             // cut from them lists the slabs back into planks after it)
-            "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard",
+            "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard", "Evensteel ingot", "Hush silk", "Sugar cane",
         ],
         vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks"],
-        vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay"],
+        vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets"],
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
         vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk"],
-        vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal"],
+        vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks", "Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks"],
         vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate"],
     ];
     for (kind, want) in inputs.iter().enumerate() {
@@ -8339,7 +8339,16 @@ fn deep_kitchen_cards_teach_the_cooking_pot() {
     assert!(!q.choices.iter().any(|c| c.contains("Honey carrots")), "{:?}", q.choices);
     // with it, they're on the card, and cook from what they take
     scripts.carry(7, true, &[(carrots, 3), (honey, 1), (card, 1)], 0);
-    let q = dishes(&mut scripts, &mut voxels, &mut herd);
+    let mut q = dishes(&mut scripts, &mut voxels, &mut herd);
+    // the pot shows six dishes a page: turn pages till honey carrots come up
+    for _ in 0..4 {
+        if q.choices.iter().any(|c| c == "3 Honey carrots") {
+            break;
+        }
+        scripts.answer(7, q.ask, Some(q.choices.len() as u32 - 1));
+        run(&mut scripts, &mut voxels, &mut herd, 0.2);
+        q = asked(&scripts).expect("the next page");
+    }
     let i = q.choices.iter().position(|c| c == "3 Honey carrots").unwrap_or_else(|| panic!("honey carrots offered: {:?}", q.choices));
     assert!(q.text.contains("Honey carrots: 3 Carrots, Honey"), "{}", q.text);
     scripts.answer(7, q.ask, Some(i as u32));

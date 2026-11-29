@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 34), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 3), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 35), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 3), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -293,6 +293,8 @@ pub struct KindDef {
     pub flies: bool,
     /// Swims under water with no gravity and never leaves it (world 0.31).
     pub swims: bool,
+    /// Rides the surface of the water, as a boat (world 0.35); it swims too.
+    pub floats: bool,
     pub count: u32,
     pub home: Vec3,
     /// `home = "here"` (world 0.21): each one's home is wherever it was
@@ -1620,7 +1622,8 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
         Value::String(s) => spot(&s.to_str()?).ok_or_else(|| bad(format!("no spot called \"{}\" (try \"green\", \"paddock\", \"creek\", \"start\" or \"here\")", s.to_str().map(|s| s.to_string()).unwrap_or_default())))?,
         v => vec_of(&v).unwrap_or_else(|| spot("green").unwrap()),
     };
-    if def.get::<Option<bool>>("flies")?.unwrap_or(false) && def.get::<Option<bool>>("swims")?.unwrap_or(false) {
+    let floats = def.get::<Option<bool>>("floats")?.unwrap_or(false);
+    if def.get::<Option<bool>>("flies")?.unwrap_or(false) && (floats || def.get::<Option<bool>>("swims")?.unwrap_or(false)) {
         return Err(bad(format!("{name} flies or swims, not both")));
     }
     Ok(KindDef {
@@ -1630,7 +1633,8 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
         rideable: def.get::<Option<bool>>("rideable")?.unwrap_or(false),
         seat: def.get::<Option<f32>>("seat")?.unwrap_or(half.y).clamp(0.2, 5.0),
         flies: def.get::<Option<bool>>("flies")?.unwrap_or(false),
-        swims: def.get::<Option<bool>>("swims")?.unwrap_or(false),
+        swims: floats || def.get::<Option<bool>>("swims")?.unwrap_or(false),
+        floats,
         steer: def.get::<Option<bool>>("steer")?.unwrap_or(true),
         doors: def.get::<Option<bool>>("doors")?.unwrap_or(false),
         count: def.get::<Option<u32>>("count")?.unwrap_or(1).min(32),
