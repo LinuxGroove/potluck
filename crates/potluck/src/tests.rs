@@ -2493,7 +2493,7 @@ for i = 1, 7 do ui.hide(nil, "n" .. i) end
     let log = |s: &Scripts| s.vms["test"].log.join("\n");
     assert_eq!(scripts.vms["test"].error, None, "{}", log(&scripts));
     assert!(log(&scripts).contains("no middle") && log(&scripts).contains("no choice nine") && log(&scripts).contains("no nine"), "{}", log(&scripts));
-    let piece = |text: &str, at: &str| Some(Piece { text: text.into(), at: at.into(), meter: None });
+    let piece = |text: &str, at: &str| Some(Piece { text: text.into(), at: at.into(), meter: None, icon: None });
     let shown = |ch: &[(u32, UiChange)], pid: u32, id: &str| {
         ch.iter().find_map(|(p, c)| match c {
             UiChange::Piece { id: i, piece, .. } if *p == pid && i == id => Some(piece.clone()),
@@ -3121,7 +3121,7 @@ for i = 1, 15 do net.send("spam") end
     halves[0].frame(0.1, &ada, for_ada, None);
     halves[0].frame(0.45, &ada, vec![], None);
     let out = halves[0].take();
-    let piece = |text: &str, at: &str| Some(Piece { text: text.into(), at: at.into(), meter: None });
+    let piece = |text: &str, at: &str| Some(Piece { text: text.into(), at: at.into(), meter: None, icon: None });
     assert!(out.pieces.contains(&("test".into(), "hi".into(), piece("hi 2 b 2", "bottom"))), "{:?}", out.pieces);
     assert!(out.pieces.contains(&("test".into(), "got".into(), piece("got 30 at 0.55", "right"))), "its own clock: {:?}", out.pieces);
     assert_eq!(out.sounds.len(), 1);
@@ -3924,6 +3924,207 @@ end)
     assert_eq!((back.xp["Ada"], back.charms["Ada"]["Iron pickaxe"].len()), (had + 30, 2));
 }
 
+/// world 0.33: perks are granted by name, the most any creation grants
+/// counts, they go when their creation stops or the player leaves, and
+/// they reach the player's own game; effects (`ui.effect`) show a picture
+/// and a line or two.
+#[test]
+fn perks_are_granted_by_the_most_and_effects_show_pictures() {
+    use crate::net::{self, decode, Event, Msg};
+    use crate::script::{Piece, UiChange, PERKS};
+    home();
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
+    scripts.set_pockets(7, true, &[], 0);
+    scripts.set_pockets(8, false, &[], 0);
+    let code = r#"
+local world = require("@potluck/world@0.33")
+local ui = require("@potluck/ui@0.3")
+world.after(0.1, function()
+	world.perk(7, "night_sight", 1)
+	world.perk(7, "leap", 2)
+	print("read " .. world.perk(7, "night_sight") .. " " .. world.perk(7, "gills") .. " creative " .. world.perk(8, "luck", 1) .. " " .. world.perk(8, "luck"))
+	print(pcall(world.perk, 7, "flying", 1) and "name ok" or "name no")
+	print(pcall(world.perk, 7, "luck", 5) and "high ok" or "high no")
+	print(pcall(world.perk, 7, "luck", 0/0) and "nan ok" or "nan no")
+	ui.effect(7, "fx1", "Glass", "Night sight\n4:30\nthird line")
+	print(pcall(ui.effect, 7, "fx2", "Glass", "") and "empty ok" or "empty no")
+	print(pcall(ui.effect, 7, "", "Glass", "x") and "blank ok" or "blank no")
+end)
+"#;
+    let other = r#"
+local world = require("@potluck/world@0.33")
+world.after(0.1, function()
+	world.perk(7, "night_sight", 2)
+end)
+world.after(0.5, function()
+	print("most " .. world.perk(7, "night_sight") .. " leap " .. world.perk(7, "leap"))
+	world.perk(7, "night_sight", 0)
+	print("less " .. world.perk(7, "night_sight"))
+end)
+"#;
+    let mut second = creation(other);
+    second.id = "other".into();
+    scripts.start(&creation(code), &mut herd).unwrap();
+    scripts.start(&second, &mut herd).unwrap();
+    run(&mut scripts, &mut voxels, &mut herd, 0.3);
+    let log = scripts.vms["test"].log.join("\n");
+    assert_eq!(scripts.vms["test"].error, None, "{log}");
+    for want in ["read 2 0 creative 0 0", "name no", "high no", "nan no", "empty ok", "blank no"] {
+        assert!(log.contains(want), "{want}: {log}");
+    }
+    let sight = PERKS.iter().position(|p| *p == "night_sight").unwrap();
+    let leap = PERKS.iter().position(|p| *p == "leap").unwrap();
+    let changes = scripts.perk_changes();
+    assert_eq!(changes.len(), 1, "only the survival player: {changes:?}");
+    assert_eq!((changes[0].0, changes[0].1[sight], changes[0].1[leap]), (7, 2.0, 2.0), "the most of them");
+    // an effect is a picture and two short lines at most
+    let shown = scripts.ui_changes(&[7, 8]);
+    let fx = shown.iter().find_map(|(p, c)| match c {
+        UiChange::Piece { id, piece, .. } if *p == 7 && id == "fx1" => piece.clone(),
+        _ => None,
+    });
+    assert_eq!(fx, Some(Piece { text: "Night sight\n4:30".into(), at: "effect".into(), meter: None, icon: Some("Glass".into()) }));
+    run(&mut scripts, &mut voxels, &mut herd, 0.5);
+    let other_log = scripts.vms["other"].log.join("\n");
+    assert!(other_log.contains("most 2 leap 2") && other_log.contains("less 1"), "the test creation's 1 is still there: {other_log}");
+    let changes = scripts.perk_changes();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].1[sight], 1.0, "back to what the first grants");
+    // stopped, a creation's perks go
+    scripts.stop("test", &mut herd);
+    let changes = scripts.perk_changes();
+    assert_eq!((changes[0].0, changes[0].1[sight], changes[0].1[leap]), (7, 0.0, 0.0));
+    // and they travel between devices
+    let m = Msg::Perks(vec![1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.5, 0.0]);
+    let Some(Event::Msg(_, back)) = decode(Wire::Data(1, net::frame_msg(&m))) else { panic!("didn't decode") };
+    assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&m).unwrap());
+}
+
+/// The player's own game applies perks: a higher jump, a quicker step, no
+/// fall damage, and breath: under water the air runs down and, once it's
+/// gone, drowning hurts, unless there are gills.
+#[test]
+fn perks_change_how_a_player_jumps_falls_and_breathes() {
+    use crate::player::{Me, BREATH, FEATHER, GILLS, LEAP, MAX_HEALTH, STRIDE};
+    use crate::settings::Settings;
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { survival: true, ..default() }).insert_resource(Me::default());
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)));
+    app.init_resource::<crate::input::Controls>().init_resource::<crate::ui::Focus>().init_resource::<crate::ui::Toasts>();
+    app.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    app.world_mut().resource_mut::<crate::ui::Focus>().screen = crate::ui::Screen::Playing;
+    let on_ground = |app: &mut App| {
+        let (x, z) = (crate::world::START.x.floor() as i32, crate::world::START.z.floor() as i32);
+        let top = app.world().resource::<Voxels>().top(x, z);
+        let mut me = app.world_mut().resource_mut::<Me>();
+        me.pos = Vec3::new(x as f32 + 0.5, top as f32 + 1.0, z as f32 + 0.5);
+        me.vel = Vec3::ZERO;
+        me.fall_from = me.pos.y;
+        me.health = MAX_HEALTH;
+        me.perks = [0.0; crate::script::PERKS.len()];
+        me.air = BREATH;
+    };
+    let steps = |app: &mut App, n: usize| {
+        for _ in 0..n {
+            app.update();
+            app.world_mut().run_system_once(crate::player::walk).unwrap();
+        }
+    };
+    // the highest a jump goes, with and without leaping
+    let mut peak = |app: &mut App, leap: f32| {
+        on_ground(app);
+        steps(app, 3);
+        app.world_mut().resource_mut::<Me>().perks[LEAP] = leap;
+        let start = app.world().resource::<Me>().pos.y;
+        let mut c = crate::input::Controls::default();
+        c.jump = true;
+        c.jump_pressed = true;
+        app.insert_resource(c);
+        let mut best = 0.0f32;
+        for i in 0..90 {
+            app.update();
+            app.world_mut().run_system_once(crate::player::walk).unwrap();
+            if i == 0 {
+                app.insert_resource(crate::input::Controls::default());
+            }
+            best = best.max(app.world().resource::<Me>().pos.y - start);
+        }
+        best
+    };
+    let (plain, leaping) = (peak(&mut app, 0.0), peak(&mut app, 1.0));
+    assert!(plain > 1.0 && plain < 1.6, "an ordinary jump: {plain}");
+    assert!(leaping > 1.9, "a jump of 2 blocks with a leap: {leaping}");
+    // a long fall hurts, unless it's slow
+    for feather in [0.0, 1.0] {
+        on_ground(&mut app);
+        steps(&mut app, 3);
+        {
+            let mut me = app.world_mut().resource_mut::<Me>();
+            me.perks[FEATHER] = feather;
+            me.pos.y += 14.0;
+            me.fall_from = me.pos.y;
+        }
+        steps(&mut app, 400);
+        let me = app.world().resource::<Me>();
+        assert!(me.on_ground, "landed");
+        assert_eq!(me.health < MAX_HEALTH, feather == 0.0, "feather {feather}: {}", me.health);
+    }
+    // stride: a quicker walk
+    let mut far = |app: &mut App, stride: f32| {
+        on_ground(app);
+        steps(app, 3);
+        app.world_mut().resource_mut::<Me>().perks[STRIDE] = stride;
+        let from = app.world().resource::<Me>().pos;
+        let mut c = crate::input::Controls::default();
+        c.mv = Vec2::new(0.0, 1.0);
+        app.insert_resource(c);
+        steps(app, 60);
+        app.insert_resource(crate::input::Controls::default());
+        (app.world().resource::<Me>().pos - from).length()
+    };
+    let (slow, quick) = (far(&mut app, 0.0), far(&mut app, 1.0));
+    assert!(quick > slow * 1.15, "a quicker step: {slow} then {quick}");
+    // breath: a lungful lasts, then it hurts, and gills hold it
+    for gills in [0.0, 1.0] {
+        on_ground(&mut app);
+        steps(&mut app, 3);
+        let at = app.world().resource::<Me>().pos;
+        {
+            let mut voxels = app.world_mut().resource_mut::<Voxels>();
+            for y in -2..6 {
+                for (dx, dz) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                    voxels.set(IVec3::new(at.x.floor() as i32 + dx, at.y.floor() as i32 + y, at.z.floor() as i32 + dz), crate::blocks::WATER);
+                }
+            }
+        }
+        {
+            let mut me = app.world_mut().resource_mut::<Me>();
+            me.perks[GILLS] = gills;
+            me.pos.y += 1.0;
+        }
+        // crouch to stay down
+        let mut dive = crate::input::Controls::default();
+        dive.crouch = true;
+        app.insert_resource(dive);
+        steps(&mut app, 60 * 5);
+        let me = app.world().resource::<Me>();
+        assert!(me.under_water, "under the surface");
+        assert_eq!(me.air < BREATH - 3.0, gills == 0.0, "gills {gills}: {} left", me.air);
+        assert_eq!(me.health, MAX_HEALTH, "no drowning yet");
+        app.world_mut().resource_mut::<Me>().air = -0.99;
+        steps(&mut app, 60 * 2);
+        let me = app.world().resource::<Me>();
+        assert_eq!(me.health < MAX_HEALTH, gills == 0.0, "gills {gills}: health {}", me.health);
+    }
+}
+
 const HEARS_BLOCKS: &str = r#"
 local world = require("@potluck/world@0.5")
 for _, e in { "block_placed", "block_broken", "block_used" } do
@@ -4381,7 +4582,7 @@ print(pcall(ui.meter, 7, "", 0.5) and "blank ok" or "no blank")
         UiChange::Piece { id: i, piece, creation } if *p == pid && i == id && creation == "test" => piece.clone(),
         _ => None,
     });
-    assert_eq!(meter(7, "food"), Some(Piece { text: String::new(), at: "meter".into(), meter: Some((0.75, [32, 160, 64])) }));
+    assert_eq!(meter(7, "food"), Some(Piece { text: String::new(), at: "meter".into(), meter: Some((0.75, [32, 160, 64])), icon: None }));
     assert_eq!(meter(8, "air").and_then(|p| p.meter), Some((1.0, [224, 160, 64])));
     // stopping one takes its rate away
     scripts.stop("test", &mut herd);
@@ -4421,7 +4622,7 @@ print(pcall(ui.meter, 7, "", 0.5) and "blank ok" or "no blank")
     assert!(MAX_HEALTH > 10.0);
 
     // what goes between devices
-    for m in [Msg::Healing(0.5), Msg::Piece { creation: "c".into(), id: "food".into(), piece: Some(Piece { text: String::new(), at: "meter".into(), meter: Some((0.5, [1, 2, 3])) }) }] {
+    for m in [Msg::Healing(0.5), Msg::Piece { creation: "c".into(), id: "food".into(), piece: Some(Piece { text: String::new(), at: "meter".into(), meter: Some((0.5, [1, 2, 3])), icon: None }) }] {
         let Some(Event::Msg(_, back)) = decode(transport::Wire::Data(1, frame_msg(&m))) else { panic!("didn't decode") };
         assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&m).unwrap());
     }
@@ -6357,6 +6558,8 @@ fn the_maps_chats_and_keyboards_systems_ask_for_what_they_can_have_together() {
     check(crate::photos::take);
     check(crate::render::menu_blur);
     check(crate::ui::update_hud);
+    check(crate::ui::update_effects);
+    check(crate::ui::spawn_effects);
 }
 
 #[test]
@@ -6863,6 +7066,13 @@ fn creative_has_every_block_to_choose_from() {
     let tile = serde_json::json!({ "name": "Picker test tile", "colors": { "a": "#c86432" }, "picture": vec!["aaaaaaaa"; 8] });
     let made = crate::made::register("picker-test", &BTreeMap::from([("tile".to_string(), tile)])).unwrap();
     assert!(block_shelf("From creations").contains(&made[0]));
+    // and what Brewing makes has the Brews page, not From creations
+    let brewing = Library::load().list.remove("brewing").expect("the base game has brewing");
+    let vials = crate::made::items::register(&brewing.id, &brewing.manifest.items).unwrap();
+    assert!(vials.len() >= 25, "{} items", vials.len());
+    let (brews, other) = (crate::ui::thing_shelf("Food"), crate::ui::thing_shelf("From creations"));
+    assert!(vials.iter().all(|t| brews.contains(t) && !other.contains(t)), "every item of Brewing's is on the Brews page alone");
+    assert!(brews.iter().any(|&t| crate::items::name(t) == "Cat's-eye tonic"));
 
     let mut app = App::new();
     app.add_plugins(MinimalPlugins);

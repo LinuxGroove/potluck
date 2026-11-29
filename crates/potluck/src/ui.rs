@@ -591,6 +591,10 @@ fn item_page(icon: &str) -> &'static str {
     }
 }
 
+/// The creation whose items are the Brews page of Blocks (its items' icons
+/// start with its id).
+const BREWS_BY: &str = "brewing/";
+
 /// The things on a page of Blocks: the blocks of `block_shelf` and the
 /// game's items by what they're for, with what creations made last.
 pub fn thing_shelf(page: &str) -> Vec<crate::items::Thing> {
@@ -598,8 +602,14 @@ pub fn thing_shelf(page: &str) -> Vec<crate::items::Thing> {
     let mut v: Vec<items::Thing> = block_shelf(page).into_iter().map(items::of_block).collect();
     let game = items::ITEMS.iter().enumerate().filter(|(_, i)| item_page(i.icon) == page).map(|(n, _)| items::FIRST_ITEM + n as items::Thing);
     v.extend(game);
-    if page == "From creations" {
-        v.extend((items::FIRST_MADE_ITEM..items::FIRST_MADE_ITEM + items::MADE_ITEMS as items::Thing).filter(|&t| items::made_item(t).is_some()));
+    // what the Brewing creation makes (the vials and every brew) goes with
+    // the food
+    let brewed = |t: &items::Thing| items::made_item(*t).is_some_and(|i| i.icon.starts_with(BREWS_BY));
+    let made = (items::FIRST_MADE_ITEM..items::FIRST_MADE_ITEM + items::MADE_ITEMS as items::Thing).filter(|&t| items::made_item(t).is_some());
+    if page == "Food" {
+        v.extend(made.filter(brewed));
+    } else if page == "From creations" {
+        v.extend(made.filter(|t| !brewed(t)));
     }
     v
 }
@@ -1926,6 +1936,20 @@ pub struct HealthTrack;
 pub struct MeterTrack(usize);
 #[derive(Component)]
 pub struct MeterFill(usize);
+/// The breath bar in the health row, and its fill (under water in survival).
+#[derive(Component)]
+pub struct AirTrack;
+#[derive(Component)]
+pub struct AirFill;
+/// One effect at the bottom left (`ui.effect`): its box, picture and words.
+#[derive(Component)]
+pub struct EffectChip(usize);
+#[derive(Component)]
+pub struct EffectIcon(usize);
+#[derive(Component)]
+pub struct EffectText(usize);
+/// The breath bar's colour.
+const AIR_BLUE: Color = Color::srgb(0.45, 0.75, 1.0);
 /// The XP bar under the health row, its fill and the level beside it.
 #[derive(Component)]
 pub struct XpTrack;
@@ -2024,6 +2048,12 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                         b.spawn((MeterFill(i), Node { width: percent(0), height: percent(100), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::WHITE)));
                     });
                 }
+                // breath, while there's less than a full lungful
+                let (mut node, bg) = track();
+                node.display = Display::None;
+                row.spawn((AirTrack, node, bg)).with_children(|b| {
+                    b.spawn((AirFill, Node { width: percent(100), height: percent(100), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(AIR_BLUE)));
+                });
             });
             // XP: a thin bar under the health row, and the level at its left
             h.spawn((
@@ -2098,6 +2128,62 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 ));
             }
         });
+}
+
+/// The column of effects at the bottom left, one chip a `ui.effect`.
+pub fn spawn_effects(mut commands: Commands, fonts: Res<Fonts>) {
+    let ui = fonts.ui.clone();
+    commands
+        .spawn((Hud, Node { position_type: PositionType::Absolute, left: px(18), bottom: px(18), flex_direction: FlexDirection::ColumnReverse, row_gap: px(6), ..default() }, Pickable::IGNORE))
+        .with_children(|col| {
+            for i in 0..crate::script::MAX_EFFECTS {
+                col.spawn((
+                    EffectChip(i),
+                    Node { display: Display::None, align_items: AlignItems::Center, column_gap: px(8), padding: UiRect::axes(px(8), px(4)), border_radius: BorderRadius::all(px(10)), ..default() },
+                    BackgroundColor(Color::srgba(0.05, 0.06, 0.08, 0.55)),
+                    Pickable::IGNORE,
+                ))
+                .with_children(|chip| {
+                    chip.spawn((EffectIcon(i), ImageNode::default(), Node { width: px(30), height: px(30), ..default() }));
+                    chip.spawn((EffectText(i), Text::new(""), TextFont { font: ui.clone().into(), font_size: FontSize::Px(13.0), ..default() }, TextColor(INK)));
+                });
+            }
+        });
+}
+
+/// What `ui.effect` shows (an icon and a line or two each, in the order of
+/// their creation and id), and the breath bar.
+#[allow(clippy::type_complexity)]
+pub fn update_effects(
+    me: Res<Me>,
+    settings: Res<Settings>,
+    atlas: Res<BlockAtlas>,
+    mut nodes: ParamSet<(Query<(&EffectChip, &mut Node)>, Query<&mut Node, With<AirTrack>>, Query<&mut Node, With<AirFill>>)>,
+    mut icons: Query<(&EffectIcon, &mut ImageNode)>,
+    mut texts: Query<(&EffectText, &mut Text)>,
+) {
+    let effects: Vec<(&str, Option<&str>)> = me.pieces.values().filter(|p| p.at == crate::script::EFFECT).map(|p| (p.text.as_str(), p.icon.as_deref())).take(crate::script::MAX_EFFECTS).collect();
+    for (chip, mut n) in &mut nodes.p0() {
+        n.display = if chip.0 < effects.len() { Display::Flex } else { Display::None };
+    }
+    for (i, mut img) in &mut icons {
+        let tile = effects.get(i.0).and_then(|e| e.1).and_then(crate::items::by_name).map(crate::items::icon);
+        img.image = tile.and_then(|t| atlas.icons.get(t).cloned()).unwrap_or_default();
+    }
+    for (t, mut text) in &mut texts {
+        let line = effects.get(t.0).map(|e| e.0).unwrap_or("");
+        if text.0 != line {
+            text.0 = line.to_string();
+        }
+    }
+    // breath: only in survival, and only once some of it has gone
+    let thirsty = settings.survival && me.air < crate::player::BREATH - 0.01;
+    for mut n in &mut nodes.p1() {
+        n.display = if thirsty { Display::Flex } else { Display::None };
+    }
+    for mut n in &mut nodes.p2() {
+        n.width = percent((me.air / crate::player::BREATH * 100.0).clamp(0.0, 100.0));
+    }
 }
 
 /// Things in the world with a label above them: (where, text).

@@ -15,7 +15,7 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 ## The API
 
-Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.32")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.32. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
+Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.33")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.33. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
 ### `@potluck/world` 0.32
 
@@ -188,6 +188,8 @@ world.might(player, 1.5)                      -- for creations to read: world.mi
 - `world.xp(player)` returns their XP and level; level n takes `world.xp_for(n)` XP in all, 5 n (n + 1): 10 for the first, 30 for the second, 550 for the tenth. `world.spend_xp(player, xp)` takes that much if they have it and says whether it did.
 - `world.haste(player, share)` makes a player dig `share` times as fast (0.25 to 4; 1 is as usual), on top of their tools. `world.might(player, share)` says how much harder they hit, which the game doesn't use itself: creatures that count bops multiply by `world.might(player)`, every creation's shares together. Called without a share, each returns every creation's together. Both last until the creation sets 1, or stops.
 - `world.charm(player, item, charms)` puts a list of names on a kind of thing a player has (up to 4, each 1 to 16 letters; an empty list takes them off), and `world.charms(player, item)` returns them, from any creation: kept with the world, by name, so a tool's charms come back when they play again. The base game's Charms creation puts `"Swift"`, `"Sturdy"`, `"Lucky"`, `"Keen"` and `"Thrifty"` on tools and weapons and `"Warm"`, `"Stout"` and `"Hearty"` on armor; the Tools creation wears a Sturdy tool slower, Ranged sometimes keeps a Thrifty bow's or sling's ammo, and Armor reads the armor charms.
+
+- `world.perk(player, name, level?)` (new in 0.33) gives a survival player a perk, level 0 to 4 (0 takes it away), from this list only: `"night_sight"` (the dark shows more), `"leap"` (jump higher), `"gills"` (breathe under water; players have a breath bar and drown slowly without it), `"feather"` (fall slowly, no fall damage), `"fireproof"`, `"luck"`, `"stride"` (walk faster) and `"warm"`. The game applies the first four and `"stride"` itself; for `"fireproof"`, `"luck"` and `"warm"` creations read `world.perk(player, name)` and do what it says (skip the burn, better odds, no cold). Each creation sets its own level and the highest counts; called without a level it returns that highest. Perks last until the creation sets 0, or stops.
 
 How fast players heal (new in 0.6), for hunger, rest and healing springs:
 
@@ -545,6 +547,7 @@ end)
 
 - `ui.show(player, id, text, { at = ... }?)` shows one line, or changes the one with that id. `at` is `"right"` (top right, the default), `"left"` (top left) or `"bottom"` (above the hotbar). `player` nil shows it to everyone in the world, now and when they arrive. A line is up to 60 letters, on one line; a creation shows at most 8 at once (different ids).
 - `ui.hide(player, id)` takes it off; `ui.hide(nil, id)` takes it off every screen, including lines shown to one player with that id.
+- `ui.effect(player, id, icon?, text?)` (new in ui 0.3) shows a chip in the bottom-left column: an item's picture (`icon` is an item name) and up to two lines of 24 letters, such as a name and the time left. A screen shows 6 at most, from every creation together; they count among the creation's 8 pieces. nil or `ui.hide` takes it away.
 - `ui.meter(player, id, value, { color = "#rrggbb" }?)` shows a bar beside the health bar, `value` full from 0 to 1, amber if no color is given (food, air, a mini game's clock). nil for `value` takes it away, as does `ui.hide`. They share the row above the hotbar with the health bar (which shows only in survival); a screen shows 3 at most, from every creation together. Meters count among a creation's 8 pieces. Give each a color of its own and say once, with a line, what it means.
 - `ui.ask(player, { title?, text?, choices? }, fn)` asks one player a question. `title` is up to 40 letters (the creation's name if left out), `text` up to 300 (`"\n"` starts a new line), and up to 8 `choices` of 30 letters (`{ "OK" }` if left out). `fn(player, choice)` is called once, on a later tick, with the number of their choice, or nil if they closed it, the creation asked them something else first, or it couldn't be shown. It returns an id.
 - `ui.close(player)` takes this creation's question back off their screen, and `fn` isn't called.

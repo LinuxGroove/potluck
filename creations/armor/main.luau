@@ -12,7 +12,10 @@
 -- 0.24).
 --
 -- A Stout piece (the Charms creation's charm) keeps a point more off, and
--- each Hearty one heals you a quarter faster.
+-- each Hearty one heals you a quarter faster. A piece with a perk charm
+-- (Owl-eyed, Gilled, Springy, Feathery, Ashen, Fleet or Fortunate) gives
+-- its perk (world.perk): sight in the dark, breathing under water, a higher
+-- jump, a slow fall, fire resistance, a quicker step or luck. Pieces add up.
 --
 -- Winter nights out under the sky are cold (@potluck/sky), and so is
 -- falling snow. With two pieces of wool or leather (or made ones that say
@@ -21,7 +24,7 @@
 -- heal by themselves, and in a Normal or Hard world the cold hurts, though
 -- never below 6.
 
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
@@ -121,6 +124,32 @@ local function hearty_of(player): number
 	return 1 + n * HEARTY
 end
 
+-- Perk charms: what each gives, as world.perk names it
+local PERK_CHARMS: { [string]: string } = {
+	["Owl-eyed"] = "night_sight",
+	Gilled = "gills",
+	Springy = "leap",
+	Feathery = "feather",
+	Ashen = "fireproof",
+	Fleet = "stride",
+	Fortunate = "luck",
+}
+local PERK_NAMES = { "night_sight", "gills", "leap", "feather", "fireproof", "stride", "luck" }
+
+-- the perks a player's pieces give together, and how much of each
+local function perks_of(player): { [string]: number }
+	local out: { [string]: number } = {}
+	for _, piece in worn[player.name] or {} do
+		for _, c in world.charms(player, piece) do
+			local perk = PERK_CHARMS[c]
+			if perk then
+				out[perk] = (out[perk] or 0) + 1
+			end
+		end
+	end
+	return out
+end
+
 -- What they wear, and a choice to take each off.
 local function wearing(player)
 	local mine = worn[player.name] or {}
@@ -196,10 +225,22 @@ local function show_worn(p, on: boolean)
 	drawn[p.id] = table.clone(mine)
 end
 
+-- the perks this creation last gave each player, by id
+local perked: { [number]: { [string]: number } } = {}
+
 -- how much each player's armor keeps off, and the bar
 world.every(0.5, function()
 	for _, p in world.players() do
 		local g = if world.pockets(p) ~= nil then guard_of(p) else 0
+		local perks = if world.pockets(p) ~= nil then perks_of(p) else {}
+		local had = perked[p.id] or {}
+		for _, name in PERK_NAMES do
+			local level = perks[name] or 0
+			if (had[name] or 0) ~= level then
+				world.perk(p, name, level)
+			end
+		end
+		perked[p.id] = perks
 		show_worn(p, world.pockets(p) ~= nil)
 		world.guard(p, 1 - math.min(g * PER_POINT * knobs.strong, MOST))
 		if g > 0 then
@@ -220,6 +261,10 @@ end)
 -- What keeps the cold off: two warm pieces (wool, leather or made ones that
 -- say so), or one that's Warm.
 local function dressed_warm(p): boolean
+	-- a Hearth cider (the warm perk) keeps the cold off too
+	if world.perk(p, "warm") > 0 then
+		return true
+	end
 	local n = 0
 	for _, piece in worn[p.name] or {} do
 		if table.find(world.charms(p, piece), "Warm") then
@@ -280,4 +325,5 @@ world.on("player_left", function(p)
 	drawn[p.id] = nil
 	cold[p.id] = nil
 	healing[p.id] = nil
+	perked[p.id] = nil
 end)

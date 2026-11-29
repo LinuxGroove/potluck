@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 32), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 33), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 3), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -189,6 +189,18 @@ pub const PLACES: &[&str] = &["right", "left", "bottom"];
 pub const METER: &str = "meter";
 /// Meters a player's screen shows, from every creation together.
 pub const MAX_METERS: usize = 3;
+/// An effect's place: an icon and a line in the column at the bottom left
+/// (`ui.effect`).
+pub const EFFECT: &str = "effect";
+/// Effects a player's screen shows, from every creation together.
+pub const MAX_EFFECTS: usize = 6;
+/// What `world.perk` can grant, in the order every game keeps them and
+/// the host sends them. The player's own game works out the first four
+/// (night sight, a higher jump, breathing under water, slow falls) and
+/// walking faster; the rest are for creations to read.
+pub const PERKS: &[&str] = &["night_sight", "leap", "gills", "feather", "fireproof", "luck", "stride", "warm"];
+/// The most one creation grants of a perk (1 is its usual strength).
+pub const MAX_PERK: f64 = 4.0;
 /// The fastest `world.healing` makes a player heal by themselves.
 pub const MAX_HEALING: f64 = 4.0;
 /// Choices a panel can offer.
@@ -397,6 +409,11 @@ pub struct GameShared {
     pub haste: BTreeMap<(u32, String), f32>,
     /// Players whose haste changed since the host last looked.
     pub haste_changed: BTreeSet<u32>,
+    /// What each creation grants each player (`world.perk`), where it isn't
+    /// 0: (player, creation, index into `PERKS`).
+    pub perks: BTreeMap<(u32, String, usize), f32>,
+    /// Players whose perks changed since the host last looked.
+    pub perks_changed: BTreeSet<u32>,
     /// How much harder each creation has each player hit (`world.might`),
     /// where it isn't 1: (player, creation).
     pub might: BTreeMap<(u32, String), f32>,
@@ -535,6 +552,9 @@ pub struct Piece {
     /// A meter's fill (0 to 1) and colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meter: Option<(f32, [u8; 3])>,
+    /// An effect's picture: the name of a block or an item (`ui.effect`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// A question a creation asks one player, and the choices they have.
@@ -1090,7 +1110,7 @@ pub(crate) fn piece_of(id: &str, text: &str, opts: Option<Table>) -> mlua::Resul
         return Err(bad(format!("a piece can go at: {}", PLACES.join(", "))));
     }
     let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
-    Ok((!text.is_empty()).then_some(Piece { text, at, meter: None }))
+    Ok((!text.is_empty()).then_some(Piece { text, at, meter: None, icon: None }))
 }
 
 /// A meter for `ui.meter`: how full (0 to 1, nil takes it away) and its colour.
@@ -1106,7 +1126,21 @@ pub(crate) fn meter_of(id: &str, value: Option<f64>, opts: Option<Table>) -> mlu
         Some(c) => parse_color(&c).ok_or_else(|| bad("a meter's color is \"#rrggbb\""))?.to_srgba().to_u8_array_no_alpha(),
         None => [224, 160, 64],
     };
-    Ok(Some(Piece { text: String::new(), at: METER.into(), meter: Some((v.clamp(0.0, 1.0) as f32, color)) }))
+    Ok(Some(Piece { text: String::new(), at: METER.into(), meter: Some((v.clamp(0.0, 1.0) as f32, color)), icon: None }))
+}
+
+/// An effect for `ui.effect`: a picture (a block's or an item's name) and
+/// a line or two beside it; no text takes it away.
+pub(crate) fn effect_of(id: &str, icon: &str, text: &str) -> mlua::Result<Option<Piece>> {
+    if id.is_empty() || id.chars().count() > 32 {
+        return Err(bad("an effect's id is 1 to 32 letters"));
+    }
+    if icon.is_empty() || icon.chars().count() > 40 {
+        return Err(bad("an effect's picture is the name of a block or an item"));
+    }
+    // two short lines at most: its name, and how long it lasts
+    let text: String = text.lines().take(2).map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(24).collect::<String>()).collect::<Vec<_>>().join("\n");
+    Ok((!text.is_empty()).then_some(Piece { text, at: EFFECT.into(), meter: None, icon: Some(icon.to_string()) }))
 }
 
 /// (where, volume, pitch, caption) from `sound.play`'s options.
@@ -2029,6 +2063,42 @@ impl Vm {
                     })?,
                 )?;
             }
+            // world 0.33: perks (night sight, a higher jump, breathing under
+            // water, slow falls, fire resistance, luck, a quicker step,
+            // warmth), the most any creation grants
+            {
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                world.set(
+                    "perk",
+                    lua.create_function(move |_, (player, name, level): (Value, String, Option<f64>)| {
+                        let pid = pid_of(&player)?;
+                        let Some(i) = PERKS.iter().position(|p| *p == name) else {
+                            return Err(bad(format!("perk knows {}, not \"{name}\"", PERKS.join(", "))));
+                        };
+                        let mut sh = sh.lock().unwrap();
+                        let sh = &mut *sh;
+                        let top = |sh: &GameShared| sh.perks.iter().filter(|(k, _)| k.0 == pid && k.2 == i).map(|(_, v)| *v).fold(0.0f32, f32::max);
+                        let Some(level) = level else { return Ok(top(sh) as f64) };
+                        if !level.is_finite() || !(0.0..=MAX_PERK).contains(&level) {
+                            return Err(bad(format!("a perk's level is a number from 0 to {MAX_PERK} (0 takes it away)")));
+                        }
+                        if !sh.pockets.get(&pid).is_some_and(|p| p.survival) {
+                            return Ok(0.0);
+                        }
+                        let before = top(sh);
+                        let key = (pid, me.clone(), i);
+                        if level == 0.0 {
+                            sh.perks.remove(&key);
+                        } else {
+                            sh.perks.insert(key, level as f32);
+                        }
+                        if top(sh) != before {
+                            sh.perks_changed.insert(pid);
+                        }
+                        Ok(level)
+                    })?,
+                )?;
+            }
             // world 0.22: charms on a player's things, by the thing's name,
             // kept with the world; any creation can read them
             {
@@ -2265,6 +2335,16 @@ impl Vm {
                     lua.create_function(move |_, (player, id, value, opts): (Value, String, Option<f64>, Option<Table>)| {
                         let who = who_of(&player)?;
                         let piece = meter_of(&id, value, opts)?;
+                        sh.lock().unwrap().ui.set_piece(who, &me, &id, piece).map_err(bad)
+                    })?,
+                )?;
+                // ui 0.3: an icon and a line or two in the column at the bottom left
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                ui.set(
+                    "effect",
+                    lua.create_function(move |_, (player, id, icon, text): (Value, String, String, Option<String>)| {
+                        let who = who_of(&player)?;
+                        let piece = effect_of(&id, &icon, &text.unwrap_or_default())?;
                         sh.lock().unwrap().ui.set_piece(who, &me, &id, piece).map_err(bad)
                     })?,
                 )?;
@@ -3247,6 +3327,9 @@ impl Scripts {
         sh.haste.retain(|k, _| k.1 != id);
         sh.haste_changed.extend(hasted);
         sh.might.retain(|k, _| k.1 != id);
+        let gifted: Vec<u32> = sh.perks.keys().filter(|k| k.1 == id).map(|k| k.0).collect();
+        sh.perks.retain(|k, _| k.1 != id);
+        sh.perks_changed.extend(gifted);
         sh.xp_left.retain(|k, _| k.1 != id);
         sh.aims.retain(|k| k.1 != id);
         crate::recipes::forget(id);
@@ -3524,6 +3607,23 @@ impl Scripts {
         let mut sh = self.shared.lock().unwrap();
         let changed = std::mem::take(&mut sh.haste_changed);
         changed.into_iter().map(|pid| (pid, sh.haste.iter().filter(|(k, _)| k.0 == pid).map(|(_, r)| *r).product::<f32>().clamp(1.0 / MAX_KNACK as f32, MAX_KNACK as f32))).collect()
+    }
+
+    /// What every creation's `world.perk`s grant now, for the players it
+    /// changed for: the most of each, in `PERKS` order.
+    pub fn perk_changes(&mut self) -> Vec<(u32, [f32; PERKS.len()])> {
+        let mut sh = self.shared.lock().unwrap();
+        let changed = std::mem::take(&mut sh.perks_changed);
+        changed
+            .into_iter()
+            .map(|pid| {
+                let mut v = [0.0f32; PERKS.len()];
+                for (k, level) in sh.perks.iter().filter(|(k, _)| k.0 == pid) {
+                    v[k.2] = v[k.2].max(*level);
+                }
+                (pid, v)
+            })
+            .collect()
     }
 
     /// Each player's XP, for those whose XP changed (or who just came).
@@ -3866,6 +3966,8 @@ impl Scripts {
                 sh.haste.retain(|k, _| k.0 != p.id);
                 sh.haste_changed.remove(&p.id);
                 sh.might.retain(|k, _| k.0 != p.id);
+                sh.perks.retain(|k, _| k.0 != p.id);
+                sh.perks_changed.remove(&p.id);
                 sh.xp_left.retain(|k, _| k.0 != p.id);
                 sh.xp_changed.remove(&p.id);
             }

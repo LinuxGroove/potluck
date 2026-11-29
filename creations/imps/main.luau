@@ -8,7 +8,7 @@
 -- whoever popped it. How many come, how often they throw and how hard
 -- embers sting go by the world's danger (world.danger): none on Peaceful.
 
-local world = require("@potluck/world@0.28")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local sound = require("@potluck/sound@0.2")
@@ -204,7 +204,8 @@ end
 local function sting(at: vector, block: string?, creature: number?, player)
 	local d = danger()
 	if player then
-		if knobs.burn > 0 and world.hurt(player, knobs.burn * d.hurt) then
+		-- fireproof (a Cinderward tonic or an Ashen piece) shrugs the sting off
+		if knobs.burn > 0 and world.perk(player, "fireproof") == 0 and world.hurt(player, knobs.burn * d.hurt) then
 			sound.play_for(player, "fling", { caption = "An ember stings you", volume = 0.8 })
 		end
 		if world.random() < 0.3 then

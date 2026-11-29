@@ -1,13 +1,13 @@
 name = "Charms"
 by = "Potluck"
 kind = "mod"
-about = "A charm table puts charms on the tool, weapon or armor in your hand, for XP and a little gloom dust: Swift digs faster, Sturdy wears half as fast, Lucky finds more ore, Keen hits harder, Thrifty saves arrows and stones, Warm keeps the winter cold off, Stout keeps more of every hurt off and Hearty heals you faster. Make the table at a workbench from gold, a crystal and planks."
+about = "A charm table puts charms on what's in your hand, for XP and gloom dust. Tools and weapons: Swift, Sturdy, Lucky, Keen, Thrifty, Hewing, Reaping and Sifting. Armor: Warm, Stout, Hearty, and Owl-eyed, Gilled, Springy, Feathery, Ashen, Fleet and Fortunate, which give sight in the dark, breathing under water, a higher jump, a slow fall, fire resistance, a quicker step and luck. Make the table at a workbench from gold, a crystal and planks."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
 
 [needs]
-world = "0.22"
+world = "0.33"
 tweak = "0.1"
 ui = "0.2"
 sound = "0.2"

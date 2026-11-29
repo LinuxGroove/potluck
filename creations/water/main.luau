@@ -10,7 +10,7 @@
 -- Curator). Fish cook into cooked fish in a furnace or on a campfire, and
 -- driftwood burns in a furnace.
 
-local world = require("@potluck/world@0.26")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
@@ -120,14 +120,17 @@ local function depth_at(at: vector): number
 	return n
 end
 
-local function catch(at: vector): string
+-- `luck` (world.perk) makes treasure turn up half as often again, a level
+-- at a time
+local function catch(at: vector, luck: number): string
 	local list: { Catch } = {}
 	local total = 0
 	for _, group in { if depth_at(at) >= DEEP_WATER then DEEP else SHALLOW, JUNK, TREASURE } do
 		for _, c in group do
 			if exists(c.thing) then
-				table.insert(list, c)
-				total += c.chance
+				local chance = if IS_TREASURE[c.thing] then c.chance * (1 + 1.5 * luck) else c.chance
+				table.insert(list, { thing = c.thing, chance = chance })
+				total += chance
 			end
 		end
 	end
@@ -191,7 +194,7 @@ world.every(0.25, function()
 		line.left -= 0.25
 		if line.left <= 0 then
 			lines[id] = nil
-			local thing = catch(line.at)
+			local thing = catch(line.at, world.perk(p, "luck"))
 			if world.give(p, thing, 1) == 0 then
 				tell(p, "Something bit, but your pockets are full.")
 				continue

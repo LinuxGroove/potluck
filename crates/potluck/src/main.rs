@@ -212,7 +212,7 @@ fn main() {
         .init_resource::<map::MapView>()
         .init_resource::<map::ScreenSize>()
         .init_resource::<map::MapImage>()
-        .add_systems(Startup, ((ui::fonts, setup, ui::spawn_hud, map::spawn_hud, map::spawn_map, chat::spawn_feed, waypoints::spawn_fade).chain(), render::motes::setup, render::fall::setup))
+        .add_systems(Startup, ((ui::fonts, setup, ui::spawn_hud, ui::spawn_effects, map::spawn_hud, map::spawn_map, chat::spawn_feed, waypoints::spawn_fade).chain(), render::motes::setup, render::fall::setup))
         .add_systems(PostStartup, map::palette)
         .add_systems(
             Update,
@@ -245,7 +245,7 @@ fn main() {
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
                 (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
-                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), game::labels, ui::update_hud, ui::cursor, ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
+                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), game::labels, ui::update_hud, ui::update_effects, ui::cursor, ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw),
             )
                 .chain()

@@ -151,6 +151,7 @@ export type World = {
 	spend_xp: (player: Player | number, xp: number) -> boolean,
 	xp_for: (level: number) -> number,
 	haste: (player: Player | number, share: number?) -> number,
+	perk: (player: Player | number, name: string, level: number?) -> number,
 	might: (player: Player | number, share: number?) -> number,
 	charms: (player: Player | number, item: string) -> { string },
 	charm: (player: Player | number, item: string, charms: { string }) -> boolean,
@@ -225,6 +226,7 @@ export type UI = {
 	hide: (player: Player | number | nil, id: string) -> (),
 	-- 0.2
 	meter: (player: Player | number | nil, id: string, value: number?, opts: { color: string? }?) -> (),
+	effect: (player: Player | number | nil, id: string, icon: string?, text: string?) -> (),
 	ask: (player: Player | number, question: Question, fn: (player: Player, choice: number?) -> ()) -> number,
 	close: (player: Player | number) -> boolean,
 }

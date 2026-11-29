@@ -1,8 +1,8 @@
 --!strict
 -- Armor's own tests: `potluck-server --test=armor`.
 
-local test = require("@potluck/test@0.8")
-local world = require("@potluck/world@0.22")
+local test = require("@potluck/test@0.9")
+local world = require("@potluck/world@0.33")
 local sky = require("@potluck/sky@0.1")
 
 test.case("using a piece on nothing puts it on, and it keeps off part of a hurt", function()
@@ -124,3 +124,45 @@ test.case("a Stout piece keeps more off", function()
 	test.check(h > 4.6 and h < 5.2, "about 4.9 left, not " .. h)
 end)
 
+
+test.case("armor with a perk charm gives its perk while it's worn, and pieces add up", function()
+	local p = test.player("Hal", { survival = true, carrying = { ["Iron boots"] = 1, ["Wool boots"] = 1, ["Iron helmet"] = 1 } })
+	world.charm(p, "Iron boots", { "Springy", "Fleet" })
+	world.charm(p, "Wool boots", { "Springy" })
+	world.charm(p, "Iron helmet", { "Owl-eyed", "Gilled", "Fortunate" })
+	test.wait(1)
+	test.same(world.perk(p, "leap"), 0, "nothing worn, nothing given")
+	test.hold(p, "Iron boots")
+	test.use_item(p, vector.create(0, 1, 0))
+	test.hold(p, "Iron helmet")
+	test.use_item(p, vector.create(0, 1, 0))
+	test.wait(1)
+	test.same(world.perk(p, "leap"), 1, "springy boots")
+	test.same(world.perk(p, "stride"), 1, "fleet boots")
+	test.same(world.perk(p, "night_sight"), 1, "an owl-eyed helmet")
+	test.same(world.perk(p, "gills"), 1, "gills")
+	test.same(world.perk(p, "luck"), 1, "luck")
+	test.same(world.perk(p, "feather"), 0, "no slow fall")
+	-- take the boots off: the jump goes
+	test.hold(p, nil)
+	test.use_item(p)
+	test.wait(0.2)
+	local q = test.asked(p) :: any
+	test.check(q ~= nil, "what you wear")
+	for i, c in q.choices do
+		if string.find(c, "boots", 1, true) then
+			test.answer(p, i)
+			break
+		end
+	end
+	test.wait(1)
+	test.same(world.perk(p, "leap"), 0, "the boots are off")
+	test.same(world.perk(p, "night_sight"), 1, "the helmet's on")
+end)
+
+test.case("a hearth cider's warmth keeps the cold off, as a roof would", function()
+	local p = out_on_a_winter_night({})
+	world.perk(p, "warm", 1)
+	test.wait(20)
+	test.same(test.health(p), 20, "warm, so no cold")
+end)

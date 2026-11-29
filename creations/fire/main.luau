@@ -14,7 +14,7 @@
 -- doesn't spread (world.rule, world 0.28: a server's fire_spreads, or the
 -- world's own Change page).
 
-local world = require("@potluck/world@0.28")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local sound = require("@potluck/sound@0.2")
@@ -266,7 +266,8 @@ world.every(1, function()
 	for _, p in world.players() do
 		local feet = p.position
 		if world.block(feet) == FIRE or world.block(feet + vector.create(0, 1, 0)) == FIRE then
-			if world.hurt(p, 1, { guarded = false }) then
+			-- a Cinderward tonic (the fireproof perk) walks through it
+			if world.perk(p, "fireproof") == 0 and world.hurt(p, 1, { guarded = false }) then
 				sound.play_for(p, "crackle", { caption = "You're burning" })
 			end
 		end

@@ -2,7 +2,7 @@
 -- Fire's own tests: `potluck-server --test=fire`.
 
 local test = require("@potluck/test@0.9")
-local world = require("@potluck/world@0.14")
+local world = require("@potluck/world@0.33")
 local sky = require("@potluck/sky@0.1")
 
 -- a spot on the ground a few blocks from a player
@@ -179,4 +179,18 @@ test.case("lightning lights a fire where it strikes", function()
 	test.check(sky.strike(top), "it struck")
 	test.wait(0.5)
 	test.same(world.block(top), "Fire", "on top of the trunk")
+end)
+
+test.case("a fireproof player isn't hurt by standing in fire", function()
+	local p = test.player("Gil", { survival = true })
+	test.same(world.perk(p, "fireproof"), 0, "not fireproof")
+	local feet = vector.create(math.floor(p.position.x) + 0.5, math.floor(p.position.y) + 0.5, math.floor(p.position.z) + 0.5)
+	world.set_block(feet, "Fire")
+	-- a creation's perk, as a Cinderward tonic gives it (this case plays as the fire's creation)
+	world.perk(p, "fireproof", 1)
+	test.wait(3)
+	test.same(test.health(p), 20, "not a scratch")
+	world.perk(p, "fireproof", 0)
+	test.wait(3)
+	test.check(test.health(p) < 20, "hurt again without it: " .. test.health(p))
 end)

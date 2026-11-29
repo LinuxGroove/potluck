@@ -27,7 +27,7 @@ const LOAD_BUDGET: Duration = Duration::from_millis(300);
 
 /// What `@potluck/world` does only on the host, where the world is.
 const HOST_ONLY: &[&str] = &[
-    "creature", "set_block", "find_light", "spawn", "creatures", "say", "on", "pockets", "has", "take", "give", "hurt", "heal", "healing", "held", "digging", "drops", "facing", "guard", "shoot", "aims", "biome", "is_open", "set_open",
+    "creature", "set_block", "find_light", "spawn", "creatures", "say", "on", "pockets", "has", "take", "give", "hurt", "heal", "healing", "held", "digging", "drops", "facing", "guard", "shoot", "aims", "biome", "is_open", "set_open", "perk",
 ];
 
 /// What a half reads from this game's copy of the world, bound afresh for
@@ -261,6 +261,24 @@ impl Running {
                 lua.create_function(move |_, (player, id, value, opts): (Value, String, Option<f64>, Option<Table>)| {
                     mine(&m, &player)?;
                     let piece = script::meter_of(&id, value, opts)?;
+                    let mut o = o.lock().unwrap();
+                    if piece.is_some() && !o.shown.contains(&id) && o.shown.len() >= MAX_PIECES {
+                        return Err(bad(format!("a client half can show at most {MAX_PIECES} pieces at once: ui.hide the ones it's done with")));
+                    }
+                    match piece.is_some() {
+                        true => o.shown.insert(id.clone()),
+                        false => o.shown.remove(&id),
+                    };
+                    o.pieces.push((id, piece));
+                    Ok(())
+                })?,
+            )?;
+            let (o, m) = (out.clone(), me.clone());
+            ui.set(
+                "effect",
+                lua.create_function(move |_, (player, id, icon, text): (Value, String, String, Option<String>)| {
+                    mine(&m, &player)?;
+                    let piece = script::effect_of(&id, &icon, &text.unwrap_or_default())?;
                     let mut o = o.lock().unwrap();
                     if piece.is_some() && !o.shown.contains(&id) && o.shown.len() >= MAX_PIECES {
                         return Err(bad(format!("a client half can show at most {MAX_PIECES} pieces at once: ui.hide the ones it's done with")));

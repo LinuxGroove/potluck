@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 41;
+pub const PROTOCOL: u32 = 42;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -172,6 +172,8 @@ pub enum Msg {
     Xp(u32),
     /// How much faster than usual you dig now (`world.haste`).
     Haste(f32),
+    /// What perks you have now (`world.perk`), in `script::PERKS` order.
+    Perks(Vec<f32>),
     /// A creation hurt you, but only down to some health: (how much, the
     /// least it leaves).
     HurtTo(f32, f32),
@@ -1698,6 +1700,11 @@ pub fn client_net(
                 Msg::Healing(rate) if rate.is_finite() => me.healing = rate.clamp(0.0, crate::script::MAX_HEALING as f32),
                 Msg::Xp(xp) => me.xp = Some(xp),
                 Msg::Haste(n) if n.is_finite() => me.haste = n.clamp(1.0 / crate::script::MAX_KNACK as f32, crate::script::MAX_KNACK as f32),
+                Msg::Perks(list) => {
+                    for (mine, level) in me.perks.iter_mut().zip(list) {
+                        *mine = if level.is_finite() { level.clamp(0.0, crate::script::MAX_PERK as f32) } else { 0.0 };
+                    }
+                }
                 Msg::Digging(list) => {
                     let ok = |d: &crate::items::Digging| d.speeds.iter().all(|v| v.is_finite());
                     me.rules.digging = list
