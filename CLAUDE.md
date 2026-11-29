@@ -43,7 +43,7 @@ Run the tests before every commit. Set `POTLUCK_HOME` to a scratch folder for ru
 | `src/script.rs` | Luau VMs (one per creation, sandboxed, memory and time limits), the API, knobs, events, hot reload keeping creatures' state |
 | `src/behaviours.rs` | What creatures do with no code (world 0.10's `behaviors`): wandering, following food or whoever used them, running from a hit, chatter |
 | `src/halves.rs` | Client halves: a creation's `client` file, run on each player's own game with `@potluck/net` and a small part of the API |
-| `src/made.rs` | Blocks creations make (`[blocks.name]` in potluck.toml, pictures in letters): reading them, ids from 128 per world, the saved world's list, drawing them into the atlas on the graphics card |
+| `src/made.rs` | Blocks creations make (`[blocks.name]` in potluck.toml, pictures in letters): reading them, ids from 1024 per world, the saved world's list, drawing them into the atlas on the graphics card |
 | `src/made/items.rs` | Items creations make (`[items.name]`, world 0.25): reading them by kind, ids from `items::FIRST_MADE_ITEM` (3072), the list guests take, their icons in the atlas |
 | `src/model.rs` | Blockbench models (`.bbmodel`) as creatures' bodies: cubes to parts, colours from the texture inside the file (world 0.11) |
 | `src/creatures.rs` | Bodies made of boxes, walking, riding, drawing; parts wear painted skins chosen by name (`textures/skins.rs`), and players' bodies are `Person`s (placed by `net`, dressed and walked here) |
