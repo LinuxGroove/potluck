@@ -21,8 +21,9 @@ local knobs = tweak {
 
 local BENCH = "Table" -- the block you craft at
 
--- A recipe: what it takes, what it makes and how many.
-type Recipe = { want: { [string]: number }, give: string, n: number }
+-- A recipe: what it takes, what it makes and how many. A cut (stairs,
+-- slabs and walls) takes exactly the block it's cut from.
+type Recipe = { want: { [string]: number }, give: string, n: number, cut: boolean? }
 
 -- Kinds of thing, each with its recipes. A question has eight choices at
 -- most, so a longer list comes in pages, seven to a page and More. Tools,
@@ -34,7 +35,12 @@ local KINDS = { "Building", "Home and lights", "Garden and farm", "Tools", "Weap
 local RECIPES: { [string]: { Recipe } } = {
 	Building = {
 		{ want = { ["Oak log"] = 1 }, give = "Planks", n = 4 },
-		{ want = { ["Birch log"] = 1 }, give = "Planks", n = 4 },
+		{ want = { ["Birch log"] = 1 }, give = "Birch planks", n = 4 },
+		{ want = { ["Pine log"] = 1 }, give = "Pine planks", n = 4 },
+		{ want = { ["Maple log"] = 1 }, give = "Maple planks", n = 4 },
+		{ want = { ["Willow log"] = 1 }, give = "Willow planks", n = 4 },
+		{ want = { ["Palm log"] = 1 }, give = "Palm planks", n = 4 },
+		{ want = { ["Redwood log"] = 1 }, give = "Redwood planks", n = 4 },
 		{ want = { Sand = 4 }, give = "Sandstone", n = 1 },
 		{ want = { Stone = 4 }, give = "Mossy brick", n = 4 },
 		-- Cave Crawlers' silk, spun
@@ -160,6 +166,31 @@ local RECIPES: { [string]: { Recipe } } = {
 	},
 }
 
+-- Blocks that cut into stairs and slabs, with the word their shapes are
+-- named by, and whether they make walls too (stone does, wood doesn't).
+-- Six make four stairs, three make six slabs, six make six walls, and two
+-- slabs make the block again. They're with Building, but only those of
+-- blocks you carry are listed, since there are so many.
+local CUTS: { { string } } = {
+	{ "Stone", "Stone", "wall" }, { "Cobblestone", "Cobblestone", "wall" }, { "Mossy brick", "Mossy brick", "wall" },
+	{ "Sandstone", "Sandstone", "wall" }, { "Sandstone bricks", "Sandstone brick", "wall" }, { "Slate", "Slate", "wall" },
+	{ "Stone bricks", "Stone brick", "wall" }, { "Smooth stone", "Smooth stone", "wall" }, { "Granite", "Granite", "wall" },
+	{ "Polished granite", "Polished granite", "wall" }, { "Marble", "Marble", "wall" }, { "Marble bricks", "Marble brick", "wall" },
+	{ "Basalt", "Basalt", "wall" }, { "Polished basalt", "Polished basalt", "wall" }, { "Red sandstone", "Red sandstone", "wall" },
+	{ "Planks", "Oak" }, { "Birch planks", "Birch" }, { "Pine planks", "Pine" }, { "Maple planks", "Maple" },
+	{ "Willow planks", "Willow" }, { "Palm planks", "Palm" }, { "Redwood planks", "Redwood" },
+}
+for _, c in CUTS do
+	local block, stem = c[1], c[2]
+	local building = RECIPES.Building
+	table.insert(building, { want = { [block] = 6 }, give = stem .. " stairs", n = 4, cut = true })
+	table.insert(building, { want = { [block] = 3 }, give = stem .. " slab", n = 6, cut = true })
+	if c[3] then
+		table.insert(building, { want = { [block] = 6 }, give = stem .. " wall", n = 6, cut = true })
+	end
+	table.insert(building, { want = { [stem .. " slab"] = 2 }, give = block, n = 1, cut = true })
+end
+
 -- Where things other creations make go on the bench, by their kind.
 local MADE_KINDS: { [string]: string } = {
 	material = "Building",
@@ -195,10 +226,53 @@ local function makes(r: Recipe): number
 	return math.floor(r.n * knobs.generous)
 end
 
+-- Whether a block is in this world: some come from other creations (the
+-- kiln and paper lanterns from Brickworks).
+local function exists(name: string): boolean
+	return (pcall(world.kind, name))
+end
+
+-- Things any of several will do for: a recipe that takes Planks takes any
+-- wood's planks, oak's first. Cuts take exactly what they're cut from.
+local ANY: { [string]: { string } } = {
+	Planks = { "Planks", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks" },
+}
+
+local function each(name: string, exact: boolean?): { string }
+	return if exact then { name } else ANY[name] or { name }
+end
+
+-- how many of a thing the player carries (any planks for Planks)
+local function count(player, name: string, exact: boolean?): number
+	local n = 0
+	for _, one in each(name, exact) do
+		if exists(one) then
+			n += world.has(player, one)
+		end
+	end
+	return n
+end
+
+-- takes `n` of a thing (any planks for Planks), saying what it took
+local function take(player, name: string, n: number, exact: boolean?, took: { [string]: number })
+	for _, one in each(name, exact) do
+		if n <= 0 then
+			break
+		end
+		local have = if exists(one) then world.has(player, one) else 0
+		local k = math.min(have, n)
+		if k > 0 then
+			world.take(player, one, k)
+			took[one] = (took[one] or 0) + k
+			n -= k
+		end
+	end
+end
+
 -- whether the player has everything a recipe takes
 local function can(player, r: Recipe): boolean
 	for block, n in r.want do
-		if world.has(player, block) < n then
+		if count(player, block, r.cut) < n then
 			return false
 		end
 	end
@@ -209,7 +283,7 @@ end
 local function short(player, r: Recipe): string
 	local parts = {}
 	for block, n in r.want do
-		local have = world.has(player, block)
+		local have = count(player, block, r.cut)
 		if have < n then
 			table.insert(parts, (n - have) .. " more " .. block)
 		end
@@ -240,18 +314,17 @@ end
 
 -- Makes one, or says why not.
 local function craft(player, r: Recipe): string
-	for block, n in r.want do
-		if world.has(player, block) < n then
-			return "You'll need " .. needs(r) .. " for that."
-		end
+	if not can(player, r) then
+		return "You'll need " .. needs(r) .. " for that."
 	end
+	local took = {}
 	for block, n in r.want do
-		world.take(player, block, n)
+		take(player, block, n, r.cut, took)
 	end
 	local given = world.give(player, r.give, makes(r))
 	if given == 0 then
 		-- no room: give it all back
-		for block, n in r.want do
+		for block, n in took do
 			world.give(player, block, n)
 		end
 		return "Your hotbar is full. Make some room first."
@@ -260,12 +333,6 @@ local function craft(player, r: Recipe): string
 end
 
 local choose
-
--- Whether a block is in this world: some come from other creations (the
--- kiln and paper lanterns from Brickworks).
-local function exists(name: string): boolean
-	return (pcall(world.kind, name))
-end
 
 -- One page of a long list: what's on it, which page it is and how many
 -- there are. Eight fit on one; past that, seven to a page and More.
@@ -279,6 +346,17 @@ local function page_of<T>(list: { T }, page: number): ({ T }, number, number)
 	return table.move(list, (page - 1) * PAGE + 1, math.min(page * PAGE, #list), 1, {}), page, pages
 end
 
+-- whether the player carries some of what a cut takes: there are a lot of
+-- cuts, so only those of blocks they have are listed
+local function carries(player, r: Recipe): boolean
+	for block in r.want do
+		if count(player, block, true) == 0 then
+			return false
+		end
+	end
+	return true
+end
+
 -- the recipes of one kind (or all you can make now), those you can make
 -- first; `hand` leaves out what needs a table
 local function listing(player, kind: string, hand: boolean): { Recipe }
@@ -286,7 +364,7 @@ local function listing(player, kind: string, hand: boolean): { Recipe }
 	local ready, rest = {}, {}
 	for _, k in kinds do
 		for _, r in all(k) do
-			if exists(r.give) and (not hand or HAND[r.give]) then
+			if exists(r.give) and (not hand or HAND[r.give]) and (not r.cut or carries(player, r)) then
 				if can(player, r) then
 					table.insert(ready, r)
 				elseif kind ~= READY then

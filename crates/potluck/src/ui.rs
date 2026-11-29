@@ -516,7 +516,7 @@ pub fn shelves(in_world: bool) -> &'static [&'static str] {
 }
 
 /// The pages of Blocks.
-pub const BLOCK_PAGES: &[&str] = &["Building", "Nature", "Things", "Tools", "Gear", "Food", "Stuff", "From creations"];
+pub const BLOCK_PAGES: &[&str] = &["Building", "Nature", "Things", "Colours", "Shapes", "Tools", "Gear", "Food", "Stuff", "From creations"];
 
 /// The blocks on a page of Blocks: the game's own by what they're for, or
 /// those creations here made. Never air or bedrock.
@@ -526,15 +526,20 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
         // a block that turns shows once, facing north
         return crate::made::table().iter().map(|e| e.id).filter(|&id| blocks::base(id) == id).collect();
     }
-    let ground = [blocks::GRASS, blocks::DIRT, blocks::SAND, blocks::GRAVEL, blocks::SNOW, blocks::FARMLAND];
-    (1..blocks::BLOCKS.len() as blocks::BlockId)
+    let ground = [blocks::GRASS, blocks::DIRT, blocks::SAND, blocks::GRAVEL, blocks::SNOW, blocks::FARMLAND, blocks::RED_SAND];
+    blocks::game_ids()
         .filter(|&id| {
             let b = blocks::block(id);
-            b.shape != Shape::Air && id != blocks::BEDROCK
+            b.shape != Shape::Air && id != blocks::BEDROCK && blocks::base(id) == id
         })
         .filter(|&id| {
             let b = blocks::block(id);
-            let on = if b.shape == Shape::Model || b.light {
+            let named = b.name.to_lowercase();
+            let on = if blocks::form(id).is_some() {
+                "Shapes"
+            } else if ["wool", "plaster", "rug"].iter().any(|w| named.contains(w)) {
+                "Colours"
+            } else if b.shape == Shape::Model || b.light {
                 "Things"
             } else if matches!(b.shape, Shape::Cross | Shape::Water) || b.shape == Shape::Cutout && id != blocks::GLASS || ground.contains(&id) || (blocks::COAL_ORE..=blocks::MOONSILVER_ORE).contains(&id) {
                 "Nature"

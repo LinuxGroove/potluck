@@ -22,61 +22,62 @@ use crate::blocks::{self, BlockId};
 
 pub type Thing = u16;
 
-/// Items' ids start here, after every block's.
-pub const FIRST_ITEM: Thing = 256;
+/// Items' ids start here, after every block's (they were 256 up when block
+/// ids were bytes; nothing keeps an item's id, only its name).
+pub const FIRST_ITEM: Thing = blocks::MAX_BLOCKS as Thing;
 /// Items creations made (`[items.name]`, world 0.25) take ids from here.
-pub const FIRST_MADE_ITEM: Thing = 1024;
+pub const FIRST_MADE_ITEM: Thing = FIRST_ITEM + 1024;
 /// How many items creations can make in one world.
-pub const MADE_ITEMS: usize = 256;
+pub const MADE_ITEMS: usize = 1024;
 
-pub const WOODEN_PICKAXE: Thing = 256;
-pub const STONE_PICKAXE: Thing = 257;
-pub const WOODEN_AXE: Thing = 258;
-pub const STONE_AXE: Thing = 259;
-pub const WOODEN_SHOVEL: Thing = 260;
-pub const STONE_SHOVEL: Thing = 261;
-pub const WOODEN_SWORD: Thing = 262;
-pub const STONE_SWORD: Thing = 263;
-pub const COAL: Thing = 264;
-pub const RAW_COPPER: Thing = 265;
-pub const RAW_IRON: Thing = 266;
-pub const RAW_GOLD: Thing = 267;
-pub const CRYSTAL: Thing = 268;
-pub const RAW_MOONSILVER: Thing = 269;
-pub const CHARCOAL: Thing = 270;
-pub const FLINT: Thing = 271;
-pub const COPPER_INGOT: Thing = 272;
-pub const IRON_INGOT: Thing = 273;
-pub const GOLD_INGOT: Thing = 274;
-pub const MOONSILVER_INGOT: Thing = 275;
-pub const FLINT_AND_STEEL: Thing = 276;
-pub const BREAD: Thing = 277;
-pub const ROASTED_CARROTS: Thing = 278;
+pub const WOODEN_PICKAXE: Thing = FIRST_ITEM + 0;
+pub const STONE_PICKAXE: Thing = FIRST_ITEM + 1;
+pub const WOODEN_AXE: Thing = FIRST_ITEM + 2;
+pub const STONE_AXE: Thing = FIRST_ITEM + 3;
+pub const WOODEN_SHOVEL: Thing = FIRST_ITEM + 4;
+pub const STONE_SHOVEL: Thing = FIRST_ITEM + 5;
+pub const WOODEN_SWORD: Thing = FIRST_ITEM + 6;
+pub const STONE_SWORD: Thing = FIRST_ITEM + 7;
+pub const COAL: Thing = FIRST_ITEM + 8;
+pub const RAW_COPPER: Thing = FIRST_ITEM + 9;
+pub const RAW_IRON: Thing = FIRST_ITEM + 10;
+pub const RAW_GOLD: Thing = FIRST_ITEM + 11;
+pub const CRYSTAL: Thing = FIRST_ITEM + 12;
+pub const RAW_MOONSILVER: Thing = FIRST_ITEM + 13;
+pub const CHARCOAL: Thing = FIRST_ITEM + 14;
+pub const FLINT: Thing = FIRST_ITEM + 15;
+pub const COPPER_INGOT: Thing = FIRST_ITEM + 16;
+pub const IRON_INGOT: Thing = FIRST_ITEM + 17;
+pub const GOLD_INGOT: Thing = FIRST_ITEM + 18;
+pub const MOONSILVER_INGOT: Thing = FIRST_ITEM + 19;
+pub const FLINT_AND_STEEL: Thing = FIRST_ITEM + 20;
+pub const BREAD: Thing = FIRST_ITEM + 21;
+pub const ROASTED_CARROTS: Thing = FIRST_ITEM + 22;
 /// The first of the metal tools (copper, iron and moonsilver pickaxes,
 /// axes, shovels, swords and hoes, 279 to 293).
-pub const COPPER_PICKAXE: Thing = 279;
-pub const IRON_PICKAXE: Thing = 280;
-pub const MOONSILVER_HOE: Thing = 293;
+pub const COPPER_PICKAXE: Thing = FIRST_ITEM + 23;
+pub const IRON_PICKAXE: Thing = FIRST_ITEM + 24;
+pub const MOONSILVER_HOE: Thing = FIRST_ITEM + 37;
 /// The tools for the land and water (294 to 300), and fish (301, 302).
-pub const SHEARS: Thing = 294;
-pub const COOKED_FISH: Thing = 302;
+pub const SHEARS: Thing = FIRST_ITEM + 38;
+pub const COOKED_FISH: Thing = FIRST_ITEM + 46;
 /// Armor (303 to 318: a cap or helmet, a coat, leggings and boots in wool,
 /// copper, iron and moonsilver) and the shield (319).
-pub const WOOL_CAP: Thing = 303;
-pub const SHIELD: Thing = 319;
+pub const WOOL_CAP: Thing = FIRST_ITEM + 47;
+pub const SHIELD: Thing = FIRST_ITEM + 63;
 /// What's shot and thrown: a bow, arrows, a sling and a spear (320 to 323).
-pub const BOW: Thing = 320;
-pub const SPEAR: Thing = 323;
+pub const BOW: Thing = FIRST_ITEM + 64;
+pub const SPEAR: Thing = FIRST_ITEM + 67;
 /// Food, and what farm animals give (world 0.20): seeds to the fried egg.
-pub const SEEDS: Thing = 324;
-pub const FRIED_EGG: Thing = 337;
+pub const SEEDS: Thing = FIRST_ITEM + 68;
+pub const FRIED_EGG: Thing = FIRST_ITEM + 81;
 /// What hostile creatures leave (world 0.21), and meat cooked: silk to
 /// gloom dust.
-pub const SILK: Thing = 338;
-pub const GLOOM_DUST: Thing = 345;
+pub const SILK: Thing = FIRST_ITEM + 82;
+pub const GLOOM_DUST: Thing = FIRST_ITEM + 89;
 /// Leather armor (346 to 349: a cap, a coat, leggings and boots).
-pub const LEATHER_CAP: Thing = 346;
-pub const LEATHER_BOOTS: Thing = 349;
+pub const LEATHER_CAP: Thing = FIRST_ITEM + 90;
+pub const LEATHER_BOOTS: Thing = FIRST_ITEM + 93;
 
 /// How many of a block go in one slot.
 pub const BLOCK_STACK: u32 = 99;

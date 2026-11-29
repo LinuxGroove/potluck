@@ -57,7 +57,7 @@ pub struct Spot {
     pub climate: Climate,
     /// How much trees cover, how high their canopy stands and their leaves
     /// (`wild::tree_cover`).
-    pub trees: (f32, f32, [f32; 3]),
+    pub trees: (f32, f32, [f32; 4]),
 }
 
 impl Spot {
@@ -91,7 +91,8 @@ pub struct Colours {
     sand: Vec3,
     gravel: Vec3,
     snow: Vec3,
-    leaves: [Vec3; 3],
+    red_sand: Vec3,
+    leaves: [Vec3; 4],
     /// How far into autumn and winter the land is, as the drawn chunks have
     /// it (`mesh::Cover`).
     pub autumn: f32,
@@ -101,7 +102,7 @@ pub struct Colours {
 impl Colours {
     pub fn from_palette(p: &crate::map::Palette) -> Colours {
         let c = |b: BlockId| {
-            let [r, g, b] = p.0[b as usize];
+            let [r, g, b] = p.0.get(b as usize).copied().unwrap_or([128, 128, 128]);
             let l = Color::srgb_u8(r, g, b).to_linear();
             Vec3::new(l.red, l.green, l.blue)
         };
@@ -111,7 +112,8 @@ impl Colours {
             sand: c(blocks::SAND),
             gravel: c(blocks::GRAVEL),
             snow: c(blocks::SNOW),
-            leaves: [c(blocks::LEAVES), c(blocks::BIRCH_LEAVES), c(blocks::PINE)],
+            red_sand: c(blocks::RED_SAND),
+            leaves: [c(blocks::LEAVES), c(blocks::BIRCH_LEAVES), c(blocks::PINE), c(blocks::MAPLE_LEAVES)],
             autumn: 0.0,
             winter: 0.0,
         }
@@ -148,6 +150,7 @@ impl Colours {
                 }
             }
             Biome::Beach | Biome::Desert => self.sand,
+            Biome::Badlands => self.red_sand.lerp(self.red_sand * 0.8, steep),
             Biome::Mountain => {
                 if h > SEA + 58 {
                     self.snow.lerp(self.stone, steep * 0.6)
@@ -165,14 +168,15 @@ impl Colours {
     /// The canopy's colour, from its mix of leaves, tinted by the climate as
     /// drawn leaves are (`mesh::leaf_tint`).
     fn canopy(&self, s: &Spot, g: IVec2) -> Vec3 {
-        let [o, b, p] = s.trees.2;
+        let [o, b, p, m] = s.trees.2;
         // the season's leaves (`mesh::leaf_tile`): an oak's turning and then
         // brown, a birch's gold, with snow over them all in winter
         let turned = self.autumn.max(self.winter) * 0.92;
         let fall = Vec3::new(0.36, 0.12, 0.02).lerp(Vec3::new(0.12, 0.06, 0.02), self.winter / (self.autumn + self.winter).max(1e-3));
         let oak = self.leaves[0].lerp(fall, turned);
         let birch = self.leaves[1].lerp(Vec3::new(0.45, 0.3, 0.03), turned);
-        let leaves = (oak * o + birch * b + self.leaves[2] * p) * crate::mesh::leaf_tint(crate::mesh::climate_tint(s.climate));
+        let maple = self.leaves[3].lerp(Vec3::new(0.3, 0.04, 0.02), turned);
+        let leaves = (oak * o + birch * b + self.leaves[2] * p + maple * m) * crate::mesh::leaf_tint(crate::mesh::climate_tint(s.climate));
         if crate::mesh::snow_lies(g.x * STEP, g.y * STEP, self.winter) {
             leaves.lerp(self.snow, 0.6)
         } else {

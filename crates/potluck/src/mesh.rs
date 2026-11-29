@@ -12,7 +12,7 @@ use bevy::tasks::ComputeTaskPool;
 
 use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
-use crate::blocks::{self, BlockId, Shape, AIR, BIRCH_LEAVES, BUSH, CARROTS, FERN, GLASS, GRASS, LEAVES, PINE, WATER, WHEAT};
+use crate::blocks::{self, BlockId, Shape, AIR, BIRCH_LEAVES, BUSH, CARROTS, FERN, GLASS, GRASS, PINE, WATER, WHEAT};
 use crate::noise::{fbm, hash2, smooth, vnoise};
 use crate::textures::BlockAtlas;
 use crate::world::{Voxels, CHUNK};
@@ -197,20 +197,25 @@ pub fn snow_lies(x: i32, z: i32, winter: f32) -> bool {
 /// the tops of all of them.
 pub fn leaf_tile(id: BlockId, x: i32, y: i32, z: i32, autumn: f32, winter: f32, snowy_top: bool) -> Option<&'static str> {
     if snowy_top {
-        return Some(match id {
-            PINE => "pine_snow",
-            BIRCH_LEAVES => "birch_snow",
-            _ => "leaves_snow",
-        });
+        return match id {
+            PINE | blocks::REDWOOD_NEEDLES => Some("pine_snow"),
+            BIRCH_LEAVES => Some("birch_snow"),
+            blocks::PALM_FRONDS => None,
+            _ => Some("leaves_snow"),
+        };
     }
-    if id == PINE || hash2(x * 7 + y * 3, z * 13 - y, 515) >= autumn.max(winter) * 0.92 {
+    // evergreens keep their colour; the rest turn, a few blocks at a time
+    if matches!(id, PINE | blocks::REDWOOD_NEEDLES | blocks::PALM_FRONDS) || hash2(x * 7 + y * 3, z * 13 - y, 515) >= autumn.max(winter) * 0.92 {
         return None;
     }
-    if id == BIRCH_LEAVES {
+    if id == BIRCH_LEAVES || id == blocks::WILLOW_LEAVES {
         return Some("birch_gold");
     }
     if hash2(x + y * 5, z * 3, 516) * (autumn + winter) < winter {
         return Some("leaves_brown");
+    }
+    if id == blocks::MAPLE_LEAVES {
+        return Some("leaves_red");
     }
     let h = hash2(x * 3 - y, z + y * 7, 517);
     Some(if h < 0.45 {
@@ -454,7 +459,7 @@ pub fn stand_in(m: &mut MeshData, at: Vec3, id: BlockId) {
 /// A flame's stand-in (`stand_in`) round its middle, `c`.
 pub fn stand_in_round(m: &mut MeshData, c: Vec3, id: BlockId) {
     let half = crate::render::STAND_IN * crate::render::lamp(id).0.sqrt() * 0.5;
-    let uv = [(id as f32 + 0.5) / 256.0, 0.5];
+    let uv = [(id as f32 + 0.5) / crate::blocks::MAX_BLOCKS as f32, 0.5];
     // each face's two axes, turning so their cross is its normal (outward)
     for (n, u, v) in [(Vec3::X, Vec3::Y, Vec3::Z), (Vec3::NEG_X, Vec3::Z, Vec3::Y), (Vec3::Y, Vec3::Z, Vec3::X), (Vec3::NEG_Y, Vec3::X, Vec3::Z), (Vec3::Z, Vec3::X, Vec3::Y), (Vec3::NEG_Z, Vec3::Y, Vec3::X)] {
         let (f, u, v) = (c + n * half, u * half, v * half);
@@ -523,7 +528,7 @@ fn sky_through(b: BlockId) -> f32 {
     match b {
         AIR => 1.0,
         // crowns are full of gaps: a forest floor keeps a good share of sky
-        LEAVES | BIRCH_LEAVES | PINE => 0.8,
+        _ if blocks::is_leaves(b) => 0.8,
         GLASS => 0.85,
         WATER => 0.8,
         _ if blocks::is_opaque(b) => 0.0,
@@ -572,9 +577,9 @@ const SKY_AROUND: IVec3 = IVec3::new(SKY_PAD + SKY_REACH, SKY_PAD, SKY_PAD + SKY
 const SKY_REGION: IVec3 = IVec3::new(CHUNK + 2 * SKY_AROUND.x, CHUNK + 2 * SKY_PAD + SKY_REACH + 1, CHUNK + 2 * SKY_AROUND.z);
 
 /// How much sky light each block lets through (`sky_through`), by id.
-fn sky_through_all() -> &'static [f32; 256] {
-    static ALL: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
-    ALL.get_or_init(|| std::array::from_fn(|i| sky_through(i as BlockId)))
+fn sky_through_all() -> &'static [f32] {
+    static ALL: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| (0..crate::blocks::MAX_BLOCKS).map(|i| sky_through(i as BlockId)).collect())
 }
 
 /// How much of the sky a point sees, 0 to 1, by the same rays chunks are
@@ -942,7 +947,7 @@ pub fn porous_leaves(w: &Voxels, c: IVec3) -> MeshData {
     for y in o.y..o.y + CHUNK {
         for z in o.z..o.z + CHUNK {
             for x in o.x..o.x + CHUNK {
-                if !matches!(w.get(x, y, z), LEAVES | BIRCH_LEAVES | PINE) {
+                if !blocks::is_leaves(w.get(x, y, z)) {
                     continue;
                 }
                 let r = |k: i32| hash2(x * 31 + k, z * 17 - y * 5 + k * 3, 911 + y);
@@ -1092,7 +1097,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             if blocks::is_opaque(nb) || (def.shape == Shape::Cutout && nb == id) {
                                 continue;
                             }
-                            let leafy = matches!(id, LEAVES | BIRCH_LEAVES | PINE);
+                            let leafy = blocks::is_leaves(id);
                             // snow lies on the tops of grass and leaves, and
                             // hangs over grass's sides
                             let snowed = (id == GRASS || leafy) && snowy_top(x, y, z);
@@ -1164,7 +1169,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                         if id == GRASS && !snowy_top(x, y, z) {
                             ground_cover(&mut layers[COVER], w, atlas, x, y, z, cover, detail, &tints);
                         }
-                        varies |= matches!(id, GRASS | LEAVES | BIRCH_LEAVES | PINE);
+                        varies |= id == GRASS || blocks::is_leaves(id);
                     }
                 }
             }

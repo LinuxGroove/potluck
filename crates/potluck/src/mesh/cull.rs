@@ -272,7 +272,7 @@ fn under_cover(voxels: &Voxels, eye: Vec3) -> bool {
     let top = voxels.top(x, z);
     (eye.y.floor() as i32 + 1..=top).any(|y| {
         let b = voxels.get(x, y, z);
-        blocks::is_opaque(b) && b != blocks::LOG
+        blocks::is_opaque(b) && !blocks::is_log(b)
     })
 }
 

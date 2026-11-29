@@ -1,16 +1,29 @@
 //! The base game's blocks: what each looks like and how it behaves.
 //!
-//! Block ids are bytes, stored in chunks and sent over the network, so never
-//! renumber one; add new blocks at the end. Ids from `FIRST_MADE` up are
-//! blocks creations made (`made`), given out by each world.
+//! Block ids are two bytes, stored in chunks and sent over the network, so
+//! never renumber one; add new blocks at the end. The hand-written blocks
+//! are `BLOCKS` (ids under 256); `shaped` makes the stairs, slabs and walls
+//! of the blocks in `SHAPED` from `FIRST_SHAPED` up, eight ids each. Ids
+//! from `FIRST_MADE` up are blocks creations made (`made`), given out by
+//! each world.
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
-pub type BlockId = u8;
+pub type BlockId = u16;
 
 /// Blocks creations make (`[blocks.marble]` in potluck.toml) take ids from
 /// here up, as their creations first run in a world.
-pub const FIRST_MADE: BlockId = 128;
+pub const FIRST_MADE: BlockId = 1024;
+/// A block's id from when ids were bytes (saves before `POTLUCKW4`):
+/// creations' blocks were 128 and up then.
+pub fn old_id(b: u8) -> BlockId {
+    if b >= 128 { FIRST_MADE + (b - 128) as BlockId } else { b as BlockId }
+}
+
+/// How many blocks creations can make in one world.
+pub const MADE_BLOCKS: usize = 1024;
+/// One past the last block id there can be: tables by block id are this long.
+pub const MAX_BLOCKS: usize = FIRST_MADE as usize + MADE_BLOCKS;
 
 pub const AIR: BlockId = 0;
 pub const GRASS: BlockId = 1;
@@ -78,6 +91,40 @@ pub const GLOWCAP: BlockId = 71;
 pub const BALLOON_BASKET: BlockId = 72;
 pub const TORCH: BlockId = 73;
 pub const CHEST: BlockId = 74;
+pub const PINE_LOG: BlockId = 75;
+pub const PINE_PLANKS: BlockId = 76;
+pub const BIRCH_PLANKS: BlockId = 77;
+pub const MAPLE_LOG: BlockId = 78;
+pub const MAPLE_LEAVES: BlockId = 79;
+pub const MAPLE_PLANKS: BlockId = 80;
+pub const WILLOW_LOG: BlockId = 81;
+pub const WILLOW_LEAVES: BlockId = 82;
+pub const WILLOW_PLANKS: BlockId = 83;
+pub const PALM_LOG: BlockId = 84;
+pub const PALM_FRONDS: BlockId = 85;
+pub const PALM_PLANKS: BlockId = 86;
+pub const REDWOOD_LOG: BlockId = 87;
+pub const REDWOOD_NEEDLES: BlockId = 88;
+pub const REDWOOD_PLANKS: BlockId = 89;
+pub const STONE_BRICKS: BlockId = 90;
+pub const SMOOTH_STONE: BlockId = 91;
+pub const GRANITE: BlockId = 92;
+pub const POLISHED_GRANITE: BlockId = 93;
+pub const MARBLE: BlockId = 94;
+pub const MARBLE_BRICKS: BlockId = 95;
+pub const BASALT: BlockId = 96;
+pub const POLISHED_BASALT: BlockId = 97;
+pub const RED_SAND: BlockId = 98;
+pub const RED_SANDSTONE: BlockId = 99;
+pub const TERRACOTTA: BlockId = 100;
+pub const FLOWER_ORANGE: BlockId = 101;
+pub const FLOWER_YELLOW: BlockId = 102;
+pub const FLOWER_PINK: BlockId = 103;
+pub const LAVENDER: BlockId = 104;
+pub const HEATHER: BlockId = 105;
+pub const CLOVER: BlockId = 106;
+pub const BROWN_MUSHROOM: BlockId = 107;
+pub const RED_MUSHROOM: BlockId = 108;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
@@ -114,6 +161,9 @@ pub struct Block {
     /// `turn_of` is 0 for blocks that don't turn.
     pub turn_of: BlockId,
     pub quarter: u8,
+    /// What it's carried, counted and named as when that isn't itself or
+    /// its north-facing self (0): a slab at the top of its block is a slab.
+    pub carried: BlockId,
 }
 
 /// The ways a block that turns can face, in quarter turns clockwise from
@@ -216,12 +266,12 @@ impl Cuboid {
 }
 
 const fn b(name: &'static str, faces: [&'static str; 3], shape: Shape, hardness: f32) -> Block {
-    Block { name, faces, shape, light: false, hardness, model: &[], solid: false, kin: 0, turn_of: 0, quarter: 0 }
+    Block { name, faces, shape, light: false, hardness, model: &[], solid: false, kin: 0, turn_of: 0, quarter: 0, carried: 0 }
 }
 
 /// A block made of boxes.
 const fn m(name: &'static str, faces: [&'static str; 3], model: &'static [Cuboid], solid: bool, hardness: f32) -> Block {
-    Block { name, faces, shape: Shape::Model, light: false, hardness, model, solid, kin: 0, turn_of: 0, quarter: 0 }
+    Block { name, faces, shape: Shape::Model, light: false, hardness, model, solid, kin: 0, turn_of: 0, quarter: 0, carried: 0 }
 }
 
 const fn lit(mut b: Block) -> Block {
@@ -315,7 +365,7 @@ pub static BLOCKS: &[Block] = &[
     b("Yellow wool", ["wool_yellow", "wool_yellow", "wool_yellow"], Shape::Solid, 0.3),
     b("Water", ["water", "water", "water"], Shape::Water, -1.0),
     lit(b("Lantern", ["lantern", "lantern", "lantern"], Shape::Solid, 0.3)),
-    b("Birch log", ["log_top", "birch_side", "log_top"], Shape::Solid, 1.0),
+    b("Birch log", ["birch_log_top", "birch_side", "birch_log_top"], Shape::Solid, 1.0),
     b("Birch leaves", ["birch_leaves", "birch_leaves", "birch_leaves"], Shape::Cutout, 0.15),
     b("Cobblestone", ["cobble", "cobble", "cobble"], Shape::Solid, 1.3),
     b("Tall grass", ["tallgrass", "tallgrass", "tallgrass"], Shape::Cross, 0.0),
@@ -381,22 +431,59 @@ pub static BLOCKS: &[Block] = &[
     // 74: a wooden chest for storage, made of planks at a workbench; two
     // side by side are a double chest (the storage creation)
     m("Chest", ["chest_top", "chest", "chest_top"], CHEST_BOXES, true, 0.8),
+    // woods: each its log, leaves and planks (pines had oak's logs before)
+    b("Pine log", ["pine_log_top", "pine_log_side", "pine_log_top"], Shape::Solid, 1.0),
+    b("Pine planks", ["pine_planks", "pine_planks", "pine_planks"], Shape::Solid, 0.8),
+    b("Birch planks", ["birch_planks", "birch_planks", "birch_planks"], Shape::Solid, 0.8),
+    b("Maple log", ["maple_log_top", "maple_log_side", "maple_log_top"], Shape::Solid, 1.0),
+    b("Maple leaves", ["maple_leaves", "maple_leaves", "maple_leaves"], Shape::Cutout, 0.15),
+    b("Maple planks", ["maple_planks", "maple_planks", "maple_planks"], Shape::Solid, 0.8),
+    b("Willow log", ["willow_log_top", "willow_log_side", "willow_log_top"], Shape::Solid, 1.0),
+    b("Willow leaves", ["willow_leaves", "willow_leaves", "willow_leaves"], Shape::Cutout, 0.15),
+    b("Willow planks", ["willow_planks", "willow_planks", "willow_planks"], Shape::Solid, 0.8),
+    b("Palm log", ["palm_log_top", "palm_log_side", "palm_log_top"], Shape::Solid, 1.0),
+    b("Palm fronds", ["palm_fronds", "palm_fronds", "palm_fronds"], Shape::Cutout, 0.15),
+    b("Palm planks", ["palm_planks", "palm_planks", "palm_planks"], Shape::Solid, 0.8),
+    b("Redwood log", ["redwood_log_top", "redwood_log_side", "redwood_log_top"], Shape::Solid, 1.2),
+    b("Redwood needles", ["redwood_needles", "redwood_needles", "redwood_needles"], Shape::Cutout, 0.15),
+    b("Redwood planks", ["redwood_planks", "redwood_planks", "redwood_planks"], Shape::Solid, 0.8),
+    // stones
+    b("Stone bricks", ["stone_bricks", "stone_bricks", "stone_bricks"], Shape::Solid, 1.4),
+    b("Smooth stone", ["smooth_stone", "smooth_stone", "smooth_stone"], Shape::Solid, 1.3),
+    b("Granite", ["granite", "granite", "granite"], Shape::Solid, 1.4),
+    b("Polished granite", ["polished_granite", "polished_granite", "polished_granite"], Shape::Solid, 1.4),
+    b("Marble", ["marble", "marble", "marble"], Shape::Solid, 1.4),
+    b("Marble bricks", ["marble_bricks", "marble_bricks", "marble_bricks"], Shape::Solid, 1.4),
+    b("Basalt", ["basalt_top", "basalt_side", "basalt_top"], Shape::Solid, 1.5),
+    b("Polished basalt", ["polished_basalt", "polished_basalt", "polished_basalt"], Shape::Solid, 1.5),
+    b("Red sand", ["red_sand", "red_sand", "red_sand"], Shape::Solid, 0.4),
+    b("Red sandstone", ["red_sandstone_top", "red_sandstone", "red_sandstone_top"], Shape::Solid, 0.9),
+    b("Terracotta", ["terracotta", "terracotta", "terracotta"], Shape::Solid, 1.1),
+    // plants: more flowers (and so more dyes), mushrooms, heather, clover
+    b("Orange flower", ["flower_orange", "flower_orange", "flower_orange"], Shape::Cross, 0.0),
+    b("Yellow flower", ["flower_yellow", "flower_yellow", "flower_yellow"], Shape::Cross, 0.0),
+    b("Pink flower", ["flower_pink", "flower_pink", "flower_pink"], Shape::Cross, 0.0),
+    b("Lavender", ["lavender", "lavender", "lavender"], Shape::Cross, 0.0),
+    b("Heather", ["heather", "heather", "heather"], Shape::Cross, 0.0),
+    b("Clover", ["clover", "clover", "clover"], Shape::Cross, 0.0),
+    b("Brown mushroom", ["mushroom_brown", "mushroom_brown", "mushroom_brown"], Shape::Cross, 0.0),
+    b("Red mushroom", ["mushroom_red", "mushroom_red", "mushroom_red"], Shape::Cross, 0.0),
 ];
 
 /// The blocks creations made, by id less `FIRST_MADE`. Only `set_made`
 /// stores here, and only blocks it leaked, which are never freed; looking
 /// one up is one load, as meshing does it for every block.
-static MADE: [AtomicPtr<Block>; 128] = [const { AtomicPtr::new(std::ptr::null_mut()) }; 128];
+static MADE: [AtomicPtr<Block>; MADE_BLOCKS] = [const { AtomicPtr::new(std::ptr::null_mut()) }; MADE_BLOCKS];
 
 /// A made block's id that no creation here has given a block (a guest's
 /// copy of a world before the host's list comes).
-static UNKNOWN: Block = Block { name: "Unknown block", faces: ["missing"; 3], shape: Shape::Solid, light: false, hardness: 1.0, model: &[], solid: false, kin: 0, turn_of: 0, quarter: 0 };
+static UNKNOWN: Block = Block { name: "Unknown block", faces: ["missing"; 3], shape: Shape::Solid, light: false, hardness: 1.0, model: &[], solid: false, kin: 0, turn_of: 0, quarter: 0, carried: 0 };
 
 /// Gives a made block's id its block, or takes it away (`made` only).
 pub(crate) fn set_made(id: BlockId, b: Option<&'static Block>) {
-    if id >= FIRST_MADE {
+    if let Some(slot) = id.checked_sub(FIRST_MADE).and_then(|i| MADE.get(i as usize)) {
         let p = b.map(|b| b as *const Block as *mut Block).unwrap_or(std::ptr::null_mut());
-        MADE[(id - FIRST_MADE) as usize].store(p, Ordering::Release);
+        slot.store(p, Ordering::Release);
     }
 }
 
@@ -405,16 +492,19 @@ pub fn made(id: BlockId) -> Option<&'static Block> {
     if id < FIRST_MADE {
         return None;
     }
-    let p = MADE[(id - FIRST_MADE) as usize].load(Ordering::Acquire);
+    let p = MADE.get((id - FIRST_MADE) as usize)?.load(Ordering::Acquire);
     // SAFETY: `set_made` only stores pointers to leaked blocks, never freed
     (!p.is_null()).then(|| unsafe { &*p })
 }
 
 pub fn block(id: BlockId) -> &'static Block {
+    if let Some(b) = BLOCKS.get(id as usize) {
+        return b;
+    }
     if id >= FIRST_MADE {
         return made(id).unwrap_or(&UNKNOWN);
     }
-    BLOCKS.get(id as usize).unwrap_or(&BLOCKS[0])
+    id.checked_sub(FIRST_SHAPED).and_then(|i| shaped().get(i as usize)).and_then(Option::as_ref).unwrap_or(&BLOCKS[0])
 }
 
 pub fn shape(id: BlockId) -> Shape {
@@ -445,15 +535,18 @@ pub fn by_name(name: &str) -> Option<BlockId> {
         .iter()
         .position(|b| squashes_to(b.name, &key))
         .map(|i| i as BlockId)
-        .or_else(|| (FIRST_MADE..=BlockId::MAX).find(|&id| made(id).is_some_and(|b| b.quarter == 0 && squashes_to(b.name, &key))))
+        .or_else(|| shaped().iter().position(|b| b.as_ref().is_some_and(|b| b.carried == 0 && b.quarter == 0 && squashes_to(b.name, &key))).map(|i| FIRST_SHAPED + i as BlockId))
+        .or_else(|| (FIRST_MADE..MAX_BLOCKS as BlockId).find(|&id| made(id).is_some_and(|b| b.quarter == 0 && squashes_to(b.name, &key))))
 }
 
 /// The block as it's carried and named: a turned block's north-facing
 /// self, and any other block as it is.
 pub fn base(id: BlockId) -> BlockId {
-    match block(id).turn_of {
-        0 => id,
-        b => b,
+    let b = block(id);
+    match (b.carried, b.turn_of) {
+        (0, 0) => id,
+        (0, t) => t,
+        (c, _) => c,
     }
 }
 
@@ -471,7 +564,10 @@ pub fn turned(id: BlockId, q: u8) -> BlockId {
     if block(base).turn_of == 0 {
         return id;
     }
-    (FIRST_MADE..=BlockId::MAX).find(|&v| made(v).is_some_and(|b| b.turn_of == base && b.quarter == q % 4)).unwrap_or(base)
+    if let Some((family, Form::Stairs(_))) = form(base) {
+        return family_id(family, q % 4);
+    }
+    (FIRST_MADE..MAX_BLOCKS as BlockId).find(|&v| made(v).is_some_and(|b| b.turn_of == base && b.quarter == q % 4)).unwrap_or(base)
 }
 
 /// The way a player looking along `(x, z)` faces, as a quarter (an index
@@ -507,5 +603,172 @@ pub fn use_verb(name: &str) -> Option<&'static str> {
         "Furnace" => Some("Cook"),
         "Anvil" => Some("Smith"),
         _ => None,
+    }
+}
+
+/// Shaped blocks' ids start here: each block in `SHAPED` has `FAMILY` ids,
+/// what `FORMS` says, so one family's ids never move when another's added.
+pub const FIRST_SHAPED: BlockId = 256;
+pub const FAMILY: BlockId = 8;
+
+/// What a shaped block is: stairs facing a way (an index into `QUARTERS`,
+/// the way a player walks up them), a slab in the bottom or top half of its
+/// block, or a wall.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Form {
+    Stairs(u8),
+    Slab,
+    TopSlab,
+    Wall,
+}
+
+/// Each family's ids in order; the last is spare.
+const FORMS: [Option<Form>; FAMILY as usize] =
+    [Some(Form::Stairs(0)), Some(Form::Stairs(1)), Some(Form::Stairs(2)), Some(Form::Stairs(3)), Some(Form::Slab), Some(Form::TopSlab), Some(Form::Wall), None];
+
+/// The blocks that come as stairs and slabs (and walls, for stone), with the
+/// word their shapes are named by. Add new ones at the end only: a block's
+/// place here is its shapes' ids.
+pub const SHAPED: &[(BlockId, &str, bool)] = &[
+    (STONE, "Stone", true),
+    (COBBLE, "Cobblestone", true),
+    (PLANKS, "Oak", false),
+    (MOSSY, "Mossy brick", true),
+    (SANDSTONE, "Sandstone", true),
+    (SANDSTONE_BRICKS, "Sandstone brick", true),
+    (SLATE, "Slate", true),
+    (STONE_BRICKS, "Stone brick", true),
+    (SMOOTH_STONE, "Smooth stone", true),
+    (GRANITE, "Granite", true),
+    (POLISHED_GRANITE, "Polished granite", true),
+    (MARBLE, "Marble", true),
+    (MARBLE_BRICKS, "Marble brick", true),
+    (BASALT, "Basalt", true),
+    (POLISHED_BASALT, "Polished basalt", true),
+    (RED_SANDSTONE, "Red sandstone", true),
+    (BIRCH_PLANKS, "Birch", false),
+    (PINE_PLANKS, "Pine", false),
+    (MAPLE_PLANKS, "Maple", false),
+    (WILLOW_PLANKS, "Willow", false),
+    (PALM_PLANKS, "Palm", false),
+    (REDWOOD_PLANKS, "Redwood", false),
+];
+
+/// The id of a family's `k`th form.
+pub fn family_id(family: usize, k: u8) -> BlockId {
+    FIRST_SHAPED + family as BlockId * FAMILY + k as BlockId
+}
+
+/// Which family a shaped block is of, and what it is.
+pub fn form(id: BlockId) -> Option<(usize, Form)> {
+    if !(FIRST_SHAPED..FIRST_MADE).contains(&id) {
+        return None;
+    }
+    let i = (id - FIRST_SHAPED) as usize;
+    let family = i / FAMILY as usize;
+    if family >= SHAPED.len() {
+        return None;
+    }
+    FORMS[i % FAMILY as usize].map(|f| (family, f))
+}
+
+/// The shaped form of a block, if it comes in that shape.
+pub fn shaped_as(base: BlockId, f: Form) -> Option<BlockId> {
+    let family = SHAPED.iter().position(|s| s.0 == base)?;
+    let k = FORMS.iter().position(|x| *x == Some(f))? as u8;
+    let id = family_id(family, k);
+    (block(id).shape != Shape::Air).then_some(id)
+}
+
+/// What a shaped block was cut from (the slab's full block).
+pub fn cut_from(id: BlockId) -> Option<BlockId> {
+    form(id).map(|(family, _)| SHAPED[family].0)
+}
+
+const STAIRS_BOXES: &[Cuboid] = &[bx([0, 0, 0], [16, 8, 16]), bx([0, 8, 0], [16, 16, 8])];
+const SLAB_BOXES: &[Cuboid] = &[bx([0, 0, 0], [16, 8, 16])];
+const TOP_SLAB_BOXES: &[Cuboid] = &[bx([0, 8, 0], [16, 16, 16])];
+const WALL_BOXES: &[Cuboid] = &[
+    bx([4, 0, 4], [12, 16, 12]),
+    bx([12, 0, 5], [16, 14, 11]).when(When::Joins(0)),
+    bx([0, 0, 5], [4, 14, 11]).when(When::Joins(1)),
+    bx([5, 0, 12], [11, 14, 16]).when(When::Joins(4)),
+    bx([5, 0, 0], [11, 14, 4]).when(When::Joins(5)),
+];
+
+/// A box turned `q` quarters clockwise about the middle of its block, as
+/// seen from above (north goes to east).
+pub fn turn_box(c: Cuboid, q: u8) -> Cuboid {
+    let (mut a, mut b) = (c.from, c.to);
+    for _ in 0..q % 4 {
+        let (ax, az, bx, bz) = (a[0], a[2], b[0], b[2]);
+        a[0] = 16 - bz;
+        b[0] = 16 - az;
+        a[2] = ax;
+        b[2] = bx;
+    }
+    Cuboid { from: a, to: b, when: c.when.turned(q), ..c }
+}
+
+/// Every shaped block, by id less `FIRST_SHAPED` (None for spare ids and
+/// shapes a family doesn't have), made once.
+fn shaped() -> &'static [Option<Block>] {
+    static ALL: std::sync::OnceLock<Vec<Option<Block>>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        let mut v = Vec::with_capacity(SHAPED.len() * FAMILY as usize);
+        for (family, &(base, stem, wall)) in SHAPED.iter().enumerate() {
+            let full = &BLOCKS[base as usize];
+            for (k, f) in FORMS.iter().enumerate() {
+                let id = family_id(family, k as u8);
+                let made = |name: String, model: &'static [Cuboid]| Block { name: leak(name), faces: full.faces, shape: Shape::Model, light: false, hardness: full.hardness, model, solid: true, kin: 0, turn_of: 0, quarter: 0, carried: 0 };
+                v.push(match f {
+                    Some(Form::Stairs(q)) => {
+                        let model: &'static [Cuboid] = if *q == 0 { STAIRS_BOXES } else { Box::leak(STAIRS_BOXES.iter().map(|c| turn_box(*c, *q)).collect::<Vec<_>>().into_boxed_slice()) };
+                        Some(Block { turn_of: family_id(family, 0), quarter: *q, ..made(format!("{stem} stairs"), model) })
+                    }
+                    Some(Form::Slab) => Some(made(format!("{stem} slab"), SLAB_BOXES)),
+                    Some(Form::TopSlab) => Some(Block { carried: id - 1, ..made(format!("{stem} slab"), TOP_SLAB_BOXES) }),
+                    Some(Form::Wall) if wall => Some(made(format!("{stem} wall"), WALL_BOXES)),
+                    _ => None,
+                });
+            }
+        }
+        v
+    })
+}
+
+/// Every block id the game itself has (not creations'): the hand-written
+/// ones, then the shaped ones.
+pub fn game_ids() -> impl Iterator<Item = BlockId> {
+    (0..BLOCKS.len() as BlockId).chain(shaped().iter().enumerate().filter(|(_, b)| b.is_some()).map(|(i, _)| FIRST_SHAPED + i as BlockId))
+}
+
+/// Whether a block is a tree's trunk, of any wood.
+pub fn is_log(id: BlockId) -> bool {
+    matches!(id, LOG | BIRCH | PINE_LOG | MAPLE_LOG | WILLOW_LOG | PALM_LOG | REDWOOD_LOG)
+}
+
+/// Whether a block is a tree's crown (leaves, needles, fronds): drawn with
+/// the seasons, let through to the sky and kept out of the ray tracer whole.
+pub fn is_leaves(id: BlockId) -> bool {
+    matches!(id, LEAVES | BIRCH_LEAVES | PINE | MAPLE_LEAVES | WILLOW_LEAVES | PALM_FRONDS | REDWOOD_NEEDLES)
+}
+
+/// What a body bumps into in a block: nothing, the whole block, or its
+/// boxes (stairs and slabs, which are walked on).
+pub enum Collide {
+    None,
+    Full,
+    Boxes(&'static [Cuboid]),
+}
+
+pub fn collide(id: BlockId) -> Collide {
+    if !is_solid(id) {
+        return Collide::None;
+    }
+    match form(id) {
+        Some((_, Form::Stairs(_) | Form::Slab | Form::TopSlab)) => Collide::Boxes(block(id).model),
+        _ => Collide::Full,
     }
 }

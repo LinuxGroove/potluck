@@ -39,7 +39,7 @@ impl Default for Palette {
     /// on servers and in tests, which have none).
     fn default() -> Self {
         use crate::blocks::*;
-        let mut p = vec![[128, 128, 128]; 256];
+        let mut p = vec![[128, 128, 128]; crate::blocks::MAX_BLOCKS];
         for (b, c) in [
             (GRASS, [96, 142, 62]),
             (DIRT, [122, 88, 58]),
@@ -88,7 +88,9 @@ impl Palette {
     /// frame is drawn, so this runs at startup.
     pub fn from_icons(atlas: &crate::textures::BlockAtlas, images: &Assets<Image>) -> Palette {
         let mut p = Palette::default();
-        for (i, b) in blocks::BLOCKS.iter().enumerate() {
+        for i in blocks::game_ids() {
+            let b = blocks::block(i);
+            let i = i as usize;
             // water reads best as the map's own blue
             if b.shape == Shape::Water || b.shape == Shape::Air {
                 continue;
@@ -158,7 +160,7 @@ fn scale(c: [u8; 3], f: f32) -> [u8; 3] {
 /// A column's colour: its block, lit by the slope (lighter facing north,
 /// as the sun is drawn on maps), with water over it bluer the deeper it is.
 pub fn shade(p: &Palette, c: Column, north: i32) -> [u8; 4] {
-    let base = p.0[c.block as usize];
+    let base = p.0.get(c.block as usize).copied().unwrap_or([128, 128, 128]);
     let rgb = if c.water > 0 {
         let deep = (c.water as f32 / 7.0).min(1.0);
         let water = p.0[WATER as usize];

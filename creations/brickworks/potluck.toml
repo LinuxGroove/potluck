@@ -1,7 +1,7 @@
 name = "Brickworks"
 by = "Potluck"
 kind = "mod"
-about = "Blocks of fired clay: red bricks, terracotta, roof tiles, clay slabs and paper lanterns, made in a kiln. Each block is drawn in letters in potluck.toml, so change a colour or a row there and the world shows it."
+about = "Blocks of fired clay: red bricks, terracotta (the game's own, from the badlands), roof tiles, clay slabs and paper lanterns, made in a kiln. Each block is drawn in letters in potluck.toml, so change a colour or a row there and the world shows it."
 main = "main.luau"
 version = 1
 licence = "CC-BY-4.0"
@@ -56,45 +56,6 @@ faaaaaamdaaaaaaaaaaaafemaccccccc
 aaaaaaamdaaaaaaaaaaaaaemaccccccc
 eeeeefemeeeeeeeeeeeeeeemeeeeeeee
 mmmmnnmmmnnmmmmnmmmmnnnmnmnmmmnn
-"""
-
-[blocks.terracotta]
-kind = "hard"
-hardness = 1.2
-colors = { t = "#b5653f", u = "#ab5d39", v = "#bf7048", w = "#9e5434", x = "#c47c55" }
-picture = """
-vxxvxvxxxvvxvvxvvvxxxvxxxxxxxvxx
-vvtwtttuvvvuttttvwvuttttxuvvvttw
-vttttttvuvttttwuuvvvtttutvvvtutw
-vtututuvuwuwuuuuttttuuwuuvtwvttw
-xuvuvttuttuutvvuttuvtuvvwtuttttw
-vttvvvvtttttuvwttttttvvutttttuvw
-vttvvvvttttvvvvtttttuvvvutxttuww
-xuvvvvtttttvvvvuwttutuvvtutttvvw
-xuvvvttttutuvvtutttutvuvuutttvvw
-vtvuvuttttvtuuvttuuvttvttuuxtttw
-xvtttuttvvvwtutuwvuvttttuvuvvuuw
-vvuttttvvvvtwtttuvvvutwtvvvvuttw
-vuutttvuvvvutttuvvvvwttwvvvvtttw
-xvutttutvvvttttuuvututttuvvvvttw
-xvvutuvtvvvutttvvvuutttttxuvuvtw
-xutvuututtutttututtwutvuvuuuttuw
-xtvtuvttxttvuvvttttuvvvvtuttuuvw
-vttvvvuttwtxvvvuwtttvvvvtttttuww
-xtvvvvvtttttvvvuttttuvvvuttttvvw
-xutuvvttttttvvvvttttuuvuttttttvw
-xuvvvttutttttvvututtuuvuvtutvuvw
-vuttutvuvutwttuuuvuvttttuuwvtutw
-xvvtttuuvvuuttttuvvtttxtuvuvttuw
-xvttttvvvvvtttttvvvvttttvvvvvttw
-xuttttwvvvvttttuvvvvtttttuvvuutw
-vvwtttuvvvvuttxtvuvttuxttuuuvttw
-xututttttvutttutvututvtuwutwvuvw
-vuvvuvvttttutvvuwuxuvuuvututxtuw
-vtuuvvutttuuuvvttwtttvvvvttttuuw
-xtvvvuuttttuvvvtutttuvvvuttttxvw
-vwvvvvttwtwuvvvuuwtttuvvuutttvvw
-vwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
 """
 
 [blocks.roof_tiles]

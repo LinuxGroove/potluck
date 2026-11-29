@@ -48,7 +48,7 @@ pub const BORDER: i32 = 30_000;
 /// Which way of making the world this is. Saves say which they were made
 /// with; bump it when what the seed makes changes. Columns players changed
 /// are kept whole, so a new version only changes ground nobody touched.
-pub const GEN: u32 = 2;
+pub const GEN: u32 = 3;
 /// Where deep stone (slate) starts, about.
 pub const SLATE_Y: i32 = -40;
 
@@ -465,7 +465,7 @@ impl Voxels {
             let y0 = MIN_Y + si as i32 * CHUNK;
             for y in (y0..y0 + CHUNK).rev() {
                 let b = s.col.get(lx, y, lz);
-                if b != AIR && b != WATER && !matches!(b, LEAVES | PINE | BIRCH_LEAVES) && blocks::shape(b) != Shape::Cross {
+                if b != AIR && b != WATER && !blocks::is_leaves(b) && blocks::shape(b) != Shape::Cross {
                     return y;
                 }
             }
@@ -529,7 +529,7 @@ impl Voxels {
 
     /// Gives blocks new ids: a saved world's made blocks, when another
     /// block has theirs here (`made::restore`).
-    pub fn renumber(&mut self, to: &[BlockId; 256]) {
+    pub fn renumber(&mut self, to: &[BlockId]) {
         for s in self.slots.iter_mut().flatten() {
             s.col.renumber(to);
         }
@@ -542,7 +542,7 @@ impl Voxels {
         }
         for list in self.pending.values_mut() {
             for (_, b) in list.iter_mut() {
-                *b = to[*b as usize];
+                *b = to.get(*b as usize).copied().unwrap_or(*b);
             }
         }
         self.find_lanterns();
@@ -554,7 +554,8 @@ impl Voxels {
     pub fn encode(&self) -> Vec<u8> {
         let touched = self.touched();
         let mut out = Vec::with_capacity(1 << 16);
-        out.extend_from_slice(b"PWC");
+        // "PWC" was the same with a byte for each run's block
+        out.extend_from_slice(b"PW2");
         out.extend_from_slice(&GEN.to_le_bytes());
         out.extend_from_slice(&(touched.len() as u32).to_le_bytes());
         for k in touched {
@@ -575,7 +576,8 @@ impl Voxels {
     /// columns put back; None if the bytes are damaged.
     pub fn decode(seed: u32, bytes: &[u8]) -> Option<Self> {
         let mut v = generate(seed);
-        if !bytes.starts_with(b"PWC") || bytes.len() < 11 {
+        let wide = bytes.starts_with(b"PW2");
+        if !(wide || bytes.starts_with(b"PWC")) || bytes.len() < 11 {
             return None;
         }
         let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
@@ -586,7 +588,7 @@ impl Voxels {
             let z = u32_at(i + 4)? as i32;
             let len = u32_at(i + 8)? as usize;
             let data = bytes.get(i + 12..i + 12 + len)?;
-            let col = Column::decode(data)?;
+            let col = if wide { Column::decode(data)? } else { Column::decode_bytes(data)? };
             v.put_whole(IVec2::new(x, z), col);
             i += 12 + len;
         }
@@ -639,7 +641,7 @@ impl Voxels {
                         Some((rb, n)) if *rb == b && *n < u16::MAX => *n += 1,
                         _ => {
                             if let Some((rb, n)) = run.take() {
-                                out.push(rb);
+                                out.push(old_byte(rb));
                                 out.extend_from_slice(&n.to_le_bytes());
                             }
                             run = Some((b, 1));
@@ -649,7 +651,7 @@ impl Voxels {
             }
         }
         if let Some((rb, n)) = run {
-            out.push(rb);
+            out.push(old_byte(rb));
             out.extend_from_slice(&n.to_le_bytes());
         }
         out
@@ -668,7 +670,7 @@ impl Voxels {
             if i + k > n {
                 return None;
             }
-            old[i..i + k].fill(run[0]);
+            old[i..i + k].fill(blocks::old_id(run[0]));
             i += k;
         }
         if i != n || bytes.len() % 3 != 0 {
@@ -742,7 +744,7 @@ impl Area {
     pub(crate) fn top(&self, x: i32, z: i32) -> i32 {
         for y in (MIN_Y..WY).rev() {
             let b = self.get(x, y, z);
-            if b != AIR && b != WATER && !matches!(b, LEAVES | PINE | BIRCH_LEAVES) && blocks::shape(b) != Shape::Cross {
+            if b != AIR && b != WATER && !blocks::is_leaves(b) && blocks::shape(b) != Shape::Cross {
                 return y;
             }
         }
@@ -939,7 +941,8 @@ fn blob(w: &mut Area, c: IVec3, rx: i32, ry: i32, rz: i32, id: BlockId, r: &mut 
 
 /// Puts wood where there's air or leaves (branches push through crowns).
 fn wood(w: &mut Area, p: IVec3, id: BlockId) {
-    if matches!(w.get(p.x, p.y, p.z), AIR | LEAVES | BIRCH_LEAVES | TALLGRASS) {
+    // not into pine needles: pines and oaks grew so before there were more woods
+    if matches!(w.get(p.x, p.y, p.z), AIR | LEAVES | BIRCH_LEAVES | TALLGRASS | MAPLE_LEAVES | WILLOW_LEAVES | PALM_FRONDS | REDWOOD_NEEDLES) {
         w.put(p.x, p.y, p.z, id);
     }
 }
@@ -948,14 +951,24 @@ fn wood(w: &mut Area, p: IVec3, id: BlockId) {
 /// crown of leaves, so the canopy is several lumps rather than one ball. Big
 /// ones flare at the foot and spread wide.
 fn oak(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng, big: bool) {
+    broadleaf(w, x, y0, z, r, big, LOG, LEAVES);
+}
+
+/// A maple: an oak's shape in its own wood, its crown red all year.
+pub(crate) fn maple(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng, big: bool) {
+    broadleaf(w, x, y0, z, r, big, MAPLE_LOG, MAPLE_LEAVES);
+}
+
+/// An oak's shape (`oak`) in any wood and leaves.
+fn broadleaf(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng, big: bool, log: BlockId, leaves: BlockId) {
     let h = if big { 7 } else { 5 } + (r.next() * 3.0) as i32;
     for y in 0..h {
-        w.put(x, y0 + y, z, LOG);
+        w.put(x, y0 + y, z, log);
     }
     if big {
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
             if r.next() < 0.7 {
-                wood(w, IVec3::new(x + dx, y0, z + dz), LOG);
+                wood(w, IVec3::new(x + dx, y0, z + dz), log);
             }
         }
     }
@@ -968,12 +981,116 @@ fn oak(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng, big: bool) {
         let mut p = Vec3::new(x as f32 + 0.5, (y0 + h - 2 - r.range(0, 1) - big as i32) as f32 + 0.5, z as f32 + 0.5);
         for _ in 0..if big { 3 + r.range(0, 1) } else { 2 } {
             p += dir;
-            wood(w, p.floor().as_ivec3(), LOG);
+            wood(w, p.floor().as_ivec3(), log);
         }
         crowns.push((p.floor().as_ivec3(), if big { 3 } else { 2 }, 2));
     }
     for (c, a, b) in crowns {
-        crown(w, c, a, b, LEAVES, r);
+        crown(w, c, a, b, leaves, r);
+    }
+}
+
+/// A willow: a short, leaning trunk under a wide, low crown with strands of
+/// leaves hanging from its rim nearly to the ground.
+pub(crate) fn willow(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng) {
+    let h = 4 + r.range(0, 2);
+    let lean = IVec3::new(r.range(-1, 1), 0, r.range(-1, 1));
+    for y in 0..h {
+        let at = IVec3::new(x, y0 + y, z) + if y * 2 >= h { lean } else { IVec3::ZERO };
+        w.put(at.x, at.y, at.z, WILLOW_LOG);
+    }
+    let top = IVec3::new(x, y0 + h, z) + lean;
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        if r.next() < 0.6 {
+            wood(w, top + IVec3::new(dx, -1, dz), WILLOW_LOG);
+        }
+    }
+    crown(w, top, 4, 2, WILLOW_LEAVES, r);
+    // strands down from under the rim
+    for _ in 0..22 {
+        let ang = r.next() * std::f32::consts::TAU;
+        let out = 2.0 + 2.6 * r.next();
+        let (sx, sz) = (top.x + (ang.cos() * out).round() as i32, top.z + (ang.sin() * out).round() as i32);
+        let mut y = top.y + 1;
+        while y > top.y - 3 && w.get(sx, y, sz) != WILLOW_LEAVES {
+            y -= 1;
+        }
+        if w.get(sx, y, sz) != WILLOW_LEAVES {
+            continue;
+        }
+        let len = 2 + r.range(0, 3);
+        for d in 1..=len {
+            if w.get(sx, y - d, sz) != AIR || y - d <= y0 {
+                break;
+            }
+            w.put(sx, y - d, sz, WILLOW_LEAVES);
+        }
+    }
+}
+
+/// A palm: a tall, bending trunk with ringed bark and a star of fronds at
+/// its top, each frond reaching out and drooping at its tip.
+pub(crate) fn palm(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng) {
+    let h = 6 + r.range(0, 3);
+    let ang = r.next() * std::f32::consts::TAU;
+    let bend = 0.25 + 0.25 * r.next();
+    let mut top = IVec3::new(x, y0, z);
+    for y in 0..h {
+        // the bend grows towards the top
+        let off = bend * (y * y) as f32 / h as f32;
+        top = IVec3::new(x + (ang.cos() * off).round() as i32, y0 + y, z + (ang.sin() * off).round() as i32);
+        w.put(top.x, top.y, top.z, PALM_LOG);
+    }
+    let crown_at = top + IVec3::Y;
+    w.put(crown_at.x, crown_at.y, crown_at.z, PALM_FRONDS);
+    let arms = 6 + r.range(0, 2);
+    let turn = r.next() * std::f32::consts::TAU;
+    for i in 0..arms {
+        let a = turn + i as f32 * std::f32::consts::TAU / arms as f32;
+        let len = 3 + r.range(0, 1);
+        for k in 1..=len {
+            let drop = if k == len { 1 } else { 0 } + if k + 1 >= len && r.next() < 0.5 { 1 } else { 0 };
+            let p = crown_at + IVec3::new((a.cos() * k as f32).round() as i32, -drop, (a.sin() * k as f32).round() as i32);
+            if w.get(p.x, p.y, p.z) == AIR {
+                w.put(p.x, p.y, p.z, PALM_FRONDS);
+            }
+        }
+    }
+}
+
+/// A redwood: a great trunk two blocks across, bare for most of its height,
+/// with tiers of dark needles round its upper part and a spire at the top.
+pub(crate) fn redwood(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng) {
+    let h = 18 + r.range(0, 9);
+    for y in -1..h {
+        for (dx, dz) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            w.put(x + dx, y0 + y, z + dz, REDWOOD_LOG);
+        }
+    }
+    // roots flaring at the foot
+    for (dx, dz) in [(-1, 0), (2, 1), (0, 2), (1, -1), (-1, 1), (2, 0)] {
+        if r.next() < 0.5 {
+            wood(w, IVec3::new(x + dx, y0, z + dz), REDWOOD_LOG);
+        }
+    }
+    let from = h * 2 / 5;
+    for y in from..=h + 1 {
+        let up = (y - from) as f32 / (h + 1 - from) as f32;
+        let rr = ((1.0 - up) * 4.2 + if y % 3 == 0 { 0.8 } else { 0.0 }).round() as i32;
+        if rr == 0 && y < h {
+            continue;
+        }
+        for dz in -rr..=rr + 1 {
+            for dx in -rr..=rr + 1 {
+                let (cx, cz) = (dx as f32 - 0.5, dz as f32 - 0.5);
+                if cx * cx + cz * cz <= (rr * rr) as f32 + 0.8 && w.get(x + dx, y0 + y, z + dz) == AIR {
+                    w.put(x + dx, y0 + y, z + dz, REDWOOD_NEEDLES);
+                }
+            }
+        }
+    }
+    for y in h..h + 3 {
+        w.put(x, y0 + y, z, REDWOOD_NEEDLES);
     }
 }
 
@@ -1030,7 +1147,7 @@ fn shrub(w: &mut Area, x: i32, y: i32, z: i32, r: &mut Rng) {
 fn pine(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng) {
     let h = 8 + (r.next() * 5.0) as i32;
     for y in 0..h {
-        w.put(x, y0 + y, z, LOG);
+        w.put(x, y0 + y, z, crate::blocks::PINE_LOG);
     }
     for y in 2..=h + 1 {
         let rr = (((h + 1 - y) as f32 / 3.2 + if y % 2 == 1 { 0.6 } else { 0.0 }).round() as i32).max(0);
@@ -1116,7 +1233,7 @@ fn plant(w: &mut Area, hs: &[i32], r: &mut Rng, s: i32) {
             let meadow = fbm(fx / 9.0, fz / 9.0, 14 + s, 5);
             let patch = fbm(fx / 7.0, fz / 7.0, 15 + s, 3);
             let forest = fbm(fx / 30.0, fz / 30.0, 12 + s, 5);
-            let shade = (1..12).any(|d| matches!(w.get(x, h + d, z), LEAVES | BIRCH_LEAVES | PINE));
+            let shade = (1..12).any(|d| crate::blocks::is_leaves(w.get(x, h + d, z)));
             let v = r.next();
             let id = if (shade || forest > 0.55) && v < 0.16 {
                 if r.next() < 0.22 { BUSH } else { FERN }
@@ -1287,4 +1404,15 @@ pub fn creek() -> Vec3 {
 /// The paddock east of the well, where mossbacks start.
 pub fn paddock() -> Vec3 {
     Vec3::new(GREEN.x + 14.5, GREEN_Y as f32 + 1.0, GREEN.z + 4.5)
+}
+
+/// A block's id as worlds saved it when ids were bytes (made blocks from
+/// 128), for writing worlds the old way in tests.
+#[cfg(test)]
+fn old_byte(id: BlockId) -> u8 {
+    if id >= blocks::FIRST_MADE {
+        128 + (id - blocks::FIRST_MADE) as u8
+    } else {
+        id as u8
+    }
 }

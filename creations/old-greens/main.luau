@@ -43,7 +43,7 @@ local function block(x: number, y: number, z: number): string
 end
 
 -- the ground, under any tree trunk or bush standing on it
-local STANDING = { ["Oak log"] = true, ["Birch log"] = true, Bush = true }
+local STANDING = { ["Oak log"] = true, ["Birch log"] = true, ["Pine log"] = true, ["Maple log"] = true, ["Willow log"] = true, ["Palm log"] = true, ["Redwood log"] = true, Bush = true }
 local function ground(x: number, z: number): number
 	local y = world.top(x, z)
 	while y > 1 and STANDING[block(x, y, z)] do
@@ -52,7 +52,11 @@ local function ground(x: number, z: number): number
 	return y
 end
 
-local LEAVES = { ["Oak leaves"] = true, ["Birch leaves"] = true, ["Pine needles"] = true, ["Oak log"] = true, ["Birch log"] = true }
+local LEAVES = {
+	["Oak leaves"] = true, ["Birch leaves"] = true, ["Pine needles"] = true, ["Maple leaves"] = true, ["Willow leaves"] = true,
+	["Palm fronds"] = true, ["Redwood needles"] = true, ["Oak log"] = true, ["Birch log"] = true, ["Pine log"] = true,
+	["Maple log"] = true, ["Willow log"] = true, ["Palm log"] = true, ["Redwood log"] = true,
+}
 
 local GREENS: { Green } = {
 	{

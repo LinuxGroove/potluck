@@ -43,6 +43,9 @@ pub struct Hit {
 pub struct Me {
     /// Feet, in the middle of the body.
     pub pos: Vec3,
+    /// How far the eye still has to catch up after stepping up onto a slab
+    /// or a stair, so the view climbs smoothly rather than jumping.
+    pub step_lag: f32,
     pub vel: Vec3,
     pub yaw: f32,
     pub pitch: f32,
@@ -135,6 +138,7 @@ impl Default for Me {
     fn default() -> Self {
         Self {
             pos: Vec3::new(START.x + 0.5, 60.0, START.z + 0.5),
+            step_lag: 0.0,
             vel: Vec3::ZERO,
             yaw: 0.0,
             pitch: -0.12,
@@ -364,24 +368,57 @@ fn can_climb_out(w: &Voxels, pos: Vec3, wish: Vec3) -> bool {
     })
 }
 
+/// How high a walker steps up without jumping: a slab or a stair.
+pub const STEP: f32 = 0.55;
+
 /// Whether a box (min corner, size) overlaps anything solid.
 pub fn blocked(w: &Voxels, min: Vec3, size: Vec3) -> bool {
+    let mut any = false;
+    solids(w, min, size, |_, _| {
+        any = true;
+        true
+    });
+    any
+}
+
+/// Calls `f` with each solid box (its min and max corners) that a box (min
+/// corner, size) overlaps, until `f` says to stop: whole blocks, and the
+/// boxes of stairs and slabs.
+fn solids(w: &Voxels, min: Vec3, size: Vec3, mut f: impl FnMut(Vec3, Vec3) -> bool) {
+    let max = min + size;
     let a = min.floor().as_ivec3();
-    let b = (min + size - Vec3::splat(1e-4)).floor().as_ivec3();
+    let b = (max - Vec3::splat(1e-4)).floor().as_ivec3();
     for y in a.y..=b.y {
         for z in a.z..=b.z {
             for x in a.x..=b.x {
+                let at = Vec3::new(x as f32, y as f32, z as f32);
                 // bedrock's floor, and land that isn't made yet
                 if y < MIN_Y || !w.loaded(x, z) {
-                    return true;
+                    if f(at, at + Vec3::ONE) {
+                        return;
+                    }
+                    continue;
                 }
-                if blocks::is_solid(w.get(x, y, z)) {
-                    return true;
+                match blocks::collide(w.get(x, y, z)) {
+                    blocks::Collide::None => {}
+                    blocks::Collide::Full => {
+                        if f(at, at + Vec3::ONE) {
+                            return;
+                        }
+                    }
+                    blocks::Collide::Boxes(boxes) => {
+                        for c in boxes {
+                            let lo = at + Vec3::new(c.from[0] as f32, c.from[1] as f32, c.from[2] as f32) / 16.0;
+                            let hi = at + Vec3::new(c.to[0] as f32, c.to[1] as f32, c.to[2] as f32) / 16.0;
+                            if lo.cmplt(max).all() && hi.cmpgt(min).all() && f(lo, hi) {
+                                return;
+                            }
+                        }
+                    }
                 }
             }
         }
     }
-    false
 }
 
 /// Moves a body of the given half width and height by `d`, one axis at a
@@ -405,22 +442,22 @@ pub fn move_body(w: &Voxels, pos: &mut Vec3, d: Vec3, half: f32, height: f32) ->
                     1 => hit.y = true,
                     _ => hit.z = true,
                 }
-                // slide up to the block's face
-                let lo = min[axis];
-                let hi = lo + size[axis];
-                if s[axis] > 0.0 {
-                    if axis != 1 {
-                        p[axis] = hi.floor() - half - 1e-3;
-                    } else {
-                        p[axis] = hi.floor() - height - 1e-3;
-                    }
+                // slide up to the face of what it hit
+                let mut face = if s[axis] > 0.0 { f32::MAX } else { f32::MIN };
+                solids(w, min, size, |lo, hi| {
+                    face = if s[axis] > 0.0 { face.min(lo[axis]) } else { face.max(hi[axis]) };
+                    false
+                });
+                let reach = if axis == 1 { height } else { half };
+                p[axis] = if s[axis] > 0.0 {
+                    face - reach - 1e-3
                 } else if axis != 1 {
-                    p[axis] = lo.floor() + 1.0 + half + 1e-3;
+                    face + half + 1e-3
                 } else {
-                    p[axis] = lo.floor() + 1.0;
-                }
+                    face
+                };
                 let min2 = Vec3::new(p.x - half, p.y, p.z - half);
-                if blocked(w, min2, size) {
+                if blocked(w, min2, size) || (p[axis] - pos[axis]) * s[axis] < 0.0 {
                     p[axis] = pos[axis];
                 }
             }
@@ -605,6 +642,23 @@ pub fn walk(
     } else {
         move_body(&voxels, &mut pos, vel * dt, HALF_W, HEIGHT)
     };
+    // walking into a slab or a stair: up onto it, the eye easing after
+    let mut hit = hit;
+    if (hit.x || hit.z) && me.on_ground && !me.flying && !settings.spectator && !me.in_water {
+        let d = vel * dt;
+        let mut up = me.pos;
+        if !move_body(&voxels, &mut up, Vec3::Y * STEP, HALF_W, HEIGHT).y {
+            let across = move_body(&voxels, &mut up, Vec3::new(d.x, 0.0, d.z), HALF_W, HEIGHT);
+            let down = move_body(&voxels, &mut up, Vec3::Y * -(STEP + 0.05), HALF_W, HEIGHT);
+            let went = |p: Vec3| Vec2::new(p.x - me.pos.x, p.z - me.pos.z).length();
+            if down.y && up.y > pos.y + 0.01 && went(up) > went(pos) + 1e-3 {
+                me.step_lag = (me.step_lag + up.y - pos.y).min(1.0);
+                pos = up;
+                hit = BVec3::new(across.x, true, across.z);
+            }
+        }
+    }
+    me.step_lag *= (-dt * 14.0).exp();
     let landed = hit.y && vel.y < 0.0;
     // swimming into a bank one block high: up and out over it
     if me.in_water && !me.flying && (hit.x || hit.z) && wish.length() > 0.3 && can_climb_out(&voxels, pos, wish) {
@@ -790,8 +844,27 @@ pub fn build(
         }
         // a block that turns faces the way the player looks
         let id = blocks::turned(id, blocks::quarter_looking(-me.yaw.sin(), -me.yaw.cos()));
-        let at = if blocks::shape(hit.id) == Shape::Cross { hit.block } else { hit.block + hit.normal };
+        let mut at = if blocks::shape(hit.id) == Shape::Cross { hit.block } else { hit.block + hit.normal };
+        let id = match blocks::form(id) {
+            Some((_, blocks::Form::Slab)) => {
+                let top = id + 1;
+                // a slab on its other half makes the whole block
+                let whole = blocks::cut_from(id).unwrap_or(id);
+                if (hit.id == id && hit.normal == IVec3::Y) || (hit.id == top && hit.normal == IVec3::NEG_Y) {
+                    at = hit.block;
+                    whole
+                } else if voxels.at(at) == id || voxels.at(at) == top {
+                    whole
+                } else if hit.normal == IVec3::NEG_Y || (hit.normal.y == 0 && aimed_high(me.eye(), me.forward(), hit.block, hit.normal)) {
+                    top
+                } else {
+                    id
+                }
+            }
+            _ => id,
+        };
         let here = voxels.at(at);
+        let here = if blocks::form(here).is_some_and(|(_, f)| matches!(f, blocks::Form::Slab | blocks::Form::TopSlab)) && blocks::cut_from(here) == Some(id) { AIR } else { here };
         if here != AIR && here != WATER && blocks::shape(here) != Shape::Cross {
             return;
         }
@@ -824,6 +897,18 @@ pub fn build(
             }
         }
     }
+}
+
+/// Whether a ray from `eye` along `dir` meets a block's side (`normal`
+/// across) in its upper half: where a slab put on that side goes to the top.
+fn aimed_high(eye: Vec3, dir: Vec3, block: IVec3, normal: IVec3) -> bool {
+    let axis = if normal.x != 0 { 0 } else { 2 };
+    let plane = block[axis] as f32 + if normal[axis] > 0 { 1.0 } else { 0.0 };
+    if dir[axis].abs() < 1e-6 {
+        return false;
+    }
+    let t = (plane - eye[axis]) / dir[axis];
+    eye.y + dir.y * t - block.y as f32 > 0.5
 }
 
 /// Plants with nothing under them fall away.
@@ -860,7 +945,7 @@ pub fn place_camera(
         return;
     }
     let rot = Quat::from_euler(EulerRot::YXZ, me.yaw, me.pitch, 0.0);
-    let eye = me.eye();
+    let eye = me.eye() - Vec3::Y * me.step_lag;
     if me.third_person {
         // back off behind and above the player, stopping short of blocks
         let back = rot * Vec3::new(0.0, 0.3, 1.0).normalize();

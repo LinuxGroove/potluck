@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 38;
+pub const PROTOCOL: u32 = 39;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -118,7 +118,7 @@ pub enum Msg {
     MadeItems(Vec<crate::made::items::Entry>),
     /// The recipe book (`recipes`): in the welcome, and again when it changes.
     Recipes(Vec<crate::recipes::Entry>),
-    Blocks(Vec<(i32, i32, i32, u8)>),
+    Blocks(Vec<(i32, i32, i32, crate::blocks::BlockId)>),
     Me { pos: [f32; 3], yaw: f32 },
     /// Players near you that moved (or changed what they hold or wear),
     /// those gone from view, and what you wear yourself when that changes.
@@ -776,7 +776,7 @@ pub fn host_net(
         _ => vec![],
     };
     // blocks a player may not change go back as they were, to them alone
-    let mut undo: Vec<(u32, Vec<(i32, i32, i32, u8)>)> = vec![];
+    let mut undo: Vec<(u32, Vec<(i32, i32, i32, crate::blocks::BlockId)>)> = vec![];
     for ev in events {
         match ev {
             Event::Joined(id, out) => {
@@ -975,7 +975,7 @@ pub fn host_net(
     }
     // twenty times a second: blocks, and what changed near each player
     net.since_send += time.delta_secs();
-    let changes: Vec<(i32, i32, i32, u8)> = voxels.changes.drain(..).map(|(p, b)| (p.x, p.y, p.z, b)).collect();
+    let changes: Vec<(i32, i32, i32, crate::blocks::BlockId)> = voxels.changes.drain(..).map(|(p, b)| (p.x, p.y, p.z, b)).collect();
     if !changes.is_empty() {
         net.broadcast(&Msg::Blocks(changes));
     }
@@ -1697,7 +1697,7 @@ pub fn client_net(
         }
     }
     // send what I did
-    let changes: Vec<(i32, i32, i32, u8)> = voxels.changes.drain(..).map(|(p, b)| (p.x, p.y, p.z, b)).collect();
+    let changes: Vec<(i32, i32, i32, crate::blocks::BlockId)> = voxels.changes.drain(..).map(|(p, b)| (p.x, p.y, p.z, b)).collect();
     if !changes.is_empty() {
         net.send_host(&Msg::Blocks(changes));
     }
@@ -1850,7 +1850,7 @@ pub fn draw_me(
 }
 
 /// The sound of someone else's block changing: breaking, or placing.
-fn block_sound(heard: &mut crate::sound::Heard, p: IVec3, old: u8, new: u8) {
+fn block_sound(heard: &mut crate::sound::Heard, p: IVec3, old: crate::blocks::BlockId, new: crate::blocks::BlockId) {
     use crate::sound::material;
     if old == new {
         return;

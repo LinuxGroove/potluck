@@ -19,6 +19,7 @@ mod props;
 mod smelting;
 mod tools;
 mod travel;
+mod variety;
 mod wilds;
 use crate::noise::{seed_of, Rng};
 
@@ -419,8 +420,12 @@ fn gravel() -> Tex {
 /// Bark: long plates between wavy furrows running up the trunk, each plate
 /// broken across here and there, with streaks along it.
 fn log_side() -> Tex {
-    let s = seed_of("bark2");
-    let mut a = Art::new("log_side", &[BARK]);
+    bark("log_side", seed_of("bark2"), BARK)
+}
+
+/// Bark in its own colours (`log_side`'s plates and furrows).
+pub(super) fn bark(name: &str, s: u32, pal: &'static [u32]) -> Tex {
+    let mut a = Art::new(name, &[pal]);
     a.fill(|x, y, _| {
         let wx = x + 5.0 * (vn(x, y, 2, 3, s ^ 9) - 0.5) + 2.0 * (vn(x, y, 4, 8, s ^ 10) - 0.5);
         let band = wx.rem_euclid(64.0) / 8.0;
@@ -446,8 +451,12 @@ fn log_side() -> Tex {
 
 /// A sawn end: growth rings round the pith, a couple of cracks, and bark round the rim.
 fn log_top() -> Tex {
-    let s = seed_of("rings2");
-    let mut a = Art::new("log_top", &[RING, BARK]);
+    rings("log_top", seed_of("rings2"), RING, BARK)
+}
+
+/// A sawn end in its own wood and bark (`log_top`'s rings).
+pub(super) fn rings(name: &str, s: u32, ring: &'static [u32], bark: &'static [u32]) -> Tex {
+    let mut a = Art::new(name, &[ring, bark]);
     let cracks = [0.6f32, 2.9, 4.4];
     a.fill(|x, y, _| {
         let (dx, dy) = (x - 31.5, y - 31.5);
@@ -515,8 +524,12 @@ fn birch_side() -> Tex {
 /// Four boards across, their ends in different places, with grain, a knot
 /// or two and nails at the ends.
 fn planks() -> Tex {
-    let s = seed_of("planks2");
-    let mut a = Art::new("planks", &[PLANK, NAIL]);
+    boards("planks", seed_of("planks2"), PLANK)
+}
+
+/// Planks in their own wood (`planks`' boards, grain, knots and nails).
+pub(super) fn boards(name: &str, s: u32, pal: &'static [u32]) -> Tex {
+    let mut a = Art::new(name, &[pal, NAIL]);
     let seams: Vec<i32> = (0..4).map(|row| (hash(row, 0, s) * 64.0) as i32).collect();
     let knots: Vec<Vec2> = (0..4).map(|row| Vec2::new(hash(row, 3, s) * 64.0, row as f32 * 16.0 + 5.0 + hash(row, 4, s) * 6.0)).collect();
     a.fill(|x, y, _| {
@@ -758,5 +771,6 @@ pub(super) fn blocks() -> Vec<(&'static str, Tex)> {
     .chain(ores::tiles())
     .chain(smelting::tiles())
     .chain(food::tiles())
+    .chain(variety::tiles())
     .collect()
 }

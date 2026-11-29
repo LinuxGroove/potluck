@@ -485,7 +485,7 @@ fn shot(
                 let up = (-at[1]).ceil() as i32 + 1;
                 let clear = |x: i32, z: i32| {
                     let t = voxels.top(x, z);
-                    voxels.get(x, t, z) != blocks::LOG
+                    !blocks::is_log(voxels.get(x, t, z))
                         && (1..=up).all(|d| {
                             let b = voxels.get(x, t + d, z);
                             b == blocks::AIR || blocks::shape(b) == blocks::Shape::Cross
