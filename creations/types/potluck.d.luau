@@ -37,6 +37,7 @@ export type CreatureDef = {
 	rideable: boolean?,
 	seat: number?,
 	flies: boolean?,
+	swims: boolean?,
 	-- 0.23: false so a rider doesn't steer it
 	steer: boolean?,
 	behaviors: Behaviors?,
@@ -177,9 +178,9 @@ export type ItemInfo = {
 }
 
 -- world.shoot's options (0.19), and the shot a creature's hit hears
-export type ShotOptions = { aim: Position, look: ("arrow" | "stone" | "spear" | "ember")?, speed: number?, drop: number?, power: number? }
+export type ShotOptions = { aim: Position, look: ("arrow" | "stone" | "spear" | "ember" | "spores")?, speed: number?, drop: number?, power: number? }
 -- self:throw's (0.21): `aim` the way to throw, or `at` a place to throw at
-export type ThrowOptions = { aim: Position?, at: Position?, look: ("arrow" | "stone" | "spear" | "ember")?, speed: number?, drop: number?, power: number? }
+export type ThrowOptions = { aim: Position?, at: Position?, look: ("arrow" | "stone" | "spear" | "ember" | "spores")?, speed: number?, drop: number?, power: number? }
 export type Shot = { id: number, look: string, power: number }
 
 export type Score = { name: string, value: number }

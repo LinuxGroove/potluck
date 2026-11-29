@@ -1,0 +1,12 @@
+name = "Sea turtles"
+by = "Potluck"
+kind = "creature"
+about = "Big, gentle turtles out in deep water, now and then near anyone by the sea. Climb on one and it carries you over the water at the top, so you can breathe: steer it where you want to go. Bop one and it hides in its shell for a moment."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.31"
+tweak = "0.1"
+sound = "0.2"

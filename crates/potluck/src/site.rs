@@ -196,7 +196,7 @@ fn write_the_website_catalogue_when_asked() {
                 })
             });
             creatures.push(json!({
-                "name": k.name, "creation": c.id, "speed": k.speed, "count": k.count, "flies": k.flies,
+                "name": k.name, "creation": c.id, "speed": k.speed, "count": k.count, "flies": k.flies, "swims": k.swims,
                 "rideable": k.rideable, "steer": k.steer, "home_here": k.home_here, "home": k.home.to_array(),
                 "half": k.half.to_array(), "behaviors": b, "parts": parts,
             }));

@@ -1,0 +1,59 @@
+name = "Ponies"
+by = "Potluck"
+kind = "creature"
+about = "Sturdy little horses that graze the paddock. Hold an apple or carrots and they come to you, and Interact to feed one from your hand. Feed one three times and it trusts you: then Interact with a saddle in hand and it's yours to ride. Steer it with your movement, and it steps up anything a block high. Make a saddle at a workbench from leather and an iron ingot."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.25"
+tweak = "0.1"
+store = "0.1"
+sound = "0.2"
+
+[items.saddle]
+name = "Saddle"
+kind = "tool"
+recipe = { Leather = 3, "Iron ingot" = 1 }
+colors = { b = "#6a3a1c", d = "#4a2810", l = "#8a5a34", s = "#a8a8b0", r = "#3a6aa8" }
+picture = """
+................
+................
+................
+....d...........
+...ddd..........
+...bdbbbbbbbb...
+..bbllllllllbb..
+.bbllllllllllbb.
+.rrrrrrrrrrrrrr.
+.rrbbbbbbbbbbrr.
+.rr.d......d.rr.
+.rr.d......d.rr.
+....s......s....
+...sss....sss...
+................
+................
+"""
+
+# a pony's whinny: a quick wavering call
+[sounds.whinny]
+caption = "A pony whinnies"
+wave = "saw"
+pitch = [620, 380]
+length = 0.7
+attack = 0.03
+decay = 0.3
+wobble = [11, 30]
+lowpass = 1800
+
+# eating from a hand
+[sounds.munch]
+caption = "Munching"
+wave = "noise"
+pitch = 1100
+length = 0.5
+attack = 0.01
+decay = 0.05
+pulse = [6, 0.9]
+lowpass = 2000

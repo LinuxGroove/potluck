@@ -669,6 +669,8 @@ class Pages:
                 does.append("you can ride it")
             if cr["flies"]:
                 does.append("flies")
+            if cr.get("swims"):
+                does.append("swims")
             b = cr.get("behaviors") or {}
             for k, v in b.items():
                 if not v or k == "sound":
@@ -681,13 +683,13 @@ class Pages:
                 dl.append(("Does", esc(", ".join(does))))
             dl.append(("Body", f'{len(cr["parts"])} boxes'))
             dls = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl)
-            tags = [c["kind"]] + (["ride"] if cr["rideable"] else []) + (["flies"] if cr["flies"] else [])
-            if any(w in (c.get("about") or "").lower() for w in ("nip", "hurt", "charge", "sting", "hits hard")) and c["kind"] == "creature":
+            tags = [c["kind"]] + (["ride"] if cr["rideable"] else []) + (["flies"] if cr["flies"] else []) + (["swims"] if cr.get("swims") else [])
+            if any(w in (c.get("about") or "").lower() for w in ("nip", "hurt", "charge", "sting", "hits hard", "bite", "snap", "spores")) and c["kind"] == "creature":
                 tags.append("wild")
             cards.append(f'<article class="card big" id="{cr["anchor"]}" data-tags="{" ".join(tags)}" data-search="{esc((cr["name"] + " " + c["name"]).lower())}">{pic}<h3>{esc(cr["name"])}</h3><p>{esc(first_sentence(c["about"]))}</p><dl>{dls}</dl></article>')
         lead = ("Every creature is boxes and a little Luau. These pictures are drawn by this website straight from the boxes in each creation's code, "
                 "so a remix with a bigger shell would show a bigger shell.")
-        head = self.guide_head(P, "Field guide", "Creatures", lead, "creature-grid", [("ride", "You can ride"), ("flies", "Fly"), ("wild", "Wild"), ("game", "Mini games")])
+        head = self.guide_head(P, "Field guide", "Creatures", lead, "creature-grid", [("ride", "You can ride"), ("flies", "Fly"), ("swims", "Swim"), ("wild", "Wild"), ("game", "Mini games")])
         body = f'<section class="band"><div class="wrap">{head}<div class="grid" id="creature-grid">{"".join(cards)}</div></div></section>'
         self.site.write(P, "Creatures", "Every creature in Potluck, drawn from its creation's own body.", body, "field-guide")
 

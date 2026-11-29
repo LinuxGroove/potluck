@@ -1,0 +1,28 @@
+name = "Moon jellies"
+by = "Potluck"
+kind = "creature"
+about = "Pale jellyfish that drift and pulse in deep water and glow softly, so the sea fills with little lights after dark. Don't swim into one in survival: it stings a little, though never too much. Bop one and it drifts away."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.31"
+tweak = "0.1"
+sound = "0.2"
+
+# a jelly's sting: a quick fizz
+[sounds.sting]
+caption = "A jelly stings"
+wave = "noise"
+pitch = 4200
+length = 0.22
+attack = 0.005
+decay = 0.08
+highpass = 1500
+
+[[sounds.sting.layers]]
+wave = "sine"
+pitch = [900, 1400]
+length = 0.12
+gain = 0.4

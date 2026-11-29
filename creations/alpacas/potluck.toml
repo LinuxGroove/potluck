@@ -1,0 +1,120 @@
+name = "Alpacas"
+by = "Potluck"
+kind = "creature"
+about = "Woolly, long-necked and curious, humming to each other on the hill where everyone starts, in cream, fawn and brown. Hold wheat and they come to you. In survival, Interact with one to shear it for alpaca fleece (more with shears in hand), which grows back after a while. A workbench makes fleece into a warm hat and a poncho that keep the cold off at night. Bop one and it spits at you."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.25"
+tweak = "0.1"
+sound = "0.2"
+
+[items.alpaca_fleece]
+name = "Alpaca fleece"
+colors = { w = "#ece4d0", s = "#d0c4a8", d = "#b0a488" }
+picture = """
+................
+................
+................
+.....ww..ww.....
+...wwwwwwwwww...
+..wwswwwwwswww..
+.wwwwwwdwwwwwww.
+.wswwwwwwwwswww.
+.wwwwdwwwwwwwsw.
+.wwwwwwwswwwwww.
+..wswwwwwwwdww..
+..wwwwwswwwwww..
+...wwwwwwwwww...
+.....ww..ww.....
+................
+................
+"""
+
+[items.fleece_hat]
+name = "Fleece hat"
+kind = "armor"
+slot = "head"
+guard = 1
+warm = true
+recipe = { "Alpaca fleece" = 3 }
+colors = { w = "#ece4d0", r = "#b84a3a", y = "#e8c040", d = "#b0a488" }
+picture = """
+................
+................
+.......ww.......
+......wwww......
+.....rrrrrr.....
+....wwwwwwww....
+...yyyyyyyyyy...
+...rrrrrrrrrr...
+..wwwwwwwwwwww..
+..wwwwwwwwwwww..
+..ww........ww..
+..ww........ww..
+..dd........dd..
+................
+................
+................
+"""
+
+[items.fleece_poncho]
+name = "Fleece poncho"
+kind = "armor"
+slot = "body"
+guard = 2
+warm = true
+recipe = { "Alpaca fleece" = 6 }
+colors = { w = "#ece4d0", r = "#b84a3a", y = "#e8c040", b = "#3a6aa8", d = "#b0a488" }
+picture = """
+................
+................
+......wwww......
+.....w....w.....
+....wwwwwwww....
+...wwwwwwwwww...
+..rrrrrrrrrrrr..
+..yybbyybbyybb..
+.wwwwwwwwwwwwww.
+.wwwwwwwwwwwwww.
+.rrrrrrrrrrrrrr.
+.ybbyybbyybbyyb.
+.wwwwwwwwwwwwww.
+.d.d.d.d.d.d.d.d
+................
+................
+"""
+
+# alpacas hum to each other
+[sounds.hum]
+caption = "An alpaca hums"
+wave = "triangle"
+pitch = [260, 300]
+length = 0.8
+attack = 0.15
+decay = 0.35
+wobble = [5, 6]
+lowpass = 1200
+
+# a spit
+[sounds.spit]
+caption = "An alpaca spits"
+wave = "noise"
+pitch = 2400
+length = 0.22
+attack = 0.005
+decay = 0.06
+highpass = 800
+
+# shears at work
+[sounds.snip]
+caption = "Snip"
+wave = "noise"
+pitch = 5200
+length = 0.25
+attack = 0.002
+decay = 0.03
+pulse = [12, 0.9]
+highpass = 2500

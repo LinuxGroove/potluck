@@ -9,7 +9,7 @@ Every creature, block and mini game in Potluck is a creation: Luau code that ask
 A creation asks for a module by name, and can name the version it was made for:
 
 ```luau
-local world = require("@potluck/world@0.30")
+local world = require("@potluck/world@0.31")
 local store = require("@potluck/store")      -- any version this game has
 ```
 
@@ -17,13 +17,13 @@ and lists what it needs in `potluck.toml`, which the market checks before sharin
 
 ```toml
 [needs]
-world = "0.30"
+world = "0.31"
 store = "0.1"
 ```
 
 | Module | Version | What |
 |---|---|---|
-| `@potluck/world` | 0.30 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbors) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking or flying, lighting what's around them, changing kind, behaviors that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events, the world's rules, the recipe book and the kind of land somewhere |
+| `@potluck/world` | 0.31 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbors) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking, flying or swimming, lighting what's around them, changing kind, behaviors that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events, the world's rules, the recipe book and the kind of land somewhere |
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
 | `@potluck/game` | 0.1 | Boards of players' bests, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
@@ -88,6 +88,7 @@ Each creation runs in its own sandbox. These are its limits, per creation, per w
 | Things given or taken (`world.give`, `world.take`) | 64 at a time; a player's pockets hold 36 slots, of up to 99 of a block or one tool each |
 | Hurting or healing (`world.hurt`, `world.heal`) | 20 at a time, a whole health bar, and only players in survival |
 | Flying (`flies`, `creature:climb`) | -4 to 4 blocks a second, eased into; no higher than 24 blocks over the world's highest blocks |
+| Swimming (`swims`, `creature:climb`) | -4 to 4 blocks a second, eased into; never out of the water |
 | Digging speeds (`world.digging`) | 0 to 10 times as fast for each kind of block, every creation's multiplied and kept to that |
 | Looking for blocks (`world.find_block`, `world.find_light`) | 16 blocks away |
 | Block events (`block_placed`, `block_broken`, `block_used`) | 64 heard a tick; past 512 waiting, the rest are dropped |
@@ -108,6 +109,7 @@ What a creation can never do, at any version: read or write files, reach the net
 
 ### `@potluck/world`
 
+- **0.31**: `swims` for `world.creature`: a swimmer has no gravity in water, wanders up and down as well as about, never swims out of it, and climbs no higher than its top (`creature:climb` works for swimmers); stranded, it sinks and flops, and ridden it keeps to the top. Thrown things can look like `"spores"`. The base game gains the sea and its rivers' creatures, which come where a player is near water: perch and trout in shallow water, mackerel in shoals and flounder in deep water (caught with a spear, a bow or a rod, and cooked in a furnace), sea turtles to ride, moon jellies that glow and sting at night, and snapjaw eels that hunt swimmers at night and underground; fishing catches the new fish by the water's depth, with junk (driftwood, which burns) and now and then treasure (ingots, crystal and two relics, a golden lure and a ship in a bottle). Three new wild creatures scale by danger: bogles, peat mounds that rise from soft ground on dark nights and keep away from light (a shovel breaks them fastest, and they leave peat, which burns long), puffcaps, cave mushrooms that keep their distance and throw spores (and cook into mushroom stew), and rockjaws, rocks in cave nooks that wake and bite when someone comes close (a pickaxe beats them, and they leave flint and sometimes ore). Two farm animals: ponies, which come to apples and carrots and take a saddle (a new item) once one trusts you, and alpacas in three coats, shorn for fleece for a hat and a poncho, which spit when hit. None of them gives meat.
 - **0.30**: `world.biome(pos)` is the kind of land the world's seed makes at a place, by a name that stays the same: `"island"`, `"sea"`, `"beach"`, `"meadow"`, `"forest"`, `"birchwood"`, `"pinewood"`, `"snowfield"`, `"desert"`, `"savanna"`, `"marsh"`, `"mountain"`, `"maplewood"`, `"redwoods"`, `"badlands"`, `"flower_fields"` or `"heath"`, for land not made yet too. The base game's Villagers build their villages in the style of the land they stand on.
 - **0.29**: `world.recipes(station, list)` tells the item guide (in a player's inventory) what a station makes: a list of `{ give, n, want = { Name = count }, note }`, the same table the creation crafts from, so the guide shows what makes and what uses each thing. Saying it again replaces the last. The guide's + makes a "Table" recipe for someone at a table: creations hear `world.on("recipe_fetch", fn(player, wants, at))` first (Storage brings what chests, crates and barrels within 8 blocks hold to that player's own pockets, never another player's), then on the next tick the creation that said the recipe hears `world.on("recipe_craft", fn(player, station, index))`, with the recipe's place in its list from 1. The Workbench, anvil, furnace, cooking pot and kiln tell the guide their recipes.
 - **0.28**: a world has rules, `world.rule(name)`: whether fire spreads (`fire_spreads`), creatures change the world (`mob_griefing`) and players can hurt each other (`pvp`). A server sets them in its `server.toml` and a player for each world on its Change page; fire spreading and creatures changing the world are on, and pvp off, unless they say. Creations hear one player hit another by hand (`world.on("player_hit")`), and with pvp a player's shots hit other players, `landed` hearing which. The base game's Fire and Ember Imps follow the rules, Ranged's shots hurt players only with pvp, and it gains Sparring, which makes hits between players hurt by what's in hand where pvp is on.

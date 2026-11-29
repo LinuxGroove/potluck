@@ -60,6 +60,12 @@ local COOKS: { Recipe } = {
 	{ from = "Potatoes", n = 1, gives = "Baked potato", count = 1 },
 	{ from = "Egg", n = 1, gives = "Fried egg", count = 1 },
 	{ from = "Raw meat", n = 1, gives = "Cooked meat", count = 1 },
+	-- the Fish creation's fish, the Snapjaw eels' eels
+	{ from = "Perch", n = 1, gives = "Cooked fish", count = 1 },
+	{ from = "Trout", n = 1, gives = "Cooked fish", count = 1 },
+	{ from = "Mackerel", n = 1, gives = "Cooked fish", count = 1 },
+	{ from = "Flounder", n = 1, gives = "Cooked fish", count = 1 },
+	{ from = "Eel", n = 1, gives = "Cooked fish", count = 1 },
 }
 
 -- XP for each one taken out of a furnace or campfire (world.reward), and
@@ -86,6 +92,8 @@ local FUELS: { { name: string, lots: number } } = {
 	{ name = "Charcoal", lots = 8 },
 	-- an Ember Imp's ember burns long and hot
 	{ name = "Ember", lots = 6 },
+	-- a Bogle's peat smolders long
+	{ name = "Peat", lots = 5 },
 	{ name = "Oak log", lots = 2 },
 	{ name = "Birch log", lots = 2 },
 	{ name = "Pine log", lots = 2 },
@@ -100,6 +108,8 @@ local FUELS: { { name: string, lots: number } } = {
 	{ name = "Willow planks", lots = 1 },
 	{ name = "Palm planks", lots = 1 },
 	{ name = "Redwood planks", lots = 1 },
+	-- what fishing rods bring up
+	{ name = "Driftwood", lots = 1 },
 }
 
 -- What a furnace or campfire has in it: the recipe it's working through,
@@ -167,7 +177,8 @@ local function stoke(player, c: Cooker, lots: number): number
 		return f.lots * knobs.fuel
 	end
 	for _, f in FUELS do
-		while c.fuel < lots and world.has(player, f.name) >= 1 do
+		-- (fuels other creations make are only here with them)
+		while c.fuel < lots and exists(f.name) and world.has(player, f.name) >= 1 do
 			world.take(player, f.name, 1)
 			c.fuel += per(f)
 		end

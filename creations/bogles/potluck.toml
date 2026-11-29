@@ -1,0 +1,64 @@
+name = "Bogles"
+by = "Potluck"
+kind = "creature"
+about = "Heaps of peat and reeds that heave up out of the ground on dark nights, wherever you're out under the sky in survival with no light about. They're slow but they hit hard, and they sink back into the ground at sunrise. A lantern, torch or campfire keeps them from rising near you. They're earth, so a shovel breaks them up twice as fast, and a broken bogle leaves peat, which burns long in a furnace. None on a Peaceful world, and fewer on a Gentle one."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.25"
+tweak = "0.1"
+sound = "0.2"
+
+# What a broken bogle leaves: Furnaces and campfires burns it as fuel.
+[items.peat]
+name = "Peat"
+colors = { p = "#4a3a28", d = "#2e2418", l = "#6a5438", r = "#8a9a48" }
+picture = """
+................
+................
+................
+.........r......
+....r....r......
+....r...r.......
+...pppppppppp...
+..plpppdpplppp..
+..ppdpppppppdp..
+..pppplppdpppp..
+..pdpppppppplp..
+..ppplpdppppdp..
+..dpppppplpppd..
+...dddddddddd...
+................
+................
+"""
+
+# the ground heaving: a low, wet rumble
+[sounds.heave]
+caption = "The ground heaves"
+wave = "noise"
+pitch = 260
+length = 1.2
+attack = 0.3
+decay = 0.6
+pulse = [7, 0.6]
+lowpass = 500
+
+# a bogle's groan
+[sounds.groan]
+caption = "A bogle groans"
+wave = "saw"
+pitch = [92, 70]
+length = 0.9
+attack = 0.15
+decay = 0.4
+wobble = [4, 8]
+lowpass = 600
+
+[[sounds.groan.layers]]
+wave = "noise"
+pitch = 300
+length = 0.7
+gain = 0.3
+lowpass = 400

@@ -1,0 +1,40 @@
+name = "Rockjaws"
+by = "Potluck"
+kind = "creature"
+about = "Stony things that lie in wait in the dark of caves, looking just like a lump of rock against the wall. Come too close in survival and one wakes, lunges and bites, then lumbers after you before settling down as a rock again. Look for the seam of its mouth. They're hard as stone, so a pickaxe beats them twice as fast, and a beaten one leaves flint and sometimes whatever ore it swallowed. None on a Peaceful world, and fewer on a Gentle one."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.25"
+tweak = "0.1"
+sound = "0.2"
+
+# stone grinding on stone as one wakes
+[sounds.grind]
+caption = "Stone grinds"
+wave = "noise"
+pitch = 700
+length = 0.7
+attack = 0.05
+decay = 0.3
+pulse = [14, 0.7]
+lowpass = 1200
+
+# a stony bite
+[sounds.chomp]
+caption = "A rockjaw bites"
+wave = "square"
+pitch = [180, 90]
+length = 0.14
+attack = 0.003
+decay = 0.06
+lowpass = 1400
+
+[[sounds.chomp.layers]]
+wave = "noise"
+pitch = 1600
+length = 0.18
+gain = 0.6
+lowpass = 2400

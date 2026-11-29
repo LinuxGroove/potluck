@@ -1689,8 +1689,9 @@ fn every_base_creation_runs_and_answers_players() {
     // at night, and the woods' and caves' ones), mods with no bodies, balloons (which only
     // come from a basket put down), the Old Greens, the Diggings and the Crystal Grottos
     // (which only build), Gloom Hollow (whose sleepers are only in hollows deep underground)
-    // and Glimmerflies (which only hatch from a cocoon)
-    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly"];
+    // and Glimmerflies (which only hatch from a cocoon); the sea's creatures only come where
+    // a player is near water, and the night's and caves' only near survival players
+    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws"];
     for c in base.iter().filter(|c| !only_near.contains(&c.id.as_str()) && c.manifest.kind != "mod") {
         assert!(herd.bodies.values().any(|b| b.creation == c.id), "{}'s creatures appear", c.manifest.name);
     }
@@ -4124,7 +4125,7 @@ fn a_table_is_a_workbench_for_survival_players() {
     let at = IVec3::new(5, 60, 5);
     let asked = |scripts: &Scripts, pid: u32| scripts.shared.lock().unwrap().ui.panels.get(&pid).and_then(|q| q.front().cloned());
     let mut answer = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, choice: Option<u32>| {
-        let panel = asked(scripts, 7).expect("a question for Ada");
+        let panel = asked(scripts, 7).unwrap_or_else(|| panic!("a question for Ada: {:?} {:?}", scripts.vms["workbench"].error, scripts.vms["workbench"].log));
         scripts.answer(7, panel.ask, choice);
         run(scripts, voxels, herd, 0.2);
         asked(scripts, 7)
@@ -4135,7 +4136,7 @@ fn a_table_is_a_workbench_for_survival_players() {
     assert!(asked(&scripts, 7).is_none());
     scripts.use_block(7, at, table);
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    let panel = asked(&scripts, 7).expect("the table asks what to make");
+    let panel = asked(&scripts, 7).unwrap_or_else(|| panic!("the table asks what to make: {:?} {:?}", scripts.vms["workbench"].error, scripts.vms["workbench"].log));
     assert_eq!(panel.choices, ["Ready now", "Building", "Home and lights", "Garden and farm", "Tools", "Weapons and armor", "Travel", "Circuits"]);
     // what she can make now is first, from every kind
     let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
@@ -4191,14 +4192,15 @@ fn a_table_is_a_workbench_for_survival_players() {
         vec!["Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Sand", "Stone", "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass"],
         vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay"],
-        vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk"],
-        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather"],
+        vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather"],
+        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece"],
         vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire"],
         vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate"],
     ];
     for (kind, want) in inputs.iter().enumerate() {
         scripts.pocket_changes();
-        let carry: Vec<_> = want.iter().map(|n| (crate::items::by_name(n).unwrap(), 64)).collect();
+        // (other creations' things are only here when a test before this one made them)
+        let carry: Vec<_> = want.iter().filter_map(|n| crate::items::by_name(n)).map(|t| (t, 64)).collect();
         scripts.carry(7, true, &carry, 1000);
         scripts.use_block(7, at, table);
         run(&mut scripts, &mut voxels, &mut herd, 0.2);
@@ -4730,6 +4732,86 @@ fn pad(voxels: &mut Voxels) -> (IVec3, i32) {
         }
     }
     (IVec3::new(cx, ground + 1, cz), ground)
+}
+
+/// world 0.31: swimmers wander about under water with no gravity, never
+/// leave it, rise no higher than its top when told to climb, sink and flop
+/// when they're out of it, and carry a rider along the top.
+#[test]
+fn swimmers_keep_to_the_water() {
+    home();
+    let mut voxels = world();
+    let (mid, ground) = pad(&mut voxels);
+    for x in mid.x - 6..=mid.x + 6 {
+        for z in mid.z - 6..=mid.z + 6 {
+            for y in ground - 6..=ground {
+                voxels.set(IVec3::new(x, y, z), crate::blocks::WATER);
+            }
+        }
+    }
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    let code = format!(
+        r#"
+local world = require("@potluck/world@0.31")
+local Fish = world.creature {{ name = "Fish", count = 0, swims = true, rideable = true, speed = 2, body = {{ {{ "body", size = {{ 0.6, 0.4, 0.8 }} }} }} }}
+print(pcall(world.creature, {{ name = "Both", count = 0, swims = true, flies = true, body = {{ {{ "b", size = {{ 1, 1, 1 }} }} }} }}) and "both ok" or "not both")
+function Fish:used() print("climbing " .. tostring(self:climb(1))) end
+world.after(0.1, function()
+	world.spawn(Fish, vector.create({x}, {y}, {z}))
+	world.spawn(Fish, vector.create({x} + 10, {top}, {z}))
+end)
+"#,
+        x = mid.x as f32 + 0.5,
+        y = (ground - 3) as f32,
+        z = mid.z as f32 + 0.5,
+        top = ground + 1,
+    );
+    let ada = PlayerInfo { id: 7, name: "Ada".into(), pos: mid.as_vec3() };
+    scripts.players = vec![ada.clone()];
+    scripts.start(&creation(&code), &mut herd).unwrap();
+    run(&mut scripts, &mut voxels, &mut herd, 0.5);
+    let log = scripts.vms["test"].log.join("\n");
+    assert!(log.contains("not both"), "{log}");
+    let mut ids: Vec<u64> = herd.bodies.keys().copied().collect();
+    ids.sort_by(|a, b| herd.bodies[a].pos.x.total_cmp(&herd.bodies[b].pos.x));
+    let (fish, stranded) = (ids[0], ids[1]);
+    assert!(herd.bodies[&fish].swims, "a swimmer");
+    // wandering for a minute: always in the water, and moving about in it, up and down too
+    let mut rng = Rng::new(3);
+    let (start, mut lowest, mut highest, mut went) = (herd.bodies[&fish].pos, f32::MAX, f32::MIN, 0.0f32);
+    for _ in 0..1200 {
+        creatures::step(&mut herd, &voxels, 0.05, &mut rng);
+        let b = &herd.bodies[&fish];
+        assert!(creatures::in_water(&voxels, b.pos, b.half), "left the water at {}", b.pos);
+        assert!(b.vel.y.abs() < 3.0, "no jolts: {}", b.vel.y);
+        lowest = lowest.min(b.pos.y);
+        highest = highest.max(b.pos.y);
+        went = went.max((b.pos - start).length());
+    }
+    assert!(went > 2.0 && highest - lowest > 0.5, "swam {went}, {lowest} to {highest}");
+    // the one put down on the bank never swims off on its own, and stays out of the water's way
+    let b = &herd.bodies[&stranded];
+    assert!(!creatures::in_water(&voxels, b.pos, b.half) && b.pos.y >= (ground + 1) as f32 - 0.01, "stranded at {}", b.pos);
+    // told to climb, it rises to the top and no further
+    scripts.event(&mut voxels, &mut herd, fish, "used", &ada);
+    assert!(scripts.vms["test"].log.join("\n").contains("climbing true"));
+    for _ in 0..400 {
+        creatures::step(&mut herd, &voxels, 0.05, &mut rng);
+        let b = &herd.bodies[&fish];
+        assert!(creatures::in_water(&voxels, b.pos, b.half), "climbed out at {}", b.pos);
+    }
+    let b = &herd.bodies[&fish];
+    assert!(b.pos.y + b.half.y * 0.5 > ground as f32, "at the top: {}", b.pos);
+    // a rider is carried along the top
+    herd.bodies.get_mut(&fish).unwrap().climb = 0.0;
+    herd.bodies.get_mut(&fish).unwrap().rider = Some(7);
+    herd.bodies.get_mut(&fish).unwrap().pos.y = (ground - 4) as f32;
+    for _ in 0..200 {
+        creatures::step(&mut herd, &voxels, 0.05, &mut rng);
+    }
+    let b = &herd.bodies[&fish];
+    assert!(creatures::in_water(&voxels, b.pos, b.half) && b.pos.y + b.half.y + 0.4 >= (ground + 1) as f32, "ridden at {}", b.pos);
 }
 
 /// world 0.9: fliers float with no gravity and ease into the climb they're
@@ -8570,7 +8652,7 @@ print(pick and pick.by, tostring(world.item("Stone") == nil), #world.items())"#;
     scripts.use_block(7, IVec3::new(3, 60, 3), table);
     run(&mut scripts, &mut voxels, &mut herd, 0.1);
     let asked = |scripts: &mut Scripts| scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned());
-    let kinds = asked(&mut scripts).expect("what to make");
+    let kinds = asked(&mut scripts).unwrap_or_else(|| panic!("what to make: {:?} {:?}", scripts.vms["workbench"].error, scripts.vms["workbench"].log));
     let tools = kinds.choices.iter().position(|c| c == "Tools").expect("Tools");
     scripts.answer(7, kinds.ask, Some(tools as u32));
     run(&mut scripts, &mut voxels, &mut herd, 0.1);
@@ -9040,4 +9122,39 @@ fn right_click_opens_what_can_be_opened() {
     }
     assert_eq!(crate::blocks::use_verb("Chest"), Some("Open"));
     assert_eq!(crate::blocks::use_verb("Stone"), None);
+}
+
+/// A first workbench by hand: logs to planks to a table, with no table yet.
+#[test]
+fn a_first_table_is_made_by_hand_from_logs() {
+    use crate::blocks::{by_name, PLANKS};
+    home();
+    let bench = Library::load().list.remove("workbench").expect("the base game has the workbench");
+    let (table, oak) = (by_name("Table").unwrap(), by_name("Oak log").unwrap());
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }];
+    scripts.carry(7, true, &[(oak, 2)], 0);
+    scripts.start(&bench, &mut herd).unwrap();
+    let asked = |scripts: &Scripts| scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned());
+    let mut answer = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, choice: Option<u32>| {
+        let panel = asked(scripts).unwrap_or_else(|| panic!("a question: {:?}", scripts.vms["workbench"].log));
+        scripts.answer(7, panel.ask, choice);
+        run(scripts, voxels, herd, 0.2);
+        asked(scripts)
+    };
+    scripts.use_block(7, IVec3::ZERO, table);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    assert_eq!(asked(&scripts).expect("hands ask").title, "By hand");
+    // logs to planks, twice
+    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
+    let i = panel.choices.iter().position(|c| c.contains("Planks")).expect("planks from a log");
+    answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap();
+    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap();
+    assert_eq!(scripts.carried(7, PLANKS), 8, "{}", panel.text);
+    // and the planks to a table
+    let j = panel.choices.iter().position(|c| c.contains("Table")).unwrap_or_else(|| panic!("a table is on offer: {:?}", panel.choices));
+    answer(&mut scripts, &mut voxels, &mut herd, Some(j as u32));
+    assert_eq!(scripts.carried(7, table), 1, "the first table is made by hand");
 }
