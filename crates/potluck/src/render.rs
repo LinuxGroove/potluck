@@ -719,13 +719,20 @@ pub struct Eye {
     since: f32,
     open: f32,
     pub below: f32,
+    /// How much night sight (`world.perk`) the eye has taken up, followed
+    /// as slowly as the rest so a tonic never flashes the screen.
+    sight: f32,
 }
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { since: 1.0, open: 1.0, below: 0.0 }
+        Self { since: 1.0, open: 1.0, below: 0.0, sight: 0.0 }
     }
 }
+
+/// How many stops (of exposure) a level of night sight opens the eye by in
+/// the dark.
+const NIGHT_SIGHT_STOPS: f32 = 2.2;
 
 /// The atmosphere lays the haze of sunlit air over everything a little way
 /// off (its aerial view). In a cave, with the eye opened wide, that haze
@@ -781,6 +788,7 @@ pub fn sky(
         let k = (eye.since / 1.5).min(1.0);
         eye.open += (now - eye.open) * k;
         eye.below += (below - eye.below) * k;
+        eye.sight += (me.perks[crate::player::NIGHT_SIGHT].clamp(0.0, 2.0) - eye.sight) * k;
         eye.since = 0.0;
     }
     let shade = 1.0 - eye.open.clamp(0.0, 1.0);
@@ -817,9 +825,9 @@ pub fn sky(
     let haze_lit = crate::noise::smooth(-0.3, -0.12, up) * (1.0 - crate::noise::smooth(0.3, 0.85, gloom.cover));
     if let Ok((e, mut t, mut l, shafts, disk)) = sun.single_mut() {
         // the atmosphere draws the sun's disc where the light comes from,
-        // which never goes under the horizon (it would light from below), so
-        // the disc fades out as the sun reaches the horizon, leaving its glow;
-        // at night the light is the moon's, which `stars` draws itself
+        // which stays a touch over the horizon at sunset, so the disc fades
+        // out as the sun reaches the horizon, leaving its glow; at night the
+        // light is the moon's, which `stars` draws itself
         if let Some(mut disk) = disk {
             let on = crate::noise::smooth(0.0, 0.02, up);
             if (disk.intensity - on).abs() > 0.01 || (on == 0.0) != (disk.intensity == 0.0) {
@@ -885,7 +893,10 @@ pub fn sky(
         // sky's fill still reaches in, more where ray tracing finds the
         // shade truly dark; deep underground, as far as it does at night
         let open = night_open(night_eye(day)) + day * shade.powf(1.3) * if rt.0 { 3.5 } else { 1.0 } + day * gloom.opens();
-        ex.ev100 = 13.7 - open.max(night_open(below));
+        // night sight opens it further wherever it's dark: at night, deep
+        // underground, and a little under the trees by day
+        let dark = night_eye(day).max(below).max(0.5 * day * shade);
+        ex.ev100 = 13.7 - open.max(night_open(below)) - eye.sight * NIGHT_SIGHT_STOPS * dark;
         // the sky's reflections and fill don't reach down into caves either
         // (the sky's share each face sees only dims some of it): deep
         // underground there's a little of the night sky's, never the day's,

@@ -32,6 +32,21 @@ const WATER_GRIP: f32 = 5.0;
 /// just above it.
 const FLOAT: f32 = 1.35;
 pub const MAX_HEALTH: f32 = 20.0;
+/// How long a survival player can stay under water before they start to
+/// drown, in seconds (`world.perk` gills lets them breathe).
+pub const BREATH: f32 = 25.0;
+/// Perks the player's own game applies (`script::PERKS` order).
+pub const NIGHT_SIGHT: usize = 0;
+pub const LEAP: usize = 1;
+pub const GILLS: usize = 2;
+pub const FEATHER: usize = 3;
+pub const STRIDE: usize = 6;
+/// A level of leap adds this much to the jump's speed (so about 2 blocks
+/// high at level 1 and 3 at level 2), a level of stride this much to the
+/// walk, and slow falling never falls faster than this.
+const LEAP_STEP: f32 = 0.28;
+const STRIDE_STEP: f32 = 0.3;
+const SLOW_FALL: f32 = 4.0;
 /// How often a block knocks while it gives in survival, and how often
 /// holding Break breaks the next in creative: each is a swing of what's in
 /// hand (`held::Swing`).
@@ -68,7 +83,7 @@ pub struct Me {
     /// nothing is counted.
     pub pockets: Slots,
     pub health: f32,
-    fall_from: f32,
+    pub(crate) fall_from: f32,
     last_jump: f64,
     pub breaking: Option<(IVec3, f32)>,
     repeat: f32,
@@ -138,6 +153,11 @@ pub struct Me {
     pub level_seen: Option<u32>,
     /// How much faster than usual this player digs (`world.haste`).
     pub haste: f32,
+    /// What perks creations grant this player now (`world.perk`), in
+    /// `script::PERKS` order.
+    pub perks: [f32; crate::script::PERKS.len()],
+    /// Breath left under water, in seconds (survival).
+    pub air: f32,
     /// The foot of the bed this player last lay in, where they wake.
     pub bed: Option<IVec3>,
     /// Morning came while everyone slept: the screen fades up from dark.
@@ -202,6 +222,8 @@ impl Default for Me {
             xp: None,
             level_seen: None,
             haste: 1.0,
+            perks: [0.0; crate::script::PERKS.len()],
+            air: BREATH,
             bed: None,
             woke: false,
             sent: None,
@@ -251,6 +273,7 @@ impl Me {
         self.fall_from = self.pos.y;
         self.riding = None;
         self.flying = false;
+        self.air = BREATH;
     }
 
     /// Puts the player at a spot as it is (a trip to a waypoint), keeping
@@ -655,6 +678,17 @@ pub fn walk(
     me.in_water = wet(&voxels, me.pos);
     me.under_water = under_water(&voxels, me.eye());
     let deep = blocks::is_water(voxels.at((me.pos + Vec3::Y * 0.9).floor().as_ivec3()));
+    // breath: in survival the air under water runs down (gills hold it) and
+    // comes back in a few seconds at the top; once it's gone, drowning hurts
+    if settings.survival && !settings.spectator && !me.flying && me.under_water && me.perks[GILLS] <= 0.0 {
+        me.air -= dt;
+        if me.air < -1.0 {
+            me.air = 0.0;
+            me.hurt(2.0);
+        }
+    } else {
+        me.air = (me.air + dt * 8.0).min(BREATH);
+    }
     if me.in_water && !was_wet && me.vel.y < -3.0 {
         heard.game("splash", me.pos, 0.5, 1.0);
     }
@@ -672,15 +706,16 @@ pub fn walk(
     } else {
         let speed = if playing && c.crouch { SNEAK } else if me.sprint { SPRINT } else { WALK };
         let speed = if me.in_water { speed * 0.6 } else { speed };
+        let speed = speed * (1.0 + STRIDE_STEP * me.perks[STRIDE].min(3.0));
         let target = wish * speed;
         let grip = if me.on_ground { 14.0 } else { 3.0 };
         vel.x += (target.x - vel.x) * (dt * grip).min(1.0);
         vel.z += (target.z - vel.z) * (dt * grip).min(1.0);
         {
             vel.y -= GRAVITY * dt;
-            vel.y = vel.y.max(-60.0);
+            vel.y = vel.y.max(if me.perks[FEATHER] > 0.0 { -SLOW_FALL } else { -60.0 });
             if playing && c.jump && me.on_ground {
-                vel.y = JUMP;
+                vel.y = JUMP * (1.0 + LEAP_STEP * me.perks[LEAP].min(3.0));
             }
         }
     }
@@ -729,7 +764,7 @@ pub fn walk(
                 heard.game(n, pos, 0.55, wobble * 0.85);
             }
         }
-        if settings.survival && !wet_now && fell > 3.5 {
+        if settings.survival && !wet_now && fell > 3.5 && me.perks[FEATHER] <= 0.0 {
             me.hurt((fell - 3.0).floor());
         }
     }

@@ -9,7 +9,7 @@ Every creature, block and mini game in Potluck is a creation: Luau code that ask
 A creation asks for a module by name, and can name the version it was made for:
 
 ```luau
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 local store = require("@potluck/store")      -- any version this game has
 ```
 
@@ -17,19 +17,19 @@ and lists what it needs in `potluck.toml`, which the market checks before sharin
 
 ```toml
 [needs]
-world = "0.33"
+world = "0.34"
 store = "0.1"
 ```
 
 | Module | Version | What |
 |---|---|---|
-| `@potluck/world` | 0.33 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbors) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking, flying or swimming, lighting what's around them, changing kind, behaviors that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events, the world's rules, the recipe book, the kind of land somewhere, doors and beds, and the Long Dusk (which place a spot is in, and sending players there and back) |
+| `@potluck/world` | 0.34 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbors) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking, flying or swimming, lighting what's around them, changing kind, behaviors that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, perks (night sight, higher jumps, breathing under water, slow falls, fire resistance, luck, speed), how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events, the world's rules, the recipe book, the kind of land somewhere, doors and beds, and the Long Dusk (which place a spot is in, and sending players there and back) |
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
 | `@potluck/game` | 0.1 | Boards of players' bests, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
 | `@potluck/sky` | 0.1 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
 | `@potluck/input` | 0.1 | Actions of its own, on pad buttons and keys players can move, while a player rides its creature or it has their controls |
-| `@potluck/ui` | 0.2 | Lines on players' screens, meters beside the health bar, and questions with choices |
+| `@potluck/ui` | 0.3 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, and questions with choices |
 | `@potluck/sound` | 0.2 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
 | `@potluck/test` | 0.9 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
@@ -80,6 +80,7 @@ Each creation runs in its own sandbox. These are its limits, per creation, per w
 | Actions | 8, each on a pad button (A, X, Y, LB, RB, LT, RT or the d-pad) and a key (Space or a letter but W, A, S and D) |
 | Lines on screens (`ui.show`) | 8 at once (different ids, meters among them), each up to 60 letters |
 | Meters (`ui.meter`) | 3 on a screen, from every creation together |
+| Effect chips (`ui.effect`) | 6 on a screen, from every creation together |
 | Questions (`ui.ask`) | One waiting for each player; 64 waiting over every player; a title of 40 letters, text of 300 and 8 choices of 30. After a player closes one, the creation's questions to them get nil for 10 seconds, until they use one of its creatures or a block it hears `block_used` for |
 | Sounds | 10 a second; heard within 40 blocks |
 | Blocks of its own (`[blocks]`) | 32 (16 before 0.23), each with up to 24 colors, pictures 8 to 64 pixels square and up to 16 boxes; 768 (1024 earlier on 29 November 2026, 128 before) from every creation in a world together (a block that turns takes four), and as many pictures as the block atlas holds, which run out first |
@@ -109,6 +110,7 @@ What a creation can never do, at any version: read or write files, reach the net
 
 ### `@potluck/world`
 
+- **0.34**: `world.perk(player, name, level?)`: perks for survival players, `"night_sight"` (the dark shows more), `"leap"` (jump higher), `"gills"` (breathe under water; players now have a breath bar and drown slowly without it), `"feather"` (fall slowly, no fall damage), `"fireproof"` (read by Fire and Ember Imps), `"luck"` (read by fishing, mining and the charms), `"stride"` (walk faster) and `"warm"` (read by Armor). Levels are 0 to 4; each creation sets its own and every creation's highest counts. Called without a level it returns that highest. Perks last until the creation sets 0, or stops. With ui 0.3's `ui.effect`, the Brewing pot has 25 brews and Charms 18 charms.
 - **0.33**: The Long Dusk, a second place far past the wild where the sun never moves. `world.place(pos)` is `"home"` or `"dusk"`; `world.biome` there is `"glare"`, `"gold"`, `"gloaming"` or `"long_night"`; `world.daylight(pos)` takes a position, for the Long Dusk's standing sun; and `world.send(player, pos, name?)` sends a player somewhere at once, through the dark, as a waypoint does. The game's own blocks gain the Long Dusk's: dusk and gloam grass, rime, salt crust, duskstone and its bricks, glarestone, sunstone ore, starglass, nightglass, duskwood logs, leaves and planks, ember pods, lamp lilies and sunreed, with stairs, slabs and walls of duskstone and its bricks and stairs and slabs of duskwood. The base game's Long Dusk creation has mirrors there and back, evensteel tools and armor, glints, hushers and lanternbacks, and the base creations that build or bring creatures round players leave players in the Long Dusk alone.
 - **0.32**: Doors, trapdoors and beds: every wood has a door and a trapdoor (`"Oak door"`, `"Pine trapdoor"`) and every color a bed (`"Red bed"`). `world.set_block` puts a door or a bed down whole (the door's upper half above it, the bed's head the way it faces) and taking away either half takes both. `world.is_open(pos)` and `world.set_open(pos, open)` read and change whether a door or trapdoor is open. A creature kind with `doors = true` opens shut doors it walks into and shuts them behind it. Players sleep in a bed at night and, once everyone is in bed, it's morning; they wake by the last bed they used. Hay and terracotta have stairs and slabs, for roofs. Wool, plaster and rugs come in the sixteen colors (`"Light blue wool"`, `"Pink plaster"`, `"Red rug"`), with a dye for each (`"Red dye"`, an item). The Villagers' houses have doors, beds and stair roofs.
 - **0.31**: `swims` for `world.creature`: a swimmer has no gravity in water, wanders up and down as well as about, never swims out of it, and climbs no higher than its top (`creature:climb` works for swimmers); stranded, it sinks and flops, and ridden it keeps to the top. Thrown things can look like `"spores"`. The base game gains the sea and its rivers' creatures, which come where a player is near water: perch and trout in shallow water, mackerel in shoals and flounder in deep water (caught with a spear, a bow or a rod, and cooked in a furnace), sea turtles to ride, moon jellies that glow and sting at night, and snapjaw eels that hunt swimmers at night and underground; fishing catches the new fish by the water's depth, with junk (driftwood, which burns) and now and then treasure (ingots, crystal and two relics, a golden lure and a ship in a bottle). Three new wild creatures scale by danger: bogles, peat mounds that rise from soft ground on dark nights and keep away from light (a shovel breaks them fastest, and they leave peat, which burns long), puffcaps, cave mushrooms that keep their distance and throw spores (and cook into mushroom stew), and rockjaws, rocks in cave nooks that wake and bite when someone comes close (a pickaxe beats them, and they leave flint and sometimes ore). Two farm animals: ponies, which come to apples and carrots and take a saddle (a new item) once one trusts you, and alpacas in three coats, shorn for fleece for a hat and a poncho, which spit when hit. None of them gives meat.
@@ -167,6 +169,7 @@ What a creation can never do, at any version: read or write files, reach the net
 
 ### `@potluck/ui`
 
+- **0.3**: `ui.effect(player, id, icon?, text?)`, a chip in the bottom-left column with an item's picture and up to two short lines (a name and a timer). A client half has it too.
 - **0.2**: `ui.meter`, a bar beside the health bar (0 to 1, in a color of the creation's own). A client half has it too.
 - **0.1**: the first version: `ui.show`, `ui.hide`, `ui.ask` and `ui.close`.
 

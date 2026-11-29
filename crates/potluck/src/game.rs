@@ -542,6 +542,14 @@ pub fn host_step(
             net.send_to(pid, crate::net::Msg::Haste(n));
         }
     }
+    // what perks a player has now, for their own game to apply
+    for (pid, perks) in scripts.perk_changes() {
+        if pid == my_id && me.is_some() {
+            me.as_mut().unwrap().perks = perks;
+        } else {
+            net.send_to(pid, crate::net::Msg::Perks(perks.to_vec()));
+        }
+    }
     // what tools dig faster and what blocks give, for every game here
     if let Some(digging) = scripts.digging_changes() {
         if let Some(me) = me.as_mut() {
@@ -1466,7 +1474,9 @@ pub fn start_world(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, ne
         let here: Vec<u32> = sh.names.keys().copied().collect();
         sh.xp_changed.extend(here.iter().copied());
         sh.haste.clear();
-        sh.haste_changed.extend(here);
+        sh.haste_changed.extend(here.iter().copied());
+        sh.perks.clear();
+        sh.perks_changed.extend(here);
         sh.might.clear();
         sh.xp_left.clear();
         sh.worn.clear();
