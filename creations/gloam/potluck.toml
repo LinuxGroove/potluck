@@ -1,0 +1,370 @@
+name = "The Gloam"
+by = "Potluck"
+kind = "creature"
+about = "The Gloam, a great beast of the dark that drinks the light, sleeps in a hollow under the moonsilver vaults: open a vault's moon seal and a stair behind its coffer goes down to it. Make a Moon bell at a workbench from moonsilver and what the night's creatures leave, ring it at the altar and the Gloam wakes. It slams, then snuffs the lamps and sends its shades (light them again to reach it), then rages. Beat it for its heart, a dawn cloak and a dawn stone on the Green. Never on Peaceful."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.30"
+tweak = "0.1"
+store = "0.1"
+ui = "0.2"
+sound = "0.2"
+
+# The hollow's floor and walls: dark stone with violet veins no pickaxe cuts.
+[blocks.gloamstone]
+name = "Gloamstone"
+kind = "hard"
+hardness = 20
+glow = "v"
+colors = { a = "#1e1a28", b = "#262134", c = "#2e283e", v = "#7a58c8", k = "#141018" }
+picture = """
+bbbbbbbbkbbbbbbb
+bacbbbbbkbbbcbbb
+bbbbvbbbkbbbbbab
+bbbbvvbbkbbbbbbb
+bbcbbvbbkkkkkkkk
+bbbbbvvbbbbbbbbb
+kkkkkkvkbbbcbbbb
+bbbbbbvkbbbbbabb
+babbbbbvbbbbbbbb
+bbbbcbbvvbbbcbbb
+bbbbbbbbvbbbbbbb
+bbabbbbbkvbbbbab
+kkkkkkkkkvvkkkkk
+bbbcbbbbbbvbbbbb
+bbbbbbabbbvvbbcb
+bbbbbbbbbbbvbbbb
+"""
+
+# Where the Moon bell rings: moonstone with a bell-shaped hollow.
+[blocks.gloam_altar]
+name = "Gloam altar"
+kind = "hard"
+hardness = 20
+glow = "m"
+colors = { d = "#8a8fa2", b = "#b8bccb", s = "#e9ecf4", m = "#9ff0ec", k = "#3a3f52" }
+top = """
+dddddddddddddddd
+dbbbbbbbbbbbbbbd
+dbsbbbbbbbbbbsbd
+dbbbbbmmmmbbbbbd
+dbbbbmkkkkmbbbbd
+dbbbmkkkkkkmbbbd
+dbbbmkkkkkkmbbbd
+dbbmkkkkkkkkmbbd
+dbbmkkkkkkkkmbbd
+dbbbmkkkkkkmbbbd
+dbbbmkkkkkkmbbbd
+dbbbbmkkkkmbbbbd
+dbbbbbmmmmbbbbbd
+dbsbbbbbbbbbbsbd
+dbbbbbbbbbbbbbbd
+dddddddddddddddd
+"""
+side = """
+dddddddddddddddd
+dssssssssssssssd
+dbbbbbbbbbbbbbbd
+dbbbbbbmmbbbbbbd
+dbbbbbmkkmbbbbbd
+dbbbbbmkkmbbbbbd
+dbbbbmkkkkmbbbbd
+dbbbbmkkkkmbbbbd
+dbbbmkkkkkkmbbbd
+dbbbmmmmmmmmbbbd
+dbbbbbbbbbbbbbbd
+dddddddddddddddd
+dbbbbbbbbbbbbbbd
+dbbsbbbbbbbbsbbd
+dbbbbbbbbbbbbbbd
+dddddddddddddddd
+"""
+bottom = """
+dddddddddddddddd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dbbbbbbbbbbbbbbd
+dddddddddddddddd
+"""
+
+# The hollow's lamps: a moonsilver cage round a pale light.
+[blocks.moon_lamp]
+name = "Moon lamp"
+kind = "hard"
+hardness = 20
+light = true
+glow = "lw"
+colors = { k = "#2a2d3a", m = "#8a90a8", l = "#c8f8f4", w = "#f4ffff" }
+picture = """
+kkkkkkkkkkkkkkkk
+kmmmmmmmmmmmmmmk
+kmllllllllllllmk
+kmllllwwwwllllmk
+kmlllwwwwwwlllmk
+kmllwwwwwwwwllmk
+kmkkkkkkkkkkkkmk
+kmllwwwwwwwwllmk
+kmllwwwwwwwwllmk
+kmkkkkkkkkkkkkmk
+kmllwwwwwwwwllmk
+kmlllwwwwwwlllmk
+kmllllwwwwllllmk
+kmllllllllllllmk
+kmmmmmmmmmmmmmmk
+kkkkkkkkkkkkkkkk
+"""
+
+# A moon lamp the Gloam has drunk the light from: use it to light it again.
+[blocks.snuffed_moon_lamp]
+name = "Snuffed moon lamp"
+kind = "hard"
+hardness = 20
+colors = { k = "#1a1c24", m = "#4a4e5e", l = "#2e3040", w = "#3a3e50" }
+picture = """
+kkkkkkkkkkkkkkkk
+kmmmmmmmmmmmmmmk
+kmllllllllllllmk
+kmllllwwwwllllmk
+kmlllwwwwwwlllmk
+kmllwwwwwwwwllmk
+kmkkkkkkkkkkkkmk
+kmllwwwwwwwwllmk
+kmllwwwwwwwwllmk
+kmkkkkkkkkkkkkmk
+kmllwwwwwwwwllmk
+kmlllwwwwwwlllmk
+kmllllwwwwllllmk
+kmllllllllllllmk
+kmmmmmmmmmmmmmmk
+kkkkkkkkkkkkkkkk
+"""
+
+# Rung at the altar, it wakes the Gloam: made from moonsilver and what the
+# night's creatures leave.
+[items.moon_bell]
+name = "Moon bell"
+stack = 1
+recipe = { "Moonsilver ingot" = 3, "Frost shard" = 1, "Snapper shell" = 1, "Dusk wax" = 1, "Fen glow" = 1, "Dangler lure" = 1 }
+colors = { k = "#2a2d3a", m = "#9ff0ec", s = "#e6fffd", b = "#7ab8c0", h = "#c8a040" }
+picture = """
+................
+.......hh.......
+......h..h......
+.......kk.......
+......kmmk......
+.....kmsmmk.....
+.....kmsmmk.....
+....kmsmmmbk....
+....kmsmmmbk....
+....kmmmmmbk....
+...kmsmmmmmbk...
+...kmmmmmmmbk...
+..kkkkkkkkkkkk..
+.......kk.......
+.......mm.......
+................
+"""
+
+# What a beaten Gloam leaves: a relic for the Curator.
+[items.gloam_heart]
+name = "Gloam's heart"
+stack = 1
+relic = "A cold stone the size of a fist, dark as a moonless night. Hold it near a lamp and the light bends toward it, as if it's still thirsty."
+colors = { k = "#141018", a = "#262134", v = "#7a58c8", w = "#c8b0ff" }
+picture = """
+................
+................
+....kkk..kkk....
+...kavvk.kvvk...
+..kavwvvkvvvak..
+..kavvvvvvvvak..
+..kavvvvvvvvak..
+..kaavvvvvvaak..
+...kaavvvvaak...
+....kaavvaak....
+.....kaaaak.....
+......kaak......
+.......kk.......
+................
+................
+................
+"""
+
+# The best coat there is: woven from the dawn light the Gloam drank.
+[items.dawn_cloak]
+name = "Dawn cloak"
+kind = "armor"
+slot = "body"
+guard = 9
+warm = true
+colors = { k = "#3a2a20", a = "#f0b060", b = "#f8d890", c = "#e08040", s = "#fff4d8" }
+picture = """
+................
+.....kk..kk.....
+....kbbkkbbk....
+...kbsbbbbsbk...
+..kbbbbbbbbbbk..
+..kabbbssbbbak..
+..kabbbbbbbbak..
+..kaabbbbbbaak..
+..kcaabbbbaack..
+..kcaabbbbaack..
+..kccaabbaacck..
+..kccaabbaacck..
+..kcccaaaaccck..
+..kkkkkkkkkkkk..
+................
+................
+"""
+
+# the bell ringing
+[sounds.bell]
+caption = "A moon bell rings"
+wave = "sine"
+pitch = 523
+length = 2.6
+attack = 0.005
+decay = 1.2
+
+[[sounds.bell.layers]]
+wave = "sine"
+pitch = 1308
+length = 2
+gain = 0.4
+
+[[sounds.bell.layers]]
+wave = "sine"
+pitch = 784
+length = 2.4
+gain = 0.5
+
+# the Gloam's roar
+[sounds.roar]
+caption = "The Gloam roars"
+wave = "saw"
+pitch = [80, 55]
+length = 2.2
+attack = 0.2
+decay = 1.0
+wobble = [5, 6]
+lowpass = 600
+
+[[sounds.roar.layers]]
+wave = "noise"
+pitch = 420
+length = 1.8
+gain = 0.6
+lowpass = 500
+
+# rearing up for a slam
+[sounds.rumble]
+caption = "The Gloam rears up"
+wave = "noise"
+pitch = 220
+length = 1.0
+attack = 0.4
+decay = 0.4
+lowpass = 400
+
+# the slam landing
+[sounds.slam]
+caption = "The Gloam slams down"
+wave = "sine"
+pitch = [70, 30]
+length = 0.8
+attack = 0.003
+decay = 0.3
+
+[[sounds.slam.layers]]
+wave = "noise"
+pitch = 1600
+length = 0.3
+gain = 0.7
+lowpass = 1800
+
+# a swipe of its claws
+[sounds.swipe]
+caption = "The Gloam swipes"
+wave = "noise"
+pitch = [2400, 600]
+length = 0.35
+attack = 0.02
+decay = 0.12
+lowpass = 3000
+
+# the lamps going out
+[sounds.snuff]
+caption = "The lamps go out"
+wave = "noise"
+pitch = [3000, 200]
+length = 1.6
+attack = 0.05
+decay = 0.8
+lowpass = 2000
+
+[[sounds.snuff.layers]]
+wave = "sine"
+pitch = [600, 150]
+length = 1.4
+gain = 0.4
+
+# a lamp lit again
+[sounds.relight]
+caption = "A moon lamp lights"
+wave = "sine"
+notes = [784, 1047, 1319]
+each = 0.08
+attack = 0.004
+decay = 0.12
+
+# a shade's whisper
+[sounds.whisper]
+caption = "A shade whispers"
+wave = "noise"
+pitch = 3400
+length = 0.9
+attack = 0.3
+decay = 0.4
+pulse = [6, 0.6]
+highpass = 1200
+lowpass = 5000
+
+# the Gloam's breath as it sleeps
+[sounds.breath]
+caption = "Something vast breathes"
+wave = "noise"
+pitch = 260
+length = 2.4
+attack = 1.0
+decay = 1.0
+lowpass = 350
+
+# beaten: the dark breaking into light
+[sounds.dawn]
+caption = "The Gloam breaks into light"
+wave = "triangle"
+notes = ["C4", "G4", "C5", "E5", "G5", "C6"]
+each = 0.22
+attack = 0.02
+decay = 0.4
+
+[[sounds.dawn.layers]]
+wave = "noise"
+pitch = 600
+length = 1.4
+gain = 0.4
+lowpass = 900
