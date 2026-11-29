@@ -12,3 +12,22 @@ width = 6
 height = 3
 # found far more often than any one player's tag
 weight = 8
+
+# the penguin on its own, 2 x 2, for the walls the big tag can't have: a village
+# house has no clear wall wider than two blocks (windows and a door break up
+# every side), but its back and side walls have 2 x 2 patches
+[[tag]]
+id = "linuxgroove-penguin"
+name = "LinuxGroove"
+image = "linuxgroove-penguin.png"
+width = 2
+height = 2
+weight = 6
+
+[[tag]]
+id = "linuxgroove-small"
+name = "LinuxGroove"
+image = "linuxgroove-small.png"
+width = 3
+height = 2
+weight = 6

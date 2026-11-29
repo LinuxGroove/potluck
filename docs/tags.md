@@ -5,11 +5,12 @@ inside old workings, and once in a long while on a big built wall. The
 **LinuxGroove tag** (the penguin and the lettering) is the house tag. It
 belongs to nobody.
 
-A tag needs a clear wall at least as big as its picture (6 x 3 blocks for the
-house tag), so small buildings don't get them: a village house is 5 blocks a
-side with a door or a window in every wall, so it never has room. Don't count
-on finding one on any particular building. Pictures of how they look are in
-[screenshots/tags](screenshots/tags/).
+A tag needs a clear wall as big as its picture. The big house tag is 6 x 3
+blocks, so it is found in caves and on cliffs; a village house never has room
+for it (a window or a door breaks up every wall). So there are two smaller
+ones: the penguin on its own, 2 x 2, which fits a house's back and side
+walls, and the penguin with the lettering, 3 x 2, for plain walls a bit
+wider than that (not houses, which never have three clear blocks in a row). Pictures of how they look are in [screenshots/tags](screenshots/tags/).
 
 ## How they appear
 

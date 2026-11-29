@@ -168,7 +168,11 @@ pub fn grant(owner: &str, tag: TagDef) -> Result<(), Refused> {
 }
 
 /// The pictures that come with the game, by file name.
-const IMAGES: &[(&str, &[u8])] = &[("linuxgroove.png", include_bytes!("../../../assets/tags/linuxgroove.png"))];
+const IMAGES: &[(&str, &[u8])] = &[
+    ("linuxgroove.png", include_bytes!("../../../assets/tags/linuxgroove.png")),
+    ("linuxgroove-penguin.png", include_bytes!("../../../assets/tags/linuxgroove-penguin.png")),
+    ("linuxgroove-small.png", include_bytes!("../../../assets/tags/linuxgroove-small.png")),
+];
 
 /// A tag found on a wall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -438,11 +442,13 @@ mod tests {
     #[test]
     fn the_house_tag_belongs_to_nobody_and_has_its_picture() {
         let r = Registry::base();
-        let t = r.tags.iter().find(|t| t.id == "linuxgroove").expect("the LinuxGroove tag");
-        assert!(t.owner.is_none(), "the house tag has no owner");
-        assert!(embedded(&t.image).is_some(), "its picture ships with the game");
-        let img = image::load_from_memory(embedded(&t.image).unwrap()).unwrap();
-        assert_eq!(img.width() * t.height as u32, img.height() * t.width as u32, "the picture has the tag's shape, so its pixels stay square");
+        assert!(r.tags.iter().any(|t| t.id == "linuxgroove"), "the LinuxGroove tag");
+        for t in &r.tags {
+            assert!(t.owner.is_none(), "{} is the house's, with no owner", t.id);
+            assert!(embedded(&t.image).is_some(), "{}'s picture ships with the game", t.id);
+            let img = image::load_from_memory(embedded(&t.image).unwrap()).unwrap();
+            assert_eq!(img.width() * t.height as u32, img.height() * t.width as u32, "{}'s picture has its tag's shape, so its pixels stay square", t.id);
+        }
     }
 
     #[test]
@@ -456,7 +462,7 @@ mod tests {
         assert_eq!(r.grant("Cy", TagDef { id: "no spaces".into(), ..mine("x") }), Err(Refused::Bad));
         let t = r.of("ADA").expect("Ada's tag");
         assert_eq!((t.owner.as_deref(), t.weight), (Some("Ada"), 1), "a player's tag is theirs and counts once");
-        assert_eq!(r.tags.iter().filter(|t| t.owner.is_none()).count(), 1, "still only the house tag without an owner");
+        assert!(r.tags.iter().filter(|t| t.owner.is_none()).all(|t| t.id.starts_with("linuxgroove")), "the only tags without an owner are LinuxGroove's");
     }
 
     #[test]
