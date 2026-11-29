@@ -59,10 +59,12 @@ Not built yet, and left for later:
   ship with the game), and a tag leaves with its owner's grant;
 - credit for the artist in About.
 
-Bump `world::GEN` or `net::PROTOCOL` only if placement changes: tags don't
-change what the seed makes (they are drawn, not blocks), so no bump is
-needed for adding a tag, only for a new placement rule if games must agree
-(they need to see the same ones).
+Tags don't change what the seed makes (they are drawn, not blocks), so
+`world::GEN` never moves for them. A host and its guests must see the same
+tags in the same places, so bump `net::PROTOCOL` when the placement rule
+changes (where spots are tried or what makes one fit): PROTOCOL 49 is the
+spots picked straight from the seed (`tags::tries`). Adding a tag to the
+list needs no bump.
 
 ## Splash
 
