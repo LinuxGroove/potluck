@@ -444,6 +444,8 @@ pub struct ChunkMesh {
     /// A small glowing box at each flame, which only the ray tracer sees
     /// (`stand_in`): its light, since it doesn't see point lights.
     pub lamps: MeshData,
+    /// The tags on its walls (`tags::place`), with the sky they see.
+    pub tags: Vec<crate::tags::Found>,
 }
 
 /// A flame's stand-in for the ray tracer, round `at` (its block's corner):
@@ -522,7 +524,7 @@ pub fn sky_ambient(s: f32) -> f32 {
 }
 
 /// Where a share of sky falls in the curve's texture.
-fn sky_u(s: f32) -> f32 {
+pub(crate) fn sky_u(s: f32) -> f32 {
     (0.5 + s.clamp(0.0, 1.0) * (SKY_STEPS - 1) as f32) / SKY_STEPS as f32
 }
 
@@ -1205,10 +1207,30 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
             l.sway.fill(Vec3::ZERO);
         }
     }
-    if !cover.off.sky && layers.iter().enumerate().any(|(i, l)| i != 2 && !l.is_empty()) {
-        Sky::new(w, o, detail).shade(&mut layers);
+    let mut sky = (!cover.off.sky && layers.iter().enumerate().any(|(i, l)| i != 2 && !l.is_empty())).then(|| Sky::new(w, o, detail));
+    if let Some(s) = &mut sky {
+        s.shade(&mut layers);
     }
-    ChunkMesh { layers, varies, rock, lamps }
+    // a tag sees the sky its wall's faces see, so one in a cave is as dark as its rock
+    let tags = crate::tags::place(w, c).into_iter().map(|p| crate::tags::Found { sky: tag_sky(sky.as_mut(), &p), placed: p }).collect();
+    ChunkMesh { layers, varies, rock, lamps, tags }
+}
+
+/// The sky seen at each corner of a tag's blocks (`tags::corners`), as a
+/// face of its wall there would see it; all of it with the sky's shading off.
+fn tag_sky(sky: Option<&mut Sky>, p: &crate::tags::Placed) -> Vec<f32> {
+    let corners = crate::tags::corners(p);
+    match sky {
+        Some(s) => corners.into_iter().map(|q| s.at(q, p.n.as_vec3())).collect(),
+        None => vec![1.0; corners.len()],
+    }
+}
+
+/// `tag_sky` for the tests, with a `Sky` of its own.
+#[cfg(test)]
+pub(crate) fn tag_sky_alone(w: &Voxels, p: &crate::tags::Placed) -> Vec<f32> {
+    let o = p.at.div_euclid(IVec3::splat(CHUNK)) * CHUNK;
+    tag_sky(Some(&mut Sky::new(w, o, Detail::Near)), p)
 }
 
 /// Which sides of a glass face join more glass, in the order [left, right,
@@ -1324,6 +1346,8 @@ pub struct ChunkEntities {
     pub connect: HashMap<IVec3, u64>,
     /// Counts changes to `connect`.
     pub connect_rev: u64,
+    /// The squares drawn for each chunk's tags (`tags`).
+    pub tagged: HashMap<IVec3, Vec<Entity>>,
 }
 
 /// What each layer of a chunk holds, for the memory report.
@@ -1367,6 +1391,11 @@ pub fn show(mut commands: Commands, mut voxels: ResMut<Voxels>, focus: Res<MeshF
                 commands.entity(e).despawn();
             }
         }
+        for (_, tags) in chunks.tagged.drain() {
+            for e in tags {
+                commands.entity(e).despawn();
+            }
+        }
         chunks.shown.clear();
         chunks.shown_rev += 1;
         chunks.detail.clear();
@@ -1390,6 +1419,9 @@ pub fn show(mut commands: Commands, mut voxels: ResMut<Voxels>, focus: Res<MeshF
                 for e in slots.into_iter().flatten() {
                     commands.entity(e).despawn();
                 }
+            }
+            for e in chunks.tagged.remove(&c).into_iter().flatten() {
+                commands.entity(e).despawn();
             }
             chunks.detail.remove(&c);
             chunks.sizes.remove(&c);
@@ -1429,6 +1461,7 @@ pub fn remesh(
     rt: Res<crate::render::Raytraced>,
     cover: Res<Cover>,
     wind: Option<Res<Wind>>,
+    tag_looks: Option<Res<crate::tags::Looks>>,
 ) {
     // chunks the player has come near or left behind change their detail
     let changed: Vec<IVec3> = chunks.detail.iter().filter(|(c, d)| Detail::of(**c, focus.0, Some(**d)) != **d).map(|(c, _)| *c).collect();
@@ -1461,6 +1494,9 @@ pub fn remesh(
             for e in slots.into_iter().flatten() {
                 commands.entity(e).despawn();
             }
+        }
+        for e in chunks.tagged.remove(&c).into_iter().flatten() {
+            commands.entity(e).despawn();
         }
         chunks.sizes.remove(&c);
         chunks.detail.remove(&c);
@@ -1503,6 +1539,13 @@ pub fn remesh(
             chunks.detail.insert(c, detail);
         } else {
             chunks.detail.remove(&c);
+        }
+        for e in chunks.tagged.remove(&c).into_iter().flatten() {
+            commands.entity(e).despawn();
+        }
+        if let (Some(looks), false) = (&tag_looks, m.tags.is_empty()) {
+            let made = crate::tags::spawn(&mut commands, &mut meshes, looks, &m.tags);
+            chunks.tagged.insert(c, made);
         }
         let mut sizes = [[0u64; 4]; LAYERS];
         let slot = chunks.map.entry(c).or_insert([None; LAYERS]);
