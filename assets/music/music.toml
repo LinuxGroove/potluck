@@ -1,7 +1,9 @@
 # The game's music: every Ogg file here, with where it plays and its
 # credits (shown on About). `place` is menu, day, night, caves, underwater,
-# villages, dusk (the Long Dusk's lit lands) or long-night (the Long
-# Dusk's dark end); files are named for their place. See CREDITS.md.
+# villages, dusk (the Long Dusk's lit lands), long-night (the Long Dusk's
+# dark end), snow (snowfields and mountains), desert (deserts and
+# badlands), sea (the open sea) or boss (fighting the Gloam); files are
+# named for their place. See CREDITS.md.
 
 [[track]]
 file = "menu_1_core-theme.ogg"
@@ -146,3 +148,35 @@ title = "Tundra Biome"
 by = "joeBaxterWebb"
 license = "CC BY 4.0"
 source = "https://opengameart.org/content/tundra-biome"
+
+[[track]]
+file = "snow_1_winter.ogg"
+place = "snow"
+title = "Winter"
+by = "MAOU"
+license = "CC BY 4.0"
+source = "https://opengameart.org/content/winter-0"
+
+[[track]]
+file = "desert_1_egyptian-meditation.ogg"
+place = "desert"
+title = "Egyptian meditation music"
+by = "HaelDB"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/egyptian-meditation-music"
+
+[[track]]
+file = "sea_1_song-of-the-sea.ogg"
+place = "sea"
+title = "Song of the Sea"
+by = "Kistol"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/song-of-the-sea"
+
+[[track]]
+file = "boss_1_the-final-battle.ogg"
+place = "boss"
+title = "The Final Battle"
+by = "skrjablin"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/the-final-battle"
