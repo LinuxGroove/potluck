@@ -82,6 +82,8 @@ pub struct Me {
     /// backpack's 27. In creative the hotbar holds what they chose and
     /// nothing is counted.
     pub pockets: Slots,
+    /// Moved by `place` since the host last heard where they are.
+    pub jumped: bool,
     pub health: f32,
     pub(crate) fall_from: f32,
     last_jump: f64,
@@ -188,6 +190,7 @@ impl Default for Me {
             under_water: false,
             slot: 0,
             pockets: Slots::starting(STARTER_HOTBAR),
+            jumped: false,
             health: MAX_HEALTH,
             fall_from: 0.0,
             last_jump: -10.0,
@@ -279,6 +282,9 @@ impl Me {
     /// Puts the player at a spot as it is (a trip to a waypoint), keeping
     /// which way they face.
     pub fn place(&mut self, at: Vec3) {
+        // the host hears it's a jump, not a run (it takes one only where
+        // the world lets players teleport)
+        self.jumped = true;
         self.pos = at;
         self.vel = Vec3::ZERO;
         self.fall_from = at.y;
@@ -1118,8 +1124,9 @@ pub fn report_pockets(
     if !info.in_world {
         return;
     }
-    if last.as_ref().is_some_and(|l| l.0 != lib.world) {
-        // a new world counts the host's changes from nothing
+    if last.as_ref().is_some_and(|l| l.0 != lib.world) && !matches!(net.role, crate::net::Role::Client(_)) {
+        // a new world counts the host's changes from nothing (joining one,
+        // the welcome does, before the host says what you carry there)
         me.pockets_seen = 0;
     }
     let now = (lib.world, settings.survival, if settings.survival { me.pockets.filled() } else { vec![] }, me.pockets_seen);

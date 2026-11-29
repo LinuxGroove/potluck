@@ -650,6 +650,14 @@ net.send("ready", { name = net.me().name })
 - Its lines share ids with the main file's lines for that player, so the last to show one wins. Its lines go when it stops.
 - A half has 16 MB and 4 ms of each frame. One that fails or runs too long stops, and Look inside shows why (its prints show there too, marked `client:`).
 
+#### Screen creations
+
+A creation with `side = "player"` in potluck.toml is a **screen creation**: only a `client` file, no main file, for its own player's screen (a compass, a clock, a meter, a helper). It runs in any world, even one where the player is a guest, without the host's say, because it can't change how anyone plays: it sees only what its player sees. `world.block` answers only for the block they aim at (nil for any other), `world.top`, `world.find_block` and `world.nearest_player` are nil, `world.players` is only them, and `net.send` errors, as there's no main file to hear it. Everything else a client half has works as usual. A server can turn screen creations off (`screens = false` in its server.toml).
+
+#### Bringing creations into someone else's world
+
+Whoever hosts a world decides what runs in it. Bringing a creation (anything but a screen creation) to a world you joined, or tweaking one of its creations, works only when its host has turned on **Collaborative mode** (the world's Change page), or for a server's ops; otherwise the game says so. Alone, anything goes.
+
 ### `@potluck/sky` 0.1
 
 The weather and the season, the same on every game in the world. Every game draws them (rain, snow, cloud, fog, the wind in them, autumn's leaves and winter's snow on the land) and plays the rain and the thunder. Nothing sets them but creations: the base game's Weather and seasons counts the days and picks the weather, and Farming, Fire and Armor read it.

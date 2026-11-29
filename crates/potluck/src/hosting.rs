@@ -24,10 +24,11 @@ pub enum Join {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Bring {
-    #[default]
     Anyone,
     /// Only players the market vouches for.
     SignedIn,
+    /// Only ops (and the host): the default.
+    #[default]
     Nobody,
 }
 
@@ -36,8 +37,9 @@ pub enum Bring {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
-    #[default]
     Choose,
+    /// The default: the host decides, and a server's host is its settings.
+    #[default]
     Survival,
     Creative,
 }
@@ -106,6 +108,9 @@ pub struct ServerConfig {
     pub teleport: bool,
     /// Whether players may chat.
     pub chat: bool,
+    /// Whether players may run their own screen creations (maps, meters,
+    /// helpers on their own screen that see only what they see).
+    pub screens: bool,
     /// How dangerous the world is: "peaceful", "gentle", "normal" or "hard".
     pub danger: crate::script::Danger,
     /// Whether fire spreads to what burns beside it (`world.rule`).
@@ -131,8 +136,8 @@ impl Default for ServerConfig {
             allow: vec![],
             ban: vec![],
             ops: vec![],
-            mode: Mode::Choose,
-            bring: Bring::Anyone,
+            mode: Mode::Survival,
+            bring: Bring::Nobody,
             build: true,
             beacon: true,
             list: false,
@@ -144,6 +149,7 @@ impl Default for ServerConfig {
             links: BTreeMap::new(),
             teleport: true,
             chat: true,
+            screens: true,
             danger: crate::script::Danger::Gentle,
             fire_spreads: true,
             mob_griefing: true,
@@ -155,7 +161,7 @@ impl Default for ServerConfig {
 impl ServerConfig {
     /// The world's rules, as `world.rule` gives them.
     pub fn world_rules(&self) -> crate::script::WorldRules {
-        crate::script::WorldRules { fire_spreads: self.fire_spreads, mob_griefing: self.mob_griefing, pvp: self.pvp }
+        crate::script::WorldRules { fire_spreads: self.fire_spreads, mob_griefing: self.mob_griefing, pvp: self.pvp, guests_bring: self.bring != Bring::Nobody }
     }
 
     pub fn read(path: &Path) -> Result<ServerConfig, String> {
@@ -211,6 +217,7 @@ impl ServerConfig {
             all_ages: self.all_ages,
             teleport: self.teleport,
             chat: self.chat,
+            screens: self.screens,
         }
     }
 
@@ -247,11 +254,13 @@ pub struct Rules {
     pub teleport: bool,
     /// Players may chat.
     pub chat: bool,
+    /// Players may run their own screen creations.
+    pub screens: bool,
 }
 
 impl Default for Rules {
     fn default() -> Self {
-        Rules { max_players: 16, join: Join::Anyone, allow: vec![], ban: vec![], ops: vec![], mode: Mode::Choose, bring: Bring::Anyone, build: true, address: String::new(), links: BTreeMap::new(), market_key: None, listed: false, all_ages: false, teleport: true, chat: true }
+        Rules { max_players: 16, join: Join::Anyone, allow: vec![], ban: vec![], ops: vec![], mode: Mode::Survival, bring: Bring::Nobody, build: true, address: String::new(), links: BTreeMap::new(), market_key: None, listed: false, all_ages: false, teleport: true, chat: true, screens: true }
     }
 }
 
@@ -552,7 +561,8 @@ mod tests {
         assert!(listed.check().is_err(), "listing needs an address and a token");
         // ops by handle, and a mode everyone's kept in
         let r = ServerConfig::default().rules();
-        assert!(r.ops.is_empty() && r.mode.kept().is_none(), "no ops, and everyone chooses, unless a server says");
+        assert!(r.ops.is_empty() && r.mode.kept() == Some(true), "no ops, and everyone plays survival, unless a server says");
+        assert_eq!(r.bring, Bring::Nobody, "only ops bring creations, unless a server says");
         let r = toml::from_str::<ServerConfig>("ops = [\"@Ada\", \"bo\"]\nmode = \"survival\"").unwrap().rules();
         assert_eq!(r.ops, ["ada", "bo"]);
         assert!(r.is_op(Some("ada")) && r.is_op(Some("Bo")) && !r.is_op(Some("cy")) && !r.is_op(None), "by handle, signed in");

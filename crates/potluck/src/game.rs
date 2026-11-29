@@ -93,6 +93,34 @@ pub fn ray_player(feet: Vec3, eye: Vec3, dir: Vec3) -> Option<f32> {
 /// How far from a player a block they use can be.
 const USE_REACH: f32 = 8.0;
 
+/// How far from a player a creature they use or hit can be, past its own
+/// size: arm's reach, and a little more for where the host last heard each was.
+const BODY_REACH: f32 = 6.0;
+
+/// Uses, hits and shots a player's hands manage at most: so many a second,
+/// with a few more at once.
+const PRESSES_A_SECOND: f32 = 12.0;
+const PRESSES_AT_ONCE: f32 = 6.0;
+
+/// Whether a creature is near enough a player standing at `feet` to use or hit.
+pub fn body_in_reach(b: &crate::creatures::Body, feet: Vec3) -> bool {
+    let (lo, hi) = b.bounds();
+    let size = (hi - lo).max_element() * 0.5;
+    (b.pos + Vec3::Y * (lo.y + hi.y) * 0.5).distance(feet + Vec3::Y * 0.9) <= BODY_REACH + size
+}
+
+/// Takes one of a player's presses (a token bucket), if they have one left.
+pub fn press_allowed(presses: &mut std::collections::HashMap<u32, (f32, f64)>, pid: u32, now: f64) -> bool {
+    let (left, at) = presses.entry(pid).or_insert((PRESSES_AT_ONCE, now));
+    *left = (*left + (now - *at) as f32 * PRESSES_A_SECOND).min(PRESSES_AT_ONCE);
+    *at = now;
+    if *left < 1.0 {
+        return false;
+    }
+    *left -= 1.0;
+    true
+}
+
 /// What players did this frame: (player id, action).
 #[derive(Resource, Default)]
 pub struct Actions(pub Vec<(u32, Action)>);
@@ -313,6 +341,7 @@ pub fn host_step(
     mut clock: ResMut<crate::render::Clock>,
     mut shots: ResMut<crate::shots::Shots>,
     mut beds: ResMut<Beds>,
+    mut presses: Local<std::collections::HashMap<u32, (f32, f64)>>,
 ) {
     if matches!(net.role, Role::Client(_)) {
         // the host hears about this player's blocks from the blocks themselves
@@ -336,8 +365,20 @@ pub fn host_step(
             scripts.player_block(my_id, at, old, new);
         }
     }
+    let now = time.elapsed_secs_f64();
+    presses.retain(|pid, _| players.iter().any(|p| p.id == *pid));
     for (pid, a) in std::mem::take(&mut actions.0) {
         let Some(player) = players.iter().find(|p| p.id == pid).cloned() else { continue };
+        // using, hitting and shooting go no faster than hands can
+        if matches!(a, Action::Use(_) | Action::Hit(_) | Action::HitPlayer(_) | Action::UseItem(_)) && pid != my_id && !press_allowed(&mut presses, pid, now) {
+            continue;
+        }
+        // and only reach creatures near enough to touch
+        if let Action::Use(id) | Action::Hit(id) = a {
+            if pid != my_id && !herd.bodies.get(&id).is_some_and(|b| body_in_reach(b, player.pos)) {
+                continue;
+            }
+        }
         match a {
             Action::Use(id) if scripts.aims(pid) => {
                 // a bow in hand shoots at it rather than using it
@@ -378,9 +419,17 @@ pub fn host_step(
             Action::Answer { ask, choice } => scripts.answer(pid, ask, choice),
             Action::Net(note) => scripts.hear(pid, note),
             // a world that keeps them in a mode treats them by it, whatever their game says
-            Action::Pockets { survival, slots, seen } => scripts.set_pockets(pid, net.kept_of(pid).unwrap_or(survival), &slots[..slots.len().min(crate::items::POCKETS)], seen),
+            Action::Pockets { survival, slots, seen } => {
+                // a guest's pockets are checked against what the host can account for
+                let guest = (pid != my_id).then(|| player.name.clone());
+                scripts.set_pockets(pid, net.kept_of(pid).unwrap_or(survival), &slots[..slots.len().min(crate::items::POCKETS)], seen, guest.as_deref())
+            }
             Action::Held(b) => scripts.set_held(pid, b),
-            Action::Fell(at) => scripts.fell(pid, Vec3::from_array(at)),
+            Action::Fell(at) => {
+                // they wake by their bed or the start, however far that is
+                net.free_move(pid, crate::net::FREE_FOR);
+                scripts.fell(pid, Vec3::from_array(at));
+            }
             Action::HitPlayer(id) => {
                 if players.iter().any(|q| q.id == id && q.pos.distance(player.pos) <= HIT_REACH) {
                     scripts.player_hit(pid, id);
@@ -666,6 +715,17 @@ pub fn bring(id: &str, lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd
 /// version that did).
 pub fn bring_checked(id: &str, lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts) -> Result<(), String> {
     let Some(c) = lib.list.get(id).cloned() else { return Err(format!("there's no creation called {id}")) };
+    // a screen creation runs here alone, in any world: it never goes to the host
+    if c.manifest.on_screen_only() {
+        if c.manifest.client.is_none() {
+            return Err("a screen creation needs a client file".into());
+        }
+        if !lib.screens.contains(&c.id) {
+            lib.screens.push(c.id.clone());
+        }
+        lib.world += 1;
+        return Ok(());
+    }
     if let Role::Client(_) = net.role {
         net.send_creation(&c);
         return Ok(());

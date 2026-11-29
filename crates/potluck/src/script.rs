@@ -97,11 +97,15 @@ pub struct WorldRules {
     /// Players can hurt each other: by hand and with weapons (Sparring),
     /// and with what they shoot (Ranged).
     pub pvp: bool,
+    /// Collaborative mode: guests may bring their own creations into the
+    /// world, which then run for everyone, and tweak the ones running. Off
+    /// unless the host turns it on; the host and ops always may. Not one of `world.rule`'s: it's the game's, not creations'.
+    pub guests_bring: bool,
 }
 
 impl Default for WorldRules {
     fn default() -> Self {
-        Self { fire_spreads: true, mob_griefing: true, pvp: false }
+        Self { fire_spreads: true, mob_griefing: true, pvp: false, guests_bring: false }
     }
 }
 
@@ -124,6 +128,7 @@ impl WorldRules {
             "fire_spreads" => self.fire_spreads = !self.fire_spreads,
             "mob_griefing" => self.mob_griefing = !self.mob_griefing,
             "pvp" => self.pvp = !self.pvp,
+            "guests_bring" => self.guests_bring = !self.guests_bring,
             _ => {}
         }
     }
@@ -477,6 +482,9 @@ pub struct Pockets {
     pub sent: u32,
     /// Changes not sent yet: (thing, more or fewer).
     pub changes: Vec<(Thing, i32)>,
+    /// What a guest's own game may add by itself before it next reports:
+    /// what the blocks they broke can give (the host's word on breaking).
+    pub earned: HashMap<Thing, u32>,
 }
 
 impl Pockets {
@@ -712,12 +720,42 @@ pub struct Store {
     /// (`world.charm`, world 0.22).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub charms: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    /// What each guest carried here in survival when last heard, by name:
+    /// the host keeps it, so guests bring nothing from elsewhere.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub carried: BTreeMap<String, Carried>,
     /// Bytes each creation uses, worked out when first needed.
     #[serde(skip)]
     used: HashMap<String, usize>,
     /// Changed since it was last saved.
     #[serde(skip)]
     pub dirty: bool,
+}
+
+/// A guest's pockets as the host keeps them: every slot's thing by name
+/// ("" for none) and how many, as `worlds::Stood` keeps a player's own.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Carried {
+    pub things: Vec<String>,
+    pub counts: Vec<u32>,
+}
+
+impl Carried {
+    pub fn of(slots: &Slots) -> Carried {
+        Carried { things: slots.0.iter().map(|s| if s.thing == 0 || s.count == 0 { String::new() } else { items::name(s.thing).to_string() }).collect(), counts: slots.0.iter().map(|s| s.count).collect() }
+    }
+
+    pub fn slots(&self) -> Slots {
+        let filled: Vec<(u8, Thing, u32)> = self
+            .things
+            .iter()
+            .zip(&self.counts)
+            .enumerate()
+            .filter(|(_, (n, c))| !n.is_empty() && **c > 0)
+            .filter_map(|(i, (n, c))| Some((i as u8, items::by_name(n)?, (*c).min(items::stack(items::by_name(n)?)))))
+            .collect();
+        Slots::from_filled(&filled)
+    }
 }
 
 fn entry_size(key: &str, value: &serde_json::Value) -> usize {
@@ -3533,14 +3571,69 @@ impl Scripts {
 
     /// What a player's game says they carry. A report from before the
     /// host's last changes reached them is ignored.
-    pub fn set_pockets(&mut self, player: u32, survival: bool, slots: &[(u8, Thing, u32)], seen: u32) {
+    /// A player's game says what they carry. A guest's (`guest`, by name)
+    /// in survival may only gain what the host can account for: what
+    /// creations gave (already in the host's copy) and what the blocks they
+    /// broke can give; anything more is taken back from them.
+    pub fn set_pockets(&mut self, player: u32, survival: bool, slots: &[(u8, Thing, u32)], seen: u32, guest: Option<&str>) {
         let mut sh = self.shared.lock().unwrap();
         let p = sh.pockets.entry(player).or_default();
         if seen < p.sent || !p.changes.is_empty() {
             return;
         }
+        let mut new = Slots::from_filled(slots);
+        if let (Some(name), true) = (guest, survival) {
+            let mut things: Vec<Thing> = new.0.iter().filter(|s| s.count > 0).map(|s| s.thing).collect();
+            things.sort();
+            things.dedup();
+            for t in things {
+                let (had, has) = (p.slots.count(t), new.count(t));
+                if has <= had {
+                    continue;
+                }
+                let earned = p.earned.entry(t).or_default();
+                let ok = (has - had).min(*earned);
+                *earned -= ok;
+                let over = has - had - ok;
+                if over > 0 && new.take(t, over) {
+                    p.changes.push((t, -(over as i32)));
+                }
+            }
+            p.earned.clear();
+            let kept = Carried::of(&new);
+            if sh.store.carried.get(name) != Some(&kept) {
+                sh.store.carried.insert(name.to_string(), kept);
+                sh.store.dirty = true;
+            }
+        }
+        let p = sh.pockets.entry(player).or_default();
         p.survival = survival;
-        p.slots = Slots::from_filled(slots);
+        p.slots = new;
+    }
+
+    /// A guest in survival broke a block (the host let them): their game may
+    /// add what it can give.
+    pub fn earn(&mut self, player: u32, block: blocks::BlockId) {
+        let rules = self.rules();
+        if let Some((t, n)) = rules.gives(block, 0.999) {
+            let mut sh = self.shared.lock().unwrap();
+            *sh.pockets.entry(player).or_default().earned.entry(t).or_default() += n;
+        }
+    }
+
+    /// What a guest coming into survival carries here: what the host kept
+    /// for them by name, or nothing. The host's copy starts from it, and
+    /// the count it's sent with makes their game drop older reports.
+    pub fn carry_for(&mut self, player: u32, name: &str) -> (u32, Vec<(u8, Thing, u32)>) {
+        let mut sh = self.shared.lock().unwrap();
+        let slots = sh.store.carried.get(name).map(Carried::slots).unwrap_or_default();
+        let p = sh.pockets.entry(player).or_default();
+        p.sent += 1;
+        p.changes.clear();
+        p.earned.clear();
+        p.survival = true;
+        p.slots = slots;
+        (p.sent, p.slots.filled())
     }
 
     /// Changes creations made to what players carry: (player, how many
@@ -3683,6 +3776,31 @@ impl Scripts {
     /// What a player has in hand now, as their game says (`world.held`).
     pub fn set_held(&mut self, player: u32, b: Thing) {
         self.shared.lock().unwrap().held.insert(player, b);
+    }
+
+    /// How long a survival player takes at least to break a block with
+    /// what's in hand, by the world's rules and their haste: None when it
+    /// can't be broken that way at all. The host checks guests' breaks by it.
+    pub fn dig_seconds(&self, player: u32, block: blocks::BlockId) -> Option<f32> {
+        let hardness = blocks::block(block).hardness;
+        if hardness < 0.0 {
+            return None;
+        }
+        let rules = self.rules();
+        let held = self.held_by(player);
+        if !rules.can_break(held, block) {
+            return None;
+        }
+        let haste = {
+            let sh = self.shared.lock().unwrap();
+            sh.haste.iter().filter(|(k, _)| k.0 == player).map(|(_, r)| *r).product::<f32>().clamp(1.0 / MAX_KNACK as f32, MAX_KNACK as f32)
+        };
+        Some(hardness.max(0.05) / (rules.speed(held, block) * haste).max(0.01))
+    }
+
+    /// Whether the host counts a player as in survival (their pockets' mode).
+    pub fn in_survival(&self, player: u32) -> bool {
+        self.shared.lock().unwrap().pockets.get(&player).is_some_and(|p| p.survival)
     }
 
     /// What a player has in hand, as their game last said; 0 for nothing.

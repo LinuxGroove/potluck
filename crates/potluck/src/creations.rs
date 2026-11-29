@@ -52,6 +52,19 @@ pub struct Manifest {
     /// kind, colours and a picture (`made::items::read` reads them).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, serde_json::Value>,
+    /// Where it runs: "world" (or nothing), on the world's host, changing
+    /// play for everyone; or "player", a screen creation: only its client
+    /// half, on the player's own game in any world, seeing nothing of the
+    /// world but the block they aim at.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub side: String,
+}
+
+impl Manifest {
+    /// A screen creation (`side = "player"`): the player's own screen only.
+    pub fn on_screen_only(&self) -> bool {
+        self.side == "player"
+    }
 }
 
 /// One of a creation's actions: what players see it called, and the pad
@@ -106,6 +119,7 @@ impl Default for Manifest {
             sounds: BTreeMap::new(),
             blocks: BTreeMap::new(),
             items: BTreeMap::new(),
+            side: String::new(),
         }
     }
 }
@@ -261,6 +275,9 @@ pub struct Library {
     /// Counts the worlds started or joined, so client halves start afresh
     /// in each.
     pub world: u32,
+    /// The player's screen creations turned on: they run on this game
+    /// alone, in every world, and never go to a host.
+    pub screens: Vec<String>,
 }
 
 fn mine_dir() -> PathBuf {
@@ -544,8 +561,9 @@ impl Library {
         if let Some(old) = self.list.get(&c.id) {
             if matches!(old.origin, Origin::Mine | Origin::Base) && c.origin != old.origin {
                 if old.files == c.files {
-                    let mut o = old.clone();
-                    o.knobs = c.knobs;
+                    // the same creation: its knobs stay as they were (only a
+                    // world's host and ops tweak, with Msg::Tweak)
+                    let o = old.clone();
                     let id = o.id.clone();
                     self.list.insert(id.clone(), o);
                     return id;

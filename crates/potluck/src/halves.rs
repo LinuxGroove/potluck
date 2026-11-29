@@ -84,6 +84,9 @@ struct Running {
     /// The time of day on this game (`render::Clock::time`).
     day: Arc<Mutex<f32>>,
     deadline: Arc<Mutex<Slice>>,
+    /// A screen creation's (`side = "player"`): the player's own, run in
+    /// any world, seeing nothing of the world but the block they aim at.
+    own: bool,
 }
 
 /// What every half did since it was last asked, for the game to show,
@@ -113,6 +116,11 @@ fn host_only(what: &str) -> mlua::Error {
 
 impl Running {
     fn load(creation: &Creation, file: &str, me: PlayerInfo, seen: Option<&Seen>) -> Result<Running, String> {
+        let own = creation.manifest.on_screen_only();
+        Self::load_as(creation, file, me, seen, own)
+    }
+
+    fn load_as(creation: &Creation, file: &str, me: PlayerInfo, seen: Option<&Seen>, screen_only: bool) -> Result<Running, String> {
         let own = crate::sound::Own::of(&creation.id, &creation.manifest.sounds)?;
         let lua = Lua::new();
         lua.set_memory_limit(MEMORY_LIMIT).map_err(|e| e.to_string())?;
@@ -183,6 +191,9 @@ impl Running {
             net.set(
                 "send",
                 lua.create_function(move |_, (topic, value): (String, Value)| {
+                    if screen_only {
+                        return Err(bad("a screen creation runs on your own game alone: it has no creation on the host to send to"));
+                    }
                     let value = script::note_of(&topic, &value)?;
                     let mut o = o.lock().unwrap();
                     if o.note_budget < 1.0 {
@@ -350,7 +361,7 @@ impl Running {
         };
         setup(&mut unbound).map_err(|e| e.to_string())?;
         let src = creation.files.get(file).ok_or_else(|| format!("{} has no {file} for its client half", creation.manifest.name))?;
-        let r = Running { lua, world, unbound, eyes, waiting, on, out, me, clock, day, deadline };
+        let r = Running { lua, world, unbound, eyes, waiting, on, out, me, clock, day, deadline, own: screen_only };
         r.seeing(seen, || r.lua.load(src.as_str()).set_name(format!("@{file}")).exec()).map_err(|e| tidy(&e))?;
         Ok(r)
     }
@@ -360,6 +371,9 @@ impl Running {
     fn seeing<R>(&self, seen: Option<&Seen>, f: impl FnOnce() -> mlua::Result<R>) -> mlua::Result<R> {
         let Some(seen) = seen else { return f() };
         *self.eyes.lock().unwrap() = (seen.look, seen.aim);
+        if self.own {
+            return self.seeing_own(seen, f);
+        }
         let r = self.lua.scope(|s| {
             let world = &self.world;
             world.set("block", s.create_function(move |_, p: Value| {
@@ -384,6 +398,35 @@ impl Running {
                     None => Ok(Value::Nil),
                 }
             })?)?;
+            f()
+        });
+        for (name, stub) in &self.unbound {
+            self.world.set(*name, stub.clone())?;
+        }
+        r
+    }
+
+    /// What a screen creation sees: the block the player aims at and
+    /// themselves, nothing more, so it can't find ores or other players
+    /// (no x-ray, no tracking) in anyone's world.
+    fn seeing_own<R>(&self, seen: &Seen, f: impl FnOnce() -> mlua::Result<R>) -> mlua::Result<R> {
+        let r = self.lua.scope(|s| {
+            let world = &self.world;
+            let aim = seen.aim;
+            world.set("block", s.create_function(move |_, p: Value| {
+                let p = script::vec_of(&p).ok_or_else(|| bad("world.block needs a position"))?.floor().as_ivec3();
+                Ok((Some(p) == aim).then(|| crate::blocks::block(seen.voxels.at(p)).name))
+            })?)?;
+            world.set("top", s.create_function(|_, (_x, _z): (f32, f32)| Ok(Value::Nil))?)?;
+            world.set("find_block", s.create_function(|_, (_p, _r, _n): (Value, f32, String)| Ok(Value::Nil))?)?;
+            world.set("players", s.create_function(move |lua, ()| {
+                let t = lua.create_table()?;
+                if let Some(me) = seen.players.first() {
+                    t.raw_set(1, script::player_table(lua, me)?)?;
+                }
+                Ok(t)
+            })?)?;
+            world.set("nearest_player", s.create_function(|_, (_p, _r): (Value, Option<f32>)| Ok(Value::Nil))?)?;
             f()
         });
         for (name, stub) in &self.unbound {
@@ -426,9 +469,17 @@ impl Halves {
     /// Starts, starts again and stops halves to match what runs in this
     /// world: a half starts afresh when its creation's files change or a
     /// new world begins. `None` is no world at all.
-    pub fn sync(&mut self, lib: Option<&Library>, me: &PlayerInfo, seen: Option<&Seen>) {
+    pub fn sync(&mut self, lib: Option<&Library>, me: &PlayerInfo, seen: Option<&Seen>, screens: bool) {
         let want: BTreeMap<&str, (&Creation, &str)> = match lib {
-            Some(lib) => lib.running.iter().filter_map(|id| lib.list.get(id)).filter_map(|c| Some((c.id.as_str(), (c, c.manifest.client.as_deref()?)))).collect(),
+            // the world's creations' halves, and the player's own screen creations
+            Some(lib) => lib
+                .running
+                .iter()
+                .filter_map(|id| lib.list.get(id))
+                .filter(|c| !c.manifest.on_screen_only())
+                .chain(lib.screens.iter().filter_map(|id| lib.list.get(id)).filter(|c| c.manifest.on_screen_only() && screens))
+                .filter_map(|c| Some((c.id.as_str(), (c, c.manifest.client.as_deref()?))))
+                .collect(),
             None => BTreeMap::new(),
         };
         let world = lib.map_or(0, |l| l.world);
@@ -524,7 +575,8 @@ pub fn run(
     let mut players = vec![mine.clone()];
     players.extend(net.remote_players().iter().map(|p| PlayerInfo { id: p.id, name: p.name.clone(), pos: p.pos }));
     let seen = Seen { voxels: &voxels, players, look: me.forward(), aim: me.target.map(|h| h.block) };
-    halves.sync(info.in_world.then_some(&*lib), &mine, Some(&seen));
+    // a world's host can turn screen creations off (a mini game, say)
+    halves.sync(info.in_world.then_some(&*lib), &mine, Some(&seen), net.screens_allowed());
     let notes = std::mem::take(&mut me.notes);
     halves.frame(time.delta_secs().min(0.25), &mine, notes, Some(&seen));
     let out = halves.take();

@@ -161,6 +161,7 @@ What a creation can never do, at any version: read or write files, reach the net
 
 - **0.1**: the first version: `client` in `potluck.toml` for a client half, and `net.send` and `net.on` in both halves, with `net.me` in the client half. A client half has `ui.show` and `ui.hide`, `sound.play` and `play_for`, and `world`'s timers, `time`, `random` and `spot` (and from world 0.4, `daytime` and `daylight`).
 - **0.2**: a client half reads its player's game's copy of the world: `world.block`, `top`, `find_block` and `kind`, and `players` and `nearest_player` for the players that game knows of. `net.me()` adds `look` and `aim`.
+- Screen creations (`side = "player"` in potluck.toml, needing net 0.2): a client half with no main file, run on its player's own screen in any world, which reads only the block its player aims at and themselves, and can't send.
 
 ### `@potluck/sound`
 

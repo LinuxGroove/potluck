@@ -372,7 +372,7 @@ fn tick(bot: &mut Bot, dt: f32, address: &str, ground: &mut Ground, counts: &mut
     }
     bot.pos.y = ground.feet(bot.pos.x, bot.pos.z);
     let (pos, yaw) = (bot.pos.to_array(), bot.yaw);
-    send(bot, &Msg::Me { pos, yaw, swings: 0 });
+    send(bot, &Msg::Me { pos, yaw, swings: 0, jumped: false });
 
     // now and then a block, built then taken away again
     bot.next_build -= dt;

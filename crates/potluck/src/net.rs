@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 45;
+pub const PROTOCOL: u32 = 46;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -110,7 +110,7 @@ pub enum Msg {
     /// A player wears another skin now (to the host).
     Skin(SkinId),
     /// `teleport` and `chat`: what this world lets players do.
-    Welcome { id: u32, seed: u32, time: f32, host: String, teleport: bool, chat: bool },
+    Welcome { id: u32, seed: u32, time: f32, host: String, teleport: bool, chat: bool, #[serde(default = "yes")] screens: bool },
     Refused(String),
     Creation(Payload),
     Stop(String),
@@ -129,6 +129,9 @@ pub enum Msg {
         yaw: f32,
         #[serde(default)]
         swings: u8,
+        /// Moved at once since the last (a trip), not walked.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        jumped: bool,
     },
     /// Players near you that moved (or changed what they hold or wear),
     /// those gone from view, and what you wear yourself when that changes.
@@ -142,6 +145,9 @@ pub enum Msg {
     Bodies { list: Vec<BodySnap>, gone: Vec<u64> },
     /// Everyone in the world, by name, now and then.
     Roster(Vec<String>),
+    /// Back where the host last let you be: a move it didn't take (faster
+    /// than you can go, or a jump it didn't allow).
+    Back([f32; 3]),
     /// Off to another server, with what the creation said about it.
     Go { address: String, note: String },
     Looks(Vec<Look>),
@@ -210,6 +216,10 @@ pub enum Msg {
     /// keeps you in (Some(true) survival), if it does. Sent when either
     /// changes, and after the welcome if you're an op or kept.
     Powers { op: bool, kept: Option<bool> },
+    /// What you carry here, as the host keeps it for you: sent when you
+    /// come into survival in someone else's world (you bring nothing from
+    /// elsewhere), with the count of the host's changes so far.
+    Carry { seq: u32, slots: Vec<(u8, Thing, u32)> },
 }
 
 pub enum Event {
@@ -280,6 +290,19 @@ pub struct Remote {
     pub op: bool,
     /// The mode the world keeps them in (Some(true) survival), if it does.
     pub kept: Option<bool>,
+    /// What the host lets them dig: seconds of digging in hand, and when
+    /// that was counted; and blocks they may still change at once.
+    pub dig: (f32, f64),
+    pub changes_left: (f32, f64),
+    /// Sent what the host keeps for them since they were last kept in survival.
+    pub carrying: bool,
+    /// How far they may still go at once, across and up (the host's word on
+    /// moving), when that was counted, and until when any move is taken (a
+    /// move the host made: arriving, a /tp, being thrown, falling).
+    pub stride: (f32, f32, f64),
+    pub free_until: f64,
+    /// When the host last let them jump somewhere (a trip) by themselves.
+    pub jumped_at: f64,
     out: Option<Sender<Vec<u8>>>,
     welcomed: bool,
     /// What this player has been told, so only changes go out.
@@ -307,10 +330,12 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, swings: 0, young: false, link: None, op: false, kept: None, out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, swings: 0, young: false, link: None, op: false, kept: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
+    /// The host's clock, as of this frame (for the checks on guests).
+    now: f64,
     events: Mutex<Receiver<Wire>>,
     status: Arc<Mutex<String>>,
     name: String,
@@ -343,6 +368,10 @@ struct P2pHost {
     code: String,
 }
 
+fn yes() -> bool {
+    true
+}
+
 pub struct ClientNet {
     events: Mutex<Receiver<Wire>>,
     out: Sender<Vec<u8>>,
@@ -355,6 +384,7 @@ pub struct ClientNet {
     /// What the world lets players do, from its welcome.
     teleport: bool,
     chat: bool,
+    screens: bool,
     /// Lines of chat from the host, for chat to take.
     lines: Vec<crate::chat::Line>,
     /// Players the host found for `/tp NAME`, and where ops sent this
@@ -404,6 +434,7 @@ impl HostNet {
     #[allow(clippy::too_many_arguments)]
     fn new(name: String, rules: crate::hosting::Rules, tx: Sender<Wire>, rx: Receiver<Wire>, status: Arc<Mutex<String>>, next: Arc<Mutex<u32>>, stop_beacon: Arc<Mutex<bool>>, lan: bool) -> HostNet {
         HostNet {
+            now: 0.0,
             events: Mutex::new(rx),
             status,
             name,
@@ -435,6 +466,7 @@ impl ClientNet {
             roster: vec![],
             teleport: true,
             chat: true,
+            screens: true,
             lines: vec![],
             found: vec![],
             op: false,
@@ -704,7 +736,8 @@ impl Net {
         let knobs = knobs.iter().map(|(k, v)| (k.clone(), crate::creations::knob_to_json(v))).collect();
         self.send_host(&Msg::Tweak { id: id.to_string(), knobs });
     }
-    pub fn throw(&self, pid: u32, v: Vec3) {
+    pub fn throw(&mut self, pid: u32, v: Vec3) {
+        self.free_move(pid, FREE_FOR);
         if let Role::Host(h) = &self.role {
             if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
                 let _ = o.send(frame_msg(&Msg::Thrown(v.to_array())));
@@ -712,6 +745,34 @@ impl Net {
         }
     }
 }
+
+/// How fast the host lets a guest go, in blocks a second across and up,
+/// a good deal over what their game moves them (running with every perk,
+/// jumping, swimming up; flying in creative), with a few blocks to spare
+/// for the network's jitter. Falling isn't limited.
+const SURVIVAL_STRIDE: f32 = 18.0;
+const SURVIVAL_UP: f32 = 14.0;
+const CREATIVE_STRIDE: f32 = 36.0;
+const STRIDE_AHEAD: f32 = 8.0;
+const UP_AHEAD: f32 = 6.0;
+/// A trip in survival waits a minute after the last, on the player's game;
+/// the host takes one at most this often.
+const SURVIVAL_JUMPS: f64 = 50.0;
+/// How long a move the host made (or a fall) is taken however far it goes.
+pub const FREE_FOR: f64 = 3.0;
+
+/// How far from a guest's eye a block they change can be: a little more
+/// than their reach, for where the host last heard they were.
+const BUILD_REACH: f32 = 10.0;
+/// Blocks a guest changes at most: so many a second, with more at once (a
+/// door or a bed is two).
+const CHANGES_A_SECOND: f32 = 30.0;
+const CHANGES_AT_ONCE: f32 = 60.0;
+/// Digging in survival: a guest's breaks may run this much faster than
+/// their hands (for perks and the network's jitter), with this many seconds
+/// of digging banked at most.
+const DIG_SLACK: f32 = 1.6;
+const DIG_AHEAD: f32 = 2.0;
 
 fn snap_bodies(herd: &Herd) -> Vec<BodySnap> {
     herd.bodies
@@ -776,6 +837,27 @@ pub fn host_net(
         }
         return;
     };
+    if let Role::Host(h) = &mut net.role {
+        h.now = time.elapsed_secs_f64();
+    }
+    // a world hosted from a game plays by its host: their mode, and the
+    // world's own word on guests bringing creations
+    if me.is_some() {
+        net.follow_host(settings.survival, scripts.world_rules().guests_bring);
+    }
+    // guests in survival carry what the host keeps for them here
+    if let Role::Host(h) = &mut net.role {
+        for p in h.players.values_mut().filter(|p| p.welcomed) {
+            let kept = p.kept == Some(true);
+            if kept && !p.carrying {
+                let (seq, slots) = scripts.carry_for(p.id, &p.name);
+                if let Some(o) = &p.out {
+                    let _ = o.send(frame_msg(&Msg::Carry { seq, slots }));
+                }
+            }
+            p.carrying = kept;
+        }
+    }
     // blocks creations made go before anything built with them
     if crate::made::generation() != made_sent.0 {
         made_sent.0 = crate::made::generation();
@@ -871,7 +953,7 @@ pub fn host_net(
                     // the world, then everything in it
                     let world = frame_world(&voxels.encode());
                     let mut sent = world.len();
-                    let _ = out.send(frame_msg(&Msg::Welcome { id, seed: voxels.seed, time: clock.time, host: h.name.clone(), teleport: rules.teleport, chat: rules.chat }));
+                    let _ = out.send(frame_msg(&Msg::Welcome { id, seed: voxels.seed, time: clock.time, host: h.name.clone(), teleport: rules.teleport, chat: rules.chat, screens: rules.screens }));
                     let made = frame_msg(&Msg::Made(crate::made::table()));
                     sent += made.len();
                     let _ = out.send(made);
@@ -905,6 +987,8 @@ pub fn host_net(
                         let _ = out.send(frame_msg(&Msg::Powers { op: p.op, kept: p.kept }));
                     }
                     p.welcomed = true;
+                    // where they first say they are is taken, however far from the start
+                    p.free_until = h.now + FREE_FOR;
                     h.welcomed.push(id);
                     h.sent.0 += sent;
                     h.since_roster = 9.0;
@@ -914,25 +998,49 @@ pub fn host_net(
                     let build = net.rules().map(|r| r.build).unwrap_or(true);
                     if build {
                         let few = list.len() <= 8;
+                        let now = time.elapsed_secs_f64();
+                        let survival = net.kept_of(id).unwrap_or_else(|| scripts.in_survival(id));
+                        let mut refused = vec![];
                         for (x, y, z, b) in list {
                             let p = IVec3::new(x, y, z);
                             let old = voxels.at(p);
+                            // the host's word on what a guest can change: near them,
+                            // and in survival only what their hands can break, no faster
+                            if !net.may_change(id, p, old, b, survival, now, &scripts) {
+                                refused.push((x, y, z, old));
+                                continue;
+                            }
                             if few {
                                 block_sound(&mut heard, p, old, b);
                             }
                             if voxels.set(p, b) {
                                 scripts.player_block(id, p, old, b);
+                                if survival && old != crate::blocks::AIR && !crate::blocks::is_water(old) {
+                                    scripts.earn(id, old);
+                                }
                             }
+                        }
+                        if !refused.is_empty() {
+                            undo.push((id, refused));
                         }
                     } else {
                         undo.push((id, list.iter().map(|&(x, y, z, _)| (x, y, z, voxels.at(IVec3::new(x, y, z)))).collect()));
                     }
                 }
-                Msg::Me { pos, yaw, swings } => {
+                Msg::Me { pos, yaw, swings, jumped } => {
+                    let riding = herd.bodies.values().any(|b| b.rider == Some(id));
+                    let survival = net.kept_of(id).unwrap_or_else(|| scripts.in_survival(id));
+                    let to = Vec3::from_array(pos);
+                    let ok = net.may_move(id, to, jumped, riding, survival);
                     if let Role::Host(h) = &mut net.role {
                         if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
-                            p.pos = Vec3::from_array(pos);
-                            p.yaw = yaw;
+                            if ok {
+                                p.pos = to;
+                            } else if let Some(o) = &p.out {
+                                // back where the host last let them be
+                                let _ = o.send(frame_msg(&Msg::Back(p.pos.to_array())));
+                            }
+                            p.yaw = if yaw.is_finite() { yaw } else { p.yaw };
                             p.swings = swings;
                         }
                     }
@@ -953,15 +1061,15 @@ pub fn host_net(
                     }
                 }
                 Msg::Creation(p) => {
-                    let (who, handle, welcomed) = match &net.role {
-                        Role::Host(h) => h.players.get(&id).map(|p| (p.name.clone(), p.handle.clone(), p.welcomed)).unwrap_or_default(),
+                    let (who, welcomed) = match &net.role {
+                        Role::Host(h) => h.players.get(&id).map(|p| (p.name.clone(), p.welcomed)).unwrap_or_default(),
                         _ => Default::default(),
                     };
                     if !welcomed {
                         continue;
                     }
-                    if !net.rules().is_none_or(|r| r.may_bring(handle.as_deref())) {
-                        net.tell(id, "This world doesn't take creations from players.");
+                    if !net.may_bring(id) {
+                        net.tell(id, "Bringing creations here needs the host to turn on collaborative mode.");
                         continue;
                     }
                     match Creation::from_payload(p, Origin::Friend(who.clone())) {
@@ -975,8 +1083,10 @@ pub fn host_net(
                     }
                 }
                 Msg::Tweak { id: cid, knobs } => {
-                    let handle = net.handle_of(id);
-                    if !net.rules().is_none_or(|r| r.may_bring(handle.as_deref())) {
+                    // a creation's knobs change play for everyone: the host's and ops'
+                    // to turn, or anyone's in collaborative mode
+                    if !net.may_bring(id) {
+                        net.tell(id, "Only the world's host and ops can tweak its creations here.");
                         continue;
                     }
                     if let Some(c) = lib.list.get_mut(&cid) {
@@ -989,7 +1099,9 @@ pub fn host_net(
         }
     }
     for (pid, list) in undo {
-        net.tell(pid, "This world doesn't let players change blocks.");
+        if !net.rules().is_some_and(|r| r.build) {
+            net.tell(pid, "This world doesn't let players change blocks.");
+        }
         if let Role::Host(h) = &net.role {
             if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
                 let _ = o.send(frame_msg(&Msg::Blocks(list)));
@@ -1120,7 +1232,11 @@ impl Net {
     }
 
     /// A player's XP, or how fast they dig, for their game alone.
-    pub fn send_to(&self, pid: u32, m: Msg) {
+    pub fn send_to(&mut self, pid: u32, m: Msg) {
+        // moves the host makes itself are taken however far they go
+        if matches!(m, Msg::Sent { .. } | Msg::Found { by: Some(_), .. }) {
+            self.free_move(pid, FREE_FOR);
+        }
         if let Role::Host(h) = &self.role {
             if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
                 let _ = o.send(frame_msg(&m));
@@ -1267,6 +1383,15 @@ impl Net {
         }
     }
 
+    /// Whether this world lets players run their own screen creations.
+    pub fn screens_allowed(&self) -> bool {
+        match &self.role {
+            Role::Solo => true,
+            Role::Host(h) => h.rules.screens,
+            Role::Client(c) => c.screens,
+        }
+    }
+
     /// Whether this game's player is an op: always alone or hosting (it's
     /// their world), and on a guest when the host says so.
     pub fn op(&self) -> bool {
@@ -1304,6 +1429,124 @@ impl Net {
             Role::Host(h) => pid == self.my_id || h.players.get(&pid).is_some_and(|p| p.op),
             Role::Solo => pid == self.my_id,
             Role::Client(_) => false,
+        }
+    }
+
+    /// Takes any move of a guest's for a while: the host moved them itself.
+    pub fn free_move(&mut self, pid: u32, secs: f64) {
+        if let Role::Host(h) = &mut self.role {
+            let now = h.now;
+            if let Some(p) = h.players.get_mut(&pid) {
+                p.free_until = p.free_until.max(now + secs);
+            }
+        }
+    }
+
+    /// Whether the host takes a guest's move to `to`: anything while it's
+    /// moving them itself or they ride, a jump (a trip to a waypoint or a
+    /// friend) where the world lets them teleport, at most once a while in
+    /// survival, and otherwise no faster than they can walk, run, swim or fly.
+    fn may_move(&mut self, pid: u32, to: Vec3, jumped: bool, riding: bool, survival: bool) -> bool {
+        let Role::Host(h) = &mut self.role else { return true };
+        let now = h.now;
+        let p2p = h.p2p.as_ref().map(|p| p.rules.teleport);
+        let teleport_here = h.rules.teleport;
+        let Some(p) = h.players.get_mut(&pid).filter(|p| p.welcomed) else { return false };
+        if !to.is_finite() {
+            return false;
+        }
+        let (across, up, then) = &mut p.stride;
+        let dt = (now - *then).clamp(0.0, 5.0) as f32;
+        *then = now;
+        let (fast, rise) = if survival { (SURVIVAL_STRIDE, SURVIVAL_UP) } else { (CREATIVE_STRIDE, CREATIVE_STRIDE) };
+        *across = (*across + dt * fast).min(STRIDE_AHEAD);
+        *up = (*up + dt * rise).min(UP_AHEAD);
+        if now < p.free_until || riding {
+            return true;
+        }
+        let teleport = p.op || if p.link.is_some() { p2p.unwrap_or(teleport_here) } else { teleport_here };
+        if jumped && teleport && (!survival || p.op || now - p.jumped_at >= SURVIVAL_JUMPS) {
+            p.jumped_at = now;
+            return true;
+        }
+        let d = to - p.pos;
+        let flat = Vec2::new(d.x, d.z).length();
+        let rose = d.y.max(0.0);
+        if flat > *across || rose > *up {
+            return false;
+        }
+        *across -= flat;
+        *up -= rose;
+        true
+    }
+
+    /// Whether a guest's change to one block stands: within reach of where
+    /// the host last heard they were, at most so many a second, and in
+    /// survival only what the world's rules let their hands break, no faster
+    /// than they dig. The host's own player and solo play aren't asked.
+    pub fn may_change(&mut self, pid: u32, at: IVec3, old: crate::blocks::BlockId, new: crate::blocks::BlockId, survival: bool, now: f64, scripts: &crate::script::Scripts) -> bool {
+        let Role::Host(h) = &mut self.role else { return true };
+        let Some(p) = h.players.get_mut(&pid).filter(|p| p.welcomed) else { return false };
+        if (at.as_vec3() + Vec3::splat(0.5)).distance(p.pos + Vec3::Y * 1.6) > BUILD_REACH {
+            return false;
+        }
+        let (left, then) = &mut p.changes_left;
+        *left = (*left + (now - *then) as f32 * CHANGES_A_SECOND).min(CHANGES_AT_ONCE);
+        *then = now;
+        if *left < 1.0 {
+            return false;
+        }
+        *left -= 1.0;
+        let breaking = old != crate::blocks::AIR && !crate::blocks::is_water(old) && (new == crate::blocks::AIR || crate::blocks::is_water(new));
+        if !survival || !breaking {
+            return true;
+        }
+        let Some(takes) = scripts.dig_seconds(pid, old) else { return false };
+        let (ahead, then) = &mut p.dig;
+        *ahead = (*ahead + (now - *then) as f32 * DIG_SLACK).min(DIG_AHEAD);
+        *then = now;
+        if *ahead < takes {
+            return false;
+        }
+        *ahead -= takes;
+        true
+    }
+
+    /// Whether a guest here may bring a creation, which runs for everyone:
+    /// ops always may, others as the rules they came in by say.
+    pub fn may_bring(&self, pid: u32) -> bool {
+        let Role::Host(h) = &self.role else { return false };
+        let Some(p) = h.players.get(&pid).filter(|p| p.welcomed) else { return false };
+        if p.op {
+            return true;
+        }
+        let rules = match (&p.link, &h.p2p) {
+            (Some(_), Some(p2p)) => &p2p.rules,
+            _ => &h.rules,
+        };
+        rules.may_bring(p.handle.as_deref())
+    }
+
+    /// A world hosted from a game plays by its host: everyone is kept in the
+    /// host's mode (but those an op set otherwise), and guests bring
+    /// creations only when the world lets them.
+    pub fn follow_host(&mut self, survival: bool, guests_bring: bool) {
+        use crate::hosting::{Bring, Mode};
+        let Role::Host(h) = &mut self.role else { return };
+        let mode = if survival { Mode::Survival } else { Mode::Creative };
+        let bring = if guests_bring { Bring::Anyone } else { Bring::Nobody };
+        let was = h.rules.mode.kept();
+        for r in std::iter::once(&mut h.rules).chain(h.p2p.as_mut().map(|p| &mut p.rules)) {
+            r.bring = bring;
+            r.mode = mode;
+        }
+        if was != mode.kept() {
+            for p in h.players.values_mut().filter(|p| p.welcomed && p.kept == was) {
+                p.kept = mode.kept();
+                if let Some(o) = &p.out {
+                    let _ = o.send(frame_msg(&Msg::Powers { op: p.op, kept: p.kept }));
+                }
+            }
         }
     }
 
@@ -1519,13 +1762,15 @@ pub fn client_net(
                 Msg::Made(list) => crate::made::adopt(&list),
                 Msg::MadeItems(list) => crate::made::items::adopt(&list),
                 Msg::Recipes(book) => crate::recipes::adopt(&book),
-                Msg::Welcome { id, seed, time, host, teleport, chat } => {
+                Msg::Welcome { id, seed, time, host, teleport, chat, screens } => {
                     net.my_id = id;
                     voxels.seed = seed;
                     clock.time = time;
                     herd.bodies.clear();
                     lib.running.clear();
                     lib.world += 1;
+                    // the host's changes to what you carry count from nothing here
+                    me.pockets_seen = 0;
                     scripts.vms.clear();
                     me.rules = Default::default();
                     // a bed is in a world: this one's beds are yet to be found
@@ -1536,7 +1781,7 @@ pub fn client_net(
                     if let Role::Client(c) = &mut net.role {
                         c.welcomed = true;
                         c.host_name = host.clone();
-                        (c.teleport, c.chat) = (teleport, chat);
+                        (c.teleport, c.chat, c.screens) = (teleport, chat, screens);
                         c.lines.clear();
                     }
                     toasts.push(format!("Welcome to {host}"));
@@ -1699,6 +1944,14 @@ pub fn client_net(
                     me.change_pockets(&changes);
                     me.pockets_seen = seq;
                 }
+                Msg::Back(at) if at.iter().all(|v| v.is_finite()) => {
+                    me.place(Vec3::from_array(at));
+                    me.jumped = false;
+                }
+                Msg::Carry { seq, slots } => {
+                    me.pockets = crate::items::Slots::from_filled(&slots);
+                    me.pockets_seen = seq;
+                }
                 Msg::Health(change) if change.is_finite() => me.health_due += change.clamp(-MAX_HEALTH, MAX_HEALTH),
                 Msg::Healing(rate) if rate.is_finite() => me.healing = rate.clamp(0.0, crate::script::MAX_HEALING as f32),
                 Msg::Xp(xp) => me.xp = Some(xp),
@@ -1752,7 +2005,7 @@ pub fn client_net(
     }
     if tick {
         net.since_send = 0.0;
-        net.send_host(&Msg::Me { pos: me.pos.to_array(), yaw: me.yaw, swings: me.swings });
+        net.send_host(&Msg::Me { pos: me.pos.to_array(), yaw: me.yaw, swings: me.swings, jumped: std::mem::take(&mut me.jumped) });
         // a new look, chosen while here
         let skin = net.skin.clone();
         let changed = matches!(&net.role, Role::Client(c) if c.welcomed && c.told != skin);

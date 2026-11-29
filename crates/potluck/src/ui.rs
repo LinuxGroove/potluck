@@ -1091,6 +1091,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button(format!("Fire spreads: {}", on(k.rules.fire_spreads)), Act::WorldRule(id.clone(), "fire_spreads".into())));
             v.push(button(format!("Creatures start fires: {}", on(k.rules.mob_griefing)), Act::WorldRule(id.clone(), "mob_griefing".into())));
             v.push(button(format!("Players can hurt each other: {}", on(k.rules.pvp)), Act::WorldRule(id.clone(), "pvp".into())));
+            v.push(button(format!("Collaborative mode: {}", on(k.rules.guests_bring)), Act::WorldRule(id.clone(), "guests_bring".into())));
+            v.push(note("Collaborative mode lets everyone who joins bring their own creations and tweak the ones running."));
             v.push(note("Deleting a world is for good: everything built in it goes too."));
             v.push(button(format!("Delete {} for good", k.name), Act::ForgetWorld(id.clone())));
             if !focus.status.is_empty() {

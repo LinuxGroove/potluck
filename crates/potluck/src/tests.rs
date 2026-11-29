@@ -141,7 +141,7 @@ impl Carry for Scripts {
         for &(t, n) in list {
             slots.give(t.into(), n);
         }
-        self.set_pockets(player, survival, &slots.filled(), seen);
+        self.set_pockets(player, survival, &slots.filled(), seen, None);
     }
     fn carried<T: Into<crate::items::Thing>>(&self, player: u32, thing: T) -> u32 {
         self.shared.lock().unwrap().pockets.get(&player).map(|p| p.count(thing.into())).unwrap_or(0)
@@ -1667,7 +1667,7 @@ fn every_base_creation_runs_and_answers_players() {
     }
     // at night, with Ada in survival, so the Gloomlings come out too
     scripts.set_day(0.0);
-    scripts.set_pockets(7, true, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
     run(&mut scripts, &mut voxels, &mut herd, 2.0);
     // the Old Greens build their three ruins once; what's counted below is what changes after
     let built = |scripts: &Scripts| {
@@ -3088,7 +3088,7 @@ for i = 1, 15 do net.send("spam") end
     lib.world = 1;
     let mut halves = [Halves::default(), Halves::default()];
     for (h, p) in halves.iter_mut().zip([&ada, &bo]) {
-        h.sync(Some(&lib), p, None);
+        h.sync(Some(&lib), p, None, true);
         assert_eq!(h.list["test"].error, None);
     }
     let out = halves[0].take();
@@ -3132,13 +3132,13 @@ for i = 1, 15 do net.send("spam") end
     let mut c2 = c.clone();
     c2.files.insert("client.luau".into(), format!("{client}\nprint(\"again\")"));
     lib.list.insert("test".into(), c2.clone());
-    halves[0].sync(Some(&lib), &ada, None);
+    halves[0].sync(Some(&lib), &ada, None, true);
     let out = halves[0].take();
     assert!(out.pieces.contains(&("test".into(), "hi".into(), None)) && out.pieces.contains(&("test".into(), "got".into(), None)), "{:?}", out.pieces);
     assert!(halves[0].list["test"].log.join("\n").contains("again"));
     // so does a new world
     lib.world = 2;
-    halves[0].sync(Some(&lib), &ada, None);
+    halves[0].sync(Some(&lib), &ada, None, true);
     assert_eq!(halves[0].take().notes.len(), 10, "a new half says hello again");
 
     // a half that fails stops and says why; one that never stops is stopped
@@ -3147,10 +3147,10 @@ for i = 1, 15 do net.send("spam") end
     let mut c3 = c.clone();
     c3.files.insert("client.luau".into(), "while true do end".into());
     lib.list.insert("test".into(), c3);
-    halves[0].sync(Some(&lib), &ada, None);
+    halves[0].sync(Some(&lib), &ada, None, true);
     assert!(halves[0].list["test"].error.as_deref().unwrap_or("").contains("too long"));
     // and leaving the world stops them all
-    halves[1].sync(None, &bo, None);
+    halves[1].sync(None, &bo, None, true);
     assert!(halves[1].list.is_empty());
 
     // what goes between devices
@@ -3203,7 +3203,7 @@ fn the_rodeo_rams_clock_runs_on_the_riders_game() {
     mine.running.push(ram.id.clone());
     let ada = PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO };
     let mut h = Halves::default();
-    h.sync(Some(&mine), &ada, None);
+    h.sync(Some(&mine), &ada, None, true);
     assert_eq!(h.list["rodeo-ram"].error, None);
     let note = |topic: &str, value: serde_json::Value| crate::script::Note { creation: "rodeo-ram".into(), topic: topic.into(), value };
     h.frame(0.05, &ada, vec![note("ride", serde_json::json!({ "best": 1.0 }))], None);
@@ -3241,7 +3241,7 @@ fn the_balloon_shows_its_rider_how_high_they_are() {
     let at = |up: f32| PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(x as f32 + 0.5, ground as f32 + 1.0 + up, z as f32 + 0.5) };
     let seen = |p: &PlayerInfo| Seen { voxels: &voxels, players: vec![p.clone()], look: Vec3::NEG_Z, aim: None };
     let mut h = Halves::default();
-    h.sync(Some(&mine), &at(0.0), Some(&seen(&at(0.0))));
+    h.sync(Some(&mine), &at(0.0), Some(&seen(&at(0.0))), true);
     assert_eq!(h.list["balloon"].error, None, "{:?}", h.list["balloon"].log);
     let out = h.take();
     assert!(out.notes.iter().any(|n| n.topic == "hello"), "it asks whether it's aboard: {:?}", out.notes);
@@ -3304,7 +3304,7 @@ end)
     let cy = PlayerInfo { id: 9, name: "Cy".into(), pos: Vec3::ZERO };
     scripts.players = vec![ada.clone(), bo.clone(), cy.clone()];
     scripts.carry(7, true, &[(log_id, 3), (SAND, 2)], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&creation(code), &mut herd).unwrap();
     run(&mut scripts, &mut voxels, &mut herd, 0.3);
     let l = scripts.vms["test"].log.join("\n");
@@ -3352,7 +3352,7 @@ end)
     assert_eq!((me.pockets.room_for(pick), me.pockets.room_for(t(crate::blocks::COBBLE)), me.pockets.room_for(t(STONE))), (0, 0, 31), "full, but for more stone");
     me.change_pockets(&[(t(SAND), -5)]);
     assert!(!me.carried().iter().any(|c| c.0 == t(SAND)), "never fewer than none");
-    scripts.set_pockets(7, true, &me.pockets.filled(), me.pockets_seen);
+    scripts.set_pockets(7, true, &me.pockets.filled(), me.pockets_seen, None);
     assert_eq!(scripts.shared.lock().unwrap().pockets[&7].count(t(SAND)), 0, "an up to date report counts");
 
     // Ada goes, and what she carried with her
@@ -3412,7 +3412,7 @@ fn villagers_trade_what_survival_players_gathered() {
     let bo = PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO };
     scripts.players = vec![ada.clone(), bo.clone()];
     scripts.carry(7, true, &[(log_id, 2)], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&villagers, &mut herd).unwrap();
     // the Green's folk come out a moment after the world starts
     run(&mut scripts, &mut voxels, &mut herd, 2.5);
@@ -3475,8 +3475,8 @@ end)
 "#
     );
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
-    scripts.set_pockets(7, true, &[], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
+    scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&creation(&code), &mut herd).unwrap();
     scripts.set_day(1.0); // midnight
     run(&mut scripts, &mut voxels, &mut herd, 0.3);
@@ -3563,7 +3563,7 @@ fn gloomlings_come_out_at_night_nip_and_keep_away_from_light() {
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: ada }];
-    scripts.set_pockets(7, true, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
     scripts.start(&gloomlings, &mut herd).unwrap();
     let count = |herd: &Herd| herd.bodies.values().filter(|b| b.kind == "Gloomling").count();
     let log = |scripts: &Scripts| scripts.vms["gloomlings"].log.join("\n");
@@ -3632,7 +3632,7 @@ fn gloomlings_come_out_at_night_nip_and_keep_away_from_light() {
     voxels.set(IVec3::new(cx + 1, ground + 3, cz), crate::blocks::AIR);
     // (her game has had the gloom dust the popped ones left)
     scripts.pocket_changes();
-    scripts.set_pockets(7, false, &[], 1000);
+    scripts.set_pockets(7, false, &[], 1000, None);
     scripts.set_day(0.0);
     run(&mut scripts, &mut voxels, &mut herd, 10.0);
     assert_eq!(count(&herd), 0);
@@ -3678,7 +3678,7 @@ fn shots_fly_hit_what_is_in_their_way_and_land() {
     let mut scripts = Scripts::default();
     let ada = Vec3::new(50.5, 41.0, 60.5);
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: ada }];
-    scripts.set_pockets(7, true, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
     scripts.start(&creation(SHOOTS), &mut herd).unwrap();
     run(&mut scripts, &mut voxels, &mut herd, 2.0);
     let log = |scripts: &Scripts| scripts.vms["test"].log.join("\n");
@@ -3768,7 +3768,7 @@ fn creatures_throw_at_players_and_danger_and_falling_are_heard() {
     scripts.set_danger(Danger::Hard);
     let ada = Vec3::new(60.5, 41.0, 60.5);
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: ada }];
-    scripts.set_pockets(7, true, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
     scripts.start(&creation(THROWS), &mut herd).unwrap();
     run(&mut scripts, &mut voxels, &mut herd, 2.0);
     let log = |scripts: &Scripts| scripts.vms["test"].log.join("\n");
@@ -3803,7 +3803,7 @@ fn guarded_hurts_lose_armors_share() {
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }];
-    scripts.set_pockets(7, true, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
     let code = r#"
 local world = require("@potluck/world@0.18")
 world.guard(7, 0.5)
@@ -3825,7 +3825,7 @@ fn players_are_seen_wearing_what_creations_say() {
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }];
-    scripts.set_pockets(7, true, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
     let code = r#"
 local world = require("@potluck/world@0.24")
 assert(world.wear(7, "head", "Iron helmet"))
@@ -3871,8 +3871,8 @@ fn xp_rewards_haste_and_charms() {
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
-    scripts.set_pockets(7, true, &[], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
+    scripts.set_pockets(8, false, &[], 0, None);
     let code = r#"
 local world = require("@potluck/world@0.22")
 world.after(0.1, function()
@@ -3938,8 +3938,8 @@ fn perks_are_granted_by_the_most_and_effects_show_pictures() {
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
-    scripts.set_pockets(7, true, &[], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
+    scripts.set_pockets(8, false, &[], 0, None);
     let code = r#"
 local world = require("@potluck/world@0.34")
 local ui = require("@potluck/ui@0.3")
@@ -4246,6 +4246,8 @@ fn creations_hear_players_place_break_and_use_blocks() {
         for w in rx.try_iter() {
             if let Some(Event::Msg(_, Msg::Welcome { .. })) = net::decode(w) {
                 welcomed = true;
+                // standing by it, since the host only takes blocks in reach
+                to_host.send(net::frame_msg(&Msg::Me { pos: [spot.x as f32 + 2.5, spot.y as f32, spot.z as f32 + 0.5], yaw: 0.0, swings: 0, jumped: true })).unwrap();
                 to_host.send(net::frame_msg(&Msg::Blocks(vec![(spot.x, spot.y, spot.z, PLANKS)]))).unwrap();
             }
         }
@@ -4322,7 +4324,7 @@ fn a_table_is_a_workbench_for_survival_players() {
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
     scripts.carry(7, true, &[(oak, 2), (glass, 1), (cobble, 2)], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&bench, &mut herd).unwrap();
     let at = IVec3::new(5, 60, 5);
     let asked = |scripts: &Scripts, pid: u32| scripts.shared.lock().unwrap().ui.panels.get(&pid).and_then(|q| q.front().cloned());
@@ -4463,7 +4465,7 @@ fn crops_planted_on_farmland_grow_and_give_more_back() {
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
     scripts.carry(7, true, &[(wheat, 3), (carrots, 1)], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(8, false, &[], 0, None);
     scripts.set_day(0.5);
     scripts.start(&farming, &mut herd).unwrap();
     // its crops grow as its own shoots
@@ -4558,8 +4560,8 @@ fn creations_slow_healing_and_show_meters() {
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
-    scripts.set_pockets(7, true, &[], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
+    scripts.set_pockets(8, false, &[], 0, None);
     let code = |rate: f32| {
         format!(
             r##"
@@ -4658,7 +4660,7 @@ fn hunger_eats_what_you_carry_and_an_empty_belly_stops_healing() {
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
     scripts.carry(7, true, &[(carrots, 1), (wheat, 1)], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&hunger, &mut herd).unwrap();
     let bar = |scripts: &Scripts, pid: u32| scripts.shared.lock().unwrap().ui.pieces.get(&(Some(pid), "hunger".into(), "food".into())).and_then(|p| p.meter).map(|m| m.0);
     let carried = |scripts: &Scripts, b| scripts.carried(7, b);
@@ -4699,7 +4701,7 @@ fn hunger_eats_what_you_carry_and_an_empty_belly_stops_healing() {
     assert!(scripts.health_changes().is_empty(), "fed again");
     // into creative: the bar goes and so does the slowing
     scripts.pocket_changes();
-    scripts.set_pockets(7, false, &[], 1000);
+    scripts.set_pockets(7, false, &[], 1000, None);
     run(&mut scripts, &mut voxels, &mut herd, 1.5);
     assert_eq!(bar(&scripts, 7), None);
     assert_eq!(scripts.vms["hunger"].error, None, "{:?}", scripts.vms["hunger"].log);
@@ -4744,7 +4746,7 @@ fn tools_dig_faster_wear_out_and_break() {
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
     scripts.carry(7, true, &[(pick, 1), (axe, 1)], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&tools, &mut herd).unwrap();
     let digging = scripts.digging_changes().expect("the tools say how they dig");
     assert_eq!(digging.len(), 21, "five materials, three kinds each, three hoes, shears, a sickle and a hammer: {digging:?}");
@@ -5154,7 +5156,7 @@ fn a_basket_fills_into_a_balloon_that_rises_lands_and_packs_away() {
     let mut scripts = Scripts::default();
     let ada = PlayerInfo { id: 7, name: "Ada".into(), pos: mid.as_vec3() + Vec3::new(3.0, 0.0, 0.0) };
     scripts.players = vec![ada.clone()];
-    scripts.set_pockets(7, true, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
     scripts.start(&balloon, &mut herd).unwrap();
     assert!(herd.bodies.is_empty(), "no balloons until a basket is put down");
     let piece = |scripts: &Scripts, id: &str| scripts.shared.lock().unwrap().ui.pieces.get(&(Some(7), "balloon".into(), id.into())).map(|p| p.text.clone());
@@ -5251,8 +5253,8 @@ fn survival_players_shear_woollies_for_wool() {
     let mut voxels = world();
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
-    scripts.set_pockets(7, true, &[], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
+    scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&woolly, &mut herd).unwrap();
     run(&mut scripts, &mut voxels, &mut herd, 0.5);
     let id = *herd.bodies.keys().next().expect("woollies");
@@ -5301,8 +5303,8 @@ world.after(0.1, function()
 end)
 "#;
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
-    scripts.set_pockets(7, true, &[], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
+    scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&creation(code), &mut herd).unwrap();
     run(&mut scripts, &mut voxels, &mut herd, 0.3);
     let l = scripts.vms["test"].log.join("\n");
@@ -5368,8 +5370,8 @@ fn gnomes_tell_survival_players_how_to_get_by() {
     let ada = PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO };
     let bo = PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO };
     scripts.players = vec![ada.clone(), bo.clone()];
-    scripts.set_pockets(7, true, &[], 0);
-    scripts.set_pockets(8, false, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
+    scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&gnome, &mut herd).unwrap();
     run(&mut scripts, &mut voxels, &mut herd, 0.3);
     let id = herd.bodies.values().find(|b| b.creation == "gnome").map(|b| b.id).expect("a gardener");
@@ -5995,7 +5997,7 @@ fn private_messages_reach_only_whoever_theyre_for_and_never_younger_players() {
     let mut kaden = join("Kaden", false);
     let mut cy = join("Cy", true);
     pump(&mut app, &mut [&mut drew, &mut kaden, &mut cy], &|g| g.iter().all(|g| g.id.is_some()));
-    kaden.to.send(net::frame_msg(&Msg::Me { pos: [10.5, 40.0, -20.5], yaw: 0.0, swings: 0 })).unwrap();
+    kaden.to.send(net::frame_msg(&Msg::Me { pos: [10.5, 40.0, -20.5], yaw: 0.0, swings: 0, jumped: false })).unwrap();
     say(&drew, "/msg kaden come and see my fucking farm");
     pump(&mut app, &mut [&mut drew, &mut kaden, &mut cy], &|g| !g[0].lines.is_empty() && !g[1].lines.is_empty());
     let (kid, did) = (kaden.id.unwrap(), drew.id.unwrap());
@@ -6139,7 +6141,8 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     crate::sim(&mut app, crate::SEED);
     let mut me = crate::player::Me::default();
     me.pos = Vec3::new(1.5, 30.0, 2.5);
-    app.insert_resource(Settings { name: "Ken".into(), ..Default::default() }).insert_resource(me);
+    // Ken plays survival, so the world keeps everyone in it
+    app.insert_resource(Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(me);
     app.update();
     let port = free_port();
     // a world that keeps everyone in survival, as `mode = "survival"` does
@@ -6214,7 +6217,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     // the host hears Drew's pockets as survival's, whatever Drew's game says
     let did = drew.id.unwrap();
     drew.to.send(net::frame_msg(&Msg::Act(crate::game::Action::Pockets { survival: false, slots: vec![], seen: 0 }))).unwrap();
-    drew.to.send(net::frame_msg(&Msg::Me { pos: [40.5, 32.0, -12.5], yaw: 0.0, swings: 0 })).unwrap();
+    drew.to.send(net::frame_msg(&Msg::Me { pos: [40.5, 32.0, -12.5], yaw: 0.0, swings: 0, jumped: false })).unwrap();
     let in_survival = |app: &App| app.world().resource::<crate::script::Scripts>().shared.lock().unwrap().pockets.get(&did).map(|p| p.survival);
     let t = Instant::now();
     while in_survival(&app) != Some(true) && t.elapsed() < Duration::from_secs(10) {
@@ -6301,7 +6304,7 @@ fn a_world_has_rules_for_fire_creatures_and_players_hurting_each_other() {
     assert!(d.fire_spreads && d.mob_griefing && !d.pvp);
     assert_eq!(crate::hosting::ServerConfig::default().world_rules(), d);
     let cfg: crate::hosting::ServerConfig = toml::from_str("pvp = true\nfire_spreads = false").unwrap();
-    assert_eq!(cfg.world_rules(), WorldRules { fire_spreads: false, mob_griefing: true, pvp: true });
+    assert_eq!(cfg.world_rules(), WorldRules { fire_spreads: false, mob_griefing: true, pvp: true, guests_bring: false });
     let example: crate::hosting::ServerConfig = toml::from_str(include_str!("../../../packaging/server.toml")).unwrap();
     assert_eq!(example.world_rules(), d, "the example server.toml says the defaults");
     let k: crate::worlds::Kept = serde_json::from_str(r#"{"name":"World 1","seed":1,"created":0,"played":0}"#).unwrap();
@@ -7353,7 +7356,7 @@ end)
     let mut h = Halves::default();
     {
         let seen = Seen { voxels: &voxels, players: vec![ada.clone(), bo.clone()], look: Vec3::new(0.0, 0.0, -1.0), aim: Some(at) };
-        h.sync(Some(&lib), &ada, Some(&seen));
+        h.sync(Some(&lib), &ada, Some(&seen), true);
     }
     assert_eq!(h.list["test"].error, None, "{:?}", h.list["test"].log);
     h.take();
@@ -8315,7 +8318,7 @@ fn lost_workshops_open_with_circuits() {
     }
     let mut ada = PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5) };
     scripts.players = vec![ada.clone()];
-    scripts.set_pockets(7, true, &[], 0);
+    scripts.set_pockets(7, true, &[], 0, None);
     let shop = |scripts: &Scripts| {
         let sh = scripts.shared.lock().unwrap();
         sh.store.get("lost-workshop", "workshops").and_then(|l| l.get("#1").cloned())
@@ -9878,4 +9881,154 @@ fn what_is_in_hand_swings_as_it_digs_strikes_and_places() {
     let after = in_hand(&mut app)[0].1;
     assert!(after.translation.distance(rest.translation) < 1e-5 && after.rotation.angle_between(rest.rotation) < 1e-4, "back where it rests: {after:?}");
     assert_eq!(*app.world().get::<Transform>(cam).unwrap(), cam_at);
+}
+
+/// Joining someone's world: only the host (and ops) change how it plays.
+/// Guests can't bring or tweak creations unless the host turns on
+/// collaborative mode, and the host keeps what they carry in survival,
+/// takes back things that came from nowhere, undoes blocks out of reach and
+/// puts them back after a leap they didn't earn.
+#[test]
+fn guests_change_only_what_the_host_lets_them() {
+    use crate::blocks::{AIR, PLANKS, STONE};
+    use crate::game::Action;
+    use crate::net::{self, Event, Msg};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let mut me = crate::player::Me::default();
+    me.pos = Vec3::new(1.5, 30.0, 2.5);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(me);
+    app.update();
+    app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
+        let mut herd = w.resource_mut::<Herd>();
+        s.start(&creation("local n = 1"), &mut herd).unwrap();
+    });
+    let port = free_port();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    let (tx, rx) = channel();
+    let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+    to.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None })).unwrap();
+    #[derive(Default)]
+    struct Heard {
+        id: Option<u32>,
+        kept: Option<bool>,
+        carry: Option<u32>,
+        toasts: Vec<String>,
+        back: Vec<[f32; 3]>,
+        pockets: Vec<(crate::items::Thing, i32)>,
+        blocks: Vec<(i32, i32, i32, crate::blocks::BlockId)>,
+    }
+    let mut heard = Heard::default();
+    let mut pump = |app: &mut App, heard: &mut Heard, until: &dyn Fn(&Heard) -> bool| {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(20) && !until(heard) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+            for w in rx.try_iter() {
+                match net::decode(w) {
+                    Some(Event::Msg(_, Msg::Welcome { id, .. })) => heard.id = Some(id),
+                    Some(Event::Msg(_, Msg::Powers { kept, .. })) => heard.kept = kept,
+                    Some(Event::Msg(_, Msg::Carry { seq, .. })) => heard.carry = Some(seq),
+                    Some(Event::Msg(_, Msg::Toast(t))) => heard.toasts.push(t),
+                    Some(Event::Msg(_, Msg::Back(at))) => heard.back.push(at),
+                    Some(Event::Msg(_, Msg::Pockets { changes, .. })) => heard.pockets.extend(changes),
+                    Some(Event::Msg(_, Msg::Blocks(b))) => heard.blocks.extend(b),
+                    _ => {}
+                }
+            }
+        }
+    };
+    pump(&mut app, &mut heard, &|h| h.id.is_some() && h.kept.is_some() && h.carry.is_some());
+    assert_eq!(heard.kept, Some(true), "Ken plays survival, so Drew does here");
+    let send = |m: &Msg| to.send(net::frame_msg(m)).unwrap();
+
+    // no bringing or tweaking without collaborative mode
+    send(&Msg::Creation(creation("local n = 2").payload()));
+    send(&Msg::Tweak { id: "test".into(), knobs: BTreeMap::new() });
+    pump(&mut app, &mut heard, &|h| h.toasts.len() >= 2);
+    assert!(heard.toasts.iter().any(|t| t.contains("collaborative mode")), "{:?}", heard.toasts);
+    assert!(heard.toasts.iter().any(|t| t.contains("Only the world's host and ops can tweak")), "{:?}", heard.toasts);
+
+    // stone from nowhere goes back
+    send(&Msg::Act(Action::Pockets { survival: true, slots: vec![(0, STONE, 50)], seen: heard.carry.unwrap() }));
+    pump(&mut app, &mut heard, &|h| !h.pockets.is_empty());
+    assert_eq!(heard.pockets, [(STONE, -50)], "nothing came from nowhere");
+
+    // a block out of reach is undone
+    let far = IVec3::new(200, 60, 200);
+    let was = app.world().resource::<Voxels>().at(far);
+    send(&Msg::Blocks(vec![(far.x, far.y, far.z, if was == AIR { PLANKS } else { AIR })]));
+    pump(&mut app, &mut heard, &|h| !h.blocks.is_empty());
+    assert_eq!(app.world().resource::<Voxels>().at(far), was, "out of reach");
+    assert_eq!(heard.blocks, [(far.x, far.y, far.z, was)], "and undone on Drew's game");
+
+    // after the first few seconds, a leap across the world goes back
+    let t = Instant::now();
+    pump(&mut app, &mut heard, &|_| t.elapsed() > Duration::from_secs_f64(net::FREE_FOR + 0.5));
+    send(&Msg::Me { pos: [300.5, 60.0, 300.5], yaw: 0.0, swings: 0, jumped: false });
+    pump(&mut app, &mut heard, &|h| !h.back.is_empty());
+    assert_eq!(heard.back.len(), 1);
+    assert!(Vec3::from_array(heard.back[0]).distance(Vec3::new(300.5, 60.0, 300.5)) > 100.0, "{:?}", heard.back);
+
+    // collaborative mode lets guests bring creations
+    app.world_mut().resource_scope(|_, s: Mut<Scripts>| s.shared.lock().unwrap().rules.guests_bring = true);
+    app.update();
+    send(&Msg::Creation(creation("local n = 3").payload()));
+    let (t, mut toasts) = (Instant::now(), vec![]);
+    while t.elapsed() < Duration::from_secs(20) && !toasts.iter().any(|t| t == "Drew brought Test") {
+        app.update();
+        std::thread::sleep(Duration::from_millis(5));
+        toasts.extend(std::mem::take(&mut app.world_mut().resource_mut::<crate::ui::Toasts>().0).into_iter().map(|(t, _)| t));
+    }
+    assert!(toasts.iter().any(|t| t == "Drew brought Test"), "{toasts:?}");
+}
+
+/// A screen creation (`side = "player"`) runs on its player's own screen in
+/// anyone's world, but sees only what they see: the block they aim at and
+/// themselves, never ore through rock or players out of sight, and sends
+/// nothing to the host. A world can turn them off.
+#[test]
+fn screen_creations_see_only_what_their_player_sees() {
+    use crate::halves::{Halves, Seen};
+    home();
+    let mut files: BTreeMap<String, String> = BTreeMap::new();
+    files.insert("potluck.toml".into(), "name = \"Peek\"\nby = \"Tests\"\nkind = \"tool\"\nside = \"player\"\nclient = \"client.luau\"\n".into());
+    files.insert(
+        "client.luau".into(),
+        r#"local net = require("@potluck/net@0.2")
+local world = require("@potluck/world@0.12")
+print("aimed " .. tostring(world.block(vector.create(3, 40, 3))))
+print("other " .. tostring(world.block(vector.create(4, 40, 3))))
+print("found " .. tostring(world.find_block(vector.create(3, 40, 3), 16, "Stone")))
+print("players " .. #world.players())
+print("sent " .. tostring(pcall(net.send, "hi", 1)))
+"#
+        .into(),
+    );
+    let manifest: Manifest = toml::from_str(&files["potluck.toml"]).unwrap();
+    assert!(manifest.on_screen_only());
+    let peek = Creation { id: "peek".into(), manifest, files, dir: None, origin: Origin::Mine, stamp: 0, knobs: BTreeMap::new(), code: None };
+    let mut lib = Library::default();
+    lib.list.insert("peek".into(), peek);
+    lib.screens.push("peek".into());
+    let mut voxels = world();
+    voxels.set(IVec3::new(3, 40, 3), crate::blocks::STONE);
+    voxels.set(IVec3::new(4, 40, 3), crate::blocks::STONE);
+    let ada = PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(3.5, 41.0, 5.5) };
+    let bo = PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::new(30.5, 41.0, 5.5) };
+    let seen = Seen { voxels: &voxels, players: vec![ada.clone(), bo], look: Vec3::NEG_Z, aim: Some(IVec3::new(3, 40, 3)) };
+    let mut h = Halves::default();
+    h.sync(Some(&lib), &ada, Some(&seen), false);
+    assert!(h.list.is_empty(), "a world can turn them off");
+    h.sync(Some(&lib), &ada, Some(&seen), true);
+    h.take();
+    let half = &h.list["peek"];
+    assert_eq!(half.error, None, "{:?}", half.log);
+    let log = half.log.join("\n");
+    assert!(log.contains("aimed Stone"), "what they aim at: {log}");
+    assert!(log.contains("other nil") && log.contains("found nil"), "nothing else: {log}");
+    assert!(log.contains("players 1"), "only themselves: {log}");
+    assert!(log.contains("sent false"), "nothing to the host: {log}");
 }
