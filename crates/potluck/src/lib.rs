@@ -37,6 +37,7 @@ pub mod settings;
 pub mod share;
 pub mod shots;
 pub mod skins;
+pub mod music;
 pub mod sky;
 pub mod sound;
 pub mod testing;

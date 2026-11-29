@@ -96,6 +96,18 @@ fn full_screen(
     }
 }
 
+// MUSIC: every Ogg file in assets/music, by name (build.rs)
+include!(concat!(env!("OUT_DIR"), "/music_files.rs"));
+
+/// The music in assets/music, built into the game (not the server) by
+/// build.rs, with music.toml's credits.
+fn music_tracks() -> music::Tracks {
+    music::Tracks::read(include_str!("../../../assets/music/music.toml"), MUSIC).unwrap_or_else(|e| {
+        warn!("{e}");
+        music::Tracks::default()
+    })
+}
+
 fn main() {
     // NVIDIA's driver on Wayland can lose the window a few seconds in with
     // explicit sync ("Timeline acquire sync point set, but no buffer
@@ -191,7 +203,8 @@ fn main() {
         let slabs = SlabAllocatorSettings { max_slab_size: 64 << 20, large_threshold: 32 << 20, ..default() };
         app.sub_app_mut(bevy::render::RenderApp).insert_resource(MeshAllocatorSettings { slab_allocator_settings: slabs, ..default() });
     }
-    app.insert_resource(settings)
+    app.insert_resource(music_tracks())
+        .insert_resource(settings)
         .init_resource::<input::Controls>()
         .init_resource::<player::Me>()
         .init_resource::<hitfx::HitBoxes>()

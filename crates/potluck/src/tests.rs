@@ -1690,8 +1690,9 @@ fn every_base_creation_runs_and_answers_players() {
     // come from a basket put down), the Old Greens, the Diggings and the Crystal Grottos
     // (which only build), Gloom Hollow (whose sleepers are only in hollows deep underground)
     // and Glimmerflies (which only hatch from a cocoon); the sea's creatures only come where
-    // a player is near water, and the night's and caves' only near survival players
-    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws"];
+    // a player is near water, and the night's and caves' only near survival players (the
+    // Gloam only in its hollow, under a vault)
+    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws", "frostwisps", "sandsnappers", "duskwasps", "fenlures", "danglers", "pilferlings", "gloam"];
     for c in base.iter().filter(|c| !only_near.contains(&c.id.as_str()) && c.manifest.kind != "mod") {
         assert!(herd.bodies.values().any(|b| b.creation == c.id), "{}'s creatures appear", c.manifest.name);
     }
@@ -4390,7 +4391,7 @@ fn a_table_is_a_workbench_for_survival_players() {
     // every recipe makes what it says, with enough to hand
     // (the kiln and paper lanterns are there when Brickworks is)
     let inputs = [
-        vec!["Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Sand", "Stone", "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass"],
+        vec!["Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Sand", "Stone", "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure"],
         vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay"],
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather"],
@@ -8238,6 +8239,78 @@ fn lost_workshops_open_with_circuits() {
     assert_eq!(voxels.at(line[0]), wire, "the lever's off");
     assert!(doors.iter().all(|d| voxels.at(*d) == AIR), "open for good");
     assert_eq!(shop(&scripts).unwrap()["open"], serde_json::Value::Bool(true), "and kept open");
+}
+
+#[test]
+fn the_gloams_stair_opens_behind_a_vaults_sanctum() {
+    use crate::blocks::{block, by_name, AIR, STONE};
+    home();
+    let mut lib = Library::load().list;
+    let vault = lib.remove("moonsilver-vault").expect("the base game has moonsilver vaults");
+    let gloam = lib.remove("gloam").expect("the base game has the Gloam");
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.start(&vault, &mut herd).unwrap();
+    scripts.start(&gloam, &mut herd).unwrap();
+    let b = |n: &str| by_name(n).unwrap_or_else(|| panic!("a block called {n}"));
+    // Ada in creative (so no sentinels matter), in a cave far down, far from the Green
+    let (x, y, z) = (world::GREEN.x as i32 + 150, -96, world::GREEN.z as i32 + 60);
+    for dx in -2..=2 {
+        for dz in -2..=2 {
+            for dy in 0..3 {
+                voxels.set(IVec3::new(x + dx, y + dy, z + dz), AIR);
+            }
+            voxels.set(IVec3::new(x + dx, y - 1, z + dz), STONE);
+        }
+    }
+    let mut ada = PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5) };
+    scripts.players = vec![ada.clone()];
+    let kept = |scripts: &Scripts, creation: &str, key: &str| {
+        let sh = scripts.shared.lock().unwrap();
+        sh.store.get(creation, key).and_then(|l| l.get("#1").cloned())
+    };
+    let at = |w: &serde_json::Value| {
+        let v = &w["at"]["__vector"];
+        IVec3::new(v[0].as_f64().unwrap() as i32, v[1].as_f64().unwrap() as i32, v[2].as_f64().unwrap() as i32)
+    };
+    for _ in 0..40 {
+        if kept(&scripts, "moonsilver-vault", "vaults").is_some_and(|w| w["built"] == serde_json::Value::Bool(true)) {
+            break;
+        }
+        run(&mut scripts, &mut voxels, &mut herd, 1.0);
+    }
+    let w = kept(&scripts, "moonsilver-vault", "vaults").expect("a vault opened near Ada");
+    let c = at(&w);
+    assert!(kept(&scripts, "gloam", "hollows").is_none(), "no hollow before anyone's in the sanctum");
+    // Ada steps into the sanctum, beside the coffer
+    ada.pos = (c + IVec3::new(1, 0, -9)).as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    scripts.players = vec![ada.clone()];
+    for _ in 0..20 {
+        if kept(&scripts, "gloam", "hollows").is_some_and(|h| h["built"] == serde_json::Value::Bool(true)) {
+            break;
+        }
+        run(&mut scripts, &mut voxels, &mut herd, 1.0);
+    }
+    let h = kept(&scripts, "gloam", "hollows").expect("a hollow behind the sanctum");
+    assert_eq!(h["built"], serde_json::Value::Bool(true), "{h}");
+    let name = |at: IVec3| block(voxels.at(at)).name;
+    let altar = at(&h);
+    assert_eq!(voxels.at(altar), b("Gloam altar"), "the altar in the hollow");
+    assert_eq!(voxels.at(altar - IVec3::Y), b("Gloamstone"), "on a gloamstone floor");
+    // through the sanctum's back wall, then down a stair going north
+    let back = c + IVec3::new(0, 0, -12);
+    assert!((0..3).all(|dy| voxels.at(back + IVec3::new(0, dy, 0)) == AIR), "the back wall gives way: {}", name(back));
+    assert_eq!(name(back - IVec3::Y), "Moonstone", "keeping the sanctum's floor");
+    let stairs = h["stairs"].as_i64().unwrap() as i32;
+    assert!(stairs > 0, "a stair down");
+    for j in 1..=stairs {
+        let step = back + IVec3::new(0, -j, -j);
+        assert!(name(step).ends_with("stairs"), "step {j} is {}", name(step));
+        assert!((1..4).all(|dy| voxels.at(step + IVec3::new(0, dy, 0)) == AIR), "room over step {j}");
+    }
+    assert_eq!(altar.y, c.y - stairs, "the hollow's floor at the stair's foot");
+    assert!(voxels.at(back + IVec3::new(0, -stairs, -stairs - 2)) == AIR, "and a level way into the hollow");
 }
 
 const DISPENSERS: &str = r##"

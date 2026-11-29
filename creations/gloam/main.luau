@@ -1,0 +1,1150 @@
+--!strict
+-- The Gloam: a great beast of the dark that drinks the light, bound long
+-- ago by the old stone people in a hollow under their moonsilver vaults.
+--
+-- When a player stands in a vault's sanctum (the Moonsilver Vaults
+-- creation's, behind its moon seal), the wall behind the coffer gives way
+-- to a stair down to the Gloam's hollow: a round cave floored with
+-- gloamstone, eight pillars round it each with a moon lamp, and the Gloam
+-- altar in the middle. In a world without the vaults a hollow opens on its
+-- own near a player far down instead.
+--
+-- The Gloam sleeps at the hollow's north end. Ring a Moon bell (made at a
+-- workbench from moonsilver and what the night's creatures leave) at the
+-- altar and it wakes, and fights in three parts:
+--   1. It slams: it swipes at whoever's close and now and then rears up
+--      and slams down (get back when it rears).
+--   2. At 62% it drinks the light: the lamps go out, shades come for you
+--      and shards of night fly. While fewer than half the lamps are lit it
+--      takes only a quarter of every blow, so light them again (use them).
+--   3. At 32% it rages: quicker, harder, slamming more, and at 15% it
+--      drinks the light once more.
+-- Beat it and everyone who fought gets its heart (a relic for the
+-- Curator), moonsilver, XP, and the first time each, a dawn cloak; the
+-- first time in a world a dawn stone goes up on the Green, with the names
+-- of whoever beat it. The bell stays in the altar until the Gloam is
+-- beaten, so a fight that goes badly can be tried again. After a minute it
+-- gathers in the dark again, for another bell.
+--
+-- How tough it is and how hard it hits go by the world's danger (and grow
+-- with every player who fights it). It never wakes on a Peaceful world,
+-- and fights only players in survival.
+
+local world = require("@potluck/world@0.30")
+local tweak = require("@potluck/tweak")
+local store = require("@potluck/store")
+local ui = require("@potluck/ui@0.2")
+local sound = require("@potluck/sound@0.2")
+
+local knobs = tweak {
+	on = { true, label = "The Gloam sleeps under the vaults", order = 1 },
+	health = { 240, min = 40, max = 900, label = "How much it takes to beat (Normal, one player)", order = 2 },
+	hits = { 4, min = 0, max = 12, label = "How hard it swipes", order = 3 },
+	shades = { 3, min = 0, max = 8, label = "Shades it sends", order = 4 },
+	apart = { 300, min = 100, max = 1200, label = "How far apart hollows are without vaults", order = 5 },
+	eyes = { "#e4d8ff", label = "Eye color", order = 6 },
+	hide = { "#1c1826", label = "Hide color", order = 7 },
+}
+
+-- How tough it is, how hard it hits and how many shades, by the danger.
+local DANGER: { [string]: { health: number, hurt: number, shades: number, speed: number } } = {
+	peaceful = { health = 0, hurt = 0, shades = 0, speed = 0 },
+	gentle = { health = 0.6, hurt = 0.5, shades = 0.67, speed = 0.85 },
+	normal = { health = 1, hurt = 1, shades = 1, speed = 1 },
+	hard = { health = 1.4, hurt = 1.5, shades = 1.34, speed = 1.2 },
+}
+local function danger()
+	return DANGER[world.danger()] or DANGER.gentle
+end
+
+local SWORDS: { [string]: number } = {
+	["Wooden sword"] = 2,
+	["Stone sword"] = 3,
+	["Copper sword"] = 3,
+	["Iron sword"] = 4,
+	["Moonsilver sword"] = 5,
+}
+
+-- What's in hand bops this hard: a sword, another creation's weapon by its
+-- power, or a hand.
+local function bops(held: string?): number
+	if not held then
+		return 1
+	end
+	if SWORDS[held] then
+		return SWORDS[held]
+	end
+	local it = world.item(held)
+	return if it and it.kind == "weapon" then it.power or 1 else 1
+end
+
+local STONE, ALTAR, LAMP, SNUFFED = "Gloamstone", "Gloam altar", "Moon lamp", "Snuffed moon lamp"
+local BELL, HEART, CLOAK, INGOT = "Moon bell", "Gloam's heart", "Dawn cloak", "Moonsilver ingot"
+local MOONSTONE, WALL, PILLAR, STAIR = "Moonstone", "Slate", "Polished basalt", "Slate stairs"
+local LIGHTS: { [string]: boolean } = { Torch = true, Lantern = true, Candle = true, Brazier = true }
+
+local R, H = 11, 9 -- the hollow's radius and its height in the middle
+local LAMPS = 8 -- pillars round it, each with a lamp
+local MOST = 24 -- hollows a world keeps track of
+local BELOW = -82 -- vaults (and hollows) are only below this
+local DEEP = 8 -- with this much rock over them
+local LOWEST = -114 -- no hollow floor lower than this
+local NEAR, GONE = 40, 56 -- the sleeper comes with a player this close, and goes with none
+local REST = 60 -- seconds before a beaten Gloam gathers again
+local SETTLE = 15 -- seconds with nobody fighting before it settles
+local COOL = 0.45 -- a player's blows count at most this often
+local RAGE, DRINK, BURST = 0.32, 0.62, 0.15
+local METER = "#b48cff"
+local UP = vector.create(0, 1, 0)
+
+-- what may be dug
+local NATURAL: { [string]: boolean } = {
+	Stone = true, Dirt = true, Gravel = true, Sand = true, Slate = true, Sandstone = true, Cobblestone = true,
+	Granite = true, Marble = true, Basalt = true, Water = true,
+	["Coal ore"] = true, ["Copper ore"] = true, ["Iron ore"] = true, ["Gold ore"] = true, ["Crystal ore"] = true, ["Moonsilver ore"] = true,
+	Glowcap = true,
+}
+-- and what it may put its own blocks over while it builds
+local OURS: { [string]: boolean } = {
+	Air = true, [STONE] = true, [ALTAR] = true, [LAMP] = true, [SNUFFED] = true, [PILLAR] = true, [STAIR] = true,
+}
+
+local function v(x: number, y: number, z: number): vector
+	return vector.create(x, y, z)
+end
+
+local function flat(a: vector, b: vector): number
+	local dx, dz = a.x - b.x, a.z - b.z
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+local function cell(at: vector): vector
+	return v(math.floor(at.x), math.floor(at.y), math.floor(at.z))
+end
+
+-- Whether a block is in this world (the vaults' are the Moonsilver Vaults
+-- creation's): only a yes is kept, since that creation may start later.
+local here: { [string]: boolean } = {}
+local function exists(name: string): boolean
+	if not here[name] and pcall(world.kind, name) then
+		here[name] = true
+	end
+	return here[name] == true
+end
+
+local shown: { [number]: number } = {}
+local function tell(player, text: string)
+	ui.show(player, "gloam", text, { at = "bottom" })
+	local mine = (shown[player.id] or 0) + 1
+	shown[player.id] = mine
+	world.after(5, function()
+		if shown[player.id] == mine then
+			shown[player.id] = nil
+			ui.hide(player, "gloam")
+		end
+	end)
+end
+
+-- ---- what's kept ----
+
+-- each hollow: the altar's cell (its middle on the floor), where the way in
+-- starts, how many stairs it has, whether it's built, whether a bell is in
+-- its altar, and how many times its Gloam was beaten
+type Hollow = { at: vector, from: vector, stairs: number, sanctum: boolean, built: boolean, bell: boolean, beaten: number }
+local hollows: { Hollow } = store.get("hollows") or {}
+-- who has had a dawn cloak, by name
+local cloaks: { [string]: boolean } = store.get("cloaks") or {}
+-- players told of the Gloam on their first dark night, by name
+local heard: { [string]: boolean } = store.get("heard") or {}
+-- the dawn stone on the Green: where, and who beat the Gloam
+type Dawn = { at: vector?, names: { string } }
+local dawn: Dawn = store.get("dawn") or { names = {} }
+
+local function save()
+	store.set("hollows", hollows)
+end
+
+-- ---- where things are in a hollow ----
+
+-- how high the hollow is (in blocks of air) this far out, by the square
+local function height(d2: number): number
+	return H - math.floor(d2 / ((R + 0.5) * (R + 0.5)) * 4)
+end
+
+local function lamp_cells(h: Hollow): { vector }
+	local out = {}
+	for k = 0, LAMPS - 1 do
+		local a = (k + 0.5) * 2 * math.pi / LAMPS
+		table.insert(out, h.at + v(math.floor(math.cos(a) * 8 + 0.5), 2, math.floor(math.sin(a) * 8 + 0.5)))
+	end
+	return out
+end
+
+-- where the Gloam sleeps: the hollow's north end
+local function bed(h: Hollow): vector
+	return h.at + v(0.5, 0, -4.5)
+end
+
+local function nearest_hollow(at: vector, within: number): number?
+	local best, best_d = nil, within
+	for i, h in hollows do
+		local d = vector.magnitude(at - h.at)
+		if d < best_d then
+			best, best_d = i, d
+		end
+	end
+	return best
+end
+
+local function in_hollow(h: Hollow, at: vector): boolean
+	return flat(at, h.at + v(0.5, 0, 0.5)) < R + 1 and at.y > h.at.y - 2 and at.y < h.at.y + H
+end
+
+-- the players in survival in a hollow
+local function fighters(h: Hollow)
+	local out = {}
+	for _, p in world.players() do
+		if world.pockets(p) ~= nil and in_hollow(h, p.position) then
+			table.insert(out, p)
+		end
+	end
+	return out
+end
+
+-- ---- building it ----
+
+-- what's left to put down: a place, a block ("" to dig), the way a stair
+-- faces, and whether it may go through the vault's moonstone
+type Work = { at: vector, name: string, facing: string?, force: boolean? }
+local work: { Work } = {}
+local done = 0
+local building: number? = nil
+
+local function plan(i: number)
+	local h = hollows[i]
+	local c = h.at
+	work, done = {}, 0
+	local function put(at: vector, name: string, facing: string?, force: boolean?)
+		table.insert(work, { at = at, name = name, facing = facing, force = force })
+	end
+	-- the hollow: a gloamstone floor under a dome of slate
+	local inner, outer = (R + 0.5) * (R + 0.5), (R + 1.5) * (R + 1.5)
+	for dx = -R - 1, R + 1 do
+		for dz = -R - 1, R + 1 do
+			local d2 = dx * dx + dz * dz
+			if d2 <= outer then
+				local within = d2 <= inner
+				local up = if within then height(d2) else 0
+				put(c + v(dx, -1, dz), if within then STONE else WALL)
+				for dy = 0, H do
+					put(c + v(dx, dy, dz), if dy < up then "" else WALL)
+				end
+			end
+		end
+	end
+	-- the pillars, each with its lamp
+	for _, lamp in lamp_cells(h) do
+		local base = lamp - v(0, 2, 0)
+		local d = base - c
+		for dy = 0, height(d.x * d.x + d.z * d.z) - 1 do
+			put(base + v(0, dy, 0), if dy == 2 then LAMP else PILLAR)
+		end
+	end
+	put(c, ALTAR)
+	-- the way in, from its start north to the hollow: a stair, then two
+	-- level steps; its first row (through the vault's wall) last of all,
+	-- so nobody walks in before it's done
+	local s, n = h.from, h.stairs
+	local function row(j: number, floor: number, stair: boolean)
+		local z = s.z - j
+		for x = -2, 2 do
+			local at = v(s.x + x, floor, z)
+			if math.abs(x) == 2 then
+				for dy = -1, 3 do
+					put(at + v(0, dy, 0), WALL)
+				end
+			else
+				put(at - UP, WALL)
+				-- a stair's high side toward the start, so it goes down north
+				put(at, if stair then STAIR else "", if stair then "south" else nil)
+				put(at + UP, "")
+				put(at + UP * 2, "")
+				if stair then
+					put(at + UP * 3, "")
+				end
+				put(at + UP * (if stair then 4 else 3), WALL)
+			end
+		end
+	end
+	for j = 1, n do
+		row(j, s.y - j, true)
+	end
+	for j = n + 1, n + 2 do
+		row(j, s.y - n, false)
+	end
+	if h.sanctum then
+		-- through the sanctum's back wall, keeping its moonstone floor
+		for x = -1, 1 do
+			for dy = 0, 2 do
+				put(s + v(x, dy, 0), "", nil, true)
+			end
+		end
+	else
+		row(0, s.y, false)
+	end
+end
+
+-- puts down a few hundred blocks a tick
+local function step()
+	local last = math.min(done + 250, #work)
+	for k = done + 1, last do
+		local w = work[k]
+		local b = world.block(w.at)
+		if w.force or NATURAL[b] or OURS[b] or b == WALL then
+			local name = if w.name == "" then "Air" else w.name
+			if b ~= name then
+				if w.facing then
+					world.set_block(w.at, name, w.facing)
+				else
+					world.set_block(w.at, name)
+				end
+			end
+		end
+	end
+	done = last
+	if done >= #work then
+		work, done = {}, 0
+		local i = building
+		building = nil
+		if i then
+			local h = hollows[i]
+			h.built = true
+			save()
+			for _, p in world.players() do
+				if vector.magnitude(p.position - h.from) < 10 then
+					tell(p, if h.sanctum then "Behind the coffer, the stone gives way to a stair." else "Something vast breathes, just north of here.")
+				end
+			end
+		end
+	end
+end
+
+-- nothing cuts the hollow's floor, altar or lamps
+for _, b in { STONE, ALTAR, LAMP, SNUFFED } do
+	world.drops(b, { gives = false, level = 9 })
+end
+
+-- ---- finding a place ----
+
+-- Where the way down starts if a player stands in a vault's sanctum: the
+-- middle of its back wall, at the floor. A sanctum is floored and roofed in
+-- moonstone three blocks over the floor, with walls two either side of its
+-- middle and its back wall north.
+local function sanctum_at(p): vector?
+	local at = cell(p.position)
+	local function stone(dx: number, dy: number, dz: number): boolean
+		return world.block(at + v(dx, dy, dz)) == MOONSTONE
+	end
+	if not stone(0, -1, 0) or not stone(0, 3, 0) or stone(0, 0, 0) then
+		return nil
+	end
+	local back = nil
+	for dz = 1, 3 do
+		if stone(0, 0, -dz) then
+			back = dz
+			break
+		end
+	end
+	local west, east = nil, nil
+	for dx = 1, 3 do
+		if not west and stone(-dx, 0, 0) then
+			west = dx
+		end
+		if not east and stone(dx, 0, 0) then
+			east = dx
+		end
+	end
+	if not back or not west or not east or west + east ~= 4 then
+		return nil
+	end
+	return at + v(east - 2, 0, -back)
+end
+
+local function far_from_others(at: vector, apart: number): boolean
+	for _, h in hollows do
+		if flat(h.at, at) < apart then
+			return false
+		end
+	end
+	return true
+end
+
+local function open(from: vector, stairs: number, sanctum: boolean)
+	local floor = from.y - stairs
+	local h: Hollow = {
+		at = v(from.x, floor, from.z - stairs - 2 - R),
+		from = from,
+		stairs = stairs,
+		sanctum = sanctum,
+		built = false,
+		bell = false,
+		beaten = 0,
+	}
+	table.insert(hollows, h)
+	building = #hollows
+	plan(#hollows)
+	save()
+end
+
+-- Whether a hollow should open for a player: behind a vault's sanctum, or
+-- where there are no vaults, near anyone far enough down.
+local function look(p)
+	local pos = p.position
+	if pos.y > BELOW or #hollows >= MOST then
+		return
+	end
+	if exists("Moonsilver coffer") then
+		local s = sanctum_at(p)
+		if s and far_from_others(s, 40) then
+			open(s, math.clamp(s.y - LOWEST, 0, 8), true)
+		end
+	elseif world.top(pos.x, pos.z) >= pos.y + DEEP and pos.y > LOWEST and far_from_others(pos, knobs.apart) then
+		open(cell(pos), 0, false)
+	end
+end
+
+-- ---- the lamps ----
+
+local function lit(h: Hollow): number
+	local n = 0
+	for _, at in lamp_cells(h) do
+		if world.block(at) == LAMP then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function relight_all(h: Hollow)
+	for _, at in lamp_cells(h) do
+		if world.block(at) == SNUFFED then
+			world.set_block(at, LAMP)
+		end
+	end
+end
+
+local function snuff(h: Hollow)
+	for _, at in lamp_cells(h) do
+		if world.block(at) == LAMP then
+			world.set_block(at, SNUFFED)
+		end
+	end
+	sound.play("snuff", { at = h.at, volume = 1 })
+end
+
+-- ---- the Gloam ----
+
+local HIDE, DARK, VEIN = knobs.hide, "#0c0a12", "#7a58c8"
+local EYE, PUPIL, MAW, BONE = knobs.eyes, "#120a1e", "#5a3a9a", "#d8d0e8"
+
+local function awake_body(rear: boolean)
+	local lift = if rear then 0.3 else 0
+	local arm_y = if rear then 3.4 else 1.25
+	local claw_y = if rear then 4.35 else 0.2
+	local arm_z = if rear then -0.95 else -0.6
+	return {
+		{ "leg_left", size = { 0.7, 1.0, 0.8 }, at = { -0.8, 0.5, 0.7 }, color = DARK, leg = true },
+		{ "leg_right", size = { 0.7, 1.0, 0.8 }, at = { 0.8, 0.5, 0.7 }, color = DARK, leg = true },
+		{ "body", size = { 2.4, 1.6, 2.4 }, at = { 0, 1.7, 0.3 }, color = HIDE },
+		{ "veins", size = { 2.44, 0.1, 1.7 }, at = { 0, 1.95, 0.4 }, color = VEIN, glow = true },
+		{ "mane", size = { 2.7, 0.9, 1.4 }, at = { 0, 2.6 + lift, -0.3 }, color = DARK },
+		{ "tail", size = { 0.5, 0.5, 1.5 }, at = { 0, 1.2, 2.1 }, color = DARK },
+		{ "head", size = { 1.5, 1.1, 1.2 }, at = { 0, 2.7 + lift, -1.15 }, color = HIDE, head = true },
+		{ "brow", size = { 1.6, 0.22, 0.3 }, at = { 0, 3.2 + lift, -1.65 }, color = DARK, head = true },
+		{ "eye_left", size = { 0.44, 0.44, 0.06 }, at = { -0.38, 2.86 + lift, -1.77 }, color = EYE, glow = true, head = true },
+		{ "pupil_left", size = { 0.2, 0.26, 0.05 }, at = { -0.34, 2.84 + lift, -1.82 }, color = PUPIL, head = true },
+		{ "eye_right", size = { 0.44, 0.44, 0.06 }, at = { 0.38, 2.86 + lift, -1.77 }, color = EYE, glow = true, head = true },
+		{ "pupil_right", size = { 0.2, 0.26, 0.05 }, at = { 0.34, 2.84 + lift, -1.82 }, color = PUPIL, head = true },
+		{ "maw", size = { 1.0, 0.24, 0.06 }, at = { 0, 2.38 + lift, -1.77 }, color = MAW, glow = true, head = true },
+		{ "fang_left", size = { 0.1, 0.2, 0.05 }, at = { -0.3, 2.26 + lift, -1.8 }, color = BONE, head = true },
+		{ "fang_right", size = { 0.1, 0.2, 0.05 }, at = { 0.3, 2.26 + lift, -1.8 }, color = BONE, head = true },
+		{ "horn_left", size = { 0.2, 0.7, 0.2 }, at = { -0.62, 3.6 + lift, -0.95 }, color = BONE, head = true },
+		{ "horn_right", size = { 0.2, 0.7, 0.2 }, at = { 0.62, 3.6 + lift, -0.95 }, color = BONE, head = true },
+		{ "horn_tip_left", size = { 0.14, 0.34, 0.14 }, at = { -0.76, 4.05 + lift, -0.85 }, color = VEIN, glow = true, head = true },
+		{ "horn_tip_right", size = { 0.14, 0.34, 0.14 }, at = { 0.76, 4.05 + lift, -0.85 }, color = VEIN, glow = true, head = true },
+		{ "arm_left", size = { 0.6, 1.6, 0.6 }, at = { -1.5, arm_y, arm_z }, color = DARK, leg = not rear },
+		{ "arm_right", size = { 0.6, 1.6, 0.6 }, at = { 1.5, arm_y, arm_z }, color = DARK, leg = not rear },
+		{ "claws_left", size = { 0.72, 0.32, 0.72 }, at = { -1.5, claw_y, arm_z - 0.12 }, color = BONE, leg = not rear },
+		{ "claws_right", size = { 0.72, 0.32, 0.72 }, at = { 1.5, claw_y, arm_z - 0.12 }, color = BONE, leg = not rear },
+	}
+end
+
+local Asleep = world.creature {
+	name = "The Gloam (asleep)",
+	speed = 0.5,
+	count = 0,
+	home = "here",
+	size = { 2.8, 1.6, 2.8 },
+	behaviors = { wander = false },
+	body = {
+		{ "body", size = { 2.8, 1.3, 2.6 }, at = { 0, 0.65, 0.2 }, color = HIDE },
+		{ "veins", size = { 2.84, 0.1, 1.9 }, at = { 0, 0.95, 0.3 }, color = VEIN, glow = true },
+		{ "mane", size = { 2.4, 0.5, 1.4 }, at = { 0, 1.45, -0.2 }, color = DARK },
+		{ "tail", size = { 2.2, 0.45, 0.5 }, at = { 0.2, 0.23, 1.6 }, color = DARK },
+		{ "head", size = { 1.4, 0.9, 1.1 }, at = { -0.3, 0.45, -1.45 }, color = HIDE },
+		{ "lid_left", size = { 0.4, 0.06, 0.05 }, at = { -0.66, 0.6, -2.02 }, color = MAW, glow = true },
+		{ "lid_right", size = { 0.4, 0.06, 0.05 }, at = { 0.06, 0.6, -2.02 }, color = MAW, glow = true },
+		{ "horn_left", size = { 0.2, 0.2, 0.7 }, at = { -0.9, 0.9, -1.2 }, color = BONE },
+		{ "horn_right", size = { 0.2, 0.2, 0.7 }, at = { 0.3, 0.9, -1.2 }, color = BONE },
+		{ "claws", size = { 1.8, 0.3, 0.6 }, at = { 0.4, 0.15, -1.6 }, color = BONE },
+	},
+}
+
+local Gloam = world.creature {
+	name = "The Gloam",
+	speed = 1.4,
+	count = 0,
+	home = "here",
+	size = { 2.8, 3.4, 2.8 },
+	behaviors = { wander = false },
+	body = awake_body(false),
+}
+
+-- rearing up to slam: the same Gloam with its arms up
+local Rearing = world.creature {
+	name = "The Gloam (rearing)",
+	speed = 0.1,
+	count = 0,
+	home = "here",
+	size = { 2.8, 3.4, 2.8 },
+	behaviors = { wander = false },
+	body = awake_body(true),
+}
+
+local Shade = world.creature {
+	name = "Gloam shade",
+	speed = 2.4,
+	count = 0,
+	home = "here",
+	flies = true,
+	size = { 0.6, 0.9, 0.6 },
+	behaviors = { wander = false },
+	body = {
+		{ "wisp", size = { 0.52, 0.6, 0.52 }, at = { 0, 0.55, 0 }, color = "#120e1a", head = true },
+		{ "tail", size = { 0.3, 0.32, 0.3 }, at = { 0, 0.16, 0.06 }, color = "#241c34" },
+		{ "eye_left", size = { 0.17, 0.19, 0.03 }, at = { -0.12, 0.66, -0.27 }, color = EYE, glow = true, head = true },
+		{ "pupil_left", size = { 0.08, 0.1, 0.03 }, at = { -0.11, 0.65, -0.29 }, color = PUPIL, head = true },
+		{ "eye_right", size = { 0.17, 0.19, 0.03 }, at = { 0.12, 0.66, -0.27 }, color = EYE, glow = true, head = true },
+		{ "pupil_right", size = { 0.08, 0.1, 0.03 }, at = { 0.11, 0.65, -0.29 }, color = PUPIL, head = true },
+	},
+}
+
+-- the fight in each hollow, outside the creatures so their kinds can share
+-- it: when the Gloam last stirred, a count that changes when a fight ends
+-- (so its shades go), a bell just rung, who hit it, and when it may come
+-- back after it was beaten
+local stirred: { [number]: number } = {}
+local awake: { [number]: boolean } = {}
+local fights: { [number]: number } = {}
+local waking: { [number]: boolean } = {}
+local hitters: { [number]: { [string]: boolean } } = {}
+local resting: { [number]: number } = {}
+local metered: { [number]: boolean } = {}
+local last_hit: { [number]: number } = {}
+
+local function stale(i: number): boolean
+	return world.time() - (stirred[i] or -10) > 2
+end
+
+local function show_meter(p, self)
+	ui.meter(p, "gloam_meter", math.clamp(self.health / self.most, 0, 1), { color = METER })
+	metered[p.id] = true
+end
+
+local function hide_meters(h: Hollow)
+	for _, p in world.players() do
+		if metered[p.id] and vector.magnitude(p.position - h.at) < 80 then
+			metered[p.id] = nil
+			ui.meter(p, "gloam_meter", nil)
+		end
+	end
+end
+
+local function by_id(id: number?)
+	for _, q in world.players() do
+		if q.id == id then
+			return q
+		end
+	end
+	return nil
+end
+
+function Asleep:spawned()
+	self.hollow = nearest_hollow(self.position, 30)
+	self.breath_in = world.random(2, 5)
+end
+
+local function wake(self, h: Hollow)
+	local d = danger()
+	local crew = math.max(#fighters(h), 1)
+	self:become(Gloam)
+	self.phase = 1
+	self.crew = crew
+	self.most = knobs.health * d.health * (1 + 0.6 * (crew - 1))
+	self.health = self.most
+	self.slam_in, self.swipe_in, self.throw_in, self.look_in = 5, 1, 3, 0
+	self.alone = 0
+	self.rearing = 0
+	self.burst = false
+	fights[self.hollow] = (fights[self.hollow] or 0) + 1
+	awake[self.hollow] = true
+	hitters[self.hollow] = {}
+	relight_all(h)
+	sound.play("roar", { at = self, volume = 1 })
+	for _, p in fighters(h) do
+		tell(p, "The Gloam wakes! The violet bar is its strength.")
+		show_meter(p, self)
+	end
+end
+
+function Asleep:tick(dt: number)
+	local i = self.hollow
+	local h = if i then hollows[i] else nil
+	if not i or not h or not knobs.on or danger().health == 0 or not world.nearest_player(self.position, GONE) then
+		self:remove()
+		return
+	end
+	stirred[i] = world.time()
+	self:stop()
+	if waking[i] then
+		waking[i] = nil
+		wake(self, h)
+		return
+	end
+	self.breath_in -= dt
+	if self.breath_in <= 0 then
+		self.breath_in = world.random(5, 8)
+		sound.play("breath", { at = self, volume = 0.7 })
+	end
+end
+
+-- shards of night, at whoever keeps back
+local function shard(self, p, d)
+	self:throw({ at = p.position + v(0, 1.2, 0), look = "stone", speed = 14, drop = 0.3, power = 3 }, function(_at, _block, _creature, player)
+		if player and world.pockets(player) ~= nil then
+			world.hurt(player, 3 * d.hurt)
+		end
+	end)
+end
+
+local function send_shades(self, h: Hollow)
+	local d = danger()
+	local n = math.min(8, math.floor(knobs.shades * d.shades + 0.5) + (self.crew or 1) - 1)
+	local lamps = lamp_cells(h)
+	for k = 1, n do
+		local lamp = lamps[(k * 3) % #lamps + 1]
+		world.spawn(Shade, h.at + (lamp - h.at) * 0.6 + v(0.5, 0.5, 0.5))
+	end
+end
+
+local function settle(self, h: Hollow)
+	fights[self.hollow] = (fights[self.hollow] or 0) + 1
+	awake[self.hollow] = nil
+	relight_all(h)
+	hide_meters(h)
+	h.bell = true
+	save()
+	for _, p in world.players() do
+		if vector.magnitude(p.position - h.at) < 30 then
+			tell(p, "The Gloam settles back to sleep. The bell stays.")
+		end
+	end
+	self:become(Asleep)
+	self.breath_in = 3
+end
+
+-- the slam landing: everyone close is hurt, so step back when it rears
+local function slam(self, h: Hollow, d)
+	self:become(Gloam)
+	sound.play("slam", { at = self, volume = 1 })
+	for _, p in fighters(h) do
+		if flat(p.position, self.position) < 5.5 and math.abs(p.position.y - self.position.y) < 3 and knobs.hits > 0 then
+			world.hurt(p, knobs.hits * 1.6 * d.hurt * (if self.phase == 3 then 1.25 else 1))
+		end
+	end
+	self.slam_in = if self.phase == 3 then 4.5 else 7
+end
+
+function Gloam:tick(dt: number)
+	local i = self.hollow
+	local h = if i then hollows[i] else nil
+	local d = danger()
+	if not i or not h or not knobs.on or d.health == 0 then
+		if h then
+			hide_meters(h)
+			relight_all(h)
+		end
+		if i then
+			awake[i] = nil
+		end
+		self:remove()
+		return
+	end
+	stirred[i] = world.time()
+	awake[i] = true
+	-- who's fighting, every half second
+	self.look_in -= dt
+	if self.look_in <= 0 then
+		self.look_in = 0.5
+		local all = fighters(h)
+		if #all == 0 then
+			self.alone += 0.5
+			if self.alone >= SETTLE then
+				settle(self, h)
+				return
+			end
+		else
+			self.alone = 0
+		end
+		-- more players coming to the fight make it tougher
+		if #all > self.crew then
+			local more = knobs.health * d.health * 0.6 * (#all - self.crew)
+			self.most += more
+			self.health += more
+			self.crew = #all
+		end
+		local best, best_d = nil, math.huge
+		for _, p in all do
+			show_meter(p, self)
+			local dist = flat(p.position, self.position)
+			if dist < best_d then
+				best, best_d = p, dist
+			end
+		end
+		self.target = if best then best.id else nil
+		self.lit = lit(h)
+	end
+	local p = by_id(self.target)
+	if not p then
+		self:stop()
+		return
+	end
+	local speed = 1.4 * d.speed * (if self.phase == 3 then 1.5 else 1)
+	-- rearing up: it slams when it lands
+	if self.rearing > 0 then
+		self.rearing -= dt
+		self:stop()
+		if self.rearing <= 0 then
+			slam(self, h, d)
+		end
+		return
+	end
+	local veiled = self.phase >= 2 and (self.lit or LAMPS) * 2 < LAMPS
+	local dist = flat(p.position, self.position)
+	-- shards of night once it has drunk the light
+	if self.phase >= 2 then
+		self.throw_in -= dt
+		if self.throw_in <= 0 then
+			self.throw_in = if self.phase == 3 then 2 else 3
+			local all = fighters(h)
+			local q = all[math.floor(world.random(1, #all + 0.999))]
+			if q and flat(q.position, self.position) > 4 then
+				self:face(q.position)
+				shard(self, q, d)
+			end
+		end
+	end
+	if veiled then
+		-- wrapped in the dark, it keeps to its bed and throws
+		local home = bed(h)
+		if flat(self.position, home) > 1 then
+			self:walk_to(home, speed)
+		else
+			self:stop()
+			self:face(p.position)
+		end
+		return
+	end
+	self.slam_in -= dt
+	if self.slam_in <= 0 and dist < 7 then
+		self.rearing = 1.1
+		self:stop()
+		self:face(p.position)
+		self:become(Rearing)
+		sound.play("rumble", { at = self, volume = 1 })
+		return
+	end
+	if dist < 4 then
+		self:stop()
+		self:face(p.position)
+		self.swipe_in -= dt
+		if self.swipe_in <= 0 then
+			self.swipe_in = if self.phase == 3 then 1.1 else 1.6
+			sound.play("swipe", { at = self, volume = 1 })
+			if knobs.hits > 0 and math.abs(p.position.y - self.position.y) < 3 then
+				world.hurt(p, knobs.hits * d.hurt * (if self.phase == 3 then 1.25 else 1))
+			end
+		end
+	else
+		-- after them, but never out of its hollow
+		local to = p.position
+		local c = h.at + v(0.5, 0, 0.5)
+		if flat(to, c) > R - 2 then
+			local off = vector.create(to.x - c.x, 0, to.z - c.z)
+			to = c + vector.normalize(off) * (R - 2)
+		end
+		self:walk_to(to, speed)
+	end
+end
+
+-- beaten: the dark breaks into light, and everyone who fought is rewarded
+local function beaten(self, h: Hollow)
+	local i = self.hollow
+	fights[i] = (fights[i] or 0) + 1
+	awake[i] = nil
+	sound.play("dawn", { at = self, volume = 1 })
+	relight_all(h)
+	hide_meters(h)
+	h.bell = false
+	h.beaten += 1
+	resting[i] = world.time() + REST
+	save()
+	-- who fought: in the hollow now, or hit it and still near
+	local who = {}
+	local names = hitters[i] or {}
+	for _, p in world.players() do
+		if world.pockets(p) ~= nil and (in_hollow(h, p.position) or (names[p.name] and vector.magnitude(p.position - h.at) < 40)) then
+			table.insert(who, p)
+		end
+	end
+	local first = dawn.at == nil
+	for _, p in who do
+		world.reward(p, 100)
+		world.give(p, HEART, 1)
+		local ingots = math.floor(world.random(3, 5.999))
+		world.give(p, INGOT, ingots)
+		local got = string.format("the Gloam's heart and %d moonsilver ingots", ingots)
+		if not cloaks[p.name] then
+			cloaks[p.name] = true
+			world.give(p, CLOAK, 1)
+			got = string.format("the Gloam's heart, %d moonsilver ingots and a dawn cloak", ingots)
+		end
+		local text = "The dark breaks into light, and the hollow is still. You won " .. got .. "."
+		if first then
+			text ..= "\nA dawn stone now stands on the Green with your name on it."
+		end
+		text ..= "\nIn time it gathers in the dark again, for another moon bell."
+		ui.ask(p, { title = "The Gloam is beaten", text = text }, function() end)
+		if #dawn.names < 12 and not table.find(dawn.names, p.name) then
+			table.insert(dawn.names, p.name)
+		end
+	end
+	store.set("cloaks", cloaks)
+	if first and #who > 0 then
+		local green = world.spot("green")
+		if green then
+			local x, z = math.floor(green.x) + 5, math.floor(green.z) + 5
+			local y = world.top(x, z) + 1
+			-- only over air and plants, so nothing built is lost
+			local function free(at: vector, name: string)
+				local b = world.block(at)
+				if b == "Air" or world.kind(b) == "plant" then
+					world.set_block(at, name)
+				end
+			end
+			for dx = -1, 1 do
+				for dz = -1, 1 do
+					free(v(x + dx, y, z + dz), STONE)
+				end
+			end
+			free(v(x, y + 1, z), STONE)
+			free(v(x, y + 2, z), STONE)
+			free(v(x, y + 3, z), LAMP)
+			dawn.at = v(x, y, z)
+			local all = {}
+			for k, p in who do
+				if k <= 3 then
+					table.insert(all, p.name)
+				end
+			end
+			local by = table.concat(all, ", ") .. (if #who > 3 then " and friends" else "")
+			world.say("The Gloam is beaten, by " .. by .. ". A dawn stone stands on the Green.")
+		end
+	end
+	store.set("dawn", dawn)
+	self:remove()
+end
+
+function Gloam:hit(player, shot)
+	local i = self.hollow
+	local h = if i then hollows[i] else nil
+	if not h or not self.most then
+		return
+	end
+	if world.pockets(player) == nil then
+		tell(player, "The Gloam fights only players in survival.")
+		return
+	end
+	local now = world.time()
+	if now - (last_hit[player.id] or -10) < COOL then
+		return
+	end
+	last_hit[player.id] = now
+	local bop = if shot then shot.power else bops(world.held(player)) * world.might(player)
+	local veiled = self.phase >= 2 and lit(h) * 2 < LAMPS
+	if veiled then
+		bop *= 0.25
+		if not self.told_veil then
+			self.told_veil = true
+			for _, p in fighters(h) do
+				tell(p, "The dark shields it. Light the lamps again!")
+			end
+		end
+	end
+	self.health -= bop
+	hitters[i] = hitters[i] or {}
+	hitters[i][player.name] = true
+	show_meter(player, self)
+	if self.health <= 0 then
+		beaten(self, h)
+		return
+	end
+	local share = self.health / self.most
+	if self.phase == 1 and share <= DRINK then
+		self.phase = 2
+		self.told_veil = false
+		self.rearing = 0
+		self:become(Gloam)
+		snuff(h)
+		send_shades(self, h)
+		sound.play("roar", { at = self, volume = 1 })
+		for _, p in fighters(h) do
+			tell(p, "It drinks the light! Use the lamps to light them.")
+		end
+	elseif self.phase == 2 and share <= RAGE then
+		self.phase = 3
+		sound.play("roar", { at = self, volume = 1, pitch = 0.8 })
+		for _, p in fighters(h) do
+			tell(p, "The Gloam rages!")
+		end
+	elseif self.phase == 3 and not self.burst and share <= BURST then
+		self.burst = true
+		self.told_veil = false
+		snuff(h)
+		send_shades(self, h)
+		for _, p in fighters(h) do
+			tell(p, "It drinks the light again!")
+		end
+	else
+		sound.play("swipe", { at = self, volume = 0.5, pitch = 0.6, caption = "The Gloam is struck" })
+	end
+end
+
+Rearing.tick = Gloam.tick
+Rearing.hit = Gloam.hit
+
+-- ---- its shades ----
+
+function Shade:spawned()
+	self.hollow = nearest_hollow(self.position, 30)
+	self.fight = if self.hollow then fights[self.hollow] else nil
+	self.nip_in = 1
+	self.look_in = 0
+	sound.play("whisper", { at = self, volume = 0.8 })
+end
+
+local function fade(self)
+	sound.play("relight", { at = self, volume = 0.5, pitch = 0.7, caption = "A shade fades" })
+	self:remove()
+end
+
+function Shade:tick(dt: number)
+	local i = self.hollow
+	local h = if i then hollows[i] else nil
+	if not i or not h or fights[i] ~= self.fight or stale(i) then
+		self:remove()
+		return
+	end
+	self.look_in -= dt
+	if self.look_in <= 0 then
+		self.look_in = 0.4
+		-- light drives them off: a lit lamp, or one in hand
+		if world.find_light(self.position, 2.5) then
+			fade(self)
+			return
+		end
+		local best, best_d = nil, math.huge
+		for _, p in fighters(h) do
+			local dist = vector.magnitude(p.position - self.position)
+			local held = world.held(p)
+			if held and LIGHTS[held] and dist < 3 then
+				fade(self)
+				return
+			end
+			if dist < best_d then
+				best, best_d = p, dist
+			end
+		end
+		self.target = if best then best.id else nil
+		if world.random() < 0.1 then
+			sound.play("whisper", { at = self, volume = 0.6 })
+		end
+	end
+	local p = by_id(self.target)
+	if not p then
+		self:stop()
+		self:climb(0)
+		return
+	end
+	local head = p.position + v(0, 1.4, 0)
+	self:climb(math.clamp((head.y - self.position.y) * 1.5, -2, 2))
+	self.nip_in -= dt
+	if vector.magnitude(head - self.position) < 1.5 then
+		self:stop()
+		if self.nip_in <= 0 then
+			self.nip_in = 1.5
+			sound.play("whisper", { at = self, volume = 1, pitch = 1.3 })
+			world.hurt(p, 2 * danger().hurt)
+		end
+	else
+		self:walk_to(v(p.position.x, self.position.y, p.position.z), 2.4 * danger().speed)
+	end
+end
+
+function Shade:hit(player, shot)
+	self.bopped = (self.bopped or 0) + 1
+	if self.bopped >= 2 then
+		world.reward(player, 1)
+		fade(self)
+	else
+		sound.play("whisper", { at = self, volume = 0.8, pitch = 1.6 })
+	end
+end
+
+-- ---- the altar, the lamps and the dawn stone ----
+
+world.on("block_used", function(player, at: vector, block: string)
+	if block == ALTAR then
+		local i = nearest_hollow(at, 4)
+		local h = if i then hollows[i] else nil
+		if not i or not h then
+			return
+		end
+		if world.pockets(player) == nil then
+			tell(player, "The Gloam wakes only for players in survival.")
+		elseif danger().health == 0 or not knobs.on then
+			tell(player, "The Gloam sleeps on. It never wakes on Peaceful.")
+		elseif (awake[i] and not stale(i)) or waking[i] then
+			return
+		elseif (resting[i] or 0) > world.time() then
+			tell(player, "The hollow is still. Nothing stirs yet.")
+		elseif h.bell or (world.held(player) == BELL and world.take(player, BELL, 1)) then
+			h.bell = true
+			save()
+			sound.play("bell", { at = at, volume = 1 })
+			waking[i] = true
+			if stale(i) then
+				world.spawn(Asleep, bed(h))
+				stirred[i] = world.time()
+			end
+		else
+			tell(player, "A bell-shaped hollow. A Moon bell rings here.")
+		end
+	elseif block == SNUFFED then
+		local i = nearest_hollow(at, R + 4)
+		if i then
+			world.set_block(at, LAMP)
+			sound.play("relight", { at = at, volume = 1 })
+		end
+	elseif (block == STONE or block == LAMP) and dawn.at and vector.magnitude(at - (dawn.at :: vector)) < 4 then
+		local names = dawn.names
+		local by = if #names > 0 then table.concat(names, ", ") else "someone"
+		ui.ask(player, { title = "The dawn stone", text = "Here the Gloam was beaten, by " .. by .. "." }, function() end)
+	end
+end)
+
+-- the bell hums toward the nearest hollow
+world.on("item_used", function(player, item: string?, _aim)
+	if item ~= BELL then
+		return
+	end
+	local best, best_d = nil, math.huge
+	for _, h in hollows do
+		local d = vector.magnitude(h.at - player.position)
+		if d < best_d then
+			best, best_d = h, d
+		end
+	end
+	sound.play_for(player, "bell", { volume = 0.5 })
+	if not best then
+		tell(player, "The bell hums toward the deep. Find a moonsilver vault.")
+		return
+	end
+	local to = best.at - player.position
+	local ways = { "east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east" }
+	local a = math.atan2(to.z, to.x)
+	local way = ways[(math.floor(a / (math.pi / 4) + 0.5) % 8) + 1]
+	if best_d < R + 2 then
+		tell(player, "The bell rings clear. Ring it at the altar.")
+	elseif to.y < -20 then
+		tell(player, "The bell hums " .. way .. ", far below.")
+	else
+		tell(player, "The bell hums " .. way .. ".")
+	end
+end)
+
+world.on("player_left", function(p)
+	shown[p.id] = nil
+	metered[p.id] = nil
+	last_hit[p.id] = nil
+end)
+
+-- ---- watching players ----
+
+local turn = 0
+world.every(0.1, function()
+	if #work > 0 then
+		step()
+		return
+	end
+	turn += 1
+	if turn % 10 ~= 0 then
+		return
+	end
+	local players = world.players()
+	if #players == 0 then
+		return
+	end
+	-- a way down for one player a second
+	look(players[(turn // 10) % #players + 1])
+	if not knobs.on or danger().health == 0 then
+		return
+	end
+	-- the sleeper, wherever someone's near a hollow it isn't in
+	for i, h in hollows do
+		if h.built and stale(i) and (resting[i] or 0) <= world.time() and world.nearest_player(h.at, NEAR) then
+			world.spawn(Asleep, bed(h))
+			stirred[i] = world.time()
+		end
+	end
+	-- on their first dark night, players hear it
+	if turn % 100 == 0 and world.daylight() < 0.15 then
+		for _, p in players do
+			if world.pockets(p) ~= nil and not heard[p.name] and not shown[p.id] then
+				heard[p.name] = true
+				store.set("heard", heard)
+				sound.play_for(p, "breath", { volume = 0.6 })
+				tell(p, "Far under the island, something vast breathes.")
+			end
+		end
+	end
+end)
+
+-- a hollow left half built (the world stopped mid-way) is built on
+for i, h in hollows do
+	if not h.built then
+		building = i
+		plan(i)
+		break
+	end
+end

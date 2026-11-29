@@ -1,0 +1,65 @@
+name = "Pilferlings"
+by = "Potluck"
+kind = "creature"
+about = "Sneaky little night thieves with big round eyes and a sack on their backs. Out on the grass at night in survival, one creeps up, snatches a few of whatever you're carrying (never your tools, gear or treasures) and runs off giggling. Catch it and bop it twice and you get it all back, sometimes with beads it stole from someone else, and now and then a silver thimble the Curator would love. If it gets away, it's gone. A light keeps them off. None on a Peaceful world."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.26"
+tweak = "0.1"
+sound = "0.2"
+ui = "0.2"
+
+# A relic for the Curator: pilferlings love shiny things.
+[items.silver_thimble]
+name = "Silver thimble"
+stack = 1
+relic = "A tiny silver thimble, polished bright by a pilferling's paws. Nobody knows whose it was, and the pilferlings aren't saying."
+colors = { a = "#f4f6fa", b = "#c8ccd6", c = "#8a90a0", d = "#4a5060" }
+picture = """
+................
+................
+................
+......dddd......
+.....dabbad.....
+....dabcbcbd....
+....dbcbcbcd....
+....dbbcbcbd....
+....dbcbcbcd....
+....dbbcbcbd....
+...dbcbcbcbcd...
+...dbbbbbbbbd...
+...dccccccccd...
+....dddddddd....
+................
+................
+"""
+
+# a giggle
+[sounds.giggle]
+caption = "A pilferling giggles"
+wave = "triangle"
+notes = [990, 1180, 1050, 1320, 1180]
+each = 0.06
+attack = 0.004
+decay = 0.05
+wobble = [12, 30]
+lowpass = 5000
+
+# a quick snatch
+[sounds.snatch]
+caption = "Something snatched"
+wave = "noise"
+pitch = 3800
+length = 0.2
+attack = 0.003
+decay = 0.08
+highpass = 1200
+
+[[sounds.snatch.layers]]
+wave = "sine"
+pitch = [600, 1200]
+length = 0.15
+gain = 0.4

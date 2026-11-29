@@ -1,0 +1,57 @@
+name = "Duskwasps"
+by = "Potluck"
+kind = "creature"
+about = "Papery nests that hang under the leaves in the woods at night, each with a few duskwasps buzzing round it. Wander under one in survival and they swarm you and sting, but they won't follow far from home. Pop the wasps with a bop each, or knock the nest down to send them off, and it leaves dusk wax, which a Moon bell takes. A light under the nest calms them, and they're gone by sunrise. None on a Peaceful world, and fewer on a Gentle one."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.30"
+tweak = "0.1"
+sound = "0.2"
+ui = "0.2"
+
+# What a knocked-down nest leaves: a Moon bell takes one.
+[items.dusk_wax]
+name = "Dusk wax"
+colors = { a = "#f0c060", b = "#c88a30", c = "#8a5418", d = "#4a2a10", e = "#fff0b0" }
+picture = """
+................
+................
+................
+.....dddddd.....
+....dbbbbbbd....
+...dbaebbaebd...
+...dbbbccbbbd...
+..dbcbbbbbbcbd..
+..dbbbaebbbbbd..
+..dbbbbbbccbbd..
+..dbcbbbbbbbbd..
+...dbbbccbbbd...
+...dcbbbbbbcd...
+....dddddddd....
+................
+................
+"""
+
+# a wasp's buzz, low and angry
+[sounds.drone]
+caption = "Wasps drone"
+wave = "saw"
+pitch = [190, 210]
+length = 0.9
+attack = 0.1
+decay = 0.4
+pulse = [28, 0.5]
+lowpass = 1800
+
+# a sting
+[sounds.sting]
+caption = "A duskwasp stings"
+wave = "square"
+pitch = [1800, 900]
+length = 0.12
+attack = 0.002
+decay = 0.05
+lowpass = 4000

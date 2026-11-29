@@ -1,0 +1,73 @@
+name = "Danglers"
+by = "Potluck"
+kind = "creature"
+about = "Things that hang from the ceilings of deep caves on a thread, with a little glowing lure under them. They creep along the rock toward anyone in survival and drop on them from above to bite, then climb back up. Look up when you see a light where no light should be. Beat one and it leaves its lure, which a Moon bell takes, and sometimes silk. A torch, lantern or candle keeps them from dropping. None on a Peaceful world, and fewer on a Gentle one."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.25"
+tweak = "0.1"
+sound = "0.2"
+ui = "0.2"
+
+# What a beaten dangler leaves: a Moon bell takes one.
+[items.dangler_lure]
+name = "Dangler lure"
+colors = { a = "#e0fff8", b = "#80e8d8", c = "#40a898", d = "#2a2438" }
+picture = """
+................
+.......d........
+.......d........
+.......d........
+.......d........
+.......d........
+.......d........
+......dd........
+.....dbbd.......
+....dbaabd......
+....dbaabd......
+....dcbbcd......
+.....dccd.......
+......dd........
+................
+................
+"""
+
+# a thread paying out, then a thump
+[sounds.drop]
+caption = "Something drops from above"
+wave = "noise"
+pitch = [4000, 1200]
+length = 0.5
+attack = 0.01
+decay = 0.25
+highpass = 600
+
+[[sounds.drop.layers]]
+wave = "sine"
+pitch = [180, 90]
+length = 0.2
+at = 0.35
+gain = 0.7
+
+# a dangler's click, high up in the dark
+[sounds.tick]
+caption = "Clicking overhead"
+wave = "square"
+notes = [2600, 0, 2400, 0, 2700]
+each = 0.04
+attack = 0.002
+decay = 0.02
+lowpass = 5000
+
+# its bite
+[sounds.nip]
+caption = "A dangler bites"
+wave = "noise"
+pitch = 2400
+length = 0.15
+attack = 0.003
+decay = 0.05
+lowpass = 3200

@@ -4,10 +4,11 @@
 //! top of the repository. Neither file is kept in git.
 //!
 //! Also builds in the block textures baked by tools/blocks.py, if any, from
-//! assets/blocks.
+//! assets/blocks, and lists the music in assets/music for the game's binary.
 
 fn main() {
     baked_blocks();
+    music_files();
     for (var, file) in [("POTLUCK_SERVER_KEY", "../../server.key"), ("POTLUCK_VERSION", "../../VERSION")] {
         println!("cargo:rerun-if-env-changed={var}");
         // a missing file counts as changed on every build, so watch the
@@ -43,5 +44,25 @@ fn baked_blocks() {
     }
     out += "];\n";
     let path = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("baked_blocks.rs");
+    std::fs::write(path, out).unwrap();
+}
+
+/// Writes `music_files.rs`, every Ogg file in assets/music for the game's
+/// binary to build in (main.rs), by file name.
+fn music_files() {
+    let dir = std::path::Path::new("../../assets/music");
+    println!("cargo:rerun-if-changed={}", if dir.exists() { "../../assets/music" } else { "../../assets" });
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .map(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ogg")).collect())
+        .unwrap_or_default();
+    files.sort();
+    let mut out = String::from("const MUSIC: &[(&str, &[u8])] = &[\n");
+    for p in files {
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        let abs = std::fs::canonicalize(&p).unwrap();
+        out += &format!("    ({name:?}, include_bytes!({:?})),\n", abs.to_string_lossy());
+    }
+    out += "];\n";
+    let path = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("music_files.rs");
     std::fs::write(path, out).unwrap();
 }

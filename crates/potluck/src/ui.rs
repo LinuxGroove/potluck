@@ -96,6 +96,8 @@ pub enum Screen {
     /// Making a look of your own from the maker's lists (`skins::FIELDS`),
     /// in the mirror as it's made.
     Maker,
+    /// Who made the game, and its music and fonts (`music::Tracks::credits`).
+    About,
 }
 
 impl Screen {
@@ -137,6 +139,7 @@ pub enum Act {
     LoadCode(String),
     OpenLibrary,
     OpenSettings,
+    OpenAbout,
     Inside(String),
     Tweak(String),
     Remix(String),
@@ -402,6 +405,8 @@ pub struct Focus {
     pub maker: crate::skins::Made,
     /// Your look is open the first time the game starts (`Act::FirstLook`).
     pub first_look: bool,
+    /// Each piece of music's credit, for About (`music::Tracks::credits`).
+    pub music_credits: Vec<String>,
     /// How many cards a row of the Creations sheet holds, as last drawn.
     pub cols: usize,
     /// The first item drawn, when a menu is taller than the window.
@@ -470,6 +475,7 @@ impl Default for Focus {
             maker_page: 0,
             maker: Default::default(),
             first_look: false,
+            music_credits: vec![],
             cols: 4,
             first: 0,
             qr: None,
@@ -717,10 +723,24 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 button("Creations", Act::OpenLibrary),
                 button("The market", Act::Market("/".into(), "The market".into())),
                 button("Settings", Act::OpenSettings),
+                button("About", Act::OpenAbout),
                 button("Quit", Act::Quit),
             ],
         ),
         Screen::Playing => (String::new(), vec![]),
+        Screen::About => {
+            let mut v = vec![
+                note(format!("Potluck {}, a LinuxGroove game.", crate::share::version())),
+                note("Created by Drew VanDine, Kaden VanDine and Ken VanDine."),
+            ];
+            if !focus.music_credits.is_empty() {
+                v.push(note("Music"));
+                v.extend(focus.music_credits.iter().map(|c| note(c.clone())));
+            }
+            v.push(note("Fonts: Bungee by David Jonathan Ross and Barlow by Jeremy Tribby, under the SIL Open Font License."));
+            v.push(note("The code is MIT licensed, the base game's creations CC BY 4.0, and every other creation carries its maker's own license."));
+            ("About".into(), v)
+        }
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => focus.made.clone(),
         Screen::Pause => {
             let mut v = vec![note(info.line.clone()), button("Back to the world", Act::Resume), button("Map", Act::OpenMap)];
@@ -1403,6 +1423,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     Item { label: "Field of view".into(), kind: Kind::Slider { key: "fov".into(), value: settings.fov as f64, min: 70.0, max: 110.0 } },
                     Item { label: "Full screen (F11)".into(), kind: Kind::Toggle { key: "fullscreen".into(), value: settings.fullscreen } },
                     Item { label: "Sound volume".into(), kind: Kind::Slider { key: "volume".into(), value: settings.volume as f64, min: 0.0, max: 1.0 } },
+                    Item { label: "Music volume".into(), kind: Kind::Slider { key: "music".into(), value: settings.music as f64, min: 0.0, max: 1.0 } },
                     Item { label: "Subtitles for sounds".into(), kind: Kind::Toggle { key: "subtitles".into(), value: settings.subtitles } },
                     Item { label: "Reduce flashing".into(), kind: Kind::Toggle { key: "reduce_flashing".into(), value: settings.reduce_flashing } },
                     note("Fire and other moving blocks keep still."),
@@ -1856,6 +1877,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("sprint_hold", KnobValue::Toggle(b)) => settings.sprint_hold = b,
         ("survival", KnobValue::Toggle(b)) => settings.survival = b,
         ("volume", KnobValue::Number(n)) => settings.volume = n.clamp(0.0, 1.0) as f32,
+        ("music", KnobValue::Number(n)) => settings.music = n.clamp(0.0, 1.0) as f32,
         ("subtitles", KnobValue::Toggle(b)) => settings.subtitles = b,
         ("reduce_flashing", KnobValue::Toggle(b)) => settings.reduce_flashing = b,
         ("fullscreen", KnobValue::Toggle(b)) => settings.fullscreen = b,

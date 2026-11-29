@@ -50,6 +50,8 @@ pub struct Settings {
     pub bindings: std::collections::BTreeMap<String, Binding>,
     /// How loud everything is, 0 to 1.
     pub volume: f32,
+    /// How loud the music is, 0 to 1, of the sound volume.
+    pub music: f32,
     /// Words on the screen for sounds, and which side they're on.
     pub subtitles: bool,
     /// Keeps moving pictures (fire, lit furnaces) still; weather's lightning
@@ -120,6 +122,7 @@ impl Default for Settings {
             parent_pin: String::new(),
             bindings: Default::default(),
             volume: 0.8,
+            music: 0.5,
             subtitles: false,
             reduce_flashing: false,
             fullscreen: true,

@@ -1,0 +1,73 @@
+name = "Fenlures"
+by = "Potluck"
+kind = "creature"
+about = "Soft lights that bob over the marshes at night, just out of reach. Follow one and it drifts away, and when you catch up a mossy head with a mouthful of teeth rises under it and bites. Bop or shoot the light and it opens up in surprise; beat it and it leaves its fen glow, which a Moon bell takes. Being lights themselves, they keep other night creatures away. None on a Peaceful world, and fewer on a Gentle one."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.30"
+tweak = "0.1"
+sound = "0.2"
+ui = "0.2"
+
+# What a beaten fenlure leaves: a Moon bell takes one.
+[items.fen_glow]
+name = "Fen glow"
+colors = { a = "#f8ffd0", b = "#d8f070", c = "#9ac040", d = "#4a6a20" }
+picture = """
+................
+................
+................
+......dddd......
+.....dccccd.....
+....dcbbbbcd....
+...dcbbaabbcd...
+...dcbaaaabcd...
+...dcbaaaabcd...
+...dcbbaabbcd...
+....dcbbbbcd....
+.....dccccd.....
+......dddd......
+................
+................
+................
+"""
+
+# a soft hum, like breath over a bottle
+[sounds.hum]
+caption = "A soft hum over the marsh"
+wave = "sine"
+pitch = [330, 350]
+length = 1.4
+attack = 0.4
+decay = 0.6
+wobble = [3, 6]
+
+# the maw rising out of the bog
+[sounds.rise]
+caption = "Something rises from the bog"
+wave = "noise"
+pitch = 500
+length = 0.7
+attack = 0.05
+decay = 0.3
+lowpass = 900
+
+[[sounds.rise.layers]]
+wave = "saw"
+pitch = [120, 80]
+length = 0.5
+gain = 0.5
+lowpass = 700
+
+# a wet bite
+[sounds.chomp]
+caption = "A fenlure bites"
+wave = "noise"
+pitch = 1600
+length = 0.18
+attack = 0.003
+decay = 0.06
+lowpass = 2600
