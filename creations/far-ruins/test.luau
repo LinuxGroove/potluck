@@ -74,6 +74,13 @@ for _, spec in {
 		test.move(p, cache + v(0, 0, 3))
 		test.use_block(p, cache)
 		test.wait(1)
+		-- the walled ruins have a way in, two blocks high, in the wall
+		local door = ({ gold = 3, gloaming = 2, long_night = 1, swamp = 3 })[spec[1]]
+		if door then
+			for _, dy in { 0, 1 } do
+				test.same(world.block(cache + v(0, dy, door)), "Air", "the doorway is open at " .. dy)
+			end
+		end
 		test.same(world.block(cache), "Air", "the cache is used up")
 		local relics = 0
 		for _, n in { "Salt idol", "Lamplighter's pin", "Star plate", "Frozen bell", "Vine idol", "Bog lantern" } do

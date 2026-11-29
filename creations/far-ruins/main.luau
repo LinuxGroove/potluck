@@ -163,7 +163,7 @@ end
 
 -- ---- building them ----
 
-type Work = { at: vector, name: string }
+type Work = { at: vector, name: string, force: boolean? }
 local work: { Work } = {}
 local done = 0
 local building: Ruin? = nil
@@ -208,14 +208,15 @@ end
 local function plan(r: Ruin)
 	work, done = {}, 0
 	local c = r.at
-	local function put(dx: number, dy: number, dz: number, name: string)
-		table.insert(work, { at = c + v(dx, dy, dz), name = name })
+	local function put(dx: number, dy: number, dz: number, name: string, force: boolean?)
+		table.insert(work, { at = c + v(dx, dy, dz), name = name, force = force })
 	end
 	local function box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, name: string)
+		-- a doorway's air is forced: it clears the plan's own walls too
 		for x = x0, x1 do
 			for y = y0, y1 do
 				for z = z0, z1 do
-					put(x, y, z, name)
+					put(x, y, z, name, name == "Air")
 				end
 			end
 		end
@@ -357,7 +358,7 @@ local function step()
 		local w = work[k]
 		local b = world.block(w.at)
 		-- a plan's air only clears; its blocks go over ground and plants
-		if b ~= w.name and (free(b) or b == "Water" and w.name ~= "Air") then
+		if b ~= w.name and (w.force or free(b) or b == "Water" and w.name ~= "Air") then
 			if w.name == CACHE then
 				caches[key(w.at)] = building and building.land or "glare"
 			end
