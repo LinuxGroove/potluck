@@ -6629,10 +6629,30 @@ fn creations_make_blocks_of_their_own() {
     // the world saves its made blocks with it, and takes them back
     voxels.set(IVec3::new(4, 90, 3), lantern);
     let saved = made::world_bytes(&voxels);
-    assert!(saved.starts_with(b"POTLUCKW4"));
+    assert!(saved.starts_with(b"POTLUCKW5"));
     let back = made::read_world(&saved).unwrap();
     assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3))), (chalk, lantern));
     assert!(back.lanterns.contains(&IVec3::new(4, 90, 3)), "a made light is a light");
+    // worlds saved when creations' blocks began at 1024, where the woods'
+    // doors are now, keep their blocks, and the game's own stay put
+    let w4 = |id: blocks::BlockId| if id >= blocks::FIRST_MADE { blocks::FIRST_MADE_W4 + (id - blocks::FIRST_MADE) } else { id };
+    let bed = blocks::by_name("Red bed").unwrap();
+    let mut was = world();
+    was.set(IVec3::new(3, 90, 3), w4(chalk));
+    was.set(IVec3::new(4, 90, 3), w4(lantern));
+    was.set(IVec3::new(5, 90, 3), bed);
+    let mut table = made::table();
+    for e in &mut table {
+        e.id = w4(e.id);
+    }
+    let table = serde_json::to_vec(&table).unwrap();
+    let mut four = b"POTLUCKW4".to_vec();
+    four.extend_from_slice(&saved[9..13]);
+    four.extend_from_slice(&(table.len() as u32).to_le_bytes());
+    four.extend_from_slice(&table);
+    four.extend_from_slice(&was.encode());
+    let back = made::read_world(&four).expect("a world saved the old way");
+    assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3)), back.at(IVec3::new(5, 90, 3))), (chalk, lantern, bed));
     let mut old = b"POTLUCKW1".to_vec();
     old.extend_from_slice(&voxels.seed.to_le_bytes());
     old.extend_from_slice(&world().encode_island());
@@ -6669,11 +6689,11 @@ fn creations_make_blocks_of_their_own() {
 
     // a guest takes the host's ids as they are
     let mut guest = made::table().into_iter().find(|e| e.creation == "test-elsewhere").unwrap();
-    guest.id = blocks::FIRST_MADE + 900;
+    guest.id = blocks::FIRST_MADE + 700;
     made::adopt(&[guest]);
     assert!(blocks::made(new).is_none(), "the old place is free again");
-    assert_eq!(blocks::block(blocks::FIRST_MADE + 900).name, "Chalk");
-    assert_eq!(blocks::block(blocks::FIRST_MADE + 901).name, "Unknown block", "an id nobody gave a block shows that it's missing");
+    assert_eq!(blocks::block(blocks::FIRST_MADE + 700).name, "Chalk");
+    assert_eq!(blocks::block(blocks::FIRST_MADE + 701).name, "Unknown block", "an id nobody gave a block shows that it's missing");
 }
 
 #[test]
@@ -9357,10 +9377,21 @@ fn doors_and_beds_stay_whole() {
             pairs += 1;
         }
     }
-    assert_eq!(pairs, 7 * 16 + 16 * 8, "every wood's doors and every color's beds");
-    for (name, _) in blocks::DOORS {
-        assert!(blocks::by_name(&format!("{name} door")).is_some() && blocks::by_name(&format!("{name} trapdoor")).is_some(), "{name}");
+    assert_eq!(pairs, 11 * 16 + 16 * 8, "every wood's doors and every color's beds");
+    for (wood, (name, _)) in blocks::DOORS.iter().enumerate() {
+        let (door, trap) = (blocks::by_name(&format!("{name} door")).expect(name), blocks::by_name(&format!("{name} trapdoor")).expect(name));
+        assert!(door < blocks::FIRST_MADE && trap < blocks::FIRST_MADE, "{name}: the game's own ids");
+        assert_eq!(blocks::hinged(door), Some((wood, Hinged::Door { top: false, open: false, q: 0 })), "{name}");
+        assert_eq!(blocks::hinged(trap), Some((wood, Hinged::Trapdoor { high: false, open: false, q: 0 })), "{name}");
+        // every one of a wood's 32 ids is its own
+        for k in 0..blocks::HINGED {
+            let (w, h) = blocks::hinged(door + k).expect(name);
+            assert_eq!((w, blocks::hinged_id(w, h)), (wood, door + k), "{name}");
+        }
     }
+    let mahogany = blocks::by_name("Mahogany door").unwrap();
+    assert!((blocks::MORE_DOORS..blocks::FIRST_MADE).contains(&mahogany), "the woods after redwood have their doors past the beds");
+    assert_eq!(blocks::block(blocks::opened(mahogany, true).unwrap()).name, "Mahogany door");
     for (name, _) in blocks::COLORS {
         assert!(blocks::by_name(&format!("{name} bed")).is_some(), "{name}");
     }
