@@ -100,6 +100,8 @@ pub enum Screen {
     Maker,
     /// Who made the game, and its music and fonts (`music::Tracks::credits`).
     About,
+    /// The goals creations list, and which are done.
+    Goals,
 }
 
 impl Screen {
@@ -150,6 +152,11 @@ pub enum Act {
     OpenLibrary,
     OpenSettings,
     OpenAbout,
+    OpenGoals,
+    /// Another group of goals, next (1) or before (-1).
+    GoalsGroup(i8),
+    /// A goal on the Goals screen, selected so a pad can scroll to it.
+    GoalInfo,
     Inside(String),
     Tweak(String),
     Remix(String),
@@ -373,6 +380,10 @@ pub struct Focus {
     /// What the player carries, as the backpack shows it (`game::pockets`
     /// copies it in while it's open).
     pub pockets: crate::items::Slots,
+    /// The goals the player has done, as the Goals screen shows them
+    /// (`game` copies them in while it's open), and the group it's on.
+    pub goals_done: std::collections::BTreeSet<String>,
+    pub goals_group: usize,
     /// The slot being moved on the backpack, and whether only half of it.
     pub moving: Option<(usize, bool)>,
     /// Who this device plays as on the market, once asked.
@@ -467,6 +478,8 @@ impl Default for Focus {
             servers: vec![],
             worlds: vec![],
             pockets: Default::default(),
+            goals_done: Default::default(),
+            goals_group: 0,
             moving: None,
             account: None,
             jam: None,
@@ -750,6 +763,38 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             ],
         ),
         Screen::Playing => (String::new(), vec![]),
+        Screen::Goals => {
+            let all = crate::goals::all();
+            let groups = crate::goals::groups(&all);
+            let done = all.iter().filter(|l| focus.goals_done.contains(&l.key)).count();
+            let mut v = vec![note(format!("{done} of {} done", all.len()))];
+            if all.is_empty() {
+                v.push(note("No goals here yet. Creations can list their own."));
+            }
+            let g = focus.goals_group.min(groups.len().saturating_sub(1));
+            if groups.len() > 1 {
+                v.push(Item { label: "Goals".into(), kind: Kind::Choice { act: Act::GoalsGroup(1), value: groups[g].clone(), colour: None } });
+            }
+            for l in all.iter().filter(|l| groups.get(g).is_some_and(|n| *n == l.goal.group)) {
+                let is_done = focus.goals_done.contains(&l.key);
+                if is_done || crate::goals::open(l, &focus.goals_done) {
+                    v.push(button(if is_done { format!("{}  ·  done", l.goal.title) } else { l.goal.title.clone() }, Act::GoalInfo));
+                    let mut text = l.goal.text.clone();
+                    if l.goal.xp > 0 && !is_done {
+                        text.push_str(&format!("  ({} XP)", l.goal.xp));
+                    }
+                    if !text.is_empty() {
+                        v.push(note(text));
+                    }
+                } else {
+                    let before = crate::goals::find(&format!("{}/{}", l.key.split('/').next().unwrap_or(""), l.goal.after)).map(|b| b.goal.title).unwrap_or_default();
+                    v.push(button("Locked", Act::GoalInfo));
+                    v.push(note(format!("Do \"{before}\" first.")));
+                }
+            }
+            v.push(button("Back", Act::Back));
+            ("Goals".into(), v)
+        }
         Screen::About => {
             let mut v = vec![
                 note(format!("Potluck {}, a LinuxGroove game.", crate::share::version())),
@@ -772,6 +817,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             if !info.joined {
                 v.push(button(if focus.shared.is_some() { "This world is shared" } else { "Share this world" }, Act::OpenShareWorld));
             }
+            v.push(button("Goals", Act::OpenGoals));
             v.push(button("Friends", Act::OpenFriends));
             v.extend([button("Creations in this world", Act::OpenLibrary), button("Load a creation from a code", Act::OpenCode)]);
             v.push(button("The market", Act::Market("/".into(), "The market".into())));
@@ -1785,6 +1831,7 @@ pub fn menu_input(
                 // the maker's rows go back as well as on
                 acts.0.push(match act {
                     Act::Make(f, _) => Act::Make(*f, if step < 0.0 { -1 } else { 1 }),
+                    Act::GoalsGroup(_) => Act::GoalsGroup(if step < 0.0 { -1 } else { 1 }),
                     a => a.clone(),
                 });
             }

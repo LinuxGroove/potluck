@@ -9,7 +9,7 @@ Every creature, block and mini game in Potluck is a creation: Luau code that ask
 A creation asks for a module by name, and can name the version it was made for:
 
 ```luau
-local world = require("@potluck/world@0.34")
+local world = require("@potluck/world@0.36")
 local store = require("@potluck/store")      -- any version this game has
 ```
 
@@ -17,13 +17,13 @@ and lists what it needs in `potluck.toml`, which the market checks before sharin
 
 ```toml
 [needs]
-world = "0.34"
+world = "0.36"
 store = "0.1"
 ```
 
 | Module | Version | What |
 |---|---|---|
-| `@potluck/world` | 0.35 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbors) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking, flying or swimming, lighting what's around them, changing kind, behaviors that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, perks (night sight, higher jumps, breathing under water, slow falls, fire resistance, luck, speed), how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events, the world's rules, the recipe book, the kind of land somewhere, doors and beds, and the Long Dusk (which place a spot is in, and sending players there and back) |
+| `@potluck/world` | 0.36 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbors) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking, flying or swimming, lighting what's around them, changing kind, behaviors that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, perks (night sight, higher jumps, breathing under water, slow falls, fire resistance, luck, speed), how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events, the world's rules, the recipe book, goals, the kind of land somewhere, doors and beds, and the Long Dusk (which place a spot is in, and sending players there and back) |
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
 | `@potluck/game` | 0.1 | Boards of players' bests, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
@@ -110,6 +110,7 @@ What a creation can never do, at any version: read or write files, reach the net
 
 ### `@potluck/world`
 
+- **0.36**: `world.goals(list)`, `world.achieve(player, id)` and `world.achieved(player, id)`: goals like advancements. A creation lists goals (title, text, group, what comes `after`, XP), hands them out as players do them, and players see them on the Goals screen in the pause menu, with a chime and a note when one is done.
 - **0.35**: `floats` for `world.creature`: a boat. A floating creature swims, and rides the top of the water, ridden or not, settling to the surface gently with no bob. Nothing else changes.
 - **0.34**: `world.perk(player, name, level?)`: perks for survival players, `"night_sight"` (the dark shows more), `"leap"` (jump higher), `"gills"` (breathe under water; players now have a breath bar and drown slowly without it), `"feather"` (fall slowly, no fall damage), `"fireproof"` (read by Fire and Ember Imps), `"luck"` (read by fishing, mining and the charms), `"stride"` (walk faster) and `"warm"` (read by Armor). Levels are 0 to 4; each creation sets its own and every creation's highest counts. Called without a level it returns that highest. Perks last until the creation sets 0, or stops. With ui 0.3's `ui.effect`, the Brewing pot has 25 brews and Charms 18 charms.
 - **0.33**: The Long Dusk, a second place far past the wild where the sun never moves. `world.place(pos)` is `"home"` or `"dusk"`; `world.biome` there is `"glare"`, `"gold"`, `"gloaming"` or `"long_night"`; `world.daylight(pos)` takes a position, for the Long Dusk's standing sun; and `world.send(player, pos, name?)` sends a player somewhere at once, through the dark, as a waypoint does. The game's own blocks gain the Long Dusk's: dusk and gloam grass, rime, salt crust, duskstone and its bricks, glarestone, sunstone ore, starglass, nightglass, duskwood logs, leaves and planks, ember pods, lamp lilies and sunreed, with stairs, slabs and walls of duskstone and its bricks and stairs and slabs of duskwood. The base game's Long Dusk creation has mirrors there and back, evensteel tools and armor, glints, hushers and lanternbacks, and the base creations that build or bring creatures round players leave players in the Long Dusk alone.
