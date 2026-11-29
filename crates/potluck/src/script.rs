@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 32), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 33), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -414,6 +414,9 @@ pub struct GameShared {
     pub sky_changed: bool,
     /// Lightning creations made since the last tick (`sky.strike`).
     pub strikes: Vec<Vec3>,
+    /// Players creations sent somewhere since the host last looked
+    /// (`world.send`): (player, where, what the place is called).
+    pub sends: Vec<(u32, Vec3, String)>,
 }
 
 /// Where a player can be seen wearing something (`world.wear`): a cap or
@@ -1173,6 +1176,10 @@ pub(crate) fn biome_id(b: world::wild::Biome) -> &'static str {
         Biome::BlossomGrove => "blossom_grove",
         Biome::DeepOcean => "deep_ocean",
         Biome::CoralReef => "coral_reef",
+        Biome::Glare => "glare",
+        Biome::Gold => "gold",
+        Biome::Gloaming => "gloaming",
+        Biome::LongNight => "long_night",
     }
 }
 
@@ -1724,9 +1731,14 @@ impl Vm {
                 let sh = shared.clone();
                 world.set(
                     "daylight",
-                    lua.create_function(move |_, ()| {
+                    lua.create_function(move |_, at: Option<Value>| {
+                        // world 0.33: somewhere in the Long Dusk, its own
+                        // standing sun's light
+                        if let Some(p) = at.as_ref().and_then(vec_of).filter(|p| world::Place::at(*p) == world::Place::Dusk) {
+                            return Ok(crate::render::Clock::at(world::dusk::sky_time(p.x)).daylight());
+                        }
                         let time = sh.lock().unwrap().day.unwrap_or(crate::render::Clock::default().time);
-                        Ok(crate::render::Clock { time, running: true }.daylight())
+                        Ok(crate::render::Clock::at(time).daylight())
                     })?,
                 )?;
                 // world 0.21: how dangerous the world is
@@ -1805,6 +1817,30 @@ impl Vm {
                         })?,
                     )?;
                 }
+            }
+            // world 0.33: sending a player somewhere at once, through the
+            // dark, as a waypoint does (mirrors to the Long Dusk and back)
+            {
+                let sh = shared.clone();
+                world.set(
+                    "send",
+                    lua.create_function(move |_, (player, to, name): (Value, Value, Option<String>)| {
+                        let pid = pid_of(&player)?;
+                        let to = vec_of(&to).filter(|v| v.is_finite()).ok_or_else(|| bad("world.send needs a player and a position"))?;
+                        if !(world::MIN_Y as f32..world::WY as f32).contains(&to.y) || to.x.abs() > world::BORDER as f32 || to.z.abs() > world::BORDER as f32 {
+                            return Err(bad("world.send goes only to a spot inside the world"));
+                        }
+                        let name: String = name.unwrap_or_else(|| world::Place::at(to).name().to_string()).chars().take(40).collect();
+                        let mut sh = sh.lock().unwrap();
+                        if !sh.pockets.contains_key(&pid) {
+                            return Ok(false);
+                        }
+                        // one trip a player at a time: the last one said wins
+                        sh.sends.retain(|s| s.0 != pid);
+                        sh.sends.push((pid, to, name));
+                        Ok(true)
+                    })?,
+                )?;
             }
             // world 0.6: how fast players heal by themselves
             {
@@ -2733,9 +2769,15 @@ impl Vm {
                 Ok(blocks::facing(c.borrow().voxels.at(p.floor().as_ivec3())).map(|q| blocks::QUARTERS[q as usize]))
             })?)?;
             world.set("top", s.create_function(move |_, (x, z): (f32, f32)| Ok(c.borrow().voxels.top(x.floor() as i32, z.floor() as i32)))?)?;
+            // world 0.33: which place a spot is in, the island's world or the
+            // Long Dusk past it
+            world.set("place", s.create_function(move |_, p: Value| {
+                let p = vec_of(&p).ok_or_else(|| bad("world.place needs a position"))?;
+                Ok(world::Place::at(p).id())
+            })?)?;
             world.set("biome", s.create_function(move |_, p: Value| {
                 let p = vec_of(&p).ok_or_else(|| bad("world.biome needs a position"))?;
-                Ok(biome_id(world::wild::biome(c.borrow().voxels.seed, p.x.floor(), p.z.floor())))
+                Ok(biome_id(world::biome(c.borrow().voxels.seed, p.x.floor(), p.z.floor())))
             })?)?;
             world.set("find_block", s.create_function(move |_, (p, radius, name): (Value, f32, String)| find_block(&*c.borrow().voxels, &p, radius, &name))?)?;
             world.set("find_light", s.create_function(move |_, (p, radius): (Value, f32)| {
@@ -3620,6 +3662,12 @@ impl Scripts {
     /// The time of day creations see (`world.daytime`).
     pub fn set_day(&mut self, time: f32) {
         self.shared.lock().unwrap().day = Some(time.rem_euclid(1.0));
+    }
+
+    /// Players creations sent somewhere (`world.send`): (player, where, what
+    /// it's called).
+    pub fn send_changes(&mut self) -> Vec<(u32, Vec3, String)> {
+        std::mem::take(&mut self.shared.lock().unwrap().sends)
     }
 
     /// How creations hurt or healed players: (player, the change to their

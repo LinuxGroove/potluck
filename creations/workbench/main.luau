@@ -45,6 +45,8 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { ["Mahogany log"] = 1 }, give = "Mahogany planks", n = 4 },
 		{ want = { ["Cypress log"] = 1 }, give = "Cypress planks", n = 4 },
 		{ want = { ["Plum log"] = 1 }, give = "Plum planks", n = 4 },
+		-- the Long Dusk's copper-leaved trees
+		{ want = { ["Duskwood log"] = 1 }, give = "Duskwood planks", n = 4 },
 		{ want = { Sand = 4 }, give = "Sandstone", n = 1 },
 		{ want = { Stone = 4 }, give = "Mossy brick", n = 4 },
 		-- Cave Crawlers' silk, spun
@@ -61,6 +63,8 @@ local RECIPES: { [string]: { Recipe } } = {
 	},
 	["Home and lights"] = {
 		{ want = { Planks = 6 }, give = "Table", n = 1 },
+		-- the Long Dusk creation's: sunstone's light in a duskwood frame
+		{ want = { Sunstone = 1, ["Duskwood planks"] = 2 }, give = "Sun lamp", n = 2, shown = "Sunstone" },
 		{ want = { Planks = 2 }, give = "Stool", n = 1 },
 		{ want = { Planks = 6 }, give = "Barrel", n = 1 },
 		-- eight planks around a hole, as a chest is made; two side by side
@@ -150,6 +154,8 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { ["Iron ingot"] = 6, Planks = 1 }, give = "Rail", n = 16 },
 		{ want = { ["Gold ingot"] = 6, ["Copper wire"] = 1 }, give = "Powered rail", n = 6 },
 		{ want = { ["Iron ingot"] = 5 }, give = "Cart", n = 1 },
+		-- the Long Dusk creation's: a mirror that goes there and back
+		{ want = { Glass = 4, ["Gold ingot"] = 2, Crystal = 2 }, give = "Dusk mirror", n = 1 },
 	},
 	-- the circuits creation's parts and machines, and storage's dispensers
 	-- and chutes
@@ -188,6 +194,7 @@ local CUTS: { { string } } = {
 	{ "Mud bricks", "Mud brick", "wall" }, { "Slate bricks", "Slate brick", "wall" }, { "Polished slate", "Polished slate", "wall" },
 	{ "Smooth sandstone", "Smooth sandstone", "wall" }, { "Basalt bricks", "Basalt brick", "wall" },
 	{ "Snow bricks", "Snow brick", "wall" }, { "Mossy cobblestone", "Mossy cobblestone", "wall" },
+	{ "Duskstone", "Duskstone", "wall" }, { "Duskstone bricks", "Duskstone brick", "wall" }, { "Duskwood planks", "Duskwood" },
 }
 
 -- Dressed stone: four of a rock make four of its bricks or its polished
@@ -198,6 +205,7 @@ for _, d in {
 	{ "Sandstone", "Smooth sandstone" }, { "Granite", "Polished granite" }, { "Marble", "Marble bricks" },
 	{ "Basalt", "Polished basalt" }, { "Basalt", "Basalt bricks" }, { "Slate", "Slate bricks" },
 	{ "Slate", "Polished slate" }, { "Snow", "Snow bricks" }, { "Red sand", "Red sandstone" },
+	{ "Duskstone", "Duskstone bricks" },
 } do
 	table.insert(RECIPES.Building, { want = { [d[1]] = 4 }, give = d[2], n = 4, shown = d[1] })
 end
@@ -364,7 +372,7 @@ end
 local ANY: { [string]: { string } } = {
 	Planks = {
 		"Planks", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks",
-		"Mahogany planks", "Cypress planks", "Plum planks",
+		"Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks",
 	},
 }
 

@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 42;
+pub const PROTOCOL: u32 = 43;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -201,6 +201,9 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
     },
+    /// A creation sends you there (`world.send`, PROTOCOL 43): go at once,
+    /// through the dark, and say you're at the place it names.
+    Sent { at: [f32; 3], name: String },
     /// What you may do here: whether you're an op, and the mode the world
     /// keeps you in (Some(true) survival), if it does. Sent when either
     /// changes, and after the welcome if you're an op or kept.
@@ -1697,6 +1700,7 @@ pub fn client_net(
                 Msg::Health(change) if change.is_finite() => me.health_due += change.clamp(-MAX_HEALTH, MAX_HEALTH),
                 Msg::Healing(rate) if rate.is_finite() => me.healing = rate.clamp(0.0, crate::script::MAX_HEALING as f32),
                 Msg::Xp(xp) => me.xp = Some(xp),
+                Msg::Sent { at, name } => me.sent = Some((Vec3::from_array(at), name.chars().take(40).collect())),
                 Msg::Haste(n) if n.is_finite() => me.haste = n.clamp(1.0 / crate::script::MAX_KNACK as f32, crate::script::MAX_KNACK as f32),
                 Msg::Digging(list) => {
                     let ok = |d: &crate::items::Digging| d.speeds.iter().all(|v| v.is_finite());

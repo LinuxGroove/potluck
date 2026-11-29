@@ -23,6 +23,7 @@ use bevy::{
 use crate::noise::{seed_of, tfbm, tnoise, Rng};
 
 mod art;
+mod dusk_plants;
 pub mod skins;
 
 /// How big the drawn textures are.
@@ -374,6 +375,21 @@ fn tuft(name: &str, n: usize, tall: (f32, f32), flowers: usize, seeds: usize) ->
             cv.dot(tip.x + a.cos() * 2.0, tip.y + a.sin() * 2.0, 1.4, shade(c, 0.9 + r.next() * 0.15), 1.0);
         }
         cv.dot(tip.x, tip.y, 1.0, hex(0xf0b93a), 1.0);
+    }
+    cv.tex(1.0)
+}
+
+/// A tuft in a palette of its own, with seed heads of its lighter shades
+/// on `seeds` of its blades.
+fn tuft_in(name: &str, n: usize, tall: (f32, f32), seeds: usize, pal: &[u32]) -> Tex {
+    let mut r = Rng::new(seed_of(name));
+    let mut cv = Canvas::new();
+    let tips = blades(&mut cv, &mut r, n, tall, pal);
+    for tip in tips.iter().take(seeds) {
+        for i in 0..5 {
+            let c = ramp(pal, 0.75 + r.next() * 0.25);
+            cv.dot(tip.x, tip.y + i as f32 * 1.2, 1.3, c, 1.0);
+        }
     }
     cv.tex(1.0)
 }
@@ -1004,6 +1020,7 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
     t.push(("bluebells", bluebells()));
     t.push(("lily_pad", lily_pad()));
     t.push(("fallen_petals", fallen_petals()));
+    t.extend(dusk_plants::tiles());
     // stained glass in every color: see-through in its color, in a frame
     // of its own darker shade, with a glint (`mesh::TINTED` blends it)
     for (key, base) in art::DYES {

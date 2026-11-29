@@ -20,7 +20,7 @@ use bevy::tasks::{block_on, poll_once, AsyncComputeTaskPool, Task};
 use super::{NotRaytraced, Tier, WaterMaterial};
 use crate::blocks::{self, BlockId};
 use crate::noise::{hash2, smooth};
-use crate::world::{wild, Biome, Climate, CHUNK, CY0, CY1, SEA};
+use crate::world::{dusk, wild, Biome, Climate, CHUNK, CY0, CY1, SEA};
 
 /// Blocks between the grid's points.
 pub const STEP: i32 = 8;
@@ -63,6 +63,10 @@ pub struct Spot {
 impl Spot {
     pub fn at(seed: u32, x: i32, z: i32) -> Spot {
         let (fx, fz) = (x as f32, z as f32);
+        if dusk::contains(x) {
+            let (cover, tall) = dusk::tree_cover(seed, fx, fz);
+            return Spot { ground: dusk::height(seed, fx, fz).floor() + 1.0, biome: dusk::biome(seed, fx, fz), climate: Climate { warm: 0.5, wet: 0.5 }, trees: (cover, tall, [0.0; 5]) };
+        }
         let h = wild::height(seed, fx, fz);
         let biome = wild::biome_with(seed, fx, fz, h.floor() as i32);
         // the island's own trees are planted, not from the wild's chances;
@@ -93,6 +97,8 @@ pub struct Colours {
     snow: Vec3,
     red_sand: Vec3,
     leaves: [Vec3; 5],
+    /// The Long Dusk's: its grasses, frost, salt, stones and duskwood.
+    dusk: [Vec3; 7],
     /// How far into autumn and winter the land is, as the drawn chunks have
     /// it (`mesh::Cover`).
     pub autumn: f32,
@@ -114,6 +120,7 @@ impl Colours {
             snow: c(blocks::SNOW),
             red_sand: c(blocks::RED_SAND),
             leaves: [c(blocks::LEAVES), c(blocks::BIRCH_LEAVES), c(blocks::PINE), c(blocks::MAPLE_LEAVES), c(blocks::PLUM_BLOSSOM)],
+            dusk: [c(blocks::DUSK_GRASS), c(blocks::GLOAM_GRASS), c(blocks::RIME), c(blocks::SALT_CRUST), c(blocks::GLARESTONE), c(blocks::DUSKSTONE), c(blocks::DUSKWOOD_LEAVES)],
             autumn: 0.0,
             winter: 0.0,
         }
@@ -162,6 +169,17 @@ impl Colours {
                 }
             }
             Biome::Snowfield => self.snow.lerp(self.stone, steep),
+            // the Long Dusk's own, which no season touches
+            Biome::Glare => {
+                if h > SEA + 6 {
+                    self.dusk[4]
+                } else {
+                    self.dusk[3].lerp(self.dusk[4], steep)
+                }
+            }
+            Biome::Gold => self.dusk[0].lerp(self.dusk[5], steep),
+            Biome::Gloaming => self.dusk[1].lerp(self.dusk[5], steep),
+            Biome::LongNight => self.dusk[2].lerp(self.dusk[5], steep),
             _ => green,
         }
     }
@@ -169,6 +187,9 @@ impl Colours {
     /// The canopy's colour, from its mix of leaves, tinted by the climate as
     /// drawn leaves are (`mesh::leaf_tint`).
     fn canopy(&self, s: &Spot, g: IVec2) -> Vec3 {
+        if matches!(s.biome, Biome::Gold | Biome::Gloaming) {
+            return self.dusk[6];
+        }
         let [o, b, p, m, bl] = s.trees.2;
         // the season's leaves (`mesh::leaf_tile`): an oak's turning and then
         // brown, a birch's gold, with snow over them all in winter

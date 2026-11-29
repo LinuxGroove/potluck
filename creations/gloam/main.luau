@@ -30,7 +30,7 @@
 -- with every player who fights it). It never wakes on a Peaceful world,
 -- and fights only players in survival.
 
-local world = require("@potluck/world@0.30")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
@@ -400,6 +400,10 @@ end
 -- where there are no vaults, near anyone far enough down.
 local function look(p)
 	local pos = p.position
+	-- the Long Dusk has finds of its own
+	if world.place(pos) == "dusk" then
+		return
+	end
 	if pos.y > BELOW or #hollows >= MOST then
 		return
 	end

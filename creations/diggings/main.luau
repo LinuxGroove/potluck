@@ -19,7 +19,7 @@
 -- Only natural ground is dug: a hillside with anything built in it, or
 -- water, is left alone.
 
-local world = require("@potluck/world@0.26")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
@@ -445,6 +445,10 @@ world.every(0.1, function()
 		return
 	end
 	local p = players[(turn // 20) % #players + 1]
+	-- the Long Dusk has finds of its own
+	if world.place(p.position) == "dusk" then
+		return
+	end
 	for _, name in { "green", "start" } do
 		local at = world.spot(name)
 		if at and vector.magnitude(vector.create(p.position.x - at.x, 0, p.position.z - at.z)) < knobs.away then

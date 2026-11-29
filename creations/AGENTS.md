@@ -15,9 +15,9 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 ## The API
 
-Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.32")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.32. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
+Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.33")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.33. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
-### `@potluck/world` 0.32
+### `@potluck/world` 0.33
 
 Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` working on them, `.x`, `.y` and `.z` to read them. A table `{ x, y, z }` works too. y is up; one block is 1.
 
@@ -33,6 +33,7 @@ Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` work
 - `world.top(x, z)` is the height of the highest solid block. `world.find_block(pos, radius, name)` is the nearest block of that name within `radius` (up to 16), or nil.
 - `world.biome(pos)` (new in 0.30) is the kind of land the world's seed makes there: `"island"` (the island itself), `"sea"`, `"beach"`, `"meadow"`, `"forest"`, `"birchwood"`, `"pinewood"`, `"snowfield"`, `"desert"`, `"savanna"`, `"marsh"`, `"mountain"`, `"maplewood"`, `"redwoods"`, `"badlands"`, `"flower_fields"`, `"heath"`, `"rainforest"`, `"swamp"`, `"blossom_grove"`, `"deep_ocean"` or `"coral_reef"`. It reads the seed, so it knows land nobody has come near yet. The Villagers build their villages to suit it.
 - The world goes on past the island in every direction and down to bedrock at y = -128 (it's 128 at the top). Land is made as players come near it, so far from everyone `world.block` says `"Air"` and `world.top` says where the ground will be (before trees); `world.set_block` there makes the land first. Keep what a creation builds near players, or near the island (0 to 384 each way), which is always there.
+- The Long Dusk (0.33) is a second place, far past the wild where nobody walks to it (from x = 20480 east), where the sun never moves: high over the salt flats and mesas of the Glare in the west, low over the copper woods of the Gold, setting in the Gloaming and gone in the frozen Long Night in the east. `world.place(pos)` says which place a spot is in, `"home"` or `"dusk"`, and `world.biome` names its lands `"glare"`, `"gold"`, `"gloaming"` and `"long_night"`. `world.daylight(pos)` there is its own standing sun's light. `world.send(player, pos, name?)` sends a player there at once, through the dark as a waypoint does, landing on the ground near `pos` (or exactly there when it's clear), and their game says "You're at" `name` (the place's, if it's left out); it says whether it sent them, and a later send to the same player replaces it. The Long Dusk creation's mirrors are the way there and back. Its own blocks: `"Dusk grass"`, `"Gloam grass"`, `"Rime"`, `"Salt crust"`, `"Duskstone"` and `"Duskstone bricks"` (with stairs, slabs and walls), `"Glarestone"`, `"Sunstone ore"`, `"Starglass"`, `"Nightglass"`, duskwood (`"Duskwood log"`, `"Duskwood leaves"`, `"Duskwood planks"`, with stairs and slabs), `"Ember pod"`, `"Lamp lily"` and `"Sunreed"`. Base creations that build or bring creatures round players leave players in the Long Dusk alone; a creation of yours should too, unless it's made for there.
 - `world.players()` is a list of players; `world.nearest_player(pos, radius?)` is the nearest one, or nil. A player is `{ id, name, position }`.
 - `world.spawn(kind, pos)` adds a creature; `world.creatures(kind?)` lists this creation's creatures by id.
 - `world.spot(name)` is a named place: `"green"`, `"paddock"`, `"creek"` (north-east of the Green), `"start"`.
@@ -84,7 +85,7 @@ print(world.daytime())                    -- 0.5 is noon
 ```
 
 - `world.daytime()` is the time of day, 0 to 1: 0 is midnight, 0.25 sunrise, 0.5 noon and 0.75 sunset. A day is 20 minutes.
-- `world.daylight()` is how light it is, 0 in the dead of night to 1 in full day. It's 1 through most of the day and 0 through most of the night, and moves between them in the minute or so around sunrise and sunset.
+- `world.daylight(pos?)` is how light it is, 0 in the dead of night to 1 in full day (with a position in the Long Dusk, 0.33, how light it is there, which never changes). It's 1 through most of the day and 0 through most of the night, and moves between them in the minute or so around sunrise and sunset.
 - `world.find_light(pos, radius)` is the middle of the nearest block that gives light (a lantern, brazier, candle or torch) within `radius` (up to 16), or (new in 0.27) the lit part of a creature with `light`, or nil.
 - `world.hurt(player, amount)` takes `amount` from a player's health and `world.heal(player, amount)` gives it back. Health is 0 to 20; at 0 the player goes back to the hill. Only players in survival have health, so both return false, and do nothing, for anyone in creative. `amount` is 0 to 20.
 

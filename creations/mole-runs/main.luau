@@ -19,7 +19,7 @@
 -- are kept with @potluck/store, so each is dug once. Only grass, earth and
 -- stone are dug.
 
-local world = require("@potluck/world@0.26")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
@@ -519,6 +519,10 @@ world.every(0.1, function()
 	end
 	local p = players[(turn // 30) % #players + 1]
 	local pos = p.position
+	-- the Long Dusk has finds of its own
+	if world.place(pos) == "dusk" then
+		return
+	end
 	-- only out on the grass, well away from the Green
 	if world.top(pos.x, pos.z) > pos.y + 1 then
 		return

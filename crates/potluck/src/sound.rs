@@ -138,9 +138,12 @@ pub fn named(name: &str) -> Material {
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
     if has(&["water"]) {
         Material::Water
+    } else if has(&["starglass", "nightglass"]) {
+        // the Long Dusk's crystals are mined, as crystal ore is
+        Material::Hard
     } else if has(&["glass"]) {
         Material::Glass
-    } else if has(&["leaves", "needles", "tall grass", "flower", "fern", "bush", "wheat", "carrot", "reed", "vine", "moss carpet", "glowcap", "mushroom", "fronds", "clover", "lavender", "heather"]) {
+    } else if has(&["leaves", "needles", "tall grass", "flower", "fern", "bush", "wheat", "carrot", "reed", "vine", "lily", "ember pod", "moss carpet", "glowcap", "mushroom", "fronds", "clover", "lavender", "heather"]) {
         Material::Plant
     } else if has(&["log", "plank", "barrel", "crate", "chest", "torch", "bookshelf", "table", "stool", "fence", "stake", "wood", "door", "basket", "oak", "birch", "pine", "maple", "willow", "palm"]) {
         Material::Wood

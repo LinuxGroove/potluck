@@ -10,7 +10,7 @@
 -- weather for themselves. What day it is and the spell are kept with the
 -- world (store), so a server's year goes on after a restart.
 
-local world = require("@potluck/world@0.23")
+local world = require("@potluck/world@0.33")
 local sky = require("@potluck/sky@0.1")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
@@ -133,7 +133,8 @@ local function storm_again()
 			local players = world.players()
 			if #players > 0 then
 				local p = players[math.floor(world.random(1, #players + 0.999))]
-				local at = tallest(p.position)
+				-- the Long Dusk's sky stays calm
+				local at = if world.place(p.position) == "dusk" then nil else tallest(p.position)
 				if at then
 					sky.strike(at)
 				end

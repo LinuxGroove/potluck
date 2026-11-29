@@ -206,7 +206,7 @@ pub fn leaf_tile(id: BlockId, x: i32, y: i32, z: i32, autumn: f32, winter: f32, 
         };
     }
     // evergreens keep their colour; the rest turn, a few blocks at a time
-    if matches!(id, PINE | blocks::REDWOOD_NEEDLES | blocks::PALM_FRONDS | blocks::MAHOGANY_LEAVES) || hash2(x * 7 + y * 3, z * 13 - y, 515) >= autumn.max(winter) * 0.92 {
+    if matches!(id, PINE | blocks::REDWOOD_NEEDLES | blocks::PALM_FRONDS | blocks::MAHOGANY_LEAVES | blocks::DUSKWOOD_LEAVES) || hash2(x * 7 + y * 3, z * 13 - y, 515) >= autumn.max(winter) * 0.92 {
         return None;
     }
     if id == BIRCH_LEAVES || id == blocks::WILLOW_LEAVES {
@@ -1021,7 +1021,8 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     tints.grass = season_grass(cover.autumn, cover.winter);
     // where snow lies this winter: the top of each column it lies in (what
     // rain stops on), so not under trees or roofs
-    let snow: Option<Vec<i32>> = (cover.winter > 0.0).then(|| {
+    // (no season reaches the Long Dusk)
+    let snow: Option<Vec<i32>> = (cover.winter > 0.0 && !crate::world::dusk::contains(o.x)).then(|| {
         (0..CHUNK * CHUNK)
             .map(|i| {
                 let (x, z) = (o.x + i % CHUNK, o.z + i / CHUNK);

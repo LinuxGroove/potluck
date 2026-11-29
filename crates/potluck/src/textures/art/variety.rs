@@ -132,7 +132,7 @@ fn bricks(name: &str, s: u32, pal: &'static [u32], w: i32, h: i32) -> Tex {
 }
 
 /// Bricks set in a mortar of their own (pale between snow bricks).
-fn bricks_in(name: &str, s: u32, pal: &'static [u32], mortar: &'static [u32], w: i32, h: i32) -> Tex {
+pub(super) fn bricks_in(name: &str, s: u32, pal: &'static [u32], mortar: &'static [u32], w: i32, h: i32) -> Tex {
     let mut a = Art::new(name, &[pal, mortar]);
     a.fill(|x, y, _| {
         let (xi, yi) = (x as i32, y as i32);

@@ -1423,7 +1423,7 @@ pub fn map_acts(
     // ops go anywhere (`Net::trip_rules`), as their /tp does
     let (survival, world_allows) = net.trip_rules(settings.survival);
     for act in std::mem::take(&mut acts.0) {
-        let mut go = |to: Vec3, exact: bool, name: &str, goal: Goal, focus: &mut Focus, me: &Me, travel: &mut Travel| match waypoints::may_go(&goal, survival, world_allows, me.riding.is_some(), travel.rest) {
+        let mut go = |to: Vec3, exact: bool, name: &str, goal: Goal, focus: &mut Focus, me: &Me, travel: &mut Travel| match waypoints::may_go(&goal, survival, world_allows, me.riding.is_some(), travel.rest).and_then(|w| waypoints::across(survival, me.pos, to).map(|_| w)) {
             Ok(wait) => {
                 travel.start(me, to, exact, name, wait);
                 focus.go(Screen::Playing);

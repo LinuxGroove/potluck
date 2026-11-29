@@ -2997,7 +2997,7 @@ fn lows_sky_meets_the_fog_and_burns_toward_a_low_sun() {
     use crate::render::{dome, fog_colour, sun_now, Clock};
     // recoloured as the sun moves, like the clouds
     assert!(dome::mesh().asset_usage.contains(bevy::asset::RenderAssetUsages::MAIN_WORLD));
-    let (sun, day, low) = sun_now(&Clock { time: 0.735, running: false });
+    let (sun, day, low) = sun_now(&Clock { time: 0.735, running: false, here: None });
     let flat = Vec3::new(sun.x, 0.0, sun.z).normalize();
     // at the horizon away from the sun it's the fog the far hills fade into
     let away = dome::colour(-flat, sun, day, low);
@@ -3011,7 +3011,7 @@ fn lows_sky_meets_the_fog_and_burns_toward_a_low_sun() {
     let up = dome::colour(Vec3::Y, sun, day, low);
     assert!(up.z > up.x + 0.2, "overhead {up}");
     // and at night it's dark everywhere
-    let (sun, day, low) = sun_now(&Clock { time: 0.95, running: false });
+    let (sun, day, low) = sun_now(&Clock { time: 0.95, running: false, here: None });
     for d in [Vec3::Y, Vec3::X, -Vec3::X, Vec3::Z] {
         assert!(dome::colour(d, sun, day, low).max_element() < 0.12);
     }
@@ -3498,7 +3498,7 @@ end)
     assert_eq!(scripts.health_changes(), vec![(7, -3.0 + 1.0 - MAX_HEALTH, 0.0)]);
     assert!(scripts.health_changes().is_empty());
     scripts.set_day(0.5);
-    assert_eq!(crate::render::Clock { time: 0.5, running: true }.daylight(), 1.0);
+    assert_eq!(crate::render::Clock::at(0.5).daylight(), 1.0);
 
     // on the host's own game it lands in their health, in survival only
     use bevy::ecs::system::RunSystemOnce;

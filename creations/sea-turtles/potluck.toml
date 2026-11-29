@@ -7,6 +7,6 @@ version = 1
 license = "CC-BY-4.0"
 
 [needs]
-world = "0.31"
+world = "0.33"
 tweak = "0.1"
 sound = "0.2"

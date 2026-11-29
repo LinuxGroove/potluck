@@ -70,6 +70,14 @@ pub enum Biome {
     DeepOcean,
     /// Warm, shallow sea over coral of every color.
     CoralReef,
+    /// The Long Dusk's lands (`world::dusk`), from where the sun stands
+    /// high to where it's long set: the Glare's salt and mesas, the Gold's
+    /// amber grass and duskwood, the Gloaming's violet grass and lamp
+    /// lilies, and the Long Night's frost and nightglass.
+    Glare,
+    Gold,
+    Gloaming,
+    LongNight,
 }
 
 impl Biome {
@@ -97,6 +105,10 @@ impl Biome {
             Biome::BlossomGrove => "blossom groves",
             Biome::DeepOcean => "the deep ocean",
             Biome::CoralReef => "a coral reef",
+            Biome::Glare => "the Glare",
+            Biome::Gold => "the Gold",
+            Biome::Gloaming => "the Gloaming",
+            Biome::LongNight => "the Long Night",
         }
     }
 }

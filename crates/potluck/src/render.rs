@@ -43,18 +43,32 @@ pub struct Clock {
     /// 0 is midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset.
     pub time: f32,
     pub running: bool,
+    /// The time of day this game's own sky shows where it isn't the
+    /// world's: in the Long Dusk the sun stands still, as high as where
+    /// the player is says (`world::dusk::sky_time`). Set by `sky`.
+    pub here: Option<f32>,
 }
 
 impl Default for Clock {
     fn default() -> Self {
-        Self { time: 0.34, running: true }
+        Self { time: 0.34, running: true, here: None }
     }
 }
 
 impl Clock {
+    /// A clock at a time of day.
+    pub fn at(time: f32) -> Clock {
+        Clock { time, running: true, here: None }
+    }
+
+    /// The time of day the sky over this game's player shows.
+    pub fn shown(&self) -> f32 {
+        self.here.unwrap_or(self.time)
+    }
+
     /// How much daylight there is, 0 at night to 1 in the day.
     pub fn daylight(&self) -> f32 {
-        let e = (TAU * (self.time - 0.25)).sin();
+        let e = (TAU * (self.shown() - 0.25)).sin();
         crate::noise::smooth(-0.12, 0.25, e)
     }
 }
@@ -683,7 +697,7 @@ pub(crate) fn under_water_colour(day: f32, deep: f32) -> Vec3 {
 /// Toward the sun (unit length; below the horizon at night), the daylight,
 /// and how low the sun is (1 at sunset), as `sky` works them out.
 pub(crate) fn sun_now(clock: &Clock) -> (Vec3, f32, f32) {
-    let a = TAU * (clock.time - 0.25);
+    let a = TAU * (clock.shown() - 0.25);
     let up = a.sin();
     (Vec3::new(a.cos(), up, -0.35).normalize(), clock.daylight(), 1.0 - crate::noise::smooth(0.02, 0.4, up))
 }
@@ -773,7 +787,12 @@ pub fn sky(
     if clock.running {
         clock.time = (clock.time + time.delta_secs() / (DAY_MINUTES * 60.0)) % 1.0;
     }
-    let a = TAU * (clock.time - 0.25);
+    // in the Long Dusk the sun stands where it always does over that spot
+    let here = (crate::world::Place::at(me.pos) == crate::world::Place::Dusk).then(|| crate::world::dusk::sky_time(me.pos.x));
+    if clock.here != here {
+        clock.here = here;
+    }
+    let a = TAU * (clock.shown() - 0.25);
     let day = clock.daylight();
     // the sun crosses from east to south to west; at night the moon takes over
     let up = a.sin();

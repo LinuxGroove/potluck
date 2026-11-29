@@ -151,10 +151,10 @@ pub fn follow(
     let glow = sun.single().map(|(st, l)| Glow::of(l, st.back().into(), exposure.exposure(), fog)).unwrap_or_default();
     let gloom = Gloom::of(&weather, settings.reduce_flashing);
     let changed = [gloom.cover - look.gloom.cover, gloom.fog - look.gloom.fog, gloom.storm - look.gloom.storm, gloom.glow - look.gloom.glow].iter().any(|d| d.abs() > 0.004);
-    if (clock.time - look.at).abs() <= 0.001 && !glow.differs(&look.glow) && !changed {
+    if (clock.shown() - look.at).abs() <= 0.001 && !glow.differs(&look.glow) && !changed {
         return;
     }
-    look.at = clock.time;
+    look.at = clock.shown();
     look.glow = glow;
     look.gloom = gloom;
     let (sun, day, low) = super::sun_now(&clock);

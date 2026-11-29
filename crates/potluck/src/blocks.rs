@@ -155,6 +155,24 @@ pub const SMOOTH_SANDSTONE: BlockId = 138;
 pub const BASALT_BRICKS: BlockId = 139;
 pub const SNOW_BRICKS: BlockId = 140;
 pub const MOSSY_COBBLESTONE: BlockId = 141;
+// the Long Dusk's own (`world::dusk`): its grounds, stones, wood, plants and
+// what's worth going there for
+pub const DUSK_GRASS: BlockId = 142;
+pub const GLOAM_GRASS: BlockId = 143;
+pub const RIME: BlockId = 144;
+pub const SALT_CRUST: BlockId = 145;
+pub const DUSKSTONE: BlockId = 146;
+pub const GLARESTONE: BlockId = 147;
+pub const SUNSTONE_ORE: BlockId = 148;
+pub const STARGLASS: BlockId = 149;
+pub const NIGHTGLASS: BlockId = 150;
+pub const DUSKWOOD_LOG: BlockId = 151;
+pub const DUSKWOOD_LEAVES: BlockId = 152;
+pub const DUSKWOOD_PLANKS: BlockId = 153;
+pub const EMBER_FRUIT: BlockId = 154;
+pub const LAMP_LILY: BlockId = 155;
+pub const SUNREED: BlockId = 156;
+pub const DUSKSTONE_BRICKS: BlockId = 157;
 
 /// The colors coral comes in, in the order of its ids.
 pub const CORAL_COLORS: [(&str, &str); 4] = [("Pink", "pink"), ("Orange", "orange"), ("Purple", "purple"), ("Yellow", "yellow")];
@@ -542,6 +560,25 @@ pub static BLOCKS: &[Block] = &[
     b("Basalt bricks", ["basalt_bricks", "basalt_bricks", "basalt_bricks"], Shape::Solid, 1.5),
     b("Snow bricks", ["snow_bricks", "snow_bricks", "snow_bricks"], Shape::Solid, 0.5),
     b("Mossy cobblestone", ["mossy_cobblestone", "mossy_cobblestone", "mossy_cobblestone"], Shape::Solid, 1.4),
+    // the Long Dusk's (`world::dusk`): the Gold's amber grass, the
+    // Gloaming's violet, the Long Night's frost, the Glare's salt, the
+    // stones under them all, and what grows and glints on them
+    b("Dusk grass", ["dusk_grass_top", "dusk_grass_side", "dirt"], Shape::Solid, 0.5),
+    b("Gloam grass", ["gloam_grass_top", "gloam_grass_side", "dirt"], Shape::Solid, 0.5),
+    b("Rime", ["rime", "rime_side", "duskstone"], Shape::Solid, 0.6),
+    b("Salt crust", ["salt", "salt_side", "glarestone"], Shape::Solid, 0.4),
+    b("Duskstone", ["duskstone", "duskstone", "duskstone"], Shape::Solid, 1.3),
+    b("Glarestone", ["glarestone_top", "glarestone", "glarestone_top"], Shape::Solid, 1.2),
+    b("Sunstone ore", ["ore_sunstone", "ore_sunstone", "ore_sunstone"], Shape::Solid, 2.6),
+    b("Starglass", ["starglass", "starglass", "starglass"], Shape::Cross, 1.2),
+    b("Nightglass", ["nightglass", "nightglass", "nightglass"], Shape::Solid, 2.2),
+    b("Duskwood log", ["duskwood_log_top", "duskwood_log_side", "duskwood_log_top"], Shape::Solid, 1.0),
+    b("Duskwood leaves", ["duskwood_leaves", "duskwood_leaves", "duskwood_leaves"], Shape::Cutout, 0.15),
+    b("Duskwood planks", ["duskwood_planks", "duskwood_planks", "duskwood_planks"], Shape::Solid, 0.8),
+    b("Ember pod", ["ember_fruit", "ember_fruit", "ember_fruit"], Shape::Cross, 0.0),
+    b("Lamp lily", ["lamp_lily", "lamp_lily", "lamp_lily"], Shape::Cross, 0.0),
+    b("Sunreed", ["sunreed", "sunreed", "sunreed"], Shape::Cross, 0.0),
+    b("Duskstone bricks", ["duskstone_bricks", "duskstone_bricks", "duskstone_bricks"], Shape::Solid, 1.5),
 ];
 
 /// The blocks creations made, by id less `FIRST_MADE`. Only `set_made`
@@ -760,6 +797,10 @@ pub const SHAPED: &[(BlockId, &str, bool)] = &[
     (BASALT_BRICKS, "Basalt brick", true),
     (SNOW_BRICKS, "Snow brick", true),
     (MOSSY_COBBLESTONE, "Mossy cobblestone", true),
+    // the Long Dusk's
+    (DUSKSTONE, "Duskstone", true),
+    (DUSKSTONE_BRICKS, "Duskstone brick", true),
+    (DUSKWOOD_PLANKS, "Duskwood", false),
 ];
 
 /// The id of a family's `k`th form.
@@ -1178,13 +1219,13 @@ pub fn game_ids() -> impl Iterator<Item = BlockId> {
 
 /// Whether a block is a tree's trunk, of any wood.
 pub fn is_log(id: BlockId) -> bool {
-    matches!(id, LOG | BIRCH | PINE_LOG | MAPLE_LOG | WILLOW_LOG | PALM_LOG | REDWOOD_LOG | MAHOGANY_LOG | CYPRESS_LOG | PLUM_LOG)
+    matches!(id, LOG | BIRCH | PINE_LOG | MAPLE_LOG | WILLOW_LOG | PALM_LOG | REDWOOD_LOG | MAHOGANY_LOG | CYPRESS_LOG | PLUM_LOG | DUSKWOOD_LOG)
 }
 
 /// Whether a block is a tree's crown (leaves, needles, fronds): drawn with
 /// the seasons, let through to the sky and kept out of the ray tracer whole.
 pub fn is_leaves(id: BlockId) -> bool {
-    matches!(id, LEAVES | BIRCH_LEAVES | PINE | MAPLE_LEAVES | WILLOW_LEAVES | PALM_FRONDS | REDWOOD_NEEDLES | MAHOGANY_LEAVES | CYPRESS_LEAVES | PLUM_BLOSSOM)
+    matches!(id, LEAVES | BIRCH_LEAVES | PINE | MAPLE_LEAVES | WILLOW_LEAVES | PALM_FRONDS | REDWOOD_NEEDLES | MAHOGANY_LEAVES | CYPRESS_LEAVES | PLUM_BLOSSOM | DUSKWOOD_LEAVES)
 }
 
 /// Whether a block lives under water (kelp, sea grass, coral's branches)

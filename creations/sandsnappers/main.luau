@@ -9,7 +9,7 @@
 -- off, and they go at sunrise. How many come and how hard they snap go by
 -- the world's danger (world.danger): none on Peaceful.
 
-local world = require("@potluck/world@0.30")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.2")
 local ui = require("@potluck/ui@0.2")
@@ -399,6 +399,10 @@ world.every(4, function()
 		end
 	end
 	for _, p in prey() do
+		-- the Long Dusk has creatures of its own
+		if world.place(p.position) == "dusk" then
+			continue
+		end
 		if total >= MOST then
 			return
 		end

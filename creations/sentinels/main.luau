@@ -9,7 +9,7 @@
 -- hard it slams and how quick it is go by the world's danger
 -- (world.danger, world 0.21); none stand guard on Peaceful.
 
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local sound = require("@potluck/sound@0.2")
@@ -266,6 +266,10 @@ world.every(5, function()
 		return
 	end
 	for _, p in world.players() do
+		-- the Long Dusk has creatures of its own
+		if world.place(p.position) == "dusk" then
+			continue
+		end
 		if p.position.y < DEEP and world.pockets(p) ~= nil then
 			local ore = world.find_block(p.position, 16, ORE)
 			if ore and not was_beaten(ore) then

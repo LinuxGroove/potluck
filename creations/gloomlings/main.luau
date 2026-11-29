@@ -10,7 +10,7 @@
 -- Gentle. Players in creative have nothing to fear, and nothing comes near
 -- the Green.
 
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.1")
 local sound = require("@potluck/sound@0.1")
@@ -239,6 +239,10 @@ world.every(2, function()
 	local dark = world.daylight() < DUSK
 	if dark and not night then
 		for _, p in prey() do
+			-- the Long Dusk has creatures of its own
+			if world.place(p.position) == "dusk" then
+				continue
+			end
 			ui.show(p, "night", "Night falls. Gloomlings keep away from light.", { at = "left" })
 			world.after(10, function()
 				ui.hide(p, "night")
@@ -264,6 +268,10 @@ world.every(2, function()
 	end
 	local green = world.spot("green")
 	for _, p in prey() do
+		-- the Long Dusk has creatures of its own
+		if world.place(p.position) == "dusk" then
+			continue
+		end
 		local following = 0
 		for _, at in where do
 			if flat(at, p.position) < CHASE + 4 then

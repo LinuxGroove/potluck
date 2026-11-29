@@ -5,7 +5,7 @@
 -- come at night. Swim into one in survival and it stings a little, never
 -- below a few hearts (world.hurt's down_to). Bop one and it drifts off.
 
-local world = require("@potluck/world@0.31")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.2")
 
@@ -136,6 +136,10 @@ world.every(3, function()
 		end
 	end
 	for _, p in world.players() do
+		-- the Long Dusk has creatures of its own
+		if world.place(p.position) == "dusk" then
+			continue
+		end
 		local near = 0
 		for _, at in where do
 			if vector.magnitude(at - p.position) < FAR + 6 then

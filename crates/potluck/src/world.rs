@@ -16,12 +16,13 @@ use crate::blocks::{self, *};
 use crate::noise::{fbm, hash2, smooth, Rng};
 
 mod column;
+pub mod dusk;
 mod places;
 pub mod stream;
 pub mod wild;
 
 pub use column::Column;
-pub use wild::{biome, climate, Biome, Climate};
+pub use wild::{Biome, Climate};
 
 /// The island's size, west to east and north to south.
 pub const WX: i32 = 384;
@@ -48,7 +49,7 @@ pub const BORDER: i32 = 30_000;
 /// Which way of making the world this is. Saves say which they were made
 /// with; bump it when what the seed makes changes. Columns players changed
 /// are kept whole, so a new version only changes ground nobody touched.
-pub const GEN: u32 = 4;
+pub const GEN: u32 = 5;
 /// Where deep stone (slate) starts, about.
 pub const SLATE_Y: i32 = -40;
 
@@ -77,9 +78,57 @@ pub fn is_island(key: IVec2) -> bool {
     key.x >= 0 && key.y >= 0 && key.x < CX && key.y < CZ
 }
 
-/// Whether a column is inside the world's border.
+/// Whether a column is inside the world's border (and not in the gap
+/// between home and the Long Dusk, which is never made).
 pub fn in_border(key: IVec2) -> bool {
-    key.x.abs() * CHUNK < BORDER && key.y.abs() * CHUNK < BORDER
+    key.x.abs() * CHUNK < BORDER && key.y.abs() * CHUNK < BORDER && !dusk::in_gap(key.x * CHUNK)
+}
+
+/// The places in the world: home (the island and the lands round it) and
+/// the Long Dusk (`dusk`), in its own band of it, reached by mirror.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Home,
+    Dusk,
+}
+
+impl Place {
+    /// The place a block (by x) is in.
+    pub fn of(x: i32) -> Place {
+        if dusk::contains(x) { Place::Dusk } else { Place::Home }
+    }
+
+    /// The place a point is in.
+    pub fn at(p: Vec3) -> Place {
+        Place::of(p.x.floor() as i32)
+    }
+
+    /// What creations call it (`world.place`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Place::Home => "home",
+            Place::Dusk => "dusk",
+        }
+    }
+
+    /// What players read (a trip's "You're at ...").
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::Home => "home",
+            Place::Dusk => "the Long Dusk",
+        }
+    }
+}
+
+/// The land at a spot: the wild's (or the island's), or the Long Dusk's.
+pub fn biome(seed: u32, x: f32, z: f32) -> Biome {
+    if dusk::contains(x.floor() as i32) { dusk::biome(seed, x, z) } else { wild::biome(seed, x, z) }
+}
+
+/// The climate at a spot. The Long Dusk's is as mild as the island's, so
+/// nothing that goes by climate tints it.
+pub fn climate(seed: u32, x: f32, z: f32) -> Climate {
+    if dusk::contains(x.floor() as i32) { Climate { warm: 0.5, wet: 0.5 } } else { wild::climate(seed, x, z) }
 }
 
 struct Slot {
@@ -182,7 +231,7 @@ impl Voxels {
     /// Whether a block's place is in the world at all (between bedrock and
     /// the sky, inside the border).
     pub fn inside(x: i32, y: i32, z: i32) -> bool {
-        y >= MIN_Y && y < WY && x.abs() < BORDER && z.abs() < BORDER
+        y >= MIN_Y && y < WY && x.abs() < BORDER && z.abs() < BORDER && !dusk::in_gap(x)
     }
 
     #[inline]
@@ -830,6 +879,10 @@ pub(crate) fn deep(seed: u32, x: i32, y: i32, z: i32) -> BlockId {
 /// except where `keep_out` says. Pure, and deciding only this one block, so a
 /// column comes out the same wherever and whenever it's made.
 pub(crate) fn below(seed: u32, x: i32, y: i32, z: i32, ground: i32, b: BlockId) -> BlockId {
+    // the Long Dusk has no caves, and ores of its own (`dusk::lay`)
+    if dusk::contains(x) {
+        return b;
+    }
     let c = crate::underground::carve(seed, x, y, z, ground, b);
     // most blocks stay as they were, so keep_out is asked only about changes
     if c != b && keep_out(x, y, z) { b } else { c }
@@ -851,13 +904,21 @@ pub fn keep_out(x: i32, y: i32, z: i32) -> bool {
 /// Where the seed puts the ground at a spot (before plants, places and
 /// anything players do).
 pub fn ground_height(seed: u32, x: i32, z: i32) -> i32 {
-    (wild::height(seed, x as f32, z as f32).floor() as i32).clamp(MIN_Y + 2, WY - 8)
+    (height(seed, x as f32, z as f32).floor() as i32).clamp(MIN_Y + 2, WY - 8)
+}
+
+/// The ground's height anywhere, home or in the Long Dusk.
+pub fn height(seed: u32, x: f32, z: f32) -> f32 {
+    if dusk::contains(x.floor() as i32) { dusk::height(seed, x, z) } else { wild::height(seed, x, z) }
 }
 
 /// A column as the seed makes it.
 pub fn column(seed: u32, key: IVec2) -> Column {
     if is_island(key) {
         return island(seed).iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone()).unwrap_or_default();
+    }
+    if dusk::contains(key.x * CHUNK) {
+        return dusk::column(seed, key);
     }
     wild::column(seed, key)
 }

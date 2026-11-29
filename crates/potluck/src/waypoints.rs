@@ -266,6 +266,16 @@ pub fn may_go(goal: &Goal, survival: bool, world_allows: bool, riding: bool, res
     }
 }
 
+/// In survival a trip never crosses between the island's world and the
+/// Long Dusk: only a mirror goes there (`world.send`).
+pub fn across(survival: bool, from: Vec3, to: Vec3) -> Result<(), String> {
+    use crate::world::Place;
+    if survival && Place::at(from) != Place::at(to) {
+        return Err(if Place::at(to) == Place::Dusk { "Only a mirror goes to the Long Dusk.".into() } else { "Only a mirror goes home from the Long Dusk.".into() });
+    }
+    Ok(())
+}
+
 /// Where someone going to `to` lands: there if it's clear with ground near
 /// (`exact`, for waypoints, which may be in a house or a cave), otherwise
 /// on the ground under the open sky, or on a tree that covers it.
@@ -436,6 +446,14 @@ pub fn travel(
     mut since: Local<f32>,
 ) {
     let dt = time.delta_secs().min(0.05);
+    // a creation sent this player somewhere (`world.send`): at once
+    if let Some((to, name)) = me.sent.take() {
+        if me.riding.is_some() {
+            toasts.push("Get off first, then go.");
+        } else if to.is_finite() && !travel.going() {
+            travel.start(&me, to, true, &name, 0.0);
+        }
+    }
     // morning, after everyone slept: the screen comes up from dark
     if std::mem::take(&mut me.woke) {
         travel.dark = 1.0;

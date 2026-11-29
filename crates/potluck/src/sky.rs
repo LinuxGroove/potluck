@@ -155,11 +155,17 @@ pub struct Weather {
     /// Takes on the next sky at once rather than easing into it: a world
     /// starting, or joining one.
     pub fresh: bool,
+    /// This game's player is in the Long Dusk, where none of home's weather
+    /// reaches: a still, clear sky with a little haze (`DUSK`).
+    pub dusk: bool,
 }
+
+/// The Long Dusk's weather, always: rain, snow, fog, cloud and storm.
+const DUSK: [f32; 5] = [0.0, 0.0, 0.1, 0.12, 0.0];
 
 impl Default for Weather {
     fn default() -> Self {
-        Weather { sky: Sky::default(), rain: 0.0, snow: 0.0, fog: 0.0, cloud: 0.0, storm: 0.0, wind: Vec2::ZERO, autumn: 0.0, winter: 0.0, strikes: vec![], fresh: true }
+        Weather { sky: Sky::default(), rain: 0.0, snow: 0.0, fog: 0.0, cloud: 0.0, storm: 0.0, wind: Vec2::ZERO, autumn: 0.0, winter: 0.0, strikes: vec![], fresh: true, dusk: false }
     }
 }
 
@@ -202,11 +208,11 @@ impl Weather {
         let dt = dt.clamp(0.0, 1.0);
         let over = self.sky.over.max(0.05);
         let rate = dt / over;
-        let to = Weather::targets(&self.sky);
+        let to = if self.dusk { DUSK } else { Weather::targets(&self.sky) };
         for (v, t) in [&mut self.rain, &mut self.snow, &mut self.fog, &mut self.cloud, &mut self.storm].into_iter().zip(to) {
             *v += (t - *v).clamp(-rate, rate);
         }
-        let wind = Vec2::from(self.sky.wind);
+        let wind = if self.dusk { Vec2::new(0.4, 0.15) } else { Vec2::from(self.sky.wind) };
         let most = rate * MAX_WIND;
         self.wind += (wind - self.wind).clamp_length_max(most);
         // the land takes a few minutes to turn
@@ -230,7 +236,7 @@ impl Weather {
 
     /// Takes on the sky at once (a new world, or joining one).
     pub fn settle(&mut self) {
-        let [rain, snow, fog, cloud, storm] = Weather::targets(&self.sky);
+        let [rain, snow, fog, cloud, storm] = if self.dusk { DUSK } else { Weather::targets(&self.sky) };
         (self.rain, self.snow, self.fog, self.cloud, self.storm) = (rain, snow, fog, cloud, storm);
         self.wind = Vec2::from(self.sky.wind);
         (self.autumn, self.winter) = Weather::season_targets(&self.sky);
@@ -263,7 +269,8 @@ const RAIN_EVERY: f32 = 1.5;
 
 /// A strike reached this game: its glow, and its thunder after a moment.
 pub fn strike(weather: &mut Weather, thunder: &mut Thunder, at: Vec3, ear: Option<Vec3>) {
-    if !at.is_finite() {
+    // a storm at home is nothing to the Long Dusk, nor one there to home
+    if !at.is_finite() || ear.is_some_and(|e| crate::world::Place::at(e) != crate::world::Place::at(at)) {
         return;
     }
     weather.strikes.push((at, 0.0));
@@ -280,6 +287,13 @@ pub fn strike(weather: &mut Weather, thunder: &mut Thunder, at: Vec3, ear: Optio
 /// there's a player to hear them (not on the server).
 fn ease(time: Res<Time>, mut weather: ResMut<Weather>, mut thunder: ResMut<Thunder>, mut heard: ResMut<crate::sound::Heard>, me: Option<Res<Me>>, mut hiss: Local<f32>) {
     let dt = time.delta_secs();
+    // going between home and the Long Dusk (behind the trip's dark), each
+    // place's sky is there at once
+    let dusk = me.as_ref().is_some_and(|m| crate::world::Place::at(m.pos) == crate::world::Place::Dusk);
+    if weather.dusk != dusk {
+        weather.dusk = dusk;
+        weather.settle();
+    }
     weather.step(dt);
     if me.is_none() {
         thunder.0.clear();
