@@ -210,6 +210,12 @@ pub struct Making<'w> {
 }
 
 impl Making<'_> {
+    /// The meshes, materials and pictures it makes into, for things drawn
+    /// beside what's held (a sign's writing: `holders`).
+    pub fn assets(&mut self) -> (&mut Assets<Mesh>, &mut Assets<StandardMaterial>, &mut Assets<Image>) {
+        (&mut self.meshes, &mut self.mats, &mut self.images)
+    }
+
     /// The right arm of a look, as bodies draw it, for the view's empty
     /// hand: each part's mesh, material and where it is from the shoulder.
     fn arm(&mut self, look: &crate::skins::Look) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>, Vec3)> {
@@ -579,7 +585,7 @@ pub fn mine(
 /// Hangs a look's meshes on `thing`. Nothing in hand is ray traced (it's
 /// too small to light anything), and the view's casts no shadow (it's
 /// only drawn in front of the eye).
-fn draw(commands: &mut Commands, thing: Entity, look: &Look, view: bool) {
+pub(crate) fn draw(commands: &mut Commands, thing: Entity, look: &Look, view: bool) {
     for (mesh, mat) in &look.parts {
         let mut e = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::IDENTITY, NotRaytraced, ChildOf(thing)));
         if view {

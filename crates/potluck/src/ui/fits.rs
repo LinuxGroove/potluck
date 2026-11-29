@@ -310,6 +310,7 @@ pub fn cases() -> Vec<Case> {
         Case { long: false, name: "invite a friend", set: |w| { go(w, Screen::Invite); focus(w).friends = Some(friends()) } },
         Case { long: false, name: "friends", set: |w| { go(w, Screen::Friends); focus(w).friends = Some(friends()) } },
         Case { long: false, name: "a friend", set: |w| { focus(w).friends = Some(friends()); go(w, Screen::Friend("drew".into())) } },
+        Case { long: false, name: "a sign", set: |w| { focus(w).fields.insert("sign1".into(), "Ken's farm".into()); go(w, Screen::Sign([0, 0, 0])) } },
         Case { long: false, name: "a parent's OK", set: |w| go(w, Screen::ParentOk(Box::new(Act::OpenFriends))) },
         Case {
             long: false,

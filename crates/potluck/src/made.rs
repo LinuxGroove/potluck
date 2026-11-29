@@ -554,7 +554,7 @@ pub fn adopt(entries: &[Entry]) {
     // blocks facing north before their turned selves, which look for them
     let mut entries: Vec<&Entry> = entries.iter().collect();
     entries.sort_by_key(|e| e.key.contains('>'));
-    for e in entries.into_iter().filter(|e| e.id >= FIRST_MADE) {
+    for e in entries.into_iter().filter(|e| (FIRST_MADE..blocks::FIRST_MORE).contains(&e.id)) {
         if s[(e.id - FIRST_MADE) as usize].as_ref().is_some_and(|x| x.entry == *e) {
             continue;
         }
@@ -837,6 +837,10 @@ pub fn draw(
     let mut lights = vec![];
     let size = IVec3::splat(crate::world::CHUNK);
     voxels.each_from(FIRST_MADE, |p, id| {
+        // the game's own last blocks lie past creations'
+        if id >= blocks::FIRST_MORE {
+            return;
+        }
         let c = p.div_euclid(size);
         chunks.insert(c);
         // and the chunk next door, for its faces against this block

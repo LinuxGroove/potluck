@@ -833,7 +833,7 @@ fn model(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x: i32
     };
     // standing on the ground, darker toward it (stacked, one model's light runs on into the next)
     let floor = blocks::is_opaque(w.get(x, y - 1, z));
-    model_boxes(layers, atlas, Vec3::new(x as f32, y as f32, z as f32), id, next, floor);
+    model_boxes(layers, atlas, Vec3::new(x as f32, y as f32, z as f32), id, next, floor, true);
 }
 
 /// A model block on its own with nothing round it, its corner at `o`:
@@ -841,15 +841,23 @@ fn model(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x: i32
 /// hand (`held`).
 pub fn model_alone(atlas: &BlockAtlas, o: Vec3, id: BlockId) -> (MeshData, MeshData) {
     let mut layers: [MeshData; LAYERS] = Default::default();
-    model_boxes(&mut layers, atlas, o, id, |_| AIR, false);
+    model_boxes(&mut layers, atlas, o, id, |_| AIR, false, false);
     let [plain, _, _, _, glow, ..] = layers;
     (plain, glow)
 }
 
 /// A model block's boxes at `o`, with `next` the block each way
-/// (`blocks::SIDES`) and `floor` whether it stands on something.
-fn model_boxes(layers: &mut [MeshData; LAYERS], atlas: &BlockAtlas, o: Vec3, id: BlockId, next: impl Fn(usize) -> BlockId, floor: bool) {
+/// (`blocks::SIDES`) and `floor` whether it stands on something. In the
+/// world (`placed`) panes go with the glass: clear ones and bars cut out
+/// with the plants, stained ones blended in their color.
+fn model_boxes(layers: &mut [MeshData; LAYERS], atlas: &BlockAtlas, o: Vec3, id: BlockId, next: impl Fn(usize) -> BlockId, floor: bool, placed: bool) {
     let def = blocks::block(id);
+    let own = match id {
+        _ if !placed => 0,
+        blocks::GLASS_PANE | blocks::IRON_BARS => 3,
+        _ if blocks::is_stained_pane(id) => TINTED,
+        _ => 0,
+    };
     let solid_beside = |n: [i32; 3]| (0..6).any(|d| blocks::SIDES[d] == n && blocks::is_opaque(next(d)));
     for b in def.model {
         if !b.when.holds(id, &next) {
@@ -857,11 +865,12 @@ fn model_boxes(layers: &mut [MeshData; LAYERS], atlas: &BlockAtlas, o: Vec3, id:
         }
         let lo = Vec3::from(b.from.map(|v| v as f32 / 16.0));
         let hi = Vec3::from(b.to.map(|v| v as f32 / 16.0));
-        let layer = if b.glow { GLOW } else { 0 };
+        let layer = if b.glow { GLOW } else { own };
         for f in &FACES {
             let axis = (0..3).find(|&i| f.n[i] != 0).unwrap();
             let out = if f.n[axis] > 0 { hi[axis] >= 1.0 } else { lo[axis] <= 0.0 };
-            if out && solid_beside(f.n) {
+            // nor where a pane runs on into the next
+            if out && (solid_beside(f.n) || blocks::is_pane(id) && (0..6).any(|d| blocks::SIDES[d] == f.n && blocks::is_pane(next(d)))) {
                 continue;
             }
             let name = if b.tex[f.s].is_empty() { def.faces[f.s] } else { b.tex[f.s] };

@@ -13,6 +13,7 @@ use bevy::math::Vec2;
 
 use super::{hex, Tex, ART};
 
+mod building;
 mod dusk;
 mod food;
 mod ores;
@@ -775,5 +776,6 @@ pub(super) fn blocks() -> Vec<(&'static str, Tex)> {
     .chain(food::tiles())
     .chain(variety::tiles())
     .chain(dusk::tiles())
+    .chain(building::tiles())
     .collect()
 }

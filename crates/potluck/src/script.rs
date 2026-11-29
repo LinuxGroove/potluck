@@ -3912,6 +3912,24 @@ impl Scripts {
         self.shared.lock().unwrap().pockets.get(&player).is_some_and(|p| p.survival)
     }
 
+    /// Gives a survival player things, as `world.give` does (in creative
+    /// nothing is counted): how many went in.
+    pub fn give_to(&mut self, player: u32, t: Thing, n: u32) -> u32 {
+        match self.shared.lock().unwrap().pockets.get_mut(&player) {
+            Some(p) if p.survival => p.give(t, n),
+            _ => n,
+        }
+    }
+
+    /// Takes things from a survival player, as `world.take` does: false if
+    /// they haven't that many. In creative there's always enough.
+    pub fn take_from(&mut self, player: u32, t: Thing, n: u32) -> bool {
+        match self.shared.lock().unwrap().pockets.get_mut(&player) {
+            Some(p) if p.survival => p.take(t, n),
+            _ => true,
+        }
+    }
+
     /// What a player has in hand, as their game last said; 0 for nothing.
     pub fn held_by(&self, player: u32) -> Thing {
         self.shared.lock().unwrap().held.get(&player).copied().unwrap_or(0)
