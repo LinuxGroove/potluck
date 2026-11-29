@@ -158,6 +158,14 @@ license = "CC BY 4.0"
 source = "https://opengameart.org/content/winter-0"
 
 [[track]]
+file = "snow_2_first-snow.ogg"
+place = "snow"
+title = "First Snow"
+by = "Tsorthan Grove"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/first-snow-1"
+
+[[track]]
 file = "desert_1_egyptian-meditation.ogg"
 place = "desert"
 title = "Egyptian meditation music"
@@ -166,12 +174,28 @@ license = "CC0 1.0"
 source = "https://opengameart.org/content/egyptian-meditation-music"
 
 [[track]]
+file = "desert_2_when-the-wind-blows.ogg"
+place = "desert"
+title = "When The Wind Blows"
+by = "Kevin MacLeod"
+license = "CC BY 4.0"
+source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100717"
+
+[[track]]
 file = "sea_1_song-of-the-sea.ogg"
 place = "sea"
 title = "Song of the Sea"
 by = "Kistol"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/song-of-the-sea"
+
+[[track]]
+file = "sea_2_ripples.ogg"
+place = "sea"
+title = "Ripples"
+by = "Kevin MacLeod"
+license = "CC BY 4.0"
+source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100691"
 
 [[track]]
 file = "boss_1_the-final-battle.ogg"

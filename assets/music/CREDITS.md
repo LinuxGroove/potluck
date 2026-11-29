@@ -1,8 +1,8 @@
 # Music credits
 
-Twenty-two pieces for Potluck. All but one are calm: sparse piano, soft pads, slow drones, harp, bells and gentle guitar, with no drums and no words. They're grouped by where they play: `day`, `night`, `caves`, `underwater`, `villages` and `menu`; `snow`, `desert` and `sea` for snowfields and mountains, deserts and badlands and the open sea; and in the Long Dusk, `dusk` for its lit lands (the Glare, the Gold and the Gloaming) and `long-night` for the Long Night. The one that isn't calm is `boss`, for the fight with the Gloam: it has drums and tension, but no words either.
+Twenty-five pieces for Potluck. All but one are calm: sparse piano, soft pads, slow drones, harp, guzheng, bells and gentle guitar, with no drums and no words. They're grouped by where they play: `day`, `night`, `caves`, `underwater`, `villages` and `menu`; `snow`, `desert` and `sea` for snowfields and mountains, deserts and badlands and the open sea; and in the Long Dusk, `dusk` for its lit lands (the Glare, the Gold and the Gloaming) and `long-night` for the Long Night. The one that isn't calm is `boss`, for the fight with the Gloam: it has drums and tension, but no words either.
 
-All twenty-two are existing recordings shared under CC0 or CC BY 4.0. None was generated. Each license was checked on the track's own page on November 29, 2026, and the license texts are in [LICENSES](LICENSES/).
+All twenty-five are existing recordings shared under CC0 or CC BY 4.0. None was generated. Each license was checked on the track's own page on November 29, 2026, and the license texts are in [LICENSES](LICENSES/).
 
 | File | Title | Author | License | Source | Length | Mood |
 |---|---|---|---|---|---|---|
@@ -25,8 +25,11 @@ All twenty-two are existing recordings shared under CC0 or CC BY 4.0. None was g
 | `long-night_2_moongate.ogg` | Moongate | Tsorthan Grove | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/moongate) | 2:44 | Soft, glowing night pads, otherworldly but gentle |
 | `long-night_3_tundra-biome.ogg` | Tundra Biome | joeBaxterWebb | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [OpenGameArt](https://opengameart.org/content/tundra-biome) | 4:20 | Quiet strings and bells for a snowy pine forest, with long hushes between |
 | `snow_1_winter.ogg` | Winter | MAOU | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [OpenGameArt](https://opengameart.org/content/winter-0) | 1:59 | An even, unhurried winter theme of bright notes |
+| `snow_2_first-snow.ogg` | First Snow | Tsorthan Grove | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/first-snow-1) | 2:50 | Soft, slow chords that change every few seconds, hushed like fresh snow |
 | `desert_1_egyptian-meditation.ogg` | Egyptian meditation music | HaelDB | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/egyptian-meditation-music) | 2:04 | A very mellow, low drone with an Egyptian air, still as noon heat |
+| `desert_2_when-the-wind-blows.ogg` | When The Wind Blows | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100717) | 4:25 | Slow, meandering winds over a steady guitar, calm with an edge of solemnity |
 | `sea_1_song-of-the-sea.ogg` | Song of the Sea | Kistol | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/song-of-the-sea) | 2:44 | Bright and flowing, rising gently in its middle and settling again |
+| `sea_2_ripples.ogg` | Ripples | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100691) | 3:21 | Solitary guzheng plucks that flow like water, serene |
 | `boss_1_the-final-battle.ogg` | The Final Battle | skrjablin | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/the-final-battle) | 2:26 | Orchestral battle drama for a final boss, tense from the start |
 
 CC0 needs no credit, but every author is credited anyway, and some (Yoiyami, The Cynic Project) ask for it. Kevin MacLeod asks to be credited as: "Title" Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/. "Crickets" is offered under CC0 or CC BY 3.0, and "Cave Theme" and "Egyptian meditation music" under CC0 or OGA-BY 3.0; all three are used here under CC0.
@@ -46,7 +49,7 @@ Every file was made the same way from the author's download (WAV, FLAC, MP3 or O
 - `long-night_2_moongate.ogg` lost about 9 seconds of near-silence at its end.
 - `long-night_3_tundra-biome.ogg` is cut from 4:32 to 4:20, fading out over its last 4 seconds. It's the quietest of the six downloads (-32 LUFS), so it was raised 12 dB, and a gentle limiter holds its few highest peaks under -2 dBTP. Its quiet passages stay quiet: it swings more than any other piece here.
 - `boss_1_the-final-battle.ogg` is made to loop, so it begins mid-sound, and fades in over 2 seconds.
-- `sea_1_song-of-the-sea.ogg` lost about 5 seconds of near-silence at its end.
+- `sea_1_song-of-the-sea.ogg` lost about 5 seconds of near-silence at its end, `snow_2_first-snow.ogg` about 6 seconds and `sea_2_ripples.ogg` about 4 seconds. A gentle limiter holds the few highest peaks of "Ripples" under -2 dBTP.
 
 Long pieces end on the quietest 4 seconds between 4:15 and 4:30. Nothing else was edited.
 
@@ -68,9 +71,14 @@ Three of the six are Kevin MacLeod's, the most of any one composer in the Long D
 Snowfields and mountains, deserts and badlands and the open sea are all lands by day, so their music is calm like the rest, each with a color of its own. The Gloam is a great beast of the dark that drinks the light, and its fight is the one place where the music may be tense and have drums. As before, the pieces were picked by what their composers say about them and by measuring the files, not by ear.
 
 - **Winter** is the snowfields. Its composer calls it simply a winter theme, and it measures as one of the steadiest pieces here: even, bright notes and nothing percussive.
+- **First Snow** is their hush: soft, slow chords that change every few seconds, with almost nothing percussive in them.
 - **Egyptian meditation music** is the desert. Its composer calls it very mellow, for a temple: a low, still drone with an Egyptian air. It's the flattest piece in the set, with a loudness range of 2 LU.
+- **When The Wind Blows** is the badlands: in its composer's description, slow wind instruments meander over an acoustic guitar that keeps a quiet pulse, calm but a little solemn.
 - **Song of the Sea** is the open sea. Its page says nothing about it, but it measures bright and flowing, swelling gently through its middle and settling again.
+- **Ripples** is the sea's stillness: solitary guzheng plucks that flow like water. Its composer also suggests it for snow and winter.
 - **The Final Battle** is the fight with the Gloam. Its composer offers it as orchestral battle drama, perhaps for a final boss. It's the one piece here with drums, and it has no words.
+
+Kevin MacLeod's two pieces make five of his in the set; the other five for these places are by five different composers.
 
 ## Candidates passed over
 
@@ -125,7 +133,6 @@ For the Long Dusk, OpenGameArt was searched again (desert, sunset, dusk, golden,
 
 For snow, desert, sea and the Gloam, OpenGameArt was searched again (snow, winter, mountain, ice, frozen, glacier, alpine, frost, tundra, desert, sand, dune, badlands, canyon, arid, oasis, wasteland, egypt, arabian, heat, mirage, sea, ocean, sailing, waves, shore, beach, voyage, island, water, lake, river, breeze, boss, battle, final boss, tension, suspense and more), along with Kevin MacLeod's catalog:
 
-- **Tsorthan Grove, "First Snow"** (CC0), **Kevin MacLeod, "When The Wind Blows"** and **Kevin MacLeod, "Ripples"** (CC BY 4.0): second pieces for `snow`, `desert` and `sea`, left out only to keep the music under its size cap. "Ripples" is solo guzheng that its composer also suggests for snow and winter.
 - **Kevin MacLeod, "Frost Waltz"** (CC BY 4.0): celesta and glockenspiel for snow, but its second half builds to about 10 dB louder than its first. A spare for `snow`.
 - **Kevin MacLeod, "Windswept"** (CC BY 4.0): calm guitar and strings for scenic outdoors. A spare for `snow` or `desert`, left out so that MacLeod's share stays small.
 - **Aesaire, "Peaks of Winter"** (CC BY 4.0): booming drum hits under its winds.
