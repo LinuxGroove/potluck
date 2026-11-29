@@ -3941,7 +3941,7 @@ fn perks_are_granted_by_the_most_and_effects_show_pictures() {
     scripts.set_pockets(7, true, &[], 0);
     scripts.set_pockets(8, false, &[], 0);
     let code = r#"
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 local ui = require("@potluck/ui@0.3")
 world.after(0.1, function()
 	world.perk(7, "night_sight", 1)
@@ -3956,7 +3956,7 @@ world.after(0.1, function()
 end)
 "#;
     let other = r#"
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 world.after(0.1, function()
 	world.perk(7, "night_sight", 2)
 end)
