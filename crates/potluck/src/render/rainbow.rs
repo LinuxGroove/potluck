@@ -18,7 +18,7 @@ use crate::player::Me;
 /// high over the foot, and its far foot is twice this away.
 pub const RADIUS: f32 = 30.0;
 /// How opaque the brightest part of the main bow is.
-const MAIN_ALPHA: f32 = 0.72;
+const MAIN_ALPHA: f32 = 0.6;
 const SEGMENTS: usize = 96;
 const ROWS: usize = 14;
 
@@ -59,7 +59,7 @@ pub(crate) fn bow_mesh() -> Mesh {
             let r = inner + (outer - inner) * t;
             let c = spectrum(if flip { 1.0 - t } else { t });
             // soft at both edges of the band
-            let across = (std::f32::consts::PI * t).sin().powf(0.7);
+            let across = (std::f32::consts::PI * t).sin().max(0.0).powf(0.7);
             for seg in 0..=SEGMENTS {
                 let u = seg as f32 / SEGMENTS as f32;
                 let a = std::f32::consts::PI * (1.0 - u);
@@ -90,7 +90,7 @@ pub(crate) fn bow_mesh() -> Mesh {
 pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>) {
     let material = mats.add(StandardMaterial {
         base_color: Color::linear_rgba(1.0, 1.0, 1.0, 0.0),
-        alpha_mode: AlphaMode::Blend,
+        alpha_mode: AlphaMode::Add,
         unlit: true,
         fog_enabled: false,
         double_sided: true,

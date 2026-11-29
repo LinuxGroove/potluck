@@ -346,7 +346,7 @@ fn main() {
         }
         // --weather=rain[:0.8[:wind_x,wind_z]] holds the sky that way, settled,
         // and --season=autumn[:0.5] the season and how far through it
-        if opt("weather").is_some() || opt("season").is_some() {
+        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() {
             // high summer unless said, so only the weather shows
             let mut held = sky::Sky { season: sky::Season::Summer, progress: 0.5, ..default() };
             if let Some(w) = opt("weather") {
@@ -362,6 +362,13 @@ fn main() {
                 let mut it = s.split(':');
                 held.season = it.next().and_then(sky::Season::named).unwrap_or_default();
                 held.progress = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.5);
+            }
+            // --rainbow=x,y,z,heading puts a rainbow's foot there
+            if let Some(b) = opt("rainbow") {
+                let v: Vec<f32> = b.split(',').filter_map(|n| n.parse().ok()).collect();
+                if v.len() >= 3 {
+                    held.bow = [v[0], v[1], v[2], v.get(3).copied().unwrap_or(0.0), 1.0];
+                }
             }
             let held = held.tidy();
             app.add_systems(Update, (move |mut w: ResMut<sky::Weather>| {
