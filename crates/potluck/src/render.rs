@@ -811,11 +811,13 @@ pub fn sky(
     // and none under grey cloud, where no shafts come through
     let haze_lit = crate::noise::smooth(-0.3, -0.12, up) * (1.0 - crate::noise::smooth(0.3, 0.85, gloom.cover));
     if let Ok((e, mut t, mut l, shafts, disk)) = sun.single_mut() {
-        // the atmosphere draws the sun's disc; at night the light is the
-        // moon's, which `stars` draws itself
+        // the atmosphere draws the sun's disc where the light comes from,
+        // which never goes under the horizon (it would light from below), so
+        // the disc fades out as the sun reaches the horizon, leaving its glow;
+        // at night the light is the moon's, which `stars` draws itself
         if let Some(mut disk) = disk {
-            let on = if up > -0.05 { 1.0 } else { 0.0 };
-            if disk.intensity != on {
+            let on = crate::noise::smooth(0.0, 0.02, up);
+            if (disk.intensity - on).abs() > 0.01 || (on == 0.0) != (disk.intensity == 0.0) {
                 disk.intensity = on;
             }
         }
@@ -840,8 +842,10 @@ pub fn sky(
                 l.illuminance *= 1.0 - 0.75 * low;
             }
         } else {
-            // moonlight: cool, and dim enough to look like night
-            l.illuminance = 400.0 * (1.0 - crate::noise::smooth(-0.2, -0.05, up));
+            // moonlight: cool, and dim enough to look like night, coming in
+            // soon after the sun's last glow so the sky between isn't darker
+            // than the night
+            l.illuminance = 400.0 * (1.0 - crate::noise::smooth(-0.1, -0.05, up));
             l.color = Color::srgb(0.66, 0.76, 1.0);
         }
         // cloud takes the sun (and the moon) away, and its shadows with it
