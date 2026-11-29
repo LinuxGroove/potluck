@@ -9107,3 +9107,38 @@ fn right_click_opens_what_can_be_opened() {
     assert_eq!(crate::blocks::use_verb("Chest"), Some("Open"));
     assert_eq!(crate::blocks::use_verb("Stone"), None);
 }
+
+/// A first workbench by hand: logs to planks to a table, with no table yet.
+#[test]
+fn a_first_table_is_made_by_hand_from_logs() {
+    use crate::blocks::{by_name, PLANKS};
+    home();
+    let bench = Library::load().list.remove("workbench").expect("the base game has the workbench");
+    let (table, oak) = (by_name("Table").unwrap(), by_name("Oak log").unwrap());
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }];
+    scripts.carry(7, true, &[(oak, 2)], 0);
+    scripts.start(&bench, &mut herd).unwrap();
+    let asked = |scripts: &Scripts| scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned());
+    let mut answer = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, choice: Option<u32>| {
+        let panel = asked(scripts).unwrap_or_else(|| panic!("a question: {:?}", scripts.vms["workbench"].log));
+        scripts.answer(7, panel.ask, choice);
+        run(scripts, voxels, herd, 0.2);
+        asked(scripts)
+    };
+    scripts.use_block(7, IVec3::ZERO, table);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    assert_eq!(asked(&scripts).expect("hands ask").title, "By hand");
+    // logs to planks, twice
+    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
+    let i = panel.choices.iter().position(|c| c.contains("Planks")).expect("planks from a log");
+    answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap();
+    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap();
+    assert_eq!(scripts.carried(7, PLANKS), 8, "{}", panel.text);
+    // and the planks to a table
+    let j = panel.choices.iter().position(|c| c.contains("Table")).unwrap_or_else(|| panic!("a table is on offer: {:?}", panel.choices));
+    answer(&mut scripts, &mut voxels, &mut herd, Some(j as u32));
+    assert_eq!(scripts.carried(7, table), 1, "the first table is made by hand");
+}
