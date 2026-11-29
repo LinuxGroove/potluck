@@ -3,9 +3,11 @@
 //! A tag turns up on a flat, solid wall with open air in front of it, big
 //! enough for the whole picture: a cave wall, a cliff, the inside of an old
 //! working, now and then a built wall. Where the house tag's 6 x 3 picture
-//! doesn't fit, its 3 x 2 one (then a 2 x 2) is tried at the same spot (`TagDef::smaller`). Where one is found is worked out from the seed and the blocks
-//! alone (`place`), so every game sees the same ones, nothing is saved or
-//! sent, and a tag goes when its wall does and returns with a new one.
+//! doesn't fit, its 3 x 2 one (then a 2 x 2) is tried at the same spot
+//! (`TagDef::smaller`). Where one is found is worked out from the seed and
+//! the blocks alone (`place`), so every game sees the same ones, nothing is
+//! saved or sent, and a tag goes when its wall does and returns with a new
+//! one.
 //!
 //! The list of tags is data (`assets/tags/tags.toml`, read into a
 //! `Registry`). The **LinuxGroove tag** is the house tag: it belongs to
@@ -505,6 +507,25 @@ mod tests {
             }
         }
         assert!(place_with(&w, c, 1).iter().any(|t| with(|r| r.tags[t.tag].id == "linuxgroove")), "the big one where it fits");
+    }
+
+    #[test]
+    fn a_house_wall_gets_the_penguin() {
+        // walls 2 high with a window every third block, as a village house's
+        // sides are: never three clear blocks in a row
+        let mut w = Voxels::empty(5);
+        let o = IVec3::new(3072, 32, 3072);
+        for z in (4..28).step_by(4) {
+            for x in (1..31).filter(|x| x % 3 != 0) {
+                for y in 10..12 {
+                    w.set(o + IVec3::new(x, y, z), blocks::COBBLE);
+                }
+            }
+        }
+        let found = place_with(&w, o / crate::world::CHUNK, 1);
+        let ids: Vec<String> = found.iter().map(|t| with(|r| r.tags[t.tag].id.clone())).collect();
+        assert!(!found.is_empty(), "a 2 x 2 patch has room for the penguin");
+        assert!(ids.iter().all(|id| id == "linuxgroove-penguin"), "and only that: {ids:?}");
     }
 
     #[test]
