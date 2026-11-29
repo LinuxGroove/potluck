@@ -3,7 +3,7 @@
 -- band of the world nobody can walk to (world.place calls it "dusk").
 -- West to east it runs from the Glare, salt flats and mesas under a high
 -- sun, through the Gold, copper-leaved duskwood at the golden hour, and the
--- Gloaming, to the Long Night, frozen, where the sun never rises.
+-- Gloaming, to the Long Night, frozen under the stars.
 --
 -- A Dusk mirror (glass, gold and crystal, at the Workbench) is the way
 -- there. Use one at home and it clouds over, and you step through
@@ -235,7 +235,7 @@ local LANDS: { [string]: string } = {
 	glare = "The Glare: the sun stands high over the salt.",
 	gold = "The Gold: the sun hangs low and never sets.",
 	gloaming = "The Gloaming: the last of the light.",
-	long_night = "The Long Night: frozen, and the sun never rises.",
+	long_night = "The Long Night: frozen under the stars.",
 }
 local last_land: { [number]: string } = {}
 

@@ -24,10 +24,14 @@ pub enum Place {
     Caves,
     Underwater,
     Village,
+    /// The Long Dusk's lit lands: the Glare, the Gold and the Gloaming.
+    Dusk,
+    /// The Long Dusk's dark end, where the sun never rises.
+    LongNight,
 }
 
 impl Place {
-    pub const ALL: [Place; 6] = [Place::Menu, Place::Day, Place::Night, Place::Caves, Place::Underwater, Place::Village];
+    pub const ALL: [Place; 8] = [Place::Menu, Place::Day, Place::Night, Place::Caves, Place::Underwater, Place::Village, Place::Dusk, Place::LongNight];
 
     /// Its name in `music.toml` and the files' names.
     pub fn name(self) -> &'static str {
@@ -38,6 +42,8 @@ impl Place {
             Place::Caves => "caves",
             Place::Underwater => "underwater",
             Place::Village => "villages",
+            Place::Dusk => "dusk",
+            Place::LongNight => "long-night",
         }
     }
 
@@ -54,6 +60,8 @@ impl Place {
             Place::Caves => &[Place::Night, Place::Underwater],
             Place::Underwater => &[Place::Caves, Place::Night],
             Place::Village => &[Place::Day],
+            Place::Dusk => &[Place::Day, Place::Night],
+            Place::LongNight => &[Place::Night, Place::Dusk],
         }
     }
 
@@ -255,9 +263,14 @@ impl Director {
     fn moved(&mut self, to: Place) {
         let from = self.place;
         self.place = to;
-        let open_air = |p: Place| matches!(p, Place::Day | Place::Night);
-        if open_air(from) && open_air(to) {
-            // dusk and dawn wait for the piece to end
+        // dusk and dawn wait for the piece to end, and so does walking
+        // into the Long Night; going through a mirror doesn't
+        let sky = |p: Place| match p {
+            Place::Day | Place::Night => Some(false),
+            Place::Dusk | Place::LongNight => Some(true),
+            _ => None,
+        };
+        if sky(from).is_some() && sky(from) == sky(to) {
             return;
         }
         let playing = self.playing().is_some();
@@ -291,14 +304,22 @@ impl Director {
 }
 
 /// Where the player is, for music: the menus off in a world, under water,
-/// deep in rock, among villagers, or out in the open by day or night.
-pub fn place_of(in_world: bool, under_water: bool, below: f32, villagers: usize, daylight: f32) -> Place {
+/// deep in rock, in the Long Dusk (`dusk_sun` is how high its standing sun
+/// is there, in degrees), among villagers, or out in the open by day or
+/// night.
+pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<f32>, villagers: usize, daylight: f32) -> Place {
     if !in_world {
         Place::Menu
     } else if under_water {
         Place::Underwater
     } else if below > 0.5 {
         Place::Caves
+    } else if let Some(sun) = dusk_sun {
+        if sun < LONG_NIGHT_BELOW {
+            Place::LongNight
+        } else {
+            Place::Dusk
+        }
     } else if villagers >= 2 {
         Place::Village
     } else if daylight > 0.4 {
@@ -308,6 +329,9 @@ pub fn place_of(in_world: bool, under_water: bool, below: f32, villagers: usize,
     }
 }
 
+/// How far under the horizon the Long Dusk's sun is where the Long Night's
+/// music comes in, in degrees: past the Gloaming's last light.
+pub const LONG_NIGHT_BELOW: f32 = -10.0;
 /// How near villagers are for a village's music, in blocks.
 pub const VILLAGE_WITHIN: f32 = 40.0;
 /// The creation villagers come from.
@@ -399,6 +423,7 @@ fn play(
             info.in_world,
             crate::player::under_water(&voxels, eye_at),
             eye.map_or(0.0, |e| e.below),
+            (crate::world::Place::at(me.pos) == crate::world::Place::Dusk).then(|| crate::world::dusk::sun_degrees(me.pos.x)),
             villagers,
             clock.map_or(1.0, |c| c.daylight()),
         );
@@ -495,12 +520,34 @@ mod tests {
 
     #[test]
     fn places() {
-        assert_eq!(place_of(false, true, 1.0, 5, 1.0), Place::Menu);
-        assert_eq!(place_of(true, true, 1.0, 5, 1.0), Place::Underwater);
-        assert_eq!(place_of(true, false, 0.9, 5, 1.0), Place::Caves);
-        assert_eq!(place_of(true, false, 0.2, 3, 0.0), Place::Village);
-        assert_eq!(place_of(true, false, 0.2, 1, 0.9), Place::Day);
-        assert_eq!(place_of(true, false, 0.2, 0, 0.1), Place::Night);
+        assert_eq!(place_of(false, true, 1.0, None, 5, 1.0), Place::Menu);
+        assert_eq!(place_of(true, true, 1.0, None, 5, 1.0), Place::Underwater);
+        assert_eq!(place_of(true, false, 0.9, None, 5, 1.0), Place::Caves);
+        assert_eq!(place_of(true, false, 0.2, None, 3, 0.0), Place::Village);
+        assert_eq!(place_of(true, false, 0.2, None, 1, 0.9), Place::Day);
+        assert_eq!(place_of(true, false, 0.2, None, 0, 0.1), Place::Night);
+        // the Long Dusk's own, by its standing sun, whatever the world's time
+        use crate::world::dusk;
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(24_700.0)), 0, 0.0), Place::Dusk, "the Gold");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(22_000.0)), 0, 0.0), Place::Dusk, "the Glare");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(29_000.0)), 0, 1.0), Place::LongNight, "the Long Night");
+        assert_eq!(place_of(true, false, 0.9, Some(dusk::sun_degrees(29_000.0)), 0, 1.0), Place::Caves, "under it");
+    }
+
+    #[test]
+    fn a_mirror_changes_the_music_and_the_long_night_waits_for_it() {
+        let t = tracks(&[Place::Day, Place::Dusk, Place::LongNight]);
+        let mut d = Director::new(3, Place::Day);
+        let mut ages = Vec::new();
+        assert_eq!(run(&mut d, &t, Place::Day, 30.0, 1000.0, &mut ages), vec![0]);
+        // through a mirror: the day's piece fades as the Gold's comes in
+        assert_eq!(run(&mut d, &t, Place::Dusk, 20.0, 1000.0, &mut ages), vec![1]);
+        // walking on into the Long Night, the Gold's plays on to its end
+        assert!(run(&mut d, &t, Place::LongNight, 60.0, 1000.0, &mut ages).is_empty());
+        assert_eq!(d.playing().map(|v| v.track), Some(1));
+        // and with none of their own, the day's and the night's stand in
+        let home = tracks(&[Place::Day, Place::Night]);
+        assert_eq!((home.for_place(Place::Dusk), home.for_place(Place::LongNight)), (vec![0], vec![1]));
     }
 
     #[test]

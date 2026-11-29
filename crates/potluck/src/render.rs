@@ -22,6 +22,7 @@ pub mod far;
 pub mod timings;
 pub mod motes;
 pub mod murk;
+pub mod stars;
 
 use crate::mesh::BlockMaterials;
 use crate::player::{MainCamera, Me};
@@ -757,7 +758,7 @@ pub fn sky(
     mut clock: ResMut<Clock>,
     settings: Res<Settings>,
     mut commands: Commands,
-    mut sun: Query<(Entity, &mut Transform, &mut DirectionalLight, Has<VolumetricLight>), With<Sun>>,
+    mut sun: Query<(Entity, &mut Transform, &mut DirectionalLight, Has<VolumetricLight>, Option<&mut SunDisk>), With<Sun>>,
     mut cam: Query<(&mut Exposure, &mut DistanceFog, &mut Projection, &mut bevy::render::view::ColorGrading, Option<&mut bevy::light::EnvironmentMapLight>), With<MainCamera>>,
     mut clear: ResMut<ClearColor>,
     mut ambient: ResMut<GlobalAmbientLight>,
@@ -809,7 +810,15 @@ pub fn sky(
     // sixth of the frame)
     // and none under grey cloud, where no shafts come through
     let haze_lit = crate::noise::smooth(-0.3, -0.12, up) * (1.0 - crate::noise::smooth(0.3, 0.85, gloom.cover));
-    if let Ok((e, mut t, mut l, shafts)) = sun.single_mut() {
+    if let Ok((e, mut t, mut l, shafts, disk)) = sun.single_mut() {
+        // the atmosphere draws the sun's disc; at night the light is the
+        // moon's, which `stars` draws itself
+        if let Some(mut disk) = disk {
+            let on = if up > -0.05 { 1.0 } else { 0.0 };
+            if disk.intensity != on {
+                disk.intensity = on;
+            }
+        }
         if !haze.is_empty() && shafts != (haze_lit > 0.0) {
             if shafts {
                 commands.entity(e).remove::<VolumetricLight>();
