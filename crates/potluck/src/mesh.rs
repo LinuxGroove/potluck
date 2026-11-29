@@ -772,37 +772,42 @@ fn ground_cover(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32
     if above != AIR || cover.density <= 0.0 || keep <= 0.0 || cover.off.tufts {
         return;
     }
-    let hh = |s: i32| hash2(x.wrapping_add(y.wrapping_mul(7919)), z, s);
-    let lush = fbm(fx / 26.0, fz / 26.0, 311, 3);
-    if hh(81) > cover.density * keep * (0.3 + 0.7 * smooth(0.28, 0.6, lush)) {
-        return;
-    }
-    let field = fbm(fx / 15.0, fz / 15.0, 313, 3);
-    let (kind, scale) = if field > 0.6 && hh(82) < 0.6 {
-        ("tuft_flowers", 1.0)
-    } else if lush > 0.55 && hh(83) < 0.3 {
-        ("tuft_tall", 1.45)
-    } else {
-        ("tuft", 1.0)
-    };
-    let rect = BlockAtlas::uv(atlas.tile(kind));
-    let tall = (0.45 + 0.35 * hh(84)) * (0.75 + 0.5 * lush) * scale;
-    // fewer tufts further out are wider, so the ground looks as covered
-    let hw = (0.5 + 0.12 * hh(85)) * (1.0 / keep).sqrt().min(1.5);
-    let c = Vec3::new(fx + 0.5 + (hh(86) - 0.5) * 0.35, fy + 0.98, fz + 0.5 + (hh(87) - 0.5) * 0.35);
-    let top = Vec3::Y * tall + Vec3::new(hh(88) - 0.5, 0.0, hh(89) - 0.5) * 0.25 * tall;
-    let mut t = tint * (0.88 + 0.22 * hh(91));
-    if kind == "tuft_flowers" {
-        // petals keep their colours
-        t = t.lerp(Vec3::ONE, 0.5);
-    }
-    let a0 = hh(90) * PI;
-    for i in 0..3 {
-        let ang = a0 + i as f32 * PI / 3.0;
-        let d = Vec3::new(ang.cos(), 0.0, ang.sin()) * hw;
-        let (a, b) = (c - d, c + d);
-        m.quad_tinted([a.into(), b.into(), (b + top).into(), (a + top).into()], up, rect, [rgba(t * 0.55), rgba(t * 0.55), rgba(t), rgba(t)], false);
-        m.sway_top(WIND * tall * (0.09 + 0.06 * hh(92 + i)));
+    for pass in 0..2 {
+        let hh = |s: i32| hash2(x.wrapping_add(y.wrapping_mul(7919)), z, s + pass * 100);
+        let lush = fbm(fx / 26.0, fz / 26.0, 311, 3);
+        if pass == 1 && (detail != Detail::Near || cover.density < 0.8 || lush < 0.4) {
+            break;
+        }
+        if hh(81) > cover.density * keep * (0.3 + 0.7 * smooth(0.28, 0.6, lush)) {
+            continue;
+        }
+        let field = fbm(fx / 15.0, fz / 15.0, 313, 3);
+        let (kind, scale) = if field > 0.6 && hh(82) < 0.6 {
+            ("tuft_flowers", 1.0)
+        } else if lush > 0.55 && hh(83) < 0.3 {
+            ("tuft_tall", 1.45)
+        } else {
+            ("tuft", 1.0)
+        };
+        let rect = BlockAtlas::uv(atlas.tile(kind));
+        let tall = (0.45 + 0.35 * hh(84)) * (0.75 + 0.5 * lush) * scale;
+        // fewer tufts further out are wider, so the ground looks as covered
+        let hw = (0.5 + 0.12 * hh(85)) * (1.0 / keep).sqrt().min(1.5);
+        let c = Vec3::new(fx + 0.5 + (hh(86) - 0.5) * 0.35, fy + 0.98, fz + 0.5 + (hh(87) - 0.5) * 0.35);
+        let top = Vec3::Y * tall + Vec3::new(hh(88) - 0.5, 0.0, hh(89) - 0.5) * 0.25 * tall;
+        let mut t = tint * (0.88 + 0.22 * hh(91));
+        if kind == "tuft_flowers" {
+            // petals keep their colours
+            t = t.lerp(Vec3::ONE, 0.5);
+        }
+        let a0 = hh(90) * PI;
+        for i in 0..3 {
+            let ang = a0 + i as f32 * PI / 3.0;
+            let d = Vec3::new(ang.cos(), 0.0, ang.sin()) * hw;
+            let (a, b) = (c - d, c + d);
+            m.quad_tinted([a.into(), b.into(), (b + top).into(), (a + top).into()], up, rect, [rgba(t * 0.55), rgba(t * 0.55), rgba(t), rgba(t)], false);
+            m.sway_top(WIND * tall * (0.09 + 0.06 * hh(92 + i)));
+        }
     }
 }
 
