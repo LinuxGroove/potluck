@@ -584,6 +584,13 @@ pub fn host_step(
             net.send_to(pid, crate::net::Msg::Xp(xp));
         }
     }
+    for (pid, done) in scripts.goal_changes() {
+        if pid == my_id && me.is_some() {
+            me.as_mut().unwrap().done = Some(done.into_iter().collect());
+        } else {
+            net.send_to(pid, crate::net::Msg::Done(done));
+        }
+    }
     for (pid, n) in scripts.haste_changes() {
         if pid == my_id && me.is_some() {
             me.as_mut().unwrap().haste = n;
@@ -831,6 +838,13 @@ pub fn do_acts(
     // the backpack shows what's carried now (a creation may give or take while it's open)
     if focus.screen == Screen::Backpack && focus.pockets != me.pockets {
         focus.pockets = me.pockets;
+    }
+    // the goals show what's done now
+    if focus.screen == Screen::Goals {
+        let done = me.done.clone().unwrap_or_default();
+        if focus.goals_done != done {
+            focus.goals_done = done;
+        }
     }
     // the item guide's + shows while a table is in reach
     if focus.screen == Screen::Guide {
@@ -1190,6 +1204,17 @@ pub fn do_acts(
                 focus.go(Screen::Settings);
             }
             Act::OpenAbout => focus.go(Screen::About),
+            Act::OpenGoals => {
+                focus.goals_done = me.done.clone().unwrap_or_default();
+                focus.goals_group = 0;
+                focus.go(Screen::Goals);
+            }
+            Act::GoalsGroup(by) => {
+                let n = crate::goals::groups(&crate::goals::all()).len().max(1);
+                focus.goals_group = (focus.goals_group as i64 + by as i64).rem_euclid(n as i64) as usize;
+                focus.sel = 0;
+            }
+            Act::GoalInfo => {}
             Act::Inside(id) => focus.go(Screen::Inside(id)),
             Act::Tweak(id) => focus.go(Screen::Tweak(id)),
             Act::Remix(id) => match lib.remix(&id, &settings.name) {

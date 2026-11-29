@@ -153,6 +153,11 @@ pub struct Me {
     pub xp: Option<u32>,
     /// The level shown last, for saying when it goes up.
     pub level_seen: Option<u32>,
+    /// The goals done in this world, as the host last said (none till it has),
+    /// and which of them have been announced (none until the first list, so
+    /// arriving with goals done announces nothing).
+    pub done: Option<std::collections::BTreeSet<String>>,
+    pub done_seen: Option<std::collections::BTreeSet<String>>,
     /// How much faster than usual this player digs (`world.haste`).
     pub haste: f32,
     /// What perks creations grant this player now (`world.perk`), in
@@ -224,6 +229,8 @@ impl Default for Me {
             fell: None,
             xp: None,
             level_seen: None,
+            done: None,
+            done_seen: None,
             haste: 1.0,
             perks: [0.0; crate::script::PERKS.len()],
             air: BREATH,
@@ -621,6 +628,21 @@ pub fn walk(
             heard.game("chime", me.pos + Vec3::Y * 1.6, 0.5, 1.2);
         }
         me.level_seen = Some(level);
+    }
+    // a goal done, said once
+    if let Some(done) = &me.done {
+        if let Some(seen) = &me.done_seen {
+            let fresh: Vec<_> = done.difference(seen).cloned().collect();
+            for k in &fresh {
+                if let Some(l) = crate::goals::find(k) {
+                    toasts.push(format!("Goal: {}", l.goal.title));
+                    heard.game("chime", me.pos + Vec3::Y * 1.6, 0.5, 1.5);
+                }
+            }
+        }
+        if me.done_seen.as_ref() != Some(done) {
+            me.done_seen = Some(done.clone());
+        }
     }
     // what creations did to your health, in survival
     let due = std::mem::take(&mut me.health_due);

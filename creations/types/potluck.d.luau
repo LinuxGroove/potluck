@@ -145,6 +145,10 @@ export type World = {
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp") -> boolean, -- 0.28: what the world allows
 	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string? } }) -> (), -- 0.29: for the item guide
+	-- 0.35: goals for the Goals screen: list them, then hand them out
+	goals: (list: { { id: string, title: string, text: string?, group: string?, after: string?, xp: number? } }) -> (),
+	achieve: (player: Player, id: string) -> boolean,
+	achieved: (player: Player, id: string) -> boolean,
 	biome: (pos: Position) -> string, -- 0.30: the kind of land the seed makes there
 	-- 0.33: "home" or "dusk" (the Long Dusk, past the wild)
 	place: (pos: Position) -> "home" | "dusk",
