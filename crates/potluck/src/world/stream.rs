@@ -108,9 +108,9 @@ pub fn stream(
         need.sort_by_key(|(d, k)| (*d, k.y, k.x));
         need.dedup_by_key(|(_, k)| *k);
         let pool = AsyncComputeTaskPool::get();
-        let seed = voxels.seed;
+        let (seed, ores) = (voxels.seed, voxels.ores);
         for (_, k) in need.into_iter().take(AT_ONCE - st.tasks.len()) {
-            st.tasks.insert(k, pool.spawn(async move { super::column(seed, k) }));
+            st.tasks.insert(k, pool.spawn(async move { crate::underground::with_ores(ores, || super::column(seed, k)) }));
         }
     }
     // now and then, let go of what nobody's near

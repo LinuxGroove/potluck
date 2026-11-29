@@ -6,7 +6,7 @@
 //! friends over the internet too, peer to peer (`p2p.rs`), with the same
 //! frames and the same events.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 47;
+pub const PROTOCOL: u32 = 51;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -110,10 +110,13 @@ pub enum Msg {
     /// A player wears another skin now (to the host).
     Skin(SkinId),
     /// `teleport` and `chat`: what this world lets players do.
-    Welcome { id: u32, seed: u32, time: f32, host: String, teleport: bool, chat: bool, #[serde(default = "yes")] screens: bool },
+    Welcome { id: u32, seed: u32, time: f32, host: String, teleport: bool, chat: bool, #[serde(default = "yes")] screens: bool, #[serde(default = "yes")] ores: bool },
     Refused(String),
     Creation(Payload),
     Stop(String),
+    /// What blocks that hold things hold now (`holders`), by place: None
+    /// where a note went. The welcome's world carries them all.
+    Notes(Vec<([i32; 3], Option<crate::holders::Note>)>),
     /// Every block creations made in this world (`made`), by id: in the
     /// welcome, and again when it changes.
     Made(Vec<crate::made::Entry>),
@@ -122,6 +125,10 @@ pub enum Msg {
     MadeItems(Vec<crate::made::items::Entry>),
     /// The recipe book (`recipes`): in the welcome, and again when it changes.
     Recipes(Vec<crate::recipes::Entry>),
+    /// The book of goals (`goals`): in the welcome, and again when it changes.
+    GoalBook(Vec<crate::goals::Entry>),
+    /// The goals you've done (`world.achieve`), by their keys.
+    Done(Vec<String>),
     Blocks(Vec<(i32, i32, i32, crate::blocks::BlockId)>),
     /// Where a player is, and how many swings they've made (`Me::swings`).
     Me {
@@ -148,6 +155,8 @@ pub enum Msg {
     /// Back where the host last let you be: a move it didn't take (faster
     /// than you can go, or a jump it didn't allow).
     Back([f32; 3]),
+    /// The host's count of your health ran out: you went down.
+    Down,
     /// Off to another server, with what the creation said about it.
     Go { address: String, note: String },
     Looks(Vec<Look>),
@@ -303,6 +312,17 @@ pub struct Remote {
     pub free_until: f64,
     /// When the host last let them jump somewhere (a trip) by themselves.
     pub jumped_at: f64,
+    /// Their health as the host counts it in survival: what creations did to
+    /// it and what they've healed since, so their game can't refuse to fall.
+    pub health: f32,
+    /// How fast they heal by themselves, as creations last said.
+    pub healing: f32,
+    /// When the host last let them heal, and when it last put them down.
+    pub healed_at: f64,
+    pub downed_at: f64,
+    /// Columns whose ores the host has told this player of, where it keeps
+    /// them to itself.
+    pub ores_told: HashSet<IVec2>,
     out: Option<Sender<Vec<u8>>>,
     welcomed: bool,
     /// What this player has been told, so only changes go out.
@@ -330,7 +350,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, swings: 0, young: false, link: None, op: false, kept: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, swings: 0, young: false, link: None, op: false, kept: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -422,11 +442,15 @@ pub struct Net {
     /// This player's skin, as settings say (`skins::keep`): sent with the
     /// hello, and to the host whenever it changes.
     pub skin: Option<SkinId>,
+    /// The mode the kept world being played keeps everyone in (true for
+    /// survival), when it says: a game shared on the market, say. Guests
+    /// follow the host's own mode, so it holds for them too.
+    pub world_mode: Option<bool>,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, world_mode: None }
     }
 }
 
@@ -760,6 +784,9 @@ const UP_AHEAD: f32 = 6.0;
 const SURVIVAL_JUMPS: f64 = 50.0;
 /// How long a move the host made (or a fall) is taken however far it goes.
 pub const FREE_FOR: f64 = 3.0;
+/// How many columns round a guest the host tells of the ores they can see,
+/// where the world keeps the rest to itself.
+const ORES_ROUND: i32 = 4;
 
 /// How far from a guest's eye a block they change can be: a little more
 /// than their reach, for where the host last heard they were.
@@ -822,7 +849,7 @@ pub fn host_net(
     mut info: ResMut<WorldInfo>,
     ticks: Res<crate::hosting::TickTimes>,
     mut heard: ResMut<crate::sound::Heard>,
-    mut made_sent: Local<(u64, u64, u64)>,
+    mut made_sent: Local<(u64, u64, u64, u64)>,
 ) {
     let pending = std::mem::take(&mut net.pending);
     info.joined = matches!(net.role, Role::Client(_));
@@ -832,6 +859,7 @@ pub fn host_net(
     }
     let Role::Host(_) = &net.role else {
         voxels.changes.clear();
+        voxels.note_changes.clear();
         if !matches!(net.role, Role::Client(_)) {
             info.line = String::new();
         }
@@ -839,6 +867,13 @@ pub fn host_net(
     };
     if let Role::Host(h) = &mut net.role {
         h.now = time.elapsed_secs_f64();
+        // guests heal by themselves as their games do: a point every 4 s
+        let now = h.now;
+        for p in h.players.values_mut() {
+            let dt = (now - p.healed_at).clamp(0.0, 1.0) as f32;
+            p.healed_at = now;
+            p.health = (p.health + dt * p.healing / 4.0).min(crate::player::MAX_HEALTH);
+        }
     }
     // a world hosted from a game plays by its host: their mode, and the
     // world's own word on guests bringing creations
@@ -871,6 +906,10 @@ pub fn host_net(
     if crate::recipes::generation() != made_sent.2 {
         made_sent.2 = crate::recipes::generation();
         net.broadcast(&Msg::Recipes(crate::recipes::table()));
+    }
+    if crate::goals::generation() != made_sent.3 {
+        made_sent.3 = crate::goals::generation();
+        net.broadcast(&Msg::GoalBook(crate::goals::table()));
     }
     for m in &pending {
         net.broadcast(m);
@@ -951,9 +990,11 @@ pub fn host_net(
                     // where they'll appear, until they say where they are
                     p.pos = Vec3::new(crate::world::START.x, 0.0, crate::world::START.z);
                     // the world, then everything in it
-                    let world = frame_world(&voxels.encode());
+                    // a world that keeps its ores to itself sends only those anyone can see
+                    let secret = voxels.secret_ores();
+                    let world = frame_world(&if secret { voxels.encode_hiding_ores() } else { voxels.encode() });
                     let mut sent = world.len();
-                    let _ = out.send(frame_msg(&Msg::Welcome { id, seed: voxels.seed, time: clock.time, host: h.name.clone(), teleport: rules.teleport, chat: rules.chat, screens: rules.screens }));
+                    let _ = out.send(frame_msg(&Msg::Welcome { id, seed: voxels.seed, time: clock.time, host: h.name.clone(), teleport: rules.teleport, chat: rules.chat, screens: rules.screens, ores: !secret }));
                     let made = frame_msg(&Msg::Made(crate::made::table()));
                     sent += made.len();
                     let _ = out.send(made);
@@ -963,6 +1004,9 @@ pub fn host_net(
                     let book = frame_msg(&Msg::Recipes(crate::recipes::table()));
                     sent += book.len();
                     let _ = out.send(book);
+                    let goals = frame_msg(&Msg::GoalBook(crate::goals::table()));
+                    sent += goals.len();
+                    let _ = out.send(goals);
                     let _ = out.send(world);
                     for cid in &lib.running {
                         if let Some(c) = lib.list.get(cid) {
@@ -1001,6 +1045,7 @@ pub fn host_net(
                         let now = time.elapsed_secs_f64();
                         let survival = net.kept_of(id).unwrap_or_else(|| scripts.in_survival(id));
                         let mut refused = vec![];
+                        let mut placed: Vec<IVec3> = vec![];
                         for (x, y, z, b) in list {
                             let p = IVec3::new(x, y, z);
                             let old = voxels.at(p);
@@ -1010,6 +1055,17 @@ pub fn host_net(
                                 refused.push((x, y, z, old));
                                 continue;
                             }
+                            // and in survival they put down only what they carry (a
+                            // door's or a bed's other half comes with it)
+                            use crate::blocks::{base, is_water, partner, AIR};
+                            if survival && b != AIR && !is_water(b) && base(b) != base(old) {
+                                let other = partner(b).map(|(off, _)| p + IVec3::from_array(off));
+                                if !other.is_some_and(|o| placed.contains(&o)) && !scripts.spend(id, base(b)) {
+                                    refused.push((x, y, z, old));
+                                    continue;
+                                }
+                                placed.push(p);
+                            }
                             if few {
                                 block_sound(&mut heard, p, old, b);
                             }
@@ -1018,6 +1074,7 @@ pub fn host_net(
                                 if survival && old != crate::blocks::AIR && !crate::blocks::is_water(old) {
                                     scripts.earn(id, old);
                                 }
+                                crate::holders::give_back(&mut voxels, &mut scripts, id, p);
                             }
                         }
                         if !refused.is_empty() {
@@ -1104,15 +1161,57 @@ pub fn host_net(
         }
         if let Role::Host(h) = &net.role {
             if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
+                // and what the holders among them hold, which their game let go of
+                let notes: Vec<_> = list.iter().map(|&(x, y, z, _)| [x, y, z]).filter_map(|p| voxels.notes.get(&IVec3::from_array(p)).map(|n| (p, Some(n.clone())))).collect();
                 let _ = o.send(frame_msg(&Msg::Blocks(list)));
+                if !notes.is_empty() {
+                    let _ = o.send(frame_msg(&Msg::Notes(notes)));
+                }
             }
         }
     }
     // twenty times a second: blocks, and what changed near each player
     net.since_send += time.delta_secs();
-    let changes: Vec<(i32, i32, i32, crate::blocks::BlockId)> = voxels.changes.drain(..).map(|(p, b)| (p.x, p.y, p.z, b)).collect();
+    let mut changes: Vec<(i32, i32, i32, crate::blocks::BlockId)> = voxels.changes.drain(..).map(|(p, b)| (p.x, p.y, p.z, b)).collect();
+    // where the world keeps its ores to itself, the ones a change just opened
+    // to view go too, and each player hears of the ores they can see near them
+    if voxels.secret_ores() {
+        let opened: Vec<IVec3> = changes.iter().filter(|c| !crate::blocks::is_opaque(c.3)).map(|c| IVec3::new(c.0, c.1, c.2)).collect();
+        for p in opened {
+            changes.extend(voxels.ores_beside(p).into_iter().map(|(q, b)| (q.x, q.y, q.z, b)));
+        }
+        if let Role::Host(h) = &mut net.role {
+            for p in h.players.values_mut().filter(|p| p.welcomed) {
+                let at = crate::world::key_of(p.pos.x.floor() as i32, p.pos.z.floor() as i32);
+                let mut told = 0;
+                'near: for r in 0..=ORES_ROUND {
+                    for dz in -r..=r {
+                        for dx in -r..=r {
+                            let k = at + IVec2::new(dx, dz);
+                            if dx.abs().max(dz.abs()) != r || p.ores_told.contains(&k) || !voxels.has(k) {
+                                continue;
+                            }
+                            p.ores_told.insert(k);
+                            let list: Vec<_> = voxels.seen_ores(k).into_iter().map(|(q, b)| (q.x, q.y, q.z, b)).collect();
+                            if let (false, Some(o)) = (list.is_empty(), &p.out) {
+                                let _ = o.send(frame_msg(&Msg::Blocks(list)));
+                            }
+                            told += 1;
+                            if told >= 2 {
+                                break 'near;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     if !changes.is_empty() {
         net.broadcast(&Msg::Blocks(changes));
+    }
+    // and after the blocks, what holders hold
+    if let Some(notes) = note_news(&mut voxels) {
+        net.broadcast(&Msg::Notes(notes));
     }
     if net.since_send >= 0.05 {
         net.since_send = 0.0;
@@ -1214,21 +1313,57 @@ impl Net {
 
     /// A creation's hurt or heal, and the least health a hurt leaves (0 for
     /// none).
-    pub fn send_health(&self, pid: u32, change: f32, down_to: f32) {
-        if let Role::Host(h) = &self.role {
-            if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
-                let m = if down_to > 0.0 && change < 0.0 { Msg::HurtTo(-change, down_to) } else { Msg::Health(change) };
-                let _ = o.send(frame_msg(&m));
+    /// The host counts it too for a survival player, and when its count
+    /// runs out they go down: this returns where, for `player_fell`.
+    pub fn send_health(&mut self, pid: u32, change: f32, down_to: f32, survival: bool) -> Option<Vec3> {
+        use crate::player::MAX_HEALTH;
+        let Role::Host(h) = &mut self.role else { return None };
+        let now = h.now;
+        let p = h.players.get_mut(&pid)?;
+        let m = if down_to > 0.0 && change < 0.0 { Msg::HurtTo(-change, down_to) } else { Msg::Health(change) };
+        if let Some(o) = &p.out {
+            let _ = o.send(frame_msg(&m));
+        }
+        if !survival || !change.is_finite() {
+            return None;
+        }
+        if change > 0.0 {
+            p.health = (p.health + change).min(MAX_HEALTH);
+            return None;
+        }
+        let floor = if down_to > 0.0 { down_to.min(p.health) } else { f32::NEG_INFINITY };
+        p.health = (p.health + change).max(floor);
+        if p.health > 0.0 {
+            return None;
+        }
+        p.health = MAX_HEALTH;
+        p.downed_at = now;
+        p.free_until = now + FREE_FOR;
+        if let Some(o) = &p.out {
+            let _ = o.send(frame_msg(&Msg::Down));
+        }
+        Some(p.pos)
+    }
+
+    pub fn send_healing(&mut self, pid: u32, rate: f32) {
+        if let Role::Host(h) = &mut self.role {
+            if let Some(p) = h.players.get_mut(&pid) {
+                p.healing = if rate.is_finite() { rate.max(0.0) } else { 1.0 };
+                if let Some(o) = &p.out {
+                    let _ = o.send(frame_msg(&Msg::Healing(rate)));
+                }
             }
         }
     }
 
-    pub fn send_healing(&self, pid: u32, rate: f32) {
-        if let Role::Host(h) = &self.role {
-            if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
-                let _ = o.send(frame_msg(&Msg::Healing(rate)));
-            }
-        }
+    /// A guest's game says they fell: the host's count starts again, and a
+    /// fall the host itself just put them down for isn't heard twice.
+    pub fn fell_here(&mut self, pid: u32) -> bool {
+        let Role::Host(h) = &mut self.role else { return true };
+        let now = h.now;
+        let Some(p) = h.players.get_mut(&pid) else { return true };
+        p.health = crate::player::MAX_HEALTH;
+        now - p.downed_at > FREE_FOR
     }
 
     /// A player's XP, or how fast they dig, for their game alone.
@@ -1406,7 +1541,7 @@ impl Net {
     pub fn kept(&self) -> Option<bool> {
         match &self.role {
             Role::Client(c) => c.kept,
-            _ => None,
+            _ => self.world_mode,
         }
     }
 
@@ -1524,7 +1659,8 @@ impl Net {
             (Some(_), Some(p2p)) => &p2p.rules,
             _ => &h.rules,
         };
-        rules.may_bring(p.handle.as_deref())
+        // an all-ages world runs only what its host chose from the market
+        !rules.all_ages && rules.may_bring(p.handle.as_deref())
     }
 
     /// A world hosted from a game plays by its host: everyone is kept in the
@@ -1714,9 +1850,12 @@ pub fn client_net(
     mut focus: ResMut<Focus>,
     mut info: ResMut<WorldInfo>,
     mut acts: ResMut<crate::ui::Acts>,
-    (mut heard, mut shots, mut weather, mut thunder): (ResMut<crate::sound::Heard>, ResMut<crate::shots::Shots>, ResMut<crate::sky::Weather>, ResMut<crate::sky::Thunder>),
+    (mut heard, mut shots, mut weather, mut thunder, settings): (ResMut<crate::sound::Heard>, ResMut<crate::shots::Shots>, ResMut<crate::sky::Weather>, ResMut<crate::sky::Thunder>, Option<Res<Settings>>),
 ) {
     let Role::Client(_) = &net.role else { return };
+    // a younger player stays only where every creation is checked for all
+    // ages, unless a parent said otherwise
+    let careful = settings.as_ref().is_some_and(|s| s.young && !s.unchecked);
     let events: Vec<Event> = match &net.role {
         Role::Client(c) => c.events.lock().unwrap().try_iter().filter_map(decode).collect(),
         _ => vec![],
@@ -1743,10 +1882,15 @@ pub fn client_net(
                 return;
             }
             Event::World(_, bytes) => {
-                if let Some(v) = Voxels::decode(voxels.seed, &bytes) {
+                if let Some(v) = crate::underground::with_ores(voxels.ores, || Voxels::decode(voxels.seed, &bytes)) {
                     *voxels = v;
                     for (_, slots) in chunks.map.drain() {
                         for e in slots.into_iter().flatten() {
+                            commands.entity(e).despawn();
+                        }
+                    }
+                    for (_, tags) in chunks.tagged.drain() {
+                        for e in tags {
                             commands.entity(e).despawn();
                         }
                     }
@@ -1762,9 +1906,13 @@ pub fn client_net(
                 Msg::Made(list) => crate::made::adopt(&list),
                 Msg::MadeItems(list) => crate::made::items::adopt(&list),
                 Msg::Recipes(book) => crate::recipes::adopt(&book),
-                Msg::Welcome { id, seed, time, host, teleport, chat, screens } => {
+                Msg::GoalBook(book) => crate::goals::adopt(&book),
+                Msg::Done(list) => me.done = Some(list.into_iter().take(4096).collect()),
+                Msg::Welcome { id, seed, time, host, teleport, chat, screens, ores } => {
                     net.my_id = id;
                     voxels.seed = seed;
+                    // a listed server tells guests only of the ores they can see
+                    voxels.ores = if ores { Some(0) } else { None };
                     clock.time = time;
                     herd.bodies.clear();
                     lib.running.clear();
@@ -1803,6 +1951,10 @@ pub fn client_net(
                         if !lib.running.contains(&pid) {
                             lib.running.push(pid);
                         }
+                    } else if careful && !p.all_ages {
+                        focus.status = format!("This world runs {}, which hasn't been checked for all ages yet. A parent can allow worlds like this in Parent settings.", p.manifest.name);
+                        net.leave();
+                        return;
                     } else if let Ok(c) = Creation::from_payload(p, Origin::Friend(host)) {
                         let id = c.id.clone();
                         lib.list.insert(id.clone(), c);
@@ -1817,10 +1969,16 @@ pub fn client_net(
                     let few = list.len() <= 8;
                     for (x, y, z, b) in list {
                         let p = IVec3::new(x, y, z);
-                        if few {
+                        // ores a listed server shows as they come into view make no sound
+                        if few && !crate::underground::is_ore(b) {
                             block_sound(&mut heard, p, voxels.at(p), b);
                         }
                         voxels.apply(p, b);
+                    }
+                }
+                Msg::Notes(list) => {
+                    for (p, n) in list {
+                        voxels.set_note(IVec3::from_array(p), n.unwrap_or_default());
                     }
                 }
                 Msg::People { list, gone, wear } => {
@@ -1944,6 +2102,7 @@ pub fn client_net(
                     me.change_pockets(&changes);
                     me.pockets_seen = seq;
                 }
+                Msg::Down => me.health = 0.0,
                 Msg::Back(at) if at.iter().all(|v| v.is_finite()) => {
                     me.place(Vec3::from_array(at));
                     me.jumped = false;
@@ -1990,7 +2149,9 @@ pub fn client_net(
             },
         }
     }
-    // send what I did
+    // send what I did (notes are the host's to send)
+    voxels.note_changes.clear();
+    voxels.dropped.clear();
     let changes: Vec<(i32, i32, i32, crate::blocks::BlockId)> = voxels.changes.drain(..).map(|(p, b)| (p.x, p.y, p.z, b)).collect();
     if !changes.is_empty() {
         net.send_host(&Msg::Blocks(changes));
@@ -2176,6 +2337,13 @@ pub(crate) fn block_sound(heard: &mut crate::sound::Heard, p: IVec3, old: crate:
             return;
         }
     }
+    // a gate swinging, a little higher than a door
+    if let (Some((_, a, _)), Some((_, b, _))) = (crate::blocks::gate(old), crate::blocks::gate(new)) {
+        if a != b {
+            heard.game(if b { "door" } else { "door_shut" }, at, 0.45, 1.15);
+        }
+        return;
+    }
     if new == crate::blocks::AIR {
         if let Some(n) = material(old).breaks() {
             heard.game(n, at, 0.6, 1.0);
@@ -2183,4 +2351,16 @@ pub(crate) fn block_sound(heard: &mut crate::sound::Heard, p: IVec3, old: crate:
     } else {
         heard.game("place", at, 0.5, material(new).knock());
     }
+}
+
+/// The notes that changed since last time, once each, as `Msg::Notes`
+/// sends them; None if none did.
+pub fn note_news(voxels: &mut Voxels) -> Option<Vec<([i32; 3], Option<crate::holders::Note>)>> {
+    if voxels.note_changes.is_empty() {
+        return None;
+    }
+    let mut at = std::mem::take(&mut voxels.note_changes);
+    at.sort_by_key(|p| p.to_array());
+    at.dedup();
+    Some(at.into_iter().map(|p| (p.to_array(), voxels.notes.get(&p).cloned())).collect())
 }

@@ -55,6 +55,7 @@ pub fn routes() -> Router<Shared> {
         .route("/me/devices/{id}/unlink", post(unlink_device))
         .route("/me/recovery", post(make_recovery))
         .route("/jams", get(jams_page).post(make_jam))
+        .route("/boards", get(boards_page))
         .route("/jams/{slug}", get(jam_page))
         .route("/jams/{slug}/enter", post(enter_jam))
         .route("/jams/{slug}/leave", post(leave_jam))
@@ -120,6 +121,7 @@ fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) -> Html<Strin
                         nav.top {
                             a href="/?sort=new" { "New" }
                             a href="/?sort=remixed" { "Most remixed" }
+                            a href="/boards" { "Boards" }
                             a href="/jams" { "Jams" }
                             a href="/servers" { "Servers" }
                         }
@@ -436,10 +438,26 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                         span { "License" } span { (c.license) }
                         span { "Shared" } span { (ago(c.created)) }
                         span { "Plays" } span { (c.plays) }
+                        @if !toml.is_world() {
+                            @let n = app.worlds_running(&c);
+                            @if n > 0 { span { "In worlds" } span { (n) } }
+                        }
                         @if let Some(m) = &manifest { span { "Commit" } span.mono { (&m.commit[..m.commit.len().min(10)]) } }
                     }
                 }
                 (contents(&toml, &files))
+                @if toml.is_world() {
+                    @let runs = app.world_runs(&c);
+                    div.box {
+                        h4 { @if c.kind == "game" { "This game runs" } @else { "This world runs" } }
+                        @if runs.is_empty() {
+                            p.sub { "Only what comes with Potluck." }
+                        } @else {
+                            ul.inlist { @for r in &runs { li { a href={ "/c/" (r.code) } { (r.name) } span.sub { " by " (r.maker) } } } }
+                        }
+                        p.sub { "Loading it in Potluck brings these along." }
+                    }
+                }
                 div.box {
                     h4 { "Checks for version " (shown.n) }
                     (checks_list(&checks))
@@ -605,11 +623,13 @@ fn code_tab(c: &Creation, files: &BTreeMap<String, String>, want: &str, n: i64) 
     let text = files.get(&path).cloned().unwrap_or_default();
     html! {
         div.files {
-            @for f in files.keys() {
+            @for f in files.keys().filter(|f| !f.starts_with("world/")) {
                 a.on[*f == path] href={ "/c/" (c.code) "?file=" (f) "&v=" (n) } { (f) }
             }
         }
-        @if path.ends_with(".bbmodel") { (model_view(&path, &text)) } @else { div.codewrap { (highlight::code(&path, &text)) } }
+        @if path.starts_with("world/") {
+            div.empty { "A world's blocks, packed. Load it in Potluck to walk round it." }
+        } @else if path.ends_with(".bbmodel") { (model_view(&path, &text)) } @else { div.codewrap { (highlight::code(&path, &text)) } }
     }
 }
 
@@ -1831,6 +1851,53 @@ fn jam_dates(j: &crate::jams::Jam) -> String {
     } else {
         format!("Starts {} ({})", day_of(j.starts), until(j.starts))
     }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct BoardsQ {
+    g: String,
+    ages: String,
+}
+
+/// The creativity boards: creations, worlds and games played, starred,
+/// remixed and run the most.
+async fn boards_page(State(app): State<Shared>, h: HeaderMap, Query(q): Query<BoardsQ>) -> Response {
+    let p = page(&app, &h);
+    let group = crate::boards::GROUPS.iter().find(|(k, _)| *k == q.g).map(|(k, _)| *k).unwrap_or("creations");
+    let all_ages = q.ages == "all";
+    let boards = match app.boards(group, all_ages) {
+        Ok(b) => b,
+        Err(e) => return fail_page(&app, &p, e),
+    };
+    let href = |g: &str, ages: bool| format!("/boards?g={g}{}", if ages { "&ages=all" } else { "" });
+    let body = html! {
+        h1 { "Boards" }
+        p.sub { "What players play, star, remix and build on the most. Plays count once a day for each player." }
+        div.chips {
+            @for (k, label) in crate::boards::GROUPS {
+                a.chip.on[group == k] href=(href(k, all_ages)) { (label) }
+            }
+            a.chip.on[all_ages] href=(href(group, !all_ages)) { "Checked for all ages" }
+        }
+        div.boards {
+            @for b in &boards {
+                div.box {
+                    h4 { (b.title) }
+                    @if b.rows.is_empty() {
+                        p.sub { "Nothing yet." }
+                    } @else {
+                        ol.board {
+                            @for r in &b.rows {
+                                li { a href={ "/c/" (r.creation.code) } { b { (r.creation.name) } } span.sub { " by " (r.creation.maker) } " " span.score { (count(r.value, &b.unit)) } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+    layout(&app, &p, "Boards", "", body).into_response()
 }
 
 async fn jams_page(State(app): State<Shared>, h: HeaderMap) -> Response {

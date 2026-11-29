@@ -47,7 +47,56 @@ pub struct Kept {
     /// What it allows (`world.rule`); the defaults for one from before.
     #[serde(default)]
     pub rules: crate::script::WorldRules,
+    /// The mode it keeps everyone in (true for survival), or none for each
+    /// player's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<bool>,
+    /// A game from the market: it starts fresh every time it's played, and
+    /// keeps only its boards.
+    #[serde(default)]
+    pub game: bool,
+    /// The market code it's shared as, once it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<String>,
+    /// The market code it came from, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The creations it came with, by market code, fetched once it's here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wants: Vec<Want>,
 }
+
+/// A creation a shared world brings along, by its market code.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Want {
+    pub code: String,
+    /// The version it was shared with; none for the newest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+    #[serde(default)]
+    pub name: String,
+}
+
+/// A shared world's `world.toml`: how to make it again, and what it runs.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Plan {
+    pub seed: u32,
+    pub danger: crate::script::Danger,
+    /// "survival", "creative" or "" for each player's own.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mode: String,
+    /// A game: starts fresh every time someone plays it.
+    pub game: bool,
+    /// Where players start.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<[f32; 3]>,
+    pub rules: crate::script::WorldRules,
+    pub creations: Vec<Want>,
+}
+
+/// Blocks are packed into files of at most this many letters.
+const CHUNK: usize = 120_000;
 
 /// Where the player stood and what they had, saved with the world. Things
 /// go by name, so a save outlives a block's id changing.
@@ -140,6 +189,22 @@ pub struct Current {
     pub id: Option<String>,
     /// Seconds since it last saved.
     pub since: f32,
+    /// Creations being fetched for worlds from the market: code to world.
+    pub fetching: std::collections::HashMap<String, String>,
+}
+
+impl Current {
+    /// Asks the market for what a world from it still has to fetch.
+    pub fn fetch(&mut self, id: &str, shares: &crate::share::ShareJobs, settings: &Settings) -> usize {
+        let wants = pending(id);
+        for w in &wants {
+            let code = crate::share::clean_code(&w.code);
+            if self.fetching.insert(code.clone(), id.to_string()).is_none() {
+                shares.load(&crate::share::Who::of(settings), &code, w.version);
+            }
+        }
+        wants.len()
+    }
 }
 
 fn root() -> PathBuf {
@@ -191,7 +256,7 @@ pub fn make(seed: Option<u32>) -> Result<Kept, String> {
         let t = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         (t as u32) ^ ((t >> 32) as u32).rotate_left(7) ^ std::process::id()
     });
-    let kept = Kept { id: format!("world-{n}"), name: format!("World {n}"), seed, created: now(), played: now(), danger: Default::default(), rules: Default::default() };
+    let kept = Kept { id: format!("world-{n}"), name: format!("World {n}"), seed, created: now(), played: now(), ..Default::default() };
     let d = dir(&kept.id).ok_or("a world needs a plain name")?;
     std::fs::create_dir_all(&d).map_err(|e| format!("couldn't make {}: {e}", d.display()))?;
     write(&d.join("meta.json"), serde_json::to_string_pretty(&kept).unwrap_or_default().as_bytes())?;
@@ -241,6 +306,13 @@ pub fn forget(id: &str) -> Result<(), String> {
 pub fn save(id: &str, voxels: &Voxels, lib: &Library, scripts: &Scripts, me: &Me) -> Result<(), String> {
     let d = dir(id).ok_or("no such world")?;
     let mut kept: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    if kept.game {
+        // a game starts fresh every time: only its boards stay
+        let sh = scripts.shared.lock().unwrap();
+        write(&d.join("boards.json"), serde_json::to_string(&sh.boards).unwrap_or_default().as_bytes())?;
+        kept.played = now();
+        return write_meta(&d, &kept);
+    }
     write(&d.join("world.potluck"), &crate::made::world_bytes(voxels))?;
     {
         let sh = scripts.shared.lock().unwrap();
@@ -261,6 +333,217 @@ pub fn save(id: &str, voxels: &Voxels, lib: &Library, scripts: &Scripts, me: &Me
     write(&d.join("player.json"), serde_json::to_string_pretty(&Stood::of(me)).unwrap_or_default().as_bytes())?;
     kept.played = now();
     write(&d.join("meta.json"), serde_json::to_string_pretty(&kept).unwrap_or_default().as_bytes())
+}
+
+fn write_meta(d: &Path, kept: &Kept) -> Result<(), String> {
+    write(&d.join("meta.json"), serde_json::to_string_pretty(kept).unwrap_or_default().as_bytes())
+}
+
+/// Changes a kept world's meta.json.
+fn change(id: &str, f: impl FnOnce(&mut Kept)) -> Result<Kept, String> {
+    let d = dir(id).ok_or("no such world")?;
+    let mut k: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    f(&mut k);
+    write_meta(&d, &k)?;
+    k.id = id.to_string();
+    Ok(k)
+}
+
+/// The next mode round for a world: each player's own, survival, creative.
+pub fn next_mode(mode: Option<bool>) -> Option<bool> {
+    match mode {
+        None => Some(true),
+        Some(true) => Some(false),
+        Some(false) => None,
+    }
+}
+
+/// What a mode is called.
+pub fn mode_label(mode: Option<bool>) -> &'static str {
+    match mode {
+        None => "Each player's own",
+        Some(true) => "Survival",
+        Some(false) => "Creative",
+    }
+}
+
+/// Sets the mode a world keeps everyone in.
+pub fn set_mode(id: &str, mode: Option<bool>) -> Result<(), String> {
+    change(id, |k| k.mode = mode).map(|_| ())
+}
+
+/// Notes the market code a world is shared as.
+pub fn set_shared(id: &str, code: &str) -> Result<(), String> {
+    change(id, |k| k.shared = Some(code.to_string())).map(|_| ())
+}
+
+fn listing(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// A kept world as a creation to share on the market (kind "world", or
+/// "game" for one that starts fresh every time): its blocks packed small,
+/// what its creations keep, its rules, where players start and the market
+/// codes of the creations it runs, which have to be shared first.
+pub fn package(id: &str, lib: &Library, game: bool, by: &str) -> Result<Payload, String> {
+    let d = dir(id).ok_or("no such world")?;
+    let kept: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    let ran: Vec<Ran> = read_json(&d.join("creations.json")).unwrap_or_default();
+    let mut wants = vec![];
+    let mut missing = vec![];
+    for r in &ran {
+        let name = match (&r.payload, lib.list.get(&r.id)) {
+            (Some(p), _) => p.manifest.name.clone(),
+            (None, Some(c)) => c.manifest.name.clone(),
+            _ => r.id.clone(),
+        };
+        let mark = lib.marks.get(&r.id).filter(|m| m.version > 0);
+        let code = mark.map(|m| m.code.clone()).or_else(|| r.payload.as_ref().and_then(|p| p.code.clone()));
+        match code {
+            Some(code) => wants.push(Want { code, version: mark.map(|m| m.version), name }),
+            None => missing.push(name),
+        }
+    }
+    // a world from the market that hasn't fetched everything yet still names it
+    for w in &kept.wants {
+        if !wants.iter().any(|x| x.code == w.code) {
+            wants.push(w.clone());
+        }
+    }
+    if !missing.is_empty() {
+        let them = if missing.len() == 1 { "it" } else { "them" };
+        return Err(format!("Share {} on the market first, so the world can bring {them} along", listing(&missing)));
+    }
+    let stood: Option<Stood> = read_json(&d.join("player.json"));
+    let plan = Plan {
+        seed: kept.seed,
+        danger: kept.danger,
+        mode: match kept.mode {
+            None => String::new(),
+            Some(true) => "survival".into(),
+            Some(false) => "creative".into(),
+        },
+        game,
+        start: stood.map(|s| s.pos),
+        rules: kept.rules,
+        creations: wants,
+    };
+    let manifest = crate::creations::Manifest {
+        name: kept.name.clone(),
+        by: by.to_string(),
+        kind: if game { "game" } else { "world" }.into(),
+        about: String::new(),
+        main: "world.toml".into(),
+        ..Default::default()
+    };
+    let mut files = std::collections::BTreeMap::new();
+    files.insert("potluck.toml".to_string(), toml::to_string(&manifest).map_err(|e| e.to_string())?);
+    files.insert("world.toml".to_string(), toml::to_string(&plan).map_err(|e| e.to_string())?);
+    if let Ok(store) = std::fs::read_to_string(d.join("store.json")) {
+        if !matches!(store.trim(), "" | "{}") {
+            files.insert("store.json".to_string(), store);
+        }
+    }
+    if let Ok(bytes) = std::fs::read(d.join("world.potluck")) {
+        for (i, piece) in pack(&bytes).iter().enumerate() {
+            files.insert(format!("world/{i}.txt"), piece.clone());
+        }
+    }
+    let payload = Payload { format: 1, id: format!("world:{id}"), manifest, files, knobs: Default::default(), code: kept.shared.clone(), all_ages: false };
+    let size: usize = payload.files.iter().map(|(k, v)| k.len() + v.len()).sum();
+    if size > crate::creations::MAX_WORLD_SIZE {
+        return Err(format!("It's {} KB packed, and a shared world can be {} KB. Clear some of what's built far out first", size / 1024, crate::creations::MAX_WORLD_SIZE / 1024));
+    }
+    Ok(payload)
+}
+
+/// A world's blocks as text: gzipped, in base64, in pieces of `CHUNK`.
+fn pack(bytes: &[u8]) -> Vec<String> {
+    use base64::Engine;
+    use std::io::Write;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    let _ = gz.write_all(bytes);
+    let text = base64::engine::general_purpose::STANDARD.encode(gz.finish().unwrap_or_default());
+    text.as_bytes().chunks(CHUNK).map(|c| String::from_utf8_lossy(c).to_string()).collect()
+}
+
+/// What `pack` made, back as the world's bytes (at most 64 MB of them).
+fn unpack_blocks(files: &std::collections::BTreeMap<String, String>) -> Result<Option<Vec<u8>>, String> {
+    use base64::Engine;
+    use std::io::Read;
+    let mut text = String::new();
+    for i in 0.. {
+        match files.get(&format!("world/{i}.txt")) {
+            Some(t) => text.push_str(t.trim()),
+            None if i == 0 => return Ok(None),
+            None => break,
+        }
+    }
+    let gz = base64::engine::general_purpose::STANDARD.decode(text).map_err(|_| "its blocks are damaged")?;
+    let mut out = vec![];
+    flate2::read::GzDecoder::new(&gz[..]).take(64 << 20).read_to_end(&mut out).map_err(|_| "its blocks are damaged")?;
+    Ok(Some(out))
+}
+
+/// A world or game from the market, kept as a new world: its blocks, what
+/// its creations keep, where players start and what it wants fetched.
+pub fn unpack(p: &Payload, code: &str) -> Result<Kept, String> {
+    let plan: Plan = p.files.get("world.toml").and_then(|t| toml::from_str(t).ok()).ok_or("that world has no world.toml")?;
+    let blocks = unpack_blocks(&p.files)?;
+    if let Some(b) = &blocks {
+        crate::made::read_world(b).ok_or("its blocks are damaged")?;
+    }
+    let mut kept = make(Some(plan.seed))?;
+    let d = dir(&kept.id).ok_or("no such world")?;
+    let name: String = p.manifest.name.trim().chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect();
+    let have = list();
+    // a second copy of the same world gets a number
+    kept.name = (1..).map(|n| if n == 1 { name.clone() } else { format!("{name} {n}") }).find(|n| !have.iter().any(|k| k.name == *n)).unwrap_or(name);
+    kept.danger = plan.danger;
+    kept.rules = plan.rules;
+    kept.mode = match plan.mode.as_str() {
+        "survival" => Some(true),
+        "creative" => Some(false),
+        _ => None,
+    };
+    kept.game = plan.game || p.manifest.kind == "game";
+    kept.from = Some(code.to_string());
+    kept.wants = plan.creations.into_iter().take(64).collect();
+    if let Some(b) = blocks {
+        write(&d.join("world.potluck"), &b)?;
+    }
+    if let Some(store) = p.files.get("store.json").filter(|s| serde_json::from_str::<serde_json::Value>(s).is_ok()) {
+        write(&d.join("store.json"), store.as_bytes())?;
+    }
+    if let Some(at) = plan.start.filter(|a| a.iter().all(|v| v.is_finite())) {
+        let stood = Stood { pos: at, health: crate::player::MAX_HEALTH, pockets: vec![], counts: vec![], ..Default::default() };
+        write(&d.join("player.json"), serde_json::to_string_pretty(&stood).unwrap_or_default().as_bytes())?;
+    }
+    write_meta(&d, &kept)?;
+    Ok(kept)
+}
+
+/// The creations a world from the market still has to fetch.
+pub fn pending(id: &str) -> Vec<Want> {
+    let Some(d) = dir(id) else { return vec![] };
+    let Some(kept) = read_json::<Kept>(&d.join("meta.json")) else { return vec![] };
+    let ran: Vec<Ran> = read_json(&d.join("creations.json")).unwrap_or_default();
+    let have: Vec<String> = ran.iter().filter_map(|r| r.payload.as_ref()?.code.clone()).map(|c| crate::share::clean_code(&c)).collect();
+    kept.wants.into_iter().filter(|w| !have.contains(&crate::share::clean_code(&w.code))).collect()
+}
+
+/// A creation a world from the market wanted, fetched: it runs whenever
+/// the world is played.
+pub fn fetched(id: &str, p: &Payload) -> Result<(), String> {
+    let d = dir(id).ok_or("no such world")?;
+    let mut ran: Vec<Ran> = read_json(&d.join("creations.json")).unwrap_or_default();
+    ran.retain(|r| r.payload.as_ref().and_then(|x| x.code.as_ref()) != p.code.as_ref());
+    ran.push(Ran { id: p.id.clone(), mine: false, payload: Some(p.clone()) });
+    write(&d.join("creations.json"), serde_json::to_string(&ran).unwrap_or_default().as_bytes())
 }
 
 /// Reads a kept world's folder.
@@ -313,6 +596,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
         sh.danger = loaded.kept.danger;
         sh.rules = loaded.kept.rules;
     }
+    net.world_mode = loaded.kept.mode;
     crate::game::start_world(lib, scripts, herd, net, toasts);
     for r in loaded.ran {
         if r.mine {
@@ -350,6 +634,7 @@ pub fn acts(
     mut voxels: ResMut<Voxels>,
     mut info: ResMut<WorldInfo>,
     mut current: ResMut<Current>,
+    shares: Res<crate::share::ShareJobs>,
 ) {
     let mut rest = vec![];
     // a new world is played in this same frame: its act goes to the front
@@ -368,6 +653,16 @@ pub fn acts(
             Act::PlayWorld(id, host) => match load(&id) {
                 Ok(loaded) => {
                     let name = loaded.kept.name.clone();
+                    // a world or game from the market: count a play, and fetch
+                    // what's still missing (it comes in as it arrives)
+                    if let Some(from) = loaded.kept.from.clone() {
+                        let mut codes = vec![from];
+                        codes.extend(loaded.kept.wants.iter().map(|w| w.code.clone()));
+                        shares.played(&crate::share::Who::of(&settings), codes);
+                    }
+                    if current.fetch(&id, &shares, &settings) > 0 {
+                        toasts.push("Fetching this world's creations from the market");
+                    }
                     enter(loaded, &mut lib, &mut scripts, &mut herd, &mut net, &mut toasts, &mut me, &mut voxels);
                     current.id = Some(id.clone());
                     current.since = 0.0;
@@ -424,6 +719,48 @@ pub fn acts(
                 }
                 Err(e) => focus.status = e,
             },
+            Act::WorldMode(id) => {
+                let next = next_mode(focus.worlds.iter().find(|k| k.id == id).and_then(|k| k.mode));
+                match set_mode(&id, next) {
+                    Ok(()) => {
+                        if current.id.as_deref() == Some(id.as_str()) {
+                            net.world_mode = next;
+                        }
+                        focus.worlds = list();
+                    }
+                    Err(e) => focus.status = e,
+                }
+            }
+            Act::OpenPublish(id) => {
+                focus.status.clear();
+                focus.worlds = list();
+                focus.go(Screen::PublishWorld(id));
+            }
+            Act::WorldEveryone => {
+                let on = focus.fields.get("world_everyone").is_some_and(|v| v == "1");
+                focus.fields.insert("world_everyone".into(), if on { "0" } else { "1" }.into());
+            }
+            Act::PublishWorld(id, game) => {
+                if !settings.sharing {
+                    focus.status = "A parent turned sharing off.".into();
+                    continue;
+                }
+                // what's built so far goes along
+                if current.id.as_deref() == Some(id.as_str()) && info.in_world && !guest(&net) {
+                    if let Err(e) = save(&id, &voxels, &lib, &scripts, &me) {
+                        warn!("{e}");
+                    }
+                }
+                let everyone = !settings.young && focus.fields.get("world_everyone").is_none_or(|v| v == "1");
+                match package(&id, &lib, game, &settings.name) {
+                    Ok(p) => {
+                        focus.status = "Sharing...".into();
+                        let code = p.code.clone();
+                        shares.share(&crate::share::Who::of(&settings), p, everyone, code, None);
+                    }
+                    Err(e) => focus.status = e,
+                }
+            }
             Act::RenameWorld(id) => {
                 let name = focus.fields.get("world_name").cloned().unwrap_or_default();
                 match rename(&id, &name) {
@@ -435,6 +772,7 @@ pub fn acts(
                 }
             }
             Act::Leave | Act::Quit => {
+                net.world_mode = None;
                 if let Some(id) = current.id.take() {
                     if info.in_world && !guest(&net) {
                         if let Err(e) = save(&id, &voxels, &lib, &scripts, &me) {

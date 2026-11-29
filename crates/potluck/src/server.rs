@@ -149,6 +149,21 @@ fn typecheck(what: &str) -> i32 {
 }
 
 /// The settings: server.toml, then the environment and command line over it.
+/// This server's ores key, made the first time and kept beside the world,
+/// so its ores stay where they were.
+fn ores_key() -> u32 {
+    let path = settings::data_dir().join("ores.key");
+    if let Some(k) = std::fs::read_to_string(&path).ok().and_then(|t| t.trim().parse::<u32>().ok()).filter(|k| *k != 0) {
+        return k;
+    }
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(1));
+    let k = (h.finish() as u32).max(1);
+    let _ = std::fs::write(&path, k.to_string());
+    k
+}
+
 fn settings_from(args: &[String]) -> Result<ServerConfig, String> {
     let path = arg(args, "config", "POTLUCK_CONFIG").map(PathBuf::from).unwrap_or_else(|| settings::data_dir().join("server.toml"));
     if !path.exists() && arg(args, "config", "POTLUCK_CONFIG").is_none() {
@@ -228,6 +243,8 @@ fn main() {
             None => (c.as_str(), None),
         };
         match link.load(code, version) {
+            // an all-ages server runs only what the market checked for every age
+            Ok(p) if cfg.all_ages && !p.all_ages => eprintln!("potluck-server: leaves out {} ({c}): this server is for all ages, and the market hasn't checked it for every age", p.manifest.name),
             Ok(p) => {
                 eprintln!("potluck-server: runs {} by {} ({c})", p.manifest.name, p.manifest.by);
                 pinned.push(p);
@@ -243,9 +260,15 @@ fn main() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 30.0))), bevy::log::LogPlugin::default()));
     sim(&mut app, cfg.seed);
+    // a server that keeps its ores to itself puts them by a key of its own
+    let ores = cfg.hides_ores().then(ores_key);
+    if let Some(k) = ores {
+        app.insert_resource(world::generate_with(cfg.seed, Some(k)));
+        info!("Ores are kept to this server (ores.key); players see only those in view");
+    }
     // a world kept from before
     if let Ok(bytes) = std::fs::read(world_file()) {
-        match made::read_world(&bytes) {
+        match potluck::underground::with_ores(ores.or(Some(0)), || made::read_world(&bytes)) {
             Some(v) => {
                 info!("Loaded the world from {}", world_file().display());
                 app.insert_resource(v);

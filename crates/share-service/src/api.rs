@@ -36,6 +36,8 @@ pub fn routes() -> Router<Shared> {
         .route("/api/share", post(share))
         .route("/api/mine", get(mine))
         .route("/api/c/{code}", get(load))
+        .route("/api/played", post(played))
+        .route("/api/boards", get(boards_get))
         .route("/api/c/{code}/report", post(report))
         .route("/api/c/{code}/star", post(star))
         .route("/api/c/{code}/suggest", post(suggest))
@@ -158,6 +160,39 @@ async fn load(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>,
         "listing": c.listing, "latest": c.latest, "state": v.state, "url": app.url(&c),
         "all_ages": c.all_ages && v.n == c.latest,
     })))
+}
+
+#[derive(Deserialize)]
+struct PlayedReq {
+    #[serde(default)]
+    codes: Vec<String>,
+}
+
+/// Plays of worlds, games and creations the game already has (a world from
+/// the market played again), counted as loading counts them.
+async fn played(State(app): State<Shared>, h: HeaderMap, Json(r): Json<PlayedReq>) -> R<Json<Value>> {
+    let a = maybe_who(&app, &h).await;
+    let anon = h.get("x-forwarded-for").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let n = app.played(&r.codes, a.as_ref(), &anon)?;
+    Ok(Json(json!({ "counted": n })))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct CreativityQ {
+    group: String,
+}
+
+/// The creativity boards for creations, worlds or games, as the web shows
+/// them; younger players get what's checked for all ages.
+async fn boards_get(State(app): State<Shared>, h: HeaderMap, Query(q): Query<CreativityQ>) -> R<Json<Value>> {
+    let group = if q.group.is_empty() { "creations" } else { q.group.as_str() };
+    let boards = app.boards(group, young(&h).unwrap_or(false))?;
+    let list: Vec<Value> = boards
+        .iter()
+        .map(|b| json!({ "key": b.key, "title": b.title, "unit": b.unit, "rows": b.rows.iter().map(|r| { let mut v = listed(&r.creation); v["value"] = json!(r.value); v }).collect::<Vec<_>>() }))
+        .collect();
+    Ok(Json(json!({ "group": group, "boards": list })))
 }
 
 #[derive(Deserialize)]
