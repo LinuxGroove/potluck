@@ -291,7 +291,6 @@ pub fn cases() -> Vec<Case> {
         Case { long: false, name: "invite a friend", set: |w| { go(w, Screen::Invite); focus(w).friends = Some(friends()) } },
         Case { long: false, name: "friends", set: |w| { go(w, Screen::Friends); focus(w).friends = Some(friends()) } },
         Case { long: false, name: "a friend", set: |w| { focus(w).friends = Some(friends()); go(w, Screen::Friend("drew".into())) } },
-        Case { long: false, name: "a sign", set: |w| { focus(w).fields.insert("sign1".into(), "Ken's farm".into()); go(w, Screen::Sign([0, 0, 0])) } },
         Case { long: false, name: "a parent's OK", set: |w| go(w, Screen::ParentOk(Box::new(Act::OpenFriends))) },
         Case {
             long: false,
@@ -352,6 +351,16 @@ pub fn cases() -> Vec<Case> {
                 let mut f = friends();
                 f.friends = (1..=16).map(|n| crate::share::Friend { handle: format!("f{n}"), name: format!("Friend {n}") }).collect();
                 focus(w).friends = Some(f);
+            },
+        },
+        Case {
+            long: true,
+            name: "goals",
+            set: |w| {
+                let g = |id: &str, group: &str, after: &str| crate::goals::Goal { id: id.into(), title: format!("Goal {id}"), text: "Break coal ore with a pickaxe, then bring it back to the furnace.".into(), group: group.into(), after: after.into(), xp: 10 };
+                crate::goals::set("fits", vec![g("a", "Mining", ""), g("b", "Mining", "a"), g("c", "Mining", "b"), g("d", "Brewing", "")]);
+                go(w, Screen::Goals);
+                focus(w).goals_done = ["fits/a".to_string()].into();
             },
         },
         Case { long: true, name: "your worlds, with many", set: |w| { go(w, Screen::Worlds(false)); focus(w).worlds = kept(16) } },

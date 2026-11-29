@@ -6,12 +6,7 @@
 //! of the blocks in `SHAPED` from `FIRST_SHAPED` up, eight ids each, and
 //! the doors, trapdoors and beds from `FIRST_DOOR`, `FIRST_BED` and
 //! `MORE_DOORS`. Ids from `FIRST_MADE` up are blocks creations made
-//! (`made`), given out by each world, up to `FIRST_MORE`, where the game's
-//! last blocks go (`building`: fences, gates, panes, ladders, banners and
-//! the colors of concrete and terracotta).
-
-mod building;
-pub use building::*;
+//! (`made`), given out by each world.
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -36,18 +31,14 @@ pub fn w4_id(id: BlockId) -> BlockId {
         return id;
     }
     let to = FIRST_MADE as usize + (id - FIRST_MADE_W4) as usize;
-    if to < FIRST_MORE as usize { to as BlockId } else { AIR }
+    if to < MAX_BLOCKS { to as BlockId } else { AIR }
 }
 
-/// How many blocks creations can make in one world: more than the block
-/// atlas has room to draw.
-pub const MADE_BLOCKS: usize = 512;
-/// The game's last blocks take the ids from here to `MAX_BLOCKS`, past
-/// creations' (`building`).
-pub const FIRST_MORE: BlockId = FIRST_MADE + MADE_BLOCKS as BlockId;
-/// One past the last block id there can be, where items begin: tables by
-/// block id are this long.
-pub const MAX_BLOCKS: usize = 2048;
+/// How many blocks creations can make in one world: far more than the
+/// block atlas has room to draw.
+pub const MADE_BLOCKS: usize = 768;
+/// One past the last block id there can be: tables by block id are this long.
+pub const MAX_BLOCKS: usize = FIRST_MADE as usize + MADE_BLOCKS;
 
 pub const AIR: BlockId = 0;
 pub const GRASS: BlockId = 1;
@@ -285,7 +276,7 @@ impl When {
             When::Same(d) => next(d) == id,
             When::Joins(d) => {
                 let n = next(d);
-                n == id || is_opaque(n) || building::joins(id, n, d)
+                n == id || is_opaque(n)
             }
             When::Kin(d) => {
                 let n = next(d);
@@ -635,7 +626,7 @@ pub fn block(id: BlockId) -> &'static Block {
     if let Some(b) = BLOCKS.get(id as usize) {
         return b;
     }
-    if (FIRST_MADE..FIRST_MORE).contains(&id) {
+    if id >= FIRST_MADE {
         return made(id).unwrap_or(&UNKNOWN);
     }
     id.checked_sub(FIRST_SHAPED).and_then(|i| shaped().get(i as usize)).and_then(Option::as_ref).unwrap_or(&BLOCKS[0])
@@ -673,7 +664,7 @@ pub fn by_name(name: &str) -> Option<BlockId> {
     game_names()
         .get(&key)
         .copied()
-        .or_else(|| (FIRST_MADE..FIRST_MORE).find(|&id| made(id).is_some_and(|b| b.quarter == 0 && squashes_to(b.name, &key))))
+        .or_else(|| (FIRST_MADE..MAX_BLOCKS as BlockId).find(|&id| made(id).is_some_and(|b| b.quarter == 0 && squashes_to(b.name, &key))))
 }
 
 /// The game's own blocks by squashed name, the first of a name winning, as
@@ -736,11 +727,7 @@ pub fn turned(id: BlockId, q: u8) -> BlockId {
     if let Some((family, Form::Stairs(_))) = form(base) {
         return family_id(family, q % 4);
     }
-    // the game's last blocks lie four to a turn, facing each way in order
-    if base >= FIRST_MORE {
-        return id - block(id).quarter as BlockId + q as BlockId;
-    }
-    (FIRST_MADE..FIRST_MORE).find(|&v| made(v).is_some_and(|b| b.turn_of == base && b.quarter == q % 4)).unwrap_or(base)
+    (FIRST_MADE..MAX_BLOCKS as BlockId).find(|&v| made(v).is_some_and(|b| b.turn_of == base && b.quarter == q % 4)).unwrap_or(base)
 }
 
 /// The way a player looking along `(x, z)` faces, as a quarter (an index
@@ -775,10 +762,7 @@ pub fn use_verb(name: &str) -> Option<&'static str> {
         "Table" | "Workbench" => Some("Craft"),
         "Furnace" => Some("Cook"),
         "Anvil" => Some("Smith"),
-        "Sign" => Some("Write"),
-        "Flower pot" => Some("Plant"),
-        "Item frame" | "Shelf" => Some("Put"),
-        _ if name.ends_with(" door") || name.ends_with(" trapdoor") || name.ends_with(" gate") => Some("Open"),
+        _ if name.ends_with(" door") || name.ends_with(" trapdoor") => Some("Open"),
         _ if name.ends_with(" bed") => Some("Sleep"),
         _ => None,
     }
@@ -1087,12 +1071,9 @@ pub fn hinged(id: BlockId) -> Option<(usize, Hinged)> {
     Some((wood, if k < 16 { Hinged::Door { top: k >= 8, open, q } } else { Hinged::Trapdoor { high: k >= 24, open, q } }))
 }
 
-/// A door, trapdoor or gate opened or shut, keeping everything else about
-/// it; None for anything else.
+/// A door or trapdoor opened or shut, keeping everything else about it;
+/// None for anything else.
 pub fn opened(id: BlockId, open: bool) -> Option<BlockId> {
-    if let Some((wood, _, q)) = gate(id) {
-        return Some(gate_id(wood, open, q));
-    }
     let (wood, h) = hinged(id)?;
     Some(hinged_id(
         wood,
@@ -1234,10 +1215,9 @@ fn bed_set(color: usize) -> Vec<Option<Block>> {
 }
 
 /// Every block the game makes rather than lists, by id less `FIRST_SHAPED`
-/// (None for spare ids, shapes a family doesn't have and creations'
-/// room): the shaped families, then the colors, then the doors and
-/// trapdoors, then glazed tiles and candles, then the beds, the doors of
-/// the later woods and the game's last blocks, made once.
+/// (None for spare ids and shapes a family doesn't have): the shaped
+/// families, then the colors, then the doors and trapdoors, then glazed
+/// tiles and candles, then the beds, made once.
 fn shaped() -> &'static [Option<Block>] {
     static ALL: std::sync::OnceLock<Vec<Option<Block>>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
@@ -1276,9 +1256,6 @@ fn shaped() -> &'static [Option<Block>] {
         for wood in DOOR_ROOM..DOORS.len() {
             v.extend(hinged_set(wood));
         }
-        // creations' blocks lie between
-        v.resize_with((FIRST_MORE - FIRST_SHAPED) as usize, || None);
-        v.extend(building::more_set());
         v
     })
 }
@@ -1293,7 +1270,6 @@ const _: () = assert!(FIRST_DOOR as usize + DOOR_ROOM * HINGED as usize <= FIRST
 const _: () = assert!(FIRST_GLAZED as usize + GLAZED as usize <= FIRST_BED as usize);
 const _: () = assert!(FIRST_BED as usize + COLORS.len() * BED_SET as usize <= MORE_DOORS as usize);
 const _: () = assert!(MORE_DOORS as usize + DOORS.len().saturating_sub(DOOR_ROOM) * HINGED as usize <= FIRST_MADE as usize);
-const _: () = assert!(FIRST_MORE as usize + MORE <= MAX_BLOCKS);
 const _: () = assert!(MAX_BLOCKS == 2048);
 
 /// Every block id the game itself has (not creations'): the hand-written

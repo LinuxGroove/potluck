@@ -37,8 +37,6 @@ pub enum Action {
     Pockets { survival: bool, slots: Vec<(u8, crate::items::Thing, u32)>, seen: u32 },
     /// Interact on a block, for creations' `block_used`.
     UseBlock([i32; 3]),
-    /// Writing on a sign (`holders`): its lines, top first.
-    Write { at: [i32; 3], lines: Vec<String> },
     /// What this player has in hand now (`world.held`); 0 for nothing.
     Held(crate::items::Thing),
     /// Interact on nothing in reach, for creations' `item_used`: the way
@@ -156,14 +154,7 @@ pub fn interact(
     green: Res<Green>,
     lib: Res<Library>,
     settings: Res<Settings>,
-    voxels: Res<Voxels>,
-    mut toasts: ResMut<Toasts>,
 ) {
-    // a sign just put down opens to write on
-    if let Some(at) = me.write.take() {
-        open_sign(&mut focus, &voxels, &settings, &mut toasts, at);
-        return;
-    }
     me.aim_body = None;
     me.aim_player = None;
     me.aim_arch = None;
@@ -312,13 +303,9 @@ pub fn interact(
         me.swing(crate::held::Swing::Use);
         actions.0.push((pid, Action::UseBlock(at.to_array())));
     } else if let Some(hit) = me.target.filter(|h| c.interact || c.place_pressed && !c.crouch && crate::blocks::use_verb(crate::blocks::block(h.id).name).is_some()) {
-        // a block: creations may answer it (a table to craft at, say), and a
-        // sign opens to write on
+        // a block: creations may answer it (a table to craft at, say)
         me.swing(crate::held::Swing::Use);
         actions.0.push((pid, Action::UseBlock(hit.block.to_array())));
-        if crate::holders::is_sign(hit.id) {
-            open_sign(&mut focus, &voxels, &settings, &mut toasts, hit.block);
-        }
         // a bed: this player wakes by it from now on
         if let Some((_, head, q)) = crate::blocks::bed(hit.id) {
             me.bed = Some(if head { hit.block - IVec3::from_array(crate::blocks::step_of(q)) } else { hit.block });
@@ -355,7 +342,6 @@ pub fn host_step(
     mut shots: ResMut<crate::shots::Shots>,
     mut beds: ResMut<Beds>,
     mut presses: Local<std::collections::HashMap<u32, (f32, f64)>>,
-    chat: Res<crate::chat::Chat>,
 ) {
     if matches!(net.role, Role::Client(_)) {
         // the host hears about this player's blocks from the blocks themselves
@@ -377,7 +363,6 @@ pub fn host_step(
     if let Some(me) = me.as_mut() {
         for (at, old, new) in std::mem::take(&mut me.built) {
             scripts.player_block(my_id, at, old, new);
-            crate::holders::give_back(&mut voxels, &mut scripts, my_id, at);
         }
     }
     let now = time.elapsed_secs_f64();
@@ -466,16 +451,15 @@ pub fn host_step(
                 let at = player.pos.floor().as_ivec3();
                 scripts.use_block(pid, at, crate::blocks::TABLE);
             }
-            Action::UseBlock(at) if { let b = voxels.at(IVec3::from_array(at)); crate::blocks::hinged(b).is_some() || crate::blocks::gate(b).is_some() || crate::blocks::bed(b).is_some() } => {
+            Action::UseBlock(at) if { let b = voxels.at(IVec3::from_array(at)); crate::blocks::hinged(b).is_some() || crate::blocks::bed(b).is_some() } => {
                 let at = IVec3::from_array(at);
                 if (at.as_vec3() + Vec3::splat(0.5)).distance(player.pos) > USE_REACH {
                     continue;
                 }
                 let id = voxels.at(at);
-                let open = crate::blocks::hinged(id).map(|(_, h)| h.open()).or(crate::blocks::gate(id).map(|(_, open, _)| open));
-                if let Some(open) = open {
-                    // a door, trapdoor or gate opens, or shuts
-                    if voxels.set_open(at, !open) {
+                if let Some((_, h)) = crate::blocks::hinged(id) {
+                    // a door or trapdoor opens, or shuts
+                    if voxels.set_open(at, !h.open()) {
                         crate::net::block_sound(&mut heard, at, id, voxels.at(at));
                     }
                 } else {
@@ -495,42 +479,6 @@ pub fn host_step(
                 // creations hear it too
                 scripts.use_block(pid, at, id);
             }
-            Action::Write { at, lines } => {
-                let at = IVec3::from_array(at);
-                if (at.as_vec3() + Vec3::splat(0.5)).distance(player.pos) > USE_REACH + 1.0 {
-                    continue;
-                }
-                // younger players' signs stay blank, as their chat keeps to
-                // the quick lines, and everyone's words go through chat's
-                // word list
-                let young = if me.is_some() && pid == my_id { settings.young } else { net.young_of(pid) };
-                if !young {
-                    let lines: Vec<String> = crate::holders::tidy(&lines).iter().map(|l| chat.mask(l)).collect();
-                    crate::holders::write(&mut voxels, at, lines);
-                }
-            }
-            Action::UseBlock(at) if crate::holders::holder(voxels.at(IVec3::from_array(at))).is_some_and(|h| h.room() > 0) => {
-                let at = IVec3::from_array(at);
-                if (at.as_vec3() + Vec3::splat(0.5)).distance(player.pos) > USE_REACH {
-                    continue;
-                }
-                let id = voxels.at(at);
-                let held = scripts.held_by(pid);
-                // what goes on comes out of their pockets, in survival; with
-                // nothing it takes, or no room, the last thing comes off
-                let puts = crate::holders::room_for(&voxels, at, held);
-                let centre = at.as_vec3() + Vec3::splat(0.5);
-                if puts && scripts.take_from(pid, held, 1) {
-                    crate::holders::use_holder(&mut voxels, at, held);
-                    heard.game("place", centre, 0.5, 1.0);
-                } else if !puts {
-                    if let crate::holders::Used::Took(t) = crate::holders::use_holder(&mut voxels, at, 0) {
-                        scripts.give_to(pid, t, 1);
-                        heard.game("place", centre, 0.4, 1.3);
-                    }
-                }
-                scripts.use_block(pid, at, id);
-            }
             Action::UseBlock(at) if scripts.aims(pid) => {
                 let at = IVec3::from_array(at).as_vec3() + Vec3::splat(0.5);
                 if at.is_finite() {
@@ -545,8 +493,6 @@ pub fn host_step(
             }
         }
     }
-    // what holders broken by anything but a player held is gone with them
-    voxels.dropped.clear();
     // in bed: once everyone in the world is, at night, it's morning
     beds.0.retain(|pid, at| players.iter().any(|p| p.id == *pid && p.pos.distance(*at) < 1.0));
     if !night(clock.time) {
@@ -636,6 +582,13 @@ pub fn host_step(
             me.as_mut().unwrap().xp = Some(xp);
         } else {
             net.send_to(pid, crate::net::Msg::Xp(xp));
+        }
+    }
+    for (pid, done) in scripts.goal_changes() {
+        if pid == my_id && me.is_some() {
+            me.as_mut().unwrap().done = Some(done.into_iter().collect());
+        } else {
+            net.send_to(pid, crate::net::Msg::Done(done));
         }
     }
     for (pid, n) in scripts.haste_changes() {
@@ -885,6 +838,13 @@ pub fn do_acts(
     // the backpack shows what's carried now (a creation may give or take while it's open)
     if focus.screen == Screen::Backpack && focus.pockets != me.pockets {
         focus.pockets = me.pockets;
+    }
+    // the goals show what's done now
+    if focus.screen == Screen::Goals {
+        let done = me.done.clone().unwrap_or_default();
+        if focus.goals_done != done {
+            focus.goals_done = done;
+        }
     }
     // the item guide's + shows while a table is in reach
     if focus.screen == Screen::Guide {
@@ -1244,6 +1204,17 @@ pub fn do_acts(
                 focus.go(Screen::Settings);
             }
             Act::OpenAbout => focus.go(Screen::About),
+            Act::OpenGoals => {
+                focus.goals_done = me.done.clone().unwrap_or_default();
+                focus.goals_group = 0;
+                focus.go(Screen::Goals);
+            }
+            Act::GoalsGroup(by) => {
+                let n = crate::goals::groups(&crate::goals::all()).len().max(1);
+                focus.goals_group = (focus.goals_group as i64 + by as i64).rem_euclid(n as i64) as usize;
+                focus.sel = 0;
+            }
+            Act::GoalInfo => {}
             Act::Inside(id) => focus.go(Screen::Inside(id)),
             Act::Tweak(id) => focus.go(Screen::Tweak(id)),
             Act::Remix(id) => match lib.remix(&id, &settings.name) {
@@ -1506,13 +1477,6 @@ pub fn do_acts(
             Act::Quit => {
                 exit.write(AppExit::Success);
             }
-            Act::WriteSign => {
-                if let Screen::Sign(at) = focus.screen {
-                    let lines: Vec<String> = (1..=crate::holders::LINES).map(|i| focus.fields.remove(&format!("sign{i}")).unwrap_or_default()).collect();
-                    actions.0.push((net.my_id, Action::Write { at, lines }));
-                }
-                focus.go(Screen::Playing);
-            }
             Act::Survival => settings.survival = !settings.survival,
             Act::InvertY => settings.invert_y = !settings.invert_y,
             Act::Lighting => {
@@ -1525,20 +1489,6 @@ pub fn do_acts(
         }
     }
     acts.0.extend(later);
-}
-
-/// Opens the sign at `at` to write on, with what it says now; younger
-/// players and those whose chat is off can't.
-fn open_sign(focus: &mut Focus, voxels: &Voxels, settings: &Settings, toasts: &mut Toasts, at: IVec3) {
-    if settings.young || !settings.chat {
-        toasts.push("Signs can't be written on here");
-        return;
-    }
-    let lines = voxels.notes.get(&at).map(|n| n.lines.clone()).unwrap_or_default();
-    for i in 0..crate::holders::LINES {
-        focus.fields.insert(format!("sign{}", i + 1), lines.get(i).cloned().unwrap_or_default());
-    }
-    focus.go(Screen::Sign(at.to_array()));
 }
 
 /// Acts that reach other people: the first one asks who's playing.

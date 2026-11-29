@@ -118,8 +118,8 @@ fn write_the_website_catalogue_when_asked() {
     }
 
     let mut out_blocks = vec![];
-    for id in blocks::game_ids().skip(1).chain(FIRST_MADE..blocks::FIRST_MORE) {
-        if (FIRST_MADE..blocks::FIRST_MORE).contains(&id) && blocks::made(id).is_none() {
+    for id in blocks::game_ids().skip(1).chain(FIRST_MADE..blocks::MAX_BLOCKS as blocks::BlockId) {
+        if id >= FIRST_MADE && blocks::made(id).is_none() {
             continue;
         }
         let b = blocks::block(id);

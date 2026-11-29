@@ -644,25 +644,23 @@ fn trapdoor(name: &str, pal: &'static [u32]) -> Tex {
 }
 
 /// Every wood's door halves and trapdoor.
-/// Every wood's planks' palette, in `blocks::DOORS`' order, by its key.
-pub(super) const WOODS: [(&str, &[u32]); 11] = [
-    ("oak", PLANK),
-    ("birch", BIRCH_PLANK),
-    ("pine", PINE_PLANK),
-    ("maple", MAPLE_PLANK),
-    ("willow", WILLOW_PLANK),
-    ("palm", PALM_PLANK),
-    ("redwood", REDWOOD_PLANK),
-    ("mahogany", MAHOGANY_PLANK),
-    ("cypress", CYPRESS_PLANK),
-    ("plum", PLUM_PLANK),
-    ("duskwood", super::dusk::DUSKWOOD_PLANK),
-];
-
 fn hinged_tiles() -> Vec<(&'static str, Tex)> {
+    let woods: [(&str, &'static [u32]); 11] = [
+        ("oak", PLANK),
+        ("birch", BIRCH_PLANK),
+        ("pine", PINE_PLANK),
+        ("maple", MAPLE_PLANK),
+        ("willow", WILLOW_PLANK),
+        ("palm", PALM_PLANK),
+        ("redwood", REDWOOD_PLANK),
+        ("mahogany", MAHOGANY_PLANK),
+        ("cypress", CYPRESS_PLANK),
+        ("plum", PLUM_PLANK),
+        ("duskwood", super::dusk::DUSKWOOD_PLANK),
+    ];
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     let mut v = Vec::new();
-    for (key, pal) in WOODS {
+    for (key, pal) in woods {
         let (low, high, hatch) = (leak(format!("door_{key}")), leak(format!("door_{key}_top")), leak(format!("trapdoor_{key}")));
         v.push((low, door(low, pal, false)));
         v.push((high, door(high, pal, true)));

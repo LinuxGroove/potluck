@@ -84,6 +84,7 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Planks = 3, Coal = 1 }, give = "Campfire", n = 1 },
 	},
 	["Garden and farm"] = {
+		{ want = { Planks = 3 }, give = "Fence", n = 2 },
 		{ want = { Dirt = 3 }, give = "Clay pot", n = 1 },
 		{ want = { Wheat = 4 }, give = "Hay", n = 1 },
 		{ want = { Dirt = 4 }, give = "Farmland", n = 4 },
@@ -233,31 +234,6 @@ for _, w in { { "Planks", "Oak" }, { "Birch planks", "Birch" }, { "Pine planks",
 	table.insert(HOME, { want = { [w[1]] = 6 }, give = w[2] .. " trapdoor", n = 2, cut = true })
 end
 
--- Every wood's fence and fence gate, from its own planks (oak's are plain
--- Fence and Fence gate). Gates open and shut with Interact, and swing
--- away from whoever put them down; nothing steps up over either.
-local GARDEN = RECIPES["Garden and farm"]
-for _, w in { { "Planks", "" }, { "Birch planks", "Birch " }, { "Pine planks", "Pine " }, { "Maple planks", "Maple " }, { "Willow planks", "Willow " }, { "Palm planks", "Palm " }, { "Redwood planks", "Redwood " },
-	{ "Mahogany planks", "Mahogany " }, { "Cypress planks", "Cypress " }, { "Plum planks", "Plum " },
-	{ "Duskwood planks", "Duskwood " } } do
-	local fence = if w[2] == "" then "Fence" else w[2] .. "fence"
-	local gate = if w[2] == "" then "Fence gate" else w[2] .. "fence gate"
-	table.insert(GARDEN, { want = { [w[1]] = 3 }, give = fence, n = 2, cut = true })
-	table.insert(GARDEN, { want = { [w[1]] = 4 }, give = gate, n = 1, cut = true })
-end
-
--- Ladders climb (move or jump to go up, crouch to hold on), panes and bars
--- join up into a window or a grille
-table.insert(HOME, { want = { Planks = 3 }, give = "Ladder", n = 3 })
--- Signs to write on, and things to hold things: a pot for a plant, a frame
--- and a shelf for anything carried
-table.insert(HOME, { want = { Planks = 6 }, give = "Sign", n = 3 })
-table.insert(HOME, { want = { Terracotta = 1 }, give = "Flower pot", n = 1 })
-table.insert(HOME, { want = { Planks = 4, Leather = 1 }, give = "Item frame", n = 1 })
-table.insert(HOME, { want = { Planks = 4 }, give = "Shelf", n = 2 })
-table.insert(RECIPES.Building, { want = { Glass = 3 }, give = "Glass pane", n = 8 })
-table.insert(RECIPES.Building, { want = { ["Iron ingot"] = 3 }, give = "Iron bars", n = 8 })
-
 -- A bed in each color of wool, from three of it and any planks, listed
 -- for those carrying that wool. Sleeping in one at night (once everyone
 -- does) brings the morning, and you wake there.
@@ -305,12 +281,6 @@ for _, color in COLORS do
 	-- stained glass, glazed tiles (terracotta fired with a glaze) and
 	-- candles in every color
 	table.insert(BUILDING, { want = { Glass = 8, [dye] = 1 }, give = color .. " stained glass", n = 8, shown = dye })
-	table.insert(BUILDING, { want = { ["Glass pane"] = 8, [dye] = 1 }, give = color .. " stained glass pane", n = 8, shown = dye })
-	table.insert(BUILDING, { want = { [color .. " stained glass"] = 3 }, give = color .. " stained glass pane", n = 8, shown = color .. " stained glass" })
-	-- concrete (cobblestone and sand set hard) and terracotta fired in a color
-	table.insert(BUILDING, { want = { Cobblestone = 4, Sand = 4, [dye] = 1 }, give = color .. " concrete", n = 8, shown = dye })
-	table.insert(BUILDING, { want = { Terracotta = 8, [dye] = 1 }, give = color .. " terracotta", n = 8, shown = dye })
-	table.insert(HOME, { want = { [wool_of(color)] = 6, Planks = 1 }, give = color .. " banner", n = 1, shown = wool_of(color) })
 	table.insert(BUILDING, { want = { Terracotta = 4, [dye] = 1 }, give = color .. " glazed tile", n = 4, shown = dye })
 	table.insert(HOME, { want = { Candle = 2, [dye] = 1 }, give = color .. " candle", n = 2, shown = dye })
 end
@@ -327,7 +297,7 @@ local MADE_KINDS: { [string]: string } = {
 -- What hands can make without a table: planks and the table itself, wooden
 -- tools and torches, the first things to find your feet with.
 local HAND: { [string]: boolean } = {
-	Planks = true, Table = true, Chest = true, Stool = true, Torch = true, Candle = true, Fence = true, Ladder = true,
+	Planks = true, Table = true, Chest = true, Stool = true, Torch = true, Candle = true, Fence = true,
 	["Wooden pickaxe"] = true, ["Wooden axe"] = true, ["Wooden shovel"] = true, ["Wooden sword"] = true,
 	["Stone pickaxe"] = true, ["Stone sword"] = true, Lever = true, Button = true, ["Pressure plate"] = true,
 }
