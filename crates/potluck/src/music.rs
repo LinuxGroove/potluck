@@ -1,0 +1,672 @@
+//! Music: a few calm pieces, each picked for where the player is (the
+//! menus, caves, under water, a village) and the time of day, played one
+//! at a time with quiet gaps between. A new place that holds a few seconds
+//! fades the piece playing out as its own fades in, but day turning to
+//! night only changes what plays next. Behind menus the music is softer,
+//! and while the window is away it fades out and waits.
+//!
+//! The pieces are Ogg files in `assets/music/`, listed with their credits
+//! in `assets/music/music.toml`. The game's binary builds them in and hands
+//! them over as `Tracks`, so the server and the tests carry none.
+
+use bevy::audio::{AudioSinkPlayback, PlaybackMode, Volume};
+use bevy::prelude::*;
+
+use crate::noise::Rng;
+use crate::settings::Settings;
+
+/// Where music is chosen for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Place {
+    Menu,
+    Day,
+    Night,
+    Caves,
+    Underwater,
+    Village,
+}
+
+impl Place {
+    pub const ALL: [Place; 6] = [Place::Menu, Place::Day, Place::Night, Place::Caves, Place::Underwater, Place::Village];
+
+    /// Its name in `music.toml` and the files' names.
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::Menu => "menu",
+            Place::Day => "day",
+            Place::Night => "night",
+            Place::Caves => "caves",
+            Place::Underwater => "underwater",
+            Place::Village => "villages",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Place> {
+        Place::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    /// What plays where a place has no pieces of its own, in order.
+    fn instead(self) -> &'static [Place] {
+        match self {
+            Place::Menu => &[Place::Day],
+            Place::Day => &[Place::Village, Place::Night],
+            Place::Night => &[Place::Day],
+            Place::Caves => &[Place::Night, Place::Underwater],
+            Place::Underwater => &[Place::Caves, Place::Night],
+            Place::Village => &[Place::Day],
+        }
+    }
+
+    /// The quiet between pieces here, in seconds (least, most).
+    fn gap(self) -> (f32, f32) {
+        match self {
+            Place::Menu => (12.0, 25.0),
+            Place::Caves | Place::Underwater => (35.0, 90.0),
+            _ => (50.0, 140.0),
+        }
+    }
+
+    /// How long the player has to stay somewhere new before its music
+    /// comes in: long enough that a dip in a pond or a step into an
+    /// overhang changes nothing, but the menus at once.
+    fn settles(self) -> f32 {
+        match self {
+            Place::Menu => 0.0,
+            _ => 8.0,
+        }
+    }
+}
+
+/// One piece of music, as `music.toml` lists it.
+#[derive(Clone, Debug)]
+pub struct Track {
+    pub file: String,
+    pub place: Place,
+    pub title: String,
+    pub by: String,
+    pub license: String,
+    pub source: String,
+    pub bytes: &'static [u8],
+}
+
+/// Every piece, given by the game's binary: none on the server or in tests.
+#[derive(Resource, Default, Clone)]
+pub struct Tracks(pub Vec<Track>);
+
+#[derive(serde::Deserialize)]
+struct Listed {
+    #[serde(default)]
+    track: Vec<ListedTrack>,
+}
+
+#[derive(serde::Deserialize)]
+struct ListedTrack {
+    file: String,
+    place: String,
+    title: String,
+    by: String,
+    license: String,
+    #[serde(default)]
+    source: String,
+}
+
+impl Tracks {
+    /// The pieces `music.toml` lists, with the files' bytes by name. A file
+    /// it doesn't list, or a listed one that isn't there, is left out with
+    /// a line in the log (a test checks there are none).
+    pub fn read(list: &str, files: &[(&str, &'static [u8])]) -> Result<Tracks, String> {
+        let listed: Listed = toml::from_str(list).map_err(|e| format!("music.toml: {e}"))?;
+        let mut out = Vec::new();
+        for t in listed.track {
+            let place = Place::named(&t.place).ok_or_else(|| format!("music.toml: {} has no place called {}", t.file, t.place))?;
+            let Some((_, bytes)) = files.iter().find(|(f, _)| *f == t.file) else {
+                warn!("music.toml lists {}, which isn't in assets/music", t.file);
+                continue;
+            };
+            out.push(Track { file: t.file, place, title: t.title, by: t.by, license: t.license, source: t.source, bytes });
+        }
+        for (f, _) in files {
+            if !out.iter().any(|t| t.file == *f) {
+                warn!("assets/music/{f} isn't in music.toml, so it doesn't play");
+            }
+        }
+        Ok(Tracks(out))
+    }
+
+    /// The pieces for a place, or for the places that stand in for it.
+    pub fn for_place(&self, place: Place) -> Vec<usize> {
+        let of = |p: Place| self.0.iter().enumerate().filter(|(_, t)| t.place == p).map(|(i, _)| i).collect::<Vec<_>>();
+        let own = of(place);
+        if !own.is_empty() {
+            return own;
+        }
+        place.instead().iter().map(|p| of(*p)).find(|v| !v.is_empty()).unwrap_or_default()
+    }
+
+    /// One line per piece for the About page: "Title by Who (license)".
+    pub fn credits(&self) -> Vec<String> {
+        self.0.iter().map(|t| format!("{} by {} ({})", t.title, t.by, t.license)).collect()
+    }
+}
+
+/// Seconds a piece fades in over.
+pub const FADE_IN: f32 = 4.0;
+/// Seconds a piece fades out over when the place changes.
+pub const FADE_OUT: f32 = 7.0;
+/// How loud music is behind menus over the world, of its own volume.
+pub const BEHIND_MENUS: f32 = 0.5;
+
+/// A piece playing (or fading out).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Voice {
+    pub id: u64,
+    pub track: usize,
+    pub gain: f32,
+    /// 1 while it plays, 0 once it's fading out.
+    pub target: f32,
+}
+
+/// What music plays, worked out with no nodes: given where the player is
+/// each frame, it says which pieces play and how loud.
+pub struct Director {
+    /// The place music is playing for.
+    pub place: Place,
+    seen: Place,
+    held: f32,
+    pub voices: Vec<Voice>,
+    /// Seconds of quiet left before the next piece.
+    pub wait: f32,
+    /// The pieces played last, newest last, so they don't come round again
+    /// too soon.
+    played: Vec<usize>,
+    next_id: u64,
+    rng: Rng,
+}
+
+impl Director {
+    /// Starting at `place` (the game starts on the title's menu).
+    pub fn new(seed: u32, place: Place) -> Self {
+        Self { place, seen: place, held: 0.0, voices: Vec::new(), wait: 2.0, played: Vec::new(), next_id: 1, rng: Rng::new(seed) }
+    }
+
+    /// The piece playing now (not one fading out).
+    pub fn playing(&self) -> Option<&Voice> {
+        self.voices.iter().find(|v| v.target > 0.0)
+    }
+
+    fn gap(&mut self, place: Place) -> f32 {
+        let (lo, hi) = place.gap();
+        lo + (hi - lo) * self.rng.next()
+    }
+
+    /// One frame: `place` is where the player is now, `ended` the voices
+    /// whose pieces finished, `muted` whether music is turned all the way
+    /// down (nothing new starts). Returns the voices to start.
+    pub fn step(&mut self, dt: f32, place: Place, ended: &[u64], tracks: &Tracks, muted: bool) -> Vec<Voice> {
+        // a piece that finished leaves a quiet gap
+        let was = self.playing().map(|v| v.id);
+        self.voices.retain(|v| !ended.contains(&v.id));
+        if was.is_some() && self.playing().is_none() {
+            self.wait = self.gap(self.place);
+        }
+        // somewhere new, once it holds
+        if place != self.seen {
+            self.seen = place;
+            self.held = 0.0;
+        } else {
+            self.held += dt;
+        }
+        if self.seen != self.place && self.held >= self.seen.settles() {
+            self.moved(self.seen);
+        }
+        // fades
+        for v in &mut self.voices {
+            if v.target > v.gain {
+                v.gain = (v.gain + dt / FADE_IN).min(v.target);
+            } else {
+                v.gain = (v.gain - dt / FADE_OUT).max(v.target);
+            }
+        }
+        self.voices.retain(|v| v.target > 0.0 || v.gain > 0.0);
+        // the next piece, after the quiet
+        let mut start = Vec::new();
+        if self.playing().is_none() {
+            self.wait -= dt;
+            if self.wait <= 0.0 && !muted {
+                if let Some(track) = self.pick(tracks) {
+                    let v = Voice { id: self.next_id, track, gain: 0.0, target: 1.0 };
+                    self.next_id += 1;
+                    self.played.push(track);
+                    if self.played.len() > 8 {
+                        self.played.remove(0);
+                    }
+                    self.voices.push(v.clone());
+                    start.push(v);
+                } else {
+                    // nothing to play here: look again in a while
+                    self.wait = 5.0;
+                }
+            }
+        }
+        start
+    }
+
+    /// The music's place changed.
+    fn moved(&mut self, to: Place) {
+        let from = self.place;
+        self.place = to;
+        let open_air = |p: Place| matches!(p, Place::Day | Place::Night);
+        if open_air(from) && open_air(to) {
+            // dusk and dawn wait for the piece to end
+            return;
+        }
+        let playing = self.playing().is_some();
+        for v in &mut self.voices {
+            v.target = 0.0;
+        }
+        self.wait = if from == Place::Menu {
+            // into a world: a moment to look round first
+            6.0 + 6.0 * self.rng.next()
+        } else if playing {
+            // the new piece comes in as the old one goes
+            2.0
+        } else {
+            self.wait.min(6.0)
+        };
+    }
+
+    /// A piece for the place, not one of the last few played if there's
+    /// another.
+    fn pick(&mut self, tracks: &Tracks) -> Option<usize> {
+        let all = tracks.for_place(self.place);
+        if all.is_empty() {
+            return None;
+        }
+        // the longer ago a piece played, the likelier
+        let fresh: Vec<usize> = all.iter().copied().filter(|t| !self.played.iter().rev().take(all.len().saturating_sub(1)).any(|p| p == t)).collect();
+        let from = if fresh.is_empty() { &all } else { &fresh };
+        let i = ((self.rng.next() * from.len() as f32) as usize).min(from.len() - 1);
+        Some(from[i])
+    }
+}
+
+/// Where the player is, for music: the menus off in a world, under water,
+/// deep in rock, among villagers, or out in the open by day or night.
+pub fn place_of(in_world: bool, under_water: bool, below: f32, villagers: usize, daylight: f32) -> Place {
+    if !in_world {
+        Place::Menu
+    } else if under_water {
+        Place::Underwater
+    } else if below > 0.5 {
+        Place::Caves
+    } else if villagers >= 2 {
+        Place::Village
+    } else if daylight > 0.4 {
+        Place::Day
+    } else {
+        Place::Night
+    }
+}
+
+/// How near villagers are for a village's music, in blocks.
+pub const VILLAGE_WITHIN: f32 = 40.0;
+/// The creation villagers come from.
+const VILLAGERS: &str = "villagers";
+
+/// The music playing, for Bevy.
+#[derive(Resource)]
+pub struct Music {
+    pub director: Director,
+    /// How loud it is for menus and the window, eased.
+    duck: f32,
+    /// Voices whose sink has started, so a missing one has ended.
+    started: Vec<u64>,
+    /// How long each voice has waited for its sink, to give up on one that
+    /// never comes (a file that won't decode).
+    waited: Vec<(u64, f32)>,
+    handles: Vec<Option<Handle<AudioSource>>>,
+    /// Where the player is, looked at a few times a second.
+    place: Place,
+    since: f32,
+}
+
+impl Default for Music {
+    fn default() -> Self {
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
+        Self { director: Director::new(seed, Place::Menu), duck: 0.0, started: Vec::new(), waited: Vec::new(), handles: Vec::new(), place: Place::Menu, since: 1.0 }
+    }
+}
+
+/// A piece of music's player, by its voice's id.
+#[derive(Component)]
+pub struct MusicVoice(pub u64);
+
+/// Plays music where there's a speaker: from `sound::add`, when the game's
+/// binary gave `Tracks`.
+pub fn add(app: &mut App) {
+    app.init_resource::<Music>().add_systems(Startup, credit).add_systems(Update, play.after(crate::Sim));
+}
+
+/// The pieces' credits, for About.
+fn credit(tracks: Option<Res<Tracks>>, mut focus: ResMut<crate::ui::Focus>) {
+    if let Some(t) = tracks {
+        focus.music_credits = t.credits();
+    }
+}
+
+/// How loud music is behind a screen: full in play (and over the chat,
+/// map and creations' questions, which leave the world in view), softer
+/// behind menus, and none at all while the window isn't in front.
+pub fn duck_for(screen: &crate::ui::Screen, in_world: bool, focused: bool) -> f32 {
+    if !focused {
+        0.0
+    } else if in_world && crate::ui::draw::blurs(screen) {
+        BEHIND_MENUS
+    } else {
+        1.0
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play(
+    mut commands: Commands,
+    mut music: ResMut<Music>,
+    tracks: Option<Res<Tracks>>,
+    mut sources: ResMut<Assets<AudioSource>>,
+    settings: Res<Settings>,
+    time: Res<Time>,
+    focus: Res<crate::ui::Focus>,
+    info: Res<crate::ui::WorldInfo>,
+    me: Res<crate::player::Me>,
+    eye: Option<Res<crate::render::Eye>>,
+    clock: Option<Res<crate::render::Clock>>,
+    voxels: Res<crate::world::Voxels>,
+    herd: Res<crate::creatures::Herd>,
+    windows: Query<&Window>,
+    mut sinks: Query<(Entity, &MusicVoice, Option<&mut AudioSink>)>,
+) {
+    let Some(tracks) = tracks else { return };
+    let focused = windows.iter().any(|w| w.focused) || windows.is_empty();
+    let dt = time.delta_secs().min(0.25);
+    let m = &mut *music;
+    // where the player is, a few times a second
+    m.since += dt;
+    if m.since > 0.5 {
+        m.since = 0.0;
+        let eye_at = me.eye();
+        let villagers = herd.bodies.values().filter(|b| b.creation == VILLAGERS && b.pos.distance(me.pos) < VILLAGE_WITHIN).count();
+        m.place = place_of(
+            info.in_world,
+            crate::player::under_water(&voxels, eye_at),
+            eye.map_or(0.0, |e| e.below),
+            villagers,
+            clock.map_or(1.0, |c| c.daylight()),
+        );
+    }
+    let want = duck_for(&focus.screen, info.in_world, focused);
+    m.duck += (want - m.duck) * (dt * 2.0).min(1.0);
+    if (want - m.duck).abs() < 0.002 {
+        m.duck = want;
+    }
+    let level = (settings.volume * settings.music).clamp(0.0, 1.0);
+    // pieces that finished (or never started)
+    let mut ended = Vec::new();
+    let here: Vec<u64> = sinks.iter().map(|(_, v, _)| v.0).collect();
+    let with_sink: Vec<u64> = sinks.iter().filter(|(_, _, s)| s.is_some()).map(|(_, v, _)| v.0).collect();
+    for id in with_sink {
+        if !m.started.contains(&id) {
+            m.started.push(id);
+        }
+    }
+    let started = m.started.clone();
+    m.started.retain(|id| here.contains(id));
+    for v in &m.director.voices {
+        if started.contains(&v.id) && !here.contains(&v.id) {
+            ended.push(v.id);
+        }
+    }
+    for w in &mut m.waited {
+        w.1 += dt;
+    }
+    m.waited.retain(|(id, _)| !started.contains(id));
+    ended.extend(m.waited.iter().filter(|w| w.1 > 10.0).map(|w| w.0));
+    m.waited.retain(|w| w.1 <= 10.0);
+    // the window away: everything waits where it is
+    let away = !focused && m.duck < 0.01;
+    let start = if away { Vec::new() } else { m.director.step(dt, m.place, &ended, &tracks, level <= 0.0) };
+    if m.handles.len() != tracks.0.len() {
+        m.handles = vec![None; tracks.0.len()];
+    }
+    for v in start {
+        let h = m.handles[v.track].get_or_insert_with(|| sources.add(AudioSource { bytes: tracks.0[v.track].bytes.into() })).clone();
+        m.waited.push((v.id, 0.0));
+        commands.spawn((AudioPlayer::<AudioSource>(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(0.0), ..default() }, MusicVoice(v.id)));
+        info!("music: {} ({})", tracks.0[v.track].title, m.director.place.name());
+    }
+    for (e, voice, sink) in &mut sinks {
+        let Some(v) = m.director.voices.iter().find(|v| v.id == voice.0) else {
+            commands.entity(e).despawn();
+            continue;
+        };
+        let Some(mut sink) = sink else { continue };
+        sink.set_volume(Volume::Linear(v.gain * level * m.duck));
+        if away && !sink.is_paused() {
+            sink.pause();
+        } else if !away && sink.is_paused() {
+            sink.play();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tracks(places: &[Place]) -> Tracks {
+        Tracks(
+            places
+                .iter()
+                .enumerate()
+                .map(|(i, p)| Track { file: format!("{}_{i}.ogg", p.name()), place: *p, title: format!("T{i}"), by: "Me".into(), license: "CC0".into(), source: String::new(), bytes: &[] })
+                .collect(),
+        )
+    }
+
+    /// Runs the director `secs` seconds at `place`, ending each piece after
+    /// `length` seconds; returns the tracks started, in order.
+    fn run(d: &mut Director, t: &Tracks, place: Place, secs: f32, length: f32, ages: &mut Vec<(u64, f32)>) -> Vec<usize> {
+        let mut out = Vec::new();
+        let dt = 0.1;
+        let mut s = 0.0;
+        while s < secs {
+            for a in ages.iter_mut() {
+                a.1 += dt;
+            }
+            let ended: Vec<u64> = ages.iter().filter(|a| a.1 >= length).map(|a| a.0).collect();
+            ages.retain(|a| a.1 < length);
+            for v in d.step(dt, place, &ended, t, false) {
+                out.push(v.track);
+                ages.push((v.id, 0.0));
+            }
+            s += dt;
+        }
+        out
+    }
+
+    #[test]
+    fn places() {
+        assert_eq!(place_of(false, true, 1.0, 5, 1.0), Place::Menu);
+        assert_eq!(place_of(true, true, 1.0, 5, 1.0), Place::Underwater);
+        assert_eq!(place_of(true, false, 0.9, 5, 1.0), Place::Caves);
+        assert_eq!(place_of(true, false, 0.2, 3, 0.0), Place::Village);
+        assert_eq!(place_of(true, false, 0.2, 1, 0.9), Place::Day);
+        assert_eq!(place_of(true, false, 0.2, 0, 0.1), Place::Night);
+    }
+
+    #[test]
+    fn stand_ins_for_places_with_no_music() {
+        let t = tracks(&[Place::Day, Place::Night]);
+        assert_eq!(t.for_place(Place::Village), vec![0]);
+        assert_eq!(t.for_place(Place::Caves), vec![1]);
+        assert_eq!(t.for_place(Place::Menu), vec![0]);
+        assert!(tracks(&[]).for_place(Place::Day).is_empty());
+    }
+
+    #[test]
+    fn pieces_have_quiet_between_and_dont_repeat() {
+        let t = tracks(&[Place::Day, Place::Day, Place::Day, Place::Night]);
+        let mut d = Director::new(7, Place::Menu);
+        let mut ages = Vec::new();
+        // the menu first: into a world, the first piece comes after a moment
+        let menu = run(&mut d, &t, Place::Menu, 3.0, 60.0, &mut ages);
+        assert_eq!(menu.len(), 1, "the menu plays straight away");
+        let played = run(&mut d, &t, Place::Day, 1200.0, 60.0, &mut ages);
+        assert!(played.len() >= 5, "a piece every few minutes: {played:?}");
+        assert!(played.len() <= 11, "with quiet between: {played:?}");
+        assert!(played.iter().all(|i| *i < 3), "day pieces by day: {played:?}");
+        for w in played.windows(2) {
+            assert_ne!(w[0], w[1], "never the same piece twice running");
+        }
+    }
+
+    #[test]
+    fn a_cave_fades_the_day_out() {
+        let t = tracks(&[Place::Day, Place::Caves]);
+        let mut d = Director::new(3, Place::Day);
+        let mut ages = Vec::new();
+        run(&mut d, &t, Place::Day, 20.0, 1000.0, &mut ages);
+        assert_eq!(d.playing().map(|v| v.track), Some(0));
+        // a moment under an overhang changes nothing
+        run(&mut d, &t, Place::Caves, 4.0, 1000.0, &mut ages);
+        run(&mut d, &t, Place::Day, 2.0, 1000.0, &mut ages);
+        assert_eq!(d.playing().map(|v| v.track), Some(0));
+        assert_eq!(d.voices.len(), 1);
+        // staying down there brings the cave's piece in as the day's goes
+        let started = run(&mut d, &t, Place::Caves, 11.5, 1000.0, &mut ages);
+        assert_eq!(started, vec![1]);
+        assert_eq!(d.voices.len(), 2, "both, crossing");
+        let old = d.voices.iter().find(|v| v.track == 0).unwrap();
+        assert_eq!(old.target, 0.0);
+        assert!(old.gain > 0.0 && old.gain < 1.0, "fading, not cut: {}", old.gain);
+        run(&mut d, &t, Place::Caves, FADE_OUT + 1.0, 1000.0, &mut ages);
+        assert_eq!(d.voices.len(), 1, "the day's piece has gone");
+        assert_eq!(d.playing().map(|v| v.track), Some(1));
+        assert!(d.playing().unwrap().gain >= 1.0);
+    }
+
+    #[test]
+    fn dusk_waits_for_the_piece_to_end() {
+        let t = tracks(&[Place::Day, Place::Night]);
+        let mut d = Director::new(5, Place::Day);
+        let mut ages = Vec::new();
+        run(&mut d, &t, Place::Day, 20.0, 1000.0, &mut ages);
+        run(&mut d, &t, Place::Night, 60.0, 1000.0, &mut ages);
+        assert_eq!(d.voices.len(), 1);
+        assert_eq!(d.playing().map(|v| v.track), Some(0), "the day's piece plays on");
+        assert_eq!(d.playing().unwrap().gain, 1.0);
+        // and the next one is the night's
+        let mut ages = Vec::new();
+        let mut d = Director::new(5, Place::Day);
+        run(&mut d, &t, Place::Day, 20.0, 30.0, &mut ages);
+        let next = run(&mut d, &t, Place::Night, 400.0, 30.0, &mut ages);
+        assert!(!next.is_empty() && next.iter().all(|i| *i == 1), "{next:?}");
+    }
+
+    #[test]
+    fn nothing_starts_turned_down() {
+        let t = tracks(&[Place::Day]);
+        let mut d = Director::new(1, Place::Day);
+        for _ in 0..3000 {
+            assert!(d.step(0.1, Place::Day, &[], &t, true).is_empty());
+        }
+        assert!(d.voices.is_empty());
+        let mut d = Director::new(1, Place::Day);
+        let mut n = 0;
+        for _ in 0..3000 {
+            n += d.step(0.1, Place::Day, &[], &t, false).len();
+        }
+        assert_eq!(n, 1, "one piece, which plays on");
+    }
+
+    #[test]
+    fn softer_behind_menus_and_away_with_the_window() {
+        use crate::ui::Screen;
+        assert_eq!(duck_for(&Screen::Playing, true, true), 1.0);
+        assert_eq!(duck_for(&Screen::Pause, true, true), BEHIND_MENUS);
+        assert_eq!(duck_for(&Screen::Chat, true, true), 1.0);
+        assert_eq!(duck_for(&Screen::Settings, false, true), 1.0, "on the title, the menus are the music's place");
+        assert_eq!(duck_for(&Screen::Playing, true, false), 0.0);
+    }
+
+    #[test]
+    fn the_game_starts_a_piece() {
+        use std::time::Duration;
+        let bytes: &'static [u8] = Box::leak(std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/music/day_4_infinite-world.ogg")).unwrap().into_boxed_slice());
+        let mut t = tracks(&[Place::Day]);
+        t.0[0].bytes = bytes;
+        let mut focus = crate::ui::Focus::default();
+        focus.go(crate::ui::Screen::Playing);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)))
+            .insert_resource(t)
+            .insert_resource(focus)
+            .insert_resource(crate::ui::WorldInfo { in_world: true, ..Default::default() })
+            .insert_resource(Settings::default())
+            .insert_resource(crate::world::Voxels::empty(1))
+            .init_resource::<crate::player::Me>()
+            .init_resource::<crate::creatures::Herd>()
+            .init_resource::<Assets<AudioSource>>()
+            .init_resource::<Music>()
+            .add_systems(Startup, credit)
+            .add_systems(Update, play);
+        let mut spawned = 0;
+        for _ in 0..400 {
+            app.update();
+            spawned = spawned.max(app.world_mut().query::<(&MusicVoice, &AudioPlayer<AudioSource>)>().iter(app.world()).count());
+        }
+        assert_eq!(spawned, 1, "a piece starts once the world's had a moment");
+        assert_eq!(app.world().resource::<Music>().director.place, Place::Day);
+        assert_eq!(app.world().resource::<crate::ui::Focus>().music_credits, vec!["T0 by Me (CC0)".to_string()]);
+    }
+
+    #[test]
+    fn music_toml_lists_every_file() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/music");
+        let list = std::fs::read_to_string(dir.join("music.toml")).expect("assets/music/music.toml");
+        let mut files: Vec<(String, &'static [u8])> = Vec::new();
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.ends_with(".ogg") {
+                files.push((name, &[]));
+            }
+        }
+        let refs: Vec<(&str, &'static [u8])> = files.iter().map(|(f, b)| (f.as_str(), *b)).collect();
+        let t = Tracks::read(&list, &refs).unwrap();
+        assert_eq!(t.0.len(), files.len(), "every file listed, every listed file there");
+        // Bevy's player panics on a file it can't decode, so each must
+        for (f, _) in &files {
+            use bevy::audio::{Decodable, Source};
+            let source = AudioSource { bytes: std::fs::read(dir.join(f)).unwrap().into() };
+            let mut d = source.decoder();
+            assert_eq!((d.sample_rate().get(), d.channels().get()), (44100, 2), "{f}");
+            let loud = d.by_ref().skip(441_000).take(44_100).map(|s| s.abs()).fold(0.0f32, f32::max);
+            assert!(loud > 0.001, "{f} has sound ten seconds in");
+        }
+        for tr in &t.0 {
+            assert!(tr.file.starts_with(tr.place.name()), "{} is named for its place", tr.file);
+            assert!(!tr.title.is_empty() && !tr.by.is_empty() && !tr.license.is_empty(), "{} has its credits", tr.file);
+            assert!(
+                ["CC0", "CC BY 3.0", "CC BY 4.0", "OGA-BY"].iter().any(|l| tr.license.starts_with(l)),
+                "{}: {} is a license the game can ship",
+                tr.file,
+                tr.license
+            );
+        }
+        for p in Place::ALL {
+            assert!(!t.for_place(p).is_empty(), "something plays for {}", p.name());
+        }
+        let size: u64 = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".ogg")).map(|e| e.metadata().unwrap().len()).sum();
+        assert!(size < 40 << 20, "the music stays under 40 MB: {} MB", size >> 20);
+    }
+}

@@ -899,6 +899,7 @@ impl Sounds {
 /// has Bevy's audio (the game, not the server).
 pub fn add(app: &mut App) {
     app.add_audio_source::<Synth>().init_resource::<Sounds>().add_systems(Startup, make).add_systems(Last, (listen, play).chain());
+    crate::music::add(app);
 }
 
 fn make(mut sounds: ResMut<Sounds>, mut assets: ResMut<Assets<Synth>>) {

@@ -1,0 +1,99 @@
+# The game's music: every Ogg file here, with where it plays and its
+# credits (shown on About). `place` is menu, day, night, caves, underwater
+# or villages; files are named for their place. See CREDITS.md.
+
+[[track]]
+file = "menu_1_core-theme.ogg"
+place = "menu"
+title = "Yoiyami Core Theme"
+by = "Yoiyami"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/yoiyami-core-theme-%E2%80%93-deep-blue-ambient-piano"
+
+[[track]]
+file = "day_1_crickets.ogg"
+place = "day"
+title = "Crickets"
+by = "SpringySpringo"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/crickets-general-calm-ambient-music"
+
+[[track]]
+file = "day_2_first-light.ogg"
+place = "day"
+title = "First Light Particles"
+by = "Yoiyami"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/first-light-particles-%E2%80%93-cc0-atmospheric-pianoambient-track"
+
+[[track]]
+file = "day_3_graupel.ogg"
+place = "day"
+title = "Graupel falling in April"
+by = "Brylie Christopher Oxley"
+license = "CC BY 4.0"
+source = "https://opengameart.org/content/graupel-falling-in-april"
+
+[[track]]
+file = "day_4_infinite-world.ogg"
+place = "day"
+title = "Infinite World"
+by = "Umplix"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/infinite-world"
+
+[[track]]
+file = "night_1_starfield.ogg"
+place = "night"
+title = "Starfield Romance"
+by = "Yoiyami"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/starfield-romance-%E2%80%93-cc0-ambient-emotional-space-theme-yoiyami-blue-series-%E2%80%93-no3"
+
+[[track]]
+file = "night_2_one-breath.ogg"
+place = "night"
+title = "One Breath at a Time"
+by = "Brylie Christopher Oxley"
+license = "CC BY 4.0"
+source = "https://opengameart.org/content/one-breath-at-a-time"
+
+[[track]]
+file = "caves_1_cave-theme.ogg"
+place = "caves"
+title = "Cave Theme"
+by = "HaelDB"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/cave-theme"
+
+[[track]]
+file = "caves_2_sirens.ogg"
+place = "caves"
+title = "Sirens in Darkness"
+by = "The Cynic Project"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/sirens-in-darkness"
+
+[[track]]
+file = "underwater_1_lonely-echoes.ogg"
+place = "underwater"
+title = "Lonely Echoes"
+by = "Tsorthan Grove"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/lonely-echoes"
+
+[[track]]
+file = "villages_1_sunset-plains.ogg"
+place = "villages"
+title = "Sunset Plains"
+by = "Yoiyami"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/sunset-plains"
+
+[[track]]
+file = "villages_2_meadow-thoughts.ogg"
+place = "villages"
+title = "Meadow Thoughts"
+by = "Écrivain"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/meadow-thoughts"

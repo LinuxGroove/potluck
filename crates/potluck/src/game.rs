@@ -1113,6 +1113,7 @@ pub fn do_acts(
                 focus.fields.insert("market".into(), settings.market.clone());
                 focus.go(Screen::Settings);
             }
+            Act::OpenAbout => focus.go(Screen::About),
             Act::Inside(id) => focus.go(Screen::Inside(id)),
             Act::Tweak(id) => focus.go(Screen::Tweak(id)),
             Act::Remix(id) => match lib.remix(&id, &settings.name) {

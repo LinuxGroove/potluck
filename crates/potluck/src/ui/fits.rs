@@ -88,6 +88,14 @@ pub fn cases() -> Vec<Case> {
     vec![
         Case { long: false, name: "title", set: |w| { jam(w); go(w, Screen::Title) } },
         Case {
+            long: true,
+            name: "about",
+            set: |w| {
+                focus(w).music_credits = (1..=12).map(|i| format!("A Gentle Piece Number {i} by Someone Who Writes Music (CC BY 4.0)")).collect();
+                go(w, Screen::About)
+            },
+        },
+        Case {
             long: false,
             name: "pause",
             set: |w| {
