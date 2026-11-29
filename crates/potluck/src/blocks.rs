@@ -647,12 +647,29 @@ pub const STARTER_HOTBAR: [BlockId; 9] =
 /// Blocks creations made are found after the game's own.
 pub fn by_name(name: &str) -> Option<BlockId> {
     let key = squash(name);
-    BLOCKS
-        .iter()
-        .position(|b| squashes_to(b.name, &key))
-        .map(|i| i as BlockId)
-        .or_else(|| shaped().iter().position(|b| b.as_ref().is_some_and(|b| b.carried == 0 && b.quarter == 0 && squashes_to(b.name, &key))).map(|i| FIRST_SHAPED + i as BlockId))
+    game_names()
+        .get(&key)
+        .copied()
         .or_else(|| (FIRST_MADE..MAX_BLOCKS as BlockId).find(|&id| made(id).is_some_and(|b| b.quarter == 0 && squashes_to(b.name, &key))))
+}
+
+/// The game's own blocks by squashed name, the first of a name winning, as
+/// `by_name` once found them by looking down the lists: creations look
+/// names up thousands of times a tick.
+fn game_names() -> &'static std::collections::HashMap<String, BlockId> {
+    static NAMES: std::sync::OnceLock<std::collections::HashMap<String, BlockId>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut names = std::collections::HashMap::new();
+        for (i, b) in BLOCKS.iter().enumerate() {
+            names.entry(squash(b.name)).or_insert(i as BlockId);
+        }
+        for (i, b) in shaped().iter().enumerate() {
+            if let Some(b) = b.as_ref().filter(|b| b.carried == 0 && b.quarter == 0) {
+                names.entry(squash(b.name)).or_insert(FIRST_SHAPED + i as BlockId);
+            }
+        }
+        names
+    })
 }
 
 /// The block as it's carried and named: a turned block's north-facing

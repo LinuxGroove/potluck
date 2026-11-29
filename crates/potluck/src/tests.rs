@@ -1691,8 +1691,8 @@ fn every_base_creation_runs_and_answers_players() {
     // (which only build), Gloom Hollow (whose sleepers are only in hollows deep underground)
     // and Glimmerflies (which only hatch from a cocoon); the sea's creatures only come where
     // a player is near water, and the night's and caves' only near survival players (the
-    // Gloam only in its hollow, under a vault)
-    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws", "frostwisps", "sandsnappers", "duskwasps", "fenlures", "danglers", "pilferlings", "gloam"];
+    // Gloam only in its hollow, under a vault); the Long Dusk's only in the Long Dusk
+    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws", "frostwisps", "sandsnappers", "duskwasps", "fenlures", "danglers", "pilferlings", "gloam", "long-dusk"];
     for c in base.iter().filter(|c| !only_near.contains(&c.id.as_str()) && c.manifest.kind != "mod") {
         assert!(herd.bodies.values().any(|b| b.creation == c.id), "{}'s creatures appear", c.manifest.name);
     }
@@ -4193,19 +4193,22 @@ fn a_table_is_a_workbench_for_survival_players() {
         vec![
             "Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Mahogany log", "Cypress log", "Plum log", "Sand", "Stone",
             "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure",
+            // the Long Dusk's (no planks, as for the other woods: a slab
+            // cut from them lists the slabs back into planks after it)
+            "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard",
         ],
-        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool"],
+        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay"],
-        vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather"],
-        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece"],
-        vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire"],
+        vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
+        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk"],
+        vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal"],
         vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate"],
     ];
     for (kind, want) in inputs.iter().enumerate() {
         scripts.pocket_changes();
         // (other creations' things are only here when a test before this one made them)
         let carry: Vec<_> = want.iter().filter_map(|n| crate::items::by_name(n)).map(|t| (t, 64)).collect();
-        scripts.carry(7, true, &carry, 1000);
+        scripts.carry(7, true, &carry, 1_000_000);
         scripts.use_block(7, at, table);
         run(&mut scripts, &mut voxels, &mut herd, 0.2);
         let mut panel = answer(&mut scripts, &mut voxels, &mut herd, Some(kind as u32 + 1)).unwrap();
@@ -4217,8 +4220,8 @@ fn a_table_is_a_workbench_for_survival_players() {
             for i in 0..panel.choices.len() {
                 // the same to hand for each, so the pockets never fill up
                 scripts.pocket_changes();
-                scripts.carry(7, true, &carry, 1000);
-                let after = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap_or_else(|| panic!("{} {i}: {:?} {:?}", panel.title, scripts.vms["workbench"].error, scripts.vms["workbench"].log));
+                scripts.carry(7, true, &carry, 1_000_000);
+                let after = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap_or_else(|| panic!("{} {i} {:?}: {:?} {:?}", panel.title, panel.choices, scripts.vms["workbench"].error, scripts.vms["workbench"].log));
                 if panel.choices[i] == "More" {
                     next = Some(after);
                     break;

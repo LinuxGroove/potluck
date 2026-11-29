@@ -1,7 +1,7 @@
 name = "The Long Dusk"
 by = "Potluck"
 kind = "world"
-about = "Far past the wild lies a land where the sun never moves: the Long Dusk. Build a Dusk mirror (glass, gold and crystal, at the Workbench) and use it, and you step through into the Gold, where copper-leaved duskwood hangs with ember fruit and gentle lanternbacks graze. West the sun climbs over the salt flats of the Glare, where glints lie in wait and sunstone runs under the crust; east it sinks into the Gloaming and then the Long Night, frozen under the stars, where starglass grows and hushers drift. Sunstone, starglass and moonsilver make evensteel, the best tools and armor there are. A mirror waits where you came out, to take you home."
+about = "The sun never moves in the Long Dusk. Make a Dusk mirror (glass, gold and crystal, at the Workbench) and use it to step into the Gold, where duskwood hangs with ember pods and lanternbacks graze. West lie the salt flats of the Glare, where glints wait and sunstone runs under the crust; east, the Gloaming and the Long Night, frozen and sunless, where starglass grows and hushers drift. Sunstone, starglass and moonsilver make evensteel. A mirror waits where you came out, to take you home."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
