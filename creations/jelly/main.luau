@@ -1,5 +1,5 @@
 --!strict
--- Jelly: wobbly jellies that bounce round the Green. Bop one and it
+-- Jelly: wobbly jellies that bounce around the Green. Bop one and it
 -- splits into two jellylets, who bounce about for a bit and then pop.
 
 local world = require("@potluck/world")
@@ -7,7 +7,7 @@ local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.1")
 
 local knobs = tweak {
-	colour = { "#6fd6b8", label = "Jelly colour", order = 1 },
+	colour = { "#6fd6b8", label = "Jelly color", order = 1 },
 	bounce = { 1.1, min = 0.3, max = 3, label = "Bounce", order = 2 },
 	last = { 40, min = 5, max = 120, label = "Seconds a jellylet lasts", order = 3 },
 }

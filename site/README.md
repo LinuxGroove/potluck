@@ -35,7 +35,7 @@ tools/site-shots.sh /tmp/potluck-site-shots 2560x1440      # every scene, creatu
 python3 tools/website.py --shots /tmp/potluck-site-shots    # into site/img/shots, then the site
 ```
 
-`tools/site-shots.sh` lists each shot's place, time, weather, season and lighting tier, and takes a lock (`/tmp/potluck-capture.lock`, or `POTLUCK_SHOT_LOCK`) while each game runs, so two runs on one machine take turns. `--clean` leaves the HUD and what's in hand out of a picture, `--hand` keeps the hand (a torch lights a cave), and `--at=creature:NAME` stands on the side of that creature that's least hidden, with anyone on its spot stepping aside. A page whose shot is missing shows a grey box with the shot's words, so a new shot can go in the page before it's taken.
+`tools/site-shots.sh` lists each shot's place, time, weather, season and lighting tier, and takes a lock (`/tmp/potluck-capture.lock`, or `POTLUCK_SHOT_LOCK`) while each game runs, so two runs on one machine take turns. `--clean` leaves the HUD and what's in hand out of a picture, `--hand` keeps the hand (a torch lights a cave), and `--at=creature:NAME` stands on the side of that creature that's least hidden, with anyone on its spot stepping aside. A page whose shot is missing shows a gray box with the shot's words, so a new shot can go in the page before it's taken.
 
 ## Keeping it true
 

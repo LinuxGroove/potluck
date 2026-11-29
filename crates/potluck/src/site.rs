@@ -257,5 +257,5 @@ fn write_the_website_catalogue_when_asked() {
             picture(&dir.join("made").join(&c.id).join(format!("{key}-item.png")), &def.picture);
         }
     }
-    assert!(!creatures.is_empty() && !creations.is_empty(), "the catalogue has creatures and creations");
+    assert!(!creatures.is_empty() && !creations.is_empty(), "the catalog has creatures and creations");
 }

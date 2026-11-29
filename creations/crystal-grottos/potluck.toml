@@ -1,7 +1,7 @@
 name = "Crystal Grottos"
 by = "Potluck"
 kind = "world"
-about = "Geodes lie in the rock beside the caves: crack one's grey shell open and it's lined with crystal that shines in the dark, with crystal buds to break for crystal and, now and then, glimmer seeds that grow into flowers that glow. Far deeper, whole grottos of crystal wait, and somewhere in them a singing crystal for the Curator."
+about = "Geodes lie in the rock beside the caves: crack one's gray shell open and it's lined with crystal that shines in the dark, with crystal buds to break for crystal and, now and then, glimmer seeds that grow into flowers that glow. Far deeper, whole grottos of crystal wait, and somewhere in them a singing crystal for the Curator."
 main = "main.luau"
 version = 1
 licence = "CC-BY-4.0"

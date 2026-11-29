@@ -1535,7 +1535,7 @@ fn parse_knobs(lua: &Lua, spec: &Table, saved: &BTreeMap<String, KnobValue>, out
             Value::Number(n) => (KnobValue::Number(*n), t.get::<Option<f64>>("min")?.unwrap_or(0.0), t.get::<Option<f64>>("max")?.unwrap_or(10.0)),
             Value::Boolean(b) => (KnobValue::Toggle(*b), 0.0, 1.0),
             Value::String(s) if parse_color(&s.to_str()?).is_some() => (KnobValue::Color(s.to_str()?.to_string()), 0.0, 0.0),
-            _ => return Err(bad(format!("knob \"{key}\" needs a number, true or false, or a colour like \"#4f7a3a\" first"))),
+            _ => return Err(bad(format!("knob \"{key}\" needs a number, true or false, or a color like \"#4f7a3a\" first"))),
         };
         if let Some(s) = saved.get(&key) {
             if std::mem::discriminant(s) == std::mem::discriminant(&value) {

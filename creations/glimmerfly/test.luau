@@ -28,7 +28,7 @@ test.case("a cocoon used in hand hatches a glimmerfly", function()
 	test.same(test.creature(flies()[1]).owner, "Ada", "it's hers")
 end)
 
-test.case("it lights the dark round it", function()
+test.case("it lights the dark around it", function()
 	local p = out_with_cocoon("Ada")
 	test.use_item(p, SKY)
 	test.wait(1)

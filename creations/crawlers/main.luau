@@ -17,8 +17,8 @@ local knobs = tweak {
 	bite = { 1.5, min = 0, max = 6, label = "How hard they nip", order = 2 },
 	bops = { 3, min = 1, max = 8, label = "Bops to pop one by hand", order = 3 },
 	shy = { 5, min = 2, max = 12, label = "How far they keep from a light", order = 4 },
-	colour = { "#3a3430", label = "Crawler colour", order = 5 },
-	eyes = { "#c8f070", label = "Eye colour", order = 6 },
+	colour = { "#3a3430", label = "Crawler color", order = 5 },
+	eyes = { "#c8f070", label = "Eye color", order = 6 },
 }
 
 -- How many come and how hard they nip, by the world's danger.

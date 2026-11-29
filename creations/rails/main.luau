@@ -1,6 +1,6 @@
 --!strict
 -- Rails and carts. Lay Rails and they join the rails beside them by
--- themselves: straight on, round a corner (a Rail bend) and up or down a
+-- themselves: straight on, around a corner (a Rail bend) and up or down a
 -- block (a Rail slope). Put a Cart on a rail and climb in (Interact): Push
 -- off sets it rolling, away from where you climbed in from, Brake slows it
 -- to a stop, and Interact or Crouch gets you out. Bop an empty cart to take
@@ -126,7 +126,7 @@ local function edge(c: vector, s: string): vector
 end
 
 -- The points a cart goes through on a rail it comes onto at side s and
--- leaves by side out: round a bend in a quarter circle.
+-- leaves by side out: around a bend in a quarter circle.
 local function through(c: vector, s: string, out: string?): { vector }
 	local pts = { edge(c, s) }
 	if rail(c) == BEND and out then
@@ -446,7 +446,7 @@ local function reaches(n: vector, c: vector): boolean
 	return false
 end
 
--- Shapes the rail at c to join what's round it: the rails that already
+-- Shapes the rail at c to join what's around it: the rails that already
 -- reach it count most, then those free to turn to meet it (joined on one
 -- side or none). It climbs to one a block up, runs straight if that joins
 -- as much as a bend would, and bends where two meet at a corner. A powered
@@ -476,7 +476,7 @@ local function shape(c: vector)
 		kind, facing = SLOPE, up
 	else
 		-- the shape that joins the most: straight (the way it runs now
-		-- winning a tie), or round a corner
+		-- winning a tie), or around a corner
 		local was = facing
 		local best, joins = -1, 0
 		for _, f in { "north", "east" } do

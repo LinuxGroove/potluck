@@ -1,7 +1,7 @@
 name = "Glimmerflies"
 by = "Potluck"
 kind = "creature"
-about = "A glimmer cocoon turns up now and then in a gloom nest or a crystal bud. Hold it and Interact looking at the sky, and a glimmerfly comes out: a little moth that glows, follows you about and lights the dark round you, so gloomlings keep away. Use it to have it stay and light a spot, or follow again."
+about = "A glimmer cocoon turns up now and then in a gloom nest or a crystal bud. Hold it and Interact looking at the sky, and a glimmerfly comes out: a little moth that glows, follows you around and lights the dark around you, so gloomlings keep away. Use it to have it stay and light a spot, or follow again."
 main = "main.luau"
 version = 1
 licence = "CC-BY-4.0"

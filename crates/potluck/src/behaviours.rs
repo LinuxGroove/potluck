@@ -60,11 +60,11 @@ pub fn parse(t: &Table, own: &crate::sound::Own) -> mlua::Result<Behaviours> {
     for pair in t.pairs::<Value, Value>() {
         let (k, _) = pair?;
         let Value::String(k) = k else {
-            return Err(bad("behaviours are named: behaviours = { wander = true, flee_when_hit = 6 }"));
+            return Err(bad("behaviors are named: behaviours = { wander = true, flee_when_hit = 6 }"));
         };
         let k = k.to_str()?.to_string();
         if !NAMES.contains(&k.as_str()) {
-            return Err(bad(format!("there's no behaviour called \"{k}\" (there are: {})", NAMES.join(", "))));
+            return Err(bad(format!("there's no behavior called \"{k}\" (there are: {})", NAMES.join(", "))));
         }
     }
     // a name, or a list of them

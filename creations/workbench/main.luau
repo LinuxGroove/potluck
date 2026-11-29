@@ -53,7 +53,7 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Planks = 6 }, give = "Table", n = 1 },
 		{ want = { Planks = 2 }, give = "Stool", n = 1 },
 		{ want = { Planks = 6 }, give = "Barrel", n = 1 },
-		-- eight planks round a hole, as a chest is made; two side by side
+		-- eight planks around a hole, as a chest is made; two side by side
 		-- are a double chest (the Storage creation)
 		{ want = { Planks = 8 }, give = "Chest", n = 1 },
 		{ want = { Planks = 4 }, give = "Crate", n = 1 },

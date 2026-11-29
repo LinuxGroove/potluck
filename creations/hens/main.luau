@@ -1,6 +1,6 @@
 --!strict
 -- Hens: they peck about the Green and lay eggs on the grass now and then.
--- Hold seeds or wheat and they come to you (behaviours, no code). In
+-- Hold seeds or wheat and they come to you (behaviors, no code). In
 -- survival a pat gives a feather now and then. Feed two hens and they make
 -- a chick, which grows into a hen: the chicks and the hens they grow into
 -- are kept with the world (store), since the game only brings back as many
@@ -17,7 +17,7 @@ local knobs = tweak {
 	feather = { 2, min = 0.2, max = 10, label = "Minutes between a hen's feathers", order = 4 },
 	grow = { 5, min = 0.5, max = 30, label = "Minutes for a chick to grow up", order = 5 },
 	rest = { 5, min = 0.5, max = 30, label = "Minutes before a hen makes another chick", order = 6 },
-	colour = { "#b0673a", label = "Feather colour", order = 7 },
+	colour = { "#b0673a", label = "Feather color", order = 7 },
 }
 
 local EGG = "Egg"

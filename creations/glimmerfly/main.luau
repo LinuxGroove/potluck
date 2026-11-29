@@ -2,7 +2,7 @@
 -- Glimmerflies: a glimmer cocoon turns up now and then in a gloom nest
 -- (Gloom Hollow) or a crystal bud (Crystal Grottos). Hold it and Interact
 -- looking at the sky, and a glimmerfly comes out: a little moth whose
--- glowing tail lights what's round it (a part's `light`, world 0.27), so
+-- glowing tail lights what's around it (a part's `light`, world 0.27), so
 -- world.find_light finds it and gloomlings and crawlers keep away. It
 -- follows whoever hatched it, a little over their head, and comes back
 -- to them if they get far ahead. Use it to have it stay where it is and
@@ -17,7 +17,7 @@ local sound = require("@potluck/sound@0.2")
 
 local knobs = tweak {
 	bright = { 0.55, min = 0.1, max = 1, label = "How brightly a glimmerfly glows", order = 1 },
-	glow = { "#b8ffd0", label = "Its glow's colour", order = 2 },
+	glow = { "#b8ffd0", label = "Its glow's color", order = 2 },
 }
 
 local COCOON = "Glimmer cocoon"
@@ -104,7 +104,7 @@ local function bring(name: string, at: vector)
 	owner_of[world.spawn(Glimmerfly, at)] = name
 end
 
--- out round each player who has one, where it stays or by them
+-- out around each player who has one, where it stays or by them
 local function bring_out(p)
 	local pet = pets[p.name]
 	if pet and not fly_of(p.name) then

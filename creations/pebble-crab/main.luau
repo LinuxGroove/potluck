@@ -7,7 +7,7 @@ local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.1")
 
 local knobs = tweak {
-	shell = { "#c8553d", label = "Shell colour", order = 1 },
+	shell = { "#c8553d", label = "Shell color", order = 1 },
 	shy = { 3, min = 0, max = 8, label = "How close is too close", order = 2 },
 }
 

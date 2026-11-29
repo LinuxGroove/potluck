@@ -199,7 +199,7 @@ pub fn cases() -> Vec<Case> {
             set: |w| {
                 go(w, Screen::Servers);
                 let s = |n: &str| crate::share::Listed { name: n.into(), about: "Friendly builders, a weekly jam and a big rail network.".into(), address: "wss://example.org".into(), players: 12, max_players: 40, creations: vec!["Rails and carts".into(), "Hot air balloon".into()], join: "signed-in".into(), ..default() };
-                focus(w).servers = vec![s("Cosy Commons"), s("Moss Valley"), s("The Long Field")];
+                focus(w).servers = vec![s("Cozy Commons"), s("Moss Valley"), s("The Long Field")];
             },
         },
         Case { long: false, name: "your worlds", set: |w| { go(w, Screen::Worlds(false)); focus(w).worlds = kept(5) } },

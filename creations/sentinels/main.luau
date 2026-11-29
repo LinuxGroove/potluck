@@ -19,8 +19,8 @@ local knobs = tweak {
 	slam = { 4, min = 0, max = 12, label = "How hard one slams", order = 2 },
 	bops = { 16, min = 4, max = 40, label = "Bops to beat one by hand", order = 3 },
 	wakes = { 6, min = 2, max = 12, label = "How close to its ore wakes it", order = 4 },
-	stone = { "#6e6a66", label = "Stone colour", order = 5 },
-	glow = { "#7af0e6", label = "Glow colour", order = 6 },
+	stone = { "#6e6a66", label = "Stone color", order = 5 },
+	glow = { "#7af0e6", label = "Glow color", order = 6 },
 }
 
 -- How hard it slams and how quick it is, by the world's danger.
@@ -86,7 +86,7 @@ local MOST = 8 -- at once in the whole world
 local DEEP = -80 -- only below this
 local LEASH = 11 -- it never goes farther than this from where it stood
 local SLAM_EVERY = 2.2 -- seconds
-local SEAM = 24 -- one guards the seam this far round it
+local SEAM = 24 -- one guards the seam this far around it
 
 local UP = vector.create(0, 1, 0)
 

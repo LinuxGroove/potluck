@@ -16,7 +16,7 @@
 -- Where each hollow is, how many still sleep in it and its nests are kept
 -- with @potluck/store, so each is dug once. Sleepers are only there while
 -- someone is near. Nobody wakes on a Peaceful world, and creative players
--- can look round in peace. Only natural stone is dug.
+-- can look around in peace. Only natural stone is dug.
 
 local world = require("@potluck/world@0.26")
 local tweak = require("@potluck/tweak")
@@ -25,7 +25,7 @@ local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
 
 local knobs = tweak {
-	colour = { "#221d36", label = "Gloomling colour", order = 1 },
+	colour = { "#221d36", label = "Gloomling color", order = 1 },
 	apart = { 160, min = 60, max = 800, label = "How far apart hollows are", order = 2 },
 	sleepers = { 4, min = 0, max = 8, label = "Gloomlings asleep in each", order = 3 },
 	prizes = { 1, min = 0.5, max = 3, label = "How much is in the nests", order = 4 },
@@ -142,7 +142,7 @@ local function inside(x: number, y: number, z: number): boolean
 	return e <= 1 - hash(x * 3, y, z * 5) * 0.2
 end
 
--- Whether a hollow fits round `c`: deep in natural rock (a cave through it
+-- Whether a hollow fits around `c`: deep in natural rock (a cave through it
 -- is fine), with nothing built and no water.
 local function fits(c: vector): boolean
 	if world.top(c.x, c.z) < c.y + RY + DEEP then

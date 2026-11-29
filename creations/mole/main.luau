@@ -8,7 +8,7 @@ local sound = require("@potluck/sound@0.1")
 
 local knobs = tweak {
 	hills = { 4, min = 0, max = 10, label = "Molehills each", order = 1 },
-	fur = { "#4b4038", label = "Fur colour", order = 2 },
+	fur = { "#4b4038", label = "Fur color", order = 2 },
 }
 
 local Mole = world.creature {

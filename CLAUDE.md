@@ -146,7 +146,7 @@ Run the tests before every commit. Set `POTLUCK_HOME` to a scratch folder for ru
 - **Comfort:** no head bob or camera shake; the field of view is a setting. Swimming (`player::swim`) eases every speed to where it's going, and floating rests critically damped, so the view never bobs on the water.
 - **Controller first:** everything works on a pad, and the keyboard and mouse always work too.
 - **The game server key** is `defaultkey` in git; CI writes the real one to `server.key` (read by `build.rs`), never committed. The version comes from `tools/version.sh` through `POTLUCK_VERSION` or a `VERSION` file.
-- Player-facing text is plain and short, in the game's words (creations, Look inside, Tweak, Remix, the Green, Mossbacks).
+- Player-facing text is plain and short, in the game's words (creations, Look inside, Tweak, Remix, the Green, Mossbacks), and in US English (color, gray, favorite, around): `crates/potluck/tests/us_english.rs` fails on common British spellings in the game's strings, creations, docs and the website, and `POTLUCK_SPELLING=fix cargo test -p potluck --test us_english` changes them. Keys already saved or in the API keep their spelling (`behaviours`, `licence`, `colour` in code).
 
 ## Releases
 

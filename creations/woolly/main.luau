@@ -14,7 +14,7 @@ local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 
 local knobs = tweak {
-	wool = { "#efe9dc", label = "Wool colour", order = 1 },
+	wool = { "#efe9dc", label = "Wool color", order = 1 },
 	follow = { 20, min = 5, max = 60, label = "Seconds it follows you", order = 2 },
 	flock = { 4, min = 1, max = 8, label = "How many", order = 3 },
 	shear = { 1, min = 1, max = 4, label = "Wool from shearing one", order = 4 },

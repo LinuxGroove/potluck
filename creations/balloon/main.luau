@@ -55,7 +55,7 @@ local function rigging(lit: boolean): { any }
 end
 
 -- the envelope, in tiers from its mouth up, each a cross of two boxes so
--- its corners look rounded: one box in each colour, so from any side a band
+-- its corners look rounded: one box in each color, so from any side a band
 -- runs down the middle like a balloon's panels
 local function envelope(tiers: { { number } }): { any }
 	local parts = {}

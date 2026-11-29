@@ -16,7 +16,7 @@ sky = "0.1"
 # The fire: two crossed pictures, like a plant's, that bodies walk through.
 # It shows the first picture and then each of its frames in turn, `speed` a
 # second (players with Reduce flashing on see only the first). Every pixel
-# glows, and it lights up what's round it.
+# glows, and it lights up what's around it.
 [blocks.fire]
 kind = "plant"
 hardness = 0

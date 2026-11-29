@@ -66,7 +66,7 @@ For comparison, hosting companies size a Minecraft Java server at 4 to 16 GB for
 
 ### Worlds shared from home
 
-A world shared from home (Share this world) runs on the host's own game, and friends connect to it peer to peer (`p2p.rs`: iroh, QUIC dialled by the host's key). What we pay for:
+A world shared from home (Share this world) runs on the host's own game, and friends connect to it peer to peer (`p2p.rs`: iroh, QUIC dialed by the host's key). What we pay for:
 
 - **The market:** one heartbeat a minute per shared world (a few hundred bytes of JSON and one row in `worlds`), one request per friend joining, and a row per key in `relay_keys` (the host's for five minutes after its last heartbeat, a joiner's for eight hours). **Estimate:** nothing next to loading creations.
 - **The relay, introducing:** every shared world and every friend joining holds a connection open to the relay while it plays, and the two games exchange their addresses through it to punch through their routers. **Estimate** (iroh's own figures): a few KB per connection, and pings every few seconds.
@@ -242,7 +242,7 @@ A fleet scales with machines: ten thousand players online is two hundred worlds 
 A single world bigger than one process can hold (thousands of players on one continuous map) needs the world split into regions, each run by its own process, with players handed from one to the next as they walk:
 
 - **A bigger world in chunks.** Today a world is one 384 x 128 x 384 array (18 MB) saved and sent whole. A big world keeps chunks (the 32³ the client already meshes) in a region store, loads the ones near players and streams them to clients as they walk instead of sending everything at the start.
-- **Regions with borders.** Each region server owns a square of chunks. Near a border it also tells its neighbour about players and creatures within `NEAR` of it, so players see across. Crossing the border hands the player to the next server with a transfer token; `Msg::Go` already moves a player to another server, and the handoff makes it seamless instead of a reconnect.
+- **Regions with borders.** Each region server owns a square of chunks. Near a border it also tells its neighbor about players and creatures within `NEAR` of it, so players see across. Crossing the border hands the player to the next server with a transfer token; `Msg::Go` already moves a player to another server, and the handoff makes it seamless instead of a reconnect.
 - **Creations across borders.** A creature that wanders across is handed over with its fields as JSON, as hot reload already does; a creation runs one VM per region it has things in, and shared state (boards, `store`) goes through the market or a small shared store.
 
 This is a big piece of engine work and the fleet covers most of the need (most players play with a few friends in one place), so it waits until a world full of people is the thing players ask for. The portal model (hubs, `game.send`, `[links]`) gives a connected world of many servers long before then.

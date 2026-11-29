@@ -1,7 +1,7 @@
 name = "Gloom Hollow"
 by = "Potluck"
 kind = "world"
-about = "Where do Gloomlings go by day? Deep in the rock, wander far enough underground and you may find a hollow where they sleep, curled up on gloom moss round their nests of shiny things. Bring a light and they fade away; creep in without one and they wake and nip. Their nests hold gold, crystal, old coins and, now and then, a gloom pearl for the Curator."
+about = "Where do Gloomlings go by day? Deep in the rock, wander far enough underground and you may find a hollow where they sleep, curled up on gloom moss around their nests of shiny things. Bring a light and they fade away; creep in without one and they wake and nip. Their nests hold gold, crystal, old coins and, now and then, a gloom pearl for the Curator."
 main = "main.luau"
 version = 1
 licence = "CC-BY-4.0"

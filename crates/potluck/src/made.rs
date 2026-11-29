@@ -153,7 +153,7 @@ fn hex(what: &str, letter: &str, v: &Value) -> Result<[u8; 3], String> {
     match (h.len(), digits.len()) {
         (6, 6) => Ok([digits[0] * 16 + digits[1], digits[2] * 16 + digits[3], digits[4] * 16 + digits[5]]),
         (3, 3) => Ok([digits[0] * 17, digits[1] * 17, digits[2] * 17]),
-        _ => Err(format!("{what}: colors.{letter} is a colour like \"#c86432\"")),
+        _ => Err(format!("{what}: colors.{letter} is a color like \"#c86432\"")),
     }
 }
 
@@ -174,7 +174,7 @@ pub(crate) fn colors_of(what: &str, v: Option<&Value>, thing: &str) -> Result<BT
     match v {
         Some(Value::Object(c)) => {
             if c.len() > MOST_COLORS {
-                return Err(format!("{what}: colors gives {MOST_COLORS} colours at most"));
+                return Err(format!("{what}: colors gives {MOST_COLORS} colors at most"));
             }
             for (letter, v) in c {
                 let mut ch = letter.chars();
@@ -182,13 +182,13 @@ pub(crate) fn colors_of(what: &str, v: Option<&Value>, thing: &str) -> Result<BT
                     return Err(format!("{what}: each of colors is one letter, like w = \"#f0ece4\""));
                 };
                 if l == '.' || l.is_whitespace() {
-                    return Err(format!("{what}: . is see-through, so colors can't give it a colour"));
+                    return Err(format!("{what}: . is see-through, so colors can't give it a color"));
                 }
                 colors.insert(l, hex(what, letter, v)?);
             }
         }
-        None => return Err(format!("{what}: {thing} needs colors, a colour for each letter in its pictures")),
-        Some(_) => return Err(format!("{what}: colors is a table of letters and colours, like {{ w = \"#f0ece4\" }}")),
+        None => return Err(format!("{what}: {thing} needs colors, a color for each letter in its pictures")),
+        Some(_) => return Err(format!("{what}: colors is a table of letters and colors, like {{ w = \"#f0ece4\" }}")),
     }
     Ok(colors)
 }
@@ -215,7 +215,7 @@ pub(crate) fn picture(what: &str, v: &Value, colors: &BTreeMap<char, [u8; 3]>, g
                 continue;
             }
             let Some(&[r, g, b]) = colors.get(&c) else {
-                return Err(format!("{what} uses \"{c}\", which colors doesn't give a colour"));
+                return Err(format!("{what} uses \"{c}\", which colors doesn't give a color"));
             };
             rgba.push([r, g, b, 255]);
             glows.push(glow.contains(&c) || (glow_bright && r as u32 + g as u32 > 300));
@@ -228,7 +228,7 @@ pub(crate) fn picture(what: &str, v: &Value, colors: &BTreeMap<char, [u8; 3]>, g
 /// `name>q` is block `name` turned `q` quarter turns (see `Def::turns`).
 pub fn read(key: &str, spec: &Value) -> Result<Def, String> {
     if let Some((own, q)) = key.split_once('>') {
-        let q: u8 = q.parse().ok().filter(|q| (1..4).contains(q)).ok_or_else(|| format!("blocks.{key}: no such way round"))?;
+        let q: u8 = q.parse().ok().filter(|q| (1..4).contains(q)).ok_or_else(|| format!("blocks.{key}: no such way around"))?;
         let def = read(own, spec)?;
         if !def.turns {
             return Err(format!("blocks.{own} doesn't turn"));
@@ -324,7 +324,7 @@ pub fn read(key: &str, spec: &Value) -> Result<Def, String> {
         Some(_) => return Err(format!("{what}: glow is the letters whose pixels glow, like \"yo\"")),
     };
     if let Some(c) = glow.iter().find(|c| !colors.contains_key(c)) {
-        return Err(format!("{what}: glow names \"{c}\", which colors doesn't give a colour"));
+        return Err(format!("{what}: glow names \"{c}\", which colors doesn't give a color"));
     }
     let clear_ok = shape != Shape::Solid;
     let glow_bright = light && glow.is_empty();

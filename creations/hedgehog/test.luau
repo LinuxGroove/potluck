@@ -26,7 +26,7 @@ test.case("its body comes from the Blockbench model", function()
 	end
 	test.check(by.face.head and by.nose.head and by.eye_left.head, "the head group's cubes turn with the head")
 	test.check(by.leg_front_left.leg and not by.face.leg, "the legs group's cubes walk")
-	test.same(by.nose.color, "#1d1916", "the nose's colour, from the texture")
+	test.same(by.nose.color, "#1d1916", "the nose's color, from the texture")
 	-- 16 pixels to a block: the snout is 2 wide, 1.5 high, 2 deep
 	test.check(math.abs(by.snout.size.x - 0.125) < 0.001 and math.abs(by.snout.size.z - 0.125) < 0.001, "the snout's size")
 	test.check(by.snout.at.z < by.spines.at.z, "it faces negative z")

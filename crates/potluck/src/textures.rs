@@ -915,7 +915,7 @@ pub(crate) fn baked() -> (HashMap<&'static str, Vec<[f32; 4]>>, usize) {
         // PNGs come out as 8-bit RGBA
         let (w, h) = (img.width() as usize, img.height() as usize);
         let Some(data) = img.data.as_ref().filter(|d| d.len() == w * h * 4) else {
-            warn!("The baked block texture {file} isn't 8-bit colour; leaving it out");
+            warn!("The baked block texture {file} isn't 8-bit color; leaving it out");
             continue;
         };
         if size == 0 && w.is_power_of_two() && w >= TILE {
@@ -1006,7 +1006,7 @@ pub fn build(images: &mut Assets<Image>) -> BlockAtlas {
         }
     }
     BlockAtlas {
-        color: images.add(atlas_image(&colors, full, true, "block colour atlas")),
+        color: images.add(atlas_image(&colors, full, true, "block color atlas")),
         normal: images.add(atlas_image(&normals, full, false, "block normal atlas")),
         rough: images.add(atlas_image(&roughs, full, false, "block roughness atlas")),
         glow: images.add(atlas_image(&glows, full, true, "block glow atlas")),

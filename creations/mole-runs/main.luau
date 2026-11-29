@@ -29,7 +29,7 @@ local knobs = tweak {
 	apart = { 160, min = 50, max = 800, label = "How far apart mole runs are", order = 1 },
 	hills = { 6, min = 3, max = 10, label = "Molehills on each", order = 2 },
 	prizes = { 1, min = 0.5, max = 3, label = "How much is in the hoards", order = 3 },
-	fur = { "#4b4038", label = "Fur colour", order = 4 },
+	fur = { "#4b4038", label = "Fur color", order = 4 },
 }
 
 local HILL, HOARD = "Molehill", "Hay"
@@ -205,7 +205,7 @@ local function run_cells(den: vector, hills: { vector }): { vector }
 		local n = math.max(1, math.ceil(math.max(math.abs(b.x - a.x), math.abs(b.z - a.z))))
 		for t = 0, n do
 			local c = cell(a + (b - a) * (t / n) + v(0.5, 0.5, 0.5))
-			-- a step across a corner goes round it, so the way stays open
+			-- a step across a corner goes around it, so the way stays open
 			local prev = last
 			if prev and c.x ~= prev.x and c.z ~= prev.z then
 				add(v(c.x, prev.y, prev.z))

@@ -13,7 +13,7 @@ local sound = require("@potluck/sound@0.1")
 local knobs = tweak {
 	speed = { 2.2, min = 0.5, max = 8, label = "Walking speed", order = 1 },
 	buck = { 6, min = 0, max = 25, label = "Buck force", order = 2 },
-	shell = { "#4f7a3a", label = "Shell colour", order = 3 },
+	shell = { "#4f7a3a", label = "Shell color", order = 3 },
 }
 
 -- A body is a list of boxes: a name, a size and where its middle sits

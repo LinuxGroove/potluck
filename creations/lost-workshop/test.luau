@@ -56,7 +56,7 @@ test.case("a workshop opens in the rock near a player deep down, its vault walle
 	test.same(world.block(at + v(-3 * w.side, 1, 3)), "Clay pot", "the tinker's pot on the table")
 	test.same(world.block(at + v(-3 * w.side, 0, 3)), "Table", "the table")
 	for _, d in { v(0, 0, -9), v(2, 0, -7), v(-2, 1, -7), v(0, 2, -7), v(0, -1, -7), v(1, 0, -5) } do
-		test.same(world.block(at + d), "Riveted iron", "riveted all round")
+		test.same(world.block(at + d), "Riveted iron", "riveted all around")
 	end
 	if circuits then
 		test.same(world.block(at + v(4 * w.side, 0, 2)), "Lever", "a lever, with circuits")
@@ -120,7 +120,7 @@ test.case("the tinker's pot gives its wire and goggles once, and the vault chest
 	test.same(test.shown(p, "workshop"), "An empty chest.")
 end)
 
-test.case("creative players can look round but find nothing to take", function()
+test.case("creative players can look around but find nothing to take", function()
 	local p = test.player("Bo")
 	local w = down_deep(p)
 	test.check(w ~= nil, "a workshop")

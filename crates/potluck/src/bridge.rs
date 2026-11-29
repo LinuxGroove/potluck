@@ -423,7 +423,7 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
         "tweak",
         "Turn a creation's knob",
         "Sets one of a running creation's Tweak knobs, as the player would in Tweak; it reloads with the new value a moment later. creations lists the knobs.",
-        r##"{"type":"object","properties":{"creation":{"type":"string"},"knob":{"type":"string","description":"The knob's key"},"value":{"description":"A number, true or false, or a colour like \"#c24b41\""}},"required":["creation","knob","value"]}"##,
+        r##"{"type":"object","properties":{"creation":{"type":"string"},"knob":{"type":"string","description":"The knob's key"},"value":{"description":"A number, true or false, or a color like \"#c24b41\""}},"required":["creation","knob","value"]}"##,
     ),
     (
         "look_around",
@@ -687,7 +687,7 @@ fn tweak(id: &str, key: &str, value: &Value, cx: &mut Cx) -> Result<String, Stri
         (KnobValue::Color(_), Value::String(s)) if crate::script::parse_color(s).is_some() => KnobValue::Color(s.clone()),
         (KnobValue::Number(_), _) => return Err(format!("{key} is a number")),
         (KnobValue::Toggle(_), _) => return Err(format!("{key} is true or false")),
-        (KnobValue::Color(_), _) => return Err(format!("{key} is a colour, like \"#c24b41\"")),
+        (KnobValue::Color(_), _) => return Err(format!("{key} is a color, like \"#c24b41\"")),
     };
     let label = k.label.clone();
     cx.edits.0.push((id.to_string(), key.to_string(), v));

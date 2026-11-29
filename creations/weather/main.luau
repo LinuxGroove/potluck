@@ -1,6 +1,6 @@
 --!strict
 -- Weather and the seasons (@potluck/sky). The days are counted as the sun
--- goes round (world.daytime), and every few days make a season: spring,
+-- goes around (world.daytime), and every few days make a season: spring,
 -- summer, autumn and winter in turn. The weather comes in spells of a few
 -- minutes, picked by the season: summer is mostly clear, autumn wet and
 -- foggy, and in winter it snows instead of raining. Storms throw lightning
@@ -100,7 +100,7 @@ world.every(1, function()
 	end
 end)
 
--- The tallest thing near `at`, of a dozen places tried round it: a tree's
+-- The tallest thing near `at`, of a dozen places tried around it: a tree's
 -- crown, a tower's top. Where lightning goes, just above it.
 local function tallest(at: vector): vector?
 	local best: vector? = nil

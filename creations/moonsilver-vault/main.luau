@@ -3,7 +3,7 @@
 -- old stone people built vaults. When a player goes deep enough, a vault
 -- opens in the rock near them with a passage to where they are: a pillared
 -- hall floored with moonstone, lit by lanterns in its walls, with veins
--- of moonsilver ore in the slate round it. The Stone Sentinels creation
+-- of moonsilver ore in the slate around it. The Stone Sentinels creation
 -- stands its guards by moonsilver ore near players this deep, so the
 -- vault's veins are guarded too.
 --
@@ -138,7 +138,7 @@ end
 
 -- ---- finding a place ----
 
--- Whether a vault and its sanctum fit round `c`: deep in natural rock (a
+-- Whether a vault and its sanctum fit around `c`: deep in natural rock (a
 -- cave through it is fine), with nothing built and no water.
 local function fits(c: vector): boolean
 	if world.top(c.x, c.z) < c.y + TOP + DEEP then

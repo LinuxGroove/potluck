@@ -1,7 +1,7 @@
 --!strict
 -- Hedgehog: a creature with no code of its own. Its body is a Blockbench
 -- model (hedgehog.bbmodel, made in Blockbench: open it there to change it),
--- and its behaviours do the rest.
+-- and its behaviors do the rest.
 
 local world = require("@potluck/world@0.11")
 local tweak = require("@potluck/tweak")
@@ -12,7 +12,7 @@ local knobs = tweak {
 }
 
 -- world.model reads the model into the same list of boxes a body is, so
--- it can be changed before it's used: here, the spines take the knob's colour
+-- it can be changed before it's used: here, the spines take the knob's color
 local body = world.model("hedgehog.bbmodel")
 for _, part in body do
 	if string.find(part[1], "spines") then

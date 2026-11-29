@@ -112,7 +112,7 @@ fn knobs_and_hot_reload_change_creatures_but_keep_them() {
     c.knobs.insert("shell".into(), KnobValue::Color("#c03030".into()));
     scripts.start(&c, &mut herd).unwrap();
     let shell = herd.bodies[&ids[0]].parts.iter().find(|p| p.name == "shell").unwrap().color;
-    assert!(shell[0] > 0.5 && shell[1] < 0.3, "the shell takes the knob's colour: {shell:?}");
+    assert!(shell[0] > 0.5 && shell[1] < 0.3, "the shell takes the knob's color: {shell:?}");
 
     // an edit to the code: pink moss
     let code = c.files["main.luau"].replace("color = \"#6fa64a\"", "color = \"#ff7ab8\"");
@@ -1572,7 +1572,7 @@ local world = require("@potluck/world@0.2")
 local ticks, once = 0, 0
 world.every(0.1, function() ticks += 1 end)
 world.after(0.5, function() once += 1; print("once " .. once) end)
-local gone = world.after(0.3, function() print("a cancelled timer ran") end)
+local gone = world.after(0.3, function() print("a canceled timer ran") end)
 assert(world.cancel(gone) == true and world.cancel(gone) == false)
 world.after(2, function() print("ticks " .. ticks) end)
 world.on("player_joined", function(p) print("hello " .. p.name) end)
@@ -1595,7 +1595,7 @@ print("waiting " .. many)
     assert!(log.contains(&format!("waiting {}", crate::script::MAX_TIMERS - 3)), "{log}");
     assert_eq!(log.matches("hello Ada").count(), 1, "{log}");
     assert_eq!(log.matches("once").count(), 1, "world.after runs once: {log}");
-    assert!(!log.contains("cancelled timer ran"), "{log}");
+    assert!(!log.contains("canceled timer ran"), "{log}");
     let ticks: u32 = log.lines().find_map(|l| l.strip_prefix("ticks ")).and_then(|n| n.parse().ok()).expect("the two second timer");
     assert!((19..=21).contains(&ticks), "world.every(0.1) ran {ticks} times in two seconds");
     assert!(log.contains("bye Ada"), "{log}");
@@ -1789,7 +1789,7 @@ fn creature_parts_wear_skins_by_name() {
     let pos = m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
     let (top, bottom) = pos.iter().zip(col).fold((0.0f32, 1.0f32), |(t, b), (p, c)| if p[1] > 0.0 { (t.max(c[0]), b) } else { (t, b.min(c[0])) });
     assert!(top > bottom + 0.2, "lighter on top ({top}) than underneath ({bottom})");
-    assert!(crate::creatures::part_mesh(Vec3::ONE, Skin::Fur, false).attribute(Mesh::ATTRIBUTE_COLOR).is_none(), "no colours for ray tracing");
+    assert!(crate::creatures::part_mesh(Vec3::ONE, Skin::Fur, false).attribute(Mesh::ATTRIBUTE_COLOR).is_none(), "no colors for ray tracing");
 }
 
 #[test]
@@ -1870,7 +1870,7 @@ fn four_looks_two_by_two_that_armor_still_fits() {
     }
     assert_eq!(slim, 2, "two looks are slim, two broad");
     shirts.dedup();
-    assert_eq!(shirts.len(), 4, "each look has its own colours");
+    assert_eq!(shirts.len(), 4, "each look has its own colors");
 }
 
 /// The look maker: every choice on every row, from each of the four, keeps
@@ -1970,7 +1970,7 @@ fn a_new_player_chooses_a_look_first_and_can_make_one() {
     assert_eq!(start, app.world().resource::<Settings>().look().made, "the maker starts from what you wear");
     let (_, rows) = menu(&app);
     assert_eq!(rows.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), FIELDS.iter().filter(|f| f.page == 0).count());
-    assert!(rows.iter().any(|i| matches!(&i.kind, Kind::Choice { colour: Some(_), .. })), "colours show as colours");
+    assert!(rows.iter().any(|i| matches!(&i.kind, Kind::Choice { colour: Some(_), .. })), "colors show as colors");
     run(&mut app, Act::Make(HAIR as u8, 1));
     run(&mut app, Act::Make(TOP as u8, -1));
     let made = app.world().resource::<Focus>().maker;
@@ -2722,10 +2722,10 @@ fn a_blockbench_model_is_a_body() {
     assert_eq!(names, ["body", "snout", "paw"], "cubes only, and nothing hidden");
     let (body, snout, paw) = (&parts[0], &parts[1], &parts[2]);
     assert_eq!((body.size, body.at), (Vec3::splat(0.5), Vec3::new(0.0, 0.375, 0.0)), "16 pixels to a block, at its middle");
-    assert_eq!(body.color, [200, 30, 30], "the most common colour on its faces");
+    assert_eq!(body.color, [200, 30, 30], "the most common color on its faces");
     assert!(snout.head && !snout.leg && paw.leg && !paw.head && !body.head, "head and legs from the groups' names, new and old style");
     assert_eq!(snout.size, Vec3::new(3.0, 3.0, 5.0) / 16.0, "inflate grows it on every side");
-    assert_eq!((snout.color, paw.color), ([0xf2, 0xd1, 0x5b], [0x89, 0xc6, 0xe8]), "no texture: its marker colour");
+    assert_eq!((snout.color, paw.color), ([0xf2, 0xd1, 0x5b], [0x89, 0xc6, 0xe8]), "no texture: its marker color");
     assert!(notes.iter().any(|n| n.contains("1 turned cubes are drawn upright")) && notes.iter().any(|n| n.contains("1 meshes are left out")), "{notes:?}");
     // the body's picture: its faces' rectangles on the texture, 0 to 1 across it
     let (tex, faces) = body.picture.expect("the body has a picture");
@@ -2774,7 +2774,7 @@ end
     let (changed, plain) = (of("Changed"), of("Plain"));
     assert_eq!(plain.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["body", "snout", "paw"]);
     assert!(plain.parts[1].head && plain.parts[2].leg && (plain.parts[0].color[0] - 200.0 / 255.0).abs() < 0.01, "{:?}", plain.parts);
-    assert!(changed.parts[0].color[1] > 0.99 && changed.parts[0].color[0] < 0.01, "the code's colour: {:?}", changed.parts[0].color);
+    assert!(changed.parts[0].color[1] > 0.99 && changed.parts[0].color[0] < 0.01, "the code's color: {:?}", changed.parts[0].color);
     // the picture goes with the part, with how far the code moved its colour
     let pic = plain.parts[0].paint.as_ref().expect("a model's part keeps its picture");
     assert_eq!((pic.file.as_str(), pic.texture, pic.stamp, pic.faces[3]), ("models/m.bbmodel", 0, crate::model::stamp(&model), Some([0.0, 0.0, 1.0, 1.0])));
@@ -4655,7 +4655,7 @@ print(pcall(world.drops, "Iron ore", { gives = "Mud" }) and "gives ok" or "no gi
 print(pcall(world.drops, "Iron ore", { count = 65 }) and "many ok" or "no many")
 print(pcall(world.drops, "Iron ore", { count = { 3, 1 } }) and "back ok" or "no back")
 print(pcall(world.drops, "Iron ore", { level = 10 }) and "level ok" or "no level")
-print(pcall(world.drops, "Iron ore", { colour = "red" }) and "colour ok" or "no colour")
+print(pcall(world.drops, "Iron ore", { colour = "red" }) and "color ok" or "no color")
 print(pcall(world.digging, "Stone pickaxe", { hard = 4, level = 1.5 }) and "half ok" or "no half")
 world.digging("Stone pickaxe", { hard = 4, level = 2 })
 world.drops("Iron ore", { gives = "Raw iron", level = 2 })
@@ -4666,7 +4666,7 @@ world.drops("Gold ore", { level = 3 })
     scripts.start(&creation(code), &mut herd).unwrap();
     let log = scripts.vms["test"].log.join("\n");
     assert_eq!(scripts.vms["test"].error, None, "{log}");
-    for want in ["no mud", "no item", "no air", "no water", "no gives", "no many", "no back", "no level", "no colour", "no half"] {
+    for want in ["no mud", "no item", "no air", "no water", "no gives", "no many", "no back", "no level", "no color", "no half"] {
         assert!(log.contains(want), "{want}: {log}");
     }
     let drops = scripts.drops_changes().expect("told what blocks give");
@@ -5306,7 +5306,7 @@ fn the_map_shows_the_world_from_above_and_keeps_up_with_changes() {
     assert!(deep.iter().take(3).map(|&c| c as u32).sum::<u32>() < shallow.iter().take(3).map(|&c| c as u32).sum::<u32>());
     let up = map::shade(&p, Column { block: crate::blocks::GRASS, y: 30, water: 0 }, 28);
     let down = map::shade(&p, Column { block: crate::blocks::GRASS, y: 30, water: 0 }, 32);
-    assert!(up[1] > down[1], "a column above its north neighbour is lit");
+    assert!(up[1] > down[1], "a column above its north neighbor is lit");
     // a tower built: its column, and only near it, is drawn again
     let (x, z) = (sx as i32 + 3, sz as i32 + 3);
     let top = v.top(x, z);
@@ -5398,7 +5398,7 @@ fn waypoints_are_kept_for_each_world_and_know_where_youve_stood() {
     assert_eq!(w.get(b).unwrap().name, "Place 2", "a name when none is given");
     assert_eq!(w.next_name(), "Place 1");
     assert!(w.get(a).unwrap().stood && !w.get(b).unwrap().stood);
-    assert_ne!(w.get(a).unwrap().color, w.get(b).unwrap().color, "neighbours differ");
+    assert_ne!(w.get(a).unwrap().color, w.get(b).unwrap().color, "neighbors differ");
     // marked on the map, it gets its height when you stand there
     assert!(w.stand(Vec3::new(201.0, 41.0, 51.0)));
     assert_eq!(w.get(b).unwrap().at, [200, 41, 50]);
@@ -6409,7 +6409,7 @@ local Hen = world.creature {{
     let h = hen(&scripts, &herd);
     assert!(h.goal.is_none() && h.says.map(|s| s.0) == Some("Hmph.".into()), "the code's say and stop win");
     // mistakes say what's wrong
-    for (bad, says) in [("flee = true", "there's no behaviour called \"flee\""), ("follow_food = \"Cake\"", "nothing called \"Cake\""), ("sound = \"moo\"", "no sound called \"moo\""), ("flee_when_hit = \"far\"", "flee_when_hit takes true, or a number")] {
+    for (bad, says) in [("flee = true", "there's no behavior called \"flee\""), ("follow_food = \"Cake\"", "nothing called \"Cake\""), ("sound = \"moo\"", "no sound called \"moo\""), ("flee_when_hit = \"far\"", "flee_when_hit takes true, or a number")] {
         let src = format!("local world = require(\"@potluck/world\")\nworld.creature {{ name = \"Hen\", behaviours = {{ {bad} }} }}\n");
         let err = Scripts::default().start(&creation(&src), &mut Herd::default()).err().unwrap_or_default();
         assert!(err.contains(says), "{bad}: {err}");
@@ -6460,14 +6460,14 @@ fn creations_make_blocks_of_their_own() {
         (format!("colors = {{ a = \"#fff\" }}\n{}", eight.replace("aaaaaaaa\"]", "aaaaaaa\"]")), "row 8 has 7 pixels"),
         (format!("colors = {{ a = \"#fff\" }}\npicture = [\"aaa\"]"), "8, 16, 32 or 64"),
         (format!("colors = {{ b = \"#fff\" }}\n{eight}"), "colors doesn't give"),
-        (format!("colors = {{ a = \"white\" }}\n{eight}"), "a colour like"),
+        (format!("colors = {{ a = \"white\" }}\n{eight}"), "a color like"),
         (format!("colors = {{ a = \"#fff\" }}\n{}", eight.replacen("aaaaaaaa", "aaaa.aaa", 1)), "see-through"),
         (format!("name = \"Stone\"\ncolors = {{ a = \"#fff\" }}\n{eight}"), "has a block called Stone"),
         (format!("shape = \"round\"\ncolors = {{ a = \"#fff\" }}\n{eight}"), "shape is"),
         (format!("boxes = [[0, 0, 0, 16, 17, 16]]\ncolors = {{ a = \"#fff\" }}\n{eight}"), "box 1"),
         (format!("hardness = -1\ncolors = {{ a = \"#fff\" }}\n{eight}"), "hardness"),
         (format!("kind = \"metal\"\ncolors = {{ a = \"#fff\" }}\n{eight}"), "kind is one of"),
-        (format!("colour = \"#fff\"\n{eight}"), "there's no colour for a block"),
+        (format!("colour = \"#fff\"\n{eight}"), "there's no colour for a block"), // spelling-ok: the key is misspelled on purpose
         ("colors = { a = \"#fff\" }".to_string(), "needs a picture"),
     ] {
         let e = made::read("thing", &spec(&bad)).err().unwrap_or_else(|| panic!("{bad} should be refused"));
@@ -6498,7 +6498,7 @@ fn creations_make_blocks_of_their_own() {
     let glow = made::read("paper_lantern", &c.manifest.blocks["paper_lantern"]).unwrap();
     assert!(glow.faces[1].glow[9] && !glow.faces[1].glow[0], "the letters in glow glow");
     assert_eq!(glow.faces[0].rgba[9][3], 0, "and . is see-through");
-    assert_eq!(made::color(marble).map(|c| c[0] > 200), Some(true), "the map's colour from the top");
+    assert_eq!(made::color(marble).map(|c| c[0] > 200), Some(true), "the map's color from the top");
     assert!(made::register("too-many", &(0..33).map(|i| (format!("b{i}"), spec(&format!("colors = {{ a = \"#fff\" }}\n{eight}")))).collect()).is_err());
 
     // its code uses them by name, as soon as it starts
@@ -6695,7 +6695,7 @@ fn made_blocks_can_move() {
         (format!("{base}speed = 2\n"), "speed is for a block with frames"),
         (format!("{base}frames = []\n"), "frames is a list of 1 to 7"),
         (format!("{base}frames = \"fast\"\n"), "frames is a list"),
-        (format!("{base}[[frames]]\ncolour = \"#fff\"\n"), "there's no colour for a frame"),
+        (format!("{base}[[frames]]\ncolour = \"#fff\"\n"), "there's no colour for a frame"), // spelling-ok: the key is misspelled on purpose
         (format!("{base}[[frames]]\npicture = [\"ccc\"]\n"), "frames[1].picture"),
         (format!("{base}speed = 9\n[[frames]]\npicture = {}\n", pic('b')), "speed is how many pictures a second"),
         (format!("{base}{}", (0..8).map(|_| format!("[[frames]]\npicture = {}\n", pic('b'))).collect::<String>()), "1 to 7"),
@@ -8748,7 +8748,7 @@ fn rain_stops_under_roofs_and_the_sky_greys_over_as_it_clouds_up() {
     // Low's dome greys over too: grey overhead, the fog's colour at the horizon
     let sun = Vec3::new(0.3, 0.9, -0.3).normalize();
     let up = dome::colour_in(Vec3::Y, sun, 1.0, 0.0, &storm);
-    assert!(up.max_element() - up.min_element() < 0.08, "grey, not blue: {up}");
+    assert!(up.max_element() - up.min_element() < 0.08, "gray, not blue: {up}");
     let flat = dome::colour_in(Vec3::X, sun, 1.0, 0.0, &storm);
     assert!((flat - storm.fog_colour(1.0, 0.0)).length() < 0.02, "{flat}");
     assert!((dome::colour_in(Vec3::Y, sun, 1.0, 0.0, &clear) - dome::colour(Vec3::Y, sun, 1.0, 0.0)).length() < 1e-6);

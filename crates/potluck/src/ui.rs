@@ -748,7 +748,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 }
             }
             v.push(button("Back", Act::Back));
-            let lic = format!("Licence {} · {} files · {:.1} KB", m.licence, c.files.len(), c.size() as f32 / 1024.0);
+            let lic = format!("License {} · {} files · {:.1} KB", m.licence, c.files.len(), c.size() as f32 / 1024.0);
             v.push(note(lic));
             if let Some(code) = &c.code {
                 v.push(note(format!("Code {}", pretty_code(code))));

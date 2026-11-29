@@ -101,7 +101,7 @@ test.case("breaking a shelf gives its card too", function()
 	test.same(world.has(p, "Bookshelf"), 1, "and the bookshelf")
 end)
 
-test.case("creative players can look round but take no cards", function()
+test.case("creative players can look around but take no cards", function()
 	local p = test.player("Cy")
 	local k = down_deep(p)
 	test.check(k ~= nil, "a kitchen")

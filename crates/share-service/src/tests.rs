@@ -527,14 +527,14 @@ async fn jams_and_the_green() {
     assert!(jams["current"].is_null(), "{jams}");
     assert_eq!(jams["last"]["favourites"][0]["code"], code.as_str(), "{jams}");
     let (_, page) = m.page(&to, None).await;
-    assert!(page.contains("favourite") && page.contains("1 star in the jam"), "the jam's page shows its favourites");
+    assert!(page.contains("favorite") && page.contains("1 star in the jam"), "the jam's page shows its favorites");
 
     // the Green: a favourite first, then what's trending; younger players
     // only see it once it's checked for all ages
     let (_, green) = m.call(None, "GET", "/api/green", None).await;
     let arches = green["arches"].as_array().unwrap();
     assert_eq!(arches[0]["code"], code.as_str(), "{green}");
-    assert!(arches[0]["why"].as_str().unwrap().contains("favourite"), "{green}");
+    assert!(arches[0]["why"].as_str().unwrap().contains("favorite"), "{green}");
     assert!(arches.len() <= crate::jams::FAVOURITES);
     let (_, green) = m.call(Some(&kid), "GET", "/api/green", None).await;
     assert!(!green["arches"].as_array().unwrap().iter().any(|a| a["code"] == code.as_str()), "{green}");

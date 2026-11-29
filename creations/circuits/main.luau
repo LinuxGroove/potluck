@@ -545,7 +545,7 @@ world.on("block_used", function(player, at: vector, block: string)
 			sound.play("click", { at = p.at, pitch = 1.4, caption = "Button pressed" })
 		end
 	elseif p.kind == "delay" then
-		-- 1, 2, 3, 5 then 10 tenths of a second, and round again
+		-- 1, 2, 3, 5 then 10 tenths of a second, and around again
 		local next = { [1] = 2, [2] = 3, [3] = 5, [5] = 10, [10] = 1 }
 		p.tenths = next[p.tenths] or 1
 		changed = true
@@ -557,7 +557,7 @@ world.on("block_used", function(player, at: vector, block: string)
 			sound.play("click", { at = p.at, pitch = 1.6, caption = "Delay set" })
 		end
 	elseif p.kind == "note" then
-		-- a step higher each time, and round again
+		-- a step higher each time, and around again
 		p.tune = (p.tune + 1) % 25
 		changed = true
 		play(p)

@@ -6,7 +6,7 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 | File | What |
 |---|---|
-| `potluck.toml` | Its name, who made it, what kind of thing it is, which file to run (`main`), the API it needs (`[needs] world = "0.3"`, `game = "0.1"` for boards, `store = "0.1"` to keep things, `input = "0.1"` for buttons of its own, `ui = "0.1"` for lines on the screen and questions, `sound = "0.2"` for sounds (and `[sounds]` of its own), `net = "0.1"` for a client half), its `client` file if it has one, its `[actions]` if it has any, its `[blocks]` if it makes any (world 0.12), and its licence. A remix also says what it's a remix of (`remix_of`, and `[from]` with the market's code and version): leave those as the game wrote them, so the market can show its family tree and send suggested changes back |
+| `potluck.toml` | Its name, who made it, what kind of thing it is, which file to run (`main`), the API it needs (`[needs] world = "0.3"`, `game = "0.1"` for boards, `store = "0.1"` to keep things, `input = "0.1"` for buttons of its own, `ui = "0.1"` for lines on the screen and questions, `sound = "0.2"` for sounds (and `[sounds]` of its own), `net = "0.1"` for a client half), its `client` file if it has one, its `[actions]` if it has any, its `[blocks]` if it makes any (world 0.12), and its license. A remix also says what it's a remix of (`remix_of`, and `[from]` with the market's code and version): leave those as the game wrote them, so the market can show its family tree and send suggested changes back |
 | `main.luau` | The code, in Luau (Lua 5.1 with types). `require("./other")` loads `other.luau` from this folder. It runs on the world's host, the only place the world changes |
 | `client.luau` | Only if it has a client half (`client = "client.luau"` in potluck.toml): code that runs on each player's own game, for what only they see. See `@potluck/net` |
 | `*.bbmodel` | Blockbench models, for creatures' bodies (`world.model`). Make them in Blockbench (any format; save the project, File > Save Model, with the texture kept inside it) |
@@ -23,10 +23,10 @@ Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` work
 
 - `world.creature(def)` defines a kind of creature and returns it, to add handlers to. `def` has:
   - `name` (required), `speed` (blocks a second, default 2), `count` (how many the game keeps in the world, default 1; one that has `become` another kind still counts as the kind it came as), `home` (`"green"`, `"paddock"`, `"creek"`, `"start"` or a position: where they appear and stay near; or, new in 0.21, `"here"`: wherever each is spawned), `rideable`, `seat` (the height a rider sits at), `flies` (new in 0.9: no gravity; it rises and sinks as `self:climb` says), `steer` (new in 0.23: false so a rider's movement doesn't steer it, for a cart that goes where its rails go)
-  - `body`: a list of boxes, each `{ "name", size = { w, h, d }, at = { x, y, z }, color = "#rrggbb" }`, with `leg = true` to swing as it walks, `head = true` to bob, `glow = true` to light up, and (new in 0.27) `light = 0.5` to glow and light what's round it too, from 0 to 1 (1 as bright as a lantern; `world.find_light` finds it, so gloomlings and crawlers keep away). A game shows the real light of the few lit creatures nearest its player; the rest just glow. The creature faces negative z. Or (new in 0.11) the name of a Blockbench model in the creation's folder, `body = "hedgehog.bbmodel"`: see `world.model`.
+  - `body`: a list of boxes, each `{ "name", size = { w, h, d }, at = { x, y, z }, color = "#rrggbb" }`, with `leg = true` to swing as it walks, `head = true` to bob, `glow = true` to light up, and (new in 0.27) `light = 0.5` to glow and light what's around it too, from 0 to 1 (1 as bright as a lantern; `world.find_light` finds it, so gloomlings and crawlers keep away). A game shows the real light of the few lit creatures nearest its player; the rest just glow. The creature faces negative z. Or (new in 0.11) the name of a Blockbench model in the creation's folder, `body = "hedgehog.bbmodel"`: see `world.model`.
   - `size = { w, h, d }`: the box it bumps into things with and stands on. Left out, it's worked out from the body: as wide as its legs stand (or its body across its narrower side), so a long creature's head and tail reach past it rather than holding it up on the block beside it
   - `behaviours` (new in 0.10): what it does by itself, with no code. See below.
-- `world.model(file, scale?)` (new in 0.11) reads a Blockbench model (a `.bbmodel` file in the creation's folder, saved from Blockbench) into the list of boxes a `body` is, so code can change it first (`part.color = knobs.fur`). Each cube is a part: 16 pixels to a block (`scale` 0.1 to 4 changes that), drawn with its faces' pictures from the model's texture, as Blockbench shows them. Its `color` is the colour most of its faces show (or its marker colour if it has no texture): change it and the picture takes on the new colour, keeping its detail. Its `texture` says where its picture is in the model; set it to nil to paint the part in its colour instead, like a part you write yourself. `head = true` if its name or a group it's in says "head", `leg = true` for "leg" and `glow = true` for "glow". The front is Blockbench's north (negative z). Bodies are upright boxes, so a turned cube is drawn upright and meshes are left out; the log says so. 64 cubes at most.
+- `world.model(file, scale?)` (new in 0.11) reads a Blockbench model (a `.bbmodel` file in the creation's folder, saved from Blockbench) into the list of boxes a `body` is, so code can change it first (`part.color = knobs.fur`). Each cube is a part: 16 pixels to a block (`scale` 0.1 to 4 changes that), drawn with its faces' pictures from the model's texture, as Blockbench shows them. Its `color` is the color most of its faces show (or its marker color if it has no texture): change it and the picture takes on the new color, keeping its detail. Its `texture` says where its picture is in the model; set it to nil to paint the part in its color instead, like a part you write yourself. `head = true` if its name or a group it's in says "head", `leg = true` for "leg" and `glow = true` for "glow". The front is Blockbench's north (negative z). Bodies are upright boxes, so a turned cube is drawn upright and meshes are left out; the log says so. 64 cubes at most.
 - `world.block(pos)` is the name of the block there (`"Grass"`, `"Air"`, ...). `world.set_block(pos, name, facing?)` changes it; a block that turns (0.15) faces `facing` (`"north"`, `"east"`, `"south"` or `"west"`), or the way the block it replaces faced, or north. `world.facing(pos)` is the way a block that turns faces, or nil for one that doesn't (0.15).
 - `world.top(x, z)` is the height of the highest solid block. `world.find_block(pos, radius, name)` is the nearest block of that name within `radius` (up to 16), or nil.
 - The world goes on past the island in every direction and down to bedrock at y = -128 (it's 128 at the top). Land is made as players come near it, so far from everyone `world.block` says `"Air"` and `world.top` says where the ground will be (before trees); `world.set_block` there makes the land first. Keep what a creation builds near players, or near the island (0 to 384 each way), which is always there.
@@ -304,7 +304,7 @@ end
 - A kind with `steer = false` isn't steered by its rider, on a path or off one.
 - `world.spawn` (new in 0.23) puts a creature down where it says when that isn't inside a solid block, as on a rail or in a doorway, and only moves it up to the top when it is.
 
-Behaviours (new in 0.10): a creature can do the usual things with no code at all, and code is for what they can't do.
+Behaviors (new in 0.10): a creature can do the usual things with no code at all, and code is for what they can't do.
 
 ```luau
 local Woolly = world.creature {
@@ -322,18 +322,18 @@ local Woolly = world.creature {
 }
 ```
 
-- `wander` (true unless it's false): wanders about its home when it has nothing else to do.
+- `wander` (true unless it's false): wanders around its home when it has nothing else to do.
 - `follow_food`: a block's name, or a list of them. It comes to the nearest player within 10 blocks with one in their hand, stops a couple of blocks off and looks at them, and goes back to what it was doing when they put it away.
 - `follow_when_used`: seconds it follows whoever used it (true for 20, up to 300). Being hit stops it.
 - `flee_when_hit`: how far it runs from whoever hit it, straight away from them, at nearly twice its speed (true for 6, up to 16).
 - `hop_when_hit`: how high it hops when hit, as `self:hop` has it (true for 0.6, up to 3).
 - `chatter`: lines it says now and then (every 10 to 35 seconds) and when it's used, one at random, 80 letters each.
 - `sound`: one of the game's sounds or the creation's own (`sound.names()`), with its chatter, and when it's used or hit. It needn't `require` `@potluck/sound`.
-- Behaviours act first, each tick and when it's used or hit, and then its own handlers run, so its code has the last word: a `tick` that calls `self:walk_to` takes it somewhere else, and a `hit` that calls `self:say` says something else. A creature being ridden doesn't follow anyone. Kinds that `become` one another can share one table of behaviours, or have their own.
+- Behaviors act first, each tick and when it's used or hit, and then its own handlers run, so its code has the last word: a `tick` that calls `self:walk_to` takes it somewhere else, and a `hit` that calls `self:say` says something else. A creature being ridden doesn't follow anyone. Kinds that `become` one another can share one table of behaviors, or have their own.
 
 #### Blocks of its own (0.12)
 
-A creation makes blocks in `potluck.toml`, one table each, drawn in letters: each letter in a picture is one pixel, coloured by `colors`, and `.` is see-through. Players and code use them by name like the game's own (`world.set_block(at, "Red bricks")`, `world.give`, `follow_food`), and they stay in the world as long as it lasts, even if the creation goes. Require `@potluck/world@0.12` (or newer) so an older game says it needs updating instead of running the code without its blocks.
+A creation makes blocks in `potluck.toml`, one table each, drawn in letters: each letter in a picture is one pixel, colored by `colors`, and `.` is see-through. Players and code use them by name like the game's own (`world.set_block(at, "Red bricks")`, `world.give`, `follow_food`), and they stay in the world as long as it lasts, even if the creation goes. Require `@potluck/world@0.12` (or newer) so an older game says it needs updating instead of running the code without its blocks.
 
 ```toml
 [blocks.red_bricks]
@@ -356,9 +356,9 @@ mmmmmmmm
 - A picture is 8, 16, 32 or 64 pixels square: a string of lines, or a list of strings. `picture` is every side; `top`, `side` and `bottom` give one side each.
 - `shape`: `"solid"` (the default), `"see-through"` (glass and leaves: `.` pixels show what's behind) or `"plant"` (two crossed pictures, like flowers, that bodies walk through).
 - `boxes` makes a block of boxes instead: up to 16 of `[x, y, z, x, y, z]` in sixteenths of a block, from 0 to 16 (a slab is `[[0, 0, 0, 16, 8, 16]]`). Each side of a box shows the part of the picture it covers, so draw the side as the block looks from the side. `solid = false` lets bodies through.
-- `light = true` lights up what's round it, and the letters in `glow` (`glow = "yo"`) shine; a light with no `glow` shines in its brightest pixels.
-- Up to 32 blocks (16 before 0.23), 24 colours each. A block's name in `potluck.toml` is lowercase letters, digits and `_`; what players see it called can't be one of the game's blocks. Names are shared by every creation in a world, so pick one nobody else has.
-- Change a colour or a row and save, and the world shows it. Each world gives a creation's blocks their ids the first time it runs there and keeps them.
+- `light = true` lights up what's around it, and the letters in `glow` (`glow = "yo"`) shine; a light with no `glow` shines in its brightest pixels.
+- Up to 32 blocks (16 before 0.23), 24 colors each. A block's name in `potluck.toml` is lowercase letters, digits and `_`; what players see it called can't be one of the game's blocks. Names are shared by every creation in a world, so pick one nobody else has.
+- Change a color or a row and save, and the world shows it. Each world gives a creation's blocks their ids the first time it runs there and keeps them.
 
 #### Moving pictures (0.14)
 
@@ -392,7 +392,7 @@ picture = """
 
 #### Blocks that turn, and boxes that join (0.15)
 
-A block with `turns = true` faces the way the player looked when they put it down: north, east, south or west. Draw its pictures facing north, with the top picture's first row at the front; the game turns the top picture and the boxes for the other three ways, and keeps the side and bottom pictures as they are. A block of boxes can also reach out toward its neighbours: a box written as a table with `joins` shows only when the block on that side (`"east"`, `"west"`, `"up"`, `"down"`, `"south"` or `"north"`) is one of this creation's own blocks. Require `@potluck/world@0.15` for both.
+A block with `turns = true` faces the way the player looked when they put it down: north, east, south or west. Draw its pictures facing north, with the top picture's first row at the front; the game turns the top picture and the boxes for the other three ways, and keeps the side and bottom pictures as they are. A block of boxes can also reach out toward its neighbors: a box written as a table with `joins` shows only when the block on that side (`"east"`, `"west"`, `"up"`, `"down"`, `"south"` or `"north"`) is one of this creation's own blocks. Require `@potluck/world@0.15` for both.
 
 ```toml
 [blocks.wire]
@@ -441,7 +441,7 @@ picture = """
 - What each kind says, read by the base game's creations: `food` with `food` and `says` (Hunger eats it when hungry, the most filling that fits); `armor` with `slot` (`"head"`, `"body"`, `"legs"`, `"feet"` or `"arm"`), `guard` (0 to 10: each point keeps off 3.5% of a hurt) and `warm = true` if it keeps the cold off as wool does (Armor puts it on); `weapon` with `power`, how hard it bops (0 to 20; a hand is 1 and an iron sword 4); and `tool` with `digs`, speeds by kind of block and a level, as `world.digging` takes them (`digs = { hard = 3, level = 2 }`), which the game gives the creation's tool as it starts. Anything with a `recipe` is on the Workbench, under its kind's page.
 - Any item can be a relic (new in 0.26): `relic = "A coin worn smooth, from before anyone remembers."` is its story, 200 letters at most. The base game's Curator, Hazel on the Green, collects relics from players, tells each one's story and gives XP and a gift for the first of each in the world's collection, so a creation that hides old things to find makes them relics.
 - A dish for the cooking pot (new in 0.27): `cook = { Carrots = 3, Honey = 1 }` is what a cooking pot over a fire cooks it from (up to 6 things, as a recipe), `makes` how many it makes, and `card = "Honey carrots recipe"` the name of something a cook must carry for the pot to offer it at all, such as a recipe card the creation makes and hides somewhere. The base game's Furnaces read them, and the Deep Kitchen is the example: a buried feast hall whose shelf holds a card for each of its dishes.
-- `world.item(name)` reads one back: for a creation's item, its table as written (without the picture and colours), with `name`, `kind`, `stack` and `by`, the creation that made it; for one of the game's own, just `{ name, stack, by = "game" }`; nil for a block or nothing. `world.items()` is the names of every item creations made in this world, so a creation can find foods, armor or recipes it didn't make.
+- `world.item(name)` reads one back: for a creation's item, its table as written (without the picture and colors), with `name`, `kind`, `stack` and `by`, the creation that made it; for one of the game's own, just `{ name, stack, by = "game" }`; nil for a block or nothing. `world.items()` is the names of every item creations made in this world, so a creation can find foods, armor or recipes it didn't make.
 
 ```luau
 for _, name in world.items() do
@@ -466,7 +466,7 @@ local knobs = tweak {
 -- knobs.speed, knobs.shell and knobs.friendly hold what the player chose
 ```
 
-A knob is a number (a slider from `min` to `max`), a colour (`"#rrggbb"`) or true or false (a switch). `order` sorts them. Anyone can change knobs in Tweak without touching the code; the creation reloads with the new values.
+A knob is a number (a slider from `min` to `max`), a color (`"#rrggbb"`) or true or false (a switch). `order` sorts them. Anyone can change knobs in Tweak without touching the code; the creation reloads with the new values.
 
 ### `@potluck/store` 0.1
 
@@ -541,7 +541,7 @@ end)
 
 - `ui.show(player, id, text, { at = ... }?)` shows one line, or changes the one with that id. `at` is `"right"` (top right, the default), `"left"` (top left) or `"bottom"` (above the hotbar). `player` nil shows it to everyone in the world, now and when they arrive. A line is up to 60 letters, on one line; a creation shows at most 8 at once (different ids).
 - `ui.hide(player, id)` takes it off; `ui.hide(nil, id)` takes it off every screen, including lines shown to one player with that id.
-- `ui.meter(player, id, value, { color = "#rrggbb" }?)` shows a bar beside the health bar, `value` full from 0 to 1, amber if no colour is given (food, air, a mini game's clock). nil for `value` takes it away, as does `ui.hide`. They share the row above the hotbar with the health bar (which shows only in survival); a screen shows 3 at most, from every creation together. Meters count among a creation's 8 pieces. Give each a colour of its own and say once, with a line, what it means.
+- `ui.meter(player, id, value, { color = "#rrggbb" }?)` shows a bar beside the health bar, `value` full from 0 to 1, amber if no color is given (food, air, a mini game's clock). nil for `value` takes it away, as does `ui.hide`. They share the row above the hotbar with the health bar (which shows only in survival); a screen shows 3 at most, from every creation together. Meters count among a creation's 8 pieces. Give each a color of its own and say once, with a line, what it means.
 - `ui.ask(player, { title?, text?, choices? }, fn)` asks one player a question. `title` is up to 40 letters (the creation's name if left out), `text` up to 300 (`"\n"` starts a new line), and up to 8 `choices` of 30 letters (`{ "OK" }` if left out). `fn(player, choice)` is called once, on a later tick, with the number of their choice, or nil if they closed it, the creation asked them something else first, or it couldn't be shown. It returns an id.
 - `ui.close(player)` takes this creation's question back off their screen, and `fn` isn't called.
 - The panel opens when the player isn't in a menu, and the game always adds who it's from and a Close button. One question from each creation waits for a player at a time. After a player closes one, the creation's questions to them get nil at once for 10 seconds, so ask again only when they come back to it (using one of its creatures, or a block it hears `block_used` for, lets it ask at once).
@@ -717,7 +717,7 @@ end)
 - Looking: `test.kind(name)` is one of its kinds, for `world.creatures` and `world.spawn`. `test.creature(id)` is a creature's table (`position`, `kind`, `rider` and the fields its code keeps), or nil once it's gone; it's the same table from one moment to the next. `test.health(player)` is their health (20 is full), `test.shown(player, id)` the text of one of its pieces on their screen, or nil, `test.asked(player)` the question in front of them (`title`, `text`, `choices`), or nil, and `test.heard(name)` how many times the creation has played that sound (its own or the game's, by the name it plays) since the case began (0.2). `test.sent(player, topic)` is the last value the creation sent that player's client half on that topic (true for a message with no value), and how many times it has since the case began: `nil, 0` if it hasn't (0.3). The half itself doesn't run in a case.
 - `test.rule(name, on)` (0.9) sets one of the world's rules for the case (`world.rule`; fire spreads and creatures change the world, players can't hurt each other, until it's set).
 - `test.danger(level)` (0.7) sets the world's danger for the case (`"peaceful"`, `"gentle"`, `"normal"` or `"hard"`; Gentle until it's set). A survival player whose health runs out in a case is heard as `player_fell` where they stand, and is whole again.
-- `test.daytime(time)` (0.8) sets the time of day for the case, 0 to 1 (0 midnight, 0.25 sunrise, 0.5 noon), and it stays there: the sun doesn't go round in a case. Set it past 0.5 and then back near 0 to have a day go by. The sky starts clear, in spring after the thaw (0.3 of the way through), and `sky.set_weather` and `sky.set_season` set it for the case.
+- `test.daytime(time)` (0.8) sets the time of day for the case, 0 to 1 (0 midnight, 0.25 sunrise, 0.5 noon), and it stays there: the sun doesn't go around in a case. Set it past 0.5 and then back near 0 to have a day go by. The sky starts clear, in spring after the thaw (0.3 of the way through), and `sky.set_weather` and `sky.set_season` set it for the case.
 - The rest of the API works in a case as in `main.luau`: `world.block`, `world.pockets`, `store.get` and so on. `main.luau`'s locals aren't reachable: use `test.kind` and `test.creature`.
 - `wait`, `player`, `move` and what players do hand over to the game, so give each a line of its own rather than putting one inside a call to `world` or a creature: `local p = test.player()` and then `world.spawn(kind, p.position)`, not `world.spawn(kind, test.player().position)`.
 

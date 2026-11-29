@@ -39,7 +39,7 @@ local function wait_for(what: string, n: number?): any
 	return nil
 end
 
-test.case("a geode forms in the rock beside a cave, lined with crystal round a hollow", function()
+test.case("a geode forms in the rock beside a cave, lined with crystal around a hollow", function()
 	local p = test.player("Ada")
 	cave(p, -12)
 	local c = wait_for("geodes") :: vector?

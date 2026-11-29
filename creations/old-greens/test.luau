@@ -61,7 +61,7 @@ test.case("without what it wants, a hearth stays cold and says so", function()
 	test.check(test.heard("cold") == 1, "it sounds cold")
 end)
 
-test.case("a lantern and what's round about light one, and it gives something back", function()
+test.case("a lantern and what's nearby light one, and it gives something back", function()
 	local s = site("shore")
 	local p = test.player("Ada", { survival = true, carrying = { Lantern = 1, Sand = 8 }, at = s.at + vector.create(2, 1, 2) })
 	test.use_block(p, hearth(s))

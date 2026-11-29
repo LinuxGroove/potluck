@@ -7,7 +7,7 @@ local sky = require("@potluck/sky@0.1")
 local store = require("@potluck/store")
 local climate = require("./climate")
 
--- the sun goes round once: past midnight
+-- the sun goes around once: past midnight
 local function a_day_passes()
 	test.daytime(0.9)
 	test.wait(1.2)
@@ -36,7 +36,7 @@ test.case("a week makes a season, and four of them a year", function()
 	for _ = 1, 7 do
 		a_day_passes()
 	end
-	test.same((sky.season()), "spring", "and round to spring again")
+	test.same((sky.season()), "spring", "and around to spring again")
 	test.same(store.get("days"), 30, "the days are kept with the world")
 end)
 

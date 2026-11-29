@@ -285,8 +285,8 @@ local function passage(c: vector, to: vector): { vector }?
 	return nil
 end
 
--- A grotto's shape round its middle is the same for every grotto: the
--- hollow, and the wall of crystal round it. It's worked out once, when the
+-- A grotto's shape around its middle is the same for every grotto: the
+-- hollow, and the wall of crystal around it. It's worked out once, when the
 -- creation starts, since working it out cell by cell for each grotto was
 -- more than one tick's work on a slow machine.
 local HOLLOW: { vector } = {}

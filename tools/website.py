@@ -7,7 +7,7 @@
     python3 -m http.server -d build/site           # look at it
 
 The hand-written pages are site/pages/*.html, with {{ slots }} filled from
-the catalogue the game writes (counts, tables of recipes and ores, pictures
+the catalog the game writes (counts, tables of recipes and ores, pictures
 of creatures). The field guide (every block, item, creature, recipe and
 base creation, with its code) and the creation API (creations/AGENTS.md,
 docs/api.md) are made whole from the game's own files, so they change when
@@ -206,7 +206,7 @@ def main():
     args = ap.parse_args()
     data, out = Path(args.data), Path(args.out)
     if not (data / "catalogue.json").exists():
-        sys.exit(f"No catalogue in {data}: run POTLUCK_SITE_DATA={data} cargo test -p potluck site:: first")
+        sys.exit(f"No catalog in {data}: run POTLUCK_SITE_DATA={data} cargo test -p potluck site:: first")
     if args.shots:
         from sitelib import shots
         shots.import_shots(Path(args.shots), SITE / "img" / "shots")

@@ -247,14 +247,14 @@ pub fn block_problems(blocks: &BTreeMap<String, toml::Value>) -> Vec<String> {
                 for (letter, hex) in c {
                     let h = hex.as_str().and_then(|h| h.strip_prefix('#')).unwrap_or("");
                     if letter.chars().count() != 1 || letter == "." || !(h.len() == 3 || h.len() == 6) || !h.chars().all(|c| c.is_ascii_hexdigit()) {
-                        out.push(format!("{what}'s colors are one letter each, and a colour like \"#c86432\""));
+                        out.push(format!("{what}'s colors are one letter each, and a color like \"#c86432\""));
                         break;
                     }
                 }
                 c.keys().filter_map(|k| k.chars().next()).collect()
             }
             None => {
-                out.push(format!("{what} needs colors, a colour for each letter in its pictures"));
+                out.push(format!("{what} needs colors, a color for each letter in its pictures"));
                 continue;
             }
         };
@@ -271,7 +271,7 @@ pub fn block_problems(blocks: &BTreeMap<String, toml::Value>) -> Vec<String> {
             if ![8, 16, 32, 64].contains(&n) || rows.iter().any(|r| r.chars().count() != n) {
                 out.push(format!("{what}'s {face} isn't square, 8, 16, 32 or 64 pixels across"));
             } else if let Some(c) = rows.iter().flat_map(|r| r.chars()).find(|c| *c != '.' && !colors.contains(c)) {
-                out.push(format!("{what}'s {face} uses \"{c}\", which colors doesn't give a colour"));
+                out.push(format!("{what}'s {face} uses \"{c}\", which colors doesn't give a color"));
             }
         };
         for face in faces {
@@ -432,14 +432,14 @@ pub fn item_problems(items: &BTreeMap<String, toml::Value>) -> Vec<String> {
                 for (letter, hex) in c {
                     let h = hex.as_str().and_then(|h| h.strip_prefix('#')).unwrap_or("");
                     if letter.chars().count() != 1 || letter == "." || !(h.len() == 3 || h.len() == 6) || !h.chars().all(|c| c.is_ascii_hexdigit()) {
-                        out.push(format!("{what}'s colors are one letter each, and a colour like \"#c86432\""));
+                        out.push(format!("{what}'s colors are one letter each, and a color like \"#c86432\""));
                         break;
                     }
                 }
                 c.keys().filter_map(|k| k.chars().next()).collect()
             }
             None => {
-                out.push(format!("{what} needs colors, a colour for each letter in its picture"));
+                out.push(format!("{what} needs colors, a color for each letter in its picture"));
                 continue;
             }
         };
@@ -451,7 +451,7 @@ pub fn item_problems(items: &BTreeMap<String, toml::Value>) -> Vec<String> {
                 if ![8, 16, 32, 64].contains(&n) || rows.iter().any(|r| r.chars().count() != n) {
                     out.push(format!("{what}'s picture isn't square, 8, 16, 32 or 64 pixels across"));
                 } else if let Some(c) = rows.iter().flat_map(|r| r.chars()).find(|c| *c != '.' && !colors.contains(c)) {
-                    out.push(format!("{what}'s picture uses \"{c}\", which colors doesn't give a colour"));
+                    out.push(format!("{what}'s picture uses \"{c}\", which colors doesn't give a color"));
                 }
             }
         }
@@ -674,7 +674,7 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
                 problems.push(format!("kind \"{}\" isn't one of {}", m.kind, KINDS.join(", ")));
             }
             if !LICENCES.contains(&m.licence.as_str()) {
-                problems.push(format!("licence \"{}\" isn't one of {}", m.licence, LICENCES.join(", ")));
+                problems.push(format!("license \"{}\" isn't one of {}", m.licence, LICENCES.join(", ")));
             }
             out.push(match problems.is_empty() {
                 true => Check::new("Made for Potluck", "pass", format!("a {} called {}", m.kind, m.name)),

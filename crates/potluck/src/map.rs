@@ -1671,7 +1671,7 @@ pub fn fill(
             let typed = focus.fields.get("waypoint").cloned().unwrap_or_else(|| w.name.clone());
             v.push(field("Name", "waypoint", typed.clone()));
             v.push(button("Rename it", Act::RenameWaypoint(id, typed)));
-            v.push(button(format!("Colour: {}", waypoints::COLORS[w.color % waypoints::COLORS.len()].0), Act::RecolourWaypoint(id)));
+            v.push(button(format!("Color: {}", waypoints::COLORS[w.color % waypoints::COLORS.len()].0), Act::RecolourWaypoint(id)));
             v.push(button(format!("On the minimap and over the world: {}", if w.shown { "On" } else { "Off" }), Act::ShowWaypoint(id)));
             if allowed {
                 v.push(button("Go there", Act::GoWaypoint(id)));
