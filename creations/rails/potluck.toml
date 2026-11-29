@@ -1,10 +1,10 @@
 name = "Rails and carts"
 by = "Potluck"
 kind = "mod"
-about = "Lay rails and ride a cart along them. Rails join the rails beside them by themselves, bending round corners and sloping up a block. Powered rails beside live wire, a pulled lever or a lit inverter speed a cart up, and without power they slow it to a stop. Make rails, powered rails and carts at a workbench."
+about = "Lay rails and ride a cart along them. Rails join the rails beside them by themselves, bending around corners and sloping up a block. Powered rails beside live wire, a pulled lever or a lit inverter speed a cart up, and without power they slow it to a stop. Make rails, powered rails and carts at a workbench."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.23"

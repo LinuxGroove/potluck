@@ -1,12 +1,12 @@
-//! The woods, stones and colours added to fill out the building blocks:
+//! The woods, stones and colors added to fill out the building blocks:
 //! each new log, plank and stone is painted with the same shapes as the
 //! first ones (`bark`, `rings`, `boards`), or a few new ones (granite's
 //! grains, marble's veins, basalt's columns, polished faces), from palettes
-//! of its own. Dyed wool and plaster come in the sixteen colours of `DYES`.
+//! of its own. Dyed wool and plaster come in the sixteen colors of `DYES`.
 
 use super::*;
 
-/// A palette of `n` shades of one colour, dark to light, with shadows a
+/// A palette of `n` shades of one color, dark to light, with shadows a
 /// little cooler and lights a little warmer, as the hand-picked ones are.
 /// `spread` is how far the ends go from it (0.4 is about the others').
 pub(super) fn shades(base: u32, n: usize, spread: f32) -> &'static [u32] {
@@ -44,7 +44,7 @@ const REDWOOD_RING: &[u32] = &[0x8a4a30, 0xa05a3b, 0xb46b48, 0xc57c57, 0xd38d67,
 const REDWOOD_PLANK: &[u32] = &[0x4c2016, 0x672d1d, 0x7e3a25, 0x93482e, 0xa65738, 0xb76743, 0xc6784f];
 
 // stones
-const STONE_GREY: &[u32] = &[0x34373f, 0x464a53, 0x5a5e67, 0x6f747b, 0x868a90, 0x9ea1a5, 0xb5b7b8];
+const STONE_GRAY: &[u32] = &[0x34373f, 0x464a53, 0x5a5e67, 0x6f747b, 0x868a90, 0x9ea1a5, 0xb5b7b8];
 const SMOOTH: &[u32] = &[0x5b5f66, 0x6c7077, 0x7d8188, 0x8e9298, 0x9fa2a7, 0xb0b2b6];
 const MORTAR_DARK: &[u32] = &[0x1f1f22, 0x2a2a2d, 0x37363a, 0x46443f];
 const FELDSPAR: &[u32] = &[0x5e3a33, 0x7a4c41, 0x945e50, 0xab7060, 0xbf8371, 0xd09683];
@@ -57,12 +57,12 @@ const RED_SAND: &[u32] = &[0x8c4a24, 0x9f5a2e, 0xb06a39, 0xbf7a46, 0xcc8a55, 0xd
 const RED_SANDSTONE: &[u32] = &[0x6b3418, 0x82421f, 0x985128, 0xab6033, 0xbb703f, 0xc9814e, 0xd59360];
 const TERRACOTTA: &[u32] = &[0x6a3a2a, 0x7c4532, 0x8d503b, 0x9c5b44, 0xaa674e, 0xb7735a];
 
-/// The sixteen colours dyes come in, as names and the colour of their
+/// The sixteen colors dyes come in, as names and the color of their
 /// middle shade: wool, plaster, rugs and the dyes themselves use them.
 pub const DYES: [(&str, u32); 16] = [
     ("white", 0xe6e2d6),
-    ("light_grey", 0xa3a4a6),
-    ("grey", 0x5f6266),
+    ("light_gray", 0xa3a4a6),
+    ("gray", 0x5f6266),
     ("black", 0x26272b),
     ("brown", 0x7a5134),
     ("red", 0xae3934),
@@ -162,7 +162,7 @@ fn polished(name: &str, s: u32, pals: &[&'static [u32]], grains: bool) -> Tex {
     a.finish(1.5, 0.6)
 }
 
-/// Granite: grains of pink feldspar, grey quartz and black mica.
+/// Granite: grains of pink feldspar, gray quartz and black mica.
 fn granite(name: &str, s: u32) -> Tex {
     let mut a = Art::new(name, &[FELDSPAR, QUARTZ, MICA]);
     a.fill(|x, y, _| {
@@ -176,7 +176,7 @@ fn granite(name: &str, s: u32) -> Tex {
     a.finish(2.0, 0.9)
 }
 
-/// Marble: white stone with soft grey veins running across it.
+/// Marble: white stone with soft gray veins running across it.
 fn marble(name: &str, s: u32) -> Tex {
     let mut a = Art::new(name, &[MARBLE, VEIN]);
     a.fill(|x, y, _| {
@@ -235,7 +235,7 @@ fn basalt_top(name: &str, s: u32) -> Tex {
     a.finish(2.5, 1.2)
 }
 
-/// Fine sand in soft ripples (`sand`'s), in a colour of its own.
+/// Fine sand in soft ripples (`sand`'s), in a color of its own.
 fn grains(name: &str, s: u32, pal: &'static [u32]) -> Tex {
     let mut a = Art::new(name, &[pal]);
     a.fill(|x, y, _| {
@@ -326,7 +326,7 @@ pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
         ("redwood_log_side", bark("redwood_log_side", seed_of("redwood_bark"), REDWOOD_BARK)),
         ("redwood_log_top", rings("redwood_log_top", seed_of("redwood_rings"), REDWOOD_RING, REDWOOD_BARK)),
         ("redwood_planks", boards("redwood_planks", seed_of("redwood_planks"), REDWOOD_PLANK)),
-        ("stone_bricks", bricks("stone_bricks", seed_of("stone_bricks"), STONE_GREY, 32, 16)),
+        ("stone_bricks", bricks("stone_bricks", seed_of("stone_bricks"), STONE_GRAY, 32, 16)),
         ("smooth_stone", polished("smooth_stone", seed_of("smooth_stone"), &[SMOOTH], false)),
         ("granite", granite("granite", seed_of("granite"))),
         ("polished_granite", polished("polished_granite", seed_of("polished_granite"), &[FELDSPAR, QUARTZ, MICA], true)),
@@ -340,11 +340,11 @@ pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
         ("red_sandstone_top", flat("red_sandstone_top", seed_of("red_sandstone_top"), RED_SANDSTONE, 0.04)),
         ("terracotta", flat("terracotta", seed_of("terracotta"), TERRACOTTA, 0.015)),
     ];
-    for (colour, base) in DYES {
-        let wool_name: &'static str = Box::leak(format!("wool_{colour}").into_boxed_str());
-        let plaster_name: &'static str = Box::leak(format!("plaster_{colour}").into_boxed_str());
-        // the first four wools keep their own hand-picked colours
-        if !matches!(colour, "red" | "blue" | "yellow" | "white") {
+    for (color, base) in DYES {
+        let wool_name: &'static str = Box::leak(format!("wool_{color}").into_boxed_str());
+        let plaster_name: &'static str = Box::leak(format!("plaster_{color}").into_boxed_str());
+        // the first four wools keep their own hand-picked colors
+        if !matches!(color, "red" | "blue" | "yellow" | "white") {
             v.push((wool_name, wool(wool_name, shades(base, 6, 0.42))));
         }
         v.push((plaster_name, plaster(plaster_name, shades(base, 6, 0.25))));

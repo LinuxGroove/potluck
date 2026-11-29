@@ -188,7 +188,7 @@ end
 
 -- ---- finding a place ----
 
--- Whether a workshop and its vault fit round `c`: deep in natural rock (a
+-- Whether a workshop and its vault fit around `c`: deep in natural rock (a
 -- cave through it is fine), with nothing built and no water.
 local function fits(c: vector): boolean
 	if world.top(c.x, c.z) < c.y + TOP + DEEP then

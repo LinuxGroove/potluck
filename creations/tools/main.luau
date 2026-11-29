@@ -70,7 +70,7 @@ TOOLS.Shears = { digs = "plant", speed = 5, level = 1, uses = 240, made = "Iron 
 TOOLS.Sickle = { digs = "plant", speed = 4, level = 1, uses = 200, made = "Copper ingot" }
 TOOLS.Hammer = { digs = "hard", speed = 2.5, level = 2, uses = 250, made = "Iron ingot" }
 
--- What a hammer breaks round the block it hits (ores and what creations
+-- What a hammer breaks around the block it hits (ores and what creations
 -- make are left alone).
 local HAMMERED: { [string]: boolean } = {
 	Stone = true, Cobblestone = true, Slate = true, Sandstone = true, ["Mossy brick"] = true,
@@ -142,7 +142,7 @@ local function wear(player)
 	end
 end
 
--- A hammer's blow: the eight blocks round the one it broke, across the
+-- A hammer's blow: the eight blocks around the one it broke, across the
 -- way the player looks at it, that HAMMERED says it breaks.
 local function blow(player, at: vector)
 	local d = at - (player.position + vector.create(0, 1.6, 0))

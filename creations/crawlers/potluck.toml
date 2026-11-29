@@ -4,7 +4,7 @@ kind = "creature"
 about = "Many-legged things that live in the dark of caves. Underground, away from any light, they come skittering at anyone in survival, climb up after you and nip. A torch or lantern keeps them off, so light your way. Bop one three times to pop it (a sword bops harder), and it leaves silk, which a workbench spins into wool or a bowstring. None come on a Peaceful world, and fewer on a Gentle one."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.25"

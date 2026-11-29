@@ -16,8 +16,8 @@ local sound = require("@potluck/sound@0.1")
 local net = require("@potluck/net@0.1")
 
 local knobs = tweak {
-	fleece = { "#d8cfbf", label = "Fleece colour", order = 1 },
-	horns = { "#8c7b62", label = "Horn colour", order = 2 },
+	fleece = { "#d8cfbf", label = "Fleece color", order = 1 },
+	horns = { "#8c7b62", label = "Horn color", order = 2 },
 	buck = { 9, min = 2, max = 25, label = "Buck force", order = 3 },
 	temper = { 1, min = 0.3, max = 3, label = "Temper", order = 4 },
 }

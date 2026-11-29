@@ -14,7 +14,7 @@ local sound = require("@potluck/sound@0.1")
 
 local knobs = tweak {
 	paint = { "#d9dde3", label = "Paint", order = 1 },
-	light = { "#5ad1ff", label = "Light colour", order = 2 },
+	light = { "#5ad1ff", label = "Light color", order = 2 },
 	speed = { 4.2, min = 1, max = 8, label = "Running speed", order = 3 },
 	wary = { 7, min = 2, max = 16, label = "How close before it runs", order = 4 },
 }

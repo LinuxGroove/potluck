@@ -4,7 +4,7 @@ kind = "world"
 about = "Far down in the slate, where the moonsilver runs, the old stone people built vaults: pillared halls of pale moonstone, lit by lanterns that have never gone out, with veins of moonsilver in the walls that Stone Sentinels still guard. At the far end a moon seal closes the sanctum. It has a round hollow the size of a sentinel's core. Inside lies the best gear on the island: moonsilver, a moonblade and a moon crown, and now and then a star chart for the Curator."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.26"

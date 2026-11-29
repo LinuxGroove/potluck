@@ -16,7 +16,7 @@
 -- Where each hollow is, how many still sleep in it and its nests are kept
 -- with @potluck/store, so each is dug once. Sleepers are only there while
 -- someone is near. Nobody wakes on a Peaceful world, and creative players
--- can look round in peace. Only natural stone is dug.
+-- can look around in peace. Only natural stone is dug.
 
 local world = require("@potluck/world@0.26")
 local tweak = require("@potluck/tweak")
@@ -25,7 +25,7 @@ local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
 
 local knobs = tweak {
-	colour = { "#221d36", label = "Gloomling colour", order = 1 },
+	color = { "#221d36", label = "Gloomling color", order = 1 },
 	apart = { 160, min = 60, max = 800, label = "How far apart hollows are", order = 2 },
 	sleepers = { 4, min = 0, max = 8, label = "Gloomlings asleep in each", order = 3 },
 	prizes = { 1, min = 0.5, max = 3, label = "How much is in the nests", order = 4 },
@@ -142,7 +142,7 @@ local function inside(x: number, y: number, z: number): boolean
 	return e <= 1 - hash(x * 3, y, z * 5) * 0.2
 end
 
--- Whether a hollow fits round `c`: deep in natural rock (a cave through it
+-- Whether a hollow fits around `c`: deep in natural rock (a cave through it
 -- is fine), with nothing built and no water.
 local function fits(c: vector): boolean
 	if world.top(c.x, c.z) < c.y + RY + DEEP then
@@ -319,8 +319,8 @@ end
 
 local function sleeper_body(eyes: string, open: boolean)
 	return {
-		{ "body", size = { 0.66, 0.34, 0.6 }, at = { 0, 0.17, 0 }, color = knobs.colour },
-		{ "tuft", size = { 0.3, 0.12, 0.3 }, at = { 0, 0.38, 0.1 }, color = knobs.colour, head = true },
+		{ "body", size = { 0.66, 0.34, 0.6 }, at = { 0, 0.17, 0 }, color = knobs.color },
+		{ "tuft", size = { 0.3, 0.12, 0.3 }, at = { 0, 0.38, 0.1 }, color = knobs.color, head = true },
 		{ "eye_left", size = { 0.13, if open then 0.1 else 0.03, 0.04 }, at = { -0.14, 0.24, -0.31 }, color = eyes, glow = open, head = true },
 		{ "eye_right", size = { 0.13, if open then 0.1 else 0.03, 0.04 }, at = { 0.14, 0.24, -0.31 }, color = eyes, glow = open, head = true },
 	}
@@ -342,12 +342,12 @@ local Woken = world.creature {
 	home = "here",
 	size = { 0.66, 0.5, 0.62 },
 	body = {
-		{ "body", size = { 0.62, 0.5, 0.62 }, at = { 0, 0.32, 0 }, color = knobs.colour },
-		{ "tuft", size = { 0.3, 0.14, 0.3 }, at = { 0, 0.63, 0.04 }, color = knobs.colour, head = true },
+		{ "body", size = { 0.62, 0.5, 0.62 }, at = { 0, 0.32, 0 }, color = knobs.color },
+		{ "tuft", size = { 0.3, 0.14, 0.3 }, at = { 0, 0.63, 0.04 }, color = knobs.color, head = true },
 		{ "eye_left", size = { 0.13, 0.1, 0.04 }, at = { -0.14, 0.42, -0.32 }, color = "#ffe27a", glow = true, head = true },
 		{ "eye_right", size = { 0.13, 0.1, 0.04 }, at = { 0.14, 0.42, -0.32 }, color = "#ffe27a", glow = true, head = true },
-		{ "foot_left", size = { 0.16, 0.1, 0.22 }, at = { -0.16, 0.05, 0 }, color = knobs.colour, leg = true },
-		{ "foot_right", size = { 0.16, 0.1, 0.22 }, at = { 0.16, 0.05, 0 }, color = knobs.colour, leg = true },
+		{ "foot_left", size = { 0.16, 0.1, 0.22 }, at = { -0.16, 0.05, 0 }, color = knobs.color, leg = true },
+		{ "foot_right", size = { 0.16, 0.1, 0.22 }, at = { 0.16, 0.05, 0 }, color = knobs.color, leg = true },
 	},
 }
 

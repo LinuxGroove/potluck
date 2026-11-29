@@ -26,7 +26,7 @@ test.case("a flock grazes the Green", function()
 	end
 end)
 
-test.case("used, one follows you about", function()
+test.case("used, one follows you around", function()
 	local p = test.player("Ada")
 	local s = sheep("Woolly")[1]
 	test.move(p, s.position)

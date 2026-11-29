@@ -20,7 +20,7 @@ local function patch(): vector
 	return mid
 end
 
--- how many of `block` there are in the square `reach` each way round `mid`
+-- how many of `block` there are in the square `reach` each way around `mid`
 local function count(mid: vector, reach: number, block: string): number
 	local n = 0
 	for dx = -reach, reach do
@@ -33,7 +33,7 @@ local function count(mid: vector, reach: number, block: string): number
 	return n
 end
 
--- nine shoots of wheat planted round `mid`, and a player with a can
+-- nine shoots of wheat planted around `mid`, and a player with a can
 local function sown(): (any, vector)
 	local p = test.player("Ada", { survival = true, carrying = { ["Copper hoe"] = 1, ["Watering can"] = 1, Sickle = 1, Wheat = 9 } })
 	local mid = patch()
@@ -84,7 +84,7 @@ test.case("a watering can, filled at water, brings crops on", function()
 	test.same(count(mid + UP, 1, "Wheat"), 9, "all nine ripe")
 end)
 
-test.case("a sickle reaps the ripe crops round the one it cuts", function()
+test.case("a sickle reaps the ripe crops around the one it cuts", function()
 	local p, mid = sown()
 	local water = mid + vector.create(3, 1, 3)
 	world.set_block(water, "Water")

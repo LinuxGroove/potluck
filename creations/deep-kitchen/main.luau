@@ -140,7 +140,7 @@ end
 
 -- ---- finding a place ----
 
--- Whether a kitchen fits round `c`: deep in natural rock (a cave through it
+-- Whether a kitchen fits around `c`: deep in natural rock (a cave through it
 -- is fine), with nothing built and no water.
 local function fits(c: vector): boolean
 	if world.top(c.x, c.z) < c.y + TOP + DEEP then

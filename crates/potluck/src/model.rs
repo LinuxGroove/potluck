@@ -119,7 +119,7 @@ pub fn read(file: &str, text: &str, scale: f32) -> Result<(Vec<ModelPart>, Vec<S
         let image = decode(t);
         if image.is_none() {
             let name = t.get("name").and_then(|n| n.as_str()).unwrap_or("a texture");
-            notes.push(format!("{file}: {name} isn't a PNG kept in the model, so its cubes take their marker colours"));
+            notes.push(format!("{file}: {name} isn't a PNG kept in the model, so its cubes take their marker colors"));
         }
         let uw = t.get("uv_width").and_then(|w| w.as_f64()).map(|w| w as f32).unwrap_or(res_w).max(1.0);
         let uh = t.get("uv_height").and_then(|h| h.as_f64()).map(|h| h as f32).unwrap_or(res_h).max(1.0);

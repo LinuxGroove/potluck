@@ -322,7 +322,7 @@ async fn the_market_end_to_end() {
     let (status, page) = m.page("/me/profile", Some(&cookie)).await;
     assert_eq!(status, 200);
     assert!(page.contains("Your profile"));
-    let res = m.form("/me/profile", &cookie, &[("name", "Ada Lovelace"), ("about", "I make mossy things."), ("head", "23a88f"), ("eyes", "happy"), ("top", "leaf"), ("top_colour", "6dbb4c")]).await;
+    let res = m.form("/me/profile", &cookie, &[("name", "Ada Lovelace"), ("about", "I make mossy things."), ("head", "23a88f"), ("eyes", "happy"), ("top", "leaf"), ("top_color", "6dbb4c")]).await;
     assert_eq!(res.status().as_u16(), 303);
     let ada_handle = handle.split('/').next().unwrap().to_string();
     let (_, page) = m.page(&format!("/@{ada_handle}"), None).await;
@@ -332,7 +332,7 @@ async fn the_market_end_to_end() {
     assert!(svg.text().await.unwrap().contains("#23a88f"));
     let (_, me) = m.call(Some(&ada), "GET", "/api/me", None).await;
     assert_eq!(me["name"], "Ada Lovelace", "the game's name no longer changes a name set on the web");
-    let res = m.form("/me/profile", &cookie, &[("name", "Grumbleweed"), ("head", "23a88f"), ("eyes", "happy"), ("top", "leaf"), ("top_colour", "6dbb4c")]).await;
+    let res = m.form("/me/profile", &cookie, &[("name", "Grumbleweed"), ("head", "23a88f"), ("eyes", "happy"), ("top", "leaf"), ("top_color", "6dbb4c")]).await;
     assert_eq!(res.status().as_u16(), 400, "words the market doesn't allow");
     let no_origin = m.http.post(format!("{}/me/profile", m.url)).header("cookie", &cookie).header("content-type", "application/x-www-form-urlencoded").body("name=Sneaky").send().await.unwrap();
     assert_eq!(no_origin.status().as_u16(), 403, "a form from another site");
@@ -525,16 +525,16 @@ async fn jams_and_the_green() {
     assert_eq!(status, 409, "that jam is over");
     let (_, jams) = m.call(None, "GET", "/api/jams", None).await;
     assert!(jams["current"].is_null(), "{jams}");
-    assert_eq!(jams["last"]["favourites"][0]["code"], code.as_str(), "{jams}");
+    assert_eq!(jams["last"]["favorites"][0]["code"], code.as_str(), "{jams}");
     let (_, page) = m.page(&to, None).await;
-    assert!(page.contains("favourite") && page.contains("1 star in the jam"), "the jam's page shows its favourites");
+    assert!(page.contains("favorite") && page.contains("1 star in the jam"), "the jam's page shows its favorites");
 
     // the Green: a favourite first, then what's trending; younger players
     // only see it once it's checked for all ages
     let (_, green) = m.call(None, "GET", "/api/green", None).await;
     let arches = green["arches"].as_array().unwrap();
     assert_eq!(arches[0]["code"], code.as_str(), "{green}");
-    assert!(arches[0]["why"].as_str().unwrap().contains("favourite"), "{green}");
+    assert!(arches[0]["why"].as_str().unwrap().contains("favorite"), "{green}");
     assert!(arches.len() <= crate::jams::FAVOURITES);
     let (_, green) = m.call(Some(&kid), "GET", "/api/green", None).await;
     assert!(!green["arches"].as_array().unwrap().iter().any(|a| a["code"] == code.as_str()), "{green}");

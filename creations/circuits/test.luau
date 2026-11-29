@@ -71,7 +71,7 @@ test.case("wire another creation put down joins in when the lever beside it is u
 	test.check(lit(at[7]), "and the lamp lit")
 end)
 
-test.case("an inverter faces away from whoever put it down, and turns power round", function()
+test.case("an inverter faces away from whoever put it down, and turns power around", function()
 	local p = test.player("Bo")
 	local at = row(p, 4)
 	test.place(p, at[1], "Lever")
@@ -199,7 +199,7 @@ end)
 test.case("an inverter fed its own power ticks, and a lamp on it blinks no faster than the knob says", function()
 	local p = test.player("Jo")
 	local at = row(p, 3)
-	-- the inverter at at[2] faces east; wire runs from its front round to its back
+	-- the inverter at at[2] faces east; wire runs from its front around to its back
 	local loop = {
 		at[3],
 		at[3] + vector.create(0, 0, 1),
@@ -318,5 +318,5 @@ test.case("a note block plays as power reaches it, a step higher each use, in a 
 	for _ = 1, 10 do
 		test.use_block(p, at[2])
 	end
-	test.same(test.shown(p, "note"), "Tuned to F#3", "round to the bottom after F#5")
+	test.same(test.shown(p, "note"), "Tuned to F#3", "around to the bottom after F#5")
 end)

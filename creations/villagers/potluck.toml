@@ -1,13 +1,38 @@
 name = "Villagers"
 by = "Potluck"
 kind = "creature"
-about = "Rowan the carpenter and Ivy the mason live on the Green. In survival, trade them what you've gathered for planks, glass, lanterns and more."
+about = "Rowan the carpenter and Ivy the mason live on the Green, and villages grow up far from it as you explore, built to suit the land: a street, a well and a house for each villager. Thirteen jobs trade with you: sell them what you've gathered for beads and spend beads on what they make, and the better they know you the more they show you. A peddler and his pack yak come by now and then."
 main = "main.luau"
-version = 1
-licence = "CC-BY-4.0"
+version = 2
+license = "CC-BY-4.0"
 
 [needs]
-world = "0.3"
+world = "0.30"
 tweak = "0.1"
-ui = "0.1"
-sound = "0.1"
+ui = "0.2"
+sound = "0.2"
+store = "0.1"
+
+# What villages pay in: a string of glass beads.
+[items.beads]
+name = "Beads"
+kind = "material"
+colors = { s = "#6b4a32", r = "#c0392b", b = "#2e86c1", y = "#f1c40f", g = "#27ae60", w = "#f4f1e8" }
+picture = """
+................
+................
+....ss....ss....
+...s..s..s..s...
+..s....ss....s..
+..rr........yy..
+.rwrr......ywyy.
+.rrrr......yyyy.
+..rr........yy..
+...s.bb..gg.s...
+....bwbbgwgg....
+....bbbbgggg....
+.....bb..gg.....
+................
+................
+................
+"""

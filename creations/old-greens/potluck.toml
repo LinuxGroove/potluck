@@ -1,10 +1,10 @@
 name = "Old Greens"
 by = "Potluck"
 kind = "world"
-about = "Three old greens lie in ruins around the island: one by the shore, one deep in the woods and one up on the heights. Each hearth has gone cold. Bring it a lantern and something from round about (sand, logs or stone) and use it to light it again, and it gives you something back. Light all three and the whole island hears of it."
+about = "Three old greens lie in ruins around the island: one by the shore, one deep in the woods and one up on the heights. Each hearth has gone cold. Bring it a lantern and something from nearby (sand, logs or stone) and use it to light it again, and it gives you something back. Light all three and the whole island hears of it."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.22"

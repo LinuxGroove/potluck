@@ -1,6 +1,6 @@
 --!strict
 -- Goats: they graze the hill and jump about for the fun of it. Hold wheat
--- or carrots and they come to you (behaviours, no code). In survival, use
+-- or carrots and they come to you (behaviors, no code). In survival, use
 -- one with a bucket in hand to milk it. Feed two goats and they have a kid,
 -- which grows into a goat: the kids and the goats they grow into are kept
 -- with the world (store), since the game only brings back as many as
@@ -16,7 +16,7 @@ local knobs = tweak {
 	grow = { 5, min = 0.5, max = 30, label = "Minutes for a kid to grow up", order = 3 },
 	rest = { 5, min = 0.5, max = 30, label = "Minutes before a goat has another kid", order = 4 },
 	jump = { true, label = "Jump about", order = 5 },
-	coat = { "#ddd6c8", label = "Coat colour", order = 6 },
+	coat = { "#ddd6c8", label = "Coat color", order = 6 },
 }
 
 -- what they come for, and what makes two of them a kid
@@ -53,7 +53,7 @@ local Goat = world.creature {
 	speed = 2.2,
 	count = math.floor(knobs.herd),
 	home = "start",
-	behaviours = GOAT,
+	behaviors = GOAT,
 	body = {
 		{ "body", size = { 0.6, 0.58, 1.0 }, at = { 0, 0.85, 0.05 }, color = knobs.coat },
 		{ "udder", size = { 0.24, 0.1, 0.2 }, at = { 0, 0.51, 0.25 }, color = "#e8b8b0" },
@@ -80,7 +80,7 @@ local Kid = world.creature {
 	speed = 2,
 	count = 0,
 	home = "start",
-	behaviours = KID,
+	behaviors = KID,
 	body = {
 		{ "body", size = { 0.36, 0.34, 0.6 }, at = { 0, 0.52, 0.03 }, color = knobs.coat },
 		{ "tail", size = { 0.06, 0.12, 0.05 }, at = { 0, 0.7, 0.35 }, color = knobs.coat },

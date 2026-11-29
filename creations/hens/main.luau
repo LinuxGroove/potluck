@@ -1,6 +1,6 @@
 --!strict
 -- Hens: they peck about the Green and lay eggs on the grass now and then.
--- Hold seeds or wheat and they come to you (behaviours, no code). In
+-- Hold seeds or wheat and they come to you (behaviors, no code). In
 -- survival a pat gives a feather now and then. Feed two hens and they make
 -- a chick, which grows into a hen: the chicks and the hens they grow into
 -- are kept with the world (store), since the game only brings back as many
@@ -17,7 +17,7 @@ local knobs = tweak {
 	feather = { 2, min = 0.2, max = 10, label = "Minutes between a hen's feathers", order = 4 },
 	grow = { 5, min = 0.5, max = 30, label = "Minutes for a chick to grow up", order = 5 },
 	rest = { 5, min = 0.5, max = 30, label = "Minutes before a hen makes another chick", order = 6 },
-	colour = { "#b0673a", label = "Feather colour", order = 7 },
+	color = { "#b0673a", label = "Feather color", order = 7 },
 }
 
 local EGG = "Egg"
@@ -57,15 +57,15 @@ local Hen = world.creature {
 	speed = 1.8,
 	count = math.floor(knobs.flock),
 	home = "green",
-	behaviours = HEN,
+	behaviors = HEN,
 	body = {
-		{ "body", size = { 0.56, 0.46, 0.66 }, at = { 0, 0.5, 0.02 }, color = knobs.colour },
-		{ "chest", size = { 0.5, 0.34, 0.2 }, at = { 0, 0.52, -0.3 }, color = knobs.colour },
-		{ "tail", size = { 0.3, 0.34, 0.14 }, at = { 0, 0.72, 0.36 }, color = knobs.colour },
-		{ "tail_top", size = { 0.2, 0.3, 0.1 }, at = { 0, 0.82, 0.43 }, color = knobs.colour },
-		{ "wing_left", size = { 0.08, 0.3, 0.44 }, at = { -0.31, 0.52, 0.04 }, color = knobs.colour },
-		{ "wing_right", size = { 0.08, 0.3, 0.44 }, at = { 0.31, 0.52, 0.04 }, color = knobs.colour },
-		{ "head", size = { 0.32, 0.32, 0.3 }, at = { 0, 0.84, -0.32 }, color = knobs.colour, head = true },
+		{ "body", size = { 0.56, 0.46, 0.66 }, at = { 0, 0.5, 0.02 }, color = knobs.color },
+		{ "chest", size = { 0.5, 0.34, 0.2 }, at = { 0, 0.52, -0.3 }, color = knobs.color },
+		{ "tail", size = { 0.3, 0.34, 0.14 }, at = { 0, 0.72, 0.36 }, color = knobs.color },
+		{ "tail_top", size = { 0.2, 0.3, 0.1 }, at = { 0, 0.82, 0.43 }, color = knobs.color },
+		{ "wing_left", size = { 0.08, 0.3, 0.44 }, at = { -0.31, 0.52, 0.04 }, color = knobs.color },
+		{ "wing_right", size = { 0.08, 0.3, 0.44 }, at = { 0.31, 0.52, 0.04 }, color = knobs.color },
+		{ "head", size = { 0.32, 0.32, 0.3 }, at = { 0, 0.84, -0.32 }, color = knobs.color, head = true },
 		{ "beak", size = { 0.12, 0.08, 0.12 }, at = { 0, 0.82, -0.52 }, color = BEAK, head = true },
 		{ "comb", size = { 0.07, 0.12, 0.2 }, at = { 0, 1.04, -0.32 }, color = COMB, head = true },
 		{ "wattle", size = { 0.07, 0.1, 0.05 }, at = { 0, 0.72, -0.46 }, color = COMB, head = true },
@@ -83,7 +83,7 @@ local Chick = world.creature {
 	speed = 1.6,
 	count = 0,
 	home = "green",
-	behaviours = CHICK,
+	behaviors = CHICK,
 	body = {
 		{ "body", size = { 0.28, 0.26, 0.3 }, at = { 0, 0.23, 0 }, color = "#f2d24a" },
 		{ "head", size = { 0.26, 0.26, 0.24 }, at = { 0, 0.43, -0.12 }, color = "#f2d24a", head = true },

@@ -18,7 +18,7 @@ export type Part = {
 	leg: boolean?,
 	head: boolean?,
 	glow: boolean?,
-	-- 0.27: how much it lights what's round it, 0 to 1 (1 a lantern's light); it glows too
+	-- 0.27: how much it lights what's around it, 0 to 1 (1 a lantern's light); it glows too
 	light: number?,
 	-- 0.11: where its picture is in one of the creation's Blockbench models (world.model fills it in)
 	texture: { file: string, index: number?, color: string?, stamp: number?, faces: { [string]: { number } }? }?,
@@ -39,11 +39,11 @@ export type CreatureDef = {
 	flies: boolean?,
 	-- 0.23: false so a rider doesn't steer it
 	steer: boolean?,
-	behaviours: Behaviours?,
+	behaviors: Behaviors?,
 }
 
 -- What a creature does by itself, with no code (world 0.10).
-export type Behaviours = {
+export type Behaviors = {
 	wander: boolean?,
 	follow_food: (string | { string })?,
 	follow_when_used: (boolean | number)?,
@@ -137,6 +137,7 @@ export type World = {
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp") -> boolean, -- 0.28: what the world allows
 	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string? } }) -> (), -- 0.29: for the item guide
+	biome: (pos: Position) -> string, -- 0.30: the kind of land the seed makes there
 	-- 0.22
 	reward: (player: Player | number, xp: number) -> number,
 	xp: (player: Player | number) -> (number, number),

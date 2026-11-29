@@ -4,7 +4,7 @@ kind = "creature"
 about = "Little crabs from the creek. They scuttle off sideways if you come too close, and dance if you're kind."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.1"

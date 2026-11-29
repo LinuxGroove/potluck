@@ -4,7 +4,7 @@
 -- mountainside, far from the Green), lays a broken plaza with an arch and a
 -- cold hearth there, and remembers where with @potluck/store so they're
 -- built only once. Use a hearth with what it wants (a lantern and something
--- from round about) and it's lit again: braziers burn, the arch is mended,
+-- from nearby) and it's lit again: braziers burn, the arch is mended,
 -- and it gives you something back. Every Old Green is in GREENS below, so a
 -- remix can add its own, move them or change what they want.
 
@@ -105,7 +105,7 @@ local GREENS: { Green } = {
 			if block(x, y, z) ~= "Grass" then
 				return false
 			end
-			-- trees all round
+			-- trees all around
 			local trees = 0
 			for i = 0, 7 do
 				local a = i * math.pi / 4
@@ -150,7 +150,7 @@ end
 
 local NATURAL = { Grass = true, Sand = true, Stone = true, Snow = true, Dirt = true, Gravel = true }
 
--- how level a 9 by 9 is round x, z, and whether it's all natural ground
+-- how level a 9 by 9 is around x, z, and whether it's all natural ground
 local function level(x: number, z: number): (number?, number)
 	local lo, hi = math.huge, -math.huge
 	for dz = -4, 4, 4 do
@@ -258,7 +258,7 @@ local function lintel(s: Site, g: Green)
 	end
 end
 
--- A clearing round it: no trunk stands on the plaza, and no branches hang over it
+-- A clearing around it: no trunk stands on the plaza, and no branches hang over it
 -- (a trunk just outside keeps its own side of the tree).
 local function clearing(s: Site, v0: number, v1: number)
 	for v = v0, v1 do
@@ -295,7 +295,7 @@ local function build(s: Site, v0: number, v1: number)
 			local r = hash(p.x, p.z, 1)
 			local floor = if r < 0.6 then g.stone elseif r < 0.8 then "Cobblestone" elseif r < 0.9 then "Gravel" else block(p.x, y, p.z)
 			put(s, u, 0, v, if NATURAL[floor] or floor == g.stone or floor == "Cobblestone" then floor else "Dirt")
-			-- what's left of a low wall round it
+			-- what's left of a low wall around it
 			if math.abs(u) == 4 or math.abs(v) == 4 then
 				local w = hash(p.x, p.z, 2)
 				if w < 0.45 then
@@ -350,7 +350,7 @@ local function light(s: Site)
 end
 
 -- Looks for places a hundred at a tick, so the world doesn't stutter, then
--- clears round one a few rows at a tick and builds it the same way. Found
+-- clears around one a few rows at a tick and builds it the same way. Found
 -- places are kept straight away and each is marked built once it is, so a
 -- reload carries on where it was.
 local ROWS = 3

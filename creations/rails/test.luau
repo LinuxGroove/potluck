@@ -70,7 +70,7 @@ local function jolt(went: { vector }): number
 	return most
 end
 
-test.case("rails join round a corner and up a slope by themselves", function()
+test.case("rails join around a corner and up a slope by themselves", function()
 	local o = floor()
 	local p = test.player("Ada", { at = at(o, 0, 0, 0) })
 	local a, b, c, d = at(o, 4, 0, 4), at(o, 4, 0, 5), at(o, 4, 0, 6), at(o, 5, 0, 6)
@@ -98,7 +98,7 @@ test.case("rails join round a corner and up a slope by themselves", function()
 	test.same(world.block(at(o, 8, 0, 4)), "Powered rail", "still a powered rail")
 end)
 
-test.case("a cart rolls along smoothly, round a corner, and stops at the end", function()
+test.case("a cart rolls along smoothly, around a corner, and stops at the end", function()
 	local o = floor()
 	for z = 2, 11 do
 		world.set_block(at(o, 4, 0, z), "Rail", "north")
@@ -126,7 +126,7 @@ test.case("a cart rolls along smoothly, round a corner, and stops at the end", f
 	for _, w in went do
 		turned = turned or (w.x > o.x + 6 and math.abs(w.z - (o.z + 12.5)) < 0.05)
 	end
-	test.check(turned, "it went round the corner and on east")
+	test.check(turned, "it went around the corner and on east")
 	test.check(test.heard("rumble") > 0, "it rumbles along")
 end)
 

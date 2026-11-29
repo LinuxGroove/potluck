@@ -1,6 +1,6 @@
 --!strict
 -- Gnome Gardener: keeps the Green in flowers, a few at a time, and tells
--- anyone who asks how things work round here (a question with choices,
+-- anyone who asks how things work around here (a question with choices,
 -- from @potluck/ui). Players in survival hear how to get by instead of how
 -- to play together (world.pockets is nil in creative).
 
@@ -10,8 +10,8 @@ local ui = require("@potluck/ui@0.1")
 local sound = require("@potluck/sound@0.1")
 
 local knobs = tweak {
-	hat = { "#c0392b", label = "Hat colour", order = 1 },
-	coat = { "#2f6f8f", label = "Coat colour", order = 2 },
+	hat = { "#c0392b", label = "Hat color", order = 1 },
+	coat = { "#2f6f8f", label = "Coat color", order = 2 },
 	plant = { true, label = "Plants flowers", order = 3 },
 }
 
@@ -48,11 +48,11 @@ local TOPICS = {
 	},
 	{
 		"The arches",
-		"The four arches on the north side of the Green show what friends brought into this world, and what the market has: favourites of the jams, this week's jam and what's trending.\n\nWalk up to one and Interact to bring it in.",
+		"The four arches on the north side of the Green show what friends brought into this world, and what the market has: favorites of the jams, this week's jam and what's trending.\n\nWalk up to one and Interact to bring it in.",
 	},
 	{
 		"Exploring",
-		"Far out from here lie three Old Greens, gone cold long ago: one by the shore, one in the woods and one up on the heights.\n\nTake a lantern and something from round about to a hearth, and use it to light it again. Each gives you something back.",
+		"Far out from here lie three Old Greens, gone cold long ago: one by the shore, one in the woods and one up on the heights.\n\nTake a lantern and something from nearby to a hearth, and use it to light it again. Each gives you something back.",
 	},
 	{
 		"Playing together",
@@ -96,10 +96,10 @@ function Gnome:spawned()
 end
 
 -- a flower on bare grass near the middle of the Green, if there's room
-local function plant_near(centre: vector): vector?
+local function plant_near(center: vector): vector?
 	for _ = 1, 4 do
-		local x = math.floor(centre.x + world.random(-10, 10))
-		local z = math.floor(centre.z + world.random(-10, 10))
+		local x = math.floor(center.x + world.random(-10, 10))
+		local z = math.floor(center.z + world.random(-10, 10))
 		local y = world.top(x, z)
 		local ground = vector.create(x, y, z)
 		local above = vector.create(x, y + 1, z)

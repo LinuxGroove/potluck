@@ -4,7 +4,7 @@ kind = "creature"
 about = "Little fiery things that flit about the deep caverns, far below the ground. They keep their distance and throw embers at anyone in survival: an ember stings, and where it lands it may start a small fire. Pop one with two bops, or better an arrow, and it leaves an ember, which burns in a furnace and lights a fire like flint and steel. None on a Peaceful world, and fewer on a Gentle one."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.28"

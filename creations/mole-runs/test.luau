@@ -9,7 +9,7 @@ local function v(x: number, y: number, z: number): vector
 	return vector.create(x, y, z)
 end
 
--- an open meadow far from the Green, levelled so the moles have room: grass
+-- an open meadow far from the Green, leveled so the moles have room: grass
 -- over earth over stone, clear sky over it, with the player in the middle
 -- (a row at a time, so no one moment takes too long)
 local function meadow(p): vector
@@ -62,7 +62,7 @@ test.case("molehills turn up in a meadow near a player, over a run that leads to
 	end
 	local den = r.at :: vector
 	test.same(world.block(den), "Hay", "the hoard's nest in the den")
-	test.same(world.block(den + v(1, 1, 0)), "Air", "a room round it")
+	test.same(world.block(den + v(1, 1, 0)), "Air", "a room around it")
 	test.same(world.block(den + v(2, 0, 0)), "Glowcap", "lit by glowcaps")
 	test.same(world.block(den - v(0, 1, 0)), "Dirt", "on an earth floor")
 	-- the run joins the hills to the den: walk it, under the first hill to the den

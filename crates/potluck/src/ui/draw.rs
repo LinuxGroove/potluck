@@ -270,10 +270,10 @@ fn prompts(screen: &Screen, item: Option<&Item>, info: &WorldInfo, moving: bool)
         Screen::Title => return v,
         Screen::Settings | Screen::Library | Screen::Blocks => v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages")),
         Screen::Tweak(_) => v.push((MenuPrompt::Accept, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn")),
-        Screen::Look => v.push((MenuPrompt::Turn, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn round")),
+        Screen::Look => v.push((MenuPrompt::Turn, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn around")),
         Screen::Maker => {
             v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages"));
-            v.push((MenuPrompt::Turn, "X", "F", "Turn round"));
+            v.push((MenuPrompt::Turn, "X", "F", "Turn around"));
         }
         _ => {}
     }
@@ -1654,7 +1654,7 @@ fn detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Crea
             if let Some(r) = &m.remix_of {
                 facts.push(format!("A remix of {r}"));
             }
-            facts.push(format!("Licence {}", m.licence));
+            facts.push(format!("License {}", m.license));
             facts.push(format!("{} files \u{b7} {:.1} KB", c.files.len(), c.size() as f32 / 1024.0));
             t.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: ctx.u(6.0), row_gap: ctx.u(6.0), ..default() }).with_children(|f| {
                 for fact in facts {

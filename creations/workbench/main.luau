@@ -59,7 +59,7 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Planks = 6 }, give = "Table", n = 1 },
 		{ want = { Planks = 2 }, give = "Stool", n = 1 },
 		{ want = { Planks = 6 }, give = "Barrel", n = 1 },
-		-- eight planks round a hole, as a chest is made; two side by side
+		-- eight planks around a hole, as a chest is made; two side by side
 		-- are a double chest (the Storage creation)
 		{ want = { Planks = 8 }, give = "Chest", n = 1 },
 		{ want = { Planks = 4 }, give = "Crate", n = 1 },
@@ -210,8 +210,24 @@ local HAND: { [string]: boolean } = {
 
 local READY = "Ready now"
 
+-- What one question has looked up already, so a long list stays quick:
+-- each kind's recipes, which names are blocks or items here, and what each
+-- player carries (world.pockets). `fresh` forgets it all before the next.
+local lists: { [string]: { Recipe } } = {}
+local known: { [string]: boolean } = {}
+local carrying: { [number]: { [string]: number } } = {}
+local function fresh(player)
+	table.clear(lists)
+	table.clear(known)
+	table.clear(carrying)
+	carrying[player.id] = world.pockets(player)
+end
+
 -- a kind's recipes: RECIPES' and those of things other creations make
 local function all(kind: string): { Recipe }
+	if lists[kind] then
+		return lists[kind]
+	end
 	local list = table.clone(RECIPES[kind] or {})
 	for _, name in world.items() do
 		local it = world.item(name)
@@ -219,6 +235,7 @@ local function all(kind: string): { Recipe }
 			table.insert(list, { want = it.recipe, give = name, n = it.makes or 1 })
 		end
 	end
+	lists[kind] = list
 	return list
 end
 
@@ -229,7 +246,12 @@ end
 -- Whether a block is in this world: some come from other creations (the
 -- kiln and paper lanterns from Brickworks).
 local function exists(name: string): boolean
-	return (pcall(world.kind, name))
+	local k = known[name]
+	if k == nil then
+		k = (pcall(world.kind, name))
+		known[name] = k
+	end
+	return k
 end
 
 -- Things any of several will do for: a recipe that takes Planks takes any
@@ -244,9 +266,12 @@ end
 
 -- how many of a thing the player carries (any planks for Planks)
 local function count(player, name: string, exact: boolean?): number
+	local have = carrying[player.id]
 	local n = 0
 	for _, one in each(name, exact) do
-		if exists(one) then
+		if have then
+			n += have[one] or 0
+		elseif exists(one) then
 			n += world.has(player, one)
 		end
 	end
@@ -314,6 +339,8 @@ end
 
 -- Makes one, or says why not.
 local function craft(player, r: Recipe): string
+	carrying[player.id] = nil
+	table.clear(known)
 	if not can(player, r) then
 		return "You'll need " .. needs(r) .. " for that."
 	end
@@ -380,6 +407,7 @@ end
 -- the recipes of one kind, a page of them; `said` is how the last one went
 local function recipes(player, at: vector, kind: string, said: string?, page: number?, hand: boolean?)
 	local hand = hand == true
+	fresh(player)
 	local list = listing(player, kind, hand)
 	local shown, this, pages = page_of(list, page or 1)
 	local choices, more, lacks = {}, {}, {}
@@ -435,6 +463,7 @@ end
 
 function choose(player, at: vector, page: number?, hand: boolean?)
 	local hand = hand == true
+	fresh(player)
 	if world.pockets(player) == nil then
 		ui.ask(player, {
 			title = "Workbench",

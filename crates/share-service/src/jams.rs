@@ -245,7 +245,7 @@ impl App {
         for jam in &ended {
             for e in self.favourites(jam)? {
                 if arches.len() < FAVOURITES && fits(&e.creation, &arches) {
-                    arches.push(Arch { why: format!("A favourite in the {} jam", jam.theme), creation: e.creation });
+                    arches.push(Arch { why: format!("A favorite in the {} jam", jam.theme), creation: e.creation });
                 }
             }
         }

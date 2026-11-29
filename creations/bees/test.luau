@@ -10,7 +10,7 @@ local function bees(): { number }
 	return world.creatures(test.kind("Bee"))
 end
 
--- a hive with flowers round it, put down by a player in creative
+-- a hive with flowers around it, put down by a player in creative
 local function garden(p): vector
 	local x, z = p.position.x + 4, p.position.z
 	local hive = ground(x, z)

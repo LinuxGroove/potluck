@@ -17,7 +17,7 @@ local knobs = tweak {
 	charge = { 5, min = 0, max = 10, label = "How close you can come before one charges (0 never)", order = 2 },
 	hits = { 3, min = 0, max = 10, label = "How hard a charge hits", order = 3 },
 	bops = { 8, min = 2, max = 20, label = "Bops to beat one by hand", order = 4 },
-	bristles = { "#4a3226", label = "Bristle colour", order = 5 },
+	bristles = { "#4a3226", label = "Bristle color", order = 5 },
 }
 
 -- How hard they hit and how long they cool down after, by the world's
@@ -71,7 +71,7 @@ local Boar = world.creature {
 	speed = 1.6,
 	count = 0,
 	home = "here",
-	behaviours = {
+	behaviors = {
 		chatter = { "Hrnk.", "Snrrf.", "Hrm-hrm." },
 		sound = "grunt",
 	},

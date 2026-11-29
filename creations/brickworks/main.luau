@@ -1,7 +1,7 @@
 --!strict
 -- Brickworks: blocks of fired clay, made in a kiln. The blocks themselves
 -- are in potluck.toml, each drawn in letters ([blocks.red_bricks] and the
--- rest): change a colour or a row there and the world shows it. This file
+-- rest): change a color or a row there and the world shows it. This file
 -- is the kiln: use one (Interact while aiming at it) in survival to fire
 -- what you carry into bricks, terracotta, roof tiles, slabs and glass. Make
 -- a kiln, and paper lanterns, at a workbench.

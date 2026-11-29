@@ -4,7 +4,7 @@ kind = "creature"
 about = "Hazel keeps the island's collection of relics on the Green. Bring her the old things you find, in the hills, in old chests and deep in the stone, and hear each one's story; the first of each joins the collection, and she gives you something good for it."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.26"

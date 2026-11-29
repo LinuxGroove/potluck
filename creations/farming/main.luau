@@ -5,8 +5,8 @@
 -- wheat, carrots, potatoes, beans or a pumpkin (CROPS below), or use seeds
 -- on it for wheat. Each starts as a shoot and ripens after a few minutes
 -- (faster by day and near water). A watering can (fill it at water) takes
--- time off the crops round the one you use it on, and a sickle harvests
--- the ripe ones round the one it cuts.
+-- time off the crops around the one you use it on, and a sickle harvests
+-- the ripe ones around the one it cuts.
 -- The seasons (@potluck/sky) count too: crops grow a quarter faster in
 -- spring and summer, and stop in winter unless they're under a roof (glass
 -- makes a greenhouse). Rain waters the crops it falls on.
@@ -16,7 +16,7 @@
 --
 -- Out in the wild: tall grass gives seeds now and then, oak leaves an
 -- apple, and wild potatoes, beans, pumpkins and berry bushes come up on
--- the grass round survival players. Use a berry bush to pick its berries;
+-- the grass around survival players. Use a berry bush to pick its berries;
 -- they grow back. The crops, shoots and bushes are this creation's own
 -- blocks, drawn in potluck.toml.
 
@@ -71,7 +71,7 @@ type Crop = { crop: string, left: number, wet: boolean, ripe: boolean }
 
 local UP = vector.create(0, 1, 0)
 
--- how far each hoe digs farmland round the block you use it on, each way:
+-- how far each hoe digs farmland around the block you use it on, each way:
 -- a copper hoe 3 by 3, iron 5 by 5 and moonsilver 7 by 7
 local HOES: { [string]: number } = { ["Copper hoe"] = 1, ["Iron hoe"] = 2, ["Moonsilver hoe"] = 3 }
 
@@ -135,7 +135,7 @@ local function tell(player, text: string)
 	end)
 end
 
--- the crops in the square round `at` (at the same height), and where
+-- the crops in the square around `at` (at the same height), and where
 local function round(at: vector): { { k: string, at: vector } }
 	local out = {}
 	for dx = -1, 1 do
@@ -173,7 +173,7 @@ local function plant(at: vector, crop: string): boolean
 	return true
 end
 
--- watering: fills at water, and takes time off the crops round the one
+-- watering: fills at water, and takes time off the crops around the one
 -- (or the farmland) it's used on
 local function water(player, at: vector, block: string)
 	if block == "Water" then
@@ -312,7 +312,7 @@ world.on("block_broken", function(player, at: vector, block: string)
 		if ALSO[c.crop] then
 			world.give(player, ALSO[c.crop], 1)
 		end
-		-- a sickle reaps the ripe ones round it too
+		-- a sickle reaps the ripe ones around it too
 		if world.held(player) == SICKLE then
 			for _, n in round(at) do
 				local o = crops[n.k]
@@ -400,7 +400,7 @@ world.every(EVERY, function()
 	end
 end)
 
--- wild crops and bushes coming up on the grass round survival players,
+-- wild crops and bushes coming up on the grass around survival players,
 -- out of sight (12 to 32 blocks off), a few dozen at most
 world.every(20, function()
 	-- forget the ones that have gone (picked, or dug up)

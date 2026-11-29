@@ -232,7 +232,7 @@ const HAIR_COLOURS: &[(&str, [f32; 3])] = &[
     ("Ginger", [0.8, 0.42, 0.16]),
     ("Honey", [0.85, 0.66, 0.36]),
     ("Blonde", [0.94, 0.85, 0.6]),
-    ("Grey", [0.6, 0.6, 0.6]),
+    ("Gray", [0.6, 0.6, 0.6]),
     ("White", [0.93, 0.92, 0.9]),
     ("Blue", [0.25, 0.45, 0.85]),
     ("Pink", [0.93, 0.52, 0.72]),
@@ -246,14 +246,14 @@ const EYE_COLOURS: &[(&str, [f32; 3])] = &[
     ("Hazel", [0.4, 0.3, 0.12]),
     ("Green", [0.26, 0.38, 0.22]),
     ("Blue", [0.2, 0.36, 0.6]),
-    ("Grey", [0.45, 0.5, 0.55]),
+    ("Gray", [0.45, 0.5, 0.55]),
 ];
 
 /// Cloth, for tops, their trim, trousers and shoes.
 const CLOTH: &[(&str, [f32; 3])] = &[
     ("White", [0.95, 0.95, 0.93]),
     ("Cream", [0.94, 0.92, 0.86]),
-    ("Grey", [0.55, 0.56, 0.58]),
+    ("Gray", [0.55, 0.56, 0.58]),
     ("Charcoal", [0.2, 0.2, 0.22]),
     ("Navy", [0.17, 0.22, 0.38]),
     ("Denim", [0.24, 0.35, 0.55]),
@@ -277,8 +277,8 @@ const HAIRS: &[&str] = &["Tousled", "Cropped", "Long", "Long, with a daisy", "Po
 const BEARDS: &[&str] = &["None", "Stubble", "Moustache", "Short beard", "Full beard"];
 /// Lashes, blush and freckles, all the ways round (one bit each).
 const FACES: &[&str] = &["Plain", "Lashes", "Blush", "Lashes and blush", "Freckles", "Freckles and lashes", "Freckles and blush", "Freckles, lashes, blush"];
-const TOPS: &[&str] = &["Jacket and scarf", "Overalls", "Blouse", "Striped top", "Jumper", "Hoodie"];
-const FEET: &[&str] = &["Shoes", "Boots", "Wellies"];
+const TOPS: &[&str] = &["Jacket and scarf", "Overalls", "Blouse", "Striped top", "Sweater", "Hoodie"];
+const FEET: &[&str] = &["Shoes", "Boots", "Rain boots"];
 
 /// The look maker's rows, in the order a made look's code spells them.
 /// Lists only grow at their ends and new rows go after the old ones, so a
@@ -288,16 +288,16 @@ pub static FIELDS: [Field; 13] = [
     Field { label: "Body", page: 0, options: Options::Styles(&["Broad", "Slim"]) },
     Field { label: "Skin", page: 0, options: Options::Colours(TONES) },
     Field { label: "Hair", page: 0, options: Options::Styles(HAIRS) },
-    Field { label: "Hair colour", page: 0, options: Options::Colours(HAIR_COLOURS) },
+    Field { label: "Hair color", page: 0, options: Options::Colours(HAIR_COLOURS) },
     Field { label: "Beard", page: 0, options: Options::Styles(BEARDS) },
     Field { label: "Eyes", page: 0, options: Options::Colours(EYE_COLOURS) },
     Field { label: "Face", page: 0, options: Options::Styles(FACES) },
     Field { label: "Top", page: 1, options: Options::Styles(TOPS) },
-    Field { label: "Top colour", page: 1, options: Options::Colours(CLOTH) },
+    Field { label: "Top color", page: 1, options: Options::Colours(CLOTH) },
     Field { label: "Trim", page: 1, options: Options::Colours(CLOTH) },
-    Field { label: "Trousers", page: 1, options: Options::Colours(CLOTH) },
+    Field { label: "Pants", page: 1, options: Options::Colours(CLOTH) },
     Field { label: "Shoes", page: 1, options: Options::Styles(FEET) },
-    Field { label: "Shoe colour", page: 1, options: Options::Colours(CLOTH) },
+    Field { label: "Shoe color", page: 1, options: Options::Colours(CLOTH) },
 ];
 
 /// What a look is made of: one choice from each of the maker's rows

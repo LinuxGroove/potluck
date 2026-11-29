@@ -1,10 +1,10 @@
 name = "Brickworks"
 by = "Potluck"
 kind = "mod"
-about = "Blocks of fired clay: red bricks, terracotta (the game's own, from the badlands), roof tiles, clay slabs and paper lanterns, made in a kiln. Each block is drawn in letters in potluck.toml, so change a colour or a row there and the world shows it."
+about = "Blocks of fired clay: red bricks, terracotta (the game's own, from the badlands), roof tiles, clay slabs and paper lanterns, made in a kiln. Each block is drawn in letters in potluck.toml, so change a color or a row there and the world shows it."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.29"
@@ -12,7 +12,7 @@ tweak = "0.1"
 ui = "0.1"
 sound = "0.2"
 
-# The blocks: each letter in a picture is a pixel, coloured by `colors`
+# The blocks: each letter in a picture is a pixel, colored by `colors`
 # (. is see-through). A picture is 8, 16, 32 or 64 pixels square; `picture`
 # is every side, or give a `top`, `side` and `bottom`. `kind` says how it
 # sounds and which tools dig it (soft, hard, wood, plant or glass), and
@@ -141,7 +141,7 @@ vwvvvvttwtwuvvvuuwtttuvvuutttvvw
 vwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
 """
 
-# `light` makes it light up what's round it, and the letters in `glow` shine.
+# `light` makes it light up what's around it, and the letters in `glow` shine.
 [blocks.paper_lantern]
 name = "Paper lantern"
 kind = "soft"

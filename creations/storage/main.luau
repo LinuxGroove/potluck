@@ -50,7 +50,7 @@ local function key(at: vector): string
 	return math.floor(at.x) .. "," .. math.floor(at.y) .. "," .. math.floor(at.z)
 end
 
--- the four ways a chest can have a neighbour, in the order they're tried
+-- the four ways a chest can have a neighbor, in the order they're tried
 local SIDES = { vector.create(-1, 0, 0), vector.create(0, 0, -1), vector.create(1, 0, 0), vector.create(0, 0, 1) }
 
 -- the chest beside a chest that it's one double chest with: each takes the

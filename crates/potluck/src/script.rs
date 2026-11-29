@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 29), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 30), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -1141,6 +1141,31 @@ pub(crate) fn spot(name: &str) -> Option<Vec3> {
     }
 }
 
+/// `world.biome` (world 0.30): the kind of land the seed makes somewhere, by
+/// a name that stays the same from one version to the next.
+pub(crate) fn biome_id(b: world::wild::Biome) -> &'static str {
+    use world::wild::Biome;
+    match b {
+        Biome::Home => "island",
+        Biome::Sea => "sea",
+        Biome::Beach => "beach",
+        Biome::Meadow => "meadow",
+        Biome::Forest => "forest",
+        Biome::Birchwood => "birchwood",
+        Biome::Pinewood => "pinewood",
+        Biome::Snowfield => "snowfield",
+        Biome::Desert => "desert",
+        Biome::Savanna => "savanna",
+        Biome::Marsh => "marsh",
+        Biome::Mountain => "mountain",
+        Biome::Maplewood => "maplewood",
+        Biome::Redwoods => "redwoods",
+        Biome::Badlands => "badlands",
+        Biome::FlowerFields => "flower_fields",
+        Biome::Heath => "heath",
+    }
+}
+
 /// `world.kind`: what a block is made of. Client halves share it.
 pub(crate) fn kind_of(name: &str) -> mlua::Result<&'static str> {
     if let Some(id) = blocks::by_name(name) {
@@ -1516,7 +1541,7 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
         home,
         home_here,
         parts,
-        behaviours: match def.get::<Option<Table>>("behaviours")? {
+        behaviours: match def.get::<Option<Table>>("behaviors")? {
             Some(t) => Some(crate::behaviours::parse(&t, own)?),
             None => None,
         },
@@ -1535,7 +1560,7 @@ fn parse_knobs(lua: &Lua, spec: &Table, saved: &BTreeMap<String, KnobValue>, out
             Value::Number(n) => (KnobValue::Number(*n), t.get::<Option<f64>>("min")?.unwrap_or(0.0), t.get::<Option<f64>>("max")?.unwrap_or(10.0)),
             Value::Boolean(b) => (KnobValue::Toggle(*b), 0.0, 1.0),
             Value::String(s) if parse_color(&s.to_str()?).is_some() => (KnobValue::Color(s.to_str()?.to_string()), 0.0, 0.0),
-            _ => return Err(bad(format!("knob \"{key}\" needs a number, true or false, or a colour like \"#4f7a3a\" first"))),
+            _ => return Err(bad(format!("knob \"{key}\" needs a number, true or false, or a color like \"#4f7a3a\" first"))),
         };
         if let Some(s) = saved.get(&key) {
             if std::mem::discriminant(s) == std::mem::discriminant(&value) {
@@ -2679,6 +2704,10 @@ impl Vm {
                 Ok(blocks::facing(c.borrow().voxels.at(p.floor().as_ivec3())).map(|q| blocks::QUARTERS[q as usize]))
             })?)?;
             world.set("top", s.create_function(move |_, (x, z): (f32, f32)| Ok(c.borrow().voxels.top(x.floor() as i32, z.floor() as i32)))?)?;
+            world.set("biome", s.create_function(move |_, p: Value| {
+                let p = vec_of(&p).ok_or_else(|| bad("world.biome needs a position"))?;
+                Ok(biome_id(world::wild::biome(c.borrow().voxels.seed, p.x.floor(), p.z.floor())))
+            })?)?;
             world.set("find_block", s.create_function(move |_, (p, radius, name): (Value, f32, String)| find_block(&*c.borrow().voxels, &p, radius, &name))?)?;
             world.set("find_light", s.create_function(move |_, (p, radius): (Value, f32)| {
                 let p = vec_of(&p).ok_or_else(|| bad("world.find_light needs a position"))?.floor().as_ivec3();

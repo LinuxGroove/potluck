@@ -2,7 +2,7 @@
 -- Armor's own tests: `potluck-server --test=armor`.
 
 local test = require("@potluck/test@0.8")
-local world = require("@potluck/world@0.18")
+local world = require("@potluck/world@0.22")
 local sky = require("@potluck/sky@0.1")
 
 test.case("using a piece on nothing puts it on, and it keeps off part of a hurt", function()
@@ -110,3 +110,17 @@ test.case("a light, a roof or the day keep the cold off too, and it never takes 
 	test.wait(120)
 	test.same(test.health(p), 6, "never below 6")
 end)
+
+test.case("a Stout piece keeps more off", function()
+	local p = test.player("Ada", { survival = true, carrying = { ["Iron coat"] = 1 } })
+	world.charm(p, "Iron coat", { "Stout" })
+	test.hold(p, "Iron coat")
+	test.use_item(p, vector.create(0, 1, 0))
+	test.wait(0.6)
+	world.hurt(p, 20)
+	test.wait(0.6)
+	-- seven points keep off 24.5%, not six's 21%
+	local h = test.health(p)
+	test.check(h > 4.6 and h < 5.2, "about 4.9 left, not " .. h)
+end)
+

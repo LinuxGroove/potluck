@@ -9,7 +9,7 @@ local function on_ground(x: number, z: number): vector
 	return vector.create(x, world.top(x, z) + 1, z)
 end
 
--- Walks a player round the island, far from the Green, until a diggings
+-- Walks a player around the island, far from the Green, until a diggings
 -- opens near them; says where its first crate is.
 local function find_diggings(p): (any, vector?)
 	local green = world.spot("green") :: vector

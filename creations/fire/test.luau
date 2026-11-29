@@ -19,7 +19,7 @@ local SIDES = {
 	vector.create(0, 0, -1),
 }
 
--- how many fires there are round `at`, `r` blocks each way
+-- how many fires there are around `at`, `r` blocks each way
 local function fires_near(at: vector, r: number): number
 	local n = 0
 	for x = -r, r do

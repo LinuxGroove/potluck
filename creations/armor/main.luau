@@ -11,6 +11,9 @@
 -- (store), by their name, and every game draws it on them (world.wear,
 -- 0.24).
 --
+-- A Stout piece (the Charms creation's charm) keeps a point more off, and
+-- each Hearty one heals you a quarter faster.
+--
 -- Winter nights out under the sky are cold (@potluck/sky), and so is
 -- falling snow. With two pieces of wool or leather (or made ones that say
 -- warm) on, or one that's Warm (the Charms creation's charm), or a fire or
@@ -38,6 +41,8 @@ local ARMOR: { [string]: Piece } = {
 	Shield = { slot = "arm", guard = 3 },
 }
 local PER_POINT, MOST = 0.035, 0.85
+-- what a Stout piece adds to its guard, and a Hearty one to healing
+local STOUT, HEARTY = 1, 0.25
 local FULL = 23 -- the bar's full at this
 
 -- each material: its pieces' names (head, body, legs, feet) and guards
@@ -89,16 +94,31 @@ local function tell(player, text: string)
 	end)
 end
 
--- a player's guard, all their pieces together
+-- a player's guard, all their pieces together: a Stout one (the Charms
+-- creation's charm) keeps a point more off
 local function guard_of(player): number
 	local n = 0
 	for _, piece in worn[player.name] or {} do
 		local a = piece_of(piece)
 		if a then
 			n += a.guard
+			if table.find(world.charms(player, piece), "Stout") then
+				n += STOUT
+			end
 		end
 	end
 	return n
+end
+
+-- how much faster they heal for the Hearty pieces they wear
+local function hearty_of(player): number
+	local n = 0
+	for _, piece in worn[player.name] or {} do
+		if table.find(world.charms(player, piece), "Hearty") then
+			n += 1
+		end
+	end
+	return 1 + n * HEARTY
 end
 
 -- What they wear, and a choice to take each off.
@@ -230,6 +250,9 @@ end
 -- Who's cold now. The cold hurts every few seconds in a Normal or Hard
 -- world, never below this.
 local cold: { [number]: boolean } = {}
+-- how fast each player heals by this creation's say: 0 in the cold, more
+-- for Hearty pieces
+local healing: { [number]: number } = {}
 local COLD_DOWN_TO = 6
 
 world.every(5, function()
@@ -238,8 +261,12 @@ world.every(5, function()
 		local now = knobs.cold and danger ~= "peaceful" and world.pockets(p) ~= nil and out_in_the_cold(p) and not dressed_warm(p)
 		if now ~= (cold[p.id] == true) then
 			cold[p.id] = if now then true else nil
-			world.healing(p, if now then 0 else 1)
 			tell(p, if now then "You're cold. Wool or leather, a fire, a light or a roof keeps you warm." else "You're warm again.")
+		end
+		local rate = if now then 0 elseif world.pockets(p) ~= nil then hearty_of(p) else 1
+		if rate ~= (healing[p.id] or 1) then
+			healing[p.id] = rate
+			world.healing(p, rate)
 		end
 		if now and (danger == "normal" or danger == "hard") then
 			world.hurt(p, if danger == "hard" then 2 else 1, { down_to = COLD_DOWN_TO, guarded = false })
@@ -252,4 +279,5 @@ world.on("player_left", function(p)
 	shown[p.id] = nil
 	drawn[p.id] = nil
 	cold[p.id] = nil
+	healing[p.id] = nil
 end)

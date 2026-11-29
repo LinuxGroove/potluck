@@ -3,7 +3,7 @@
 The website is made from the game itself, so it changes when the game does. The field guide (every block, item, creature, recipe and base creation, with its code), the creation API (`creations/AGENTS.md`) and the API's promise (`docs/api.md`) are made whole from the game's own files; the pages players read first are written by hand here, with `{{ slots }}` filled from the same data.
 
 ```sh
-POTLUCK_SITE_DATA=$PWD/build/site-data cargo test -p potluck site::   # what the game holds, as catalogue.json and pictures
+POTLUCK_SITE_DATA=$PWD/build/site-data cargo test -p potluck site::   # what the game holds, as catalog.json and pictures
 python3 tools/website.py                                         # build/site from site/ and build/site-data
 python3 -m http.server -d build/site                             # look at it on http://localhost:8000
 ```
@@ -14,7 +14,7 @@ python3 -m http.server -d build/site                             # look at it on
 
 | Path | What |
 |---|---|
-| `crates/potluck/src/site.rs` | The test that writes `catalogue.json`: blocks, items, digging rules, creatures' bodies, every base creation's files, knobs and the `ALL_CAPS` tables in its code (recipes, ores, foods...), the API's modules, and the tiles and pictures blocks and items are drawn with |
+| `crates/potluck/src/site.rs` | The test that writes `catalog.json`: blocks, items, digging rules, creatures' bodies, every base creation's files, knobs and the `ALL_CAPS` tables in its code (recipes, ores, foods...), the API's modules, and the tiles and pictures blocks and items are drawn with |
 | `tools/website.py` | The frame round every page (bar, footer, rail), the pictures (block and item icons, creatures drawn from their boxes) and the order of the build |
 | `tools/sitelib/pages.py` | Every page: the hand-written ones' slots, the field guide, each creation's page, the API pages |
 | `tools/sitelib/markup.py`, `pictures.py`, `shots.py` | Markdown and Luau to HTML; icons and creature pictures; screenshots made into JPEGs |
@@ -35,7 +35,7 @@ tools/site-shots.sh /tmp/potluck-site-shots 2560x1440      # every scene, creatu
 python3 tools/website.py --shots /tmp/potluck-site-shots    # into site/img/shots, then the site
 ```
 
-`tools/site-shots.sh` lists each shot's place, time, weather, season and lighting tier, and takes a lock (`/tmp/potluck-capture.lock`, or `POTLUCK_SHOT_LOCK`) while each game runs, so two runs on one machine take turns. `--clean` leaves the HUD and what's in hand out of a picture, `--hand` keeps the hand (a torch lights a cave), and `--at=creature:NAME` stands on the side of that creature that's least hidden, with anyone on its spot stepping aside. A page whose shot is missing shows a grey box with the shot's words, so a new shot can go in the page before it's taken.
+`tools/site-shots.sh` lists each shot's place, time, weather, season and lighting tier, and takes a lock (`/tmp/potluck-capture.lock`, or `POTLUCK_SHOT_LOCK`) while each game runs, so two runs on one machine take turns. `--clean` leaves the HUD and what's in hand out of a picture, `--hand` keeps the hand (a torch lights a cave), and `--at=creature:NAME` stands on the side of that creature that's least hidden, with anyone on its spot stepping aside. A page whose shot is missing shows a gray box with the shot's words, so a new shot can go in the page before it's taken.
 
 ## Keeping it true
 

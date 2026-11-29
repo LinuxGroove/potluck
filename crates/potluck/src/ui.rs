@@ -516,7 +516,7 @@ pub fn shelves(in_world: bool) -> &'static [&'static str] {
 }
 
 /// The pages of Blocks.
-pub const BLOCK_PAGES: &[&str] = &["Building", "Nature", "Things", "Colours", "Shapes", "Tools", "Gear", "Food", "Stuff", "From creations"];
+pub const BLOCK_PAGES: &[&str] = &["Building", "Nature", "Things", "Colors", "Tools", "Gear", "Food", "Stuff", "From creations"];
 
 /// The blocks on a page of Blocks: the game's own by what they're for, or
 /// those creations here made. Never air or bedrock.
@@ -527,7 +527,7 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
         return crate::made::table().iter().map(|e| e.id).filter(|&id| blocks::base(id) == id).collect();
     }
     let ground = [blocks::GRASS, blocks::DIRT, blocks::SAND, blocks::GRAVEL, blocks::SNOW, blocks::FARMLAND, blocks::RED_SAND];
-    blocks::game_ids()
+    let on_page: Vec<blocks::BlockId> = blocks::game_ids()
         .filter(|&id| {
             let b = blocks::block(id);
             b.shape != Shape::Air && id != blocks::BEDROCK && blocks::base(id) == id
@@ -536,9 +536,9 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
             let b = blocks::block(id);
             let named = b.name.to_lowercase();
             let on = if blocks::form(id).is_some() {
-                "Shapes"
+                "Building"
             } else if ["wool", "plaster", "rug"].iter().any(|w| named.contains(w)) {
-                "Colours"
+                "Colors"
             } else if b.shape == Shape::Model || b.light {
                 "Things"
             } else if matches!(b.shape, Shape::Cross | Shape::Water) || b.shape == Shape::Cutout && id != blocks::GLASS || ground.contains(&id) || (blocks::COAL_ORE..=blocks::MOONSILVER_ORE).contains(&id) {
@@ -548,7 +548,17 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
             };
             on == page
         })
-        .collect()
+        .collect();
+    // each block's stairs, slab and wall come right after it
+    let (shapes, mut rest): (Vec<_>, Vec<_>) = on_page.into_iter().partition(|&id| blocks::form(id).is_some());
+    let mut v = Vec::with_capacity(shapes.len() + rest.len());
+    for id in rest.drain(..) {
+        v.push(id);
+        v.extend(shapes.iter().copied().filter(|&s| blocks::cut_from(s) == Some(id)));
+    }
+    let left: Vec<_> = shapes.into_iter().filter(|s| !v.contains(s)).collect();
+    v.extend(left);
+    v
 }
 
 /// What the game's own items are for, by their picture: the page of Blocks
@@ -753,7 +763,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 }
             }
             v.push(button("Back", Act::Back));
-            let lic = format!("Licence {} · {} files · {:.1} KB", m.licence, c.files.len(), c.size() as f32 / 1024.0);
+            let lic = format!("License {} · {} files · {:.1} KB", m.license, c.files.len(), c.size() as f32 / 1024.0);
             v.push(note(lic));
             if let Some(code) = &c.code {
                 v.push(note(format!("Code {}", pretty_code(code))));

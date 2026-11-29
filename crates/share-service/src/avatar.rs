@@ -10,7 +10,7 @@ pub struct Avatar {
     pub head: String,
     pub eyes: String,
     pub top: String,
-    pub top_colour: String,
+    pub top_color: String,
 }
 
 impl Avatar {
@@ -21,7 +21,7 @@ impl Avatar {
             head: COLOURS[(h % COLOURS.len() as u32) as usize].into(),
             eyes: EYES[((h / 7) % EYES.len() as u32) as usize].into(),
             top: TOPS[((h / 53) % TOPS.len() as u32) as usize].into(),
-            top_colour: COLOURS[((h / 401) % COLOURS.len() as u32) as usize].into(),
+            top_color: COLOURS[((h / 401) % COLOURS.len() as u32) as usize].into(),
         }
     }
 
@@ -33,7 +33,7 @@ impl Avatar {
                 "h" if COLOURS.contains(&v) => a.head = v.into(),
                 "e" if EYES.contains(&v) => a.eyes = v.into(),
                 "t" if TOPS.contains(&v) => a.top = v.into(),
-                "c" if COLOURS.contains(&v) => a.top_colour = v.into(),
+                "c" if COLOURS.contains(&v) => a.top_color = v.into(),
                 _ => {}
             }
         }
@@ -41,13 +41,13 @@ impl Avatar {
     }
 
     /// Only the allowed choices; anything else comes back as None.
-    pub fn from_choices(head: &str, eyes: &str, top: &str, top_colour: &str) -> Option<Avatar> {
-        (COLOURS.contains(&head) && EYES.contains(&eyes) && TOPS.contains(&top) && COLOURS.contains(&top_colour))
-            .then(|| Avatar { head: head.into(), eyes: eyes.into(), top: top.into(), top_colour: top_colour.into() })
+    pub fn from_choices(head: &str, eyes: &str, top: &str, top_color: &str) -> Option<Avatar> {
+        (COLOURS.contains(&head) && EYES.contains(&eyes) && TOPS.contains(&top) && COLOURS.contains(&top_color))
+            .then(|| Avatar { head: head.into(), eyes: eyes.into(), top: top.into(), top_color: top_color.into() })
     }
 
     pub fn encode(&self) -> String {
-        format!("h={};e={};t={};c={}", self.head, self.eyes, self.top, self.top_colour)
+        format!("h={};e={};t={};c={}", self.head, self.eyes, self.top, self.top_color)
     }
 
     pub fn svg(&self) -> String {
@@ -58,7 +58,7 @@ impl Avatar {
             "wink" => r##"<rect x="20" y="25" width="6" height="7" rx="1" fill="#1d2430"/><path d="M37 30q4-5 8 0" stroke="#1d2430" stroke-width="3" fill="none" stroke-linecap="round"/>"##.to_string(),
             _ => r##"<rect x="20" y="25" width="6" height="7" rx="1" fill="#1d2430"/><rect x="38" y="25" width="6" height="7" rx="1" fill="#1d2430"/>"##.to_string(),
         };
-        let c = &self.top_colour;
+        let c = &self.top_color;
         let top = match self.top.as_str() {
             "tuft" => format!(r##"<path d="M24 12l4-8 4 6 4-7 4 9z" fill="#{c}"/>"##),
             "cap" => format!(r##"<path d="M10 16q22-14 44 0v4H10z" fill="#{c}"/><rect x="40" y="16" width="18" height="4" rx="2" fill="#{c}"/>"##),

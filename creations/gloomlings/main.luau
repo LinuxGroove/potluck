@@ -16,8 +16,8 @@ local ui = require("@potluck/ui@0.1")
 local sound = require("@potluck/sound@0.1")
 
 local knobs = tweak {
-	colour = { "#221d36", label = "Gloomling colour", order = 1 },
-	eyes = { "#ffe27a", label = "Eye colour", order = 2 },
+	color = { "#221d36", label = "Gloomling color", order = 1 },
+	eyes = { "#ffe27a", label = "Eye color", order = 2 },
 	how_many = { 4, min = 0, max = 8, label = "How many follow you at night (0 for none)", order = 3 },
 	bite = { 1, min = 0, max = 4, label = "How hard they nip", order = 4 },
 	shy = { 6, min = 2, max = 12, label = "How far they keep from a light", order = 5 },
@@ -63,12 +63,12 @@ local Gloomling = world.creature {
 	count = 0,
 	home = "here",
 	body = {
-		{ "body", size = { 0.62, 0.5, 0.62 }, at = { 0, 0.32, 0 }, color = knobs.colour },
-		{ "tuft", size = { 0.3, 0.14, 0.3 }, at = { 0, 0.63, 0.04 }, color = knobs.colour, head = true },
+		{ "body", size = { 0.62, 0.5, 0.62 }, at = { 0, 0.32, 0 }, color = knobs.color },
+		{ "tuft", size = { 0.3, 0.14, 0.3 }, at = { 0, 0.63, 0.04 }, color = knobs.color, head = true },
 		{ "eye_left", size = { 0.13, 0.1, 0.04 }, at = { -0.14, 0.42, -0.32 }, color = knobs.eyes, glow = true, head = true },
 		{ "eye_right", size = { 0.13, 0.1, 0.04 }, at = { 0.14, 0.42, -0.32 }, color = knobs.eyes, glow = true, head = true },
-		{ "foot_left", size = { 0.16, 0.1, 0.22 }, at = { -0.16, 0.05, 0 }, color = knobs.colour, leg = true },
-		{ "foot_right", size = { 0.16, 0.1, 0.22 }, at = { 0.16, 0.05, 0 }, color = knobs.colour, leg = true },
+		{ "foot_left", size = { 0.16, 0.1, 0.22 }, at = { -0.16, 0.05, 0 }, color = knobs.color, leg = true },
+		{ "foot_right", size = { 0.16, 0.1, 0.22 }, at = { 0.16, 0.05, 0 }, color = knobs.color, leg = true },
 	},
 }
 
@@ -201,7 +201,7 @@ function Gloomling:tick(dt: number)
 			end
 		end
 	else
-		-- each comes at you from its own side, so they gather round you
+		-- each comes at you from its own side, so they gather around you
 		local side = self.side or 0
 		self:walk_to(p.position + vector.create(math.cos(side), 0, math.sin(side)) * 0.9, 2.6)
 	end

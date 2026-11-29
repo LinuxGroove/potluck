@@ -7,7 +7,7 @@
     python3 -m http.server -d build/site           # look at it
 
 The hand-written pages are site/pages/*.html, with {{ slots }} filled from
-the catalogue the game writes (counts, tables of recipes and ores, pictures
+the catalog the game writes (counts, tables of recipes and ores, pictures
 of creatures). The field guide (every block, item, creature, recipe and
 base creation, with its code) and the creation API (creations/AGENTS.md,
 docs/api.md) are made whole from the game's own files, so they change when
@@ -60,7 +60,7 @@ class Site:
         self.data = data
         self.out = out
         self.config = config
-        self.cat = json.loads((data / "catalogue.json").read_text())
+        self.cat = json.loads((data / "catalog.json").read_text())
         self.creations = {c["id"]: c for c in self.cat["creations"]}
         self.things = {}  # squashed name -> (page, anchor, icon, name)
         self.pages = []
@@ -205,8 +205,8 @@ def main():
     ap.add_argument("--shots", help="tools/site-shots.sh's pictures, to make site/img/shots from first")
     args = ap.parse_args()
     data, out = Path(args.data), Path(args.out)
-    if not (data / "catalogue.json").exists():
-        sys.exit(f"No catalogue in {data}: run POTLUCK_SITE_DATA={data} cargo test -p potluck site:: first")
+    if not (data / "catalog.json").exists():
+        sys.exit(f"No catalog in {data}: run POTLUCK_SITE_DATA={data} cargo test -p potluck site:: first")
     if args.shots:
         from sitelib import shots
         shots.import_shots(Path(args.shots), SITE / "img" / "shots")

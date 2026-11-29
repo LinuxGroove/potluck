@@ -17,8 +17,8 @@ local knobs = tweak {
 	bite = { 1.5, min = 0, max = 6, label = "How hard they nip", order = 2 },
 	bops = { 3, min = 1, max = 8, label = "Bops to pop one by hand", order = 3 },
 	shy = { 5, min = 2, max = 12, label = "How far they keep from a light", order = 4 },
-	colour = { "#3a3430", label = "Crawler colour", order = 5 },
-	eyes = { "#c8f070", label = "Eye colour", order = 6 },
+	color = { "#3a3430", label = "Crawler color", order = 5 },
+	eyes = { "#c8f070", label = "Eye color", order = 6 },
 }
 
 -- How many come and how hard they nip, by the world's danger.
@@ -64,11 +64,11 @@ local Crawler = world.creature {
 	count = 0,
 	home = "here",
 	size = { 0.8, 0.45, 0.8 },
-	behaviours = { wander = false },
+	behaviors = { wander = false },
 	body = {
-		{ "body", size = { 0.5, 0.3, 0.62 }, at = { 0, 0.34, 0.14 }, color = knobs.colour },
-		{ "back", size = { 0.34, 0.12, 0.42 }, at = { 0, 0.52, 0.18 }, color = knobs.colour },
-		{ "head", size = { 0.36, 0.24, 0.28 }, at = { 0, 0.32, -0.3 }, color = knobs.colour, head = true },
+		{ "body", size = { 0.5, 0.3, 0.62 }, at = { 0, 0.34, 0.14 }, color = knobs.color },
+		{ "back", size = { 0.34, 0.12, 0.42 }, at = { 0, 0.52, 0.18 }, color = knobs.color },
+		{ "head", size = { 0.36, 0.24, 0.28 }, at = { 0, 0.32, -0.3 }, color = knobs.color, head = true },
 		{ "eye_1", size = { 0.07, 0.07, 0.03 }, at = { -0.1, 0.38, -0.45 }, color = knobs.eyes, glow = true, head = true },
 		{ "eye_2", size = { 0.07, 0.07, 0.03 }, at = { 0.1, 0.38, -0.45 }, color = knobs.eyes, glow = true, head = true },
 		{ "eye_3", size = { 0.05, 0.05, 0.03 }, at = { -0.06, 0.29, -0.45 }, color = knobs.eyes, glow = true, head = true },

@@ -135,7 +135,7 @@ fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) -> Html<Strin
                     }
                     main { (body) }
                     footer {
-                        "Creations are shared by the people who made them, under the licence each one names. "
+                        "Creations are shared by the people who made them, under the license each one names. "
                         a href=(app.cfg.public_url) { "Potluck" } " is made by The LinuxGroove team."
                     }
                 }
@@ -433,7 +433,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                         span { "Code" } span.mono { (pretty(&c.code)) " " a.copy href="#" data-copy=(pretty(&c.code)) { "copy" } }
                         span { "Made by" } a href={ "/@" (c.handle) } { (c.maker) }
                         span { "Needs" } span { @if toml.needs.is_empty() { "nothing special" } @else { @for (i, (m, v)) in toml.needs.iter().enumerate() { @if i > 0 { ", " } "@potluck/" (m) " " (v) } } }
-                        span { "Licence" } span { (c.licence) }
+                        span { "License" } span { (c.license) }
                         span { "Shared" } span { (ago(c.created)) }
                         span { "Plays" } span { (c.plays) }
                         @if let Some(m) = &manifest { span { "Commit" } span.mono { (&m.commit[..m.commit.len().min(10)]) } }
@@ -1103,14 +1103,14 @@ async fn profile(State(app): State<Shared>, h: HeaderMap) -> Response {
                         }
                     }
                     div.box {
-                        h4 { "Head colour" }
+                        h4 { "Head color" }
                         div.swatches { @for c in avatar::COLOURS { label.sw style={ "--c:#" (c) } { input type="radio" name="head" value=(c) checked[a.head == *c] aria-label={ "#" (c) }; span {} } } }
                         h4 { "Eyes" }
                         div.picks { @for e in avatar::EYES { label.pick { input type="radio" name="eyes" value=(e) checked[a.eyes == *e]; span { (e) } } } }
                         h4 { "On top" }
                         div.picks { @for t in avatar::TOPS { label.pick { input type="radio" name="top" value=(t) checked[a.top == *t]; span { (t) } } } }
-                        h4 { "Its colour" }
-                        div.swatches { @for c in avatar::COLOURS { label.sw style={ "--c:#" (c) } { input type="radio" name="top_colour" value=(c) checked[a.top_colour == *c] aria-label={ "#" (c) }; span {} } } }
+                        h4 { "Its color" }
+                        div.swatches { @for c in avatar::COLOURS { label.sw style={ "--c:#" (c) } { input type="radio" name="top_color" value=(c) checked[a.top_color == *c] aria-label={ "#" (c) }; span {} } } }
                     }
                 }
                 aside {
@@ -1137,7 +1137,7 @@ struct ProfileForm {
     #[serde(default)]
     top: String,
     #[serde(default)]
-    top_colour: String,
+    top_color: String,
 }
 
 async fn save_profile(State(app): State<Shared>, h: HeaderMap, Form(f): Form<ProfileForm>) -> Response {
@@ -1149,7 +1149,7 @@ async fn save_profile(State(app): State<Shared>, h: HeaderMap, Form(f): Form<Pro
         Ok(m) => m,
         Err(r) => return r,
     };
-    let avatar = Avatar::from_choices(&f.head, &f.eyes, &f.top, &f.top_colour);
+    let avatar = Avatar::from_choices(&f.head, &f.eyes, &f.top, &f.top_color);
     match app.update_profile(&me, &f.name, &f.about, avatar) {
         Ok(_) => Redirect::to("/me?done=profile").into_response(),
         Err(e) => fail_page(&app, &p, e),
@@ -1875,7 +1875,7 @@ async fn jams_page(State(app): State<Shared>, h: HeaderMap) -> Response {
             h2 { "Past jams" }
             @for (j, favs) in &past {
                 h3 { a href={ "/jams/" (j.slug) } { (j.theme) } " " span.sub { (jam_dates(j)) } }
-                @if favs.is_empty() { p.sub { "No favourites: nobody entered." } } @else { div.grid { @for e in favs { (card(&e.creation)) } } }
+                @if favs.is_empty() { p.sub { "No favorites: nobody entered." } } @else { div.grid { @for e in favs { (card(&e.creation)) } } }
             }
         }
         @if p.me.as_ref().is_some_and(|m| m.moderator) {
@@ -1925,7 +1925,7 @@ async fn jam_page(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<Stri
         p.sub { (jam_dates(&j)) " · " (entries_count(entries.len())) }
         (enter_form(&j, &mine))
         @if j.over() && !entries.is_empty() {
-            h2 { "Favourites" }
+            h2 { "Favorites" }
             p.sub { "The most stars while the jam ran. They're on the Green of new worlds for a month after it ends." }
         }
         @if entries.is_empty() {
@@ -1936,7 +1936,7 @@ async fn jam_page(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<Stri
                     div {
                         (card(&e.creation))
                         p.sub {
-                            @if j.over() && i < crate::jams::FAVOURITES { span.tag.ok { "favourite" } " " }
+                            @if j.over() && i < crate::jams::FAVOURITES { span.tag.ok { "favorite" } " " }
                             (count(e.stars, "star")) " in the jam"
                             @if !j.over() && e.creation.owner == me {
                                 form.inline method="post" action={ "/jams/" (j.slug) "/leave" } {

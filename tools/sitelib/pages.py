@@ -19,7 +19,7 @@ def slug(s):
 
 
 def seq(v):
-    """A Luau list as the catalogue keeps it ({"#1": a, "#2": b}) as a list."""
+    """A Luau list as the catalog keeps it ({"#1": a, "#2": b}) as a list."""
     if isinstance(v, dict) and v and all(re.fullmatch(r"#\d+", k) for k in v):
         return [v[k] for k in sorted(v, key=lambda k: int(k[1:]))]
     return v
@@ -346,7 +346,7 @@ class Pages:
         knobs = {k["key"]: k for k in self.cr["mossback"]["knobs"]}
         data = {"parts": [{k: p[k] for k in ("name", "size", "at", "color", "leg", "head", "glow")} for p in moss["parts"]], "paint": ["shell"]}
         speed, buck, shell = knobs["speed"], knobs["buck"], knobs["shell"]
-        swatches = "".join(f'<button type="button" data-color="{c}" aria-label="Shell colour {c}"></button>' for c in (shell["value"], "#3a6f8f", "#b5523b", "#7b5aa6", "#d9a441", "#e8e2d0"))
+        swatches = "".join(f'<button type="button" data-color="{c}" aria-label="Shell color {c}"></button>' for c in (shell["value"], "#3a6f8f", "#b5523b", "#7b5aa6", "#d9a441", "#e8e2d0"))
         code = (
             '<pre class="code" data-lang="luau" data-knob-code><code>'
             '<span class="k">local</span> knobs = tweak {\n'
@@ -364,7 +364,7 @@ class Pages:
     <div class="knob"><label for="knob-buck">{esc(buck["label"])}</label>
       <input type="range" id="knob-buck" min="{number(buck["min"])}" max="{number(buck["max"])}" step="1" value="{number(buck["value"])}"><output for="knob-buck"></output></div>
     <div class="knob"><label for="knob-shell">{esc(shell["label"])}</label>
-      <div class="swatches">{swatches}<input type="color" id="knob-shell" value="{esc(shell["value"])}" aria-label="Any colour"></div></div>
+      <div class="swatches">{swatches}<input type="color" id="knob-shell" value="{esc(shell["value"])}" aria-label="Any color"></div></div>
     <div class="buttons"><button type="button" class="btn go" data-buck>Make it buck</button></div>
     {code}
     <p class="muted">These are the Mossback's real knobs and the boxes of its real body, read from <a href="{self.site.rel(page, "field-guide/creations/mossback.html")}">its creation</a>. In the game, whoever is riding one feels the buck.</p>
@@ -669,7 +669,7 @@ class Pages:
                 does.append("you can ride it")
             if cr["flies"]:
                 does.append("flies")
-            b = cr.get("behaviours") or {}
+            b = cr.get("behaviors") or {}
             for k, v in b.items():
                 if not v or k == "sound":
                     continue
@@ -747,7 +747,7 @@ class Pages:
         crs = [x for x in self.cat["creatures"] if x["creation"] == cid]
         pic = self.creature_pic(P, crs[0], 200) if crs and crs[0].get("picture") else self._creation_icon(P, c)
         needs = ", ".join(f'<code>@potluck/{esc(k)}@{esc(v)}</code>' for k, v in sorted((c.get("needs") or {}).items()))
-        facts = [("By", esc(c["by"])), ("Kind", esc(c["kind"])), ("Version", str(c["version"])), ("Licence", esc(c["licence"]))]
+        facts = [("By", esc(c["by"])), ("Kind", esc(c["kind"])), ("Version", str(c["version"])), ("License", esc(c["license"]))]
         if needs:
             facts.append(("Needs", needs))
         dl = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in facts)
