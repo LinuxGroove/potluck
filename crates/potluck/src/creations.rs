@@ -14,6 +14,14 @@ use crate::settings::data_dir;
 const MAX_FILE: u64 = 128 * 1024;
 const MAX_FILES: usize = 64;
 pub const MAX_SIZE: usize = 256 * 1024;
+/// How big a shared world or game can be: its blocks come along, packed.
+pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
+
+/// The most a creation of this kind can hold, all its files together (a
+/// game made of code is held to `MAX_SIZE` by the market).
+pub fn max_size(kind: &str) -> usize {
+    if matches!(kind, "world" | "game") { MAX_WORLD_SIZE } else { MAX_SIZE }
+}
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
@@ -64,6 +72,12 @@ impl Manifest {
     /// A screen creation (`side = "player"`): the player's own screen only.
     pub fn on_screen_only(&self) -> bool {
         self.side == "player"
+    }
+
+    /// A world or a game shared from Your worlds: a world.toml and its
+    /// blocks, to play, not code to run. (A game can be code too.)
+    pub fn is_world(&self) -> bool {
+        matches!(self.kind.as_str(), "world" | "game") && self.main == "world.toml"
     }
 }
 
@@ -199,11 +213,17 @@ impl Creation {
 
     pub fn from_payload(p: Payload, origin: Origin) -> Result<Creation, String> {
         let size: usize = p.files.iter().map(|(k, v)| k.len() + v.len()).sum();
-        if size > MAX_SIZE || p.files.len() > MAX_FILES {
+        let most = if p.manifest.is_world() { MAX_WORLD_SIZE } else { MAX_SIZE };
+        if size > most || p.files.len() > MAX_FILES {
             return Err("that creation is too big".into());
         }
-        if !p.files.contains_key(&p.manifest.main) {
-            return Err(format!("that creation has no {}", p.manifest.main));
+        // a screen creation is its client half alone
+        let runs = match &p.manifest.client {
+            Some(c) if p.manifest.on_screen_only() => c.clone(),
+            _ => p.manifest.main.clone(),
+        };
+        if !p.files.contains_key(&runs) {
+            return Err(format!("that creation has no {runs}"));
         }
         for name in p.files.keys() {
             if !safe_name(name) {

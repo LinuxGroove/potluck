@@ -230,6 +230,7 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         .insert_resource(Focus::default())
         .init_resource::<Acts>()
         .init_resource::<Current>()
+        .init_resource::<crate::share::ShareJobs>()
         .add_systems(Update, worlds::acts);
     let act = |app: &mut App, a: Act| {
         app.world_mut().resource_mut::<Acts>().0.push(a);
@@ -307,6 +308,66 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
     assert!(!worlds::list().iter().any(|k| k.id == id), "deleted for good");
     // nothing outside the worlds folder can be named
     assert!(worlds::forget("../creations").is_err() && worlds::load("a/b").is_err());
+}
+
+#[test]
+fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
+    use crate::creations::{Mark, Origin};
+    use crate::worlds;
+    home();
+    let mut lib = Library::load();
+    let mut c = creation("return {}");
+    c.id = "hopper-share".into();
+    c.manifest.name = "Hopper".into();
+    c.origin = Origin::Mine;
+    lib.list.insert(c.id.clone(), c.clone());
+    lib.running.push(c.id.clone());
+    // a world with something built, a creation's note and the creation running
+    let kept = worlds::make(Some(4242)).unwrap();
+    let mut voxels = crate::world::generate(4242);
+    let spot = IVec3::new(150, 80, 150);
+    let planks = crate::blocks::by_name("Planks").unwrap();
+    voxels.set(spot, planks);
+    let scripts = Scripts::default();
+    scripts.shared.lock().unwrap().store.set("hopper", "note", Some(serde_json::json!("hi"))).unwrap();
+    let mut me = crate::player::Me::default();
+    me.pos = Vec3::new(151.5, 81.0, 149.5);
+    worlds::save(&kept.id, &voxels, &lib, &scripts, &me).unwrap();
+    worlds::set_mode(&kept.id, Some(false)).unwrap();
+    // its creations go on the market first
+    let e = worlds::package(&kept.id, &lib, false, "Ada").unwrap_err();
+    assert!(e.contains("Share Hopper on the market first"), "{e}");
+    lib.marks.insert(c.id.clone(), Mark { code: "HOPR2345".into(), version: 3, everyone: true });
+    let p = worlds::package(&kept.id, &lib, true, "Ada").unwrap();
+    assert_eq!(p.manifest.kind, "game");
+    assert!(p.files.contains_key("world/0.txt") && p.files.contains_key("store.json"), "{:?}", p.files.keys());
+    assert!(p.files.values().all(|f| f.len() <= 128 * 1024), "every file fits the market's limit");
+    let plan: worlds::Plan = toml::from_str(&p.files["world.toml"]).unwrap();
+    assert_eq!((plan.seed, plan.mode.as_str(), plan.game), (4242, "creative", true));
+    assert_eq!(plan.creations, vec![worlds::Want { code: "HOPR2345".into(), version: Some(3), name: "Hopper".into() }]);
+    // it loads as a creation would, then becomes a world of its own
+    let p = Creation::from_payload(p, Origin::Code("WRLD2345".into())).map(|c| c.payload()).unwrap();
+    let got = worlds::unpack(&p, "WRLD2345").unwrap();
+    assert!(got.game && got.mode == Some(false) && got.from.as_deref() == Some("WRLD2345"));
+    assert_ne!(got.id, kept.id);
+    assert_eq!(worlds::pending(&got.id).len(), 1, "Hopper still to fetch");
+    let loaded = worlds::load(&got.id).unwrap();
+    assert_eq!(loaded.voxels.as_ref().unwrap().at(spot), planks, "what was built came along");
+    assert_eq!(loaded.store.get("hopper", "note").cloned(), Some(serde_json::json!("hi")));
+    assert!(loaded.stood.as_ref().unwrap().pos[0] > 151.0, "players start where its maker stood");
+    // fetched, it runs whenever the world is played
+    let mut fetched = c.payload();
+    fetched.code = Some("HOPR2345".into());
+    worlds::fetched(&got.id, &fetched).unwrap();
+    assert!(worlds::pending(&got.id).is_empty());
+    // a game plays fresh: playing it doesn't change its blocks
+    let mut changed = loaded.voxels.unwrap();
+    changed.set(spot, crate::blocks::AIR);
+    worlds::save(&got.id, &changed, &lib, &scripts, &me).unwrap();
+    assert_eq!(worlds::load(&got.id).unwrap().voxels.unwrap().at(spot), planks, "a game starts fresh every time");
+    for id in [kept.id, got.id] {
+        worlds::forget(&id).unwrap();
+    }
 }
 
 #[test]

@@ -312,6 +312,13 @@ impl App {
         if let Some(ok) = reachable {
             db.execute("UPDATE servers SET probed = ?2, reachable = ?3 WHERE id = ?1", params![id, now(), ok])?;
         }
+        // a day each creation ran on this server, for the boards
+        let day = now() / 86400;
+        for code in hb.creations.iter().take(24).filter_map(|c| c["code"].as_str()) {
+            if let Some(c) = crate::db::creation_by_code(&db, &codes::clean(code))? {
+                db.execute("INSERT OR IGNORE INTO hosted (creation, who, day) VALUES (?1, ?2, ?3)", params![c.id, format!("server:{id}"), day])?;
+            }
+        }
         let listed: bool = db.query_row("SELECT reachable AND NOT hidden FROM servers WHERE id = ?1", [id], |r| r.get(0))?;
         Ok(json!({
             "listed": listed,

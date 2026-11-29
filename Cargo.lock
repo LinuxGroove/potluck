@@ -6644,6 +6644,7 @@ dependencies = [
  "bevy",
  "ctrlc",
  "ed25519-dalek",
+ "flate2",
  "image",
  "iroh",
  "iroh-relay",

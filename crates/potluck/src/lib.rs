@@ -78,6 +78,7 @@ pub fn sim(app: &mut App, seed: u32) {
         .init_resource::<KnobEdits>()
         .init_resource::<render::Clock>()
         .init_resource::<share::ShareJobs>()
+        .init_resource::<worlds::Current>()
         .init_resource::<green::Green>()
         .init_resource::<hosting::TickTimes>()
         .init_resource::<sound::Heard>()

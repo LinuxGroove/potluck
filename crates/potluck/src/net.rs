@@ -435,11 +435,15 @@ pub struct Net {
     /// This player's skin, as settings say (`skins::keep`): sent with the
     /// hello, and to the host whenever it changes.
     pub skin: Option<SkinId>,
+    /// The mode the kept world being played keeps everyone in (true for
+    /// survival), when it says: a game shared on the market, say. Guests
+    /// follow the host's own mode, so it holds for them too.
+    pub world_mode: Option<bool>,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, world_mode: None }
     }
 }
 
@@ -1512,7 +1516,7 @@ impl Net {
     pub fn kept(&self) -> Option<bool> {
         match &self.role {
             Role::Client(c) => c.kept,
-            _ => None,
+            _ => self.world_mode,
         }
     }
 

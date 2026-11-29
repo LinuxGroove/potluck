@@ -908,6 +908,7 @@ pub fn do_acts(
                     focus.status = "That's a lot of tries: wait a few minutes.".into();
                 } else if settings.pin_matches(&pin) {
                     focus.parents_open = true;
+                    focus.parents_page = 0;
                     focus.status.clear();
                 } else {
                     focus.pin_misses.push(now);
@@ -1567,9 +1568,52 @@ pub fn share_results(
     mut toasts: ResMut<Toasts>,
     info: Res<WorldInfo>,
     mut green: ResMut<Green>,
+    mut current: ResMut<crate::worlds::Current>,
 ) {
     for done in shares.poll() {
         match done {
+            Done::Quiet => {}
+            Done::Shared { id, code, message, .. } if id.starts_with("world:") => {
+                let world = &id["world:".len()..];
+                if let Err(e) = crate::worlds::set_shared(world, &code) {
+                    warn!("{e}");
+                }
+                focus.worlds = crate::worlds::list();
+                focus.status = message;
+                toasts.push(format!("Shared as {}", crate::ui::pretty_code(&code)));
+            }
+            Done::Loaded { code, payload, .. } if payload.manifest.is_world() => match crate::worlds::unpack(&payload, &code) {
+                Ok(k) => {
+                    current.fetch(&k.id, &shares, &settings);
+                    focus.worlds = crate::worlds::list();
+                    focus.status = format!("{} is in Your worlds{}", k.name, if k.game { " as a game" } else { "" });
+                    toasts.push(focus.status.clone());
+                    if !info.in_world {
+                        focus.go(Screen::Worlds(false));
+                    }
+                }
+                Err(e) => focus.status = format!("Couldn't load it: {e}"),
+            },
+            // one of the creations a world from the market runs
+            Done::Loaded { code, version, payload } if current.fetching.contains_key(&crate::share::clean_code(&code)) => {
+                let world = current.fetching.remove(&crate::share::clean_code(&code)).unwrap_or_default();
+                let name = payload.manifest.name.clone();
+                if let Err(e) = crate::worlds::fetched(&world, &payload) {
+                    warn!("{e}");
+                }
+                if let Ok(mut c) = Creation::from_payload(payload, Origin::Code(code.clone())) {
+                    c.code = Some(code.clone());
+                    let id = lib.add(c);
+                    if version > 0 {
+                        lib.marks.insert(id.clone(), Mark { code: code.clone(), version, everyone: false });
+                    }
+                    // the world it's for is being played: it starts now
+                    if info.in_world && current.id.as_deref() == Some(world.as_str()) {
+                        bring(&id, &mut lib, &mut scripts, &mut herd, &mut net, &mut toasts);
+                        toasts.push(format!("{name} is in your world"));
+                    }
+                }
+            }
             Done::Shared { id, code, version, everyone, message } => {
                 if version > 0 {
                     lib.mark(&id, Mark { code: code.clone(), version, everyone });

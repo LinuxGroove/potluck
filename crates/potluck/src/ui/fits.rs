@@ -121,6 +121,16 @@ pub fn cases() -> Vec<Case> {
         },
         Case { long: false, name: "settings: family", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 4 } },
         Case { long: false, name: "parent settings", set: |w| { go(w, Screen::Parents); focus(w).parents_open = true } },
+        Case {
+            long: false,
+            name: "parent settings for a younger player",
+            set: |w| {
+                go(w, Screen::Parents);
+                focus(w).parents_open = true;
+                w.resource_mut::<crate::settings::Settings>().young = true;
+            },
+        },
+        Case { long: false, name: "parent settings: the PIN", set: |w| { go(w, Screen::Parents); focus(w).parents_open = true; focus(w).parents_page = 1 } },
         Case { long: false, name: "parent settings, locked", set: |w| go(w, Screen::Parents) },
         Case {
             long: false,
@@ -220,6 +230,15 @@ pub fn cases() -> Vec<Case> {
                 focus(w).worlds = kept(3);
                 go(w, Screen::Forget("w0".into()));
                 focus(w).status = "Renamed it.".into();
+            },
+        },
+        Case {
+            long: false,
+            name: "share a world on the market",
+            set: |w| {
+                focus(w).worlds = kept(3);
+                go(w, Screen::PublishWorld("w0".into()));
+                focus(w).status = "Share Hopper and Rails and carts on the market first, so the world can bring them along".into();
             },
         },
         Case { long: false, name: "load a code", set: |w| { go(w, Screen::Code); focus(w).status = "No creation has that code. Check it and try again.".into() } },

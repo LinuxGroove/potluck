@@ -87,6 +87,8 @@ pub enum Done {
     Worlds(Vec<OpenWorld>),
     Said(String),
     Failed(String),
+    /// Done, with nothing to show.
+    Quiet,
 }
 
 /// Someone on the player's friends page.
@@ -485,6 +487,15 @@ impl Ctx {
         }
     }
 
+    /// A post signed in when the game server answers, and anonymous when it
+    /// doesn't.
+    fn market_post_or_anon(&self, path: &str, body: Value) -> Result<Value, Fail> {
+        match self.market("POST", path, Some(body.clone())) {
+            Err(Fail::Offline(_)) => self.market.call("POST", path, None, "", Some(&body)),
+            r => r,
+        }
+    }
+
     /// A creation from the market: its manifest must carry the market's
     /// signature, and every file must match the hash the manifest gives.
     fn load(&self, code: &str, version: Option<u32>) -> Result<(u32, Payload), Fail> {
@@ -506,7 +517,7 @@ impl Ctx {
         let mut total = 0;
         for (path, f) in &m.files {
             total += f.size;
-            if total > crate::creations::MAX_SIZE || m.files.len() > 64 {
+            if total > crate::creations::max_size(&m.kind) || m.files.len() > 64 {
                 return Err(Fail::Said(0, "that creation is too big".into()));
             }
             let bytes = cached_file(&f.sha256).map(Ok).unwrap_or_else(|| self.market.file(&f.sha256))?;
@@ -527,6 +538,8 @@ impl Ctx {
 #[derive(Deserialize)]
 struct MarketManifest {
     code: String,
+    #[serde(default)]
+    kind: String,
     version: u32,
     files: BTreeMap<String, FileRef>,
 }
@@ -672,7 +685,7 @@ impl ShareJobs {
                     everyone,
                     message: sentence(v["message"].as_str().unwrap_or("")),
                 },
-                Err(Fail::Offline(e)) if !everyone => {
+                Err(Fail::Offline(e)) if !everyone && !payload.manifest.is_world() => {
                     let t = match c.token(false) {
                         Ok(t) => t,
                         Err(e) => return Done::Failed(e),
@@ -730,6 +743,16 @@ impl ShareJobs {
 
     /// A one-time link that signs the market in a browser in as this player
     /// and opens `next` there: the game shows it as a QR code for a phone.
+    /// Counts a play of worlds, games and creations from the market (once a
+    /// day each): a world played again from Your worlds doesn't load them.
+    pub fn played(&self, who: &Who, codes: Vec<String>) {
+        self.run(who, move |c| {
+            let codes: Vec<String> = codes.iter().map(|c| clean_code(c)).take(64).collect();
+            let _ = c.market_post_or_anon("/api/played", json!({ "codes": codes }));
+            Done::Quiet
+        });
+    }
+
     pub fn link(&self, who: &Who, next: &str, title: &str) {
         let next = next.to_string();
         let title = title.to_string();

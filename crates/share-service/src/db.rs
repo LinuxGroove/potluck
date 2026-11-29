@@ -109,6 +109,22 @@ CREATE TABLE IF NOT EXISTS plays (
     day INTEGER NOT NULL,
     PRIMARY KEY (creation, who, day)
 );
+CREATE INDEX IF NOT EXISTS plays_by_day ON plays(day);
+-- the creations a shared world or game runs (its newest version)
+CREATE TABLE IF NOT EXISTS includes (
+    world INTEGER NOT NULL,
+    creation INTEGER NOT NULL,
+    PRIMARY KEY (world, creation)
+);
+CREATE INDEX IF NOT EXISTS includes_by_creation ON includes(creation);
+-- days a creation ran on a listed server (who is the server)
+CREATE TABLE IF NOT EXISTS hosted (
+    creation INTEGER NOT NULL,
+    who TEXT NOT NULL,
+    day INTEGER NOT NULL,
+    PRIMARY KEY (creation, who, day)
+);
+CREATE INDEX IF NOT EXISTS hosted_by_day ON hosted(day);
 CREATE TABLE IF NOT EXISTS reports (
     id INTEGER PRIMARY KEY,
     creation INTEGER NOT NULL,

@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod avatar;
+pub mod boards;
 pub mod checks;
 pub mod codes;
 pub mod config;

@@ -353,6 +353,15 @@ impl App {
         }
         let updated = db::creation(&db, c.id)?.expect("still there");
         db::index_search(&db, &updated, &search_text)?;
+        // which creations a world or game runs, for "in N worlds"
+        if toml.is_world() {
+            db.execute("DELETE FROM includes WHERE world = ?1", [c.id])?;
+            for w in checks::world_plan(&files).map(|p| p.creations).unwrap_or_default().iter().take(64) {
+                if let Some(inc) = db::creation_by_code(&db, &codes::clean(&w.code))? {
+                    db.execute("INSERT OR IGNORE INTO includes (world, creation) VALUES (?1, ?2)", params![c.id, inc.id])?;
+                }
+            }
+        }
         db::log(&db, &me.user_id, "share", &c.code, &format!("version {n}, {state}"));
         Ok(Shared { code: c.code.clone(), version: n, url: self.url(c), listing, state: state.into(), checks: results, message: msg })
     }
@@ -402,7 +411,7 @@ impl App {
             }
         };
         let total: usize = files.iter().map(|(k, v)| k.len() + v.len()).sum();
-        if total > checks::MAX_SIZE * 2 || files.len() > checks::MAX_FILES * 2 {
+        if total > if toml.is_world() { checks::MAX_WORLD_SIZE * 2 } else { checks::MAX_SIZE * 2 } || files.len() > checks::MAX_FILES * 2 {
             return fail(413, "that creation is far too big");
         }
         let mut shared = self.publish(me, &c, files, req.note.as_deref().unwrap_or(""), None).await?;
@@ -466,14 +475,21 @@ impl App {
             None => db::loadable(&db, c.id)?,
         };
         let Some(v) = v else { return fail(404, "that creation has no version you can load yet") };
-        let who_key = who.map(|w| w.user_id.clone()).unwrap_or_else(|| format!("anon:{anon}"));
-        if who.map(|w| w.user_id != c.owner).unwrap_or(true) {
-            let day = now() / 86400;
-            if db.execute("INSERT OR IGNORE INTO plays (creation, who, day) VALUES (?1, ?2, ?3)", params![c.id, who_key, day])? > 0 {
-                db.execute("UPDATE creations SET plays = plays + 1 WHERE id = ?1", [c.id])?;
+        count_play(&db, &c, who, anon)?;
+        Ok((c, v))
+    }
+
+    /// Plays of worlds, games and creations the game already has: a world
+    /// from the market played again counts once a day, as loading does.
+    pub fn played(&self, codes: &[String], who: Option<&Account>, anon: &str) -> R<usize> {
+        let db = self.db();
+        let mut n = 0;
+        for code in codes.iter().take(64) {
+            if let Some(c) = db::creation_by_code(&db, &codes::clean(code))?.filter(|c| c.listing != "removed") {
+                n += count_play(&db, &c, who, anon)?;
             }
         }
-        Ok((c, v))
+        Ok(n)
     }
 
     pub fn star(&self, me: &Account, code: &str, on: bool) -> R<i64> {
@@ -1036,4 +1052,19 @@ pub fn keep_identity(old: &str, merged: &str) -> Option<String> {
         }
     }
     changed.then(|| doc.to_string())
+}
+
+/// One play of a creation, once a day for each player (or address), never
+/// its maker's own.
+fn count_play(db: &Connection, c: &Creation, who: Option<&Account>, anon: &str) -> R<usize> {
+    if who.is_some_and(|w| w.user_id == c.owner) {
+        return Ok(0);
+    }
+    let who_key = who.map(|w| w.user_id.clone()).unwrap_or_else(|| format!("anon:{anon}"));
+    let day = now() / 86400;
+    let added = db.execute("INSERT OR IGNORE INTO plays (creation, who, day) VALUES (?1, ?2, ?3)", params![c.id, who_key, day])?;
+    if added > 0 {
+        db.execute("UPDATE creations SET plays = plays + 1 WHERE id = ?1", [c.id])?;
+    }
+    Ok(added)
 }
