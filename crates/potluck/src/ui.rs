@@ -800,7 +800,14 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             if !c.editable() && matches!(c.origin, Origin::Code(_)) {
                 v.push(button("Report it", Act::Report(id.clone())));
             }
-            if info.in_world {
+            if m.on_screen_only() {
+                // a screen creation is for this player's own screen, in any world
+                if lib.screens.contains(id) {
+                    v.push(button("Take off my screen", Act::Stop(id.clone())));
+                } else {
+                    v.push(button("Show on my screen", Act::Run(id.clone())));
+                }
+            } else if info.in_world {
                 if lib.running.contains(id) {
                     v.push(button("Take out of this world", Act::Stop(id.clone())));
                 } else {
@@ -970,6 +977,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(toggle("Can share worlds with friends", "share_worlds", settings.share_worlds));
                 v.push(toggle("Can join friends' worlds", "join_worlds", settings.join_worlds));
                 v.push(toggle("New friends need your OK (this PIN)", "friends_ok", settings.friends_ok));
+                v.push(toggle("Can play in worlds with creations nobody has checked for all ages", "unchecked", settings.unchecked));
                 v.push(toggle("Always connect through LinuxGroove, so friends never see this computer's address", "through_relay", settings.through_relay));
                 let pin = focus.fields.get("newpin").cloned().unwrap_or_default();
                 let label = if settings.parent_pin.is_empty() { "A PIN, so only you can change these" } else { "A new PIN" };
@@ -1699,9 +1707,13 @@ pub fn menu_input(
                 acts.0.push(act.clone());
             }
             // X or F brings it into this world, or takes it out
-            if let (Act::Inside(id), true, true) = (act, interact, info.in_world) {
-                heard.click();
-                acts.0.push(if lib.running.contains(id) { Act::Stop(id.clone()) } else { Act::Run(id.clone()) });
+            if let (Act::Inside(id), true) = (act, interact) {
+                let screen = lib.list.get(id).is_some_and(|c| c.manifest.on_screen_only());
+                if screen || info.in_world {
+                    heard.click();
+                    let on = if screen { lib.screens.contains(id) } else { lib.running.contains(id) };
+                    acts.0.push(if on { Act::Stop(id.clone()) } else { Act::Run(id.clone()) });
+                }
             }
         }
         Kind::Tile(id) if focus.screen == Screen::Guide => {
@@ -1905,6 +1917,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("share_worlds", KnobValue::Toggle(b)) if focus.parents_open => settings.share_worlds = b,
         ("join_worlds", KnobValue::Toggle(b)) if focus.parents_open => settings.join_worlds = b,
         ("friends_ok", KnobValue::Toggle(b)) if focus.parents_open => settings.friends_ok = b,
+        ("unchecked", KnobValue::Toggle(b)) if focus.parents_open => settings.unchecked = b,
         // a younger player's is a parent's to change
         ("through_relay", KnobValue::Toggle(b)) if focus.parents_open || !settings.young => settings.through_relay = b,
         _ => {}

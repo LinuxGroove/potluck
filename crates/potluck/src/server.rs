@@ -243,6 +243,8 @@ fn main() {
             None => (c.as_str(), None),
         };
         match link.load(code, version) {
+            // an all-ages server runs only what the market checked for every age
+            Ok(p) if cfg.all_ages && !p.all_ages => eprintln!("potluck-server: leaves out {} ({c}): this server is for all ages, and the market hasn't checked it for every age", p.manifest.name),
             Ok(p) => {
                 eprintln!("potluck-server: runs {} by {} ({c})", p.manifest.name, p.manifest.by);
                 pinned.push(p);

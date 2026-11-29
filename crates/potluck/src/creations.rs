@@ -147,6 +147,8 @@ pub struct Creation {
     pub knobs: BTreeMap<String, KnobValue>,
     /// The share code of its last share.
     pub code: Option<String>,
+    /// The market checked it fit for every age (base creations are).
+    pub all_ages: bool,
 }
 
 /// A creation as sent between games and to the share server.
@@ -160,6 +162,9 @@ pub struct Payload {
     pub knobs: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
     pub code: Option<String>,
+    /// The market checked it fit for every age, as the sender heard.
+    #[serde(default)]
+    pub all_ages: bool,
 }
 
 pub fn knob_to_json(v: &KnobValue) -> serde_json::Value {
@@ -188,6 +193,7 @@ impl Creation {
             files: self.files.clone(),
             knobs: self.knobs.iter().map(|(k, v)| (k.clone(), knob_to_json(v))).collect(),
             code: self.code.clone(),
+            all_ages: self.all_ages || self.origin == Origin::Base,
         }
     }
 
@@ -213,6 +219,7 @@ impl Creation {
             stamp: 0,
             knobs: p.knobs.iter().filter_map(|(k, v)| Some((k.clone(), knob_from_json(v)?))).collect(),
             code: p.code,
+            all_ages: p.all_ages,
         })
     }
 
@@ -293,6 +300,21 @@ fn tweaks_path() -> PathBuf {
     data_dir().join("tweaks.json")
 }
 
+fn screens_path() -> PathBuf {
+    crate::settings::data_dir().join("screens.json")
+}
+
+impl Library {
+    /// Turns one of the player's screen creations on or off, and keeps it so.
+    pub fn set_screen(&mut self, id: &str, on: bool) {
+        self.screens.retain(|s| s != id);
+        if on {
+            self.screens.push(id.to_string());
+        }
+        let _ = std::fs::write(screens_path(), serde_json::to_string(&self.screens).unwrap_or_default());
+    }
+}
+
 fn marks_path() -> PathBuf {
     data_dir().join("market.json")
 }
@@ -336,7 +358,7 @@ fn read_dir_files(dir: &Path) -> (BTreeMap<String, String>, u64) {
 fn load_dir(id: &str, dir: &Path) -> Option<Creation> {
     let (files, stamp) = read_dir_files(dir);
     let manifest: Manifest = toml::from_str(files.get("potluck.toml")?).unwrap_or_default();
-    Some(Creation { id: id.to_string(), manifest, files, dir: Some(dir.to_path_buf()), origin: Origin::Mine, stamp, knobs: BTreeMap::new(), code: None })
+    Some(Creation { id: id.to_string(), manifest, files, dir: Some(dir.to_path_buf()), origin: Origin::Mine, stamp, knobs: BTreeMap::new(), code: None, all_ages: false })
 }
 
 impl Library {
@@ -366,7 +388,7 @@ impl Library {
         for (id, files) in BASE {
             let files: BTreeMap<String, String> = files.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
             let manifest: Manifest = toml::from_str(&files["potluck.toml"]).expect("base creation manifest");
-            lib.list.insert(id.to_string(), Creation { id: id.to_string(), manifest, files, dir: None, origin: Origin::Base, stamp: 0, knobs: BTreeMap::new(), code: None });
+            lib.list.insert(id.to_string(), Creation { id: id.to_string(), manifest, files, dir: None, origin: Origin::Base, stamp: 0, knobs: BTreeMap::new(), code: None, all_ages: true });
         }
         if let Ok(rd) = std::fs::read_dir(mine_dir()) {
             for e in rd.flatten() {
@@ -379,6 +401,9 @@ impl Library {
             }
         }
         lib.marks = std::fs::read_to_string(marks_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        // the screen creations the player keeps on
+        let on: Vec<String> = std::fs::read_to_string(screens_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        lib.screens = on.into_iter().filter(|id| lib.list.get(id).is_some_and(|c| c.manifest.on_screen_only())).collect();
         for (id, m) in &lib.marks {
             if let Some(c) = lib.list.get_mut(id).filter(|c| c.origin == Origin::Mine) {
                 c.code = Some(m.code.clone());

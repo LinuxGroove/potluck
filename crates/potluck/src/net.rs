@@ -1630,7 +1630,8 @@ impl Net {
             (Some(_), Some(p2p)) => &p2p.rules,
             _ => &h.rules,
         };
-        rules.may_bring(p.handle.as_deref())
+        // an all-ages world runs only what its host chose from the market
+        !rules.all_ages && rules.may_bring(p.handle.as_deref())
     }
 
     /// A world hosted from a game plays by its host: everyone is kept in the
@@ -1820,9 +1821,12 @@ pub fn client_net(
     mut focus: ResMut<Focus>,
     mut info: ResMut<WorldInfo>,
     mut acts: ResMut<crate::ui::Acts>,
-    (mut heard, mut shots, mut weather, mut thunder): (ResMut<crate::sound::Heard>, ResMut<crate::shots::Shots>, ResMut<crate::sky::Weather>, ResMut<crate::sky::Thunder>),
+    (mut heard, mut shots, mut weather, mut thunder, settings): (ResMut<crate::sound::Heard>, ResMut<crate::shots::Shots>, ResMut<crate::sky::Weather>, ResMut<crate::sky::Thunder>, Option<Res<Settings>>),
 ) {
     let Role::Client(_) = &net.role else { return };
+    // a younger player stays only where every creation is checked for all
+    // ages, unless a parent said otherwise
+    let careful = settings.as_ref().is_some_and(|s| s.young && !s.unchecked);
     let events: Vec<Event> = match &net.role {
         Role::Client(c) => c.events.lock().unwrap().try_iter().filter_map(decode).collect(),
         _ => vec![],
@@ -1911,6 +1915,10 @@ pub fn client_net(
                         if !lib.running.contains(&pid) {
                             lib.running.push(pid);
                         }
+                    } else if careful && !p.all_ages {
+                        focus.status = format!("This world runs {}, which hasn't been checked for all ages yet. A parent can allow worlds like this in Parent settings.", p.manifest.name);
+                        net.leave();
+                        return;
                     } else if let Ok(c) = Creation::from_payload(p, Origin::Friend(host)) {
                         let id = c.id.clone();
                         lib.list.insert(id.clone(), c);

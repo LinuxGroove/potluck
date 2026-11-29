@@ -153,7 +153,7 @@ fn creation(code: &str) -> Creation {
     files.insert("potluck.toml".into(), "name = \"Test\"\nby = \"Tests\"\nkind = \"creature\"\nmain = \"main.luau\"\n".into());
     files.insert("main.luau".into(), code.into());
     let manifest: Manifest = toml::from_str(&files["potluck.toml"]).unwrap();
-    Creation { id: "test".into(), manifest, files, dir: None, origin: Origin::Mine, stamp: 0, knobs: BTreeMap::new(), code: None }
+    Creation { id: "test".into(), manifest, files, dir: None, origin: Origin::Mine, stamp: 0, knobs: BTreeMap::new(), code: None, all_ages: false }
 }
 
 const BOX: &str = r##"
@@ -10031,7 +10031,7 @@ print("sent " .. tostring(pcall(net.send, "hi", 1)))
     );
     let manifest: Manifest = toml::from_str(&files["potluck.toml"]).unwrap();
     assert!(manifest.on_screen_only());
-    let peek = Creation { id: "peek".into(), manifest, files, dir: None, origin: Origin::Mine, stamp: 0, knobs: BTreeMap::new(), code: None };
+    let peek = Creation { id: "peek".into(), manifest, files, dir: None, origin: Origin::Mine, stamp: 0, knobs: BTreeMap::new(), code: None, all_ages: false };
     let mut lib = Library::default();
     lib.list.insert("peek".into(), peek);
     lib.screens.push("peek".into());
@@ -10108,4 +10108,59 @@ fn a_server_can_keep_its_ores_to_itself() {
         }
     }
     assert!(shown >= 1 && hidden > 0, "{shown} shown, {hidden} hidden");
+}
+
+/// A younger player's game leaves a world that runs creations the market
+/// hasn't checked for all ages, unless a parent allowed it.
+#[test]
+fn younger_players_stay_out_of_worlds_with_unchecked_creations() {
+    use crate::net::{self, Role};
+    use crate::settings::Settings;
+    use crate::waypoints::Travel;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { name: "Ken's world".into(), ..Default::default() });
+    app.update();
+    app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
+        let c = creation("local n = 1");
+        s.start(&c, &mut w.resource_mut::<Herd>()).unwrap();
+        let mut lib = w.resource_mut::<Library>();
+        lib.list.insert(c.id.clone(), c.clone());
+        lib.running.push(c.id.clone());
+    });
+    let port = free_port();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    let kid = |unchecked: bool| {
+        let mut k = App::new();
+        k.add_plugins(MinimalPlugins);
+        crate::sim(&mut k, crate::SEED);
+        k.init_resource::<crate::player::Me>().init_resource::<crate::mesh::ChunkEntities>().init_resource::<Travel>().insert_resource(crate::KnobEdits::default()).add_systems(Update, net::client_net);
+        k.insert_resource(Settings { name: "Cy".into(), young: true, unchecked, ..Default::default() });
+        k.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+        k.update();
+        k.world_mut().resource_mut::<net::Net>().join(&format!("127.0.0.1:{port}"), "Cy", None, true).unwrap();
+        k
+    };
+    let in_world = |k: &App| matches!(k.world().resource::<net::Net>().role, Role::Client(_));
+    let running = |k: &App| k.world().resource::<Library>().running.contains(&"test".to_string());
+    let mut cy = kid(false);
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(20) && in_world(&cy) {
+        app.update();
+        cy.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!in_world(&cy), "Cy's game left");
+    assert!(cy.world().resource::<crate::ui::Focus>().status.contains("checked for all ages"), "{}", cy.world().resource::<crate::ui::Focus>().status);
+    // with a parent's OK they stay
+    let mut cy = kid(true);
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(20) && !running(&cy) {
+        app.update();
+        cy.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(in_world(&cy) && running(&cy), "Cy's in, with it running");
 }

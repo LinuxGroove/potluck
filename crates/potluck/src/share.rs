@@ -518,7 +518,9 @@ impl Ctx {
         }
         let manifest: Manifest = files.get("potluck.toml").and_then(|t| toml::from_str(t).ok()).unwrap_or_default();
         let id = crate::creations::slug(&manifest.name);
-        Ok((m.version, Payload { format: 1, id, manifest, files, knobs: BTreeMap::new(), code: Some(code.to_string()) }))
+        // whether the market checked it for every age (only its newest version)
+        let all_ages = r["all_ages"].as_bool().unwrap_or(false);
+        Ok((m.version, Payload { format: 1, id, manifest, files, knobs: BTreeMap::new(), code: Some(code.to_string()), all_ages }))
     }
 }
 

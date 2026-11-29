@@ -725,10 +725,7 @@ pub fn bring_checked(id: &str, lib: &mut Library, scripts: &mut Scripts, herd: &
         if c.manifest.client.is_none() {
             return Err("a screen creation needs a client file".into());
         }
-        if !lib.screens.contains(&c.id) {
-            lib.screens.push(c.id.clone());
-        }
-        lib.world += 1;
+        lib.set_screen(&c.id, true);
         return Ok(());
     }
     if let Role::Client(_) = net.role {
@@ -1397,6 +1394,7 @@ pub fn do_acts(
                     _ => focus.status = "Share it to Everyone first: jam entries are on the market for anyone to try.".into(),
                 }
             }
+            Act::Stop(id) if lib.screens.contains(&id) => lib.set_screen(&id, false),
             Act::Stop(id) => {
                 if !matches!(net.role, Role::Client(_)) {
                     scripts.stop(&id, &mut herd);

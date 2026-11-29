@@ -82,6 +82,10 @@ pub struct Settings {
     pub join_worlds: bool,
     /// A younger player's new friends need a parent's OK (their PIN) first.
     pub friends_ok: bool,
+    /// A younger player may play in worlds running creations the market
+    /// hasn't checked for every age (a friend's own, say). Off unless a
+    /// parent turns it on.
+    pub unchecked: bool,
     /// The look this player made in the look maker (`skins::Made::code`),
     /// kept while they wear another, so Your look still offers it.
     pub made: Option<String>,
@@ -136,6 +140,7 @@ impl Default for Settings {
             share_worlds: true,
             join_worlds: true,
             friends_ok: true,
+            unchecked: false,
             made: None,
             skin: None,
         }
