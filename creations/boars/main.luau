@@ -62,7 +62,7 @@ local LEAVES = {
 }
 
 -- Trees: what makes the woods.
-local TREES = { "Oak log", "Birch log" }
+local TREES = { "Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log" }
 
 local SNOUT = "#8a6a58"
 local TUSK = "#ece2c8"

@@ -130,7 +130,7 @@ pub(crate) fn intern(s: String) -> &'static str {
 fn slots() -> std::sync::MutexGuard<'static, Vec<Option<Slot>>> {
     let mut s = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
     if s.is_empty() {
-        s.resize_with(256 - FIRST_MADE as usize, || None);
+        s.resize_with(blocks::MADE_BLOCKS, || None);
     }
     s
 }
@@ -494,6 +494,7 @@ fn install(s: &mut [Option<Slot>], id: BlockId, entry: Entry, def: Def) {
         kin: kin(&entry.creation),
         turn_of,
         quarter: def.quarter,
+        carried: 0,
     }));
     blocks::set_made(id, Some(block));
     s[(id - FIRST_MADE) as usize] = Some(Slot { entry: Entry { id, ..entry }, def, tiles });
@@ -576,8 +577,8 @@ pub fn adopt(entries: &[Entry]) {
 /// Takes a saved world's made blocks, keeping their ids where they're free
 /// (or already theirs). Returns new ids for the saved world's blocks where
 /// another block had theirs, for `Voxels::renumber`.
-pub fn restore(entries: &[Entry]) -> Option<[BlockId; 256]> {
-    let mut to: [BlockId; 256] = std::array::from_fn(|i| i as BlockId);
+pub fn restore(entries: &[Entry]) -> Option<Vec<BlockId>> {
+    let mut to: Vec<BlockId> = (0..blocks::MAX_BLOCKS as BlockId).collect();
     let mut moved = false;
     let mut s = slots();
     let mut entries: Vec<&Entry> = entries.iter().collect();
@@ -585,11 +586,14 @@ pub fn restore(entries: &[Entry]) -> Option<[BlockId; 256]> {
     for e in entries.into_iter().filter(|e| e.id >= FIRST_MADE) {
         let Ok(def) = read(&e.key, &e.spec) else { continue };
         let mine = |x: &Option<Slot>| x.as_ref().is_some_and(|x| x.entry.creation == e.creation && x.entry.key == e.key);
-        let at = s.iter().position(mine).or_else(|| s[(e.id - FIRST_MADE) as usize].is_none().then_some((e.id - FIRST_MADE) as usize)).or_else(|| s.iter().position(|x| x.is_none()));
+        let own = (e.id - FIRST_MADE) as usize;
+        let at = s.iter().position(mine).or_else(|| s.get(own).is_some_and(|x| x.is_none()).then_some(own)).or_else(|| s.iter().position(|x| x.is_none()));
         let Some(at) = at else { continue };
         let id = FIRST_MADE + at as BlockId;
         if id != e.id {
-            to[e.id as usize] = id;
+            if let Some(t) = to.get_mut(e.id as usize) {
+                *t = id;
+            }
             moved = true;
         }
         if s[at].is_none() {
@@ -601,14 +605,15 @@ pub fn restore(entries: &[Entry]) -> Option<[BlockId; 256]> {
     moved.then_some(to)
 }
 
-/// A saved world: `POTLUCKW3`, the seed, the blocks creations made there
+/// A saved world: `POTLUCKW4`, the seed, the blocks creations made there
 /// (`made::Entry`s as JSON, after its length) and the columns anyone
-/// changed (`Voxels::encode`; the rest come from the seed). Worlds saved
+/// changed (`Voxels::encode`; the rest come from the seed). `POTLUCKW3` is
+/// the same from when block ids were bytes (`blocks::old_id`). Worlds saved
 /// before the world went on past the island start `POTLUCKW2` and hold the
 /// whole island; before creations made blocks, `POTLUCKW1` with no list.
 pub fn world_bytes(voxels: &crate::world::Voxels) -> Vec<u8> {
     let made = serde_json::to_vec(&table()).unwrap_or_else(|_| b"[]".to_vec());
-    let mut bytes = b"POTLUCKW3".to_vec();
+    let mut bytes = b"POTLUCKW4".to_vec();
     bytes.extend_from_slice(&voxels.seed.to_le_bytes());
     bytes.extend_from_slice(&(made.len() as u32).to_le_bytes());
     bytes.extend_from_slice(&made);
@@ -625,9 +630,14 @@ pub fn read_world(bytes: &[u8]) -> Option<crate::world::Voxels> {
     let seed = u32::from_le_bytes([bytes[9], bytes[10], bytes[11], bytes[12]]);
     match bytes[8] {
         b'1' => crate::world::Voxels::decode_island(seed, &bytes[13..]),
-        b'2' | b'3' => {
+        b'2' | b'3' | b'4' => {
             let n = u32::from_le_bytes(bytes.get(13..17)?.try_into().ok()?) as usize;
-            let made: Vec<Entry> = serde_json::from_slice(bytes.get(17..17 + n)?).ok()?;
+            let mut made: Vec<Entry> = serde_json::from_slice(bytes.get(17..17 + n)?).ok()?;
+            if bytes[8] != b'4' {
+                for e in &mut made {
+                    e.id = blocks::old_id(e.id.min(255) as u8);
+                }
+            }
             let rest = bytes.get(17 + n..)?;
             let mut v = if bytes[8] == b'2' { crate::world::Voxels::decode_island(seed, rest)? } else { crate::world::Voxels::decode(seed, rest)? };
             if let Some(to) = restore(&made) {
@@ -644,7 +654,7 @@ pub fn kind(id: BlockId) -> Option<&'static str> {
     if id < FIRST_MADE {
         return None;
     }
-    slots()[(id - FIRST_MADE) as usize].as_ref().and_then(|x| x.def.kind)
+    slots().get((id - FIRST_MADE) as usize)?.as_ref().and_then(|x| x.def.kind)
 }
 
 /// A made block's colour from above, for the map: its top's pixels that
@@ -654,7 +664,7 @@ pub fn color(id: BlockId) -> Option<[u8; 3]> {
         return None;
     }
     let s = slots();
-    let p = &s[(id - FIRST_MADE) as usize].as_ref()?.def.faces[0];
+    let p = &s.get((id - FIRST_MADE) as usize)?.as_ref()?.def.faces[0];
     let (mut sum, mut n) = ([0u32; 3], 0u32);
     for c in p.rgba.iter().filter(|c| c[3] > 0) {
         for k in 0..3 {

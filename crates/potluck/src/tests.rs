@@ -4189,7 +4189,7 @@ fn a_table_is_a_workbench_for_survival_players() {
     // every recipe makes what it says, with enough to hand
     // (the kiln and paper lanterns are there when Brickworks is)
     let inputs = [
-        vec!["Oak log", "Birch log", "Sand", "Stone", "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass"],
+        vec!["Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Sand", "Stone", "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass"],
         vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay"],
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather"],
@@ -4211,6 +4211,9 @@ fn a_table_is_a_workbench_for_survival_players() {
             assert!(panel.choices.len() <= 8 && panel.title.chars().count() <= 40, "{}: {:?}", panel.title, panel.choices);
             let mut next = None;
             for i in 0..panel.choices.len() {
+                // the same to hand for each, so the pockets never fill up
+                scripts.pocket_changes();
+                scripts.carry(7, true, &carry, 1000);
                 let after = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap_or_else(|| panic!("{} {i}: {:?} {:?}", panel.title, scripts.vms["workbench"].error, scripts.vms["workbench"].log));
                 if panel.choices[i] == "More" {
                     next = Some(after);
@@ -6504,14 +6507,14 @@ local Hen = world.creature {{
     }
 }
 
-/// A creation's own blocks: `[blocks.marble]`, its picture in letters.
+/// A creation's own blocks: `[blocks.chalk]`, its picture in letters.
 const MADE_TOML: &str = r##"
 name = "Masonry"
 by = "Tests"
 kind = "mod"
 main = "main.luau"
 
-[blocks.marble]
+[blocks.chalk]
 kind = "hard"
 hardness = 2
 colors = { w = "#f0ece4", g = "#c8c2b8" }
@@ -6568,25 +6571,25 @@ fn creations_make_blocks_of_their_own() {
     assert_eq!(def.faces[0].rgba[0], [255, 255, 255, 255]);
 
     // a creation's blocks get ids from 128 up, and keep them
-    let mut c = creation("local world = require(\"@potluck/world@0.12\")\nprint(world.kind(\"Marble\"))\nworld.after(0, function()\n  world.set_block({ 3, 90, 3 }, \"Marble\")\n  print(world.block({ 3, 90, 3 }))\nend)");
+    let mut c = creation("local world = require(\"@potluck/world@0.12\")\nprint(world.kind(\"Chalk\"))\nworld.after(0, function()\n  world.set_block({ 3, 90, 3 }, \"Chalk\")\n  print(world.block({ 3, 90, 3 }))\nend)");
     c.id = "test-masonry".into();
     c.manifest = toml::from_str(MADE_TOML).unwrap();
     let ids = made::register(&c.id, &c.manifest.blocks).unwrap();
     assert!(ids.iter().all(|&id| id >= blocks::FIRST_MADE), "{ids:?}");
     assert_eq!(made::register(&c.id, &c.manifest.blocks).unwrap(), ids, "the same ids the second time");
-    let (marble, lantern) = (ids[0], ids[1]);
-    assert_eq!(blocks::by_name("marble"), Some(marble));
+    let (chalk, lantern) = (ids[0], ids[1]);
+    assert_eq!(blocks::by_name("chalk"), Some(chalk));
     assert_eq!(blocks::by_name("Test Lantern"), Some(lantern));
     let b = blocks::block(lantern);
     assert_eq!((b.shape, b.solid, b.light, b.model.len()), (blocks::Shape::Model, true, true, 1));
     assert_eq!(b.faces, ["test-masonry/paper_lantern/top", "test-masonry/paper_lantern/side", "test-masonry/paper_lantern/bottom"]);
-    assert_eq!(blocks::block(marble).faces, ["test-masonry/marble/top"; 3], "one tile for one picture");
-    assert!(blocks::is_solid(marble) && blocks::is_opaque(marble) && !blocks::is_opaque(lantern));
-    assert_eq!(crate::sound::material(marble), crate::sound::Material::Hard, "kind says how it sounds");
+    assert_eq!(blocks::block(chalk).faces, ["test-masonry/chalk/top"; 3], "one tile for one picture");
+    assert!(blocks::is_solid(chalk) && blocks::is_opaque(chalk) && !blocks::is_opaque(lantern));
+    assert_eq!(crate::sound::material(chalk), crate::sound::Material::Hard, "kind says how it sounds");
     let glow = made::read("paper_lantern", &c.manifest.blocks["paper_lantern"]).unwrap();
     assert!(glow.faces[1].glow[9] && !glow.faces[1].glow[0], "the letters in glow glow");
     assert_eq!(glow.faces[0].rgba[9][3], 0, "and . is see-through");
-    assert_eq!(made::color(marble).map(|c| c[0] > 200), Some(true), "the map's color from the top");
+    assert_eq!(made::color(chalk).map(|c| c[0] > 200), Some(true), "the map's color from the top");
     assert!(made::register("too-many", &(0..33).map(|i| (format!("b{i}"), spec(&format!("colors = {{ a = \"#fff\" }}\n{eight}")))).collect()).is_err());
 
     // its code uses them by name, as soon as it starts
@@ -6597,12 +6600,12 @@ fn creations_make_blocks_of_their_own() {
     run(&mut scripts, &mut voxels, &mut herd, 0.1);
     let vm = &scripts.vms["test-masonry"];
     assert_eq!(vm.error, None);
-    assert!(vm.log.iter().any(|l| l == "hard") && vm.log.iter().any(|l| l == "Marble"), "{:?}", vm.log);
-    assert_eq!(voxels.at(IVec3::new(3, 90, 3)), marble);
+    assert!(vm.log.iter().any(|l| l == "hard") && vm.log.iter().any(|l| l == "Chalk"), "{:?}", vm.log);
+    assert_eq!(voxels.at(IVec3::new(3, 90, 3)), chalk);
 
     // a changed picture keeps the id
     let mut changed = c.manifest.blocks.clone();
-    changed.get_mut("marble").unwrap()["colors"]["w"] = "#ffffff".into();
+    changed.get_mut("chalk").unwrap()["colors"]["w"] = "#ffffff".into();
     let before = made::generation();
     assert_eq!(made::register(&c.id, &changed).unwrap(), ids);
     assert!(made::generation() > before, "and the game draws it again");
@@ -6610,9 +6613,9 @@ fn creations_make_blocks_of_their_own() {
     // the world saves its made blocks with it, and takes them back
     voxels.set(IVec3::new(4, 90, 3), lantern);
     let saved = made::world_bytes(&voxels);
-    assert!(saved.starts_with(b"POTLUCKW3"));
+    assert!(saved.starts_with(b"POTLUCKW4"));
     let back = made::read_world(&saved).unwrap();
-    assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3))), (marble, lantern));
+    assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3))), (chalk, lantern));
     assert!(back.lanterns.contains(&IVec3::new(4, 90, 3)), "a made light is a light");
     let mut old = b"POTLUCKW1".to_vec();
     old.extend_from_slice(&voxels.seed.to_le_bytes());
@@ -6620,34 +6623,41 @@ fn creations_make_blocks_of_their_own() {
     assert!(made::read_world(&old).is_some(), "worlds saved before still load");
     // and those saved before the world went on past the island, with the
     // made blocks in them
+    // (when ids were bytes and made ones started at 128)
     let mut island = b"POTLUCKW2".to_vec();
     island.extend_from_slice(&saved[9..13]);
     let n = u32::from_le_bytes(saved[13..17].try_into().unwrap()) as usize;
-    island.extend_from_slice(&saved[13..17 + n]);
+    let mut table: Vec<made::Entry> = serde_json::from_slice(&saved[17..17 + n]).unwrap();
+    for e in &mut table {
+        e.id = 128 + (e.id - blocks::FIRST_MADE);
+    }
+    let table = serde_json::to_vec(&table).unwrap();
+    island.extend_from_slice(&(table.len() as u32).to_le_bytes());
+    island.extend_from_slice(&table);
     island.extend_from_slice(&voxels.encode_island());
     let back = made::read_world(&island).expect("an island world");
-    assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3))), (marble, lantern));
+    assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3))), (chalk, lantern));
     assert!(made::read_world(&saved[..40]).is_none(), "a damaged world is refused");
 
     // a saved block whose id something else has here moves
-    let mut moved = made::table().into_iter().find(|e| e.id == marble).unwrap();
+    let mut moved = made::table().into_iter().find(|e| e.id == chalk).unwrap();
     moved.creation = "test-elsewhere".into();
     let to = made::restore(&[moved.clone()]).expect("a new id");
-    let new = to[marble as usize];
-    assert!(new != marble && new >= blocks::FIRST_MADE);
+    let new = to[chalk as usize];
+    assert!(new != chalk && new >= blocks::FIRST_MADE);
     assert_eq!(made::table().iter().find(|e| e.creation == "test-elsewhere").map(|e| e.id), Some(new));
     let mut v = world();
-    v.set(IVec3::new(5, 90, 5), marble);
+    v.set(IVec3::new(5, 90, 5), chalk);
     v.renumber(&to);
     assert_eq!(v.at(IVec3::new(5, 90, 5)), new);
 
     // a guest takes the host's ids as they are
     let mut guest = made::table().into_iter().find(|e| e.creation == "test-elsewhere").unwrap();
-    guest.id = 250;
+    guest.id = blocks::FIRST_MADE + 900;
     made::adopt(&[guest]);
     assert!(blocks::made(new).is_none(), "the old place is free again");
-    assert_eq!(blocks::block(250).name, "Marble");
-    assert_eq!(blocks::block(251).name, "Unknown block", "an id nobody gave a block shows that it's missing");
+    assert_eq!(blocks::block(blocks::FIRST_MADE + 900).name, "Chalk");
+    assert_eq!(blocks::block(blocks::FIRST_MADE + 901).name, "Unknown block", "an id nobody gave a block shows that it's missing");
 }
 
 #[test]
@@ -6836,7 +6846,7 @@ fn creative_has_every_block_to_choose_from() {
     use crate::ui::{block_shelf, menu_items, pages, Act, Acts, Focus, Kind, Screen, WorldInfo, BLOCK_PAGES};
     use bevy::ecs::system::RunSystemOnce;
     // every block of the game's own on one page, and never air, bedrock or a tool
-    let mut seen: Vec<BlockId> = BLOCK_PAGES[..3].iter().flat_map(|p| block_shelf(p)).collect();
+    let mut seen: Vec<BlockId> = BLOCK_PAGES[..4].iter().flat_map(|p| block_shelf(p)).collect();
     let n = seen.len();
     seen.sort();
     seen.dedup();
@@ -7198,7 +7208,12 @@ fn island_print(v: &Voxels) -> u64 {
     for y in 1..world::WY {
         for z in 0..world::WZ {
             for x in 0..world::WX {
-                h = (h ^ v.get(x, y, z) as u64).wrapping_mul(0x100000001b3);
+                // pines grew oak's logs until they had their own (GEN 3)
+                let b = match v.get(x, y, z) {
+                    crate::blocks::PINE_LOG => crate::blocks::LOG,
+                    b => b,
+                };
+                h = (h ^ b as u64).wrapping_mul(0x100000001b3);
             }
         }
     }
@@ -8181,7 +8196,7 @@ fn the_base_games_blocks_leave_room_for_players_own() {
     }
     println!("the base game's own blocks take {ids} ids and {used} pictures, leaving {left} pictures");
     assert!(left >= 64, "room in the atlas for players' blocks: {left} pictures");
-    assert!(ids <= 128 - 24, "ids for players' blocks: the base game takes {ids} of 128");
+    assert!(ids <= 256, "ids for players' blocks: the base game takes {ids} of {}", crate::blocks::MADE_BLOCKS);
 }
 
 #[test]
@@ -8711,7 +8726,8 @@ fn armor_hangs_on_the_parts_it_covers_and_comes_off_again() {
     use crate::items::by_name;
     use crate::worn::{self, Piece, Stuff, Wears};
     // every piece of armor is made of something, and the shield of boards
-    for t in (303..=318).chain(346..=349) {
+    let item = |old: u16| crate::items::FIRST_ITEM + (old - 256);
+    for t in (item(303)..=item(318)).chain(item(346)..=item(349)) {
         assert!(Stuff::of(t).is_some_and(|s| s != Stuff::Wood), "{}", crate::items::name(t));
     }
     assert_eq!(Stuff::of(by_name("Shield").unwrap()), Some(Stuff::Wood));

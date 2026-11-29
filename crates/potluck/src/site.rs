@@ -110,7 +110,7 @@ fn write_the_website_catalogue_when_asked() {
     let made_items = crate::made::items::table();
 
     // what breaks what: (block) -> the last word on it, as the game takes it
-    let mut drops: BTreeMap<u8, (u64, String, items::Drop)> = BTreeMap::new();
+    let mut drops: BTreeMap<blocks::BlockId, (u64, String, items::Drop)> = BTreeMap::new();
     for ((b, creation), (said, d)) in &shared.drops {
         if drops.get(b).is_none_or(|(s, _, _)| said > s) {
             drops.insert(*b, (*said, creation.clone(), *d));
@@ -118,7 +118,7 @@ fn write_the_website_catalogue_when_asked() {
     }
 
     let mut out_blocks = vec![];
-    for id in 1..=255u8 {
+    for id in blocks::game_ids().skip(1).chain(FIRST_MADE..blocks::MAX_BLOCKS as blocks::BlockId) {
         if id >= FIRST_MADE && blocks::made(id).is_none() {
             continue;
         }

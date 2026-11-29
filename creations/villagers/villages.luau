@@ -130,6 +130,7 @@ local STYLES: { [string]: Style } = {
 local BY_BIOME: { [string]: string } = {
 	island = "meadow", meadow = "meadow", forest = "forest", birchwood = "birch", pinewood = "pine",
 	snowfield = "snow", mountain = "mountain", desert = "desert", savanna = "savanna", marsh = "marsh", beach = "beach",
+	maplewood = "forest", redwoods = "pine", badlands = "desert", flower_fields = "meadow", heath = "meadow",
 }
 
 -- Where the houses stand along the street, and the field beyond its end.

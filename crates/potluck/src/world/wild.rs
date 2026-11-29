@@ -46,6 +46,17 @@ pub enum Biome {
     Marsh,
     /// Bare rock and snow up high.
     Mountain,
+    /// Maples red all year among a few birches, in patches of the forests.
+    Maplewood,
+    /// Great redwoods and pines on wet, cool ground.
+    Redwoods,
+    /// Red sand over bands of red sandstone and terracotta, where it's
+    /// hottest and driest.
+    Badlands,
+    /// Meadows thick with flowers of every colour.
+    FlowerFields,
+    /// Heather and low shrubs on cool, dry uplands.
+    Heath,
 }
 
 impl Biome {
@@ -63,6 +74,11 @@ impl Biome {
             Biome::Savanna => "dry grassland",
             Biome::Marsh => "a marsh",
             Biome::Mountain => "the mountains",
+            Biome::Maplewood => "maple woods",
+            Biome::Redwoods => "redwoods",
+            Biome::Badlands => "the badlands",
+            Biome::FlowerFields => "flower fields",
+            Biome::Heath => "heath",
         }
     }
 }
@@ -178,20 +194,40 @@ pub fn biome_with(seed: u32, x: f32, z: f32, h: i32) -> Biome {
     if h <= SEA + 1 && cold >= 0.3 && !(c.warm > 0.62 && c.wet > 0.56) {
         return if c.warm > 0.62 && c.wet < 0.36 { Biome::Desert } else { Biome::Beach };
     }
+    // patches within a kind of land, a few hundred blocks across
+    let patch = |k: i32| fbm(x / 650.0, z / 650.0, salt(seed) + k, 3);
     if cold < 0.3 {
         Biome::Snowfield
     } else if cold < 0.41 {
-        Biome::Pinewood
+        if c.wet > 0.58 && cold > 0.33 {
+            Biome::Redwoods
+        } else {
+            Biome::Pinewood
+        }
     } else if c.warm < 0.62 {
         if c.wet < 0.4 {
-            Biome::Meadow
+            if cold < 0.47 && c.wet < 0.32 {
+                Biome::Heath
+            } else if patch(161) > 0.6 {
+                Biome::FlowerFields
+            } else {
+                Biome::Meadow
+            }
         } else if c.wet < 0.63 {
-            Biome::Forest
+            if patch(162) > 0.6 {
+                Biome::Maplewood
+            } else {
+                Biome::Forest
+            }
         } else {
             Biome::Birchwood
         }
     } else if c.wet < 0.36 {
-        Biome::Desert
+        if c.wet < 0.2 && c.warm > 0.72 {
+            Biome::Badlands
+        } else {
+            Biome::Desert
+        }
     } else if c.wet < 0.56 {
         Biome::Savanna
     } else {
@@ -224,6 +260,22 @@ fn lay(a: &mut Area, seed: u32, x: i32, z: i32, h: i32, slope: i32, b: Biome, fr
                         SAND
                     } else if depth < 9 {
                         SANDSTONE
+                    } else {
+                        STONE
+                    }
+                }
+                Biome::Badlands => {
+                    if depth < 2 && slope < 3 {
+                        RED_SAND
+                    } else if depth < 18 {
+                        // bands by height, so hillsides show them
+                        let wobble = (vnoise(x as f32 / 23.0, z as f32 / 23.0, s + 151) * 2.0) as i32;
+                        match (y + wobble).rem_euclid(11) {
+                            0..=2 => RED_SANDSTONE,
+                            3 | 4 | 7 | 8 | 9 => TERRACOTTA,
+                            5 => SANDSTONE,
+                            _ => RED_SAND,
+                        }
                     } else {
                         STONE
                     }
@@ -274,6 +326,9 @@ fn lay(a: &mut Area, seed: u32, x: i32, z: i32, h: i32, slope: i32, b: Biome, fr
     }
 }
 
+/// The flowers of the flower fields, every colour.
+const FIELD_FLOWERS: [BlockId; 8] = [FLOWER_RED, FLOWER_ORANGE, FLOWER_YELLOW, FLOWER_WHITE, FLOWER_PINK, FLOWER_BLUE, FLOWER_VIOLET, LAVENDER];
+
 /// How likely a tree is to stand on a spot, and which.
 fn tree_at(seed: u32, x: i32, z: i32, b: Biome) -> Option<Tree> {
     let s = salt(seed);
@@ -283,13 +338,18 @@ fn tree_at(seed: u32, x: i32, z: i32, b: Biome) -> Option<Tree> {
     let glade = fbm(x as f32 / 13.0, z as f32 / 13.0, s + 117, 3) > 0.62;
     let (chance, kind) = match b {
         Biome::Meadow => (0.0016 + 0.01 * smooth(0.6, 0.85, forest), if k < 0.25 { Tree::Birch } else { Tree::Oak(k > 0.8) }),
+        Biome::FlowerFields => (0.0012, if k < 0.4 { Tree::Birch } else { Tree::Oak(false) }),
+        Biome::Heath => (0.0015, if k < 0.5 { Tree::Birch } else { Tree::Pine }),
+        Biome::Maplewood => (if glade { 0.0 } else { 0.012 + 0.02 * forest }, if k < 0.15 { Tree::Birch } else { Tree::Maple(k > 0.85) }),
+        Biome::Redwoods => (if glade { 0.003 } else { 0.012 + 0.012 * forest }, if k < 0.45 { Tree::Redwood } else { Tree::Pine }),
+        Biome::Beach => (if climate(seed, x as f32, z as f32).warm > 0.58 { 0.02 } else { 0.0 }, Tree::Palm),
         Biome::Forest => (if glade { 0.0 } else { 0.012 + 0.022 * forest }, if k < 0.32 { Tree::Birch } else { Tree::Oak(k > 0.86) }),
         Biome::Birchwood => (if glade { 0.0 } else { 0.022 + 0.012 * forest }, if k < 0.85 { Tree::Birch } else { Tree::Oak(false) }),
         Biome::Pinewood => (if glade { 0.004 } else { 0.022 + 0.02 * forest }, Tree::Pine),
         Biome::Snowfield => (0.003 + 0.01 * smooth(0.6, 0.85, forest), Tree::Pine),
         Biome::Mountain => (0.008, Tree::Pine),
         Biome::Savanna => (0.0022, Tree::Oak(k > 0.4)),
-        Biome::Marsh => (0.006, Tree::Oak(false)),
+        Biome::Marsh => (0.007, Tree::Willow),
         Biome::Desert => (0.004, Tree::Cactus),
         _ => (0.0, Tree::Oak(false)),
     };
@@ -301,21 +361,28 @@ fn tree_at(seed: u32, x: i32, z: i32, b: Biome) -> Option<Tree> {
 /// (0 to 1), how high the canopy stands, and the share of oak, birch and pine
 /// leaves in it. Worked out from the same chances as `tree_at`, so keep the
 /// two in step.
-pub fn tree_cover(seed: u32, x: f32, z: f32, b: Biome) -> (f32, f32, [f32; 3]) {
+pub fn tree_cover(seed: u32, x: f32, z: f32, b: Biome) -> (f32, f32, [f32; 4]) {
     let s = salt(seed);
     let forest = fbm(x / 30.0, z / 30.0, s + 112, 4);
     let glade = fbm(x / 13.0, z / 13.0, s + 117, 3) > 0.62;
-    // chance per block, crown area, canopy height and leaves (oak, birch, pine)
+    // chance per block, crown area, canopy height and leaves (oak, birch,
+    // pine, maple; willows count as birch and redwoods and palms as pine and
+    // oak, which they look like from afar)
     let (chance, area, tall, leaves) = match b {
-        Biome::Meadow => (0.0016 + 0.01 * smooth(0.6, 0.85, forest), 40.0, 8.0, [0.75, 0.25, 0.0]),
-        Biome::Forest => (if glade { 0.0 } else { 0.012 + 0.022 * forest }, 40.0, 8.5, [0.68, 0.32, 0.0]),
-        Biome::Birchwood => (if glade { 0.0 } else { 0.022 + 0.012 * forest }, 22.0, 11.0, [0.15, 0.85, 0.0]),
-        Biome::Pinewood => (if glade { 0.004 } else { 0.022 + 0.02 * forest }, 26.0, 11.5, [0.0, 0.0, 1.0]),
-        Biome::Snowfield => (0.003 + 0.01 * smooth(0.6, 0.85, forest), 26.0, 11.5, [0.0, 0.0, 1.0]),
-        Biome::Mountain => (0.008, 26.0, 11.0, [0.0, 0.0, 1.0]),
-        Biome::Savanna => (0.0022, 60.0, 9.0, [1.0, 0.0, 0.0]),
-        Biome::Marsh => (0.006, 40.0, 7.5, [1.0, 0.0, 0.0]),
-        _ => (0.0, 0.0, 0.0, [1.0, 0.0, 0.0]),
+        Biome::Meadow => (0.0016 + 0.01 * smooth(0.6, 0.85, forest), 40.0, 8.0, [0.75, 0.25, 0.0, 0.0]),
+        Biome::FlowerFields => (0.0012, 40.0, 8.0, [0.6, 0.4, 0.0, 0.0]),
+        Biome::Heath => (0.0015, 26.0, 9.0, [0.0, 0.5, 0.5, 0.0]),
+        Biome::Forest => (if glade { 0.0 } else { 0.012 + 0.022 * forest }, 40.0, 8.5, [0.68, 0.32, 0.0, 0.0]),
+        Biome::Maplewood => (if glade { 0.0 } else { 0.012 + 0.02 * forest }, 40.0, 8.5, [0.0, 0.15, 0.0, 0.85]),
+        Biome::Birchwood => (if glade { 0.0 } else { 0.022 + 0.012 * forest }, 22.0, 11.0, [0.15, 0.85, 0.0, 0.0]),
+        Biome::Pinewood => (if glade { 0.004 } else { 0.022 + 0.02 * forest }, 26.0, 11.5, [0.0, 0.0, 1.0, 0.0]),
+        Biome::Redwoods => (if glade { 0.003 } else { 0.012 + 0.012 * forest }, 50.0, 20.0, [0.0, 0.0, 1.0, 0.0]),
+        Biome::Snowfield => (0.003 + 0.01 * smooth(0.6, 0.85, forest), 26.0, 11.5, [0.0, 0.0, 1.0, 0.0]),
+        Biome::Mountain => (0.008, 26.0, 11.0, [0.0, 0.0, 1.0, 0.0]),
+        Biome::Savanna => (0.0022, 60.0, 9.0, [1.0, 0.0, 0.0, 0.0]),
+        Biome::Marsh => (0.007, 50.0, 7.0, [0.0, 1.0, 0.0, 0.0]),
+        Biome::Beach => (if climate(seed, x, z).warm > 0.58 { 0.02 } else { 0.0 }, 30.0, 9.0, [1.0, 0.0, 0.0, 0.0]),
+        _ => (0.0, 0.0, 0.0, [1.0, 0.0, 0.0, 0.0]),
     };
     (1.0 - (-chance * area).exp(), tall, leaves)
 }
@@ -326,6 +393,10 @@ enum Tree {
     Birch,
     Pine,
     Cactus,
+    Maple(bool),
+    Willow,
+    Palm,
+    Redwood,
 }
 
 /// A column past the island.
@@ -380,6 +451,7 @@ fn make(seed: u32, k0: IVec2, n: IVec2) -> Area {
             let footing = match kind {
                 Tree::Cactus => ground == SAND && a.get(x, h + 1, z) == AIR,
                 Tree::Pine if b == Biome::Snowfield || b == Biome::Mountain => matches!(ground, GRASS | SNOW),
+                Tree::Palm => ground == SAND && a.get(x, h + 1, z) == AIR,
                 _ => ground == GRASS,
             };
             if !footing || h <= SEA {
@@ -391,6 +463,10 @@ fn make(seed: u32, k0: IVec2, n: IVec2) -> Area {
                 Tree::Oak(big) => super::oak(&mut a, x, y0, z, &mut r, big),
                 Tree::Birch => super::birch(&mut a, x, y0, z, &mut r),
                 Tree::Pine => super::pine(&mut a, x, y0, z, &mut r),
+                Tree::Maple(big) => super::maple(&mut a, x, y0, z, &mut r, big),
+                Tree::Willow => super::willow(&mut a, x, y0, z, &mut r),
+                Tree::Palm => super::palm(&mut a, x, y0, z, &mut r),
+                Tree::Redwood => super::redwood(&mut a, x, y0, z, &mut r),
                 Tree::Cactus => {
                     let n = 2 + (r.next() * 2.4) as i32;
                     for y in 0..n {
@@ -401,7 +477,7 @@ fn make(seed: u32, k0: IVec2, n: IVec2) -> Area {
         }
     }
     // shrubs, grass, flowers and reeds on the columns' own ground
-    let flowers = [FLOWER_RED, FLOWER_BLUE, FLOWER_WHITE, FLOWER_VIOLET];
+    let flowers = [FLOWER_RED, FLOWER_BLUE, FLOWER_WHITE, FLOWER_VIOLET, FLOWER_YELLOW, FLOWER_ORANGE, FLOWER_PINK, LAVENDER];
     for z in z0..z0 + cd {
         for x in x0..x0 + cw {
             let h = h_at(x, z);
@@ -421,8 +497,9 @@ fn make(seed: u32, k0: IVec2, n: IVec2) -> Area {
             }
             match (b, top) {
                 (Biome::Desert, SAND) if v < 0.012 => a.put(x, h + 1, z, DRY_BUSH),
+                (Biome::Badlands, RED_SAND) if v < 0.02 => a.put(x, h + 1, z, if v < 0.004 { CACTUS } else { DRY_BUSH }),
                 (_, GRASS) => {
-                    let shade = (1..12).any(|d| matches!(a.get(x, h + d, z), LEAVES | BIRCH_LEAVES | PINE));
+                    let shade = (1..12).any(|d| crate::blocks::is_leaves(a.get(x, h + d, z)));
                     let patch = fbm(fx / 7.0, fz / 7.0, s + 115, 3);
                     let lush = fbm(fx / 9.0, fz / 9.0, s + 114, 5);
                     let id = match b {
@@ -446,6 +523,43 @@ fn make(seed: u32, k0: IVec2, n: IVec2) -> Area {
                                 None
                             }
                         }
+                        Biome::FlowerFields => {
+                            // every colour, in drifts of a few each
+                            let pick = (fbm(fx / 11.0, fz / 11.0, s + 117, 2) * 13.99) as usize % FIELD_FLOWERS.len();
+                            if v < 0.42 {
+                                Some(FIELD_FLOWERS[pick])
+                            } else if v < 0.62 {
+                                Some(TALLGRASS)
+                            } else if v < 0.66 {
+                                Some(CLOVER)
+                            } else {
+                                None
+                            }
+                        }
+                        Biome::Heath => {
+                            if v < 0.3 {
+                                Some(HEATHER)
+                            } else if v < 0.34 {
+                                Some(BUSH)
+                            } else if v < 0.4 && patch > 0.6 {
+                                Some(FLOWER_YELLOW)
+                            } else if v < 0.5 {
+                                Some(TALLGRASS)
+                            } else {
+                                None
+                            }
+                        }
+                        Biome::Redwoods => {
+                            if v < 0.2 {
+                                Some(FERN)
+                            } else if v < 0.215 {
+                                Some(if dice(x, z, s + 215) < 0.5 { BROWN_MUSHROOM } else { RED_MUSHROOM })
+                            } else if v < 0.25 {
+                                Some(BUSH)
+                            } else {
+                                None
+                            }
+                        }
                         Biome::Pinewood | Biome::Mountain => {
                             if v < 0.12 {
                                 Some(FERN)
@@ -460,8 +574,10 @@ fn make(seed: u32, k0: IVec2, n: IVec2) -> Area {
                         _ => {
                             if shade && v < 0.16 {
                                 Some(if dice(x, z, s + 211) < 0.22 { BUSH } else { FERN })
+                            } else if shade && v < 0.17 {
+                                Some(if dice(x, z, s + 215) < 0.6 { BROWN_MUSHROOM } else { RED_MUSHROOM })
                             } else if patch > 0.64 && v < 0.5 {
-                                Some(flowers[(fbm(fx / 23.0, fz / 23.0, s + 116, 2) * 7.99) as usize % 4])
+                                Some(flowers[(fbm(fx / 23.0, fz / 23.0, s + 116, 2) * 7.99) as usize % flowers.len()])
                             } else if dice(x, z, s + 212) < 0.1 * (0.4 + lush) {
                                 Some(TALLGRASS)
                             } else {
@@ -471,7 +587,7 @@ fn make(seed: u32, k0: IVec2, n: IVec2) -> Area {
                     };
                     if let Some(id) = id {
                         a.put(x, h + 1, z, id);
-                    } else if matches!(b, Biome::Meadow | Biome::Forest) && dice(x, z, s + 213) < 0.004 && (2..CHUNK - 2).contains(&(x & (CHUNK - 1))) && (2..CHUNK - 2).contains(&(z & (CHUNK - 1))) {
+                    } else if matches!(b, Biome::Meadow | Biome::Forest | Biome::Maplewood | Biome::Heath) && dice(x, z, s + 213) < 0.004 && (2..CHUNK - 2).contains(&(x & (CHUNK - 1))) && (2..CHUNK - 2).contains(&(z & (CHUNK - 1))) {
                         // (clear of the column's edge, which a shrub mustn't cross)
                         let mut r = Rng::new((dice(x, z, s + 214) * 4_294_967_295.0) as u32);
                         super::shrub(&mut a, x, h + 1, z, &mut r);

@@ -332,12 +332,13 @@ const LAMP_LUMENS: f32 = 450_000.0;
 /// stand-ins glow in.
 fn lamp_colours() -> Image {
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    let mut data = Vec::with_capacity(256 * 4);
-    for id in 0..=255u8 {
-        let c = lamp(id).2.to_srgba().to_u8_array();
+    let n = crate::blocks::MAX_BLOCKS;
+    let mut data = Vec::with_capacity(n * 4);
+    for id in 0..n {
+        let c = lamp(id as crate::blocks::BlockId).2.to_srgba().to_u8_array();
         data.extend_from_slice(&c);
     }
-    let mut image = Image::new(Extent3d { width: 256, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::RENDER_WORLD);
+    let mut image = Image::new(Extent3d { width: n as u32, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::RENDER_WORLD);
     image.sampler = bevy::image::ImageSampler::nearest();
     image
 }
@@ -729,7 +730,7 @@ pub fn underground(voxels: &Voxels, p: Vec3) -> f32 {
     // the highest rock over it, not a tree's trunk
     let roof = (p.y.floor() as i32 + 1..=top).rev().find(|&y| {
         let b = voxels.get(x, y, z);
-        crate::blocks::is_opaque(b) && b != crate::blocks::LOG
+        crate::blocks::is_opaque(b) && !crate::blocks::is_log(b)
     });
     roof.map_or(0.0, |r| crate::noise::smooth(5.0, 15.0, r as f32 - p.y))
 }

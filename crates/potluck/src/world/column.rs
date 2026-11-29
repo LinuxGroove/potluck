@@ -143,14 +143,15 @@ impl Column {
     }
 
     /// Gives blocks new ids (`made::restore`).
-    pub fn renumber(&mut self, to: &[BlockId; 256]) {
+    pub fn renumber(&mut self, to: &[BlockId]) {
+        let to = |b: BlockId| to.get(b as usize).copied().unwrap_or(b);
         for s in self.sections.iter_mut() {
             match s {
-                Section::All(b) => *b = to[*b as usize],
+                Section::All(b) => *b = to(*b),
                 Section::Mixed(d) => {
-                    if d.iter().any(|&b| to[b as usize] != b) {
+                    if d.iter().any(|&b| to(b) != b) {
                         for b in Arc::make_mut(d).iter_mut() {
-                            *b = to[*b as usize];
+                            *b = to(*b);
                         }
                     }
                 }
@@ -160,17 +161,17 @@ impl Column {
 
     /// Bytes this column holds of its own (shared sections count in full).
     pub fn bytes(&self) -> usize {
-        self.sections.iter().map(|s| if matches!(s, Section::Mixed(_)) { VOLUME } else { 1 }).sum()
+        self.sections.iter().map(|s| if matches!(s, Section::Mixed(_)) { VOLUME * 2 } else { 2 }).sum()
     }
 
     /// The column run-length encoded, by (y, z, x) from the bottom: each run
-    /// a block and how many (u16).
+    /// a block (u16) and how many (u16).
     pub fn encode(&self, out: &mut Vec<u8>) {
         let mut run: Option<(BlockId, u32)> = None;
         let flush = |out: &mut Vec<u8>, b: BlockId, mut n: u32| {
             while n > 0 {
                 let k = n.min(65535);
-                out.push(b);
+                out.extend_from_slice(&b.to_le_bytes());
                 out.extend_from_slice(&(k as u16).to_le_bytes());
                 n -= k;
             }
@@ -201,17 +202,28 @@ impl Column {
 
     /// Reads a column `encode` wrote, or None if the runs don't add up.
     pub fn decode(bytes: &[u8]) -> Option<Column> {
+        Self::runs(bytes, 4, |r| u16::from_le_bytes([r[0], r[1]]))
+    }
+
+    /// Reads a column saved when block ids were bytes (`blocks::old_id`).
+    pub fn decode_bytes(bytes: &[u8]) -> Option<Column> {
+        Self::runs(bytes, 3, |r| blocks::old_id(r[0]))
+    }
+
+    /// Runs of `size` bytes, each a block (read by `id`) and how many (the
+    /// last two bytes).
+    fn runs(bytes: &[u8], size: usize, id: impl Fn(&[u8]) -> BlockId) -> Option<Column> {
         let mut flat = vec![AIR; BLOCKS];
         let mut i = 0usize;
-        if bytes.len() % 3 != 0 {
+        if bytes.len() % size != 0 {
             return None;
         }
-        for run in bytes.chunks_exact(3) {
-            let n = u16::from_le_bytes([run[1], run[2]]) as usize;
+        for run in bytes.chunks_exact(size) {
+            let n = u16::from_le_bytes([run[size - 2], run[size - 1]]) as usize;
             if i + n > BLOCKS {
                 return None;
             }
-            flat[i..i + n].fill(run[0]);
+            flat[i..i + n].fill(id(run));
             i += n;
         }
         (i == BLOCKS).then(|| Column::from_flat(&flat))

@@ -368,6 +368,40 @@ pub fn carve(seed: u32, x: i32, y: i32, z: i32, ground: i32, b: BlockId) -> Bloc
         if let Some(o) = ore(seed, x, y, z) {
             return o;
         }
+        if let Some(r) = rock(seed, x, y, z) {
+            return r;
+        }
     }
     b
+}
+
+/// Patches of other rock in the stone: granite and marble in the upper
+/// stone, basalt down in the slate. Some cells of a 24-block grid hold one
+/// lumpy ball each, kept inside its cell, so any block is worked out from
+/// its own cell alone. Never above y = 0 on the island, which stays as it
+/// always was (`the_island_is_made_as_it_always_was`).
+fn rock(seed: u32, x: i32, y: i32, z: i32) -> Option<BlockId> {
+    const CELL: i32 = 24;
+    if y >= 0 && (0..crate::world::WX).contains(&x) && (0..crate::world::WZ).contains(&z) {
+        return None;
+    }
+    let (cx, cy, cz) = (x.div_euclid(CELL), y.div_euclid(CELL), z.div_euclid(CELL));
+    let k = unit(seed, cx, cy, cz, 70);
+    if k > 0.4 {
+        return None;
+    }
+    let r = 3.5 + unit(seed, cx, cy, cz, 71) * 4.5;
+    let room = CELL as f32 - 2.0 * r - 2.0;
+    let at = |n: i32, i: u32| (n * CELL) as f32 + r + 1.0 + unit(seed, cx, cy, cz, i) * room;
+    let (dx, dy, dz) = (x as f32 + 0.5 - at(cx, 72), (y as f32 + 0.5 - at(cy, 73)) / 0.7, z as f32 + 0.5 - at(cz, 74));
+    if dx * dx + dy * dy + dz * dz > r * r * (1.0 - 0.3 * unit(seed, x, y, z, 75)) {
+        return None;
+    }
+    Some(if cy * CELL < -56 {
+        blocks::BASALT
+    } else if k < 0.2 {
+        blocks::GRANITE
+    } else {
+        blocks::MARBLE
+    })
 }

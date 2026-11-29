@@ -28,9 +28,10 @@ pub mod skins;
 /// How big the drawn textures are.
 pub const TILE: usize = 32;
 /// Tiles along each side of the atlas: the game's own blocks and items
-/// take about 190, glowing tiles two each, and creations' blocks the rest.
-/// 24 keeps the atlas inside 8192 px even with 256 px bakes.
-pub const GRID: usize = 24;
+/// take about 320, glowing tiles two each, and creations' blocks the rest.
+/// Every tile is 64 px art now (2240 px across); a 256 px bake used again
+/// would need fewer tiles to stay inside 8192 px.
+pub const GRID: usize = 28;
 pub const SIZE: usize = TILE * GRID;
 /// Each tile sits in a cell with a gutter a tile's width over this all round,
 /// filled with the tile wrapped round. Multisampling shades a pixel that only
@@ -528,6 +529,9 @@ const ORANGE: &[u32] = &[0x7a3412, 0xb0521a, 0xd97424, 0xf09a34, 0xfbbd58];
 const RED: &[u32] = &[0x5e1a12, 0x8c2618, 0xb83a20, 0xd65430, 0xea7848];
 const BROWN: &[u32] = &[0x3a2614, 0x56391c, 0x6e4c26, 0x8a6434, 0xa27c46];
 const BIRCH_GOLD: &[u32] = &[0x7a5a14, 0xa88420, 0xd2b030, 0xecd04a, 0xf8e67a];
+const WILLOW: &[u32] = &[0x3c5a1e, 0x557826, 0x6f9532, 0x8aae40, 0xa6c556];
+const PALM: &[u32] = &[0x24501c, 0x316a22, 0x418629, 0x55a031, 0x6cb63e];
+const REDWOOD: &[u32] = &[0x102b24, 0x173b2e, 0x1f4c38, 0x2a5e43];
 
 const NONE: ([f32; 4], f32) = ([0.0, 0.0, 0.0, 0.0], 0.0);
 
@@ -687,6 +691,9 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
         ("flower_blue", 0x5c86e8, 0xf4f0d0),
         ("flower_white", 0xf2efe6, 0xf0b93a),
         ("flower_violet", 0xa46ad8, 0xf6e27a),
+        ("flower_orange", 0xf0822a, 0x6a3a14),
+        ("flower_yellow", 0xf6d23c, 0xd8861c),
+        ("flower_pink", 0xf28fb6, 0xf8e8a8),
     ] {
         t.push((name, make(name, 1.0, |x, y, r| {
             let stem = (x - 16.0).abs() < 1.0 && y > 12.0;
@@ -704,6 +711,68 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
             }
             if stem || leaf {
                 return px(ramp(GRASS, 0.3 + r.next() * 0.2), 0.4);
+            }
+            NONE
+        })));
+    }
+    // lavender and heather: stalks with buds of colour up their tops
+    for (name, bud, stalks, top) in [("lavender", 0x9a6cd0, 7, 6.0), ("heather", 0xc0609a, 12, 16.0)] {
+        let s = seed_of(name) as i32;
+        t.push((name, make(name, 1.0, |x, y, r| {
+            for i in 0..stalks {
+                let bx = 3.0 + i as f32 * 26.0 / stalks as f32 + (tnoise(i as f32, 0.0, 4, s) - 0.5) * 3.0;
+                let tip = top + tnoise(i as f32, 1.0, 4, s + 1) * 6.0;
+                let lean = (y - 31.0) * (tnoise(i as f32, 2.0, 4, s + 2) - 0.5) * 0.3;
+                if (x - (bx + lean)).abs() < 1.2 && y > tip {
+                    // the top third is buds, the rest stalk
+                    if y < tip + (31.0 - tip) * 0.4 && (y as i32 + i) % 2 == 0 || y < tip + 2.0 {
+                        let k = 0.75 + r.next() * 0.3;
+                        let c = hex(bud);
+                        return px([c[0] * k, c[1] * k, c[2] * k], 0.7);
+                    }
+                    return px(ramp(GRASS, 0.2 + r.next() * 0.2), 0.4);
+                }
+            }
+            NONE
+        })));
+    }
+    t.push(("clover", make("clover", 1.0, |x, y, r| {
+        // low trefoil leaves, and a couple of pale flower heads
+        for (cx, cy, flower) in [(8.0, 24.0, false), (20.0, 26.0, false), (14.0, 20.0, true), (25.0, 21.0, false), (6.0, 18.0, true)] {
+            let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
+            if flower && d < 2.6 {
+                return px(ramp(&[0xd8c8d8, 0xf2e8f0], r.next()), 0.8);
+            }
+            if !flower {
+                for k in 0..3 {
+                    let a = k as f32 * 2.1 - 1.57;
+                    let lx = cx + a.cos() * 2.4;
+                    let ly = cy + a.sin() * 2.0;
+                    if ((x - lx).powi(2) + (y - ly).powi(2)).sqrt() < 2.0 {
+                        return px(ramp(GRASS, 0.45 + r.next() * 0.25), 0.6);
+                    }
+                }
+            }
+            if (x - cx).abs() < 0.8 && y > cy && y < 31.5 {
+                return px(ramp(GRASS, 0.25), 0.4);
+            }
+        }
+        NONE
+    })));
+    for (name, cap, spots) in [("mushroom_brown", [0x6a4428, 0x8a5c38, 0xa87850], false), ("mushroom_red", [0x9c1e1a, 0xc02c24, 0xde4a3a], true)] {
+        t.push((name, make(name, 1.0, |x, y, r| {
+            // a cap over a pale stem
+            let (cx, cy) = (16.0, 20.0);
+            let dx = (x - cx) / 8.0;
+            let dy = (y - cy) / 5.0;
+            if dy <= 0.2 && dx * dx + dy * dy < 1.0 {
+                if spots && ((x as i32 * 7 + y as i32 * 3) % 11 == 0) {
+                    return px([240.0, 236.0, 226.0], 0.9);
+                }
+                return px(ramp(&cap, 0.3 + 0.6 * (1.0 + dy) * 0.5 + (r.next() - 0.5) * 0.15), 0.8);
+            }
+            if (x - cx).abs() < 2.2 && y > cy + 1.0 && y < 31.5 {
+                return px(ramp(&[0xc8bca4, 0xe4dac6], 0.5 + (r.next() - 0.5) * 0.3), 0.5);
             }
             NONE
         })));
@@ -737,6 +806,12 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
     t.push(("birch_gold", leaf_mix("birch_gold", &[(BIRCH_GOLD, 0.85), (BIRCH, 0.15)], 360, (4.0, 6.0), false, 0.0)));
     t.push(("birch_snow", leaf_mix("birch_snow", &[(BIRCH_GOLD, 0.7), (BROWN, 0.3)], 360, (4.0, 6.0), false, 0.55)));
     t.push(("pine_snow", leaf_mix("pine_snow", &[(PINE, 1.0)], 700, (6.0, 10.0), true, 0.5)));
+    // the newer woods' crowns: maples red all year, willows' long pale
+    // leaves, palms' fronds and redwoods' short dark needles
+    t.push(("maple_leaves", leaf_mix("maple_leaves", &[(RED, 0.5), (ORANGE, 0.38), (GOLD, 0.12)], 330, (5.0, 8.0), false, 0.0)));
+    t.push(("willow_leaves", leaf_art("willow_leaves", WILLOW, 560, (7.0, 12.0), true)));
+    t.push(("palm_fronds", leaf_art("palm_fronds", PALM, 520, (10.0, 16.0), true)));
+    t.push(("redwood_needles", leaf_art("redwood_needles", REDWOOD, 760, (5.0, 8.0), true)));
     // the blocks in the new look take the old drawings' places
     for (name, tex) in art::blocks() {
         match t.iter_mut().find(|(n, _)| *n == name) {

@@ -47,7 +47,7 @@ fn fill(w: &mut Area, x: std::ops::RangeInclusive<i32>, y: std::ops::RangeInclus
 fn level(w: &mut Area, x: i32, z: i32, top: i32, cap: BlockId, clear: i32) {
     for y in 1..top {
         let b = w.get(x, y, z);
-        if matches!(b, AIR | WATER) || blocks::shape(b) == Shape::Cross || matches!(b, LEAVES | BIRCH_LEAVES | PINE | LOG | BIRCH) {
+        if matches!(b, AIR | WATER) || blocks::shape(b) == Shape::Cross || blocks::is_leaves(b) || blocks::is_log(b) {
             w.put(x, y, z, if y < top - 3 { STONE } else { DIRT });
         }
     }
