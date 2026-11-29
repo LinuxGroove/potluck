@@ -11,7 +11,7 @@
 -- what it took. How much it takes goes by the world's danger
 -- (world.danger): none come on Peaceful.
 
-local world = require("@potluck/world@0.26")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.2")
 local ui = require("@potluck/ui@0.2")
@@ -357,6 +357,10 @@ world.every(6, function()
 		end
 	end
 	for _, p in world.players() do
+		-- the Long Dusk has creatures of its own
+		if world.place(p.position) == "dusk" then
+			continue
+		end
 		if total >= MOST then
 			return
 		end

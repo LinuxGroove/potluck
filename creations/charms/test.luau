@@ -2,7 +2,7 @@
 -- The Charms creation's own tests: `potluck-server --test=charms`.
 
 local test = require("@potluck/test@0.9")
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 
 -- a survival player carrying `carrying`, with `xp` XP, and a charm table
 -- beside them

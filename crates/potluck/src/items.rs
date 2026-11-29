@@ -303,10 +303,17 @@ pub fn stack(t: Thing) -> u32 {
 pub fn by_name(name: &str) -> Option<Thing> {
     blocks::by_name(name).filter(|&b| b != blocks::AIR).map(of_block).or_else(|| {
         let key = blocks::squash(name);
-        ITEMS
-            .iter()
-            .position(|i| blocks::squashes_to(i.name, &key))
-            .map(|i| FIRST_ITEM + i as Thing)
+        static NAMES: std::sync::OnceLock<std::collections::HashMap<String, Thing>> = std::sync::OnceLock::new();
+        let names = NAMES.get_or_init(|| {
+            let mut names = std::collections::HashMap::new();
+            for (i, it) in ITEMS.iter().enumerate() {
+                names.entry(blocks::squash(it.name)).or_insert(FIRST_ITEM + i as Thing);
+            }
+            names
+        });
+        names
+            .get(&key)
+            .copied()
             .or_else(|| (FIRST_MADE_ITEM..FIRST_MADE_ITEM + MADE_ITEMS as Thing).find(|&t| made_item(t).is_some_and(|i| blocks::squashes_to(i.name, &key))))
     })
 }

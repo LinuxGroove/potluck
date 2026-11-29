@@ -16,12 +16,13 @@ use crate::blocks::{self, *};
 use crate::noise::{fbm, hash2, smooth, Rng};
 
 mod column;
+pub mod dusk;
 mod places;
 pub mod stream;
 pub mod wild;
 
 pub use column::Column;
-pub use wild::{biome, climate, Biome, Climate};
+pub use wild::{Biome, Climate};
 
 /// The island's size, west to east and north to south.
 pub const WX: i32 = 384;
@@ -48,7 +49,7 @@ pub const BORDER: i32 = 30_000;
 /// Which way of making the world this is. Saves say which they were made
 /// with; bump it when what the seed makes changes. Columns players changed
 /// are kept whole, so a new version only changes ground nobody touched.
-pub const GEN: u32 = 3;
+pub const GEN: u32 = 5;
 /// Where deep stone (slate) starts, about.
 pub const SLATE_Y: i32 = -40;
 
@@ -77,9 +78,57 @@ pub fn is_island(key: IVec2) -> bool {
     key.x >= 0 && key.y >= 0 && key.x < CX && key.y < CZ
 }
 
-/// Whether a column is inside the world's border.
+/// Whether a column is inside the world's border (and not in the gap
+/// between home and the Long Dusk, which is never made).
 pub fn in_border(key: IVec2) -> bool {
-    key.x.abs() * CHUNK < BORDER && key.y.abs() * CHUNK < BORDER
+    key.x.abs() * CHUNK < BORDER && key.y.abs() * CHUNK < BORDER && !dusk::in_gap(key.x * CHUNK)
+}
+
+/// The places in the world: home (the island and the lands round it) and
+/// the Long Dusk (`dusk`), in its own band of it, reached by mirror.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Home,
+    Dusk,
+}
+
+impl Place {
+    /// The place a block (by x) is in.
+    pub fn of(x: i32) -> Place {
+        if dusk::contains(x) { Place::Dusk } else { Place::Home }
+    }
+
+    /// The place a point is in.
+    pub fn at(p: Vec3) -> Place {
+        Place::of(p.x.floor() as i32)
+    }
+
+    /// What creations call it (`world.place`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Place::Home => "home",
+            Place::Dusk => "dusk",
+        }
+    }
+
+    /// What players read (a trip's "You're at ...").
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::Home => "home",
+            Place::Dusk => "the Long Dusk",
+        }
+    }
+}
+
+/// The land at a spot: the wild's (or the island's), or the Long Dusk's.
+pub fn biome(seed: u32, x: f32, z: f32) -> Biome {
+    if dusk::contains(x.floor() as i32) { dusk::biome(seed, x, z) } else { wild::biome(seed, x, z) }
+}
+
+/// The climate at a spot. The Long Dusk's is as mild as the island's, so
+/// nothing that goes by climate tints it.
+pub fn climate(seed: u32, x: f32, z: f32) -> Climate {
+    if dusk::contains(x.floor() as i32) { Climate { warm: 0.5, wet: 0.5 } } else { wild::climate(seed, x, z) }
 }
 
 struct Slot {
@@ -182,7 +231,7 @@ impl Voxels {
     /// Whether a block's place is in the world at all (between bedrock and
     /// the sky, inside the border).
     pub fn inside(x: i32, y: i32, z: i32) -> bool {
-        y >= MIN_Y && y < WY && x.abs() < BORDER && z.abs() < BORDER
+        y >= MIN_Y && y < WY && x.abs() < BORDER && z.abs() < BORDER && !dusk::in_gap(x)
     }
 
     #[inline]
@@ -315,6 +364,10 @@ impl Voxels {
         let half_of = |v: &Voxels, at: IVec3, off: IVec3| blocks::partner(v.at(at + off)).is_some_and(|(o, _)| IVec3::from_array(o) == -off);
         let mut done = vec![];
         let old = self.at(p);
+        // what lived in the water leaves water when it goes (unless it was
+        // put down out of the water)
+        let wet = |v: &Voxels| [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z, IVec3::NEG_Y].iter().any(|d| blocks::is_water(v.at(p + *d)));
+        let id = if id == AIR && blocks::wet(old) && wet(self) { WATER } else { id };
         let new_off = blocks::partner(id).map(|(o, _)| IVec3::from_array(o));
         put(self, &mut done, p, id);
         if let Some((o, _)) = blocks::partner(old) {
@@ -508,7 +561,7 @@ impl Voxels {
             let y0 = MIN_Y + si as i32 * CHUNK;
             for y in (y0..y0 + CHUNK).rev() {
                 let b = s.col.get(lx, y, lz);
-                if b != AIR && b != WATER && !blocks::is_leaves(b) && blocks::shape(b) != Shape::Cross {
+                if b != AIR && !blocks::is_water(b) && !blocks::is_leaves(b) && blocks::shape(b) != Shape::Cross {
                     return y;
                 }
             }
@@ -787,7 +840,7 @@ impl Area {
     pub(crate) fn top(&self, x: i32, z: i32) -> i32 {
         for y in (MIN_Y..WY).rev() {
             let b = self.get(x, y, z);
-            if b != AIR && b != WATER && !blocks::is_leaves(b) && blocks::shape(b) != Shape::Cross {
+            if b != AIR && !blocks::is_water(b) && !blocks::is_leaves(b) && blocks::shape(b) != Shape::Cross {
                 return y;
             }
         }
@@ -826,6 +879,10 @@ pub(crate) fn deep(seed: u32, x: i32, y: i32, z: i32) -> BlockId {
 /// except where `keep_out` says. Pure, and deciding only this one block, so a
 /// column comes out the same wherever and whenever it's made.
 pub(crate) fn below(seed: u32, x: i32, y: i32, z: i32, ground: i32, b: BlockId) -> BlockId {
+    // the Long Dusk has no caves, and ores of its own (`dusk::lay`)
+    if dusk::contains(x) {
+        return b;
+    }
     let c = crate::underground::carve(seed, x, y, z, ground, b);
     // most blocks stay as they were, so keep_out is asked only about changes
     if c != b && keep_out(x, y, z) { b } else { c }
@@ -847,13 +904,21 @@ pub fn keep_out(x: i32, y: i32, z: i32) -> bool {
 /// Where the seed puts the ground at a spot (before plants, places and
 /// anything players do).
 pub fn ground_height(seed: u32, x: i32, z: i32) -> i32 {
-    (wild::height(seed, x as f32, z as f32).floor() as i32).clamp(MIN_Y + 2, WY - 8)
+    (height(seed, x as f32, z as f32).floor() as i32).clamp(MIN_Y + 2, WY - 8)
+}
+
+/// The ground's height anywhere, home or in the Long Dusk.
+pub fn height(seed: u32, x: f32, z: f32) -> f32 {
+    if dusk::contains(x.floor() as i32) { dusk::height(seed, x, z) } else { wild::height(seed, x, z) }
 }
 
 /// A column as the seed makes it.
 pub fn column(seed: u32, key: IVec2) -> Column {
     if is_island(key) {
         return island(seed).iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone()).unwrap_or_default();
+    }
+    if dusk::contains(key.x * CHUNK) {
+        return dusk::column(seed, key);
     }
     wild::column(seed, key)
 }
@@ -985,7 +1050,7 @@ fn blob(w: &mut Area, c: IVec3, rx: i32, ry: i32, rz: i32, id: BlockId, r: &mut 
 /// Puts wood where there's air or leaves (branches push through crowns).
 fn wood(w: &mut Area, p: IVec3, id: BlockId) {
     // not into pine needles: pines and oaks grew so before there were more woods
-    if matches!(w.get(p.x, p.y, p.z), AIR | LEAVES | BIRCH_LEAVES | TALLGRASS | MAPLE_LEAVES | WILLOW_LEAVES | PALM_FRONDS | REDWOOD_NEEDLES) {
+    if matches!(w.get(p.x, p.y, p.z), AIR | LEAVES | BIRCH_LEAVES | TALLGRASS | MAPLE_LEAVES | WILLOW_LEAVES | PALM_FRONDS | REDWOOD_NEEDLES | MAHOGANY_LEAVES | CYPRESS_LEAVES | PLUM_BLOSSOM | VINES | HANGING_MOSS) {
         w.put(p.x, p.y, p.z, id);
     }
 }
@@ -1182,9 +1247,145 @@ fn birch(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng) {
 }
 
 /// A shrub: a knee-high lump of leaves.
-fn shrub(w: &mut Area, x: i32, y: i32, z: i32, r: &mut Rng) {
+fn shrub(w: &mut Area, x: i32, y: i32, z: i32, r: &mut Rng, leaves: BlockId) {
     let (a, b) = if r.next() < 0.5 { (1, 1) } else { (2, 1) };
-    blob(w, IVec3::new(x, y, z), a, b, a, LEAVES, r, 0.45);
+    blob(w, IVec3::new(x, y, z), a, b, a, leaves, r, 0.45);
+}
+
+/// Strands of something that hangs (vines, moss) from under a crown of
+/// `leaves` round `top`, out to `out` blocks from its middle.
+fn hang(w: &mut Area, top: IVec3, out: f32, leaves: BlockId, strand: BlockId, n: usize, long: i32, r: &mut Rng) {
+    for _ in 0..n {
+        let ang = r.next() * std::f32::consts::TAU;
+        let d = out * (0.5 + 0.5 * r.next());
+        let (sx, sz) = (top.x + (ang.cos() * d).round() as i32, top.z + (ang.sin() * d).round() as i32);
+        // the lowest leaf in the crown there
+        let mut y = top.y + 2;
+        while y > top.y - 4 && w.get(sx, y, sz) != leaves {
+            y -= 1;
+        }
+        if w.get(sx, y, sz) != leaves {
+            continue;
+        }
+        while w.get(sx, y - 1, sz) == leaves {
+            y -= 1;
+        }
+        for k in 1..=1 + r.range(0, long) {
+            if w.get(sx, y - k, sz) != AIR {
+                break;
+            }
+            w.put(sx, y - k, sz, strand);
+        }
+    }
+}
+
+/// A mahogany: a tall, straight trunk (two across for a big one, with
+/// roots flaring at its foot) and a wide, flat crown high up, with a lower
+/// bough or two of its own and vines hanging from them all.
+pub(crate) fn mahogany(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng, big: bool) {
+    let h = if big { 18 + r.range(0, 6) } else { 11 + r.range(0, 5) };
+    let feet: &[(i32, i32)] = if big { &[(0, 0), (1, 0), (0, 1), (1, 1)] } else { &[(0, 0)] };
+    for y in 0..h {
+        for (dx, dz) in feet {
+            w.put(x + dx, y0 + y, z + dz, MAHOGANY_LOG);
+        }
+    }
+    // buttress roots
+    let roots: &[(i32, i32)] = if big { &[(-1, 0), (2, 1), (0, 2), (1, -1), (-1, 1), (2, 0), (1, 2), (0, -1)] } else { &[(1, 0), (-1, 0), (0, 1), (0, -1)] };
+    for (dx, dz) in roots {
+        if r.next() < 0.55 {
+            let up = if big { 1 + r.range(0, 2) } else { r.range(0, 1) };
+            for y in -1..up {
+                wood(w, IVec3::new(x + dx, y0 + y, z + dz), MAHOGANY_LOG);
+            }
+        }
+    }
+    let c = IVec3::new(x, y0 + h, z);
+    let wide = if big { 6 } else { 4 };
+    crown(w, c, wide, 2, MAHOGANY_LEAVES, r);
+    let mut tops = vec![(c, wide as f32)];
+    // a bough or two lower down, reaching out to a crown of its own
+    for _ in 0..if big { 2 } else { 1 } + r.range(0, 1) {
+        let ang = r.next() * std::f32::consts::TAU;
+        let dir = Vec3::new(ang.cos(), 0.6, ang.sin());
+        let mut p = Vec3::new(x as f32 + 0.5, (y0 + h * 2 / 3 + r.range(-1, 1)) as f32 + 0.5, z as f32 + 0.5);
+        for _ in 0..if big { 4 } else { 3 } {
+            p += dir;
+            wood(w, p.floor().as_ivec3(), MAHOGANY_LOG);
+        }
+        let at = p.floor().as_ivec3() + IVec3::Y;
+        crown(w, at, 3, 1, MAHOGANY_LEAVES, r);
+        tops.push((at, 3.0));
+    }
+    for (at, out) in tops {
+        hang(w, at, out, MAHOGANY_LEAVES, VINES, if big { 14 } else { 8 }, if big { 6 } else { 4 }, r);
+    }
+}
+
+/// A cypress: a trunk flared wide at its foot, often standing in water,
+/// with knees poking up round it, under a narrow, flat-topped crown in
+/// tiers, hung with moss.
+pub(crate) fn cypress(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng) {
+    let h = 9 + r.range(0, 5);
+    for y in -1..h {
+        w.put(x, y0 + y, z, CYPRESS_LOG);
+    }
+    // the flared foot, and knees round it
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        if r.next() < 0.8 {
+            for y in -1..1 + r.range(0, 1) {
+                w.put(x + dx, y0 + y, z + dz, CYPRESS_LOG);
+            }
+        }
+    }
+    for _ in 0..r.range(1, 3) {
+        let (kx, kz) = (x + r.range(-3, 3), z + r.range(-3, 3));
+        if (kx - x).abs() + (kz - z).abs() >= 2 && matches!(w.get(kx, y0, kz), AIR | WATER) {
+            w.put(kx, y0, kz, CYPRESS_LOG);
+        }
+    }
+    let from = h * 2 / 5;
+    for y in from..=h + 1 {
+        let up = (y - from) as f32 / (h + 1 - from) as f32;
+        // tiers, widest a little below the top, flat over it
+        let rr = (1.2 + 1.8 * (1.0 - (up - 0.65).abs() * 1.6).max(0.0) + if (y + h) % 3 == 0 { 0.7 } else { 0.0 }).round() as i32;
+        for dz in -rr..=rr {
+            for dx in -rr..=rr {
+                if (dx * dx + dz * dz) as f32 <= (rr * rr) as f32 + 0.6 && r.next() < 0.9 && w.get(x + dx, y0 + y, z + dz) == AIR {
+                    w.put(x + dx, y0 + y, z + dz, CYPRESS_LEAVES);
+                }
+            }
+        }
+    }
+    hang(w, IVec3::new(x, y0 + h - 1, z), 2.5, CYPRESS_LEAVES, HANGING_MOSS, 10, 3, r);
+}
+
+/// A plum: a short, leaning trunk that splits into a few boughs, each with
+/// a wide, low crown of blossom, so the tree is broader than it's tall.
+pub(crate) fn plum(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng) {
+    let h = 3 + r.range(0, 1);
+    let lean = IVec3::new(r.range(-1, 1), 0, r.range(-1, 1));
+    for y in 0..h {
+        let at = IVec3::new(x, y0 + y, z) + if y >= 2 { lean } else { IVec3::ZERO };
+        w.put(at.x, at.y, at.z, PLUM_LOG);
+    }
+    let fork = IVec3::new(x, y0 + h - 1, z) + lean;
+    let boughs = 2 + r.range(0, 1);
+    let turn = r.next() * std::f32::consts::TAU;
+    let mut crowns = vec![(fork + IVec3::Y * 2, 2)];
+    for i in 0..boughs {
+        let ang = turn + (i as f32 + r.next() * 0.4) * std::f32::consts::TAU / boughs as f32;
+        let dir = Vec3::new(ang.cos(), 0.55, ang.sin());
+        let mut p = fork.as_vec3() + Vec3::splat(0.5);
+        for _ in 0..2 + r.range(0, 1) {
+            p += dir;
+            wood(w, p.floor().as_ivec3(), PLUM_LOG);
+        }
+        crowns.push((p.floor().as_ivec3() + IVec3::Y, 3));
+    }
+    for (c, a) in crowns {
+        blob(w, c, a, 1 + r.range(0, 1), a, PLUM_BLOSSOM, r, 0.25);
+    }
 }
 
 fn pine(w: &mut Area, x: i32, y0: i32, z: i32, r: &mut Rng) {
@@ -1241,7 +1442,7 @@ fn plant(w: &mut Area, hs: &[i32], r: &mut Rng, s: i32) {
                 }
             } else if h <= 34 && forest > 0.45 && v < 0.05 {
                 let y0 = w.top(x, z) + 1;
-                shrub(w, x, y0, z, r);
+                shrub(w, x, y0, z, r, LEAVES);
             } else if h <= 34 && v < 0.0035 {
                 let big = r.next() < 0.3;
                 let y0 = w.top(x, z) + 1;

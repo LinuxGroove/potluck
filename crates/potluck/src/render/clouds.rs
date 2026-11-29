@@ -277,12 +277,12 @@ pub fn drift(
         t.translation = Vec3::new(me.pos.x, if d.0 { BILLOWS_HEIGHT } else { SHEET_HEIGHT }, me.pos.z);
         v.set_if_neq(if shown[d.0 as usize] > 0.003 { Visibility::Inherited } else { Visibility::Hidden });
     }
-    let a = std::f32::consts::TAU * (clock.time - 0.25);
+    let a = std::f32::consts::TAU * (clock.shown() - 0.25);
     let up = a.sin();
     let low = (1.0 - smooth(0.02, 0.4, up)) * clock.daylight();
     // the glow toward a low sun, worked out again as the sun moves
-    if (clock.time - look.glow_at).abs() > 0.002 {
-        look.glow_at = clock.time;
+    if (clock.shown() - look.glow_at).abs() > 0.002 {
+        look.glow_at = clock.shown();
         let sun = Vec2::new(a.cos(), -0.35).normalize();
         if let Some(mut mesh) = meshes.get_mut(&look.mesh) {
             // (never `attribute`, which panics on a mesh whose data has gone to the GPU)

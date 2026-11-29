@@ -9,7 +9,7 @@
 -- screen say what's working and for how long. A cold clay pot is left
 -- alone: the Old Greens' hearths and the workshops' pots are clay pots too.
 
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.3")
 local sound = require("@potluck/sound@0.2")

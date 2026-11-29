@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 /// The most recipes one creation may put on one station, and the most
 /// stations it may name.
-pub const MAX_ROWS: usize = 400;
+pub const MAX_ROWS: usize = 512;
 pub const MAX_STATIONS: usize = 12;
 /// The most kinds of thing one recipe takes.
 pub const MAX_WANT: usize = 8;

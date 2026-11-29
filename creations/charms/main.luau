@@ -26,7 +26,7 @@
 -- CHARMS below says what each fits, costs and does, so a remix can add its
 -- own. The table is in potluck.toml, and the workbench makes it.
 
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")

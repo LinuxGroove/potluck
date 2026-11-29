@@ -2,7 +2,7 @@
 -- Armor's own tests: `potluck-server --test=armor`.
 
 local test = require("@potluck/test@0.9")
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 local sky = require("@potluck/sky@0.1")
 
 test.case("using a piece on nothing puts it on, and it keeps off part of a hurt", function()

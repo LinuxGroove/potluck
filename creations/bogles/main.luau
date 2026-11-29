@@ -9,7 +9,7 @@
 -- sometimes reeds. How many rise and how hard they hit go by the world's
 -- danger (world.danger): none on Peaceful.
 
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.2")
 
@@ -319,6 +319,10 @@ world.every(4, function()
 		end
 	end
 	for _, p in prey() do
+		-- the Long Dusk has creatures of its own
+		if world.place(p.position) == "dusk" then
+			continue
+		end
 		local near = 0
 		for _, at in where do
 			if vector.magnitude(at - p.position) < CHASE + 4 then

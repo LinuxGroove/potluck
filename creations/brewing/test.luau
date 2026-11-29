@@ -2,7 +2,7 @@
 -- Brewing's own tests: `potluck-server --test=brewing`.
 
 local test = require("@potluck/test@0.9")
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 
 -- a clay pot on a brazier a little way from where the player stands
 local function pot_on(p, heat: string?): vector

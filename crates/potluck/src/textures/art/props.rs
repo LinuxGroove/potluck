@@ -194,8 +194,13 @@ fn bookshelf() -> Tex {
 
 /// A red candle on a brass dish, with its flame (which glows on its own tile).
 fn candle() -> Tex {
+    candle_in("candle", WAX)
+}
+
+/// A candle of any wax (the colored candles' dyed ones).
+pub(super) fn candle_in(name: &str, wax: &'static [u32]) -> Tex {
     // the wax's picture runs from the dish up: boxes 1 to 7 are rows 36 to 60
-    let mut a = Art::new("candle", &[WAX, BRASS, FLAME]);
+    let mut a = Art::new(name, &[wax, BRASS, FLAME]);
     a.fill(|x, y, _| {
         let (xi, yi) = (x as i32, y as i32);
         if inside(x, y, 28, 36, 36, 60) {

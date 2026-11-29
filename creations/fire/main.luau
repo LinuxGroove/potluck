@@ -14,7 +14,7 @@
 -- doesn't spread (world.rule, world 0.28: a server's fire_spreads, or the
 -- world's own Change page).
 
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local sound = require("@potluck/sound@0.2")

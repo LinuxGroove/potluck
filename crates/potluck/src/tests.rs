@@ -1691,8 +1691,8 @@ fn every_base_creation_runs_and_answers_players() {
     // (which only build), Gloom Hollow (whose sleepers are only in hollows deep underground)
     // and Glimmerflies (which only hatch from a cocoon); the sea's creatures only come where
     // a player is near water, and the night's and caves' only near survival players (the
-    // Gloam only in its hollow, under a vault)
-    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws", "frostwisps", "sandsnappers", "duskwasps", "fenlures", "danglers", "pilferlings", "gloam"];
+    // Gloam only in its hollow, under a vault); the Long Dusk's only in the Long Dusk
+    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws", "frostwisps", "sandsnappers", "duskwasps", "fenlures", "danglers", "pilferlings", "gloam", "long-dusk"];
     for c in base.iter().filter(|c| !only_near.contains(&c.id.as_str()) && c.manifest.kind != "mod") {
         assert!(herd.bodies.values().any(|b| b.creation == c.id), "{}'s creatures appear", c.manifest.name);
     }
@@ -2997,7 +2997,7 @@ fn lows_sky_meets_the_fog_and_burns_toward_a_low_sun() {
     use crate::render::{dome, fog_colour, sun_now, Clock};
     // recoloured as the sun moves, like the clouds
     assert!(dome::mesh().asset_usage.contains(bevy::asset::RenderAssetUsages::MAIN_WORLD));
-    let (sun, day, low) = sun_now(&Clock { time: 0.735, running: false });
+    let (sun, day, low) = sun_now(&Clock { time: 0.735, running: false, here: None });
     let flat = Vec3::new(sun.x, 0.0, sun.z).normalize();
     // at the horizon away from the sun it's the fog the far hills fade into
     let away = dome::colour(-flat, sun, day, low);
@@ -3011,7 +3011,7 @@ fn lows_sky_meets_the_fog_and_burns_toward_a_low_sun() {
     let up = dome::colour(Vec3::Y, sun, day, low);
     assert!(up.z > up.x + 0.2, "overhead {up}");
     // and at night it's dark everywhere
-    let (sun, day, low) = sun_now(&Clock { time: 0.95, running: false });
+    let (sun, day, low) = sun_now(&Clock { time: 0.95, running: false, here: None });
     for d in [Vec3::Y, Vec3::X, -Vec3::X, Vec3::Z] {
         assert!(dome::colour(d, sun, day, low).max_element() < 0.12);
     }
@@ -3498,7 +3498,7 @@ end)
     assert_eq!(scripts.health_changes(), vec![(7, -3.0 + 1.0 - MAX_HEALTH, 0.0)]);
     assert!(scripts.health_changes().is_empty());
     scripts.set_day(0.5);
-    assert_eq!(crate::render::Clock { time: 0.5, running: true }.daylight(), 1.0);
+    assert_eq!(crate::render::Clock::at(0.5).daylight(), 1.0);
 
     // on the host's own game it lands in their health, in survival only
     use bevy::ecs::system::RunSystemOnce;
@@ -4391,19 +4391,25 @@ fn a_table_is_a_workbench_for_survival_players() {
     // every recipe makes what it says, with enough to hand
     // (the kiln and paper lanterns are there when Brickworks is)
     let inputs = [
-        vec!["Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Sand", "Stone", "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure"],
-        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool"],
+        vec![
+            "Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Mahogany log", "Cypress log", "Plum log", "Sand", "Stone",
+            "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure",
+            // the Long Dusk's (no planks, as for the other woods: a slab
+            // cut from them lists the slabs back into planks after it)
+            "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard",
+        ],
+        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay"],
-        vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather"],
-        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece"],
-        vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire"],
+        vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
+        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk"],
+        vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal"],
         vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate"],
     ];
     for (kind, want) in inputs.iter().enumerate() {
         scripts.pocket_changes();
         // (other creations' things are only here when a test before this one made them)
         let carry: Vec<_> = want.iter().filter_map(|n| crate::items::by_name(n)).map(|t| (t, 64)).collect();
-        scripts.carry(7, true, &carry, 1000);
+        scripts.carry(7, true, &carry, 1_000_000);
         scripts.use_block(7, at, table);
         run(&mut scripts, &mut voxels, &mut herd, 0.2);
         let mut panel = answer(&mut scripts, &mut voxels, &mut herd, Some(kind as u32 + 1)).unwrap();
@@ -4415,8 +4421,8 @@ fn a_table_is_a_workbench_for_survival_players() {
             for i in 0..panel.choices.len() {
                 // the same to hand for each, so the pockets never fill up
                 scripts.pocket_changes();
-                scripts.carry(7, true, &carry, 1000);
-                let after = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap_or_else(|| panic!("{} {i}: {:?} {:?}", panel.title, scripts.vms["workbench"].error, scripts.vms["workbench"].log));
+                scripts.carry(7, true, &carry, 1_000_000);
+                let after = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap_or_else(|| panic!("{} {i} {:?}: {:?} {:?}", panel.title, panel.choices, scripts.vms["workbench"].error, scripts.vms["workbench"].log));
                 if panel.choices[i] == "More" {
                     next = Some(after);
                     break;
@@ -4431,6 +4437,15 @@ fn a_table_is_a_workbench_for_survival_players() {
         answer(&mut scripts, &mut voxels, &mut herd, None);
     }
     assert_eq!(scripts.vms["workbench"].error, None, "{:?}", scripts.vms["workbench"].log);
+    // the whole bench fits in the recipe book, with room to spare
+    let rows = (0..crate::recipes::MAX_ROWS).take_while(|&i| crate::recipes::get("workbench", "Table", i).is_some()).count();
+    assert!(rows > 300 && rows < crate::recipes::MAX_ROWS, "the Workbench tells the book {rows} recipes");
+    for color in ["Red", "Light blue", "Black"] {
+        for (give, want) in [("stained glass", "Glass"), ("glazed tile", "Terracotta"), ("candle", "Candle")] {
+            let found = crate::recipes::find(&format!("{color} {give}"), false);
+            assert!(found.iter().any(|f| f.row.want.iter().any(|(w, _)| w == want)), "{color} {give}: {found:?}");
+        }
+    }
 }
 
 /// Farming: dig farmland, plant, wait, harvest more than you sowed.
@@ -4792,7 +4807,7 @@ fn tools_dig_faster_wear_out_and_break() {
 local world = require("@potluck/world@0.8")
 print("kinds " .. world.kind("Stone") .. " " .. world.kind("Oak log") .. " " .. world.kind("Dirt") .. " " .. world.kind("Oak leaves") .. " " .. world.kind("Glass") .. " " .. world.kind("Water") .. " " .. world.kind("Air"))
 print("held " .. tostring(world.held(7)))
-print(pcall(world.kind, "Mud") and "mud ok" or "no mud")
+print(pcall(world.kind, "Gloop") and "mud ok" or "no mud")
 print(pcall(world.digging, "Air", { hard = 2 }) and "air ok" or "no air")
 print(pcall(world.digging, "Wooden pickaxe", { mud = 2 }) and "kind ok" or "no kind")
 print(pcall(world.digging, "Wooden pickaxe", { hard = 11 }) and "fast ok" or "no fast")
@@ -4860,11 +4875,11 @@ fn ores_need_a_good_enough_pickaxe_and_break_into_what_they_hold() {
     let mut scripts = Scripts::default();
     let code = r#"
 local world = require("@potluck/world@0.13")
-print(pcall(world.drops, "Mud", { gives = "Coal" }) and "mud ok" or "no mud")
+print(pcall(world.drops, "Gloop", { gives = "Coal" }) and "mud ok" or "no mud")
 print(pcall(world.drops, "Raw iron", { gives = "Coal" }) and "item ok" or "no item")
 print(pcall(world.drops, "Air", {}) and "air ok" or "no air")
 print(pcall(world.drops, "Iron ore", { gives = "Water" }) and "water ok" or "no water")
-print(pcall(world.drops, "Iron ore", { gives = "Mud" }) and "gives ok" or "no gives")
+print(pcall(world.drops, "Iron ore", { gives = "Gloop" }) and "gives ok" or "no gives")
 print(pcall(world.drops, "Iron ore", { count = 65 }) and "many ok" or "no many")
 print(pcall(world.drops, "Iron ore", { count = { 3, 1 } }) and "back ok" or "no back")
 print(pcall(world.drops, "Iron ore", { level = 10 }) and "level ok" or "no level")
@@ -6817,10 +6832,30 @@ fn creations_make_blocks_of_their_own() {
     // the world saves its made blocks with it, and takes them back
     voxels.set(IVec3::new(4, 90, 3), lantern);
     let saved = made::world_bytes(&voxels);
-    assert!(saved.starts_with(b"POTLUCKW4"));
+    assert!(saved.starts_with(b"POTLUCKW5"));
     let back = made::read_world(&saved).unwrap();
     assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3))), (chalk, lantern));
     assert!(back.lanterns.contains(&IVec3::new(4, 90, 3)), "a made light is a light");
+    // worlds saved when creations' blocks began at 1024, where the woods'
+    // doors are now, keep their blocks, and the game's own stay put
+    let w4 = |id: blocks::BlockId| if id >= blocks::FIRST_MADE { blocks::FIRST_MADE_W4 + (id - blocks::FIRST_MADE) } else { id };
+    let bed = blocks::by_name("Red bed").unwrap();
+    let mut was = world();
+    was.set(IVec3::new(3, 90, 3), w4(chalk));
+    was.set(IVec3::new(4, 90, 3), w4(lantern));
+    was.set(IVec3::new(5, 90, 3), bed);
+    let mut table = made::table();
+    for e in &mut table {
+        e.id = w4(e.id);
+    }
+    let table = serde_json::to_vec(&table).unwrap();
+    let mut four = b"POTLUCKW4".to_vec();
+    four.extend_from_slice(&saved[9..13]);
+    four.extend_from_slice(&(table.len() as u32).to_le_bytes());
+    four.extend_from_slice(&table);
+    four.extend_from_slice(&was.encode());
+    let back = made::read_world(&four).expect("a world saved the old way");
+    assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3)), back.at(IVec3::new(5, 90, 3))), (chalk, lantern, bed));
     let mut old = b"POTLUCKW1".to_vec();
     old.extend_from_slice(&voxels.seed.to_le_bytes());
     old.extend_from_slice(&world().encode_island());
@@ -6857,11 +6892,11 @@ fn creations_make_blocks_of_their_own() {
 
     // a guest takes the host's ids as they are
     let mut guest = made::table().into_iter().find(|e| e.creation == "test-elsewhere").unwrap();
-    guest.id = blocks::FIRST_MADE + 900;
+    guest.id = blocks::FIRST_MADE + 700;
     made::adopt(&[guest]);
     assert!(blocks::made(new).is_none(), "the old place is free again");
-    assert_eq!(blocks::block(blocks::FIRST_MADE + 900).name, "Chalk");
-    assert_eq!(blocks::block(blocks::FIRST_MADE + 901).name, "Unknown block", "an id nobody gave a block shows that it's missing");
+    assert_eq!(blocks::block(blocks::FIRST_MADE + 700).name, "Chalk");
+    assert_eq!(blocks::block(blocks::FIRST_MADE + 701).name, "Unknown block", "an id nobody gave a block shows that it's missing");
 }
 
 #[test]
@@ -7456,7 +7491,10 @@ fn the_world_goes_on_past_the_island_in_lands_of_many_kinds() {
             seen.insert(wild::biome(seed, x, z));
         }
     }
-    for b in [Biome::Sea, Biome::Meadow, Biome::Forest, Biome::Birchwood, Biome::Pinewood, Biome::Snowfield, Biome::Desert, Biome::Savanna, Biome::Marsh, Biome::Mountain] {
+    for b in [
+        Biome::Sea, Biome::Meadow, Biome::Forest, Biome::Birchwood, Biome::Pinewood, Biome::Snowfield, Biome::Desert, Biome::Savanna, Biome::Marsh, Biome::Mountain,
+        Biome::Rainforest, Biome::Swamp, Biome::BlossomGrove, Biome::DeepOcean, Biome::CoralReef,
+    ] {
         assert!(seen.contains(&b), "no {} anywhere", b.name());
     }
     // what crosses a column's edge joins up: columns made one at a time
@@ -7481,6 +7519,109 @@ fn the_world_goes_on_past_the_island_in_lands_of_many_kinds() {
     let k = IVec2::new(-17, 23);
     let (a, b) = (world::column(seed, k), world::column(seed, k));
     assert!((world::MIN_Y..world::WY).all(|y| (0..32).all(|z| (0..32).all(|x| a.get(x, y, z) == b.get(x, y, z)))));
+}
+
+/// The nearest patch of a kind of land to the island: its middle, and the
+/// ground there.
+fn land_near_the_island(b: crate::world::Biome) -> Option<(i32, i32, i32)> {
+    let seed = crate::SEED;
+    for r in (8..400).map(|r| r * 24) {
+        for i in 0..(r / 6) {
+            let a = i as f32 / (r / 6) as f32 * std::f32::consts::TAU;
+            let (x, z) = (192.0 + a.cos() * r as f32, 192.0 + a.sin() * r as f32);
+            // a patch of it, not a corner
+            if (-2..=2).all(|dx| (-2..=2).all(|dz| crate::world::wild::biome(seed, x + dx as f32 * 20.0, z + dz as f32 * 20.0) == b)) {
+                return Some((x as i32, z as i32, world::ground_height(seed, x as i32, z as i32)));
+            }
+        }
+    }
+    None
+}
+
+/// Rainforests, swamps, blossom groves, the deep ocean and coral reefs each
+/// grow what only they grow: their own trees, plants and what lives under
+/// the water.
+#[test]
+fn the_newer_lands_grow_their_own_trees_and_plants() {
+    use crate::blocks::*;
+    use crate::world::{wild, Biome};
+    let seed = crate::SEED;
+    for (b, want) in [
+        (Biome::Rainforest, &[MAHOGANY_LOG, MAHOGANY_LEAVES, VINES, ORCHID][..]),
+        (Biome::Swamp, &[CYPRESS_LOG, CYPRESS_LEAVES, MUD, HANGING_MOSS, LILY_PAD][..]),
+        (Biome::BlossomGrove, &[PLUM_LOG, PLUM_BLOSSOM, FALLEN_PETALS, BLUEBELLS][..]),
+        (Biome::DeepOcean, &[KELP, GRAVEL][..]),
+        (Biome::CoralReef, &[CORAL, CORAL_BRANCH, SEAGRASS][..]),
+    ] {
+        let (x, z, _) = land_near_the_island(b).unwrap_or_else(|| panic!("no {} near the island", b.name()));
+        let mut count: std::collections::HashMap<BlockId, u32> = Default::default();
+        for (_, c) in wild::columns(seed, world::key_of(x, z) - IVec2::ONE, IVec2::splat(3)) {
+            for y in world::MIN_Y..world::WY {
+                for z in 0..world::CHUNK {
+                    for x in 0..world::CHUNK {
+                        let id = c.get(x, y, z);
+                        // any color of coral
+                        let id = if (CORAL..CORAL + 4).contains(&id) { CORAL } else if (CORAL_BRANCH..CORAL_BRANCH + 4).contains(&id) { CORAL_BRANCH } else { id };
+                        *count.entry(id).or_default() += 1;
+                    }
+                }
+            }
+        }
+        for w in want {
+            assert!(count.get(w).copied().unwrap_or(0) > 0, "{} grows no {}", b.name(), block(*w).name);
+        }
+        // what grows under the water stands in water, so nothing breathes there
+        for w in [KELP, SEAGRASS, CORAL_BRANCH, LILY_PAD] {
+            assert!(is_water(w) && !is_solid(w), "{}", block(w).name);
+        }
+    }
+}
+
+/// Taking away what lives in the water leaves water, and the new woods and
+/// stones come with stairs, slabs and (stone) walls; stained glass, glazed
+/// tiles and candles come in every color.
+#[test]
+fn the_newer_blocks_are_whole() {
+    use crate::blocks::*;
+    let mut v = world();
+    let p = IVec3::new(3, world::SEA - 2, 3);
+    for d in [IVec3::ZERO, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z, IVec3::Y] {
+        v.set(p + d, WATER);
+    }
+    v.set(p - IVec3::Y, GRAVEL);
+    v.place(p, KELP);
+    assert_eq!(v.at(p), KELP);
+    v.place(p, AIR);
+    assert_eq!(v.at(p), WATER, "kelp broken under water leaves water");
+    // out of the water, it leaves air
+    let dry = IVec3::new(3, world::WY - 10, 3);
+    v.set(dry, SEAGRASS);
+    v.place(dry, AIR);
+    assert_eq!(v.at(dry), AIR);
+
+    for (stem, wall) in [
+        ("Mahogany", false), ("Cypress", false), ("Plum", false), ("Mud brick", true), ("Slate brick", true), ("Polished slate", true),
+        ("Smooth sandstone", true), ("Basalt brick", true), ("Snow brick", true), ("Mossy cobblestone", true),
+    ] {
+        assert!(by_name(&format!("{stem} stairs")).is_some() && by_name(&format!("{stem} slab")).is_some(), "{stem}");
+        assert_eq!(by_name(&format!("{stem} wall")).is_some(), wall, "{stem}");
+    }
+    for (stem, _) in COLORS {
+        let glass = by_name(&format!("{stem} stained glass")).unwrap_or_else(|| panic!("{stem} stained glass"));
+        assert!(is_stained(glass) && !is_stained(GLASS));
+        assert!(by_name(&format!("{stem} glazed tile")).is_some_and(is_solid), "{stem} glazed tile");
+        let candle = by_name(&format!("{stem} candle")).unwrap_or_else(|| panic!("{stem} candle"));
+        assert!(is_candle(candle) && block(candle).light, "{stem} candle burns");
+    }
+    // every one of them is on a page of Blocks, the colored ones on Colors
+    let colors = crate::ui::block_shelf("Colors");
+    for name in ["Red stained glass", "Light blue glazed tile", "Black candle"] {
+        assert!(colors.contains(&by_name(name).unwrap()), "{name} on Colors");
+    }
+    let all: Vec<_> = crate::ui::BLOCK_PAGES.iter().flat_map(|p| crate::ui::block_shelf(p)).collect();
+    for id in [MAHOGANY_LOG, CYPRESS_PLANKS, PLUM_BLOSSOM, MUD, KELP, CORAL, CORAL_BRANCH + 3, LILY_PAD, FALLEN_PETALS, MOSSY_COBBLESTONE] {
+        assert!(all.contains(&id), "{} isn't on a page of Blocks", block(id).name);
+    }
 }
 
 #[test]
@@ -7636,23 +7777,12 @@ fn players_float_swim_up_and_down_and_climb_out() {
 #[test]
 #[ignore]
 fn lands_to_look_at() {
-    use crate::world::{wild, Biome};
-    let seed = crate::SEED;
-    for b in [Biome::Meadow, Biome::Forest, Biome::Birchwood, Biome::Pinewood, Biome::Snowfield, Biome::Desert, Biome::Savanna, Biome::Marsh, Biome::Mountain] {
-        let mut found = None;
-        'out: for r in (8..400).map(|r| r * 24) {
-            for i in 0..(r / 6) {
-                let a = i as f32 / (r / 6) as f32 * std::f32::consts::TAU;
-                let (x, z) = (192.0 + a.cos() * r as f32, 192.0 + a.sin() * r as f32);
-                // a patch of it, not a corner
-                let all = (-2..=2).all(|dx| (-2..=2).all(|dz| wild::biome(seed, x + dx as f32 * 20.0, z + dz as f32 * 20.0) == b));
-                if all {
-                    found = Some((x as i32, z as i32, world::ground_height(seed, x as i32, z as i32)));
-                    break 'out;
-                }
-            }
-        }
-        println!("LAND {:?} {:?}", b, found);
+    use crate::world::Biome;
+    for b in [
+        Biome::Meadow, Biome::Forest, Biome::Birchwood, Biome::Pinewood, Biome::Snowfield, Biome::Desert, Biome::Savanna, Biome::Marsh, Biome::Mountain,
+        Biome::Rainforest, Biome::Swamp, Biome::BlossomGrove, Biome::DeepOcean, Biome::CoralReef,
+    ] {
+        println!("LAND {:?} {:?}", b, land_near_the_island(b));
     }
 }
 
@@ -8082,8 +8212,9 @@ fn cave_culling_reaches_what_open_space_leads_to() {
 fn the_block_atlas_leaves_room_for_creations_blocks() {
     let mut images = Assets::<Image>::default();
     let atlas = crate::textures::build(&mut images);
-    // the base game's creations alone made more than 66 tiles fill it (#59)
-    assert!(atlas.room() >= 300, "room for {} more tiles", atlas.room());
+    // the base game's creations alone made more than 66 tiles fill it (#59);
+    // they take about 140 now, and players' need 300 more
+    assert!(atlas.room() >= 440, "room for {} more tiles", atlas.room());
 }
 
 /// Storage's dispensers and Rails' powered rails take power from the
@@ -9456,10 +9587,21 @@ fn doors_and_beds_stay_whole() {
             pairs += 1;
         }
     }
-    assert_eq!(pairs, 7 * 16 + 16 * 8, "every wood's doors and every color's beds");
-    for (name, _) in blocks::DOORS {
-        assert!(blocks::by_name(&format!("{name} door")).is_some() && blocks::by_name(&format!("{name} trapdoor")).is_some(), "{name}");
+    assert_eq!(pairs, 11 * 16 + 16 * 8, "every wood's doors and every color's beds");
+    for (wood, (name, _)) in blocks::DOORS.iter().enumerate() {
+        let (door, trap) = (blocks::by_name(&format!("{name} door")).expect(name), blocks::by_name(&format!("{name} trapdoor")).expect(name));
+        assert!(door < blocks::FIRST_MADE && trap < blocks::FIRST_MADE, "{name}: the game's own ids");
+        assert_eq!(blocks::hinged(door), Some((wood, Hinged::Door { top: false, open: false, q: 0 })), "{name}");
+        assert_eq!(blocks::hinged(trap), Some((wood, Hinged::Trapdoor { high: false, open: false, q: 0 })), "{name}");
+        // every one of a wood's 32 ids is its own
+        for k in 0..blocks::HINGED {
+            let (w, h) = blocks::hinged(door + k).expect(name);
+            assert_eq!((w, blocks::hinged_id(w, h)), (wood, door + k), "{name}");
+        }
     }
+    let mahogany = blocks::by_name("Mahogany door").unwrap();
+    assert!((blocks::MORE_DOORS..blocks::FIRST_MADE).contains(&mahogany), "the woods after redwood have their doors past the beds");
+    assert_eq!(blocks::block(blocks::opened(mahogany, true).unwrap()).name, "Mahogany door");
     for (name, _) in blocks::COLORS {
         assert!(blocks::by_name(&format!("{name} bed")).is_some(), "{name}");
     }
@@ -9588,10 +9730,12 @@ fn sixteen_colors_of_everything() {
     assert_eq!(crate::sound::material(blocks::by_name("Pink plaster").unwrap()), crate::sound::Material::Hard);
     let page = crate::ui::block_shelf("Colors");
     let names: Vec<&str> = page.iter().map(|&id| blocks::block(id).name).collect();
-    assert_eq!(names.len(), 16 * 4, "{names:?}");
+    // wool, plaster, rugs, beds, stained glass, glazed tiles and candles
+    assert_eq!(names.len(), 16 * 7, "{names:?}");
     assert_eq!(&names[..3], &["Cream wool", "Light gray wool", "Gray wool"]);
     assert_eq!(names[16], "White plaster");
     assert_eq!(names[63], "Pink bed");
+    assert_eq!((names[64], names[80], names[111]), ("White stained glass", "White glazed tile", "Pink candle"));
 }
 
 /// What's in hand swings as it's used, as in Minecraft: a blow with every

@@ -8,7 +8,7 @@
 -- nip, go by the world's danger (world.danger, world 0.21): none on
 -- Peaceful, half on Gentle, more on Hard. Set how many to 0 for none at all.
 
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.2")
 
@@ -301,6 +301,10 @@ world.every(3, function()
 		end
 	end
 	for _, p in prey() do
+		-- the Long Dusk has creatures of its own
+		if world.place(p.position) == "dusk" then
+			continue
+		end
 		local near = 0
 		for _, at in where do
 			if vector.magnitude(at - p.position) < CHASE + 4 then

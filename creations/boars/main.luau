@@ -8,7 +8,7 @@
 -- world's danger (world.danger, world 0.21) says how hard they hit and how
 -- soon they charge again; on Peaceful they never do, and run off when hit.
 
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.2")
 
@@ -282,6 +282,10 @@ world.every(4, function()
 	end
 	local green = world.spot("green")
 	for _, p in world.players() do
+		-- the Long Dusk has creatures of its own
+		if world.place(p.position) == "dusk" then
+			continue
+		end
 		local on_top = p.position.y > world.top(p.position.x, p.position.z) - 3
 		local near = 0
 		for _, at in where do

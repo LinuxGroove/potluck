@@ -511,6 +511,14 @@ pub fn host_step(
             net.send_health(pid, change, down_to);
         }
     }
+    // players creations sent somewhere (`world.send`)
+    for (pid, to, name) in scripts.send_changes() {
+        if pid == my_id && me.is_some() {
+            me.as_mut().unwrap().sent = Some((to, name));
+        } else {
+            net.send_to(pid, crate::net::Msg::Sent { at: to.to_array(), name });
+        }
+    }
     // how fast creations let players heal by themselves
     for (pid, rate) in scripts.healing_changes() {
         if pid == my_id && me.is_some() {

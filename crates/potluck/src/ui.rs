@@ -543,7 +543,10 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
             let named = b.name.to_lowercase();
             let on = if blocks::form(id).is_some() {
                 "Building"
-            } else if ["wool", "plaster", "rug"].iter().any(|w| named.contains(w)) || blocks::bed(id).is_some() {
+            } else if ["wool", "plaster", "rug", "glazed tile", "stained glass"].iter().any(|w| named.contains(w))
+                || blocks::bed(id).is_some()
+                || blocks::is_candle(id) && id != blocks::CANDLE
+            {
                 "Colors"
             } else if b.shape == Shape::Model || b.light {
                 "Things"
@@ -564,11 +567,13 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
     }
     let left: Vec<_> = shapes.into_iter().filter(|s| !v.contains(s)).collect();
     v.extend(left);
-    // colors go wool, plaster, rugs and beds, each in the colors' order
+    // colors go wool, plaster, rugs, beds, stained glass, glazed tiles and
+    // candles, each in the colors' order
     if page == "Colors" {
+        const KINDS: [&str; 7] = ["wool", "plaster", "rug", "bed", "glass", "tile", "candle"];
         let rank = |id: blocks::BlockId| {
             let name = blocks::block(id).name;
-            let kind = ["wool", "plaster", "rug", "bed"].iter().position(|k| name.ends_with(k)).unwrap_or(4);
+            let kind = KINDS.iter().position(|k| name.ends_with(k)).unwrap_or(KINDS.len());
             let color = if name.starts_with("Cream") { Some(0) } else { blocks::COLORS.iter().position(|(stem, _)| name.starts_with(stem)) };
             (kind, color.unwrap_or(16))
         };

@@ -121,7 +121,8 @@ export type World = {
 	give: (player: Player | number, block: string, n: number?) -> number,
 	-- 0.4
 	daytime: () -> number,
-	daylight: () -> number,
+	-- 0.33: with a position in the Long Dusk, its standing sun's light there
+	daylight: (pos: Position?) -> number,
 	find_light: (pos: Position, radius: number) -> vector?,
 	hurt: (player: Player | number, amount: number, opts: { down_to: number?, guarded: boolean? }?) -> boolean,
 	heal: (player: Player | number, amount: number) -> boolean,
@@ -145,6 +146,10 @@ export type World = {
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp") -> boolean, -- 0.28: what the world allows
 	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string? } }) -> (), -- 0.29: for the item guide
 	biome: (pos: Position) -> string, -- 0.30: the kind of land the seed makes there
+	-- 0.33: "home" or "dusk" (the Long Dusk, past the wild)
+	place: (pos: Position) -> "home" | "dusk",
+	-- 0.33: sends a player there at once, through the dark, saying the place's name
+	send: (player: Player, pos: Position, name: string?) -> boolean,
 	-- 0.22
 	reward: (player: Player | number, xp: number) -> number,
 	xp: (player: Player | number) -> (number, number),

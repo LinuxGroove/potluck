@@ -13,6 +13,7 @@ use bevy::math::Vec2;
 
 use super::{hex, Tex, ART};
 
+mod dusk;
 mod food;
 mod ores;
 mod props;
@@ -20,6 +21,7 @@ mod smelting;
 mod tools;
 mod travel;
 mod variety;
+pub(super) use variety::DYES;
 mod wilds;
 use crate::noise::{seed_of, Rng};
 
@@ -772,5 +774,6 @@ pub(super) fn blocks() -> Vec<(&'static str, Tex)> {
     .chain(smelting::tiles())
     .chain(food::tiles())
     .chain(variety::tiles())
+    .chain(dusk::tiles())
     .collect()
 }

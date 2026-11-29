@@ -193,8 +193,9 @@ pub fn snow_lies(x: i32, z: i32, winter: f32) -> bool {
 
 /// The tile a leaf block's face shows for the season, if not its own: most
 /// of an oak's leaves turn gold, orange or red in autumn and hang on brown
-/// through winter, a birch's turn gold, pines stay green, and snow lies on
-/// the tops of all of them.
+/// through winter (a cypress's and a plum's too), a birch's turn gold,
+/// pines and the rainforest's mahoganies stay green, and snow lies on the
+/// tops of all of them.
 pub fn leaf_tile(id: BlockId, x: i32, y: i32, z: i32, autumn: f32, winter: f32, snowy_top: bool) -> Option<&'static str> {
     if snowy_top {
         return match id {
@@ -205,7 +206,7 @@ pub fn leaf_tile(id: BlockId, x: i32, y: i32, z: i32, autumn: f32, winter: f32, 
         };
     }
     // evergreens keep their colour; the rest turn, a few blocks at a time
-    if matches!(id, PINE | blocks::REDWOOD_NEEDLES | blocks::PALM_FRONDS) || hash2(x * 7 + y * 3, z * 13 - y, 515) >= autumn.max(winter) * 0.92 {
+    if matches!(id, PINE | blocks::REDWOOD_NEEDLES | blocks::PALM_FRONDS | blocks::MAHOGANY_LEAVES | blocks::DUSKWOOD_LEAVES) || hash2(x * 7 + y * 3, z * 13 - y, 515) >= autumn.max(winter) * 0.92 {
         return None;
     }
     if id == BIRCH_LEAVES || id == blocks::WILLOW_LEAVES {
@@ -470,7 +471,7 @@ pub fn stand_in_round(m: &mut MeshData, c: Vec3, id: BlockId) {
 
 pub mod cull;
 
-pub const LAYERS: usize = 8;
+pub const LAYERS: usize = 9;
 /// The lanterns' layer: glowing blocks that light what's round them.
 pub const GLOW: usize = 4;
 /// The ground cover layer.
@@ -483,9 +484,12 @@ pub const UNDER: usize = 6;
 /// they're drawn glowing but the tracer sees plain rock in their place,
 /// so they don't join the lamps (see `ChunkMesh`).
 pub const FAINT: usize = 7;
+/// Stained glass: see-through in its color, so it's drawn blended over
+/// what's behind it, casts no shadow and stays out of the ray tracer.
+pub const TINTED: usize = 8;
 
 /// Which material each layer of a chunk uses.
-pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 1, 2, 1, 3, 1, 4, 5];
+pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 1, 2, 1, 3, 1, 4, 5, 6];
 
 struct Face {
     n: [i32; 3],
@@ -754,7 +758,7 @@ pub fn water_tint(depth: f32) -> [f32; 4] {
 /// where it grows.
 fn ground_cover(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32, z: i32, cover: Cover, detail: Detail, tints: &Tints) {
     let above = w.get(x, y + 1, z);
-    if blocks::is_opaque(above) || above == WATER {
+    if blocks::is_opaque(above) || blocks::is_water(above) {
         return;
     }
     let (fx, fy, fz) = (x as f32, y as f32, z as f32);
@@ -883,6 +887,41 @@ fn model_boxes(layers: &mut [MeshData; LAYERS], atlas: &BlockAtlas, o: Vec3, id:
     }
 }
 
+/// The water's top over a block of water, or over a block that's in the
+/// water (`blocks::wet`), unless more water or a solid block is over it.
+fn water_top(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32, z: i32, detail: Detail) {
+    let above = w.get(x, y + 1, z);
+    if blocks::is_water(above) || blocks::is_opaque(above) {
+        return;
+    }
+    let (fx, fy, fz) = (x as f32, y as f32, z as f32);
+    let yy = fy + 0.88;
+    let rect = BlockAtlas::uv(atlas.tile("water"));
+    // each corner takes the depth of the four columns round it
+    // (past the world's edge is the open sea)
+    let depth = |cx: i32, cz: i32| {
+        if !Voxels::inside(cx, y, cz) {
+            return 8.0;
+        }
+        (0..8).take_while(|d| blocks::is_water(w.get(cx, y - d, cz))).count() as f32
+    };
+    let mut around = [[0.0f32; 3]; 3];
+    for (j, row) in around.iter_mut().enumerate() {
+        for (i, d) in row.iter_mut().enumerate() {
+            *d = depth(x + i as i32 - 1, z + j as i32 - 1);
+        }
+    }
+    let corner = |i: usize, j: usize| water_tint((around[j][i] + around[j][i + 1] + around[j + 1][i] + around[j + 1][i + 1]) / 4.0);
+    layers[2].quad_tinted(
+        [[fx, yy, fz + 1.0], [fx + 1.0, yy, fz + 1.0], [fx + 1.0, yy, fz], [fx, yy, fz]],
+        [0.0, 1.0, 0.0],
+        rect,
+        [corner(0, 1), corner(1, 1), corner(1, 0), corner(0, 0)],
+        false,
+    );
+    shore_foam(&mut layers[3], w, atlas, x, y, z, detail);
+}
+
 /// Surf where water meets the land: a strip of foam on the water along each
 /// side of the block that has the shore beside it, its foamy edge to the
 /// land. Near the player it laps in and out with the wind's wave. It goes
@@ -982,7 +1021,8 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     tints.grass = season_grass(cover.autumn, cover.winter);
     // where snow lies this winter: the top of each column it lies in (what
     // rain stops on), so not under trees or roofs
-    let snow: Option<Vec<i32>> = (cover.winter > 0.0).then(|| {
+    // (no season reaches the Long Dusk)
+    let snow: Option<Vec<i32>> = (cover.winter > 0.0 && !crate::world::dusk::contains(o.x)).then(|| {
         (0..CHUNK * CHUNK)
             .map(|i| {
                 let (x, z) = (o.x + i % CHUNK, o.z + i / CHUNK);
@@ -1004,39 +1044,14 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                 if def.light {
                     stand_in(&mut lamps, Vec3::new(fx, fy, fz), id);
                 }
+                // what lives in the water has the water's top over it too
+                // (but not one put down out of the water)
+                if blocks::wet(id) && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dz)| blocks::is_water(w.get(x + dx, y, z + dz))) {
+                    water_top(&mut layers, w, atlas, x, y, z, detail);
+                }
                 match def.shape {
                     Shape::Air => {}
-                    Shape::Water => {
-                        let above = w.get(x, y + 1, z);
-                        if above == WATER || blocks::is_opaque(above) {
-                            continue;
-                        }
-                        let yy = fy + 0.88;
-                        let rect = BlockAtlas::uv(atlas.tile("water"));
-                        // each corner takes the depth of the four columns round it
-                        // (past the world's edge is the open sea)
-                        let depth = |cx: i32, cz: i32| {
-                            if !Voxels::inside(cx, y, cz) {
-                                return 8.0;
-                            }
-                            (0..8).take_while(|d| w.get(cx, y - d, cz) == WATER).count() as f32
-                        };
-                        let mut around = [[0.0f32; 3]; 3];
-                        for (j, row) in around.iter_mut().enumerate() {
-                            for (i, d) in row.iter_mut().enumerate() {
-                                *d = depth(x + i as i32 - 1, z + j as i32 - 1);
-                            }
-                        }
-                        let corner = |i: usize, j: usize| water_tint((around[j][i] + around[j][i + 1] + around[j + 1][i] + around[j + 1][i + 1]) / 4.0);
-                        layers[2].quad_tinted(
-                            [[fx, yy, fz + 1.0], [fx + 1.0, yy, fz + 1.0], [fx + 1.0, yy, fz], [fx, yy, fz]],
-                            [0.0, 1.0, 0.0],
-                            rect,
-                            [corner(0, 1), corner(1, 1), corner(1, 0), corner(0, 0)],
-                            false,
-                        );
-                        shore_foam(&mut layers[3], w, atlas, x, y, z, detail);
-                    }
+                    Shape::Water => water_top(&mut layers, w, atlas, x, y, z, detail),
                     Shape::Model => model(&mut layers, w, atlas, x, y, z, id),
                     Shape::Cross => {
                         varies = true;
@@ -1090,7 +1105,17 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                     Shape::Solid | Shape::Cutout => {
                         // glass goes with the plants, which stay out of the ray
                         // traced scene: the tracer would count it solid
-                        let plain = if def.light { GLOW } else if def.shape == Shape::Solid { 0 } else if id == GLASS { 3 } else { 1 };
+                        let plain = if def.light {
+                            GLOW
+                        } else if def.shape == Shape::Solid {
+                            0
+                        } else if id == GLASS {
+                            3
+                        } else if blocks::is_stained(id) {
+                            TINTED
+                        } else {
+                            1
+                        };
                         for f in &FACES {
                             let (nx, ny, nz) = (x + f.n[0], y + f.n[1], z + f.n[2]);
                             let nb = w.get(nx, ny, nz);
@@ -1108,7 +1133,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             } else {
                                 def.faces[f.s]
                             };
-                            let glass_sides = (id == GLASS).then(|| glass_joins(w, [x, y, z], f));
+                            let glass_sides = (id == GLASS || blocks::is_stained(id)).then(|| glass_joins(w, [x, y, z], f));
                             let name = if glass_sides.is_some_and(|j| j.contains(&true)) { "glass_plain" } else { name };
                             let tile = atlas.tile(name);
                             let layer = if plain != GLOW && atlas.glows(tile) { FAINT } else { plain };
@@ -1146,13 +1171,13 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             if let (Some(t), true) = (leaf, nb == AIR && fins) {
                                 leaf_fins(&mut layers[if cover.fin_shadows { layer } else { COVER }], corners, n, rect, light, t, hash2(x * 3 + f.n[0], y * 5 + f.n[1], z * 7 + f.n[2]));
                             }
-                            if id == GRASS && f.s == 0 && nb != WATER && !snowed {
+                            if id == GRASS && f.s == 0 && !blocks::is_water(nb) && !snowed {
                                 // grass takes its colour from where it grows
                                 let tint = corners.map(|p| grass_tint(tints.at(p[0], p[2]), p[0], p[2]) * tints.grass);
                                 layers[layer].quad_tinted(corners, n, rect, [0, 1, 2, 3].map(|k| rgba(tint[k] * light[k])), flip);
-                            } else if nb == WATER {
+                            } else if blocks::is_water(nb) {
                                 // under water: the water above takes the red out first, then the green
-                                let deep = (0..8).take_while(|d| w.get(nx, ny + d, nz) == WATER).count() as f32;
+                                let deep = (0..8).take_while(|d| blocks::is_water(w.get(nx, ny + d, nz))).count() as f32;
                                 let t = UNDERWATER.map(|k| (-k * 2.0 * deep).exp());
                                 let layer = if layer == 0 { UNDER } else { layer };
                                 layers[layer].quad_tinted(corners, n, rect, light.map(|l| [l * t[0], l * t[1], l * t[2], 1.0]), flip);
@@ -1199,7 +1224,7 @@ fn glass_joins(w: &Voxels, at: [i32; 3], f: &Face) -> [bool; 4] {
         // glass beside the face's block, in the face's own plane
         let mut q = at;
         q[ax] += dir;
-        w.get(q[0], q[1], q[2]) == GLASS && !blocks::is_opaque(w.get(p[0], p[1], p[2]))
+        w.get(q[0], q[1], q[2]) == w.get(at[0], at[1], at[2]) && !blocks::is_opaque(w.get(p[0], p[1], p[2]))
     };
     let (lo_u, lo_v) = (if f.c[0][ua] == 1 { 1 } else { -1 }, if f.c[0][va] == 1 { 1 } else { -1 });
     [joins(ua, lo_u), joins(ua, -lo_u), joins(va, lo_v), joins(va, -lo_v)]
@@ -1229,7 +1254,7 @@ fn glass_rect(joined: [bool; 4], rect: [f32; 4]) -> [f32; 4] {
 
 #[derive(Resource)]
 pub struct BlockMaterials {
-    pub layers: [Handle<StandardMaterial>; 6],
+    pub layers: [Handle<StandardMaterial>; 7],
     /// The ray tracer's stand-in canopy's (`porous_leaves`): plain leaf green.
     pub canopy: Handle<StandardMaterial>,
     /// The water layer's, which keeps its own normals (`render::WaterMaterial`).
@@ -1302,7 +1327,7 @@ pub struct ChunkEntities {
 }
 
 /// What each layer of a chunk holds, for the memory report.
-pub const LAYER_NAMES: [&str; LAYERS] = ["solid blocks", "leaves and glass", "water", "plants", "glowing blocks", "ground cover", "under water", "faintly glowing blocks"];
+pub const LAYER_NAMES: [&str; LAYERS] = ["solid blocks", "leaves and glass", "water", "plants", "glowing blocks", "ground cover", "under water", "faintly glowing blocks", "stained glass"];
 
 impl ChunkEntities {
     /// Every chunk's sizes added up, by layer (see `sizes`).
@@ -1490,7 +1515,7 @@ pub fn remesh(
             if data.is_empty() {
                 continue;
             }
-            let apart = matches!(i, 2 | 3 | COVER);
+            let apart = matches!(i, 2 | 3 | COVER | TINTED);
             if rt.0 && apart && i != 2 {
                 data.face_normals();
             }
@@ -1538,6 +1563,9 @@ pub fn remesh(
                 }
                 3 => {
                     e.insert(crate::render::NotRaytraced);
+                }
+                TINTED => {
+                    e.insert((bevy::light::NotShadowCaster, crate::render::NotRaytraced));
                 }
                 // the tracer doesn't see point lights, so it sees the flames'
                 // stand-ins in their place, which give the lamps' light (and

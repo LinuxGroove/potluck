@@ -24,7 +24,7 @@
 -- heal by themselves, and in a Normal or Hard world the cold hurts, though
 -- never below 6.
 
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")

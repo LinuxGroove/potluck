@@ -9,7 +9,7 @@
 -- other night creatures keep away from it. How many come and how hard they
 -- bite go by the world's danger (world.danger): none on Peaceful.
 
-local world = require("@potluck/world@0.30")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.2")
 local ui = require("@potluck/ui@0.2")
@@ -341,10 +341,15 @@ world.every(4, function()
 		end
 	end
 	for _, p in prey() do
+		-- the Long Dusk has creatures of its own
+		if world.place(p.position) == "dusk" then
+			continue
+		end
 		if total >= MOST then
 			return
 		end
-		if world.biome(p.position) == "marsh" then
+		local land = world.biome(p.position)
+		if land == "marsh" or land == "swamp" then
 			local near = 0
 			for _, at in where do
 				if vector.magnitude(at - p.position) < LURE + 4 then

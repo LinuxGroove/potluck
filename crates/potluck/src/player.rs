@@ -162,6 +162,9 @@ pub struct Me {
     pub bed: Option<IVec3>,
     /// Morning came while everyone slept: the screen fades up from dark.
     pub woke: bool,
+    /// Where a creation sent this player (`world.send`), and what it called
+    /// the place, for `waypoints::travel` to go at once.
+    pub sent: Option<(Vec3, String)>,
     /// The swing asked for since the view last looked (`held::mine`): a
     /// blow wins over a push.
     pub swung: Option<crate::held::Swing>,
@@ -223,6 +226,7 @@ impl Default for Me {
             air: BREATH,
             bed: None,
             woke: false,
+            sent: None,
             swung: None,
             swings: 0,
         }
@@ -374,13 +378,13 @@ impl Me {
 
 /// Whether the body standing at `pos` is in water (feet or middle).
 pub fn wet(w: &Voxels, pos: Vec3) -> bool {
-    w.at(pos.floor().as_ivec3()) == WATER || w.at((pos + Vec3::Y * 0.9).floor().as_ivec3()) == WATER
+    blocks::is_water(w.at(pos.floor().as_ivec3())) || blocks::is_water(w.at((pos + Vec3::Y * 0.9).floor().as_ivec3()))
 }
 
 /// Whether an eye at `eye` is under the water's surface.
 pub fn under_water(w: &Voxels, eye: Vec3) -> bool {
     let p = eye.floor().as_ivec3();
-    w.at(p) == WATER && (w.at(p + IVec3::Y) == WATER || eye.y.fract() < 0.88)
+    blocks::is_water(w.at(p)) && (blocks::is_water(w.at(p + IVec3::Y)) || eye.y.fract() < 0.88)
 }
 
 /// Where the water's surface is above a spot that's in water: the top of
@@ -388,7 +392,7 @@ pub fn under_water(w: &Voxels, eye: Vec3) -> bool {
 pub fn surface(w: &Voxels, at: Vec3) -> f32 {
     let mut p = at.floor().as_ivec3();
     let mut n = 0;
-    while w.at(p + IVec3::Y) == WATER && n < 256 {
+    while blocks::is_water(w.at(p + IVec3::Y)) && n < 256 {
         p.y += 1;
         n += 1;
     }
@@ -673,7 +677,7 @@ pub fn walk(
     let was_wet = me.in_water;
     me.in_water = wet(&voxels, me.pos);
     me.under_water = under_water(&voxels, me.eye());
-    let deep = voxels.at((me.pos + Vec3::Y * 0.9).floor().as_ivec3()) == WATER;
+    let deep = blocks::is_water(voxels.at((me.pos + Vec3::Y * 0.9).floor().as_ivec3()));
     // breath: in survival the air under water runs down (gills hold it) and
     // comes back in a few seconds at the top; once it's gone, drowning hurts
     if settings.survival && !settings.spectator && !me.flying && me.under_water && me.perks[GILLS] <= 0.0 {

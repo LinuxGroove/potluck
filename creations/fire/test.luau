@@ -2,7 +2,7 @@
 -- Fire's own tests: `potluck-server --test=fire`.
 
 local test = require("@potluck/test@0.9")
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 local sky = require("@potluck/sky@0.1")
 
 -- a spot on the ground a few blocks from a player

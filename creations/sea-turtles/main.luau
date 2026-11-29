@@ -6,7 +6,7 @@
 -- it pulls into its shell for a moment (self:become). They give nothing:
 -- they're for riding and for looking at.
 
-local world = require("@potluck/world@0.31")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.2")
 
@@ -170,6 +170,10 @@ world.every(6, function()
 		end
 	end
 	for _, p in world.players() do
+		-- the Long Dusk has creatures of its own
+		if world.place(p.position) == "dusk" then
+			continue
+		end
 		local near = 0
 		for _, at in where do
 			if vector.magnitude(at - p.position) < FAR + 16 then

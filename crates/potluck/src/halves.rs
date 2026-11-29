@@ -27,7 +27,7 @@ const LOAD_BUDGET: Duration = Duration::from_millis(300);
 
 /// What `@potluck/world` does only on the host, where the world is.
 const HOST_ONLY: &[&str] = &[
-    "creature", "set_block", "find_light", "spawn", "creatures", "say", "on", "pockets", "has", "take", "give", "hurt", "heal", "healing", "held", "digging", "drops", "facing", "guard", "shoot", "aims", "biome", "is_open", "set_open", "perk",
+    "creature", "set_block", "find_light", "spawn", "creatures", "say", "on", "pockets", "has", "take", "give", "hurt", "heal", "healing", "held", "digging", "drops", "facing", "guard", "shoot", "aims", "biome", "is_open", "set_open", "send", "place", "perk",
 ];
 
 /// What a half reads from this game's copy of the world, bound afresh for
@@ -151,7 +151,7 @@ impl Running {
             let d = day.clone();
             world.set(
                 "daylight",
-                lua.create_function(move |_, ()| Ok(crate::render::Clock { time: *d.lock().unwrap(), running: true }.daylight()))?,
+                lua.create_function(move |_, ()| Ok(crate::render::Clock::at(*d.lock().unwrap()).daylight()))?,
             )?;
             let r = rng.clone();
             world.set(

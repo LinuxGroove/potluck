@@ -20,7 +20,7 @@
 -- still holds something are kept with @potluck/store, so each is built
 -- once. Only natural stone is dug.
 
-local world = require("@potluck/world@0.26")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
@@ -490,6 +490,10 @@ world.every(0.1, function()
 	end
 	local p = players[(turn // 20) % #players + 1]
 	local pos = p.position
+	-- the Long Dusk has finds of its own
+	if world.place(pos) == "dusk" then
+		return
+	end
 	-- only far down, under plenty of rock
 	if pos.y > BELOW or world.top(pos.x, pos.z) < pos.y + DEEP then
 		return

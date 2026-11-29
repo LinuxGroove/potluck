@@ -16,7 +16,7 @@
 -- how a village is laid out and built in villages.luau, so a remix can
 -- change any of them.
 
-local world = require("@potluck/world@0.32")
+local world = require("@potluck/world@0.33")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
@@ -837,6 +837,10 @@ world.every(0.1, function()
 		return
 	end
 	local p = players[(turn // 20) % #players + 1]
+	-- the Long Dusk has finds of its own
+	if world.place(p.position) == "dusk" then
+		return
+	end
 	-- a village the wayfinder told of, that they've come to
 	for idx, v in list do
 		if v.planned and flat(p.position, v.at) < 80 then
@@ -1072,6 +1076,10 @@ world.every(10, function()
 		return
 	end
 	local p = players[math.floor(world.random(1, #players + 0.999))]
+	-- the Long Dusk has finds of its own
+	if world.place(p.position) == "dusk" then
+		return
+	end
 	if arrive(p) then
 		since = 0
 	end

@@ -10,7 +10,7 @@
 -- Curator). Fish cook into cooked fish in a furnace or on a campfire, and
 -- driftwood burns in a furnace.
 
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.34")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
