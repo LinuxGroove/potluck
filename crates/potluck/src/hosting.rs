@@ -94,6 +94,9 @@ pub struct ServerConfig {
     /// A listed server is for players 13 and older unless this says it's
     /// for all ages: then younger players may join too.
     pub all_ages: bool,
+    /// Keep where the ores are to this server (anti x-ray): listed servers do
+    /// unless this says false, others when it says true.
+    pub hide_ores: Option<bool>,
     /// The address players use, as the server list gives it: wss://host or host:port.
     pub address: String,
     pub market: String,
@@ -142,6 +145,7 @@ impl Default for ServerConfig {
             beacon: true,
             list: false,
             all_ages: false,
+            hide_ores: None,
             address: String::new(),
             market: crate::share::DEFAULT_MARKET.into(),
             market_token: String::new(),
@@ -219,6 +223,11 @@ impl ServerConfig {
             chat: self.chat,
             screens: self.screens,
         }
+    }
+
+    /// Whether this server keeps where its ores are to itself.
+    pub fn hides_ores(&self) -> bool {
+        self.hide_ores.unwrap_or(self.list)
     }
 
     /// A commented server.toml to start from.

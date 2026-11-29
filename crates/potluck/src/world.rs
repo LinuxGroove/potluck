@@ -195,6 +195,10 @@ pub struct Voxels {
     /// Nothing is made from the seed: new columns are empty air (tests and
     /// scratch worlds; `generate` makes real ones).
     pub blank: bool,
+    /// Where this world's ores lie (`underground::with_ores`): Some(0) where
+    /// the seed puts them, a listed server's own key, or None on a guest's
+    /// game there, which is sent the ores players can see.
+    pub ores: Option<u32>,
 }
 
 /// The next `Voxels::id`.
@@ -206,6 +210,7 @@ impl Voxels {
     pub fn empty(seed: u32) -> Self {
         Self {
             seed,
+            ores: Some(0),
             slots: Vec::new(),
             free: Vec::new(),
             index: HashMap::new(),
@@ -443,7 +448,7 @@ impl Voxels {
     /// was kept of it) if it isn't. Takes a few milliseconds when it does.
     pub fn ensure(&mut self, key: IVec2) {
         if !self.has(key) && in_border(key) {
-            let col = if self.kept.contains_key(&key) || self.blank { Column::default() } else { column(self.seed, key) };
+            let col = if self.kept.contains_key(&key) || self.blank { Column::default() } else { crate::underground::with_ores(self.ores, || column(self.seed, key)) };
             self.insert(key, col);
         }
     }
@@ -648,6 +653,66 @@ impl Voxels {
     /// What friends who join and saves need besides the seed: every column
     /// someone changed, whole.
     pub fn encode(&self) -> Vec<u8> {
+        self.encode_as(false)
+    }
+
+    /// Whether this world keeps where its ores are to itself (a listed
+    /// server's own key), telling guests only of the ones they can see.
+    pub fn secret_ores(&self) -> bool {
+        matches!(self.ores, Some(k) if k != 0)
+    }
+
+    /// `encode` for a guest who isn't told where ores are: in the columns it
+    /// carries, ores nobody could see are the rock round them.
+    pub fn encode_hiding_ores(&self) -> Vec<u8> {
+        self.encode_as(true)
+    }
+
+    /// Whether something at `p` can be seen: something see-through is
+    /// beside it (`get` says what's at a place, for columns not loaded).
+    fn open_beside(p: IVec3, get: impl Fn(IVec3) -> Option<BlockId>) -> bool {
+        [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z].into_iter().any(|d| get(p + d).is_some_and(|b| !blocks::is_opaque(b)))
+    }
+
+    /// What this world has at `p`, or None in a column it hasn't got.
+    fn known(&self, p: IVec3) -> Option<BlockId> {
+        self.has(key_of(p.x, p.z)).then(|| self.at(p))
+    }
+
+    /// The ores in a column a player could see, for a guest who isn't told
+    /// where the rest are.
+    pub fn seen_ores(&self, k: IVec2) -> Vec<(IVec3, BlockId)> {
+        let Some(s) = self.slot(k) else { return vec![] };
+        let mut out = vec![];
+        let (x0, z0) = (k.x * CHUNK, k.y * CHUNK);
+        s.col.each(crate::underground::is_ore, |lx, y, lz, b| {
+            let p = IVec3::new(x0 + lx, y, z0 + lz);
+            if Self::open_beside(p, |q| self.known(q)) {
+                out.push((p, b));
+            }
+        });
+        out
+    }
+
+    /// Ores beside `p` (which just opened up), for guests who weren't told.
+    pub fn ores_beside(&self, p: IVec3) -> Vec<(IVec3, BlockId)> {
+        [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z].into_iter().map(|d| p + d).map(|q| (q, self.at(q))).filter(|(_, b)| crate::underground::is_ore(*b)).collect()
+    }
+
+    fn hiding_ores(&self, k: IVec2, col: &Column) -> Column {
+        let mut out = col.clone();
+        let (x0, z0) = (k.x * CHUNK, k.y * CHUNK);
+        let inside = |q: IVec3| (key_of(q.x, q.z) == k).then(|| col.get(q.x - x0, q.y, q.z - z0)).or_else(|| self.known(q));
+        col.each(crate::underground::is_ore, |lx, y, lz, _| {
+            let p = IVec3::new(x0 + lx, y, z0 + lz);
+            if !Self::open_beside(p, inside) {
+                out.put(lx, y, lz, deep(self.seed, p.x, y, p.z));
+            }
+        });
+        out
+    }
+
+    fn encode_as(&self, hide: bool) -> Vec<u8> {
         let touched = self.touched();
         let mut out = Vec::with_capacity(1 << 16);
         // "PWC" was the same with a byte for each run's block
@@ -659,7 +724,12 @@ impl Voxels {
             out.extend_from_slice(&k.y.to_le_bytes());
             let mut col = Vec::new();
             match self.slot(k) {
+                Some(s) if hide => self.hiding_ores(k, &s.col).encode(&mut col),
                 Some(s) => s.col.encode(&mut col),
+                None if hide => match Column::decode(&self.kept[&k]) {
+                    Some(c) => self.hiding_ores(k, &c).encode(&mut col),
+                    None => col.extend_from_slice(&self.kept[&k]),
+                },
                 None => col.extend_from_slice(&self.kept[&k]),
             }
             out.extend_from_slice(&(col.len() as u32).to_le_bytes());
@@ -671,7 +741,7 @@ impl Voxels {
     /// The world `encode` described, made from its seed with the changed
     /// columns put back; None if the bytes are damaged.
     pub fn decode(seed: u32, bytes: &[u8]) -> Option<Self> {
-        let mut v = generate(seed);
+        let mut v = generate_with(seed, crate::underground::ores_now());
         let wide = bytes.starts_with(b"PW2");
         if !(wide || bytes.starts_with(b"PWC")) || bytes.len() < 11 {
             return None;
@@ -772,7 +842,7 @@ impl Voxels {
         if i != n || bytes.len() % 3 != 0 {
             return None;
         }
-        let mut v = generate(seed);
+        let mut v = generate_with(seed, crate::underground::ores_now());
         for cz in 0..CZ {
             for cx in 0..CX {
                 let key = IVec2::new(cx, cz);
@@ -926,8 +996,10 @@ pub fn column(seed: u32, key: IVec2) -> Column {
 /// The island's columns for a seed, made once and shared (every new world,
 /// and every test's fresh copy, starts from them).
 fn island(seed: u32) -> Arc<Vec<(IVec2, Column)>> {
-    static MADE: Mutex<Vec<(u32, Arc<Vec<(IVec2, Column)>>)>> = Mutex::new(Vec::new());
-    if let Some((_, cols)) = MADE.lock().unwrap().iter().find(|(s, _)| *s == seed) {
+    type Made = Vec<((u32, Option<u32>), Arc<Vec<(IVec2, Column)>>)>;
+    static MADE: Mutex<Made> = Mutex::new(Vec::new());
+    let key = (seed, crate::underground::ores_now());
+    if let Some((_, cols)) = MADE.lock().unwrap().iter().find(|(s, _)| *s == key) {
         return cols.clone();
     }
     let area = make_island(seed);
@@ -936,16 +1008,22 @@ fn island(seed: u32) -> Arc<Vec<(IVec2, Column)>> {
     if made.len() >= 4 {
         made.remove(0);
     }
-    made.push((seed, cols.clone()));
+    made.push((key, cols.clone()));
     cols
 }
 
 /// The island, from the seed: the world every player starts in, with the
 /// lands past it made as players go.
 pub fn generate(seed: u32) -> Voxels {
+    generate_with(seed, Some(0))
+}
+
+/// The island with ores from `ores` (`Voxels::ores`).
+pub fn generate_with(seed: u32, ores: Option<u32>) -> Voxels {
     let mut w = Voxels::empty(seed);
     w.blank = false;
-    for (k, c) in island(seed).iter() {
+    w.ores = ores;
+    for (k, c) in crate::underground::with_ores(ores, || island(seed)).iter() {
         w.insert(*k, c.clone());
     }
     w

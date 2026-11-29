@@ -4233,7 +4233,7 @@ fn creations_hear_players_place_break_and_use_blocks() {
         s.start(&creation(HEARS_BLOCKS), &mut herd).unwrap();
     });
     let port = free_port();
-    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: crate::hosting::Rules { mode: crate::hosting::Mode::Creative, ..Default::default() } }).unwrap();
     let (tx, rx) = channel();
     let to_host = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
     to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None })).unwrap();
@@ -9956,6 +9956,28 @@ fn guests_change_only_what_the_host_lets_them() {
     pump(&mut app, &mut heard, &|h| !h.pockets.is_empty());
     assert_eq!(heard.pockets, [(STONE, -50)], "nothing came from nowhere");
 
+    // in survival they put down only what they carry
+    let did = heard.id.unwrap();
+    let here = IVec3::new(crate::world::START.x as i32, 1, crate::world::START.z as i32);
+    let under = app.world().resource::<Voxels>().at(here);
+    send(&Msg::Blocks(vec![(here.x, here.y, here.z, PLANKS)]));
+    pump(&mut app, &mut heard, &|h| !h.blocks.is_empty());
+    assert_eq!(heard.blocks, [(here.x, here.y, here.z, under)], "no planks to put down");
+    assert_eq!(app.world().resource::<Voxels>().at(here), under);
+    heard.blocks.clear();
+    app.world().resource::<Scripts>().shared.lock().unwrap().pockets.entry(did).or_default().slots.give(PLANKS, 1);
+    send(&Msg::Blocks(vec![(here.x, here.y, here.z, PLANKS)]));
+    let t = Instant::now();
+    pump(&mut app, &mut heard, &|_| t.elapsed() > Duration::from_millis(300));
+    assert_eq!(app.world().resource::<Voxels>().at(here), PLANKS, "with planks, it goes down");
+    heard.blocks.clear();
+    // the host keeps their health too: hurt past nothing, they go down
+    let down = app.world_mut().resource_mut::<net::Net>().send_health(did, -8.0, 0.0, true);
+    assert!(down.is_none());
+    let down = app.world_mut().resource_mut::<net::Net>().send_health(did, -15.0, 0.0, true);
+    assert!(down.is_some(), "down when the host's count runs out");
+    assert!(app.world_mut().resource_mut::<net::Net>().send_health(did, -15.0, 0.0, false).is_none(), "never in creative");
+
     // a block out of reach is undone
     let far = IVec3::new(200, 60, 200);
     let was = app.world().resource::<Voxels>().at(far);
@@ -10031,4 +10053,59 @@ print("sent " .. tostring(pcall(net.send, "hi", 1)))
     assert!(log.contains("other nil") && log.contains("found nil"), "nothing else: {log}");
     assert!(log.contains("players 1"), "only themselves: {log}");
     assert!(log.contains("sent false"), "nothing to the host: {log}");
+}
+
+
+/// A listed server keeps where its ores are to itself: they lie by its own
+/// key, a guest's game makes none, and what it sends a guest shows only
+/// the ores anyone could see.
+#[test]
+fn a_server_can_keep_its_ores_to_itself() {
+    use crate::underground::{is_ore, with_ores};
+    let k = IVec2::new(20, 20);
+    let ores_in = |c: &crate::world::Column| {
+        let mut n = 0;
+        c.each(is_ore, |_, _, _, _| n += 1);
+        n
+    };
+    let plain = crate::world::column(crate::SEED, k);
+    let keyed = with_ores(Some(0x5eed), || crate::world::column(crate::SEED, k));
+    let none = with_ores(None, || crate::world::column(crate::SEED, k));
+    assert!(ores_in(&plain) > 0 && ores_in(&keyed) > 0);
+    assert_eq!(ores_in(&none), 0, "a guest's game makes no ores");
+    let mut same = 0;
+    plain.each(is_ore, |x, y, z, b| same += (keyed.get(x, y, z) == b) as i32);
+    assert!(same < ores_in(&plain) / 4, "the key moves them");
+    // dig into the rock beside ores, and send the world as a guest gets it
+    let mut w = crate::world::generate_with(crate::SEED, Some(0x5eed));
+    assert!(w.secret_ores());
+    let mut ore_at = None;
+    for y in -60..0 {
+        for x in 0..32 {
+            let p = IVec3::new(x + 64, y, 64);
+            if ore_at.is_none() && is_ore(w.at(p)) {
+                ore_at = Some(p);
+            }
+        }
+    }
+    let ore_at = ore_at.expect("an ore under the island");
+    w.set(ore_at + IVec3::Y, crate::blocks::AIR);
+    assert!(w.ores_beside(ore_at + IVec3::Y).iter().any(|(p, _)| *p == ore_at), "opening beside it shows it");
+    let got = with_ores(None, || Voxels::decode(crate::SEED, &w.encode_hiding_ores())).unwrap();
+    assert!(is_ore(got.at(ore_at)), "the one in view comes along");
+    let col = crate::world::key_of(ore_at.x, ore_at.z);
+    let (mut shown, mut hidden) = (0, 0);
+    for y in crate::world::MIN_Y + 1..crate::world::WY - 1 {
+        for z in col.y * 32..col.y * 32 + 32 {
+            for x in col.x * 32..col.x * 32 + 32 {
+                let p = IVec3::new(x, y, z);
+                if is_ore(w.at(p)) {
+                    let open = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z].iter().any(|d| !crate::blocks::is_opaque(w.at(p + *d)));
+                    if is_ore(got.at(p)) { shown += 1 } else { hidden += 1 }
+                    assert!(open || !is_ore(got.at(p)), "hidden ore sent at {p}");
+                }
+            }
+        }
+    }
+    assert!(shown >= 1 && hidden > 0, "{shown} shown, {hidden} hidden");
 }

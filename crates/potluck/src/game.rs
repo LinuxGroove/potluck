@@ -428,7 +428,9 @@ pub fn host_step(
             Action::Fell(at) => {
                 // they wake by their bed or the start, however far that is
                 net.free_move(pid, crate::net::FREE_FOR);
-                scripts.fell(pid, Vec3::from_array(at));
+                if pid == my_id || net.fell_here(pid) {
+                    scripts.fell(pid, Vec3::from_array(at));
+                }
             }
             Action::HitPlayer(id) => {
                 if players.iter().any(|q| q.id == id && q.pos.distance(player.pos) <= HIT_REACH) {
@@ -557,7 +559,10 @@ pub fn host_step(
                 me.health_due += change;
             }
         } else {
-            net.send_health(pid, change, down_to);
+            let survival = net.kept_of(pid).unwrap_or_else(|| scripts.in_survival(pid));
+            if let Some(at) = net.send_health(pid, change, down_to, survival) {
+                scripts.fell(pid, at);
+            }
         }
     }
     // players creations sent somewhere (`world.send`)

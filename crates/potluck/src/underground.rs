@@ -76,6 +76,28 @@ struct Column {
 }
 
 thread_local! {
+    /// Where ores lie on this thread's columns: mixed with a world's own
+    /// key, or None for a game that isn't told (`with_ores`).
+    static ORES: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(Some(0)) };
+}
+
+/// Makes what `f` makes with ores from `ores`: `Some(0)` for ores where the
+/// seed puts them, another key for where only a world that knows it puts
+/// them (a listed server's), None for none (its guests, who are sent the ores
+/// they can see).
+pub fn with_ores<R>(ores: Option<u32>, f: impl FnOnce() -> R) -> R {
+    let was = ORES.replace(ores);
+    let r = f();
+    ORES.set(was);
+    r
+}
+
+/// The ores key this thread makes columns with.
+pub fn ores_now() -> Option<u32> {
+    ORES.get()
+}
+
+thread_local! {
     static COLUMN: std::cell::RefCell<Column> = const { std::cell::RefCell::new(Column { seed: u32::MAX, x: i32::MIN, z: 0, level: [[f32::NAN; LEVELS]; 7] }) };
 }
 
@@ -182,6 +204,12 @@ const VEINS: [Vein; 6] = [
     Vein { ore: blocks::MOONSILVER_ORE, from: -124, to: -88, cell: 21, chance: 0.3, least: 0.9, most: 1.4 },
 ];
 
+/// Whether a block is one of the ores veins are made of, which a listed
+/// server keeps to itself until players can see them.
+pub fn is_ore(b: BlockId) -> bool {
+    VEINS.iter().any(|v| v.ore == b)
+}
+
 /// Each ore's block and the heights its veins are found between, for the
 /// website's field guide.
 #[cfg(test)]
@@ -215,6 +243,10 @@ fn vein(seed: u32, k: usize, cx: i32, cy: i32, cz: i32) -> VeinAt {
 
 /// The ore at this block, if a vein reaches it.
 pub fn ore(seed: u32, x: i32, y: i32, z: i32) -> Option<BlockId> {
+    // a world can keep its ores to itself (`with_ores`): mixed into the seed
+    // by a key only it knows, or none at all on a guest's game
+    let Some(key) = ORES.get() else { return None };
+    let seed = seed ^ key;
     VEIN_CELLS.with_borrow_mut(|all| {
         for (k, v) in VEINS.iter().enumerate() {
             if y < v.from || y > v.to {

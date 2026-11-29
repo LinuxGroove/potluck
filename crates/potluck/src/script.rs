@@ -485,6 +485,8 @@ pub struct Pockets {
     /// What a guest's own game may add by itself before it next reports:
     /// what the blocks they broke can give (the host's word on breaking).
     pub earned: HashMap<Thing, u32>,
+    /// What a guest put down since their last report, out of what they carry.
+    pub placed: HashMap<Thing, u32>,
 }
 
 impl Pockets {
@@ -3600,6 +3602,7 @@ impl Scripts {
                 }
             }
             p.earned.clear();
+            p.placed.clear();
             let kept = Carried::of(&new);
             if sh.store.carried.get(name) != Some(&kept) {
                 sh.store.carried.insert(name.to_string(), kept);
@@ -3609,6 +3612,20 @@ impl Scripts {
         let p = sh.pockets.entry(player).or_default();
         p.survival = survival;
         p.slots = new;
+    }
+
+    /// A guest in survival put a block down: it comes out of the host's copy
+    /// of what they carry, and false when it isn't there.
+    pub fn spend(&mut self, player: u32, block: blocks::BlockId) -> bool {
+        let mut sh = self.shared.lock().unwrap();
+        let Some(p) = sh.pockets.get_mut(&player) else { return false };
+        let t = block as Thing;
+        let used = p.placed.entry(t).or_default();
+        if p.slots.count(t) <= *used {
+            return false;
+        }
+        *used += 1;
+        true
     }
 
     /// A guest in survival broke a block (the host let them): their game may
