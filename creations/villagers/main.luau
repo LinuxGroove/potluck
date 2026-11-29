@@ -16,7 +16,7 @@
 -- how a village is laid out and built in villages.luau, so a remix can
 -- change any of them.
 
-local world = require("@potluck/world@0.30")
+local world = require("@potluck/world@0.32")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
@@ -62,10 +62,12 @@ for _, job in ORDER do
 		home = "here",
 		-- under a tall hat they still fit through a doorway two blocks high
 		size = { 0.6, 1.85, 0.6 },
+		-- and open doors as they come to them
+		doors = true,
 		body = looks.person(looks.LOOKS[job]),
 	}
 end
-local Peddler = world.creature { name = "Peddler", speed = 1.5, count = 0, home = "here", size = { 0.6, 1.85, 0.6 }, body = looks.peddler() }
+local Peddler = world.creature { name = "Peddler", speed = 1.5, count = 0, home = "here", size = { 0.6, 1.85, 0.6 }, doors = true, body = looks.peddler() }
 local Yak = world.creature { name = "Pack yak", speed = 1.7, count = 0, home = "here", body = looks.yak() }
 
 -- ---- what's kept ----

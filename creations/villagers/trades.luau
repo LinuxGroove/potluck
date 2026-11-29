@@ -32,7 +32,8 @@ export type Job = {
 	-- goes on top of it
 	station: { string },
 	on_top: string?,
-	-- what goes inside their house, by the back wall
+	-- what goes inside their house: two by the back wall, one by the bed
+	-- (a table gets a candle on it) and one by the door
 	inside: { string },
 	trades: { Trade },
 	-- what they say now and then
@@ -59,7 +60,7 @@ local JOBS: { [string]: Job } = {
 	Carpenter = {
 		title = "the carpenter",
 		station = { "Table" },
-		inside = { "Crate", "Stool" },
+		inside = { "Crate", "Stool", "Table", "Barrel" },
 		trades = {
 			swap(1, { ["Oak log"] = 1 }, "Planks", 4),
 			sell(1, "Oak log", 8),
@@ -76,7 +77,7 @@ local JOBS: { [string]: Job } = {
 	Mason = {
 		title = "the mason",
 		station = { "Column" },
-		inside = { "Barrel", "Lantern" },
+		inside = { "Barrel", "Lantern", "Table", "Stone bricks" },
 		trades = {
 			swap(1, { Sand = 3 }, "Glass", 2),
 			swap(1, { Sandstone = 4 }, "Sandstone bricks", 4),
@@ -93,7 +94,7 @@ local JOBS: { [string]: Job } = {
 	Baker = {
 		title = "the baker",
 		station = { "Furnace", "Brazier" },
-		inside = { "Barrel", "Hay" },
+		inside = { "Barrel", "Hay", "Table", "Crate" },
 		trades = {
 			sell(1, "Wheat", 12),
 			buy(1, 1, "Bread", 3),
@@ -110,7 +111,7 @@ local JOBS: { [string]: Job } = {
 	Angler = {
 		title = "the angler",
 		station = { "Barrel" },
-		inside = { "Crate", "Barrel" },
+		inside = { "Crate", "Barrel", "Table", "Stool" },
 		trades = {
 			sell(1, "Raw fish", 6),
 			buy(1, 1, "Cooked fish", 2),
@@ -128,7 +129,7 @@ local JOBS: { [string]: Job } = {
 		title = "the weaver",
 		station = { "Cream wool" },
 		on_top = "Red wool",
-		inside = { "Blue wool", "Crate" },
+		inside = { "Blue wool", "Crate", "Yellow wool", "Red wool" },
 		trades = {
 			sell(1, "Cream wool", 6),
 			swap(1, { ["Cream wool"] = 2, ["Red flower"] = 1 }, "Red wool", 2),
@@ -146,7 +147,7 @@ local JOBS: { [string]: Job } = {
 		title = "the smith",
 		station = { "Anvil", "Cobblestone" },
 		on_top = nil,
-		inside = { "Barrel", "Crate" },
+		inside = { "Barrel", "Crate", "Table", "Stool" },
 		trades = {
 			sell(1, "Coal", 10),
 			sell(1, "Raw copper", 4),
@@ -163,7 +164,7 @@ local JOBS: { [string]: Job } = {
 	Grower = {
 		title = "the grower",
 		station = { "Hay" },
-		inside = { "Hay", "Barrel" },
+		inside = { "Hay", "Barrel", "Table", "Crate" },
 		trades = {
 			buy(1, 1, "Seeds", 6),
 			sell(1, "Potatoes", 10),
@@ -181,7 +182,7 @@ local JOBS: { [string]: Job } = {
 		title = "the chandler",
 		station = { "Crate" },
 		on_top = "Candle",
-		inside = { "Barrel", "Candle" },
+		inside = { "Barrel", "Candle", "Table", "Stool" },
 		trades = {
 			buy(1, 1, "Candle", 4),
 			buy(1, 1, "Torch", 8),
@@ -198,7 +199,7 @@ local JOBS: { [string]: Job } = {
 		title = "the tanner",
 		station = { "Barrel" },
 		on_top = nil,
-		inside = { "Crate", "Hay" },
+		inside = { "Crate", "Hay", "Table", "Barrel" },
 		trades = {
 			sell(1, "Leather", 4),
 			sell(1, "Raw meat", 6),
@@ -216,7 +217,7 @@ local JOBS: { [string]: Job } = {
 		title = "the herbalist",
 		station = { "Brazier" },
 		on_top = "Clay pot",
-		inside = { "Fern", "Crate" },
+		inside = { "Clay pot", "Crate", "Table", "Bush" },
 		trades = {
 			sell(1, "Glowcap", 6),
 			sell(1, "Red flower", 8),
@@ -233,7 +234,7 @@ local JOBS: { [string]: Job } = {
 	Wayfinder = {
 		title = "the wayfinder",
 		station = { "Bookshelf" },
-		inside = { "Bookshelf", "Crate" },
+		inside = { "Bookshelf", "Bookshelf", "Table", "Stool" },
 		trades = {
 			{ tier = 1, want = { [BEADS] = 1 }, give = "", n = 0, does = "way", label = "The way to a village" },
 			sell(1, "Feather", 6),
@@ -248,7 +249,7 @@ local JOBS: { [string]: Job } = {
 	Beekeeper = {
 		title = "the beekeeper",
 		station = { "Beehive", "Hay" },
-		inside = { "Candle", "Crate" },
+		inside = { "Barrel", "Crate", "Table", "Hay" },
 		trades = {
 			buy(1, 1, "Honey", 2),
 			sell(1, "White flower", 10),
@@ -263,7 +264,7 @@ local JOBS: { [string]: Job } = {
 	Bowyer = {
 		title = "the bowyer",
 		station = { "Stake" },
-		inside = { "Crate", "Barrel" },
+		inside = { "Crate", "Barrel", "Table", "Stool" },
 		trades = {
 			buy(1, 1, "Arrow", 8),
 			sell(1, "Feather", 6),

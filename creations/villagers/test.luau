@@ -2,7 +2,7 @@
 -- The Villagers' own tests: `potluck-server --test=villagers`.
 
 local test = require("@potluck/test@0.8")
-local world = require("@potluck/world@0.30")
+local world = require("@potluck/world@0.32")
 local store = require("@potluck/store")
 local villages = require("./villages")
 
@@ -114,11 +114,17 @@ test.case("villages grow up far from the Green, and their folk live and work the
 	test.check(string.len(v.name) > 3, "it has a name: " .. v.name)
 	-- the well in the middle, with water in it
 	test.same(world.block(villages.spot(v, 0, 0, 0)), "Water", "the well")
-	test.same(world.block(villages.spot(v, 1, 1, 1)), villages.STYLES[v.style].well, "its rim")
-	-- each house has a doorway and a light inside
+	test.same(world.block(villages.spot(v, 1, 0, 1)), villages.STYLES[v.style].well, "its stones")
+	test.same(world.block(villages.spot(v, 1, 1, 1)), villages.STYLES[v.style].rim, "the wall round its top")
+	-- each house has a door, a bed and a light inside
+	local st = villages.STYLES[v.style]
 	for i, hs in v.houses do
 		local at = villages.places(v, i)
-		test.same(world.block(at.door), "Air", hs.job .. "'s doorway")
+		test.same(world.block(at.door), st.door, hs.job .. "'s door")
+		test.same(world.block(at.door + vector.create(0, 1, 0)), st.door, hs.job .. "'s door is two high")
+		test.check(world.is_open(at.door) == false, hs.job .. "'s door is shut")
+		local bed = world.block(villages.house_spot(v, hs, 1, villages.floor_h(v) + 1, 0))
+		test.check(string.find(bed, " bed$") ~= nil, hs.job .. "'s bed: " .. bed)
 		test.same(world.block(at.inside + vector.create(0, 2, 0)), "Lantern", hs.job .. "'s lantern")
 	end
 	-- the folk come out while someone's here, and are at work by day

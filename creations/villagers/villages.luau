@@ -9,7 +9,7 @@
 -- Places in a village are by how far along the street (u) and across it
 -- (w), and how far up (h) from the street's level.
 
-local world = require("@potluck/world@0.30")
+local world = require("@potluck/world@0.32")
 local trades = require("./trades")
 
 export type House = { job: string, name: string, u: number, side: number }
@@ -31,18 +31,24 @@ export type Style = {
 	frame: string,
 	floor: string,
 	base: string,
-	-- the roof's slopes and its ridge; a flat roof has a low wall round it
+	-- the roof: its blocks, the stairs down its slopes, the beam along its
+	-- ridge and the slabs along the ridge and the eaves; a flat roof has a
+	-- low wall round it (parapet)
 	roof: string,
+	stairs: string,
+	slab: string,
 	ridge: string,
 	flat: boolean?,
-	-- snow lies on the roof
-	snow: boolean?,
+	parapet: string?,
 	-- the floor's a block up off the ground, on posts
 	raised: boolean?,
+	door: string,
 	window: string,
 	street: string,
 	square: string,
+	-- the well's stones, and the low wall round its top
 	well: string,
+	rim: string,
 	post: string,
 	-- what the ground is, and under it, where it's built up
 	ground: string,
@@ -55,74 +61,108 @@ export type Style = {
 
 local STYLES: { [string]: Style } = {
 	meadow = {
-		wall = "Planks", frame = "Oak log", floor = "Planks", base = "Cobblestone", roof = "Hay", ridge = "Hay",
-		window = "Glass", street = "Gravel", square = "Cobblestone", well = "Cobblestone", post = "Fence",
+		wall = "Planks", frame = "Oak log", floor = "Planks", base = "Cobblestone",
+		roof = "Hay", stairs = "Hay stairs", slab = "Hay slab", ridge = "Oak log", door = "Oak door",
+		window = "Glass", street = "Gravel", square = "Cobblestone", well = "Cobblestone", rim = "Cobblestone wall", post = "Fence",
 		ground = "Grass", fill = "Dirt",
 		jobs = { "Grower", "Baker", "Weaver", "Beekeeper", "Carpenter", "Smith", "Chandler", "Herbalist", "Wayfinder", "Tanner", "Bowyer" },
-		plants = { "Red flower", "Blue flower", "White flower", "Tall grass" },
+		plants = { "Red flower", "Blue flower", "White flower", "Tall grass", "Clover", "Yellow flower" },
 	},
 	forest = {
-		wall = "Planks", frame = "Oak log", floor = "Planks", base = "Mossy brick", roof = "Planks", ridge = "Oak log",
-		window = "Glass", street = "Gravel", square = "Mossy brick", well = "Mossy brick", post = "Fence",
+		wall = "Planks", frame = "Oak log", floor = "Pine planks", base = "Mossy brick",
+		roof = "Pine planks", stairs = "Pine stairs", slab = "Pine slab", ridge = "Oak log", door = "Oak door",
+		window = "Glass", street = "Gravel", square = "Mossy brick", well = "Mossy brick", rim = "Mossy brick wall", post = "Fence",
 		ground = "Grass", fill = "Dirt",
 		jobs = { "Carpenter", "Herbalist", "Bowyer", "Grower", "Beekeeper", "Tanner", "Wayfinder", "Chandler", "Baker" },
-		plants = { "Fern", "Tall grass", "Violet flower", "Bush" },
+		plants = { "Fern", "Tall grass", "Violet flower", "Bush", "Brown mushroom" },
 	},
 	birch = {
-		wall = "Planks", frame = "Birch log", floor = "Planks", base = "Cobblestone", roof = "Roof tiles", ridge = "Birch log",
-		window = "Glass", street = "Gravel", square = "Cobblestone", well = "Cobblestone", post = "Fence",
+		wall = "Birch planks", frame = "Birch log", floor = "Birch planks", base = "Cobblestone",
+		roof = "Terracotta", stairs = "Terracotta stairs", slab = "Terracotta slab", ridge = "Birch log", door = "Birch door",
+		window = "Glass", street = "Gravel", square = "Cobblestone", well = "Cobblestone", rim = "Cobblestone wall", post = "Fence",
 		ground = "Grass", fill = "Dirt",
 		jobs = { "Herbalist", "Beekeeper", "Carpenter", "Weaver", "Bowyer", "Wayfinder", "Chandler", "Grower" },
 		plants = { "White flower", "Fern", "Tall grass", "Blue flower" },
 	},
 	pine = {
-		wall = "Oak log", frame = "Oak log", floor = "Planks", base = "Cobblestone", roof = "Planks", ridge = "Planks",
-		window = "Glass", street = "Gravel", square = "Cobblestone", well = "Cobblestone", post = "Fence",
+		wall = "Pine planks", frame = "Pine log", floor = "Pine planks", base = "Cobblestone",
+		roof = "Slate", stairs = "Slate stairs", slab = "Slate slab", ridge = "Pine log", door = "Pine door",
+		window = "Glass", street = "Gravel", square = "Cobblestone", well = "Cobblestone", rim = "Cobblestone wall", post = "Fence",
 		ground = "Grass", fill = "Dirt",
 		jobs = { "Carpenter", "Tanner", "Bowyer", "Smith", "Angler", "Wayfinder", "Chandler", "Herbalist" },
-		plants = { "Fern", "Bush", "Tall grass" },
+		plants = { "Fern", "Bush", "Tall grass", "Red mushroom" },
 	},
 	snow = {
-		wall = "Oak log", frame = "Cobblestone", floor = "Planks", base = "Cobblestone", roof = "Planks", ridge = "Planks", snow = true,
-		window = "Glass", street = "Gravel", square = "Cobblestone", well = "Cobblestone", post = "Fence",
+		wall = "Pine log", frame = "Stone bricks", floor = "Pine planks", base = "Cobblestone",
+		roof = "Pine planks", stairs = "Pine stairs", slab = "Pine slab", ridge = "Pine log", door = "Pine door",
+		window = "Glass", street = "Gravel", square = "Stone bricks", well = "Stone bricks", rim = "Stone brick wall", post = "Fence",
 		ground = "Snow", fill = "Dirt",
 		jobs = { "Tanner", "Smith", "Angler", "Weaver", "Mason", "Wayfinder", "Chandler", "Bowyer" },
 		plants = {},
 	},
 	mountain = {
-		wall = "Cobblestone", frame = "Oak log", floor = "Planks", base = "Stone", roof = "Slate", ridge = "Slate",
-		window = "Glass", street = "Gravel", square = "Stone", well = "Stone", post = "Fence",
+		wall = "Cobblestone", frame = "Pine log", floor = "Pine planks", base = "Stone",
+		roof = "Slate", stairs = "Slate stairs", slab = "Slate slab", ridge = "Slate", door = "Pine door",
+		window = "Glass", street = "Gravel", square = "Stone bricks", well = "Stone bricks", rim = "Stone brick wall", post = "Fence",
 		ground = "Grass", fill = "Stone",
 		jobs = { "Smith", "Mason", "Tanner", "Wayfinder", "Chandler", "Weaver", "Herbalist" },
-		plants = { "Tall grass" },
+		plants = { "Tall grass", "Heather" },
 	},
 	desert = {
-		wall = "Sandstone", frame = "Sandstone bricks", floor = "Sandstone bricks", base = "Sandstone bricks", roof = "Sandstone bricks", ridge = "Sandstone bricks", flat = true,
-		window = "Air", street = "Sandstone", square = "Sandstone bricks", well = "Sandstone bricks", post = "Sandstone bricks",
+		wall = "Sandstone", frame = "Sandstone bricks", floor = "Sandstone bricks", base = "Sandstone bricks",
+		roof = "Sandstone bricks", stairs = "Sandstone brick stairs", slab = "Sandstone brick slab", ridge = "Sandstone bricks", flat = true, parapet = "Sandstone brick wall", door = "Palm door",
+		window = "Air", street = "Sandstone", square = "Sandstone bricks", well = "Sandstone bricks", rim = "Sandstone brick wall", post = "Sandstone bricks",
 		ground = "Sand", fill = "Sand",
 		jobs = { "Mason", "Weaver", "Herbalist", "Smith", "Wayfinder", "Baker", "Chandler", "Tanner" },
 		plants = { "Cactus", "Dry bush" },
 	},
+	badlands = {
+		wall = "Red sandstone", frame = "Terracotta", floor = "Redwood planks", base = "Terracotta",
+		roof = "Terracotta", stairs = "Terracotta stairs", slab = "Terracotta slab", ridge = "Terracotta", flat = true, parapet = "Red sandstone wall", door = "Redwood door",
+		window = "Air", street = "Red sand", square = "Red sandstone", well = "Red sandstone", rim = "Red sandstone wall", post = "Fence",
+		ground = "Red sand", fill = "Red sand",
+		jobs = { "Mason", "Smith", "Tanner", "Wayfinder", "Chandler", "Herbalist", "Weaver" },
+		plants = { "Dry bush", "Cactus" },
+	},
 	savanna = {
-		wall = "Sandstone", frame = "Oak log", floor = "Planks", base = "Cobblestone", roof = "Hay", ridge = "Hay",
-		window = "Air", street = "Gravel", square = "Sandstone bricks", well = "Sandstone bricks", post = "Fence",
+		wall = "Terracotta", frame = "Palm log", floor = "Palm planks", base = "Red sandstone",
+		roof = "Hay", stairs = "Hay stairs", slab = "Hay slab", ridge = "Hay", door = "Palm door",
+		window = "Air", street = "Gravel", square = "Red sandstone", well = "Red sandstone", rim = "Red sandstone wall", post = "Fence",
 		ground = "Grass", fill = "Dirt",
 		jobs = { "Grower", "Tanner", "Bowyer", "Weaver", "Baker", "Beekeeper", "Wayfinder", "Smith" },
 		plants = { "Dry bush", "Tall grass" },
 	},
 	marsh = {
-		wall = "Planks", frame = "Oak log", floor = "Planks", base = "Oak log", roof = "Hay", ridge = "Hay", raised = true,
-		window = "Glass", street = "Planks", square = "Planks", well = "Mossy brick", post = "Fence",
+		wall = "Willow planks", frame = "Willow log", floor = "Willow planks", base = "Willow log", raised = true,
+		roof = "Hay", stairs = "Hay stairs", slab = "Hay slab", ridge = "Willow log", door = "Willow door",
+		window = "Glass", street = "Willow planks", square = "Willow planks", well = "Mossy brick", rim = "Mossy brick wall", post = "Fence",
 		ground = "Grass", fill = "Dirt",
 		jobs = { "Angler", "Herbalist", "Grower", "Carpenter", "Chandler", "Wayfinder", "Weaver" },
 		plants = { "Reeds", "Fern", "Tall grass" },
 	},
 	beach = {
-		wall = "Sandstone", frame = "Planks", floor = "Planks", base = "Sandstone", roof = "Planks", ridge = "Planks",
-		window = "Glass", street = "Sandstone", square = "Sandstone bricks", well = "Sandstone bricks", post = "Fence",
+		wall = "Sandstone", frame = "Palm log", floor = "Palm planks", base = "Sandstone",
+		roof = "Palm planks", stairs = "Palm stairs", slab = "Palm slab", ridge = "Palm log", door = "Palm door",
+		window = "Glass", street = "Sandstone", square = "Sandstone bricks", well = "Sandstone bricks", rim = "Sandstone brick wall", post = "Fence",
 		ground = "Sand", fill = "Sand",
 		jobs = { "Angler", "Mason", "Weaver", "Baker", "Wayfinder", "Chandler", "Bowyer" },
 		plants = { "Reeds", "Dry bush" },
+	},
+	maple = {
+		wall = "Maple planks", frame = "Maple log", floor = "Planks", base = "Cobblestone",
+		roof = "Slate", stairs = "Slate stairs", slab = "Slate slab", ridge = "Maple log", door = "Maple door",
+		window = "Glass", street = "Gravel", square = "Cobblestone", well = "Cobblestone", rim = "Cobblestone wall", post = "Fence",
+		ground = "Grass", fill = "Dirt",
+		jobs = { "Carpenter", "Beekeeper", "Baker", "Herbalist", "Grower", "Chandler", "Wayfinder", "Bowyer", "Weaver" },
+		plants = { "Fern", "Orange flower", "Tall grass", "Brown mushroom" },
+	},
+	redwood = {
+		wall = "Redwood planks", frame = "Redwood log", floor = "Redwood planks", base = "Mossy brick",
+		roof = "Planks", stairs = "Oak stairs", slab = "Oak slab", ridge = "Redwood log", door = "Redwood door",
+		window = "Glass", street = "Gravel", square = "Mossy brick", well = "Mossy brick", rim = "Mossy brick wall", post = "Fence",
+		ground = "Grass", fill = "Dirt",
+		jobs = { "Carpenter", "Bowyer", "Tanner", "Herbalist", "Wayfinder", "Angler", "Chandler", "Smith" },
+		plants = { "Fern", "Red mushroom", "Brown mushroom", "Bush" },
 	},
 }
 
@@ -130,7 +170,7 @@ local STYLES: { [string]: Style } = {
 local BY_BIOME: { [string]: string } = {
 	island = "meadow", meadow = "meadow", forest = "forest", birchwood = "birch", pinewood = "pine",
 	snowfield = "snow", mountain = "mountain", desert = "desert", savanna = "savanna", marsh = "marsh", beach = "beach",
-	maplewood = "forest", redwoods = "pine", badlands = "desert", flower_fields = "meadow", heath = "meadow",
+	maplewood = "maple", redwoods = "redwood", badlands = "badlands", flower_fields = "meadow", heath = "meadow",
 }
 
 -- Where the houses stand along the street, and the field beyond its end.
@@ -144,17 +184,29 @@ local DEPTH = 7 -- from the street's middle to a house's middle
 -- what may be dug, built over or leveled
 local NATURAL: { [string]: boolean } = {
 	Grass = true, Dirt = true, Stone = true, Sand = true, Gravel = true, Snow = true, Sandstone = true, Slate = true, Ice = true, Water = true,
-	["Oak log"] = true, ["Birch log"] = true, ["Oak leaves"] = true, ["Birch leaves"] = true, ["Pine needles"] = true,
+	["Red sand"] = true, ["Red sandstone"] = true, Terracotta = true, Granite = true, Marble = true, Basalt = true,
 	["Tall grass"] = true, Fern = true, Bush = true, ["Dry bush"] = true, Cactus = true, Reeds = true, Glowcap = true,
 	["Red flower"] = true, ["Blue flower"] = true, ["White flower"] = true, ["Violet flower"] = true,
-	["Coal ore"] = true, ["Copper ore"] = true, ["Iron ore"] = true,
+	["Orange flower"] = true, ["Yellow flower"] = true, ["Pink flower"] = true, Lavender = true, Heather = true, Clover = true,
+	["Brown mushroom"] = true, ["Red mushroom"] = true,
+	["Coal ore"] = true, ["Copper ore"] = true, ["Iron ore"] = true, ["Gold ore"] = true,
 }
 -- what stands on the ground or hangs over it, rather than being it
 local STANDING: { [string]: boolean } = {
-	["Oak log"] = true, ["Birch log"] = true, ["Oak leaves"] = true, ["Birch leaves"] = true, ["Pine needles"] = true,
 	["Tall grass"] = true, Fern = true, Bush = true, ["Dry bush"] = true, Cactus = true, Reeds = true,
 	["Red flower"] = true, ["Blue flower"] = true, ["White flower"] = true, ["Violet flower"] = true,
+	["Orange flower"] = true, ["Yellow flower"] = true, ["Pink flower"] = true, Lavender = true, Heather = true, Clover = true,
+	["Brown mushroom"] = true, ["Red mushroom"] = true,
 }
+-- every wood's trees are natural, and stand on the ground
+for _, wood in { "Oak", "Birch", "Pine", "Maple", "Willow", "Palm", "Redwood" } do
+	NATURAL[wood .. " log"] = true
+	STANDING[wood .. " log"] = true
+end
+for _, leaves in { "Oak leaves", "Birch leaves", "Pine needles", "Maple leaves", "Willow leaves", "Palm fronds", "Redwood needles" } do
+	NATURAL[leaves] = true
+	STANDING[leaves] = true
+end
 
 -- Whether a block or item is in this world: roof tiles, furnaces and
 -- anvils come from other creations.
@@ -208,6 +260,17 @@ local function facing(v: Village, hs: House): string
 	end
 	return if hs.side < 0 then "east" else "west"
 end
+
+-- and the way away from the street, toward a house's back wall
+local function away(v: Village, hs: House): string
+	if v.along_x then
+		return if hs.side < 0 then "north" else "south"
+	end
+	return if hs.side < 0 then "west" else "east"
+end
+
+-- the colors a house's bed may be
+local BEDS = { "Red", "Blue", "Green", "Yellow", "Light blue", "Brown", "Orange", "Purple", "Cyan", "Pink", "Lime", "Gray" }
 
 -- The height a house's floor is at: a block up on raised floors.
 local function floor_h(v: Village): number
@@ -395,6 +458,8 @@ local function plan_build(v: Village): { Work }
 			end
 		end
 	end
+	local rim = first({ st.rim, st.well }) or st.well
+	local slab = first({ st.slab, "Oak slab" }) or roof
 	for u = -1, 1 do
 		for w = -1, 1 do
 			if u == 0 and w == 0 then
@@ -402,19 +467,22 @@ local function plan_build(v: Village): { Work }
 					block(u, h, w, "Water")
 				end
 			else
-				for h = -3, 1 do
+				for h = -3, 0 do
 					block(u, h, w, st.well)
 				end
+				-- a low wall round its top
+				block(u, 1, w, rim)
 			end
 		end
 	end
+	-- posts at the corners, under a cover
 	for _, c in { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } } do
-		block(c[1], 2, c[2], "Fence")
-		block(c[1], 3, c[2], "Fence")
+		block(c[1], 2, c[2], rim)
+		block(c[1], 3, c[2], rim)
 	end
 	for u = -1, 1 do
 		for w = -1, 1 do
-			block(u, 4, w, if st.flat then st.roof else roof)
+			block(u, 4, w, if st.flat then roof else slab)
 		end
 	end
 	block(0, 3, 0, "Lantern")
@@ -437,10 +505,14 @@ local function plan_build(v: Village): { Work }
 	end
 	-- the houses
 	local f = floor_h(v)
+	local stairs = first({ st.stairs, "Oak stairs" }) or roof
+	local door = first({ st.door, "Oak door" }) or "Air"
+	local parapet = first({ st.parapet or st.frame, st.frame }) or st.frame
 	for _, hs in v.houses do
 		local function at(a: number, h: number, b: number, name: string?, face: string?)
 			put(house_spot(v, hs, a, h, b), name, face)
 		end
+		local front, back = facing(v, hs), away(v, hs)
 		-- the floor, on stones (or on posts, raised)
 		for a = -2, 2 do
 			for b = -2, 2 do
@@ -454,7 +526,7 @@ local function plan_build(v: Village): { Work }
 				end
 			end
 		end
-		-- the walls, with corners, a doorway and windows
+		-- the walls, with corners, a door and windows
 		for h = f + 1, f + 3 do
 			for a = -2, 2 do
 				for b = -2, 2 do
@@ -463,10 +535,14 @@ local function plan_build(v: Village): { Work }
 					if corner then
 						at(a, h, b, st.frame)
 					elseif edge then
-						local door = a == 0 and b == 2 and h < f + 3
+						local doorway = a == 0 and b == 2 and h < f + 3
 						local window = h == f + 2 and ((b == 0 and math.abs(a) == 2) or (a == 0 and b == -2) or (math.abs(a) == 1 and b == 2))
-						if door then
-							at(a, h, b, "Air")
+						if doorway then
+							-- the door brings its upper half, so that's left clear for it
+							if h == f + 1 then
+								at(a, h + 1, b, "Air")
+								at(a, h, b, door, front)
+							end
 						elseif window then
 							at(a, h, b, st.window)
 						else
@@ -488,25 +564,22 @@ local function plan_build(v: Village): { Work }
 			for a = -2, 2 do
 				for b = -2, 2 do
 					at(a, r, b, roof)
-					if (math.abs(a) == 2 or math.abs(b) == 2) and (a + b) % 2 == 0 then
-						at(a, r + 1, b, st.frame)
+					if math.abs(a) == 2 or math.abs(b) == 2 then
+						at(a, r + 1, b, parapet)
 					end
 				end
 			end
 		else
-			for step = 0, 3 do
+			-- stairs up both slopes to a beam along the ridge, capped with
+			-- slabs, and slabs out along the eaves
+			for step = 0, 2 do
 				local b = 3 - step
 				for a = -3, 3 do
-					local name = if b == 0 then ridge else roof
-					at(a, r + step, b, name)
-					at(a, r + step, -b, name)
-					if st.snow then
-						at(a, r + step + 1, b, "Snow")
-						at(a, r + step + 1, -b, "Snow")
-					end
+					at(a, r + step, b, stairs, back)
+					at(a, r + step, -b, stairs, front)
 				end
 				-- the gable ends, and the attic's air
-				if b > 0 then
+				if b > 1 then
 					for bb = -(b - 1), b - 1 do
 						for a = -2, 2 do
 							at(a, r + step, bb, if math.abs(a) == 2 then st.wall else "Air")
@@ -514,8 +587,14 @@ local function plan_build(v: Village): { Work }
 					end
 				end
 			end
+			for a = -3, 3 do
+				at(a, r + 2, 0, ridge)
+				at(a, r + 3, 0, slab)
+				at(a, r, 4, slab)
+				at(a, r, -4, slab)
+			end
 		end
-		-- inside: a light, and what they keep
+		-- inside: a light, a bed by the back wall and what they keep
 		at(0, f + 3, 0, "Lantern")
 		local job = hs.job
 		local inside = { "Crate", "Barrel" }
@@ -527,10 +606,18 @@ local function plan_build(v: Village): { Work }
 			station = def.station
 			on_top = def.on_top
 		end
+		local spot_at = house_spot(v, hs, 0, 0, 0)
+		local color = BEDS[math.floor(hash(spot_at.x, spot_at.z, 11) * #BEDS) + 1]
+		at(1, f + 1, 0, first({ color .. " bed", "Red bed" }), back)
 		at(-1, f + 1, -1, first({ inside[1] or "Crate", "Crate" }))
-		at(1, f + 1, -1, first({ inside[2] or "Barrel", "Barrel" }))
+		at(0, f + 1, -1, first({ inside[2] or "Barrel", "Barrel" }))
+		at(-1, f + 1, 0, first({ inside[3] or "Table", "Crate" }))
+		if (inside[3] or "Table") == "Table" then
+			at(-1, f + 2, 0, "Candle")
+		end
+		at(1, f + 1, 1, if inside[4] then first({ inside[4], "Stool" }) else nil)
 		-- their work, by the door
-		at(-2, 1, 3, first(station) or "Crate", facing(v, hs))
+		at(-2, 1, 3, first(station) or "Crate", front)
 		at(-2, 2, 3, on_top)
 		-- the path to the street
 		for b = 4, 6 do
@@ -629,6 +716,8 @@ return {
 	exists = exists,
 	hash = hash,
 	spot = spot,
+	house_spot = house_spot,
+	floor_h = floor_h,
 	places = places,
 	fits = fits,
 	plan_village = plan_village,
