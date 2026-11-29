@@ -63,7 +63,7 @@ local Imp = world.creature {
 	home = "here",
 	flies = true,
 	size = { 0.5, 0.7, 0.5 },
-	behaviours = { wander = false },
+	behaviors = { wander = false },
 	body = {
 		{ "body", size = { 0.34, 0.36, 0.26 }, at = { 0, 0.32, 0 }, color = SKIN },
 		{ "head", size = { 0.36, 0.32, 0.32 }, at = { 0, 0.66, -0.02 }, color = SKIN, head = true },

@@ -25,7 +25,7 @@ Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` work
   - `name` (required), `speed` (blocks a second, default 2), `count` (how many the game keeps in the world, default 1; one that has `become` another kind still counts as the kind it came as), `home` (`"green"`, `"paddock"`, `"creek"`, `"start"` or a position: where they appear and stay near; or, new in 0.21, `"here"`: wherever each is spawned), `rideable`, `seat` (the height a rider sits at), `flies` (new in 0.9: no gravity; it rises and sinks as `self:climb` says), `steer` (new in 0.23: false so a rider's movement doesn't steer it, for a cart that goes where its rails go)
   - `body`: a list of boxes, each `{ "name", size = { w, h, d }, at = { x, y, z }, color = "#rrggbb" }`, with `leg = true` to swing as it walks, `head = true` to bob, `glow = true` to light up, and (new in 0.27) `light = 0.5` to glow and light what's around it too, from 0 to 1 (1 as bright as a lantern; `world.find_light` finds it, so gloomlings and crawlers keep away). A game shows the real light of the few lit creatures nearest its player; the rest just glow. The creature faces negative z. Or (new in 0.11) the name of a Blockbench model in the creation's folder, `body = "hedgehog.bbmodel"`: see `world.model`.
   - `size = { w, h, d }`: the box it bumps into things with and stands on. Left out, it's worked out from the body: as wide as its legs stand (or its body across its narrower side), so a long creature's head and tail reach past it rather than holding it up on the block beside it
-  - `behaviours` (new in 0.10): what it does by itself, with no code. See below.
+  - `behaviors` (new in 0.10): what it does by itself, with no code. See below.
 - `world.model(file, scale?)` (new in 0.11) reads a Blockbench model (a `.bbmodel` file in the creation's folder, saved from Blockbench) into the list of boxes a `body` is, so code can change it first (`part.color = knobs.fur`). Each cube is a part: 16 pixels to a block (`scale` 0.1 to 4 changes that), drawn with its faces' pictures from the model's texture, as Blockbench shows them. Its `color` is the color most of its faces show (or its marker color if it has no texture): change it and the picture takes on the new color, keeping its detail. Its `texture` says where its picture is in the model; set it to nil to paint the part in its color instead, like a part you write yourself. `head = true` if its name or a group it's in says "head", `leg = true` for "leg" and `glow = true` for "glow". The front is Blockbench's north (negative z). Bodies are upright boxes, so a turned cube is drawn upright and meshes are left out; the log says so. 64 cubes at most.
 - `world.block(pos)` is the name of the block there (`"Grass"`, `"Air"`, ...). `world.set_block(pos, name, facing?)` changes it; a block that turns (0.15) faces `facing` (`"north"`, `"east"`, `"south"` or `"west"`), or the way the block it replaces faced, or north. `world.facing(pos)` is the way a block that turns faces, or nil for one that doesn't (0.15).
 - `world.top(x, z)` is the height of the highest solid block. `world.find_block(pos, radius, name)` is the nearest block of that name within `radius` (up to 16), or nil.
@@ -310,7 +310,7 @@ Behaviors (new in 0.10): a creature can do the usual things with no code at all,
 local Woolly = world.creature {
 	name = "Woolly",
 	home = "green",
-	behaviours = {
+	behaviors = {
 		follow_food = "Wheat",       -- comes to a player holding wheat
 		follow_when_used = 20,       -- follows whoever pats it, for 20 s
 		flee_when_hit = 6,           -- runs 6 blocks from whoever bops it
@@ -460,7 +460,7 @@ end
 local tweak = require("@potluck/tweak")
 local knobs = tweak {
 	speed = { 2.2, min = 0.5, max = 8, label = "Walking speed" },
-	shell = { "#4f7a3a", label = "Shell colour" },
+	shell = { "#4f7a3a", label = "Shell color" },
 	friendly = { true, label = "Says hello" },
 }
 -- knobs.speed, knobs.shell and knobs.friendly hold what the player chose

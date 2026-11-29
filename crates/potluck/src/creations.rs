@@ -25,7 +25,7 @@ pub struct Manifest {
     pub main: String,
     pub version: u32,
     pub remix_of: Option<String>,
-    pub licence: String,
+    pub license: String,
     /// The API modules it needs, by version: world = "0.1".
     pub needs: BTreeMap<String, String>,
     /// What it's a remix of on the market, so the market can draw its family
@@ -98,7 +98,7 @@ impl Default for Manifest {
             main: "main.luau".into(),
             version: 1,
             remix_of: None,
-            licence: "CC-BY-4.0".into(),
+            license: "CC-BY-4.0".into(),
             needs: BTreeMap::new(),
             from: None,
             actions: BTreeMap::new(),

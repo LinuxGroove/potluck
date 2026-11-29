@@ -4,7 +4,7 @@ kind = "mod"
 about = "A furnace smelts raw metal into ingots, logs into charcoal, sand into glass and cobblestone into stone, and cooks bread, roasted carrots, baked potatoes, fried eggs, fish and meat, burning coal, charcoal, embers, logs or planks. A campfire cooks with no fuel, and its light keeps Gloomlings away. A cooking pot over a fire cooks pies, stews, porridge and honey cake, and new dishes from recipe cards. Make them all at a workbench."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.29"

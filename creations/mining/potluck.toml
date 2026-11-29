@@ -4,7 +4,7 @@ kind = "mod"
 about = "Ores for survival: coal, copper, iron, gold, crystal and moonsilver. Each breaks into what it holds once you have a good enough pickaxe, old chests left underground hold prizes, better the deeper they are, gravel turns up flint now and then, and deep stone a fossil shell, a relic for the Curator."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.26"

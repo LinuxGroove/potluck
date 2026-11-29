@@ -4,7 +4,7 @@ kind = "mod"
 about = "Old music boxes turn up in the island's lost places: a gnome's in the diggings, a brass one in the workshops' vaults, one of moonsilver behind the moon seal and a little wooden one in old chests. Hold one and Interact looking at the sky to wind it, and it plays its tune for everyone near."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.27"

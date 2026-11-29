@@ -39,11 +39,11 @@ export type CreatureDef = {
 	flies: boolean?,
 	-- 0.23: false so a rider doesn't steer it
 	steer: boolean?,
-	behaviours: Behaviours?,
+	behaviors: Behaviors?,
 }
 
 -- What a creature does by itself, with no code (world 0.10).
-export type Behaviours = {
+export type Behaviors = {
 	wander: boolean?,
 	follow_food: (string | { string })?,
 	follow_when_used: (boolean | number)?,

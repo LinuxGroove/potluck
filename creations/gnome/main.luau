@@ -96,10 +96,10 @@ function Gnome:spawned()
 end
 
 -- a flower on bare grass near the middle of the Green, if there's room
-local function plant_near(centre: vector): vector?
+local function plant_near(center: vector): vector?
 	for _ = 1, 4 do
-		local x = math.floor(centre.x + world.random(-10, 10))
-		local z = math.floor(centre.z + world.random(-10, 10))
+		local x = math.floor(center.x + world.random(-10, 10))
+		local z = math.floor(center.z + world.random(-10, 10))
 		local y = world.top(x, z)
 		local ground = vector.create(x, y, z)
 		local above = vector.create(x, y + 1, z)

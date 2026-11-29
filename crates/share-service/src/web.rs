@@ -433,7 +433,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                         span { "Code" } span.mono { (pretty(&c.code)) " " a.copy href="#" data-copy=(pretty(&c.code)) { "copy" } }
                         span { "Made by" } a href={ "/@" (c.handle) } { (c.maker) }
                         span { "Needs" } span { @if toml.needs.is_empty() { "nothing special" } @else { @for (i, (m, v)) in toml.needs.iter().enumerate() { @if i > 0 { ", " } "@potluck/" (m) " " (v) } } }
-                        span { "License" } span { (c.licence) }
+                        span { "License" } span { (c.license) }
                         span { "Shared" } span { (ago(c.created)) }
                         span { "Plays" } span { (c.plays) }
                         @if let Some(m) = &manifest { span { "Commit" } span.mono { (&m.commit[..m.commit.len().min(10)]) } }
@@ -1110,7 +1110,7 @@ async fn profile(State(app): State<Shared>, h: HeaderMap) -> Response {
                         h4 { "On top" }
                         div.picks { @for t in avatar::TOPS { label.pick { input type="radio" name="top" value=(t) checked[a.top == *t]; span { (t) } } } }
                         h4 { "Its color" }
-                        div.swatches { @for c in avatar::COLOURS { label.sw style={ "--c:#" (c) } { input type="radio" name="top_colour" value=(c) checked[a.top_colour == *c] aria-label={ "#" (c) }; span {} } } }
+                        div.swatches { @for c in avatar::COLOURS { label.sw style={ "--c:#" (c) } { input type="radio" name="top_color" value=(c) checked[a.top_color == *c] aria-label={ "#" (c) }; span {} } } }
                     }
                 }
                 aside {
@@ -1137,7 +1137,7 @@ struct ProfileForm {
     #[serde(default)]
     top: String,
     #[serde(default)]
-    top_colour: String,
+    top_color: String,
 }
 
 async fn save_profile(State(app): State<Shared>, h: HeaderMap, Form(f): Form<ProfileForm>) -> Response {
@@ -1149,7 +1149,7 @@ async fn save_profile(State(app): State<Shared>, h: HeaderMap, Form(f): Form<Pro
         Ok(m) => m,
         Err(r) => return r,
     };
-    let avatar = Avatar::from_choices(&f.head, &f.eyes, &f.top, &f.top_colour);
+    let avatar = Avatar::from_choices(&f.head, &f.eyes, &f.top, &f.top_color);
     match app.update_profile(&me, &f.name, &f.about, avatar) {
         Ok(_) => Redirect::to("/me?done=profile").into_response(),
         Err(e) => fail_page(&app, &p, e),

@@ -4,7 +4,7 @@ kind = "mod"
 about = "Where a world's rules let players hurt each other (a server's pvp, or Players can hurt each other on the world's Change page), a hit from another player hurts: a fist a little, a sword by how good it is, a weapon another creation made by its power and a Keen one harder, less what armor keeps off. After a hit there's a moment's grace. Where the rules don't let them, a hit only says so."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.28"

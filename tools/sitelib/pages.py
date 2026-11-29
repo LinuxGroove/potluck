@@ -669,7 +669,7 @@ class Pages:
                 does.append("you can ride it")
             if cr["flies"]:
                 does.append("flies")
-            b = cr.get("behaviours") or {}
+            b = cr.get("behaviors") or {}
             for k, v in b.items():
                 if not v or k == "sound":
                     continue
@@ -747,7 +747,7 @@ class Pages:
         crs = [x for x in self.cat["creatures"] if x["creation"] == cid]
         pic = self.creature_pic(P, crs[0], 200) if crs and crs[0].get("picture") else self._creation_icon(P, c)
         needs = ", ".join(f'<code>@potluck/{esc(k)}@{esc(v)}</code>' for k, v in sorted((c.get("needs") or {}).items()))
-        facts = [("By", esc(c["by"])), ("Kind", esc(c["kind"])), ("Version", str(c["version"])), ("License", esc(c["licence"]))]
+        facts = [("By", esc(c["by"])), ("Kind", esc(c["kind"])), ("Version", str(c["version"])), ("License", esc(c["license"]))]
         if needs:
             facts.append(("Needs", needs))
         dl = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in facts)

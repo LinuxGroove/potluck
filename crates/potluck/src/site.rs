@@ -1,7 +1,7 @@
 //! What the website's catalogue is made of. With `POTLUCK_SITE_DATA=<dir>`,
 //! `cargo test -p potluck site::` starts every base creation in a world, as
 //! a game does, and writes what the game and its creations hold to
-//! `<dir>/catalogue.json`: the blocks and items (the game's and those
+//! `<dir>/catalog.json`: the blocks and items (the game's and those
 //! creations make), what breaks with what, every kind of creature and its
 //! body, every creation with its knobs and actions, and each creation's
 //! tables of constants (its recipes, foods, ores...) as its own code built
@@ -198,7 +198,7 @@ fn write_the_website_catalogue_when_asked() {
             creatures.push(json!({
                 "name": k.name, "creation": c.id, "speed": k.speed, "count": k.count, "flies": k.flies,
                 "rideable": k.rideable, "steer": k.steer, "home_here": k.home_here, "home": k.home.to_array(),
-                "half": k.half.to_array(), "behaviours": b, "parts": parts,
+                "half": k.half.to_array(), "behaviors": b, "parts": parts,
             }));
         }
         let knobs: Vec<Value> = vm
@@ -220,7 +220,7 @@ fn write_the_website_catalogue_when_asked() {
         let m = &c.manifest;
         creations.push(json!({
             "id": c.id, "name": m.name, "by": m.by, "kind": m.kind, "about": m.about, "version": m.version,
-            "licence": m.licence, "needs": m.needs, "main": m.main, "client": m.client,
+            "license": m.license, "needs": m.needs, "main": m.main, "client": m.client,
             "actions": m.actions, "sounds": m.sounds.keys().collect::<Vec<_>>(),
             "blocks": m.blocks.keys().collect::<Vec<_>>(), "items": m.items.keys().collect::<Vec<_>>(),
             "files": files, "knobs": knobs, "constants": kept, "error": vm.error, "load_ms": vm.load_ms,
@@ -241,7 +241,7 @@ fn write_the_website_catalogue_when_asked() {
         "world": { "sea": crate::world::SEA, "bottom": -crate::world::WY, "top": crate::world::WY },
         "ores": crate::underground::ore_heights().into_iter().map(|(b, from, to)| json!({ "block": blocks::block(b).name, "from": from, "to": to })).collect::<Vec<_>>(),
     });
-    std::fs::write(dir.join("catalogue.json"), serde_json::to_string_pretty(&catalogue).unwrap()).unwrap();
+    std::fs::write(dir.join("catalog.json"), serde_json::to_string_pretty(&catalogue).unwrap()).unwrap();
 
     // every tile as the game shows it, and the pictures creations drew
     for (name, size, rgba) in crate::textures::colour_tiles() {

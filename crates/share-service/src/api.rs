@@ -417,7 +417,7 @@ async fn jams(State(app): State<Shared>) -> R<Json<Value>> {
         Some(j) => {
             let favourites: Vec<Value> = app.favourites(&j)?.iter().map(|e| listed(&e.creation)).collect();
             let mut v = jam_json(&j);
-            v["favourites"] = json!(favourites);
+            v["favorites"] = json!(favourites);
             v
         }
         None => Value::Null,

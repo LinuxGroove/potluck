@@ -71,7 +71,7 @@ local Boar = world.creature {
 	speed = 1.6,
 	count = 0,
 	home = "here",
-	behaviours = {
+	behaviors = {
 		chatter = { "Hrnk.", "Snrrf.", "Hrm-hrm." },
 		sound = "grunt",
 	},

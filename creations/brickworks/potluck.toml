@@ -4,7 +4,7 @@ kind = "mod"
 about = "Blocks of fired clay: red bricks, terracotta, roof tiles, clay slabs and paper lanterns, made in a kiln. Each block is drawn in letters in potluck.toml, so change a color or a row there and the world shows it."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.29"

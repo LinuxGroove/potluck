@@ -1,7 +1,7 @@
 --!strict
 -- Woolly: sheep that graze the Green and nibble the tall grass.
 -- Hold wheat and they come to you; Interact with one and it follows you for
--- a while; hit one and it runs. All that is `behaviours`, with no code.
+-- a while; hit one and it runs. All that is `behaviors`, with no code.
 -- In survival, Interact shears it too: you get wool (more with shears in
 -- hand, world.held), and it's a Shorn woolly (self:become) until its fleece
 -- grows back. Feed two of them wheat and they have a lamb, which grows into
@@ -86,7 +86,7 @@ local Woolly = world.creature {
 	speed = 2,
 	count = math.floor(knobs.flock),
 	home = "green",
-	behaviours = SHEEP,
+	behaviors = SHEEP,
 	body = sheep(1, true),
 }
 
@@ -96,7 +96,7 @@ local Shorn = world.creature {
 	speed = 2.2,
 	count = 0,
 	home = "green",
-	behaviours = SHEEP,
+	behaviors = SHEEP,
 	body = sheep(1, false),
 }
 
@@ -106,7 +106,7 @@ local Lamb = world.creature {
 	speed = 1.8,
 	count = 0,
 	home = "green",
-	behaviours = {
+	behaviors = {
 		follow_food = FOOD,
 		flee_when_hit = 5,
 		hop_when_hit = 0.6,

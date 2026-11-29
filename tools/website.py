@@ -60,7 +60,7 @@ class Site:
         self.data = data
         self.out = out
         self.config = config
-        self.cat = json.loads((data / "catalogue.json").read_text())
+        self.cat = json.loads((data / "catalog.json").read_text())
         self.creations = {c["id"]: c for c in self.cat["creations"]}
         self.things = {}  # squashed name -> (page, anchor, icon, name)
         self.pages = []
@@ -205,7 +205,7 @@ def main():
     ap.add_argument("--shots", help="tools/site-shots.sh's pictures, to make site/img/shots from first")
     args = ap.parse_args()
     data, out = Path(args.data), Path(args.out)
-    if not (data / "catalogue.json").exists():
+    if not (data / "catalog.json").exists():
         sys.exit(f"No catalog in {data}: run POTLUCK_SITE_DATA={data} cargo test -p potluck site:: first")
     if args.shots:
         from sitelib import shots

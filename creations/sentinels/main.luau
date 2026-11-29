@@ -64,7 +64,7 @@ local Sentinel = world.creature {
 	count = 0,
 	home = "here",
 	size = { 0.9, 2.1, 0.9 },
-	behaviours = { wander = false },
+	behaviors = { wander = false },
 	body = {
 		{ "legs", size = { 0.7, 0.7, 0.5 }, at = { 0, 0.35, 0 }, color = DARK },
 		{ "body", size = { 1.0, 0.9, 0.7 }, at = { 0, 1.15, 0 }, color = knobs.stone },

@@ -4,7 +4,7 @@ kind = "world"
 about = "Long ago tinkerers worked down in the rock, and some of their workshops are still there. Wander deep enough underground and you may find one: bookshelves, a workbench, a tinker's pot and a vault in riveted iron that no pickaxe can cut. The vault opens with power. The old wire to it is broken, so mend it and pull the lever. Inside are ingots, circuit parts, tools and now and then a clockwork bird for the Curator."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.26"

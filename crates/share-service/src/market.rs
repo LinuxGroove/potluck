@@ -80,7 +80,9 @@ pub struct Manifest {
     pub name: String,
     pub by: String,
     pub kind: String,
-    pub licence: String,
+    /// Versions signed before 2026-11-29 spelled it `licence`.
+    #[serde(alias = "licence")]
+    pub license: String,
     pub needs: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<Parent>,
@@ -243,7 +245,7 @@ impl App {
         let t = now();
         db.execute(
             "INSERT INTO creations (code, owner, slug, name, kind, about, licence, visibility, listing, parent, parent_version, base, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'unlisted', ?9, ?10, ?11, ?12, ?12)",
-            params![code, me.user_id, slug, toml.name, toml.kind, toml.about, toml.licence, visibility, parent.as_ref().map(|p| p.0.id), parent.as_ref().map(|p| p.1), base, t],
+            params![code, me.user_id, slug, toml.name, toml.kind, toml.about, toml.license, visibility, parent.as_ref().map(|p| p.0.id), parent.as_ref().map(|p| p.1), base, t],
         )?;
         if let Some((p, _)) = &parent {
             db.execute("UPDATE creations SET remixes = remixes + 1 WHERE id = ?1", [p.id])?;
@@ -288,7 +290,7 @@ impl App {
             name: toml.name.clone(),
             by: me.name.clone(),
             kind: toml.kind.clone(),
-            licence: toml.licence.clone(),
+            license: toml.license.clone(),
             needs: toml.needs.clone(),
             from: parent_code.map(|code| Parent { code: Some(code), base: None, version: c.parent_version.unwrap_or(0) }),
             files: refs,
@@ -338,7 +340,7 @@ impl App {
         }
         db.execute(
             "UPDATE creations SET latest = ?2, name = ?3, kind = ?4, about = ?5, licence = ?6, listing = ?7, updated = ?8 WHERE id = ?1",
-            params![c.id, n, if toml.name.is_empty() { c.name.clone() } else { toml.name.clone() }, toml.kind, toml.about, toml.licence, listing, t],
+            params![c.id, n, if toml.name.is_empty() { c.name.clone() } else { toml.name.clone() }, toml.kind, toml.about, toml.license, listing, t],
         )?;
         if state == "waiting" {
             let why = if c.listing == "listed" { "update" } else { "new_maker" };
@@ -429,7 +431,7 @@ impl App {
         from.insert("version".into(), toml::Value::Integer(v));
         toml.insert("from".into(), toml::Value::Table(from));
         files.insert("potluck.toml".into(), toml::to_string_pretty(&toml).unwrap_or_default());
-        let t = Toml { name: name.clone(), kind: parent.kind.clone(), about: parent.about.clone(), licence: parent.licence.clone(), ..Default::default() };
+        let t = Toml { name: name.clone(), kind: parent.kind.clone(), about: parent.about.clone(), license: parent.license.clone(), ..Default::default() };
         let c = self.new_creation(me, &t, "code", Some((parent, v)), None).await?;
         self.publish(me, &c, files, &format!("Remixed {name}"), None).await
     }

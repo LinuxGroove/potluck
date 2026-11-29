@@ -1,13 +1,13 @@
-//! Potluck's words are US English: colors, not colours. This reads the text
-//! players see (strings in the game's code, creations' code and comments,
-//! their potluck.toml, the docs and the website) and fails on common British
-//! spellings, with where each one is and what to write instead.
+//! Potluck's words are US English: colors, not colours. This reads what
+//! players and makers see (creations' code, comments and potluck.toml, the
+//! docs and the website, all of it, and the strings in the game's and the
+//! market's code) and fails on common British spellings, with where each one
+//! is and what to write instead.
 //!
-//! Code names stay as they are: a word joined to `_` or `.`, a key before `=`,
-//! a string that's one of `CODE_NAMES` (a JSON key or a column), SQL, and
-//! anything in backticks or `<code>`. Those are saved in worlds or
-//! creations (`behaviours`, `licence`), so changing them would break things.
-//! Put `spelling-ok` on a line to let it through.
+//! In the game's and market's code only strings count, and in them a word
+//! joined to `_` or `.` (a name in a format string), a key before `=`, SQL
+//! and `CODE_NAMES` stay as they are. Put `spelling-ok` on a line to let it
+//! through.
 //!
 //! `POTLUCK_SPELLING=fix cargo test -p potluck --test us_english` changes
 //! them in place.
@@ -202,24 +202,19 @@ const ISE_TAILS: &[&str] = &["e", "ed", "es", "ing", "ation", "ations", "er", "e
 enum Lang {
     /// String literals only: comments are for us, not players.
     Rust,
-    /// Strings and comments: players read creations' code in Look inside.
-    Luau,
-    /// Strings and comments.
-    Toml,
     /// String literals only (the website's generator).
     Python,
     /// String literals only.
     Js,
-    /// Everything but code spans and blocks.
-    Markdown,
-    /// Everything but `<code>`, `<pre>`, `<script>` and `<style>`.
-    Html,
+    /// All of it: creations' code, potluck.toml, the docs and the website's
+    /// pages are read by players and makers, names and all.
+    All,
 }
 
 impl Lang {
-    /// Whether its text is strings in code rather than prose.
+    /// Whether its text is strings in our code, which hold names too.
     fn quoted(self) -> bool {
-        !matches!(self, Lang::Markdown | Lang::Html)
+        !matches!(self, Lang::All)
     }
 }
 
@@ -250,27 +245,21 @@ fn files(root: &Path) -> Vec<(PathBuf, Lang)> {
     walk("crates", &|p| match ext(p).as_str() {
         "rs" => Some(Lang::Rust),
         "js" => Some(Lang::Js),
-        "html" => Some(Lang::Html),
+        "html" => Some(Lang::All),
         _ => None,
     });
-    walk("creations", &|p| match ext(p).as_str() {
-        "luau" => Some(Lang::Luau),
-        "toml" => Some(Lang::Toml),
-        "md" => Some(Lang::Markdown),
-        _ => None,
-    });
-    walk("docs", &|p| (ext(p) == "md").then_some(Lang::Markdown));
+    walk("creations", &|p| matches!(ext(p).as_str(), "luau" | "toml" | "md").then_some(Lang::All));
+    walk("docs", &|p| (ext(p) == "md").then_some(Lang::All));
     walk("site", &|p| match ext(p).as_str() {
-        "md" => Some(Lang::Markdown),
-        "html" => Some(Lang::Html),
+        "md" | "html" => Some(Lang::All),
         "js" => Some(Lang::Js),
         _ => None,
     });
     walk("tools/sitelib", &|p| (ext(p) == "py").then_some(Lang::Python));
     out.push((root.join("tools/website.py"), Lang::Python));
-    out.push((root.join("README.md"), Lang::Markdown));
-    out.push((root.join("packaging/server.toml"), Lang::Toml));
-    out.push((root.join("deploy/market/share.toml"), Lang::Toml));
+    out.push((root.join("README.md"), Lang::All));
+    out.push((root.join("packaging/server.toml"), Lang::All));
+    out.push((root.join("deploy/market/share.toml"), Lang::All));
     // this file's own examples are British on purpose
     out.retain(|(p, _)| !p.components().any(|c| c.as_os_str() == "target") && !p.ends_with("tests/us_english.rs"));
     out.sort_by(|a, b| a.0.cmp(&b.0));
@@ -281,12 +270,9 @@ fn files(root: &Path) -> Vec<(PathBuf, Lang)> {
 fn spans(src: &str, lang: Lang) -> Vec<(usize, usize)> {
     match lang {
         Lang::Rust => rust_strings(src),
-        Lang::Luau => luau_text(src),
-        Lang::Toml => toml_text(src),
         Lang::Python => python_strings(src),
         Lang::Js => js_strings(src),
-        Lang::Markdown => markdown_text(src),
-        Lang::Html => html_text(src),
+        Lang::All => vec![(0, src.len())],
     }
 }
 
@@ -377,77 +363,6 @@ fn rust_strings(src: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// The length of a Luau long bracket (`[[`, `[==[`) at `i`, and its level.
-fn long_bracket(b: &[u8], i: usize) -> Option<(usize, usize)> {
-    if b.get(i) != Some(&b'[') {
-        return None;
-    }
-    let mut j = i + 1;
-    while b.get(j) == Some(&b'=') {
-        j += 1;
-    }
-    (b.get(j) == Some(&b'[')).then_some((j + 1 - i, j - i - 1))
-}
-
-fn luau_text(src: &str) -> Vec<(usize, usize)> {
-    let b = src.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        let long = |i: usize, out: &mut Vec<(usize, usize)>| -> Option<usize> {
-            let (len, level) = long_bracket(b, i)?;
-            let close: Vec<u8> = std::iter::once(b']').chain(std::iter::repeat_n(b'=', level)).chain(std::iter::once(b']')).collect();
-            let end = find(b, i + len, &close);
-            out.push((i + len, end));
-            Some(end + close.len())
-        };
-        if b[i..].starts_with(b"--") {
-            if let Some(next) = long(i + 2, &mut out) {
-                i = next;
-            } else {
-                let end = find(b, i, b"\n");
-                out.push((i + 2, end));
-                i = end;
-            }
-        } else if c == b'"' || c == b'\'' || c == b'`' {
-            let end = quoted(b, i, c, true);
-            out.push((i + 1, end.saturating_sub(1).max(i + 1)));
-            i = end;
-        } else if let Some(next) = long(i, &mut out) {
-            i = next;
-        } else {
-            i += 1;
-        }
-    }
-    out
-}
-
-fn toml_text(src: &str) -> Vec<(usize, usize)> {
-    let b = src.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c == b'#' {
-            let end = find(b, i, b"\n");
-            out.push((i + 1, end));
-            i = end;
-        } else if b[i..].starts_with(b"\"\"\"") || b[i..].starts_with(b"'''") {
-            let end = find(b, i + 3, &b[i..i + 3]);
-            out.push((i + 3, end));
-            i = end + 3;
-        } else if c == b'"' || c == b'\'' {
-            let end = quoted(b, i, c, c == b'"');
-            out.push((i + 1, end.saturating_sub(1).max(i + 1)));
-            i = end;
-        } else {
-            i += 1;
-        }
-    }
-    out
-}
-
 fn python_strings(src: &str) -> Vec<(usize, usize)> {
     let b = src.as_bytes();
     let mut out = Vec::new();
@@ -492,87 +407,9 @@ fn js_strings(src: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// Everything in `src` but the ranges `skip` gives, in order.
-fn except(len: usize, mut skip: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
-    skip.sort();
-    let mut out = Vec::new();
-    let mut at = 0;
-    for (a, z) in skip {
-        if a > at {
-            out.push((at, a));
-        }
-        at = at.max(z);
-    }
-    if at < len {
-        out.push((at, len));
-    }
-    out
-}
-
-fn markdown_text(src: &str) -> Vec<(usize, usize)> {
-    let b = src.as_bytes();
-    let mut skip = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i..].starts_with(b"```") {
-            let end = find(b, i + 3, b"```");
-            skip.push((i, end + 3));
-            i = end + 3;
-        } else if b[i] == b'`' {
-            let end = find(b, i + 1, b"`");
-            skip.push((i, end + 1));
-            i = end + 1;
-        } else if b[i..].starts_with(b"](") {
-            let end = find(b, i, b")");
-            skip.push((i, end));
-            i = end;
-        } else {
-            i += 1;
-        }
-    }
-    skip.extend(html_skips(b));
-    except(b.len(), skip)
-}
-
-/// `<code>`, `<pre>`, `<script>` and `<style>` elements, and tags' class names.
-fn html_skips(b: &[u8]) -> Vec<(usize, usize)> {
-    let mut skip = Vec::new();
-    for tag in ["code", "pre", "script", "style"] {
-        let open = format!("<{tag}");
-        let close = format!("</{tag}>");
-        let mut i = 0;
-        loop {
-            let a = find(b, i, open.as_bytes());
-            if a >= b.len() {
-                break;
-            }
-            let z = find(b, a, close.as_bytes()) + close.len();
-            skip.push((a, z.min(b.len())));
-            i = z;
-        }
-    }
-    for attr in ["class=\"", "id=\"", "href=\"", "src=\""] {
-        let mut i = 0;
-        loop {
-            let a = find(b, i, attr.as_bytes());
-            if a >= b.len() {
-                break;
-            }
-            let z = find(b, a + attr.len(), b"\"");
-            skip.push((a, z));
-            i = z;
-        }
-    }
-    skip
-}
-
-fn html_text(src: &str) -> Vec<(usize, usize)> {
-    except(src.len(), html_skips(src.as_bytes()))
-}
-
-/// British names in code that stay: keys creations, saves and the market's
-/// API already use. Add one only when it's a key, never for words players read.
-const CODE_NAMES: &[&str] = &["behaviours", "licence", "favourites"];
+/// British names in our code that stay, players never seeing them: the
+/// market's database column and the name older signed versions use.
+const CODE_NAMES: &[&str] = &["licence"];
 
 /// Whether a span is code rather than words: one of `CODE_NAMES`, or SQL.
 fn code_span(text: &str) -> bool {
@@ -601,8 +438,8 @@ fn cased(like: &str, us: &str) -> String {
     }
 }
 
-/// British words in `src[a..z]`, leaving out code names. `quoted` is for
-/// strings in code, which may be one lowercase key.
+/// British words in `src[a..z]`. `quoted` is for strings in our code, which
+/// leave out the names in them.
 fn british(src: &str, a: usize, z: usize, quoted: bool, out: &mut Vec<Found>) {
     let text = &src[a..z];
     if quoted && code_span(text) {
@@ -648,7 +485,7 @@ fn british(src: &str, a: usize, z: usize, quoted: bool, out: &mut Vec<Found>) {
                 || (rest.starts_with('=') && !rest.starts_with("=="))
                 || (matches!(before, b'"' | b'\'' | b'`') && matches!(next, b'"' | b'\'' | b'`' | b'\\'))
                 || (before == b'"' && at >= a + 2 && b[at - 2] == b'\\');
-            if !named {
+            if !(quoted && named) {
                 let was = &text[i..end];
                 let us_word = format!("{us}{}", &word[gb.len()..]);
                 out.push(Found { at, len: end - i, was: was.to_string(), us: cased(was, &us_word) });
@@ -721,9 +558,8 @@ fn finds_british_but_not_code_names() {
     assert_eq!(found(r#"x("Grey", "licence", "c.licence, name", "{c.licence}")"#, Lang::Rust), ["Grey>Gray"]);
     assert_eq!(found(r#"q("SELECT licence FROM creations"); '"'; "Centred""#, Lang::Rust), ["Centred>Centered"]);
     assert_eq!(found(r##"r#"behaviours = { wander = true }"#; "the neighbourhood""##, Lang::Rust), ["neighbourhood>neighborhood"]);
-    assert_eq!(found("-- favourite colours\nlocal mum = knobs.colour\nlabel = \"Coat colour\"", Lang::Luau), ["favourite>favorite", "colours>colors", "colour>color"]);
-    assert_eq!(found("licence = \"CC-BY-4.0\" # the licence\nabout = \"It's organised\"", Lang::Toml), ["licence>license", "organised>organized"]);
-    assert_eq!(found("Behaviours: `behaviours = {}` and ```\ncolour\n``` <code>grey</code> grey", Lang::Markdown), ["Behaviours>Behaviors", "grey>gray"]);
-    assert_eq!(found("<p class=\"colour\">Its colour</p>", Lang::Html), ["colour>color"]);
+    assert_eq!(found("-- favourite\nlocal mum = knobs.colour", Lang::All), ["favourite>favorite", "mum>mom", "colour>color"]);
+    assert_eq!(found("licence = \"CC-BY-4.0\"\nabout = \"It's organised\"", Lang::All), ["licence>license", "organised>organized"]);
+    assert_eq!(found("Behaviours: `behaviours = {}` <code>grey</code>", Lang::All), ["Behaviours>Behaviors", "behaviours>behaviors", "grey>gray"]);
     assert_eq!(found("\"realism, a specialist and capitalism\"", Lang::Rust), Vec::<String>::new());
 }

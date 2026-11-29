@@ -53,7 +53,7 @@ local Goat = world.creature {
 	speed = 2.2,
 	count = math.floor(knobs.herd),
 	home = "start",
-	behaviours = GOAT,
+	behaviors = GOAT,
 	body = {
 		{ "body", size = { 0.6, 0.58, 1.0 }, at = { 0, 0.85, 0.05 }, color = knobs.coat },
 		{ "udder", size = { 0.24, 0.1, 0.2 }, at = { 0, 0.51, 0.25 }, color = "#e8b8b0" },
@@ -80,7 +80,7 @@ local Kid = world.creature {
 	speed = 2,
 	count = 0,
 	home = "start",
-	behaviours = KID,
+	behaviors = KID,
 	body = {
 		{ "body", size = { 0.36, 0.34, 0.6 }, at = { 0, 0.52, 0.03 }, color = knobs.coat },
 		{ "tail", size = { 0.06, 0.12, 0.05 }, at = { 0, 0.7, 0.35 }, color = knobs.coat },

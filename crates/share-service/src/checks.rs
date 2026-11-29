@@ -18,7 +18,7 @@ pub struct Toml {
     pub main: String,
     pub version: u32,
     pub remix_of: Option<String>,
-    pub licence: String,
+    pub license: String,
     pub needs: BTreeMap<String, String>,
     /// Its buttons (`@potluck/input`): `[actions.buck]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -466,7 +466,7 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 /// step with the modules in the game's script.rs.
 pub const MODULES: &[(&str, &str)] = &[("world", "0.29"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.2"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.9"), ("sky", "0.1")];
 pub const KINDS: &[&str] = &["creature", "block", "tool", "game", "mod", "world", "thing"];
-pub const LICENCES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
+pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 
 pub const MAX_FILES: usize = 64;
 pub const MAX_FILE: usize = 128 * 1024;
@@ -654,8 +654,8 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
             if m.kind.is_empty() {
                 m.kind = "creature".into();
             }
-            if m.licence.is_empty() {
-                m.licence = "CC-BY-4.0".into();
+            if m.license.is_empty() {
+                m.license = "CC-BY-4.0".into();
             }
             let mut problems = Vec::new();
             if m.name.trim().is_empty() || m.name.chars().count() > 48 {
@@ -673,8 +673,8 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
             if !KINDS.contains(&m.kind.as_str()) {
                 problems.push(format!("kind \"{}\" isn't one of {}", m.kind, KINDS.join(", ")));
             }
-            if !LICENCES.contains(&m.licence.as_str()) {
-                problems.push(format!("license \"{}\" isn't one of {}", m.licence, LICENCES.join(", ")));
+            if !LICENSES.contains(&m.license.as_str()) {
+                problems.push(format!("license \"{}\" isn't one of {}", m.license, LICENSES.join(", ")));
             }
             out.push(match problems.is_empty() {
                 true => Check::new("Made for Potluck", "pass", format!("a {} called {}", m.kind, m.name)),

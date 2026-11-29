@@ -4,7 +4,7 @@ kind = "mod"
 about = "Chests, crates and barrels keep what you put in them, in survival. A chest holds more kinds of thing, and two chests side by side are one double chest with twice the room. A dispenser gives out what it holds each time power reaches it: it puts a block down, pours water, fills a bucket or hands the thing to someone near. A chute moves things down from what is over it into what is under it, unless it has power. Make them at a workbench."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.29"

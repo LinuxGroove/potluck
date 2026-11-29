@@ -2862,7 +2862,7 @@ local world = require("@potluck/world@0.10")
 local sound = require("@potluck/sound@0.2")
 local Cow = world.creature {
 	name = "Cow", count = 1, home = "paddock",
-	behaviours = { wander = false, chatter = { "Moo." }, sound = "moo" },
+	behaviors = { wander = false, chatter = { "Moo." }, sound = "moo" },
 	body = { { "body", size = { 1, 1, 1.4 }, at = { 0, 0.6, 0 }, color = "#ffffff" } },
 }
 world.on("player_joined", function(p)
@@ -2928,7 +2928,7 @@ print(pcall(sound.play, "trumpet"))
         assert!(e.contains(says), "{bad}: {e}");
     }
     let mut herd = Herd::default();
-    let e = Scripts::default().start(&with("", &BOX.replace("count = 1,", "count = 1, behaviours = { sound = \"moo\" },")), &mut herd).err().unwrap_or_default();
+    let e = Scripts::default().start(&with("", &BOX.replace("count = 1,", "count = 1, behaviors = { sound = \"moo\" },")), &mut herd).err().unwrap_or_default();
     assert!(e.contains("no sound called \"moo\""), "{e}");
 }
 
@@ -3710,7 +3710,7 @@ fn shots_fly_hit_what_is_in_their_way_and_land() {
 const THROWS: &str = r##"
 local world = require("@potluck/world@0.21")
 local Imp = world.creature {
-	name = "Imp", count = 1, speed = 0, home = { 60, 41, 50 }, behaviours = { wander = false },
+	name = "Imp", count = 1, speed = 0, home = { 60, 41, 50 }, behaviors = { wander = false },
 	body = { { "box", size = { 0.6, 1, 0.6 }, at = { 0, 0.5, 0 }, color = "#ff6020" } },
 }
 local Roamer = world.creature {
@@ -6355,7 +6355,7 @@ fn behaviours_make_a_creature_with_no_code() {
             r##"local world = require("@potluck/world@0.10")
 local Hen = world.creature {{
 	name = "Hen", count = 1, home = {{ {}, {}, {} }}, speed = 2,
-	behaviours = {{ follow_food = {{ "Wheat", "Carrots" }}, follow_when_used = 5, flee_when_hit = true, hop_when_hit = true, chatter = {{ "Cluck." }}, sound = "chirp" }},
+	behaviors = {{ follow_food = {{ "Wheat", "Carrots" }}, follow_when_used = 5, flee_when_hit = true, hop_when_hit = true, chatter = {{ "Cluck." }}, sound = "chirp" }},
 	body = {{ {{ "body", size = {{ 0.5, 0.5, 0.6 }}, at = {{ 0, 0.3, 0 }}, color = "#f4f1e8" }} }},
 }}
 {extra}
@@ -6410,7 +6410,7 @@ local Hen = world.creature {{
     assert!(h.goal.is_none() && h.says.map(|s| s.0) == Some("Hmph.".into()), "the code's say and stop win");
     // mistakes say what's wrong
     for (bad, says) in [("flee = true", "there's no behavior called \"flee\""), ("follow_food = \"Cake\"", "nothing called \"Cake\""), ("sound = \"moo\"", "no sound called \"moo\""), ("flee_when_hit = \"far\"", "flee_when_hit takes true, or a number")] {
-        let src = format!("local world = require(\"@potluck/world\")\nworld.creature {{ name = \"Hen\", behaviours = {{ {bad} }} }}\n");
+        let src = format!("local world = require(\"@potluck/world\")\nworld.creature {{ name = \"Hen\", behaviors = {{ {bad} }} }}\n");
         let err = Scripts::default().start(&creation(&src), &mut Herd::default()).err().unwrap_or_default();
         assert!(err.contains(says), "{bad}: {err}");
     }

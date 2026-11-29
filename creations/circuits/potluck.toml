@@ -4,7 +4,7 @@ kind = "mod"
 about = "Copper wire carries power from levers, buttons, pressure plates and daylight sensors, through inverters and delays, to copper lamps and copper gates. Power is on or off. Inverters and delays face the way you put them down, take power from behind and give it out in front. Power a piston and it pushes what's in front of it, or an up piston what's on it; power a note block and it plays, a step higher each time you use it. Make the parts at a workbench."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.23"

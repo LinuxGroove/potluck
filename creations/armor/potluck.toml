@@ -4,7 +4,7 @@ kind = "mod"
 about = "Caps, helmets, coats, leggings, boots and shields for survival, in wool, copper, iron and moonsilver. Hold a piece and use it on nothing (Interact looking at the sky or far off) to put it on; each keeps off part of every hurt, more the better it's made. Use an empty hand on nothing to take a piece off. Wool and leather keep winter nights' cold off. Make wool and copper ones and shields at a workbench, and iron and moonsilver ones at an anvil."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.25"

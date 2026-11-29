@@ -4,7 +4,7 @@ kind = "creature"
 about = "Old stone guardians that stand over the moonsilver deep in the earth. Come near their ore in survival and one wakes: slow, but it hits hard, and it's very tough. Beat it and it leaves a sentinel core, and sometimes moonsilver, and that seam is yours. Rare, and only far below the ground. None on a Peaceful world."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.25"

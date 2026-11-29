@@ -26,7 +26,7 @@ world.creature {
 	count = math.floor(knobs.count),
 	home = "start",
 	body = body,
-	behaviours = {
+	behaviors = {
 		follow_food = "Carrots",
 		flee_when_hit = 5,
 		chatter = { "Snuffle.", "Hff hff.", "Snrrk." },

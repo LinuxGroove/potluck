@@ -1516,7 +1516,7 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
         home,
         home_here,
         parts,
-        behaviours: match def.get::<Option<Table>>("behaviours")? {
+        behaviours: match def.get::<Option<Table>>("behaviors")? {
             Some(t) => Some(crate::behaviours::parse(&t, own)?),
             None => None,
         },

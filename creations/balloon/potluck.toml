@@ -5,7 +5,7 @@ about = "Put a balloon basket down and it fills up. Climb in, hold Burner to ris
 main = "main.luau"
 client = "client.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.9"

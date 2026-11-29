@@ -16,6 +16,6 @@ document.addEventListener("change", function (e) {
   var img = document.getElementById("face-preview");
   if (!form || !img) return;
   var v = function (n) { var r = form.querySelector('input[name="' + n + '"]:checked'); return r ? r.value : ""; };
-  var look = "h=" + v("head") + ";e=" + v("eyes") + ";t=" + v("top") + ";c=" + v("top_colour");
+  var look = "h=" + v("head") + ";e=" + v("eyes") + ";t=" + v("top") + ";c=" + v("top_color");
   img.src = img.src.split("?")[0] + "?look=" + encodeURIComponent(look);
 });

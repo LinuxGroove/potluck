@@ -4,7 +4,7 @@ kind = "creature"
 about = "Bristly wild boars that root about in the woods by day. Leave them be: come too close in survival and one snorts, stamps and charges, then goes back to its rooting. They're tough, but bop one enough and it leaves leather, bristles and meat to cook. On a Peaceful world they never charge; on a Hard one they hit harder and come back at you sooner."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.25"

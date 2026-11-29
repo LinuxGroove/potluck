@@ -1654,7 +1654,7 @@ fn detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Crea
             if let Some(r) = &m.remix_of {
                 facts.push(format!("A remix of {r}"));
             }
-            facts.push(format!("License {}", m.licence));
+            facts.push(format!("License {}", m.license));
             facts.push(format!("{} files \u{b7} {:.1} KB", c.files.len(), c.size() as f32 / 1024.0));
             t.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: ctx.u(6.0), row_gap: ctx.u(6.0), ..default() }).with_children(|f| {
                 for fact in facts {

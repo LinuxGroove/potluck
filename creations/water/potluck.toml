@@ -4,7 +4,7 @@ kind = "mod"
 about = "A bucket carries water: use it on water to fill it, and on a block to pour the water out on top. A fishing rod catches fish in any water: use it on the water, keep it in hand, and wait for a bite. Raw fish cooks in a furnace or on a campfire. Make both at a workbench."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.17"

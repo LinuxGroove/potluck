@@ -18,7 +18,7 @@ local Duck = world.creature {
 	count = 1,
 	home = "creek",
 	-- quacks now and then by itself, and hops when bopped
-	behaviours = {
+	behaviors = {
 		chatter = if knobs.quack then { "Quack!", "Quack quack." } else nil,
 		sound = if knobs.quack then "quack" else nil,
 		hop_when_hit = 0.6,
@@ -43,7 +43,7 @@ local Duckling = world.creature {
 	speed = 2.2,
 	count = math.floor(knobs.ducklings),
 	home = "creek",
-	behaviours = { chatter = { "Peep!" }, sound = "chirp", hop_when_hit = 0.4 },
+	behaviors = { chatter = { "Peep!" }, sound = "chirp", hop_when_hit = 0.4 },
 	body = {
 		{ "body", size = { 0.28, 0.22, 0.34 }, at = { 0, 0.2, 0 }, color = "#f2d14b" },
 		{ "head", size = { 0.18, 0.18, 0.18 }, at = { 0, 0.4, -0.14 }, color = "#f2d14b", head = true },
@@ -54,12 +54,12 @@ local Duckling = world.creature {
 }
 
 -- where she is and which way she went, for the ducklings to follow
-local mum: vector? = nil
+local mom: vector? = nil
 local trail: { vector } = {}
 
 function Duck:tick(dt: number)
 	self:wander()
-	mum = self.position
+	mom = self.position
 	local last = trail[1]
 	if not last or self:distance_to(last) > 0.8 then
 		table.insert(trail, 1, self.position)
@@ -79,11 +79,11 @@ function Duckling:spawned()
 end
 
 function Duckling:tick(dt: number)
-	if not mum then
+	if not mom then
 		self:wander()
 		return
 	end
-	local spot = trail[math.min(#trail, 2 + self.place * 2)] or mum
+	local spot = trail[math.min(#trail, 2 + self.place * 2)] or mom
 	if self:distance_to(spot) > 0.6 then
 		self:walk_to(spot, 2.4)
 	else

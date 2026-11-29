@@ -4,7 +4,7 @@ kind = "world"
 about = "Long ago the island's first potluck was held in a feast hall that's now deep under the ground. Wander far enough down and you may break into it: long tables laid with candles, a hearth with its cooking pot, a larder and a shelf of old recipes. Each recipe card teaches the cooking pot a dish found nowhere else, from glowcap soup to potluck stew, as long as you carry it. And somewhere on the shelf is the menu from that first potluck, for the Curator."
 main = "main.luau"
 version = 1
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 
 [needs]
 world = "0.27"
