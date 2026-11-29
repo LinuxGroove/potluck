@@ -1,0 +1,81 @@
+name = "Sandsnappers"
+by = "Potluck"
+kind = "creature"
+about = "Shelled snappers that swim under the sand of the deserts, the badlands and the far beaches at night. All you see is a hump and two eyes on stalks coming your way, then one bursts out, snaps its claws at you and digs back down. Swords glance off one that's under the sand, but a shovel digs it right out. Beat one and it leaves its shell, which a Moon bell takes. A torch, lantern or campfire keeps them off. None on a Peaceful world, and fewer on a Gentle one."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.30"
+tweak = "0.1"
+sound = "0.2"
+ui = "0.2"
+
+# What a beaten sandsnapper leaves: a Moon bell takes one.
+[items.snapper_shell]
+name = "Snapper shell"
+colors = { a = "#f0d8a0", b = "#d8b070", c = "#b08048", d = "#6a4824", e = "#fff2d0" }
+picture = """
+................
+................
+.....dddddd.....
+...ddbbbbbbdd...
+..dbbaebbaebbd..
+..dbaabbbbaabd..
+.dbbbbccccbbbbd.
+.dbacbbbbbbcabd.
+.dbbbbccccbbbbd.
+.dbaabbbbbbaabd.
+..dbbbccccbbbd..
+..dcbbbbbbbbcd..
+...ddcbbbbcdd...
+.....dddddd.....
+................
+................
+"""
+
+# the sand bursting open
+[sounds.burst]
+caption = "Sand bursts open"
+wave = "noise"
+pitch = 900
+length = 0.5
+attack = 0.01
+decay = 0.2
+lowpass = 2400
+
+[[sounds.burst.layers]]
+wave = "sine"
+pitch = [160, 70]
+length = 0.3
+gain = 0.6
+
+# claws snapping
+[sounds.snap]
+caption = "Claws snap"
+wave = "noise"
+pitch = 4200
+length = 0.12
+attack = 0.002
+decay = 0.04
+highpass = 1500
+
+[[sounds.snap.layers]]
+wave = "noise"
+pitch = 4600
+length = 0.1
+at = 0.1
+gain = 0.8
+highpass = 1500
+
+# sand hissing as one swims under it
+[sounds.hiss]
+caption = "Sand hisses"
+wave = "noise"
+pitch = 2600
+length = 0.8
+attack = 0.2
+decay = 0.4
+pulse = [9, 0.4]
+lowpass = 3200

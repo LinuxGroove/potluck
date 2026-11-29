@@ -1,0 +1,62 @@
+name = "Frostwisps"
+by = "Potluck"
+kind = "creature"
+about = "Little drifting spirits of frost that come out on cold nights, over the snowfields, the pine woods and the mountains, wherever you're out under the sky in survival. They circle you, then dart in for a chilly touch: it stings, and for a while you heal slowly. A torch, lantern or campfire keeps them off, and they melt at sunrise. Two bops pop one, and it leaves a frost shard, which a Moon bell takes. None on a Peaceful world, and fewer on a Gentle one."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.30"
+tweak = "0.1"
+sound = "0.2"
+ui = "0.2"
+
+# What a popped frostwisp leaves: a Moon bell takes one.
+[items.frost_shard]
+name = "Frost shard"
+colors = { a = "#e8f8ff", b = "#a8dcf4", c = "#6ab0d8", d = "#3a7aa8" }
+picture = """
+................
+.......a........
+......aab.......
+......abb.......
+.....aabbc......
+..a..abbbc...a..
+..ab.abbbc..ab..
+...bbabbbcbbc...
+...abbbbbbbbc...
+....abbbbbbc....
+....abbbbbcc....
+.....abbbbc.....
+.....dbbbcd.....
+......dccd......
+.......dd.......
+................
+"""
+
+# a frostwisp's tinkle, high and glassy
+[sounds.tinkle]
+caption = "Something tinkles in the cold"
+wave = "sine"
+notes = [2093, 2637, 2349, 3136]
+each = 0.07
+attack = 0.003
+decay = 0.08
+lowpass = 7000
+
+# its chilly touch
+[sounds.chill]
+caption = "A frostwisp's chilly touch"
+wave = "noise"
+pitch = 5200
+length = 0.45
+attack = 0.01
+decay = 0.2
+highpass = 1800
+
+[[sounds.chill.layers]]
+wave = "sine"
+pitch = [1400, 700]
+length = 0.4
+gain = 0.4
