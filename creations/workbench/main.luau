@@ -227,7 +227,9 @@ end
 -- carrying them: doors open and shut with Interact, and villagers open
 -- them as they go in and out.
 local HOME = RECIPES["Home and lights"]
-for _, w in { { "Planks", "Oak" }, { "Birch planks", "Birch" }, { "Pine planks", "Pine" }, { "Maple planks", "Maple" }, { "Willow planks", "Willow" }, { "Palm planks", "Palm" }, { "Redwood planks", "Redwood" } } do
+for _, w in { { "Planks", "Oak" }, { "Birch planks", "Birch" }, { "Pine planks", "Pine" }, { "Maple planks", "Maple" }, { "Willow planks", "Willow" }, { "Palm planks", "Palm" }, { "Redwood planks", "Redwood" },
+	{ "Mahogany planks", "Mahogany" }, { "Cypress planks", "Cypress" }, { "Plum planks", "Plum" },
+	{ "Duskwood planks", "Duskwood" } } do
 	table.insert(HOME, { want = { [w[1]] = 6 }, give = w[2] .. " door", n = 3, cut = true })
 	table.insert(HOME, { want = { [w[1]] = 6 }, give = w[2] .. " trapdoor", n = 2, cut = true })
 end

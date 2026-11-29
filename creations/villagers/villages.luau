@@ -166,7 +166,7 @@ local STYLES: { [string]: Style } = {
 	},
 	rainforest = {
 		wall = "Mahogany planks", frame = "Mahogany log", floor = "Mahogany planks", base = "Mossy cobblestone", raised = true,
-		roof = "Hay", stairs = "Hay stairs", slab = "Hay slab", ridge = "Mahogany log", door = "Palm door",
+		roof = "Hay", stairs = "Hay stairs", slab = "Hay slab", ridge = "Mahogany log", door = "Mahogany door",
 		window = "Air", street = "Mahogany planks", square = "Mossy cobblestone", well = "Mossy cobblestone", rim = "Mossy cobblestone wall", post = "Fence",
 		ground = "Grass", fill = "Dirt",
 		jobs = { "Herbalist", "Grower", "Beekeeper", "Bowyer", "Weaver", "Wayfinder", "Chandler", "Angler" },
@@ -174,7 +174,7 @@ local STYLES: { [string]: Style } = {
 	},
 	swamp = {
 		wall = "Cypress planks", frame = "Cypress log", floor = "Cypress planks", base = "Cypress log", raised = true,
-		roof = "Mud bricks", stairs = "Mud brick stairs", slab = "Mud brick slab", ridge = "Cypress log", door = "Willow door",
+		roof = "Mud bricks", stairs = "Mud brick stairs", slab = "Mud brick slab", ridge = "Cypress log", door = "Cypress door",
 		window = "Glass", street = "Cypress planks", square = "Cypress planks", well = "Mud bricks", rim = "Mud brick wall", post = "Fence",
 		ground = "Grass", fill = "Dirt",
 		jobs = { "Angler", "Herbalist", "Chandler", "Tanner", "Grower", "Wayfinder", "Carpenter" },
@@ -182,7 +182,7 @@ local STYLES: { [string]: Style } = {
 	},
 	blossom = {
 		wall = "Plum planks", frame = "Plum log", floor = "Plum planks", base = "Smooth stone",
-		roof = "Polished slate", stairs = "Polished slate stairs", slab = "Polished slate slab", ridge = "Plum log", door = "Birch door",
+		roof = "Polished slate", stairs = "Polished slate stairs", slab = "Polished slate slab", ridge = "Plum log", door = "Plum door",
 		window = "Glass", street = "Gravel", square = "Smooth stone", well = "Stone bricks", rim = "Stone brick wall", post = "Fence",
 		ground = "Grass", fill = "Dirt",
 		jobs = { "Beekeeper", "Grower", "Weaver", "Herbalist", "Baker", "Chandler", "Wayfinder", "Carpenter" },

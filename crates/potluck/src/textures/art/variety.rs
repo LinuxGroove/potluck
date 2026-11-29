@@ -645,8 +645,19 @@ fn trapdoor(name: &str, pal: &'static [u32]) -> Tex {
 
 /// Every wood's door halves and trapdoor.
 fn hinged_tiles() -> Vec<(&'static str, Tex)> {
-    let woods: [(&str, &'static [u32]); 7] =
-        [("oak", PLANK), ("birch", BIRCH_PLANK), ("pine", PINE_PLANK), ("maple", MAPLE_PLANK), ("willow", WILLOW_PLANK), ("palm", PALM_PLANK), ("redwood", REDWOOD_PLANK)];
+    let woods: [(&str, &'static [u32]); 11] = [
+        ("oak", PLANK),
+        ("birch", BIRCH_PLANK),
+        ("pine", PINE_PLANK),
+        ("maple", MAPLE_PLANK),
+        ("willow", WILLOW_PLANK),
+        ("palm", PALM_PLANK),
+        ("redwood", REDWOOD_PLANK),
+        ("mahogany", MAHOGANY_PLANK),
+        ("cypress", CYPRESS_PLANK),
+        ("plum", PLUM_PLANK),
+        ("duskwood", super::dusk::DUSKWOOD_PLANK),
+    ];
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     let mut v = Vec::new();
     for (key, pal) in woods {

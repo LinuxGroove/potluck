@@ -415,7 +415,7 @@ boxes = [[0, 0, 0, 16, 2, 16], [7, 2, 2, 9, 7, 4]]  # the post at the front, whi
 
 - `world.facing(pos)` says which way one faces, and `world.set_block(pos, name, facing)` puts one down facing that way. Changing a block that turns into another that turns (an off look to an on look) keeps the way it faces.
 - `joins` names the side as the block is drawn, so on a block that turns, `"north"` is its front whichever way it faces.
-- Each of the four ways takes an id of its own in the world (which holds 1024 blocks from creations), though it's one block of the 16 in `potluck.toml`: players carry, find and break all four as the one they put down, and `world.block` names them alike. Circuits in the base game is the example: wire that joins up, and inverters and delays that face the way they're put down.
+- Each of the four ways takes an id of its own in the world (which holds 768 blocks from creations), though it's one block of the 16 in `potluck.toml`: players carry, find and break all four as the one they put down, and `world.block` names them alike. Circuits in the base game is the example: wire that joins up, and inverters and delays that face the way they're put down.
 
 #### Items of its own (0.25)
 

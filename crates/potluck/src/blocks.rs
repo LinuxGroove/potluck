@@ -4,9 +4,9 @@
 //! never renumber one; add new blocks at the end. The hand-written blocks
 //! are `BLOCKS` (ids under 256); `shaped` makes the stairs, slabs and walls
 //! of the blocks in `SHAPED` from `FIRST_SHAPED` up, eight ids each, and
-//! the doors, trapdoors and beds from `FIRST_DOOR` and `FIRST_BED`. Ids
-//! from `FIRST_MADE` up are blocks creations made (`made`), given out by
-//! each world.
+//! the doors, trapdoors and beds from `FIRST_DOOR`, `FIRST_BED` and
+//! `MORE_DOORS`. Ids from `FIRST_MADE` up are blocks creations made
+//! (`made`), given out by each world.
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -14,15 +14,29 @@ pub type BlockId = u16;
 
 /// Blocks creations make (`[blocks.marble]` in potluck.toml) take ids from
 /// here up, as their creations first run in a world.
-pub const FIRST_MADE: BlockId = 1024;
+pub const FIRST_MADE: BlockId = 1280;
+/// Where creations' blocks began in worlds saved `POTLUCKW4`, before the
+/// game's own doors took the ids up to `FIRST_MADE`.
+pub const FIRST_MADE_W4: BlockId = 1024;
 /// A block's id from when ids were bytes (saves before `POTLUCKW4`):
 /// creations' blocks were 128 and up then.
 pub fn old_id(b: u8) -> BlockId {
     if b >= 128 { FIRST_MADE + (b - 128) as BlockId } else { b as BlockId }
 }
 
-/// How many blocks creations can make in one world.
-pub const MADE_BLOCKS: usize = 1024;
+/// A block's id as a world saved `POTLUCKW4` had it: creations' blocks
+/// move up to `FIRST_MADE`, keeping their order (one past the room is air).
+pub fn w4_id(id: BlockId) -> BlockId {
+    if id < FIRST_MADE_W4 {
+        return id;
+    }
+    let to = FIRST_MADE as usize + (id - FIRST_MADE_W4) as usize;
+    if to < MAX_BLOCKS { to as BlockId } else { AIR }
+}
+
+/// How many blocks creations can make in one world: far more than the
+/// block atlas has room to draw.
+pub const MADE_BLOCKS: usize = 768;
 /// One past the last block id there can be: tables by block id are this long.
 pub const MAX_BLOCKS: usize = FIRST_MADE as usize + MADE_BLOCKS;
 
@@ -942,14 +956,19 @@ pub fn is_candle(id: BlockId) -> bool {
     id == CANDLE || (FIRST_GLAZED + COLORS.len() as BlockId..FIRST_GLAZED + GLAZED).contains(&id)
 }
 
-/// Doors and trapdoors take ids from here, `HINGED` for each wood in
-/// `DOORS`; beds from `FIRST_BED`, `BED_SET` for each of `COLORS`. Glazed
-/// tiles and colored candles (`FIRST_GLAZED`) fill the room between them,
-/// so the woods after redwood have no doors yet.
+/// Doors and trapdoors take ids from here, `HINGED` for each of the first
+/// `DOOR_ROOM` woods in `DOORS`, and the woods after them from
+/// `MORE_DOORS`; beds from `FIRST_BED`, `BED_SET` for each of `COLORS`.
+/// Glazed tiles and colored candles (`FIRST_GLAZED`) fill the room between
+/// the first doors and the beds.
 pub const FIRST_DOOR: BlockId = 640;
 pub const HINGED: BlockId = 32;
+pub const DOOR_ROOM: usize = 7;
 pub const FIRST_BED: BlockId = 896;
 pub const BED_SET: BlockId = 8;
+/// The doors and trapdoors of the woods after the first `DOOR_ROOM`, up to
+/// `FIRST_MADE`: room for eight more woods.
+pub const MORE_DOORS: BlockId = 1024;
 
 /// The woods doors and trapdoors come in: the word they're named by, and
 /// their pictures' stem (`door_oak`, `door_oak_top`, `trapdoor_oak`). Add
@@ -962,6 +981,11 @@ pub const DOORS: &[(&str, &str)] = &[
     ("Willow", "willow"),
     ("Palm", "palm"),
     ("Redwood", "redwood"),
+    // from here at `MORE_DOORS`
+    ("Mahogany", "mahogany"),
+    ("Cypress", "cypress"),
+    ("Plum", "plum"),
+    ("Duskwood", "duskwood"),
 ];
 
 /// The sixteen colors wool, dye and beds come in: how they're named, and
@@ -1018,18 +1042,31 @@ impl Hinged {
     }
 }
 
+/// The first id of a wood's doors and trapdoors.
+fn first_hinged(wood: usize) -> BlockId {
+    if wood < DOOR_ROOM {
+        FIRST_DOOR + wood as BlockId * HINGED
+    } else {
+        MORE_DOORS + (wood - DOOR_ROOM) as BlockId * HINGED
+    }
+}
+
 /// The id of one of a wood's doors or trapdoors.
 pub fn hinged_id(wood: usize, h: Hinged) -> BlockId {
-    FIRST_DOOR + wood as BlockId * HINGED + h.index()
+    first_hinged(wood) + h.index()
 }
 
 /// Which wood a door or trapdoor is of, and what it is.
 pub fn hinged(id: BlockId) -> Option<(usize, Hinged)> {
-    if !(FIRST_DOOR..FIRST_DOOR + DOORS.len() as BlockId * HINGED).contains(&id) {
+    let first = DOORS.len().min(DOOR_ROOM) as BlockId * HINGED;
+    let more = DOORS.len().saturating_sub(DOOR_ROOM) as BlockId * HINGED;
+    let (wood, k) = if (FIRST_DOOR..FIRST_DOOR + first).contains(&id) {
+        (((id - FIRST_DOOR) / HINGED) as usize, (id - FIRST_DOOR) % HINGED)
+    } else if (MORE_DOORS..MORE_DOORS + more).contains(&id) {
+        (DOOR_ROOM + ((id - MORE_DOORS) / HINGED) as usize, (id - MORE_DOORS) % HINGED)
+    } else {
         return None;
-    }
-    let i = id - FIRST_DOOR;
-    let (wood, k) = ((i / HINGED) as usize, i % HINGED);
+    };
     let (open, q) = ((k / 4) % 2 == 1, (k % 4) as u8);
     Some((wood, if k < 16 { Hinged::Door { top: k >= 8, open, q } } else { Hinged::Trapdoor { high: k >= 24, open, q } }))
 }
@@ -1115,7 +1152,7 @@ fn hinged_set(wood: usize) -> Vec<Option<Block>> {
     let base_trap = hinged_id(wood, Hinged::Trapdoor { high: false, open: false, q: 0 });
     (0..HINGED)
         .map(|k| {
-            let (_, h) = hinged(FIRST_DOOR + wood as BlockId * HINGED + k).expect("a hinged id");
+            let (_, h) = hinged(first_hinged(wood) + k).expect("a hinged id");
             let (name, tile, boxes, base) = match h {
                 Hinged::Door { top, open, .. } => (door, if top { high } else { low }, if open { DOOR_OPEN } else { DOOR_SHUT }, base_door),
                 Hinged::Trapdoor { high: up, open, .. } => (trap, hatch, if open { TRAP_OPEN } else if up { TRAP_HIGH } else { TRAP_LOW }, base_trap),
@@ -1206,7 +1243,7 @@ fn shaped() -> &'static [Option<Block>] {
         v.resize_with((FIRST_COLORED - FIRST_SHAPED) as usize, || None);
         v.extend(colored_set());
         v.resize_with((FIRST_DOOR - FIRST_SHAPED) as usize, || None);
-        for wood in 0..DOORS.len() {
+        for wood in 0..DOORS.len().min(DOOR_ROOM) {
             v.extend(hinged_set(wood));
         }
         v.resize_with((FIRST_GLAZED - FIRST_SHAPED) as usize, || None);
@@ -1215,18 +1252,25 @@ fn shaped() -> &'static [Option<Block>] {
         for color in 0..COLORS.len() {
             v.extend(bed_set(color));
         }
+        v.resize_with((MORE_DOORS - FIRST_SHAPED) as usize, || None);
+        for wood in DOOR_ROOM..DOORS.len() {
+            v.extend(hinged_set(wood));
+        }
         v
     })
 }
 
 // the shaped families stay clear of the colors, the colors of the doors,
-// the doors of the glazed tiles, those of the beds and the beds of
-// creations' blocks
+// the doors of the glazed tiles, those of the beds, the beds of the doors
+// after them and those of creations' blocks, whose room ends where items
+// begin
 const _: () = assert!(FIRST_SHAPED as usize + SHAPED.len() * FAMILY as usize <= FIRST_COLORED as usize);
 const _: () = assert!(FIRST_COLORED as usize + COLORED as usize <= FIRST_DOOR as usize);
-const _: () = assert!(FIRST_DOOR as usize + DOORS.len() * HINGED as usize <= FIRST_GLAZED as usize);
+const _: () = assert!(FIRST_DOOR as usize + DOOR_ROOM * HINGED as usize <= FIRST_GLAZED as usize);
 const _: () = assert!(FIRST_GLAZED as usize + GLAZED as usize <= FIRST_BED as usize);
-const _: () = assert!(FIRST_BED as usize + COLORS.len() * BED_SET as usize <= FIRST_MADE as usize);
+const _: () = assert!(FIRST_BED as usize + COLORS.len() * BED_SET as usize <= MORE_DOORS as usize);
+const _: () = assert!(MORE_DOORS as usize + DOORS.len().saturating_sub(DOOR_ROOM) * HINGED as usize <= FIRST_MADE as usize);
+const _: () = assert!(MAX_BLOCKS == 2048);
 
 /// Every block id the game itself has (not creations'): the hand-written
 /// ones, then the shaped ones.
