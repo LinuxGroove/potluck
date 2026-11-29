@@ -28,10 +28,52 @@ pub enum Place {
     Dusk,
     /// The Long Dusk's dark end, where the sun never rises.
     LongNight,
+    /// Snowfields and mountains, by day.
+    Snow,
+    /// Deserts and badlands, by day.
+    Desert,
+    /// Out on the open sea, by day.
+    Sea,
+    /// Fighting the Gloam.
+    Boss,
+}
+
+/// The kind of land the player is on, as far as music cares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Land {
+    Other,
+    Snow,
+    Desert,
+    Sea,
+}
+
+impl Land {
+    pub fn of(b: crate::world::wild::Biome) -> Land {
+        use crate::world::wild::Biome;
+        match b {
+            Biome::Snowfield | Biome::Mountain => Land::Snow,
+            Biome::Desert | Biome::Badlands => Land::Desert,
+            Biome::Sea | Biome::DeepOcean | Biome::CoralReef => Land::Sea,
+            _ => Land::Other,
+        }
+    }
 }
 
 impl Place {
-    pub const ALL: [Place; 8] = [Place::Menu, Place::Day, Place::Night, Place::Caves, Place::Underwater, Place::Village, Place::Dusk, Place::LongNight];
+    pub const ALL: [Place; 12] = [
+        Place::Menu,
+        Place::Day,
+        Place::Night,
+        Place::Caves,
+        Place::Underwater,
+        Place::Village,
+        Place::Dusk,
+        Place::LongNight,
+        Place::Snow,
+        Place::Desert,
+        Place::Sea,
+        Place::Boss,
+    ];
 
     /// Its name in `music.toml` and the files' names.
     pub fn name(self) -> &'static str {
@@ -44,6 +86,10 @@ impl Place {
             Place::Village => "villages",
             Place::Dusk => "dusk",
             Place::LongNight => "long-night",
+            Place::Snow => "snow",
+            Place::Desert => "desert",
+            Place::Sea => "sea",
+            Place::Boss => "boss",
         }
     }
 
@@ -62,6 +108,10 @@ impl Place {
             Place::Village => &[Place::Day],
             Place::Dusk => &[Place::Day, Place::Night],
             Place::LongNight => &[Place::Night, Place::Dusk],
+            Place::Snow => &[Place::LongNight, Place::Day],
+            Place::Desert => &[Place::Dusk, Place::Day],
+            Place::Sea => &[Place::Underwater, Place::Day],
+            Place::Boss => &[Place::Caves, Place::Night],
         }
     }
 
@@ -307,9 +357,12 @@ impl Director {
 /// deep in rock, in the Long Dusk (`dusk_sun` is how high its standing sun
 /// is there, in degrees), among villagers, or out in the open by day or
 /// night.
-pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<f32>, villagers: usize, daylight: f32) -> Place {
+#[allow(clippy::too_many_arguments)]
+pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<f32>, villagers: usize, daylight: f32, land: Land, boss: bool) -> Place {
     if !in_world {
         Place::Menu
+    } else if boss {
+        Place::Boss
     } else if under_water {
         Place::Underwater
     } else if below > 0.5 {
@@ -323,7 +376,12 @@ pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<
     } else if villagers >= 2 {
         Place::Village
     } else if daylight > 0.4 {
-        Place::Day
+        match land {
+            Land::Snow => Place::Snow,
+            Land::Desert => Place::Desert,
+            Land::Sea => Place::Sea,
+            Land::Other => Place::Day,
+        }
     } else {
         Place::Night
     }
@@ -335,6 +393,10 @@ pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<
 pub const LONG_NIGHT_BELOW: f32 = -7.0;
 /// How near villagers are for a village's music, in blocks.
 pub const VILLAGE_WITHIN: f32 = 40.0;
+/// How near the awake Gloam is for the boss music, in blocks.
+pub const BOSS_WITHIN: f32 = 48.0;
+/// The creation the Gloam comes from.
+const GLOAM: &str = "gloam";
 /// The creation villagers come from.
 const VILLAGERS: &str = "villagers";
 
@@ -427,6 +489,8 @@ fn play(
             (crate::world::Place::at(me.pos) == crate::world::Place::Dusk).then(|| crate::world::dusk::sun_degrees(me.pos.x)),
             villagers,
             clock.map_or(1.0, |c| c.daylight()),
+            Land::of(crate::world::biome(voxels.seed, me.pos.x, me.pos.z)),
+            herd.bodies.values().any(|b| b.creation == GLOAM && (b.kind == "The Gloam" || b.kind == "The Gloam (rearing)") && b.pos.distance(me.pos) < BOSS_WITHIN),
         );
     }
     let want = duck_for(&focus.screen, info.in_world, focused);
@@ -521,19 +585,27 @@ mod tests {
 
     #[test]
     fn places() {
-        assert_eq!(place_of(false, true, 1.0, None, 5, 1.0), Place::Menu);
-        assert_eq!(place_of(true, true, 1.0, None, 5, 1.0), Place::Underwater);
-        assert_eq!(place_of(true, false, 0.9, None, 5, 1.0), Place::Caves);
-        assert_eq!(place_of(true, false, 0.2, None, 3, 0.0), Place::Village);
-        assert_eq!(place_of(true, false, 0.2, None, 1, 0.9), Place::Day);
-        assert_eq!(place_of(true, false, 0.2, None, 0, 0.1), Place::Night);
+        assert_eq!(place_of(false, true, 1.0, None, 5, 1.0, Land::Other, false), Place::Menu);
+        assert_eq!(place_of(true, true, 1.0, None, 5, 1.0, Land::Other, false), Place::Underwater);
+        assert_eq!(place_of(true, false, 0.9, None, 5, 1.0, Land::Other, false), Place::Caves);
+        assert_eq!(place_of(true, false, 0.2, None, 3, 0.0, Land::Other, false), Place::Village);
+        assert_eq!(place_of(true, false, 0.2, None, 1, 0.9, Land::Other, false), Place::Day);
+        assert_eq!(place_of(true, false, 0.2, None, 0, 0.1, Land::Other, false), Place::Night);
         // the Long Dusk's own, by its standing sun, whatever the world's time
         use crate::world::dusk;
-        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(24_700.0)), 0, 0.0), Place::Dusk, "the Gold");
-        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(22_000.0)), 0, 0.0), Place::Dusk, "the Glare");
-        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(25_900.0)), 0, 0.0), Place::Dusk, "the Gloaming");
-        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(29_000.0)), 0, 1.0), Place::LongNight, "the Long Night");
-        assert_eq!(place_of(true, false, 0.9, Some(dusk::sun_degrees(29_000.0)), 0, 1.0), Place::Caves, "under it");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(24_700.0)), 0, 0.0, Land::Other, false), Place::Dusk, "the Gold");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(22_000.0)), 0, 0.0, Land::Other, false), Place::Dusk, "the Glare");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(25_900.0)), 0, 0.0, Land::Other, false), Place::Dusk, "the Gloaming");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(29_000.0)), 0, 1.0, Land::Other, false), Place::LongNight, "the Long Night");
+        assert_eq!(place_of(true, false, 0.9, Some(dusk::sun_degrees(29_000.0)), 0, 1.0, Land::Other, false), Place::Caves, "under it");
+        // by day the land has its own music, by night one piece for all, and the boss over everything
+        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, Land::Snow, false), Place::Snow);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, Land::Desert, false), Place::Desert);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, Land::Sea, false), Place::Sea);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 0.0, Land::Snow, false), Place::Night);
+        assert_eq!(place_of(true, false, 0.9, None, 0, 0.0, Land::Snow, true), Place::Boss);
+        assert_eq!(place_of(true, true, 0.0, None, 0, 1.0, Land::Sea, true), Place::Boss);
+        assert_eq!(Land::of(crate::world::wild::Biome::Badlands), Land::Desert);
     }
 
     #[test]
@@ -716,6 +788,6 @@ mod tests {
             assert!(!t.for_place(p).is_empty(), "something plays for {}", p.name());
         }
         let size: u64 = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".ogg")).map(|e| e.metadata().unwrap().len()).sum();
-        assert!(size < 40 << 20, "the music stays under 40 MB: {} MB", size >> 20);
+        assert!(size < 48 << 20, "the music stays under 48 MB: {} MB", size >> 20);
     }
 }

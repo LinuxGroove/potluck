@@ -8278,7 +8278,16 @@ fn deep_kitchen_cards_teach_the_cooking_pot() {
     assert!(!q.choices.iter().any(|c| c.contains("Honey carrots")), "{:?}", q.choices);
     // with it, they're on the card, and cook from what they take
     scripts.carry(7, true, &[(carrots, 3), (honey, 1), (card, 1)], 0);
-    let q = dishes(&mut scripts, &mut voxels, &mut herd);
+    let mut q = dishes(&mut scripts, &mut voxels, &mut herd);
+    // the pot shows six dishes a page: turn pages till honey carrots come up
+    for _ in 0..4 {
+        if q.choices.iter().any(|c| c == "3 Honey carrots") {
+            break;
+        }
+        scripts.answer(7, q.ask, Some(q.choices.len() as u32 - 1));
+        run(&mut scripts, &mut voxels, &mut herd, 0.2);
+        q = asked(&scripts).expect("the next page");
+    }
     let i = q.choices.iter().position(|c| c == "3 Honey carrots").unwrap_or_else(|| panic!("honey carrots offered: {:?}", q.choices));
     assert!(q.text.contains("Honey carrots: 3 Carrots, Honey"), "{}", q.text);
     scripts.answer(7, q.ask, Some(i as u32));
