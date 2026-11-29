@@ -20,6 +20,7 @@ mod smelting;
 mod tools;
 mod travel;
 mod variety;
+pub(super) use variety::DYES;
 mod wilds;
 use crate::noise::{seed_of, Rng};
 

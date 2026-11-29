@@ -42,6 +42,9 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { ["Willow log"] = 1 }, give = "Willow planks", n = 4 },
 		{ want = { ["Palm log"] = 1 }, give = "Palm planks", n = 4 },
 		{ want = { ["Redwood log"] = 1 }, give = "Redwood planks", n = 4 },
+		{ want = { ["Mahogany log"] = 1 }, give = "Mahogany planks", n = 4 },
+		{ want = { ["Cypress log"] = 1 }, give = "Cypress planks", n = 4 },
+		{ want = { ["Plum log"] = 1 }, give = "Plum planks", n = 4 },
 		{ want = { Sand = 4 }, give = "Sandstone", n = 1 },
 		{ want = { Stone = 4 }, give = "Mossy brick", n = 4 },
 		-- Cave Crawlers' silk, spun
@@ -180,8 +183,27 @@ local CUTS: { { string } } = {
 	{ "Basalt", "Basalt", "wall" }, { "Polished basalt", "Polished basalt", "wall" }, { "Red sandstone", "Red sandstone", "wall" },
 	{ "Planks", "Oak" }, { "Birch planks", "Birch" }, { "Pine planks", "Pine" }, { "Maple planks", "Maple" },
 	{ "Willow planks", "Willow" }, { "Palm planks", "Palm" }, { "Redwood planks", "Redwood" },
+	{ "Mahogany planks", "Mahogany" }, { "Cypress planks", "Cypress" }, { "Plum planks", "Plum" },
 	{ "Hay", "Hay" }, { "Terracotta", "Terracotta" },
+	{ "Mud bricks", "Mud brick", "wall" }, { "Slate bricks", "Slate brick", "wall" }, { "Polished slate", "Polished slate", "wall" },
+	{ "Smooth sandstone", "Smooth sandstone", "wall" }, { "Basalt bricks", "Basalt brick", "wall" },
+	{ "Snow bricks", "Snow brick", "wall" }, { "Mossy cobblestone", "Mossy cobblestone", "wall" },
 }
+
+-- Dressed stone: four of a rock make four of its bricks or its polished
+-- face, listed for those carrying the rock. Mud bricks take a little hay to
+-- bind them, and cobblestone grows mossy with vines or hanging moss.
+for _, d in {
+	{ "Stone", "Stone bricks" }, { "Stone", "Smooth stone" }, { "Sandstone", "Sandstone bricks" },
+	{ "Sandstone", "Smooth sandstone" }, { "Granite", "Polished granite" }, { "Marble", "Marble bricks" },
+	{ "Basalt", "Polished basalt" }, { "Basalt", "Basalt bricks" }, { "Slate", "Slate bricks" },
+	{ "Slate", "Polished slate" }, { "Snow", "Snow bricks" }, { "Red sand", "Red sandstone" },
+} do
+	table.insert(RECIPES.Building, { want = { [d[1]] = 4 }, give = d[2], n = 4, shown = d[1] })
+end
+table.insert(RECIPES.Building, { want = { Mud = 4, Hay = 1 }, give = "Mud bricks", n = 4, shown = "Mud" })
+table.insert(RECIPES.Building, { want = { Cobblestone = 4, Vines = 1 }, give = "Mossy cobblestone", n = 4, shown = "Vines" })
+table.insert(RECIPES.Building, { want = { Cobblestone = 4, ["Hanging moss"] = 1 }, give = "Mossy cobblestone", n = 4, shown = "Hanging moss" })
 for _, c in CUTS do
 	local block, stem = c[1], c[2]
 	local building = RECIPES.Building
@@ -227,6 +249,8 @@ for _, d in {
 	{ "Orange flower", "Orange" }, { "Yellow flower", "Yellow" }, { "Clover", "Lime" }, { "Cactus", "Green" },
 	{ "Fern", "Green" }, { "Blue flower", "Blue" }, { "Violet flower", "Purple" }, { "Lavender", "Purple" },
 	{ "Heather", "Magenta" }, { "Pink flower", "Pink" }, { "Coal", "Black" }, { "Charcoal", "Black" },
+	{ "Orchid", "Magenta" }, { "Bluebells", "Light blue" }, { "Fallen petals", "Pink" }, { "Pink coral branch", "Pink" },
+	{ "Orange coral branch", "Orange" }, { "Purple coral branch", "Purple" }, { "Yellow coral branch", "Yellow" },
 } do
 	table.insert(BUILDING, { want = { [d[1]] = 1 }, give = d[2] .. " dye", n = 2, shown = d[1] })
 end
@@ -244,6 +268,11 @@ for _, color in COLORS do
 	end
 	table.insert(BUILDING, { want = { Sand = 4, Gravel = 4, [dye] = 1 }, give = color .. " plaster", n = 8, shown = dye })
 	table.insert(HOME, { want = { [wool_of(color)] = 2 }, give = color .. " rug", n = 3, shown = wool_of(color) })
+	-- stained glass, glazed tiles (terracotta fired with a glaze) and
+	-- candles in every color
+	table.insert(BUILDING, { want = { Glass = 8, [dye] = 1 }, give = color .. " stained glass", n = 8, shown = dye })
+	table.insert(BUILDING, { want = { Terracotta = 4, [dye] = 1 }, give = color .. " glazed tile", n = 4, shown = dye })
+	table.insert(HOME, { want = { Candle = 2, [dye] = 1 }, give = color .. " candle", n = 2, shown = dye })
 end
 
 -- Where things other creations make go on the bench, by their kind.
@@ -333,7 +362,10 @@ end
 -- Things any of several will do for: a recipe that takes Planks takes any
 -- wood's planks, oak's first. Cuts take exactly what they're cut from.
 local ANY: { [string]: { string } } = {
-	Planks = { "Planks", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks" },
+	Planks = {
+		"Planks", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks",
+		"Mahogany planks", "Cypress planks", "Plum planks",
+	},
 }
 
 local function each(name: string, exact: boolean?): { string }

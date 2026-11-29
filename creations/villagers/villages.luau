@@ -164,6 +164,30 @@ local STYLES: { [string]: Style } = {
 		jobs = { "Carpenter", "Bowyer", "Tanner", "Herbalist", "Wayfinder", "Angler", "Chandler", "Smith" },
 		plants = { "Fern", "Red mushroom", "Brown mushroom", "Bush" },
 	},
+	rainforest = {
+		wall = "Mahogany planks", frame = "Mahogany log", floor = "Mahogany planks", base = "Mossy cobblestone", raised = true,
+		roof = "Hay", stairs = "Hay stairs", slab = "Hay slab", ridge = "Mahogany log", door = "Palm door",
+		window = "Air", street = "Mahogany planks", square = "Mossy cobblestone", well = "Mossy cobblestone", rim = "Mossy cobblestone wall", post = "Fence",
+		ground = "Grass", fill = "Dirt",
+		jobs = { "Herbalist", "Grower", "Beekeeper", "Bowyer", "Weaver", "Wayfinder", "Chandler", "Angler" },
+		plants = { "Orchid", "Fern", "Bush", "Tall grass" },
+	},
+	swamp = {
+		wall = "Cypress planks", frame = "Cypress log", floor = "Cypress planks", base = "Cypress log", raised = true,
+		roof = "Mud bricks", stairs = "Mud brick stairs", slab = "Mud brick slab", ridge = "Cypress log", door = "Willow door",
+		window = "Glass", street = "Cypress planks", square = "Cypress planks", well = "Mud bricks", rim = "Mud brick wall", post = "Fence",
+		ground = "Grass", fill = "Dirt",
+		jobs = { "Angler", "Herbalist", "Chandler", "Tanner", "Grower", "Wayfinder", "Carpenter" },
+		plants = { "Reeds", "Fern", "Tall grass" },
+	},
+	blossom = {
+		wall = "Plum planks", frame = "Plum log", floor = "Plum planks", base = "Smooth stone",
+		roof = "Polished slate", stairs = "Polished slate stairs", slab = "Polished slate slab", ridge = "Plum log", door = "Birch door",
+		window = "Glass", street = "Gravel", square = "Smooth stone", well = "Stone bricks", rim = "Stone brick wall", post = "Fence",
+		ground = "Grass", fill = "Dirt",
+		jobs = { "Beekeeper", "Grower", "Weaver", "Herbalist", "Baker", "Chandler", "Wayfinder", "Carpenter" },
+		plants = { "Bluebells", "Pink flower", "Fallen petals", "Tall grass" },
+	},
 }
 
 -- Which style for each kind of land (world.biome).
@@ -171,6 +195,7 @@ local BY_BIOME: { [string]: string } = {
 	island = "meadow", meadow = "meadow", forest = "forest", birchwood = "birch", pinewood = "pine",
 	snowfield = "snow", mountain = "mountain", desert = "desert", savanna = "savanna", marsh = "marsh", beach = "beach",
 	maplewood = "maple", redwoods = "redwood", badlands = "badlands", flower_fields = "meadow", heath = "meadow",
+	rainforest = "rainforest", swamp = "swamp", blossom_grove = "blossom",
 }
 
 -- Where the houses stand along the street, and the field beyond its end.
@@ -189,6 +214,8 @@ local NATURAL: { [string]: boolean } = {
 	["Red flower"] = true, ["Blue flower"] = true, ["White flower"] = true, ["Violet flower"] = true,
 	["Orange flower"] = true, ["Yellow flower"] = true, ["Pink flower"] = true, Lavender = true, Heather = true, Clover = true,
 	["Brown mushroom"] = true, ["Red mushroom"] = true,
+	Mud = true, Vines = true, Orchid = true, ["Hanging moss"] = true, ["Lily pad"] = true, ["Fallen petals"] = true, Bluebells = true,
+	Kelp = true, ["Sea grass"] = true,
 	["Coal ore"] = true, ["Copper ore"] = true, ["Iron ore"] = true, ["Gold ore"] = true,
 }
 -- what stands on the ground or hangs over it, rather than being it
@@ -197,13 +224,18 @@ local STANDING: { [string]: boolean } = {
 	["Red flower"] = true, ["Blue flower"] = true, ["White flower"] = true, ["Violet flower"] = true,
 	["Orange flower"] = true, ["Yellow flower"] = true, ["Pink flower"] = true, Lavender = true, Heather = true, Clover = true,
 	["Brown mushroom"] = true, ["Red mushroom"] = true,
+	Vines = true, Orchid = true, ["Hanging moss"] = true, ["Lily pad"] = true, ["Fallen petals"] = true, Bluebells = true,
+	Kelp = true, ["Sea grass"] = true,
 }
 -- every wood's trees are natural, and stand on the ground
-for _, wood in { "Oak", "Birch", "Pine", "Maple", "Willow", "Palm", "Redwood" } do
+for _, wood in { "Oak", "Birch", "Pine", "Maple", "Willow", "Palm", "Redwood", "Mahogany", "Cypress", "Plum" } do
 	NATURAL[wood .. " log"] = true
 	STANDING[wood .. " log"] = true
 end
-for _, leaves in { "Oak leaves", "Birch leaves", "Pine needles", "Maple leaves", "Willow leaves", "Palm fronds", "Redwood needles" } do
+for _, leaves in {
+	"Oak leaves", "Birch leaves", "Pine needles", "Maple leaves", "Willow leaves", "Palm fronds", "Redwood needles",
+	"Mahogany leaves", "Cypress leaves", "Plum blossom",
+} do
 	NATURAL[leaves] = true
 	STANDING[leaves] = true
 end

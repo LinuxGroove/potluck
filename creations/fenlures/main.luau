@@ -344,7 +344,8 @@ world.every(4, function()
 		if total >= MOST then
 			return
 		end
-		if world.biome(p.position) == "marsh" then
+		local land = world.biome(p.position)
+		if land == "marsh" or land == "swamp" then
 			local near = 0
 			for _, at in where do
 				if vector.magnitude(at - p.position) < LURE + 4 then

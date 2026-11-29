@@ -71,8 +71,8 @@ end)
 -- Takes a player out past the island to level land and waits for a village
 -- to grow up near them.
 local function find_village(p): any
-	for x = -300, -520, -40 do
-		for z = 120, 360, 40 do
+	for x = -700, -900, -40 do
+		for z = 400, 600, 40 do
 			test.wait(0.05)
 			local lo, hi = math.huge, -math.huge
 			for dx = -60, 60, 30 do

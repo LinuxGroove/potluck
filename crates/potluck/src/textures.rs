@@ -28,10 +28,11 @@ pub mod skins;
 /// How big the drawn textures are.
 pub const TILE: usize = 32;
 /// Tiles along each side of the atlas: the game's own blocks and items
-/// take about 320, glowing tiles two each, and creations' blocks the rest.
-/// Every tile is 64 px art now (2240 px across); a 256 px bake used again
-/// would need fewer tiles to stay inside 8192 px.
-pub const GRID: usize = 28;
+/// take about 420, glowing tiles two each, the base game's made blocks
+/// about 140, and players' creations the rest (at least 300). Every tile
+/// is 64 px art now (2560 px across); a 256 px bake used again would need
+/// fewer tiles to stay inside 8192 px.
+pub const GRID: usize = 32;
 pub const SIZE: usize = TILE * GRID;
 /// Each tile sits in a cell with a gutter a tile's width over this all round,
 /// filled with the tile wrapped round. Multisampling shades a pixel that only
@@ -477,6 +478,175 @@ fn fern() -> Tex {
     cv.tex(1.5)
 }
 
+/// Strands hanging from the top edge, some the block's whole height so
+/// they run on into the block below: vines with pairs of leaves along
+/// them, or moss in thin, wispy threads.
+fn hanging(name: &str, pal: &[u32], n: usize, leafy: bool) -> Tex {
+    let mut r = Rng::new(seed_of(name));
+    let mut cv = Canvas::new();
+    for i in 0..n {
+        let x = 3.0 + i as f32 * 58.0 / n as f32 + (r.next() - 0.5) * 4.0;
+        let long = if r.next() < 0.5 { 64.0 } else { 24.0 + 36.0 * r.next() };
+        let sway = (r.next() - 0.5) * 5.0;
+        // a full-length strand ends where it began, so blocks stack
+        let end = if long >= 64.0 { x } else { x + sway };
+        let light = 0.35 + 0.5 * r.next();
+        let (a, m, b) = (Vec2::new(x, 0.0), Vec2::new(x + sway, long * 0.5), Vec2::new(end, long));
+        let w = if leafy { (1.0, 0.8) } else { (0.6, 0.4) };
+        cv.stroke(a, m, b, w, ramp(pal, light * 0.7), ramp(pal, light));
+        let steps = (long / if leafy { 6.0 } else { 3.0 }) as i32;
+        for j in 1..steps {
+            let t = j as f32 / steps as f32;
+            let p = a.lerp(m, t).lerp(m.lerp(b, t), t);
+            if leafy {
+                for side in [-1.0, 1.0] {
+                    let tip = p + Vec2::new(side * (3.0 + 2.0 * r.next()), 2.0 + 2.0 * r.next());
+                    cv.stroke(p, p.lerp(tip, 0.5) + Vec2::new(0.0, -1.0), tip, (1.6, 0.6), ramp(pal, light * 0.9), ramp(pal, (light + 0.2).min(1.0)));
+                }
+            } else if r.next() < 0.5 {
+                // wisps off the thread
+                let tip = p + Vec2::new((r.next() - 0.5) * 6.0, 3.0 + 3.0 * r.next());
+                cv.stroke(p, p.lerp(tip, 0.5), tip, (0.5, 0.4), ramp(pal, light * 0.8), ramp(pal, light));
+            }
+        }
+    }
+    cv.tex(1.2)
+}
+
+/// Kelp: two broad, wavy fronds the whole height of the block (so a stalk
+/// of them reads as one), with little round floats at their stems.
+fn kelp() -> Tex {
+    let mut r = Rng::new(seed_of("kelp"));
+    let mut cv = Canvas::new();
+    for (x0, phase) in [(22.0, 0.0), (42.0, 2.1)] {
+        for y in 0..64 {
+            let fy = y as f32 + 0.5;
+            let x = x0 + 4.0 * (fy / 64.0 * std::f32::consts::TAU + phase).sin();
+            let wide = 3.2 + 1.2 * (fy / 64.0 * std::f32::consts::TAU * 2.0 + phase).sin();
+            for dx in -6..=6 {
+                let d = dx as f32 / wide;
+                if d.abs() <= 1.0 {
+                    let px = x + dx as f32;
+                    let t = 0.35 + 0.45 * (1.0 - d.abs()) - 0.15 * d + (r.next() - 0.5) * 0.08;
+                    cv.dot(px, fy, 0.6, ramp(KELP, t), 0.4 + 0.5 * (1.0 - d.abs()));
+                }
+            }
+        }
+        for k in 0..2 {
+            let fy = 14.0 + k as f32 * 32.0;
+            let x = x0 + 4.0 * (fy / 64.0 * std::f32::consts::TAU + phase).sin() - 4.5;
+            cv.dot(x, fy, 2.0, ramp(KELP, 0.85), 0.9);
+        }
+    }
+    cv.tex(1.2)
+}
+
+/// Sea grass: thin, ribbon-like blades from the bottom edge.
+fn seagrass() -> Tex {
+    let mut r = Rng::new(seed_of("seagrass"));
+    let mut cv = Canvas::new();
+    for _ in 0..16 {
+        let x = 4.0 + r.next() * 56.0;
+        let tall = 24.0 + r.next() * 36.0;
+        let sway = (r.next() - 0.5) * 14.0;
+        let light = 0.3 + 0.6 * r.next();
+        let a = Vec2::new(x, 64.0);
+        let b = Vec2::new(x + sway, 64.0 - tall);
+        cv.stroke(a, a.lerp(b, 0.5) + Vec2::new(-sway * 0.4, 0.0), b, (1.4, 0.7), ramp(SEAGRASS, light * 0.6), ramp(SEAGRASS, light));
+    }
+    cv.tex(1.0)
+}
+
+/// An orchid: a curving stem from broad leaves at its foot, with three
+/// flowers of five petals along it, magenta with pale throats.
+fn orchid() -> Tex {
+    let mut r = Rng::new(seed_of("orchid"));
+    let mut cv = Canvas::new();
+    for side in [-1.0, 1.0] {
+        let a = Vec2::new(32.0, 63.0);
+        let tip = Vec2::new(32.0 + side * 18.0, 50.0);
+        cv.stroke(a, Vec2::new(32.0 + side * 8.0, 52.0), tip, (3.0, 1.0), ramp(LEAF, 0.4), ramp(LEAF, 0.7));
+    }
+    let (a, m, b) = (Vec2::new(32.0, 62.0), Vec2::new(30.0, 30.0), Vec2::new(46.0, 14.0));
+    cv.stroke(a, m, b, (1.1, 0.8), ramp(LEAF, 0.35), ramp(LEAF, 0.55));
+    for (t, size) in [(0.55, 6.0), (0.78, 5.5), (0.98, 4.5)] {
+        let p = a.lerp(m, t).lerp(m.lerp(b, t), t);
+        for k in 0..5 {
+            let ang = k as f32 * std::f32::consts::TAU / 5.0 - 1.57;
+            let q = p + Vec2::from_angle(ang) * size * 0.6;
+            let c = ramp(&[0x8a2a7a, 0xb44a9e, 0xd06cbc, 0xe89ad6], 0.4 + 0.5 * r.next());
+            cv.dot(q.x, q.y, size * 0.45, c, 0.7);
+        }
+        cv.dot(p.x, p.y, 1.4, hex(0xf6e6c0), 0.8);
+    }
+    cv.tex(1.0)
+}
+
+/// Bluebells: arching stems hung with little blue bells, over a few
+/// strap leaves.
+fn bluebells() -> Tex {
+    let mut r = Rng::new(seed_of("bluebells"));
+    let mut cv = Canvas::new();
+    for k in 0..5 {
+        let x = 10.0 + k as f32 * 11.0 + (r.next() - 0.5) * 4.0;
+        let a = Vec2::new(x, 64.0);
+        cv.stroke(a, Vec2::new(x + (r.next() - 0.5) * 6.0, 54.0), Vec2::new(x + (r.next() - 0.5) * 10.0, 46.0), (1.6, 0.6), ramp(LEAF, 0.35), ramp(LEAF, 0.6));
+    }
+    for k in 0..3 {
+        let x = 16.0 + k as f32 * 15.0 + (r.next() - 0.5) * 4.0;
+        let (a, m, b) = (Vec2::new(x, 64.0), Vec2::new(x - 1.0, 22.0), Vec2::new(x + 12.0, 16.0));
+        cv.stroke(a, m, b, (0.9, 0.7), ramp(LEAF, 0.4), ramp(LEAF, 0.55));
+        for j in 0..5 {
+            let t = 0.55 + j as f32 * 0.1;
+            let p = a.lerp(m, t).lerp(m.lerp(b, t), t);
+            let bell = p + Vec2::new(1.0, 3.5);
+            let c = ramp(&[0x2c3c8e, 0x3f55b4, 0x5a74d0, 0x7e98e4], 0.3 + 0.6 * r.next());
+            cv.dot(bell.x, bell.y, 2.2, c, 0.7);
+            cv.dot(bell.x, bell.y + 1.8, 1.4, shade(c, 1.15), 0.6);
+        }
+    }
+    cv.tex(1.0)
+}
+
+/// A lily pad seen from above, filling its tile (its boxes give it its
+/// round shape): veins from the middle, and a darker rim.
+fn lily_pad() -> Tex {
+    let mut r = Rng::new(seed_of("lily_pad"));
+    let mut cv = Canvas::new();
+    for y in 0..ART {
+        for x in 0..ART {
+            let (dx, dy) = (x as f32 + 0.5 - 32.0, y as f32 + 0.5 - 32.0);
+            let ang = dy.atan2(dx);
+            let d = (dx * dx + dy * dy).sqrt();
+            let vein = ((ang * 9.0 / std::f32::consts::PI).fract() - 0.5).abs() < 0.08 && d > 3.0;
+            let t = 0.55 + 0.15 * (1.0 - d / 45.0) - if vein { 0.18 } else { 0.0 } - 0.2 * crate::noise::smooth(26.0, 31.0, d) + (r.next() - 0.5) * 0.06;
+            cv.rgba[y * ART + x] = { let c = ramp(PAD, t); [c[0], c[1], c[2], 255.0] };
+            cv.height[y * ART + x] = if vein { 0.3 } else { 0.6 };
+        }
+    }
+    cv.tex(0.8)
+}
+
+/// Fallen petals: pink and white petals lying every which way.
+fn fallen_petals() -> Tex {
+    let mut r = Rng::new(seed_of("fallen_petals"));
+    let mut cv = Canvas::new();
+    for y in 0..ART {
+        for x in 0..ART {
+            let c = ramp(BLOSSOM, 0.2 + 0.1 * r.next());
+            cv.rgba[y * ART + x] = [c[0], c[1], c[2], 255.0];
+            cv.height[y * ART + x] = 0.2;
+        }
+    }
+    for _ in 0..140 {
+        let p = Vec2::new(r.next() * 64.0, r.next() * 64.0);
+        let d = Vec2::from_angle(r.next() * std::f32::consts::TAU) * 2.2;
+        let pal = if r.next() < 0.2 { BLOSSOM_WHITE } else { BLOSSOM };
+        cv.stroke(p - d, p, p + d, (1.6, 1.2), ramp(pal, 0.5 + 0.4 * r.next()), ramp(pal, 0.7 + 0.3 * r.next()));
+    }
+    cv.tex(0.8)
+}
+
 /// A bush: a dome of small leaves, darker underneath and inside.
 fn bush() -> Tex {
     let mut r = Rng::new(seed_of("bush"));
@@ -532,6 +702,15 @@ const BIRCH_GOLD: &[u32] = &[0x7a5a14, 0xa88420, 0xd2b030, 0xecd04a, 0xf8e67a];
 const WILLOW: &[u32] = &[0x3c5a1e, 0x557826, 0x6f9532, 0x8aae40, 0xa6c556];
 const PALM: &[u32] = &[0x24501c, 0x316a22, 0x418629, 0x55a031, 0x6cb63e];
 const REDWOOD: &[u32] = &[0x102b24, 0x173b2e, 0x1f4c38, 0x2a5e43];
+const MAHOGANY: &[u32] = &[0x143618, 0x1d4b20, 0x28622a, 0x367a34, 0x479240];
+const CYPRESS: &[u32] = &[0x2f4a22, 0x3f622a, 0x527b33, 0x67943d, 0x7dab49];
+const BLOSSOM: &[u32] = &[0xa84868, 0xc86686, 0xe086a2, 0xefa8bd, 0xf9cbd9];
+const BLOSSOM_WHITE: &[u32] = &[0xcbb8be, 0xe0d2d6, 0xefe6e9, 0xfbf6f7];
+const VINE: &[u32] = &[0x1c4219, 0x275a22, 0x34722c, 0x438a37, 0x56a244];
+const MOSS_HANG: &[u32] = &[0x4a5640, 0x5d6a4f, 0x72805f, 0x889671, 0x9eab86];
+const KELP: &[u32] = &[0x2e3a12, 0x3f4e18, 0x52631f, 0x677a28, 0x7d9133];
+const SEAGRASS: &[u32] = &[0x1f5a2a, 0x297034, 0x358840, 0x43a04d, 0x56b65d];
+const PAD: &[u32] = &[0x24501c, 0x2f6624, 0x3c7d2c, 0x4b9436, 0x5daa42];
 
 const NONE: ([f32; 4], f32) = ([0.0, 0.0, 0.0, 0.0], 0.0);
 
@@ -812,6 +991,39 @@ fn draw_all() -> Vec<(&'static str, Tex)> {
     t.push(("willow_leaves", leaf_art("willow_leaves", WILLOW, 560, (7.0, 12.0), true)));
     t.push(("palm_fronds", leaf_art("palm_fronds", PALM, 520, (10.0, 16.0), true)));
     t.push(("redwood_needles", leaf_art("redwood_needles", REDWOOD, 760, (5.0, 8.0), true)));
+    // the rainforest's broad, dark mahogany leaves, a cypress's feathery
+    // ones and a plum's blossom, with a few leaves among the petals
+    t.push(("mahogany_leaves", leaf_art("mahogany_leaves", MAHOGANY, 300, (8.0, 13.0), false)));
+    t.push(("cypress_leaves", leaf_art("cypress_leaves", CYPRESS, 820, (4.0, 7.0), true)));
+    t.push(("plum_blossom", leaf_mix("plum_blossom", &[(BLOSSOM, 0.7), (BLOSSOM_WHITE, 0.14), (LEAF, 0.16)], 520, (3.0, 5.0), false, 0.0)));
+    t.push(("vines", hanging("vines", VINE, 9, true)));
+    t.push(("hanging_moss", hanging("hanging_moss", MOSS_HANG, 16, false)));
+    t.push(("kelp", kelp()));
+    t.push(("seagrass", seagrass()));
+    t.push(("orchid", orchid()));
+    t.push(("bluebells", bluebells()));
+    t.push(("lily_pad", lily_pad()));
+    t.push(("fallen_petals", fallen_petals()));
+    // stained glass in every color: see-through in its color, in a frame
+    // of its own darker shade, with a glint (`mesh::TINTED` blends it)
+    for (key, base) in art::DYES {
+        let name: &'static str = Box::leak(format!("glass_{key}").into_boxed_str());
+        let c = hex(base);
+        let lift = |k: f32| [(c[0] + (255.0 - c[0]) * k).min(255.0), (c[1] + (255.0 - c[1]) * k).min(255.0), (c[2] + (255.0 - c[2]) * k).min(255.0)];
+        let (pane, glint, frame) = (lift(0.15), lift(0.55), [c[0] * 0.55, c[1] * 0.55, c[2] * 0.55]);
+        t.push((name, make(name, 0.6, |x, y, r| {
+            let (xi, yi) = (x as i32, y as i32);
+            if xi < 1 || xi > 30 || yi < 1 || yi > 30 {
+                return ([frame[0], frame[1], frame[2], 235.0], 0.8);
+            }
+            let shine = (xi - yi).abs() < 2 && (8..14).contains(&xi) || (xi - yi - 6).abs() < 1 && (14..18).contains(&xi);
+            if shine {
+                return ([glint[0], glint[1], glint[2], 170.0], 0.5);
+            }
+            let k = 0.96 + r.next() * 0.08;
+            ([pane[0] * k, pane[1] * k, pane[2] * k, 128.0], 0.5)
+        })));
+    }
     // the blocks in the new look take the old drawings' places
     for (name, tex) in art::blocks() {
         match t.iter_mut().find(|(n, _)| *n == name) {

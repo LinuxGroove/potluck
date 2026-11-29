@@ -408,7 +408,7 @@ pub const SWIM_GRIP: f32 = 3.0;
 /// Whether a body standing at `pos` has its middle in water (`half.y` is
 /// its height).
 pub fn in_water(voxels: &Voxels, pos: Vec3, half: Vec3) -> bool {
-    voxels.at((pos + Vec3::Y * (half.y * 0.5)).floor().as_ivec3()) == crate::blocks::WATER
+    crate::blocks::is_water(voxels.at((pos + Vec3::Y * (half.y * 0.5)).floor().as_ivec3()))
 }
 
 pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
@@ -471,7 +471,7 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             }
         }
         let feet = b.pos.floor().as_ivec3();
-        let wet = voxels.at(feet + IVec3::Y * (b.half.y * 0.5) as i32) == crate::blocks::WATER || voxels.at(feet) == crate::blocks::WATER;
+        let wet = crate::blocks::is_water(voxels.at(feet + IVec3::Y * (b.half.y * 0.5) as i32)) || crate::blocks::is_water(voxels.at(feet));
         // a swimmer swims while its middle is in the water (world 0.31)
         let swimming = b.swims && in_water(voxels, b.pos, b.half);
         if b.swims && !swimming {
@@ -481,7 +481,7 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
         if swimming && b.rider.is_some() {
             // ridden, it keeps to the top of the water so its rider can breathe
             let over = b.pos + Vec3::Y * (b.half.y + 0.4);
-            want.y = if voxels.at(over.floor().as_ivec3()) == crate::blocks::WATER { 1.2 } else { 0.0 };
+            want.y = if crate::blocks::is_water(voxels.at(over.floor().as_ivec3())) { 1.2 } else { 0.0 };
         }
         // a flier in the air drifts: it gathers speed and slows down gently
         let grip = if b.on_ground { 8.0 } else if b.flies { FLIER_GRIP } else if swimming { SWIM_GRIP } else { 2.0 };

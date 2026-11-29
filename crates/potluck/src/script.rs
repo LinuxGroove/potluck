@@ -1168,6 +1168,11 @@ pub(crate) fn biome_id(b: world::wild::Biome) -> &'static str {
         Biome::Badlands => "badlands",
         Biome::FlowerFields => "flower_fields",
         Biome::Heath => "heath",
+        Biome::Rainforest => "rainforest",
+        Biome::Swamp => "swamp",
+        Biome::BlossomGrove => "blossom_grove",
+        Biome::DeepOcean => "deep_ocean",
+        Biome::CoralReef => "coral_reef",
     }
 }
 

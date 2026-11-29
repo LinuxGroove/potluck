@@ -317,7 +317,10 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
         perceptual_roughness: 1.0,
         ..default()
     });
-    BlockMaterials { layers: [mats.add(solid), mats.add(cutout), mats.add(water), mats.add(glow), mats.add(under), mats.add(faint)], canopy, water: own, lamps }
+    // stained glass: its tile's color laid over what's behind, with a
+    // glassy shine
+    let tinted = StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, perceptual_roughness: 0.15, reflectance: 0.5, ..solid.clone() };
+    BlockMaterials { layers: [mats.add(solid), mats.add(cutout), mats.add(water), mats.add(glow), mats.add(under), mats.add(faint), mats.add(tinted)], canopy, water: own, lamps }
 }
 
 /// How wide a lantern's stand-in for the ray tracer is (`mesh::stand_in`):
@@ -959,7 +962,7 @@ pub fn wet(
 pub fn lamp(id: crate::blocks::BlockId) -> (f32, f32, Color, f32) {
     use crate::blocks::*;
     match id {
-        CANDLE => (0.32, 0.6, Color::srgb(1.0, 0.74, 0.42), 0.16),
+        _ if is_candle(id) => (0.32, 0.6, Color::srgb(1.0, 0.74, 0.42), 0.16),
         BRAZIER => (1.6, 0.9, Color::srgb(1.0, 0.6, 0.28), 0.22),
         // a small open flame: a wall beside it would burn out to white at
         // a lantern's brightness

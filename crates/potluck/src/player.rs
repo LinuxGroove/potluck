@@ -351,13 +351,13 @@ impl Me {
 
 /// Whether the body standing at `pos` is in water (feet or middle).
 pub fn wet(w: &Voxels, pos: Vec3) -> bool {
-    w.at(pos.floor().as_ivec3()) == WATER || w.at((pos + Vec3::Y * 0.9).floor().as_ivec3()) == WATER
+    blocks::is_water(w.at(pos.floor().as_ivec3())) || blocks::is_water(w.at((pos + Vec3::Y * 0.9).floor().as_ivec3()))
 }
 
 /// Whether an eye at `eye` is under the water's surface.
 pub fn under_water(w: &Voxels, eye: Vec3) -> bool {
     let p = eye.floor().as_ivec3();
-    w.at(p) == WATER && (w.at(p + IVec3::Y) == WATER || eye.y.fract() < 0.88)
+    blocks::is_water(w.at(p)) && (blocks::is_water(w.at(p + IVec3::Y)) || eye.y.fract() < 0.88)
 }
 
 /// Where the water's surface is above a spot that's in water: the top of
@@ -365,7 +365,7 @@ pub fn under_water(w: &Voxels, eye: Vec3) -> bool {
 pub fn surface(w: &Voxels, at: Vec3) -> f32 {
     let mut p = at.floor().as_ivec3();
     let mut n = 0;
-    while w.at(p + IVec3::Y) == WATER && n < 256 {
+    while blocks::is_water(w.at(p + IVec3::Y)) && n < 256 {
         p.y += 1;
         n += 1;
     }
@@ -650,7 +650,7 @@ pub fn walk(
     let was_wet = me.in_water;
     me.in_water = wet(&voxels, me.pos);
     me.under_water = under_water(&voxels, me.eye());
-    let deep = voxels.at((me.pos + Vec3::Y * 0.9).floor().as_ivec3()) == WATER;
+    let deep = blocks::is_water(voxels.at((me.pos + Vec3::Y * 0.9).floor().as_ivec3()));
     if me.in_water && !was_wet && me.vel.y < -3.0 {
         heard.game("splash", me.pos, 0.5, 1.0);
     }

@@ -4190,7 +4190,10 @@ fn a_table_is_a_workbench_for_survival_players() {
     // every recipe makes what it says, with enough to hand
     // (the kiln and paper lanterns are there when Brickworks is)
     let inputs = [
-        vec!["Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Sand", "Stone", "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure"],
+        vec![
+            "Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Mahogany log", "Cypress log", "Plum log", "Sand", "Stone",
+            "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure",
+        ],
         vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay"],
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather"],
@@ -4230,6 +4233,15 @@ fn a_table_is_a_workbench_for_survival_players() {
         answer(&mut scripts, &mut voxels, &mut herd, None);
     }
     assert_eq!(scripts.vms["workbench"].error, None, "{:?}", scripts.vms["workbench"].log);
+    // the whole bench fits in the recipe book, with room to spare
+    let rows = (0..crate::recipes::MAX_ROWS).take_while(|&i| crate::recipes::get("workbench", "Table", i).is_some()).count();
+    assert!(rows > 300 && rows < crate::recipes::MAX_ROWS, "the Workbench tells the book {rows} recipes");
+    for color in ["Red", "Light blue", "Black"] {
+        for (give, want) in [("stained glass", "Glass"), ("glazed tile", "Terracotta"), ("candle", "Candle")] {
+            let found = crate::recipes::find(&format!("{color} {give}"), false);
+            assert!(found.iter().any(|f| f.row.want.iter().any(|(w, _)| w == want)), "{color} {give}: {found:?}");
+        }
+    }
 }
 
 /// Farming: dig farmland, plant, wait, harvest more than you sowed.
@@ -4591,7 +4603,7 @@ fn tools_dig_faster_wear_out_and_break() {
 local world = require("@potluck/world@0.8")
 print("kinds " .. world.kind("Stone") .. " " .. world.kind("Oak log") .. " " .. world.kind("Dirt") .. " " .. world.kind("Oak leaves") .. " " .. world.kind("Glass") .. " " .. world.kind("Water") .. " " .. world.kind("Air"))
 print("held " .. tostring(world.held(7)))
-print(pcall(world.kind, "Mud") and "mud ok" or "no mud")
+print(pcall(world.kind, "Gloop") and "mud ok" or "no mud")
 print(pcall(world.digging, "Air", { hard = 2 }) and "air ok" or "no air")
 print(pcall(world.digging, "Wooden pickaxe", { mud = 2 }) and "kind ok" or "no kind")
 print(pcall(world.digging, "Wooden pickaxe", { hard = 11 }) and "fast ok" or "no fast")
@@ -4659,11 +4671,11 @@ fn ores_need_a_good_enough_pickaxe_and_break_into_what_they_hold() {
     let mut scripts = Scripts::default();
     let code = r#"
 local world = require("@potluck/world@0.13")
-print(pcall(world.drops, "Mud", { gives = "Coal" }) and "mud ok" or "no mud")
+print(pcall(world.drops, "Gloop", { gives = "Coal" }) and "mud ok" or "no mud")
 print(pcall(world.drops, "Raw iron", { gives = "Coal" }) and "item ok" or "no item")
 print(pcall(world.drops, "Air", {}) and "air ok" or "no air")
 print(pcall(world.drops, "Iron ore", { gives = "Water" }) and "water ok" or "no water")
-print(pcall(world.drops, "Iron ore", { gives = "Mud" }) and "gives ok" or "no gives")
+print(pcall(world.drops, "Iron ore", { gives = "Gloop" }) and "gives ok" or "no gives")
 print(pcall(world.drops, "Iron ore", { count = 65 }) and "many ok" or "no many")
 print(pcall(world.drops, "Iron ore", { count = { 3, 1 } }) and "back ok" or "no back")
 print(pcall(world.drops, "Iron ore", { level = 10 }) and "level ok" or "no level")
@@ -7246,7 +7258,10 @@ fn the_world_goes_on_past_the_island_in_lands_of_many_kinds() {
             seen.insert(wild::biome(seed, x, z));
         }
     }
-    for b in [Biome::Sea, Biome::Meadow, Biome::Forest, Biome::Birchwood, Biome::Pinewood, Biome::Snowfield, Biome::Desert, Biome::Savanna, Biome::Marsh, Biome::Mountain] {
+    for b in [
+        Biome::Sea, Biome::Meadow, Biome::Forest, Biome::Birchwood, Biome::Pinewood, Biome::Snowfield, Biome::Desert, Biome::Savanna, Biome::Marsh, Biome::Mountain,
+        Biome::Rainforest, Biome::Swamp, Biome::BlossomGrove, Biome::DeepOcean, Biome::CoralReef,
+    ] {
         assert!(seen.contains(&b), "no {} anywhere", b.name());
     }
     // what crosses a column's edge joins up: columns made one at a time
@@ -7271,6 +7286,109 @@ fn the_world_goes_on_past_the_island_in_lands_of_many_kinds() {
     let k = IVec2::new(-17, 23);
     let (a, b) = (world::column(seed, k), world::column(seed, k));
     assert!((world::MIN_Y..world::WY).all(|y| (0..32).all(|z| (0..32).all(|x| a.get(x, y, z) == b.get(x, y, z)))));
+}
+
+/// The nearest patch of a kind of land to the island: its middle, and the
+/// ground there.
+fn land_near_the_island(b: crate::world::Biome) -> Option<(i32, i32, i32)> {
+    let seed = crate::SEED;
+    for r in (8..400).map(|r| r * 24) {
+        for i in 0..(r / 6) {
+            let a = i as f32 / (r / 6) as f32 * std::f32::consts::TAU;
+            let (x, z) = (192.0 + a.cos() * r as f32, 192.0 + a.sin() * r as f32);
+            // a patch of it, not a corner
+            if (-2..=2).all(|dx| (-2..=2).all(|dz| crate::world::wild::biome(seed, x + dx as f32 * 20.0, z + dz as f32 * 20.0) == b)) {
+                return Some((x as i32, z as i32, world::ground_height(seed, x as i32, z as i32)));
+            }
+        }
+    }
+    None
+}
+
+/// Rainforests, swamps, blossom groves, the deep ocean and coral reefs each
+/// grow what only they grow: their own trees, plants and what lives under
+/// the water.
+#[test]
+fn the_newer_lands_grow_their_own_trees_and_plants() {
+    use crate::blocks::*;
+    use crate::world::{wild, Biome};
+    let seed = crate::SEED;
+    for (b, want) in [
+        (Biome::Rainforest, &[MAHOGANY_LOG, MAHOGANY_LEAVES, VINES, ORCHID][..]),
+        (Biome::Swamp, &[CYPRESS_LOG, CYPRESS_LEAVES, MUD, HANGING_MOSS, LILY_PAD][..]),
+        (Biome::BlossomGrove, &[PLUM_LOG, PLUM_BLOSSOM, FALLEN_PETALS, BLUEBELLS][..]),
+        (Biome::DeepOcean, &[KELP, GRAVEL][..]),
+        (Biome::CoralReef, &[CORAL, CORAL_BRANCH, SEAGRASS][..]),
+    ] {
+        let (x, z, _) = land_near_the_island(b).unwrap_or_else(|| panic!("no {} near the island", b.name()));
+        let mut count: std::collections::HashMap<BlockId, u32> = Default::default();
+        for (_, c) in wild::columns(seed, world::key_of(x, z) - IVec2::ONE, IVec2::splat(3)) {
+            for y in world::MIN_Y..world::WY {
+                for z in 0..world::CHUNK {
+                    for x in 0..world::CHUNK {
+                        let id = c.get(x, y, z);
+                        // any color of coral
+                        let id = if (CORAL..CORAL + 4).contains(&id) { CORAL } else if (CORAL_BRANCH..CORAL_BRANCH + 4).contains(&id) { CORAL_BRANCH } else { id };
+                        *count.entry(id).or_default() += 1;
+                    }
+                }
+            }
+        }
+        for w in want {
+            assert!(count.get(w).copied().unwrap_or(0) > 0, "{} grows no {}", b.name(), block(*w).name);
+        }
+        // what grows under the water stands in water, so nothing breathes there
+        for w in [KELP, SEAGRASS, CORAL_BRANCH, LILY_PAD] {
+            assert!(is_water(w) && !is_solid(w), "{}", block(w).name);
+        }
+    }
+}
+
+/// Taking away what lives in the water leaves water, and the new woods and
+/// stones come with stairs, slabs and (stone) walls; stained glass, glazed
+/// tiles and candles come in every color.
+#[test]
+fn the_newer_blocks_are_whole() {
+    use crate::blocks::*;
+    let mut v = world();
+    let p = IVec3::new(3, world::SEA - 2, 3);
+    for d in [IVec3::ZERO, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z, IVec3::Y] {
+        v.set(p + d, WATER);
+    }
+    v.set(p - IVec3::Y, GRAVEL);
+    v.place(p, KELP);
+    assert_eq!(v.at(p), KELP);
+    v.place(p, AIR);
+    assert_eq!(v.at(p), WATER, "kelp broken under water leaves water");
+    // out of the water, it leaves air
+    let dry = IVec3::new(3, world::WY - 10, 3);
+    v.set(dry, SEAGRASS);
+    v.place(dry, AIR);
+    assert_eq!(v.at(dry), AIR);
+
+    for (stem, wall) in [
+        ("Mahogany", false), ("Cypress", false), ("Plum", false), ("Mud brick", true), ("Slate brick", true), ("Polished slate", true),
+        ("Smooth sandstone", true), ("Basalt brick", true), ("Snow brick", true), ("Mossy cobblestone", true),
+    ] {
+        assert!(by_name(&format!("{stem} stairs")).is_some() && by_name(&format!("{stem} slab")).is_some(), "{stem}");
+        assert_eq!(by_name(&format!("{stem} wall")).is_some(), wall, "{stem}");
+    }
+    for (stem, _) in COLORS {
+        let glass = by_name(&format!("{stem} stained glass")).unwrap_or_else(|| panic!("{stem} stained glass"));
+        assert!(is_stained(glass) && !is_stained(GLASS));
+        assert!(by_name(&format!("{stem} glazed tile")).is_some_and(is_solid), "{stem} glazed tile");
+        let candle = by_name(&format!("{stem} candle")).unwrap_or_else(|| panic!("{stem} candle"));
+        assert!(is_candle(candle) && block(candle).light, "{stem} candle burns");
+    }
+    // every one of them is on a page of Blocks, the colored ones on Colors
+    let colors = crate::ui::block_shelf("Colors");
+    for name in ["Red stained glass", "Light blue glazed tile", "Black candle"] {
+        assert!(colors.contains(&by_name(name).unwrap()), "{name} on Colors");
+    }
+    let all: Vec<_> = crate::ui::BLOCK_PAGES.iter().flat_map(|p| crate::ui::block_shelf(p)).collect();
+    for id in [MAHOGANY_LOG, CYPRESS_PLANKS, PLUM_BLOSSOM, MUD, KELP, CORAL, CORAL_BRANCH + 3, LILY_PAD, FALLEN_PETALS, MOSSY_COBBLESTONE] {
+        assert!(all.contains(&id), "{} isn't on a page of Blocks", block(id).name);
+    }
 }
 
 #[test]
@@ -7426,23 +7544,12 @@ fn players_float_swim_up_and_down_and_climb_out() {
 #[test]
 #[ignore]
 fn lands_to_look_at() {
-    use crate::world::{wild, Biome};
-    let seed = crate::SEED;
-    for b in [Biome::Meadow, Biome::Forest, Biome::Birchwood, Biome::Pinewood, Biome::Snowfield, Biome::Desert, Biome::Savanna, Biome::Marsh, Biome::Mountain] {
-        let mut found = None;
-        'out: for r in (8..400).map(|r| r * 24) {
-            for i in 0..(r / 6) {
-                let a = i as f32 / (r / 6) as f32 * std::f32::consts::TAU;
-                let (x, z) = (192.0 + a.cos() * r as f32, 192.0 + a.sin() * r as f32);
-                // a patch of it, not a corner
-                let all = (-2..=2).all(|dx| (-2..=2).all(|dz| wild::biome(seed, x + dx as f32 * 20.0, z + dz as f32 * 20.0) == b));
-                if all {
-                    found = Some((x as i32, z as i32, world::ground_height(seed, x as i32, z as i32)));
-                    break 'out;
-                }
-            }
-        }
-        println!("LAND {:?} {:?}", b, found);
+    use crate::world::Biome;
+    for b in [
+        Biome::Meadow, Biome::Forest, Biome::Birchwood, Biome::Pinewood, Biome::Snowfield, Biome::Desert, Biome::Savanna, Biome::Marsh, Biome::Mountain,
+        Biome::Rainforest, Biome::Swamp, Biome::BlossomGrove, Biome::DeepOcean, Biome::CoralReef,
+    ] {
+        println!("LAND {:?} {:?}", b, land_near_the_island(b));
     }
 }
 
@@ -7872,8 +7979,9 @@ fn cave_culling_reaches_what_open_space_leads_to() {
 fn the_block_atlas_leaves_room_for_creations_blocks() {
     let mut images = Assets::<Image>::default();
     let atlas = crate::textures::build(&mut images);
-    // the base game's creations alone made more than 66 tiles fill it (#59)
-    assert!(atlas.room() >= 300, "room for {} more tiles", atlas.room());
+    // the base game's creations alone made more than 66 tiles fill it (#59);
+    // they take about 140 now, and players' need 300 more
+    assert!(atlas.room() >= 440, "room for {} more tiles", atlas.room());
 }
 
 /// Storage's dispensers and Rails' powered rails take power from the
@@ -9378,10 +9486,12 @@ fn sixteen_colors_of_everything() {
     assert_eq!(crate::sound::material(blocks::by_name("Pink plaster").unwrap()), crate::sound::Material::Hard);
     let page = crate::ui::block_shelf("Colors");
     let names: Vec<&str> = page.iter().map(|&id| blocks::block(id).name).collect();
-    assert_eq!(names.len(), 16 * 4, "{names:?}");
+    // wool, plaster, rugs, beds, stained glass, glazed tiles and candles
+    assert_eq!(names.len(), 16 * 7, "{names:?}");
     assert_eq!(&names[..3], &["Cream wool", "Light gray wool", "Gray wool"]);
     assert_eq!(names[16], "White plaster");
     assert_eq!(names[63], "Pink bed");
+    assert_eq!((names[64], names[80], names[111]), ("White stained glass", "White glazed tile", "Pink candle"));
 }
 
 /// What's in hand swings as it's used, as in Minecraft: a blow with every

@@ -43,6 +43,15 @@ const PALM_PLANK: &[u32] = &[0x6e5228, 0x8b6a34, 0xa37f41, 0xb8924f, 0xcaa45e, 0
 const REDWOOD_BARK: &[u32] = &[0x2e130c, 0x441c11, 0x5b2717, 0x72331e, 0x893f26, 0x9e4d31];
 const REDWOOD_RING: &[u32] = &[0x8a4a30, 0xa05a3b, 0xb46b48, 0xc57c57, 0xd38d67, 0xdf9e79];
 const REDWOOD_PLANK: &[u32] = &[0x4c2016, 0x672d1d, 0x7e3a25, 0x93482e, 0xa65738, 0xb76743, 0xc6784f];
+const MAHOGANY_BARK: &[u32] = &[0x2a1610, 0x3a1f16, 0x4b291d, 0x5d3424, 0x70402c, 0x834d35];
+const MAHOGANY_RING: &[u32] = &[0x7a3a26, 0x8f4630, 0xa3533a, 0xb56246, 0xc47254, 0xd18363];
+const MAHOGANY_PLANK: &[u32] = &[0x4a1c12, 0x612619, 0x763121, 0x8a3c29, 0x9c4832, 0xad553c, 0xbc6347];
+const CYPRESS_BARK: &[u32] = &[0x2f2622, 0x40342e, 0x52443c, 0x65564b, 0x78685b, 0x8c7b6c];
+const CYPRESS_RING: &[u32] = &[0xa58a66, 0xb69a75, 0xc5a984, 0xd3b893, 0xdfc6a3, 0xead3b3];
+const CYPRESS_PLANK: &[u32] = &[0x6d5136, 0x846443, 0x997650, 0xab875e, 0xbb986c, 0xc9a87b, 0xd6b78b];
+const PLUM_BARK: &[u32] = &[0x231a1d, 0x312429, 0x403036, 0x503c43, 0x604951, 0x71575f];
+const PLUM_RING: &[u32] = &[0xb07a6a, 0xc08a79, 0xce9a88, 0xdaa997, 0xe4b8a6, 0xedc7b6];
+const PLUM_PLANK: &[u32] = &[0x7a4a44, 0x925a52, 0xa66b61, 0xb87c70, 0xc78c7f, 0xd49d8f, 0xdfad9f];
 
 // stones
 const STONE_GRAY: &[u32] = &[0x34373f, 0x464a53, 0x5a5e67, 0x6f747b, 0x868a90, 0x9ea1a5, 0xb5b7b8];
@@ -57,6 +66,19 @@ const BASALT: &[u32] = &[0x18191c, 0x212327, 0x2b2d32, 0x36393f, 0x42454c, 0x4f5
 const RED_SAND: &[u32] = &[0x8c4a24, 0x9f5a2e, 0xb06a39, 0xbf7a46, 0xcc8a55, 0xd89b66];
 const RED_SANDSTONE: &[u32] = &[0x6b3418, 0x82421f, 0x985128, 0xab6033, 0xbb703f, 0xc9814e, 0xd59360];
 const TERRACOTTA: &[u32] = &[0x6a3a2a, 0x7c4532, 0x8d503b, 0x9c5b44, 0xaa674e, 0xb7735a];
+const MUD: &[u32] = &[0x1c140f, 0x271b14, 0x33241a, 0x402e21, 0x4e3929, 0x5d4532];
+const MUD_BRICK: &[u32] = &[0x5a4330, 0x6e523b, 0x826247, 0x947252, 0xa6835f, 0xb6936d];
+const MUD_MORTAR: &[u32] = &[0x2b2018, 0x3a2b20, 0x4a382a];
+const SLATE: &[u32] = &[0x1d1f26, 0x272a33, 0x323641, 0x3e434f, 0x4b515e, 0x5a606d];
+const SMOOTH_SAND: &[u32] = &[0xa8915e, 0xb79f6c, 0xc4ad7b, 0xd0ba8a, 0xdbc79a, 0xe5d4ab];
+const SNOW_BLOCK: &[u32] = &[0xa9bbd2, 0xbccce0, 0xcedbeb, 0xdfe8f3, 0xedf3f9, 0xf9fbfe];
+const SNOW_MORTAR: &[u32] = &[0x7d90a8, 0x8ea1b8, 0x9fb1c6];
+const CORALS: [(&str, &[u32]); 4] = [
+    ("pink", &[0x6e2a3e, 0x92384f, 0xb34a63, 0xd06279, 0xe47f93, 0xf2a2b2]),
+    ("orange", &[0x7a2e12, 0xa3431a, 0xc75b24, 0xe27632, 0xf29447, 0xfbb565]),
+    ("purple", &[0x3a1f52, 0x4f2a6e, 0x66378b, 0x7e47a5, 0x9660bb, 0xae7ccf]),
+    ("yellow", &[0x6e5214, 0x957019, 0xb98c22, 0xd6a82f, 0xe9c246, 0xf5da6c]),
+];
 
 /// The sixteen colors dyes come in, as names and the color of their
 /// middle shade: wool, plaster, rugs and the dyes themselves use them.
@@ -106,7 +128,12 @@ fn palm_bark(name: &str, s: u32, pal: &'static [u32]) -> Tex {
 
 /// Bricks of a size in a running bond, set in dark mortar, each its own shade.
 fn bricks(name: &str, s: u32, pal: &'static [u32], w: i32, h: i32) -> Tex {
-    let mut a = Art::new(name, &[pal, MORTAR_DARK]);
+    bricks_in(name, s, pal, MORTAR_DARK, w, h)
+}
+
+/// Bricks set in a mortar of their own (pale between snow bricks).
+fn bricks_in(name: &str, s: u32, pal: &'static [u32], mortar: &'static [u32], w: i32, h: i32) -> Tex {
+    let mut a = Art::new(name, &[pal, mortar]);
     a.fill(|x, y, _| {
         let (xi, yi) = (x as i32, y as i32);
         let row = yi / h;
@@ -307,6 +334,116 @@ fn plaster(name: &str, pal: &'static [u32]) -> Tex {
     a.finish(1.0, 0.3)
 }
 
+/// Mud: dark, soft and wet, in lumps, with a shine where water stands.
+fn mud(name: &str) -> Tex {
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[MUD]);
+    a.fill(|x, y, _| {
+        let lump = fbm(x, y, 6, 3, s);
+        let fine = vn(x, y, 32, 32, s ^ 5);
+        let wet = fbm(x, y, 3, 2, s ^ 9);
+        let mut t = 0.45 + 0.35 * (lump - 0.5) + 0.1 * (fine - 0.5);
+        let mut rough = 0.8;
+        if wet > 0.62 {
+            // a film of water in the hollows: darker and glossy
+            t -= 0.12;
+            rough = 0.2;
+        }
+        px(0, t, 0.3 + 0.5 * lump, rough)
+    });
+    a.finish(2.0, 0.8)
+}
+
+/// Coral: a crust of little polyps, each a ring round a dark pit, with
+/// pale tips where they stand out.
+fn coral(name: &str, pal: &'static [u32]) -> Tex {
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[pal]);
+    a.fill(|x, y, _| {
+        let c = cell(x, y, 9, 9, 0.9, s);
+        let m = fbm(x, y, 4, 2, s ^ 3);
+        let rim = smooth(0.8, 2.6, c.edge);
+        let pit = c.d < 1.4;
+        let mut t = 0.4 + 0.3 * rim + 0.2 * (m - 0.5) + 0.1 * (c.rand(1) - 0.5);
+        let mut h = 0.3 + 0.6 * rim;
+        if pit {
+            t = 0.08 + 0.1 * m;
+            h = 0.05;
+        } else if c.edge < 0.8 {
+            t -= 0.25;
+            h = 0.1;
+        }
+        px(0, t, h, 0.85)
+    });
+    a.finish(2.5, 1.0)
+}
+
+/// A glazed tile: a glossy face in its color with a pattern pressed in
+/// before firing (a four-petalled flower in a lozenge, darker and lighter),
+/// a raised rim, and the glaze pooling darker at the edges.
+fn glazed(name: &str, pal: &'static [u32]) -> Tex {
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[pal]);
+    a.fill(|x, y, _| {
+        let (u, v) = ((x + 0.5) / 32.0 - 1.0, (y + 0.5) / 32.0 - 1.0);
+        let (au, av) = (u.abs(), v.abs());
+        let m = fbm(x, y, 4, 2, s);
+        let edge = au.max(av);
+        let mut t = 0.55 + 0.06 * (m - 0.5);
+        let mut h = 0.6;
+        if edge > 0.94 {
+            // the rim
+            t = 0.3;
+            h = 0.9;
+        } else if edge > 0.88 {
+            t = 0.75;
+            h = 0.8;
+        } else {
+            let diamond = au + av;
+            let petal = (au - av).abs() < 0.12 && diamond < 0.62 || ((au - 0.42).powi(2) + (av - 0.42).powi(2)).sqrt() < 0.12;
+            if (diamond - 0.78).abs() < 0.05 {
+                t = 0.2;
+                h = 0.4;
+            } else if petal {
+                t = 0.9;
+                h = 0.75;
+            } else if diamond < 0.16 {
+                t = 0.25;
+                h = 0.5;
+            } else if diamond > 0.83 {
+                t = 0.42;
+            }
+            // the glaze pools a little darker toward the rim
+            t -= 0.1 * smooth(0.6, 0.88, edge);
+        }
+        px(0, t, h, 0.18 + 0.1 * m)
+    });
+    a.finish(1.0, 0.4)
+}
+
+/// Cobblestone with moss grown over it: in the gaps first, then over the
+/// stones' tops in patches.
+fn mossy_cobble(name: &str) -> Tex {
+    const COBBLE: &[u32] = &[0x3a3c42, 0x4d5057, 0x62656b, 0x787b80, 0x8f9195, 0xa6a8a9];
+    const MOSS: &[u32] = &[0x2a4220, 0x385726, 0x486d2e, 0x5a8337, 0x6f9a42, 0x86b04f];
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[COBBLE, MOSS, MORTAR_DARK]);
+    a.fill(|x, y, r| {
+        let c = cell(x, y, 5, 5, 0.8, s);
+        let m = fbm(x, y, 8, 2, s ^ 3);
+        let moss = fbm(x, y, 4, 3, s ^ 9) + if c.edge < 1.6 { 0.16 } else { 0.0 };
+        if moss > 0.7 + 0.08 * r.next() {
+            return px(1, 0.25 + (moss - 0.7) * 2.4 + 0.25 * (m - 0.5), 0.75 + 0.2 * m, 0.95);
+        }
+        if c.edge < 1.3 {
+            return px(2, 0.3 + 0.4 * m, 0.0, 1.0);
+        }
+        let dome = smooth(1.3, 6.0, c.edge).sqrt();
+        px(0, 0.42 + 0.3 * (c.rand(4) - 0.5) + 0.3 * (m - 0.5) + 0.18 * dome, 0.25 + 0.75 * dome, 0.7 + 0.2 * (1.0 - dome))
+    });
+    a.finish(3.0, 1.6)
+}
+
 /// The woods' and stones' tiles.
 pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
     let mut v = vec![
@@ -340,7 +477,30 @@ pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
         ("red_sandstone", layers("red_sandstone", seed_of("red_sandstone"), RED_SANDSTONE)),
         ("red_sandstone_top", flat("red_sandstone_top", seed_of("red_sandstone_top"), RED_SANDSTONE, 0.04)),
         ("terracotta", flat("terracotta", seed_of("terracotta"), TERRACOTTA, 0.015)),
+        ("mahogany_log_side", bark("mahogany_log_side", seed_of("mahogany_bark"), MAHOGANY_BARK)),
+        ("mahogany_log_top", rings("mahogany_log_top", seed_of("mahogany_rings"), MAHOGANY_RING, MAHOGANY_BARK)),
+        ("mahogany_planks", boards("mahogany_planks", seed_of("mahogany_planks"), MAHOGANY_PLANK)),
+        ("cypress_log_side", bark("cypress_log_side", seed_of("cypress_bark"), CYPRESS_BARK)),
+        ("cypress_log_top", rings("cypress_log_top", seed_of("cypress_rings"), CYPRESS_RING, CYPRESS_BARK)),
+        ("cypress_planks", boards("cypress_planks", seed_of("cypress_planks"), CYPRESS_PLANK)),
+        ("plum_log_side", bark("plum_log_side", seed_of("plum_bark"), PLUM_BARK)),
+        ("plum_log_top", rings("plum_log_top", seed_of("plum_rings"), PLUM_RING, PLUM_BARK)),
+        ("plum_planks", boards("plum_planks", seed_of("plum_planks"), PLUM_PLANK)),
+        ("mud", mud("mud")),
+        ("mud_bricks", bricks_in("mud_bricks", seed_of("mud_bricks"), MUD_BRICK, MUD_MORTAR, 32, 16)),
+        ("slate_bricks", bricks("slate_bricks", seed_of("slate_bricks"), SLATE, 32, 8)),
+        ("polished_slate", polished("polished_slate", seed_of("polished_slate"), &[SLATE], false)),
+        ("smooth_sandstone", polished("smooth_sandstone", seed_of("smooth_sandstone"), &[SMOOTH_SAND], false)),
+        ("basalt_bricks", bricks("basalt_bricks", seed_of("basalt_bricks"), BASALT, 16, 16)),
+        ("snow_bricks", bricks_in("snow_bricks", seed_of("snow_bricks"), SNOW_BLOCK, SNOW_MORTAR, 32, 16)),
+        ("mossy_cobblestone", mossy_cobble("mossy_cobblestone")),
     ];
+    for (color, pal) in CORALS {
+        let name: &'static str = Box::leak(format!("coral_{color}").into_boxed_str());
+        v.push((name, coral(name, pal)));
+        let branch: &'static str = Box::leak(format!("coral_branch_{color}").into_boxed_str());
+        v.push((branch, coral_branch(branch, pal)));
+    }
     for (color, base) in DYES {
         let wool_name: &'static str = Box::leak(format!("wool_{color}").into_boxed_str());
         let plaster_name: &'static str = Box::leak(format!("plaster_{color}").into_boxed_str());
@@ -351,6 +511,10 @@ pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
         v.push((plaster_name, plaster(plaster_name, shades(base, 6, 0.25))));
         let dye_name: &'static str = Box::leak(format!("dye_{color}").into_boxed_str());
         v.push((dye_name, dye(dye_name, shades(base, 6, 0.38))));
+        let glazed_name: &'static str = Box::leak(format!("glazed_{color}").into_boxed_str());
+        v.push((glazed_name, glazed(glazed_name, shades(base, 6, 0.4))));
+        let candle_name: &'static str = Box::leak(format!("candle_{color}").into_boxed_str());
+        v.push((candle_name, props::candle_in(candle_name, shades(base, 7, 0.34))));
     }
     v.extend(hinged_tiles());
     v
@@ -492,4 +656,48 @@ fn hinged_tiles() -> Vec<(&'static str, Tex)> {
         v.push((hatch, trapdoor(hatch, pal)));
     }
     v
+}
+
+/// A coral's branch: a few thick limbs from one foot, forking and
+/// rounding off at pale tips, the gaps clear.
+fn coral_branch(name: &str, pal: &'static [u32]) -> Tex {
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[pal]);
+    a.fill(|_, _, _| Px { pal: 0, t: 0.0, h: 0.0, rough: 1.0, alpha: 0.0 });
+    let mut limbs = vec![(Vec2::new(32.0, 63.0), -std::f32::consts::FRAC_PI_2, 16.0, 0)];
+    let mut n = 0u32;
+    while let Some((p, ang, len, depth)) = limbs.pop() {
+        n += 1;
+        let q = p + Vec2::from_angle(ang) * len;
+        let thick = (3.5 - depth as f32 * 0.7).max(1.2);
+        let steps = (len * 2.0) as i32;
+        for i in 0..=steps {
+            let c = p.lerp(q, i as f32 / steps as f32);
+            for dy in -3..=3 {
+                for dx in -3..=3 {
+                    let d = Vec2::new(dx as f32, dy as f32).length();
+                    if d <= thick {
+                        let lit = 0.35 + 0.12 * depth as f32 + 0.2 * (1.0 - d / thick) - 0.1 * dx as f32 / 3.0;
+                        *a.at(c.x as i32 + dx, c.y as i32 + dy) = Px { pal: 0, t: lit.clamp(0.0, 1.0), h: 0.4 + 0.5 * (1.0 - d / thick), rough: 0.85, alpha: 1.0 };
+                    }
+                }
+            }
+        }
+        if depth < 3 && n < 40 {
+            for k in 0..2 {
+                let turn = (hash(n as i32, k + 1, s) - 0.5) * 1.0 + if k == 0 { -0.5 } else { 0.5 };
+                limbs.push((q, ang + turn, len * (0.6 + 0.2 * hash(n as i32, k + 3, s)), depth + 1));
+            }
+        } else {
+            // a pale, rounded tip
+            for dy in -2..=2 {
+                for dx in -2..=2 {
+                    if dx * dx + dy * dy <= 4 {
+                        *a.at(q.x as i32 + dx, q.y as i32 + dy) = Px { pal: 0, t: 0.95, h: 0.9, rough: 0.8, alpha: 1.0 };
+                    }
+                }
+            }
+        }
+    }
+    a.finish(1.5, 0.5)
 }

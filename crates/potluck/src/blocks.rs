@@ -126,6 +126,38 @@ pub const HEATHER: BlockId = 105;
 pub const CLOVER: BlockId = 106;
 pub const BROWN_MUSHROOM: BlockId = 107;
 pub const RED_MUSHROOM: BlockId = 108;
+pub const MAHOGANY_LOG: BlockId = 109;
+pub const MAHOGANY_LEAVES: BlockId = 110;
+pub const MAHOGANY_PLANKS: BlockId = 111;
+pub const CYPRESS_LOG: BlockId = 112;
+pub const CYPRESS_LEAVES: BlockId = 113;
+pub const CYPRESS_PLANKS: BlockId = 114;
+pub const PLUM_LOG: BlockId = 115;
+pub const PLUM_BLOSSOM: BlockId = 116;
+pub const PLUM_PLANKS: BlockId = 117;
+pub const VINES: BlockId = 118;
+pub const ORCHID: BlockId = 119;
+pub const HANGING_MOSS: BlockId = 120;
+pub const LILY_PAD: BlockId = 121;
+pub const MUD: BlockId = 122;
+pub const MUD_BRICKS: BlockId = 123;
+pub const FALLEN_PETALS: BlockId = 124;
+pub const BLUEBELLS: BlockId = 125;
+pub const KELP: BlockId = 126;
+pub const SEAGRASS: BlockId = 127;
+/// Coral in four colors (`CORAL_COLORS`): the reef's blocks, then the
+/// branches that grow on them.
+pub const CORAL: BlockId = 128;
+pub const CORAL_BRANCH: BlockId = 132;
+pub const SLATE_BRICKS: BlockId = 136;
+pub const POLISHED_SLATE: BlockId = 137;
+pub const SMOOTH_SANDSTONE: BlockId = 138;
+pub const BASALT_BRICKS: BlockId = 139;
+pub const SNOW_BRICKS: BlockId = 140;
+pub const MOSSY_COBBLESTONE: BlockId = 141;
+
+/// The colors coral comes in, in the order of its ids.
+pub const CORAL_COLORS: [(&str, &str); 4] = [("Pink", "pink"), ("Orange", "orange"), ("Purple", "purple"), ("Yellow", "yellow")];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
@@ -291,6 +323,10 @@ const CANDLE_BOXES: &[Cuboid] = &[
     bx([7, 1, 7], [9, 7, 9]),
     bx([7, 7, 7], [9, 11, 9]).tex(["flame", "flame", "flame"]).glow(),
 ];
+// a lily pad lies on the water (a wet block, so the water's drawn round
+// it), a rounded pad a sixteenth thick; fallen petals lie in drifts
+const LILY_BOXES: &[Cuboid] = &[bx([2, 14, 1], [14, 15, 15]), bx([1, 14, 3], [15, 15, 13])];
+const PETAL_BOXES: &[Cuboid] = &[bx([1, 0, 2], [6, 1, 6]), bx([8, 0, 1], [12, 1, 5]), bx([3, 0, 9], [9, 1, 14]), bx([11, 0, 8], [15, 1, 13]), bx([7, 0, 6], [10, 1, 9])];
 const STAKE_BOXES: &[Cuboid] = &[
     bx([4, 0, 4], [12, 12, 12]),
     bx([4, 12, 4], [12, 16, 12]).when(When::Same(2)),
@@ -469,6 +505,43 @@ pub static BLOCKS: &[Block] = &[
     b("Clover", ["clover", "clover", "clover"], Shape::Cross, 0.0),
     b("Brown mushroom", ["mushroom_brown", "mushroom_brown", "mushroom_brown"], Shape::Cross, 0.0),
     b("Red mushroom", ["mushroom_red", "mushroom_red", "mushroom_red"], Shape::Cross, 0.0),
+    // the rainforests', swamps' and blossom groves' woods
+    b("Mahogany log", ["mahogany_log_top", "mahogany_log_side", "mahogany_log_top"], Shape::Solid, 1.1),
+    b("Mahogany leaves", ["mahogany_leaves", "mahogany_leaves", "mahogany_leaves"], Shape::Cutout, 0.15),
+    b("Mahogany planks", ["mahogany_planks", "mahogany_planks", "mahogany_planks"], Shape::Solid, 0.8),
+    b("Cypress log", ["cypress_log_top", "cypress_log_side", "cypress_log_top"], Shape::Solid, 1.0),
+    b("Cypress leaves", ["cypress_leaves", "cypress_leaves", "cypress_leaves"], Shape::Cutout, 0.15),
+    b("Cypress planks", ["cypress_planks", "cypress_planks", "cypress_planks"], Shape::Solid, 0.8),
+    b("Plum log", ["plum_log_top", "plum_log_side", "plum_log_top"], Shape::Solid, 1.0),
+    b("Plum blossom", ["plum_blossom", "plum_blossom", "plum_blossom"], Shape::Cutout, 0.15),
+    b("Plum planks", ["plum_planks", "plum_planks", "plum_planks"], Shape::Solid, 0.8),
+    // their plants: vines and moss hang from the trees, lily pads float
+    b("Vines", ["vines", "vines", "vines"], Shape::Cross, 0.0),
+    b("Orchid", ["orchid", "orchid", "orchid"], Shape::Cross, 0.0),
+    b("Hanging moss", ["hanging_moss", "hanging_moss", "hanging_moss"], Shape::Cross, 0.0),
+    m("Lily pad", ["lily_pad", "lily_pad", "lily_pad"], LILY_BOXES, false, 0.0),
+    b("Mud", ["mud", "mud", "mud"], Shape::Solid, 0.5),
+    b("Mud bricks", ["mud_bricks", "mud_bricks", "mud_bricks"], Shape::Solid, 1.1),
+    m("Fallen petals", ["fallen_petals", "fallen_petals", "fallen_petals"], PETAL_BOXES, false, 0.0),
+    b("Bluebells", ["bluebells", "bluebells", "bluebells"], Shape::Cross, 0.0),
+    // under the sea (`wet`): kelp forests, sea grass and coral reefs
+    b("Kelp", ["kelp", "kelp", "kelp"], Shape::Cross, 0.0),
+    b("Sea grass", ["seagrass", "seagrass", "seagrass"], Shape::Cross, 0.0),
+    b("Pink coral", ["coral_pink", "coral_pink", "coral_pink"], Shape::Solid, 0.8),
+    b("Orange coral", ["coral_orange", "coral_orange", "coral_orange"], Shape::Solid, 0.8),
+    b("Purple coral", ["coral_purple", "coral_purple", "coral_purple"], Shape::Solid, 0.8),
+    b("Yellow coral", ["coral_yellow", "coral_yellow", "coral_yellow"], Shape::Solid, 0.8),
+    b("Pink coral branch", ["coral_branch_pink", "coral_branch_pink", "coral_branch_pink"], Shape::Cross, 0.0),
+    b("Orange coral branch", ["coral_branch_orange", "coral_branch_orange", "coral_branch_orange"], Shape::Cross, 0.0),
+    b("Purple coral branch", ["coral_branch_purple", "coral_branch_purple", "coral_branch_purple"], Shape::Cross, 0.0),
+    b("Yellow coral branch", ["coral_branch_yellow", "coral_branch_yellow", "coral_branch_yellow"], Shape::Cross, 0.0),
+    // more stones to build with, each with its stairs, slabs and walls
+    b("Slate bricks", ["slate_bricks", "slate_bricks", "slate_bricks"], Shape::Solid, 1.5),
+    b("Polished slate", ["polished_slate", "polished_slate", "polished_slate"], Shape::Solid, 1.5),
+    b("Smooth sandstone", ["smooth_sandstone", "smooth_sandstone", "smooth_sandstone"], Shape::Solid, 0.9),
+    b("Basalt bricks", ["basalt_bricks", "basalt_bricks", "basalt_bricks"], Shape::Solid, 1.5),
+    b("Snow bricks", ["snow_bricks", "snow_bricks", "snow_bricks"], Shape::Solid, 0.5),
+    b("Mossy cobblestone", ["mossy_cobblestone", "mossy_cobblestone", "mossy_cobblestone"], Shape::Solid, 1.4),
 ];
 
 /// The blocks creations made, by id less `FIRST_MADE`. Only `set_made`
@@ -525,7 +598,7 @@ pub fn is_opaque(id: BlockId) -> bool {
 
 /// What putting a block down may take the place of: air, water and plants.
 pub fn replaceable(id: BlockId) -> bool {
-    id == AIR || id == WATER || shape(id) == Shape::Cross
+    id == AIR || is_water(id) || shape(id) == Shape::Cross
 }
 
 /// The blocks a new player starts with in the hotbar.
@@ -676,6 +749,17 @@ pub const SHAPED: &[(BlockId, &str, bool)] = &[
     // thatch and tiles, for roofs
     (HAY, "Hay", false),
     (TERRACOTTA, "Terracotta", false),
+    // the newer woods, mud and stones
+    (MAHOGANY_PLANKS, "Mahogany", false),
+    (CYPRESS_PLANKS, "Cypress", false),
+    (PLUM_PLANKS, "Plum", false),
+    (MUD_BRICKS, "Mud brick", true),
+    (SLATE_BRICKS, "Slate brick", true),
+    (POLISHED_SLATE, "Polished slate", true),
+    (SMOOTH_SANDSTONE, "Smooth sandstone", true),
+    (BASALT_BRICKS, "Basalt brick", true),
+    (SNOW_BRICKS, "Snow brick", true),
+    (MOSSY_COBBLESTONE, "Mossy cobblestone", true),
 ];
 
 /// The id of a family's `k`th form.
@@ -734,11 +818,12 @@ pub fn turn_box(c: Cuboid, q: u8) -> Cuboid {
     Cuboid { from: a, to: b, when: c.when.turned(q), ..c }
 }
 
-/// Plaster, rugs and the wools the game didn't begin with take ids from
-/// here, one of each of `COLORS`: plaster, then rugs, then wool (with gaps
-/// for the first four wools, which keep their own ids in `BLOCKS`).
+/// Plaster, rugs, the wools the game didn't begin with and stained glass
+/// take ids from here, one of each of `COLORS`: plaster, then rugs, then
+/// wool (with gaps for the first four wools, which keep their own ids in
+/// `BLOCKS`), then stained glass.
 pub const FIRST_COLORED: BlockId = 576;
-const COLORED: BlockId = 3 * COLORS.len() as BlockId;
+const COLORED: BlockId = 4 * COLORS.len() as BlockId;
 
 // a rug is a sixteenth thick, and nothing to bump into
 const RUG_BOXES: &[Cuboid] = &[bx([0, 0, 0], [16, 1, 16])];
@@ -761,12 +846,48 @@ fn colored_set() -> Vec<Option<Block>> {
     for (stem, key) in COLORS {
         v.push((!FIRST_WOOLS.contains(&key)).then(|| b(leak(format!("{stem} wool")), [wool_tile(key); 3], Shape::Solid, 0.3)));
     }
+    for (stem, key) in COLORS {
+        let tile = leak(format!("glass_{key}"));
+        v.push(Some(b(leak(format!("{stem} stained glass")), [tile; 3], Shape::Cutout, 0.3)));
+    }
     v
 }
 
+/// Whether a block is stained glass, drawn see-through in its color
+/// (`mesh::TINTED`).
+pub fn is_stained(id: BlockId) -> bool {
+    (FIRST_COLORED + 3 * COLORS.len() as BlockId..FIRST_COLORED + COLORED).contains(&id)
+}
+
+/// Glazed tiles take ids from here, one of each of `COLORS`, then the
+/// colored candles.
+pub const FIRST_GLAZED: BlockId = 864;
+const GLAZED: BlockId = 2 * COLORS.len() as BlockId;
+
+/// Every color's glazed tile and candle, as `FIRST_GLAZED` numbers them.
+fn glazed_set() -> Vec<Option<Block>> {
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let mut v = Vec::with_capacity(GLAZED as usize);
+    for (stem, key) in COLORS {
+        let tile = leak(format!("glazed_{key}"));
+        v.push(Some(b(leak(format!("{stem} glazed tile")), [tile; 3], Shape::Solid, 1.1)));
+    }
+    for (stem, key) in COLORS {
+        let tile = leak(format!("candle_{key}"));
+        v.push(Some(lit(m(leak(format!("{stem} candle")), [tile; 3], CANDLE_BOXES, false, 0.0))));
+    }
+    v
+}
+
+/// Whether a block is a candle, plain or colored: they all burn alike.
+pub fn is_candle(id: BlockId) -> bool {
+    id == CANDLE || (FIRST_GLAZED + COLORS.len() as BlockId..FIRST_GLAZED + GLAZED).contains(&id)
+}
+
 /// Doors and trapdoors take ids from here, `HINGED` for each wood in
-/// `DOORS`; beds from `FIRST_BED`, `BED_SET` for each of `COLORS`. There's
-/// room for one more set of doors (iron, say) between them.
+/// `DOORS`; beds from `FIRST_BED`, `BED_SET` for each of `COLORS`. Glazed
+/// tiles and colored candles (`FIRST_GLAZED`) fill the room between them,
+/// so the woods after redwood have no doors yet.
 pub const FIRST_DOOR: BlockId = 640;
 pub const HINGED: BlockId = 32;
 pub const FIRST_BED: BlockId = 896;
@@ -1000,8 +1121,8 @@ fn bed_set(color: usize) -> Vec<Option<Block>> {
 
 /// Every block the game makes rather than lists, by id less `FIRST_SHAPED`
 /// (None for spare ids and shapes a family doesn't have): the shaped
-/// families, then the colors, then the doors and trapdoors, then the
-/// beds, made once.
+/// families, then the colors, then the doors and trapdoors, then glazed
+/// tiles and candles, then the beds, made once.
 fn shaped() -> &'static [Option<Block>] {
     static ALL: std::sync::OnceLock<Vec<Option<Block>>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
@@ -1030,6 +1151,8 @@ fn shaped() -> &'static [Option<Block>] {
         for wood in 0..DOORS.len() {
             v.extend(hinged_set(wood));
         }
+        v.resize_with((FIRST_GLAZED - FIRST_SHAPED) as usize, || None);
+        v.extend(glazed_set());
         v.resize_with((FIRST_BED - FIRST_SHAPED) as usize, || None);
         for color in 0..COLORS.len() {
             v.extend(bed_set(color));
@@ -1039,10 +1162,12 @@ fn shaped() -> &'static [Option<Block>] {
 }
 
 // the shaped families stay clear of the colors, the colors of the doors,
-// and the beds of creations' blocks
+// the doors of the glazed tiles, those of the beds and the beds of
+// creations' blocks
 const _: () = assert!(FIRST_SHAPED as usize + SHAPED.len() * FAMILY as usize <= FIRST_COLORED as usize);
 const _: () = assert!(FIRST_COLORED as usize + COLORED as usize <= FIRST_DOOR as usize);
-const _: () = assert!(FIRST_DOOR as usize + DOORS.len() * HINGED as usize <= FIRST_BED as usize);
+const _: () = assert!(FIRST_DOOR as usize + DOORS.len() * HINGED as usize <= FIRST_GLAZED as usize);
+const _: () = assert!(FIRST_GLAZED as usize + GLAZED as usize <= FIRST_BED as usize);
 const _: () = assert!(FIRST_BED as usize + COLORS.len() * BED_SET as usize <= FIRST_MADE as usize);
 
 /// Every block id the game itself has (not creations'): the hand-written
@@ -1053,13 +1178,25 @@ pub fn game_ids() -> impl Iterator<Item = BlockId> {
 
 /// Whether a block is a tree's trunk, of any wood.
 pub fn is_log(id: BlockId) -> bool {
-    matches!(id, LOG | BIRCH | PINE_LOG | MAPLE_LOG | WILLOW_LOG | PALM_LOG | REDWOOD_LOG)
+    matches!(id, LOG | BIRCH | PINE_LOG | MAPLE_LOG | WILLOW_LOG | PALM_LOG | REDWOOD_LOG | MAHOGANY_LOG | CYPRESS_LOG | PLUM_LOG)
 }
 
 /// Whether a block is a tree's crown (leaves, needles, fronds): drawn with
 /// the seasons, let through to the sky and kept out of the ray tracer whole.
 pub fn is_leaves(id: BlockId) -> bool {
-    matches!(id, LEAVES | BIRCH_LEAVES | PINE | MAPLE_LEAVES | WILLOW_LEAVES | PALM_FRONDS | REDWOOD_NEEDLES)
+    matches!(id, LEAVES | BIRCH_LEAVES | PINE | MAPLE_LEAVES | WILLOW_LEAVES | PALM_FRONDS | REDWOOD_NEEDLES | MAHOGANY_LEAVES | CYPRESS_LEAVES | PLUM_BLOSSOM)
+}
+
+/// Whether a block lives under water (kelp, sea grass, coral's branches)
+/// or on it (lily pads): the water's still there round it, so it's drawn,
+/// swum in and seen through as water is, and taking it away leaves water.
+pub fn wet(id: BlockId) -> bool {
+    matches!(id, KELP | SEAGRASS | LILY_PAD) || (CORAL_BRANCH..CORAL_BRANCH + CORAL_COLORS.len() as BlockId).contains(&id)
+}
+
+/// Water, or a block in it (`wet`).
+pub fn is_water(id: BlockId) -> bool {
+    id == WATER || wet(id)
 }
 
 /// What a body bumps into in a block: nothing, the whole block, or its
