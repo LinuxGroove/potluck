@@ -607,6 +607,7 @@ fn shot(
                 "friends" => ui::Screen::Friends,
                 "worlds" => ui::Screen::Worlds(false),
                 "backpack" => ui::Screen::Backpack,
+                "goals" => ui::Screen::Goals,
                 "guide" => {
                     // on what makes planks, with a table beside you
                     focus.guide = items::by_name("Planks").map(|t| (t, false));

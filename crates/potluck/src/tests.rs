@@ -10041,3 +10041,49 @@ print("sent " .. tostring(pcall(net.send, "hi", 1)))
     assert!(log.contains("players 1"), "only themselves: {log}");
     assert!(log.contains("sent false"), "nothing to the host: {log}");
 }
+
+/// Every name the base goals look for is a block or item the game or a base
+/// creation makes, so a goal can't wait for something that doesn't exist.
+#[test]
+fn base_goals_name_things_that_exist() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../creations");
+    let mut made = std::collections::BTreeSet::new();
+    for e in std::fs::read_dir(&root).unwrap().flatten() {
+        if let Ok(toml) = std::fs::read_to_string(e.path().join("potluck.toml")) {
+            for line in toml.lines() {
+                // a block or item with no name of its own is called by its key
+                if let Some(k) = line.strip_prefix("[blocks.").or_else(|| line.strip_prefix("[items.")).and_then(|l| l.strip_suffix(']')) {
+                    let k = k.replace('_', " ");
+                    let mut c = k.chars();
+                    made.insert(c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default());
+                }
+                if let Some(n) = line.strip_prefix("name = \"").and_then(|l| l.strip_suffix('"')) {
+                    made.insert(n.to_string());
+                }
+            }
+        }
+    }
+    let src = std::fs::read_to_string(root.join("goals/goals.luau")).unwrap();
+    let mut checked = 0;
+    // names in { ... } after used, broke, placed, any, and the BREWS list
+    let mut lists = vec![];
+    for key in ["used = {", "broke = {", "placed = {", "any = {", "local BREWS = {"] {
+        let mut rest = src.as_str();
+        while let Some(i) = rest.find(key) {
+            let after = &rest[i + key.len()..];
+            let end = after.find('}').unwrap();
+            lists.push(after[..end].to_string());
+            rest = &after[end..];
+        }
+    }
+    for list in lists {
+        for name in list.split('"').skip(1).step_by(2) {
+            if name.starts_with('*') {
+                continue;
+            }
+            checked += 1;
+            assert!(crate::items::by_name(name).is_some() || made.contains(name), "a goal looks for {name}, which nothing makes");
+        }
+    }
+    assert!(checked > 60, "checked {checked} names");
+}

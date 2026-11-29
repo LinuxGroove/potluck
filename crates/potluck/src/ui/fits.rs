@@ -353,6 +353,16 @@ pub fn cases() -> Vec<Case> {
                 focus(w).friends = Some(f);
             },
         },
+        Case {
+            long: true,
+            name: "goals",
+            set: |w| {
+                let g = |id: &str, group: &str, after: &str| crate::goals::Goal { id: id.into(), title: format!("Goal {id}"), text: "Break coal ore with a pickaxe, then bring it back to the furnace.".into(), group: group.into(), after: after.into(), xp: 10 };
+                crate::goals::set("fits", vec![g("a", "Mining", ""), g("b", "Mining", "a"), g("c", "Mining", "b"), g("d", "Brewing", "")]);
+                go(w, Screen::Goals);
+                focus(w).goals_done = ["fits/a".to_string()].into();
+            },
+        },
         Case { long: true, name: "your worlds, with many", set: |w| { go(w, Screen::Worlds(false)); focus(w).worlds = kept(16) } },
         Case {
             long: true,

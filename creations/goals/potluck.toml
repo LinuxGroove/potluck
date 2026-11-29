@@ -1,0 +1,10 @@
+name = "Goals"
+by = "Potluck"
+kind = "mod"
+about = "Things worth doing, to light your way through the island: dig your first ore, smelt it, cook and brew, trade with a village, wake the Gloam, cross the mirror into the Long Dusk. Open Goals from the pause menu to see what's done and what's next; each one done says so with a chime, and gives XP in survival. Other creations can list goals of their own with world.goals."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.36"
