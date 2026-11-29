@@ -1,0 +1,238 @@
+name = "The Hush"
+by = "Potluck"
+kind = "creature"
+about = "Far out in the Long Night a ring of nightglass spires stands on the ice: the Still Court, where a great pale stag, the Hush, sleeps. Make a Star chime from evensteel, starglass and hush silk and ring it at the altar. It gores and charges (hit it while it's dazed), star crystals shield it until you break them, and a cold pulse hurts anyone away from a light. Beat it for its antler, starglass and a Hush crown. Never on Peaceful."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.33"
+tweak = "0.1"
+store = "0.1"
+ui = "0.2"
+sound = "0.2"
+
+# Where the Star chime rings: pale stone with a chime-shaped hollow.
+[blocks.still_altar]
+name = "Still altar"
+kind = "hard"
+hardness = 20
+glow = "s"
+colors = { d = "#6a7a9c", b = "#b8c8e4", c = "#d8e4f6", s = "#f4fcff", k = "#2a3450" }
+picture = """
+dddddddddddddddd
+dccccccccccccccd
+dcbbbbbbbbbbbbcd
+dcbbbbbsssbbbbcd
+dcbbbbskkksbbbcd
+dcbbbbskkksbbbcd
+dcbbbbbskksbbbcd
+dcbbbbbbkkbbbbcd
+dcbbbbbbkkbbbbcd
+dcbbbbbskksbbbcd
+dcbbbbskkksbbbcd
+dcbbbbskkksbbbcd
+dcbbbbbsssbbbbcd
+dcbbbbbbbbbbbbcd
+dccccccccccccccd
+dddddddddddddddd
+"""
+
+# Rung at the altar, it wakes the Hush.
+[items.star_chime]
+name = "Star chime"
+stack = 1
+recipe = { "Evensteel ingot" = 1, "Starglass shard" = 3, "Hush silk" = 2 }
+colors = { k = "#2a3450", a = "#5878b0", b = "#98b8e8", s = "#f4fcff", h = "#c8a040" }
+picture = """
+................
+.......hh.......
+......h..h......
+.......kk.......
+.......ab.......
+......kabs......
+.....kaabbs.....
+.....kabbbs.....
+....kaabbbbs....
+....kabbssbs....
+...kaabbbbbbs...
+...kkkkkkkkkk...
+.......ba.......
+......bbaa......
+.......kk.......
+................
+"""
+
+# What a beaten Hush leaves: a relic for the Curator.
+[items.hush_antler]
+name = "Hush's antler"
+stack = 1
+relic = "A tine of white bone, long as your arm and light as snow. Hold it up and the room goes quiet, as though it were listening for something far away."
+colors = { k = "#5a6888", a = "#c8d4ec", b = "#eef4ff", s = "#ffffff" }
+picture = """
+................
+............kk..
+...........kbk..
+..........kbsk..
+.....kk...kbbk..
+....kbbk.kbbk...
+....kbbkkbbk....
+.....kbbbbk.....
+......kabbk.....
+......kabbk.....
+.....kabbk......
+.....kabbk......
+....kaabk.......
+....kaabk.......
+....kkkk........
+................
+"""
+
+# The first time each, for beating the Hush: frost-proof and warm.
+[items.hush_crown]
+name = "Hush crown"
+kind = "armor"
+slot = "head"
+guard = 6
+warm = true
+colors = { k = "#3a4668", a = "#8aa0cc", b = "#d8e4f8", s = "#ffffff", g = "#bfe8ff" }
+picture = """
+................
+................
+................
+..k...k..k...k..
+..bk..bk.bk..bk.
+..bk..bkkbk..bk.
+..bbk.bbbbk.kbb.
+..kbbkbbbbkbbk..
+...kbbbggbbbk...
+...kabbbbbbak...
+...kaabbbbaak...
+...kaaaaaaaak...
+...kkkkkkkkkk...
+................
+................
+................
+"""
+
+# ---- sounds ----
+
+[sounds.chime]
+caption = "A star chime rings"
+wave = "sine"
+notes = [1047, 1568, 2093, 1568]
+each = 0.3
+attack = 0.004
+decay = 0.9
+
+[[sounds.chime.layers]]
+wave = "sine"
+pitch = 523
+length = 2
+gain = 0.4
+decay = 1.2
+
+[sounds.breath]
+caption = "Something large breathes out"
+wave = "noise"
+pitch = 900
+length = 2.6
+attack = 1.0
+decay = 1.2
+lowpass = 700
+
+[sounds.roar]
+caption = "The Hush wakes"
+wave = "noise"
+pitch = [3200, 500]
+length = 2.0
+attack = 0.3
+decay = 0.9
+lowpass = 3000
+
+[[sounds.roar.layers]]
+wave = "sine"
+pitch = [120, 60]
+length = 1.8
+gain = 0.5
+
+[sounds.stamp]
+caption = "The Hush lowers its antlers"
+wave = "noise"
+pitch = 300
+length = 0.9
+attack = 0.02
+decay = 0.3
+pulse = [5, 0.9]
+lowpass = 500
+
+[sounds.charge]
+caption = "The Hush charges"
+wave = "noise"
+pitch = [500, 2600]
+length = 1.0
+attack = 0.3
+decay = 0.4
+lowpass = 3500
+
+[sounds.puff]
+caption = "The Hush staggers"
+wave = "noise"
+pitch = [1800, 500]
+length = 1.0
+attack = 0.02
+decay = 0.6
+lowpass = 1500
+
+[sounds.gore]
+caption = "The Hush gores"
+wave = "noise"
+pitch = [2600, 700]
+length = 0.35
+attack = 0.01
+decay = 0.12
+lowpass = 3200
+
+# the air going still
+[sounds.hush]
+caption = "The air goes still"
+wave = "noise"
+pitch = [2000, 300]
+length = 2.4
+attack = 1.4
+decay = 0.8
+lowpass = 1800
+
+# the cold pulse
+[sounds.frost]
+caption = "A wave of cold passes"
+wave = "sine"
+pitch = [90, 40]
+length = 1.2
+attack = 0.01
+decay = 0.5
+
+[[sounds.frost.layers]]
+wave = "noise"
+pitch = 5200
+length = 0.9
+gain = 0.5
+highpass = 3000
+
+[sounds.crack]
+caption = "A star crystal shatters"
+wave = "noise"
+pitch = 5000
+length = 0.5
+attack = 0.003
+decay = 0.2
+highpass = 2500
+
+[sounds.dawn]
+caption = "The Hush fades into the dark"
+wave = "triangle"
+notes = ["E4", "B4", "E5", "G5", "B5", "E6"]
+each = 0.25
+attack = 0.02
+decay = 0.5
