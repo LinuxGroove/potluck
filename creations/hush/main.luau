@@ -184,6 +184,14 @@ local function stars(c: Court): number
 	return n
 end
 
+-- a star crystal is a column three high; the cell is its foot, and the
+-- rest goes when the foot does, so no two stand alone
+local function grow_column(at: vector)
+	world.set_block(at, CRYSTAL)
+	world.set_block(at + v(0, 1, 0), CRYSTAL)
+	world.set_block(at + v(0, 2, 0), CRYSTAL)
+end
+
 -- the stars gather: crystals grow back until this many stand
 local function regrow(c: Court, upto: number)
 	local n = stars(c)
@@ -192,7 +200,7 @@ local function regrow(c: Court, upto: number)
 			break
 		end
 		if world.block(at) ~= CRYSTAL then
-			world.set_block(at, CRYSTAL)
+			grow_column(at)
 			n += 1
 		end
 	end
@@ -255,7 +263,9 @@ local function plan(i: number)
 		put(at, lamp)
 	end
 	for _, at in crystal_cells(courts[i]) do
-		put(at, CRYSTAL)
+		for dy = 0, 2 do
+			put(at + v(0, dy, 0), CRYSTAL)
+		end
 	end
 	put(c, ALTAR)
 end
@@ -348,7 +358,8 @@ end
 
 -- ---- the Hush ----
 
-local COAT, FROST, EYE, ANTL = knobs.coat, "#a8b8d4", knobs.eyes, "#f4f8ff"
+local COAT, FROST, EYE, ANTL = knobs.coat, "#a8b8d4", knobs.eyes, "#c9b27a"
+local STAR_GLOW = "#9cc4ff"
 
 local function awake_body(lowered: boolean)
 	local head_y = if lowered then 1.7 else 3.1
@@ -386,12 +397,13 @@ local Still = world.creature {
 	behaviors = { wander = false },
 	body = {
 		{ "body", size = { 2.0, 1.1, 3.0 }, at = { 0, 0.55, 0.1 }, color = COAT },
-		{ "stars", size = { 2.04, 0.08, 2.2 }, at = { 0, 1.1, 0.2 }, color = "#ffffff", glow = true },
+		{ "stars", size = { 0.5, 0.08, 0.5 }, at = { 0.4, 1.1, 0.3 }, color = STAR_GLOW, glow = true },
+		{ "stars2", size = { 0.4, 0.08, 0.4 }, at = { -0.5, 1.1, -0.4 }, color = STAR_GLOW, glow = true },
 		{ "head", size = { 0.9, 0.7, 1.0 }, at = { 0, 0.4, -1.9 }, color = COAT },
 		{ "lid_left", size = { 0.24, 0.05, 0.05 }, at = { -0.28, 0.5, -2.43 }, color = EYE, glow = true },
 		{ "lid_right", size = { 0.24, 0.05, 0.05 }, at = { 0.28, 0.5, -2.43 }, color = EYE, glow = true },
-		{ "antler_left", size = { 0.18, 0.18, 1.4 }, at = { -0.45, 0.9, -1.3 }, color = ANTL },
-		{ "antler_right", size = { 0.18, 0.18, 1.4 }, at = { 0.45, 0.9, -1.3 }, color = ANTL },
+		{ "antler_left", size = { 0.16, 0.9, 0.16 }, at = { -0.4, 1.15, -1.9 }, color = ANTL },
+		{ "antler_right", size = { 0.16, 0.9, 0.16 }, at = { 0.4, 1.15, -1.9 }, color = ANTL },
 		{ "legs", size = { 1.8, 0.3, 1.6 }, at = { 0, 0.15, -0.9 }, color = FROST },
 	},
 }
@@ -831,6 +843,12 @@ end)
 world.on("block_broken", function(player, at: vector, block: string)
 	if block ~= CRYSTAL then
 		return
+	end
+	-- the whole column goes, whichever block of it was broken
+	for dy = -2, 2 do
+		if world.block(at + v(0, dy, 0)) == CRYSTAL then
+			world.set_block(at + v(0, dy, 0), "Air")
+		end
 	end
 	local i = nearest_court(at, R + 2)
 	if i and awake[i] and not stale(i) then

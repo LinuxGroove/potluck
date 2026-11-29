@@ -397,8 +397,13 @@ local function site_near(p, land: string): vector?
 		return nil
 	end
 	local lo, hi = math.huge, -math.huge
-	for dx = -3, 3, 3 do
-		for dz = -3, 3, 3 do
+	-- the whole floor and its lamps must be dry; a swamp's hut stands on stilts
+	local reach, gap = 4, 2
+	if land == "swamp" then
+		reach, gap = 3, 3
+	end
+	for dx = -reach, reach, gap do
+		for dz = -reach, reach, gap do
 			local top = ground(x + dx, z + dz)
 			local b = world.block(v(x + dx, top, z + dz))
 			if b == "Water" or b == "Ice" or (dx == 0 and dz == 0 and world.biome(v(x, 0, z)) ~= land) then
