@@ -1507,6 +1507,11 @@ pub fn client_net(
                             commands.entity(e).despawn();
                         }
                     }
+                    for (_, tags) in chunks.tagged.drain() {
+                        for e in tags {
+                            commands.entity(e).despawn();
+                        }
+                    }
                     chunks.meshed = 0;
                     chunks.sizes.clear();
                     me.respawn(&voxels, None);

@@ -65,6 +65,7 @@ Run the tests before every commit. Set `POTLUCK_HOME` to a scratch folder for ru
 | `src/testing.rs` | Creations' own tests (`@potluck/test`, `test.luau`): the module's Luau, and the harness that plays each case in a world of its own |
 | `src/map.rs`, `waypoints.rs` | The map (minimap, full map, the level under a roof) and waypoints, trips to them and their rules |
 | `src/music.rs`, `assets/music/` | The music: the pieces with their credits (`music.toml`, CREDITS.md, LICENSES/), and the director that picks one for the place and the time of day |
+| `src/tags.rs`, `src/splash.rs`, `assets/tags/`, `assets/splash/`, `docs/tags.md` | Tags on walls (the LinuxGroove house tag, found by `tags::place` from the seed and blocks; a registry in `tags.toml`; `Registry::grant` gives a player one tag, reserved for later) and the LinuxGroove splash shown at start |
 | `src/chat.rs`, `commands.rs`, `keyboard.rs`, `assets/chat_words.txt` | Chat through the host (filter, quick lines, places, the seam for a bridge), slash commands (`/msg`, `/r`, `/tp`, `/gamemode`, `/help`), the keyboard on the screen for pads, the words chat hides |
 | `src/memory.rs` | What the game holds, logged on quitting: RAM (heap, files, shared), graphics memory by texture and buffer from wgpu's allocator and how full its blocks are, the driver's count where the kernel keeps one, and the chunk meshes' sizes by layer |
 | `src/demo.rs` | The scripted, recorded play-through |

@@ -1,0 +1,14 @@
+# The tags the world may show on its walls (see tags.rs and docs/tags.md).
+# `image` is a PNG in this folder, listed in `IMAGES` in tags.rs; `width` and
+# `height` are blocks on the wall, in the picture's shape. A tag with an
+# `owner` is a player's own (granted at run time, never listed here); the
+# house tags below belong to nobody.
+
+[[tag]]
+id = "linuxgroove"
+name = "LinuxGroove"
+image = "linuxgroove.png"
+width = 6
+height = 3
+# found far more often than any one player's tag
+weight = 8

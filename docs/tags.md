@@ -1,0 +1,61 @@
+# Tags
+
+Sprayed pictures on walls, found while exploring: in caves, on cliffs, on the
+sides of villages and inside old workings. The **LinuxGroove tag** (the
+penguin and the lettering) is the house tag. It belongs to nobody.
+
+## How they appear
+
+`tags::place` works out each chunk's tags from the seed and the blocks alone:
+
+- about one in `tags::ONE_IN` positions is tried as a tag's lower left corner,
+  facing one of four ways;
+- a try works only if every block behind the picture is solid and opaque and
+  every block in front of it is air, and the whole picture sits inside the
+  one chunk (so changing a block in a neighbour never leaves one floating);
+- the tag is picked by weight from the registry.
+
+Nothing is saved or sent: every game with the same blocks finds the same tags,
+a tag goes when its wall does, and a new wall can grow one. It's drawn as a
+flat square (`tags::spawn`) a hair off the wall, made again with the chunk
+(`mesh::remesh`). It's pixels, so it's drawn with nearest filtering, and it
+isn't part of the ray traced scene (`NotRaytraced`).
+
+## The list
+
+`assets/tags/tags.toml` lists the tags: id, name, picture, size in blocks, weight
+and, for a player's tag, owner. Pictures are PNGs in `assets/tags/` listed in
+`IMAGES` in `tags.rs`. The house tag has weight 8, a player's tag always 1.
+
+## Players' own tags (reserved, not built)
+
+A very few players will be allowed their own tag, earned and approved by
+LinuxGroove. **One each, ever.** `Registry::grant(owner, tag)` is where it
+lands: it refuses a second tag for the same owner (`Refused::OwnerHasOne`, any
+case), a taken id, a size over `MAX_BLOCKS` and a missing owner. A granted tag
+is spawned like the house tag.
+
+Not built yet, and left for later:
+
+- how a player earns or is given the right (the market would know it, by
+  account);
+- how a tag is submitted, checked (size, art, words) and approved by a
+  moderator;
+- how the game gets the list: the market would send the granted tags (id, owner,
+  size, picture) when the game starts, the game would call `tags::grant` for each
+  and load their pictures into `tags::Looks` (`setup` reads only the tags that
+  ship with the game), and a tag leaves with its owner's grant;
+- credit for the artist in About.
+
+Bump `world::GEN` or `net::PROTOCOL` only if placement changes: tags don't
+change what the seed makes (they are drawn, not blocks), so no bump is
+needed for adding a tag, only for a new placement rule if games must agree
+(they need to see the same ones).
+
+## Splash
+
+`splash.rs` shows the LinuxGroove splash (`assets/splash/linuxgroove.png`,
+the same Street Tag picture as the other games, 16:10, cropped to the window) over
+everything for 1.5 seconds, then fades it over half a second. A key, click or
+button skips it after 0.4 seconds. Not shown in shots, recordings, `--play`,
+`--look` or with `--nosplash`.

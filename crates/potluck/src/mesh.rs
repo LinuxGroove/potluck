@@ -444,6 +444,8 @@ pub struct ChunkMesh {
     /// A small glowing box at each flame, which only the ray tracer sees
     /// (`stand_in`): its light, since it doesn't see point lights.
     pub lamps: MeshData,
+    /// The tags on its walls (`tags::place`).
+    pub tags: Vec<crate::tags::Placed>,
 }
 
 /// A flame's stand-in for the ray tracer, round `at` (its block's corner):
@@ -1208,7 +1210,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     if !cover.off.sky && layers.iter().enumerate().any(|(i, l)| i != 2 && !l.is_empty()) {
         Sky::new(w, o, detail).shade(&mut layers);
     }
-    ChunkMesh { layers, varies, rock, lamps }
+    ChunkMesh { layers, varies, rock, lamps, tags: crate::tags::place(w, c) }
 }
 
 /// Which sides of a glass face join more glass, in the order [left, right,
@@ -1324,6 +1326,8 @@ pub struct ChunkEntities {
     pub connect: HashMap<IVec3, u64>,
     /// Counts changes to `connect`.
     pub connect_rev: u64,
+    /// The squares drawn for each chunk's tags (`tags`).
+    pub tagged: HashMap<IVec3, Vec<Entity>>,
 }
 
 /// What each layer of a chunk holds, for the memory report.
@@ -1367,6 +1371,11 @@ pub fn show(mut commands: Commands, mut voxels: ResMut<Voxels>, focus: Res<MeshF
                 commands.entity(e).despawn();
             }
         }
+        for (_, tags) in chunks.tagged.drain() {
+            for e in tags {
+                commands.entity(e).despawn();
+            }
+        }
         chunks.shown.clear();
         chunks.shown_rev += 1;
         chunks.detail.clear();
@@ -1390,6 +1399,9 @@ pub fn show(mut commands: Commands, mut voxels: ResMut<Voxels>, focus: Res<MeshF
                 for e in slots.into_iter().flatten() {
                     commands.entity(e).despawn();
                 }
+            }
+            for e in chunks.tagged.remove(&c).into_iter().flatten() {
+                commands.entity(e).despawn();
             }
             chunks.detail.remove(&c);
             chunks.sizes.remove(&c);
@@ -1429,6 +1441,7 @@ pub fn remesh(
     rt: Res<crate::render::Raytraced>,
     cover: Res<Cover>,
     wind: Option<Res<Wind>>,
+    tag_looks: Option<Res<crate::tags::Looks>>,
 ) {
     // chunks the player has come near or left behind change their detail
     let changed: Vec<IVec3> = chunks.detail.iter().filter(|(c, d)| Detail::of(**c, focus.0, Some(**d)) != **d).map(|(c, _)| *c).collect();
@@ -1461,6 +1474,9 @@ pub fn remesh(
             for e in slots.into_iter().flatten() {
                 commands.entity(e).despawn();
             }
+        }
+        for e in chunks.tagged.remove(&c).into_iter().flatten() {
+            commands.entity(e).despawn();
         }
         chunks.sizes.remove(&c);
         chunks.detail.remove(&c);
@@ -1503,6 +1519,13 @@ pub fn remesh(
             chunks.detail.insert(c, detail);
         } else {
             chunks.detail.remove(&c);
+        }
+        for e in chunks.tagged.remove(&c).into_iter().flatten() {
+            commands.entity(e).despawn();
+        }
+        if let (Some(looks), false) = (&tag_looks, m.tags.is_empty()) {
+            let made = crate::tags::spawn(&mut commands, looks, &m.tags);
+            chunks.tagged.insert(c, made);
         }
         let mut sizes = [[0u64; 4]; LAYERS];
         let slot = chunks.map.entry(c).or_insert([None; LAYERS]);

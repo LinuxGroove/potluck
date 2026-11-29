@@ -1,0 +1,428 @@
+//! Tags: sprayed pictures on walls, found while exploring.
+//!
+//! A tag turns up on any flat, solid wall with open air in front of it: a
+//! cave wall, a cliff, the side of a village house, the inside of an old
+//! working. Where one is found is worked out from the seed and the blocks
+//! alone (`place`), so every game sees the same ones, nothing is saved or
+//! sent, and a tag goes when its wall does and returns with a new one.
+//!
+//! The list of tags is data (`assets/tags/tags.toml`, read into a
+//! `Registry`). The **LinuxGroove tag** is the house tag: it belongs to
+//! nobody, and finds are weighted toward it. Players may one day be granted
+//! a tag of their own; each may have exactly one (`Registry::grant`), and it
+//! is spawned the same way as the house tag. What earns a grant, how a
+//! tag is approved and where a granted tag comes from are not built yet:
+//! the market would hand the game a list of `Granted` tags at start (see
+//! docs/tags.md) and call `grant` for each.
+
+use bevy::prelude::*;
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::RwLock;
+
+use crate::blocks::{self, AIR};
+use crate::world::Voxels;
+
+/// How many positions there are for each one tried as a tag's lower left
+/// corner: a tag is rare, and most tries fail (no wall, no room).
+pub const ONE_IN: u32 = 12_000;
+
+/// The most blocks a tag may be wide or tall.
+pub const MAX_BLOCKS: i32 = 8;
+
+/// How far a tag stands off its wall, so it never fights the wall's faces
+/// for the depth buffer.
+pub const OFF_WALL: f32 = 0.004;
+
+/// One tag in the list.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct TagDef {
+    /// Letters, digits, `-` and `_`; kept for as long as the tag exists.
+    pub id: String,
+    /// What the tag is called, for the credits.
+    pub name: String,
+    /// The picture in `assets/tags` (a PNG with see-through edges, drawn as
+    /// pixels, not smoothed).
+    pub image: String,
+    /// How many blocks wide and tall it is on the wall.
+    pub width: i32,
+    pub height: i32,
+    /// How often it's found next to the others (1 for a player's tag).
+    #[serde(default = "one")]
+    pub weight: u32,
+    /// Who the tag belongs to, by the market's handle. `None` is the house
+    /// tag (LinuxGroove's), which belongs to nobody.
+    #[serde(default)]
+    pub owner: Option<String>,
+}
+
+fn one() -> u32 {
+    1
+}
+
+#[derive(Deserialize)]
+struct File {
+    tag: Vec<TagDef>,
+}
+
+/// Why a tag wasn't added.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// That player has a tag already: one each.
+    OwnerHasOne,
+    /// A tag with that id is in the list.
+    IdTaken,
+    /// A granted tag needs its owner.
+    NoOwner,
+    /// The id, size or weight isn't allowed.
+    Bad,
+}
+
+/// Every tag the world may show. Only grows (a tag's place in the list is
+/// what a spot refers to while a chunk is drawn), and is the same on every
+/// game that has the same tags.
+#[derive(Clone, Debug, Default)]
+pub struct Registry {
+    pub tags: Vec<TagDef>,
+}
+
+fn allowed(t: &TagDef) -> bool {
+    !t.id.is_empty()
+        && t.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && (1..=MAX_BLOCKS).contains(&t.width)
+        && (1..=MAX_BLOCKS).contains(&t.height)
+        && t.weight >= 1
+}
+
+impl Registry {
+    /// The tags that come with the game.
+    pub fn base() -> Self {
+        let file: File = toml::from_str(include_str!("../../../assets/tags/tags.toml")).expect("assets/tags/tags.toml");
+        let mut r = Registry::default();
+        for t in file.tag {
+            assert!(allowed(&t) && t.owner.is_none(), "base tag {}", t.id);
+            r.tags.push(t);
+        }
+        r
+    }
+
+    /// Adds a player's own tag. A player may have one, ever: a second is
+    /// refused, whatever it's called.
+    pub fn grant(&mut self, owner: &str, mut tag: TagDef) -> Result<(), Refused> {
+        let owner = owner.trim();
+        if owner.is_empty() {
+            return Err(Refused::NoOwner);
+        }
+        tag.owner = Some(owner.to_string());
+        tag.weight = 1;
+        if !allowed(&tag) {
+            return Err(Refused::Bad);
+        }
+        if self.tags.iter().any(|t| t.owner.as_deref().is_some_and(|o| o.eq_ignore_ascii_case(owner))) {
+            return Err(Refused::OwnerHasOne);
+        }
+        if self.tags.iter().any(|t| t.id == tag.id) {
+            return Err(Refused::IdTaken);
+        }
+        self.tags.push(tag);
+        Ok(())
+    }
+
+    /// The tag a hash picks, by weight.
+    pub fn pick(&self, h: u32) -> usize {
+        let total: u32 = self.tags.iter().map(|t| t.weight).sum();
+        let mut k = h % total.max(1);
+        for (i, t) in self.tags.iter().enumerate() {
+            if k < t.weight {
+                return i;
+            }
+            k -= t.weight;
+        }
+        0
+    }
+
+    /// The tag owned by this player, if there is one.
+    pub fn of(&self, owner: &str) -> Option<&TagDef> {
+        self.tags.iter().find(|t| t.owner.as_deref().is_some_and(|o| o.eq_ignore_ascii_case(owner)))
+    }
+}
+
+static REGISTRY: RwLock<Option<Registry>> = RwLock::new(None);
+
+/// Looks at the list of tags in play.
+pub fn with<R>(f: impl FnOnce(&Registry) -> R) -> R {
+    if let Ok(r) = REGISTRY.read()
+        && let Some(r) = r.as_ref()
+    {
+        return f(r);
+    }
+    let mut w = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
+    f(w.get_or_insert_with(Registry::base))
+}
+
+/// Adds a granted player's tag to the list in play (see `Registry::grant`).
+pub fn grant(owner: &str, tag: TagDef) -> Result<(), Refused> {
+    let mut w = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
+    w.get_or_insert_with(Registry::base).grant(owner, tag)
+}
+
+/// The pictures that come with the game, by file name.
+const IMAGES: &[(&str, &[u8])] = &[("linuxgroove.png", include_bytes!("../../../assets/tags/linuxgroove.png"))];
+
+/// A tag found on a wall.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placed {
+    /// The block at the tag's lower left, as the one looking at it sees it.
+    pub at: IVec3,
+    /// Which way the wall faces: a horizontal unit step toward the air.
+    pub n: IVec3,
+    /// The tag's place in the list.
+    pub tag: usize,
+}
+
+fn hash(seed: u32, x: i32, y: i32, z: i32) -> u32 {
+    let mut h = seed ^ 0x9e37_79b9;
+    for v in [x, y, z] {
+        h = (h ^ v as u32).wrapping_mul(0x85eb_ca6b);
+        h ^= h >> 15;
+        h = h.wrapping_mul(0xc2b2_ae35);
+        h ^= h >> 13;
+    }
+    h
+}
+
+/// Where a tag looks from the left: with the wall's outward step `n`, the
+/// viewer's right-hand step along the wall.
+pub fn right_of(n: IVec3) -> IVec3 {
+    // (-n) x up
+    IVec3::new(n.z, 0, -n.x)
+}
+
+/// The tags in a chunk. Each stands wholly inside it (so changing a block
+/// in a neighbour never leaves one floating), on blocks that fill their
+/// cells with open air in front of every one.
+pub fn place(w: &Voxels, chunk: IVec3) -> Vec<Placed> {
+    place_with(w, chunk, one_in())
+}
+
+/// `ONE_IN`, or POTLUCK_TAG_ONE_IN for measuring and shots (a small number
+/// finds tags everywhere).
+fn one_in() -> u32 {
+    static N: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("POTLUCK_TAG_ONE_IN").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(ONE_IN))
+}
+
+/// `place` with every `one_in`th position tried (the tests try them all).
+fn place_with(w: &Voxels, chunk: IVec3, one_in: u32) -> Vec<Placed> {
+    let o = chunk * crate::world::CHUNK;
+    let n = crate::world::CHUNK;
+    let mut out: Vec<Placed> = Vec::new();
+    with(|reg| {
+        if reg.tags.is_empty() {
+            return;
+        }
+        for y in o.y..o.y + n {
+            for z in o.z..o.z + n {
+                for x in o.x..o.x + n {
+                    let h = hash(w.seed, x, y, z);
+                    if h % one_in != 0 {
+                        continue;
+                    }
+                    let k = hash(w.seed ^ 0x55aa, x, y, z);
+                    let tag = reg.pick(k);
+                    let t = &reg.tags[tag];
+                    let step = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X][(k >> 20) as usize & 3];
+                    let r = right_of(step);
+                    let at = IVec3::new(x, y, z);
+                    let far = at + r * (t.width - 1) + IVec3::Y * (t.height - 1);
+                    let inside = |p: IVec3| p.cmpge(o).all() && p.cmplt(o + n).all();
+                    if !inside(at) || !inside(far) {
+                        continue;
+                    }
+                    let wall = (0..t.width).all(|i| {
+                        (0..t.height).all(|j| {
+                            let p = at + r * i + IVec3::Y * j;
+                            blocks::is_opaque(w.get(p.x, p.y, p.z)) && w.get(p.x + step.x, p.y, p.z + step.z) == AIR
+                        })
+                    });
+                    if !wall {
+                        continue;
+                    }
+                    // never on top of another in the chunk
+                    let (lo, hi) = (at.min(far), at.max(far));
+                    let clash = out.iter().any(|q| {
+                        let qt = &reg.tags[q.tag];
+                        let qf = q.at + right_of(q.n) * (qt.width - 1) + IVec3::Y * (qt.height - 1);
+                        let (qlo, qhi) = (q.at.min(qf), q.at.max(qf));
+                        lo.cmple(qhi).all() && qlo.cmple(hi).all()
+                    });
+                    if !clash {
+                        out.push(Placed { at, n: step, tag });
+                    }
+                }
+            }
+        }
+    });
+    out
+}
+
+/// Where a tag is drawn: the middle of its picture, and the turn that faces
+/// the picture along `n`.
+pub fn pose(p: &Placed, width: i32, height: i32) -> Transform {
+    let r = right_of(p.n).as_vec3();
+    let centre = p.at.as_vec3() + Vec3::splat(0.5) + r * ((width - 1) as f32 / 2.0) + Vec3::Y * ((height - 1) as f32 / 2.0) + p.n.as_vec3() * (0.5 + OFF_WALL);
+    Transform {
+        translation: centre,
+        rotation: Quat::from_rotation_y((p.n.x as f32).atan2(p.n.z as f32)),
+        scale: Vec3::new(width as f32, height as f32, 1.0),
+    }
+}
+
+/// One tag's picture, ready to draw.
+pub struct Look {
+    pub material: Handle<StandardMaterial>,
+}
+
+/// Every tag's picture and the flat square they're drawn on.
+#[derive(Resource, Default)]
+pub struct Looks {
+    pub quad: Handle<Mesh>,
+    pub by_id: HashMap<String, Look>,
+}
+
+/// Marks a tag's square in the world.
+#[derive(Component)]
+pub struct Tag;
+
+/// Loads the pictures of the tags in play.
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<StandardMaterial>>, mut meshes: ResMut<Assets<Mesh>>) {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+    let mut looks = Looks { quad: meshes.add(Rectangle::new(1.0, 1.0)), ..default() };
+    with(|reg| {
+        for t in &reg.tags {
+            let Some((_, bytes)) = IMAGES.iter().find(|(name, _)| *name == t.image) else {
+                warn!("tag {}: no picture called {}", t.id, t.image);
+                continue;
+            };
+            // the spray is pixels, so they stay pixels up close
+            let Ok(img) = Image::from_buffer(bytes, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::nearest(), RenderAssetUsages::RENDER_WORLD) else {
+                warn!("tag {}: {} isn't a picture", t.id, t.image);
+                continue;
+            };
+            let material = materials.add(StandardMaterial {
+                base_color_texture: Some(images.add(img)),
+                alpha_mode: AlphaMode::Mask(0.5),
+                perceptual_roughness: 1.0,
+                reflectance: 0.0,
+                metallic: 0.0,
+                ..default()
+            });
+            looks.by_id.insert(t.id.clone(), Look { material });
+        }
+    });
+    commands.insert_resource(looks);
+}
+
+/// Draws a chunk's tags, and says which entities they are.
+pub fn spawn(commands: &mut Commands, looks: &Looks, found: &[Placed]) -> Vec<Entity> {
+    let mut out = Vec::new();
+    with(|reg| {
+        for p in found {
+            let Some(t) = reg.tags.get(p.tag) else { continue };
+            let Some(look) = looks.by_id.get(&t.id) else { continue };
+            out.push(
+                commands
+                    .spawn((
+                        Tag,
+                        Mesh3d(looks.quad.clone()),
+                        MeshMaterial3d(look.material.clone()),
+                        pose(p, t.width, t.height),
+                        bevy::light::NotShadowCaster,
+                        crate::render::NotRaytraced,
+                    ))
+                    .id(),
+            );
+        }
+    });
+    out
+}
+
+/// The pictures that ship with the game, for the tests.
+pub fn embedded(name: &str) -> Option<&'static [u8]> {
+    IMAGES.iter().find(|(n, _)| *n == name).map(|(_, b)| *b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mine(id: &str) -> TagDef {
+        TagDef { id: id.into(), name: id.into(), image: "linuxgroove.png".into(), width: 4, height: 2, weight: 9, owner: None }
+    }
+
+    #[test]
+    fn the_house_tag_belongs_to_nobody_and_has_its_picture() {
+        let r = Registry::base();
+        let t = r.tags.iter().find(|t| t.id == "linuxgroove").expect("the LinuxGroove tag");
+        assert!(t.owner.is_none(), "the house tag has no owner");
+        assert!(embedded(&t.image).is_some(), "its picture ships with the game");
+        let img = image::load_from_memory(embedded(&t.image).unwrap()).unwrap();
+        assert_eq!(img.width() * t.height as u32, img.height() * t.width as u32, "the picture has the tag's shape, so its pixels stay square");
+    }
+
+    #[test]
+    fn a_player_may_have_one_tag() {
+        let mut r = Registry::base();
+        assert_eq!(r.grant("Ada", mine("ada-1")), Ok(()));
+        assert_eq!(r.grant("ada", mine("ada-2")), Err(Refused::OwnerHasOne), "a second, whatever the case or id");
+        assert_eq!(r.grant("Bob", mine("ada-1")), Err(Refused::IdTaken));
+        assert_eq!(r.grant("", mine("x")), Err(Refused::NoOwner));
+        assert_eq!(r.grant("Cy", TagDef { width: 20, ..mine("big") }), Err(Refused::Bad));
+        assert_eq!(r.grant("Cy", TagDef { id: "no spaces".into(), ..mine("x") }), Err(Refused::Bad));
+        let t = r.of("ADA").expect("Ada's tag");
+        assert_eq!((t.owner.as_deref(), t.weight), (Some("Ada"), 1), "a player's tag is theirs and counts once");
+        assert_eq!(r.tags.iter().filter(|t| t.owner.is_none()).count(), 1, "still only the house tag without an owner");
+    }
+
+    #[test]
+    fn finds_lean_toward_the_house_tag() {
+        let mut r = Registry::base();
+        r.grant("Ada", mine("ada")).unwrap();
+        let house = (0..10_000u32).filter(|h| r.tags[r.pick(h.wrapping_mul(2_654_435_761))].owner.is_none()).count();
+        assert!(house > 6_000, "the house tag is most of what's found ({house} of 10000)");
+        assert!(house < 10_000, "a player's tag is found too");
+    }
+
+    #[test]
+    fn a_tag_is_found_on_a_wall_and_goes_with_it() {
+        // half a chunk of stone and half of air: a wall at x = 16 and nothing else
+        let mut w = Voxels::empty(1);
+        let o = IVec3::new(1024, 64, 1024);
+        for x in 0..16 {
+            for y in 0..32 {
+                for z in 0..32 {
+                    w.set(o + IVec3::new(x, y, z), blocks::COBBLE);
+                }
+            }
+        }
+        let c = IVec3::new(1024 / crate::world::CHUNK, 64 / crate::world::CHUNK, 1024 / crate::world::CHUNK);
+        assert!(place(&w, c).len() <= 1, "tags are rare");
+        let found = place_with(&w, c, 1).into_iter().find(|t| t.n == IVec3::X).map(|t| (c, t));
+        let (c, t) = found.expect("a tag on some seed's wall");
+        assert_eq!(t.n, IVec3::X, "it faces the air");
+        let def = with(|r| r.tags[t.tag].clone());
+        let r = right_of(t.n);
+        for i in 0..def.width {
+            for j in 0..def.height {
+                let p = t.at + r * i + IVec3::Y * j;
+                assert!(blocks::is_opaque(w.get(p.x, p.y, p.z)), "stone behind every part");
+                assert_eq!(w.get(p.x + 1, p.y, p.z), AIR, "air in front of every part");
+            }
+        }
+        // take the wall away and the tag goes with it
+        let p = t.at;
+        w.set(p, AIR);
+        assert!(!place_with(&w, c, 1).contains(&t), "no wall, no tag");
+    }
+}
