@@ -69,6 +69,7 @@ pub fn sim(app: &mut App, seed: u32) {
         .init_resource::<script::Scripts>()
         .init_resource::<net::Net>()
         .init_resource::<game::Actions>()
+        .init_resource::<game::Beds>()
         .init_resource::<ui::Toasts>()
         .init_resource::<ui::Focus>()
         .init_resource::<ui::Acts>()

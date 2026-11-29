@@ -299,6 +299,49 @@ impl Voxels {
         true
     }
 
+    /// Puts a block down as `set` does, keeping things two blocks big
+    /// whole: a door's lower half brings its upper half and a bed's foot its
+    /// head (where there's room), and taking either half away takes the
+    /// other. Gives every cell it changed, with what was there before and
+    /// what is now, the block itself first.
+    pub fn place(&mut self, p: IVec3, id: BlockId) -> Vec<(IVec3, BlockId, BlockId)> {
+        fn put(v: &mut Voxels, done: &mut Vec<(IVec3, BlockId, BlockId)>, at: IVec3, b: BlockId) {
+            let was = v.at(at);
+            if v.set(at, b) {
+                done.push((at, was, b));
+            }
+        }
+        // whether the block `off` from `at` is the other half of one there
+        let half_of = |v: &Voxels, at: IVec3, off: IVec3| blocks::partner(v.at(at + off)).is_some_and(|(o, _)| IVec3::from_array(o) == -off);
+        let mut done = vec![];
+        let old = self.at(p);
+        let new_off = blocks::partner(id).map(|(o, _)| IVec3::from_array(o));
+        put(self, &mut done, p, id);
+        if let Some((o, _)) = blocks::partner(old) {
+            let off = IVec3::from_array(o);
+            if new_off != Some(off) && half_of(self, p, off) {
+                put(self, &mut done, p + off, AIR);
+            }
+        }
+        if let Some((o, other)) = blocks::partner(id) {
+            let off = IVec3::from_array(o);
+            let there = self.at(p + off);
+            if there != other && (half_of(self, p, off) || blocks::replaceable(there)) {
+                put(self, &mut done, p + off, other);
+            }
+        }
+        done
+    }
+
+    /// Opens or shuts the door or trapdoor at `p` (both halves of a door).
+    /// Says whether it changed.
+    pub fn set_open(&mut self, p: IVec3, open: bool) -> bool {
+        match blocks::opened(self.at(p), open) {
+            Some(id) if id != self.at(p) => !self.place(p, id).is_empty(),
+            _ => false,
+        }
+    }
+
     /// Changes a block that arrived from the network (not sent on again).
     /// A change to a column this game hasn't made yet waits for it.
     pub fn apply(&mut self, p: IVec3, id: BlockId) {

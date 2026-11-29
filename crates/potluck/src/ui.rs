@@ -537,7 +537,7 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
             let named = b.name.to_lowercase();
             let on = if blocks::form(id).is_some() {
                 "Building"
-            } else if ["wool", "plaster", "rug"].iter().any(|w| named.contains(w)) {
+            } else if ["wool", "plaster", "rug"].iter().any(|w| named.contains(w)) || blocks::bed(id).is_some() {
                 "Colors"
             } else if b.shape == Shape::Model || b.light {
                 "Things"

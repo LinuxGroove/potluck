@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 31), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 32), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -286,6 +286,9 @@ pub struct KindDef {
     /// Whether a rider steers it (world 0.23): `steer = false` for a cart,
     /// which goes where its code says however its rider pushes.
     pub steer: bool,
+    /// Whether doors it walks into open for it, and shut behind it
+    /// (world 0.31): `doors = true` for villagers, never for monsters.
+    pub doors: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -1543,6 +1546,7 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
         flies: def.get::<Option<bool>>("flies")?.unwrap_or(false),
         swims: def.get::<Option<bool>>("swims")?.unwrap_or(false),
         steer: def.get::<Option<bool>>("steer")?.unwrap_or(true),
+        doors: def.get::<Option<bool>>("doors")?.unwrap_or(false),
         count: def.get::<Option<u32>>("count")?.unwrap_or(1).min(32),
         home,
         home_here,
@@ -2703,7 +2707,21 @@ impl Vm {
                     Some(f) => blocks::QUARTERS.iter().position(|q| *q == f.as_str()).ok_or_else(|| bad(format!("world.set_block's facing is one of {}", blocks::QUARTERS.join(", "))))? as u8,
                     None => blocks::facing(ctx.voxels.at(p)).unwrap_or(0),
                 };
-                Ok(ctx.voxels.set(p, blocks::turned(id, q)))
+                // a door or a bed is put down whole (and comes away whole)
+                Ok(!ctx.voxels.place(p, blocks::turned(id, q)).is_empty())
+            })?)?;
+            world.set("is_open", s.create_function(move |_, p: Value| {
+                let p = vec_of(&p).ok_or_else(|| bad("world.is_open needs a position"))?;
+                Ok(blocks::hinged(c.borrow().voxels.at(p.floor().as_ivec3())).map(|(_, h)| h.open()))
+            })?)?;
+            world.set("set_open", s.create_function(move |_, (p, open): (Value, bool)| {
+                let p = vec_of(&p).ok_or_else(|| bad("world.set_open needs a position"))?.floor().as_ivec3();
+                let mut ctx = c.borrow_mut();
+                let here = ctx.voxels.at(p);
+                if blocks::hinged(here).is_none() {
+                    return Err(bad(format!("world.set_open opens doors and trapdoors, and that's {}", blocks::block(here).name)));
+                }
+                Ok(ctx.voxels.set_open(p, open))
             })?)?;
             world.set("facing", s.create_function(move |_, p: Value| {
                 let p = vec_of(&p).ok_or_else(|| bad("world.facing needs a position"))?;

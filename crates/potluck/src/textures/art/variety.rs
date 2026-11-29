@@ -2,7 +2,8 @@
 //! each new log, plank and stone is painted with the same shapes as the
 //! first ones (`bark`, `rings`, `boards`), or a few new ones (granite's
 //! grains, marble's veins, basalt's columns, polished faces), from palettes
-//! of its own. Dyed wool and plaster come in the sixteen colors of `DYES`.
+//! of its own. Dyed wool and plaster come in the sixteen colors of `DYES`,
+//! and every wood has a door and a trapdoor.
 
 use super::*;
 
@@ -348,6 +349,111 @@ pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
             v.push((wool_name, wool(wool_name, shades(base, 6, 0.42))));
         }
         v.push((plaster_name, plaster(plaster_name, shades(base, 6, 0.25))));
+    }
+    v.extend(hinged_tiles());
+    v
+}
+
+// doors' glass and iron
+const PANE: &[u32] = &[0x3d5866, 0x557482, 0x6f8f9c, 0x8eabb5, 0xb3cbd2, 0xdbe9ec];
+const IRON: &[u32] = &[0x1d1e21, 0x34363a, 0x55585d, 0x7c8086, 0xa9adb2];
+
+/// A wooden door, one half of it: stiles up the sides and rails across in
+/// the planks' palette, the grain running along each piece; the lower half
+/// has a raised panel and the handle, the upper half a window of four
+/// panes. The two halves meet at the middle rail.
+fn door(name: &str, pal: &'static [u32], top: bool) -> Tex {
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[pal, PANE, IRON]);
+    a.fill(|x, y, _| {
+        let (xi, yi) = (x as i32, y as i32);
+        let stile = !(7..57).contains(&xi);
+        // rails: the lower half's bottom and the middle rail's lower part,
+        // the upper half's top and the middle rail's upper part
+        let rail = if top { yi < 8 || yi >= 58 } else { yi >= 55 || yi < 6 };
+        let grain_v = (x * 0.9 + 3.0 * fbm(x, y, 2, 2, s)).sin();
+        let grain_h = (y * 0.9 + 3.0 * fbm(x, y, 2, 2, s ^ 4)).sin();
+        if stile || rail {
+            let g = if stile { grain_v } else { grain_h };
+            let mut t = 0.5 + 0.1 * g + 0.08 * (vn(x, y, 8, 8, s ^ 2) - 0.5);
+            // a dark line where pieces meet, a light one along their edges
+            if xi == 6 || xi == 57 || (!stile && (yi == 7 || yi == 54 || yi == 6 || yi == 57)) {
+                t = 0.08;
+            } else if xi == 0 || xi == 63 {
+                t -= 0.12;
+            }
+            // the handle, on the middle rail across from the hinge
+            if !top && (49..55).contains(&xi) && (0..5).contains(&yi) {
+                let edge = xi == 49 || xi == 54 || yi == 4;
+                return px(2, if edge { 0.2 } else { 0.75 }, 0.95, 0.35);
+            }
+            return px(0, t, 0.75, 0.75);
+        }
+        if top {
+            // four panes in a frame
+            let mullion = (30..34).contains(&xi) || (30..34).contains(&yi);
+            let frame = !(11..53).contains(&xi) || !(12..54).contains(&yi);
+            if mullion || frame {
+                let t = 0.42 + 0.08 * if mullion && (30..34).contains(&xi) { grain_v } else { grain_h };
+                return px(0, if xi == 10 || yi == 11 { 0.12 } else { t }, 0.6, 0.75);
+            }
+            let shine = ((x + y) as i32 % 23) < 3 && (x - y).abs() < 30.0;
+            let t = 0.35 + 0.3 * (1.0 - y / 64.0) + if shine { 0.35 } else { 0.0 };
+            return px(1, t, 0.4, 0.15);
+        }
+        // the raised panel: a bevel round a flat field
+        let (dx, dy) = ((xi - 7).min(56 - xi), (yi - 6).min(54 - yi));
+        let d = dx.min(dy);
+        let t = if d < 3 {
+            if dx < dy { if xi < 32 { 0.3 } else { 0.62 } } else if yi < 30 { 0.66 } else { 0.28 }
+        } else {
+            0.48 + 0.1 * grain_v + 0.06 * (vn(x, y, 6, 6, s ^ 5) - 0.5)
+        };
+        px(0, t, if d < 3 { 0.45 + 0.05 * d as f32 } else { 0.62 }, 0.75)
+    });
+    a.finish(2.0, 0.6)
+}
+
+/// A trapdoor: a frame and a cross of boards with four square holes, and
+/// an iron ring to lift it by.
+fn trapdoor(name: &str, pal: &'static [u32]) -> Tex {
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[pal, IRON]);
+    a.fill(|x, y, _| {
+        let (xi, yi) = (x as i32, y as i32);
+        let frame = !(6..58).contains(&xi) || !(6..58).contains(&yi);
+        let cross = (29..35).contains(&xi) || (29..35).contains(&yi);
+        if frame || cross {
+            let along = if (29..35).contains(&xi) && !frame { x } else { y };
+            let g = (along * 0.9 + 3.0 * fbm(x, y, 2, 2, s)).sin();
+            let mut t = 0.5 + 0.1 * g + 0.08 * (vn(x, y, 8, 8, s ^ 2) - 0.5);
+            if xi == 5 || xi == 58 || yi == 5 || yi == 58 || (!frame && (xi == 28 || xi == 35 || yi == 28 || yi == 35)) {
+                t = 0.1;
+            }
+            // the ring, near the edge across from the hinge
+            let ring = Vec2::new(x - 31.5, y - 49.5).length();
+            if !frame && (2.0..3.6).contains(&ring) {
+                return px(1, 0.7, 0.95, 0.35);
+            }
+            return px(0, t, 0.75, 0.75);
+        }
+        // the dark below, seen through the holes
+        px(0, 0.02 + 0.04 * vn(x, y, 4, 4, s ^ 7), 0.1, 1.0)
+    });
+    a.finish(2.0, 0.6)
+}
+
+/// Every wood's door halves and trapdoor.
+fn hinged_tiles() -> Vec<(&'static str, Tex)> {
+    let woods: [(&str, &'static [u32]); 7] =
+        [("oak", PLANK), ("birch", BIRCH_PLANK), ("pine", PINE_PLANK), ("maple", MAPLE_PLANK), ("willow", WILLOW_PLANK), ("palm", PALM_PLANK), ("redwood", REDWOOD_PLANK)];
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let mut v = Vec::new();
+    for (key, pal) in woods {
+        let (low, high, hatch) = (leak(format!("door_{key}")), leak(format!("door_{key}_top")), leak(format!("trapdoor_{key}")));
+        v.push((low, door(low, pal, false)));
+        v.push((high, door(high, pal, true)));
+        v.push((hatch, trapdoor(hatch, pal)));
     }
     v
 }

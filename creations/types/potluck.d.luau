@@ -40,6 +40,8 @@ export type CreatureDef = {
 	swims: boolean?,
 	-- 0.23: false so a rider doesn't steer it
 	steer: boolean?,
+	-- 0.32: true so doors it walks into open for it, and shut behind it
+	doors: boolean?,
 	behaviors: Behaviors?,
 }
 
@@ -86,6 +88,10 @@ export type World = {
 	model: (file: string, scale: number?) -> { Part },
 	block: (pos: Position) -> string,
 	set_block: (pos: Position, name: string, facing: string?) -> boolean,
+	-- 0.32: whether the door or trapdoor there is open (nil for anything else)
+	is_open: (pos: Position) -> boolean?,
+	-- 0.32: opens or shuts a door (both halves) or trapdoor
+	set_open: (pos: Position, open: boolean) -> boolean,
 	facing: (pos: Position) -> string?,
 	top: (x: number, z: number) -> number,
 	find_block: (pos: Position, radius: number, name: string) -> vector?,

@@ -100,6 +100,19 @@ pub struct Actions(pub Vec<(u32, Action)>);
 #[derive(Resource)]
 pub struct HerdRng(pub Rng);
 
+/// Who's lying in bed, on the host, and where they lay down: once everyone
+/// in the world is, at night, it's morning. Walking off gets them up.
+#[derive(Resource, Default)]
+pub struct Beds(pub std::collections::HashMap<u32, Vec3>);
+
+/// The time of day everyone wakes at (just after sunrise).
+pub const MORNING: f32 = 0.26;
+
+/// Whether beds can be slept in: from just before sunset to just before sunrise.
+pub fn night(time: f32) -> bool {
+    !(0.24..0.76).contains(&time)
+}
+
 /// Aiming at creatures, getting on and off, and the pause button.
 #[allow(clippy::too_many_arguments)]
 pub fn interact(
@@ -260,6 +273,10 @@ pub fn interact(
     } else if let Some(hit) = me.target.filter(|h| c.interact || c.place_pressed && !c.crouch && crate::blocks::use_verb(crate::blocks::block(h.id).name).is_some()) {
         // a block: creations may answer it (a table to craft at, say)
         actions.0.push((pid, Action::UseBlock(hit.block.to_array())));
+        // a bed: this player wakes by it from now on
+        if let Some((_, head, q)) = crate::blocks::bed(hit.id) {
+            me.bed = Some(if head { hit.block - IVec3::from_array(crate::blocks::step_of(q)) } else { hit.block });
+        }
     } else if c.interact {
         // nothing in reach: what's in hand is used (armor put on, a bow drawn)
         actions.0.push((pid, Action::UseItem(dir.to_array())));
@@ -285,8 +302,9 @@ pub fn host_step(
     mut rng: ResMut<HerdRng>,
     settings: Res<Settings>,
     mut heard: ResMut<crate::sound::Heard>,
-    clock: Res<crate::render::Clock>,
+    mut clock: ResMut<crate::render::Clock>,
     mut shots: ResMut<crate::shots::Shots>,
+    mut beds: ResMut<Beds>,
 ) {
     if matches!(net.role, Role::Client(_)) {
         // the host hears about this player's blocks from the blocks themselves
@@ -376,6 +394,34 @@ pub fn host_step(
                 let at = player.pos.floor().as_ivec3();
                 scripts.use_block(pid, at, crate::blocks::TABLE);
             }
+            Action::UseBlock(at) if { let b = voxels.at(IVec3::from_array(at)); crate::blocks::hinged(b).is_some() || crate::blocks::bed(b).is_some() } => {
+                let at = IVec3::from_array(at);
+                if (at.as_vec3() + Vec3::splat(0.5)).distance(player.pos) > USE_REACH {
+                    continue;
+                }
+                let id = voxels.at(at);
+                if let Some((_, h)) = crate::blocks::hinged(id) {
+                    // a door or trapdoor opens, or shuts
+                    if voxels.set_open(at, !h.open()) {
+                        crate::net::block_sound(&mut heard, at, id, voxels.at(at));
+                    }
+                } else {
+                    // a bed: lie down, if it's night
+                    let say = if night(clock.time) {
+                        beds.0.insert(pid, player.pos);
+                        if players.len() > 1 { "In bed. Morning comes once everyone's asleep" } else { "Good night" }
+                    } else {
+                        "You can only sleep at night, but you'll wake here now"
+                    };
+                    if me.is_some() && pid == my_id {
+                        toasts.push(say);
+                    } else {
+                        net.send_to(pid, crate::net::Msg::Toast(say.into()));
+                    }
+                }
+                // creations hear it too
+                scripts.use_block(pid, at, id);
+            }
             Action::UseBlock(at) if scripts.aims(pid) => {
                 let at = IVec3::from_array(at).as_vec3() + Vec3::splat(0.5);
                 if at.is_finite() {
@@ -390,9 +436,27 @@ pub fn host_step(
             }
         }
     }
+    // in bed: once everyone in the world is, at night, it's morning
+    beds.0.retain(|pid, at| players.iter().any(|p| p.id == *pid && p.pos.distance(*at) < 1.0));
+    if !night(clock.time) {
+        beds.0.clear();
+    } else if !players.is_empty() && players.iter().all(|p| beds.0.contains_key(&p.id)) {
+        beds.0.clear();
+        clock.time = MORNING;
+        scripts.set_day(clock.time);
+        net.broadcast_morning(MORNING);
+        if let Some(me) = me.as_mut() {
+            me.woke = true;
+        }
+    }
     let w = &*voxels;
     creatures::step(&mut herd, w, dt, &mut rng.0);
-    creatures::keep_off(&mut herd, &players.iter().map(|p| p.pos).collect::<Vec<_>>());
+    let people: Vec<Vec3> = players.iter().map(|p| p.pos).collect();
+    creatures::keep_off(&mut herd, &people);
+    // doors open for folk who open them, and shut behind them
+    for (at, was, now) in creatures::doors(&mut herd, &mut voxels, &people, dt) {
+        crate::net::block_sound(&mut heard, at, was, now);
+    }
     let (v, h) = (&mut *voxels, &mut *herd);
     scripts.tick(v, h, dt);
     for t in std::mem::take(&mut scripts.out.toasts) {
@@ -1295,6 +1359,7 @@ pub fn do_acts(
                     sh.rules = Default::default();
                 }
                 start_world(&mut lib, &mut scripts, &mut herd, &mut net, &mut toasts);
+                me.bed = None;
                 me.respawn(&voxels, None);
                 info.in_world = false;
                 focus.go(Screen::Title);

@@ -63,6 +63,8 @@ pub const SOUNDS: &[(&str, &str)] = &[
     ("place", ""),
     ("rain", "Rain"),
     ("thunder", "Thunder"),
+    ("door", "Door creaks"),
+    ("door_shut", "Door shuts"),
 ];
 
 pub fn caption_of(name: &str) -> Option<&'static str> {
@@ -389,6 +391,24 @@ pub fn synth(name: &str) -> Vec<f32> {
         "click" => {
             let mut v = noise(0.015, &mut rng, |t| perc(t, 0.0005, 0.003), |_| 9000.0);
             highpass(&mut v, 1500.0);
+            v
+        }
+        "door" => {
+            // a hinge's creak: a rough low note sliding up, rasping, then the
+            // leaf's soft knock against its stop
+            let mut v = tone(0.4, |t| 150.0 + 110.0 * t + 18.0 * (TAU * 29.0 * t).sin(), |t| perc(t, 0.04, 0.16) * (0.55 + 0.45 * (TAU * 43.0 * t).sin().abs()), saw);
+            lowpass(&mut v, 1600.0);
+            mix(&mut v, &noise(0.3, &mut rng, |t| perc(t, 0.03, 0.1), |_| 2400.0), 0.0, 0.2);
+            mix(&mut v, &tone(0.08, |_| 190.0, |t| perc(t, 0.001, 0.02), tri), 0.32, 0.35);
+            v
+        }
+        "door_shut" => {
+            // the leaf meeting its frame, and the latch dropping
+            let mut v = tone(0.22, |t| 120.0 - 50.0 * t, |t| perc(t, 0.002, 0.06), sine);
+            mix(&mut v, &noise(0.12, &mut rng, |t| perc(t, 0.001, 0.03), |_| 900.0), 0.0, 0.7);
+            let mut latch = noise(0.02, &mut rng, |t| perc(t, 0.0005, 0.004), |_| 7000.0);
+            highpass(&mut latch, 2000.0);
+            mix(&mut v, &latch, 0.06, 0.45);
             v
         }
         "step" => noise(0.08, &mut rng, |t| perc(t, 0.003, 0.022), |_| 700.0),

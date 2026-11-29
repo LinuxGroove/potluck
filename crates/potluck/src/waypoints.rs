@@ -328,9 +328,13 @@ pub struct Travel {
     pub dark: f32,
     /// What the countdown says, for the HUD.
     pub line: String,
+    /// Waking in the morning: the dark lifts slowly.
+    pub waking: bool,
 }
 
 const DARKEN: f32 = 0.22;
+/// How long the screen takes to lighten after a night's sleep.
+const WAKE: f32 = 2.2;
 const HOLD: f32 = 0.18;
 const LIGHTEN: f32 = 0.45;
 
@@ -349,7 +353,8 @@ impl Travel {
     pub fn step(&mut self, dt: f32, me: &mut Me, v: &Voxels, survival: bool) -> Option<String> {
         self.rest = (self.rest - dt).max(0.0);
         let Some(trip) = &mut self.trip else {
-            self.dark = (self.dark - dt / LIGHTEN).max(0.0);
+            self.dark = (self.dark - dt / if self.waking { WAKE } else { LIGHTEN }).max(0.0);
+            self.waking &= self.dark > 0.0;
             self.line.clear();
             return None;
         };
@@ -431,6 +436,12 @@ pub fn travel(
     mut since: Local<f32>,
 ) {
     let dt = time.delta_secs().min(0.05);
+    // morning, after everyone slept: the screen comes up from dark
+    if std::mem::take(&mut me.woke) {
+        travel.dark = 1.0;
+        travel.waking = true;
+        toasts.push("Good morning");
+    }
     let was_dark = travel.dark >= 1.0;
     // the land at the far end, made while the screen is dark
     if let Some(t) = travel.trip.as_ref().filter(|t| t.stage == Stage::Leaving) {

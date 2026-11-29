@@ -64,6 +64,9 @@ pub struct Stood {
     pub counts: Vec<u32>,
     pub health: f32,
     pub flying: bool,
+    /// The foot of the bed they wake at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bed: Option<[i32; 3]>,
 }
 
 impl Stood {
@@ -77,6 +80,7 @@ impl Stood {
             counts: me.pockets.0.iter().map(|s| s.count).collect(),
             health: me.health,
             flying: me.flying,
+            bed: me.bed.map(|b| b.to_array()),
         }
     }
 
@@ -104,6 +108,7 @@ impl Stood {
             me.health = self.health.min(crate::player::MAX_HEALTH);
         }
         me.flying = self.flying;
+        me.bed = self.bed.map(IVec3::from_array);
     }
 }
 
@@ -322,6 +327,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
             }
         }
     }
+    me.bed = None;
     match &loaded.stood {
         Some(s) => s.put(me, voxels),
         None => me.respawn(voxels, None),

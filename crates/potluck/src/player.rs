@@ -132,6 +132,10 @@ pub struct Me {
     pub level_seen: Option<u32>,
     /// How much faster than usual this player digs (`world.haste`).
     pub haste: f32,
+    /// The foot of the bed this player last lay in, where they wake.
+    pub bed: Option<IVec3>,
+    /// Morning came while everyone slept: the screen fades up from dark.
+    pub woke: bool,
 }
 
 impl Default for Me {
@@ -183,6 +187,8 @@ impl Default for Me {
             xp: None,
             level_seen: None,
             haste: 1.0,
+            bed: None,
+            woke: false,
         }
     }
 }
@@ -209,11 +215,17 @@ impl Me {
         Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0) * Vec3::NEG_Z
     }
 
-    /// Puts the player on the ground at the start (or a given spot).
+    /// Puts the player on the ground at the start, or standing at a given
+    /// spot (beside their bed).
     pub fn respawn(&mut self, w: &Voxels, at: Option<Vec3>) {
-        let p = at.unwrap_or(Vec3::new(START.x + 0.5, 0.0, START.z + 0.5));
-        let top = w.top(p.x.floor() as i32, p.z.floor() as i32);
-        self.pos = Vec3::new(p.x, top as f32 + 1.01, p.z);
+        self.pos = match at {
+            Some(p) => p,
+            None => {
+                let p = Vec3::new(START.x + 0.5, 0.0, START.z + 0.5);
+                let top = w.top(p.x.floor() as i32, p.z.floor() as i32);
+                Vec3::new(p.x, top as f32 + 1.01, p.z)
+            }
+        };
         self.vel = Vec3::ZERO;
         self.yaw = 0.0;
         self.pitch = -0.12;
@@ -712,17 +724,36 @@ pub fn walk(
         }
     }
     if me.pos.y < MIN_Y as f32 - 20.0 || me.health <= 0.0 {
-        let msg = if me.health <= 0.0 { "You were hurt too badly. Back to the hill." } else { "You fell out of the world. Back to the hill." };
+        let w = &*voxels;
+        let bed = me.bed.and_then(|b| by_bed(w, b));
+        let back = if bed.is_some() { "Back to your bed." } else { "Back to the hill." };
+        let msg = if me.health <= 0.0 { format!("You were hurt too badly. {back}") } else { format!("You fell out of the world. {back}") };
         if me.health <= 0.0 && settings.survival {
             me.fell_at = Some(me.pos);
             me.fell = Some(me.pos);
         }
-        let w = &*voxels;
-        me.respawn(w, None);
+        me.respawn(w, bed);
         toasts.push(msg);
     }
     if me.pos.y > WY as f32 + 40.0 {
         me.pos.y = WY as f32 + 40.0;
+    }
+}
+
+/// Where to wake by a bed whose foot is at `foot`: standing on a clear
+/// spot beside it, or on it when there's none; None when the bed's gone.
+pub fn by_bed(w: &Voxels, foot: IVec3) -> Option<Vec3> {
+    let (_, _, q) = blocks::bed(w.at(foot)).filter(|b| !b.1)?;
+    let step = IVec3::from_array(blocks::step_of(q));
+    let head_at = foot + step;
+    let side = IVec3::new(-step.z, 0, step.x);
+    let clear = |c: IVec3| !blocks::is_solid(w.at(c)) && !blocks::is_solid(w.at(c + IVec3::Y)) && blocks::is_solid(w.at(c - IVec3::Y));
+    let spots = [foot + side, foot - side, head_at + side, head_at - side, foot - step];
+    let stand = |c: IVec3| Vec3::new(c.x as f32 + 0.5, c.y as f32 + 0.01, c.z as f32 + 0.5);
+    match spots.into_iter().find(|&c| clear(c)) {
+        Some(c) => Some(stand(c)),
+        // on the bed itself, which comes up 9/16 of a block
+        None => Some(Vec3::new(foot.x as f32 + 0.5, foot.y as f32 + 0.6, foot.z as f32 + 0.5)),
     }
 }
 
@@ -793,9 +824,7 @@ pub fn build(
                     _ => step,
                 };
                 if progress >= 1.0 {
-                    if voxels.set(hit.block, AIR) {
-                        me.note_built(hit.block, hit.id, AIR);
-                    }
+                    put(&mut voxels, &mut me, hit.block, AIR);
                     // what it gives: itself, or what creations say
                     let roll = crate::noise::hash2(hit.block.x ^ hit.block.y.wrapping_mul(7919), hit.block.z, (time.elapsed_secs() * 1000.0) as i32);
                     if let Some((t, n)) = me.rules.gives(hit.id, roll) {
@@ -821,9 +850,7 @@ pub fn build(
             } else {
                 me.repeat -= dt;
                 if c.break_pressed || me.repeat <= 0.0 {
-                    if voxels.set(hit.block, AIR) {
-                        me.note_built(hit.block, hit.id, AIR);
-                    }
+                    put(&mut voxels, &mut me, hit.block, AIR);
                     me.repeat = 0.22;
                     if let Some(n) = stuff.breaks() {
                         heard.game(n, centre, 0.6, 1.0);
@@ -861,6 +888,15 @@ pub fn build(
                     id
                 }
             }
+            // a trapdoor put on a block's underside, or high on its side,
+            // lies in the top of its block
+            _ if blocks::hinged(id).is_some_and(|(_, h)| matches!(h, blocks::Hinged::Trapdoor { .. })) => {
+                if hit.normal == IVec3::NEG_Y || (hit.normal.y == 0 && aimed_high(me.eye(), me.forward(), hit.block, hit.normal)) {
+                    blocks::trapdoor_high(id)
+                } else {
+                    id
+                }
+            }
             _ => id,
         };
         let here = voxels.at(at);
@@ -868,17 +904,24 @@ pub fn build(
         if here != AIR && here != WATER && blocks::shape(here) != Shape::Cross {
             return;
         }
+        // a door's upper half and a bed's head need room too
+        let other = blocks::partner(id).map(|(o, _)| at + IVec3::from_array(o));
+        if other.is_some_and(|o| !blocks::replaceable(voxels.at(o))) {
+            toasts.push(if blocks::bed(id).is_some() { "No room for the bed's head there" } else { "No room for the door there" });
+            return;
+        }
         if blocks::is_solid(id) {
-            let min = at.as_vec3();
             let pmin = Vec3::new(me.pos.x - HALF_W, me.pos.y, me.pos.z - HALF_W);
             let psize = Vec3::new(HALF_W * 2.0, HEIGHT, HALF_W * 2.0);
-            let overlap = |amin: Vec3, asize: Vec3| (amin.cmplt(min + Vec3::ONE) & (amin + asize).cmpgt(min)).all();
-            if overlap(pmin, psize) {
-                return;
-            }
-            for b in herd.bodies.values() {
-                if overlap(b.pos - Vec3::new(b.half.x, 0.0, b.half.z), b.half * Vec3::new(2.0, 1.0, 2.0)) {
+            for min in std::iter::once(at).chain(other).map(|c| c.as_vec3()) {
+                let overlap = |amin: Vec3, asize: Vec3| (amin.cmplt(min + Vec3::ONE) & (amin + asize).cmpgt(min)).all();
+                if overlap(pmin, psize) {
                     return;
+                }
+                for b in herd.bodies.values() {
+                    if overlap(b.pos - Vec3::new(b.half.x, 0.0, b.half.z), b.half * Vec3::new(2.0, 1.0, 2.0)) {
+                        return;
+                    }
                 }
             }
         }
@@ -886,8 +929,7 @@ pub fn build(
         if blocks::shape(id) == Shape::Cross && !blocks::is_opaque(voxels.at(at - IVec3::Y)) {
             return;
         }
-        if voxels.set(at, id) {
-            me.note_built(at, here, id);
+        if put(&mut voxels, &mut me, at, id) {
             heard.game("place", at.as_vec3() + Vec3::splat(0.5), 0.6, crate::sound::material(id).knock());
             if settings.survival {
                 let s = me.slot;
@@ -897,6 +939,17 @@ pub fn build(
             }
         }
     }
+}
+
+/// Puts a block down (`Voxels::place`, so doors and beds stay whole) and
+/// notes each cell it changed, for the host to tell creations. Says
+/// whether anything changed.
+fn put(voxels: &mut Voxels, me: &mut Me, at: IVec3, id: BlockId) -> bool {
+    let done = voxels.place(at, id);
+    for &(p, was, now) in &done {
+        me.note_built(p, was, now);
+    }
+    !done.is_empty()
 }
 
 /// Whether a ray from `eye` along `dir` meets a block's side (`normal`

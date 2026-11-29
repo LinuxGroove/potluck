@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 39;
+pub const PROTOCOL: u32 = 40;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -138,6 +138,8 @@ pub enum Msg {
     Act(Action),
     Thrown([f32; 3]),
     Toast(String),
+    /// Everyone slept: it's morning, at this time of day.
+    Morning(f32),
     Tweak { id: String, knobs: BTreeMap<String, serde_json::Value> },
     /// The creation that has your controls now (`input.focus`), or none.
     Focus(Option<String>),
@@ -655,6 +657,9 @@ impl Net {
     }
     pub fn broadcast_toast(&mut self, t: &str) {
         self.pending.push(Msg::Toast(t.to_string()));
+    }
+    pub fn broadcast_morning(&mut self, time: f32) {
+        self.pending.push(Msg::Morning(time));
     }
     pub fn broadcast_digging(&mut self, digging: Vec<(crate::items::Thing, crate::items::Digging)>) {
         self.pending.push(Msg::Digging(digging));
@@ -1502,6 +1507,8 @@ pub fn client_net(
                     lib.world += 1;
                     scripts.vms.clear();
                     me.rules = Default::default();
+                    // a bed is in a world: this one's beds are yet to be found
+                    me.bed = None;
                     // the host's sky comes next, taken at once
                     weather.fresh = true;
                     weather.strikes.clear();
@@ -1646,6 +1653,10 @@ pub fn client_net(
                 }
                 Msg::Thrown(v) => throw(&mut me, Vec3::from_array(v)),
                 Msg::Toast(t) => toasts.push(t),
+                Msg::Morning(t) => {
+                    clock.time = t;
+                    me.woke = true;
+                }
                 Msg::Focus(c) => me.focus = c,
                 Msg::Piece { creation, id, piece } => me.show(crate::script::UiChange::Piece { creation, id, piece }),
                 Msg::Panel(p) => me.show(crate::script::UiChange::Panel(p)),
@@ -1763,6 +1774,7 @@ fn blank_body(id: u64) -> Body {
         path_speed: 0.0,
         along: 0.0,
         steer: true,
+        doors: false,
     }
 }
 
@@ -1851,12 +1863,22 @@ pub fn draw_me(
 }
 
 /// The sound of someone else's block changing: breaking, or placing.
-fn block_sound(heard: &mut crate::sound::Heard, p: IVec3, old: crate::blocks::BlockId, new: crate::blocks::BlockId) {
+pub(crate) fn block_sound(heard: &mut crate::sound::Heard, p: IVec3, old: crate::blocks::BlockId, new: crate::blocks::BlockId) {
+    use crate::blocks::{hinged, Hinged};
     use crate::sound::material;
     if old == new {
         return;
     }
     let at = p.as_vec3() + Vec3::splat(0.5);
+    // a door or trapdoor opening or shutting (a door's lower half speaks for both)
+    if let (Some((_, a)), Some((_, b))) = (hinged(old), hinged(new)) {
+        if a.open() != b.open() {
+            if !matches!(b, Hinged::Door { top: true, .. }) {
+                heard.game(if b.open() { "door" } else { "door_shut" }, at, 0.55, 1.0);
+            }
+            return;
+        }
+    }
     if new == crate::blocks::AIR {
         if let Some(n) = material(old).breaks() {
             heard.game(n, at, 0.6, 1.0);

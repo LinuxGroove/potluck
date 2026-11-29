@@ -99,6 +99,8 @@ pub struct Body {
     pub along: f32,
     /// Whether a rider steers it (a kind's `steer`, world 0.23).
     pub steer: bool,
+    /// Whether doors it walks into open for it (a kind's `doors`, world 0.31).
+    pub doors: bool,
 }
 
 impl Body {
@@ -114,6 +116,7 @@ impl Body {
         self.flies = k.flies;
         self.swims = k.swims;
         self.steer = k.steer;
+        self.doors = k.doors;
         if !k.home_here {
             self.home = k.home;
         }
@@ -195,6 +198,11 @@ pub struct Herd {
     pub next: u64,
     /// What each rider's controls say: (move, yaw).
     pub riders: HashMap<u32, (Vec2, f32)>,
+    /// Shut doors creatures that open doors walked into this step.
+    pub knocks: Vec<IVec3>,
+    /// Doors creatures opened (their lower halves), and how long till they
+    /// shut again once nobody's in the doorway.
+    pub opened: HashMap<IVec3, f32>,
 }
 
 impl Herd {
@@ -231,6 +239,7 @@ impl Herd {
             path_speed: 0.0,
             along: 0.0,
             steer: true,
+            doors: false,
         };
         b.restyle(k);
         if k.home_here {
@@ -404,6 +413,7 @@ pub fn in_water(voxels: &Voxels, pos: Vec3, half: Vec3) -> bool {
 
 pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
     let riders = herd.riders.clone();
+    let mut knocks = vec![];
     for b in herd.bodies.values_mut() {
         // where the land isn't made (nobody's near), it waits for it
         if !voxels.loaded(b.pos.x.floor() as i32, b.pos.z.floor() as i32) {
@@ -518,6 +528,16 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             }
         }
         let mut landed = hit.y && b.vel.y < 0.0;
+        if (hit.x || hit.z) && b.doors && want.length() > 0.1 {
+            // a shut door in the way (its leaf in this block or the next):
+            // knocked on, so it opens (`doors`)
+            let ahead = b.pos + want.normalize() * (b.half.x + 0.35);
+            for c in [b.pos, ahead].map(|p| p.floor().as_ivec3()) {
+                if crate::blocks::hinged(voxels.at(c)).is_some_and(|(_, h)| matches!(h, crate::blocks::Hinged::Door { open: false, .. })) && !knocks.contains(&c) {
+                    knocks.push(c);
+                }
+            }
+        }
         if (hit.x || hit.z) && (landed || b.on_ground || wet) && want.length() > 0.1 && !b.flies && !swimming {
             // walking into something one block high, it steps up onto it:
             // never a hop, so nothing bounces against a bank or a wall
@@ -557,6 +577,55 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             b.vel = Vec3::ZERO;
         }
     }
+    herd.knocks.extend(knocks);
+}
+
+/// How long a door creatures opened stays open once nobody's in its
+/// doorway, in seconds.
+pub const SHUT_AFTER: f32 = 1.5;
+/// How near a door's middle counts as in its doorway.
+const DOORWAY: f32 = 1.3;
+
+/// Doors creatures knocked on open for them (a kind's `doors`), and shut
+/// again behind them once nobody (creature or player, at `people`) is in
+/// the doorway. Gives every cell it changed, with what was there and what
+/// is now, for sounds.
+pub fn doors(herd: &mut Herd, voxels: &mut Voxels, people: &[Vec3], dt: f32) -> Vec<(IVec3, crate::blocks::BlockId, crate::blocks::BlockId)> {
+    use crate::blocks::{hinged, Hinged};
+    let mut changed = vec![];
+    for at in std::mem::take(&mut herd.knocks) {
+        let low = if matches!(hinged(voxels.at(at)), Some((_, Hinged::Door { top: true, .. }))) { at - IVec3::Y } else { at };
+        let was = voxels.at(low);
+        if voxels.set_open(low, true) {
+            changed.push((low, was, voxels.at(low)));
+            herd.opened.insert(low, SHUT_AFTER);
+        }
+    }
+    if herd.opened.is_empty() {
+        return changed;
+    }
+    let bodies: Vec<Vec3> = herd.bodies.values().map(|b| b.pos).collect();
+    herd.opened.retain(|at, left| {
+        // one someone shut, or broke, is no longer ours to shut
+        let id = voxels.at(*at);
+        if !hinged(id).is_some_and(|(_, h)| h.open()) {
+            return false;
+        }
+        let mid = at.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+        if bodies.iter().chain(people).any(|p| (p.y - mid.y).abs() < 2.0 && Vec2::new(p.x - mid.x, p.z - mid.z).length() < DOORWAY) {
+            *left = SHUT_AFTER;
+            return true;
+        }
+        *left -= dt;
+        if *left > 0.0 {
+            return true;
+        }
+        if voxels.set_open(*at, false) {
+            changed.push((*at, id, voxels.at(*at)));
+        }
+        false
+    });
+    changed
 }
 
 // ---------- drawing ----------

@@ -3,7 +3,8 @@
 //! Block ids are two bytes, stored in chunks and sent over the network, so
 //! never renumber one; add new blocks at the end. The hand-written blocks
 //! are `BLOCKS` (ids under 256); `shaped` makes the stairs, slabs and walls
-//! of the blocks in `SHAPED` from `FIRST_SHAPED` up, eight ids each. Ids
+//! of the blocks in `SHAPED` from `FIRST_SHAPED` up, eight ids each, and
+//! the doors, trapdoors and beds from `FIRST_DOOR` and `FIRST_BED`. Ids
 //! from `FIRST_MADE` up are blocks creations made (`made`), given out by
 //! each world.
 
@@ -522,6 +523,11 @@ pub fn is_opaque(id: BlockId) -> bool {
     shape(id) == Shape::Solid
 }
 
+/// What putting a block down may take the place of: air, water and plants.
+pub fn replaceable(id: BlockId) -> bool {
+    id == AIR || id == WATER || shape(id) == Shape::Cross
+}
+
 /// The blocks a new player starts with in the hotbar.
 pub const STARTER_HOTBAR: [BlockId; 9] =
     [GRASS, PLANKS, COBBLE, WOOL_RED, LANTERN, HAY, LOG, GLASS, MOSSY];
@@ -560,6 +566,19 @@ pub fn facing(id: BlockId) -> Option<u8> {
 /// A block that turns, facing `q` (an index into `QUARTERS`); any other
 /// block as it is.
 pub fn turned(id: BlockId, q: u8) -> BlockId {
+    let q = q % 4;
+    if let Some((wood, h)) = hinged(id) {
+        return hinged_id(
+            wood,
+            match h {
+                Hinged::Door { top, open, .. } => Hinged::Door { top, open, q },
+                Hinged::Trapdoor { high, open, .. } => Hinged::Trapdoor { high, open, q },
+            },
+        );
+    }
+    if let Some((color, head, _)) = bed(id) {
+        return bed_id(color, head, q);
+    }
     let base = base(id);
     if block(base).turn_of == 0 {
         return id;
@@ -602,6 +621,8 @@ pub fn use_verb(name: &str) -> Option<&'static str> {
         "Table" | "Workbench" => Some("Craft"),
         "Furnace" => Some("Cook"),
         "Anvil" => Some("Smith"),
+        _ if name.ends_with(" door") || name.ends_with(" trapdoor") => Some("Open"),
+        _ if name.ends_with(" bed") => Some("Sleep"),
         _ => None,
     }
 }
@@ -652,6 +673,9 @@ pub const SHAPED: &[(BlockId, &str, bool)] = &[
     (WILLOW_PLANKS, "Willow", false),
     (PALM_PLANKS, "Palm", false),
     (REDWOOD_PLANKS, "Redwood", false),
+    // thatch and tiles, for roofs
+    (HAY, "Hay", false),
+    (TERRACOTTA, "Terracotta", false),
 ];
 
 /// The id of a family's `k`th form.
@@ -710,8 +734,243 @@ pub fn turn_box(c: Cuboid, q: u8) -> Cuboid {
     Cuboid { from: a, to: b, when: c.when.turned(q), ..c }
 }
 
-/// Every shaped block, by id less `FIRST_SHAPED` (None for spare ids and
-/// shapes a family doesn't have), made once.
+/// Doors and trapdoors take ids from here, `HINGED` for each wood in
+/// `DOORS`; beds from `FIRST_BED`, `BED_SET` for each of `COLORS`. There's
+/// room for one more set of doors (iron, say) between them.
+pub const FIRST_DOOR: BlockId = 640;
+pub const HINGED: BlockId = 32;
+pub const FIRST_BED: BlockId = 896;
+pub const BED_SET: BlockId = 8;
+
+/// The woods doors and trapdoors come in: the word they're named by, and
+/// their pictures' stem (`door_oak`, `door_oak_top`, `trapdoor_oak`). Add
+/// at the end only.
+pub const DOORS: &[(&str, &str)] = &[
+    ("Oak", "oak"),
+    ("Birch", "birch"),
+    ("Pine", "pine"),
+    ("Maple", "maple"),
+    ("Willow", "willow"),
+    ("Palm", "palm"),
+    ("Redwood", "redwood"),
+];
+
+/// The sixteen colors wool, dye and beds come in: how they're named, and
+/// the key of their pictures (`wool_light_gray`). Never reorder.
+pub const COLORS: [(&str, &str); 16] = [
+    ("White", "white"),
+    ("Light gray", "light_gray"),
+    ("Gray", "gray"),
+    ("Black", "black"),
+    ("Brown", "brown"),
+    ("Red", "red"),
+    ("Orange", "orange"),
+    ("Yellow", "yellow"),
+    ("Lime", "lime"),
+    ("Green", "green"),
+    ("Cyan", "cyan"),
+    ("Light blue", "light_blue"),
+    ("Blue", "blue"),
+    ("Purple", "purple"),
+    ("Magenta", "magenta"),
+    ("Pink", "pink"),
+];
+
+/// The wool picture of a color (white wool is the cream the game began with).
+pub fn wool_tile(key: &str) -> &'static str {
+    if key == "white" {
+        return "wool_cream";
+    }
+    Box::leak(format!("wool_{key}").into_boxed_str())
+}
+
+/// What a door or trapdoor is: which half of a door (or which half of its
+/// block a shut trapdoor lies in), whether it's open, and which way it
+/// faces (an index into `QUARTERS`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hinged {
+    Door { top: bool, open: bool, q: u8 },
+    Trapdoor { high: bool, open: bool, q: u8 },
+}
+
+impl Hinged {
+    pub fn open(self) -> bool {
+        match self {
+            Hinged::Door { open, .. } | Hinged::Trapdoor { open, .. } => open,
+        }
+    }
+
+    fn index(self) -> BlockId {
+        let bit = |b: bool| b as BlockId;
+        match self {
+            Hinged::Door { top, open, q } => bit(top) * 8 + bit(open) * 4 + q as BlockId % 4,
+            Hinged::Trapdoor { high, open, q } => 16 + bit(high) * 8 + bit(open) * 4 + q as BlockId % 4,
+        }
+    }
+}
+
+/// The id of one of a wood's doors or trapdoors.
+pub fn hinged_id(wood: usize, h: Hinged) -> BlockId {
+    FIRST_DOOR + wood as BlockId * HINGED + h.index()
+}
+
+/// Which wood a door or trapdoor is of, and what it is.
+pub fn hinged(id: BlockId) -> Option<(usize, Hinged)> {
+    if !(FIRST_DOOR..FIRST_DOOR + DOORS.len() as BlockId * HINGED).contains(&id) {
+        return None;
+    }
+    let i = id - FIRST_DOOR;
+    let (wood, k) = ((i / HINGED) as usize, i % HINGED);
+    let (open, q) = ((k / 4) % 2 == 1, (k % 4) as u8);
+    Some((wood, if k < 16 { Hinged::Door { top: k >= 8, open, q } } else { Hinged::Trapdoor { high: k >= 24, open, q } }))
+}
+
+/// A door or trapdoor opened or shut, keeping everything else about it;
+/// None for anything else.
+pub fn opened(id: BlockId, open: bool) -> Option<BlockId> {
+    let (wood, h) = hinged(id)?;
+    Some(hinged_id(
+        wood,
+        match h {
+            Hinged::Door { top, q, .. } => Hinged::Door { top, open, q },
+            Hinged::Trapdoor { high, q, .. } => Hinged::Trapdoor { high, open, q },
+        },
+    ))
+}
+
+/// A trapdoor moved up into the top of its block, keeping everything else
+/// about it; anything else as it is.
+pub fn trapdoor_high(id: BlockId) -> BlockId {
+    match hinged(id) {
+        Some((wood, Hinged::Trapdoor { open, q, .. })) => hinged_id(wood, Hinged::Trapdoor { high: true, open, q }),
+        _ => id,
+    }
+}
+
+/// The id of a bed's foot or head, of a color (an index into `COLORS`),
+/// facing `q`: the way from its foot to its head.
+pub fn bed_id(color: usize, head: bool, q: u8) -> BlockId {
+    FIRST_BED + color as BlockId * BED_SET + head as BlockId * 4 + q as BlockId % 4
+}
+
+/// A bed's color, whether this is its head, and which way it faces.
+pub fn bed(id: BlockId) -> Option<(usize, bool, u8)> {
+    if !(FIRST_BED..FIRST_BED + COLORS.len() as BlockId * BED_SET).contains(&id) {
+        return None;
+    }
+    let i = id - FIRST_BED;
+    let k = i % BED_SET;
+    Some(((i / BED_SET) as usize, k >= 4, (k % 4) as u8))
+}
+
+/// One step the way a quarter faces, across the ground: north is -z.
+pub fn step_of(q: u8) -> [i32; 3] {
+    [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][q as usize % 4]
+}
+
+/// The other half of something two blocks big (a door's upper or lower
+/// half, a bed's head or foot): which way it is from this one, and what it
+/// is when the two agree.
+pub fn partner(id: BlockId) -> Option<([i32; 3], BlockId)> {
+    if let Some((wood, Hinged::Door { top, open, q })) = hinged(id) {
+        return Some(([0, if top { -1 } else { 1 }, 0], hinged_id(wood, Hinged::Door { top: !top, open, q })));
+    }
+    let (color, head, q) = bed(id)?;
+    let s = step_of(q);
+    let off = if head { [-s[0], 0, -s[2]] } else { s };
+    Some((off, bed_id(color, !head, q)))
+}
+
+// a door's leaf is three sixteenths thick: shut across the north side of
+// its block, open against the west, hinged where they meet
+const DOOR_SHUT: &[Cuboid] = &[bx([0, 0, 0], [16, 16, 3])];
+const DOOR_OPEN: &[Cuboid] = &[bx([0, 0, 0], [3, 16, 16])];
+const TRAP_LOW: &[Cuboid] = &[bx([0, 0, 0], [16, 3, 16])];
+const TRAP_HIGH: &[Cuboid] = &[bx([0, 13, 0], [16, 16, 16])];
+const TRAP_OPEN: &[Cuboid] = &[bx([0, 0, 0], [16, 16, 3])];
+
+fn turned_boxes(boxes: &'static [Cuboid], q: u8) -> &'static [Cuboid] {
+    if q % 4 == 0 {
+        return boxes;
+    }
+    Box::leak(boxes.iter().map(|c| turn_box(*c, q)).collect::<Vec<_>>().into_boxed_slice())
+}
+
+/// A wood's doors and trapdoors, as `hinged` numbers them.
+fn hinged_set(wood: usize) -> Vec<Option<Block>> {
+    let (stem, key) = DOORS[wood];
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let (door, trap) = (leak(format!("{stem} door")), leak(format!("{stem} trapdoor")));
+    let (low, high, hatch) = (leak(format!("door_{key}")), leak(format!("door_{key}_top")), leak(format!("trapdoor_{key}")));
+    let base_door = hinged_id(wood, Hinged::Door { top: false, open: false, q: 0 });
+    let base_trap = hinged_id(wood, Hinged::Trapdoor { high: false, open: false, q: 0 });
+    (0..HINGED)
+        .map(|k| {
+            let (_, h) = hinged(FIRST_DOOR + wood as BlockId * HINGED + k).expect("a hinged id");
+            let (name, tile, boxes, base) = match h {
+                Hinged::Door { top, open, .. } => (door, if top { high } else { low }, if open { DOOR_OPEN } else { DOOR_SHUT }, base_door),
+                Hinged::Trapdoor { high: up, open, .. } => (trap, hatch, if open { TRAP_OPEN } else if up { TRAP_HIGH } else { TRAP_LOW }, base_trap),
+            };
+            let q = match h {
+                Hinged::Door { q, .. } | Hinged::Trapdoor { q, .. } => q,
+            };
+            let id = hinged_id(wood, h);
+            // what's carried is the shut door's lower half (or the low trapdoor), facing north
+            let plain = matches!(h, Hinged::Door { top: false, open: false, .. } | Hinged::Trapdoor { high: false, open: false, .. });
+            Some(Block {
+                name,
+                faces: [tile, tile, tile],
+                shape: Shape::Model,
+                light: false,
+                hardness: 1.2,
+                model: turned_boxes(boxes, q),
+                solid: !h.open(),
+                kin: 0,
+                turn_of: base,
+                quarter: q,
+                carried: if plain || id == base { 0 } else { base },
+            })
+        })
+        .collect()
+}
+
+/// A color's beds: foot and head, each facing four ways.
+fn bed_set(color: usize) -> Vec<Option<Block>> {
+    let (stem, key) = COLORS[color];
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let name = leak(format!("{stem} bed"));
+    let wool = wool_tile(key);
+    let cover = [wool, wool, "planks"];
+    let frame = ["planks", "planks", "planks"];
+    let pillow = ["wool_cream", "wool_cream", "wool_cream"];
+    let foot: &'static [Cuboid] = Box::leak(vec![bx([0, 3, 0], [16, 9, 16]).tex(cover), bx([0, 0, 13], [3, 3, 16]).tex(frame), bx([13, 0, 13], [16, 3, 16]).tex(frame)].into_boxed_slice());
+    let head: &'static [Cuboid] = Box::leak(
+        vec![bx([0, 3, 2], [16, 9, 16]).tex(cover), bx([0, 0, 0], [16, 13, 2]).tex(frame), bx([2, 9, 3], [14, 11, 8]).tex(pillow)].into_boxed_slice(),
+    );
+    let base = bed_id(color, false, 0);
+    (0..BED_SET)
+        .map(|k| {
+            let (head_end, q) = (k >= 4, (k % 4) as u8);
+            Some(Block {
+                name,
+                faces: [wool, wool, "planks"],
+                shape: Shape::Model,
+                light: false,
+                hardness: 0.4,
+                model: turned_boxes(if head_end { head } else { foot }, q),
+                solid: true,
+                kin: 0,
+                turn_of: base,
+                quarter: q,
+                carried: if head_end { base } else { 0 },
+            })
+        })
+        .collect()
+}
+
+/// Every block the game makes rather than lists, by id less `FIRST_SHAPED`
+/// (None for spare ids and shapes a family doesn't have): the shaped
+/// families, then the doors and trapdoors, then the beds, made once.
 fn shaped() -> &'static [Option<Block>] {
     static ALL: std::sync::OnceLock<Vec<Option<Block>>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
@@ -734,9 +993,22 @@ fn shaped() -> &'static [Option<Block>] {
                 });
             }
         }
+        v.resize_with((FIRST_DOOR - FIRST_SHAPED) as usize, || None);
+        for wood in 0..DOORS.len() {
+            v.extend(hinged_set(wood));
+        }
+        v.resize_with((FIRST_BED - FIRST_SHAPED) as usize, || None);
+        for color in 0..COLORS.len() {
+            v.extend(bed_set(color));
+        }
         v
     })
 }
+
+// the shaped families stay clear of the doors, and the beds of creations' blocks
+const _: () = assert!(FIRST_SHAPED as usize + SHAPED.len() * FAMILY as usize <= FIRST_DOOR as usize);
+const _: () = assert!(FIRST_DOOR as usize + DOORS.len() * HINGED as usize <= FIRST_BED as usize);
+const _: () = assert!(FIRST_BED as usize + COLORS.len() * BED_SET as usize <= FIRST_MADE as usize);
 
 /// Every block id the game itself has (not creations'): the hand-written
 /// ones, then the shaped ones.
@@ -764,6 +1036,10 @@ pub enum Collide {
 }
 
 pub fn collide(id: BlockId) -> Collide {
+    // a door or trapdoor, open or shut, is its leaf; a bed is its boxes
+    if hinged(id).is_some() || bed(id).is_some() {
+        return Collide::Boxes(block(id).model);
+    }
     if !is_solid(id) {
         return Collide::None;
     }

@@ -22,8 +22,9 @@ local knobs = tweak {
 local BENCH = "Table" -- the block you craft at
 
 -- A recipe: what it takes, what it makes and how many. A cut (stairs,
--- slabs and walls) takes exactly the block it's cut from.
-type Recipe = { want: { [string]: number }, give: string, n: number, cut: boolean? }
+-- slabs and walls) takes exactly the block it's cut from. One that's
+-- `shown` by something is listed only to players carrying some of it.
+type Recipe = { want: { [string]: number }, give: string, n: number, cut: boolean?, shown: string? }
 
 -- Kinds of thing, each with its recipes. A question has eight choices at
 -- most, so a longer list comes in pages, seven to a page and More. Tools,
@@ -179,6 +180,7 @@ local CUTS: { { string } } = {
 	{ "Basalt", "Basalt", "wall" }, { "Polished basalt", "Polished basalt", "wall" }, { "Red sandstone", "Red sandstone", "wall" },
 	{ "Planks", "Oak" }, { "Birch planks", "Birch" }, { "Pine planks", "Pine" }, { "Maple planks", "Maple" },
 	{ "Willow planks", "Willow" }, { "Palm planks", "Palm" }, { "Redwood planks", "Redwood" },
+	{ "Hay", "Hay" }, { "Terracotta", "Terracotta" },
 }
 for _, c in CUTS do
 	local block, stem = c[1], c[2]
@@ -189,6 +191,27 @@ for _, c in CUTS do
 		table.insert(building, { want = { [block] = 6 }, give = stem .. " wall", n = 6, cut = true })
 	end
 	table.insert(building, { want = { [stem .. " slab"] = 2 }, give = block, n = 1, cut = true })
+end
+
+-- Every wood's door and trapdoor, from its own planks, listed for those
+-- carrying them: doors open and shut with Interact, and villagers open
+-- them as they go in and out.
+local HOME = RECIPES["Home and lights"]
+for _, w in { { "Planks", "Oak" }, { "Birch planks", "Birch" }, { "Pine planks", "Pine" }, { "Maple planks", "Maple" }, { "Willow planks", "Willow" }, { "Palm planks", "Palm" }, { "Redwood planks", "Redwood" } } do
+	table.insert(HOME, { want = { [w[1]] = 6 }, give = w[2] .. " door", n = 3, cut = true })
+	table.insert(HOME, { want = { [w[1]] = 6 }, give = w[2] .. " trapdoor", n = 2, cut = true })
+end
+
+-- A bed in each color of wool, from three of it and any planks, listed
+-- for those carrying that wool. Sleeping in one at night (once everyone
+-- does) brings the morning, and you wake there.
+local COLORS = {
+	"White", "Light gray", "Gray", "Black", "Brown", "Red", "Orange", "Yellow",
+	"Lime", "Green", "Cyan", "Light blue", "Blue", "Purple", "Magenta", "Pink",
+}
+for _, color in COLORS do
+	local wool = if color == "White" then "Cream wool" else color .. " wool"
+	table.insert(HOME, { want = { [wool] = 3, Planks = 3 }, give = color .. " bed", n = 1, shown = wool })
 end
 
 -- Where things other creations make go on the bench, by their kind.
@@ -408,7 +431,7 @@ local function listing(player, kind: string, hand: boolean): { Recipe }
 	local ready, rest = {}, {}
 	for _, k in kinds do
 		for _, r in all(k) do
-			if exists(r.give) and (not hand or HAND[r.give]) and (not r.cut or carries(player, r)) then
+			if exists(r.give) and (not hand or HAND[r.give]) and (not r.cut or carries(player, r)) and (not r.shown or count(player, r.shown, true) > 0) then
 				if can(player, r) then
 					table.insert(ready, r)
 				elseif kind ~= READY then

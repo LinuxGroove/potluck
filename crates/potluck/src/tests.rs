@@ -9158,3 +9158,132 @@ fn a_first_table_is_made_by_hand_from_logs() {
     answer(&mut scripts, &mut voxels, &mut herd, Some(j as u32));
     assert_eq!(scripts.carried(7, table), 1, "the first table is made by hand");
 }
+
+#[test]
+fn doors_and_beds_stay_whole() {
+    use crate::blocks::{self, Hinged, AIR, STONE};
+    // every two-block thing's halves point at each other, and carry as one
+    let mut pairs = 0;
+    for id in blocks::game_ids() {
+        if let Some((o, other)) = blocks::partner(id) {
+            let (back, again) = blocks::partner(other).expect("the other half has a partner");
+            assert_eq!(back, [-o[0], -o[1], -o[2]], "{}", blocks::block(id).name);
+            assert_eq!(again, id, "{}", blocks::block(id).name);
+            assert_eq!(blocks::base(id), blocks::base(other), "{}: both halves carry as one", blocks::block(id).name);
+            pairs += 1;
+        }
+    }
+    assert_eq!(pairs, 7 * 16 + 16 * 8, "every wood's doors and every color's beds");
+    for (name, _) in blocks::DOORS {
+        assert!(blocks::by_name(&format!("{name} door")).is_some() && blocks::by_name(&format!("{name} trapdoor")).is_some(), "{name}");
+    }
+    for (name, _) in blocks::COLORS {
+        assert!(blocks::by_name(&format!("{name} bed")).is_some(), "{name}");
+    }
+    let mut w = Voxels::empty(1);
+    let at = IVec3::new(5, 21, 5);
+    w.set(at - IVec3::Y, STONE);
+    // a door brings its upper half, facing the way it was turned
+    let door = blocks::turned(blocks::by_name("Pine door").unwrap(), 1);
+    assert_eq!(w.place(at, door).len(), 2);
+    assert!(matches!(blocks::hinged(w.at(at + IVec3::Y)), Some((_, Hinged::Door { top: true, open: false, q: 1 }))));
+    assert!(blocks::is_solid(w.at(at)), "a shut door keeps folk out");
+    // opened by its upper half, both open
+    assert!(w.set_open(at + IVec3::Y, true));
+    assert!(blocks::hinged(w.at(at)).unwrap().1.open() && blocks::hinged(w.at(at + IVec3::Y)).unwrap().1.open());
+    assert!(!blocks::is_solid(w.at(at)), "an open door lets folk by");
+    assert!(matches!(blocks::collide(w.at(at)), blocks::Collide::Boxes(_)), "but its leaf is still there");
+    assert!(!w.set_open(at, true), "already open");
+    assert_eq!(blocks::base(w.at(at + IVec3::Y)), blocks::by_name("Pine door").unwrap(), "breaking any half gives a door");
+    // taking either half takes both
+    w.place(at + IVec3::Y, AIR);
+    assert_eq!((w.at(at), w.at(at + IVec3::Y)), (AIR, AIR));
+    // a trapdoor lies low, or high
+    let trap = blocks::by_name("Oak trapdoor").unwrap();
+    assert!(matches!(blocks::hinged(blocks::trapdoor_high(trap)), Some((_, Hinged::Trapdoor { high: true, .. }))));
+    assert_eq!(blocks::base(blocks::trapdoor_high(trap)), trap);
+    // a bed lies the way it faces, its head beyond its foot
+    let bed = blocks::turned(blocks::by_name("Red bed").unwrap(), 2);
+    w.place(at, bed);
+    let head = at + IVec3::Z;
+    assert_eq!(blocks::bed(w.at(head)).map(|b| b.1), Some(true));
+    assert_eq!(blocks::base(w.at(head)), blocks::by_name("Red bed").unwrap());
+    // you wake beside it, on the floor
+    let wake = crate::player::by_bed(&w, at).expect("a bed to wake by");
+    assert!(wake.distance(at.as_vec3()) < 2.5, "{wake}");
+    w.place(head, AIR);
+    assert_eq!(w.at(at), AIR, "the foot goes with the head");
+    assert!(crate::player::by_bed(&w, at).is_none(), "no bed, no waking by it");
+}
+
+#[test]
+fn folk_open_doors_and_shut_them_behind() {
+    use crate::blocks::{self, AIR, GRASS, STONE};
+    let walk = |opens: bool| {
+        let mut k = pup();
+        k.doors = opens;
+        k.half = Vec3::new(0.3, k.half.y, 0.3);
+        let mut w = Voxels::empty(1);
+        for x in 0..32 {
+            for z in 0..32 {
+                for y in 0..=20 {
+                    w.set(IVec3::new(x, y, z), GRASS);
+                }
+            }
+        }
+        // a wall across z = 16 with a door in it
+        for x in 0..32 {
+            for y in 21..24 {
+                w.set(IVec3::new(x, y, 16), STONE);
+            }
+        }
+        let door = IVec3::new(16, 21, 16);
+        w.set(door, AIR);
+        w.set(door + IVec3::Y, AIR);
+        w.place(door, blocks::by_name("Oak door").unwrap());
+        let mut herd = Herd::default();
+        let id = herd.spawn("pup", &k, Vec3::new(16.5, 21.0, 12.5));
+        let b = herd.bodies.get_mut(&id).unwrap();
+        b.wander = false;
+        b.goal = Some(Vec3::new(16.5, 21.0, 20.5));
+        let mut rng = Rng::new(1);
+        let mut opened = false;
+        for _ in 0..600 {
+            creatures::step(&mut herd, &w, 0.05, &mut rng);
+            creatures::doors(&mut herd, &mut w, &[], 0.05);
+            opened |= blocks::hinged(w.at(door)).is_some_and(|(_, h)| h.open());
+        }
+        (opened, herd.bodies[&id].pos.z, blocks::hinged(w.at(door)).is_some_and(|(_, h)| h.open()))
+    };
+    let (opened, z, open) = walk(true);
+    assert!(opened && z > 19.0, "through the door: {z}");
+    assert!(!open, "and it shut behind");
+    let (opened, z, _) = walk(false);
+    assert!(!opened && z < 16.0, "a pup that doesn't open doors stays out: {z}");
+}
+
+#[test]
+fn everyone_in_bed_at_night_brings_the_morning() {
+    use crate::game::{Action, Actions, MORNING};
+    use crate::player::Me;
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    let at = app.world().resource::<Me>().pos.floor().as_ivec3() + IVec3::new(2, 0, 0);
+    app.world_mut().resource_mut::<Voxels>().place(at, crate::blocks::by_name("Blue bed").unwrap());
+    let my_id = app.world().resource::<crate::net::Net>().my_id;
+    // by day it only says so
+    app.world_mut().resource_mut::<crate::render::Clock>().time = 0.5;
+    app.world_mut().resource_mut::<Actions>().0.push((my_id, Action::UseBlock(at.to_array())));
+    app.world_mut().run_system_once(crate::game::host_step).unwrap();
+    assert!(!app.world().resource::<Me>().woke);
+    // at night, with everyone (the one player) in bed, it's morning; the
+    // bed faces north, so its head is the block north of its foot
+    app.world_mut().resource_mut::<crate::render::Clock>().time = 0.9;
+    app.world_mut().resource_mut::<Actions>().0.push((my_id, Action::UseBlock((at - IVec3::Z).to_array())));
+    app.world_mut().run_system_once(crate::game::host_step).unwrap();
+    assert!(app.world().resource::<Me>().woke, "the screen comes up from dark");
+    assert_eq!(app.world().resource::<crate::render::Clock>().time, MORNING);
+}

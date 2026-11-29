@@ -460,6 +460,8 @@ impl Harness {
         let steps = (secs.max(0.0) / STEP).round() as usize;
         for _ in 0..steps {
             creatures::step(&mut self.herd, &self.voxels, STEP, &mut self.rng);
+            let people: Vec<Vec3> = self.scripts.players.iter().map(|p| p.pos).collect();
+            creatures::doors(&mut self.herd, &mut self.voxels, &people, STEP);
             self.scripts.tick(&mut self.voxels, &mut self.herd, STEP);
             // what play would send to players' games, done here
             let _ = self.scripts.pocket_changes();
