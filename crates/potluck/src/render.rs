@@ -22,6 +22,7 @@ pub mod far;
 pub mod timings;
 pub mod motes;
 pub mod murk;
+pub mod rainbow;
 pub mod stars;
 
 use crate::mesh::BlockMaterials;

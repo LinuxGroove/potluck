@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 35), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 3), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 35), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 3), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 2)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -2613,6 +2613,55 @@ impl Vm {
                         let mut sh = sh.lock().unwrap();
                         let mut s = sh.sky;
                         (s.season, s.progress) = (season, progress);
+                        if sh.sky != s {
+                            sh.sky = s;
+                            sh.sky_changed = true;
+                        }
+                        Ok(())
+                    })?,
+                )?;
+                let sh = shared.clone();
+                sky.set(
+                    "rainbow",
+                    lua.create_function(move |lua, ()| {
+                        let b = sh.lock().unwrap().sky.bow;
+                        if b[4] <= 0.0 {
+                            return Ok(Value::Nil);
+                        }
+                        let t = lua.create_table()?;
+                        t.set("at", vector(Vec3::new(b[0], b[1], b[2])))?;
+                        t.set("facing", b[3])?;
+                        t.set("strength", b[4])?;
+                        Ok(Value::Table(t))
+                    })?,
+                )?;
+                let sh = shared.clone();
+                sky.set(
+                    "set_rainbow",
+                    lua.create_function(move |_, (at, opts): (Value, Option<Table>)| {
+                        let mut s = sh.lock().unwrap().sky;
+                        if matches!(at, Value::Nil) {
+                            s.bow[4] = 0.0;
+                        } else {
+                            let at = vec_of(&at).filter(|a| a.is_finite()).ok_or_else(|| bad("sky.set_rainbow needs a position for its foot, or nil to take it away"))?;
+                            let (mut facing, mut strength) = (s.bow[3], 1.0f32);
+                            if let Some(o) = &opts {
+                                if let Some(v) = o.get::<Option<f64>>("facing")? {
+                                    if !v.is_finite() {
+                                        return Err(bad("sky.set_rainbow: facing is a heading in radians"));
+                                    }
+                                    facing = v as f32;
+                                }
+                                match o.get::<Option<f64>>("strength")? {
+                                    None => {}
+                                    Some(v) if v.is_finite() && (0.0..=1.0).contains(&v) => strength = v as f32,
+                                    Some(_) => return Err(bad("sky.set_rainbow: strength is a number from 0 to 1")),
+                                }
+                            }
+                            s.bow = [at.x, at.y, at.z, facing, strength];
+                        }
+                        let s = s.tidy();
+                        let mut sh = sh.lock().unwrap();
                         if sh.sky != s {
                             sh.sky = s;
                             sh.sky_changed = true;

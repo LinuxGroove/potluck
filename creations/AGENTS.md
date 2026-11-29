@@ -659,12 +659,12 @@ A creation with `side = "player"` in potluck.toml is a **screen creation**: only
 
 Whoever hosts a world decides what runs in it. Bringing a creation (anything but a screen creation) to a world you joined, or tweaking one of its creations, works only when its host has turned on **Collaborative mode** (the world's Change page), or for a server's ops; otherwise the game says so. Alone, anything goes.
 
-### `@potluck/sky` 0.1
+### `@potluck/sky` 0.2
 
 The weather and the season, the same on every game in the world. Every game draws them (rain, snow, cloud, fog, the wind in them, autumn's leaves and winter's snow on the land) and plays the rain and the thunder. Nothing sets them but creations: the base game's Weather and seasons counts the days and picks the weather, and Farming, Fire and Armor read it.
 
 ```luau
-local sky = require("@potluck/sky@0.1")
+local sky = require("@potluck/sky@0.2")
 sky.set_weather("rain", { strength = 0.7, wind = vector.create(3, 0, -2), over = 30 })
 local now = sky.weather()          -- { kind = "rain", strength = 0.7, wind = vector(3, 0, -2) }
 sky.set_season("autumn", 0.4)      -- 40% of the way through autumn
@@ -673,6 +673,7 @@ sky.on("strike", function(at)      -- lightning, from any creation
 	print("lightning at", at)
 end)
 sky.strike(vector.create(100, 70, 40))
+sky.set_rainbow(vector.create(120, 66, 40), { facing = 1.2, strength = 1 })   -- 0.2
 ```
 
 - `sky.set_weather(kind, opts?)`: `kind` is `"clear"`, `"cloudy"`, `"rain"`, `"storm"`, `"snow"` or `"fog"`. `strength` is how heavy, 0 to 1 (0.6 if it isn't said, 0 for clear). `wind` is blocks a second along x and z, up to 12 (the wind stays as it was if it isn't said). `over` is how many seconds every game takes to come into it, 0 to 120 (20 if it isn't said): weather never changes all at once.
@@ -680,6 +681,7 @@ sky.strike(vector.create(100, 70, 40))
 - `sky.set_season(name, progress?)`: `"spring"`, `"summer"`, `"autumn"` or `"winter"`, and how far through it, 0 to 1 (0 if it isn't said). The land follows slowly, over a few minutes: autumn's leaves turn over its first part and fall as winter starts, and winter's snow lies until spring melts it, over its first tenth. `sky.season()` is the season and how far through it; a world nothing has set it in is in spring, after the thaw (0.3). The base Weather and seasons creation starts a new world a little way into spring (two days of seven).
 - `sky.strike(at)` is lightning at a place: a soft brightening of the sky on every game near enough to see it (none at all for players with Reduce flashing on), and thunder a moment after, later the further off it was. A creation can make one a second, three at once; past that it says false and nothing strikes.
 - `sky.on("strike", fn)` hears every strike from any creation, on the next tick, with where it was. It counts towards the 32 handlers a creation can give `world.on`, `input.on` and `net.on`.
+- `sky.set_rainbow(at, opts?)` (0.2) stands a rainbow with its foot at `at`. `facing` is the heading of its arch along the ground in radians (the arch is 60 blocks across and 30 high, in a vertical plane), `strength` how much of it shows, 0 to 1 (1 if it isn't said). Every game draws it and eases it in and out over a few seconds, so say strengths in coarse steps; trees and hills stand in front of it, and it never moves a camera. `sky.set_rainbow(nil)` takes it away. There is one rainbow in a world: setting it again moves it. `sky.rainbow()` is `{ at, facing, strength }`, or nil when there isn't one. It's out of sight in the Long Dusk.
 - Whether a place is out under the sky is `world.top(x, z) <= math.floor(y)`: rain falls through leaves but not a roof. Weather drawn on the screen never moves or shakes anyone's camera.
 - It runs where the world runs, so a creation's client half can't reach it.
 

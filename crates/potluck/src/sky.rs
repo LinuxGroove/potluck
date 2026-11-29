@@ -100,6 +100,10 @@ pub struct Sky {
     pub season: Season,
     /// How far through the season, 0 to 1.
     pub progress: f32,
+    /// A rainbow: where its foot stands (x, y, z), the way it arches along
+    /// the ground (a heading, radians) and how much of it shows, 0 to 1
+    /// (0 is none).
+    pub bow: [f32; 5],
 }
 
 /// How far through spring a new world starts: past the first tenth, when
@@ -109,7 +113,7 @@ pub const NEW_WORLD: f32 = 0.3;
 impl Default for Sky {
     fn default() -> Self {
         // spring, past the thaw: a new world never starts under melting snow
-        Sky { kind: Kind::Clear, strength: 0.0, wind: [0.0, 0.0], over: OVER, season: Season::Spring, progress: NEW_WORLD }
+        Sky { kind: Kind::Clear, strength: 0.0, wind: [0.0, 0.0], over: OVER, season: Season::Spring, progress: NEW_WORLD, bow: [0.0; 5] }
     }
 }
 
@@ -120,6 +124,7 @@ impl Sky {
         self.strength = num(self.strength, 0.0, 1.0);
         self.over = num(self.over, 0.0, MAX_OVER);
         self.progress = num(self.progress, 0.0, 1.0);
+        self.bow = if self.bow.iter().all(|v| v.is_finite()) { [self.bow[0], self.bow[1], self.bow[2], self.bow[3], self.bow[4].clamp(0.0, 1.0)] } else { [0.0; 5] };
         let w = Vec2::from(self.wind.map(|v| num(v, -MAX_WIND, MAX_WIND)));
         self.wind = w.clamp_length_max(MAX_WIND).to_array();
         self
@@ -158,14 +163,20 @@ pub struct Weather {
     /// This game's player is in the Long Dusk, where none of home's weather
     /// reaches: a still, clear sky with a little haze (`DUSK`).
     pub dusk: bool,
+    /// How much of the rainbow shows now (0 to 1): it comes and goes over
+    /// a few seconds.
+    pub bow: f32,
 }
+
+/// Seconds a rainbow takes to come in or fade out of view.
+pub const BOW_OVER: f32 = 5.0;
 
 /// The Long Dusk's weather, always: rain, snow, fog, cloud and storm.
 const DUSK: [f32; 5] = [0.0, 0.0, 0.1, 0.12, 0.0];
 
 impl Default for Weather {
     fn default() -> Self {
-        Weather { sky: Sky::default(), rain: 0.0, snow: 0.0, fog: 0.0, cloud: 0.0, storm: 0.0, wind: Vec2::ZERO, autumn: 0.0, winter: 0.0, strikes: vec![], fresh: true, dusk: false }
+        Weather { sky: Sky::default(), rain: 0.0, snow: 0.0, fog: 0.0, cloud: 0.0, storm: 0.0, wind: Vec2::ZERO, autumn: 0.0, winter: 0.0, strikes: vec![], fresh: true, dusk: false, bow: 0.0 }
     }
 }
 
@@ -218,6 +229,9 @@ impl Weather {
         // the land takes a few minutes to turn
         let (autumn, winter) = Weather::season_targets(&self.sky);
         let land = dt / 180.0;
+        let bow = if self.dusk { 0.0 } else { self.sky.bow[4] };
+        let grow = dt / BOW_OVER;
+        self.bow += (bow - self.bow).clamp(-grow, grow);
         self.autumn += (autumn - self.autumn).clamp(-land, land);
         self.winter += (winter - self.winter).clamp(-land, land);
         for s in &mut self.strikes {
@@ -240,6 +254,7 @@ impl Weather {
         (self.rain, self.snow, self.fog, self.cloud, self.storm) = (rain, snow, fog, cloud, storm);
         self.wind = Vec2::from(self.sky.wind);
         (self.autumn, self.winter) = Weather::season_targets(&self.sky);
+        self.bow = if self.dusk { 0.0 } else { self.sky.bow[4] };
     }
 
     /// How much lightning brightens the sky now, 0 to 1: a soft swell and

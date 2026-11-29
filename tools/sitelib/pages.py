@@ -65,7 +65,7 @@ ICONS = {
     "storage": "Crate", "charms": "Charm table", "water": "Fishing rod", "brickworks": "Red bricks", "workbench": "Table",
     "weather": "Snow", "music-boxes": "Brass music box", "crystal-grottos": "Singing crystal", "deep-kitchen": "Feast pie",
     "diggings": "Gnome crate", "gloom-hollow": "Gloom pearl", "lost-workshop": "Clockwork bird", "moonsilver-vault": "Moon crown",
-    "mole-runs": "Lost ring", "old-greens": "Brazier", "lost-packs": "Lost pack",
+    "mole-runs": "Lost ring", "old-greens": "Brazier", "lost-packs": "Lost pack", "rainbows": "Rainbow glass",
 }
 
 LEVEL_TOOL = {1: "a wooden pickaxe", 2: "a stone pickaxe", 3: "a copper pickaxe", 4: "an iron pickaxe", 5: "a moonsilver pickaxe"}

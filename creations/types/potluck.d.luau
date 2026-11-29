@@ -332,6 +332,15 @@ export type WeatherOptions = {
 	-- seconds it takes to come in, 0 to 120: 20 when not said
 	over: number?,
 }
+export type RainbowOptions = {
+	facing: number?,
+	strength: number?,
+}
+export type Rainbow = {
+	at: vector,
+	facing: number,
+	strength: number,
+}
 export type Sky = {
 	weather: () -> Weather,
 	-- kind is a WeatherKind
@@ -345,6 +354,11 @@ export type Sky = {
 	-- second, three at once)
 	strike: (at: Position) -> boolean,
 	on: (event: "strike", fn: (at: vector) -> ()) -> (),
+	-- 0.2: a rainbow whose foot stands at `at`, arching along `facing` (a
+	-- heading in radians) as strongly as `strength` says, 0 to 1 (1 if
+	-- not said); nil takes it away
+	set_rainbow: (at: Position?, opts: RainbowOptions?) -> (),
+	rainbow: () -> Rainbow?,
 }
 
 export type Knob = { [number]: any, min: number?, max: number?, label: string?, order: number? }

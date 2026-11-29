@@ -27,7 +27,7 @@ store = "0.1"
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
 | `@potluck/game` | 0.1 | Boards of players' bests, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
-| `@potluck/sky` | 0.1 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
+| `@potluck/sky` | 0.2 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
 | `@potluck/input` | 0.1 | Actions of its own, on pad buttons and keys players can move, while a player rides its creature or it has their controls |
 | `@potluck/ui` | 0.3 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, and questions with choices |
 | `@potluck/sound` | 0.2 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
@@ -152,6 +152,7 @@ What a creation can never do, at any version: read or write files, reach the net
 
 ### `@potluck/sky`
 
+- **0.2**: `sky.set_rainbow` and `sky.rainbow`: a rainbow standing on the ground where a creation says, drawn on every game and fading in and out over a few seconds. The base game gains Rainbows and the lucky pot.
 - **0.1**: the first version: `sky.weather` and `sky.set_weather` (clear, cloudy, rain, storm, snow or fog, how heavy, the wind, and how long it takes to come in), `sky.season` and `sky.set_season`, and lightning with `sky.strike` and `sky.on("strike")`. The base game gains Weather and seasons, and Farming, Fire and Armor follow them.
 
 ### `@potluck/input`
