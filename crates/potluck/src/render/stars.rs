@@ -98,6 +98,9 @@ pub(crate) fn sky() -> Vec<Star> {
         };
         out.push(Star { at, bright, colour });
     }
+    // the moon and the stars turn together, so none is ever behind the moon
+    let moon = moon_at();
+    out.retain(|s| s.at.dot(moon) < (MOON * 0.6).cos());
     out
 }
 
@@ -224,10 +227,10 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &mut Asse
 }
 
 /// How much the stars show (0 to 1) with the sun `up` (the sine of how high
-/// it is) under the weather: out once the sun is well down, gone behind
-/// cloud, fog and storms.
+/// it is) under the weather: the brightest first as the sun goes under,
+/// all of them by 8 degrees down, gone behind cloud, fog and storms.
 pub(crate) fn shown(up: f32, gloom: &Gloom) -> f32 {
-    let night = 1.0 - smooth(-0.22, -0.04, up);
+    let night = 1.0 - smooth(-0.14, 0.0, up);
     night * weathered(gloom)
 }
 
@@ -286,7 +289,8 @@ mod tests {
     fn the_stars_are_the_same_every_time_and_all_over_the_sky() {
         let a = sky();
         assert_eq!(a, sky(), "the same sky every time");
-        assert_eq!(a.len(), STARS + BAND);
+        assert!(a.len() <= STARS + BAND && a.len() > STARS + BAND - 20, "{} stars", a.len());
+        assert!(a.iter().all(|s| s.at.dot(moon_at()) < (MOON * 0.5).cos()), "none behind the moon");
         assert!(a.iter().all(|s| (s.at.length() - 1.0).abs() < 1e-3 && s.bright > 0.0 && s.bright < 1.5));
         // all round the sky, not bunched on one side
         for d in [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z] {
@@ -309,7 +313,7 @@ mod tests {
         assert_eq!(shown(at(0.5), &clear), 0.0, "none at noon");
         assert_eq!(shown(at(0.25), &clear), 0.0, "none at sunrise");
         assert!(shown(at(0.0), &clear) > 0.99, "all at midnight");
-        assert!(shown(at(0.78), &clear) < shown(at(0.82), &clear), "coming out through the dusk");
+        assert!(shown(at(0.755), &clear) > 0.0 && shown(at(0.755), &clear) < shown(at(0.77), &clear), "coming out through the dusk");
         let overcast = Gloom { cover: 1.0, ..Gloom::default() };
         assert_eq!(shown(at(0.0), &overcast), 0.0, "none under cloud");
         let foggy = Gloom { fog: 0.8, ..Gloom::default() };
@@ -329,6 +333,8 @@ mod tests {
         let clear = Gloom::default();
         let up = |x: f32| (std::f32::consts::TAU * (dusk::sky_time(x) - 0.25)).sin();
         assert!(shown(up(29_500.0), &clear) > 0.9, "stars over the Long Night");
+        let gloaming = shown(up(25_950.0), &clear);
+        assert!(gloaming > 0.05 && gloaming < 0.5, "a few over the Gloaming: {gloaming}");
         assert_eq!(shown(up(24_700.0), &clear), 0.0, "none in the Gold");
     }
 

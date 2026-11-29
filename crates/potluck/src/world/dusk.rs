@@ -48,11 +48,34 @@ pub fn in_gap(x: i32) -> bool {
     (GAP..X0).contains(&x)
 }
 
+/// Where (blocks east of the middle) the Long Dusk's sun touches the
+/// horizon, near the Gold's far side.
+const SUNSET: f32 = 240.0;
+/// Where it has sunk as far as it can and still light the sky's afterglow
+/// (`render::sky` hands over to the moon just under 2.9 degrees down): the
+/// nearest the Long Night's frost comes, as `band` wanders.
+const AFTERGLOW: f32 = 1140.0;
+/// And where the moon has the sky, the Long Night's own middle edge.
+const MOONLIT: f32 = 1300.0;
+
 /// How high the sun stands over a spot in the Long Dusk, in degrees: a
-/// little over the horizon in the middle, a degree higher for every 40
-/// blocks west and lower for every 40 east.
+/// degree higher for every 40 blocks west of `SUNSET`, up to the Glare's
+/// 70. East of it, through the Gloaming, it hangs just under the horizon,
+/// so its glow stays low in the west while the first stars come out; past
+/// the Gloaming it drops quickly to full night, a degree lower for every 40
+/// blocks east, down to 40 under.
 pub fn sun_degrees(x: f32) -> f32 {
-    (6.0 - (x - MID as f32) / 40.0).clamp(-40.0, 70.0)
+    let s = x - MID as f32;
+    let deg = if s < SUNSET {
+        (SUNSET - s) / 40.0
+    } else if s < AFTERGLOW {
+        -2.8 * (s - SUNSET) / (AFTERGLOW - SUNSET)
+    } else if s < MOONLIT {
+        -2.8 - 9.2 * (s - AFTERGLOW) / (MOONLIT - AFTERGLOW)
+    } else {
+        -12.0 - (s - MOONLIT) / 40.0
+    };
+    deg.clamp(-40.0, 70.0)
 }
 
 /// The time of day (as `render::Clock` counts it, 0.75 at sunset) whose sky
@@ -459,6 +482,19 @@ mod tests {
         assert!(light(24_700.0) > 0.2, "the Gold is lit: {}", light(24_700.0));
         assert!(light(28_000.0) < 0.1, "the Long Night is dark: {}", light(28_000.0));
         assert!(sun_degrees(22_000.0) > sun_degrees(24_700.0) && sun_degrees(24_700.0) > sun_degrees(28_000.0));
+        // the Gloaming keeps the sun's afterglow (it lights the sky down to
+        // 2.9 degrees under), and the Long Night is past it wherever its frost begins
+        for x in [25_300.0, 25_700.0, 26_000.0] {
+            let d = sun_degrees(x);
+            assert!(d < 0.0 && d > -2.86, "the Gloaming's sun just under the horizon at {x}: {d}");
+        }
+        assert!(sun_degrees(26_150.0) <= -2.8 && light(26_150.0) < 0.1, "dark from the frost's nearest edge");
+        // and no jumps along the way
+        let mut x = 21_000.0;
+        while x < 30_000.0 {
+            assert!((sun_degrees(x + 10.0) - sun_degrees(x)).abs() < 0.6, "the sun drops smoothly at {x}");
+            x += 10.0;
+        }
     }
 
     #[test]

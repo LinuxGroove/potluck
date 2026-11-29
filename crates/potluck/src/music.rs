@@ -330,9 +330,9 @@ pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<
 }
 
 /// How far under the horizon the Long Dusk's sun is where the Long Night's
-/// music comes in, in degrees: where the Gloaming gives way to the Long
-/// Night's frost (`dusk::biome`'s edge wanders a few degrees either side).
-pub const LONG_NIGHT_BELOW: f32 = -26.0;
+/// music comes in, in degrees: past the Gloaming's afterglow, about where
+/// the Long Night's frost begins (`dusk::biome`'s edge wanders either side).
+pub const LONG_NIGHT_BELOW: f32 = -7.0;
 /// How near villagers are for a village's music, in blocks.
 pub const VILLAGE_WITHIN: f32 = 40.0;
 /// The creation villagers come from.
