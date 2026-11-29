@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 29), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 30), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 2), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -1138,6 +1138,26 @@ pub(crate) fn spot(name: &str) -> Option<Vec3> {
         "creek" => Some(world::creek()),
         "start" | "hill" => Some(Vec3::new(world::START.x + 0.5, 0.0, world::START.z + 0.5)),
         _ => None,
+    }
+}
+
+/// `world.biome` (world 0.30): the kind of land the seed makes somewhere, by
+/// a name that stays the same from one version to the next.
+pub(crate) fn biome_id(b: world::wild::Biome) -> &'static str {
+    use world::wild::Biome;
+    match b {
+        Biome::Home => "island",
+        Biome::Sea => "sea",
+        Biome::Beach => "beach",
+        Biome::Meadow => "meadow",
+        Biome::Forest => "forest",
+        Biome::Birchwood => "birchwood",
+        Biome::Pinewood => "pinewood",
+        Biome::Snowfield => "snowfield",
+        Biome::Desert => "desert",
+        Biome::Savanna => "savanna",
+        Biome::Marsh => "marsh",
+        Biome::Mountain => "mountain",
     }
 }
 
@@ -2679,6 +2699,10 @@ impl Vm {
                 Ok(blocks::facing(c.borrow().voxels.at(p.floor().as_ivec3())).map(|q| blocks::QUARTERS[q as usize]))
             })?)?;
             world.set("top", s.create_function(move |_, (x, z): (f32, f32)| Ok(c.borrow().voxels.top(x.floor() as i32, z.floor() as i32)))?)?;
+            world.set("biome", s.create_function(move |_, p: Value| {
+                let p = vec_of(&p).ok_or_else(|| bad("world.biome needs a position"))?;
+                Ok(biome_id(world::wild::biome(c.borrow().voxels.seed, p.x.floor(), p.z.floor())))
+            })?)?;
             world.set("find_block", s.create_function(move |_, (p, radius, name): (Value, f32, String)| find_block(&*c.borrow().voxels, &p, radius, &name))?)?;
             world.set("find_light", s.create_function(move |_, (p, radius): (Value, f32)| {
                 let p = vec_of(&p).ok_or_else(|| bad("world.find_light needs a position"))?.floor().as_ivec3();

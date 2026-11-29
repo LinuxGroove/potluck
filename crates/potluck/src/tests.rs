@@ -3412,24 +3412,30 @@ fn villagers_trade_what_survival_players_gathered() {
     scripts.carry(7, true, &[(log_id, 2)], 0);
     scripts.set_pockets(8, false, &[], 0);
     scripts.start(&villagers, &mut herd).unwrap();
-    run(&mut scripts, &mut voxels, &mut herd, 0.3);
+    // the Green's folk come out a moment after the world starts
+    run(&mut scripts, &mut voxels, &mut herd, 2.5);
     let rowan = herd.bodies.values().find(|b| b.kind == "Carpenter").map(|b| b.id).expect("Rowan's on the Green");
     assert!(herd.bodies.values().any(|b| b.kind == "Mason"), "and Ivy");
     let asked = |scripts: &mut Scripts, pid: u32| scripts.shared.lock().unwrap().ui.panels.get(&pid).and_then(|q| q.front().cloned());
     scripts.event(&mut voxels, &mut herd, rowan, "used", &ada);
     let panel = asked(&mut scripts, 7).expect("Rowan asks what to make");
     assert_eq!(panel.choices[0], "4 Planks for 1 Oak log", "{:?}", panel.choices);
+    assert_eq!(panel.choices[1], "1 bead for 8 Oak log", "{:?}", panel.choices);
+    // what a new face is offered: a stranger's four trades
     assert_eq!(panel.choices.len(), 4);
     scripts.answer(7, panel.ask, Some(0));
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
     assert_eq!((scripts.carried(7, log_id), scripts.carried(7, PLANKS)), (1, 4));
-    // a trade she can't pay for takes nothing
-    scripts.event(&mut voxels, &mut herd, rowan, "used", &ada);
-    let panel = asked(&mut scripts, 7).unwrap();
-    scripts.answer(7, panel.ask, Some(3));
+    // she asks again after a trade, and one she can't pay for takes nothing
+    let panel = asked(&mut scripts, 7).expect("Rowan asks again");
+    scripts.answer(7, panel.ask, Some(1));
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    assert_eq!(Some(scripts.carried(7, PLANKS)).filter(|n| *n > 0), Some(4));
-    assert!(herd.bodies[&rowan].says.as_ref().is_some_and(|s| s.0.contains("You'll need 6 Planks")), "{:?}", herd.bodies[&rowan].says);
+    assert_eq!(scripts.carried(7, log_id), 1);
+    let panel = asked(&mut scripts, 7).unwrap();
+    assert!(panel.text.starts_with("You'll need 8 Oak log"), "{}", panel.text);
+    scripts.answer(7, panel.ask, None);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    assert!(herd.bodies[&rowan].says.as_ref().is_some_and(|s| s.0.contains("Come back any time")), "{:?}", herd.bodies[&rowan].says);
     // in creative, there's nothing to trade for
     scripts.event(&mut voxels, &mut herd, rowan, "used", &bo);
     let panel = asked(&mut scripts, 8).unwrap();
@@ -4182,7 +4188,7 @@ fn a_table_is_a_workbench_for_survival_players() {
     // every recipe makes what it says, with enough to hand
     // (the kiln and paper lanterns are there when Brickworks is)
     let inputs = [
-        vec!["Oak log", "Birch log", "Sand", "Stone", "Cobblestone", "Copper ingot", "Iron ingot", "Silk"],
+        vec!["Oak log", "Birch log", "Sand", "Stone", "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass"],
         vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay"],
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk"],

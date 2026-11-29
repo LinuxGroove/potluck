@@ -20,7 +20,7 @@ use crate::creations::Creation;
 use crate::creatures::{self, Herd};
 use crate::noise::Rng;
 use crate::script::{self, Note, PlayerInfo, Scripts};
-use crate::world::Voxels;
+use crate::world::{self, Voxels};
 
 /// The file a creation keeps its tests in.
 pub const FILE: &str = "test.luau";
@@ -31,6 +31,9 @@ const MOST_PLAY: f32 = 600.0;
 const MOST_TIME: Duration = Duration::from_secs(30);
 /// Test players' ids, out of the way of real players'.
 const FIRST_PLAYER: u32 = 9000;
+/// How many columns each way round a player the test's world makes as they
+/// move (the island is always there).
+const LAND_ROUND: i32 = 3;
 
 /// `@potluck/test` 0.1, in every creation's sandbox. Its functions that need
 /// the game yield to the harness, so they work only while tests run.
@@ -492,6 +495,17 @@ impl Harness {
         }
     }
 
+    /// Makes the land round where a player goes, as the game streams it
+    /// round players: past the island nothing is there until it's made.
+    fn make_land_round(&mut self, at: Vec3) {
+        let middle = world::key_of(at.x.floor() as i32, at.z.floor() as i32);
+        for dz in -LAND_ROUND..=LAND_ROUND {
+            for dx in -LAND_ROUND..=LAND_ROUND {
+                self.voxels.ensure(middle + IVec2::new(dx, dz));
+            }
+        }
+    }
+
     fn player(&self, v: Option<&Value>, op: &str) -> Result<PlayerInfo, Stop> {
         let id = match v {
             Some(Value::Table(t)) => t.get::<Option<u32>>("id").ok().flatten(),
@@ -549,6 +563,7 @@ impl Harness {
                     let g = crate::world::GREEN;
                     Vec3::new(g.x, self.voxels.top(g.x as i32, g.z as i32) as f32 + 1.0, g.z)
                 });
+                self.make_land_round(at);
                 let survival = opts.as_ref().and_then(|o| o.get::<Option<bool>>("survival").ok().flatten()).unwrap_or(false);
                 // what they carry, put in their pockets as the game would
                 let mut pockets = crate::items::Slots::default();
@@ -570,6 +585,7 @@ impl Harness {
                 let p = self.player(arg(1), "move")?;
                 let to = arg(2).and_then(script::vec_of).ok_or_else(|| Stop::Problem("test.move needs a position".into()))?;
                 let moved = PlayerInfo { pos: to, ..p };
+                self.make_land_round(to);
                 if let Some(q) = self.scripts.players.iter_mut().find(|q| q.id == moved.id) {
                     *q = moved.clone();
                 }
