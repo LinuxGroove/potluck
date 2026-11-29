@@ -7,8 +7,12 @@
 --   Sturdy: a tool wears half as fast (the Tools creation reads it).
 --   Keen: a sword, bow, sling or spear hits harder (world.might, which
 --   wild creatures and shots read).
---   Warm: a piece of armor keeps the winter's cold off (the Armor
---   creation reads it).
+--   Lucky: a pickaxe sometimes brings up more ore than the ore gives.
+--   Thrifty: a bow or sling sometimes shoots without using up its ammo
+--   (the Ranged creation reads it).
+--   Warm: a piece of armor keeps the winter's cold off, Stout makes it
+--   keep more of every hurt off, and Hearty helps you heal faster (the
+--   Armor creation reads all three).
 -- Charms go on that kind of thing (world.charm), so every iron pickaxe
 -- you carry is Swift once one is, and they're kept with the world. A tool
 -- that breaks takes its charms with it, unless you've another.
@@ -24,6 +28,7 @@ local knobs = tweak {
 	swift = { 1.5, min = 1, max = 4, label = "How much faster Swift digs", order = 1 },
 	keen = { 1.5, min = 1, max = 4, label = "How much harder Keen hits", order = 2 },
 	cost = { 1, min = 0, max = 3, label = "How much XP charms take", order = 3 },
+	lucky = { 0.35, min = 0, max = 1, label = "How often Lucky finds more", order = 4 },
 }
 
 local TABLE = "Charm table"
@@ -33,6 +38,9 @@ local TABLE = "Charm table"
 local DIGS = { " pickaxe", " axe", " shovel", " hoe", "Shears", "Sickle", "Hammer" }
 local HITS = { " sword", "Bow", "Sling", "Spear" }
 local WEARS = { " cap", " helmet", " coat", " leggings", " boots" }
+local GUARDS = { " cap", " helmet", " coat", " leggings", " boots", "Shield" }
+local PICKS = { " pickaxe", "Gnome's pick" }
+local SHOOTS = { "Bow", "Sling" }
 
 -- A charm: its name, what it does, what it fits, the XP it takes and what
 -- else.
@@ -41,7 +49,11 @@ local CHARMS: { Charm } = {
 	{ name = "Swift", does = "digs faster", fits = DIGS, xp = 40, wants = { ["Gloom dust"] = 2, Crystal = 1 } },
 	{ name = "Sturdy", does = "wears half as fast", fits = DIGS, xp = 30, wants = { ["Gloom dust"] = 2, ["Iron ingot"] = 2 } },
 	{ name = "Keen", does = "hits harder", fits = HITS, xp = 50, wants = { ["Gloom dust"] = 3, ["Gold ingot"] = 1 } },
+	{ name = "Lucky", does = "finds more ore", fits = PICKS, xp = 45, wants = { ["Gloom dust"] = 2, ["Gold ingot"] = 1 } },
+	{ name = "Thrifty", does = "saves ammo", fits = SHOOTS, xp = 30, wants = { ["Gloom dust"] = 1, Feather = 3 } },
 	{ name = "Warm", does = "keeps the cold off", fits = WEARS, xp = 20, wants = { ["Gloom dust"] = 1, Ember = 1 } },
+	{ name = "Stout", does = "keeps more off", fits = GUARDS, xp = 30, wants = { ["Gloom dust"] = 2, ["Iron ingot"] = 1 } },
+	{ name = "Hearty", does = "heals you faster", fits = GUARDS, xp = 35, wants = { ["Gloom dust"] = 1, Honey = 2 } },
 }
 
 local function fits(name: string, list: { string }): boolean
@@ -194,5 +206,28 @@ end
 world.on("block_used", function(player, at: vector, block: string)
 	if block == TABLE then
 		offer(player, at)
+	end
+end)
+
+-- What a Lucky pickaxe sometimes brings up more of, as Mining's ores give.
+local ORE_GIVES: { [string]: string } = {
+	["Coal ore"] = "Coal",
+	["Copper ore"] = "Raw copper",
+	["Iron ore"] = "Raw iron",
+	["Gold ore"] = "Raw gold",
+	["Crystal ore"] = "Crystal",
+	["Moonsilver ore"] = "Raw moonsilver",
+}
+
+world.on("block_broken", function(player, at: vector, block: string)
+	local gives = ORE_GIVES[block]
+	local held = world.held(player)
+	if not gives or not held or world.pockets(player) == nil or not fits(held, PICKS) then
+		return
+	end
+	if table.find(world.charms(player, held), "Lucky") and world.random() < knobs.lucky then
+		if world.give(player, gives, 1) > 0 then
+			sound.play("sparkle", { at = at, volume = 0.5, caption = "Lucky!" })
+		end
 	end
 end)

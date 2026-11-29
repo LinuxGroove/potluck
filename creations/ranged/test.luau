@@ -2,7 +2,7 @@
 -- Bows, slings and spears' own tests: `potluck-server --test=ranged`.
 
 local test = require("@potluck/test@0.9")
-local world = require("@potluck/world@0.19")
+local world = require("@potluck/world@0.22")
 
 local AHEAD = vector.create(1, 0.2, 0)
 
@@ -76,3 +76,17 @@ test.case("an arrow passes another player by, unless the rules let players hurt 
 	test.same(test.health(q), 18, "an arrow's power")
 	test.same(test.health(p), 20, "and never its archer")
 end)
+
+test.case("a Thrifty sling now and then keeps its stone", function()
+	local p = test.player("Ada", { survival = true, carrying = { Sling = 1, Cobblestone = 30 } })
+	world.charm(p, "Sling", { "Thrifty" })
+	test.hold(p, "Sling")
+	for _ = 1, 30 do
+		test.use_item(p, AHEAD)
+		test.wait(0.55)
+	end
+	test.same(test.heard("whirr"), 30, "thirty throws")
+	local left = world.has(p, "Cobblestone")
+	test.check(left > 0 and left < 30, "some stones kept: " .. left)
+end)
+

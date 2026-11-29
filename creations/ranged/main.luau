@@ -7,7 +7,8 @@
 -- how hard (a Gloomling pops at 2). Arrows that land on a block are
 -- sometimes found again. WEAPONS below says how each shoots, so a remix
 -- can change them or add its own. In creative there's no need to carry
--- arrows or stones. Where the world's rules let players hurt each other
+-- arrows or stones, and a Thrifty bow or sling (the Charms creation's
+-- charm) now and then shoots without using one up. Where the world's rules let players hurt each other
 -- (world.rule("pvp"), world 0.28), shots hit other players too, as hard
 -- as their power says, less what their armor keeps off.
 
@@ -20,6 +21,7 @@ local knobs = tweak {
 	power = { 1, min = 0.5, max = 3, label = "How hard shots hit", order = 1 },
 	found = { 0.5, min = 0, max = 1, label = "Share of arrows found after a miss", order = 2 },
 	hint = { true, label = "Say how to shoot", order = 3 },
+	thrifty = { 0.33, min = 0, max = 1, label = "How often a Thrifty bow or sling keeps its ammo", order = 4 },
 }
 
 -- What each shoots (nil for itself), how it looks, how fast it flies
@@ -76,7 +78,10 @@ world.on("item_used", function(player, item: string?, aim: vector)
 	end
 	-- in survival it takes what it shoots; in creative there's plenty
 	local survival = world.pockets(player) ~= nil
-	if w.ammo and survival and not world.take(player, w.ammo, 1) then
+	-- a Thrifty bow or sling (the Charms creation's charm) sometimes keeps it
+	local thrifty = survival and w.ammo ~= nil and world.has(player, w.ammo) > 0
+		and table.find(world.charms(player, item :: string), "Thrifty") ~= nil and world.random() < knobs.thrifty
+	if w.ammo and survival and not thrifty and not world.take(player, w.ammo, 1) then
 		-- "You've no arrows to shoot."
 		local what = string.lower(w.ammo) .. (if w.ammo == "Arrow" then "s" else "")
 		tell(player, "You've no " .. what .. " to shoot.")
