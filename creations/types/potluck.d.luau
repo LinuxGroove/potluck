@@ -38,6 +38,8 @@ export type CreatureDef = {
 	seat: number?,
 	flies: boolean?,
 	swims: boolean?,
+	-- 0.35: rides the top of the water, as a boat does (swims too)
+	floats: boolean?,
 	-- 0.23: false so a rider doesn't steer it
 	steer: boolean?,
 	-- 0.32: true so doors it walks into open for it, and shut behind it
