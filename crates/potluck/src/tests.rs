@@ -2053,7 +2053,7 @@ fn friends_hear_your_look_once_and_again_when_it_changes() {
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     use crate::skins::SkinId;
     let herd = Herd::default();
-    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)) };
+    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0) };
     let mut seen = Seen::default();
     let mut hear = |seen: &mut Seen, p: PlayerSnap| {
         news_for(1, Vec3::new(0.0, 10.0, 0.0), [0; 5], seen, &[p], &[], &herd).into_iter().find_map(|m| if let Msg::People { list, .. } = m { list.into_iter().next() } else { None })
@@ -5778,7 +5778,7 @@ fn private_messages_reach_only_whoever_theyre_for_and_never_younger_players() {
     let mut kaden = join("Kaden", false);
     let mut cy = join("Cy", true);
     pump(&mut app, &mut [&mut drew, &mut kaden, &mut cy], &|g| g.iter().all(|g| g.id.is_some()));
-    kaden.to.send(net::frame_msg(&Msg::Me { pos: [10.5, 40.0, -20.5], yaw: 0.0 })).unwrap();
+    kaden.to.send(net::frame_msg(&Msg::Me { pos: [10.5, 40.0, -20.5], yaw: 0.0, swings: 0 })).unwrap();
     say(&drew, "/msg kaden come and see my fucking farm");
     pump(&mut app, &mut [&mut drew, &mut kaden, &mut cy], &|g| !g[0].lines.is_empty() && !g[1].lines.is_empty());
     let (kid, did) = (kaden.id.unwrap(), drew.id.unwrap());
@@ -5997,7 +5997,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     // the host hears Drew's pockets as survival's, whatever Drew's game says
     let did = drew.id.unwrap();
     drew.to.send(net::frame_msg(&Msg::Act(crate::game::Action::Pockets { survival: false, slots: vec![], seen: 0 }))).unwrap();
-    drew.to.send(net::frame_msg(&Msg::Me { pos: [40.5, 32.0, -12.5], yaw: 0.0 })).unwrap();
+    drew.to.send(net::frame_msg(&Msg::Me { pos: [40.5, 32.0, -12.5], yaw: 0.0, swings: 0 })).unwrap();
     let in_survival = |app: &App| app.world().resource::<crate::script::Scripts>().shared.lock().unwrap().pockets.get(&did).map(|p| p.survival);
     let t = Instant::now();
     while in_survival(&app) != Some(true) && t.elapsed() < Duration::from_secs(10) {
@@ -8290,7 +8290,7 @@ fn blocks_in_hand_are_cubes_tools_are_pictures_and_flames_glow() {
     // the chunks' own materials, as the game makes them
     let mut mats = Assets::<StandardMaterial>::default();
     let blocks = crate::render::make_materials(&atlas, &mut images, &mut mats, &mut Assets::default(), crate::render::Raytraced(false), crate::render::Tier::Medium);
-    app.insert_resource(atlas).insert_resource(images).insert_resource(blocks).insert_resource(mats).init_resource::<held::HeldLooks>().init_resource::<Assets<Mesh>>();
+    app.insert_resource(atlas).insert_resource(images).insert_resource(blocks).insert_resource(mats).init_resource::<held::HeldLooks>().init_resource::<creatures::PartMaterials>().init_resource::<Assets<Mesh>>();
     let looks = app
         .world_mut()
         .run_system_once(|mut m: Making| ["Stone", "Iron pickaxe", "Torch", "Crystal ore", "Planks"].map(|n| (m.look(by_name(n).unwrap()), m.look(by_name(n).unwrap()))))
@@ -8694,7 +8694,7 @@ fn players_hear_what_others_hold_and_wear_and_what_they_wear_only_when_it_change
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     let herd = Herd::default();
     let (pick, helmet, shield) = (by_name("Iron pickaxe").unwrap(), by_name("Iron helmet").unwrap(), by_name("Shield").unwrap());
-    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None };
+    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0) };
     let mut seen = Seen::default();
     let people = |msgs: Vec<Msg>| msgs.into_iter().find_map(|m| if let Msg::People { list, gone, wear } = m { Some((list, gone, wear)) } else { None });
     let mut hear = |seen: &mut Seen, everyone: &[PlayerSnap], wear: [Thing; 5]| people(news_for(1, Vec3::new(0.0, 10.0, 0.0), wear, seen, everyone, &[], &herd));
@@ -9309,4 +9309,146 @@ fn sixteen_colors_of_everything() {
     assert_eq!(&names[..3], &["Cream wool", "Light gray wool", "Gray wool"]);
     assert_eq!(names[16], "White plaster");
     assert_eq!(names[63], "Pink bed");
+}
+
+/// What's in hand swings as it's used, as in Minecraft: a blow with every
+/// knock while digging (and every break in creative), a push for placing.
+/// Swings run one after another, the view's thing turns and comes back to
+/// where it rests, an empty hand shows the arm, and the camera never moves.
+#[test]
+fn what_is_in_hand_swings_as_it_digs_strikes_and_places() {
+    use crate::held::{self, arm_swing, hump, InHand, Swing, Swinging};
+    use crate::input::Controls;
+    use crate::items::{by_name, Slot};
+    use crate::player::{MainCamera, Me, BREAK_EVERY, KNOCK};
+    use crate::ui::{Focus, Screen, Toasts, WorldInfo};
+    // out at once, the most at the peak, still at both ends
+    assert_eq!((hump(0.0, 0.3), hump(1.0, 0.3)), (0.0, 0.0));
+    assert!((hump(0.3, 0.3) - 1.0).abs() < 1e-6 && hump(0.05, 0.3) > 0.4, "a blow lands with the press");
+    for p in [0.0, 1.0] {
+        let (up, across) = arm_swing(Swing::Strike, p);
+        assert!(up.abs() < 1e-6 && across.abs() < 1e-6, "a body's arm hangs before and after: {up} {across}");
+    }
+    assert!(arm_swing(Swing::Strike, 0.4).0 > 1.5 && arm_swing(Swing::Strike, 0.7).0 < 0.5, "lifted, then brought down");
+    // one more is kept (a blow over a push), and one under way is never started again
+    let mut s = Swinging::default();
+    s.ask(Swing::Strike);
+    let first = s.step(0.1).unwrap();
+    for k in [Swing::Use, Swing::Strike, Swing::Use] {
+        s.ask(k);
+    }
+    let on = s.step(0.05).unwrap();
+    assert!(on.0 == Swing::Strike && on.1 > first.1, "{first:?} then {on:?}");
+    assert_eq!(s.step(BREAK_EVERY), Some((Swing::Strike, 0.0)), "the blow kept comes next");
+    assert!(s.step(BREAK_EVERY + 0.01).is_none(), "then it rests");
+
+    // digging, looking down at the ground
+    let voxels = world();
+    let mut me = Me::default();
+    let (x, z) = (200, 280);
+    me.pos = Vec3::new(x as f32 + 0.5, voxels.top(x, z) as f32 + 1.0, z as f32 + 0.5);
+    me.pitch = -1.5;
+    me.slot = 0;
+    me.pockets.0[0] = Slot { thing: 0, count: 0 };
+    let mut focus = Focus::default();
+    focus.go(Screen::Playing);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_millis(10)))
+        .insert_resource(voxels)
+        .insert_resource(me)
+        .insert_resource(focus)
+        .insert_resource(crate::settings::Settings { survival: true, ..Default::default() })
+        .insert_resource({
+            let mut c = Controls::default();
+            c.break_held = true;
+            c
+        })
+        .init_resource::<Herd>()
+        .init_resource::<crate::sound::Heard>()
+        .init_resource::<Toasts>()
+        .add_systems(Update, crate::player::build);
+    for _ in 0..100 {
+        app.update();
+    }
+    let me = app.world().resource::<Me>();
+    let knocks = (1.0 / KNOCK) as u8;
+    assert!((knocks - 1..=knocks + 1).contains(&me.swings), "a blow with each knock: {} in a second", me.swings);
+    assert_eq!(me.swung, Some(Swing::Strike));
+    // creative: a blow with each block broken
+    app.world_mut().resource_mut::<crate::settings::Settings>().survival = false;
+    let mut me = app.world_mut().resource_mut::<Me>();
+    me.swings = 0;
+    me.built.clear();
+    for _ in 0..100 {
+        app.update();
+    }
+    let me = app.world().resource::<Me>();
+    let broken = me.built.iter().filter(|b| b.2 == crate::blocks::AIR).count() as u8;
+    assert!(broken >= 4 && me.swings >= broken, "{} blows for {broken} blocks broken in creative", me.swings);
+    // placing: a push (standing in the air over ground that's still there)
+    let ground = app.world().resource::<Voxels>().top(x + 4, z) as f32 + 3.0;
+    let mut me = app.world_mut().resource_mut::<Me>();
+    me.pos = Vec3::new(x as f32 + 4.5, ground, z as f32 + 0.5);
+    me.pockets.0[0] = Slot { thing: by_name("Planks").unwrap(), count: 9 };
+    me.swung = None;
+    {
+        let mut c = app.world_mut().resource_mut::<Controls>();
+        c.break_held = false;
+        c.place_pressed = true;
+    }
+    app.update();
+    assert_eq!(app.world().resource::<Me>().swung, Some(Swing::Use), "placing pushes");
+
+    // the view: an empty hand is the arm; a pickaxe swings and comes back
+    let mut images = Assets::<Image>::default();
+    let atlas = crate::textures::build(&mut images);
+    let mut me = Me::default();
+    me.slot = 0;
+    me.pockets.0[0] = Slot { thing: 0, count: 0 };
+    let mut focus = Focus::default();
+    focus.go(Screen::Playing);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_millis(10)))
+        .insert_resource(atlas)
+        .insert_resource(images)
+        .insert_resource(me)
+        .insert_resource(focus)
+        .insert_resource(WorldInfo { in_world: true, ..Default::default() })
+        .insert_resource(crate::settings::Settings { survival: true, ..Default::default() })
+        .init_resource::<held::HeldLooks>()
+        .init_resource::<creatures::PartMaterials>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .add_systems(Update, held::mine);
+    let cam_at = Transform::from_xyz(3.0, 40.0, -2.0).with_rotation(Quat::from_rotation_y(0.7));
+    let cam = app.world_mut().spawn((cam_at, MainCamera)).id();
+    for _ in 0..30 {
+        app.update();
+    }
+    let in_hand = |app: &mut App| app.world_mut().query::<(&InHand, &Transform, Option<&Children>)>().iter(app.world()).map(|(h, t, c)| (h.0, *t, c.map_or(0, |c| c.len()))).collect::<Vec<_>>();
+    let arm = in_hand(&mut app);
+    assert!(arm.len() == 1 && arm[0].0 == 0 && arm[0].2 >= 2, "the arm, its sleeve and its hand: {arm:?}");
+    let pick = by_name("Iron pickaxe").unwrap();
+    app.world_mut().resource_mut::<Me>().pockets.0[0] = Slot { thing: pick, count: 1 };
+    for _ in 0..30 {
+        app.update();
+    }
+    let rest = in_hand(&mut app);
+    assert!(rest.len() == 1 && rest[0].0 == pick, "{rest:?}");
+    let rest = rest[0].1;
+    app.world_mut().resource_mut::<Me>().swing(Swing::Strike);
+    for _ in 0..5 {
+        app.update();
+    }
+    let blow = in_hand(&mut app)[0].1;
+    assert!(blow.translation.x < rest.translation.x - 0.01 && blow.rotation.angle_between(rest.rotation) > 0.3, "in toward the middle, tipping over: {rest:?} {blow:?}");
+    assert_eq!(*app.world().get::<Transform>(cam).unwrap(), cam_at, "the camera never moves");
+    for _ in 0..30 {
+        app.update();
+    }
+    let after = in_hand(&mut app)[0].1;
+    assert!(after.translation.distance(rest.translation) < 1e-5 && after.rotation.angle_between(rest.rotation) < 1e-4, "back where it rests: {after:?}");
+    assert_eq!(*app.world().get::<Transform>(cam).unwrap(), cam_at);
 }

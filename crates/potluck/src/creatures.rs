@@ -1106,6 +1106,9 @@ pub struct Person {
     stride: f32,
     /// The look it wears (`skins::Look::key`).
     look: String,
+    /// The right arm's swing (`held::Swing`), as its player digs, strikes
+    /// and uses things.
+    swing: crate::held::Swinging,
 }
 
 /// Where arms swing from (their shoulders) and legs (their hips).
@@ -1126,7 +1129,7 @@ impl Person {
                 })
             })
             .collect();
-        Self { parts, limbs, dressed: false, last: None, phase: 0.0, stride: 0.0, look: look.key.to_string() }
+        Self { parts, limbs, dressed: false, last: None, phase: 0.0, stride: 0.0, look: look.key.to_string(), swing: Default::default() }
     }
 
     /// Puts on another look: `people` dresses the body again (and `worn`
@@ -1142,6 +1145,11 @@ impl Person {
         &self.look
     }
 
+    /// Swings the right arm, and what's in its hand.
+    pub fn swing(&mut self, s: crate::held::Swing) {
+        self.swing.ask(s);
+    }
+
     /// Whether this part is the person's right hand, where `held` puts what
     /// they hold (a person faces -z, so their right is +x).
     pub fn is_right_hand(&self, p: &PartView) -> bool {
@@ -1152,6 +1160,21 @@ impl Person {
     pub fn part(&self, p: &PartView) -> Option<&Part> {
         self.parts.get(p.index)
     }
+}
+
+/// A person's right arm, as `people` draws it (its sleeve, its hand and
+/// what goes round them): each part's mesh, material and where it is from
+/// the shoulder. The first person view shows it for an empty hand.
+pub fn right_arm(look: &crate::skins::Look, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, cache: &mut PartMaterials, rt: bool) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>, Vec3)> {
+    let parts = look.parts();
+    let Some(hand) = parts.iter().find(|q| q.name == "hand" && q.at.x > 0.0) else { return vec![] };
+    let shoulder = Vec3::new(hand.at.x, SHOULDER, hand.at.z);
+    let mut looks = Looks { meshes, mats, images, cache, rt, lib: None };
+    parts
+        .iter()
+        .filter(|q| q.leg && q.at.x > 0.0 && (q.at.y > 0.9 - crate::skins::DROP || q.name.contains("hand")))
+        .map(|q| (looks.mesh(q, Skin::of(&q.name)), looks.material(q, Skin::of(&q.name)), q.at - shoulder))
+        .collect()
 }
 
 /// Dresses new people and walks the rest: arms and legs swing with the
@@ -1167,6 +1190,7 @@ pub fn people(
     mut cache: ResMut<PartMaterials>,
     rt: Option<Res<crate::render::Raytraced>>,
     mut rims: Option<ResMut<Assets<crate::render::RimMaterial>>>,
+    still: Option<Res<crate::held::StillSwing>>,
 ) {
     let mut looks = Looks { meshes: &mut meshes, mats: &mut mats, images: &mut images, cache: &mut cache, rt: rt.is_some_and(|r| r.0), lib: None };
     let dt = time.delta_secs().max(1e-4);
@@ -1211,6 +1235,8 @@ pub fn people(
         p.phase += moved * 3.2;
         let want = (moved / dt / 4.0).min(1.0);
         p.stride += (want - p.stride) * (dt * 8.0).min(1.0);
+        let swing = p.swing.step(dt);
+        let swing = still.as_ref().map_or(swing, |s| Some((s.0, s.1)));
         let Some(children) = children else { continue };
         // everything over the hips bobs a little with each step and
         // breathes when standing (the body only: no camera follows it)
@@ -1225,7 +1251,10 @@ pub fn people(
                     let arm = pivot.y == SHOULDER;
                     // arms hang a touch out and sway with the breath
                     let sway = if arm { breath * 0.025 * still } else { 0.0 };
-                    let rot = Quat::from_rotation_x((p.phase + start).sin() * 0.6 * p.stride + sway);
+                    // the right arm (a person faces -z, so +x) swings
+                    // forward and across as its player uses what's in hand
+                    let (up, across) = swing.filter(|_| arm && pivot.x > 0.0).map_or((0.0, 0.0), |(s, t)| crate::held::arm_swing(s, t));
+                    let rot = Quat::from_rotation_y(across) * Quat::from_rotation_x((p.phase + start).sin() * 0.6 * p.stride + sway + up);
                     lt.translation = *pivot + rot * (q.at - *pivot) + if arm { Vec3::Y * lift } else { Vec3::ZERO };
                     lt.rotation = rot;
                 }

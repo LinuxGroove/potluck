@@ -244,6 +244,7 @@ pub fn interact(
     if let Some(id) = me.aim_player {
         // creations hear it; the world's rules say whether it hurts
         if c.break_pressed {
+            me.swing(crate::held::Swing::Strike);
             actions.0.push((pid, Action::HitPlayer(id)));
             if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id) {
                 me.strikes.push((p.pos + Vec3::Y * 0.95, Vec3::new(0.8, 1.9, 0.8), 0.0));
@@ -251,9 +252,11 @@ pub fn interact(
         }
     } else if let Some(id) = me.aim_body {
         if c.interact {
+            me.swing(crate::held::Swing::Use);
             actions.0.push((pid, Action::Use(id)));
         }
         if c.break_pressed {
+            me.swing(crate::held::Swing::Strike);
             actions.0.push((pid, Action::Hit(id)));
             if let Some(b) = herd.bodies.get(&id) {
                 let (lo, hi) = b.hit_box();
@@ -269,9 +272,11 @@ pub fn interact(
         acts.0.push(Act::Arch(*i));
     } else if let Some(at) = me.water.filter(|_| c.interact && crate::items::is_item(me.held(settings.survival))) {
         // water, with an item in hand: a bucket to fill, a rod to cast
+        me.swing(crate::held::Swing::Use);
         actions.0.push((pid, Action::UseBlock(at.to_array())));
     } else if let Some(hit) = me.target.filter(|h| c.interact || c.place_pressed && !c.crouch && crate::blocks::use_verb(crate::blocks::block(h.id).name).is_some()) {
         // a block: creations may answer it (a table to craft at, say)
+        me.swing(crate::held::Swing::Use);
         actions.0.push((pid, Action::UseBlock(hit.block.to_array())));
         // a bed: this player wakes by it from now on
         if let Some((_, head, q)) = crate::blocks::bed(hit.id) {
@@ -279,6 +284,9 @@ pub fn interact(
         }
     } else if c.interact {
         // nothing in reach: what's in hand is used (armor put on, a bow drawn)
+        if me.held(settings.survival) != 0 {
+            me.swing(crate::held::Swing::Use);
+        }
         actions.0.push((pid, Action::UseItem(dir.to_array())));
     } else if c.look_inside {
         focus.go(Screen::Library);

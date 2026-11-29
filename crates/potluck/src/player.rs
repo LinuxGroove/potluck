@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use crate::blocks::{self, BlockId, Shape, AIR, STARTER_HOTBAR, WATER};
 use crate::items::{self, Slots, Thing, HOTBAR};
 use crate::input::Controls;
+use crate::held::Swing;
 use crate::settings::Settings;
 use crate::ui::Focus;
 use crate::world::{Voxels, MIN_Y, START, WY};
@@ -31,6 +32,11 @@ const WATER_GRIP: f32 = 5.0;
 /// just above it.
 const FLOAT: f32 = 1.35;
 pub const MAX_HEALTH: f32 = 20.0;
+/// How often a block knocks while it gives in survival, and how often
+/// holding Break breaks the next in creative: each is a swing of what's in
+/// hand (`held::Swing`).
+pub const KNOCK: f32 = 0.25;
+pub const BREAK_EVERY: f32 = 0.22;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Hit {
@@ -136,6 +142,12 @@ pub struct Me {
     pub bed: Option<IVec3>,
     /// Morning came while everyone slept: the screen fades up from dark.
     pub woke: bool,
+    /// The swing asked for since the view last looked (`held::mine`): a
+    /// blow wins over a push.
+    pub swung: Option<crate::held::Swing>,
+    /// Swings so far, counting round, for other players' games to swing
+    /// this player's arm (`net::PlayerSnap::swings`).
+    pub swings: u8,
 }
 
 impl Default for Me {
@@ -189,6 +201,8 @@ impl Default for Me {
             haste: 1.0,
             bed: None,
             woke: false,
+            swung: None,
+            swings: 0,
         }
     }
 }
@@ -267,6 +281,25 @@ impl Me {
             }
         }
         self.pockets.refill(self.slot);
+    }
+
+    /// Swings what's in hand: a blow (digging, chopping, striking) or a
+    /// push (placing, using). Only what's in hand and the arm move.
+    pub fn swing(&mut self, kind: Swing) {
+        self.swings = self.swings.wrapping_add(1);
+        if self.swung != Some(Swing::Strike) {
+            self.swung = Some(kind);
+        }
+    }
+
+    /// While Break is held: true once every `every` seconds, from the press.
+    fn knock(&mut self, dt: f32, every: f32) -> bool {
+        self.repeat -= dt;
+        let now = self.repeat <= 0.0;
+        if now {
+            self.repeat = every;
+        }
+        now
     }
 
     /// Notes a block this player changed, for the host to tell creations.
@@ -797,6 +830,10 @@ pub fn build(
     }
     let Some(hit) = me.target else {
         me.breaking = None;
+        // a swing at the air (creatures and players swing in `game::interact`)
+        if c.break_pressed && me.aim_body.is_none() && me.aim_player.is_none() {
+            me.swing(Swing::Strike);
+        }
         return;
     };
     if me.aim_body.is_some() || me.aim_player.is_some() {
@@ -808,54 +845,61 @@ pub fn build(
     let stuff = crate::sound::material(hit.id);
     if c.break_held {
         let hardness = blocks::block(hit.id).hardness;
-        if hardness >= 0.0 {
-            if settings.survival && !me.rules.can_break(me.held(true), hit.id) {
-                // some blocks need a better tool in hand first: say so once
-                // for each block tried
-                if me.breaking.is_none_or(|(b, _)| b != hit.block) {
-                    toasts.push(needs(&me.rules, hit.id));
-                    me.breaking = Some((hit.block, 0.0));
+        if hardness < 0.0 {
+            // it won't give, but the swings show it's being tried
+            if me.knock(dt, KNOCK) {
+                me.swing(Swing::Strike);
+            }
+        } else if settings.survival && !me.rules.can_break(me.held(true), hit.id) {
+            // some blocks need a better tool in hand first: say so once
+            // for each block tried
+            if me.breaking.is_none_or(|(b, _)| b != hit.block) {
+                toasts.push(needs(&me.rules, hit.id));
+                me.breaking = Some((hit.block, 0.0));
+            }
+            if me.knock(dt, KNOCK) {
+                me.swing(Swing::Strike);
+            }
+        } else if settings.survival {
+            // a tool in hand digs its kind of block faster
+            let step = dt * me.dig_speed(hit.id) / hardness.max(0.05);
+            let progress = match me.breaking {
+                Some((b, p)) if b == hit.block => p + step,
+                _ => step,
+            };
+            // a knock and a swing now and then while it gives
+            if me.knock(dt, KNOCK) {
+                me.swing(Swing::Strike);
+                if progress < 1.0 {
+                    if let Some(n) = stuff.step() {
+                        heard.game(n, centre, 0.4, 0.8);
+                    }
                 }
-            } else if settings.survival {
-                // a tool in hand digs its kind of block faster
-                let step = dt * me.dig_speed(hit.id) / hardness.max(0.05);
-                let progress = match me.breaking {
-                    Some((b, p)) if b == hit.block => p + step,
-                    _ => step,
-                };
-                if progress >= 1.0 {
-                    put(&mut voxels, &mut me, hit.block, AIR);
-                    // what it gives: itself, or what creations say
-                    let roll = crate::noise::hash2(hit.block.x ^ hit.block.y.wrapping_mul(7919), hit.block.z, (time.elapsed_secs() * 1000.0) as i32);
-                    if let Some((t, n)) = me.rules.gives(hit.id, roll) {
-                        if me.pockets.give(t, n) < n {
-                            toasts.push("Your pockets are full");
-                        }
+            }
+            if progress >= 1.0 {
+                put(&mut voxels, &mut me, hit.block, AIR);
+                // what it gives: itself, or what creations say
+                let roll = crate::noise::hash2(hit.block.x ^ hit.block.y.wrapping_mul(7919), hit.block.z, (time.elapsed_secs() * 1000.0) as i32);
+                if let Some((t, n)) = me.rules.gives(hit.id, roll) {
+                    if me.pockets.give(t, n) < n {
+                        toasts.push("Your pockets are full");
                     }
-                    me.breaking = None;
-                    if let Some(n) = stuff.breaks() {
-                        heard.game(n, centre, 0.7, 1.0);
-                    }
-                } else {
-                    // a knock now and then while it gives
-                    me.repeat -= dt;
-                    if me.repeat <= 0.0 {
-                        me.repeat = 0.25;
-                        if let Some(n) = stuff.step() {
-                            heard.game(n, centre, 0.4, 0.8);
-                        }
-                    }
-                    me.breaking = Some((hit.block, progress));
+                }
+                me.breaking = None;
+                if let Some(n) = stuff.breaks() {
+                    heard.game(n, centre, 0.7, 1.0);
                 }
             } else {
-                me.repeat -= dt;
-                if c.break_pressed || me.repeat <= 0.0 {
-                    put(&mut voxels, &mut me, hit.block, AIR);
-                    me.repeat = 0.22;
-                    if let Some(n) = stuff.breaks() {
-                        heard.game(n, centre, 0.6, 1.0);
-                    }
-                }
+                me.breaking = Some((hit.block, progress));
+            }
+        } else if me.knock(dt, BREAK_EVERY) || c.break_pressed {
+            if c.break_pressed {
+                me.repeat = BREAK_EVERY;
+            }
+            put(&mut voxels, &mut me, hit.block, AIR);
+            me.swing(Swing::Strike);
+            if let Some(n) = stuff.breaks() {
+                heard.game(n, centre, 0.6, 1.0);
             }
         }
     } else {
@@ -930,6 +974,7 @@ pub fn build(
             return;
         }
         if put(&mut voxels, &mut me, at, id) {
+            me.swing(Swing::Use);
             heard.game("place", at.as_vec3() + Vec3::splat(0.5), 0.6, crate::sound::material(id).knock());
             if settings.survival {
                 let s = me.slot;

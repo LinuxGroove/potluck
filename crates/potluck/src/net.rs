@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 40;
+pub const PROTOCOL: u32 = 41;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -58,6 +58,10 @@ pub struct PlayerSnap {
     /// Their skin (`skins`), sent when they first come into view or change it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin: Option<SkinId>,
+    /// How many times they've swung what's in hand, counting round
+    /// (`player::Me::swings`), sent when it changes: their arm swings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swings: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -119,7 +123,13 @@ pub enum Msg {
     /// The recipe book (`recipes`): in the welcome, and again when it changes.
     Recipes(Vec<crate::recipes::Entry>),
     Blocks(Vec<(i32, i32, i32, crate::blocks::BlockId)>),
-    Me { pos: [f32; 3], yaw: f32 },
+    /// Where a player is, and how many swings they've made (`Me::swings`).
+    Me {
+        pos: [f32; 3],
+        yaw: f32,
+        #[serde(default)]
+        swings: u8,
+    },
     /// Players near you that moved (or changed what they hold or wear),
     /// those gone from view, and what you wear yourself when that changes.
     People {
@@ -255,6 +265,8 @@ pub struct Remote {
     pub worn: [Thing; 5],
     /// Their skin, as they said (none: the game picks one by their number).
     pub skin: Option<SkinId>,
+    /// Their swings so far, counting round (`Me::swings`).
+    pub swings: u8,
     /// Under 13, as the player said when they joined.
     pub young: bool,
     /// Came peer to peer: their key, and whether through the relay now.
@@ -290,7 +302,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, young: false, link: None, op: false, kept: None, out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, swings: 0, young: false, link: None, op: false, kept: None, out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -911,11 +923,12 @@ pub fn host_net(
                         undo.push((id, list.iter().map(|&(x, y, z, _)| (x, y, z, voxels.at(IVec3::new(x, y, z)))).collect()));
                     }
                 }
-                Msg::Me { pos, yaw } => {
+                Msg::Me { pos, yaw, swings } => {
                     if let Role::Host(h) = &mut net.role {
                         if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
                             p.pos = Vec3::from_array(pos);
                             p.yaw = yaw;
+                            p.swings = swings;
                         }
                     }
                 }
@@ -997,9 +1010,9 @@ pub fn host_net(
         let mut everyone = vec![];
         if let Some(me) = &me {
             let (held, worn) = (Some(me.held(settings.survival)), Some(net.worn));
-            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.skin_id()) });
+            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.skin_id()), swings: Some(me.swings) });
         }
-        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone() }));
+        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone(), swings: Some(p.swings) }));
         let bodies = snap_bodies(&herd);
         if let Role::Host(h) = &mut net.role {
             let mut sent = 0;
@@ -1354,7 +1367,7 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
         if old.is_some() && later(p.id as u64, p.pos) {
             continue;
         }
-        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin) {
+        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin || old.swings != p.swings) {
             let mut snap = p.clone();
             if let Some(o) = old {
                 // only what changed goes again
@@ -1369,6 +1382,9 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
                 }
                 if o.worn == p.worn {
                     snap.worn = None;
+                }
+                if o.swings == p.swings {
+                    snap.swings = None;
                 }
             }
             seen.players.insert(p.id, p.clone());
@@ -1582,6 +1598,9 @@ pub fn client_net(
                             if p.skin.is_some() {
                                 r.skin = p.skin;
                             }
+                            if let Some(n) = p.swings {
+                                r.swings = n;
+                            }
                         }
                     }
                 }
@@ -1722,7 +1741,7 @@ pub fn client_net(
     }
     if tick {
         net.since_send = 0.0;
-        net.send_host(&Msg::Me { pos: me.pos.to_array(), yaw: me.yaw });
+        net.send_host(&Msg::Me { pos: me.pos.to_array(), yaw: me.yaw, swings: me.swings });
         // a new look, chosen while here
         let skin = net.skin.clone();
         let changed = matches!(&net.role, Role::Client(c) if c.welcomed && c.told != skin);
@@ -1780,8 +1799,9 @@ fn blank_body(id: u64) -> Body {
 
 // ---------- other players' bodies ----------
 
+/// Another player's body: whose, and the swings it has made.
 #[derive(Component)]
-pub struct PlayerView(u32);
+pub struct PlayerView(u32, u8);
 
 /// A person made of painted boxes (`creatures::Person`), for other players
 /// and for yourself seen from behind.
@@ -1800,11 +1820,11 @@ fn look_of_player(p: &Remote) -> crate::skins::Look {
 pub fn draw_players(
     mut commands: Commands,
     net: Res<Net>,
-    mut views: Query<(Entity, &PlayerView, &mut Transform, &mut crate::held::Holds, &mut crate::worn::Wears, &mut crate::creatures::Person)>,
+    mut views: Query<(Entity, &mut PlayerView, &mut Transform, &mut crate::held::Holds, &mut crate::worn::Wears, &mut crate::creatures::Person)>,
 ) {
     let players = net.remote_players();
     let mut seen = std::collections::HashSet::new();
-    for (e, v, mut t, mut holds, mut wears, mut person) in &mut views {
+    for (e, mut v, mut t, mut holds, mut wears, mut person) in &mut views {
         match players.iter().find(|p| p.id == v.0) {
             Some(p) => {
                 seen.insert(p.id);
@@ -1816,6 +1836,10 @@ pub fn draw_players(
                 if person.look() != look.key {
                     person.wear(&look);
                 }
+                if v.1 != p.swings {
+                    v.1 = p.swings;
+                    person.swing(crate::held::Swing::Strike);
+                }
             }
             None => commands.entity(e).despawn(),
         }
@@ -1824,7 +1848,7 @@ pub fn draw_players(
         if seen.contains(&p.id) {
             continue;
         }
-        spawn_person(&mut commands, &look_of_player(p), p.pos).insert(PlayerView(p.id));
+        spawn_person(&mut commands, &look_of_player(p), p.pos).insert(PlayerView(p.id, p.swings));
     }
 }
 
@@ -1842,6 +1866,7 @@ pub fn draw_me(
     focus: Res<Focus>,
     mirror: Res<crate::skins::Mirror>,
     mut view: Query<(&mut Transform, &mut Visibility, &mut crate::worn::Wears, &mut crate::creatures::Person), With<MyView>>,
+    mut swings: Local<u8>,
 ) {
     let Ok((mut t, mut vis, mut wears, mut person)) = view.single_mut() else {
         spawn_person(&mut commands, &settings.look(), me.pos).insert((MyView, Visibility::Hidden));
@@ -1856,6 +1881,13 @@ pub fn draw_me(
     }
     t.translation = me.pos;
     t.rotation = Quat::from_rotation_y(if mirror_on { mirror.way + mirror.turn } else { me.yaw });
+    // seen from behind, your arm swings as the view's thing does
+    if *swings != me.swings {
+        *swings = me.swings;
+        if !mirror_on {
+            person.swing(me.swung.unwrap_or(crate::held::Swing::Strike));
+        }
+    }
     let want = if me.third_person || mirror_on { Visibility::Inherited } else { Visibility::Hidden };
     if *vis != want {
         *vis = want;

@@ -4,8 +4,11 @@
 //! once their games say what they hold). A block is a small cube in its
 //! own faces; a tool, an item or a block that isn't a cube (a torch, a
 //! plant, a model) is its icon cut out and given a pixel's thickness. A
-//! flame in hand lights the way round the player. The view's thing never
-//! sways or bobs: it only dips out and back as it changes.
+//! flame in hand lights the way round the player. An empty hand shows the
+//! player's own arm in the view. What's in hand swings as it's used (a
+//! blow for digging, chopping and striking, a push for placing and using),
+//! in the view and on bodies; otherwise it never sways or bobs, and only
+//! dips out and back as it changes. Nothing here moves the camera.
 
 use std::collections::HashMap;
 
@@ -28,12 +31,115 @@ pub struct Holds(pub Thing);
 #[derive(Component)]
 pub struct InHand(pub Thing);
 
-/// The first person view's hold on its thing: what's drawn, and how far
-/// it's dipped out of view (0 up, 1 gone) while it changes.
+/// The first person view's hold on its thing: what's drawn (and, for an
+/// empty hand, the look its arm is in), how it's held, how far it's dipped
+/// out of view (0 up, 1 gone) while it changes, and its swing.
 #[derive(Component)]
 pub struct InView {
-    shown: Thing,
+    shown: Option<(Thing, String)>,
+    grip: Grip,
     dip: f32,
+    swing: Swinging,
+}
+
+/// How the view's thing is held, which says where it rests and how it
+/// swings.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Grip {
+    /// An empty hand: the arm itself.
+    Arm,
+    /// A block, or a model (a torch, a lantern), in the palm.
+    Cube,
+    /// A picture cut out (a tool, an item), held by its bottom left corner.
+    Picture,
+}
+
+/// A swing of what's in hand.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Swing {
+    /// Digging, chopping, striking a creature or a player, or the air.
+    Strike,
+    /// Placing a block, or using a creature, a block or what's in hand.
+    Use,
+}
+
+impl Swing {
+    /// How long it takes: a blow as long as the gap between breaks while
+    /// Break is held (a knock in survival comes a little after), so blows
+    /// keep time with digging and one lands with each.
+    pub fn length(self) -> f32 {
+        match self {
+            Swing::Strike => crate::player::BREAK_EVERY,
+            Swing::Use => 0.18,
+        }
+    }
+}
+
+/// A swing under way, and the next one asked for while it was (one is
+/// kept, a blow over a push), so swings run one after another and never
+/// jump back to the start.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Swinging {
+    now: Option<(Swing, f32)>,
+    next: Option<Swing>,
+}
+
+impl Swinging {
+    pub fn ask(&mut self, s: Swing) {
+        if self.now.is_none() {
+            self.now = Some((s, 0.0));
+        } else if self.next != Some(Swing::Strike) {
+            self.next = Some(s);
+        }
+    }
+
+    /// Moves it on by `dt`: which swing, and how far through it (0 to 1).
+    pub fn step(&mut self, dt: f32) -> Option<(Swing, f32)> {
+        if let Some((s, t)) = &mut self.now {
+            *t += dt;
+            if *t >= s.length() {
+                self.now = self.next.take().map(|s| (s, 0.0));
+            }
+        }
+        self.now.map(|(s, t)| (s, (t / s.length()).clamp(0.0, 1.0)))
+    }
+}
+
+/// Out and back over a swing (`p` 0 to 1): from nothing to the most at
+/// `peak`, going at once (so a blow lands with the press) and slowing to
+/// it, then easing back, still at the end.
+pub fn hump(p: f32, peak: f32) -> f32 {
+    if p < peak {
+        1.0 - (1.0 - p / peak).powi(3)
+    } else {
+        let x = ((p - peak) / (1.0 - peak)).clamp(0.0, 1.0);
+        1.0 - x * x * (3.0 - 2.0 * x)
+    }
+}
+
+/// How a person's right arm turns `p` through a swing, on top of its
+/// walk: raised forward (radians about x) and across the chest (about y).
+/// A blow lifts it and brings it down; a push reaches out a little.
+pub fn arm_swing(kind: Swing, p: f32) -> (f32, f32) {
+    match kind {
+        Swing::Strike => {
+            // up to the most by 0.4, down fast through the blow, then
+            // easing back to hang
+            let up = smooth(p / 0.4) - 0.8 * smooth((p - 0.4) / 0.25) - 0.2 * smooth((p - 0.65) / 0.35);
+            (1.9 * up, 0.35 * hump(p, 0.5))
+        }
+        Swing::Use => (0.8 * hump(p, 0.35), 0.15 * hump(p, 0.35)),
+    }
+}
+
+/// A swing held still, for a shot (`--swing=strike:0.3`): every view and
+/// body poses that far through it.
+#[derive(Resource, Clone, Copy)]
+pub struct StillSwing(pub Swing, pub f32);
+
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 
 /// The light a flame in hand gives (one, for this player), and which
@@ -99,9 +205,18 @@ pub struct Making<'w> {
     mats: ResMut<'w, Assets<StandardMaterial>>,
     blocks: Option<Res<'w, crate::mesh::BlockMaterials>>,
     rt: Option<Res<'w, crate::render::Raytraced>>,
+    images: ResMut<'w, Assets<Image>>,
+    parts: ResMut<'w, crate::creatures::PartMaterials>,
 }
 
 impl Making<'_> {
+    /// The right arm of a look, as bodies draw it, for the view's empty
+    /// hand: each part's mesh, material and where it is from the shoulder.
+    fn arm(&mut self, look: &crate::skins::Look) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>, Vec3)> {
+        let rt = self.rt.as_ref().is_some_and(|r| r.0);
+        crate::creatures::right_arm(look, &mut self.meshes, &mut self.mats, &mut self.images, &mut self.parts, rt)
+    }
+
     /// How `thing` looks in hand: None for nothing, or a thing with no
     /// picture.
     pub fn look(&mut self, thing: Thing) -> Option<Look> {
@@ -335,16 +450,40 @@ pub fn sprite(o: &Outline, rect: [f32; 4]) -> Mesh {
 const CLOSE: f32 = 0.35;
 
 /// Where a thing sits in the first person view (the camera looks down -z).
-fn in_view(cube: bool) -> Transform {
-    let t = if cube {
-        Transform::from_xyz(0.4, -0.33, -0.68).with_rotation(Quat::from_rotation_y(0.6)).with_scale(Vec3::splat(0.27))
-    } else {
+fn in_view(grip: Grip) -> Transform {
+    let t = match grip {
+        Grip::Cube => Transform::from_xyz(0.4, -0.33, -0.68).with_rotation(Quat::from_rotation_y(0.6)).with_scale(Vec3::splat(0.27)),
         // seen from behind, turned so the top of the picture (a tool's
         // head) reaches up, left and away, and its bottom (the handle)
         // comes down to the hand at the bottom right
-        Transform::from_xyz(0.42, -0.3, -0.62).with_rotation(Quat::from_rotation_y(std::f32::consts::PI - 0.7)).with_scale(Vec3::splat(0.42))
+        Grip::Picture => Transform::from_xyz(0.42, -0.3, -0.62).with_rotation(Quat::from_rotation_y(std::f32::consts::PI - 0.7)).with_scale(Vec3::splat(0.42)),
+        // the shoulder below the bottom right corner, the arm reaching
+        // forward, up and a little in, so the hand shows (smaller than
+        // life, as the other things are, so it doesn't fill the corner)
+        Grip::Arm => Transform::from_xyz(0.44, -0.33, -0.08).with_rotation(Quat::from_rotation_y(0.35) * Quat::from_rotation_x(1.95)).with_scale(Vec3::splat(0.55)),
     };
     Transform { translation: t.translation * CLOSE, scale: t.scale * CLOSE, ..t }
+}
+
+/// Where the view's thing is, resting or `p` through a swing: it turns
+/// round where it's held and reaches in toward the middle of the view, a
+/// blow tipping its head down through the crosshair. Only the thing moves.
+fn posed(grip: Grip, swing: Option<(Swing, f32)>) -> Transform {
+    let rest = in_view(grip);
+    let Some((kind, p)) = swing else { return rest };
+    let (out, over) = (hump(p, 0.3), hump(p, 0.45));
+    // where it's held (in its own space), how it turns there and how far
+    // it reaches (in the view's), all at the most
+    let (at, turn, reach) = match (grip, kind) {
+        (Grip::Picture, Swing::Strike) => (Vec3::new(-0.3, -0.3, 0.0), Quat::from_rotation_y(0.3 * over) * Quat::from_rotation_x(-0.9 * over), Vec3::new(-0.22, 0.2, -0.06)),
+        (Grip::Picture, Swing::Use) => (Vec3::new(-0.3, -0.3, 0.0), Quat::from_rotation_x(-0.3 * over), Vec3::new(-0.04, 0.03, -0.12)),
+        (Grip::Cube, Swing::Strike) => (Vec3::ZERO, Quat::from_rotation_x(-0.6 * over), Vec3::new(-0.15, 0.03, -0.12)),
+        (Grip::Cube, Swing::Use) => (Vec3::ZERO, Quat::from_rotation_x(-0.2 * over), Vec3::new(-0.05, 0.03, -0.1)),
+        (Grip::Arm, Swing::Strike) => (Vec3::ZERO, Quat::from_rotation_y(0.2 * over) * Quat::from_rotation_x(0.1 * over), Vec3::new(-0.07, 0.05, -0.14)),
+        (Grip::Arm, Swing::Use) => (Vec3::ZERO, Quat::from_rotation_y(0.08 * over), Vec3::new(-0.03, 0.02, -0.08)),
+    };
+    let g = rest.transform_point(at);
+    Transform { translation: g + reach * CLOSE * out + turn * (rest.translation - g), rotation: turn * rest.rotation, scale: rest.scale }
 }
 
 /// Where a thing sits in a person's right hand (a body faces -z): a block
@@ -363,20 +502,22 @@ fn in_a_hand(cube: bool) -> Transform {
 /// How long the view's thing takes to dip out, and again to come back.
 const DIP: f32 = 0.12;
 
-/// Draws what this player holds: in the view in first person, and on
+/// Draws what this player holds: in the view in first person (their arm
+/// when the hand is empty), swinging as they dig, strike and use it, and on
 /// their body when the camera's behind them (`net::MyView`).
 #[allow(clippy::too_many_arguments)]
 pub fn mine(
     mut commands: Commands,
-    me: Res<Me>,
+    mut me: ResMut<Me>,
     settings: Res<crate::settings::Settings>,
     focus: Res<crate::ui::Focus>,
     info: Res<crate::ui::WorldInfo>,
     time: Res<Time>,
+    still: Option<Res<StillSwing>>,
     mut making: Making,
     cam: Query<Entity, With<MainCamera>>,
     mut view: Query<(Entity, &mut InView, &mut Transform, &mut Visibility, Option<&Children>)>,
-    things: Query<(), With<InHand>>,
+    mut things: Query<&mut Transform, (With<InHand>, Without<InView>)>,
     mut body: Query<&mut Holds, With<crate::net::MyView>>,
 ) {
     let held = me.held(settings.survival);
@@ -384,28 +525,42 @@ pub fn mine(
         // empty hands in Your look's mirror, so nothing hides the look
         h.set_if_neq(Holds(if focus.screen.mirror() { 0 } else { held }));
     }
+    let swung = me.swung.take();
     let Ok(cam) = cam.single() else { return };
     let Ok((e, mut v, mut t, mut vis, children)) = view.single_mut() else {
-        commands.entity(cam).with_child((InView { shown: 0, dip: 1.0 }, Transform::default(), Visibility::Hidden));
+        commands.entity(cam).with_child((InView { shown: None, grip: Grip::Arm, dip: 1.0, swing: Swinging::default() }, Transform::default(), Visibility::Hidden));
         return;
     };
     let show = !me.third_person && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen);
     vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+    if let Some(s) = swung.filter(|_| show) {
+        v.swing.ask(s);
+    }
+    let swing = v.swing.step(time.delta_secs());
+    let swing = still.map_or(swing, |s| Some((s.0, s.1)));
     let step = time.delta_secs() / DIP;
-    let have = children.is_some_and(|c| c.iter().any(|c| things.contains(c)));
-    if v.shown != held || (held != 0 && !have) {
+    // an empty hand is the arm, in the look worn
+    let look = (held == 0).then(|| settings.look());
+    let want = (held, look.as_ref().map(|l| l.key.to_string()).unwrap_or_default());
+    let drawn: Vec<Entity> = children.map(|c| c.iter().filter(|c| things.contains(*c)).collect()).unwrap_or_default();
+    if v.shown.as_ref() != Some(&want) || (held != 0 && drawn.is_empty()) {
         // dip out, change, come back
         v.dip = (v.dip + step).min(1.0);
         if v.dip >= 1.0 || !show {
-            if let Some(c) = children {
-                for c in c.iter().filter(|c| things.contains(*c)) {
-                    commands.entity(c).despawn();
-                }
+            for c in &drawn {
+                commands.entity(*c).despawn();
             }
-            v.shown = held;
-            if let Some(l) = making.look(held) {
+            v.shown = Some(want);
+            if let Some(look) = look {
+                v.grip = Grip::Arm;
+                let thing = commands.spawn((posed(Grip::Arm, swing), Visibility::Inherited, InHand(0), ChildOf(e))).id();
+                for (mesh, mat, at) in making.arm(&look) {
+                    commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at), NotRaytraced, NotShadowCaster, ChildOf(thing)));
+                }
+            } else if let Some(l) = making.look(held) {
                 let l = making.for_view(&l);
-                let thing = commands.spawn((in_view(l.cube), Visibility::Inherited, InHand(held), ChildOf(e))).id();
+                v.grip = if l.cube { Grip::Cube } else { Grip::Picture };
+                let thing = commands.spawn((posed(v.grip, swing), Visibility::Inherited, InHand(held), ChildOf(e))).id();
                 draw(&mut commands, thing, &l, true);
             }
         }
@@ -414,6 +569,11 @@ pub fn mine(
     }
     let k = v.dip * v.dip * (3.0 - 2.0 * v.dip);
     t.translation = Vec3::new(0.0, -0.35 * CLOSE * k, 0.0);
+    for c in &drawn {
+        if let Ok(mut ct) = things.get_mut(*c) {
+            *ct = posed(v.grip, swing);
+        }
+    }
 }
 
 /// Hangs a look's meshes on `thing`. Nothing in hand is ray traced (it's

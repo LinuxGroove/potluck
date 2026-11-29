@@ -300,8 +300,16 @@ fn main() {
         // of the world alone); --hand keeps what's in hand, and its light
         let clean = args.iter().any(|a| a == "--clean");
         let hand = args.iter().any(|a| a == "--hand");
-        // --hold=Torch puts a thing in hand (and the --person's)
-        let hold = opt("hold").and_then(|n| items::by_name(&n));
+        // --hold=Torch puts a thing in hand (and the --person's); --hold=
+        // empties the hand
+        let hold = opt("hold").map(|n| items::by_name(&n).unwrap_or(0));
+        // --swing=strike:0.3 (or use:0.5) holds what's in hand that far
+        // through a swing, in the view and on bodies
+        if let Some(sw) = opt("swing") {
+            let (kind, p) = sw.split_once(':').unwrap_or(("strike", sw.as_str()));
+            let kind = if kind == "use" { held::Swing::Use } else { held::Swing::Strike };
+            app.insert_resource(held::StillSwing(kind, p.parse::<f32>().unwrap_or(0.3).clamp(0.0, 1.0)));
+        }
         // --wear="Iron helmet,Iron coat,Iron leggings,Iron boots,Shield" dresses the --person
         let wear = opt("wear").map(|list| {
             let mut w = [0; 5];
