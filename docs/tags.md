@@ -5,12 +5,16 @@ inside old workings, and once in a long while on a big built wall. The
 **LinuxGroove tag** (the penguin and the lettering) is the house tag. It
 belongs to nobody.
 
-A tag needs a clear wall as big as its picture. The big house tag is 6 x 3
-blocks, so it is found in caves and on cliffs; a village house never has room
-for it (a window or a door breaks up every wall). So there are two smaller
-ones: the penguin on its own, 2 x 2, which fits a house's back and side
-walls, and the penguin with the lettering, 3 x 2, for plain walls a bit
-wider than that (not houses, which never have three clear blocks in a row). Pictures of how they look are in [screenshots/tags](screenshots/tags/).
+The house tag comes in three sizes: the full picture, 6 x 3 blocks, a 3 x 2
+one (`linuxgroove-small.png`, the same penguin and lettering rearranged, not
+scaled) and the penguin alone, 2 x 2, each tried at the same spot where the
+one before doesn't fit. A tag needs a
+clear wall at least as big as its picture, so the small ones fit between a
+built wall's windows where the big one can't. A village house is 5 blocks a
+side with a door or a window in the middle of every wall, so it has no clear
+3 x 2, but its back and side walls have 2 x 2 patches for the penguin. Don't
+count on finding one on any particular building. Pictures of how they look are in
+[screenshots/tags](screenshots/tags/).
 
 ## How they appear
 
@@ -23,7 +27,10 @@ wider than that (not houses, which never have three clear blocks in a row). Pict
 - a try works only if every block behind the picture is solid and opaque and
   every block in front of it is air, and the whole picture sits inside the
   one chunk (so changing a block in a neighbor never leaves one floating);
-- the tag is picked by weight from the registry.
+- the tag is picked by weight from the registry, and where it doesn't fit,
+  its `smaller` picture is tried at the same spot once every spot has tried
+  its own, so a 3 x 2 never takes a 6 x 3's wall (the house tag's 3 x 2 has
+  weight 0, so it's found only that way).
 
 Nothing is saved or sent: every game with the same blocks finds the same tags,
 a tag goes when its wall does, and a new wall can grow one. It's drawn as a
@@ -36,9 +43,11 @@ filtering, and it isn't part of the ray traced scene (`NotRaytraced`).
 
 ## The list
 
-`assets/tags/tags.toml` lists the tags: id, name, picture, size in blocks, weight
-and, for a player's tag, owner. Pictures are PNGs in `assets/tags/` listed in
-`IMAGES` in `tags.rs`. The house tag has weight 8, a player's tag always 1.
+`assets/tags/tags.toml` lists the tags: id, name, picture, size in blocks, weight,
+a smaller picture of the same tag (`smaller`) and, for a player's tag, owner.
+Pictures are PNGs in `assets/tags/` listed in `IMAGES` in `tags.rs`. The house
+tag has weight 8 and its 3 x 2 weight 0; a player's tag always 1 (and no
+smaller picture, for now).
 
 ## Players' own tags (reserved, not built)
 
@@ -64,8 +73,8 @@ Tags don't change what the seed makes (they are drawn, not blocks), so
 `world::GEN` never moves for them. A host and its guests must see the same
 tags in the same places, so bump `net::PROTOCOL` when the placement rule
 changes (where spots are tried or what makes one fit): PROTOCOL 49 is the
-spots picked straight from the seed (`tags::tries`). Adding a tag to the
-list needs no bump.
+spots picked straight from the seed (`tags::tries`), and 50 the 3 x 2 tried
+where the 6 x 3 doesn't fit. Adding a tag to the list needs no bump.
 
 ## Splash
 
