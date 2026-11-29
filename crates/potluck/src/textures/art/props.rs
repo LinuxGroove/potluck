@@ -443,8 +443,13 @@ fn stool() -> Tex {
 
 /// A post with two rails either side.
 fn fence() -> Tex {
-    let s = seed_of("fence");
-    let mut a = Art::new("fence", &[PLANK]);
+    fence_in("fence", PLANK)
+}
+
+/// A fence in a wood's planks (`pal`).
+pub(super) fn fence_in(name: &str, pal: &'static [u32]) -> Tex {
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[pal]);
     a.fill(|x, y, _| {
         let (xi, yi) = (x as i32, y as i32);
         if inside(x, y, 24, 40, 0, 64) {

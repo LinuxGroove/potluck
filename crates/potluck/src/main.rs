@@ -258,7 +258,7 @@ fn main() {
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
                 (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
-                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), game::labels, ui::update_hud, ui::update_effects, ui::cursor, ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
+                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, render::rainbow::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), holders::draw, game::labels, ui::update_hud, ui::update_effects, ui::cursor, ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw),
             )
                 .chain()
@@ -271,6 +271,13 @@ fn main() {
     if args.iter().any(|a| a == "--timings") {
         app.add_plugins((bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(), bevy::render::diagnostic::RenderDiagnosticsPlugin));
         render::timings::add(&mut app);
+    }
+    // tags' pictures, lit with the block atlas's ambient curve
+    app.add_systems(Startup, tags::setup.after(setup));
+    // the LinuxGroove splash, over everything while the game starts: not for
+    // shots, recordings, straight into play or --nosplash
+    if play && !args.iter().any(|a| a == "--play" || a == "--nosplash" || a.starts_with("--look")) {
+        splash::add(&mut app);
     }
     if args.iter().any(|a| a == "--play") {
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::PlayAlone));
@@ -346,7 +353,7 @@ fn main() {
         }
         // --weather=rain[:0.8[:wind_x,wind_z]] holds the sky that way, settled,
         // and --season=autumn[:0.5] the season and how far through it
-        if opt("weather").is_some() || opt("season").is_some() {
+        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() {
             // high summer unless said, so only the weather shows
             let mut held = sky::Sky { season: sky::Season::Summer, progress: 0.5, ..default() };
             if let Some(w) = opt("weather") {
@@ -362,6 +369,13 @@ fn main() {
                 let mut it = s.split(':');
                 held.season = it.next().and_then(sky::Season::named).unwrap_or_default();
                 held.progress = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.5);
+            }
+            // --rainbow=x,y,z,heading puts a rainbow's foot there
+            if let Some(b) = opt("rainbow") {
+                let v: Vec<f32> = b.split(',').filter_map(|n| n.parse().ok()).collect();
+                if v.len() >= 3 {
+                    held.bow = [v[0], v[1], v[2], v.get(3).copied().unwrap_or(0.0), 1.0];
+                }
             }
             let held = held.tidy();
             app.add_systems(Update, (move |mut w: ResMut<sky::Weather>| {
@@ -607,6 +621,7 @@ fn shot(
                 "friends" => ui::Screen::Friends,
                 "worlds" => ui::Screen::Worlds(false),
                 "backpack" => ui::Screen::Backpack,
+                "goals" => ui::Screen::Goals,
                 "guide" => {
                     // on what makes planks, with a table beside you
                     focus.guide = items::by_name("Planks").map(|t| (t, false));
@@ -773,6 +788,7 @@ fn setup(
     render::far::spawn(&mut commands, &mut mats, &mut waters);
     render::clouds::spawn(&mut commands, &mut meshes, &mut mats, &mut images);
     render::stars::spawn(&mut commands, &mut meshes, &mut mats, &mut images, render::Tier::of(&settings.lighting));
+    render::rainbow::spawn(&mut commands, &mut meshes, &mut mats);
     if render::Tier::of(&settings.lighting) == render::Tier::Low {
         render::dome::spawn(&mut commands, &mut meshes, &mut mats);
     }

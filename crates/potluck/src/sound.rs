@@ -143,11 +143,14 @@ pub fn named(name: &str) -> Material {
         Material::Hard
     } else if has(&["glass"]) {
         Material::Glass
+    } else if has(&["flower pot"]) {
+        // clay, though it's named for what grows in it
+        Material::Hard
     } else if has(&["leaves", "needles", "tall grass", "flower", "fern", "bush", "wheat", "carrot", "reed", "vine", "lily", "ember pod", "moss carpet", "glowcap", "mushroom", "fronds", "clover", "lavender", "heather"]) {
         Material::Plant
-    } else if has(&["log", "plank", "barrel", "crate", "chest", "torch", "bookshelf", "table", "stool", "fence", "stake", "wood", "door", "basket", "oak", "birch", "pine", "maple", "willow", "palm"]) {
+    } else if has(&["log", "plank", "barrel", "crate", "chest", "torch", "bookshelf", "table", "stool", "fence", "stake", "wood", "door", "basket", "ladder", "sign", "shelf", "frame", "oak", "birch", "pine", "maple", "willow", "palm"]) {
         Material::Wood
-    } else if has(&["stone", "brick", "cobble", "bedrock", "column", "brazier", "pot", "lantern", "slate", "tile", "ore", "iron", "granite", "marble", "basalt", "terracotta", "plaster"]) {
+    } else if has(&["stone", "brick", "cobble", "bedrock", "column", "brazier", "pot", "lantern", "slate", "tile", "ore", "iron", "granite", "marble", "basalt", "terracotta", "plaster", "concrete"]) {
         Material::Hard
     } else {
         Material::Soft

@@ -17,7 +17,7 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.34")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.34. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
-### `@potluck/world` 0.34
+### `@potluck/world` 0.36
 
 Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` working on them, `.x`, `.y` and `.z` to read them. A table `{ x, y, z }` works too. y is up; one block is 1.
 
@@ -190,6 +190,8 @@ world.might(player, 1.5)                      -- for creations to read: world.mi
 - `world.haste(player, share)` makes a player dig `share` times as fast (0.25 to 4; 1 is as usual), on top of their tools. `world.might(player, share)` says how much harder they hit, which the game doesn't use itself: creatures that count bops multiply by `world.might(player)`, every creation's shares together. Called without a share, each returns every creation's together. Both last until the creation sets 1, or stops.
 - `world.charm(player, item, charms)` puts a list of names on a kind of thing a player has (up to 4, each 1 to 16 letters; an empty list takes them off), and `world.charms(player, item)` returns them, from any creation: kept with the world, by name, so a tool's charms come back when they play again. The base game's Charms creation puts `"Swift"`, `"Sturdy"`, `"Lucky"`, `"Keen"` and `"Thrifty"` on tools and weapons and `"Warm"`, `"Stout"` and `"Hearty"` on armor; the Tools creation wears a Sturdy tool slower, Ranged sometimes keeps a Thrifty bow's or sling's ammo, and Armor reads the armor charms.
 
+- `world.goals(list)` (new in 0.36) lists this creation's goals for the Goals screen, which players open from the pause menu: `{ { id = "first_ore", title = "Black rock", text = "Break coal ore with a pickaxe.", group = "Mining", after = "stone_pick", xp = 5 }, ... }`. `id` is yours alone (no slash), `title` up to 40 letters, `text` up to 120, `group` (24) is the tab it's under (default `"Goals"`), `after` is another of your goals' ids that this one comes after (until it's done the screen shows this one as locked), `xp` is 0 to 100. At most 128 a creation; saying it again replaces the list, and goals go when the creation stops.
+- `world.achieve(player, id)` marks one of your goals done for that player (kept with the world, by their name), and says whether it was new: the player's game says "Goal: title" with a chime, and a survival player gets its XP, once. `world.achieved(player, id)` says whether it's done. Goals can be done in any order, whatever `after` says. The base game's own goals are the Goals creation's.
 - `world.perk(player, name, level?)` (new in 0.34) gives a survival player a perk, level 0 to 4 (0 takes it away), from this list only: `"night_sight"` (the dark shows more), `"leap"` (jump higher), `"gills"` (breathe under water; players have a breath bar and drown slowly without it), `"feather"` (fall slowly, no fall damage), `"fireproof"`, `"luck"`, `"stride"` (walk faster) and `"warm"`. The game applies the first four and `"stride"` itself; for `"fireproof"`, `"luck"` and `"warm"` creations read `world.perk(player, name)` and do what it says (skip the burn, better odds, no cold). Each creation sets its own level and the highest counts; called without a level it returns that highest. Perks last until the creation sets 0, or stops.
 
 How fast players heal (new in 0.6), for hunger, rest and healing springs:
@@ -418,7 +420,7 @@ boxes = [[0, 0, 0, 16, 2, 16], [7, 2, 2, 9, 7, 4]]  # the post at the front, whi
 
 - `world.facing(pos)` says which way one faces, and `world.set_block(pos, name, facing)` puts one down facing that way. Changing a block that turns into another that turns (an off look to an on look) keeps the way it faces.
 - `joins` names the side as the block is drawn, so on a block that turns, `"north"` is its front whichever way it faces.
-- Each of the four ways takes an id of its own in the world (which holds 768 blocks from creations), though it's one block of the 16 in `potluck.toml`: players carry, find and break all four as the one they put down, and `world.block` names them alike. Circuits in the base game is the example: wire that joins up, and inverters and delays that face the way they're put down.
+- Each of the four ways takes an id of its own in the world (which holds 512 blocks from creations), though it's one block of the 16 in `potluck.toml`: players carry, find and break all four as the one they put down, and `world.block` names them alike. Circuits in the base game is the example: wire that joins up, and inverters and delays that face the way they're put down.
 
 #### Items of its own (0.25)
 
@@ -659,12 +661,12 @@ A creation with `side = "player"` in potluck.toml is a **screen creation**: only
 
 Whoever hosts a world decides what runs in it. Bringing a creation (anything but a screen creation) to a world you joined, or tweaking one of its creations, works only when its host has turned on **Collaborative mode** (the world's Change page), or for a server's ops; otherwise the game says so. Alone, anything goes.
 
-### `@potluck/sky` 0.1
+### `@potluck/sky` 0.2
 
 The weather and the season, the same on every game in the world. Every game draws them (rain, snow, cloud, fog, the wind in them, autumn's leaves and winter's snow on the land) and plays the rain and the thunder. Nothing sets them but creations: the base game's Weather and seasons counts the days and picks the weather, and Farming, Fire and Armor read it.
 
 ```luau
-local sky = require("@potluck/sky@0.1")
+local sky = require("@potluck/sky@0.2")
 sky.set_weather("rain", { strength = 0.7, wind = vector.create(3, 0, -2), over = 30 })
 local now = sky.weather()          -- { kind = "rain", strength = 0.7, wind = vector(3, 0, -2) }
 sky.set_season("autumn", 0.4)      -- 40% of the way through autumn
@@ -673,6 +675,7 @@ sky.on("strike", function(at)      -- lightning, from any creation
 	print("lightning at", at)
 end)
 sky.strike(vector.create(100, 70, 40))
+sky.set_rainbow(vector.create(120, 66, 40), { facing = 1.2, strength = 1 })   -- 0.2
 ```
 
 - `sky.set_weather(kind, opts?)`: `kind` is `"clear"`, `"cloudy"`, `"rain"`, `"storm"`, `"snow"` or `"fog"`. `strength` is how heavy, 0 to 1 (0.6 if it isn't said, 0 for clear). `wind` is blocks a second along x and z, up to 12 (the wind stays as it was if it isn't said). `over` is how many seconds every game takes to come into it, 0 to 120 (20 if it isn't said): weather never changes all at once.
@@ -680,6 +683,7 @@ sky.strike(vector.create(100, 70, 40))
 - `sky.set_season(name, progress?)`: `"spring"`, `"summer"`, `"autumn"` or `"winter"`, and how far through it, 0 to 1 (0 if it isn't said). The land follows slowly, over a few minutes: autumn's leaves turn over its first part and fall as winter starts, and winter's snow lies until spring melts it, over its first tenth. `sky.season()` is the season and how far through it; a world nothing has set it in is in spring, after the thaw (0.3). The base Weather and seasons creation starts a new world a little way into spring (two days of seven).
 - `sky.strike(at)` is lightning at a place: a soft brightening of the sky on every game near enough to see it (none at all for players with Reduce flashing on), and thunder a moment after, later the further off it was. A creation can make one a second, three at once; past that it says false and nothing strikes.
 - `sky.on("strike", fn)` hears every strike from any creation, on the next tick, with where it was. It counts towards the 32 handlers a creation can give `world.on`, `input.on` and `net.on`.
+- `sky.set_rainbow(at, opts?)` (0.2) stands a rainbow with its foot at `at`. `facing` is the heading of its arch along the ground in radians (the arch is 60 blocks across and 30 high, in a vertical plane), `strength` how much of it shows, 0 to 1 (1 if it isn't said). Every game draws it and eases it in and out over a few seconds, so say strengths in coarse steps; trees and hills stand in front of it, and it never moves a camera. `sky.set_rainbow(nil)` takes it away. There is one rainbow in a world: setting it again moves it. `sky.rainbow()` is `{ at, facing, strength }`, or nil when there isn't one. It's out of sight in the Long Dusk.
 - Whether a place is out under the sky is `world.top(x, z) <= math.floor(y)`: rain falls through leaves but not a roof. Weather drawn on the screen never moves or shakes anyone's camera.
 - It runs where the world runs, so a creation's client half can't reach it.
 

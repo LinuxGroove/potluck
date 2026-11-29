@@ -362,7 +362,7 @@ pub fn step_up(voxels: &Voxels, from: Vec3, d: Vec3, half: Vec3) -> Option<Vec3>
     let y = p.y.round() as i32 - 1;
     for z in lo.z..=hi.z {
         for x in lo.x..=hi.x {
-            if voxels.get(x, y, z) == crate::blocks::FENCE {
+            if crate::blocks::is_fence(voxels.get(x, y, z)) || crate::blocks::gate(voxels.get(x, y, z)).is_some() {
                 return None;
             }
         }

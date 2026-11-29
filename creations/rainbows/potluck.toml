@@ -1,0 +1,85 @@
+name = "Rainbows and the lucky pot"
+by = "Potluck"
+kind = "world"
+about = "When the rain stops and the sun comes out, a rainbow may rise over the land for a few minutes. Follow it to its foot, and there's a lucky pot: an iron pot full of gold and shiny things. Every player can open it once for a handful of finds, beads, ingots, crystal, old coins and, now and then, a piece of rainbow glass for the Curator. The rainbow fades, and the pot sinks away soon after, so don't dawdle."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.35"
+sky = "0.2"
+tweak = "0.1"
+store = "0.1"
+ui = "0.2"
+sound = "0.2"
+
+# an iron pot, heaped with gold
+[blocks.lucky_pot]
+name = "Lucky pot"
+kind = "hard"
+hardness = 1.5
+glow = "gl"
+boxes = [[3, 0, 3, 13, 2, 13], [2, 2, 2, 14, 10, 14], [1, 10, 1, 15, 12, 15], [3, 12, 3, 13, 14, 13]]
+colors = { i = "#2a2d35", j = "#1c1e24", h = "#454a57", d = "#1a1c21", r = "#5a5f6c", g = "#f2c231", l = "#fff0a0", m = "#ff5fae", c = "#4fe0ff" }
+picture = """
+................
+....gggggggg....
+...ggglgggglg...
+...glgggglggg...
+...gggggggggg...
+.rrrrrrrrrrrrrr.
+.rrrrrrrrrrrrrr.
+..jhjiiiiiiddd..
+..hjjiiiiiiddd..
+..jjjiiiiiiddd..
+..jjjiiiiiiddd..
+..jjhiiiiiiddd..
+..jhjiiiiiiddd..
+..hjjiiiiiiddd..
+....jiiiiiid....
+....jiiiiiid....
+"""
+top = """
+................
+....rrrrrrrr....
+...rrrglcgrrr...
+..rrglggggggrr..
+.rrlgggggggmgrr.
+.rrcmggggggglrr.
+.rgggggcgglgggr.
+.rgmgggglggcggr.
+.rgggglggmggggr.
+.rmglgggggggggr.
+.rrgggcgmggggrr.
+.rrgggggggclgrr.
+..rrgggmglggrr..
+...rrrglggrrr...
+....rrrrrrrr....
+................
+"""
+
+# rainbow glass: a relic for the Curator
+[items.rainbow_glass]
+name = "Rainbow glass"
+stack = 4
+relic = "A sliver of glass that was left where a rainbow touched the ground. Hold it to the light and it shows every color, even on a grey day."
+colors = { v = "#7e5be0", b = "#4c7cf0", c = "#52d0f0", g = "#6ee08a", y = "#f6e65a", o = "#ff9a3c", r = "#ff5a4e", w = "#ffffff" }
+picture = """
+................
+.............w..
+............wv..
+...........wvb..
+..........wbbc..
+.........wbccg..
+........wccggy..
+.......wcggyyo..
+......wggyyoor..
+.....wgyyoorr...
+....wyyoorrr....
+...wyoorrr......
+..wooorr........
+..worr..........
+................
+................
+"""

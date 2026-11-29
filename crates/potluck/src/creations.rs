@@ -14,6 +14,14 @@ use crate::settings::data_dir;
 const MAX_FILE: u64 = 128 * 1024;
 const MAX_FILES: usize = 64;
 pub const MAX_SIZE: usize = 256 * 1024;
+/// How big a shared world or game can be: its blocks come along, packed.
+pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
+
+/// The most a creation of this kind can hold, all its files together (a
+/// game made of code is held to `MAX_SIZE` by the market).
+pub fn max_size(kind: &str) -> usize {
+    if matches!(kind, "world" | "game") { MAX_WORLD_SIZE } else { MAX_SIZE }
+}
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
@@ -64,6 +72,12 @@ impl Manifest {
     /// A screen creation (`side = "player"`): the player's own screen only.
     pub fn on_screen_only(&self) -> bool {
         self.side == "player"
+    }
+
+    /// A world or a game shared from Your worlds: a world.toml and its
+    /// blocks, to play, not code to run. (A game can be code too.)
+    pub fn is_world(&self) -> bool {
+        matches!(self.kind.as_str(), "world" | "game") && self.main == "world.toml"
     }
 }
 
@@ -147,6 +161,8 @@ pub struct Creation {
     pub knobs: BTreeMap<String, KnobValue>,
     /// The share code of its last share.
     pub code: Option<String>,
+    /// The market checked it fit for every age (base creations are).
+    pub all_ages: bool,
 }
 
 /// A creation as sent between games and to the share server.
@@ -160,6 +176,9 @@ pub struct Payload {
     pub knobs: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
     pub code: Option<String>,
+    /// The market checked it fit for every age, as the sender heard.
+    #[serde(default)]
+    pub all_ages: bool,
 }
 
 pub fn knob_to_json(v: &KnobValue) -> serde_json::Value {
@@ -188,16 +207,23 @@ impl Creation {
             files: self.files.clone(),
             knobs: self.knobs.iter().map(|(k, v)| (k.clone(), knob_to_json(v))).collect(),
             code: self.code.clone(),
+            all_ages: self.all_ages || self.origin == Origin::Base,
         }
     }
 
     pub fn from_payload(p: Payload, origin: Origin) -> Result<Creation, String> {
         let size: usize = p.files.iter().map(|(k, v)| k.len() + v.len()).sum();
-        if size > MAX_SIZE || p.files.len() > MAX_FILES {
+        let most = if p.manifest.is_world() { MAX_WORLD_SIZE } else { MAX_SIZE };
+        if size > most || p.files.len() > MAX_FILES {
             return Err("that creation is too big".into());
         }
-        if !p.files.contains_key(&p.manifest.main) {
-            return Err(format!("that creation has no {}", p.manifest.main));
+        // a screen creation is its client half alone
+        let runs = match &p.manifest.client {
+            Some(c) if p.manifest.on_screen_only() => c.clone(),
+            _ => p.manifest.main.clone(),
+        };
+        if !p.files.contains_key(&runs) {
+            return Err(format!("that creation has no {runs}"));
         }
         for name in p.files.keys() {
             if !safe_name(name) {
@@ -213,6 +239,7 @@ impl Creation {
             stamp: 0,
             knobs: p.knobs.iter().filter_map(|(k, v)| Some((k.clone(), knob_from_json(v)?))).collect(),
             code: p.code,
+            all_ages: p.all_ages,
         })
     }
 
@@ -257,7 +284,7 @@ macro_rules! base {
     };
 }
 
-const BASE: &[(&str, &[(&str, &str)])] = base!["mossback", "woolly" + "test.luau", "pebble-crab", "glowbug", "gnome", "duck", "frog", "mole", "pup", "rodeo-ram" + "client.luau", "jelly", "tag-bot", "villagers" + "trades.luau" + "looks.luau" + "villages.luau" + "test.luau", "gloomlings", "workbench", "farming" + "test.luau", "hunger", "tools" + "test.luau", "balloon" + "client.luau" + "test.luau", "old-greens" + "test.luau", "hedgehog" + "hedgehog.bbmodel" + "test.luau", "storage" + "test.luau", "brickworks" + "test.luau", "mining" + "test.luau", "fire" + "test.luau", "furnace" + "test.luau", "circuits" + "test.luau", "water" + "test.luau", "armor" + "test.luau", "ranged" + "test.luau", "hens" + "test.luau", "goats" + "test.luau", "bees" + "test.luau", "lost-packs" + "test.luau", "crawlers" + "test.luau", "boars" + "test.luau", "imps" + "test.luau", "sentinels" + "test.luau", "charms" + "test.luau", "rails" + "test.luau", "weather" + "climate.luau" + "test.luau", "diggings" + "test.luau", "curator" + "test.luau", "gloom-hollow" + "test.luau", "crystal-grottos" + "test.luau", "lost-workshop" + "test.luau", "moonsilver-vault" + "test.luau", "mole-runs" + "test.luau", "deep-kitchen" + "test.luau", "music-boxes" + "test.luau", "glimmerfly" + "test.luau", "sparring" + "test.luau", "brewing" + "test.luau", "fish" + "test.luau", "sea-turtles" + "test.luau", "boats" + "test.luau", "sea-wrecks" + "test.luau", "moon-jellies" + "test.luau", "eels" + "test.luau", "bogles" + "test.luau", "puffcaps" + "test.luau", "rockjaws" + "test.luau", "ponies" + "test.luau", "alpacas" + "test.luau", "frostwisps" + "test.luau", "sandsnappers" + "test.luau", "duskwasps" + "test.luau", "fenlures" + "test.luau", "danglers" + "test.luau", "pilferlings" + "test.luau", "gloam" + "test.luau", "long-dusk" + "test.luau", "hush" + "test.luau", "far-ruins" + "test.luau"];
+const BASE: &[(&str, &[(&str, &str)])] = base!["mossback", "woolly" + "test.luau", "pebble-crab", "glowbug", "gnome", "duck", "frog", "mole", "pup", "rodeo-ram" + "client.luau", "jelly", "tag-bot", "villagers" + "trades.luau" + "looks.luau" + "villages.luau" + "test.luau", "gloomlings", "workbench", "farming" + "test.luau", "hunger", "tools" + "test.luau", "balloon" + "client.luau" + "test.luau", "old-greens" + "test.luau", "hedgehog" + "hedgehog.bbmodel" + "test.luau", "storage" + "test.luau", "brickworks" + "test.luau", "mining" + "test.luau", "fire" + "test.luau", "furnace" + "test.luau", "circuits" + "test.luau", "water" + "test.luau", "armor" + "test.luau", "ranged" + "test.luau", "hens" + "test.luau", "goats" + "test.luau", "bees" + "test.luau", "lost-packs" + "test.luau", "crawlers" + "test.luau", "boars" + "test.luau", "imps" + "test.luau", "sentinels" + "test.luau", "charms" + "test.luau", "rails" + "test.luau", "weather" + "climate.luau" + "test.luau", "diggings" + "test.luau", "curator" + "test.luau", "gloom-hollow" + "test.luau", "crystal-grottos" + "test.luau", "lost-workshop" + "test.luau", "moonsilver-vault" + "test.luau", "mole-runs" + "test.luau", "deep-kitchen" + "test.luau", "music-boxes" + "test.luau", "glimmerfly" + "test.luau", "sparring" + "test.luau", "brewing" + "test.luau", "fish" + "test.luau", "sea-turtles" + "test.luau", "boats" + "test.luau", "sea-wrecks" + "test.luau", "moon-jellies" + "test.luau", "eels" + "test.luau", "bogles" + "test.luau", "puffcaps" + "test.luau", "rockjaws" + "test.luau", "ponies" + "test.luau", "alpacas" + "test.luau", "frostwisps" + "test.luau", "sandsnappers" + "test.luau", "duskwasps" + "test.luau", "fenlures" + "test.luau", "danglers" + "test.luau", "pilferlings" + "test.luau", "gloam" + "test.luau", "long-dusk" + "test.luau", "hush" + "test.luau", "far-ruins" + "test.luau", "goals" + "goals.luau" + "test.luau", "rainbows" + "test.luau"];
 
 pub const AGENTS_MD: &str = include_str!("../../../creations/AGENTS.md");
 pub const TYPES: &str = include_str!("../../../creations/types/potluck.d.luau");
@@ -291,6 +318,21 @@ pub fn my_folder() -> PathBuf {
 
 fn tweaks_path() -> PathBuf {
     data_dir().join("tweaks.json")
+}
+
+fn screens_path() -> PathBuf {
+    crate::settings::data_dir().join("screens.json")
+}
+
+impl Library {
+    /// Turns one of the player's screen creations on or off, and keeps it so.
+    pub fn set_screen(&mut self, id: &str, on: bool) {
+        self.screens.retain(|s| s != id);
+        if on {
+            self.screens.push(id.to_string());
+        }
+        let _ = std::fs::write(screens_path(), serde_json::to_string(&self.screens).unwrap_or_default());
+    }
 }
 
 fn marks_path() -> PathBuf {
@@ -336,7 +378,7 @@ fn read_dir_files(dir: &Path) -> (BTreeMap<String, String>, u64) {
 fn load_dir(id: &str, dir: &Path) -> Option<Creation> {
     let (files, stamp) = read_dir_files(dir);
     let manifest: Manifest = toml::from_str(files.get("potluck.toml")?).unwrap_or_default();
-    Some(Creation { id: id.to_string(), manifest, files, dir: Some(dir.to_path_buf()), origin: Origin::Mine, stamp, knobs: BTreeMap::new(), code: None })
+    Some(Creation { id: id.to_string(), manifest, files, dir: Some(dir.to_path_buf()), origin: Origin::Mine, stamp, knobs: BTreeMap::new(), code: None, all_ages: false })
 }
 
 impl Library {
@@ -366,7 +408,7 @@ impl Library {
         for (id, files) in BASE {
             let files: BTreeMap<String, String> = files.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
             let manifest: Manifest = toml::from_str(&files["potluck.toml"]).expect("base creation manifest");
-            lib.list.insert(id.to_string(), Creation { id: id.to_string(), manifest, files, dir: None, origin: Origin::Base, stamp: 0, knobs: BTreeMap::new(), code: None });
+            lib.list.insert(id.to_string(), Creation { id: id.to_string(), manifest, files, dir: None, origin: Origin::Base, stamp: 0, knobs: BTreeMap::new(), code: None, all_ages: true });
         }
         if let Ok(rd) = std::fs::read_dir(mine_dir()) {
             for e in rd.flatten() {
@@ -379,6 +421,9 @@ impl Library {
             }
         }
         lib.marks = std::fs::read_to_string(marks_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        // the screen creations the player keeps on
+        let on: Vec<String> = std::fs::read_to_string(screens_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        lib.screens = on.into_iter().filter(|id| lib.list.get(id).is_some_and(|c| c.manifest.on_screen_only())).collect();
         for (id, m) in &lib.marks {
             if let Some(c) = lib.list.get_mut(id).filter(|c| c.origin == Origin::Mine) {
                 c.code = Some(m.code.clone());

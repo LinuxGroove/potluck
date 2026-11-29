@@ -153,7 +153,7 @@ fn creation(code: &str) -> Creation {
     files.insert("potluck.toml".into(), "name = \"Test\"\nby = \"Tests\"\nkind = \"creature\"\nmain = \"main.luau\"\n".into());
     files.insert("main.luau".into(), code.into());
     let manifest: Manifest = toml::from_str(&files["potluck.toml"]).unwrap();
-    Creation { id: "test".into(), manifest, files, dir: None, origin: Origin::Mine, stamp: 0, knobs: BTreeMap::new(), code: None }
+    Creation { id: "test".into(), manifest, files, dir: None, origin: Origin::Mine, stamp: 0, knobs: BTreeMap::new(), code: None, all_ages: false }
 }
 
 const BOX: &str = r##"
@@ -230,6 +230,7 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         .insert_resource(Focus::default())
         .init_resource::<Acts>()
         .init_resource::<Current>()
+        .init_resource::<crate::share::ShareJobs>()
         .add_systems(Update, worlds::acts);
     let act = |app: &mut App, a: Act| {
         app.world_mut().resource_mut::<Acts>().0.push(a);
@@ -307,6 +308,66 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
     assert!(!worlds::list().iter().any(|k| k.id == id), "deleted for good");
     // nothing outside the worlds folder can be named
     assert!(worlds::forget("../creations").is_err() && worlds::load("a/b").is_err());
+}
+
+#[test]
+fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
+    use crate::creations::{Mark, Origin};
+    use crate::worlds;
+    home();
+    let mut lib = Library::load();
+    let mut c = creation("return {}");
+    c.id = "hopper-share".into();
+    c.manifest.name = "Hopper".into();
+    c.origin = Origin::Mine;
+    lib.list.insert(c.id.clone(), c.clone());
+    lib.running.push(c.id.clone());
+    // a world with something built, a creation's note and the creation running
+    let kept = worlds::make(Some(4242)).unwrap();
+    let mut voxels = crate::world::generate(4242);
+    let spot = IVec3::new(150, 80, 150);
+    let planks = crate::blocks::by_name("Planks").unwrap();
+    voxels.set(spot, planks);
+    let scripts = Scripts::default();
+    scripts.shared.lock().unwrap().store.set("hopper", "note", Some(serde_json::json!("hi"))).unwrap();
+    let mut me = crate::player::Me::default();
+    me.pos = Vec3::new(151.5, 81.0, 149.5);
+    worlds::save(&kept.id, &voxels, &lib, &scripts, &me).unwrap();
+    worlds::set_mode(&kept.id, Some(false)).unwrap();
+    // its creations go on the market first
+    let e = worlds::package(&kept.id, &lib, false, "Ada").unwrap_err();
+    assert!(e.contains("Share Hopper on the market first"), "{e}");
+    lib.marks.insert(c.id.clone(), Mark { code: "HOPR2345".into(), version: 3, everyone: true });
+    let p = worlds::package(&kept.id, &lib, true, "Ada").unwrap();
+    assert_eq!(p.manifest.kind, "game");
+    assert!(p.files.contains_key("world/0.txt") && p.files.contains_key("store.json"), "{:?}", p.files.keys());
+    assert!(p.files.values().all(|f| f.len() <= 128 * 1024), "every file fits the market's limit");
+    let plan: worlds::Plan = toml::from_str(&p.files["world.toml"]).unwrap();
+    assert_eq!((plan.seed, plan.mode.as_str(), plan.game), (4242, "creative", true));
+    assert_eq!(plan.creations, vec![worlds::Want { code: "HOPR2345".into(), version: Some(3), name: "Hopper".into() }]);
+    // it loads as a creation would, then becomes a world of its own
+    let p = Creation::from_payload(p, Origin::Code("WRLD2345".into())).map(|c| c.payload()).unwrap();
+    let got = worlds::unpack(&p, "WRLD2345").unwrap();
+    assert!(got.game && got.mode == Some(false) && got.from.as_deref() == Some("WRLD2345"));
+    assert_ne!(got.id, kept.id);
+    assert_eq!(worlds::pending(&got.id).len(), 1, "Hopper still to fetch");
+    let loaded = worlds::load(&got.id).unwrap();
+    assert_eq!(loaded.voxels.as_ref().unwrap().at(spot), planks, "what was built came along");
+    assert_eq!(loaded.store.get("hopper", "note").cloned(), Some(serde_json::json!("hi")));
+    assert!(loaded.stood.as_ref().unwrap().pos[0] > 151.0, "players start where its maker stood");
+    // fetched, it runs whenever the world is played
+    let mut fetched = c.payload();
+    fetched.code = Some("HOPR2345".into());
+    worlds::fetched(&got.id, &fetched).unwrap();
+    assert!(worlds::pending(&got.id).is_empty());
+    // a game plays fresh: playing it doesn't change its blocks
+    let mut changed = loaded.voxels.unwrap();
+    changed.set(spot, crate::blocks::AIR);
+    worlds::save(&got.id, &changed, &lib, &scripts, &me).unwrap();
+    assert_eq!(worlds::load(&got.id).unwrap().voxels.unwrap().at(spot), planks, "a game starts fresh every time");
+    for id in [kept.id, got.id] {
+        worlds::forget(&id).unwrap();
+    }
 }
 
 #[test]
@@ -1692,7 +1753,7 @@ fn every_base_creation_runs_and_answers_players() {
     // and Glimmerflies (which only hatch from a cocoon); the sea's creatures only come where
     // a player is near water, and the night's and caves' only near survival players (the
     // Gloam only in its hollow, under a vault); the Long Dusk's only in the Long Dusk
-    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "boats", "sea-wrecks", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws", "frostwisps", "sandsnappers", "duskwasps", "fenlures", "danglers", "pilferlings", "gloam", "long-dusk", "hush", "far-ruins"];
+    let only_near = ["gloomlings", "crawlers", "boars", "imps", "sentinels", "balloon", "old-greens", "diggings", "gloom-hollow", "crystal-grottos", "lost-workshop", "moonsilver-vault", "mole-runs", "deep-kitchen", "glimmerfly", "fish", "sea-turtles", "boats", "sea-wrecks", "moon-jellies", "eels", "bogles", "puffcaps", "rockjaws", "frostwisps", "sandsnappers", "duskwasps", "fenlures", "danglers", "pilferlings", "gloam", "long-dusk", "hush", "far-ruins", "rainbows"];
     for c in base.iter().filter(|c| !only_near.contains(&c.id.as_str()) && c.manifest.kind != "mod") {
         assert!(herd.bodies.values().any(|b| b.creation == c.id), "{}'s creatures appear", c.manifest.name);
     }
@@ -4233,7 +4294,7 @@ fn creations_hear_players_place_break_and_use_blocks() {
         s.start(&creation(HEARS_BLOCKS), &mut herd).unwrap();
     });
     let port = free_port();
-    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: crate::hosting::Rules { mode: crate::hosting::Mode::Creative, ..Default::default() } }).unwrap();
     let (tx, rx) = channel();
     let to_host = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
     to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None })).unwrap();
@@ -4362,15 +4423,15 @@ fn a_table_is_a_workbench_for_survival_players() {
     assert!(asked(&scripts, 7).is_some(), "using the table again asks again");
     // a choice too long to fit says what it takes in the question
     let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(2)).unwrap();
-    assert!(panel.choices[0].contains("Stool") && panel.text.contains("The first 3 you can make now"), "what she can make comes first: {} {:?}", panel.text, panel.choices);
+    assert!(panel.choices[0].contains("Stool") && panel.text.contains("The first 5 you can make now"), "what she can make comes first: {} {:?}", panel.text, panel.choices);
     assert!(panel.text.contains("Barrel: 2 more Planks."), "and what she's short of is said: {}", panel.text);
     assert_eq!(panel.choices[2], "1 Lantern", "{:?}", panel.choices);
     assert!(panel.text.contains("1 Lantern takes 1 Glass and 2 Cobblestone."), "{}", panel.text);
     let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(2)).unwrap();
     assert!(panel.text.starts_with("Made 1 Lantern."), "{}", panel.text);
     assert_eq!((scripts.carried(7, b("Lantern")), scripts.carried(7, glass), scripts.carried(7, cobble)), (1, 0, 0));
-    // one she can't pay for takes nothing
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(3)).unwrap();
+    // one she can't pay for takes nothing (after the four she can)
+    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(4)).unwrap();
     assert!(panel.text.starts_with("You'll need 6 Planks for that."), "{}", panel.text);
     assert_eq!((scripts.carried(7, oak), scripts.carried(7, PLANKS)), (1, 4));
     answer(&mut scripts, &mut voxels, &mut herd, None);
@@ -4400,7 +4461,7 @@ fn a_table_is_a_workbench_for_survival_players() {
             // cut from them lists the slabs back into planks after it)
             "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard", "Evensteel ingot", "Hush silk", "Sugar cane",
         ],
-        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks"],
+        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets"],
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
         vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk"],
@@ -6579,6 +6640,8 @@ fn the_maps_chats_and_keyboards_systems_ask_for_what_they_can_have_together() {
     check(crate::ui::update_hud);
     check(crate::ui::update_effects);
     check(crate::ui::spawn_effects);
+    check(crate::holders::draw);
+    check(crate::game::interact);
 }
 
 #[test]
@@ -6895,11 +6958,11 @@ fn creations_make_blocks_of_their_own() {
 
     // a guest takes the host's ids as they are
     let mut guest = made::table().into_iter().find(|e| e.creation == "test-elsewhere").unwrap();
-    guest.id = blocks::FIRST_MADE + 700;
+    guest.id = blocks::FIRST_MADE + 400;
     made::adopt(&[guest]);
     assert!(blocks::made(new).is_none(), "the old place is free again");
-    assert_eq!(blocks::block(blocks::FIRST_MADE + 700).name, "Chalk");
-    assert_eq!(blocks::block(blocks::FIRST_MADE + 701).name, "Unknown block", "an id nobody gave a block shows that it's missing");
+    assert_eq!(blocks::block(blocks::FIRST_MADE + 400).name, "Chalk");
+    assert_eq!(blocks::block(blocks::FIRST_MADE + 401).name, "Unknown block", "an id nobody gave a block shows that it's missing");
 }
 
 #[test]
@@ -9742,12 +9805,14 @@ fn sixteen_colors_of_everything() {
     assert_eq!(crate::sound::material(blocks::by_name("Pink plaster").unwrap()), crate::sound::Material::Hard);
     let page = crate::ui::block_shelf("Colors");
     let names: Vec<&str> = page.iter().map(|&id| blocks::block(id).name).collect();
-    // wool, plaster, rugs, beds, stained glass, glazed tiles and candles
-    assert_eq!(names.len(), 16 * 7, "{names:?}");
+    // wool, plaster, rugs, beds, banners, stained glass and its panes,
+    // concrete, terracotta, glazed tiles and candles
+    assert_eq!(names.len(), 16 * 11, "{names:?}");
     assert_eq!(&names[..3], &["Cream wool", "Light gray wool", "Gray wool"]);
     assert_eq!(names[16], "White plaster");
     assert_eq!(names[63], "Pink bed");
-    assert_eq!((names[64], names[80], names[111]), ("White stained glass", "White glazed tile", "Pink candle"));
+    assert_eq!((names[64], names[80], names[96]), ("White banner", "White stained glass", "White stained glass pane"));
+    assert_eq!((names[112], names[128], names[144], names[175]), ("White concrete", "White terracotta", "White glazed tile", "Pink candle"));
 }
 
 /// What's in hand swings as it's used, as in Minecraft: a blow with every
@@ -9965,6 +10030,28 @@ fn guests_change_only_what_the_host_lets_them() {
     pump(&mut app, &mut heard, &|h| !h.pockets.is_empty());
     assert_eq!(heard.pockets, [(STONE, -50)], "nothing came from nowhere");
 
+    // in survival they put down only what they carry
+    let did = heard.id.unwrap();
+    let here = IVec3::new(crate::world::START.x as i32, 1, crate::world::START.z as i32);
+    let under = app.world().resource::<Voxels>().at(here);
+    send(&Msg::Blocks(vec![(here.x, here.y, here.z, PLANKS)]));
+    pump(&mut app, &mut heard, &|h| !h.blocks.is_empty());
+    assert_eq!(heard.blocks, [(here.x, here.y, here.z, under)], "no planks to put down");
+    assert_eq!(app.world().resource::<Voxels>().at(here), under);
+    heard.blocks.clear();
+    app.world().resource::<Scripts>().shared.lock().unwrap().pockets.entry(did).or_default().slots.give(PLANKS, 1);
+    send(&Msg::Blocks(vec![(here.x, here.y, here.z, PLANKS)]));
+    let t = Instant::now();
+    pump(&mut app, &mut heard, &|_| t.elapsed() > Duration::from_millis(300));
+    assert_eq!(app.world().resource::<Voxels>().at(here), PLANKS, "with planks, it goes down");
+    heard.blocks.clear();
+    // the host keeps their health too: hurt past nothing, they go down
+    let down = app.world_mut().resource_mut::<net::Net>().send_health(did, -8.0, 0.0, true);
+    assert!(down.is_none());
+    let down = app.world_mut().resource_mut::<net::Net>().send_health(did, -15.0, 0.0, true);
+    assert!(down.is_some(), "down when the host's count runs out");
+    assert!(app.world_mut().resource_mut::<net::Net>().send_health(did, -15.0, 0.0, false).is_none(), "never in creative");
+
     // a block out of reach is undone
     let far = IVec3::new(200, 60, 200);
     let was = app.world().resource::<Voxels>().at(far);
@@ -10018,7 +10105,7 @@ print("sent " .. tostring(pcall(net.send, "hi", 1)))
     );
     let manifest: Manifest = toml::from_str(&files["potluck.toml"]).unwrap();
     assert!(manifest.on_screen_only());
-    let peek = Creation { id: "peek".into(), manifest, files, dir: None, origin: Origin::Mine, stamp: 0, knobs: BTreeMap::new(), code: None };
+    let peek = Creation { id: "peek".into(), manifest, files, dir: None, origin: Origin::Mine, stamp: 0, knobs: BTreeMap::new(), code: None, all_ages: false };
     let mut lib = Library::default();
     lib.list.insert("peek".into(), peek);
     lib.screens.push("peek".into());
@@ -10040,4 +10127,363 @@ print("sent " .. tostring(pcall(net.send, "hi", 1)))
     assert!(log.contains("other nil") && log.contains("found nil"), "nothing else: {log}");
     assert!(log.contains("players 1"), "only themselves: {log}");
     assert!(log.contains("sent false"), "nothing to the host: {log}");
+}
+
+/// The game's last blocks sit past creations' 512 ids: concrete and
+/// terracotta in every color, panes and bars, ladders, banners, and a fence
+/// and a gate for every wood, each found by name and turning as it should.
+#[test]
+fn building_blocks_fill_the_last_ids() {
+    use crate::blocks::*;
+    assert_eq!((FIRST_MORE, MADE_BLOCKS, MAX_BLOCKS), (1792, 512, 2048));
+    assert_eq!(block(CONCRETE + 5).name, "Red concrete");
+    assert_eq!(block(COLORED_TERRACOTTA).name, "White terracotta");
+    assert_eq!(block(GLASS_PANE).name, "Glass pane");
+    assert_eq!(block(STAINED_PANE + 12).name, "Blue stained glass pane");
+    assert_eq!(block(IRON_BARS).name, "Iron bars");
+    assert_eq!(block(fence_id(1)).name, "Birch fence");
+    assert_eq!(fence_id(0), FENCE);
+    assert_eq!(block(gate_id(0, false, 0)).name, "Fence gate");
+    assert_eq!(block(gate_id(10, true, 3)).name, "Duskwood fence gate");
+    assert_eq!(block(banner_id(15, 2)).name, "Pink banner");
+    assert!(made(FIRST_MORE).is_none(), "not a creation's");
+    let more: Vec<BlockId> = game_ids().filter(|&id| id >= FIRST_MORE).collect();
+    // concrete and terracotta, a pane and bars, stained panes, ladders,
+    // signs (on posts and walls), a pot, frames, shelves, banners, fences
+    // and gates
+    assert_eq!(more.len(), 16 * 2 + 2 + 16 + 4 + (4 + 4 + 1 + 4 + 4) + 16 * 4 + 10 + 11 * 8);
+    for &id in &more {
+        assert_eq!(by_name(block(id).name), Some(base(id)), "{}", block(id).name);
+    }
+    // turning keeps a gate open; what's carried is the shut one facing north
+    let g = gate_id(3, true, 1);
+    assert_eq!(turned(g, 2), gate_id(3, true, 2));
+    assert_eq!(base(g), gate_id(3, false, 0));
+    assert_eq!(turned(LADDER, 3), LADDER + 3);
+    assert_eq!(turned(banner_id(4, 0), 1), banner_id(4, 1));
+    assert_eq!(opened(gate_id(2, false, 1), true), Some(gate_id(2, true, 1)));
+    assert!(is_solid(gate_id(2, false, 1)) && !is_solid(gate_id(2, true, 1)), "shut gates keep things in");
+    assert!(!is_solid(LADDER) && is_climbable(LADDER + 2) && is_climbable(VINES));
+    assert_eq!(use_verb(block(gate_id(5, false, 0)).name), Some("Open"));
+    // a W4 world's made blocks still land in creations' room, and past it go
+    assert_eq!(w4_id(1024 + 511), FIRST_MADE + 511);
+    assert_eq!(w4_id(1024 + 512), AIR);
+    // the Colors page has them all, in the colors' order
+    let colors = crate::ui::block_shelf("Colors");
+    for id in [CONCRETE, COLORED_TERRACOTTA + 15, STAINED_PANE + 3, banner_id(7, 0)] {
+        assert!(colors.contains(&id), "{} on Colors", block(id).name);
+    }
+}
+
+/// Fences join fences of any wood and gates across their line, panes join
+/// panes and bars, and walls join walls of other stones.
+#[test]
+fn fences_panes_and_walls_join_their_kind() {
+    use crate::blocks::*;
+    let fence = WOODS.len() - 1;
+    let rail = |id: BlockId, d: usize, n: BlockId| block(id).model.iter().any(|b| b.when == When::Joins(d) && b.when.holds(id, |k| if k == d { n } else { AIR }));
+    assert!(rail(FENCE, 0, fence_id(fence)), "oak to duskwood");
+    // a gate facing north runs east to west: fences join it from the east, not the south
+    assert!(rail(FENCE, 1, gate_id(2, false, 0)));
+    assert!(!rail(FENCE, 5, gate_id(2, false, 0)));
+    assert!(rail(FENCE, 5, gate_id(2, true, 1)));
+    assert!(rail(GLASS_PANE, 4, IRON_BARS) && rail(STAINED_PANE, 0, GLASS_PANE));
+    assert!(!rail(GLASS_PANE, 4, FENCE) && !rail(FENCE, 4, GLASS_PANE));
+    let wall = |b: BlockId| shaped_as(b, Form::Wall).unwrap();
+    assert!(rail(wall(COBBLE), 0, wall(STONE_BRICKS)));
+    // creatures never step up onto a gate
+    assert!(is_fence(fence_id(4)) && !is_fence(gate_id(0, false, 0)));
+}
+
+/// On a ladder, moving or jumping climbs, crouching holds on, letting go
+/// slides down gently, and coming down one never hurts.
+#[test]
+fn players_climb_ladders() {
+    use crate::blocks::{LADDER, STONE};
+    use crate::input::Controls;
+    use crate::player::Me;
+    let mut app = pool();
+    {
+        let mut v = app.world_mut().resource_mut::<Voxels>();
+        for y in 18..40 {
+            v.set(IVec3::new(30, y, 4), STONE);
+        }
+        for y in 18..30 {
+            v.set(IVec3::new(30, y, 5), LADDER);
+        }
+    }
+    app.world_mut().resource_mut::<Me>().pos = Vec3::new(30.5, 18.0, 5.6);
+    swim_for(&mut app, 0.5);
+    let y = |app: &App| app.world().resource::<Me>().pos.y;
+    let start = y(&app);
+    app.world_mut().resource_mut::<Controls>().jump = true;
+    swim_for(&mut app, 2.0);
+    assert!(y(&app) > start + 5.0, "climbed from {start} to {}", y(&app));
+    app.world_mut().resource_mut::<Controls>().jump = false;
+    app.world_mut().resource_mut::<Controls>().crouch = true;
+    swim_for(&mut app, 0.3);
+    let held = y(&app);
+    swim_for(&mut app, 1.0);
+    assert!((y(&app) - held).abs() < 0.05, "held at {held}, now {}", y(&app));
+    app.world_mut().resource_mut::<Controls>().crouch = false;
+    let health = app.world().resource::<Me>().health;
+    swim_for(&mut app, 0.5);
+    let down = held - y(&app);
+    assert!(down > 0.5 && down < 1.5, "slid {down}");
+    swim_for(&mut app, 8.0);
+    assert!((y(&app) - 18.0).abs() < 0.05, "down at the foot: {}", y(&app));
+    assert_eq!(app.world().resource::<Me>().health, health, "no fall");
+}
+
+/// Signs, flower pots, item frames and shelves: what each takes, what goes
+/// on and comes off, and a sign's lines kept tidy. Notes are kept in saves
+/// (older saves with none still load), go when their block does, and on
+/// the host a survival player's own things go on and come back.
+#[test]
+fn signs_pots_frames_and_shelves_hold_what_is_put_on_them() {
+    use crate::blocks::{self, AIR, FLOWER_POT, ITEM_FRAME, SHELF, SIGN, WALL_SIGN};
+    use crate::game::{Action, Actions};
+    use crate::holders::{self, Holder, Used};
+    use crate::player::Me;
+    use bevy::ecs::system::RunSystemOnce;
+    assert_eq!(blocks::by_name("Sign"), Some(SIGN));
+    assert_eq!((blocks::block(WALL_SIGN + 2).name, blocks::block(WALL_SIGN + 2).carried), ("Sign", SIGN), "a sign on a wall carries as the sign");
+    assert_eq!(holders::holder(WALL_SIGN + 2), Some(Holder::WallSign));
+    assert_eq!(blocks::turned(ITEM_FRAME, 3), ITEM_FRAME + 3);
+    for (name, verb) in [("Sign", "Write"), ("Flower pot", "Plant"), ("Item frame", "Put"), ("Shelf", "Put")] {
+        assert!(blocks::by_name(name).is_some(), "{name}");
+        assert_eq!(blocks::use_verb(name), Some(verb), "{name}");
+    }
+    assert_eq!(crate::sound::material(FLOWER_POT), crate::sound::Material::Hard, "a flower pot is clay");
+    let t = |n: &str| crate::items::by_name(n).unwrap_or_else(|| panic!("{n}"));
+    assert!(Holder::Pot.takes(t("Red flower")) && !Holder::Pot.takes(t("Stone")), "pots take plants");
+    assert!(Holder::Frame.takes(t("Iron pickaxe")) && Holder::Shelf.takes(t("Stone")) && !Holder::Sign.takes(t("Stone")));
+
+    // three things on a shelf, then the last comes off
+    let mut v = Voxels::empty(1);
+    let shelf = IVec3::new(3, 20, 3);
+    v.set(shelf, SHELF + 1);
+    for n in ["Stone", "Apple", "Torch"] {
+        assert_eq!(holders::use_holder(&mut v, shelf, t(n)), Used::Put(t(n)), "{n}");
+    }
+    assert!(!holders::room_for(&v, shelf, t("Stone")));
+    assert_eq!(holders::use_holder(&mut v, shelf, t("Stone")), Used::Took(t("Torch")), "full, the last comes off");
+    // a sign's lines are four at most, each what fits
+    let sign = IVec3::new(5, 20, 3);
+    v.set(sign, SIGN + 1);
+    let lines: Vec<String> = ["Welcome to the", "  Old Mill, friends of every kind  ", "", "", "and a fifth"].map(String::from).to_vec();
+    assert!(holders::write(&mut v, sign, holders::tidy(&lines)));
+    assert_eq!(v.notes[&sign].lines, ["Welcome to the", "Old Mill, frien"]);
+    assert!(!holders::write(&mut v, shelf, vec!["Not a sign".into()]));
+    assert!(holders::writing_image(&v.notes[&sign].lines).data.as_ref().is_some_and(|d| d.chunks(4).any(|p| p[3] > 200)), "the writing is drawn");
+    assert_eq!(crate::net::note_news(&mut v).map(|n| n.len()), Some(2), "both are sent, once each");
+    assert!(crate::net::note_news(&mut v).is_none());
+    // kept in saves
+    let back = Voxels::decode(1, &v.encode()).expect("loads");
+    assert_eq!(back.notes, v.notes);
+    // a holder that goes takes its note, for whoever broke it
+    v.set(shelf, AIR);
+    assert!(!v.notes.contains_key(&shelf));
+    assert_eq!(v.dropped.iter().find(|(p, _)| *p == shelf).map(|(_, n)| n.things.clone()), Some(vec!["Stone".to_string(), "Apple".to_string()]));
+
+    // on the host: a survival player plants a flower and takes it back,
+    // writes on a sign, and breaks a frame to get what it held
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), ..default() }).insert_resource(Me::default());
+    let at = app.world().resource::<Me>().pos.floor().as_ivec3() + IVec3::new(2, 0, 0);
+    let (pot, sign, frame) = (at, at + IVec3::Z, at - IVec3::Z);
+    {
+        let mut w = app.world_mut().resource_mut::<Voxels>();
+        w.set(pot, FLOWER_POT);
+        w.set(sign, SIGN);
+        w.set(frame, ITEM_FRAME);
+    }
+    let my_id = app.world().resource::<crate::net::Net>().my_id;
+    let flower = t("Red flower");
+    app.world_mut().resource_mut::<crate::script::Scripts>().carry(my_id, true, &[(flower, 2), (t("Apple"), 1)], 1_000_000);
+    let mut act = |app: &mut App, a: Action| {
+        app.world_mut().resource_mut::<Actions>().0.push((my_id, a));
+        app.world_mut().run_system_once(crate::game::host_step).unwrap();
+    };
+    act(&mut app, Action::Held(flower));
+    act(&mut app, Action::UseBlock(pot.to_array()));
+    assert_eq!(app.world().resource::<Voxels>().notes.get(&pot).map(|n| n.things.clone()), Some(vec!["Red flower".to_string()]));
+    assert_eq!(app.world().resource::<crate::script::Scripts>().carried(my_id, flower), 1, "planted from their pockets");
+    act(&mut app, Action::UseBlock(pot.to_array()));
+    assert!(!app.world().resource::<Voxels>().notes.contains_key(&pot), "full, it comes back out");
+    assert_eq!(app.world().resource::<crate::script::Scripts>().carried(my_id, flower), 2);
+    act(&mut app, Action::Write { at: sign.to_array(), lines: vec!["Ken's farm".into(), "".into(), "Keep out!".into()] });
+    assert_eq!(app.world().resource::<Voxels>().notes[&sign].lines, ["Ken's farm", "", "Keep out!"]);
+    act(&mut app, Action::Write { at: frame.to_array(), lines: vec!["Not a sign".into()] });
+    assert!(!app.world().resource::<Voxels>().notes.contains_key(&frame), "only signs are written on");
+    act(&mut app, Action::Held(t("Apple")));
+    act(&mut app, Action::UseBlock(frame.to_array()));
+    assert_eq!(app.world().resource::<crate::script::Scripts>().carried(my_id, t("Apple")), 0);
+    // this game's own player breaks the frame (as `player::build` does)
+    let done = app.world_mut().resource_mut::<Voxels>().place(frame, AIR);
+    app.world_mut().resource_mut::<Me>().built.extend(done);
+    app.world_mut().run_system_once(crate::game::host_step).unwrap();
+    assert_eq!(app.world().resource::<crate::script::Scripts>().carried(my_id, t("Apple")), 1, "the apple comes back");
+    assert!(app.world().resource::<Voxels>().dropped.is_empty());
+    // a younger player's sign stays blank
+    app.world_mut().resource_mut::<crate::settings::Settings>().young = true;
+    act(&mut app, Action::Write { at: sign.to_array(), lines: vec!["Hello".into()] });
+    assert_eq!(app.world().resource::<Voxels>().notes[&sign].lines[0], "Ken's farm");
+}
+
+/// A listed server keeps where its ores are to itself: they lie by its own
+/// key, a guest's game makes none, and what it sends a guest shows only
+/// the ores anyone could see.
+#[test]
+fn a_server_can_keep_its_ores_to_itself() {
+    use crate::underground::{is_ore, with_ores};
+    let k = IVec2::new(20, 20);
+    let ores_in = |c: &crate::world::Column| {
+        let mut n = 0;
+        c.each(is_ore, |_, _, _, _| n += 1);
+        n
+    };
+    let plain = crate::world::column(crate::SEED, k);
+    let keyed = with_ores(Some(0x5eed), || crate::world::column(crate::SEED, k));
+    let none = with_ores(None, || crate::world::column(crate::SEED, k));
+    assert!(ores_in(&plain) > 0 && ores_in(&keyed) > 0);
+    assert_eq!(ores_in(&none), 0, "a guest's game makes no ores");
+    let mut same = 0;
+    plain.each(is_ore, |x, y, z, b| same += (keyed.get(x, y, z) == b) as i32);
+    assert!(same < ores_in(&plain) / 4, "the key moves them");
+    // dig into the rock beside ores, and send the world as a guest gets it
+    let mut w = crate::world::generate_with(crate::SEED, Some(0x5eed));
+    assert!(w.secret_ores());
+    let mut ore_at = None;
+    for y in -60..0 {
+        for x in 0..32 {
+            let p = IVec3::new(x + 64, y, 64);
+            if ore_at.is_none() && is_ore(w.at(p)) {
+                ore_at = Some(p);
+            }
+        }
+    }
+    let ore_at = ore_at.expect("an ore under the island");
+    w.set(ore_at + IVec3::Y, crate::blocks::AIR);
+    assert!(w.ores_beside(ore_at + IVec3::Y).iter().any(|(p, _)| *p == ore_at), "opening beside it shows it");
+    let got = with_ores(None, || Voxels::decode(crate::SEED, &w.encode_hiding_ores())).unwrap();
+    assert!(is_ore(got.at(ore_at)), "the one in view comes along");
+    let col = crate::world::key_of(ore_at.x, ore_at.z);
+    let (mut shown, mut hidden) = (0, 0);
+    for y in crate::world::MIN_Y + 1..crate::world::WY - 1 {
+        for z in col.y * 32..col.y * 32 + 32 {
+            for x in col.x * 32..col.x * 32 + 32 {
+                let p = IVec3::new(x, y, z);
+                if is_ore(w.at(p)) {
+                    let open = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z].iter().any(|d| !crate::blocks::is_opaque(w.at(p + *d)));
+                    if is_ore(got.at(p)) { shown += 1 } else { hidden += 1 }
+                    assert!(open || !is_ore(got.at(p)), "hidden ore sent at {p}");
+                }
+            }
+        }
+    }
+    assert!(shown >= 1 && hidden > 0, "{shown} shown, {hidden} hidden");
+}
+
+/// A younger player's game leaves a world that runs creations the market
+/// hasn't checked for all ages, unless a parent allowed it.
+#[test]
+fn younger_players_stay_out_of_worlds_with_unchecked_creations() {
+    use crate::net::{self, Role};
+    use crate::settings::Settings;
+    use crate::waypoints::Travel;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { name: "Ken's world".into(), ..Default::default() });
+    app.update();
+    app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
+        let c = creation("local n = 1");
+        s.start(&c, &mut w.resource_mut::<Herd>()).unwrap();
+        let mut lib = w.resource_mut::<Library>();
+        lib.list.insert(c.id.clone(), c.clone());
+        lib.running.push(c.id.clone());
+    });
+    let port = free_port();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    let kid = |unchecked: bool| {
+        let mut k = App::new();
+        k.add_plugins(MinimalPlugins);
+        crate::sim(&mut k, crate::SEED);
+        k.init_resource::<crate::player::Me>().init_resource::<crate::mesh::ChunkEntities>().init_resource::<Travel>().insert_resource(crate::KnobEdits::default()).add_systems(Update, net::client_net);
+        k.insert_resource(Settings { name: "Cy".into(), young: true, unchecked, ..Default::default() });
+        k.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+        k.update();
+        k.world_mut().resource_mut::<net::Net>().join(&format!("127.0.0.1:{port}"), "Cy", None, true).unwrap();
+        k
+    };
+    let in_world = |k: &App| matches!(k.world().resource::<net::Net>().role, Role::Client(_));
+    let running = |k: &App| k.world().resource::<Library>().running.contains(&"test".to_string());
+    let mut cy = kid(false);
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(20) && in_world(&cy) {
+        app.update();
+        cy.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!in_world(&cy), "Cy's game left");
+    assert!(cy.world().resource::<crate::ui::Focus>().status.contains("checked for all ages"), "{}", cy.world().resource::<crate::ui::Focus>().status);
+    // with a parent's OK they stay
+    let mut cy = kid(true);
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(20) && !running(&cy) {
+        app.update();
+        cy.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(in_world(&cy) && running(&cy), "Cy's in, with it running");
+}
+
+/// Every name the base goals look for is a block or item the game or a base
+/// creation makes, so a goal can't wait for something that doesn't exist.
+#[test]
+fn base_goals_name_things_that_exist() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../creations");
+    let mut made = std::collections::BTreeSet::new();
+    for e in std::fs::read_dir(&root).unwrap().flatten() {
+        if let Ok(toml) = std::fs::read_to_string(e.path().join("potluck.toml")) {
+            for line in toml.lines() {
+                // a block or item with no name of its own is called by its key
+                if let Some(k) = line.strip_prefix("[blocks.").or_else(|| line.strip_prefix("[items.")).and_then(|l| l.strip_suffix(']')) {
+                    let k = k.replace('_', " ");
+                    let mut c = k.chars();
+                    made.insert(c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default());
+                }
+                if let Some(n) = line.strip_prefix("name = \"").and_then(|l| l.strip_suffix('"')) {
+                    made.insert(n.to_string());
+                }
+            }
+        }
+    }
+    let src = std::fs::read_to_string(root.join("goals/goals.luau")).unwrap();
+    let mut checked = 0;
+    // names in { ... } after used, broke, placed, any, and the BREWS list
+    let mut lists = vec![];
+    for key in ["used = {", "broke = {", "placed = {", "any = {", "local BREWS = {"] {
+        let mut rest = src.as_str();
+        while let Some(i) = rest.find(key) {
+            let after = &rest[i + key.len()..];
+            let end = after.find('}').unwrap();
+            lists.push(after[..end].to_string());
+            rest = &after[end..];
+        }
+    }
+    for list in lists {
+        for name in list.split('"').skip(1).step_by(2) {
+            if name.starts_with('*') {
+                continue;
+            }
+            checked += 1;
+            assert!(crate::items::by_name(name).is_some() || made.contains(name), "a goal looks for {name}, which nothing makes");
+        }
+    }
+    assert!(checked > 60, "checked {checked} names");
 }

@@ -20,6 +20,7 @@ ctrlc = { version = "3.5.3", features = ["termination"] }
 ed25519-dalek = "3"
 sha2 = "0.11"
 base64 = "0.22"
+flate2 = "1"
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
 # the dev bridge's screenshots, as PNG (the same image crate Bevy uses)
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -32,6 +33,8 @@ luau-common = "=0.739.0"
 luau-config = "=0.739.0"
 luau-syntax = "=0.739.0"
 strsim = "0.11"
+# the writing on signs, in the menus' own font
+ab_glyph = "0.2.32"
 
 # how long a creation's code really ran, not counting time the machine gave to others
 [target.'cfg(unix)'.dependencies]

@@ -16,6 +16,7 @@ pub mod game;
 pub mod green;
 pub mod halves;
 pub mod held;
+pub mod holders;
 pub mod hosting;
 pub mod input;
 pub mod items;
@@ -28,6 +29,7 @@ pub mod model;
 pub mod net;
 pub mod noise;
 pub mod p2p;
+pub mod goals;
 pub mod recipes;
 pub mod photos;
 pub mod player;
@@ -40,6 +42,8 @@ pub mod skins;
 pub mod music;
 pub mod sky;
 pub mod sound;
+pub mod splash;
+pub mod tags;
 pub mod testing;
 pub mod textures;
 pub mod transport;
@@ -78,6 +82,7 @@ pub fn sim(app: &mut App, seed: u32) {
         .init_resource::<KnobEdits>()
         .init_resource::<render::Clock>()
         .init_resource::<share::ShareJobs>()
+        .init_resource::<worlds::Current>()
         .init_resource::<green::Green>()
         .init_resource::<hosting::TickTimes>()
         .init_resource::<sound::Heard>()

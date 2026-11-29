@@ -35,6 +35,47 @@ pub struct Toml {
     /// Items of its own (world 0.25): `[items.lamp_oil]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, toml::Value>,
+    /// "player" for a screen creation: its client half alone, on the
+    /// player's own game (the game's `Manifest::on_screen_only`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub side: String,
+}
+
+impl Toml {
+    /// A world or game shared from the game's Your worlds: a world.toml
+    /// and its blocks, not code (a game can be code too).
+    pub fn is_world(&self) -> bool {
+        matches!(self.kind.as_str(), "world" | "game") && self.main == "world.toml"
+    }
+}
+
+/// What a shared world's world.toml says it runs (the game's
+/// `worlds::Plan`): creations by market code.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct WorldPlan {
+    pub seed: u32,
+    pub game: bool,
+    pub creations: Vec<WorldWant>,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct WorldWant {
+    pub code: String,
+    pub version: Option<u32>,
+    pub name: String,
+}
+
+/// The creations a world or game's files say it runs.
+pub fn world_plan(files: &BTreeMap<String, String>) -> Option<WorldPlan> {
+    files.get("world.toml").and_then(|t| toml::from_str(t).ok())
+}
+
+/// The most a creation of a kind can hold, as far as the kind alone says:
+/// a shared world's blocks come along.
+pub fn max_size(kind: &str) -> usize {
+    if matches!(kind, "world" | "game") { MAX_WORLD_SIZE } else { MAX_SIZE }
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, Default)]
@@ -464,13 +505,15 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.35"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.3"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.9"), ("sky", "0.1")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.36"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.3"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.9"), ("sky", "0.2")];
 pub const KINDS: &[&str] = &["creature", "block", "tool", "game", "mod", "world", "thing"];
 pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 
 pub const MAX_FILES: usize = 64;
 pub const MAX_FILE: usize = 128 * 1024;
 pub const MAX_SIZE: usize = 256 * 1024;
+/// A shared world or game, packed (the game's `creations::MAX_WORLD_SIZE`).
+pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
 const TEXT: &[&str] = &["luau", "lua", "toml", "md", "txt", "json", "bbmodel"];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -613,13 +656,15 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
     let mut out = Vec::new();
 
     // Size and file names
+    let world = files.get("potluck.toml").and_then(|t| toml::from_str::<Toml>(t).ok()).is_some_and(|t| t.is_world());
+    let most = if world { MAX_WORLD_SIZE } else { MAX_SIZE };
     let total: usize = files.iter().map(|(k, v)| k.len() + v.len()).sum();
     let mut size_problems = Vec::new();
     if files.len() > MAX_FILES {
         size_problems.push(format!("it has {} files, and the most is {MAX_FILES}", files.len()));
     }
-    if total > MAX_SIZE {
-        size_problems.push(format!("it's {} KB, and the most is {} KB", total / 1024, MAX_SIZE / 1024));
+    if total > most {
+        size_problems.push(format!("it's {} KB, and the most is {} KB", total / 1024, most / 1024));
     }
     for (name, text) in files {
         let ext = name.rsplit('.').next().unwrap_or("");
@@ -664,8 +709,23 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
             if m.about.chars().count() > 500 {
                 problems.push("its about is over 500 letters".into());
             }
-            if !files.contains_key(&m.main) {
+            if m.side == "player" {
+                // a screen creation is its client half alone
+                if m.client.is_none() {
+                    problems.push("a screen creation (side = \"player\") needs a client file".into());
+                }
+            } else if !files.contains_key(&m.main) {
                 problems.push(format!("there's no {} to run", m.main));
+            }
+            if !matches!(m.side.as_str(), "" | "world" | "player") {
+                problems.push(format!("side \"{}\" isn't world or player", m.side));
+            }
+            if m.is_world() {
+                match world_plan(files) {
+                    None => problems.push("its world.toml has a mistake".into()),
+                    Some(p) if p.creations.len() > 64 => problems.push("a world can bring 64 creations at most".into()),
+                    Some(_) => {}
+                }
             }
             if let Some(c) = m.client.as_ref().filter(|c| !files.contains_key(*c)) {
                 problems.push(format!("there's no {c} for its client half"));
@@ -817,7 +877,8 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
                 strings_in(text)
             } else if name.ends_with(".bbmodel") {
                 model_names(text)
-            } else if name == "potluck.toml" || name == "AGENTS.md" || name.starts_with("types/") {
+            } else if name == "potluck.toml" || name == "AGENTS.md" || name.starts_with("types/") || name.starts_with("world/") {
+                // a world's blocks are packed, not words
                 String::new()
             } else {
                 text.clone()
@@ -852,6 +913,46 @@ mod tests {
         f.insert("potluck.toml".into(), "name = \"Hopper\"\nby = \"jo\"\nkind = \"creature\"\nmain = \"main.luau\"\n[needs]\nworld = \"0.1\"\n".into());
         f.insert("main.luau".into(), main.into());
         f
+    }
+
+    #[test]
+    fn a_shared_world_passes_and_its_blocks_are_not_words() {
+        let words = Words::parse("grumble\n");
+        let mut f = BTreeMap::new();
+        f.insert("potluck.toml".into(), "name = \"Sky Race\"\nby = \"jo\"\nkind = \"game\"\nmain = \"world.toml\"\n".into());
+        f.insert("world.toml".into(), "seed = 7\ngame = true\nmode = \"creative\"\n[[creations]]\ncode = \"ABCD2345\"\nversion = 2\nname = \"Hopper\"\n".into());
+        // packed blocks are letters that can spell anything
+        f.insert("world/0.txt".into(), format!("{}grumble{}", "A".repeat(100_000), "B".repeat(20_000)));
+        f.insert("world/1.txt".into(), "C".repeat(100_000));
+        f.insert("world/2.txt".into(), "D".repeat(100_000));
+        let (m, checks) = run(&f, &words, &|_| false);
+        assert!(m.unwrap().is_world());
+        assert!(checks.iter().all(|c| c.result == "pass"), "{checks:?}");
+        assert_eq!(world_plan(&f).unwrap().creations[0].code, "ABCD2345");
+        // a creation that isn't a world is held to a creation's size
+        let mut big = f.clone();
+        big.insert("potluck.toml".into(), "name = \"Big\"\nby = \"jo\"\nkind = \"creature\"\nmain = \"world.toml\"\n".into());
+        let (_, checks) = run(&big, &words, &|_| false);
+        assert_eq!(checks.iter().find(|c| c.name == "Size").unwrap().result, "fail");
+        // a world's world.toml has to make sense
+        let mut bad = f.clone();
+        bad.insert("world.toml".into(), "seed = \"seven\"".into());
+        let (_, checks) = run(&bad, &words, &|_| false);
+        assert_eq!(checks.iter().find(|c| c.name == "Made for Potluck").unwrap().result, "fail");
+    }
+
+    #[test]
+    fn a_screen_creation_is_its_client_half_alone() {
+        let words = Words::parse("grumble\n");
+        let mut f = BTreeMap::new();
+        f.insert("potluck.toml".into(), "name = \"Compass\"\nby = \"jo\"\nkind = \"mod\"\nside = \"player\"\nclient = \"client.luau\"\n[needs]\nnet = \"0.2\"\n".into());
+        f.insert("client.luau".into(), "local net = require(\"@potluck/net@0.2\")\n".into());
+        let (m, checks) = run(&f, &words, &|_| false);
+        assert_eq!(m.unwrap().side, "player");
+        assert!(checks.iter().all(|c| c.result == "pass"), "{checks:?}");
+        f.remove("client.luau");
+        let (_, checks) = run(&f, &words, &|_| false);
+        assert_eq!(checks.iter().find(|c| c.name == "Made for Potluck").unwrap().result, "fail");
     }
 
     #[test]

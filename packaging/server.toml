@@ -94,6 +94,12 @@ market_token = ""
 # younger players in too (and keep its creations fit for them).
 all_ages = false
 
+# Keep where the ores are to this server, so a changed game can't see them
+# through rock: players are told of the ones they can see. Listed servers
+# do this unless it says false; others when it says true. The key is kept
+# in ores.key beside the world.
+# hide_ores = true
+
 # Other servers creations may send players to, by name. A creation calls
 # game.send(player, "rodeo").
 [links]

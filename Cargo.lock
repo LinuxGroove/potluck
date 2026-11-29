@@ -6640,10 +6640,12 @@ dependencies = [
 name = "potluck"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "base64 0.22.1",
  "bevy",
  "ctrlc",
  "ed25519-dalek",
+ "flate2",
  "image",
  "iroh",
  "iroh-relay",

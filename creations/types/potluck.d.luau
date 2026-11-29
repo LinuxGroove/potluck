@@ -147,6 +147,10 @@ export type World = {
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp") -> boolean, -- 0.28: what the world allows
 	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string? } }) -> (), -- 0.29: for the item guide
+	-- 0.36: goals for the Goals screen: list them, then hand them out
+	goals: (list: { { id: string, title: string, text: string?, group: string?, after: string?, xp: number? } }) -> (),
+	achieve: (player: Player, id: string) -> boolean,
+	achieved: (player: Player, id: string) -> boolean,
 	biome: (pos: Position) -> string, -- 0.30: the kind of land the seed makes there
 	-- 0.33: "home" or "dusk" (the Long Dusk, past the wild)
 	place: (pos: Position) -> "home" | "dusk",
@@ -332,6 +336,15 @@ export type WeatherOptions = {
 	-- seconds it takes to come in, 0 to 120: 20 when not said
 	over: number?,
 }
+export type RainbowOptions = {
+	facing: number?,
+	strength: number?,
+}
+export type Rainbow = {
+	at: vector,
+	facing: number,
+	strength: number,
+}
 export type Sky = {
 	weather: () -> Weather,
 	-- kind is a WeatherKind
@@ -345,6 +358,11 @@ export type Sky = {
 	-- second, three at once)
 	strike: (at: Position) -> boolean,
 	on: (event: "strike", fn: (at: vector) -> ()) -> (),
+	-- 0.2: a rainbow whose foot stands at `at`, arching along `facing` (a
+	-- heading in radians) as strongly as `strength` says, 0 to 1 (1 if
+	-- not said); nil takes it away
+	set_rainbow: (at: Position?, opts: RainbowOptions?) -> (),
+	rainbow: () -> Rainbow?,
 }
 
 export type Knob = { [number]: any, min: number?, max: number?, label: string?, order: number? }
