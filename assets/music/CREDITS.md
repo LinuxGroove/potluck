@@ -1,8 +1,8 @@
 # Music credits
 
-Twelve calm pieces for Potluck: sparse piano, soft pads, harp and gentle guitar, with no drums or vocals. They're grouped by where they play: `day`, `night`, `caves`, `underwater`, `villages` and `menu`.
+Eighteen calm pieces for Potluck: sparse piano, soft pads, slow drones, harp, bells and gentle guitar, with no drums and no words. They're grouped by where they play: `day`, `night`, `caves`, `underwater`, `villages` and `menu`, and in the Long Dusk, `dusk` for its lit lands (the Glare, the Gold and the Gloaming) and `long-night` for the Long Night.
 
-All twelve are existing recordings shared under CC0 or CC BY 4.0. None was generated. Each license was checked on the track's own page on November 29, 2026, and the license texts are in [LICENSES](LICENSES/).
+All eighteen are existing recordings shared under CC0 or CC BY 4.0. None was generated. Each license was checked on the track's own page on November 29, 2026, and the license texts are in [LICENSES](LICENSES/).
 
 | File | Title | Author | License | Source | Length | Mood |
 |---|---|---|---|---|---|---|
@@ -18,8 +18,14 @@ All twelve are existing recordings shared under CC0 or CC BY 4.0. None was gener
 | `villages_1_sunset-plains.ogg` | Sunset Plains | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/sunset-plains) | 4:28 | Gentle guitar and soft pads, warm and homely |
 | `villages_2_meadow-thoughts.ogg` | Meadow Thoughts | Écrivain | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/meadow-thoughts) | 2:29 | Solo harp, cozy and melodic |
 | `menu_1_core-theme.ogg` | Yoiyami Core Theme (Deep Blue Ambient Piano) | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/yoiyami-core-theme-%E2%80%93-deep-blue-ambient-piano) | 3:55 | A welcoming main theme: piano, warm bass and airy pads |
+| `dusk_1_equatorial-complex.ogg` | Equatorial Complex | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN2300008) | 2:56 | Warm synth and wordless vocal pads, still as a sun-drenched afternoon |
+| `dusk_2_overheat.ogg` | Overheat | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100477) | 4:28 | Slow, trance-like minimalism for flute, synth and violin, like heat shimmer |
+| `dusk_3_breathe-daylights.ogg` | Breathe (Daylights) | onemansymphony | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [OpenGameArt](https://opengameart.org/content/breathe-daylights) | 3:20 | Broad ambient pads and a soft violin, unhurried |
+| `long-night_1_winter-reflections.ogg` | Winter Reflections | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100580) | 2:21 | Sparse chiming tones over a low, still drone, like stars coming out |
+| `long-night_2_moongate.ogg` | Moongate | Tsorthan Grove | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/moongate) | 2:44 | Soft, glowing night pads, otherworldly but gentle |
+| `long-night_3_tundra-biome.ogg` | Tundra Biome | joeBaxterWebb | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [OpenGameArt](https://opengameart.org/content/tundra-biome) | 4:20 | Quiet strings and bells for a snowy pine forest, with long hushes between |
 
-CC0 needs no credit, but every author is credited anyway, and some (Yoiyami, The Cynic Project) ask for it. "Crickets" is offered under CC0 or CC BY 3.0, and "Cave Theme" under CC0 or OGA-BY 3.0; both are used here under CC0.
+CC0 needs no credit, but every author is credited anyway, and some (Yoiyami, The Cynic Project) ask for it. Kevin MacLeod asks to be credited as: "Title" Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/. "Crickets" is offered under CC0 or CC BY 3.0, and "Cave Theme" under CC0 or OGA-BY 3.0; both are used here under CC0.
 
 ## What was changed
 
@@ -30,8 +36,26 @@ Every file was made the same way from the author's download (WAV, FLAC, MP3 or O
 - `caves_1_cave-theme.ogg` is cut from 4:40 to 4:30, fading out over its last 4 seconds.
 - `villages_1_sunset-plains.ogg` is cut from 5:30 to 4:28, fading out over its last 4 seconds.
 - `underwater_1_lonely-echoes.ogg` lost about 15 seconds of near-silence at its end.
+- `dusk_1_equatorial-complex.ogg` ends at 2:56, where the music dies away. The download goes on, after 9 seconds of silence, with a quiet 45-second coda about 16 dB softer, which is left out.
+- `dusk_2_overheat.ogg` is cut from 7:03 to 4:28, fading out over its last 4 seconds.
+- `dusk_3_breathe-daylights.ogg` fades out over its last 4 seconds, since the download stops before its sound has died away.
+- `long-night_2_moongate.ogg` lost about 9 seconds of near-silence at its end.
+- `long-night_3_tundra-biome.ogg` is cut from 4:32 to 4:20, fading out over its last 4 seconds. It's the quietest of the six downloads (-32 LUFS), so it was raised 12 dB, and a gentle limiter holds its few highest peaks under -2 dBTP. Its quiet passages stay quiet: it swings more than any other piece here.
 
 Long pieces end on the quietest 4 seconds between 4:15 and 4:30. Nothing else was edited.
+
+## The Long Dusk
+
+The Long Dusk is a land where the sun never moves, so its music had to feel timeless: warm and golden where the sun hangs low (`dusk`), cold, sparse and starlit where it never rises (`long-night`), a little otherworldly in both, and never scary. The pieces are slow pads and drones, chimes, bells and strings, unlike the piano, harp and guitar that lead most of the rest of the set. Like the others, they were picked by what their composers say about them and by measuring the files, not by ear.
+
+- **Equatorial Complex** is the Gold. Its composer describes "a serene sanctuary where time stands still" and "a sun-drenched afternoon"; it has no tempo, just warm pads and a wordless vocal pad.
+- **Overheat** is the Glare: "slow, trance-inducing minimalism with a touch of melody" for flute, synth and violin, with the least percussion of any candidate measured.
+- **Breathe (Daylights)** is the Gloaming: pads, a violin and soundscape, with a slow, even swell and almost no percussion. Its other version is "Breathe (Under The Sea)".
+- **Winter Reflections** is the Long Night under the stars: a calm piece played on three iPhones with the Bloom, Bebot and Balls apps, sparse chiming notes over a low drone.
+- **Moongate** is its touch of eeriness: "softly glowing blue runes that cast an ethereal light" in a forest at night, glowing pads with nothing sharp in them.
+- **Tundra Biome** is its stillness: "gentle classical strings and bells, for a snow-tinged pine forest", with long hushes between phrases.
+
+Three of the six are Kevin MacLeod's, the most of any one composer in the Long Dusk, so its other three are by three different composers. The ACE-Step music model wasn't used: both places were filled with existing recordings.
 
 ## Candidates passed over
 
@@ -63,4 +87,25 @@ Nobody listened to these; they were judged by what their pages say and by measur
 - **Scott Buckley** (CC BY 4.0): the newest page of his library is mostly cinematic strings and orchestra; "In This Moment" (solo piano) could stand in for night.
 - **OpenGameArt's "Good CC0 Ambient" collection**: holds only "Loopable Dungeon Ambience", a sound bed rather than music.
 
-Kevin MacLeod and the Free Music Archive weren't searched, since every slot was filled from OpenGameArt first.
+For the Long Dusk, OpenGameArt was searched again (desert, sunset, dusk, golden, autumn, warm, ethereal, drone, pad, winter, snow, ice, frozen, arctic, stars, cold and more), and Kevin MacLeod's catalog for calm pieces with no percussion:
+
+- **Kevin MacLeod, "Bathed in the Light"** (CC BY 4.0): "round, full, and slow", a good fit for the Glare, left out only so the Long Dusk isn't mostly one composer's. The spare for `dusk`.
+- **Kevin MacLeod, "Frozen Star"** (CC BY 4.0): harp, choir and flutes with a lilting feel. The spare for `long-night`, though its harp sits close to "Meadow Thoughts".
+- **Kevin MacLeod, "New Direction"** (CC BY 4.0): a calm ambient piece, but 11:20 long and swelling and falling all the way through, so any cut to 4:30 would be arbitrary.
+- **Kevin MacLeod, "Echoes of Time v2", "Spacial Winds", "It is Lost", "Ossuary 5 - Rest", "Air Prelude", "Water Prelude" and "Mirage"**: their composer tags each of them dark, eerie or unnerving, too much for "never scary".
+- **Kevin MacLeod, "Soaring", "Infinite Perspective", "Silver Blue Light", "Earth Prelude" and "Deliberate Thought"**: "Soaring" has a busy, regular shimmer; "Infinite Perspective" has piano, harp and voices, close to the rest of the set; "Silver Blue Light" is led by guitar, like "Sunset Plains"; "Earth Prelude" has the largest percussive share of these; "Deliberate Thought" is built on delay echoes and measures as percussive in its highs.
+- **migfus20, "Timeless Choir - Ambient"** (CC BY 4.0): 7:55 of sustained sampled choir, made to try out a choir library. A spare for `dusk`.
+- **Gregor Quendel, "Ambient - Vol. 1"** (CC BY 4.0): soft pads, but the long ones (V and VI, 5:14) are band-limited to under 3 kHz, and the clear ones run about 2:25.
+- **TokyoGeisha, "Dream (Ambience)" and "Dream 2 (Ambience)"** (CC0): the first repeats one 30-second phrase four times; the second (2:10) is a spare.
+- **tricksntraps, "Free Surreal/Dream Music Pack"** (CC0): "Endless Moons" and "Dreaming of Leaves" run on steady patterns. "Frozen Ocean Trip" is 9:13 in two halves, a loud, busy one and a quiet one, and its quiet half could be a spare for `long-night`.
+- **Tsorthan Grove, "Biolumina"** (CC0): smooth and calm, but dark and low, with a swell every 20 seconds, and it would be a third Tsorthan Grove piece. **"Iridescent Deep"** (CC0), "a lone iridescent humpback whale floating through the timeless dreamy cosmos", comes only as 7z archives, which couldn't be opened here, so it wasn't measured; it may be worth a listen for either place.
+- **Synth-thetic, "Beyond the Frozen Veil"** (CC0): also 7z only, so not measured.
+- **VocalMix, "Autumn Forest"** (OGA-BY 3.0): atmospheric guitar that suits the Gold, but 1:56 long.
+- **Komiku, "Un désert"** (CC0): constant note attacks from start to end, busier than the picks.
+- **Hitctrl, "Shifting Sands of Ma-Kali"**, **Insydnis, "The Desert of Dreams"**, **FoxSynergy, "New Dusk's Light"**, **Eric Matyas, "Stratosphere"** and **Wolfgang_, "Chill Arctic Ambient Theme"** (CC BY 3.0 and 4.0): percussion or a steady beat, all the way through or in their middle.
+- **Indieteur, "Long Winter"** (CC0): strong, regular pulsing figures over a heavy low end.
+- **Eponasoft, "Global Resonance" and "Cold Silence"** (CC0): the first swells every 5 seconds like a slow pulse; its composer calls the second "rather unsettling to listen to".
+- **linxiaoma, "Cold Atmospheric Music"** (CC BY 4.0): sharp, percussive highs.
+- **Umplix, "A Night on the Ice"**, **Joth, "The Frigid Seas"**, **Anipatok, "Cold Grounds"** and **yd, "Searching"**: 68 seconds to 1:45 long.
+
+The Free Music Archive still hasn't been searched.

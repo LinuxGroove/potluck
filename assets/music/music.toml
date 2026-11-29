@@ -1,6 +1,7 @@
 # The game's music: every Ogg file here, with where it plays and its
-# credits (shown on About). `place` is menu, day, night, caves, underwater
-# or villages; files are named for their place. See CREDITS.md.
+# credits (shown on About). `place` is menu, day, night, caves, underwater,
+# villages, dusk (the Long Dusk's lit lands) or long-night (the Long
+# Dusk's dark end); files are named for their place. See CREDITS.md.
 
 [[track]]
 file = "menu_1_core-theme.ogg"
@@ -97,3 +98,51 @@ title = "Meadow Thoughts"
 by = "Écrivain"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/meadow-thoughts"
+
+[[track]]
+file = "dusk_1_equatorial-complex.ogg"
+place = "dusk"
+title = "Equatorial Complex"
+by = "Kevin MacLeod"
+license = "CC BY 4.0"
+source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN2300008"
+
+[[track]]
+file = "dusk_2_overheat.ogg"
+place = "dusk"
+title = "Overheat"
+by = "Kevin MacLeod"
+license = "CC BY 4.0"
+source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100477"
+
+[[track]]
+file = "dusk_3_breathe-daylights.ogg"
+place = "dusk"
+title = "Breathe (Daylights)"
+by = "onemansymphony"
+license = "CC BY 4.0"
+source = "https://opengameart.org/content/breathe-daylights"
+
+[[track]]
+file = "long-night_1_winter-reflections.ogg"
+place = "long-night"
+title = "Winter Reflections"
+by = "Kevin MacLeod"
+license = "CC BY 4.0"
+source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100580"
+
+[[track]]
+file = "long-night_2_moongate.ogg"
+place = "long-night"
+title = "Moongate"
+by = "Tsorthan Grove"
+license = "CC0 1.0"
+source = "https://opengameart.org/content/moongate"
+
+[[track]]
+file = "long-night_3_tundra-biome.ogg"
+place = "long-night"
+title = "Tundra Biome"
+by = "joeBaxterWebb"
+license = "CC BY 4.0"
+source = "https://opengameart.org/content/tundra-biome"
