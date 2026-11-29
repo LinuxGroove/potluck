@@ -66,6 +66,8 @@ pub enum Screen {
     Map,
     /// One waypoint, on the map.
     Waypoint(u32),
+    /// Writing on the sign there (`holders`).
+    Sign([i32; 3]),
     /// A place someone shared in chat, by the line's id, on the map.
     Shared(u64),
     /// Saying something, and the last lines (`chat`).
@@ -223,6 +225,8 @@ pub enum Act {
     OpenWaypoint(u32),
     GoWaypoint(u32),
     RenameWaypoint(u32, String),
+    /// The sign being written on says what its lines say now.
+    WriteSign,
     RecolourWaypoint(u32),
     /// Show a waypoint on the minimap and over the world, or not.
     ShowWaypoint(u32),
@@ -565,7 +569,8 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
     let on_page: Vec<blocks::BlockId> = blocks::game_ids()
         .filter(|&id| {
             let b = blocks::block(id);
-            b.shape != Shape::Air && id != blocks::BEDROCK && blocks::base(id) == id
+            // what carries as another block (a sign on a wall) shows as that
+            b.shape != Shape::Air && id != blocks::BEDROCK && blocks::base(id) == id && (b.carried == 0 || b.carried == id)
         })
         .filter(|&id| {
             let b = blocks::block(id);
@@ -575,6 +580,7 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
             } else if ["wool", "plaster", "rug", "glazed tile", "stained glass"].iter().any(|w| named.contains(w))
                 || blocks::bed(id).is_some()
                 || blocks::is_candle(id) && id != blocks::CANDLE
+                || blocks::is_colored_more(id)
             {
                 "Colors"
             } else if b.shape == Shape::Model || b.light {
@@ -596,10 +602,11 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
     }
     let left: Vec<_> = shapes.into_iter().filter(|s| !v.contains(s)).collect();
     v.extend(left);
-    // colors go wool, plaster, rugs, beds, stained glass, glazed tiles and
-    // candles, each in the colors' order
+    // colors go wool, plaster, rugs, beds, banners, stained glass and its
+    // panes, concrete, terracotta, glazed tiles and candles, each in the
+    // colors' order
     if page == "Colors" {
-        const KINDS: [&str; 7] = ["wool", "plaster", "rug", "bed", "glass", "tile", "candle"];
+        const KINDS: [&str; 11] = ["wool", "plaster", "rug", "bed", "banner", "glass", "pane", "concrete", "terracotta", "tile", "candle"];
         let rank = |id: blocks::BlockId| {
             let name = blocks::block(id).name;
             let kind = KINDS.iter().position(|k| name.ends_with(k)).unwrap_or(KINDS.len());
@@ -809,6 +816,15 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             ("About".into(), v)
         }
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => focus.made.clone(),
+        Screen::Sign(_) => {
+            let mut v: Vec<Item> = (1..=crate::holders::LINES).map(|i| {
+                let key = format!("sign{i}");
+                field(format!("Line {i}"), &key, focus.fields.get(&key).cloned().unwrap_or_default())
+            }).collect();
+            v.push(note(format!("Up to {} letters a line.", crate::holders::LINE_LEN)));
+            v.push(button("Done", Act::WriteSign));
+            ("Sign".into(), v)
+        }
         Screen::Pause => {
             let mut v = vec![note(info.line.clone()), button("Back to the world", Act::Resume), button("Map", Act::OpenMap)];
             if settings.chat {
@@ -1907,7 +1923,7 @@ pub fn menu_input(
             Screen::Invite => Some(Act::OpenShareWorld),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::Panel => Some(Act::Answer(None)),
-            Screen::Map | Screen::Chat | Screen::Blocks => Some(Act::Resume),
+            Screen::Map | Screen::Chat | Screen::Blocks | Screen::Sign(_) => Some(Act::Resume),
             Screen::Guide if shut => Some(Act::Resume),
             Screen::Guide => Some(Act::OpenBlocks),
             // putting back what was being moved, then away
