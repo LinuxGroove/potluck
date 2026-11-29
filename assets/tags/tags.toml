@@ -2,7 +2,8 @@
 # `image` is a PNG in this folder, listed in `IMAGES` in tags.rs; `width` and
 # `height` are blocks on the wall, in the picture's shape. A tag with an
 # `owner` is a player's own (granted at run time, never listed here); the
-# house tags below belong to nobody.
+# house tags below belong to nobody. `smaller` names a smaller picture of the
+# same tag, tried at the same spot where this one doesn't fit.
 
 [[tag]]
 id = "linuxgroove"
@@ -12,3 +13,14 @@ width = 6
 height = 3
 # found far more often than any one player's tag
 weight = 8
+smaller = "linuxgroove-small"
+
+# the same picture rearranged (the penguin over the lettering's left) for
+# walls with no room for the big one; found only that way
+[[tag]]
+id = "linuxgroove-small"
+name = "LinuxGroove"
+image = "linuxgroove-small.png"
+width = 3
+height = 2
+weight = 0

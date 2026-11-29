@@ -2,7 +2,8 @@
 //!
 //! A tag turns up on a flat, solid wall with open air in front of it, big
 //! enough for the whole picture: a cave wall, a cliff, the inside of an old
-//! working, now and then a long built wall. Where one is found is worked out from the seed and the blocks
+//! working, now and then a built wall. Where the house tag's 6 x 3 picture
+//! doesn't fit, its 3 x 2 one is tried at the same spot (`TagDef::smaller`). Where one is found is worked out from the seed and the blocks
 //! alone (`place`), so every game sees the same ones, nothing is saved or
 //! sent, and a tag goes when its wall does and returns with a new one.
 //!
@@ -55,6 +56,10 @@ pub struct TagDef {
     /// tag (LinuxGroove's), which belongs to nobody.
     #[serde(default)]
     pub owner: Option<String>,
+    /// A smaller picture of the same tag (its id), tried at the same spot
+    /// where this one doesn't fit. A tag found only that way has weight 0.
+    #[serde(default)]
+    pub smaller: Option<String>,
 }
 
 fn one() -> u32 {
@@ -92,7 +97,6 @@ fn allowed(t: &TagDef) -> bool {
         && t.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
         && (1..=MAX_BLOCKS).contains(&t.width)
         && (1..=MAX_BLOCKS).contains(&t.height)
-        && t.weight >= 1
 }
 
 impl Registry {
@@ -100,10 +104,16 @@ impl Registry {
     pub fn base() -> Self {
         let file: File = toml::from_str(include_str!("../../../assets/tags/tags.toml")).expect("assets/tags/tags.toml");
         let mut r = Registry::default();
-        for t in file.tag {
-            assert!(allowed(&t) && t.owner.is_none(), "base tag {}", t.id);
-            r.tags.push(t);
+        for t in &file.tag {
+            assert!(allowed(t) && t.owner.is_none(), "base tag {}", t.id);
+            // found by weight, or only as another's smaller picture
+            assert!(t.weight >= 1 || file.tag.iter().any(|o| o.smaller.as_deref() == Some(t.id.as_str())), "base tag {} is never found", t.id);
+            if let Some(s) = &t.smaller {
+                let s = file.tag.iter().find(|o| &o.id == s).unwrap_or_else(|| panic!("{}'s smaller tag {s} isn't listed", t.id));
+                assert!(s.width <= t.width && s.height <= t.height && s.width * s.height < t.width * t.height, "{}'s smaller tag is smaller", t.id);
+            }
         }
+        r.tags = file.tag;
         r
     }
 
@@ -116,6 +126,7 @@ impl Registry {
         }
         tag.owner = Some(owner.to_string());
         tag.weight = 1;
+        tag.smaller = None;
         if !allowed(&tag) {
             return Err(Refused::Bad);
         }
@@ -127,6 +138,12 @@ impl Registry {
         }
         self.tags.push(tag);
         Ok(())
+    }
+
+    /// The smaller picture of tag `i`, if it has one (`TagDef::smaller`).
+    pub fn smaller(&self, i: usize) -> Option<usize> {
+        let id = self.tags.get(i)?.smaller.as_deref()?;
+        self.tags.iter().position(|t| t.id == id)
     }
 
     /// The tag a hash picks, by weight.
@@ -168,7 +185,10 @@ pub fn grant(owner: &str, tag: TagDef) -> Result<(), Refused> {
 }
 
 /// The pictures that come with the game, by file name.
-const IMAGES: &[(&str, &[u8])] = &[("linuxgroove.png", include_bytes!("../../../assets/tags/linuxgroove.png"))];
+const IMAGES: &[(&str, &[u8])] = &[
+    ("linuxgroove.png", include_bytes!("../../../assets/tags/linuxgroove.png")),
+    ("linuxgroove-small.png", include_bytes!("../../../assets/tags/linuxgroove-small.png")),
+];
 
 /// A tag found on a wall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,41 +275,50 @@ fn place_with(w: &Voxels, chunk: IVec3, one_in: u32) -> Vec<Placed> {
         }
         let here = hash(w.seed ^ 0x7a65_7461, chunk.x, chunk.y, chunk.z);
         let span = n as u32;
-        for nth in 0..tries(one_in, here) {
-            // a spot in the chunk, and which way and which tag from the spot
-            let h = hash(here, nth as i32, 0x51, 0x7e);
-            let (x, y, z) = (o.x + (h % span) as i32, o.y + (h / span % span) as i32, o.z + (h / span / span % span) as i32);
-            let k = hash(w.seed ^ 0x55aa, x, y, z);
-            let tag = reg.pick(k);
-            let t = &reg.tags[tag];
-            let step = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X][(k >> 20) as usize & 3];
-            let r = right_of(step);
-            let at = IVec3::new(x, y, z);
-            let far = at + r * (t.width - 1) + IVec3::Y * (t.height - 1);
-            let inside = |p: IVec3| p.cmpge(o).all() && p.cmplt(o + n).all();
-            if !inside(at) || !inside(far) {
-                continue;
+        // each spot in the chunk, which way it faces and the tag it tries,
+        // all from the spot
+        let mut spots: Vec<(IVec3, IVec3, usize)> = (0..tries(one_in, here))
+            .map(|nth| {
+                let h = hash(here, nth as i32, 0x51, 0x7e);
+                let at = IVec3::new(o.x + (h % span) as i32, o.y + (h / span % span) as i32, o.z + (h / span / span % span) as i32);
+                let k = hash(w.seed ^ 0x55aa, at.x, at.y, at.z);
+                (at, [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X][(k >> 20) as usize & 3], reg.pick(k))
+            })
+            .collect();
+        let inside = |p: IVec3| p.cmpge(o).all() && p.cmplt(o + n).all();
+        // every spot tries its tag first, then where that didn't fit its
+        // smaller picture, so a small one never takes a big one's wall
+        while !spots.is_empty() {
+            let mut again = Vec::new();
+            for (at, step, tag) in spots {
+                let t = &reg.tags[tag];
+                let r = right_of(step);
+                let far = at + r * (t.width - 1) + IVec3::Y * (t.height - 1);
+                let wall = inside(at)
+                    && inside(far)
+                    && (0..t.width).all(|i| {
+                        (0..t.height).all(|j| {
+                            let p = at + r * i + IVec3::Y * j;
+                            blocks::is_opaque(w.get(p.x, p.y, p.z)) && w.get(p.x + step.x, p.y, p.z + step.z) == AIR
+                        })
+                    });
+                // never on top of another in the chunk
+                let (lo, hi) = (at.min(far), at.max(far));
+                let clash = || {
+                    out.iter().any(|q| {
+                        let qt = &reg.tags[q.tag];
+                        let qf = q.at + right_of(q.n) * (qt.width - 1) + IVec3::Y * (qt.height - 1);
+                        let (qlo, qhi) = (q.at.min(qf), q.at.max(qf));
+                        lo.cmple(qhi).all() && qlo.cmple(hi).all()
+                    })
+                };
+                if wall && !clash() {
+                    out.push(Placed { at, n: step, tag });
+                } else if let Some(smaller) = reg.smaller(tag) {
+                    again.push((at, step, smaller));
+                }
             }
-            let wall = (0..t.width).all(|i| {
-                (0..t.height).all(|j| {
-                    let p = at + r * i + IVec3::Y * j;
-                    blocks::is_opaque(w.get(p.x, p.y, p.z)) && w.get(p.x + step.x, p.y, p.z + step.z) == AIR
-                })
-            });
-            if !wall {
-                continue;
-            }
-            // never on top of another in the chunk
-            let (lo, hi) = (at.min(far), at.max(far));
-            let clash = out.iter().any(|q| {
-                let qt = &reg.tags[q.tag];
-                let qf = q.at + right_of(q.n) * (qt.width - 1) + IVec3::Y * (qt.height - 1);
-                let (qlo, qhi) = (q.at.min(qf), q.at.max(qf));
-                lo.cmple(qhi).all() && qlo.cmple(hi).all()
-            });
-            if !clash {
-                out.push(Placed { at, n: step, tag });
-            }
+            spots = again;
         }
     });
     out
@@ -432,17 +461,47 @@ mod tests {
     use super::*;
 
     fn mine(id: &str) -> TagDef {
-        TagDef { id: id.into(), name: id.into(), image: "linuxgroove.png".into(), width: 4, height: 2, weight: 9, owner: None }
+        TagDef { id: id.into(), name: id.into(), image: "linuxgroove.png".into(), width: 4, height: 2, weight: 9, owner: None, smaller: None }
     }
 
     #[test]
     fn the_house_tag_belongs_to_nobody_and_has_its_picture() {
         let r = Registry::base();
-        let t = r.tags.iter().find(|t| t.id == "linuxgroove").expect("the LinuxGroove tag");
-        assert!(t.owner.is_none(), "the house tag has no owner");
-        assert!(embedded(&t.image).is_some(), "its picture ships with the game");
-        let img = image::load_from_memory(embedded(&t.image).unwrap()).unwrap();
-        assert_eq!(img.width() * t.height as u32, img.height() * t.width as u32, "the picture has the tag's shape, so its pixels stay square");
+        let i = r.tags.iter().position(|t| t.id == "linuxgroove").expect("the LinuxGroove tag");
+        assert!(r.tags[i].owner.is_none(), "the house tag has no owner");
+        let small = r.smaller(i).expect("a 3 x 2 picture for smaller walls");
+        assert_eq!((r.tags[small].width, r.tags[small].height, r.tags[small].owner.as_deref()), (3, 2, None));
+        assert_eq!(r.tags[small].weight, 0, "found only where the big one doesn't fit");
+        for t in &r.tags {
+            assert!(embedded(&t.image).is_some(), "{}'s picture ships with the game", t.id);
+            let img = image::load_from_memory(embedded(&t.image).unwrap()).unwrap();
+            assert_eq!(img.width() * t.height as u32, img.height() * t.width as u32, "{}'s picture has the tag's shape, so its pixels stay square", t.id);
+        }
+    }
+
+    #[test]
+    fn a_wall_too_small_for_the_big_tag_gets_the_small_one() {
+        // a wall 2 high (the big tag needs 3) and long enough to be found
+        let mut w = Voxels::empty(3);
+        let o = IVec3::new(2048, 32, 2048);
+        for x in 4..28 {
+            for y in 10..12 {
+                w.set(o + IVec3::new(x, y, 10), blocks::COBBLE);
+            }
+        }
+        let c = o / crate::world::CHUNK;
+        let found = place_with(&w, c, 1);
+        let ids: Vec<String> = found.iter().map(|t| with(|r| r.tags[t.tag].id.clone())).collect();
+        assert!(!found.is_empty(), "a small wall has room for the small tag");
+        assert!(ids.iter().all(|id| id == "linuxgroove-small"), "and only that: {ids:?}");
+        assert!(found.iter().all(|t| t.n.z != 0 && w.at(t.at) == blocks::COBBLE), "on the wall, facing out of it");
+        // a wall the big one fits gets it there too
+        for x in 0..32 {
+            for y in 0..8 {
+                w.set(o + IVec3::new(x, y, 20), blocks::COBBLE);
+            }
+        }
+        assert!(place_with(&w, c, 1).iter().any(|t| with(|r| r.tags[t.tag].id == "linuxgroove")), "the big one where it fits");
     }
 
     #[test]
@@ -456,7 +515,7 @@ mod tests {
         assert_eq!(r.grant("Cy", TagDef { id: "no spaces".into(), ..mine("x") }), Err(Refused::Bad));
         let t = r.of("ADA").expect("Ada's tag");
         assert_eq!((t.owner.as_deref(), t.weight), (Some("Ada"), 1), "a player's tag is theirs and counts once");
-        assert_eq!(r.tags.iter().filter(|t| t.owner.is_none()).count(), 1, "still only the house tag without an owner");
+        assert_eq!(r.tags.iter().filter(|t| t.owner.is_none() && t.weight > 0).count(), 1, "still only the house tag without an owner");
     }
 
     #[test]
