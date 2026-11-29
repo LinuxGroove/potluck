@@ -38,6 +38,8 @@ export type CreatureDef = {
 	seat: number?,
 	flies: boolean?,
 	swims: boolean?,
+	-- 0.35: rides the top of the water, as a boat does (swims too)
+	floats: boolean?,
 	-- 0.23: false so a rider doesn't steer it
 	steer: boolean?,
 	-- 0.32: true so doors it walks into open for it, and shut behind it
@@ -145,7 +147,7 @@ export type World = {
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp") -> boolean, -- 0.28: what the world allows
 	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string? } }) -> (), -- 0.29: for the item guide
-	-- 0.35: goals for the Goals screen: list them, then hand them out
+	-- 0.36: goals for the Goals screen: list them, then hand them out
 	goals: (list: { { id: string, title: string, text: string?, group: string?, after: string?, xp: number? } }) -> (),
 	achieve: (player: Player, id: string) -> boolean,
 	achieved: (player: Player, id: string) -> boolean,

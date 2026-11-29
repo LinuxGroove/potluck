@@ -2,7 +2,7 @@
 -- The goals' own tests: `potluck-server --test=goals`.
 
 local test = require("@potluck/test@0.9")
-local world = require("@potluck/world@0.35")
+local world = require("@potluck/world@0.36")
 
 test.case("mining a coal ore and using a table are done by what the player does", function()
 	local p = test.player("Ada")

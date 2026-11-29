@@ -46,6 +46,7 @@ local FOODS: { Food } = {
 	{ name = "Carrots", fills = 6, says = "You ate some carrots." },
 	{ name = "Apple", fills = 4, says = "You ate an apple." },
 	{ name = "Berries", fills = 3, says = "You ate some berries." },
+	{ name = "Beets", fills = 3, says = "You ate a raw beet." },
 	{ name = "Beans", fills = 3, says = "You ate some beans." },
 	{ name = "Raw fish", fills = 3, says = "You ate some raw fish." },
 	{ name = "Raw meat", fills = 2, says = "You ate some raw meat. Cooked would be better." },

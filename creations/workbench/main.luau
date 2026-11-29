@@ -330,7 +330,8 @@ local function made(): { [string]: { Recipe } }
 		made_at, made_list = now, {}
 		for _, name in world.items() do
 			local it = world.item(name)
-			local kind = if it and it.recipe then MADE_KINDS[it.kind or "material"] else nil
+			-- boats go with the travel
+			local kind = if it and it.recipe then (if string.find(name, " boat$") then "Travel" else MADE_KINDS[it.kind or "material"]) else nil
 			if it and kind then
 				local list = made_list[kind] or {}
 				made_list[kind] = list

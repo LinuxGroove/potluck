@@ -6,7 +6,7 @@
 -- seconds. Every goal can be done in any order: `after` only decides what the
 -- screen shows as locked.
 
-local world = require("@potluck/world@0.35")
+local world = require("@potluck/world@0.36")
 local data = require("./goals")
 
 type Goal = data.Goal
