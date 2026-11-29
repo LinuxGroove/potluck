@@ -195,6 +195,16 @@ pub struct Voxels {
     /// Nothing is made from the seed: new columns are empty air (tests and
     /// scratch worlds; `generate` makes real ones).
     pub blank: bool,
+    /// What blocks that hold things hold (`holders`), by place: a sign's
+    /// lines, a pot's plant, a frame's or a shelf's things.
+    pub notes: HashMap<IVec3, crate::holders::Note>,
+    /// Notes changed since the last network send.
+    pub note_changes: Vec<IVec3>,
+    /// Counts changes to notes, so they're drawn again.
+    pub notes_rev: u64,
+    /// Notes whose block went (broken or replaced), so whoever broke it
+    /// gets their things back.
+    pub dropped: Vec<(IVec3, crate::holders::Note)>,
 }
 
 /// The next `Voxels::id`.
@@ -220,6 +230,10 @@ impl Voxels {
             id: WORLDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             map_dirty: HashSet::new(),
             blank: true,
+            notes: HashMap::new(),
+            note_changes: Vec::new(),
+            notes_rev: 0,
+            dropped: Vec::new(),
         }
     }
 
@@ -395,6 +409,18 @@ impl Voxels {
         }
     }
 
+    /// Puts a note on the holder at `p` (an empty one takes it away), sent
+    /// to every game.
+    pub fn set_note(&mut self, p: IVec3, note: crate::holders::Note) {
+        if note.is_empty() {
+            self.notes.remove(&p);
+        } else {
+            self.notes.insert(p, note);
+        }
+        self.note_changes.push(p);
+        self.notes_rev += 1;
+    }
+
     /// Changes a block that arrived from the network (not sent on again).
     /// A change to a column this game hasn't made yet waits for it.
     pub fn apply(&mut self, p: IVec3, id: BlockId) {
@@ -416,6 +442,16 @@ impl Voxels {
         slot.touched = true;
         if self.map_dirty.len() < 65536 {
             self.map_dirty.insert(IVec2::new(p.x, p.z));
+        }
+        // a holder that goes takes its note with it
+        if old != id {
+            if let Some(n) = self.notes.remove(&p) {
+                if self.dropped.len() < 256 {
+                    self.dropped.push((p, n));
+                }
+                self.note_changes.push(p);
+                self.notes_rev += 1;
+            }
         }
         if blocks::block(old).light {
             self.lanterns.remove(&p);
@@ -650,8 +686,9 @@ impl Voxels {
     pub fn encode(&self) -> Vec<u8> {
         let touched = self.touched();
         let mut out = Vec::with_capacity(1 << 16);
-        // "PWC" was the same with a byte for each run's block
-        out.extend_from_slice(b"PW2");
+        // "PW2" was the same without the notes after the columns, and "PWC"
+        // that with a byte for each run's block
+        out.extend_from_slice(b"PW3");
         out.extend_from_slice(&GEN.to_le_bytes());
         out.extend_from_slice(&(touched.len() as u32).to_le_bytes());
         for k in touched {
@@ -665,6 +702,12 @@ impl Voxels {
             out.extend_from_slice(&(col.len() as u32).to_le_bytes());
             out.extend_from_slice(&col);
         }
+        // what holders hold, as JSON, nearest the start first so it's the same each time
+        let mut notes: Vec<([i32; 3], &crate::holders::Note)> = self.notes.iter().map(|(p, n)| (p.to_array(), n)).collect();
+        notes.sort_by_key(|(p, _)| *p);
+        let json = serde_json::to_vec(&notes).unwrap_or_default();
+        out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        out.extend_from_slice(&json);
         out
     }
 
@@ -672,7 +715,8 @@ impl Voxels {
     /// columns put back; None if the bytes are damaged.
     pub fn decode(seed: u32, bytes: &[u8]) -> Option<Self> {
         let mut v = generate(seed);
-        let wide = bytes.starts_with(b"PW2");
+        let noted = bytes.starts_with(b"PW3");
+        let wide = noted || bytes.starts_with(b"PW2");
         if !(wide || bytes.starts_with(b"PWC")) || bytes.len() < 11 {
             return None;
         }
@@ -687,6 +731,12 @@ impl Voxels {
             let col = if wide { Column::decode(data)? } else { Column::decode_bytes(data)? };
             v.put_whole(IVec2::new(x, z), col);
             i += 12 + len;
+        }
+        if noted {
+            let len = u32_at(i)? as usize;
+            let notes: Vec<([i32; 3], crate::holders::Note)> = serde_json::from_slice(bytes.get(i + 4..i + 4 + len)?).ok()?;
+            v.notes = notes.into_iter().map(|(p, n)| (IVec3::from_array(p), n)).collect();
+            i += 4 + len;
         }
         if i != bytes.len() {
             return None;

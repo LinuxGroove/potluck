@@ -114,6 +114,9 @@ pub enum Msg {
     Refused(String),
     Creation(Payload),
     Stop(String),
+    /// What blocks that hold things hold now (`holders`), by place: None
+    /// where a note went. The welcome's world carries them all.
+    Notes(Vec<([i32; 3], Option<crate::holders::Note>)>),
     /// Every block creations made in this world (`made`), by id: in the
     /// welcome, and again when it changes.
     Made(Vec<crate::made::Entry>),
@@ -122,10 +125,6 @@ pub enum Msg {
     MadeItems(Vec<crate::made::items::Entry>),
     /// The recipe book (`recipes`): in the welcome, and again when it changes.
     Recipes(Vec<crate::recipes::Entry>),
-    /// The book of goals (`goals`): in the welcome, and again when it changes.
-    GoalBook(Vec<crate::goals::Entry>),
-    /// The goals you've done (`world.achieve`), by their keys.
-    Done(Vec<String>),
     Blocks(Vec<(i32, i32, i32, crate::blocks::BlockId)>),
     /// Where a player is, and how many swings they've made (`Me::swings`).
     Me {
@@ -826,7 +825,7 @@ pub fn host_net(
     mut info: ResMut<WorldInfo>,
     ticks: Res<crate::hosting::TickTimes>,
     mut heard: ResMut<crate::sound::Heard>,
-    mut made_sent: Local<(u64, u64, u64, u64)>,
+    mut made_sent: Local<(u64, u64, u64)>,
 ) {
     let pending = std::mem::take(&mut net.pending);
     info.joined = matches!(net.role, Role::Client(_));
@@ -836,6 +835,7 @@ pub fn host_net(
     }
     let Role::Host(_) = &net.role else {
         voxels.changes.clear();
+        voxels.note_changes.clear();
         if !matches!(net.role, Role::Client(_)) {
             info.line = String::new();
         }
@@ -875,10 +875,6 @@ pub fn host_net(
     if crate::recipes::generation() != made_sent.2 {
         made_sent.2 = crate::recipes::generation();
         net.broadcast(&Msg::Recipes(crate::recipes::table()));
-    }
-    if crate::goals::generation() != made_sent.3 {
-        made_sent.3 = crate::goals::generation();
-        net.broadcast(&Msg::GoalBook(crate::goals::table()));
     }
     for m in &pending {
         net.broadcast(m);
@@ -971,9 +967,6 @@ pub fn host_net(
                     let book = frame_msg(&Msg::Recipes(crate::recipes::table()));
                     sent += book.len();
                     let _ = out.send(book);
-                    let goals = frame_msg(&Msg::GoalBook(crate::goals::table()));
-                    sent += goals.len();
-                    let _ = out.send(goals);
                     let _ = out.send(world);
                     for cid in &lib.running {
                         if let Some(c) = lib.list.get(cid) {
@@ -1029,6 +1022,7 @@ pub fn host_net(
                                 if survival && old != crate::blocks::AIR && !crate::blocks::is_water(old) {
                                     scripts.earn(id, old);
                                 }
+                                crate::holders::give_back(&mut voxels, &mut scripts, id, p);
                             }
                         }
                         if !refused.is_empty() {
@@ -1115,7 +1109,12 @@ pub fn host_net(
         }
         if let Role::Host(h) = &net.role {
             if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
+                // and what the holders among them hold, which their game let go of
+                let notes: Vec<_> = list.iter().map(|&(x, y, z, _)| [x, y, z]).filter_map(|p| voxels.notes.get(&IVec3::from_array(p)).map(|n| (p, Some(n.clone())))).collect();
                 let _ = o.send(frame_msg(&Msg::Blocks(list)));
+                if !notes.is_empty() {
+                    let _ = o.send(frame_msg(&Msg::Notes(notes)));
+                }
             }
         }
     }
@@ -1124,6 +1123,10 @@ pub fn host_net(
     let changes: Vec<(i32, i32, i32, crate::blocks::BlockId)> = voxels.changes.drain(..).map(|(p, b)| (p.x, p.y, p.z, b)).collect();
     if !changes.is_empty() {
         net.broadcast(&Msg::Blocks(changes));
+    }
+    // and after the blocks, what holders hold
+    if let Some(notes) = note_news(&mut voxels) {
+        net.broadcast(&Msg::Notes(notes));
     }
     if net.since_send >= 0.05 {
         net.since_send = 0.0;
@@ -1773,8 +1776,6 @@ pub fn client_net(
                 Msg::Made(list) => crate::made::adopt(&list),
                 Msg::MadeItems(list) => crate::made::items::adopt(&list),
                 Msg::Recipes(book) => crate::recipes::adopt(&book),
-                Msg::GoalBook(book) => crate::goals::adopt(&book),
-                Msg::Done(list) => me.done = Some(list.into_iter().take(4096).collect()),
                 Msg::Welcome { id, seed, time, host, teleport, chat, screens } => {
                     net.my_id = id;
                     voxels.seed = seed;
@@ -1834,6 +1835,11 @@ pub fn client_net(
                             block_sound(&mut heard, p, voxels.at(p), b);
                         }
                         voxels.apply(p, b);
+                    }
+                }
+                Msg::Notes(list) => {
+                    for (p, n) in list {
+                        voxels.set_note(IVec3::from_array(p), n.unwrap_or_default());
                     }
                 }
                 Msg::People { list, gone, wear } => {
@@ -2003,7 +2009,9 @@ pub fn client_net(
             },
         }
     }
-    // send what I did
+    // send what I did (notes are the host's to send)
+    voxels.note_changes.clear();
+    voxels.dropped.clear();
     let changes: Vec<(i32, i32, i32, crate::blocks::BlockId)> = voxels.changes.drain(..).map(|(p, b)| (p.x, p.y, p.z, b)).collect();
     if !changes.is_empty() {
         net.send_host(&Msg::Blocks(changes));
@@ -2189,6 +2197,13 @@ pub(crate) fn block_sound(heard: &mut crate::sound::Heard, p: IVec3, old: crate:
             return;
         }
     }
+    // a gate swinging, a little higher than a door
+    if let (Some((_, a, _)), Some((_, b, _))) = (crate::blocks::gate(old), crate::blocks::gate(new)) {
+        if a != b {
+            heard.game(if b { "door" } else { "door_shut" }, at, 0.45, 1.15);
+        }
+        return;
+    }
     if new == crate::blocks::AIR {
         if let Some(n) = material(old).breaks() {
             heard.game(n, at, 0.6, 1.0);
@@ -2196,4 +2211,16 @@ pub(crate) fn block_sound(heard: &mut crate::sound::Heard, p: IVec3, old: crate:
     } else {
         heard.game("place", at, 0.5, material(new).knock());
     }
+}
+
+/// The notes that changed since last time, once each, as `Msg::Notes`
+/// sends them; None if none did.
+pub fn note_news(voxels: &mut Voxels) -> Option<Vec<([i32; 3], Option<crate::holders::Note>)>> {
+    if voxels.note_changes.is_empty() {
+        return None;
+    }
+    let mut at = std::mem::take(&mut voxels.note_changes);
+    at.sort_by_key(|p| p.to_array());
+    at.dedup();
+    Some(at.into_iter().map(|p| (p.to_array(), voxels.notes.get(&p).cloned())).collect())
 }

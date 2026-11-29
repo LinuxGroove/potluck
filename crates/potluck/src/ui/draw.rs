@@ -48,7 +48,7 @@ pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::ShareWorld | Screen::About | Screen::Goals => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::ShareWorld | Screen::About => Look::Sheet,
         _ => Look::Air,
     }
 }

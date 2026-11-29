@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 36), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 3), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 35), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 3), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -426,8 +426,6 @@ pub struct GameShared {
     pub might: BTreeMap<(u32, String), f32>,
     /// Players whose XP changed since the host last looked.
     pub xp_changed: BTreeSet<u32>,
-    /// Players whose goals changed since the host last looked.
-    pub goals_changed: BTreeSet<u32>,
     /// What each creation may still give each player (`world.reward`): the
     /// XP left and when it was worked out.
     pub xp_left: HashMap<(u32, String), (f32, f64)>,
@@ -720,10 +718,6 @@ pub struct Store {
     /// Each player's XP, by name (`world.reward`, world 0.22).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub xp: BTreeMap<String, u32>,
-    /// The goals each player has done, by name (`world.achieve`, world 0.36),
-    /// each as its creation and its own id.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub goals: BTreeMap<String, BTreeSet<String>>,
     /// The charms on each player's things, by name and the thing's name
     /// (`world.charm`, world 0.22).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1872,79 +1866,6 @@ impl Vm {
                         Ok(())
                     })?,
                 )?;
-                // world 0.36: goals, listed and then handed out
-                {
-                    let me = creation.id.clone();
-                    world.set(
-                        "goals",
-                        lua.create_function(move |_, list: Table| {
-                            use crate::goals::{Goal, MAX_GOALS, MAX_GROUP, MAX_TEXT, MAX_TITLE, MAX_XP};
-                            let mut out: Vec<Goal> = vec![];
-                            for g in list.sequence_values::<Table>() {
-                                let g = g.map_err(|_| bad("world.goals takes a list of goals, like { id = \"first_ore\", title = \"Ore\", text = \"Dig some ore.\" }"))?;
-                                let id: String = g.get("id").map_err(|_| bad("a goal needs an id, a short name of its own"))?;
-                                if id.is_empty() || id.chars().count() > 40 || id.contains('/') {
-                                    return Err(bad("a goal's id is 1 to 40 letters, with no slash"));
-                                }
-                                if out.iter().any(|o| o.id == id) {
-                                    return Err(bad(format!("two goals are called {id}")));
-                                }
-                                let title: String = g.get("title").map_err(|_| bad("a goal needs a title"))?;
-                                let cut = |s: String, n: usize| s.chars().take(n).collect::<String>();
-                                let xp = g.get::<Option<f64>>("xp")?.unwrap_or(0.0);
-                                if !xp.is_finite() || !(0.0..=MAX_XP as f64).contains(&xp) {
-                                    return Err(bad(format!("a goal gives 0 to {MAX_XP} XP")));
-                                }
-                                out.push(Goal {
-                                    id,
-                                    title: cut(title, MAX_TITLE),
-                                    text: cut(g.get::<Option<String>>("text")?.unwrap_or_default(), MAX_TEXT),
-                                    group: cut(g.get::<Option<String>>("group")?.unwrap_or_else(|| "Goals".into()), MAX_GROUP),
-                                    after: g.get::<Option<String>>("after")?.unwrap_or_default(),
-                                    xp: xp.floor() as u32,
-                                });
-                                if out.len() >= MAX_GOALS {
-                                    break;
-                                }
-                            }
-                            crate::goals::set(&me, out);
-                            Ok(())
-                        })?,
-                    )?;
-                    let (sh, me) = (shared.clone(), creation.id.clone());
-                    world.set(
-                        "achieve",
-                        lua.create_function(move |_, (player, id): (Value, String)| {
-                            let pid = pid_of(&player)?;
-                            let Some(goal) = crate::goals::find(&crate::goals::key(&me, &id)) else {
-                                return Err(bad(format!("{id} isn't one of this creation's goals: list it with world.goals first")));
-                            };
-                            let mut sh = sh.lock().unwrap();
-                            let Some(name) = sh.names.get(&pid).cloned() else { return Ok(false) };
-                            if !sh.store.goals.entry(name.clone()).or_default().insert(goal.key) {
-                                return Ok(false);
-                            }
-                            sh.store.dirty = true;
-                            sh.goals_changed.insert(pid);
-                            // XP is for survival players, once for each goal
-                            if goal.goal.xp > 0 && sh.pockets.get(&pid).is_some_and(|p| p.survival) {
-                                let xp = sh.store.xp.entry(name).or_insert(0);
-                                *xp = xp.saturating_add(goal.goal.xp);
-                                sh.xp_changed.insert(pid);
-                            }
-                            Ok(true)
-                        })?,
-                    )?;
-                    let (sh, me) = (shared.clone(), creation.id.clone());
-                    world.set(
-                        "achieved",
-                        lua.create_function(move |_, (player, id): (Value, String)| {
-                            let pid = pid_of(&player)?;
-                            let sh = sh.lock().unwrap();
-                            Ok(sh.names.get(&pid).and_then(|n| sh.store.goals.get(n)).is_some_and(|d| d.contains(&crate::goals::key(&me, &id))))
-                        })?,
-                    )?;
-                }
                 for (name, sign) in [("hurt", -1.0f32), ("heal", 1.0)] {
                     let sh = shared.clone();
                     world.set(
@@ -3501,7 +3422,6 @@ impl Scripts {
         sh.xp_left.retain(|k, _| k.1 != id);
         sh.aims.retain(|k| k.1 != id);
         crate::recipes::forget(id);
-        crate::goals::forget(id);
         // and its tools dig as usual, and its blocks give themselves
         let before = sh.digging.len();
         sh.digging.retain(|k, _| k.1 != id);
@@ -3857,14 +3777,6 @@ impl Scripts {
         changed.into_iter().filter_map(|pid| sh.names.get(&pid).map(|n| (pid, sh.store.xp.get(n).copied().unwrap_or(0)))).collect()
     }
 
-    /// The goals each player has done, for those whose goals changed (or who
-    /// just came).
-    pub fn goal_changes(&mut self) -> Vec<(u32, Vec<String>)> {
-        let mut sh = self.shared.lock().unwrap();
-        let changed = std::mem::take(&mut sh.goals_changed);
-        changed.into_iter().filter_map(|pid| sh.names.get(&pid).map(|n| (pid, sh.store.goals.get(n).map(|d| d.iter().cloned().collect()).unwrap_or_default()))).collect()
-    }
-
     /// What a player has in hand now, as their game says (`world.held`).
     pub fn set_held(&mut self, player: u32, b: Thing) {
         self.shared.lock().unwrap().held.insert(player, b);
@@ -3893,6 +3805,24 @@ impl Scripts {
     /// Whether the host counts a player as in survival (their pockets' mode).
     pub fn in_survival(&self, player: u32) -> bool {
         self.shared.lock().unwrap().pockets.get(&player).is_some_and(|p| p.survival)
+    }
+
+    /// Gives a survival player things, as `world.give` does (in creative
+    /// nothing is counted): how many went in.
+    pub fn give_to(&mut self, player: u32, t: Thing, n: u32) -> u32 {
+        match self.shared.lock().unwrap().pockets.get_mut(&player) {
+            Some(p) if p.survival => p.give(t, n),
+            _ => n,
+        }
+    }
+
+    /// Takes things from a survival player, as `world.take` does: false if
+    /// they haven't that many. In creative there's always enough.
+    pub fn take_from(&mut self, player: u32, t: Thing, n: u32) -> bool {
+        match self.shared.lock().unwrap().pockets.get_mut(&player) {
+            Some(p) if p.survival => p.take(t, n),
+            _ => true,
+        }
     }
 
     /// What a player has in hand, as their game last said; 0 for nothing.
@@ -4233,13 +4163,11 @@ impl Scripts {
                 sh.perks_changed.remove(&p.id);
                 sh.xp_left.retain(|k, _| k.0 != p.id);
                 sh.xp_changed.remove(&p.id);
-                sh.goals_changed.remove(&p.id);
             }
             for p in &joined {
                 sh.names.insert(p.id, p.name.clone());
                 // their XP from before, if they've played here
                 sh.xp_changed.insert(p.id);
-                sh.goals_changed.insert(p.id);
             }
             sh.ui.joined.extend(joined.iter().map(|p| p.id));
             sh.ui.time = time;

@@ -20,6 +20,10 @@ pub const SPRINT_SPEED: f32 = SPRINT;
 const WALK: f32 = 4.3;
 const SPRINT: f32 = 7.8;
 const SNEAK: f32 = 1.6;
+/// Up a ladder or vines while moving or jumping, and down them, slowly,
+/// with neither.
+const CLIMB: f32 = 3.2;
+const CLIMB_DOWN: f32 = 2.2;
 const FLY: f32 = 11.0;
 const REACH: f32 = 6.0;
 /// Swimming: how fast up and down, along, and how quickly the water takes
@@ -137,6 +141,8 @@ pub struct Me {
     /// Blocks this player placed and broke since the host last looked:
     /// (where, what it was, what it is now), for creations' block events.
     pub built: Vec<(IVec3, BlockId, BlockId)>,
+    /// A sign this player just put down, to write on (`holders`).
+    pub write: Option<IVec3>,
     /// Blocks walked since the last step's sound.
     stride: f32,
     regen: f32,
@@ -153,11 +159,6 @@ pub struct Me {
     pub xp: Option<u32>,
     /// The level shown last, for saying when it goes up.
     pub level_seen: Option<u32>,
-    /// The goals done in this world, as the host last said (none till it has),
-    /// and which of them have been announced (none until the first list, so
-    /// arriving with goals done announces nothing).
-    pub done: Option<std::collections::BTreeSet<String>>,
-    pub done_seen: Option<std::collections::BTreeSet<String>>,
     /// How much faster than usual this player digs (`world.haste`).
     pub haste: f32,
     /// What perks creations grant this player now (`world.perk`), in
@@ -221,6 +222,7 @@ impl Default for Me {
             healing: 1.0,
             rules: Default::default(),
             built: vec![],
+            write: None,
             stride: 0.0,
             regen: 0.0,
             hurt: 9.0,
@@ -229,8 +231,6 @@ impl Default for Me {
             fell: None,
             xp: None,
             level_seen: None,
-            done: None,
-            done_seen: None,
             haste: 1.0,
             perks: [0.0; crate::script::PERKS.len()],
             air: BREATH,
@@ -410,6 +410,11 @@ pub fn surface(w: &Voxels, at: Vec3) -> f32 {
         n += 1;
     }
     p.y as f32 + 0.88
+}
+
+/// Whether a body standing at `pos` is on a ladder or vines.
+pub fn on_ladder(w: &Voxels, pos: Vec3) -> bool {
+    [0.1, 1.0].iter().any(|&up| blocks::is_climbable(w.at((pos + Vec3::Y * up).floor().as_ivec3())))
 }
 
 /// One frame of swimming: jump swims up, crouch down, and with neither the
@@ -629,21 +634,6 @@ pub fn walk(
         }
         me.level_seen = Some(level);
     }
-    // a goal done, said once
-    if let Some(done) = &me.done {
-        if let Some(seen) = &me.done_seen {
-            let fresh: Vec<_> = done.difference(seen).cloned().collect();
-            for k in &fresh {
-                if let Some(l) = crate::goals::find(k) {
-                    toasts.push(format!("Goal: {}", l.goal.title));
-                    heard.game("chime", me.pos + Vec3::Y * 1.6, 0.5, 1.5);
-                }
-            }
-        }
-        if me.done_seen.as_ref() != Some(done) {
-            me.done_seen = Some(done.clone());
-        }
-    }
     // what creations did to your health, in survival
     let due = std::mem::take(&mut me.health_due);
     if settings.survival && due < 0.0 {
@@ -722,6 +712,7 @@ pub fn walk(
     }
 
     let mut vel = me.vel;
+    let climbing = !me.flying && !settings.spectator && !me.in_water && on_ladder(&voxels, me.pos);
     if me.flying {
         let speed = if me.sprint { FLY * 1.8 } else { FLY };
         let target = wish * speed;
@@ -739,7 +730,18 @@ pub fn walk(
         let grip = if me.on_ground { 14.0 } else { 3.0 };
         vel.x += (target.x - vel.x) * (dt * grip).min(1.0);
         vel.z += (target.z - vel.z) * (dt * grip).min(1.0);
-        {
+        if climbing {
+            // on a ladder: moving or jumping climbs, crouching holds on,
+            // and letting go slides gently down
+            let target = if playing && c.crouch {
+                0.0
+            } else if playing && (c.jump || wish.length() > 0.3) {
+                CLIMB
+            } else {
+                -CLIMB_DOWN
+            };
+            vel.y += (target - vel.y) * (dt * 12.0).min(1.0);
+        } else {
             vel.y -= GRAVITY * dt;
             vel.y = vel.y.max(if me.perks[FEATHER] > 0.0 { -SLOW_FALL } else { -60.0 });
             if playing && c.jump && me.on_ground {
@@ -800,7 +802,7 @@ pub fn walk(
     if landed && me.flying && !settings.spectator {
         me.flying = false;
     }
-    if me.on_ground || wet_now || me.flying || vel.y > 0.0 {
+    if me.on_ground || wet_now || me.flying || climbing || vel.y > 0.0 {
         me.fall_from = pos.y;
     }
     me.pos = pos;
@@ -1008,6 +1010,12 @@ pub fn build(
                     id
                 }
             }
+            // a sign put on a block's side hangs on it, and an item frame
+            // or shelf put there backs onto it
+            _ if hit.normal.y == 0 && (blocks::base(id) == blocks::SIGN || matches!(crate::holders::holder(id), Some(crate::holders::Holder::Frame | crate::holders::Holder::Shelf))) => {
+                let q = blocks::quarter_looking(-hit.normal.x as f32, -hit.normal.z as f32);
+                blocks::turned(if blocks::base(id) == blocks::SIGN { blocks::WALL_SIGN } else { id }, q)
+            }
             _ => id,
         };
         let here = voxels.at(at);
@@ -1041,6 +1049,9 @@ pub fn build(
             return;
         }
         if put(&mut voxels, &mut me, at, id) {
+            if crate::holders::is_sign(id) {
+                me.write = Some(at);
+            }
             me.swing(Swing::Use);
             heard.game("place", at.as_vec3() + Vec3::splat(0.5), 0.6, crate::sound::material(id).knock());
             if settings.survival {
