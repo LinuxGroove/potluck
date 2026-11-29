@@ -2,8 +2,8 @@
 //! each new log, plank and stone is painted with the same shapes as the
 //! first ones (`bark`, `rings`, `boards`), or a few new ones (granite's
 //! grains, marble's veins, basalt's columns, polished faces), from palettes
-//! of its own. Dyed wool and plaster come in the sixteen colors of `DYES`,
-//! and every wood has a door and a trapdoor.
+//! of its own. Dyed wool, plaster and the dyes themselves come in the
+//! sixteen colors of `DYES`, and every wood has a door and a trapdoor.
 
 use super::*;
 
@@ -349,9 +349,45 @@ pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
             v.push((wool_name, wool(wool_name, shades(base, 6, 0.42))));
         }
         v.push((plaster_name, plaster(plaster_name, shades(base, 6, 0.25))));
+        let dye_name: &'static str = Box::leak(format!("dye_{color}").into_boxed_str());
+        v.push((dye_name, dye(dye_name, shades(base, 6, 0.38))));
     }
     v.extend(hinged_tiles());
     v
+}
+
+const BOWL: &[u32] = &[0x2e1c10, 0x462c1a, 0x5e3c24, 0x774e30, 0x8f613e, 0xa6744e];
+const LINE: &[u32] = &[0x121014, 0x1c1a1e];
+
+/// A dye's icon: a little clay bowl heaped with its powder, lit from the
+/// upper left, with an outline like the other items'.
+fn dye(name: &str, pal: &'static [u32]) -> Tex {
+    let s = seed_of(name);
+    let mut a = Art::new(name, &[pal, BOWL, LINE]);
+    a.fill(|x, y, _| {
+        let (x, y) = (x + 0.5, y + 0.5);
+        let rim = 36.0;
+        // the bowl, a half ellipse under its rim
+        let bx = (x - 32.0) / 22.0;
+        if bx.abs() <= 1.0 && y >= rim && y <= rim + 16.0 * (1.0 - bx * bx).sqrt() {
+            let down = (y - rim) / 16.0;
+            let t = 0.7 - 0.3 * bx - 0.3 * down + if y < rim + 2.0 { 0.2 } else { 0.0 } + 0.08 * (vn(x, y, 8, 4, s) - 0.5);
+            return Px { pal: 1, t: t.clamp(0.0, 1.0), h: 0.6, rough: 0.8, alpha: 1.0 };
+        }
+        // the powder, a mound over the rim
+        let mx = (x - 32.0) / 19.0;
+        if mx.abs() <= 1.0 {
+            let top = rim - 13.0 * (1.0 - mx * mx).sqrt() + 2.0 * (vn(x, 0.0, 6, 1, s ^ 3) - 0.5);
+            if y >= top && y < rim {
+                let lit = 0.75 - 0.35 * mx - 0.25 * ((y - top) / (rim - top).max(1.0));
+                let grain = 0.12 * (hash(x as i32, y as i32, s) - 0.5);
+                return Px { pal: 0, t: (lit + grain).clamp(0.0, 1.0), h: 0.4, rough: 0.95, alpha: 1.0 };
+            }
+        }
+        ores::clear()
+    });
+    ores::outline(&mut a, 2);
+    a.finish(1.2, 0.5)
 }
 
 // doors' glass and iron

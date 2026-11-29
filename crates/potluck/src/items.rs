@@ -213,6 +213,23 @@ pub static ITEMS: &[Item] = &[
     tool("Leather coat", "armor_leather_body"),
     tool("Leather leggings", "armor_leather_legs"),
     tool("Leather boots", "armor_leather_feet"),
+    // dyes, in `blocks::COLORS`' order
+    stuff("White dye", "dye_white"),
+    stuff("Light gray dye", "dye_light_gray"),
+    stuff("Gray dye", "dye_gray"),
+    stuff("Black dye", "dye_black"),
+    stuff("Brown dye", "dye_brown"),
+    stuff("Red dye", "dye_red"),
+    stuff("Orange dye", "dye_orange"),
+    stuff("Yellow dye", "dye_yellow"),
+    stuff("Lime dye", "dye_lime"),
+    stuff("Green dye", "dye_green"),
+    stuff("Cyan dye", "dye_cyan"),
+    stuff("Light blue dye", "dye_light_blue"),
+    stuff("Blue dye", "dye_blue"),
+    stuff("Purple dye", "dye_purple"),
+    stuff("Magenta dye", "dye_magenta"),
+    stuff("Pink dye", "dye_pink"),
 ];
 
 /// A block as a thing to carry.

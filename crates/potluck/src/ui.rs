@@ -558,6 +558,16 @@ pub fn block_shelf(page: &str) -> Vec<blocks::BlockId> {
     }
     let left: Vec<_> = shapes.into_iter().filter(|s| !v.contains(s)).collect();
     v.extend(left);
+    // colors go wool, plaster, rugs and beds, each in the colors' order
+    if page == "Colors" {
+        let rank = |id: blocks::BlockId| {
+            let name = blocks::block(id).name;
+            let kind = ["wool", "plaster", "rug", "bed"].iter().position(|k| name.ends_with(k)).unwrap_or(4);
+            let color = if name.starts_with("Cream") { Some(0) } else { blocks::COLORS.iter().position(|(stem, _)| name.starts_with(stem)) };
+            (kind, color.unwrap_or(16))
+        };
+        v.sort_by_key(|&id| rank(id));
+    }
     v
 }
 

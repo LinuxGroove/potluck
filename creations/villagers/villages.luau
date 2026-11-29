@@ -609,6 +609,7 @@ local function plan_build(v: Village): { Work }
 		local spot_at = house_spot(v, hs, 0, 0, 0)
 		local color = BEDS[math.floor(hash(spot_at.x, spot_at.z, 11) * #BEDS) + 1]
 		at(1, f + 1, 0, first({ color .. " bed", "Red bed" }), back)
+		at(0, f + 1, 0, first({ color .. " rug" }))
 		at(-1, f + 1, -1, first({ inside[1] or "Crate", "Crate" }))
 		at(0, f + 1, -1, first({ inside[2] or "Barrel", "Barrel" }))
 		at(-1, f + 1, 0, first({ inside[3] or "Table", "Crate" }))

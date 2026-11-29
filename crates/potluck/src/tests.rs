@@ -9287,3 +9287,26 @@ fn everyone_in_bed_at_night_brings_the_morning() {
     assert!(app.world().resource::<Me>().woke, "the screen comes up from dark");
     assert_eq!(app.world().resource::<crate::render::Clock>().time, MORNING);
 }
+
+/// Every color has its wool, plaster, rug, bed and dye, by name, and the
+/// Blocks sheet's Colors page lists them wool first, in the colors' order.
+#[test]
+fn sixteen_colors_of_everything() {
+    use crate::blocks::{self, COLORS};
+    for (stem, _) in COLORS {
+        let wool = if stem == "White" { "Cream wool".to_string() } else { format!("{stem} wool") };
+        for name in [wool, format!("{stem} plaster"), format!("{stem} rug"), format!("{stem} bed")] {
+            assert!(blocks::by_name(&name).is_some(), "{name}");
+        }
+        assert!(crate::items::by_name(&format!("{stem} dye")).is_some(), "{stem} dye");
+    }
+    let rug = blocks::by_name("Light blue rug").unwrap();
+    assert!(!blocks::is_solid(rug), "a rug is walked over");
+    assert_eq!(crate::sound::material(blocks::by_name("Pink plaster").unwrap()), crate::sound::Material::Hard);
+    let page = crate::ui::block_shelf("Colors");
+    let names: Vec<&str> = page.iter().map(|&id| blocks::block(id).name).collect();
+    assert_eq!(names.len(), 16 * 4, "{names:?}");
+    assert_eq!(&names[..3], &["Cream wool", "Light gray wool", "Gray wool"]);
+    assert_eq!(names[16], "White plaster");
+    assert_eq!(names[63], "Pink bed");
+}

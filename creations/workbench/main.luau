@@ -214,6 +214,38 @@ for _, color in COLORS do
 	table.insert(HOME, { want = { [wool] = 3, Planks = 3 }, give = color .. " bed", n = 1, shown = wool })
 end
 
+-- Dyes, crushed from flowers and the like or mixed from other dyes, and
+-- what they color: wool, plaster (sand and gravel) and rugs (from wool).
+-- Each is listed only for those carrying what it's made from, so the lists
+-- stay short.
+local BUILDING = RECIPES.Building
+local function wool_of(color: string): string
+	return if color == "White" then "Cream wool" else color .. " wool"
+end
+for _, d in {
+	{ "White flower", "White" }, { "Brown mushroom", "Brown" }, { "Red flower", "Red" }, { "Red mushroom", "Red" },
+	{ "Orange flower", "Orange" }, { "Yellow flower", "Yellow" }, { "Clover", "Lime" }, { "Cactus", "Green" },
+	{ "Fern", "Green" }, { "Blue flower", "Blue" }, { "Violet flower", "Purple" }, { "Lavender", "Purple" },
+	{ "Heather", "Magenta" }, { "Pink flower", "Pink" }, { "Coal", "Black" }, { "Charcoal", "Black" },
+} do
+	table.insert(BUILDING, { want = { [d[1]] = 1 }, give = d[2] .. " dye", n = 2, shown = d[1] })
+end
+for _, mix in {
+	{ "Black", "White", "Gray" }, { "Gray", "White", "Light gray" }, { "Red", "Yellow", "Orange" }, { "Green", "White", "Lime" },
+	{ "Blue", "Green", "Cyan" }, { "Blue", "White", "Light blue" }, { "Red", "Blue", "Purple" }, { "Purple", "Pink", "Magenta" },
+	{ "Red", "White", "Pink" },
+} do
+	table.insert(BUILDING, { want = { [mix[1] .. " dye"] = 1, [mix[2] .. " dye"] = 1 }, give = mix[3] .. " dye", n = 2, shown = mix[1] .. " dye" })
+end
+for _, color in COLORS do
+	local dye = color .. " dye"
+	if color ~= "White" then
+		table.insert(BUILDING, { want = { ["Cream wool"] = 1, [dye] = 1 }, give = color .. " wool", n = 1, shown = dye })
+	end
+	table.insert(BUILDING, { want = { Sand = 4, Gravel = 4, [dye] = 1 }, give = color .. " plaster", n = 8, shown = dye })
+	table.insert(HOME, { want = { [wool_of(color)] = 2 }, give = color .. " rug", n = 3, shown = wool_of(color) })
+end
+
 -- Where things other creations make go on the bench, by their kind.
 local MADE_KINDS: { [string]: string } = {
 	material = "Building",
@@ -230,6 +262,10 @@ local HAND: { [string]: boolean } = {
 	["Wooden pickaxe"] = true, ["Wooden axe"] = true, ["Wooden shovel"] = true, ["Wooden sword"] = true,
 	["Stone pickaxe"] = true, ["Stone sword"] = true, Lever = true, Button = true, ["Pressure plate"] = true,
 }
+-- and every dye, crushed or mixed in the hand
+for _, color in COLORS do
+	HAND[color .. " dye"] = true
+end
 
 local READY = "Ready now"
 

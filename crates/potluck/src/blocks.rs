@@ -734,6 +734,36 @@ pub fn turn_box(c: Cuboid, q: u8) -> Cuboid {
     Cuboid { from: a, to: b, when: c.when.turned(q), ..c }
 }
 
+/// Plaster, rugs and the wools the game didn't begin with take ids from
+/// here, one of each of `COLORS`: plaster, then rugs, then wool (with gaps
+/// for the first four wools, which keep their own ids in `BLOCKS`).
+pub const FIRST_COLORED: BlockId = 576;
+const COLORED: BlockId = 3 * COLORS.len() as BlockId;
+
+// a rug is a sixteenth thick, and nothing to bump into
+const RUG_BOXES: &[Cuboid] = &[bx([0, 0, 0], [16, 1, 16])];
+
+/// The colors of the wools in `BLOCKS` (white is cream wool).
+const FIRST_WOOLS: [&str; 4] = ["white", "red", "blue", "yellow"];
+
+/// Every color's plaster, rug and wool, as `FIRST_COLORED` numbers them.
+fn colored_set() -> Vec<Option<Block>> {
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let mut v = Vec::with_capacity(COLORED as usize);
+    for (stem, key) in COLORS {
+        let tile = leak(format!("plaster_{key}"));
+        v.push(Some(b(leak(format!("{stem} plaster")), [tile; 3], Shape::Solid, 1.0)));
+    }
+    for (stem, key) in COLORS {
+        let wool = wool_tile(key);
+        v.push(Some(m(leak(format!("{stem} rug")), [wool; 3], RUG_BOXES, false, 0.1)));
+    }
+    for (stem, key) in COLORS {
+        v.push((!FIRST_WOOLS.contains(&key)).then(|| b(leak(format!("{stem} wool")), [wool_tile(key); 3], Shape::Solid, 0.3)));
+    }
+    v
+}
+
 /// Doors and trapdoors take ids from here, `HINGED` for each wood in
 /// `DOORS`; beds from `FIRST_BED`, `BED_SET` for each of `COLORS`. There's
 /// room for one more set of doors (iron, say) between them.
@@ -970,7 +1000,8 @@ fn bed_set(color: usize) -> Vec<Option<Block>> {
 
 /// Every block the game makes rather than lists, by id less `FIRST_SHAPED`
 /// (None for spare ids and shapes a family doesn't have): the shaped
-/// families, then the doors and trapdoors, then the beds, made once.
+/// families, then the colors, then the doors and trapdoors, then the
+/// beds, made once.
 fn shaped() -> &'static [Option<Block>] {
     static ALL: std::sync::OnceLock<Vec<Option<Block>>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
@@ -993,6 +1024,8 @@ fn shaped() -> &'static [Option<Block>] {
                 });
             }
         }
+        v.resize_with((FIRST_COLORED - FIRST_SHAPED) as usize, || None);
+        v.extend(colored_set());
         v.resize_with((FIRST_DOOR - FIRST_SHAPED) as usize, || None);
         for wood in 0..DOORS.len() {
             v.extend(hinged_set(wood));
@@ -1005,8 +1038,10 @@ fn shaped() -> &'static [Option<Block>] {
     })
 }
 
-// the shaped families stay clear of the doors, and the beds of creations' blocks
-const _: () = assert!(FIRST_SHAPED as usize + SHAPED.len() * FAMILY as usize <= FIRST_DOOR as usize);
+// the shaped families stay clear of the colors, the colors of the doors,
+// and the beds of creations' blocks
+const _: () = assert!(FIRST_SHAPED as usize + SHAPED.len() * FAMILY as usize <= FIRST_COLORED as usize);
+const _: () = assert!(FIRST_COLORED as usize + COLORED as usize <= FIRST_DOOR as usize);
 const _: () = assert!(FIRST_DOOR as usize + DOORS.len() * HINGED as usize <= FIRST_BED as usize);
 const _: () = assert!(FIRST_BED as usize + COLORS.len() * BED_SET as usize <= FIRST_MADE as usize);
 

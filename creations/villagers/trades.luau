@@ -128,19 +128,19 @@ local JOBS: { [string]: Job } = {
 	Weaver = {
 		title = "the weaver",
 		station = { "Cream wool" },
-		on_top = "Red wool",
-		inside = { "Blue wool", "Crate", "Yellow wool", "Red wool" },
+		on_top = "Red rug",
+		inside = { "Light blue wool", "Crate", "Pink wool", "Lime wool" },
 		trades = {
 			sell(1, "Cream wool", 6),
 			swap(1, { ["Cream wool"] = 2, ["Red flower"] = 1 }, "Red wool", 2),
 			swap(1, { ["Cream wool"] = 2, ["Blue flower"] = 1 }, "Blue wool", 2),
 			swap(1, { ["Cream wool"] = 2, Honey = 1 }, "Yellow wool", 2),
 			sell(2, "Silk", 4),
-			buy(2, 2, "Wool cap", 1),
+			buy(2, 2, "Purple dye", 3),
 			buy(2, 4, "Wool coat", 1),
 			buy(3, 3, "Shears", 1),
 		},
-		lines = { "Over, under, over.", "Red flowers make the best red.", "Bring me wool and flowers." },
+		lines = { "Over, under, over.", "Red flowers make the best red.", "Bring me wool and flowers.", "Blue and white make the sky." },
 		work = { "Over, under, over, under.", "This pattern's my gran's.", "Nearly a whole bolt." },
 	},
 	Smith = {
