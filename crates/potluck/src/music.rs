@@ -330,8 +330,9 @@ pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<
 }
 
 /// How far under the horizon the Long Dusk's sun is where the Long Night's
-/// music comes in, in degrees: past the Gloaming's last light.
-pub const LONG_NIGHT_BELOW: f32 = -10.0;
+/// music comes in, in degrees: where the Gloaming gives way to the Long
+/// Night's frost (`dusk::biome`'s edge wanders a few degrees either side).
+pub const LONG_NIGHT_BELOW: f32 = -26.0;
 /// How near villagers are for a village's music, in blocks.
 pub const VILLAGE_WITHIN: f32 = 40.0;
 /// The creation villagers come from.
@@ -530,6 +531,7 @@ mod tests {
         use crate::world::dusk;
         assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(24_700.0)), 0, 0.0), Place::Dusk, "the Gold");
         assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(22_000.0)), 0, 0.0), Place::Dusk, "the Glare");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(25_900.0)), 0, 0.0), Place::Dusk, "the Gloaming");
         assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(29_000.0)), 0, 1.0), Place::LongNight, "the Long Night");
         assert_eq!(place_of(true, false, 0.9, Some(dusk::sun_degrees(29_000.0)), 0, 1.0), Place::Caves, "under it");
     }
