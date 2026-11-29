@@ -272,11 +272,12 @@ fn main() {
         app.add_plugins((bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(), bevy::render::diagnostic::RenderDiagnosticsPlugin));
         render::timings::add(&mut app);
     }
+    // tags' pictures, lit with the block atlas's ambient curve
+    app.add_systems(Startup, tags::setup.after(setup));
     // the LinuxGroove splash, over everything while the game starts: not for
     // shots, recordings, straight into play or --nosplash
-    app.add_systems(Startup, tags::setup);
     if play && !args.iter().any(|a| a == "--play" || a == "--nosplash" || a.starts_with("--look")) {
-        app.add_systems(Startup, splash::spawn).add_systems(Update, splash::show);
+        splash::add(&mut app);
     }
     if args.iter().any(|a| a == "--play") {
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::PlayAlone));

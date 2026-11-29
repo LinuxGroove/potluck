@@ -12,14 +12,17 @@ penguin and the lettering) is the house tag. It belongs to nobody.
   facing one of four ways;
 - a try works only if every block behind the picture is solid and opaque and
   every block in front of it is air, and the whole picture sits inside the
-  one chunk (so changing a block in a neighbour never leaves one floating);
+  one chunk (so changing a block in a neighbor never leaves one floating);
 - the tag is picked by weight from the registry.
 
 Nothing is saved or sent: every game with the same blocks finds the same tags,
 a tag goes when its wall does, and a new wall can grow one. It's drawn as a
 flat square (`tags::spawn`) a hair off the wall, made again with the chunk
-(`mesh::remesh`). It's pixels, so it's drawn with nearest filtering, and it
-isn't part of the ray traced scene (`NotRaytraced`).
+(`mesh::remesh`). It's lit as its wall is: each corner of its blocks carries
+the share of sky the wall's faces there see (`mesh::Sky`, `tags::Found`),
+read through the chunks' ambient curve, so a tag deep in a cave is as dark as
+the rock round it rather than glowing. It's pixels, so it's drawn with nearest
+filtering, and it isn't part of the ray traced scene (`NotRaytraced`).
 
 ## The list
 
@@ -56,6 +59,10 @@ needed for adding a tag, only for a new placement rule if games must agree
 
 `splash.rs` shows the LinuxGroove splash (`assets/splash/linuxgroove.png`,
 the same Street Tag picture as the other games, 16:10, cropped to the window) over
-everything for 1.5 seconds, then fades it over half a second. A key, click or
+everything for 1.5 seconds, then fades it over half a second. Its clock
+starts with the first frame that shows it: at the start, frames come and go
+showing nothing while pipelines compile (most of a second), so it asks for
+pictures of the window until one isn't black and counts from that frame (3 s
+at most), and a hitch counts as a fifteenth of a second. A key, click or
 button skips it after 0.4 seconds. Not shown in shots, recordings, `--play`,
 `--look` or with `--nosplash`.

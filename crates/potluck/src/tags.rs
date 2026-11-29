@@ -191,6 +191,25 @@ fn hash(seed: u32, x: i32, y: i32, z: i32) -> u32 {
     h
 }
 
+/// A tag found on a wall, with the share of sky each corner of its blocks
+/// sees (`corners`), as the wall's own faces there see it (`mesh::Sky`): the
+/// tag is lit as its wall is, so one deep in a cave doesn't glow.
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub placed: Placed,
+    pub sky: Vec<f32>,
+}
+
+/// The corners of a tag's blocks on the face of its wall, row by row from
+/// the lower left as the one looking at it sees it: (width + 1) x
+/// (height + 1) of them.
+pub fn corners(p: &Placed) -> Vec<Vec3> {
+    let (w, h) = with(|r| r.tags.get(p.tag).map_or((1, 1), |t| (t.width, t.height)));
+    let r = right_of(p.n).as_vec3();
+    let face = p.at.as_vec3() + Vec3::splat(0.5) + p.n.as_vec3() * 0.5;
+    (0..=h).flat_map(|j| (0..=w).map(move |i| face + r * (i as f32 - 0.5) + Vec3::Y * (j as f32 - 0.5))).collect()
+}
+
 /// Where a tag looks from the left: with the wall's outward step `n`, the
 /// viewer's right-hand step along the wall.
 pub fn right_of(n: IVec3) -> IVec3 {
@@ -283,22 +302,62 @@ pub struct Look {
     pub material: Handle<StandardMaterial>,
 }
 
-/// Every tag's picture and the flat square they're drawn on.
+/// Every tag's picture.
 #[derive(Resource, Default)]
 pub struct Looks {
-    pub quad: Handle<Mesh>,
     pub by_id: HashMap<String, Look>,
+}
+
+/// A tag's square, facing +Z one unit across (as `Rectangle`, scaled by
+/// `pose`): a quad for each of its blocks, so each corner carries the sky it
+/// sees in its second UVs, read through the chunks' ambient curve as the
+/// material's occlusion, as the chunks' faces are.
+pub fn square(width: i32, height: i32, sky: &[f32]) -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    let (w, h) = (width.max(1) as usize, height.max(1) as usize);
+    let (mut pos, mut uv, mut uv1) = (Vec::new(), Vec::new(), Vec::new());
+    for j in 0..=h {
+        for i in 0..=w {
+            let (u, v) = (i as f32 / w as f32, j as f32 / h as f32);
+            pos.push([u - 0.5, v - 0.5, 0.0]);
+            uv.push([u, 1.0 - v]);
+            uv1.push([crate::mesh::sky_u(sky.get(j * (w + 1) + i).copied().unwrap_or(1.0)), 0.5]);
+        }
+    }
+    let mut idx = Vec::with_capacity(w * h * 6);
+    for j in 0..h {
+        for i in 0..w {
+            let a = (j * (w + 1) + i) as u32;
+            let d = a + (w + 1) as u32;
+            idx.extend([a, a + 1, d + 1, a, d + 1, d]);
+        }
+    }
+    let n = pos.len();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, uv1)
+        .with_inserted_indices(Indices::U32(idx))
 }
 
 /// Marks a tag's square in the world.
 #[derive(Component)]
 pub struct Tag;
 
-/// Loads the pictures of the tags in play.
-pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<StandardMaterial>>, mut meshes: ResMut<Assets<Mesh>>) {
+/// Loads the pictures of the tags in play (after the block atlas, whose
+/// ambient curve they share).
+pub fn setup(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    atlas: Res<crate::textures::BlockAtlas>,
+    rt: Res<crate::render::Raytraced>,
+) {
     use bevy::asset::RenderAssetUsages;
     use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
-    let mut looks = Looks { quad: meshes.add(Rectangle::new(1.0, 1.0)), ..default() };
+    let mut looks = Looks::default();
     with(|reg| {
         for t in &reg.tags {
             let Some((_, bytes)) = IMAGES.iter().find(|(name, _)| *name == t.image) else {
@@ -316,6 +375,10 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut mate
                 perceptual_roughness: 1.0,
                 reflectance: 0.0,
                 metallic: 0.0,
+                // as dark as its wall where little sky reaches (the chunks'
+                // own curve; ray tracing finds that out for itself)
+                occlusion_texture: if rt.0 { None } else { Some(atlas.sky.clone()) },
+                occlusion_channel: bevy::mesh::UvChannel::Uv1,
                 ..default()
             });
             looks.by_id.insert(t.id.clone(), Look { material });
@@ -325,17 +388,18 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut mate
 }
 
 /// Draws a chunk's tags, and says which entities they are.
-pub fn spawn(commands: &mut Commands, looks: &Looks, found: &[Placed]) -> Vec<Entity> {
+pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, looks: &Looks, found: &[Found]) -> Vec<Entity> {
     let mut out = Vec::new();
     with(|reg| {
-        for p in found {
+        for f in found {
+            let p = &f.placed;
             let Some(t) = reg.tags.get(p.tag) else { continue };
             let Some(look) = looks.by_id.get(&t.id) else { continue };
             out.push(
                 commands
                     .spawn((
                         Tag,
-                        Mesh3d(looks.quad.clone()),
+                        Mesh3d(meshes.add(square(t.width, t.height, &f.sky))),
                         MeshMaterial3d(look.material.clone()),
                         pose(p, t.width, t.height),
                         bevy::light::NotShadowCaster,
@@ -420,6 +484,30 @@ mod tests {
                 assert_eq!(w.get(p.x + 1, p.y, p.z), AIR, "air in front of every part");
             }
         }
+        // lit as its wall: most of the sky in the open, next to none once roofed and walled in
+        let open = crate::mesh::tag_sky_alone(&w, &t);
+        assert_eq!(open.len(), ((def.width + 1) * (def.height + 1)) as usize, "a corner each");
+        assert!(open.iter().all(|s| *s > 0.4), "open air sees the sky: {open:?}");
+        // a cave: rock all round a pocket of air in front of the wall (sky
+        // light is looked for SKY_REACH blocks out, so a bigger hall counts
+        // as open)
+        let far = t.at + r * (def.width - 1) + IVec3::Y * (def.height - 1);
+        let (lo, hi) = (t.at.min(far) - IVec3::new(0, 1, 1), t.at.max(far) + IVec3::new(4, 1, 1));
+        for x in 0..44 {
+            for y in -14..46 {
+                for z in -14..46 {
+                    let p = o + IVec3::new(x, y, z);
+                    if p.x > t.at.x && !(p.cmpge(lo).all() && p.cmple(hi).all()) {
+                        w.set(p, blocks::COBBLE);
+                    }
+                }
+            }
+        }
+        assert!(place_with(&w, c, 1).contains(&t), "still a wall with air in front");
+        let dark = crate::mesh::tag_sky_alone(&w, &t);
+        assert!(dark.iter().all(|s| *s < 0.05), "a shut cave sees none: {dark:?}");
+        let found = corners(&t);
+        assert!(found.iter().all(|q| (q.x - (t.at.x as f32 + 1.0)).abs() < 1e-5), "the corners lie on the wall's face");
         // take the wall away and the tag goes with it
         let p = t.at;
         w.set(p, AIR);
