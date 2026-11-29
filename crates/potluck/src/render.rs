@@ -797,8 +797,13 @@ pub fn sky(
     let day = clock.daylight();
     // the sun crosses from east to south to west; at night the moon takes over
     let up = a.sin();
+    // the light stays a touch over the horizon to the sunset (from lower
+    // its shadows run on for ever), then follows the sun down, so once it
+    // has set nothing on the ground or the water catches it, though the sky
+    // keeps its glow
+    let lit_from = if up >= 0.0 { up.max(0.02) } else { 0.02 + up * 1.4 };
     let (dir, strength) = if up > -0.05 {
-        (Vec3::new(a.cos(), up.max(0.02), -0.35).normalize(), day)
+        (Vec3::new(a.cos(), lit_from, -0.35).normalize(), day)
     } else {
         (Vec3::new(-a.cos(), -up, 0.35).normalize(), 0.0)
     };
