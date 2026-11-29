@@ -9,8 +9,9 @@ use bevy::prelude::*;
 use crate::creatures::{Body, Herd};
 use crate::world::Voxels;
 
-/// What a shot can look like, by number.
-pub const LOOKS: [&str; 4] = ["arrow", "stone", "spear", "ember"];
+/// What a shot can look like, by number: a puff of spores is new in world
+/// 0.31 (an older game doesn't draw it).
+pub const LOOKS: [&str; 5] = ["arrow", "stone", "spear", "ember", "spores"];
 
 /// How fast shots fall at `drop` 1, in blocks a second a second.
 pub const GRAVITY: f32 = 16.0;
@@ -146,6 +147,8 @@ fn parts(look: u8) -> &'static [([f32; 3], [f32; 3], [f32; 3])] {
     const IRON: [f32; 3] = [0.74, 0.76, 0.8];
     const EMBER: [f32; 3] = [1.0, 0.55, 0.12];
     const FLAME: [f32; 3] = [1.0, 0.32, 0.06];
+    const SPORE: [f32; 3] = [0.78, 0.86, 0.5];
+    const DUST: [f32; 3] = [0.62, 0.72, 0.38];
     match look {
         0 => &[
             ([0.035, 0.035, 0.75], [0.0, 0.0, 0.0], WOOD),
@@ -155,6 +158,11 @@ fn parts(look: u8) -> &'static [([f32; 3], [f32; 3], [f32; 3])] {
         ],
         2 => &[([0.05, 0.05, 1.5], [0.0, 0.0, 0.0], WOOD), ([0.1, 0.025, 0.24], [0.0, 0.0, -0.86], IRON)],
         3 => &[([0.2, 0.2, 0.2], [0.0, 0.0, 0.0], EMBER), ([0.12, 0.12, 0.3], [0.0, 0.0, 0.2], FLAME)],
+        4 => &[
+            ([0.26, 0.24, 0.26], [0.0, 0.0, 0.0], SPORE),
+            ([0.16, 0.16, 0.16], [0.1, 0.08, 0.18], DUST),
+            ([0.14, 0.12, 0.14], [-0.09, -0.06, 0.26], DUST),
+        ],
         _ => &[([0.16, 0.14, 0.16], [0.0, 0.0, 0.0], STONE)],
     }
 }
@@ -178,8 +186,12 @@ pub fn draw(
                 .iter()
                 .map(|(size, at, c)| {
                     let mesh = Mesh::from(Cuboid::new(size[0], size[1], size[2])).with_generated_tangents().expect("a box has UVs and normals");
-                    // an ember glows
-                    let glow = if look == 3 { LinearRgba::rgb(c[0] * 6.0, c[1] * 4.0, c[2] * 2.0) } else { LinearRgba::BLACK };
+                    // an ember glows, and spores a little
+                    let glow = match look {
+                        3 => LinearRgba::rgb(c[0] * 6.0, c[1] * 4.0, c[2] * 2.0),
+                        4 => LinearRgba::rgb(c[0] * 0.6, c[1] * 0.7, c[2] * 0.4),
+                        _ => LinearRgba::BLACK,
+                    };
                     let mat = StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), emissive: glow, perceptual_roughness: 0.8, ..default() };
                     (meshes.add(mesh), mats.add(mat), Vec3::from_array(*at))
                 })

@@ -1,0 +1,86 @@
+name = "Puffcaps"
+by = "Potluck"
+kind = "creature"
+about = "Waddling mushrooms that live in the dark of caves. Underground, they keep their distance from anyone in survival and lob puffs of spores at them, so watch for them coming and step aside. They keep out of the light, but they'll throw into it. Bop one up close and it puffs in your face: an arrow or a sling is better. A popped one leaves a puffcap, good to eat, and a cooking pot makes puffcaps into mushroom stew. None on a Peaceful world, and fewer on a Gentle one."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.31"
+tweak = "0.1"
+sound = "0.2"
+
+[items.puffcap]
+name = "Puffcap"
+kind = "food"
+food = 2
+says = "You ate a puffcap. Earthy."
+colors = { r = "#b84a3a", d = "#8a3428", w = "#f4ecd8", s = "#e8dcc0", g = "#c8b898" }
+picture = """
+................
+................
+.....rrrrrr.....
+...rrwrrrrrrr...
+..rrrrrrrwrrrr..
+..rwrrrrrrrrwr..
+.rrrrrwrrrrrrrr.
+.ddddddddddddddd
+..gggggggggggg..
+......ssss......
+......ssss......
+......ssss......
+.....ssssss.....
+....ssssssss....
+................
+................
+"""
+
+# A pot over a fire cooks this (world 0.27); Hunger eats it.
+[items.mushroom_stew]
+name = "Mushroom stew"
+kind = "food"
+food = 9
+says = "You ate some mushroom stew. Warm and earthy."
+cook = { Puffcap = 3, Potatoes = 1 }
+makes = 2
+colors = { b = "#7a4a2a", d = "#5a3418", s = "#a8784a", m = "#b84a3a", w = "#f4ecd8" }
+picture = """
+................
+................
+................
+................
+................
+.bbbbbbbbbbbbbb.
+.bssssssssssssb.
+.bsmmsswsssmmsb.
+.bsssmmssswsssb.
+.bssssssssssssb.
+..bssssssssssb..
+..bbbbbbbbbbbb..
+...bddddddddb...
+....bbbbbbbb....
+................
+................
+"""
+
+# a puff of spores leaving
+[sounds.puff]
+caption = "A puffcap puffs"
+wave = "noise"
+pitch = 900
+length = 0.4
+attack = 0.02
+decay = 0.25
+lowpass = 1600
+
+# a cough
+[sounds.cough]
+caption = "You cough"
+wave = "noise"
+pitch = 600
+length = 0.3
+attack = 0.01
+decay = 0.08
+pulse = [8, 0.9]
+lowpass = 1400

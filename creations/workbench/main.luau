@@ -179,14 +179,31 @@ local HAND: { [string]: boolean } = {
 
 local READY = "Ready now"
 
+-- the recipes of things other creations make, by kind: read once a tick,
+-- since a bench asks for every kind's at once and there can be a lot of items
+local made_at, made_list = -1, {} :: { [string]: { Recipe } }
+local function made(): { [string]: { Recipe } }
+	local now = world.time()
+	if now ~= made_at then
+		made_at, made_list = now, {}
+		for _, name in world.items() do
+			local it = world.item(name)
+			local kind = if it and it.recipe then MADE_KINDS[it.kind or "material"] else nil
+			if it and kind then
+				local list = made_list[kind] or {}
+				made_list[kind] = list
+				table.insert(list, { want = it.recipe, give = name, n = it.makes or 1 })
+			end
+		end
+	end
+	return made_list
+end
+
 -- a kind's recipes: RECIPES' and those of things other creations make
 local function all(kind: string): { Recipe }
 	local list = table.clone(RECIPES[kind] or {})
-	for _, name in world.items() do
-		local it = world.item(name)
-		if it and it.recipe and MADE_KINDS[it.kind or "material"] == kind then
-			table.insert(list, { want = it.recipe, give = name, n = it.makes or 1 })
-		end
+	for _, r in made()[kind] or {} do
+		table.insert(list, r)
 	end
 	return list
 end

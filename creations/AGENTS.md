@@ -15,14 +15,14 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 ## The API
 
-Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.29")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.29. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
+Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.31")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.31. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
-### `@potluck/world` 0.30
+### `@potluck/world` 0.31
 
 Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` working on them, `.x`, `.y` and `.z` to read them. A table `{ x, y, z }` works too. y is up; one block is 1.
 
 - `world.creature(def)` defines a kind of creature and returns it, to add handlers to. `def` has:
-  - `name` (required), `speed` (blocks a second, default 2), `count` (how many the game keeps in the world, default 1; one that has `become` another kind still counts as the kind it came as), `home` (`"green"`, `"paddock"`, `"creek"`, `"start"` or a position: where they appear and stay near; or, new in 0.21, `"here"`: wherever each is spawned), `rideable`, `seat` (the height a rider sits at), `flies` (new in 0.9: no gravity; it rises and sinks as `self:climb` says), `steer` (new in 0.23: false so a rider's movement doesn't steer it, for a cart that goes where its rails go)
+  - `name` (required), `speed` (blocks a second, default 2), `count` (how many the game keeps in the world, default 1; one that has `become` another kind still counts as the kind it came as), `home` (`"green"`, `"paddock"`, `"creek"`, `"start"` or a position: where they appear and stay near; or, new in 0.21, `"here"`: wherever each is spawned), `rideable`, `seat` (the height a rider sits at), `flies` (new in 0.9: no gravity; it rises and sinks as `self:climb` says), `swims` (new in 0.31: it gets about under water and never leaves it; not with `flies`), `steer` (new in 0.23: false so a rider's movement doesn't steer it, for a cart that goes where its rails go)
   - `body`: a list of boxes, each `{ "name", size = { w, h, d }, at = { x, y, z }, color = "#rrggbb" }`, with `leg = true` to swing as it walks, `head = true` to bob, `glow = true` to light up, and (new in 0.27) `light = 0.5` to glow and light what's around it too, from 0 to 1 (1 as bright as a lantern; `world.find_light` finds it, so gloomlings and crawlers keep away). A game shows the real light of the few lit creatures nearest its player; the rest just glow. The creature faces negative z. Or (new in 0.11) the name of a Blockbench model in the creation's folder, `body = "hedgehog.bbmodel"`: see `world.model`.
   - `size = { w, h, d }`: the box it bumps into things with and stands on. Left out, it's worked out from the body: as wide as its legs stand (or its body across its narrower side), so a long creature's head and tail reach past it rather than holding it up on the block beside it
   - `behaviors` (new in 0.10): what it does by itself, with no code. See below.
@@ -146,7 +146,7 @@ function Imp:tick(dt)
 end
 ```
 
-- `self:throw(shot, landed?)` sends something flying from about the creature's eyes, at `at` (a place) or the way `aim` says, with the same `look` (and `"ember"`, glowing), `speed`, `drop` and `power` as `world.shoot`, and returns its id.
+- `self:throw(shot, landed?)` sends something flying from about the creature's eyes, at `at` (a place) or the way `aim` says, with the same `look` (and `"ember"`, glowing, or, new in 0.31, `"spores"`, a puff of them), `speed`, `drop` and `power` as `world.shoot`, and returns its id.
 - It never hits the creature that threw it. Unlike a player's shot it hits players: `landed(at, block, creature, player)` gets the player it hit, and what that does is up to the creation. A creature it hits hears nothing (no player hit it), but `landed` is told which.
 
 How dangerous the world is (new in 0.21), for hostile creatures and what dying costs:
@@ -283,10 +283,11 @@ end
 function Egg:hit(player) self:become(Chick) end   -- same creature, the Chick's body and handlers
 ```
 
-- A creature with `flies = true` has no gravity. `self:climb(speed)` sets how fast it rises (or sinks, below 0), from -4 to 4 blocks a second, and it eases into that speed over a second or so, so whoever rides it is never jolted. It stays at what it was last told; 0 hovers. It returns false for a creature that doesn't fly. Fliers float on water, and slow to a stop 24 blocks above the world's highest blocks.
+- A creature with `flies = true` has no gravity. `self:climb(speed)` sets how fast it rises (or sinks, below 0), from -4 to 4 blocks a second, and it eases into that speed over a second or so, so whoever rides it is never jolted. It stays at what it was last told; 0 hovers. It returns false for a creature that neither flies nor swims. Fliers float on water, and slow to a stop 24 blocks above the world's highest blocks.
+- A creature with `swims = true` (new in 0.31) has no gravity while its middle is in water, and wanders up and down as well as about. It never swims out: a move that would take it out of the water is cut short, so it bumps along the top and the bottom. `self:climb(speed)` works as a flier's does, rising no higher than the top of the water; 0 lets it go up and down to where it walks. Out of the water (stranded, or spawned on land) it sinks and can only flop: it doesn't walk, so a creation should send it back or let it go. Ridden, it keeps to the top of the water so its rider's head is out, and the rider steers it.
 - A rider steers a flier with their movement while it's in the air; it gathers and loses speed gently. On the ground it stays put.
 - `self:on_ground()` is whether it's standing on something.
-- `self:become(kind)` turns it into another kind of this creation's: the new kind's body, size, speed, `rideable`, `seat` and `flies`, and its handlers from then on. Its fields and its rider stay (unless the new kind isn't rideable). `spawned` isn't called again, and it still counts toward the `count` of the kind it came as, so a sheared sheep doesn't bring another.
+- `self:become(kind)` turns it into another kind of this creation's: the new kind's body, size, speed, `rideable`, `seat`, `flies` and `swims`, and its handlers from then on. Its fields and its rider stay (unless the new kind isn't rideable). `spawned` isn't called again, and it still counts toward the `count` of the kind it came as, so a sheared sheep doesn't bring another.
 - Creatures aren't kept when a server restarts (they come back by `count`); keep anything that matters, such as where a balloon is, in `@potluck/store`.
 
 Paths (new in 0.23), for carts on rails, boats on a channel and anything that should glide along a line rather than walk:

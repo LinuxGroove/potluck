@@ -4,10 +4,13 @@
 -- a Bucket used on water fills it into a Water bucket, and a Water bucket
 -- used on a block pours the water out on top of it and empties again.
 -- A Fishing rod used on water casts its line: keep the rod in hand and
--- stay near, and after a few seconds something bites (CATCHES below says
--- what). Raw fish cooks into cooked fish in a furnace or on a campfire.
+-- stay near, and after a few seconds something bites (SHALLOW, DEEP, JUNK
+-- and TREASURE below say what: the Fish creation's fish when it's here, by how deep the water
+-- is, some junk and now and then treasure, two of them relics for the
+-- Curator). Fish cook into cooked fish in a furnace or on a campfire, and
+-- driftwood burns in a furnace.
 
-local world = require("@potluck/world@0.17")
+local world = require("@potluck/world@0.26")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
@@ -21,14 +24,47 @@ local knobs = tweak {
 local UP = vector.create(0, 1, 0)
 local ROD, BUCKET, FULL = "Fishing rod", "Bucket", "Water bucket"
 
--- What comes up on a line, each by its chance: mostly fish.
+-- What comes up on a line, each by its chance: mostly fish, which in
+-- shallow water (rivers, ponds, the creek) are the Fish creation's perch
+-- and trout and out in deep water its mackerel and flounder, when it's
+-- here; then junk, and now and then treasure. Anything that isn't in this
+-- world is left out, and the rest share its chance.
 type Catch = { thing: string, chance: number }
-local CATCHES: { Catch } = {
-	{ thing = "Raw fish", chance = 0.84 },
-	{ thing = "Planks", chance = 0.06 }, -- driftwood
-	{ thing = "Flint", chance = 0.05 },
-	{ thing = "Iron ingot", chance = 0.03 }, -- somebody dropped it
-	{ thing = "Crystal", chance = 0.02 },
+local SHALLOW: { Catch } = {
+	{ thing = "Perch", chance = 0.32 },
+	{ thing = "Trout", chance = 0.24 },
+	{ thing = "Raw fish", chance = 0.28 },
+}
+local DEEP: { Catch } = {
+	{ thing = "Mackerel", chance = 0.34 },
+	{ thing = "Flounder", chance = 0.2 },
+	{ thing = "Raw fish", chance = 0.3 },
+}
+local JUNK: { Catch } = {
+	{ thing = "Driftwood", chance = 0.08 },
+	{ thing = "Flint", chance = 0.04 },
+	{ thing = "Silk", chance = 0.02 }, -- a tangle of old line
+}
+local TREASURE: { Catch } = {
+	{ thing = "Iron ingot", chance = 0.02 }, -- somebody dropped it
+	{ thing = "Gold ingot", chance = 0.012 },
+	{ thing = "Crystal", chance = 0.01 },
+	{ thing = "Golden lure", chance = 0.004 },
+	{ thing = "Ship in a bottle", chance = 0.004 },
+}
+local IS_TREASURE: { [string]: boolean } = {}
+for _, c in TREASURE do
+	IS_TREASURE[c.thing] = true
+end
+-- how many blocks of water count as deep
+local DEEP_WATER = 5
+-- what a catch is called when it's told
+local SAID: { [string]: string } = {
+	["Raw fish"] = "a fish",
+	Driftwood = "some driftwood",
+	Silk = "a tangle of old line",
+	Flint = "a lump of flint",
+	Crystal = "a crystal",
 }
 
 -- Blocks other creations use, which a water bucket leaves alone so using
@@ -70,15 +106,47 @@ type Line = { at: vector, left: number }
 local lines: { [number]: Line } = {}
 local caught: { [number]: number } = {} -- catches on each player's rod
 
-local function catch(): string
-	local roll = world.random()
-	for _, c in CATCHES do
+local function exists(name: string): boolean
+	return (pcall(world.kind, name))
+end
+
+-- how deep the water is at a spot on it
+local function depth_at(at: vector): number
+	local x, z = at.x, at.z
+	local y, n = world.top(x, z) + 1, 0
+	while n < 12 and world.block(vector.create(x, y + n, z)) == "Water" do
+		n += 1
+	end
+	return n
+end
+
+local function catch(at: vector): string
+	local list: { Catch } = {}
+	local total = 0
+	for _, group in { if depth_at(at) >= DEEP_WATER then DEEP else SHALLOW, JUNK, TREASURE } do
+		for _, c in group do
+			if exists(c.thing) then
+				table.insert(list, c)
+				total += c.chance
+			end
+		end
+	end
+	local roll = world.random() * total
+	for _, c in list do
 		roll -= c.chance
 		if roll <= 0 then
 			return c.thing
 		end
 	end
-	return CATCHES[1].thing
+	return "Raw fish"
+end
+
+local function said(thing: string): string
+	if SAID[thing] then
+		return SAID[thing]
+	end
+	local name = string.lower(thing)
+	return (if string.find(name, "^[aeiou]") then "an " else "a ") .. name
 end
 
 world.on("block_used", function(player, at: vector, block: string)
@@ -123,20 +191,24 @@ world.every(0.25, function()
 		line.left -= 0.25
 		if line.left <= 0 then
 			lines[id] = nil
-			local thing = catch()
+			local thing = catch(line.at)
 			if world.give(p, thing, 1) == 0 then
 				tell(p, "Something bit, but your pockets are full.")
 				continue
 			end
 			sound.play("bite", { at = line.at })
-			local said = if thing == "Raw fish" then "a fish" else string.lower(thing)
-			tell(p, "You caught " .. said .. ".")
+			if IS_TREASURE[thing] then
+				sound.play_for(p, "sparkle", { caption = "Treasure!" })
+				world.reward(p, 4)
+			end
+			local what = said(thing)
+			tell(p, "You caught " .. what .. (if IS_TREASURE[thing] then "!" else "."))
 			-- every catch wears the rod a little
 			caught[id] = (caught[id] or 0) + 1
 			if caught[id] >= math.floor(knobs.casts) then
 				caught[id] = 0
 				if world.take(p, ROD, 1) then
-					tell(p, "You caught " .. said .. ", and your fishing rod broke.")
+					tell(p, "You caught " .. what .. ", and your fishing rod broke.")
 					sound.play_for(p, "crack", { pitch = 1.3, caption = "A rod breaks" })
 				end
 			end

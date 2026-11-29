@@ -1,0 +1,55 @@
+name = "Snapjaw eels"
+by = "Potluck"
+kind = "creature"
+about = "Long dark eels that hunt in deep water at night, and in the dark water of caves at any hour. Swim out there in survival and they come for you, snap and dart back, so climb out or fight. Bop one three times (a sword or a spear bops harder) and it leaves an eel to cook. None on a Peaceful world, and fewer on a Gentle one."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.31"
+tweak = "0.1"
+sound = "0.2"
+
+[items.eel]
+name = "Eel"
+kind = "food"
+food = 3
+says = "You ate some raw eel. Chewy."
+colors = { d = "#2e3a2a", b = "#4a5a38", l = "#7a8a50", y = "#e8d040" }
+picture = """
+................
+................
+..........dddd..
+.........ddbbdd.
+........ddbllbd.
+.......ddbl..ld.
+......ddbl...ld.
+.....ddbl...ld..
+....ddbl........
+...ddbl.........
+.ddddbl.........
+dyddbll.........
+dddbll..........
+.llll...........
+................
+................
+"""
+
+# an eel's snap: a hard click under the water
+[sounds.snap]
+caption = "An eel snaps"
+wave = "square"
+pitch = [320, 140]
+length = 0.12
+attack = 0.002
+decay = 0.05
+lowpass = 1800
+
+[[sounds.snap.layers]]
+wave = "noise"
+pitch = 900
+length = 0.25
+at = 0.02
+gain = 0.5
+lowpass = 1200
