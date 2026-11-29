@@ -1,15 +1,24 @@
 # Tags
 
-Sprayed pictures on walls, found while exploring: in caves, on cliffs, on the
-sides of villages and inside old workings. The **LinuxGroove tag** (the
-penguin and the lettering) is the house tag. It belongs to nobody.
+Sprayed pictures on walls, found while exploring: in caves, on cliffs and
+inside old workings, and once in a long while on a big built wall. The
+**LinuxGroove tag** (the penguin and the lettering) is the house tag. It
+belongs to nobody.
+
+A tag needs a clear wall at least as big as its picture (6 x 3 blocks for the
+house tag), so small buildings don't get them: a village house is 5 blocks a
+side with a door or a window in every wall, so it never has room. Don't count
+on finding one on any particular building. Pictures of how they look are in
+[screenshots/tags](screenshots/tags/).
 
 ## How they appear
 
 `tags::place` works out each chunk's tags from the seed and the blocks alone:
 
-- about one in `tags::ONE_IN` positions is tried as a tag's lower left corner,
-  facing one of four ways;
+- a chunk tries about one in `tags::ONE_IN` of its positions (2 or 3 spots,
+  `tags::tries`) as a tag's lower left corner, each facing one of four ways;
+  the spots come straight from the seed and the chunk's place, so this costs
+  next to nothing next to meshing the chunk;
 - a try works only if every block behind the picture is solid and opaque and
   every block in front of it is air, and the whole picture sits inside the
   one chunk (so changing a block in a neighbor never leaves one floating);

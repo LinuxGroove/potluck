@@ -1,8 +1,8 @@
 //! Tags: sprayed pictures on walls, found while exploring.
 //!
-//! A tag turns up on any flat, solid wall with open air in front of it: a
-//! cave wall, a cliff, the side of a village house, the inside of an old
-//! working. Where one is found is worked out from the seed and the blocks
+//! A tag turns up on a flat, solid wall with open air in front of it, big
+//! enough for the whole picture: a cave wall, a cliff, the inside of an old
+//! working, now and then a long built wall. Where one is found is worked out from the seed and the blocks
 //! alone (`place`), so every game sees the same ones, nothing is saved or
 //! sent, and a tag goes when its wall does and returns with a new one.
 //!
@@ -24,7 +24,8 @@ use crate::blocks::{self, AIR};
 use crate::world::Voxels;
 
 /// How many positions there are for each one tried as a tag's lower left
-/// corner: a tag is rare, and most tries fail (no wall, no room).
+/// corner (a chunk tries about 2.7): a tag is rare, and most tries fail (no
+/// wall, no room).
 pub const ONE_IN: u32 = 12_000;
 
 /// The most blocks a tag may be wide or tall.
@@ -231,7 +232,19 @@ fn one_in() -> u32 {
     *N.get_or_init(|| std::env::var("POTLUCK_TAG_ONE_IN").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(ONE_IN))
 }
 
-/// `place` with every `one_in`th position tried (the tests try them all).
+/// How many spots a chunk tries with one in `one_in` of its positions
+/// tried, from the chunk's own hash `h`: the expected count, rounded up or
+/// down at random.
+pub fn tries(one_in: u32, h: u32) -> u32 {
+    let n = crate::world::CHUNK as u64;
+    let per = (n * n * n) as f64 / one_in.max(1) as f64;
+    (per + (h >> 8) as f64 / (1u32 << 24) as f64) as u32
+}
+
+/// `place` with one in `one_in` positions tried (1 tries about as many as
+/// there are, for the tests). The spots are picked straight from the seed
+/// and the chunk's place, not by hashing every block in it, which took a
+/// twentieth of the time meshing the chunk does.
 fn place_with(w: &Voxels, chunk: IVec3, one_in: u32) -> Vec<Placed> {
     let o = chunk * crate::world::CHUNK;
     let n = crate::world::CHUNK;
@@ -240,45 +253,42 @@ fn place_with(w: &Voxels, chunk: IVec3, one_in: u32) -> Vec<Placed> {
         if reg.tags.is_empty() {
             return;
         }
-        for y in o.y..o.y + n {
-            for z in o.z..o.z + n {
-                for x in o.x..o.x + n {
-                    let h = hash(w.seed, x, y, z);
-                    if h % one_in != 0 {
-                        continue;
-                    }
-                    let k = hash(w.seed ^ 0x55aa, x, y, z);
-                    let tag = reg.pick(k);
-                    let t = &reg.tags[tag];
-                    let step = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X][(k >> 20) as usize & 3];
-                    let r = right_of(step);
-                    let at = IVec3::new(x, y, z);
-                    let far = at + r * (t.width - 1) + IVec3::Y * (t.height - 1);
-                    let inside = |p: IVec3| p.cmpge(o).all() && p.cmplt(o + n).all();
-                    if !inside(at) || !inside(far) {
-                        continue;
-                    }
-                    let wall = (0..t.width).all(|i| {
-                        (0..t.height).all(|j| {
-                            let p = at + r * i + IVec3::Y * j;
-                            blocks::is_opaque(w.get(p.x, p.y, p.z)) && w.get(p.x + step.x, p.y, p.z + step.z) == AIR
-                        })
-                    });
-                    if !wall {
-                        continue;
-                    }
-                    // never on top of another in the chunk
-                    let (lo, hi) = (at.min(far), at.max(far));
-                    let clash = out.iter().any(|q| {
-                        let qt = &reg.tags[q.tag];
-                        let qf = q.at + right_of(q.n) * (qt.width - 1) + IVec3::Y * (qt.height - 1);
-                        let (qlo, qhi) = (q.at.min(qf), q.at.max(qf));
-                        lo.cmple(qhi).all() && qlo.cmple(hi).all()
-                    });
-                    if !clash {
-                        out.push(Placed { at, n: step, tag });
-                    }
-                }
+        let here = hash(w.seed ^ 0x7a65_7461, chunk.x, chunk.y, chunk.z);
+        let span = n as u32;
+        for nth in 0..tries(one_in, here) {
+            // a spot in the chunk, and which way and which tag from the spot
+            let h = hash(here, nth as i32, 0x51, 0x7e);
+            let (x, y, z) = (o.x + (h % span) as i32, o.y + (h / span % span) as i32, o.z + (h / span / span % span) as i32);
+            let k = hash(w.seed ^ 0x55aa, x, y, z);
+            let tag = reg.pick(k);
+            let t = &reg.tags[tag];
+            let step = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X][(k >> 20) as usize & 3];
+            let r = right_of(step);
+            let at = IVec3::new(x, y, z);
+            let far = at + r * (t.width - 1) + IVec3::Y * (t.height - 1);
+            let inside = |p: IVec3| p.cmpge(o).all() && p.cmplt(o + n).all();
+            if !inside(at) || !inside(far) {
+                continue;
+            }
+            let wall = (0..t.width).all(|i| {
+                (0..t.height).all(|j| {
+                    let p = at + r * i + IVec3::Y * j;
+                    blocks::is_opaque(w.get(p.x, p.y, p.z)) && w.get(p.x + step.x, p.y, p.z + step.z) == AIR
+                })
+            });
+            if !wall {
+                continue;
+            }
+            // never on top of another in the chunk
+            let (lo, hi) = (at.min(far), at.max(far));
+            let clash = out.iter().any(|q| {
+                let qt = &reg.tags[q.tag];
+                let qf = q.at + right_of(q.n) * (qt.width - 1) + IVec3::Y * (qt.height - 1);
+                let (qlo, qhi) = (q.at.min(qf), q.at.max(qf));
+                lo.cmple(qhi).all() && qlo.cmple(hi).all()
+            });
+            if !clash {
+                out.push(Placed { at, n: step, tag });
             }
         }
     });
@@ -456,6 +466,16 @@ mod tests {
         let house = (0..10_000u32).filter(|h| r.tags[r.pick(h.wrapping_mul(2_654_435_761))].owner.is_none()).count();
         assert!(house > 6_000, "the house tag is most of what's found ({house} of 10000)");
         assert!(house < 10_000, "a player's tag is found too");
+    }
+
+    #[test]
+    fn a_chunk_tries_a_few_spots() {
+        let per = (crate::world::CHUNK as f64).powi(3) / ONE_IN as f64;
+        let all: Vec<u32> = (0..20_000).map(|i| tries(ONE_IN, hash(7, i, 0, 0))).collect();
+        assert!(all.iter().all(|n| *n == per.floor() as u32 || *n == per.ceil() as u32), "{per:.2} a chunk, give or take one");
+        let mean = all.iter().sum::<u32>() as f64 / all.len() as f64;
+        assert!((mean - per).abs() < 0.02, "as many as one in ONE_IN of its positions: {mean:.3} for {per:.3}");
+        assert_eq!(tries(1, 0), (crate::world::CHUNK as u32).pow(3), "one in one tries as many as there are");
     }
 
     #[test]
