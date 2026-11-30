@@ -36,7 +36,7 @@ description: |
   192), relay.url and relay.token.
 
   Docs: https://github.com/LinuxGroove/potluck/blob/main/docs/hosting.md
-license: MIT AND Apache-2.0 AND GPL-3.0-or-later
+license: AGPL-3.0-or-later AND MIT AND Apache-2.0 AND GPL-3.0-or-later
 website: https://github.com/LinuxGroove/potluck
 source-code: https://github.com/LinuxGroove/potluck
 issues: https://github.com/LinuxGroove/potluck/issues

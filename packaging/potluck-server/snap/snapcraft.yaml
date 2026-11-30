@@ -42,7 +42,7 @@ description: |
       sudo snap restart potluck-server
 
   Docs: https://github.com/LinuxGroove/potluck
-license: MIT
+license: AGPL-3.0-or-later
 website: https://github.com/LinuxGroove/potluck
 source-code: https://github.com/LinuxGroove/potluck
 issues: https://github.com/LinuxGroove/potluck/issues

@@ -160,4 +160,4 @@ Pushing to `main` builds the three snaps (`potluck`, `potluck-server` and `potlu
 
 ## License
 
-The code is MIT; see [LICENSE](LICENSE). The fonts (Bungee and Barlow) are under the SIL Open Font License ([assets/fonts/OFL.txt](assets/fonts/OFL.txt)). Creations carry their own license in their `potluck.toml`; the base game's are CC-BY-4.0. The music's authors and licenses are in [assets/music/CREDITS.md](assets/music/CREDITS.md).
+The code (the game, the world server and the market) is free software under the GNU Affero General Public License, version 3 or later; see [LICENSE](LICENSE). Commits made before 2026-11-30 were published under the MIT license, and copies of them stay under it. The fonts (Bungee and Barlow) are under the SIL Open Font License ([assets/fonts/OFL.txt](assets/fonts/OFL.txt)). Creations carry their own license in their `potluck.toml`; the base game's are CC-BY-4.0. The music's authors and licenses are in [assets/music/CREDITS.md](assets/music/CREDITS.md).
