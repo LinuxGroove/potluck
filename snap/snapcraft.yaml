@@ -1,7 +1,7 @@
 name: potluck
 title: Potluck
 adopt-info: potluck
-base: core24
+base: core26
 summary: A block world where everything is made by someone you know
 description: |
   Build, explore and play in a world of blocks, and look inside anything in
