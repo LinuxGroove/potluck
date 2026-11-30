@@ -358,7 +358,7 @@ end
 
 -- ---- the Hush ----
 
-local COAT, FROST, EYE, ANTL = knobs.coat, "#a8b8d4", knobs.eyes, "#c9b27a"
+local COAT, FROST, EYE, ANTL = knobs.coat, "#a8b8d4", knobs.eyes, "#9fb0c8"
 local STAR_GLOW = "#9cc4ff"
 
 local function awake_body(lowered: boolean)
@@ -372,7 +372,8 @@ local function awake_body(lowered: boolean)
 		{ "leg_3", size = { 0.5, 1.7, 0.5 }, at = { -0.7, 0.85, 1.1 }, color = FROST, leg = true },
 		{ "leg_4", size = { 0.5, 1.7, 0.5 }, at = { 0.7, 0.85, 1.1 }, color = FROST, leg = true },
 		{ "body", size = { 1.9, 1.5, 3.0 }, at = { 0, 2.2, 0.1 }, color = COAT },
-		{ "stars", size = { 1.94, 0.1, 2.2 }, at = { 0, 2.95, 0.2 }, color = "#ffffff", glow = true },
+		{ "stars", size = { 0.7, 0.1, 0.7 }, at = { 0.4, 2.95, 0.3 }, color = STAR_GLOW, glow = true },
+		{ "stars2", size = { 0.5, 0.1, 0.5 }, at = { -0.5, 2.95, -0.5 }, color = STAR_GLOW, glow = true },
 		{ "mane", size = { 1.1, 1.0, 1.0 }, at = { 0, 2.9, -1.3 }, color = FROST },
 		{ "neck", size = { 0.8, 1.4, 0.8 }, at = { 0, if lowered then 2.0 else 3.0, -1.3 }, color = COAT },
 		{ "head", size = { 0.9, 0.8, 1.1 }, at = { 0, head_y, head_z }, color = COAT, head = true },

@@ -267,7 +267,7 @@ local function plan(r: Ruin)
 		box(-3, 3, -3, 3, 3, 3, "Duskwood planks")
 		put(0, 0, 0, CACHE)
 		put(-2, 0, -2, "Lantern")
-		put(0, 0, 4, lamp_block())
+		put(2, 0, 4, lamp_block())
 	elseif land == "gloaming" then
 		platform(3, "Duskstone bricks", 12)
 		for x = -2, 2 do
@@ -305,7 +305,7 @@ local function plan(r: Ruin)
 			end
 		end
 		put(0, 0, 0, CACHE)
-		put(0, 1, 2, "Lantern")
+		put(1, 1, 2, "Lantern")
 		put(0, 3, 0, "Starglass")
 	elseif land == "rainforest" then
 		platform(3, "Mossy cobblestone", 6)
