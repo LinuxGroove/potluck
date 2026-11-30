@@ -86,7 +86,7 @@ pub enum Tier {
     /// Temporal antialiasing, ambient occlusion, light shafts through haze,
     /// sharper and longer shadows.
     High,
-    /// High seeing further, with longer and softer shadows.
+    /// High seeing further, with longer shadows.
     Ultra,
 }
 
@@ -478,7 +478,6 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
     let medium = tier >= Tier::Medium;
     // ray tracing does the shadows, corners and bounced light itself
     let high = tier >= Tier::High && !rt.0;
-    let ultra = tier == Tier::Ultra;
     let cam = commands.spawn((
         Camera3d::default(),
         MainCamera,
@@ -554,12 +553,11 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
             ));
         }
         // ground cover casts shadows only near the player (`mesh::Detail`), and
-        // the first cascade covers 10 blocks, so 2048 keeps High's shadows
-        // crisp. Ultra takes 1024, a little softer at the edges, with 8 haze
-        // steps as High has: about 58 frames a second by day at 1440p on the
-        // p16g3 where it had 49 (sizes must be powers of two: Bevy rounds
-        // anything else up)
-        commands.insert_resource(DirectionalLightShadowMap { size: if ultra || !on("shadowmap") { 1024 } else { 2048 } });
+        // the first cascade covers 10 blocks, so 2048 keeps shadows crisp,
+        // Ultra's too: with High's 8 haze steps that's about 57 frames a
+        // second by day at 1440p on the p16g3, where 4096 and 16 steps gave 49
+        // (sizes must be powers of two: Bevy rounds anything else up)
+        commands.insert_resource(DirectionalLightShadowMap { size: if !on("shadowmap") { 1024 } else { 2048 } });
     }
     if tier == Tier::Low {
         // a forest's shadows are most of Low's frame on integrated graphics,
