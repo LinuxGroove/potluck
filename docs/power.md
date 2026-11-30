@@ -195,3 +195,16 @@ GIT_COMMITTER_NAME="Ken VanDine" GIT_COMMITTER_EMAIL="<Ken's address>" \
 ```
 
 At a minimum, each commit carries `Co-authored-by: Phqen1x <drew@vandine.org>`. Later build threads follow this, and the plan and the project memory say so.
+
+## 17. Status (2026-11-30)
+
+Built and on main, all in the Power creation with its own tests (`--test=creations/power`, 15 cases):
+
+- Phase 1: Pity generator, power cable, street lamp, power meter, Grid tap (Circuits).
+- Phase 2: Basic, Intermediate and Superior generators with chimneys (half power without), upgrade kits, batteries, breaker.
+- Phase 3: solar panels and tracker masts (daylight, weather, roofs, leaves).
+- Phase 4: wall lantern, floodlight, red, green and blue neon tubes, grow lamp (Farming grows crops by one at night).
+- Phase 5 so far: heater (a light, so Armor counts it as warmth) and sprinkler (Farming wets what's round it).
+- A creation can now make 64 blocks (32 before), so Power has room.
+
+Not built yet: electric furnace, pump, powered door, lift, conveyor, heavy things (crusher, arc furnace, quarry, greenhouse, teleport pad, beacon), light reach and beams in the engine (PROTOCOL bump), `@potluck/power`, the balance sim and screenshots.
