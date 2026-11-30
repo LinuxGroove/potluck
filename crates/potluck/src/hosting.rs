@@ -300,13 +300,11 @@ pub fn now() -> i64 {
 pub fn same_address(a: &str, b: &str) -> bool {
     fn tidy(s: &str) -> String {
         let s = s.trim().trim_end_matches('/').to_lowercase();
-        let (tls, rest) = match s.split_once("://") {
-            Some((scheme, rest)) => (scheme == "wss" || scheme == "https", rest.to_string()),
-            None => (false, s),
-        };
-        // the ports a game adds when none is typed
-        let default = if tls { ":443" } else { ":47126" };
-        rest.strip_suffix(default).map(|r| r.to_string()).unwrap_or(rest)
+        // the scheme doesn't matter (a bare name is tried secure and plain),
+        // nor do the ports a game adds when none is typed
+        let rest = s.split_once("://").map_or(s.as_str(), |(_, r)| r);
+        let rest = rest.split('/').next().unwrap_or("").to_string();
+        rest.strip_suffix(":443").or_else(|| rest.strip_suffix(":47126")).map(|r| r.to_string()).unwrap_or(rest)
     }
     tidy(a) == tidy(b)
 }

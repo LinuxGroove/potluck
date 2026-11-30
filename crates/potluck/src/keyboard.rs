@@ -12,7 +12,7 @@ use crate::ui::{Act, Acts, Fonts, Focus, Item, Kind, Screen, DIM, INK, MINT};
 
 const ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?"];
 /// The last row's wide keys.
-const WIDE: [&str; 4] = ["Capitals", "Space", "Delete", "Done"];
+const WIDE: [&str; 5] = ["Capitals", "Space", "Paste", "Delete", "Done"];
 
 /// A field being typed into with the keyboard on the screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -83,6 +83,10 @@ impl Keys {
             0 => self.capitals = !self.capitals,
             1 => self.put(" "),
             2 => {
+                let pasted = crate::clipboard::paste();
+                self.put(&pasted);
+            }
+            3 => {
                 self.text.pop();
             }
             _ => return true,
@@ -151,6 +155,10 @@ pub fn input(
     }
     if jp(GamepadButton::LeftTrigger2) {
         k.capitals = !k.capitals;
+    }
+    if jp(GamepadButton::RightTrigger) {
+        let pasted = crate::clipboard::paste();
+        k.put(&pasted);
     }
     // a real keyboard types too
     if !c.typed.is_empty() {
@@ -248,7 +256,7 @@ pub fn draw(mut commands: Commands, focus: Res<Focus>, fonts: Res<Fonts>, roots:
                                 Interaction::default(),
                                 KeyButton(row, col),
                                 Node {
-                                    width: px(if wide { 128.0 } else { 50.0 }),
+                                    width: px(if wide { 104.0 } else { 50.0 }),
                                     height: px(46),
                                     justify_content: JustifyContent::Center,
                                     align_items: AlignItems::Center,
@@ -263,7 +271,7 @@ pub fn draw(mut commands: Commands, focus: Res<Focus>, fonts: Res<Fonts>, roots:
                         }
                     });
                 }
-                p.spawn((Text::new("A types · X deletes · Y space · LT capitals · Menu done · B leaves it"), font(12.0), TextColor(DIM)));
+                p.spawn((Text::new("A types · X deletes · Y space · LT capitals · RB paste · Menu done · B leaves it"), font(12.0), TextColor(DIM)));
             });
         });
 }

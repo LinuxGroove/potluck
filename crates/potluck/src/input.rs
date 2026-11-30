@@ -239,11 +239,20 @@ pub fn read(
             c.just.push(format!("key:{name}"));
         }
     }
+    // Ctrl+V, Cmd+V and Shift+Insert paste
+    let held = |a: KeyCode, b: KeyCode| keys.pressed(a) || keys.pressed(b);
+    let modifier = held(KeyCode::ControlLeft, KeyCode::ControlRight) || held(KeyCode::SuperLeft, KeyCode::SuperRight);
+    let pasting = modifier && kp(KeyCode::KeyV) || held(KeyCode::ShiftLeft, KeyCode::ShiftRight) && kp(KeyCode::Insert);
+    if pasting {
+        c.typed.push_str(&crate::clipboard::paste());
+    }
     for ev in typed.read() {
         if ev.state != ButtonState::Pressed {
             continue;
         }
-        if let Key::Character(s) = &ev.logical_key {
+        if pasting {
+            // Ctrl+V's own letter isn't typed; the paste below is
+        } else if let Key::Character(s) = &ev.logical_key {
             c.typed.push_str(s);
         } else if let Key::Space = &ev.logical_key {
             c.typed.push(' ');

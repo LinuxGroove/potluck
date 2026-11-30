@@ -262,29 +262,84 @@ pub fn listen(port: u16, tls: Option<Arc<rustls::ServerConfig>>, tx: Sender<Wire
     Ok(())
 }
 
-/// Turns what a player typed into a WebSocket address: `192.168.1.20`,
-/// `host:port`, `ws://...`, `wss://...` or an `https://` page.
-pub fn url_for(addr: &str, default_port: u16) -> String {
-    let a = addr.trim();
-    if let Some(rest) = a.strip_prefix("https://") {
-        return format!("wss://{}", rest.trim_end_matches('/'));
+/// Turns what a player typed into the WebSocket addresses to try, best first:
+/// `192.168.1.20`, `host:port`, `world.example.com`, `ws://...`, `wss://...`
+/// or an `https://` page. With no scheme, a name that looks like it's on the
+/// internet (dots, not an address, not `.local`) is tried secure first, as a
+/// world behind a web proxy answers there; plain addresses on the home
+/// network try plain first. Pasted spaces and slashes are dropped.
+pub fn urls_for(addr: &str, default_port: u16) -> Vec<String> {
+    let a = addr.trim().trim_end_matches('/');
+    for (from, to) in [("https://", "wss://"), ("http://", "ws://")] {
+        if a.len() >= from.len() && a[..from.len()].eq_ignore_ascii_case(from) {
+            return vec![format!("{to}{}", &a[from.len()..])];
+        }
     }
-    if let Some(rest) = a.strip_prefix("http://") {
-        return format!("ws://{}", rest.trim_end_matches('/'));
-    }
-    if a.starts_with("ws://") || a.starts_with("wss://") {
-        return a.to_string();
+    let low = a.to_lowercase();
+    if low.starts_with("ws://") || low.starts_with("wss://") {
+        return vec![a.to_string()];
     }
     let host_part = a.split('/').next().unwrap_or(a);
-    if host_part.contains(':') { format!("ws://{a}") } else { format!("ws://{a}:{default_port}") }
+    let (host, port) = split_host(host_part);
+    match port {
+        Some(443) => vec![format!("wss://{a}"), format!("ws://{a}")],
+        Some(_) => vec![format!("ws://{a}"), format!("wss://{a}")],
+        None => {
+            let plain = format!("ws://{}:{default_port}{}", host_part, &a[host_part.len()..]);
+            if on_the_internet(host) {
+                vec![format!("wss://{a}"), plain]
+            } else {
+                vec![plain]
+            }
+        }
+    }
 }
 
-/// Connects to a world. The connection runs on its own thread.
+/// A host and the port after it, if one was typed (IPv6 in brackets).
+fn split_host(h: &str) -> (&str, Option<u16>) {
+    if let Some(rest) = h.strip_prefix('[') {
+        let (ip, after) = rest.split_once(']').unwrap_or((rest, ""));
+        return (ip, after.strip_prefix(':').and_then(|p| p.parse().ok()));
+    }
+    match h.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') => (host, port.parse().ok()),
+        _ => (h, None),
+    }
+}
+
+/// A name that's probably out on the internet rather than on the home network.
+fn on_the_internet(host: &str) -> bool {
+    let h = host.to_lowercase();
+    if h.parse::<std::net::IpAddr>().is_ok() || !h.contains('.') {
+        return false;
+    }
+    ![".local", ".lan", ".home", ".internal", ".localdomain"].iter().any(|s| h.ends_with(s))
+}
+
+/// The first address to try, for what a player typed.
+pub fn url_for(addr: &str, default_port: u16) -> String {
+    urls_for(addr, default_port).remove(0)
+}
+
+/// Connects to a world, trying each way the address could mean in turn. The
+/// connection runs on its own thread.
 pub fn connect(addr: &str, default_port: u16, tx: Sender<Wire>) -> Result<Sender<Vec<u8>>, String> {
-    let url = url_for(addr, default_port);
+    let mut first = String::new();
+    for url in urls_for(addr, default_port) {
+        match connect_url(&url, default_port, tx.clone()) {
+            Ok(out) => return Ok(out),
+            Err(e) if first.is_empty() => first = e,
+            Err(_) => {}
+        }
+    }
+    let host = addr.trim().split("://").last().unwrap_or("").trim_end_matches('/');
+    Err(format!("Couldn't reach {host}: {first}"))
+}
+
+fn connect_url(url: &str, default_port: u16, tx: Sender<Wire>) -> Result<Sender<Vec<u8>>, String> {
     let secure = url.starts_with("wss://");
     let hostport = url.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("").to_string();
-    let hostport = if hostport.contains(':') { hostport } else { format!("{hostport}:{}", if secure { 443 } else { default_port }) };
+    let hostport = if split_host(&hostport).1.is_some() { hostport } else { format!("{hostport}:{}", if secure { 443 } else { default_port }) };
     let sa = hostport.to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("no such address")?;
     let tcp = TcpStream::connect_timeout(&sa, Duration::from_secs(5)).map_err(|e| e.to_string())?;
     let _ = tcp.set_nodelay(true);
@@ -292,7 +347,7 @@ pub fn connect(addr: &str, default_port: u16, tx: Sender<Wire>) -> Result<Sender
     // tungstenite asks rustls for the process's provider: with the market's
     // and iroh's crates in the build, rustls has two to pick from and won't
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (ws, _) = tungstenite::client_tls_with_config(url.as_str(), tcp, None, None).map_err(|e| match e {
+    let (ws, _) = tungstenite::client_tls_with_config(url, tcp, None, None).map_err(|e| match e {
         tungstenite::HandshakeError::Failure(e) => e.to_string(),
         _ => "the world didn't answer".into(),
     })?;

@@ -415,6 +415,57 @@ fn addresses_players_type_become_websocket_urls() {
     assert_eq!(transport::url_for(" wss://p.example.org:8443 ", 47126), "wss://p.example.org:8443");
 }
 
+#[test]
+fn a_name_works_with_or_without_https() {
+    let w = |a: &str| transport::urls_for(a, 47126);
+    // on the internet: secure first, then plain on the game's port
+    assert_eq!(w("world.potluck.linuxgroove.com"), vec!["wss://world.potluck.linuxgroove.com", "ws://world.potluck.linuxgroove.com:47126"]);
+    assert_eq!(w("  World.Example.org/ "), vec!["wss://World.Example.org", "ws://World.Example.org:47126"]);
+    assert_eq!(w("https://world.example.org/"), vec!["wss://world.example.org"]);
+    assert_eq!(w("HTTPS://world.example.org"), vec!["wss://world.example.org"]);
+    // the home network and plain addresses stay plain
+    assert_eq!(w("192.168.1.20"), vec!["ws://192.168.1.20:47126"]);
+    assert_eq!(w("localhost"), vec!["ws://localhost:47126"]);
+    assert_eq!(w("box.local"), vec!["ws://box.local:47126"]);
+    assert_eq!(w("[::1]"), vec!["ws://[::1]:47126"]);
+    // a typed port is tried as typed first; 443 means secure
+    assert_eq!(w("play.example.org:5000"), vec!["ws://play.example.org:5000", "wss://play.example.org:5000"]);
+    assert_eq!(w("play.example.org:443"), vec!["wss://play.example.org:443", "ws://play.example.org:443"]);
+    // a pass written for one way works for the other
+    assert!(crate::hosting::same_address("world.example.org", "https://world.example.org/"));
+    assert!(crate::hosting::same_address("wss://world.example.org:443", "World.Example.org"));
+    assert!(crate::hosting::same_address("box.lan", "ws://box.lan:47126"));
+    assert!(!crate::hosting::same_address("box.lan:5000", "box.lan"));
+}
+
+#[test]
+fn a_pasted_address_reaches_a_world_with_no_scheme() {
+    // nothing listens: every way is tried, and the error names the host
+    let port = free_port();
+    let (tx, _rx) = std::sync::mpsc::channel();
+    assert!(transport::connect(&format!("  localhost:{port}/ "), port, tx).unwrap_err().starts_with("Couldn't reach localhost:"));
+}
+
+#[test]
+fn pasting_goes_into_fields_and_the_keyboard_on_the_screen() {
+    use crate::clipboard;
+    assert_eq!(clipboard::tidy(" world.example.org\r\n"), "world.example.org");
+    assert_eq!(clipboard::tidy("a\tb\nc"), "a b c");
+    clipboard::test::FAKE.with(|f| *f.borrow_mut() = Some("K7F-Q2M\n".into()));
+    assert_eq!(clipboard::paste(), "K7F-Q2M");
+    let mut k = crate::keyboard::Keys::new("worldcode", "A world code", "", 12);
+    k.row = 4;
+    k.col = 2; // Paste
+    assert!(!k.press());
+    assert_eq!(k.text, "K7F-Q2M");
+    // a paste that wouldn't fit leaves the field as it was
+    let mut full = crate::keyboard::Keys::new("worldcode", "", "ABCDEFGHIJK", 12);
+    (full.row, full.col) = (4, 2);
+    full.press();
+    assert_eq!(full.text, "ABCDEFGHIJK");
+    clipboard::test::FAKE.with(|f| *f.borrow_mut() = None);
+}
+
 fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
@@ -6438,7 +6489,7 @@ fn the_keyboard_on_the_screen_types_with_a_pad() {
     k.row = 4;
     k.col = 1;
     k.press();
-    k.col = 2;
+    k.col = 3;
     k.press();
     k.press();
     assert_eq!(k.text, "w");
@@ -6449,7 +6500,7 @@ fn the_keyboard_on_the_screen_types_with_a_pad() {
     }
     assert_eq!(k.text, "w4444444", "no longer than the field takes");
     k.row = 4;
-    k.col = 3;
+    k.col = 4;
     assert!(k.press(), "Done");
     // wrapping round the edges
     let mut k = Keys::new("x", "", "", 8);

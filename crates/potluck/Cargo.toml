@@ -35,6 +35,7 @@ luau-syntax = "=0.739.0"
 strsim = "0.11"
 # the writing on signs, in the menus' own font
 ab_glyph = "0.2.32"
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 
 # how long a creation's code really ran, not counting time the machine gave to others
 [target.'cfg(unix)'.dependencies]
