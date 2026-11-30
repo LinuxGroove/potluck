@@ -342,6 +342,42 @@ async fn the_market_end_to_end() {
     assert_eq!(status, 303, "signed out: off to sign in");
 }
 
+/// A market given its domain after it first started has makers whose git
+/// addresses carry the old one: those with creations keep their user, and a
+/// user the market didn't make is still refused.
+#[tokio::test]
+async fn makers_keep_their_git_user_when_the_email_domain_changes() {
+    let Some(m) = start().await else { return };
+    let git = |method: reqwest::Method, path: String, body: Value| {
+        let f = &m.app.cfg.forgejo;
+        let req = m.http.request(method, format!("{}/api/v1{path}", f.url)).header("Authorization", format!("token {}", f.token)).json(&body);
+        async move {
+            let r = req.send().await.unwrap();
+            assert!(r.status().is_success(), "{}", r.text().await.unwrap());
+        }
+    };
+    let handle = |who: &str| db::account(&m.app.db(), &format!("dev-{who}-{}", m.run)).unwrap().expect("an account").handle;
+    let share = |p: &Player, name: &str| {
+        let files = mossback_with(&format!("{name} {}", m.run), &p.name, &format!("\n-- {name}\n"));
+        json!({ "files": files, "visibility": "code" })
+    };
+
+    let ada = m.player("Ada");
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(share(&ada, "Mossy"))).await;
+    assert_eq!(status, 200, "{s}");
+    let h = handle("Ada");
+    git(reqwest::Method::PATCH, format!("/admin/users/{h}"), json!({ "login_name": h, "source_id": 0, "email": format!("{h}@before.invalid") })).await;
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(share(&ada, "Lichen"))).await;
+    assert_eq!(status, 200, "{s}");
+
+    let bo = m.player("Bo");
+    m.call(Some(&bo), "GET", "/api/me", None).await;
+    let h = handle("Bo");
+    git(reqwest::Method::POST, "/admin/users".into(), json!({ "username": h, "email": format!("{h}@elsewhere.invalid"), "password": format!("{}Aa1!", codes::token()), "must_change_password": false })).await;
+    let (status, s) = m.call(Some(&bo), "POST", "/api/share", Some(share(&bo, "Boulder"))).await;
+    assert_ne!(status, 200, "{s}");
+}
+
 #[tokio::test]
 async fn a_creations_page_says_whats_in_it() {
     let Some(m) = start().await else { return };
