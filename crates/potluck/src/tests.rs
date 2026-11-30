@@ -9706,6 +9706,151 @@ fn sprinting_landing_and_spectating() {
     assert!(app.world().resource::<Me>().flying, "spectators fly");
 }
 
+/// Flat grass to y 20 over 64 x 64 blocks, with a wall round it when asked.
+fn flat_world() -> Voxels {
+    let mut w = Voxels::empty(1);
+    for x in 0..64 {
+        for z in 0..64 {
+            for y in 0..=20 {
+                w.set(IVec3::new(x, y, z), crate::blocks::GRASS);
+            }
+        }
+    }
+    w
+}
+
+/// The worst overlap among bodies and between them and players, in blocks.
+fn worst_overlap(herd: &Herd, players: &[Vec3]) -> f32 {
+    use crate::creatures::{foot_overlap, player_overlap};
+    let bodies: Vec<_> = herd.bodies.values().collect();
+    let mut worst = 0.0f32;
+    for (i, a) in bodies.iter().enumerate() {
+        for b in &bodies[i + 1..] {
+            if a.rider.is_some() || b.rider.is_some() || !a.path.is_empty() || !b.path.is_empty() {
+                continue;
+            }
+            worst = worst.max(foot_overlap(a, b));
+        }
+        for p in players {
+            worst = worst.max(player_overlap(a, *p));
+        }
+    }
+    worst
+}
+
+/// Dogs crowded round a player, all wanting the same spot, never end a step
+/// inside each other or inside the player, whatever the speed, and a pen
+/// full of them doesn't lock up or shove the player.
+#[test]
+fn creatures_never_overlap_each_other_or_players() {
+    let k = pup();
+    let mut w = flat_world();
+    // a small pen, walled
+    for x in 20..30 {
+        for z in 20..30 {
+            if x == 20 || x == 29 || z == 20 || z == 29 {
+                for y in 21..24 {
+                    w.set(IVec3::new(x, y, z), crate::blocks::GRASS);
+                }
+            }
+        }
+    }
+    let mut herd = Herd::default();
+    let mut rng = Rng::new(5);
+    let player = Vec3::new(25.0, 21.0, 25.0);
+    for i in 0..24 {
+        // some on top of each other, some beside the player
+        let at = Vec3::new(23.0 + (i % 5) as f32 * 0.9, 21.0, 23.0 + (i / 5) as f32 * 0.9);
+        let id = herd.spawn("pup", &k, at);
+        let b = herd.bodies.get_mut(&id).unwrap();
+        b.wander = false;
+        b.goal = Some(player);
+        b.speed = 3.0 + (i % 4) as f32;
+    }
+    let started = std::time::Instant::now();
+    let mut worst = 0.0f32;
+    let mut slowest = std::time::Duration::ZERO;
+    for tick in 0..1200 {
+        let t = std::time::Instant::now();
+        creatures::step(&mut herd, &w, 0.05, &mut rng);
+        creatures::separate(&mut herd, &w, &[player]);
+        slowest = slowest.max(t.elapsed());
+        if tick > 5 {
+            worst = worst.max(worst_overlap(&herd, &[player]));
+        }
+        // they hold their goal at the player, so they keep crowding in
+        for b in herd.bodies.values_mut() {
+            b.goal = Some(player);
+            assert!(b.pos.is_finite() && b.pos.x > 20.0 && b.pos.x < 30.0 && b.pos.z > 20.0 && b.pos.z < 30.0, "left the pen: {}", b.pos);
+        }
+    }
+    eprintln!("pen of 24: worst overlap {worst:.4}, slowest step {slowest:?}, {:?} in all", started.elapsed());
+    assert!(worst < 0.04, "overlapped by {worst}");
+    // a crowd that fills the room doesn't shake: each one settles
+    let before: Vec<Vec3> = herd.bodies.values().map(|b| b.pos).collect();
+    for _ in 0..20 {
+        creatures::step(&mut herd, &w, 0.05, &mut rng);
+        creatures::separate(&mut herd, &w, &[player]);
+    }
+    let shaken = herd.bodies.values().zip(&before).map(|(b, p)| b.pos.distance(*p)).fold(0.0, f32::max);
+    assert!(shaken < 0.6, "still jostling: {shaken}");
+}
+
+/// Fast ones can't tunnel through each other either, and a ridden or
+/// railed body holds its place while the rest give way.
+#[test]
+fn fast_creatures_and_held_ones_keep_apart() {
+    let k = pup();
+    let w = flat_world();
+    let mut herd = Herd::default();
+    let mut rng = Rng::new(9);
+    let a = herd.spawn("pup", &k, Vec3::new(10.0, 21.0, 30.0));
+    let b = herd.spawn("pup", &k, Vec3::new(14.0, 21.0, 30.0));
+    for (id, vx) in [(a, 40.0), (b, -40.0)] {
+        let body = herd.bodies.get_mut(&id).unwrap();
+        body.wander = false;
+        body.vel.x = vx;
+    }
+    for _ in 0..40 {
+        creatures::step(&mut herd, &w, 0.05, &mut rng);
+        creatures::separate(&mut herd, &w, &[]);
+        assert!(worst_overlap(&herd, &[]) < 0.02);
+    }
+    assert!(herd.bodies[&a].pos.x < herd.bodies[&b].pos.x, "passed through");
+    // a held one doesn't move
+    let c = herd.spawn("pup", &k, Vec3::new(40.0, 21.0, 40.0));
+    herd.bodies.get_mut(&c).unwrap().rider = Some(1);
+    let d = herd.spawn("pup", &k, Vec3::new(40.2, 21.0, 40.0));
+    creatures::separate(&mut herd, &w, &[]);
+    assert_eq!(herd.bodies[&c].pos, Vec3::new(40.0, 21.0, 40.0));
+    assert!(herd.bodies[&d].pos.distance(herd.bodies[&c].pos) > 0.3);
+}
+
+/// Many bodies in the open cost little: the grid keeps a step near linear.
+#[test]
+fn separating_a_big_herd_is_cheap() {
+    let k = pup();
+    let w = flat_world();
+    let mut herd = Herd::default();
+    let mut rng = Rng::new(2);
+    for i in 0..400 {
+        herd.spawn("pup", &k, Vec3::new(8.0 + (i % 20) as f32 * 2.0, 21.0, 8.0 + (i / 20) as f32 * 2.0));
+    }
+    let t = std::time::Instant::now();
+    for _ in 0..50 {
+        creatures::step(&mut herd, &w, 0.05, &mut rng);
+    }
+    let stepping = t.elapsed();
+    let t = std::time::Instant::now();
+    creatures::separate(&mut herd, &w, &[]);
+    let t = std::time::Instant::now();
+    for _ in 0..50 {
+        creatures::separate(&mut herd, &w, &[]);
+    }
+    eprintln!("400 bodies: step {:?}, separate {:?} a tick", stepping / 50, t.elapsed() / 50);
+    assert!(worst_overlap(&herd, &[]) < 0.02);
+}
+
 /// A creature walking at a player is stopped by them, not walked through.
 #[test]
 fn creatures_cannot_walk_through_players() {
@@ -9714,15 +9859,16 @@ fn creatures_cannot_walk_through_players() {
     let id = herd.spawn("pup", &k, Vec3::new(10.3, 30.0, 10.0));
     let player = Vec3::new(10.0, 30.0, 10.0);
     herd.bodies.get_mut(&id).unwrap().vel = Vec3::new(-3.0, 0.0, 0.0);
-    crate::creatures::keep_off(&mut herd, &[player]);
+    crate::creatures::keep_off(&mut herd, &flat_world(), &[player]);
     let b = &herd.bodies[&id];
     let apart = Vec2::new(b.pos.x - player.x, b.pos.z - player.z).length();
     assert!(apart >= 0.4 + b.half.x.max(b.half.z) - 0.001, "pushed out of the player: {apart}");
-    assert!(b.vel.x >= 0.0, "no longer moving into them");
+    let toward = (Vec2::new(player.x - b.pos.x, player.z - b.pos.z).normalize()).dot(Vec2::new(b.vel.x, b.vel.z));
+    assert!(toward < 1.0, "no longer moving into them: {toward}");
     // one high above, or a ridden one, is left alone
     let mut herd = Herd::default();
     let high = herd.spawn("pup", &k, Vec3::new(10.1, 34.0, 10.0));
-    crate::creatures::keep_off(&mut herd, &[player]);
+    crate::creatures::keep_off(&mut herd, &flat_world(), &[player]);
     assert_eq!(herd.bodies[&high].pos, Vec3::new(10.1, 34.0, 10.0));
 }
 

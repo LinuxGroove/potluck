@@ -463,6 +463,7 @@ impl Harness {
             let people: Vec<Vec3> = self.scripts.players.iter().map(|p| p.pos).collect();
             creatures::doors(&mut self.herd, &mut self.voxels, &people, STEP);
             self.scripts.tick(&mut self.voxels, &mut self.herd, STEP);
+            creatures::separate(&mut self.herd, &self.voxels, &people);
             // what play would send to players' games, done here
             let _ = self.scripts.pocket_changes();
             for (pid, d, to) in self.scripts.health_changes() {

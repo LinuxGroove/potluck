@@ -566,13 +566,14 @@ pub fn host_step(
     let w = &*voxels;
     creatures::step(&mut herd, w, dt, &mut rng.0);
     let people: Vec<Vec3> = players.iter().map(|p| p.pos).collect();
-    creatures::keep_off(&mut herd, &people);
     // doors open for folk who open them, and shut behind them
     for (at, was, now) in creatures::doors(&mut herd, &mut voxels, &people, dt) {
         crate::net::block_sound(&mut heard, at, was, now);
     }
     let (v, h) = (&mut *voxels, &mut *herd);
     scripts.tick(v, h, dt);
+    // after everything that moves them, so nothing ends a step inside another
+    creatures::separate(h, v, &people);
     for t in std::mem::take(&mut scripts.out.toasts) {
         net.broadcast_toast(&t);
         toasts.push(t);

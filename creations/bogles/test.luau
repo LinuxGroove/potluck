@@ -34,8 +34,15 @@ test.case("on a dark night bogles rise, come for you, and sink at sunrise", func
 	test.move(p, field())
 	test.wait(12)
 	test.check(#bogles() >= 1, "bogles rose")
-	test.wait(25)
-	test.check(test.health(p) < 20, "and one hit")
+	-- hit at some point (it may be hit again and again, and be back on its feet)
+	local hurt = false
+	for _ = 1, 25 do
+		test.wait(1)
+		if test.health(p) < 20 then
+			hurt = true
+		end
+	end
+	test.check(hurt, "and one hit")
 	test.daytime(0.4)
 	test.wait(6)
 	test.same(#bogles(), 0, "gone at sunrise")

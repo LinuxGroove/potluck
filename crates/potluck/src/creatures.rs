@@ -206,6 +206,9 @@ pub struct Herd {
     /// Doors creatures opened (their lower halves), and how long till they
     /// shut again once nobody's in the doorway.
     pub opened: HashMap<IVec3, f32>,
+    /// Where each body was before the last step, so a fast pair that
+    /// crossed in one step is caught (`separate`).
+    pub last: HashMap<u64, Vec3>,
 }
 
 impl Herd {
@@ -370,38 +373,281 @@ pub fn step_up(voxels: &Voxels, from: Vec3, d: Vec3, half: Vec3) -> Option<Vec3>
     Some(p)
 }
 
-/// Moves every creature one frame (on the host, or alone).
-/// Keeps creatures out of the players standing among them: one that
-/// ends up overlapping a player is moved out along the line between them,
-/// and stops moving toward them. Players aren't pushed, and a creature
-/// being ridden stays with its rider.
-pub fn keep_off(herd: &mut Herd, players: &[Vec3]) {
-    const PLAYER_R: f32 = 0.4;
-    const PLAYER_H: f32 = 1.8;
+/// Half a player's width, and a player's height.
+const PLAYER_R: f32 = 0.4;
+const PLAYER_H: f32 = 1.8;
+/// The most a body's footprint reaches round it, so one with a long wing or
+/// antenna doesn't claim a whole yard.
+const MAX_REACH: f32 = 2.0;
+/// Bodies end up this much clear of each other, so rounding never leaves
+/// them touching.
+const GAP: f32 = 0.002;
+
+/// A body's footprint on the ground: a capsule (a line and a radius), turned
+/// the way it faces, round everything it's drawn with, so a long dog can't
+/// pass nose first through another or through you.
+#[derive(Clone, Copy)]
+struct Foot {
+    a: Vec2,
+    b: Vec2,
+    r: f32,
+    lo: f32,
+    hi: f32,
+}
+
+fn foot(body: &Body) -> Foot {
+    foot_at(body, body.pos)
+}
+
+fn foot_at(body: &Body, pos: Vec3) -> Foot {
+    let (lo, hi) = body.bounds();
+    let mid = (lo + hi) / 2.0;
+    let e = ((hi - lo) / 2.0).xz().min(Vec2::splat(MAX_REACH)).max(Vec2::splat(0.15));
+    let (axis, r, len) = if e.x >= e.y { (Vec2::X, e.y, e.x - e.y) } else { (Vec2::Y, e.x, e.y - e.x) };
+    // its own space to the world's (the way `ray` goes back)
+    let (s, c) = body.yaw.sin_cos();
+    let turn = |v: Vec2| Vec2::new(v.x * c + v.y * s, -v.x * s + v.y * c);
+    let at = Vec2::new(pos.x, pos.z) + turn(Vec2::new(mid.x, mid.z));
+    let d = turn(axis * len);
+    Foot { a: at - d, b: at + d, r, lo: pos.y + lo.y, hi: pos.y + hi.y.max(body.half.y) }
+}
+
+/// The nearest points of two segments.
+fn nearest(p1: Vec2, q1: Vec2, p2: Vec2, q2: Vec2) -> (Vec2, Vec2) {
+    let (d1, d2, r) = (q1 - p1, q2 - p2, p1 - p2);
+    let (a, e, f) = (d1.dot(d1), d2.dot(d2), d2.dot(r));
+    let (s, t);
+    if a < 1e-9 && e < 1e-9 {
+        (s, t) = (0.0, 0.0);
+    } else if a < 1e-9 {
+        (s, t) = (0.0, (f / e).clamp(0.0, 1.0));
+    } else {
+        let c = d1.dot(r);
+        if e < 1e-9 {
+            (s, t) = ((-c / a).clamp(0.0, 1.0), 0.0);
+        } else {
+            let b = d1.dot(d2);
+            let denom = a * e - b * b;
+            let mut s0 = if denom > 1e-9 { ((b * f - c * e) / denom).clamp(0.0, 1.0) } else { 0.0 };
+            let mut t0 = (b * s0 + f) / e;
+            if t0 < 0.0 {
+                t0 = 0.0;
+                s0 = (-c / a).clamp(0.0, 1.0);
+            } else if t0 > 1.0 {
+                t0 = 1.0;
+                s0 = ((b - c) / a).clamp(0.0, 1.0);
+            }
+            (s, t) = (s0, t0);
+        }
+    }
+    (p1 + d1 * s, p2 + d2 * t)
+}
+
+/// How far two footprints overlap, and the way to push the first off the
+/// second; None when they're clear of each other (or one's above the other).
+fn overlap(f: &Foot, g: &Foot) -> Option<(f32, Vec2)> {
+    if f.lo >= g.hi || g.lo >= f.hi {
+        return None;
+    }
+    let (p, q) = nearest(f.a, f.b, g.a, g.b);
+    let d = p - q;
+    let len = d.length();
+    let depth = f.r + g.r - len;
+    if depth <= 0.0 {
+        return None;
+    }
+    // right on top of each other: apart along the first's own line, or any way
+    let out = if len > 1e-4 { d / len } else if (f.b - f.a).length() > 1e-4 { (f.b - f.a).perp().normalize() } else { Vec2::X };
+    Some((depth, out))
+}
+
+/// Moves a body along the ground by `by` if the land lets it, and says how
+/// far it got.
+fn shove(voxels: &Voxels, b: &mut Body, by: Vec2) -> f32 {
+    if !voxels.loaded(b.pos.x.floor() as i32, b.pos.z.floor() as i32) {
+        return 0.0;
+    }
+    let from = b.pos;
+    let mut p = b.pos;
+    crate::player::move_body(voxels, &mut p, Vec3::new(by.x, 0.0, by.y), b.half.x, b.half.y);
+    b.pos = p;
+    Vec2::new(p.x - from.x, p.z - from.z).dot(by.normalize_or_zero())
+}
+
+/// Takes the speed out of a body that's going into what it's stopped by.
+fn stop_toward(b: &mut Body, out: Vec2) {
+    let toward = -(b.vel.x * out.x + b.vel.z * out.y);
+    if toward > 0.0 {
+        b.vel.x += out.x * toward;
+        b.vel.z += out.y * toward;
+    }
+}
+
+/// How far two bodies' footprints overlap (0 when clear).
+pub fn foot_overlap(a: &Body, b: &Body) -> f32 {
+    overlap(&foot(a), &foot(b)).map_or(0.0, |(d, _)| d)
+}
+
+/// How far a body's footprint overlaps a player standing at `p`.
+pub fn player_overlap(a: &Body, p: Vec3) -> f32 {
+    let me = Foot { a: Vec2::new(p.x, p.z), b: Vec2::new(p.x, p.z), r: PLAYER_R, lo: p.y, hi: p.y + PLAYER_H };
+    overlap(&foot(a), &me).map_or(0.0, |(d, _)| d)
+}
+
+/// Keeps bodies out of each other and out of players (the host, every
+/// step, after everything that moves them): any two that overlap on the
+/// ground are moved apart, each by half and by more when the other is held
+/// up by a wall, with the speed they had into each other taken out. A body
+/// on a path or being ridden holds its place and the rest give way; a body
+/// never goes into a block to do it; and players are never pushed: a
+/// creature is the one that gives way, so none can shove you off a ledge.
+/// Bodies are put in a grid first, so the cost grows with the herd, not its
+/// square.
+pub fn separate(herd: &mut Herd, voxels: &Voxels, players: &[Vec3]) {
+    let ids: Vec<u64> = herd.bodies.keys().copied().collect();
+    let mut feet: Vec<Foot> = ids.iter().map(|id| foot(&herd.bodies[id])).collect();
+    let fixed: Vec<bool> = ids.iter().map(|id| !herd.bodies[id].path.is_empty() || herd.bodies[id].rider.is_some()).collect();
+    // a grid of cells wider than two reaches, so a body's touching ones are in its own and the next
+    const CELL: f32 = 2.0 * MAX_REACH + 0.5;
+    let cell = |p: Vec2| ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32);
+    let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    for (i, f) in feet.iter().enumerate() {
+        grid.entry(cell((f.a + f.b) / 2.0)).or_default().push(i);
+    }
+    // pairs that crossed paths in one step, though clear of each other at its
+    // end, go back to where they last were clear
+    sweep(herd, &ids, &fixed, &grid, CELL);
+    for (f, id) in feet.iter_mut().zip(&ids) {
+        *f = foot(&herd.bodies[id]);
+    }
+    // each pair once, in order, a few rounds so a push into a third is settled
+    const ROUNDS: usize = 12;
+    for round in 0..ROUNDS {
+        let mut moved = false;
+        for i in 0..ids.len() {
+            let c = cell((feet[i].a + feet[i].b) / 2.0);
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    let Some(near) = grid.get(&(c.0 + dx, c.1 + dz)) else { continue };
+                    for &j in near {
+                        if j <= i || (fixed[i] && fixed[j]) {
+                            continue;
+                        }
+                        let (fi, fj) = (feet[i], feet[j]);
+                        let Some((depth, out)) = overlap(&fi, &fj) else { continue };
+                        let depth = depth + GAP;
+                        // i goes along `out`, j the other way; one that holds its place gives nothing
+                        let (wi, wj) = if fixed[i] { (0.0, 1.0) } else if fixed[j] { (1.0, 0.0) } else { (0.5, 0.5) };
+                        let (mut gi, mut gj) = (0.0, 0.0);
+                        if wi > 0.0 {
+                            gi = shove(voxels, herd.bodies.get_mut(&ids[i]).unwrap(), out * depth * wi);
+                        }
+                        if wj > 0.0 {
+                            gj = shove(voxels, herd.bodies.get_mut(&ids[j]).unwrap(), -out * depth * wj);
+                        }
+                        // one stopped by a wall: the other takes up what's left
+                        let left = depth - gi - gj;
+                        if left > 1e-3 {
+                            if wj > 0.0 && gj >= depth * wj - 1e-3 {
+                                gj += shove(voxels, herd.bodies.get_mut(&ids[j]).unwrap(), -out * left);
+                            } else if wi > 0.0 && gi >= depth * wi - 1e-3 {
+                                gi += shove(voxels, herd.bodies.get_mut(&ids[i]).unwrap(), out * left);
+                            }
+                        }
+                        if gi + gj > 0.0 {
+                            moved = true;
+                            feet[i] = foot(&herd.bodies[&ids[i]]);
+                            feet[j] = foot(&herd.bodies[&ids[j]]);
+                        }
+                        if wi > 0.0 {
+                            stop_toward(herd.bodies.get_mut(&ids[i]).unwrap(), out);
+                        }
+                        if wj > 0.0 {
+                            stop_toward(herd.bodies.get_mut(&ids[j]).unwrap(), -out);
+                        }
+                    }
+                }
+            }
+        }
+        keep_off(herd, voxels, players);
+        if !moved || round == ROUNDS - 1 {
+            break;
+        }
+    }
+}
+
+/// Catches bodies that swept through each other in one step: checked along
+/// the way they came, one that was clear and then isn't, at the end or
+/// earlier, goes back to the last place it was clear, with the speed it had
+/// into the other taken out.
+fn sweep(herd: &mut Herd, ids: &[u64], fixed: &[bool], grid: &HashMap<(i32, i32), Vec<usize>>, cell_size: f32) {
+    herd.last.retain(|id, _| herd.bodies.contains_key(id));
+    let at = |herd: &Herd, i: usize, t: f32| -> Foot {
+        let b = &herd.bodies[&ids[i]];
+        let from = herd.last.get(&ids[i]).copied().unwrap_or(b.pos);
+        foot_at(b, from.lerp(b.pos, t))
+    };
+    for i in 0..ids.len() {
+        let bi = &herd.bodies[&ids[i]];
+        let mid = Vec2::new(bi.pos.x, bi.pos.z);
+        let c = ((mid.x / cell_size).floor() as i32, (mid.y / cell_size).floor() as i32);
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let Some(near) = grid.get(&(c.0 + dx, c.1 + dz)) else { continue };
+                for &j in near {
+                    if j <= i || (fixed[i] && fixed[j]) {
+                        continue;
+                    }
+                    let (bi, bj) = (&herd.bodies[&ids[i]], &herd.bodies[&ids[j]]);
+                    let (li, lj) = (herd.last.get(&ids[i]).copied().unwrap_or(bi.pos), herd.last.get(&ids[j]).copied().unwrap_or(bj.pos));
+                    let rel = ((bi.pos - li) - (bj.pos - lj)).length();
+                    if rel < 0.4 {
+                        continue; // too slow to jump over anything
+                    }
+                    let n = (rel / 0.25).ceil() as usize;
+                    // the first sample at which they overlap
+                    let Some(k) = (1..=n).find(|k| overlap(&at(herd, i, *k as f32 / n as f32), &at(herd, j, *k as f32 / n as f32)).is_some()) else { continue };
+                    let back = (k - 1) as f32 / n as f32;
+                    for (x, hold) in [(i, fixed[i]), (j, fixed[j])] {
+                        if hold {
+                            continue;
+                        }
+                        let from = herd.last.get(&ids[x]).copied().unwrap_or(herd.bodies[&ids[x]].pos);
+                        let b = herd.bodies.get_mut(&ids[x]).unwrap();
+                        b.pos = from.lerp(b.pos, back);
+                        b.vel.x = 0.0;
+                        b.vel.z = 0.0;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Keeps creatures out of the players standing among them: one that ends up
+/// overlapping a player is moved out along the line between them, as far as
+/// the land lets it, and stops moving toward them. Players aren't pushed,
+/// and a creature being ridden stays with its rider.
+pub fn keep_off(herd: &mut Herd, voxels: &Voxels, players: &[Vec3]) {
     for b in herd.bodies.values_mut() {
-        if b.rider.is_some() {
+        if b.rider.is_some() || !b.path.is_empty() {
             continue;
         }
-        let r = b.half.x.max(b.half.z).max(0.15) + PLAYER_R;
         for p in players {
-            // above or below the player: no touching
-            if b.pos.y >= p.y + PLAYER_H || b.pos.y + b.half.y * 2.0 <= p.y {
-                continue;
+            let f = foot(b);
+            let me = Foot { a: Vec2::new(p.x, p.z), b: Vec2::new(p.x, p.z), r: PLAYER_R, lo: p.y, hi: p.y + PLAYER_H };
+            let Some((depth, out)) = overlap(&f, &me) else { continue };
+            let got = shove(voxels, b, out * (depth + GAP));
+            // against a wall: along it, whichever way is open
+            if got < depth - 1e-3 {
+                let side = out.perp();
+                for s in [side, -side] {
+                    if shove(voxels, b, s * (depth - got)) > 0.0 {
+                        break;
+                    }
+                }
             }
-            let d = Vec2::new(b.pos.x - p.x, b.pos.z - p.z);
-            let len = d.length();
-            if len >= r {
-                continue;
-            }
-            // right on top of each other: out whichever way it faces
-            let out = if len > 0.001 { d / len } else { Vec2::new(-b.yaw.sin(), -b.yaw.cos()) };
-            b.pos.x = p.x + out.x * r;
-            b.pos.z = p.z + out.y * r;
-            let toward = -(b.vel.x * out.x + b.vel.z * out.y);
-            if toward > 0.0 {
-                b.vel.x += out.x * toward;
-                b.vel.z += out.y * toward;
-            }
+            stop_toward(b, out);
         }
     }
 }
@@ -415,9 +661,12 @@ pub fn in_water(voxels: &Voxels, pos: Vec3, half: Vec3) -> bool {
     crate::blocks::is_water(voxels.at((pos + Vec3::Y * (half.y * 0.5)).floor().as_ivec3()))
 }
 
+/// Moves every creature one frame (on the host, or alone).
 pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
     let riders = herd.riders.clone();
     let mut knocks = vec![];
+    herd.last.clear();
+    herd.last.extend(herd.bodies.iter().map(|(id, b)| (*id, b.pos)));
     for b in herd.bodies.values_mut() {
         // where the land isn't made (nobody's near), it waits for it
         if !voxels.loaded(b.pos.x.floor() as i32, b.pos.z.floor() as i32) {
