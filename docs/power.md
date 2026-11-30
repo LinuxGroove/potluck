@@ -198,13 +198,12 @@ At a minimum, each commit carries `Co-authored-by: Phqen1x <drew@vandine.org>`. 
 
 ## 17. Status (2026-11-30)
 
-Built and on main, all in the Power creation with its own tests (`--test=creations/power`, 15 cases):
+On main, in the Power creation with its own tests (`--test=creations/power`, 18 cases):
 
-- Phase 1: Pity generator, power cable, street lamp, power meter, Grid tap (Circuits).
-- Phase 2: Basic, Intermediate and Superior generators with chimneys (half power without), upgrade kits, batteries, breaker.
-- Phase 3: solar panels and tracker masts (daylight, weather, roofs, leaves).
-- Phase 4: wall lantern, floodlight, red, green and blue neon tubes, grow lamp (Farming grows crops by one at night).
-- Phase 5 so far: heater (a light, so Armor counts it as warmth) and sprinkler (Farming wets what's round it).
-- A creation can now make 64 blocks (32 before), so Power has room.
+- Pity, Basic, Intermediate and Superior generators with chimneys (half power without) and upgrade kits; power cable, batteries, breaker, meter, Grid tap (Circuits).
+- Solar panels and tracker masts (daylight, weather, roofs, leaves).
+- Lights: street lamp, wall lantern, floodlight, red, green and blue neon tubes, grow lamp (Farming grows crops by one at night), beacon tower (250 W).
+- Heater (a light, so Armor counts it as warmth), sprinkler (Farming wets what's round it), electric furnace (Furnaces smelts in it with no fuel while it's powered).
+- Engine: a creation can make 64 blocks; lit blocks can say `brightness` and `tone` (world 0.37, PROTOCOL 54).
 
-Not built yet: electric furnace, pump, powered door, lift, conveyor, heavy things (crusher, arc furnace, quarry, greenhouse, teleport pad, beacon), light reach and beams in the engine (PROTOCOL bump), `@potluck/power`, the balance sim and screenshots.
+Not built: powered door, lift, pump, conveyor, rock crusher, arc furnace, quarry drill, greenhouse array, teleport pad, beams, `@potluck/power`, the balance sim as a tool, screenshots, and a render check of the lights on the p16g3.

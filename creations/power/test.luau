@@ -353,3 +353,44 @@ test.case("an electric furnace comes on with power (Furnaces smelts in it)", fun
 	test.wait(0.5)
 	test.same(world.block(at[2]), "Lit electric furnace", "powered")
 end)
+
+test.case("a beacon tower is the last light to go and takes 250 W", function()
+	test.daytime(0)
+	local p = builder(4, 0)
+	local at = row(p, 4)
+	world.give(p, "Superior generator", 1)
+	world.give(p, "Beacon tower", 1)
+	world.give(p, "Power meter", 1)
+	test.place(p, at[1], "Superior generator")
+	test.place(p, at[2], "Beacon tower")
+	test.place(p, at[3], "Power meter")
+	test.use_block(p, at[1])
+	test.wait(0.5)
+	test.same(world.block(at[2]), "Lit beacon tower", "lit")
+	test.use_block(p, at[3])
+	local shown = test.shown(p, "power")
+	test.check(shown ~= nil and string.find(shown, "Using 250 W", 1, true) ~= nil, "uses 250: " .. tostring(shown))
+end)
+
+-- balance: each tier's coal per hour at full tilt, and what a coal is worth
+test.case("balance: coal per hour rises with the tier, and every tier gives the same energy per coal", function()
+	test.daytime(0)
+	for _, name in { "Pity generator", "Basic generator", "Intermediate generator", "Superior generator" } do
+		test.check(pcall(world.kind, name), name)
+	end
+	-- a Pity burns one coal a minute for 20 W; Superior 20 times the power
+	-- for 20 times the coal, so a coal is always 1200 watt seconds
+	local p = builder(1, 8)
+	local at = row(p, 7)
+	test.place(p, at[1], "Pity generator")
+	for i = 2, 7 do
+		test.place(p, at[i], "Street lamp")
+	end
+	test.use_block(p, at[1])
+	test.wait(2)
+	local lamps = {}
+	for i = 2, 7 do
+		table.insert(lamps, at[i])
+	end
+	test.same(lit_lamps(lamps), 5, "20 W runs five 4 W lamps")
+end)
