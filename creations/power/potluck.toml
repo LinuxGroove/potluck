@@ -2162,61 +2162,26 @@ yyyyyyyyyyyyyyyy
 name = "Heater"
 kind = "hard"
 hardness = 1.5
-colors = { a = "#26292f", b = "#5a3a30", y = "#ff9a3c", w = "#ffd9a0" }
+colors = { a = "#2a1a16", b = "#5a3a30", y = "#5c2a1c", w = "#74402a" }
 boxes = [[2, 0, 2, 14, 8, 14]]
-top = """
+# the lit one's elements, cold
+picture = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
 aaaaaaaaaaaaaaaa
-"""
-side = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+aaaywwwwwwwwyaaa
 aaaaaaaaaaaaaaaa
-"""
-bottom = """
+aaaywwwwwwwwyaaa
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+aaaywwwwwwwwyaaa
 aaaaaaaaaaaaaaaa
+aaaywwwwwwwwyaaa
+aaaaaaaaaaaaaaaa
+aaaywwwwwwwwyaaa
+aaaaaaaaaaaaaaaa
+aaaywwwwwwwwyaaa
+aaaaaaaaaaaaaaaa
+aaaywwwwwwwwyaaa
 """
 
 [blocks.lit_heater]
@@ -2375,7 +2340,8 @@ yyyyyyyyyyyyyyyy
 name = "Electric furnace"
 kind = "hard"
 hardness = 3
-colors = { a = "#26292f", b = "#6a7080", c = "#ffb24a", w = "#fff0c0" }
+# the lit one's frame and panel, cold
+colors = { a = "#4a3018", b = "#6a4a2c", c = "#ffb24a", w = "#fff0c0" }
 top = """
 aaaaaaaaaaaaaaaa
 abbbbbbbbbbbbbba
@@ -2625,60 +2591,25 @@ aaaaaaaaaaaaaaaa
 name = "Rock crusher"
 kind = "hard"
 hardness = 3
-colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+colors = { a = "#26292f", b = "#4a505c", c = "#6a3426", w = "#7a5230" }
 boxes = [[1, 0, 1, 15, 15, 15]]
-top = """
+# two toothed jaws, cold
+picture = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
 aaaaaaaaaaaaaaaa
-"""
-side = """
-aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-aaaaaaaaaaaaaaaa
-"""
-bottom = """
-aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+aabbbbbbbbbbbbaa
+aaccccccccccccaa
+aaccccccccccccaa
+aabccbbccbbccbaa
+aabbbbbbbbbbbbaa
+aawwwwwwwwwwwwaa
+aawwwwwwwwwwwwaa
+aabbbbbbbbbbbbaa
+aabccbbccbbccbaa
+aaccccccccccccaa
+aaccccccccccccaa
+aabbbbbbbbbbbbaa
+aabbbbbbbbbbbbaa
 aaaaaaaaaaaaaaaa
 """
 
@@ -2688,6 +2619,7 @@ kind = "hard"
 hardness = 3
 light = true
 brightness = 0.6
+tone = "#ff7a30"
 glow = "cw"
 colors = { a = "#26292f", b = "#4a505c", c = "#ff4a14", w = "#ff8a1a" }
 boxes = [[1, 0, 1, 15, 15, 15]]
@@ -2715,60 +2647,25 @@ aaaaaaaaaaaaaaaa
 name = "Arc furnace"
 kind = "hard"
 hardness = 3
-colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+colors = { a = "#26292f", b = "#3c4250", c = "#3e3466", w = "#5c5078" }
 boxes = [[1, 0, 1, 15, 15, 15]]
-top = """
+# the arc and its ring, unlit
+picture = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
 aaaaaaaaaaaaaaaa
-"""
-side = """
-aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-aaaaaaaaaaaaaaaa
-"""
-bottom = """
-aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+aabbbbbbbbbbbbaa
+aabccccccccccbaa
+aabcbbbbwwbbcbaa
+aabcbbbwwbbbcbaa
+aabcbbwwbbbbcbaa
+aabcbwwwwwbbcbaa
+aabcbbbwwwwbcbaa
+aabcbbbbwwbbcbaa
+aabcbbbwwbbbcbaa
+aabcbbwwbbbbcbaa
+aabccccccccccbaa
+aabbbbbbbbbbbbaa
+aabbbbbbbbbbbbaa
 aaaaaaaaaaaaaaaa
 """
 
@@ -2778,6 +2675,7 @@ kind = "hard"
 hardness = 3
 light = true
 brightness = 0.6
+tone = "#a070ff"
 glow = "cw"
 colors = { a = "#26292f", b = "#3c4250", c = "#6a3cff", w = "#b890ff" }
 boxes = [[1, 0, 1, 15, 15, 15]]
@@ -2930,21 +2828,22 @@ cccccccccccccccc
 name = "Lift pad"
 kind = "hard"
 hardness = 3
-colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+colors = { a = "#26292f", b = "#3c4a40", c = "#285a3c", w = "#3c7050" }
 boxes = [[0, 0, 0, 16, 3, 16]]
-top = """
+# two chevrons pointing up, dim
+picture = """
 aaaaaaaaaaaaaaaa
 abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+abbbbbbwwbbbbbba
+abbbbbwwwwbbbbba
+abbbbwwbbwwbbbba
+abbbwwbbbbwwbbba
+abbwwbbbbbbwwbba
+abbbbbbwwbbbbbba
+abbbbbwwwwbbbbba
+abbbbwwbbwwbbbba
+abbbwwbbbbwwbbba
+abbwwbbbbbbwwbba
 abbbbbbbbbbbbbba
 abbbbbbbbbbbbbba
 abbbbbbbbbbbbbba
@@ -2952,38 +2851,20 @@ aaaaaaaaaaaaaaaa
 """
 side = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
 aaaaaaaaaaaaaaaa
-"""
-bottom = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+cccccccccccccccc
 aaaaaaaaaaaaaaaa
 """
 
@@ -2993,122 +2874,71 @@ kind = "hard"
 hardness = 3
 light = true
 brightness = 0.8
+tone = "#40ff90"
 glow = "cw"
-colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+colors = { a = "#26292f", b = "#3c4a40", c = "#18c060", w = "#50ff90" }
 boxes = [[0, 0, 0, 16, 3, 16]]
-top = """
-cccccccccccccccc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cccccccccccccccc
+# two chevrons pointing up, green
+picture = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbwwbbbbbba
+abbbbbwwwwbbbbba
+abbbbwwbbwwbbbba
+abbbwwbbbbwwbbba
+abbwwbbbbbbwwbba
+abbbbbbwwbbbbbba
+abbbbbwwwwbbbbba
+abbbbwwbbwwbbbba
+abbbwwbbbbwwbbba
+abbwwbbbbbbwwbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
 """
 side = """
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
 cccccccccccccccc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cccccccccccccccc
-"""
-bottom = """
-cccccccccccccccc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cccccccccccccccc
+aaaaaaaaaaaaaaaa
 """
 
 [blocks.pump]
 name = "Pump"
 kind = "hard"
 hardness = 3
-colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+colors = { a = "#26292f", b = "#3c4a5c", c = "#24466e", w = "#366880" }
 boxes = [[1, 0, 1, 15, 15, 15]]
-top = """
+# a drop of water, unlit
+picture = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
 aaaaaaaaaaaaaaaa
-"""
-side = """
-aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-aaaaaaaaaaaaaaaa
-"""
-bottom = """
-aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+aabbbbbbbbbbbbaa
+aabbbbbccbbbbbaa
+aabbbbccccbbbbaa
+aabbbbccccbbbbaa
+aabbbccwwccbbbaa
+aabbccwwwwccbbaa
+aabbccwwwwccbbaa
+aabbccwwwwccbbaa
+aabbccwwwwccbbaa
+aabbbccwwccbbbaa
+aabbbbccccbbbbaa
+aabbbbbbbbbbbbaa
+aabbbbbbbbbbbbaa
 aaaaaaaaaaaaaaaa
 """
 
@@ -3118,6 +2948,7 @@ kind = "hard"
 hardness = 3
 light = true
 brightness = 0.6
+tone = "#40a0ff"
 glow = "cw"
 colors = { a = "#26292f", b = "#3c4a5c", c = "#1670ff", w = "#35c0ff" }
 boxes = [[1, 0, 1, 15, 15, 15]]
@@ -3145,60 +2976,25 @@ aaaaaaaaaaaaaaaa
 name = "Quarry drill"
 kind = "hard"
 hardness = 3
-colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+colors = { a = "#26292f", b = "#4a4a40", c = "#6a5224", w = "#7e6c30" }
 boxes = [[1, 0, 1, 15, 15, 15]]
-top = """
+# the drill bit, unlit
+picture = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
 aaaaaaaaaaaaaaaa
-"""
-side = """
-aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-aaaaaaaaaaaaaaaa
-"""
-bottom = """
-aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+aabbbbbbbbbbbbaa
+aabccccccccccbaa
+aabccccccccccbaa
+aabbwwwwwwwwbbaa
+aabbbccccccbbbaa
+aabbbwwwwwwbbbaa
+aabbbbccccbbbbaa
+aabbbbwwwwbbbbaa
+aabbbbbccbbbbbaa
+aabbbbbwwbbbbbaa
+aabbbbbccbbbbbaa
+aabbbbbbbbbbbbaa
+aabbbbbbbbbbbbaa
 aaaaaaaaaaaaaaaa
 """
 
@@ -3208,6 +3004,7 @@ kind = "hard"
 hardness = 3
 light = true
 brightness = 0.6
+tone = "#ffc830"
 glow = "cw"
 colors = { a = "#26292f", b = "#4a4a40", c = "#d88a00", w = "#ffd21a" }
 boxes = [[1, 0, 1, 15, 15, 15]]
@@ -3235,60 +3032,25 @@ aaaaaaaaaaaaaaaa
 name = "Greenhouse array"
 kind = "hard"
 hardness = 3
-colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+colors = { a = "#26292f", b = "#2f3a34", c = "#2e6038", w = "#6a3456" }
 boxes = [[1, 0, 1, 15, 15, 15]]
-top = """
+# panes and seedlings, unlit
+picture = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
 aaaaaaaaaaaaaaaa
-"""
-side = """
-aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-aaaaaaaaaaaaaaaa
-"""
-bottom = """
-aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+aawwwwwbbwwwwwaa
+aawwwwwbbwwwwwaa
+aawwcwwbbwwcwwaa
+aawcccwbbwcccwaa
+aawwcwwbbwwcwwaa
+aabbbbbbbbbbbbaa
+aawwwwwbbwwwwwaa
+aawwwwwbbwwwwwaa
+aawwcwwbbwwcwwaa
+aawcccwbbwcccwaa
+aawwcwwbbwwcwwaa
+aawwcwwbbwwcwwaa
+aabbbbbbbbbbbbaa
 aaaaaaaaaaaaaaaa
 """
 
@@ -3326,60 +3088,43 @@ aaaaaaaaaaaaaaaa
 name = "Teleport pad"
 kind = "hard"
 hardness = 3
-colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+colors = { a = "#26292f", b = "#383048", c = "#40306a", w = "#625078" }
 boxes = [[0, 0, 0, 16, 3, 16]]
-top = """
+# rings round a middle, dim
+picture = """
 aaaaaaaaaaaaaaaa
 abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+abbbccccccccbbba
+abbcbbbbbbbbcbba
+abcbbbccccbbbcba
+abcbbcbbbbcbbcba
+abcbcbbwwbbcbcba
+abcbcbwwwwbcbcba
+abcbcbwwwwbcbcba
+abcbcbbwwbbcbcba
+abcbbcbbbbcbbcba
+abcbbbccccbbbcba
+abbcbbbbbbbbcbba
+abbbccccccccbbba
 abbbbbbbbbbbbbba
 aaaaaaaaaaaaaaaa
 """
 side = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
 aaaaaaaaaaaaaaaa
-"""
-bottom = """
 aaaaaaaaaaaaaaaa
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
-abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+cccccccccccccccc
 aaaaaaaaaaaaaaaa
 """
 
@@ -3391,59 +3136,42 @@ light = true
 brightness = 1.5
 tone = "#bfa0ff"
 glow = "cw"
-colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+colors = { a = "#26292f", b = "#383048", c = "#7a38ff", w = "#c890ff" }
 boxes = [[0, 0, 0, 16, 3, 16]]
-top = """
-cccccccccccccccc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cccccccccccccccc
+# rings round a middle, violet
+picture = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbccccccccbbba
+abbcbbbbbbbbcbba
+abcbbbccccbbbcba
+abcbbcbbbbcbbcba
+abcbcbbwwbbcbcba
+abcbcbwwwwbcbcba
+abcbcbwwwwbcbcba
+abcbcbbwwbbcbcba
+abcbbcbbbbcbbcba
+abcbbbccccbbbcba
+abbcbbbbbbbbcbba
+abbbccccccccbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
 """
 side = """
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
 cccccccccccccccc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cccccccccccccccc
-"""
-bottom = """
-cccccccccccccccc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cwwwwwwwwwwwwwwc
-cccccccccccccccc
+aaaaaaaaaaaaaaaa
 """
