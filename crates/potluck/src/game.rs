@@ -1032,8 +1032,14 @@ pub fn do_acts(
                 let code = crate::share::clean_code(&code);
                 if !settings.join_worlds {
                     focus.status = "A parent turned off joining friends' worlds.".into();
+                } else if code.len() == 8 {
+                    // 8 letters is a creation, world or game from the market, not a world someone has open
+                    focus.status = format!("{} is a code from the market, not a world a friend has open. Loading it into Your worlds...", crate::ui::pretty_code(&code));
+                    toasts.push(focus.status.clone());
+                    shares.load(&Who::of(&settings), &code, None);
                 } else if code.len() != 6 {
-                    focus.status = "A world code is 6 letters and numbers, like K7F-Q2M.".into();
+                    focus.status = "A world code is 6 letters and numbers, like K7F-Q2M. Codes from a world's page on the market are 8; use Load a code for those.".into();
+                    toasts.push(focus.status.clone());
                 } else {
                     focus.status = format!("Asking the market for {}...", crate::ui::pretty_world_code(&code));
                     shares.join_world(&Who::of(&settings), &code);
@@ -1874,6 +1880,8 @@ pub fn share_results(
                     toasts.push(format!("Couldn't fetch it: {e}"));
                 }
                 focus.status = format!("Sorry: {e}.");
+                // the screen may not show the status line, so say it too
+                toasts.push(focus.status.clone());
             }
         }
     }

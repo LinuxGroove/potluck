@@ -1916,7 +1916,13 @@ pub fn client_net(
                     toasts.push("Lost the connection to the world.");
                     acts.0.push(crate::ui::Act::Leave);
                 } else {
-                    focus.status = format!("Couldn't join {addr}: nobody answered.");
+                    let p2p = matches!(&net.role, Role::Client(c) if c.p2p);
+                    focus.status = if p2p {
+                        format!("Couldn't join {addr}: nobody answered. Is the host still playing in it? Ask them to keep it open, then try again.")
+                    } else {
+                        format!("Couldn't join {addr}: nobody answered.")
+                    };
+                    toasts.push(focus.status.clone());
                     net.leave();
                 }
                 return;

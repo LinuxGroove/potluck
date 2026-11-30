@@ -1079,6 +1079,10 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         }
         Screen::Join => {
             let mut v = vec![];
+            // first, so it's never below the fold
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
             if settings.join_worlds {
                 for w in &focus.open_worlds {
                     let here = if w.players == 1 { "1 here".to_string() } else { format!("{} here", w.players) };
@@ -1100,9 +1104,6 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Servers on the market", Act::OpenServers));
             v.push(Item { label: "Or type an address".into(), kind: Kind::Field { key: "address".into(), value: focus.fields.get("address").cloned().unwrap_or_default() } });
             v.push(button("Join that address", Act::JoinAddress(focus.fields.get("address").cloned().unwrap_or_default())));
-            if !focus.status.is_empty() {
-                v.push(note(focus.status.clone()));
-            }
             v.push(button("Back", Act::Back));
             ("Join a friend".into(), v)
         }
