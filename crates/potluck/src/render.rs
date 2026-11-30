@@ -347,17 +347,22 @@ pub const STAND_IN: f32 = 0.4;
 /// How much light a lantern gives at night, or deep underground.
 const LAMP_LUMENS: f32 = 450_000.0;
 
-/// Each block's lamp colour (`lamp`), by id along a row: what the flames'
-/// stand-ins glow in.
+/// How many blocks a row of the lamp colours' texture holds.
+pub const LAMP_ROW: usize = crate::blocks::GAME_BLOCKS;
+
+/// Each block's lamp colour (`lamp`), by id along rows `LAMP_ROW` wide (a row
+/// is as wide as the game's own blocks, so a card with small textures holds
+/// it): what the flames' stand-ins glow in.
 fn lamp_colours() -> Image {
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
     let n = crate::blocks::MAX_BLOCKS;
+    let rows = n / LAMP_ROW;
     let mut data = Vec::with_capacity(n * 4);
     for id in 0..n {
         let c = lamp(id as crate::blocks::BlockId).2.to_srgba().to_u8_array();
         data.extend_from_slice(&c);
     }
-    let mut image = Image::new(Extent3d { width: n as u32, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::RENDER_WORLD);
+    let mut image = Image::new(Extent3d { width: LAMP_ROW as u32, height: rows as u32, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::RENDER_WORLD);
     image.sampler = bevy::image::ImageSampler::nearest();
     image
 }

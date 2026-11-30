@@ -314,3 +314,15 @@ a.thing:hover { text-decoration: underline; }
 .strip.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .strip.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 700px) { .strip.three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* tabs: radio buttons, so they work with a keyboard (arrows), a pad and no script */
+.tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tabs > input { position: absolute; opacity: 0; pointer-events: none; }
+.tabs > label { padding: 0.45rem 0.9rem; border: 1px solid var(--line); border-radius: 4px; background: var(--raise); cursor: pointer; }
+.tabs > input:checked + label { background: var(--mint); color: var(--mint-ink); border-color: var(--mint); }
+.tabs > input:focus-visible + label { outline: 3px solid var(--mint); outline-offset: 3px; }
+.tabs > .panel { display: none; flex-basis: 100%; margin-top: 0.6rem; }
+.tabs > .panel > * + * { margin-top: 0.7rem; }
+#tool-claude:checked ~ .p-claude, #tool-opencode:checked ~ .p-opencode, #tool-pi:checked ~ .p-pi,
+#tool-antigravity:checked ~ .p-antigravity, #tool-codex:checked ~ .p-codex, #tool-other:checked ~ .p-other { display: block; }
+.fine { color: var(--muted); font-size: 0.9rem; margin-top: 1rem; }

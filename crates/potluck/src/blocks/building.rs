@@ -1,5 +1,4 @@
-//! The game's last blocks, from `FIRST_MORE` to `MAX_BLOCKS` (past
-//! creations' room): concrete and terracotta in every color, glass panes
+//! The game's last blocks, from `FIRST_MORE` to `GAME_BLOCKS`: concrete and terracotta in every color, glass panes
 //! (clear and stained) and iron bars, ladders, blocks that hold things
 //! (signs, flower pots, item frames and shelves: `holders`), banners in
 //! every color, and a fence and a fence gate for every wood. Each set's place is fixed: add

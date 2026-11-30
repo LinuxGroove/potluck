@@ -131,7 +131,7 @@ Everything runs on the **host** (an ordinary creation; guests only see block swa
   - generator: `[x, y, z, tier, fuel (in kJ), burning]`; battery: `[x, y, z, charge]`; breaker/tap: place and on.
   - The store is 64 KB per creation: at about 40 bytes a device that's about 1,400 devices; pad it: store as a string table with deltas, and keep derived things (grids, watts) out.
 - **Version it:** `{ v = 1, ... }`, loaded forgivingly; a new field never changes an old one (as `Stood` does).
-- **PROTOCOL: no bump for Phases 1-3** (blocks, items and panels are creations' ordinary messages: `Msg::Made`, `Msg::MadeItems`, `Msg::Piece`/`Panel`). **Bump (to 53) for any engine change:**
+- **PROTOCOL: no bump for Phases 1-3** (blocks, items and panels are creations' ordinary messages: `Msg::Made`, `Msg::MadeItems`, `Msg::Piece`/`Panel`). **Bump (to 54; 53 widened the id layout) for any engine change:**
   - a new block key for light reach, color and beam in `[blocks.x]` (made.rs `read` and the market's `block_problems`; the table is sent as written),
   - a read for `sky.weather` if there is none a creation can use on the host (check `@potluck/sky` 0.2 first),
   - `@potluck/power` if it holds any state the host sends.
@@ -140,7 +140,7 @@ Everything runs on the **host** (an ordinary creation; guests only see block swa
 
 ## 12. Block id budget
 
-Made blocks take ids from `FIRST_MADE` (1280); the base game may use 256 of a world's 512 (`MADE_BLOCKS`) so players keep at least 300 pictures of the atlas. The base now uses about 126 made-block ids counting turned copies (Circuits 38, Farming 20, Rails 17, and many 1 to 5). Ken wants the layout widened before the first release (a separate thread), so **first step: a count test that prints ids and pictures used**, then this plan has room:
+Made blocks take ids from `FIRST_MADE` (8192) and a world holds 8192 of them (`MADE_BLOCKS`); the base game may use 4096. The real limit is the atlas's pictures (`ids_and_tiles_used_are_far_from_their_limits` prints it). The base now uses about 126 made-block ids counting turned copies (Circuits 38, Farming 20, Rails 17, and many 1 to 5). The layout is widened now (PROTOCOL 53) and that count test exists, so this plan has room:
 
 | Group | Blocks | Ids (with on/off and turns) |
 |---|---|---|
@@ -155,7 +155,7 @@ Made blocks take ids from `FIRST_MADE` (1280); the base game may use 256 of a wo
 | Heavy: crusher 2, arc furnace 2, quarry 2, greenhouse 2, teleport pad 2 | 5 | 10 |
 | **Total** | **31** | **88 ids** |
 
-That's too many to land at once next to what's there, so it ships in waves (section 14) and we trim turns first: floodlight and spotlight can share one aim menu (a block with `turns` is four ids; a menu-aimed one is one). Trim target: **about 60 ids**. New **items** (Multimeter, upgrade kits Basic, Intermediate, Superior generator, a Solar kit) are 5 of the 256 made-item slots from 3072.
+That's too many to land at once next to what's there, so it ships in waves (section 14) and we trim turns first: floodlight and spotlight can share one aim menu (a block with `turns` is four ids; a menu-aimed one is one). Trim target: **about 60 ids**. New **items** (Multimeter, upgrade kits Basic, Intermediate and Superior, a Solar kit) are 5 of the 8192 made-item slots from 16384.
 
 ## 13. Engine (Rust) changes, kept small
 
@@ -171,7 +171,7 @@ Everything else (grids, fuel, batteries, panels, meters) is Luau in the Power cr
 1. **Core.** `creations/power`: power cable, grid solve, Tier 1 generator, street lamp, meter block, Grid tap in Circuits, tests (`test.luau`), docs/api.md untouched. Screenshot: generator and lamp.
 2. **Tiers and batteries.** Tiers 2-4, chimneys, upgrade kits, batteries, breaker, brownout and the meter panel. Balance sim.
 3. **Solar.** Panels, trackers, weather/daylight, the farm panel; read `sky.weather`.
-4. **Lights.** Engine light keys (PROTOCOL 53), floodlight, spotlight, neon, grow lamp (Farming reads it).
+4. **Lights.** Engine light keys (PROTOCOL 54), floodlight, spotlight, neon, grow lamp (Farming reads it).
 5. **Machines.** Electric furnace, pump, sprinkler, heater, door, lift, conveyor.
 6. **Heavy things.** Crusher, arc furnace, quarry, greenhouse, beacon, teleport pad.
 7. **`@potluck/power` 0.1**, docs, types, market checks, remix examples.

@@ -5,10 +5,13 @@
 //! are `BLOCKS` (ids under 256); `shaped` makes the stairs, slabs and walls
 //! of the blocks in `SHAPED` from `FIRST_SHAPED` up, eight ids each, and
 //! the doors, trapdoors and beds from `FIRST_DOOR`, `FIRST_BED` and
-//! `MORE_DOORS`. Ids from `FIRST_MADE` up are blocks creations made
-//! (`made`), given out by each world, up to `FIRST_MORE`, where the game's
-//! last blocks go (`building`: fences, gates, panes, ladders, banners and
-//! the colors of concrete and terracotta).
+//! `MORE_DOORS`. The game's last blocks go from `FIRST_MORE` (`building`:
+//! fences, gates, panes, ladders, banners and the colors of concrete and
+//! terracotta), and `FIRST_RESERVED` to `FIRST_MORE` is free for more of the
+//! game's own. Items take the ids from 2048 (`items`). Ids from `FIRST_MADE`
+//! up, `MADE_BLOCKS` of them, are blocks creations made (`made`), given out
+//! by each world. The ids are `u16`, so the layout is meant to last: the
+//! block ids from 8192 to 16384 are creations', and 16384 to 24576 their items.
 
 mod building;
 pub use building::*;
@@ -19,35 +22,61 @@ pub type BlockId = u16;
 
 /// Blocks creations make (`[blocks.marble]` in potluck.toml) take ids from
 /// here up, as their creations first run in a world.
-pub const FIRST_MADE: BlockId = 1280;
+pub const FIRST_MADE: BlockId = 8192;
+/// Where creations' blocks began in worlds saved `POTLUCKW5`, with room for
+/// 512, before the ids were widened.
+pub const FIRST_MADE_W5: BlockId = 1280;
+/// How many blocks a world of `POTLUCKW5` could hold of creations'.
+const MADE_BLOCKS_W5: usize = 512;
 /// Where creations' blocks began in worlds saved `POTLUCKW4`, before the
-/// game's own doors took the ids up to `FIRST_MADE`.
+/// game's own doors took the ids up to `FIRST_MADE_W5`.
 pub const FIRST_MADE_W4: BlockId = 1024;
+/// The game's own blocks that have no id yet: the ids creations' blocks
+/// used to have, free for more of the game's, from here to `FIRST_MORE`.
+pub const FIRST_RESERVED: BlockId = FIRST_MADE_W5;
 /// A block's id from when ids were bytes (saves before `POTLUCKW4`):
 /// creations' blocks were 128 and up then.
 pub fn old_id(b: u8) -> BlockId {
     if b >= 128 { FIRST_MADE + (b - 128) as BlockId } else { b as BlockId }
 }
 
+/// A block's id as a world saved `POTLUCKW5` had it: creations' blocks
+/// move from 1280 up to `FIRST_MADE`, keeping their order.
+pub fn w5_id(id: BlockId) -> BlockId {
+    if (FIRST_MADE_W5..FIRST_MADE_W5 + MADE_BLOCKS_W5 as BlockId).contains(&id) {
+        FIRST_MADE + (id - FIRST_MADE_W5)
+    } else {
+        id
+    }
+}
+
 /// A block's id as a world saved `POTLUCKW4` had it: creations' blocks
-/// move up to `FIRST_MADE`, keeping their order (one past the room is air).
+/// move up to `FIRST_MADE`, keeping their order (one past the room, where
+/// the game's last blocks were, is air).
 pub fn w4_id(id: BlockId) -> BlockId {
     if id < FIRST_MADE_W4 {
         return id;
     }
-    let to = FIRST_MADE as usize + (id - FIRST_MADE_W4) as usize;
-    if to < FIRST_MORE as usize { to as BlockId } else { AIR }
+    let to = (id - FIRST_MADE_W4) as usize;
+    if to < MADE_BLOCKS_W5 { w5_id(FIRST_MADE_W5 + to as BlockId) } else { AIR }
 }
 
-/// How many blocks creations can make in one world: more than the block
-/// atlas has room to draw.
-pub const MADE_BLOCKS: usize = 512;
-/// The game's last blocks take the ids from here to `MAX_BLOCKS`, past
-/// creations' (`building`).
-pub const FIRST_MORE: BlockId = FIRST_MADE + MADE_BLOCKS as BlockId;
-/// One past the last block id there can be, where items begin: tables by
-/// block id are this long.
-pub const MAX_BLOCKS: usize = 2048;
+/// How many blocks creations can make in one world: far more than the block
+/// atlas has room to draw, so ids are never what runs out. The base game's
+/// own creations may take 4096 of them.
+pub const MADE_BLOCKS: usize = 8192;
+/// The game's last blocks take the ids from here to `GAME_BLOCKS`
+/// (`building`).
+pub const FIRST_MORE: BlockId = 1792;
+/// One past the last of the game's own blocks, where its items begin.
+pub const GAME_BLOCKS: usize = 2048;
+/// One past the last block id there can be: tables by block id are this long
+/// (the lamp colours' is laid out in rows of `GAME_BLOCKS`).
+pub const MAX_BLOCKS: usize = FIRST_MADE as usize + MADE_BLOCKS;
+/// Whether an id is one a creation's block can have.
+pub fn is_made(id: BlockId) -> bool {
+    (FIRST_MADE as usize..MAX_BLOCKS).contains(&(id as usize))
+}
 
 pub const AIR: BlockId = 0;
 pub const GRASS: BlockId = 1;
@@ -635,7 +664,7 @@ pub fn block(id: BlockId) -> &'static Block {
     if let Some(b) = BLOCKS.get(id as usize) {
         return b;
     }
-    if (FIRST_MADE..FIRST_MORE).contains(&id) {
+    if is_made(id) {
         return made(id).unwrap_or(&UNKNOWN);
     }
     id.checked_sub(FIRST_SHAPED).and_then(|i| shaped().get(i as usize)).and_then(Option::as_ref).unwrap_or(&BLOCKS[0])
@@ -673,7 +702,7 @@ pub fn by_name(name: &str) -> Option<BlockId> {
     game_names()
         .get(&key)
         .copied()
-        .or_else(|| (FIRST_MADE..FIRST_MORE).find(|&id| made(id).is_some_and(|b| b.quarter == 0 && squashes_to(b.name, &key))))
+        .or_else(|| (FIRST_MADE..MAX_BLOCKS as BlockId).find(|&id| made(id).is_some_and(|b| b.quarter == 0 && squashes_to(b.name, &key))))
 }
 
 /// The game's own blocks by squashed name, the first of a name winning, as
@@ -737,10 +766,10 @@ pub fn turned(id: BlockId, q: u8) -> BlockId {
         return family_id(family, q % 4);
     }
     // the game's last blocks lie four to a turn, facing each way in order
-    if base >= FIRST_MORE {
+    if (FIRST_MORE..GAME_BLOCKS as BlockId).contains(&base) {
         return id - block(id).quarter as BlockId + q as BlockId;
     }
-    (FIRST_MADE..FIRST_MORE).find(|&v| made(v).is_some_and(|b| b.turn_of == base && b.quarter == q % 4)).unwrap_or(base)
+    (FIRST_MADE..MAX_BLOCKS as BlockId).find(|&v| made(v).is_some_and(|b| b.turn_of == base && b.quarter == q % 4)).unwrap_or(base)
 }
 
 /// The way a player looking along `(x, z)` faces, as a quarter (an index
@@ -857,7 +886,7 @@ pub fn family_id(family: usize, k: u8) -> BlockId {
 
 /// Which family a shaped block is of, and what it is.
 pub fn form(id: BlockId) -> Option<(usize, Form)> {
-    if !(FIRST_SHAPED..FIRST_MADE).contains(&id) {
+    if !(FIRST_SHAPED..FIRST_MORE).contains(&id) {
         return None;
     }
     let i = (id - FIRST_SHAPED) as usize;
@@ -983,7 +1012,7 @@ pub const DOOR_ROOM: usize = 7;
 pub const FIRST_BED: BlockId = 896;
 pub const BED_SET: BlockId = 8;
 /// The doors and trapdoors of the woods after the first `DOOR_ROOM`, up to
-/// `FIRST_MADE`: room for eight more woods.
+/// `FIRST_RESERVED`: room for eight more woods.
 pub const MORE_DOORS: BlockId = 1024;
 
 /// The woods doors and trapdoors come in: the word they're named by, and
@@ -1292,9 +1321,9 @@ const _: () = assert!(FIRST_COLORED as usize + COLORED as usize <= FIRST_DOOR as
 const _: () = assert!(FIRST_DOOR as usize + DOOR_ROOM * HINGED as usize <= FIRST_GLAZED as usize);
 const _: () = assert!(FIRST_GLAZED as usize + GLAZED as usize <= FIRST_BED as usize);
 const _: () = assert!(FIRST_BED as usize + COLORS.len() * BED_SET as usize <= MORE_DOORS as usize);
-const _: () = assert!(MORE_DOORS as usize + DOORS.len().saturating_sub(DOOR_ROOM) * HINGED as usize <= FIRST_MADE as usize);
-const _: () = assert!(FIRST_MORE as usize + MORE <= MAX_BLOCKS);
-const _: () = assert!(MAX_BLOCKS == 2048);
+const _: () = assert!(MORE_DOORS as usize + DOORS.len().saturating_sub(DOOR_ROOM) * HINGED as usize <= FIRST_RESERVED as usize);
+const _: () = assert!(FIRST_MORE as usize + MORE <= GAME_BLOCKS);
+const _: () = assert!(GAME_BLOCKS == 2048 && MAX_BLOCKS == 16384 && FIRST_MADE as usize >= 8192);
 
 /// Every block id the game itself has (not creations'): the hand-written
 /// ones, then the shaped ones.
