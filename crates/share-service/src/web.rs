@@ -25,13 +25,28 @@ use crate::market::{App, Fail, Manifest};
 
 const CSS: &str = include_str!("../market/market.css");
 const JS: &str = include_str!("../market/market.js");
+const LOGO: &[u8] = include_bytes!("../market/logo-400.webp");
+const ICON: &[u8] = include_bytes!("../market/icon-32.png");
+const BUNGEE: &[u8] = include_bytes!("../market/Bungee-Regular.woff2");
+const BARLOW_MEDIUM: &[u8] = include_bytes!("../market/Barlow-Medium.woff2");
+const BARLOW_SEMIBOLD: &[u8] = include_bytes!("../market/Barlow-SemiBold.woff2");
 const COOKIE: &str = "potluck";
+
+/// A file the pages carry with them, cached for a day.
+fn asset(kind: &'static str, bytes: &'static [u8]) -> axum::routing::MethodRouter<Shared> {
+    get(move || async move { ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "public, max-age=86400")], bytes) })
+}
 
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/", get(explore))
         .route("/static/market.css", get(|| async { ([(header::CONTENT_TYPE, "text/css"), (header::CACHE_CONTROL, "public, max-age=3600")], CSS) }))
         .route("/static/market.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript"), (header::CACHE_CONTROL, "public, max-age=3600")], JS) }))
+        .route("/static/potluck.webp", asset("image/webp", LOGO))
+        .route("/static/icon.png", asset("image/png", ICON))
+        .route("/static/Bungee-Regular.woff2", asset("font/woff2", BUNGEE))
+        .route("/static/Barlow-Medium.woff2", asset("font/woff2", BARLOW_MEDIUM))
+        .route("/static/Barlow-SemiBold.woff2", asset("font/woff2", BARLOW_SEMIBOLD))
         .route("/c/{code}", get(creation))
         .route("/c/{code}/v/{n}", get(version))
         .route("/c/{code}/s/{id}", get(suggestion))
@@ -98,7 +113,6 @@ fn same_site(app: &App, h: &HeaderMap) -> Result<(), Response> {
     }
 }
 
-const LOGO: &str = r##"<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 15h24a12 9 0 0 1-24 0z" fill="#e0663c"/><path d="M2 14h28" stroke="#8a3d22" stroke-width="2.4" stroke-linecap="round"/><path d="M11 10c0-2 2-2 2-4M16 10c0-2 2-2 2-4M21 10c0-2 2-2 2-4" stroke="#e0663c" stroke-width="2" fill="none" stroke-linecap="round"/></svg>"##;
 
 fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) -> Html<String> {
     Html(
@@ -109,12 +123,14 @@ fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) -> Html<Strin
                     meta charset="utf-8";
                     meta name="viewport" content="width=device-width, initial-scale=1";
                     title { (title) " · Potluck market" }
+                    link rel="icon" type="image/png" href="/static/icon.png";
+                    link rel="preload" href="/static/Bungee-Regular.woff2" as="font" type="font/woff2" crossorigin;
                     link rel="stylesheet" href="/static/market.css";
                     script src="/static/market.js" defer {}
                 }
                 body {
                     header.top {
-                        a.logo href="/" { (PreEscaped(LOGO)) "Potluck" }
+                        a.logo href="/" aria-label="Potluck market" { img src="/static/potluck.webp" alt="Potluck" width="114" height="44"; }
                         form.search action="/" method="get" role="search" {
                             input type="search" name="q" value=(q) placeholder="Search creations, makers and code" aria-label="Search";
                         }

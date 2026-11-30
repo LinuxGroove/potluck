@@ -623,7 +623,7 @@ fn head(p: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, big: bool, size: f32)
     }
     if !m.title.is_empty() {
         if big {
-            // the game's name in dirt with grass on top (tools/title.py)
+            // the game's name as the colored block letters (assets/title/potluck.png)
             p.spawn((ImageNode::new(ctx.fonts.logo.clone()), Node { width: ctx.u(LOGO), aspect_ratio: Some(ctx.logo_aspect), ..default() }));
         } else {
             p.spawn((Text::new(m.title.clone()), ctx.heading(size), TextColor(INK), ctx.shadow(3.0, 0.28)));

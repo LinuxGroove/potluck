@@ -19,7 +19,7 @@ description: |
   - Creations friends bring into a world come with them when they join
   - A calm camera and controller-first controls, fully playable with a
     keyboard and mouse
-icon: snap/gui/potluck.svg
+icon: snap/gui/potluck.png
 grade: stable
 confinement: strict
 compression: lzo

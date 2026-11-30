@@ -727,7 +727,7 @@ pub struct Fonts {
     /// Screen titles and the little capitals over them (Bungee, which is all capitals).
     pub heading: Handle<Font>,
     pub code: Handle<Font>,
-    /// The game's name as a picture for the title screen: Bungee in the game's dirt and grass (tools/title.py).
+    /// The game's name as a picture for the title screen: the colored block letters (assets/title/potluck.png, trimmed from assets/title/source/).
     pub logo: Handle<Image>,
 }
 

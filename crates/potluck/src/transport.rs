@@ -157,6 +157,14 @@ fn serve(mut s: Stream, id: u32, tx: Sender<Wire>, status: Arc<Mutex<String>>) {
     let Ok(head) = read_head(&mut s) else { return };
     let text = String::from_utf8_lossy(&head).to_lowercase();
     if !text.contains("upgrade: websocket") {
+        if text.starts_with("get /potluck.png") {
+            let png = include_bytes!("../../../assets/title/potluck-small.png");
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nCache-Control: public, max-age=86400\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", png.len());
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(png);
+            let _ = s.flush();
+            return;
+        }
         let json = text.starts_with("get /status.json");
         let st = status.lock().unwrap().clone();
         let body = if json { st } else { status_page(&st) };
@@ -184,7 +192,11 @@ fn status_page(json: &str) -> String {
     let creations: Vec<String> = v.get("creations").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|p| p.as_str().map(html)).collect()).unwrap_or_default();
     format!(
         "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>{n}</title>\
-<style>body{{font:16px system-ui,sans-serif;background:#12161c;color:#f5f0e6;max-width:40em;margin:3em auto;padding:0 1em}}h1{{color:#ffc35c}}code{{background:#ffffff14;padding:.1em .4em;border-radius:6px}}</style>\
+<link rel=icon href=/potluck.png>\
+<style>body{{font:500 17px/1.5 'Barlow','Segoe UI','Helvetica Neue',Arial,sans-serif;background:#140f2b;color:#f7f1ff;max-width:40em;margin:2.5em auto;padding:0 1em}}\
+img{{width:240px;max-width:70%;display:block;margin:0 0 1em}}h1{{font:400 1.6rem 'Arial Black','Helvetica Neue',Arial,sans-serif;color:#ffc04d;margin:.2em 0 .6em}}\
+code{{background:#261e49;padding:.1em .4em;border-radius:6px}}b{{color:#ff86cf}}@media(prefers-color-scheme:light){{body{{background:#fff6ea;color:#251639}}h1{{color:#a3125f}}b{{color:#7b2fb0}}code{{background:#f4e9fb}}}}</style>\
+<img src=/potluck.png alt=Potluck width=240 height=92>\
 <h1>{n}</h1><p>A Potluck world. In Potluck, choose <b>Join a friend's world</b> and type this page's address.</p>\
 <p><b>{np} playing</b>: {pl}</p><p><b>Creations</b>: {cr}</p><p>Version <code>{ver}</code></p>",
         n = html(name),
