@@ -18,9 +18,10 @@ count on finding one on any particular building. Pictures of how they look are i
 
 ## The tag wall by the start
 
-A low stone wall stands 14 blocks north of where a new player starts, on the
-way up to the Green (`places::TAG_WALL`, built with the island, so it is the
-same in every world). The big tag always hangs on its south face: `tags::place`
+A low stone wall stands about 20 blocks north-east of where a new player starts,
+beside the way up to the Green, running north and south and facing the path
+(seen at an angle, never between the player and the Green). It is `places::TAG_WALL`,
+built with the island, so it is the same in every world. The big tag always hangs on its west face: `tags::place`
 puts it first in the wall's chunk (`places::tag_wall_spot`), and it goes with
 the wall like any other. Worlds saved before it keep what players changed and
 get the wall in ground they hadn't touched.

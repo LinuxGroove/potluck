@@ -293,7 +293,7 @@ fn place_with(w: &Voxels, chunk: IVec3, one_in: u32) -> Vec<Placed> {
         let wall = crate::world::places::tag_wall_spot(w.top(fx, fz));
         if let Some(big) = reg.tags.iter().position(|t| t.id == "linuxgroove" && t.owner.is_none()) {
             if wall.cmpge(o).all() && wall.cmplt(o + n).all() {
-                spots.insert(0, (wall, IVec3::Z, big));
+                spots.insert(0, (wall, IVec3::NEG_X, big));
             }
         }
         let inside = |p: IVec3| p.cmpge(o).all() && p.cmplt(o + n).all();
@@ -579,9 +579,9 @@ mod tests {
             let c = want.div_euclid(IVec3::splat(CHUNK));
             let found = place(&w, c);
             let big = with(|r| r.tags.iter().position(|t| t.id == "linuxgroove").unwrap());
-            assert!(found.iter().any(|t| t.at == want && t.n == IVec3::Z && t.tag == big), "seed {seed}: no tag at {want}");
+            assert!(found.iter().any(|t| t.at == want && t.n == IVec3::NEG_X && t.tag == big), "seed {seed}: no tag at {want}");
             // it goes with its wall
-            w.set(want + IVec3::Z, blocks::COBBLE);
+            w.set(want + IVec3::NEG_X, blocks::COBBLE);
             assert!(!place(&w, c).iter().any(|t| t.at == want), "a block in front takes it away");
         }
     }
