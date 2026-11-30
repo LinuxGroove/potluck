@@ -2704,3 +2704,1005 @@ cwwwwwwwwwwwwwwc
 cwwwwwwwwwwwwwwc
 cccccccccccccccc
 """
+
+[blocks.rock_crusher]
+name = "Rock crusher"
+kind = "hard"
+hardness = 3
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[1, 0, 1, 15, 15, 15]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_rock_crusher]
+name = "Lit rock crusher"
+kind = "hard"
+hardness = 3
+light = true
+brightness = 0.6
+glow = "cw"
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[1, 0, 1, 15, 15, 15]]
+top = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+side = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+bottom = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+
+[blocks.arc_furnace]
+name = "Arc furnace"
+kind = "hard"
+hardness = 3
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[1, 0, 1, 15, 15, 15]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_arc_furnace]
+name = "Lit arc furnace"
+kind = "hard"
+hardness = 3
+light = true
+brightness = 0.6
+glow = "cw"
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[1, 0, 1, 15, 15, 15]]
+top = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+side = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+bottom = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+
+[blocks.powered_door]
+name = "Powered door"
+kind = "hard"
+hardness = 3
+turns = true
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[0, 0, 6, 16, 16, 10]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.open_powered_door]
+name = "Open powered door"
+kind = "hard"
+hardness = 3
+turns = true
+solid = false
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[0, 0, 6, 16, 16, 10]]
+top = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+side = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+bottom = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+
+[blocks.lift_pad]
+name = "Lift pad"
+kind = "hard"
+hardness = 3
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[0, 0, 0, 16, 3, 16]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_lift_pad]
+name = "Lit lift pad"
+kind = "hard"
+hardness = 3
+light = true
+brightness = 0.8
+glow = "cw"
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[0, 0, 0, 16, 3, 16]]
+top = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+side = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+bottom = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+
+[blocks.pump]
+name = "Pump"
+kind = "hard"
+hardness = 3
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[1, 0, 1, 15, 15, 15]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_pump]
+name = "Lit pump"
+kind = "hard"
+hardness = 3
+light = true
+brightness = 0.6
+glow = "cw"
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[1, 0, 1, 15, 15, 15]]
+top = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+side = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+bottom = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+
+[blocks.quarry_drill]
+name = "Quarry drill"
+kind = "hard"
+hardness = 3
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[1, 0, 1, 15, 15, 15]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_quarry_drill]
+name = "Lit quarry drill"
+kind = "hard"
+hardness = 3
+light = true
+brightness = 0.6
+glow = "cw"
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[1, 0, 1, 15, 15, 15]]
+top = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+side = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+bottom = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+
+[blocks.greenhouse_array]
+name = "Greenhouse array"
+kind = "hard"
+hardness = 3
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[1, 0, 1, 15, 15, 15]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_greenhouse_array]
+name = "Lit greenhouse array"
+kind = "hard"
+hardness = 3
+light = true
+brightness = 2
+tone = "#ff7ad8"
+glow = "cw"
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[1, 0, 1, 15, 15, 15]]
+top = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+side = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+bottom = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+
+[blocks.teleport_pad]
+name = "Teleport pad"
+kind = "hard"
+hardness = 3
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[0, 0, 0, 16, 3, 16]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_teleport_pad]
+name = "Lit teleport pad"
+kind = "hard"
+hardness = 3
+light = true
+brightness = 1.5
+tone = "#bfa0ff"
+glow = "cw"
+colors = { a = "#26292f", b = "#5a6270", c = "#7ad0ff", w = "#dff4ff" }
+boxes = [[0, 0, 0, 16, 3, 16]]
+top = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+side = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+bottom = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""

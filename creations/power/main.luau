@@ -29,6 +29,14 @@ local knobs = tweak {
 	neon = { 3, min = 1, max = 20, label = "Watts a neon tube takes", order = 7 },
 	grow = { 10, min = 2, max = 50, label = "Watts a grow lamp takes", order = 8 },
 	heater = { 20, min = 5, max = 100, label = "Watts a heater takes", order = 9 },
+	crusher_w = { 120, min = 1, max = 2000, label = "Watts a rock crusher takes", order = 20 },
+	arc_w = { 300, min = 1, max = 2000, label = "Watts a arc furnace takes", order = 21 },
+	door_w = { 5, min = 1, max = 2000, label = "Watts a powered door takes", order = 22 },
+	lift_w = { 40, min = 1, max = 2000, label = "Watts a lift pad takes", order = 23 },
+	pump_w = { 25, min = 1, max = 2000, label = "Watts a pump takes", order = 24 },
+	quarry_w = { 400, min = 1, max = 2000, label = "Watts a quarry drill takes", order = 25 },
+	greenhouse_w = { 350, min = 1, max = 2000, label = "Watts a greenhouse array takes", order = 26 },
+	tele_w = { 600, min = 1, max = 2000, label = "Watts a teleport pad takes", order = 27 },
 	beacon = { 250, min = 50, max = 1000, label = "Watts a beacon tower takes", order = 12 },
 	furnace = { 30, min = 5, max = 100, label = "Watts an electric furnace takes", order = 11 },
 	sprinkler = { 8, min = 2, max = 40, label = "Watts a sprinkler takes", order = 10 },
@@ -75,6 +83,14 @@ local BLOCKS: { [string]: { string } } = {
 	sprinkler = { "Sprinkler", "Lit sprinkler" },
 	efurnace = { "Electric furnace", "Lit electric furnace" },
 	beacon = { "Beacon tower", "Lit beacon tower" },
+	crusher = { "Rock crusher", "Lit rock crusher" },
+	arc = { "Arc furnace", "Lit arc furnace" },
+	door = { "Powered door", "Open powered door" },
+	lift = { "Lift pad", "Lit lift pad" },
+	pump = { "Pump", "Lit pump" },
+	quarry = { "Quarry drill", "Lit quarry drill" },
+	greenhouse = { "Greenhouse array", "Lit greenhouse array" },
+	tele = { "Teleport pad", "Lit teleport pad" },
 	battery = { "Battery", "Charged battery", "Full battery" },
 }
 local KIND: { [string]: { kind: string, on: boolean, tier: number? } } = {}
@@ -118,6 +134,14 @@ local LOADS: { [string]: { class: number } } = {
 	heater = { class = 3 },
 	efurnace = { class = 3 },
 	beacon = { class = 4 },
+	crusher = { class = 4 },
+	arc = { class = 4 },
+	door = { class = 3 },
+	lift = { class = 3 },
+	pump = { class = 3 },
+	quarry = { class = 4 },
+	greenhouse = { class = 2 },
+	tele = { class = 4 },
 	mast = { class = 2 },
 }
 local MAST_W = 3
@@ -151,6 +175,10 @@ type Part = {
 	got: number,
 	class: number,
 	flue: number,
+	awake: number,
+	run: boolean,
+	idx: number,
+	owner: string,
 }
 local parts: { [string]: Part } = {}
 -- A grid: everything one piece of cable can reach, and what's on it.
@@ -184,6 +212,10 @@ local function add(at: vector, block: string): Part?
 		got = 0,
 		class = if LOADS[k.kind] then LOADS[k.kind].class else 1,
 		flue = 1,
+		awake = 0,
+		run = false,
+		idx = 0,
+		owner = "",
 	}
 	parts[key(at)] = p
 	shaped, changed = true, true
@@ -304,6 +336,24 @@ local function flue(p: Part): number
 	return 1
 end
 
+-- Machines wake when used and sleep after a while, so they draw power only
+-- when they're being used. A door draws while someone's near it, a
+-- greenhouse in the dark, a teleport pad while it charges.
+local MACHINE: { [string]: boolean } = { crusher = true, arc = true, door = true, lift = true, pump = true, quarry = true, greenhouse = true, tele = true }
+local TELE_COST = 18000
+
+local function machine_wants(p: Part): number
+	local w = (knobs :: any)[p.kind .. "_w"] :: number
+	if p.kind == "door" then
+		return if world.nearest_player(p.at, 6) then w else 0
+	elseif p.kind == "greenhouse" then
+		return if world.daylight(p.at) < 0.6 then w else 0
+	elseif p.kind == "tele" then
+		return if p.fuel < TELE_COST then w else 0
+	end
+	return if world.time() < p.awake then w else 0
+end
+
 local ticks = 0
 
 -- How much sky a panel sees: all of it, half through leaves, none under a roof.
@@ -375,6 +425,8 @@ local function work(g: Grid, dt: number)
 			elseif p.kind == "heater" then
 				local winter = sky.season() == "winter"
 				p.wants = if winter or world.daylight(p.at) < 0.3 then knobs.heater else 0
+			elseif MACHINE[p.kind] then
+				p.wants = machine_wants(p)
 			elseif p.kind == "beacon" then
 				p.wants = if wants_on(p) then knobs.beacon else 0
 			elseif p.kind == "efurnace" then
@@ -444,6 +496,11 @@ local function work(g: Grid, dt: number)
 			changed = changed or on
 		elseif LOADS[p.kind] then
 			local on = p.got > 0
+			if p.kind == "tele" then
+				p.fuel = math.min(TELE_COST, p.fuel + p.got * dt)
+				on = p.fuel >= TELE_COST
+				changed = true
+			end
 			if on ~= p.on then
 				p.on = on
 				show(p, on)
@@ -540,6 +597,152 @@ world.on("block_broken", function(_player, at: vector, _block: string)
 	end
 end)
 
+-- Things machines take and give.
+local CRUSH: { [string]: string } = { Stone = "Gravel", Cobblestone = "Gravel", Gravel = "Sand" }
+local ORES: { [string]: string } = {
+	["Raw copper"] = "Copper ingot",
+	["Raw iron"] = "Iron ingot",
+	["Raw gold"] = "Gold ingot",
+	["Raw moonsilver"] = "Moonsilver ingot",
+}
+
+local function exists(name: string): boolean
+	return (pcall(world.kind, name))
+end
+
+local function use_machine(player, p: Part)
+	local held = world.held(player) or ""
+	if p.kind == "tele" then
+		if p.fuel < TELE_COST then
+			say(player, "power", string.format("Teleport pad: charging, %d%%", math.floor(p.fuel / TELE_COST * 100)))
+			return
+		end
+		local mine = key(p.at)
+		local keys: { string } = {}
+		for k, q in parts do
+			if q.kind == "tele" and world.place(q.at) == world.place(p.at) then
+				table.insert(keys, k)
+			end
+		end
+		table.sort(keys)
+		local at = table.find(keys, mine)
+		if #keys < 2 or not at then
+			say(player, "power", "Teleport pad: build a second one to go to.")
+			return
+		end
+		local to = parts[keys[at % #keys + 1]]
+		if to and world.send(player, to.at + vector.create(0, 1, 0), "the teleport pad") then
+			p.fuel = 0
+			changed = true
+		end
+		return
+	end
+	p.awake = world.time() + 15
+	if not p.on then
+		say(player, "power", "Powering up: use it again in a moment. It needs a grid with power.")
+		return
+	end
+	if p.kind == "crusher" then
+		local from = CRUSH[held]
+		if from and exists(from) then
+			local n = math.min(16, world.has(player, held))
+			if world.take(player, held, n) then
+				world.give(player, from, n)
+				say(player, "power", string.format("Crushed %d %s into %s", n, held, from))
+			end
+		elseif ORES[held] then
+			local n = math.floor(math.min(16, world.has(player, held)) / 2) * 2
+			if n >= 2 and world.take(player, held, n) then
+				world.give(player, held, n * 3 / 2)
+				say(player, "power", string.format("Crushed %d into %d", n, n * 3 / 2))
+			end
+		else
+			say(player, "power", "Crusher: hold stone, cobblestone, gravel or raw ore.")
+		end
+	elseif p.kind == "arc" then
+		local out = ORES[held]
+		if out and exists(out) then
+			local n = math.min(16, world.has(player, held))
+			if world.take(player, held, n) then
+				world.give(player, out, n)
+				say(player, "power", string.format("Smelted %d %s", n, out))
+			end
+		else
+			say(player, "power", "Arc furnace: hold raw copper, iron, gold or moonsilver.")
+		end
+	elseif p.kind == "pump" then
+		if held == "Bucket" and world.take(player, "Bucket", 1) then
+			world.give(player, "Water bucket", 1)
+			say(player, "power", "Filled a bucket")
+		else
+			say(player, "power", "Pump: use it with a Bucket in hand.")
+		end
+	elseif p.kind == "lift" then
+		local best: Part? = nil
+		local down: Part? = nil
+		for _, q in parts do
+			if q.kind == "lift" and q ~= p and q.at.x == p.at.x and q.at.z == p.at.z then
+				if q.at.y > p.at.y and (best == nil or q.at.y < best.at.y) then
+					best = q
+				elseif q.at.y < p.at.y and (down == nil or q.at.y < down.at.y) then
+					down = q
+				end
+			end
+		end
+		local to = best or down
+		if to then
+			say(player, "power", if to.at.y > p.at.y then "Lift: going up" else "Lift: going down")
+			world.send(player, to.at + vector.create(0, 1, 0), "the lift")
+		else
+			say(player, "power", "Lift: put another lift pad above or below it.")
+		end
+	elseif p.kind == "quarry" then
+		p.run = not p.run
+		p.idx = 0
+		p.owner = player.name
+		say(player, "power", if p.run then "Quarry started: it digs a 5 by 5 shaft down." else "Quarry stopped.")
+	end
+end
+
+-- A running quarry digs a block a tick, layer by layer, and hands what it
+-- digs to whoever started it. It only breaks natural soft and hard blocks.
+world.every(0.5, function()
+	for _, p in parts do
+		if p.kind ~= "quarry" or not p.run then
+			continue
+		end
+		p.awake = world.time() + 2
+		if not p.on then
+			continue
+		end
+		local who
+		for _, pl in world.players() do
+			if pl.name == p.owner then
+				who = pl
+			end
+		end
+		if not who then
+			continue
+		end
+		for _ = 1, 3 do
+			local layer = math.floor(p.idx / 25)
+			local cell = p.idx % 25
+			local at = vector.create(p.at.x + cell % 5 - 2, math.floor(p.at.y) - 1 - layer, p.at.z + math.floor(cell / 5) - 2)
+			if layer > 60 or at.y < -120 then
+				p.run = false
+				break
+			end
+			local b = world.block(at)
+			local kind = world.kind(b)
+			if b ~= "Air" and b ~= "Bedrock" and not KIND[b] and (kind == "soft" or kind == "hard") then
+				world.set_block(at, "Air")
+				world.give(who, b, 1)
+			end
+			p.idx += 1
+		end
+	end
+end)
+
 world.on("block_used", function(player, at: vector, block: string)
 	local p = parts[key(at)]
 	if not p then
@@ -579,6 +782,8 @@ world.on("block_used", function(player, at: vector, block: string)
 			text ..= ". Use it with coal, charcoal or logs in your pockets."
 		end
 		say(player, "power", text)
+	elseif MACHINE[p.kind] and p.kind ~= "door" and p.kind ~= "greenhouse" then
+		use_machine(player, p)
 	elseif p.kind == "meter" and g then
 		say(
 			player,
@@ -644,7 +849,7 @@ world.every(2, function()
 	changed = false
 	local kept = {}
 	for _, p in parts do
-		if p.kind == "gen" or p.kind == "battery" then
+		if p.kind == "gen" or p.kind == "battery" or p.kind == "tele" then
 			table.insert(kept, { p.at.x, p.at.y, p.at.z, p.tier, math.floor(p.fuel * 1000 + 0.5) / 1000 })
 		end
 	end
@@ -655,7 +860,7 @@ do
 	for _, s in (store.get("gens") or {}) :: { { number } } do
 		local at = vector.create(s[1], s[2], s[3])
 		local k = KIND[world.block(at)]
-		if k and (k.kind == "gen" or k.kind == "battery") then
+		if k and (k.kind == "gen" or k.kind == "battery" or k.kind == "tele") then
 			local p = add(at, world.block(at)) :: Part
 			p.tier = if k.kind == "gen" then (s[4] or 1) else 1
 			p.fuel = s[5] or 0

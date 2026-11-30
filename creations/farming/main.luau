@@ -389,7 +389,7 @@ world.every(EVERY, function()
 			local by_season = if open then SEASON_RATE[season] or 1 else 1
 			-- a lit grow lamp near the bed is as good as noon
 			local r = rate
-			if rate < EVERY and near(at, 5, "Lit grow lamp") then
+			if rate < EVERY and (near(at, 5, "Lit grow lamp") or near(at, 9, "Lit greenhouse array")) then
 				r = EVERY
 			end
 			c.left -= (if c.wet then r * 1.5 else r) * by_season
