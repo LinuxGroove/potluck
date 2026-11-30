@@ -37,7 +37,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .bar nav a:hover { background: var(--raise); }
 .bar nav a[aria-current="page"] { border-left-color: var(--mint); background: linear-gradient(90deg, color-mix(in srgb, var(--mint) 28%, transparent), transparent); }
 .bar nav a.get { background: var(--mint); color: var(--mint-ink); border-radius: 6px; border-left: 0; margin-left: 0.4rem; }
-@media (max-width: 760px) { .brand span { display: none; } .bar nav { margin-left: 0; width: 100%; } .bar nav a { padding: 0.3rem 0.5rem; } }
+@media (max-width: 760px) { .brand img { height: 38px; } .bar nav a.get { margin-left: auto; } .brand span { display: none; } .bar nav { margin-left: 0; width: 100%; } .bar nav a { padding: 0.3rem 0.5rem; } }
 
 /* ---------- buttons, keys, chips ---------- */
 .buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
