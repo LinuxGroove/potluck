@@ -1896,8 +1896,17 @@ pub fn menu_input(
                 changed = true;
             }
             // Tab (or RB) finishes a command in chat
-            if c.page != 0 && focus.screen == Screen::Chat && key == "say" {
-                acts.0.push(Act::Complete);
+            if focus.screen == Screen::Chat && key == "say" {
+                // on a pad the D-pad's right, pressed twice quickly, is Tab
+                let now = time.elapsed_secs_f64();
+                let last = focus.fields.get("tabbed").and_then(|t| t.parse::<f64>().ok()).unwrap_or(-10.0);
+                let twice = c.right && now - last < 0.45;
+                if c.right {
+                    focus.fields.insert("tabbed".into(), if twice { "-10".into() } else { now.to_string() });
+                }
+                if c.page != 0 || twice {
+                    acts.0.push(Act::Complete);
+                }
             }
             if changed {
                 let v: String = v.chars().take(crate::keyboard::max_len(key)).collect();

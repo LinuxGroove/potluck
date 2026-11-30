@@ -798,9 +798,6 @@ pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> 
             v.push(field("Say something, or /help", "say", typed.clone()));
             // Send stays first after the field: Enter in the field does the button after it
             v.push(button("Send", Act::Say(typed.clone())));
-            if typed.starts_with('/') {
-                v.push(button("Complete (Tab)", Act::Complete));
-            }
             v.push(note("Or a quick line"));
         } else {
             v.push(note("Quick lines"));
