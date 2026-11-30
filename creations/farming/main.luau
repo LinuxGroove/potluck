@@ -354,6 +354,13 @@ local function under_sky(at: vector): boolean
 	return world.top(at.x, at.z) <= math.floor(at.y)
 end
 
+-- Whether a block of another creation (the Power creation's, which may not
+-- be here) is within reach.
+local function near(at: vector, radius: number, name: string): boolean
+	local ok, found = pcall(world.find_block, at, radius, name)
+	return ok and found ~= nil
+end
+
 -- growing: faster by day, near water and in spring and summer; and bushes
 -- growing berries again
 world.every(EVERY, function()
@@ -375,10 +382,14 @@ world.every(EVERY, function()
 			if open and raining and not c.wet then
 				c.wet = true
 			end
+			-- a sprinkler that's running wets what's round it
+			if not c.wet and near(at, 4, "Lit sprinkler") then
+				c.wet = true
+			end
 			local by_season = if open then SEASON_RATE[season] or 1 else 1
 			-- a lit grow lamp near the bed is as good as noon
 			local r = rate
-			if rate < EVERY and world.find_block(at, 5, "Lit grow lamp") then
+			if rate < EVERY and near(at, 5, "Lit grow lamp") then
 				r = EVERY
 			end
 			c.left -= (if c.wet then r * 1.5 else r) * by_season

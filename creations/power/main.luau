@@ -28,6 +28,8 @@ local knobs = tweak {
 	flood = { 12, min = 2, max = 50, label = "Watts a floodlight takes", order = 6 },
 	neon = { 3, min = 1, max = 20, label = "Watts a neon tube takes", order = 7 },
 	grow = { 10, min = 2, max = 50, label = "Watts a grow lamp takes", order = 8 },
+	heater = { 20, min = 5, max = 100, label = "Watts a heater takes", order = 9 },
+	sprinkler = { 8, min = 2, max = 40, label = "Watts a sprinkler takes", order = 10 },
 }
 
 -- Generators by tier. `watts` is what it makes at full tilt, `seconds` how
@@ -67,6 +69,8 @@ local BLOCKS: { [string]: { string } } = {
 	neong = { "Green neon tube", "Lit green neon tube" },
 	neonb = { "Blue neon tube", "Lit blue neon tube" },
 	grow = { "Grow lamp", "Lit grow lamp" },
+	heater = { "Heater", "Lit heater" },
+	sprinkler = { "Sprinkler", "Lit sprinkler" },
 	battery = { "Battery", "Charged battery", "Full battery" },
 }
 local KIND: { [string]: { kind: string, on: boolean, tier: number? } } = {}
@@ -106,6 +110,8 @@ local LOADS: { [string]: { class: number } } = {
 	neong = { class = 1 },
 	neonb = { class = 1 },
 	grow = { class = 2 },
+	sprinkler = { class = 2 },
+	heater = { class = 3 },
 	mast = { class = 2 },
 }
 local MAST_W = 3
@@ -360,6 +366,11 @@ local function work(g: Grid, dt: number)
 		elseif LOADS[p.kind] then
 			if p.kind == "mast" then
 				p.wants = if world.daylight(p.at) > 0.05 then MAST_W else 0
+			elseif p.kind == "heater" then
+				local winter = sky.season() == "winter"
+				p.wants = if winter or world.daylight(p.at) < 0.3 then knobs.heater else 0
+			elseif p.kind == "sprinkler" then
+				p.wants = if world.daylight(p.at) > 0.2 then knobs.sprinkler else 0
 			elseif p.kind == "grow" then
 				p.wants = if world.daylight(p.at) < 0.6 then knobs.grow else 0
 			else
