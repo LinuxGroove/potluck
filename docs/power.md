@@ -140,7 +140,7 @@ Everything runs on the **host** (an ordinary creation; guests only see block swa
 
 ## 12. Block id budget
 
-Made blocks take ids from `FIRST_MADE` (1280); the base game may use 256 of a world's 512 (`MADE_BLOCKS`) so players keep at least 300 pictures of the atlas. The base now has about 87 listed made blocks (Circuits 20, Farming 20, Rails 5, Brickworks 5, and many 1 to 4), each with its turned copies counted separately, so **first step: add a count test that prints ids and pictures used**, since this plan needs the headroom:
+Made blocks take ids from `FIRST_MADE` (1280); the base game may use 256 of a world's 512 (`MADE_BLOCKS`) so players keep at least 300 pictures of the atlas. The base now uses about 126 made-block ids counting turned copies (Circuits 38, Farming 20, Rails 17, and many 1 to 5). Ken wants the layout widened before the first release (a separate thread), so **first step: a count test that prints ids and pictures used**, then this plan has room:
 
 | Group | Blocks | Ids (with on/off and turns) |
 |---|---|---|
