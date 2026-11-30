@@ -1,7 +1,7 @@
 name: potluck-market
 title: Potluck market
 adopt-info: market
-base: core24
+base: core26
 summary: The Potluck market, and the relay for worlds shared from home
 description: |
   Runs the market Potluck players share creations through: potluck-share

@@ -1,7 +1,7 @@
 name: potluck-server
 title: Potluck server
 adopt-info: potluck-server
-base: core24
+base: core26
 summary: A Potluck world that's always on, for friends to join at any time
 description: |
   Runs a Potluck world with nobody at the keyboard, so friends can drop in
