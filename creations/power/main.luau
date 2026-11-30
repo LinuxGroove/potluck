@@ -29,6 +29,7 @@ local knobs = tweak {
 	neon = { 3, min = 1, max = 20, label = "Watts a neon tube takes", order = 7 },
 	grow = { 10, min = 2, max = 50, label = "Watts a grow lamp takes", order = 8 },
 	heater = { 20, min = 5, max = 100, label = "Watts a heater takes", order = 9 },
+	furnace = { 30, min = 5, max = 100, label = "Watts an electric furnace takes", order = 11 },
 	sprinkler = { 8, min = 2, max = 40, label = "Watts a sprinkler takes", order = 10 },
 }
 
@@ -71,6 +72,7 @@ local BLOCKS: { [string]: { string } } = {
 	grow = { "Grow lamp", "Lit grow lamp" },
 	heater = { "Heater", "Lit heater" },
 	sprinkler = { "Sprinkler", "Lit sprinkler" },
+	efurnace = { "Electric furnace", "Lit electric furnace" },
 	battery = { "Battery", "Charged battery", "Full battery" },
 }
 local KIND: { [string]: { kind: string, on: boolean, tier: number? } } = {}
@@ -112,6 +114,7 @@ local LOADS: { [string]: { class: number } } = {
 	grow = { class = 2 },
 	sprinkler = { class = 2 },
 	heater = { class = 3 },
+	efurnace = { class = 3 },
 	mast = { class = 2 },
 }
 local MAST_W = 3
@@ -369,6 +372,8 @@ local function work(g: Grid, dt: number)
 			elseif p.kind == "heater" then
 				local winter = sky.season() == "winter"
 				p.wants = if winter or world.daylight(p.at) < 0.3 then knobs.heater else 0
+			elseif p.kind == "efurnace" then
+				p.wants = knobs.furnace
 			elseif p.kind == "sprinkler" then
 				p.wants = if world.daylight(p.at) > 0.2 then knobs.sprinkler else 0
 			elseif p.kind == "grow" then

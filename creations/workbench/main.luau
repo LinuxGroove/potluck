@@ -193,6 +193,7 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Glass = 2, ["Copper ingot"] = 1, ["Blue dye"] = 1 }, give = "Blue neon tube", n = 2 },
 		{ want = { Glass = 2, ["Copper ingot"] = 2, ["Pink dye"] = 1 }, give = "Grow lamp", n = 1 },
 		{ want = { ["Iron ingot"] = 3, ["Copper ingot"] = 2, Stone = 4 }, give = "Heater", n = 1 },
+		{ want = { Stone = 8, ["Iron ingot"] = 2, ["Copper ingot"] = 4 }, give = "Electric furnace", n = 1 },
 		{ want = { ["Iron ingot"] = 2, ["Copper ingot"] = 1, Glass = 1, ["Water bucket"] = 1 }, give = "Sprinkler", n = 1 },
 	},
 }

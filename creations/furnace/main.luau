@@ -31,6 +31,8 @@ local knobs = tweak {
 }
 
 local FURNACE, LIT, CAMPFIRE = "Furnace", "Lit furnace", "Campfire"
+-- The Power creation's furnace smelts the same, with no fuel while its grid has power.
+local ELEC, ELEC_ON = "Electric furnace", "Lit electric furnace"
 
 -- A recipe: `n` of `from` make `count` of `gives`.
 type Recipe = { from: string, n: number, gives: string, count: number }
@@ -173,6 +175,10 @@ end
 -- Burns fuel from a player's pockets until there's enough for `lots`, and
 -- says how many lots it can do.
 local function stoke(player, c: Cooker, lots: number): number
+	if world.block(c.at) == ELEC_ON then
+		c.fuel = math.max(c.fuel, lots)
+		return lots
+	end
 	local per = function(f: { name: string, lots: number }): number
 		return f.lots * knobs.fuel
 	end
@@ -209,6 +215,9 @@ local function load(player, c: Cooker, list: { Recipe }, i: number, furnace: boo
 		end
 		lots = fueled
 		if lots < 1 then
+			if world.block(c.at) == ELEC then
+				return "It needs power: join it to a grid that has some."
+			end
 			return "It needs fuel: coal, charcoal, logs or planks."
 		end
 	end
@@ -294,7 +303,7 @@ end
 
 local POT = "Cooking pot"
 -- what's hot enough to cook over, under the pot or beside it
-local HEAT: { [string]: boolean } = { [CAMPFIRE] = true, [LIT] = true, Fire = true }
+local HEAT: { [string]: boolean } = { [CAMPFIRE] = true, [LIT] = true, [ELEC_ON] = true, Fire = true }
 local NEAR = { vector.create(0, -1, 0), vector.create(1, 0, 0), vector.create(-1, 0, 0), vector.create(0, 0, 1), vector.create(0, 0, -1) }
 
 -- A dish: what it takes, what it makes and how many, what comes back (the
@@ -459,7 +468,7 @@ local function stir(player, at: vector, said: string?, page: number?)
 end
 
 world.on("block_used", function(player, at: vector, block: string)
-	if block == FURNACE or block == LIT or block == CAMPFIRE then
+	if block == FURNACE or block == LIT or block == CAMPFIRE or block == ELEC or block == ELEC_ON then
 		choose(player, at, block)
 	elseif block == POT then
 		stir(player, at)
@@ -468,7 +477,7 @@ end)
 
 -- Breaking one gives back what was in it, as much as fits.
 world.on("block_broken", function(player, at: vector, block: string)
-	if block ~= FURNACE and block ~= LIT and block ~= CAMPFIRE then
+	if block ~= FURNACE and block ~= LIT and block ~= CAMPFIRE and block ~= ELEC and block ~= ELEC_ON then
 		return
 	end
 	local k = key(at)
@@ -492,7 +501,7 @@ world.every(0.5, function()
 	local now = world.time()
 	for k, c in cookers do
 		local here = world.block(c.at)
-		if here ~= FURNACE and here ~= LIT and here ~= CAMPFIRE then
+		if here ~= FURNACE and here ~= LIT and here ~= CAMPFIRE and here ~= ELEC and here ~= ELEC_ON then
 			cookers[k] = nil
 			changed = true
 			continue

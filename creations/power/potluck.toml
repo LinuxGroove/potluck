@@ -1,7 +1,7 @@
 name = "Power"
 by = "Potluck"
 kind = "mod"
-about = "Solar panels make power by day (less in rain, none under a roof), and a Tracker mast in the middle of a 3 by 3 of them adds half again. Generators, power cable, batteries and things that need watts. Four generators, Pity, Basic, Intermediate and Superior, burn coal, charcoal or logs, only as fast as their grid wants; the bigger ones make much more and need a chimney of Chimney blocks above them to run at full power. Hold the next upgrade kit and use a generator to upgrade it, keeping its fuel. Batteries keep what the generators have to spare and give it back when the grid wants more; a breaker cuts a grid in two. Power cable joins into a grid with whatever touches it; street lamps, wall lanterns, floodlights and neon tubes come on in the dark, grow lamps keep crops growing at night, sprinklers wet the farmland round them, heaters keep the cold off, and a power meter says what a grid makes and uses. When there isn't enough, lights go last. A Grid tap beside a grid and a copper wire tells Circuits when the grid has enough. Make the parts at a workbench. Specification by Phqen1x."
+about = "Solar panels make power by day (less in rain, none under a roof), and a Tracker mast in the middle of a 3 by 3 of them adds half again. Generators, power cable, batteries and things that need watts. Four generators, Pity, Basic, Intermediate and Superior, burn coal, charcoal or logs, only as fast as their grid wants; the bigger ones make much more and need a chimney of Chimney blocks above them to run at full power. Hold the next upgrade kit and use a generator to upgrade it, keeping its fuel. Batteries keep what the generators have to spare and give it back when the grid wants more; a breaker cuts a grid in two. Power cable joins into a grid with whatever touches it; street lamps, wall lanterns, floodlights and neon tubes come on in the dark, grow lamps keep crops growing at night, sprinklers wet the farmland round them, heaters keep the cold off, an electric furnace smelts with no fuel while its grid has power, and a power meter says what a grid makes and uses. When there isn't enough, lights go last. A Grid tap beside a grid and a copper wire tells Circuits when the grid has enough. Make the parts at a workbench. Specification by Phqen1x."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
@@ -2440,4 +2440,126 @@ ywwwwwwwwwwwwwwy
 ywwwwwwwwwwwwwwy
 ywwwwwwwwwwwwwwy
 yyyyyyyyyyyyyyyy
+"""
+
+[blocks.electric_furnace]
+name = "Electric furnace"
+kind = "hard"
+hardness = 3
+colors = { a = "#26292f", b = "#6a7080", c = "#ffb24a", w = "#fff0c0" }
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_electric_furnace]
+name = "Lit electric furnace"
+kind = "hard"
+hardness = 3
+light = true
+glow = "cw"
+colors = { a = "#26292f", b = "#6a7080", c = "#ffb24a", w = "#fff0c0" }
+top = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+side = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
+"""
+bottom = """
+cccccccccccccccc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cwwwwwwwwwwwwwwc
+cccccccccccccccc
 """
