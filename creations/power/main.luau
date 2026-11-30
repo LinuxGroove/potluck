@@ -18,6 +18,7 @@ local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
 local sky = require("@potluck/sky@0.2")
+local power = require("@potluck/power")
 
 local knobs = tweak {
 	dusk = { 0.3, min = 0.05, max = 0.9, label = "How dark it is when lamps come on", order = 1 },
@@ -182,7 +183,7 @@ type Part = {
 }
 local parts: { [string]: Part } = {}
 -- A grid: everything one piece of cable can reach, and what's on it.
-type Grid = { nodes: { Part }, making: number, using: number, cap: number, fuel: number, devices: number, stored: number, room: number, solar: number }
+type Grid = { nodes: { Part }, making: number, using: number, cap: number, fuel: number, devices: number, stored: number, room: number, solar: number, extra: { Part } }
 local grids: { Grid } = {}
 local grid_of: { [string]: Grid } = {}
 local shaped = false
@@ -253,7 +254,7 @@ local function shape()
 		if grid_of[k] then
 			continue
 		end
-		local g: Grid = { nodes = {}, making = 0, using = 0, cap = 0, fuel = 0, devices = 0, stored = 0, room = 0, solar = 0 }
+		local g: Grid = { nodes = {}, making = 0, using = 0, cap = 0, fuel = 0, devices = 0, stored = 0, room = 0, solar = 0, extra = {} }
 		table.insert(grids, g)
 		local todo = { p }
 		grid_of[k] = g
@@ -355,6 +356,7 @@ local function machine_wants(p: Part): number
 end
 
 local ticks = 0
+local external: { [string]: Part } = {}
 
 -- How much sky a panel sees: all of it, half through leaves, none under a roof.
 local function sky_open(p: Part): number
@@ -441,6 +443,10 @@ local function work(g: Grid, dt: number)
 			table.insert(loads[p.class], p)
 			devices += 1
 		end
+	end
+	for _, x in g.extra do
+		table.insert(loads[x.class], x)
+		devices += 1
 	end
 	-- shed from the last class: each load gets all it wants, or what's left
 	local wanted, left = 0, cap + give + solar
@@ -546,7 +552,37 @@ world.every(0.1, function()
 	end
 	ticks += 1
 	for _, g in grids do
+		g.extra = {}
+	end
+	-- loads other creations registered (@potluck/power), on the grid they touch
+	local seen: { [string]: boolean } = {}
+	for _, l in power.loads() do
+		local k = key(l.at)
+		seen[k] = true
+		local x = external[k]
+		if not x then
+			x = { at = l.at, kind = "ext", on = false, tier = 1, fuel = 0, out = 0, wants = 0, got = 0, class = l.class, flue = 1, awake = 0, run = false, idx = 0, owner = "" } :: Part
+			external[k] = x
+		end
+		x.wants, x.class = l.watts, l.class
+		for _, d in SIDES do
+			local g = grid_of[key(l.at + d)]
+			if g then
+				table.insert(g.extra, x)
+				break
+			end
+		end
+	end
+	for k in external do
+		if not seen[k] then
+			external[k] = nil
+		end
+	end
+	for _, g in grids do
 		work(g, 0.1)
+		for _, x in g.extra do
+			power.deliver(x.at, x.got)
+		end
 	end
 end)
 

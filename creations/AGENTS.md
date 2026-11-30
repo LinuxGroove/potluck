@@ -688,6 +688,10 @@ sky.set_rainbow(vector.create(120, 66, 40), { facing = 1.2, strength = 1 })   --
 - Whether a place is out under the sky is `world.top(x, z) <= math.floor(y)`: rain falls through leaves but not a roof. Weather drawn on the screen never moves or shakes anyone's camera.
 - It runs where the world runs, so a creation's client half can't reach it.
 
+### `@potluck/power` 0.1
+
+Loads on the Power creation's grids. `power.consume(at, watts, class?)` says the block at `at` wants `watts` while it works (class 1 lights, 2 farm, 3 machines, 4 heavy; the higher goes without first). `power.got(at)` is how many watts it was given a moment ago. `power.release(at)` takes it away. A load is on a grid when it touches Power cable or another powered part.
+
 ### `@potluck/game` 0.1
 
 For mini games: boards and other servers.

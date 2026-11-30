@@ -28,6 +28,7 @@ store = "0.1"
 | `@potluck/game` | 0.1 | Boards of players' bests, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
 | `@potluck/sky` | 0.2 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
+| `@potluck/power` | 0.1 | Loads on the Power creation's grids: a creation says a block somewhere wants watts (lights go last), and how many it was given a moment ago |
 | `@potluck/input` | 0.1 | Actions of its own, on pad buttons and keys players can move, while a player rides its creature or it has their controls |
 | `@potluck/ui` | 0.3 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, and questions with choices |
 | `@potluck/sound` | 0.2 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
@@ -202,3 +203,9 @@ What a creation can never do, at any version: read or write files, reach the net
 - **0.7**: `test.danger(level)`, the world's danger for the case; a survival player whose health runs out is heard as `player_fell`.
 - **0.8**: `test.daytime(time)`, the time of day for the case.
 - **0.9**: `test.rule(name, on)`, one of the world's rules for the case, and `test.hit(player, other_player)`, heard as `player_hit`.
+
+### `@potluck/power` 0.1
+
+- `power.consume(at, watts, class?)` says the block at `at` wants `watts` (0 to 5000) while it works, in class 1 (lights), 2 (farm), 3 (machines, the default) or 4 (heavy). Saying it again changes it; 256 loads a creation. It's on a grid when it touches Power cable or another powered part. When a grid hasn't enough, the highest class goes without first.
+- `power.got(at)` is the watts it was given a moment ago (0 if it has none, or there is no Power creation). `power.release(at)` takes the load away; a creation's loads go when it stops.
+- `power.loads()` and `power.deliver(at, watts)` are for the Power creation, which hands out what the grids make.

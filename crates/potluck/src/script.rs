@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 37), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 3), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 2)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 37), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 3), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 2), ("power", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -354,6 +354,17 @@ pub enum ShotNews {
 
 /// What every creation in a world can see beyond the world itself: its
 /// boards, the other servers it can send players to, and what it keeps.
+/// A load registered with `@potluck/power`: who, how many watts, its class
+/// (1 lights, 2 farm, 3 machines, 4 heavy) and what it last got.
+#[derive(Clone, Debug)]
+pub struct PowerLoad {
+    pub by: String,
+    pub at: Vec3,
+    pub watts: f32,
+    pub class: u8,
+    pub got: f32,
+}
+
 #[derive(Default)]
 pub struct GameShared {
     pub boards: crate::hosting::Boards,
@@ -438,6 +449,9 @@ pub struct GameShared {
     pub sky: crate::sky::Sky,
     /// Whether `sky` changed since the host last sent it.
     pub sky_changed: bool,
+    /// Loads creations have registered with `@potluck/power`, by place, and
+    /// the watts the Power creation last delivered to each.
+    pub power_loads: BTreeMap<String, PowerLoad>,
     /// Lightning creations made since the last tick (`sky.strike`).
     pub strikes: Vec<Vec3>,
     /// Players creations sent somewhere since the host last looked
@@ -2847,6 +2861,93 @@ impl Vm {
                 let (sh, me) = (shared.clone(), creation.id.clone());
                 store.set("used", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().store.used(&me)))?)?;
             }
+            // power 0.1: loads other creations register with the grids the
+            // Power creation works out
+            let power = lua.create_table()?;
+            {
+                let place = |v: &Value, who: &str| -> mlua::Result<(String, Vec3)> {
+                    let p = vec_of(v).filter(|p| p.is_finite()).ok_or_else(|| bad(format!("{who}: a place is a vector")))?;
+                    let f = p.floor();
+                    Ok((format!("{},{},{}", f.x as i32, f.y as i32, f.z as i32), f + Vec3::splat(0.5)))
+                };
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                power.set(
+                    "consume",
+                    lua.create_function(move |_, (at, watts, class): (Value, f64, Option<u8>)| {
+                        let (k, p) = place(&at, "power.consume")?;
+                        let class = class.unwrap_or(3);
+                        if !(0.0..=5000.0).contains(&watts) || !(1..=4).contains(&class) {
+                            return Err(bad("power.consume: watts are 0 to 5000 and the class is 1 (lights), 2 (farm), 3 (machines) or 4 (heavy)"));
+                        }
+                        let mut s = sh.lock().unwrap();
+                        let mine = s.power_loads.values().filter(|l| l.by == me).count();
+                        if let Some(l) = s.power_loads.get_mut(&k) {
+                            if l.by != me {
+                                return Err(bad("power.consume: another creation has a load there"));
+                            }
+                            l.watts = watts as f32;
+                            l.class = class;
+                        } else {
+                            if mine >= 256 {
+                                return Err(bad("power.consume: a creation has 256 loads at most"));
+                            }
+                            s.power_loads.insert(k, PowerLoad { by: me.clone(), at: p, watts: watts as f32, class, got: 0.0 });
+                        }
+                        Ok(())
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                power.set(
+                    "release",
+                    lua.create_function(move |_, at: Value| {
+                        let (k, _) = place(&at, "power.release")?;
+                        let mut s = sh.lock().unwrap();
+                        if s.power_loads.get(&k).is_some_and(|l| l.by == me) {
+                            s.power_loads.remove(&k);
+                        }
+                        Ok(())
+                    })?,
+                )?;
+                let sh = shared.clone();
+                power.set(
+                    "got",
+                    lua.create_function(move |_, at: Value| {
+                        let (k, _) = place(&at, "power.got")?;
+                        Ok(sh.lock().unwrap().power_loads.get(&k).map_or(0.0, |l| l.got))
+                    })?,
+                )?;
+                // for the Power creation: every load, and what each got
+                let sh = shared.clone();
+                power.set(
+                    "loads",
+                    lua.create_function(move |lua, ()| {
+                        let out = lua.create_table()?;
+                        for l in sh.lock().unwrap().power_loads.values() {
+                            let t = lua.create_table()?;
+                            t.set("at", vector(l.at))?;
+                            t.set("watts", l.watts)?;
+                            t.set("class", l.class)?;
+                            t.set("by", l.by.as_str())?;
+                            out.push(t)?;
+                        }
+                        Ok(out)
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                power.set(
+                    "deliver",
+                    lua.create_function(move |_, (at, watts): (Value, f64)| {
+                        if me != "power" {
+                            return Err(bad("power.deliver: only the Power creation hands out power"));
+                        }
+                        let (k, _) = place(&at, "power.deliver")?;
+                        if let Some(l) = sh.lock().unwrap().power_loads.get_mut(&k) {
+                            l.got = watts.clamp(0.0, 5000.0) as f32;
+                        }
+                        Ok(())
+                    })?,
+                )?;
+            }
             // tweak { key = { value, min =, max =, label = } }
             let tweak = {
                 let st = state.clone();
@@ -2883,6 +2984,7 @@ impl Vm {
                         "net" => Value::Table(net.clone()),
                         "test" => Value::Table(t2.clone()),
                         "sky" => Value::Table(sky.clone()),
+                        "power" => Value::Table(power.clone()),
                         _ => Value::Table(tweak_mod.clone()),
                     });
                 }
@@ -3544,6 +3646,7 @@ impl Scripts {
         sh.guard.retain(|k, _| k.1 != id);
         let hasted: Vec<u32> = sh.haste.keys().filter(|k| k.1 == id).map(|k| k.0).collect();
         sh.haste.retain(|k, _| k.1 != id);
+        sh.power_loads.retain(|_, l| l.by != id);
         sh.haste_changed.extend(hasted);
         sh.might.retain(|k, _| k.1 != id);
         let gifted: Vec<u32> = sh.perks.keys().filter(|k| k.1 == id).map(|k| k.0).collect();

@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.2, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.8, @potluck/sky 0.1
+-- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.2, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.8, @potluck/sky 0.1, @potluck/power 0.1
 
 export type Position = vector | { number }
 
@@ -369,3 +369,27 @@ export type Knob = { [number]: any, min: number?, max: number?, label: string?, 
 export type Tweak = (spec: { [string]: Knob }) -> { [string]: any }
 
 return {}
+
+-- @potluck/power 0.1: loads other creations put on the Power creation's
+-- grids. `consume` says a block at a place wants watts (class 1 lights, 2
+-- farm, 3 machines, 4 heavy: the last classes go without first), `got` says
+-- how many it was given a moment ago, and `release` takes it away.
+export type Power = {
+	consume: (at: Position, watts: number, class: number?) -> (),
+	release: (at: Position) -> (),
+	got: (at: Position) -> number,
+	loads: () -> { { at: vector, watts: number, class: number, by: string } },
+	deliver: (at: Position, watts: number) -> (),
+}
+
+-- @potluck/power 0.1: loads other creations put on the Power creation's
+-- grids. `consume` says a block at a place wants watts (class 1 lights, 2
+-- farm, 3 machines, 4 heavy: the higher classes go without first), `got`
+-- says how many it was given a moment ago, and `release` takes it away.
+export type Power = {
+	consume: (at: Position, watts: number, class: number?) -> (),
+	release: (at: Position) -> (),
+	got: (at: Position) -> number,
+	loads: () -> { { at: vector, watts: number, class: number, by: string } },
+	deliver: (at: Position, watts: number) -> (),
+}
