@@ -41,12 +41,7 @@ jobs:
       matrix:
         snap: [potluck, potluck-server, potluck-market]
         arch: ${{ fromJSON(needs.plan.outputs.arch) }}
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
         with:
