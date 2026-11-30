@@ -24,9 +24,10 @@ grade: stable
 confinement: strict
 compression: lzo
 license: AGPL-3.0-or-later AND OFL-1.1 AND CC-BY-4.0 AND CC0-1.0
-website: https://github.com/LinuxGroove/potluck
+website: https://linuxgroove.github.io/potluck
 source-code: https://github.com/LinuxGroove/potluck
 issues: https://github.com/LinuxGroove/potluck/issues
+contact: https://github.com/LinuxGroove/potluck/issues
 
 platforms:
   amd64:
