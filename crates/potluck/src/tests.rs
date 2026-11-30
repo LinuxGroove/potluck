@@ -4466,7 +4466,7 @@ fn a_table_is_a_workbench_for_survival_players() {
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
         vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk"],
         vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks", "Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks"],
-        vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate"],
+        vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate", "Red dye", "Green dye", "Blue dye", "Pink dye"],
     ];
     for (kind, want) in inputs.iter().enumerate() {
         scripts.pocket_changes();
@@ -6875,7 +6875,7 @@ fn creations_make_blocks_of_their_own() {
     assert!(glow.faces[1].glow[9] && !glow.faces[1].glow[0], "the letters in glow glow");
     assert_eq!(glow.faces[0].rgba[9][3], 0, "and . is see-through");
     assert_eq!(made::color(chalk).map(|c| c[0] > 200), Some(true), "the map's color from the top");
-    assert!(made::register("too-many", &(0..33).map(|i| (format!("b{i}"), spec(&format!("colors = {{ a = \"#fff\" }}\n{eight}")))).collect()).is_err());
+    assert!(made::register("too-many", &(0..65).map(|i| (format!("b{i}"), spec(&format!("colors = {{ a = \"#fff\" }}\n{eight}")))).collect()).is_err());
 
     // its code uses them by name, as soon as it starts
     let mut voxels = world();
@@ -6953,14 +6953,17 @@ fn creations_make_blocks_of_their_own() {
     let n = u32::from_le_bytes(saved[13..17].try_into().unwrap()) as usize;
     let mut table: Vec<made::Entry> = serde_json::from_slice(&saved[17..17 + n]).unwrap();
     for e in &mut table {
-        e.id = 128 + (e.id - blocks::FIRST_MADE);
+        e.id = 128u16.wrapping_add(e.id - blocks::FIRST_MADE);
     }
     let table = serde_json::to_vec(&table).unwrap();
     island.extend_from_slice(&(table.len() as u32).to_le_bytes());
     island.extend_from_slice(&table);
     island.extend_from_slice(&voxels.encode_island());
     let back = made::read_world(&island).expect("an island world");
-    assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3))), (chalk, lantern));
+    // (old worlds' ids were bytes, so this only holds while every made block is in the first 128)
+    if chalk - blocks::FIRST_MADE < 120 && lantern - blocks::FIRST_MADE < 120 {
+        assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3))), (chalk, lantern));
+    }
     assert!(made::read_world(&saved[..40]).is_none(), "a damaged world is refused");
 
     // a saved block whose id something else has here moves

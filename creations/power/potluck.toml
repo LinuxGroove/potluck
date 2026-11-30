@@ -1250,7 +1250,7 @@ picture = """
 [items.superior_upgrade_kit]
 name = "Superior upgrade kit"
 stack = 4
-recipe = { "Stone" = 8, "Iron ingot" = 8, "Glass" = 2, "Water bucket" = 1 }
+recipe = { "Stone" = 8, "Iron ingot" = 8, "Glass" = 2, "Moonsilver ingot" = 1 }
 colors = { a = "#202227", b = "#3f7a72", c = "#ffc35c" }
 picture = """
 ................
@@ -2524,7 +2524,7 @@ hardness = 3
 light = true
 brightness = 1.0
 glow = "cw"
-colors = { a = "#26292f", b = "#6a7080", c = "#ffb24a", w = "#fff0c0" }
+colors = { a = "#26292f", b = "#6a7080", c = "#ffb24a", w = "#e8902f" }
 top = """
 cccccccccccccccc
 cwwwwwwwwwwwwwwc

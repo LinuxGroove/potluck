@@ -180,7 +180,7 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { ["Copper ingot"] = 2, Glass = 1, ["Iron ingot"] = 1 }, give = "Power meter", n = 1 },
 		{ want = { Stone = 12, ["Copper ingot"] = 10, ["Iron ingot"] = 2 }, give = "Basic generator", n = 1 },
 		{ want = { Stone = 16, ["Copper ingot"] = 12, ["Iron ingot"] = 8, Glass = 2 }, give = "Intermediate generator", n = 1 },
-		{ want = { Stone = 24, ["Copper ingot"] = 12, ["Iron ingot"] = 16, Glass = 4, ["Water bucket"] = 1 }, give = "Superior generator", n = 1 },
+		{ want = { Stone = 24, ["Copper ingot"] = 12, ["Iron ingot"] = 16, Glass = 4, Crystal = 1 }, give = "Superior generator", n = 1 },
 		{ want = { Stone = 2, ["Iron ingot"] = 1 }, give = "Chimney", n = 2 },
 		{ want = { ["Copper ingot"] = 4, ["Iron ingot"] = 2, Coal = 2 }, give = "Battery", n = 1 },
 		{ want = { ["Iron ingot"] = 2, ["Copper ingot"] = 1 }, give = "Breaker", n = 1 },
@@ -199,11 +199,11 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Stone = 16, ["Iron ingot"] = 12, ["Copper ingot"] = 10, Crystal = 1 }, give = "Arc furnace", n = 1 },
 		{ want = { ["Iron ingot"] = 3, ["Copper ingot"] = 1, Planks = 4 }, give = "Powered door", n = 1 },
 		{ want = { ["Iron ingot"] = 4, ["Copper ingot"] = 3, Stone = 2 }, give = "Lift pad", n = 2 },
-		{ want = { ["Iron ingot"] = 4, ["Copper ingot"] = 2, Stone = 4, Bucket = 1 }, give = "Pump", n = 1 },
+		{ want = { ["Iron ingot"] = 4, ["Copper ingot"] = 2, Stone = 4, Glass = 2 }, give = "Pump", n = 1 },
 		{ want = { ["Iron ingot"] = 24, ["Copper ingot"] = 12, Crystal = 2 }, give = "Quarry drill", n = 1 },
 		{ want = { Glass = 24, ["Iron ingot"] = 6, ["Copper ingot"] = 8, Crystal = 2 }, give = "Greenhouse array", n = 1 },
-		{ want = { ["Moonsilver ingot"] = 4, ["Copper ingot"] = 8, Crystal = 4, Glass = 4 }, give = "Teleport pad", n = 2 },
-		{ want = { ["Iron ingot"] = 2, ["Copper ingot"] = 1, Glass = 1, ["Water bucket"] = 1 }, give = "Sprinkler", n = 1 },
+		{ want = { ["Copper ingot"] = 8, Crystal = 6, Glass = 4 }, give = "Teleport pad", n = 2 },
+		{ want = { ["Iron ingot"] = 2, ["Copper ingot"] = 1, Glass = 3 }, give = "Sprinkler", n = 1 },
 	},
 }
 

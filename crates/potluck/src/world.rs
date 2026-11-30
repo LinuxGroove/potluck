@@ -1783,7 +1783,7 @@ pub fn paddock() -> Vec3 {
 #[cfg(test)]
 fn old_byte(id: BlockId) -> u8 {
     if id >= blocks::FIRST_MADE {
-        128 + (id - blocks::FIRST_MADE) as u8
+        128u8.wrapping_add((id - blocks::FIRST_MADE) as u8)
     } else {
         id as u8
     }

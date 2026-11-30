@@ -15,10 +15,10 @@ use std::collections::HashMap;
 use std::sync::{Mutex, RwLock};
 
 /// How bright a made block's light is and what color, by id.
-static LAMPS: std::sync::LazyLock<RwLock<HashMap<BlockId, (f32, Option<[u8; 3]>)>>> = std::sync::LazyLock::new(|| RwLock::new(HashMap::new()));
+static LAMPS: std::sync::LazyLock<RwLock<HashMap<BlockId, (f32, Option<[u8; 3]>, f32)>>> = std::sync::LazyLock::new(|| RwLock::new(HashMap::new()));
 
 /// A made block's light: its brightness and color, if it gives light.
-pub fn lamp_of(id: BlockId) -> Option<(f32, Option<[u8; 3]>)> {
+pub fn lamp_of(id: BlockId) -> Option<(f32, Option<[u8; 3]>, f32)> {
     LAMPS.read().ok().and_then(|l| l.get(&id).copied())
 }
 
@@ -501,6 +501,8 @@ fn install(s: &mut [Option<Slot>], id: BlockId, entry: Entry, def: Def) {
                 Some(d) => Cuboid::new(*from, *to).when(blocks::When::Kin(*d)),
                 None => Cuboid::new(*from, *to),
             })
+            // a light made of boxes shines in the pixels its glow letters pick
+            .map(|c| if def.light { c.glow() } else { c })
             .collect::<Vec<_>>()
             .into_boxed_slice(),
     );
@@ -520,7 +522,8 @@ fn install(s: &mut [Option<Slot>], id: BlockId, entry: Entry, def: Def) {
     blocks::set_made(id, Some(block));
     if let Ok(mut l) = LAMPS.write() {
         if def.light {
-            l.insert(id, (def.glare, def.tone));
+            let top = def.boxes.iter().map(|b| b.1[1]).max().map_or(0.5, |t| (t as f32 / 16.0 - 0.2).clamp(0.3, 0.9));
+            l.insert(id, (def.glare, def.tone, top));
         } else {
             l.remove(&id);
         }
