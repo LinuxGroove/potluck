@@ -163,6 +163,20 @@ fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) -> Html<Strin
     )
 }
 
+/// A small copy button: puts `value` on the clipboard (market.js). `what` names
+/// it for screen readers, as in "Copy world code".
+pub fn copy_btn(value: &str, what: &str) -> Markup {
+    html! {
+        button.copybtn type="button" data-copy=(value) aria-label={ "Copy " (what) } title={ "Copy " (what) } {
+            svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" {
+                rect x="9" y="9" width="11" height="11" rx="2.5" {}
+                path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15" {}
+            }
+            span.sr role="status" {}
+        }
+    }
+}
+
 fn error_page(app: &App, p: &Page, status: u16, message: &str) -> Response {
     let s = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     (s, layout(app, p, "Not here", "", html! { div.empty { h1 { "Not here" } p { (message) } p { a.btn href="/" { "Back to Explore" } } } })).into_response()
@@ -448,7 +462,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                 div.box {
                     h4 { "About it" }
                     div.kv {
-                        span { "Code" } span.mono { (pretty(&c.code)) " " a.copy href="#" data-copy=(pretty(&c.code)) { "copy" } }
+                        span { "Code" } span.mono { (pretty(&c.code)) (copy_btn(&pretty(&c.code), "creation code")) }
                         span { "Made by" } a href={ "/@" (c.handle) } { (c.maker) }
                         span { "Needs" } span { @if toml.needs.is_empty() { "nothing special" } @else { @for (i, (m, v)) in toml.needs.iter().enumerate() { @if i > 0 { ", " } "@potluck/" (m) " " (v) } } }
                         span { "License" } span { (c.license) }
@@ -458,7 +472,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                             @let n = app.worlds_running(&c);
                             @if n > 0 { span { "In worlds" } span { (n) } }
                         }
-                        @if let Some(m) = &manifest { span { "Commit" } span.mono { (&m.commit[..m.commit.len().min(10)]) } }
+                        @if let Some(m) = &manifest { span { "Commit" } span.mono { (&m.commit[..m.commit.len().min(10)]) (copy_btn(&m.commit, "commit")) } }
                     }
                 }
                 (contents(&toml, &files))
@@ -491,8 +505,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                 @if c.visible_to_all() {
                     div.box {
                         h4 { "Get the code" }
-                        p.mono style="font-size:13px" { (clone) }
-                        a.btn.copy href="#" data-copy=(clone) { "Copy" }
+                        div.copyline { code { (clone) } (copy_btn(&clone, "clone command")) }
                     }
                 }
                 @if p.me.is_some() && !mine && c.visible_to_all() {
@@ -645,7 +658,7 @@ fn code_tab(c: &Creation, files: &BTreeMap<String, String>, want: &str, n: i64) 
         }
         @if path.starts_with("world/") {
             div.empty { "A world's blocks, packed. Load it in Potluck to walk round it." }
-        } @else if path.ends_with(".bbmodel") { (model_view(&path, &text)) } @else { div.codewrap { (highlight::code(&path, &text)) } }
+        } @else if path.ends_with(".bbmodel") { (model_view(&path, &text)) } @else { div.codewrap { div.codebar { span.mono { (path) } (copy_btn(&text, "file")) } (highlight::code(&path, &text)) } }
     }
 }
 
@@ -957,7 +970,7 @@ async fn maker(State(app): State<Shared>, h: HeaderMap, Path(who): Path<String>)
             (head(&a.handle, 72))
             div {
                 h1 { (a.name) }
-                p.sub { "@" (a.handle) " · making things since " (ago(a.created)) @if me_too { " · " a href="/me/profile" { "edit your profile" } } }
+                p.sub { "@" (a.handle) (copy_btn(&a.handle, "handle")) " · making things since " (ago(a.created)) @if me_too { " · " a href="/me/profile" { "edit your profile" } } }
                 @if !a.about.is_empty() { p.about { (a.about) } }
             }
         }
@@ -985,7 +998,7 @@ async fn world_page(State(app): State<Shared>, h: HeaderMap, Path(code): Path<St
     let body = html! {
         div.box style="max-width:620px" {
             h1 { (name) }
-            p.code style="font-size:2.4em;letter-spacing:.12em;margin:.3em 0" { b { (crate::worlds::pretty(&clean)) } }
+            p.code style="font-size:2.4em;letter-spacing:.12em;margin:.3em 0" { b { (crate::worlds::pretty(&clean)) } (copy_btn(&crate::worlds::pretty(&clean), "world code")) }
             p { "In Potluck, choose " b { "Join a friend's world" } " and type this code. You play straight from their computer: the market only introduces you." }
             @if who == "friends" { p.sub { "It's for its host's friends: swap friend codes with them first, under Friends." } }
             p.sub { @if open { "It's open now." } @else { "It isn't open right now. It works again when its host shares it." } }
@@ -1052,7 +1065,7 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
                 (head(&me.handle, 64))
                 div {
                     h1 { (me.name) }
-                    p.sub { "@" (me.handle) " · " a href={ "/@" (me.handle) } { "your public page" } }
+                    p.sub { "@" (me.handle) (copy_btn(&me.handle, "handle")) " · " a href={ "/@" (me.handle) } { "your public page" } }
                     @if !me.about.is_empty() { p.about { (me.about) } }
                 }
             }
@@ -1264,7 +1277,7 @@ async fn review(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ReviewQ
         h1 { "Review queue" }
         p.sub { "Creations wait here before they're listed for Everyone, when players report them, and when a check wants a person to look. Reported ones come first." }
         @if !q.invites.is_empty() {
-            div.note.ok { "New invite codes: " span.mono { (q.invites.replace(',', ", ")) } }
+            div.note.ok { "New invite codes: " span.mono { (q.invites.replace(',', ", ")) } (copy_btn(&q.invites.replace(',', ", "), "invite codes")) }
         }
         div.two {
             div {
@@ -1561,7 +1574,7 @@ async fn servers_page(State(app): State<Shared>, h: HeaderMap) -> Response {
                     li {
                         b { (s.name) }
                         span { (s.players) " of " (s.max_players) " playing" }
-                        span.mono { (s.address) " " a.copy href="#" data-copy=(s.address) { "copy" } }
+                        span.mono { (s.address) (copy_btn(&s.address, "server address")) }
                         @if !s.about.is_empty() { span.sub { (s.about) } }
                         @let names: Vec<&str> = s.creations.iter().filter_map(|c| c["name"].as_str()).collect();
                         @if !names.is_empty() { span.sub { "Runs " (names.join(", ")) } }
@@ -1601,7 +1614,8 @@ fn my_servers_page(app: &App, p: &Page, me: &Account, new: Option<(i64, String)>
         @if let Some((_, token)) = &new {
             div.note.ok {
                 "Your new server's token, shown only this once. Put it in its server.toml:"
-                pre.mono { "list = true\naddress = \"wss://your.server.example\"\nmarket_token = \"" (token) "\"" }
+                @let toml = format!("list = true\naddress = \"wss://your.server.example\"\nmarket_token = \"{token}\"");
+                div.copyline { pre.mono { (toml) } (copy_btn(&toml, "server settings")) }
             }
         }
         @if list.is_empty() {
@@ -1611,7 +1625,7 @@ fn my_servers_page(app: &App, p: &Page, me: &Account, new: Option<(i64, String)>
                 @for s in &list {
                     li {
                         b { (s.name) }
-                        @if s.address.is_empty() { span.sub { "hasn't been in touch yet" } } @else { span.mono { (s.address) } }
+                        @if s.address.is_empty() { span.sub { "hasn't been in touch yet" } } @else { span.mono { (s.address) (copy_btn(&s.address, "server address")) } }
                         @if s.last_seen > 0 { span.sub { "last heard " (ago(s.last_seen)) } }
                         @if s.hidden { span.tag.bad { "taken off the list by a moderator" } }
                         @else if s.last_seen > 0 && !s.reachable { span.tag.warn { "the market couldn't reach its status page" } }
@@ -1716,14 +1730,14 @@ fn devices_page(app: &App, p: &Page, me: &Account, made: Made) -> Response {
             Made::LinkCode(code) => {
                 div.note.ok {
                     p { "On the new device, in Potluck, choose Settings, then Link a device, and type:" }
-                    p { span.bigcode { (pretty(code)) } }
+                    p { span.bigcode { (pretty(code)) } (copy_btn(&pretty(code), "link code")) }
                     p { "It works once, in the next ten minutes." }
                 }
             }
             Made::Recovery(code) => {
                 div.note.ok {
                     p { "Your recovery code, shown only this once. Write it down and keep it somewhere safe:" }
-                    p { span.bigcode { (pretty(code)) } }
+                    p { span.bigcode { (pretty(code)) } (copy_btn(&pretty(code), "recovery code")) }
                     p { "If you lose every device, type it in Potluck under Settings, then Link a device. It works once, and making a new one stops this one working." }
                 }
             }

@@ -390,6 +390,8 @@ async fn a_creations_page_says_whats_in_it() {
     assert!(page.contains("<b>Burner</b>") && page.contains("A on a pad, Space on a keyboard"), "its buttons");
     assert!(page.contains("<b>burner</b>") && page.contains("A burner roars"), "its own sounds, with their captions");
     assert!(page.contains("Its own tests"), "its tests");
+    assert!(page.contains("data-copy=") && page.contains(r#"aria-label="Copy creation code""#) && page.contains(r#"aria-label="Copy clone command""#), "copy buttons on its code and clone command");
+    assert!(page.contains(r#"aria-label="Copy file""#), "and on the file shown");
     let hedgehog = code("hedgehog");
     let (_, page) = m.page(&format!("/c/{hedgehog}"), None).await;
     assert!(page.contains("<b>hedgehog.bbmodel</b>") && page.contains("15 cubes"), "its model");
@@ -577,4 +579,14 @@ async fn jams_and_the_green() {
     m.app.set_all_ages(&mo_acct, &code, true).unwrap();
     let (_, green) = m.call(Some(&kid), "GET", "/api/green", None).await;
     assert_eq!(green["arches"][0]["code"], code.as_str(), "{green}");
+}
+
+#[test]
+fn a_copy_button_names_what_it_copies() {
+    let html = crate::web::copy_btn("K7F-Q2M", "world code").into_string();
+    assert!(html.contains(r#"type="button""#) && html.contains(r#"data-copy="K7F-Q2M""#) && html.contains(r#"aria-label="Copy world code""#), "{html}");
+    let html = crate::web::copy_btn("a \"quoted\" <b>", "file").into_string();
+    assert!(html.contains("&quot;quoted&quot; &lt;b&gt;"), "the value is escaped: {html}");
+    let js = include_str!("../market/market.js");
+    assert!(js.contains("execCommand"), "a fallback for pages that aren't a secure context");
 }
