@@ -288,6 +288,14 @@ fn place_with(w: &Voxels, chunk: IVec3, one_in: u32) -> Vec<Placed> {
                 (at, [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X][(k >> 20) as usize & 3], reg.pick(k))
             })
             .collect();
+        // the wall by the start always has the big tag, if it still stands
+        let (fx, fz) = crate::world::places::tag_wall_front();
+        let wall = crate::world::places::tag_wall_spot(w.top(fx, fz));
+        if let Some(big) = reg.tags.iter().position(|t| t.id == "linuxgroove" && t.owner.is_none()) {
+            if wall.cmpge(o).all() && wall.cmplt(o + n).all() {
+                spots.insert(0, (wall, IVec3::Z, big));
+            }
+        }
         let inside = |p: IVec3| p.cmpge(o).all() && p.cmplt(o + n).all();
         // every spot tries its tag first, then where that didn't fit its
         // smaller picture, so a small one never takes a big one's wall
@@ -559,6 +567,23 @@ mod tests {
         let mean = all.iter().sum::<u32>() as f64 / all.len() as f64;
         assert!((mean - per).abs() < 0.02, "as many as one in ONE_IN of its positions: {mean:.3} for {per:.3}");
         assert_eq!(tries(1, 0), (crate::world::CHUNK as u32).pow(3), "one in one tries as many as there are");
+    }
+
+    #[test]
+    fn the_wall_by_the_start_always_has_the_big_tag() {
+        use crate::world::{places, CHUNK};
+        for seed in [0u32, 1, 7, 12345] {
+            let mut w = crate::world::generate(seed);
+            let (fx, fz) = places::tag_wall_front();
+            let want = places::tag_wall_spot(w.top(fx, fz));
+            let c = want.div_euclid(IVec3::splat(CHUNK));
+            let found = place(&w, c);
+            let big = with(|r| r.tags.iter().position(|t| t.id == "linuxgroove").unwrap());
+            assert!(found.iter().any(|t| t.at == want && t.n == IVec3::Z && t.tag == big), "seed {seed}: no tag at {want}");
+            // it goes with its wall
+            w.set(want + IVec3::Z, blocks::COBBLE);
+            assert!(!place(&w, c).iter().any(|t| t.at == want), "a block in front takes it away");
+        }
     }
 
     #[test]

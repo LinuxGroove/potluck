@@ -16,6 +16,15 @@ side with a door or a window in the middle of every wall, so it has no clear
 count on finding one on any particular building. Pictures of how they look are in
 [screenshots/tags](screenshots/tags/).
 
+## The tag wall by the start
+
+A low stone wall stands 14 blocks north of where a new player starts, on the
+way up to the Green (`places::TAG_WALL`, built with the island, so it is the
+same in every world). The big tag always hangs on its south face: `tags::place`
+puts it first in the wall's chunk (`places::tag_wall_spot`), and it goes with
+the wall like any other. Worlds saved before it keep what players changed and
+get the wall in ground they hadn't touched.
+
 ## How they appear
 
 `tags::place` works out each chunk's tags from the seed and the blocks alone:
@@ -74,7 +83,7 @@ Tags don't change what the seed makes (they are drawn, not blocks), so
 tags in the same places, so bump `net::PROTOCOL` when the placement rule
 changes (where spots are tried or what makes one fit): PROTOCOL 49 is the
 spots picked straight from the seed (`tags::tries`), and 50 the 3 x 2 tried
-where the 6 x 3 doesn't fit. Adding a tag to the list needs no bump.
+where the 6 x 3 doesn't fit, and 55 the tag wall by the start (below). Adding a tag to the list needs no bump.
 
 ## Splash
 

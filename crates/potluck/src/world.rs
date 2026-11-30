@@ -17,7 +17,7 @@ use crate::noise::{fbm, hash2, smooth, Rng};
 
 mod column;
 pub mod dusk;
-mod places;
+pub mod places;
 pub mod stream;
 pub mod wild;
 
