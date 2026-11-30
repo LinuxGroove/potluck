@@ -29,11 +29,12 @@ pub mod skins;
 /// How big the drawn textures are.
 pub const TILE: usize = 32;
 /// Tiles along each side of the atlas: the game's own blocks and items
-/// take about 420, glowing tiles two each, the base game's made blocks
-/// about 140, and players' creations the rest (at least 300). Every tile
-/// is 64 px art now (2560 px across); a 256 px bake used again would need
-/// fewer tiles to stay inside 8192 px.
-pub const GRID: usize = 32;
+/// take about 480, glowing tiles two each, the base game's made blocks
+/// about 190 (and the power plan's more), and players' creations the rest
+/// (about 800 of 1600). Every tile is 64 px art (3200 px across, 80 MB more
+/// of graphics memory than 32 tiles made it); a 256 px bake used again
+/// would need fewer tiles to stay inside 8192 px.
+pub const GRID: usize = 40;
 pub const SIZE: usize = TILE * GRID;
 /// Each tile sits in a cell with a gutter a tile's width over this all round,
 /// filled with the tile wrapped round. Multisampling shades a pixel that only
@@ -210,6 +211,12 @@ impl BlockAtlas {
     /// Whether a tile glows: glowing tiles sit at the far end (`build`).
     pub fn glows(&self, tile: u16) -> bool {
         tile as usize > self.far
+    }
+
+    /// How many tiles are drawn so far: plain ones, and glowing ones (each
+    /// with its empty neighbour, so two of the atlas's tiles).
+    pub fn used(&self) -> (usize, usize) {
+        (self.next, (GRID * GRID - 1 - self.far) / 2)
     }
 
     /// How many more plain tiles creations' blocks can have.

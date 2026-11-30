@@ -554,7 +554,7 @@ pub fn adopt(entries: &[Entry]) {
     // blocks facing north before their turned selves, which look for them
     let mut entries: Vec<&Entry> = entries.iter().collect();
     entries.sort_by_key(|e| e.key.contains('>'));
-    for e in entries.into_iter().filter(|e| (FIRST_MADE..blocks::FIRST_MORE).contains(&e.id)) {
+    for e in entries.into_iter().filter(|e| blocks::is_made(e.id)) {
         if s[(e.id - FIRST_MADE) as usize].as_ref().is_some_and(|x| x.entry == *e) {
             continue;
         }
@@ -605,16 +605,17 @@ pub fn restore(entries: &[Entry]) -> Option<Vec<BlockId>> {
     moved.then_some(to)
 }
 
-/// A saved world: `POTLUCKW5`, the seed, the blocks creations made there
+/// A saved world: `POTLUCKW6`, the seed, the blocks creations made there
 /// (`made::Entry`s as JSON, after its length) and the columns anyone
-/// changed (`Voxels::encode`; the rest come from the seed). `POTLUCKW4` is
-/// the same from when creations' blocks began at 1024 (`blocks::w4_id`),
+/// changed (`Voxels::encode`; the rest come from the seed). `POTLUCKW5` is
+/// the same from when creations' blocks began at 1280 (`blocks::w5_id`),
+/// `POTLUCKW4` from when they began at 1024 (`blocks::w4_id`),
 /// and `POTLUCKW3` from when block ids were bytes (`blocks::old_id`). Worlds saved
 /// before the world went on past the island start `POTLUCKW2` and hold the
 /// whole island; before creations made blocks, `POTLUCKW1` with no list.
 pub fn world_bytes(voxels: &crate::world::Voxels) -> Vec<u8> {
     let made = serde_json::to_vec(&table()).unwrap_or_else(|_| b"[]".to_vec());
-    let mut bytes = b"POTLUCKW5".to_vec();
+    let mut bytes = b"POTLUCKW6".to_vec();
     bytes.extend_from_slice(&voxels.seed.to_le_bytes());
     bytes.extend_from_slice(&(made.len() as u32).to_le_bytes());
     bytes.extend_from_slice(&made);
@@ -631,13 +632,14 @@ pub fn read_world(bytes: &[u8]) -> Option<crate::world::Voxels> {
     let seed = u32::from_le_bytes([bytes[9], bytes[10], bytes[11], bytes[12]]);
     match bytes[8] {
         b'1' => crate::world::Voxels::decode_island(seed, &bytes[13..]),
-        b'2'..=b'5' => {
+        b'2'..=b'6' => {
             let n = u32::from_le_bytes(bytes.get(13..17)?.try_into().ok()?) as usize;
             let mut made: Vec<Entry> = serde_json::from_slice(bytes.get(17..17 + n)?).ok()?;
             for e in &mut made {
                 e.id = match bytes[8] {
                     b'2' | b'3' => blocks::old_id(e.id.min(255) as u8),
                     b'4' => blocks::w4_id(e.id),
+                    b'5' => blocks::w5_id(e.id),
                     _ => e.id,
                 };
             }
@@ -645,6 +647,8 @@ pub fn read_world(bytes: &[u8]) -> Option<crate::world::Voxels> {
             let mut v = if bytes[8] == b'2' { crate::world::Voxels::decode_island(seed, rest)? } else { crate::world::Voxels::decode(seed, rest)? };
             if bytes[8] == b'4' {
                 v.renumber(&(0..blocks::MAX_BLOCKS as BlockId).map(blocks::w4_id).collect::<Vec<_>>());
+            } else if bytes[8] == b'5' {
+                v.renumber(&(0..blocks::MAX_BLOCKS as BlockId).map(blocks::w5_id).collect::<Vec<_>>());
             }
             if let Some(to) = restore(&made) {
                 v.renumber(&to);
@@ -837,10 +841,6 @@ pub fn draw(
     let mut lights = vec![];
     let size = IVec3::splat(crate::world::CHUNK);
     voxels.each_from(FIRST_MADE, |p, id| {
-        // the game's own last blocks lie past creations'
-        if id >= blocks::FIRST_MORE {
-            return;
-        }
         let c = p.div_euclid(size);
         chunks.insert(c);
         // and the chunk next door, for its faces against this block

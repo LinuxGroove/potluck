@@ -462,7 +462,8 @@ pub fn stand_in(m: &mut MeshData, at: Vec3, id: BlockId) {
 /// A flame's stand-in (`stand_in`) round its middle, `c`.
 pub fn stand_in_round(m: &mut MeshData, c: Vec3, id: BlockId) {
     let half = crate::render::STAND_IN * crate::render::lamp(id).0.sqrt() * 0.5;
-    let uv = [(id as f32 + 0.5) / crate::blocks::MAX_BLOCKS as f32, 0.5];
+    let row = crate::render::LAMP_ROW;
+    let uv = [((id as usize % row) as f32 + 0.5) / row as f32, ((id as usize / row) as f32 + 0.5) / (crate::blocks::MAX_BLOCKS / row) as f32];
     // each face's two axes, turning so their cross is its normal (outward)
     for (n, u, v) in [(Vec3::X, Vec3::Y, Vec3::Z), (Vec3::NEG_X, Vec3::Z, Vec3::Y), (Vec3::Y, Vec3::Z, Vec3::X), (Vec3::NEG_Y, Vec3::X, Vec3::Z), (Vec3::Z, Vec3::X, Vec3::Y), (Vec3::NEG_Z, Vec3::Y, Vec3::X)] {
         let (f, u, v) = (c + n * half, u * half, v * half);

@@ -3,7 +3,8 @@
 //! flint, and cooked food; armour later).
 //!
 //! A `Thing` is either. Ids under `FIRST_ITEM` are blocks, by their block
-//! id; ids from `FIRST_ITEM` up are the game's own items, listed in `ITEMS`.
+//! id, and so are creations' (`blocks::FIRST_MADE` up, `is_made`); ids from
+//! `FIRST_ITEM` to `LAST_ITEM` are the game's own items, listed in `ITEMS`.
 //! Like block ids, item ids are saved and sent, so never renumber one; add
 //! new items at the end. Ids from `FIRST_MADE_ITEM` up are items creations
 //! made (`made::items`, world 0.25), given in each world as their creations
@@ -24,11 +25,17 @@ pub type Thing = u16;
 
 /// Items' ids start here, after every block's (they were 256 up when block
 /// ids were bytes; nothing keeps an item's id, only its name).
-pub const FIRST_ITEM: Thing = blocks::MAX_BLOCKS as Thing;
-/// Items creations made (`[items.name]`, world 0.25) take ids from here.
-pub const FIRST_MADE_ITEM: Thing = FIRST_ITEM + 1024;
-/// How many items creations can make in one world.
-pub const MADE_ITEMS: usize = 1024;
+pub const FIRST_ITEM: Thing = blocks::GAME_BLOCKS as Thing;
+/// The game's items have the ids from `FIRST_ITEM` to here (6144 of them),
+/// where creations' blocks begin (`blocks::FIRST_MADE`).
+pub const LAST_ITEM: Thing = blocks::FIRST_MADE;
+/// Items creations made (`[items.name]`, world 0.25) take ids from here,
+/// after creations' blocks (`blocks::MAX_BLOCKS`): they were 3072 up before
+/// worlds saved `POTLUCKW6`, but nothing keeps an item's id, only its name.
+pub const FIRST_MADE_ITEM: Thing = blocks::MAX_BLOCKS as Thing;
+/// How many items creations can make in one world. The base game's own
+/// creations may take 4096 of them.
+pub const MADE_ITEMS: usize = 8192;
 
 pub const WOODEN_PICKAXE: Thing = FIRST_ITEM + 0;
 pub const STONE_PICKAXE: Thing = FIRST_ITEM + 1;
@@ -239,7 +246,7 @@ pub const fn of_block(b: BlockId) -> Thing {
 
 /// The block a thing puts down, if it's a block (and not air).
 pub fn block(t: Thing) -> Option<BlockId> {
-    (t > 0 && t < FIRST_ITEM).then_some(t as BlockId)
+    (t > 0 && (t < FIRST_ITEM || blocks::is_made(t as BlockId))).then_some(t as BlockId)
 }
 
 /// The items creations made, by id less `FIRST_MADE_ITEM`. Only
@@ -267,12 +274,15 @@ pub fn item(t: Thing) -> Option<&'static Item> {
     if t >= FIRST_MADE_ITEM {
         return made_item(t);
     }
+    if t >= LAST_ITEM {
+        return None;
+    }
     t.checked_sub(FIRST_ITEM).and_then(|i| ITEMS.get(i as usize))
 }
 
 /// Something to hold that's never put down.
 pub fn is_item(t: Thing) -> bool {
-    t >= FIRST_ITEM
+    (FIRST_ITEM..LAST_ITEM).contains(&t) || (FIRST_MADE_ITEM as usize..FIRST_MADE_ITEM as usize + MADE_ITEMS).contains(&(t as usize))
 }
 
 pub fn name(t: Thing) -> &'static str {

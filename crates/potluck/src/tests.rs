@@ -6898,7 +6898,7 @@ fn creations_make_blocks_of_their_own() {
     // the world saves its made blocks with it, and takes them back
     voxels.set(IVec3::new(4, 90, 3), lantern);
     let saved = made::world_bytes(&voxels);
-    assert!(saved.starts_with(b"POTLUCKW5"));
+    assert!(saved.starts_with(b"POTLUCKW6"));
     let back = made::read_world(&saved).unwrap();
     assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3))), (chalk, lantern));
     assert!(back.lanterns.contains(&IVec3::new(4, 90, 3)), "a made light is a light");
@@ -6922,6 +6922,25 @@ fn creations_make_blocks_of_their_own() {
     four.extend_from_slice(&was.encode());
     let back = made::read_world(&four).expect("a world saved the old way");
     assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3)), back.at(IVec3::new(5, 90, 3))), (chalk, lantern, bed));
+    // and when they began at 1280, with the game's last blocks past them
+    let w5 = |id: blocks::BlockId| if id >= blocks::FIRST_MADE { blocks::FIRST_MADE_W5 + (id - blocks::FIRST_MADE) } else { id };
+    let fence = blocks::fence_id(2);
+    let mut was = world();
+    was.set(IVec3::new(3, 90, 3), w5(chalk));
+    was.set(IVec3::new(4, 90, 3), w5(lantern));
+    was.set(IVec3::new(5, 90, 3), fence);
+    let mut table = made::table();
+    for e in &mut table {
+        e.id = w5(e.id);
+    }
+    let table = serde_json::to_vec(&table).unwrap();
+    let mut five = b"POTLUCKW5".to_vec();
+    five.extend_from_slice(&saved[9..13]);
+    five.extend_from_slice(&(table.len() as u32).to_le_bytes());
+    five.extend_from_slice(&table);
+    five.extend_from_slice(&was.encode());
+    let back = made::read_world(&five).expect("a world saved the old way");
+    assert_eq!((back.at(IVec3::new(3, 90, 3)), back.at(IVec3::new(4, 90, 3)), back.at(IVec3::new(5, 90, 3))), (chalk, lantern, fence));
     let mut old = b"POTLUCKW1".to_vec();
     old.extend_from_slice(&voxels.seed.to_le_bytes());
     old.extend_from_slice(&world().encode_island());
@@ -8279,8 +8298,8 @@ fn the_block_atlas_leaves_room_for_creations_blocks() {
     let mut images = Assets::<Image>::default();
     let atlas = crate::textures::build(&mut images);
     // the base game's creations alone made more than 66 tiles fill it (#59);
-    // they take about 140 now, and players' need 300 more
-    assert!(atlas.room() >= 440, "room for {} more tiles", atlas.room());
+    // they take about 190 now, and players' need 600 more
+    assert!(atlas.room() >= 1000, "room for {} more tiles", atlas.room());
 }
 
 /// Storage's dispensers and Rails' powered rails take power from the
@@ -8685,7 +8704,31 @@ fn the_base_games_blocks_leave_room_for_players_own() {
     }
     println!("the base game's own blocks take {ids} ids and {used} pictures, leaving {left} pictures");
     assert!(left >= 64, "room in the atlas for players' blocks: {left} pictures");
-    assert!(ids <= 256, "ids for players' blocks: the base game takes {ids} of {}", crate::blocks::MADE_BLOCKS);
+    assert!(ids <= 4096, "ids for players' blocks: the base game takes {ids} of {}", crate::blocks::MADE_BLOCKS);
+}
+
+/// Prints how full the block ids and the atlas are, so the next piece of
+/// work can see how much room is left (run with `--nocapture`).
+#[test]
+fn ids_and_tiles_used_are_far_from_their_limits() {
+    home();
+    let mut images = Assets::<Image>::default();
+    let atlas = crate::textures::build(&mut images);
+    let (plain, glowing) = atlas.used();
+    let game_blocks = crate::blocks::game_ids().count();
+    let (mut ids, mut tiles, mut item_ids) = (0, 0, 0);
+    for c in Library::load().list.values().filter(|c| c.origin == Origin::Base) {
+        for (_, def) in crate::made::read_all(&c.manifest.blocks).unwrap() {
+            ids += if def.turns { 4 } else { 1 };
+            tiles += (0..3).filter(|&i| def.same[i] == i).count() + if def.turns { 3 } else { 0 };
+        }
+        item_ids += c.manifest.items.len();
+    }
+    let g = crate::textures::GRID;
+    println!("block ids: the game's {game_blocks} of {} (to {}), creations' base game {ids} of {} ({} for all)", crate::blocks::GAME_BLOCKS, crate::blocks::FIRST_RESERVED, 4096, crate::blocks::MADE_BLOCKS);
+    println!("items: the game's {} of {}, creations' base game {item_ids} of {}", crate::items::ITEMS.len(), crate::items::LAST_ITEM - crate::items::FIRST_ITEM, crate::items::MADE_ITEMS);
+    println!("atlas {g} x {g} = {} tiles: the game's own {plain} plain and {glowing} glowing (two each), room for {} more plain; base creations' blocks want about {tiles}", g * g, atlas.room());
+    assert!(game_blocks <= crate::blocks::GAME_BLOCKS && ids <= 4096 && item_ids <= 4096);
 }
 
 #[test]
@@ -9675,7 +9718,7 @@ fn doors_and_beds_stay_whole() {
         }
     }
     let mahogany = blocks::by_name("Mahogany door").unwrap();
-    assert!((blocks::MORE_DOORS..blocks::FIRST_MADE).contains(&mahogany), "the woods after redwood have their doors past the beds");
+    assert!((blocks::MORE_DOORS..blocks::FIRST_RESERVED).contains(&mahogany), "the woods after redwood have their doors past the beds");
     assert_eq!(blocks::block(blocks::opened(mahogany, true).unwrap()).name, "Mahogany door");
     for (name, _) in blocks::COLORS {
         assert!(blocks::by_name(&format!("{name} bed")).is_some(), "{name}");
@@ -10129,13 +10172,13 @@ print("sent " .. tostring(pcall(net.send, "hi", 1)))
     assert!(log.contains("sent false"), "nothing to the host: {log}");
 }
 
-/// The game's last blocks sit past creations' 512 ids: concrete and
+/// The game's last blocks sit below the items' ids: concrete and
 /// terracotta in every color, panes and bars, ladders, banners, and a fence
 /// and a gate for every wood, each found by name and turning as it should.
 #[test]
 fn building_blocks_fill_the_last_ids() {
     use crate::blocks::*;
-    assert_eq!((FIRST_MORE, MADE_BLOCKS, MAX_BLOCKS), (1792, 512, 2048));
+    assert_eq!((FIRST_MORE, GAME_BLOCKS, FIRST_MADE, MADE_BLOCKS, MAX_BLOCKS), (1792, 2048, 8192, 8192, 16384));
     assert_eq!(block(CONCRETE + 5).name, "Red concrete");
     assert_eq!(block(COLORED_TERRACOTTA).name, "White terracotta");
     assert_eq!(block(GLASS_PANE).name, "Glass pane");
@@ -10168,6 +10211,8 @@ fn building_blocks_fill_the_last_ids() {
     // a W4 world's made blocks still land in creations' room, and past it go
     assert_eq!(w4_id(1024 + 511), FIRST_MADE + 511);
     assert_eq!(w4_id(1024 + 512), AIR);
+    // and a W5 world's, which began at 1280, move up to the wide range
+    assert_eq!((w5_id(1280), w5_id(1280 + 511), w5_id(FIRST_MORE), w5_id(1279)), (FIRST_MADE, FIRST_MADE + 511, FIRST_MORE, 1279));
     // the Colors page has them all, in the colors' order
     let colors = crate::ui::block_shelf("Colors");
     for id in [CONCRETE, COLORED_TERRACOTTA + 15, STAINED_PANE + 3, banner_id(7, 0)] {
