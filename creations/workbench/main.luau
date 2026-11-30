@@ -172,6 +172,12 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Planks = 8, ["Copper wire"] = 1 }, give = "Note block", n = 1 },
 		{ want = { Cobblestone = 7, ["Copper wire"] = 1 }, give = "Dispenser", n = 1 },
 		{ want = { ["Iron ingot"] = 5, Crate = 1 }, give = "Chute", n = 1 },
+		{ want = { ["Copper wire"] = 2, ["Copper ingot"] = 1 }, give = "Grid tap", n = 1 },
+		-- the power creation's generators, cable, lamps and meter
+		{ want = { ["Copper ingot"] = 2, Planks = 1 }, give = "Power cable", n = 6 },
+		{ want = { Stone = 8, ["Copper ingot"] = 6 }, give = "Pity generator", n = 1 },
+		{ want = { ["Iron ingot"] = 1, Glass = 1, Torch = 1 }, give = "Street lamp", n = 1 },
+		{ want = { ["Copper ingot"] = 2, Glass = 1, ["Iron ingot"] = 1 }, give = "Power meter", n = 1 },
 	},
 }
 

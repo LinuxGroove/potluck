@@ -1,0 +1,471 @@
+name = "Power"
+by = "Potluck"
+kind = "mod"
+about = "Generators, power cable and things that need watts. A Pity generator burns coal, charcoal or logs, only as fast as its grid wants. Power cable joins into a grid with whatever touches it; street lamps come on in the dark, and a power meter says what a grid makes and uses. When there isn't enough, lights go last. A Grid tap beside a grid and a copper wire tells Circuits when the grid has enough. Make the parts at a workbench. Specification by Phqen1x."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.23"
+tweak = "0.1"
+store = "0.1"
+ui = "0.2"
+
+# Cable joins cable beside it, above and below it. Each part has an off
+# and an on look and the creation swaps one for the other. Pictures are
+# drawn in letters; see circuits for how.
+
+[blocks.power_cable]
+name = "Power cable"
+kind = "hard"
+hardness = 0
+solid = false
+boxes = [
+	[5, 0, 5, 11, 3, 11],
+	{ box = [11, 0, 6, 16, 3, 10], joins = "east" },
+	{ box = [0, 0, 6, 5, 3, 10], joins = "west" },
+	{ box = [6, 0, 0, 10, 3, 5], joins = "north" },
+	{ box = [6, 0, 11, 10, 3, 16], joins = "south" },
+]
+colors = { a = "#26292f", b = "#3c414a", c = "#565c68", d = "#e08a3c", e = "#f2b25e" }
+top = """
+bbbbaabddbbbbbbb
+bbbaabaddbabbbbb
+bbbaabbddbbbbbbb
+bbbabbbddabbbaab
+bababbaddbbbaaab
+bbbabccccccaaaab
+bbbbacddddcbbbbb
+dddddcddddcddddd
+dddddcddddcddddd
+bbbabcddddcbbbbb
+bbabbccccccabbab
+bbbbbaaddabbbbbb
+bbbbbbbddaabbbbb
+bbbaabbddbbbabbb
+bbaabbbddbbabbbb
+bbbbbbbddabbbabb
+"""
+side = """
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+cccccccccccccccc
+dddddddddddddddd
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+"""
+bottom = """
+bbbbaabddbbbbbbb
+bbbaabaddbabbbbb
+bbbaabbddbbbbbbb
+bbbabbbddabbbaab
+bababbaddbbbaaab
+bbbabccccccaaaab
+bbbbacddddcbbbbb
+dddddcddddcddddd
+dddddcddddcddddd
+bbbabcddddcbbbbb
+bbabbccccccabbab
+bbbbbaaddabbbbbb
+bbbbbbbddaabbbbb
+bbbaabbddbbbabbb
+bbaabbbddbbabbbb
+bbbbbbbddabbbabb
+"""
+
+[blocks.live_cable]
+name = "Live cable"
+kind = "hard"
+hardness = 0
+solid = false
+glow = "ef"
+boxes = [
+	[5, 0, 5, 11, 3, 11],
+	{ box = [11, 0, 6, 16, 3, 10], joins = "east" },
+	{ box = [0, 0, 6, 5, 3, 10], joins = "west" },
+	{ box = [6, 0, 0, 10, 3, 5], joins = "north" },
+	{ box = [6, 0, 11, 10, 3, 16], joins = "south" },
+]
+colors = { a = "#26292f", b = "#3c414a", c = "#565c68", d = "#7fe6ff", e = "#e8fbff", f = "#3ac0e8" }
+top = """
+bbbbaabffbbbbbbb
+bbbaabaffbabbbbb
+bbbaabbffbbbbbbb
+bbbabbbffabbbaab
+bababbaffbbbaaab
+bbbabccccccaaaab
+bbbbaceeeecbbbbb
+fffffceeeecfffff
+fffffceeeecfffff
+bbbabceeeecbbbbb
+bbabbccccccabbab
+bbbbbaaffabbbbbb
+bbbbbbbffaabbbbb
+bbbaabbffbbbabbb
+bbaabbbffbbabbbb
+bbbbbbbffabbbabb
+"""
+side = """
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+cccccccccccccccc
+ffffffffffffffff
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+"""
+bottom = """
+bbbbaabffbbbbbbb
+bbbaabaffbabbbbb
+bbbaabbffbbbbbbb
+bbbabbbffabbbaab
+bababbaffbbbaaab
+bbbabccccccaaaab
+bbbbaceeeecbbbbb
+fffffceeeecfffff
+fffffceeeecfffff
+bbbabceeeecbbbbb
+bbabbccccccabbab
+bbbbbaaffabbbbbb
+bbbbbbbffaabbbbb
+bbbaabbffbbbabbb
+bbaabbbffbbabbbb
+bbbbbbbffabbbabb
+"""
+
+[blocks.pity_generator]
+name = "Pity generator"
+kind = "hard"
+hardness = 3
+colors = { a = "#2a2c32", b = "#555a64", c = "#7a808c", d = "#9aa0ac", k = "#17171a", m = "#33363d", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a" }
+top = """
+aaaaaaaaaaaaaaaa
+accccbccccdbccda
+acdccccbbdbbddca
+acdbdbdccbcdcbba
+adddbbccdbccdbda
+acbdcaaaaaacbbba
+abbdcakkkkacccca
+acbcdakkkkaccbba
+abcbbakkkkacdcca
+acdccakkkkabccba
+abdccaaaaaacdcca
+addcdcdcccbccbda
+adbdcdbddccccbca
+abcbdccbcbcbdcba
+accccccbcbdcccca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbcddddbmmbba
+abbbbbddddbbbbca
+abddddddddddddca
+abckkkkkkkkkkmba
+ambkmkmkmkmkkcma
+abmkmkmkmkmkkbca
+abckmkmkmkmkkmma
+abmkmkmkmkmkkbma
+abbkmkmkmkmkkmba
+abckmkmkmkmkkbba
+ammkmkmkmkmkkbca
+abmkmkmkmkmkkcca
+acbkkkkkkkkkkcba
+amddddddddddddma
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+
+[blocks.lit_pity_generator]
+name = "Lit pity generator"
+kind = "hard"
+hardness = 3
+light = true
+glow = "op"
+colors = { a = "#2a2c32", b = "#555a64", c = "#7a808c", d = "#9aa0ac", k = "#17171a", m = "#33363d", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a" }
+top = """
+aaaaaaaaaaaaaaaa
+accccbccccdbccda
+acdccccbbdbbddca
+acdbdbdccbcdcbba
+adddbbccdbccdbda
+acbdcaaaaaacbbba
+abbdcakkkkacccca
+acbcdakkkkaccbba
+abcbbakkkkacdcca
+acdccakkkkabccba
+abdccaaaaaacdcca
+addcdcdcccbccbda
+adbdcdbddccccbca
+abcbdccbcbcbdcba
+accccccbcbdcccca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbcddddbmmbba
+abbbbbddddbbbbca
+abddddddddddddca
+abckkkkkkkkkkmba
+ambkmkmkmkmkkcma
+abmkmkrrrrmkkbca
+abckmkrrrrmkkmma
+abmkooooooookbma
+abbkooooooookmba
+abckoppppppokbba
+ammkoppppppokbca
+abmkoppppppokcca
+acbkkkkkkkkkkcba
+amddddddddddddma
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+
+[blocks.street_lamp]
+name = "Street lamp"
+kind = "hard"
+hardness = 1
+boxes = [
+	[6, 0, 6, 10, 1, 10],
+	[7, 1, 7, 9, 12, 9],
+	[5, 12, 5, 11, 13, 11],
+	[5, 13, 5, 11, 16, 11],
+]
+colors = { a = "#26292f", b = "#3c414a", c = "#565c68", y = "#a89a6c", w = "#c9bc8c", g = "#9a8a5a" }
+top = """
+................
+................
+................
+................
+................
+.....yyyyyy.....
+.....ywwwwy.....
+.....ywwwwy.....
+.....ywwwwy.....
+.....ywwwwy.....
+.....yyyyyy.....
+................
+................
+................
+................
+................
+"""
+side = """
+.....yyyyyy.....
+.....ywwwwy.....
+.....yyyyyy.....
+.....cccccc.....
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.....bbbbbb.....
+"""
+bottom = """
+................
+................
+................
+................
+................
+................
+......bbbb......
+......bbbb......
+......bbbb......
+......bbbb......
+................
+................
+................
+................
+................
+................
+"""
+
+[blocks.lit_street_lamp]
+name = "Lit street lamp"
+kind = "hard"
+hardness = 1
+light = true
+glow = "yw"
+boxes = [
+	[6, 0, 6, 10, 1, 10],
+	[7, 1, 7, 9, 12, 9],
+	[5, 12, 5, 11, 13, 11],
+	[5, 13, 5, 11, 16, 11],
+]
+colors = { a = "#26292f", b = "#3c414a", c = "#565c68", y = "#ffd27a", w = "#fff4cc", g = "#9a8a5a" }
+top = """
+................
+................
+................
+................
+................
+.....yyyyyy.....
+.....ywwwwy.....
+.....ywwwwy.....
+.....ywwwwy.....
+.....ywwwwy.....
+.....yyyyyy.....
+................
+................
+................
+................
+................
+"""
+side = """
+.....yyyyyy.....
+.....ywwwwy.....
+.....yyyyyy.....
+.....cccccc.....
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.......cb.......
+.....bbbbbb.....
+"""
+bottom = """
+................
+................
+................
+................
+................
+................
+......bbbb......
+......bbbb......
+......bbbb......
+......bbbb......
+................
+................
+................
+................
+................
+................
+"""
+
+[blocks.power_meter]
+name = "Power meter"
+kind = "hard"
+hardness = 2
+colors = { a = "#2a2c32", b = "#555a64", c = "#7a808c", k = "#15171b", m = "#5fe0c8", n = "#ffc35c", r = "#ff7fa0", w = "#f4f7fb" }
+top = """
+aaaaaaaaaaaaaaaa
+abccccbbccccccba
+accccbbcbccbcbca
+abcbcbbbccbbcbca
+acbcccccbcccbcba
+accbccccbbcccbca
+accbcbccbcbcccba
+abbbcbbcbccbcbba
+acbbbcccccbbccca
+abbbbbcccbcbccca
+accbbbccbcccccca
+abbccbccccbbcbca
+abcccbcccbcccbca
+accccccbcbccccba
+accbccccccccccba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbcbbbcbba
+ackkkkkkkkkkkkba
+abkkkkkkkkkkkkca
+abkkkkkkkkkkkkba
+abkkkkkkkkkkkkba
+ackkkkknnkkkkkba
+abkkkkmkknwkkkba
+abkkkmkkkwrkkkba
+abkkmkkkwkkrkkba
+abkmkkkkkkkkrkba
+abkkaaaaaaaakkba
+abkkkkkwwkkkkkba
+ackkkkkkkkkkkkba
+abbbcbcbbbbbbcba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+

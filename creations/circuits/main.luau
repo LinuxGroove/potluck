@@ -7,7 +7,7 @@
 -- Wire joins wire beside it, above or below it, and a step up or down, so
 -- a line of wire can climb stairs. Anything that gives power (a lever
 -- pulled, a button pressed, someone on a plate, a sensor in daylight, an
--- inverter or delay giving out) powers the wire, lamps and gates it
+-- inverter or delay giving out, a Grid tap whose power grid has enough) powers the wire, lamps and gates it
 -- touches. Inverters and delays face the way you put them down: they take
 -- power from behind (the side nearest you as you put it down) and give it
 -- out in front. An inverter gives power when none comes in; a delay passes
@@ -57,6 +57,8 @@ local BLOCKS: { [string]: { string } } = {
 	piston = { "Piston" },
 	lift = { "Up piston" },
 	note = { "Note block" },
+	-- the Power creation turns it live while its grid has enough
+	tap = { "Grid tap", "Live grid tap" },
 }
 local HEAD, UP_HEAD = "Piston head", "Up piston head"
 -- Which kind each block is, and whether it's its on look.
@@ -67,7 +69,7 @@ for kind, names in BLOCKS do
 	end
 end
 
-local SOURCES = { lever = true, button = true, plate = true, sensor = true }
+local SOURCES = { lever = true, button = true, plate = true, sensor = true, tap = true }
 local GATES = { inverter = true, delay = true }
 -- what turns the way it's put down
 local TURNS = { inverter = true, delay = true, piston = true }
@@ -395,6 +397,9 @@ local function step()
 			p.on = pressed(p, players)
 		elseif p.kind == "sensor" then
 			p.on = light >= knobs.daylight
+		elseif p.kind == "tap" then
+			-- the Power creation says, with the block it puts there
+			p.on = world.block(p.at) == "Live grid tap"
 		end
 	end
 	-- what reaches each wire network

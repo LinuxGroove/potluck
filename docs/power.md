@@ -39,12 +39,12 @@ Fuel is any burnable the Furnaces creation already knows (coal best, then charco
 
 | Tier | Name | Makes | Coal at full power | Energy per coal | Build (stone, copper/iron ingots) | Extra |
 |---|---|---|---|---|---|---|
-| 1 | Firebox generator | 20 W | 1 per 60 s (60 an hour) | 1.2 kJ | 8 stone, 6 copper | none |
-| 2 | Boiler generator | 60 W | 1 per 40 s (90 an hour) | 2.4 kJ | 12 stone, 10 copper, 2 iron | chimney 2 tall |
-| 3 | Turbine generator | 160 W | 1 per 24 s (150 an hour) | 3.8 kJ | 16 stone, 12 copper, 8 iron, 2 glass | chimney 3 tall |
-| 4 | Steam works | 400 W | 1 per 15 s (240 an hour) | 6.0 kJ | 24 stone, 12 copper, 16 iron, 4 glass | chimney 6 tall, a water bucket once |
+| 1 | Pity generator | 20 W | 1 per 60 s (60 an hour) | 1.2 kJ | 8 stone, 6 copper | none |
+| 2 | Basic generator | 60 W | 1 per 40 s (90 an hour) | 2.4 kJ | 12 stone, 10 copper, 2 iron | chimney 2 tall |
+| 3 | Intermediate generator | 160 W | 1 per 24 s (150 an hour) | 3.8 kJ | 16 stone, 12 copper, 8 iron, 2 glass | chimney 3 tall |
+| 4 | Superior generator | 400 W | 1 per 15 s (240 an hour) | 6.0 kJ | 24 stone, 12 copper, 16 iron, 4 glass | chimney 6 tall, a water bucket once |
 
-- **Upgrading** is in place: use the next tier's kit item on the generator (a made item: Boiler kit, Turbine kit, Steam kit). Fuel and the grid stay.
+- **Upgrading** is in place: use the next tier's kit item on the generator (a made item: Basic upgrade kit, Intermediate upgrade kit, Steam kit). Fuel and the grid stay.
 - **Chimneys** are a new stack block; they must reach open sky (Fire's smoke is the model). A tier with too short a chimney runs at half power and the panel says so. This gives builders something to build and keeps big generators a visible landmark.
 - A generator with no fuel is quiet and cold; with fuel and no demand it's idle.
 - **Hands-free fuel** (later): Storage's chutes and dispensers already move items between blocks by name; a hopper-fed generator reads a chest beside it.
@@ -94,7 +94,7 @@ Draw in watts while on; class in brackets. Everything has an off and an on look 
 
 Rules for the table above:
 
-- One **coal** is 1 coal in the furnace = 8 smelting lots today; here 1 coal runs a Firebox 60 s. A player who strips a coal vein (Mining gives 1-2 a coal ore) can run Tier 2 for an hour on about 90 coal.
+- One **coal** is 1 coal in the furnace = 8 smelting lots today; here 1 coal runs a Pity 60 s. A player who strips a coal vein (Mining gives 1-2 a coal ore) can run Tier 2 for an hour on about 90 coal.
 - **Upgrade math.** Tier 1 to Tier 2 is 3x the power for 1.5x the coal rate (2x the energy per coal). Tier 3 to 4 is 2.5x the power for 1.6x the coal. That is deliberate: builders ask "when is the next tier worth it?" when demand passes the old tier.
 - **A starter base:** 6 street lamps (24 W) + 2 floodlights (24 W) + electric furnace (30 W) = 78 W: one Tier 2 generator at 85% load, 77 coal an hour. Two tracker arrays (192 W at noon) do the same by day for free.
 - **Balance targets** (checked by a headless sim, `tools/power_sim`): a tier's upgrade pays back its extra coal within one in-game day of a demand over the old tier; a full day of solar on a 3x3 array (about 55% of peak averaged over the day) matches about 50 W continuous; batteries sized in minutes of the demand; no consumer's off-class starves lights.
@@ -155,7 +155,7 @@ Made blocks take ids from `FIRST_MADE` (1280); the base game may use 256 of a wo
 | Heavy: crusher 2, arc furnace 2, quarry 2, greenhouse 2, teleport pad 2 | 5 | 10 |
 | **Total** | **31** | **88 ids** |
 
-That's too many to land at once next to what's there, so it ships in waves (section 14) and we trim turns first: floodlight and spotlight can share one aim menu (a block with `turns` is four ids; a menu-aimed one is one). Trim target: **about 60 ids**. New **items** (Multimeter, upgrade kits Boiler, Turbine, Steam, a Solar kit) are 5 of the 256 made-item slots from 3072.
+That's too many to land at once next to what's there, so it ships in waves (section 14) and we trim turns first: floodlight and spotlight can share one aim menu (a block with `turns` is four ids; a menu-aimed one is one). Trim target: **about 60 ids**. New **items** (Multimeter, upgrade kits Basic, Intermediate, Superior generator, a Solar kit) are 5 of the 256 made-item slots from 3072.
 
 ## 13. Engine (Rust) changes, kept small
 
@@ -183,7 +183,7 @@ Each step runs `cargo test` (including the base creations' own tests and `base_c
 1. **Far farms.** Should a farm far from home be able to power the base? That needs pinned columns (an engine cost) or a limit ("a grid works where its parts are loaded", about 160 blocks). The plan assumes the limit first.
 2. **Which things are in the first release?** Waves 1-3 first (power, tiers, solar) with lights, then machines; or lights and doors first?
 3. **Day length.** The balance numbers use the Clock and Weather creations as they are; Drew's spec may have numbers in mind.
-4. **Names.** Firebox, Boiler, Turbine, Steam works are placeholders.
+4. **Names.** Pity, Basic, Intermediate, Superior generator are placeholders.
 
 ## 16. Commit credit
 

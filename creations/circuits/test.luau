@@ -22,7 +22,7 @@ local function lit(at: vector): boolean
 end
 
 test.case("its blocks are in the world", function()
-	for _, name in { "Copper wire", "Live wire", "Lever", "Pulled lever", "Button", "Pressure plate", "Daylight sensor", "Inverter", "Lit inverter", "Delay", "Lit delay", "Copper lamp", "Lit copper lamp", "Copper gate", "Open copper gate", "Piston", "Piston head", "Up piston", "Up piston head", "Note block" } do
+	for _, name in { "Copper wire", "Live wire", "Lever", "Pulled lever", "Button", "Pressure plate", "Daylight sensor", "Inverter", "Lit inverter", "Delay", "Lit delay", "Copper lamp", "Lit copper lamp", "Copper gate", "Open copper gate", "Piston", "Piston head", "Up piston", "Up piston head", "Note block", "Grid tap", "Live grid tap" } do
 		test.check(pcall(world.kind, name), name)
 	end
 end)
@@ -319,4 +319,23 @@ test.case("a note block plays as power reaches it, a step higher each use, in a 
 		test.use_block(p, at[2])
 	end
 	test.same(test.shown(p, "note"), "Tuned to F#3", "around to the bottom after F#5")
+end)
+
+test.case("a live grid tap powers the wire and lamp beside it", function()
+	local p = test.player("Ada")
+	local at = row(p, 4)
+	test.place(p, at[1], "Grid tap")
+	test.place(p, at[2], "Copper wire")
+	test.place(p, at[3], "Copper wire")
+	test.place(p, at[4], "Copper lamp")
+	test.wait(0.5)
+	test.check(not lit(at[4]), "a tap with no power gives none")
+	-- the Power creation does this when its grid has enough
+	world.set_block(at[1], "Live grid tap")
+	test.wait(0.5)
+	test.same(world.block(at[3]), "Live wire", "the wire is live")
+	test.check(lit(at[4]), "and the lamp lit")
+	world.set_block(at[1], "Grid tap")
+	test.wait(0.5)
+	test.check(not lit(at[4]), "out when the grid is")
 end)
