@@ -1,7 +1,7 @@
 name = "Power"
 by = "Potluck"
 kind = "mod"
-about = "Generators in four tiers (Pity, Basic, Intermediate, Superior) burn coal, charcoal or logs, only as fast as their grid wants; bigger ones need a chimney. Solar panels, batteries and a breaker join them through power cable. They run lights, an electric furnace, a heater, a sprinkler, a door, a lift and heavy machines; a meter shows the grid. Lights go last. Specification by Phqen1x."
+about = "Generators in four tiers (Pity, Basic, Intermediate, Superior) burn coal, charcoal or logs, only as fast as their grid wants; bigger ones need a chimney. Solar panels, batteries and a breaker join them through power cable. They run lights, an electric furnace, a heater, a sprinkler, a door, a lift and heavy machines; a meter shows the grid. Lights go last."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
