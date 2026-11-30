@@ -890,6 +890,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 } else {
                     v.push(button("Show on my screen", Act::Run(id.clone())));
                 }
+            } else if !info.in_world {
+                v.push(note("This is a creation, not a world to visit. It runs inside a world: start or open one, then open it again from the pause menu's Creations and choose Bring into this world."));
             } else if info.in_world {
                 if lib.running.contains(id) {
                     v.push(button("Take out of this world", Act::Stop(id.clone())));
@@ -1598,6 +1600,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
 pub fn kind_name(kind: &str) -> String {
     match kind {
         "game" => "Mini game".into(),
+        "world" => "Creation that changes the world".into(),
         k => cap(k),
     }
 }
