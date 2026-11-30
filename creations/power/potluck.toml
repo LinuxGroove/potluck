@@ -1,7 +1,7 @@
 name = "Power"
 by = "Potluck"
 kind = "mod"
-about = "Generators, power cable and things that need watts. A Pity generator burns coal, charcoal or logs, only as fast as its grid wants. Power cable joins into a grid with whatever touches it; street lamps come on in the dark, and a power meter says what a grid makes and uses. When there isn't enough, lights go last. A Grid tap beside a grid and a copper wire tells Circuits when the grid has enough. Make the parts at a workbench. Specification by Phqen1x."
+about = "Generators, power cable, batteries and things that need watts. Four generators, Pity, Basic, Intermediate and Superior, burn coal, charcoal or logs, only as fast as their grid wants; the bigger ones make much more and need a chimney of Chimney blocks above them to run at full power. Hold the next upgrade kit and use a generator to upgrade it, keeping its fuel. Batteries keep what the generators have to spare and give it back when the grid wants more; a breaker cuts a grid in two. Power cable joins into a grid with whatever touches it; street lamps come on in the dark, and a power meter says what a grid makes and uses. When there isn't enough, lights go last. A Grid tap beside a grid and a copper wire tells Circuits when the grid has enough. Make the parts at a workbench. Specification by Phqen1x."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
@@ -15,6 +15,855 @@ ui = "0.2"
 # Cable joins cable beside it, above and below it. Each part has an off
 # and an on look and the creation swaps one for the other. Pictures are
 # drawn in letters; see circuits for how.
+
+[blocks.pity_generator]
+name = "Pity generator"
+kind = "hard"
+hardness = 3
+colors = { a = "#202227", k = "#15161a", m = "#2f3238", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a", y = "#c8a050", b = "#555a64", c = "#7a808c", d = "#9aa0ac" }
+top = """
+aaaaaaaaaaaaaaaa
+accccbccccdbccda
+acdccccbbdbbddca
+acdbdbdccbcdcbba
+adddbbccdbccdbda
+acbdcaaaaaacbbba
+abbdcakkkkacccca
+acbcdakkkkaccbba
+abcbbakkkkacdcca
+acdccakkkkabccba
+abdccaaaaaacdcca
+addcdcdcccbccbda
+adbdcdbddccccbca
+abcbdccbcbcbdcba
+accccccbcbdcccca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbcbbbbbmmbba
+abbbbbccbmbbbbca
+abbbcbccmmbmcbca
+abcbbbbbcbcbbmba
+amddddddddddddma
+abmkkkkkkkkkkbca
+abckmkmkmkmkkmma
+abmkmkmkmkmkkbma
+abbkmkmkmkmkkmba
+abckmkmkmkmkkbba
+ammkmkmkmkmkkbca
+abmkmkmkmkmkkcca
+acbkkkkkkkkkkcba
+amddddddddddddma
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+
+[blocks.lit_pity_generator]
+name = "Lit pity generator"
+kind = "hard"
+hardness = 3
+light = true
+glow = "op"
+colors = { a = "#202227", k = "#15161a", m = "#2f3238", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a", y = "#c8a050", b = "#555a64", c = "#7a808c", d = "#9aa0ac" }
+top = """
+aaaaaaaaaaaaaaaa
+accccbccccdbccda
+acdccccbbdbbddca
+acdbdbdccbcdcbba
+adddbbccdbccdbda
+acbdcaaaaaacbbba
+abbdcammmmacccca
+acbcdammmmaccbba
+abcbbammmmacdcca
+acdccammmmabccba
+abdccaaaaaacdcca
+addcdcdcccbccbda
+adbdcdbddccccbca
+abcbdccbcbcbdcba
+accccccbcbdcccca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbcbbbbbmmbba
+abbbbbccbmbbbbca
+abbbcbccmmbmcbca
+abcbbbbbcbcbbmba
+amddddddddddddma
+abmkkkkkkkkkkbca
+abckmkrrrrmkkmma
+abmkmkrrrrmkkbma
+abbkooooooookmba
+abckooooooookbba
+ammkoppppppokbca
+abmkoppppppokcca
+acbkkkkkkkkkkcba
+amddddddddddddma
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+
+[blocks.basic_generator]
+name = "Basic generator"
+kind = "hard"
+hardness = 4
+colors = { a = "#202227", k = "#15161a", m = "#2f3238", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a", y = "#c8a050", b = "#7a4a2c", c = "#a4642f", d = "#d38a4a" }
+top = """
+aaaaaaaaaaaaaaaa
+acbcbccdbbbcdcca
+accdccbccccbccba
+adbcccddbcdcddca
+accddcdcbdbdbcba
+acccdaaaaaaccbba
+accdcakkkkacccca
+abcddakkkkacccda
+accccakkkkabcbca
+adbccakkkkaccdba
+acdbcaaaaaacdcba
+adddccbdbdcdbbda
+acbcdccbdbcdddda
+acdccbcccdbccbca
+accccdccbbdccdca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+ambddddddddddbca
+abcccccccccccbca
+abccccccccccccba
+abbmbmbbbbcmmmca
+amddddddddddddba
+abbkkkkkkkkkkbba
+ambkmkmkmkmkkbba
+acmkmkmkmkmkkbma
+acckmkmkmkmkkbma
+acckmkmkmkmkkbba
+abckmkmkmkmkkbba
+ambkmkmkmkmkkbba
+amckkkkkkkkkkcca
+abddddddddddddba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+
+[blocks.lit_basic_generator]
+name = "Lit basic generator"
+kind = "hard"
+hardness = 4
+light = true
+glow = "op"
+colors = { a = "#202227", k = "#15161a", m = "#2f3238", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a", y = "#c8a050", b = "#7a4a2c", c = "#a4642f", d = "#d38a4a" }
+top = """
+aaaaaaaaaaaaaaaa
+acbcbccdbbbcdcca
+accdccbccccbccba
+adbcccddbcdcddca
+accddcdcbdbdbcba
+acccdaaaaaaccbba
+accdcammmmacccca
+abcddammmmacccda
+accccammmmabcbca
+adbccammmmaccdba
+acdbcaaaaaacdcba
+adddccbdbdcdbbda
+acbcdccbdbcdddda
+acdccbcccdbccbca
+accccdccbbdccdca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+ambddddddddddbca
+abcccccccccccbca
+abccccccccccccba
+abbmbmbbbbcmmmca
+amddddddddddddba
+abbkkkkkkkkkkbba
+ambkmkrrrrmkkbba
+acmkmkrrrrmkkbma
+acckooooooookbma
+acckooooooookbba
+abckoppppppokbba
+ambkoppppppokbba
+amckkkkkkkkkkcca
+abddddddddddddba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+
+[blocks.intermediate_generator]
+name = "Intermediate generator"
+kind = "hard"
+hardness = 5
+colors = { a = "#202227", k = "#15161a", m = "#2f3238", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a", y = "#c8a050", b = "#3d4a5c", c = "#566a82", d = "#7f98b6" }
+top = """
+aaaaaaaaaaaaaaaa
+acccccbcdccbcdca
+adcccbcbbcccbcca
+acdcccccbcbcbcca
+accdaaaaaaaadcda
+abcbakkkkkkacbda
+addcakkkkkkabcca
+adcdakkkkkkaccca
+acbdakkkkkkadcca
+acbcakkkkkkaccca
+acbbakkkkkkadcda
+acccaaaaaaaabcda
+acccbbccccccccda
+accdcdcbbcbbccda
+acccccccccdccbca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abyddddddddddyba
+amyccccccccccyma
+abyccccccccccyba
+abybbmcmbcbcmyba
+abddddddddddddba
+abbkkkkkkkkkkbba
+ambkmkmkmkmkkbba
+acbkmkmkmkmkkbba
+abmkmkmkmkmkkcba
+abbkmkmkmkmkkbba
+abckmkmkmkmkkbba
+abbkmkmkmkmkkbca
+abckkkkkkkkkkbma
+acddddddddddddba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+
+[blocks.lit_mid_generator]
+name = "Lit mid generator"
+kind = "hard"
+hardness = 5
+light = true
+glow = "op"
+colors = { a = "#202227", k = "#15161a", m = "#2f3238", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a", y = "#c8a050", b = "#3d4a5c", c = "#566a82", d = "#7f98b6" }
+top = """
+aaaaaaaaaaaaaaaa
+acccccbcdccbcdca
+adcccbcbbcccbcca
+acdcccccbcbcbcca
+accdaaaaaaaadcda
+abcbammmmmmacbda
+addcammmmmmabcca
+adcdammmmmmaccca
+acbdammmmmmadcca
+acbcammmmmmaccca
+acbbammmmmmadcda
+acccaaaaaaaabcda
+acccbbccccccccda
+accdcdcbbcbbccda
+acccccccccdccbca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abyddddddddddyba
+amyccccccccccyma
+abyccccccccccyba
+abybbmcmbcbcmyba
+abddddddddddddba
+abbkkkkkkkkkkbba
+ambkmkrrrrmkkbba
+acbkmkrrrrmkkbba
+abmkooooooookcba
+abbkooooooookbba
+abckoppppppokbba
+abbkoppppppokbca
+abckkkkkkkkkkbma
+acddddddddddddba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+
+[blocks.superior_generator]
+name = "Superior generator"
+kind = "hard"
+hardness = 6
+colors = { a = "#202227", k = "#15161a", m = "#2f3238", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a", y = "#c8a050", b = "#2f3b3a", c = "#3f7a72", d = "#6fd0bf" }
+top = """
+aaaaaaaaaaaaaaaa
+acdbbddbcddcbcba
+accccddcdbbbcdca
+acccbdcccbdcccba
+adbbaaaaaaaadcca
+addbakkkkkkabbca
+acdbakkkkkkadbba
+acbcakkkkkkabbca
+abddakkkkkkabcca
+acdcakkkkkkacdca
+abccakkkkkkaccba
+accbaaaaaaaadbda
+abbdddbbbbcdbcba
+acddcbddcccdccca
+acbcbcdcdcccdbda
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+ayyddddddddddyya
+ayyccyyyyyyccyya
+ayyccccccccccyya
+ayyccbmmbcbcmyya
+ayddddddddddddya
+aybkkkkkkkkkkmya
+aymkmkmkmkmkkbya
+aymkmkmkmkmkkbya
+aybkmkmkmkmkkbya
+aybkmkmkmkmkkmya
+ayckmkmkmkmkkmya
+aymkmkmkmkmkkmya
+ayckkkkkkkkkkmya
+ayddddddddddddya
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+
+[blocks.lit_superior_generator]
+name = "Lit superior generator"
+kind = "hard"
+hardness = 6
+light = true
+glow = "op"
+colors = { a = "#202227", k = "#15161a", m = "#2f3238", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a", y = "#c8a050", b = "#2f3b3a", c = "#3f7a72", d = "#6fd0bf" }
+top = """
+aaaaaaaaaaaaaaaa
+acdbbddbcddcbcba
+accccddcdbbbcdca
+acccbdcccbdcccba
+adbbaaaaaaaadcca
+addbammmmmmabbca
+acdbammmmmmadbba
+acbcammmmmmabbca
+abddammmmmmabcca
+acdcammmmmmacdca
+abccammmmmmaccba
+accbaaaaaaaadbda
+abbdddbbbbcdbcba
+acddcbddcccdccca
+acbcbcdcdcccdbda
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+ayyddddddddddyya
+ayyccyyyyyyccyya
+ayyccccccccccyya
+ayyccbmmbcbcmyya
+ayddddddddddddya
+aybkkkkkkkkkkmya
+aymkmkrrrrmkkbya
+aymkmkrrrrmkkbya
+aybkooooooookbya
+aybkooooooookmya
+ayckoppppppokmya
+aymkoppppppokmya
+ayckkkkkkkkkkmya
+ayddddddddddddya
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bmbbaamabmbmabmm
+mambambmbaaaaaam
+mambmabamambabab
+bbaamababbaaabma
+maamaabaaamamamb
+mababamammaammaa
+bmmmambmmaambaam
+mambmmmmmabambba
+bammabmbabaaabbb
+abmbamaabmbbbmam
+mabmaabmbmbambam
+baaabaamaaaababb
+mabbabmbaammbmaa
+bbammbmammbmmbba
+abmaamaaaaaabbmm
+mbaambmbmamammbm
+"""
+
+[blocks.chimney]
+name = "Chimney"
+kind = "hard"
+hardness = 2
+colors = { a = "#3b2d24", b = "#6b4a3a", c = "#8c6753", d = "#a98770", k = "#1a1410" }
+top = """
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaccccccccccaaa
+aaaccccccccccaaa
+aaacckkkkkkccaaa
+aaacckkkkkkccaaa
+aaacckkkkkkccaaa
+aaacckkkkkkccaaa
+aaacckkkkkkccaaa
+aaacckkkkkkccaaa
+aaaccccccccccaaa
+aaaccccccccccaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+acbbbbaccabaccca
+abcacccbbbbccbaa
+acbbaaaabbacbaca
+aaaaaaaaaaaaaaaa
+ababbccaccbbbaaa
+abbcbbabbacbbbaa
+abcbbccacbbccbaa
+acabacabcbbbccca
+aaaaaaaaaaaaaaaa
+abbcccaaaabcbcba
+aacbbbbcabbbabaa
+acabcccabcbababa
+abbccbbccbbaabba
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+acbbbbaccabaccca
+abcacccbbbbccbaa
+acbbaaaabbacbaca
+aaaaaaaaaaaaaaaa
+ababbccaccbbbaaa
+abbcbbabbacbbbaa
+abcbbccacbbccbaa
+acabacabcbbbccca
+aaaaaaaaaaaaaaaa
+abbcccaaaabcbcba
+aacbbbbcabbbabaa
+acabcccabcbababa
+abbccbbccbbaabba
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.battery]
+name = "Battery"
+kind = "hard"
+hardness = 2
+colors = { a = "#202227", b = "#46505e", c = "#66717f", k = "#15161a", g = "#9be86a", h = "#d8f08a", e = "#3a3f48", y = "#ffc35c" }
+top = """
+aaaaaaaaaaaaaaaa
+acbbbcbccbcbbbba
+accbbbbccccbbbca
+acbbbccccbccbcba
+acbccbbbbbbbcbca
+accbbyyyyyycccca
+abbbbyyyyyycbbca
+abbbcyyyyyybbbba
+abccbyyyyyycbbba
+abbccyyyyyybbbca
+accccyyyyyybbbba
+abbcbccccbccccca
+accccbccccbbcbca
+abcbbcbbbbbbccca
+abcbbcccbbcbccca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+acbbbyyyyyybbbba
+acbbyyyyyyyybbba
+abbcyyyyyyyybcca
+abbcbbbccbbbbbca
+acbkkkkkkkkkkbba
+abbkkkkkkkkkkcba
+abckkkkkkkkkkbba
+acckkkkkkkkkkbba
+abckkkkkkkkkkbba
+abbkkkkkkkkkkcba
+abbkkkkkkkkkkbba
+acbkkkkkkkkkkbca
+acckkkkkkkkkkcba
+abbccbcbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bbbbabbaabaababa
+aabaababaaaabbbb
+abaabbbbabbabaaa
+bbbabbbababaabbb
+aaababaabbbbabba
+abaaabbaaaaaaaba
+abbbbbbaaabbabbb
+abababaaaaaaabbb
+bbabbbababaabbaa
+bbaabbaabaaaaaab
+babbbbaaaaaababb
+bbbbbabbabbaaabb
+aabbabababababab
+abaaabbbababbaab
+abbabbbaaaabbbba
+abbabbbbabababab
+"""
+
+[blocks.charged_battery]
+name = "Charged battery"
+kind = "hard"
+hardness = 2
+colors = { a = "#202227", b = "#46505e", c = "#66717f", k = "#15161a", g = "#9be86a", h = "#d8f08a", e = "#3a3f48", y = "#ffc35c" }
+top = """
+aaaaaaaaaaaaaaaa
+acbbbcbccbcbbbba
+accbbbbccccbbbca
+acbbbccccbccbcba
+acbccbbbbbbbcbca
+accbbyyyyyycccca
+abbbbyyyyyycbbca
+abbbcyyyyyybbbba
+abccbyyyyyycbbba
+abbccyyyyyybbbca
+accccyyyyyybbbba
+abbcbccccbccccca
+accccbccccbbcbca
+abcbbcbbbbbbccca
+abcbbcccbbcbccca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+acbbbyyyyyybbbba
+acbbyyyyyyyybbba
+abbcyyyyyyyybcca
+abbcbbbccbbbbbca
+acbkkkkkkkkkkbba
+abbkkkkkkkkkkcba
+abckkkkkkkkkkbba
+acckkkkkkkkkkbba
+abckhhhhhhhhkbba
+abbkggggggggkcba
+abbkkkkkkkkkkbba
+acbkhhhhhhhhkbca
+acckggggggggkcba
+abbccbcbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bbbbabbaabaababa
+aabaababaaaabbbb
+abaabbbbabbabaaa
+bbbabbbababaabbb
+aaababaabbbbabba
+abaaabbaaaaaaaba
+abbbbbbaaabbabbb
+abababaaaaaaabbb
+bbabbbababaabbaa
+bbaabbaabaaaaaab
+babbbbaaaaaababb
+bbbbbabbabbaaabb
+aabbabababababab
+abaaabbbababbaab
+abbabbbaaaabbbba
+abbabbbbabababab
+"""
+
+[blocks.full_battery]
+name = "Full battery"
+kind = "hard"
+hardness = 2
+glow = "gh"
+colors = { a = "#202227", b = "#46505e", c = "#66717f", k = "#15161a", g = "#9be86a", h = "#d8f08a", e = "#3a3f48", y = "#ffc35c" }
+top = """
+aaaaaaaaaaaaaaaa
+acbbbcbccbcbbbba
+accbbbbccccbbbca
+acbbbccccbccbcba
+acbccbbbbbbbcbca
+accbbyyyyyycccca
+abbbbyyyyyycbbca
+abbbcyyyyyybbbba
+abccbyyyyyycbbba
+abbccyyyyyybbbca
+accccyyyyyybbbba
+abbcbccccbccccca
+accccbccccbbcbca
+abcbbcbbbbbbccca
+abcbbcccbbcbccca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+acbbbyyyyyybbbba
+acbbyyyyyyyybbba
+abbcyyyyyyyybcca
+abbcbbbccbbbbbca
+acbkkkkkkkkkkbba
+abbkhhhhhhhhkcba
+abckggggggggkbba
+acckkkkkkkkkkbba
+abckhhhhhhhhkbba
+abbkggggggggkcba
+abbkkkkkkkkkkbba
+acbkhhhhhhhhkbca
+acckggggggggkcba
+abbccbcbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+bbbbabbaabaababa
+aabaababaaaabbbb
+abaabbbbabbabaaa
+bbbabbbababaabbb
+aaababaabbbbabba
+abaaabbaaaaaaaba
+abbbbbbaaabbabbb
+abababaaaaaaabbb
+bbabbbababaabbaa
+bbaabbaabaaaaaab
+babbbbaaaaaababb
+bbbbbabbabbaaabb
+aabbabababababab
+abaaabbbababbaab
+abbabbbaaaabbbba
+abbabbbbabababab
+"""
+
+[blocks.breaker]
+name = "Breaker"
+kind = "hard"
+hardness = 2
+colors = { a = "#202227", b = "#4a4f58", c = "#6a707c", k = "#15161a", y = "#ffc35c", r = "#ff7fa0", g = "#9be86a" }
+top = """
+aaaaaaaaaaaaaaaa
+abbccccbbbbbcbca
+acbcccbbbcbcbbba
+abbkkkkkkkkkkbba
+acckkkggggkkkbba
+acbkkkggggkkkbca
+acbkkkggggkkkcba
+ayykkkggggkkkyya
+ayykkkkcckkkkyya
+acckkkkcckkkkcca
+abbkkkkcckkkkbba
+abckkkkcckkkkbca
+abckkkkkkkkkkbba
+acbbbbbbbbbbbbba
+abbbbccbcbcccbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbccccbbbbbcbca
+acbcccbbbcbcbbba
+abbkkkkkkkkkkbba
+acckkkggggkkkbba
+acbkkkggggkkkbca
+acbkkkggggkkkcba
+ayykkkggggkkkyya
+ayykkkkcckkkkyya
+acckkkkcckkkkcca
+abbkkkkcckkkkbba
+abckkkkcckkkkbca
+abckkkkkkkkkkbba
+acbbbbbbbbbbbbba
+abbbbccbcbcccbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbccccbbbbbcbca
+acbcccbbbcbcbbba
+abbkkkkkkkkkkbba
+acckkkggggkkkbba
+acbkkkggggkkkbca
+acbkkkggggkkkcba
+ayykkkggggkkkyya
+ayykkkkcckkkkyya
+acckkkkcckkkkcca
+abbkkkkcckkkkbba
+abckkkkcckkkkbca
+abckkkkkkkkkkbba
+acbbbbbbbbbbbbba
+abbbbccbcbcccbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.open_breaker]
+name = "Open breaker"
+kind = "hard"
+hardness = 2
+colors = { a = "#202227", b = "#4a4f58", c = "#6a707c", k = "#15161a", y = "#ffc35c", r = "#ff7fa0", g = "#9be86a" }
+top = """
+aaaaaaaaaaaaaaaa
+abbccccbbbbbcbca
+acbcccbbbcbcbbba
+abbkkkkkkkkkkbba
+acckkkkcckkkkbba
+acbkkkkcckkkkbca
+acbkkkkcckkkkcba
+ayykkkkcckkkkyya
+ayykkkrrrrkkkyya
+acckkkrrrrkkkcca
+abbkkkrrrrkkkbba
+abckkkrrrrkkkbca
+abckkkkkkkkkkbba
+acbbbbbbbbbbbbba
+abbbbccbcbcccbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbccccbbbbbcbca
+acbcccbbbcbcbbba
+abbkkkkkkkkkkbba
+acckkkkcckkkkbba
+acbkkkkcckkkkbca
+acbkkkkcckkkkcba
+ayykkkkcckkkkyya
+ayykkkrrrrkkkyya
+acckkkrrrrkkkcca
+abbkkkrrrrkkkbba
+abckkkrrrrkkkbca
+abckkkkkkkkkkbba
+acbbbbbbbbbbbbba
+abbbbccbcbcccbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbccccbbbbbcbca
+acbcccbbbcbcbbba
+abbkkkkkkkkkkbba
+acckkkkcckkkkbba
+acbkkkkcckkkkbca
+acbkkkkcckkkkcba
+ayykkkkcckkkkyya
+ayykkkrrrrkkkyya
+acckkkrrrrkkkcca
+abbkkkrrrrkkkbba
+abckkkrrrrkkkbca
+abckkkkkkkkkkbba
+acbbbbbbbbbbbbba
+abbbbccbcbcccbba
+aaaaaaaaaaaaaaaa
+"""
 
 [blocks.power_cable]
 name = "Power cable"
@@ -151,128 +1000,6 @@ bbbbbbbffaabbbbb
 bbbaabbffbbbabbb
 bbaabbbffbbabbbb
 bbbbbbbffabbbabb
-"""
-
-[blocks.pity_generator]
-name = "Pity generator"
-kind = "hard"
-hardness = 3
-colors = { a = "#2a2c32", b = "#555a64", c = "#7a808c", d = "#9aa0ac", k = "#17171a", m = "#33363d", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a" }
-top = """
-aaaaaaaaaaaaaaaa
-accccbccccdbccda
-acdccccbbdbbddca
-acdbdbdccbcdcbba
-adddbbccdbccdbda
-acbdcaaaaaacbbba
-abbdcakkkkacccca
-acbcdakkkkaccbba
-abcbbakkkkacdcca
-acdccakkkkabccba
-abdccaaaaaacdcca
-addcdcdcccbccbda
-adbdcdbddccccbca
-abcbdccbcbcbdcba
-accccccbcbdcccca
-aaaaaaaaaaaaaaaa
-"""
-side = """
-aaaaaaaaaaaaaaaa
-abbbbcddddbmmbba
-abbbbbddddbbbbca
-abddddddddddddca
-abckkkkkkkkkkmba
-ambkmkmkmkmkkcma
-abmkmkmkmkmkkbca
-abckmkmkmkmkkmma
-abmkmkmkmkmkkbma
-abbkmkmkmkmkkmba
-abckmkmkmkmkkbba
-ammkmkmkmkmkkbca
-abmkmkmkmkmkkcca
-acbkkkkkkkkkkcba
-amddddddddddddma
-aaaaaaaaaaaaaaaa
-"""
-bottom = """
-bmbbaamabmbmabmm
-mambambmbaaaaaam
-mambmabamambabab
-bbaamababbaaabma
-maamaabaaamamamb
-mababamammaammaa
-bmmmambmmaambaam
-mambmmmmmabambba
-bammabmbabaaabbb
-abmbamaabmbbbmam
-mabmaabmbmbambam
-baaabaamaaaababb
-mabbabmbaammbmaa
-bbammbmammbmmbba
-abmaamaaaaaabbmm
-mbaambmbmamammbm
-"""
-
-[blocks.lit_pity_generator]
-name = "Lit pity generator"
-kind = "hard"
-hardness = 3
-light = true
-glow = "op"
-colors = { a = "#2a2c32", b = "#555a64", c = "#7a808c", d = "#9aa0ac", k = "#17171a", m = "#33363d", o = "#ff8a2a", p = "#ffd27a", r = "#b0482a" }
-top = """
-aaaaaaaaaaaaaaaa
-accccbccccdbccda
-acdccccbbdbbddca
-acdbdbdccbcdcbba
-adddbbccdbccdbda
-acbdcaaaaaacbbba
-abbdcakkkkacccca
-acbcdakkkkaccbba
-abcbbakkkkacdcca
-acdccakkkkabccba
-abdccaaaaaacdcca
-addcdcdcccbccbda
-adbdcdbddccccbca
-abcbdccbcbcbdcba
-accccccbcbdcccca
-aaaaaaaaaaaaaaaa
-"""
-side = """
-aaaaaaaaaaaaaaaa
-abbbbcddddbmmbba
-abbbbbddddbbbbca
-abddddddddddddca
-abckkkkkkkkkkmba
-ambkmkmkmkmkkcma
-abmkmkrrrrmkkbca
-abckmkrrrrmkkmma
-abmkooooooookbma
-abbkooooooookmba
-abckoppppppokbba
-ammkoppppppokbca
-abmkoppppppokcca
-acbkkkkkkkkkkcba
-amddddddddddddma
-aaaaaaaaaaaaaaaa
-"""
-bottom = """
-bmbbaamabmbmabmm
-mambambmbaaaaaam
-mambmabamambabab
-bbaamababbaaabma
-maamaabaaamamamb
-mababamammaammaa
-bmmmambmmaambaam
-mambmmmmmabambba
-bammabmbabaaabbb
-abmbamaabmbbbmam
-mabmaabmbmbambam
-baaabaamaaaababb
-mabbabmbaammbmaa
-bbammbmammbmmbba
-abmaamaaaaaabbmm
-mbaambmbmamammbm
 """
 
 [blocks.street_lamp]
@@ -469,3 +1196,74 @@ abmaamaaaaaabbmm
 mbaambmbmamammbm
 """
 
+[items.basic_upgrade_kit]
+name = "Basic upgrade kit"
+stack = 4
+recipe = { "Stone" = 4, "Copper ingot" = 4, "Iron ingot" = 2 }
+colors = { a = "#202227", b = "#a4642f", c = "#ffc35c" }
+picture = """
+................
+................
+................
+...aaaaaaaaaa...
+...abbbbbbbba...
+...abbbccbbba...
+...abbbccbbba...
+...abbccccbba...
+...abbbccbbba...
+...abbbccbbba...
+...abbbccbbba...
+...abbbbbbbba...
+...aaaaaaaaaa...
+................
+................
+................
+"""
+
+[items.intermediate_upgrade_kit]
+name = "Intermediate upgrade kit"
+stack = 4
+recipe = { "Stone" = 4, "Copper ingot" = 2, "Iron ingot" = 6, "Glass" = 2 }
+colors = { a = "#202227", b = "#566a82", c = "#ffc35c" }
+picture = """
+................
+................
+................
+...aaaaaaaaaa...
+...abbbbbbbba...
+...abbbccbbba...
+...abbbccbbba...
+...abbccccbba...
+...abbbccbbba...
+...abbbccbbba...
+...abbbccbbba...
+...abbbbbbbba...
+...aaaaaaaaaa...
+................
+................
+................
+"""
+
+[items.superior_upgrade_kit]
+name = "Superior upgrade kit"
+stack = 4
+recipe = { "Stone" = 8, "Iron ingot" = 8, "Glass" = 2, "Water bucket" = 1 }
+colors = { a = "#202227", b = "#3f7a72", c = "#ffc35c" }
+picture = """
+................
+................
+................
+...aaaaaaaaaa...
+...abbbbbbbba...
+...abbbccbbba...
+...abbbccbbba...
+...abbccccbba...
+...abbbccbbba...
+...abbbccbbba...
+...abbbccbbba...
+...abbbbbbbba...
+...aaaaaaaaaa...
+................
+................
+................
+"""

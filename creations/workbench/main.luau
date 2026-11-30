@@ -178,6 +178,12 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Stone = 8, ["Copper ingot"] = 6 }, give = "Pity generator", n = 1 },
 		{ want = { ["Iron ingot"] = 1, Glass = 1, Torch = 1 }, give = "Street lamp", n = 1 },
 		{ want = { ["Copper ingot"] = 2, Glass = 1, ["Iron ingot"] = 1 }, give = "Power meter", n = 1 },
+		{ want = { Stone = 12, ["Copper ingot"] = 10, ["Iron ingot"] = 2 }, give = "Basic generator", n = 1 },
+		{ want = { Stone = 16, ["Copper ingot"] = 12, ["Iron ingot"] = 8, Glass = 2 }, give = "Intermediate generator", n = 1 },
+		{ want = { Stone = 24, ["Copper ingot"] = 12, ["Iron ingot"] = 16, Glass = 4, ["Water bucket"] = 1 }, give = "Superior generator", n = 1 },
+		{ want = { Stone = 2, ["Iron ingot"] = 1 }, give = "Chimney", n = 2 },
+		{ want = { ["Copper ingot"] = 4, ["Iron ingot"] = 2, Coal = 2 }, give = "Battery", n = 1 },
+		{ want = { ["Iron ingot"] = 2, ["Copper ingot"] = 1 }, give = "Breaker", n = 1 },
 	},
 }
 

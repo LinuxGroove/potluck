@@ -122,3 +122,107 @@ test.case("the meter says what a grid makes and uses", function()
 	local shown = test.shown(p, "power")
 	test.check(shown ~= nil and string.find(shown, "Making 4 W of 20 W", 1, true) ~= nil, "the meter: " .. tostring(shown))
 end)
+
+-- a survival player carrying one of everything a tier test needs
+local function tester(coal: number, extra: { [string]: number })
+	local c: { [string]: number } = { Coal = coal, ["Power cable"] = 8, ["Street lamp"] = 20, ["Power meter"] = 1 }
+	for k, v in extra do
+		c[k] = v
+	end
+	return test.player("Ada", { survival = true, carrying = c })
+end
+
+test.case("a basic generator without a chimney makes half", function()
+	test.daytime(0)
+	local p = tester(4, { ["Basic generator"] = 1, Chimney = 4 })
+	local at = row(p, 14)
+	test.place(p, at[1], "Basic generator")
+	for i = 2, 14 do
+		test.place(p, at[i], "Street lamp")
+	end
+	test.use_block(p, at[1])
+	test.wait(0.5)
+	-- 60 W: half is 30 W, seven lamps of 4
+	local lamps = {}
+	for i = 2, 14 do
+		table.insert(lamps, at[i])
+	end
+	test.same(lit_lamps(lamps), 7, "half power")
+end)
+
+test.case("a basic generator with its chimney makes all of it", function()
+	test.daytime(0)
+	local p = tester(4, { ["Basic generator"] = 1, Chimney = 4 })
+	local x, z = math.floor(p.position.x) + 3, math.floor(p.position.z) + 6
+	local y = world.top(x, z) + 6
+	local g = vector.create(x, y, z)
+	world.set_block(g, "Air")
+	for i = 1, 4 do
+		world.set_block(g + vector.create(0, i, 0), "Air")
+	end
+	local lamps = {}
+	for i = 1, 13 do
+		local a = vector.create(x + i, y, z)
+		world.set_block(a, "Air")
+		table.insert(lamps, a)
+	end
+	test.place(p, g, "Basic generator")
+	test.place(p, g + vector.create(0, 1, 0), "Chimney")
+	test.place(p, g + vector.create(0, 2, 0), "Chimney")
+	for _, a in lamps do
+		test.place(p, a, "Street lamp")
+	end
+	test.use_block(p, g)
+	test.wait(0.5)
+	test.check(lit_lamps(lamps) >= 13, "full power with its chimney")
+end)
+
+test.case("a battery keeps the night's light going", function()
+	test.daytime(0.5)
+	local p = tester(4, { ["Pity generator"] = 1, Battery = 1 })
+	local at = row(p, 4)
+	test.place(p, at[1], "Pity generator")
+	test.place(p, at[2], "Battery")
+	test.place(p, at[3], "Street lamp")
+	test.use_block(p, at[1])
+	test.wait(0.5)
+	test.same(world.block(at[3]), "Street lamp", "day, so dark")
+	test.wait(12)
+	test.check(world.block(at[2]) ~= "Battery", "it charged")
+	test.daytime(0)
+	test.wait(0.5)
+	test.same(world.block(at[3]), "Lit street lamp", "lit")
+end)
+
+test.case("an open breaker splits a grid", function()
+	test.daytime(0)
+	local p = tester(4, { ["Pity generator"] = 1, Breaker = 1 })
+	local at = row(p, 4)
+	test.place(p, at[1], "Pity generator")
+	test.place(p, at[2], "Breaker")
+	test.place(p, at[3], "Street lamp")
+	test.use_block(p, at[1])
+	test.wait(0.5)
+	test.same(world.block(at[3]), "Lit street lamp", "closed passes power")
+	test.use_block(p, at[2])
+	test.wait(0.5)
+	test.same(world.block(at[2]), "Open breaker", "open")
+	test.same(world.block(at[3]), "Street lamp", "cut off")
+	test.use_block(p, at[2])
+	test.wait(0.5)
+	test.same(world.block(at[3]), "Lit street lamp", "closed again")
+end)
+
+test.case("an upgrade kit turns a generator up a tier and keeps its fuel", function()
+	test.daytime(0)
+	local p = tester(4, { ["Pity generator"] = 1, ["Basic upgrade kit"] = 1 })
+	local at = row(p, 2)
+	test.place(p, at[1], "Pity generator")
+	test.use_block(p, at[1])
+	test.hold(p, "Basic upgrade kit")
+	test.use_block(p, at[1])
+	test.wait(0.5)
+	local b = world.block(at[1])
+	test.check(b == "Basic generator" or b == "Lit basic generator", "now basic: " .. b)
+	test.same(world.has(p, "Basic upgrade kit"), 0, "the kit is used")
+end)

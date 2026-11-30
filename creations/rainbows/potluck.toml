@@ -63,7 +63,7 @@ top = """
 [items.rainbow_glass]
 name = "Rainbow glass"
 stack = 4
-relic = "A sliver of glass that was left where a rainbow touched the ground. Hold it to the light and it shows every color, even on a grey day."
+relic = "A sliver of glass that was left where a rainbow touched the ground. Hold it to the light and it shows every color, even on a gray day."
 colors = { v = "#7e5be0", b = "#4c7cf0", c = "#52d0f0", g = "#6ee08a", y = "#f6e65a", o = "#ff9a3c", r = "#ff5a4e", w = "#ffffff" }
 picture = """
 ................

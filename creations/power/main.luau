@@ -26,10 +26,25 @@ local knobs = tweak {
 
 -- Generators by tier. `watts` is what it makes at full tilt, `seconds` how
 -- long one coal lasts at that, and `held` how many coal's worth it holds.
-type Tier = { name: string, lit: string, watts: number, seconds: number, held: number }
+-- `chimney` is how many Chimney blocks it needs stacked on top, open to the
+-- sky, or it makes half as much.
+type Tier = { name: string, lit: string, watts: number, seconds: number, held: number, chimney: number }
 local TIERS: { Tier } = {
-	{ name = "Pity generator", lit = "Lit pity generator", watts = 20, seconds = 60, held = 16 },
+	{ name = "Pity generator", lit = "Lit pity generator", watts = 20, seconds = 60, held = 16, chimney = 0 },
+	{ name = "Basic generator", lit = "Lit basic generator", watts = 60, seconds = 60, held = 32, chimney = 2 },
+	{ name = "Intermediate generator", lit = "Lit mid generator", watts = 160, seconds = 60, held = 64, chimney = 3 },
+	{ name = "Superior generator", lit = "Lit superior generator", watts = 400, seconds = 60, held = 128, chimney = 6 },
 }
+-- Upgrade kits, by the tier they make.
+local KITS: { [string]: number } = {
+	["Basic upgrade kit"] = 2,
+	["Intermediate upgrade kit"] = 3,
+	["Superior upgrade kit"] = 4,
+}
+-- A battery holds this many watt-seconds, takes at most CHARGE_RATE watts and
+-- gives at most GIVE_RATE.
+local BATTERY_MAX, CHARGE_RATE, GIVE_RATE = 1200, 30, 60
+local BATTERY_LOOKS = { "Battery", "Charged battery", "Full battery" }
 
 -- What each part is, by its blocks' names: [off, on].
 local BLOCKS: { [string]: { string } } = {
@@ -37,11 +52,13 @@ local BLOCKS: { [string]: { string } } = {
 	lamp = { "Street lamp", "Lit street lamp" },
 	meter = { "Power meter" },
 	tap = { "Grid tap", "Live grid tap" },
+	breaker = { "Open breaker", "Breaker" },
+	battery = { "Battery", "Charged battery", "Full battery" },
 }
 local KIND: { [string]: { kind: string, on: boolean, tier: number? } } = {}
 for kind, names in BLOCKS do
 	for i, name in names do
-		KIND[name] = { kind = kind, on = i == 2 }
+		KIND[name] = { kind = kind, on = i > 1 }
 	end
 end
 for i, t in TIERS do
@@ -97,10 +114,11 @@ type Part = {
 	wants: number,
 	got: number,
 	class: number,
+	flue: number,
 }
 local parts: { [string]: Part } = {}
 -- A grid: everything one piece of cable can reach, and what's on it.
-type Grid = { nodes: { Part }, making: number, using: number, cap: number, fuel: number, devices: number }
+type Grid = { nodes: { Part }, making: number, using: number, cap: number, fuel: number, devices: number, stored: number, room: number }
 local grids: { Grid } = {}
 local grid_of: { [string]: Grid } = {}
 local shaped = false
@@ -129,6 +147,7 @@ local function add(at: vector, block: string): Part?
 		wants = 0,
 		got = 0,
 		class = if LOADS[k.kind] then LOADS[k.kind].class else 1,
+		flue = 1,
 	}
 	parts[key(at)] = p
 	shaped, changed = true, true
@@ -166,7 +185,7 @@ local function shape()
 		if grid_of[k] then
 			continue
 		end
-		local g: Grid = { nodes = {}, making = 0, using = 0, cap = 0, fuel = 0, devices = 0 }
+		local g: Grid = { nodes = {}, making = 0, using = 0, cap = 0, fuel = 0, devices = 0, stored = 0, room = 0 }
 		table.insert(grids, g)
 		local todo = { p }
 		grid_of[k] = g
@@ -178,7 +197,8 @@ local function shape()
 					local o = q.at + d
 					local ok = key(o)
 					local other = parts[ok]
-					if other and not grid_of[ok] and (list == SIDES or (q.kind == "cable" and other.kind == "cable")) then
+					local cut = (q.kind == "breaker" and not q.on) or (other ~= nil and other.kind == "breaker" and not other.on)
+					if other and not cut and not grid_of[ok] and (list == SIDES or (q.kind == "cable" and other.kind == "cable")) then
 						grid_of[ok] = g
 						table.insert(todo, other)
 					end
@@ -194,6 +214,9 @@ local function show(p: Part, on: boolean)
 	if p.kind == "gen" then
 		local t = TIERS[p.tier]
 		want = if on then t.lit else t.name
+	elseif p.kind == "battery" then
+		local f = p.fuel / BATTERY_MAX
+		want = BATTERY_LOOKS[if f < 0.1 then 1 elseif f < 0.9 then 2 else 3]
 	else
 		local names = BLOCKS[p.kind]
 		want = names[if on and #names > 1 then 2 else 1]
@@ -216,19 +239,46 @@ local function wants_on(p: Part): boolean
 	return false
 end
 
--- One tick of a grid: what's wanted, what the generators make, who gets it.
+-- How much of its power a generator gets: half without its chimney open to the sky.
+local function flue(p: Part): number
+	local need = TIERS[p.tier].chimney
+	if need == 0 then
+		return 1
+	end
+	local x, y, z = p.at.x, p.at.y, p.at.z
+	local n = 0
+	while n < need and world.block(vector.create(x, y + 1 + n, z)) == "Chimney" do
+		n += 1
+	end
+	if n < need or world.top(x, z) > y + n then
+		return 0.5
+	end
+	return 1
+end
+
+local ticks = 0
+
+-- One tick of a grid: what's wanted, what the generators and batteries make,
+-- who gets it, and what the surplus charges.
 local function work(g: Grid, dt: number)
 	local loads: { { Part } } = {}
 	for c = 1, CLASSES do
 		loads[c] = {}
 	end
-	local cap, devices = 0, 0
+	local cap, devices, give = 0, 0, 0
+	local batteries: { Part } = {}
 	for _, p in g.nodes do
 		if p.kind == "gen" then
-			local t = TIERS[p.tier]
-			if p.fuel > 0 then
-				cap += t.watts
+			if ticks % 20 == 0 then
+				p.flue = flue(p)
 			end
+			if p.fuel > 0 then
+				cap += TIERS[p.tier].watts * p.flue
+			end
+			devices += 1
+		elseif p.kind == "battery" then
+			table.insert(batteries, p)
+			give += math.min(GIVE_RATE, p.fuel / dt)
 			devices += 1
 		elseif LOADS[p.kind] then
 			p.wants = if p.kind == "lamp" and wants_on(p) then knobs.lamp else 0
@@ -237,7 +287,7 @@ local function work(g: Grid, dt: number)
 		end
 	end
 	-- shed from the last class: each load gets all it wants, or what's left
-	local wanted, left = 0, cap
+	local wanted, left = 0, cap + give
 	for c = 1, CLASSES do
 		table.sort(loads[c], function(a: Part, b: Part)
 			return key(a.at) < key(b.at)
@@ -252,12 +302,32 @@ local function work(g: Grid, dt: number)
 			end
 		end
 	end
-	local making = cap - left
+	local used = cap + give - left
+	local from_gen = math.min(used, cap)
+	local from_bat = used - from_gen
+	-- batteries give what the generators can't, and take what they have over
+	local surplus = cap - from_gen
+	local stored, room, charged = 0, 0, 0
+	for _, b in batteries do
+		if from_bat > 0 and give > 0 then
+			b.fuel = math.max(0, b.fuel - from_bat * math.min(GIVE_RATE, b.fuel / dt) / give * dt)
+		elseif surplus > 0 then
+			local take = math.min(CHARGE_RATE, (BATTERY_MAX - b.fuel) / dt, surplus)
+			b.fuel += take * dt
+			surplus -= take
+			charged += take
+		end
+		stored += b.fuel
+		room += BATTERY_MAX - b.fuel
+		show(b, true)
+	end
+	local making = from_gen + charged + from_bat
 	-- the generators share the work by their size and burn what they make
+	local gen_made = from_gen + charged
 	for _, p in g.nodes do
 		if p.kind == "gen" then
 			local t = TIERS[p.tier]
-			p.out = if cap > 0 and p.fuel > 0 then making * t.watts / cap else 0
+			p.out = if cap > 0 and p.fuel > 0 then gen_made * t.watts * p.flue / cap else 0
 			p.fuel = math.max(0, p.fuel - p.out * dt * knobs.burn / (t.watts * t.seconds))
 			local on = p.out > 0
 			if on ~= p.on then
@@ -279,7 +349,7 @@ local function work(g: Grid, dt: number)
 			end
 		elseif p.kind == "tap" then
 			-- live when the grid is making all it's asked
-			local on = cap > 0 and wanted <= cap
+			local on = cap + give > 0 and wanted <= cap + give
 			if on ~= p.on then
 				p.on = on
 				show(p, on)
@@ -292,13 +362,18 @@ local function work(g: Grid, dt: number)
 			fuel += p.fuel
 		end
 	end
-	g.making, g.using, g.cap, g.fuel, g.devices = making, wanted, cap, fuel, devices
+	if from_bat > 0 or charged > 0 then
+		changed = true
+	end
+	g.making, g.using, g.cap, g.fuel, g.devices = making, wanted, cap + give, fuel, devices
+	g.stored, g.room = stored, room
 end
 
 world.every(0.1, function()
 	if shaped then
 		shape()
 	end
+	ticks += 1
 	for _, g in grids do
 		work(g, 0.1)
 	end
@@ -364,7 +439,23 @@ world.on("block_used", function(player, at: vector, block: string)
 		return
 	end
 	local g = grid_of[key(at)]
-	if p.kind == "gen" then
+	if p.kind == "breaker" then
+		p.on = not p.on
+		show(p, p.on)
+		shaped = true
+		say(player, "power", if p.on then "Breaker closed: the grids are joined." else "Breaker open: the grids are apart.")
+	elseif p.kind == "gen" then
+		local held = world.held(player) or ""
+		local up = KITS[held]
+		if up and p.tier == up - 1 then
+			if world.take(player, held, 1) then
+				p.tier = up
+				show(p, p.on)
+				changed = true
+				say(player, "power", string.format("Upgraded to %s", TIERS[up].name))
+			end
+			return
+		end
 		local took = stoke(player, p)
 		local t = TIERS[p.tier]
 		local text = string.format("%s: %.1f coal's worth of fuel", t.name, p.fuel)
@@ -379,11 +470,12 @@ world.on("block_used", function(player, at: vector, block: string)
 			player,
 			"power",
 			string.format(
-				"Making %s of %s · Using %s · Fuel %.1f coal · %d devices",
+				"Making %s of %s · Using %s · Fuel %.1f coal · Stored %d%% · %d devices",
 				watts(g.making),
 				watts(g.cap),
 				watts(g.using),
 				g.fuel,
+				if g.stored + g.room > 0 then math.floor(g.stored / (g.stored + g.room) * 100 + 0.5) else 0,
 				g.devices
 			)
 		)
@@ -431,7 +523,7 @@ world.every(2, function()
 	changed = false
 	local kept = {}
 	for _, p in parts do
-		if p.kind == "gen" then
+		if p.kind == "gen" or p.kind == "battery" then
 			table.insert(kept, { p.at.x, p.at.y, p.at.z, p.tier, math.floor(p.fuel * 1000 + 0.5) / 1000 })
 		end
 	end
@@ -442,10 +534,11 @@ do
 	for _, s in (store.get("gens") or {}) :: { { number } } do
 		local at = vector.create(s[1], s[2], s[3])
 		local k = KIND[world.block(at)]
-		if k and k.kind == "gen" then
+		if k and (k.kind == "gen" or k.kind == "battery") then
 			local p = add(at, world.block(at)) :: Part
-			p.tier = s[4] or 1
+			p.tier = if k.kind == "gen" then (s[4] or 1) else 1
 			p.fuel = s[5] or 0
+			join(at)
 		end
 	end
 	changed = false
