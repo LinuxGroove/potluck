@@ -86,7 +86,7 @@ pub enum Tier {
     /// Temporal antialiasing, ambient occlusion, light shafts through haze,
     /// sharper and longer shadows.
     High,
-    /// High at its finest: more shadow detail and distance, finer haze.
+    /// High seeing further, with longer and softer shadows.
     Ultra,
 }
 
@@ -545,7 +545,7 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
         if on("haze") {
             // TAA blends the jittered steps, so 8 look as good as 16 for half
             // the cost (POTLUCK_HAZE_STEPS=n tries others, for measuring)
-            let steps = std::env::var("POTLUCK_HAZE_STEPS").ok().and_then(|n| n.parse().ok()).unwrap_or(if ultra { 16 } else { 8 });
+            let steps = std::env::var("POTLUCK_HAZE_STEPS").ok().and_then(|n| n.parse().ok()).unwrap_or(8);
             commands.entity(cam).insert(VolumetricFog { ambient_color: Color::srgb(0.62, 0.74, 0.88), ambient_intensity: 0.0, jitter: 0.6, step_count: steps });
             commands.spawn((
                 FogVolume { fog_color: Color::srgb(0.9, 0.93, 1.0), density_factor: 0.01, absorption: 0.25, scattering: 0.35, ..default() },
@@ -554,9 +554,12 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
             ));
         }
         // ground cover casts shadows only near the player (`mesh::Detail`), and
-        // the first cascade covers 10 blocks, so 2048 keeps shadows crisp
-        // (sizes must be powers of two: Bevy rounds anything else up)
-        commands.insert_resource(DirectionalLightShadowMap { size: if !on("shadowmap") { 1024 } else if ultra { 4096 } else { 2048 } });
+        // the first cascade covers 10 blocks, so 2048 keeps High's shadows
+        // crisp. Ultra takes 1024, a little softer at the edges, with 8 haze
+        // steps as High has: about 58 frames a second by day at 1440p on the
+        // p16g3 where it had 49 (sizes must be powers of two: Bevy rounds
+        // anything else up)
+        commands.insert_resource(DirectionalLightShadowMap { size: if ultra || !on("shadowmap") { 1024 } else { 2048 } });
     }
     if tier == Tier::Low {
         // a forest's shadows are most of Low's frame on integrated graphics,
