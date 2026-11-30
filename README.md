@@ -156,7 +156,7 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a -s "-screen 0 
 
 ## Releases
 
-Pushing to `main` builds the three snaps (`potluck`, `potluck-server` and `potluck-market`, for amd64 and arm64; CI installs the market's and checks every part answers) and the Windows and macOS zips; publishing the snaps waits on the names being registered, the `STORE_LOGIN` secret and the `PUBLISH_SNAP` variable. Versions are `vYYYY.WW.MINOR` tags, derived by `tools/version.sh` as in the other LinuxGroove games.
+Pushing to `main` builds the three snaps (`potluck`, `potluck-server` and `potluck-market`, for amd64 and arm64; CI installs the market's and checks every part answers) and the Windows and macOS zips; each push to `main` is published to the snaps' edge channel, and each GitHub release (tagged `vYYYY.WW.MINOR`: Releases, Draft a new release, choose a new tag, Publish) to candidate. Moving a revision on to stable is by hand, and pull requests never publish. Versions are `vYYYY.WW.MINOR` tags, derived by `tools/version.sh` as in the other LinuxGroove games.
 
 ## License
 

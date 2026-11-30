@@ -3,9 +3,10 @@ name: Snaps
 # Builds three snaps: the game (potluck, from snap/), the always-on world
 # server (potluck-server, from packaging/potluck-server/snap/) and the market
 # with the relay (potluck-market, from packaging/potluck-market/snap/), which
-# is also installed on the runner and tried. Publishing waits on the names
-# being registered, the STORE_LOGIN secret and the PUBLISH_SNAP variable set
-# to true.
+# is also installed on the runner and tried. Pushes to main publish each snap
+# to the Snap Store's edge channel and published GitHub releases to candidate
+# (promoting to stable is by hand). Publishing needs the STORE_LOGIN secret and
+# never runs for pull requests.
 on:
   push:
     branches: [main]
@@ -42,6 +43,9 @@ jobs:
         snap: [potluck, potluck-server, potluck-market]
         arch: ${{ fromJSON(needs.plan.outputs.arch) }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    env:
+      # secrets can't be tested in a step's `if`, so the job says whether it has one
+      HAVE_STORE_LOGIN: ${{ secrets.STORE_LOGIN != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -129,7 +133,7 @@ jobs:
           name: ${{ matrix.snap }}-snap-${{ matrix.arch }}
           path: ${{ steps.build.outputs.snap }}
       - name: Publish to the candidate channel
-        if: vars.PUBLISH_SNAP == 'true' && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'))
+        if: env.HAVE_STORE_LOGIN == 'true' && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'))
         uses: snapcore/action-publish@v1
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.STORE_LOGIN }}
@@ -137,7 +141,7 @@ jobs:
           snap: ${{ steps.build.outputs.snap }}
           release: candidate
       - name: Publish to the edge channel
-        if: vars.PUBLISH_SNAP == 'true' && github.event_name == 'push'
+        if: env.HAVE_STORE_LOGIN == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: snapcore/action-publish@v1
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.STORE_LOGIN }}
