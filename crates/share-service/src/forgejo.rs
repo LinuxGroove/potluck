@@ -71,10 +71,13 @@ impl Forgejo {
         Ok(v.get("version").and_then(|v| v.as_str()).unwrap_or("?").to_string())
     }
 
-    /// Makes the maker's Forgejo user the first time they share.
-    pub async fn ensure_user(&self, handle: &str, name: &str) -> R<()> {
+    /// Makes the maker's Forgejo user the first time they share. `ours`:
+    /// the market already keeps their repositories under it, so it stays
+    /// theirs when `email_domain` changes.
+    pub async fn ensure_user(&self, handle: &str, name: &str, ours: bool) -> R<()> {
         match self.call(Method::GET, &format!("/users/{handle}"), None, None).await {
-            // only one the service made: never a Forgejo account of someone else's
+            Ok(_) if ours => return Ok(()),
+            // else only one the service made: never a Forgejo account of someone else's
             Ok(u) if u["email"].as_str().is_some_and(|e| e.eq_ignore_ascii_case(&format!("{handle}@{}", self.email_domain))) => return Ok(()),
             Ok(_) => return Err(Error { status: 409, message: format!("the name {handle} is taken in git hosting") }),
             Err(e) if e.status == 404 => {}

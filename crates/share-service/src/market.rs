@@ -214,11 +214,18 @@ impl App {
         Ok(Some((c, v)))
     }
 
+    /// The maker's user in git hosting, made if there isn't one yet.
+    async fn git_user(&self, me: &Account) -> Result<(), crate::forgejo::Error> {
+        // someone with creations has their repositories there already
+        let ours = self.db().query_row("SELECT 1 FROM creations WHERE owner = ?1 LIMIT 1", [&me.user_id], |_| Ok(())).is_ok();
+        self.git.ensure_user(&me.handle, &me.name, ours).await
+    }
+
     /// Makes a creation's repository and its row: empty, or with the history
     /// of the version it's a remix of.
     async fn new_creation(&self, me: &Account, toml: &Toml, visibility: &str, parent: Option<(Creation, i64)>, base: Option<&str>) -> R<Creation> {
         let base_slug = slug(&toml.name);
-        self.git.ensure_user(&me.handle, &me.name).await?;
+        self.git_user(me).await?;
         let mut n = 1;
         let slug = loop {
             let s = if n == 1 { base_slug.clone() } else { format!("{base_slug}-{n}") };
@@ -594,7 +601,7 @@ impl App {
                 let opened = async {
                     let sha = self.git.copy_commit(&remix.path(), "main", &parent.path(), &branch, &scratch).await?;
                     self.keep_name_on_branch(&parent, &branch, &sha, me).await?;
-                    self.git.ensure_user(&me.handle, &me.name).await?;
+                    self.git_user(me).await?;
                     self.git.open_pull(&parent.path(), &branch, &me.handle, &title, &body).await
                 }
                 .await;
