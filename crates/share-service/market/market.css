@@ -57,7 +57,7 @@ h2 { font-size: 18px; margin: 24px 0 10px; }
 .stats { display: flex; gap: 12px; font-size: 13px; font-weight: 700; color: var(--dim); flex-wrap: wrap; }
 .kind { font-family: var(--display); font-weight: 400; display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 6px; background: var(--chip); color: var(--soft); }
 .codechip { font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 600; font-size: 13px; padding: 2px 8px; border-radius: 6px; background: var(--chip); }
-.bigcode { font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 700; font-size: 20px; letter-spacing: 0.06em; padding: 6px 12px; border-radius: 10px; border: 1px dashed var(--dim); background: var(--code-bg); }
+.bigcode { display: inline-flex; align-items: center; gap: 4px; font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 700; font-size: 20px; letter-spacing: 0.06em; padding: 6px 12px; border-radius: 10px; border: 1px dashed var(--dim); background: var(--code-bg); }
 .head { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .head .acts { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sub { color: var(--soft); margin: 4px 0 0; }
@@ -117,6 +117,7 @@ form.stack select, form.stack input, form.stack textarea { font: inherit; paddin
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .copyline { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .copyline code, .copyline pre { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 13px; background: var(--chip); padding: 8px 10px; border-radius: 10px; }
+.bigcode .copybtn { margin-left: 6px; }
 .copyline .copybtn { margin-left: 0; }
 .codebar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--soft); }
 .two > * { min-width: 0; }

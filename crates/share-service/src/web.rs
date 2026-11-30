@@ -435,7 +435,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                 }
             }
             div.acts {
-                span.bigcode title="Type this in Potluck: Load a creation from a code" { (pretty(&c.code)) }
+                span.bigcode title="Type this in Potluck: Load a creation from a code" { (pretty(&c.code)) (copy_btn(&pretty(&c.code), "creation code")) }
                 a.btn.pri href={ "potluck://c/" (c.code) } { "Open in Potluck" }
                 @if p.me.is_some() && c.visible_to_all() {
                     form.inline method="post" action={ "/c/" (c.code) "/star" } {
