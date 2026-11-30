@@ -3,9 +3,11 @@ title: Potluck
 description: A block sandbox where every creature, block and mini game is a small creation you can look inside, tweak, remix and share with a code. Free and open source.
 -->
 <section class="hero">
-  {{ shot hero-green-evening "The Green at dusk: lanterns lit around the well, the paddock and the hill behind" bg }}
-  <div class="wrap">
-    <img class="title" src="{{ link static/title.png }}" alt="Potluck" width="1024" height="208">
+  <picture>
+    <source type="image/webp" srcset="{{ link static/village-640.webp }} 640w, {{ link static/village-1024.webp }} 1024w, {{ link static/village-1672.webp }} 1672w" sizes="100vw">
+    <img src="{{ link static/village-1024.webp }}" width="1672" height="941" fetchpriority="high" alt="Potluck's title over a village at sunset: lanterns glowing round a stone well, a market stall, a fox on the path, sheep in a paddock and a waterfall on the hill behind">
+  </picture>
+  <div class="wrap copy">
     <h1>Everything here was made by someone you know.</h1>
     <p>A block sandbox where every creature, block and mini game is a small creation you can open up. Read how it works, turn its knobs, make it your own, and pass it on with a code.</p>
     <div class="buttons">
@@ -14,7 +16,6 @@ description: A block sandbox where every creature, block and mini game is a smal
     </div>
     <p class="facts"><span>Free and open source</span><span>Linux, Windows and macOS</span><span>Alone, with friends or on a server</span><span>Pad, or keyboard and mouse</span></p>
   </div>
-  <p class="credit">The Green at dusk, in the game</p>
 </section>
 
 <section class="band" id="look-inside">
