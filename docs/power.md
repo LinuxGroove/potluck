@@ -198,12 +198,13 @@ At a minimum, each commit carries `Co-authored-by: Phqen1x <drew@vandine.org>`. 
 
 ## 17. Status (2026-11-30)
 
-On main, in the Power creation with its own tests (`--test=creations/power`, 18 cases):
+On main, in the Power creation with its own tests (`--test=creations/power`, 25 cases):
 
 - Pity, Basic, Intermediate and Superior generators with chimneys (half power without) and upgrade kits; power cable, batteries, breaker, meter, Grid tap (Circuits).
 - Solar panels and tracker masts (daylight, weather, roofs, leaves).
-- Lights: street lamp, wall lantern, floodlight, red, green and blue neon tubes, grow lamp (Farming grows crops by one at night), beacon tower (250 W).
-- Heater (a light, so Armor counts it as warmth), sprinkler (Farming wets what's round it), electric furnace (Furnaces smelts in it with no fuel while it's powered).
-- Engine: a creation can make 64 blocks; lit blocks can say `brightness` and `tone` (world 0.37, PROTOCOL 54).
+- Lights: street lamp, wall lantern, floodlight, red, green and blue neon tubes, grow lamp (Farming grows crops by one at night), beacon tower (250 W). Lit lights have their own colors and a weaker glow on Medium and up (checked on the p16g3, screenshots in `docs/power/`).
+- Machines: heater (a light, so Armor counts it as warmth), sprinkler (Farming wets what's round it), electric furnace (Furnaces smelts in it with no fuel), rock crusher, arc furnace, pump, quarry drill, greenhouse array, powered door, lift pad and teleport pad. Lit and unlit machines share one pattern in bright and dim colors.
+- `@potluck/power` 0.1: other creations `consume`, `release`, `got` and `loads` on a grid; only the Power creation may `deliver`. Loads are shed from the highest class first, and released when their creation stops.
+- Engine: a creation can make 64 blocks; lit blocks can say `brightness` and `tone` (world 0.37, PROTOCOL 54); box lights glow and sit at their lamp head. Ultra's ambient occlusion matches High, with no contact shadows and a 2048 shadow map, for about 57 to 60 fps at 1440p on the p16g3.
 
-Not built: powered door, lift, pump, conveyor, rock crusher, arc furnace, quarry drill, greenhouse array, teleport pad, beams, `@potluck/power`, the balance sim as a tool, screenshots, and a render check of the lights on the p16g3.
+Not built: conveyor, beams, and the balance sim as its own tool (the Power tests' balance case covers the numbers). Known weak: ray traced Ultra lights the ground very little from box lamps.
