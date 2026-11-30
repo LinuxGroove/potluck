@@ -8764,6 +8764,50 @@ fn glowing_ores_and_glowcaps_glow_a_little_without_lighting_anything() {
     assert!(n[GLOW] > 0 && n[FAINT] == 0, "{n:?}");
 }
 
+#[test]
+fn creations_lights_glow_in_a_layer_of_their_own() {
+    use crate::mesh::{Detail, FAINT, GLOW, LAMP};
+    let spec = |t: &str| -> serde_json::Value { serde_json::to_value(toml::from_str::<toml::Value>(t).unwrap()).unwrap() };
+    let eight = "picture = [\"aaaaaaaa\", \"aaaaaaaa\", \"aaaaaaaa\", \"aaaaaaaa\", \"aaaaaaaa\", \"aaaaaaaa\", \"aaaaaaaa\", \"aaaaaaaa\"]";
+    let lit = format!("light = true\nglow = \"a\"\ncolors = {{ a = \"#ff3040\" }}\n{eight}");
+    let blocks = [
+        ("layer_cube".to_string(), spec(&lit)),
+        ("layer_boxes".to_string(), spec(&format!("boxes = [[4, 0, 4, 12, 8, 12]]\n{lit}"))),
+        // glows, but lights nothing
+        ("layer_faint".to_string(), spec(&format!("glow = \"a\"\ncolors = {{ a = \"#ff3040\" }}\n{eight}"))),
+    ]
+    .into_iter()
+    .collect();
+    let ids = crate::made::register("test-lamp-layers", &blocks).unwrap();
+    let mut images = Assets::<Image>::default();
+    let mut atlas = crate::textures::build(&mut images);
+    // draw their pictures in, as `made::draw` does, so the glowing ones glow
+    for &id in &ids {
+        for name in crate::blocks::block(id).faces {
+            atlas.put(&mut images, name, &[[255, 48, 64, 255]; 64], 8, &[true; 64]).unwrap();
+        }
+    }
+    let quads = |b: crate::blocks::BlockId| -> Vec<usize> {
+        let mut w = Voxels::empty(1);
+        w.set(IVec3::new(4, 4, 4), b);
+        let m = crate::mesh::mesh_chunk(&w, &atlas, IVec3::ZERO, crate::mesh::Cover::default(), Detail::Near);
+        m.layers.into_iter().map(|l| l.into_mesh(false).count_vertices() / 4).collect()
+    };
+    let by = |name: &str| ids[blocks.keys().position(|k| k == name).unwrap()];
+    for name in ["layer_cube", "layer_boxes"] {
+        let n = quads(by(name));
+        assert_eq!((n[LAMP], n[GLOW], n[FAINT]), (6, 0, 0), "{name}: {n:?}");
+        // and in hand its glow is that layer's
+        let (plain, glow) = crate::mesh::model_alone(&atlas, Vec3::ZERO, by("layer_boxes"));
+        assert!(plain.is_empty() && !glow.is_empty());
+    }
+    let n = quads(by("layer_faint"));
+    assert_eq!((n[LAMP], n[FAINT]), (0, 6), "{n:?}");
+    // the game's own lantern is still a flame
+    let n = quads(crate::blocks::LANTERN);
+    assert!(n[GLOW] > 0 && n[LAMP] == 0, "{n:?}");
+}
+
 /// The triangles of a mesh, as corners, each with the normal its corners
 /// carry.
 fn triangles(m: &Mesh) -> Vec<([Vec3; 3], Vec3)> {

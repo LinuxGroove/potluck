@@ -292,6 +292,15 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
         alpha_mode: AlphaMode::Mask(0.5),
         ..solid.clone()
     };
+    // creations' lights (`mesh::LAMP`): their own colors, bright enough to
+    // read as lit and bloom a little, and no brighter, so a red tube stays
+    // red. Low's flames are dim enough already, and ray traced the glow is
+    // the light itself, so both draw them as flames
+    let made = if rt.0 || tier == Tier::Low {
+        glow.clone()
+    } else {
+        StandardMaterial { emissive: LinearRgba::rgb(LAMP_GLOW, LAMP_GLOW, LAMP_GLOW), ..glow.clone() }
+    };
     // ores and glowcaps that glow a little (`mesh::FAINT`), in their own
     // colours, bright enough to find in the dark but lighting nothing.
     // Drawn normally that's what the screen shows whatever the eye's
@@ -336,8 +345,13 @@ pub fn make_materials(atlas: &BlockAtlas, images: &mut Assets<Image>, mats: &mut
     // stained glass: its tile's color laid over what's behind, with a
     // glassy shine
     let tinted = StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, perceptual_roughness: 0.15, reflectance: 0.5, ..solid.clone() };
-    BlockMaterials { layers: [mats.add(solid), mats.add(cutout), mats.add(water), mats.add(glow), mats.add(under), mats.add(faint), mats.add(tinted)], canopy, water: own, lamps }
+    BlockMaterials { layers: [mats.add(solid), mats.add(cutout), mats.add(water), mats.add(glow), mats.add(under), mats.add(faint), mats.add(tinted), mats.add(made)], canopy, water: own, lamps }
 }
+
+/// How strongly a creation's light glows in its picture's colors on Medium
+/// and up. Judged on a graphics card: past about 6 colors wash toward white,
+/// and under 1.5 a white lamp looks unlit.
+const LAMP_GLOW: f32 = 2.5;
 
 /// How wide a lantern's stand-in for the ray tracer is (`mesh::stand_in`):
 /// wide enough that its light is spread over a box that can't be missed,

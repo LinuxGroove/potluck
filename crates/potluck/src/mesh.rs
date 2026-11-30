@@ -474,7 +474,7 @@ pub fn stand_in_round(m: &mut MeshData, c: Vec3, id: BlockId) {
 
 pub mod cull;
 
-pub const LAYERS: usize = 9;
+pub const LAYERS: usize = 10;
 /// The lanterns' layer: glowing blocks that light what's round them.
 pub const GLOW: usize = 4;
 /// The ground cover layer.
@@ -490,9 +490,18 @@ pub const FAINT: usize = 7;
 /// Stained glass: see-through in its color, so it's drawn blended over
 /// what's behind it, casts no shadow and stays out of the ray tracer.
 pub const TINTED: usize = 8;
+/// Lights creations made: they glow in their own pictures' colors, far
+/// less than the game's flames, which are painted for a glow that strong.
+/// Ray traced they're as flames are (`GLOW`).
+pub const LAMP: usize = 9;
+
+/// The layer a light's glowing faces go in.
+fn light_layer(id: BlockId) -> usize {
+    if blocks::is_made(id) { LAMP } else { GLOW }
+}
 
 /// Which material each layer of a chunk uses.
-pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 1, 2, 1, 3, 1, 4, 5, 6];
+pub const LAYER_MATERIAL: [usize; LAYERS] = [0, 1, 2, 1, 3, 1, 4, 5, 6, 7];
 
 struct Face {
     n: [i32; 3],
@@ -843,7 +852,10 @@ fn model(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x: i32
 pub fn model_alone(atlas: &BlockAtlas, o: Vec3, id: BlockId) -> (MeshData, MeshData) {
     let mut layers: [MeshData; LAYERS] = Default::default();
     model_boxes(&mut layers, atlas, o, id, |_| AIR, false, false);
-    let [plain, _, _, _, glow, ..] = layers;
+    let mut layers = layers.into_iter();
+    let plain = layers.next().unwrap_or_default();
+    // GLOW or LAMP, whichever this block's glow is in
+    let glow = layers.nth(light_layer(id) - 1).unwrap_or_default();
     (plain, glow)
 }
 
@@ -866,7 +878,7 @@ fn model_boxes(layers: &mut [MeshData; LAYERS], atlas: &BlockAtlas, o: Vec3, id:
         }
         let lo = Vec3::from(b.from.map(|v| v as f32 / 16.0));
         let hi = Vec3::from(b.to.map(|v| v as f32 / 16.0));
-        let layer = if b.glow { GLOW } else { own };
+        let layer = if b.glow { light_layer(id) } else { own };
         for f in &FACES {
             let axis = (0..3).find(|&i| f.n[i] != 0).unwrap();
             let out = if f.n[axis] > 0 { hi[axis] >= 1.0 } else { lo[axis] <= 0.0 };
@@ -1118,7 +1130,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                         // glass goes with the plants, which stay out of the ray
                         // traced scene: the tracer would count it solid
                         let plain = if def.light {
-                            GLOW
+                            light_layer(id)
                         } else if def.shape == Shape::Solid {
                             0
                         } else if id == GLASS {
@@ -1148,7 +1160,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                             let glass_sides = (id == GLASS || blocks::is_stained(id)).then(|| glass_joins(w, [x, y, z], f));
                             let name = if glass_sides.is_some_and(|j| j.contains(&true)) { "glass_plain" } else { name };
                             let tile = atlas.tile(name);
-                            let layer = if plain != GLOW && atlas.glows(tile) { FAINT } else { plain };
+                            let layer = if !def.light && atlas.glows(tile) { FAINT } else { plain };
                             let rect = match glass_sides {
                                 Some(j) => glass_rect(j, BlockAtlas::uv(tile)),
                                 None => BlockAtlas::uv(tile),
@@ -1286,7 +1298,7 @@ fn glass_rect(joined: [bool; 4], rect: [f32; 4]) -> [f32; 4] {
 
 #[derive(Resource)]
 pub struct BlockMaterials {
-    pub layers: [Handle<StandardMaterial>; 7],
+    pub layers: [Handle<StandardMaterial>; 8],
     /// The ray tracer's stand-in canopy's (`porous_leaves`): plain leaf green.
     pub canopy: Handle<StandardMaterial>,
     /// The water layer's, which keeps its own normals (`render::WaterMaterial`).
@@ -1361,7 +1373,7 @@ pub struct ChunkEntities {
 }
 
 /// What each layer of a chunk holds, for the memory report.
-pub const LAYER_NAMES: [&str; LAYERS] = ["solid blocks", "leaves and glass", "water", "plants", "glowing blocks", "ground cover", "under water", "faintly glowing blocks", "stained glass"];
+pub const LAYER_NAMES: [&str; LAYERS] = ["solid blocks", "leaves and glass", "water", "plants", "glowing blocks", "ground cover", "under water", "faintly glowing blocks", "stained glass", "creations' lights"];
 
 impl ChunkEntities {
     /// Every chunk's sizes added up, by layer (see `sizes`).
@@ -1624,7 +1636,7 @@ pub fn remesh(
                 // stand-ins in their place, which give the lamps' light (and
                 // only those: the drawn flames glow for the eye, but most of
                 // a glowing mesh is dark frame, which would waste its samples)
-                GLOW if rt.0 => {
+                GLOW | LAMP if rt.0 => {
                     e.insert(crate::render::NotRaytraced);
                     if let Some(lamps) = lamps.take().filter(|d| !d.is_empty()) {
                         crate::render::trace_only(&mut e, meshes.add(lamps.into_mesh(true)), mats.lamps.clone());

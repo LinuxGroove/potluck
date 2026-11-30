@@ -170,6 +170,8 @@ enum Kind {
     Cut,
     /// A flame: as bright as one set down (`mesh::GLOW`).
     Glow,
+    /// A light a creation made, as one set down (`mesh::LAMP`).
+    Lamp,
     /// Glowing a little, as crystal does (`mesh::FAINT`).
     Faint,
 }
@@ -251,10 +253,11 @@ impl Making<'_> {
         // a flame glows as one set down does, an ore that glows a little as
         // it does in the rock
         let glows = |names: &[&str]| names.iter().any(|n| atlas.has(n) && atlas.glows(atlas.tile(n)));
+        let light = if items::block(thing).is_some_and(blocks::is_made) { Kind::Lamp } else { Kind::Glow };
         let lit = |cut: Kind| match block {
             Some(b) if glows(&b.faces) => {
                 if b.light {
-                    Kind::Glow
+                    light
                 } else {
                     Kind::Faint
                 }
@@ -272,7 +275,7 @@ impl Making<'_> {
         if let (Some(b), Some(id)) = (block.filter(|b| b.shape == Shape::Model), items::block(thing)) {
             let (plain, glow) = crate::mesh::model_alone(atlas, Vec3::splat(-0.5), id);
             let mut parts = Vec::new();
-            for (data, kind) in [(plain, Kind::Cut), (glow, if b.light { Kind::Glow } else { Kind::Faint })] {
+            for (data, kind) in [(plain, Kind::Cut), (glow, if b.light { light } else { Kind::Faint })] {
                 if !data.is_empty() {
                     parts.push((self.meshes.add(data.into_mesh(true)), self.material(kind, false)));
                 }
@@ -290,7 +293,7 @@ impl Making<'_> {
     /// frame) lit by its flame, and the flame no brighter than the eye can
     /// take so near. Anything else is as it is.
     pub fn for_view(&mut self, look: &Look) -> Look {
-        let glows: Vec<AssetId<StandardMaterial>> = self.looks.mats.iter().filter(|((k, _), _)| *k == Kind::Glow).map(|(_, h)| h.id()).collect();
+        let glows: Vec<AssetId<StandardMaterial>> = self.looks.mats.iter().filter(|((k, _), _)| matches!(k, Kind::Glow | Kind::Lamp)).map(|(_, h)| h.id()).collect();
         if !look.parts.iter().any(|(_, m)| glows.contains(&m.id())) {
             return look.clone();
         }
@@ -335,8 +338,9 @@ impl Making<'_> {
             Kind::Cut => 1,
             Kind::Glow => 3,
             Kind::Faint => 5,
+            Kind::Lamp => 7,
         };
-        let glows = matches!(kind, Kind::Glow | Kind::Faint);
+        let glows = matches!(kind, Kind::Glow | Kind::Faint | Kind::Lamp);
         let mut m = self.blocks.as_ref().and_then(|b| self.mats.get(&b.layers[layer]).cloned()).unwrap_or_else(|| StandardMaterial {
             base_color_texture: Some(self.atlas.color.clone()),
             emissive_texture: glows.then(|| self.atlas.glow.clone()),
