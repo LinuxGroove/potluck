@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 54;
+pub const PROTOCOL: u32 = 55;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -225,6 +225,9 @@ pub enum Msg {
     /// keeps you in (Some(true) survival), if it does. Sent when either
     /// changes, and after the welcome if you're an op or kept.
     Powers { op: bool, kept: Option<bool> },
+    /// Whether an op lets you fly (`/fly NAME on|off`, PROTOCOL 55): None
+    /// when it's left to the mode (creative players fly, survival ones don't).
+    Fly { allowed: Option<bool> },
     /// What you carry here, as the host keeps it for you: sent when you
     /// come into survival in someone else's world (you bring nothing from
     /// elsewhere), with the count of the host's changes so far.
@@ -299,6 +302,8 @@ pub struct Remote {
     pub op: bool,
     /// The mode the world keeps them in (Some(true) survival), if it does.
     pub kept: Option<bool>,
+    /// Whether an op lets them fly: None leaves it to their mode.
+    pub fly: Option<bool>,
     /// What the host lets them dig: seconds of digging in hand, and when
     /// that was counted; and blocks they may still change at once.
     pub dig: (f32, f64),
@@ -350,7 +355,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, swings: 0, young: false, link: None, op: false, kept: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -413,6 +418,8 @@ pub struct ClientNet {
     /// What the host said this player may do (`Msg::Powers`).
     op: bool,
     kept: Option<bool>,
+    /// Whether an op lets this player fly (`Msg::Fly`).
+    fly: Option<bool>,
     /// What to call the world in messages: its address, or its name when it
     /// was shared from home.
     shown: String,
@@ -495,6 +502,7 @@ impl ClientNet {
             found: vec![],
             op: false,
             kept: None,
+            fly: None,
             shown: shown.to_string(),
             link: None,
             p2p: false,
@@ -1567,6 +1575,38 @@ impl Net {
         }
     }
 
+    /// Whether this game's player may fly: ops always (in a world with
+    /// others), and anyone in creative unless an op said no; in survival
+    /// only if an op said yes. `survival` is their mode.
+    pub fn may_fly(&self, survival: bool) -> bool {
+        match &self.role {
+            Role::Solo => !survival,
+            Role::Host(_) => true,
+            Role::Client(c) => c.op || c.fly.unwrap_or(!survival),
+        }
+    }
+
+    /// What an op said about a player's flying (the host).
+    pub fn fly_of(&self, pid: u32) -> Option<bool> {
+        match &self.role {
+            Role::Host(h) => h.players.get(&pid).and_then(|p| p.fly),
+            _ => None,
+        }
+    }
+
+    /// Lets a player here fly, or not, or leaves it to their mode (the
+    /// host), telling their game.
+    pub fn set_fly(&mut self, pid: u32, allowed: Option<bool>) {
+        if let Role::Host(h) = &mut self.role {
+            if let Some(p) = h.players.get_mut(&pid).filter(|p| p.welcomed) {
+                p.fly = allowed;
+                if let Some(o) = &p.out {
+                    let _ = o.send(frame_msg(&Msg::Fly { allowed }));
+                }
+            }
+        }
+    }
+
     /// Takes any move of a guest's for a while: the host moved them itself.
     pub fn free_move(&mut self, pid: u32, secs: f64) {
         if let Role::Host(h) = &mut self.role {
@@ -2038,6 +2078,11 @@ pub fn client_net(
                             toasts.push(if op { "You're an op here: /help lists what ops can do." } else { "You're not an op here any more." });
                         }
                         (c.op, c.kept) = (op, kept);
+                    }
+                }
+                Msg::Fly { allowed } => {
+                    if let Role::Client(c) = &mut net.role {
+                        c.fly = allowed;
                     }
                 }
                 Msg::Go { address, note } => {

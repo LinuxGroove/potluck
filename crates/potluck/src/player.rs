@@ -76,6 +76,8 @@ pub struct Me {
     pub pitch: f32,
     pub on_ground: bool,
     pub flying: bool,
+    /// Whether this player may fly now (`Net::may_fly`, set by chat's acts).
+    pub can_fly: bool,
     pub sprint: bool,
     pub in_water: bool,
     /// The eye is under water (for how the world looks from there).
@@ -196,6 +198,7 @@ impl Default for Me {
             pitch: -0.12,
             on_ground: false,
             flying: false,
+            can_fly: true,
             sprint: false,
             in_water: false,
             under_water: false,
@@ -688,12 +691,14 @@ pub fn walk(
     // a spectator floats through everything
     if settings.spectator {
         me.flying = true;
+    } else if !me.can_fly {
+        me.flying = false;
     }
     if mv.y <= 0.1 {
         me.sprint = false;
     }
     if playing && c.jump_pressed {
-        if !settings.survival && now - me.last_jump < 0.3 {
+        if me.can_fly && now - me.last_jump < 0.3 {
             me.flying = !me.flying;
             me.vel.y = 0.0;
             me.last_jump = -10.0;

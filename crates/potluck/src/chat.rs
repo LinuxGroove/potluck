@@ -283,6 +283,10 @@ pub struct Chat {
     /// answers, with where ops sent this player.
     pub asked: bool,
     pub found: Vec<crate::commands::Going>,
+    /// Everyone in the world by name, and whether this player is an op, for
+    /// tab completion (kept up to date by `run`).
+    pub names: Vec<String>,
+    pub op: bool,
     /// The next number for a line only this game shows (`note`).
     local: u64,
 }
@@ -305,6 +309,8 @@ impl Default for Chat {
             replies: HashMap::new(),
             asked: false,
             found: vec![],
+            names: vec![],
+            op: false,
             local: 1 << 62,
         }
     }
@@ -459,6 +465,7 @@ pub fn run(
     mut toasts: ResMut<crate::ui::Toasts>,
     mut heard: ResMut<crate::sound::Heard>,
     me: Option<Res<crate::player::Me>>,
+    mut scripts: ResMut<crate::script::Scripts>,
 ) {
     let now = time.elapsed_secs_f64();
     // a new world starts its chat afresh
@@ -471,6 +478,9 @@ pub fn run(
     let muted = settings.as_ref().is_some_and(|s| !s.chat);
     (chat.young, chat.muted, chat.me) = (young, muted, net.my_id);
     let name = settings.as_ref().map(|s| s.name.clone()).unwrap_or_default();
+    // who tab completion offers
+    chat.names = net.remote_players().iter().map(|p| p.name.clone()).chain(me.as_ref().map(|_| name.chars().take(20).collect())).filter(|n: &String| !n.trim().is_empty()).collect();
+    chat.op = net.op() && !matches!(net.role, Role::Solo);
     let before = chat.lines.back().map(|(l, _)| l.id);
     match &net.role {
         Role::Client(_) => {
@@ -513,7 +523,8 @@ pub fn run(
                 let who = Speaker { id: pid, name: &who, young: is_young };
                 let said = if say.text.trim_start().starts_with('/') {
                     let kept = |id: u32| net.kept_of(id);
-                    crate::commands::host(&mut chat, who, &say.text, &here, owner, &kept, allowed, now).map(|a| answers.extend(a))
+                    let can_fly = |id: u32| net.op_of(id) || net.fly_of(id).unwrap_or_else(|| !net.kept_of(id).unwrap_or_else(|| scripts.in_survival(id)));
+                    crate::commands::host(&mut chat, who, &say.text, &here, owner, &kept, &can_fly, allowed, now).map(|a| answers.extend(a))
                 } else {
                     chat.hear(who, say, allowed, now).map(|line| lines.push(line))
                 };
@@ -533,6 +544,40 @@ pub fn run(
                     // the host's own player is always an op, and never kept
                     Answer::Powers { who, .. } if owner == Some(who) => {}
                     Answer::Powers { who, op, kept } => net.set_powers(who, op, kept),
+                    Answer::Fly { who, allowed } if owner == Some(who) => {
+                        let _ = allowed;
+                    }
+                    Answer::Fly { who, allowed } => net.set_fly(who, allowed),
+                    Answer::Give { to, thing, n, by } => {
+                        let who = here.iter().find(|p| p.id == to).map(|p| p.name.clone()).unwrap_or_default();
+                        let what = crate::items::name(thing);
+                        let survival = net.kept_of(to).unwrap_or_else(|| scripts.in_survival(to));
+                        let text = if !survival {
+                            format!("{who} is in creative: they have everything already.")
+                        } else {
+                            match scripts.give_to(to, thing, n) {
+                                0 => format!("{who} has no room for {what}."),
+                                got if got < n => format!("Gave {who} {got} {what}: that's all that fit."),
+                                got => {
+                                    if to != by {
+                                        let from = here.iter().find(|p| p.id == by).map(|p| p.name.clone()).unwrap_or_default();
+                                        let line = format!("{from} gave you {got} {what}.");
+                                        if owner == Some(to) {
+                                            toasts.push(line);
+                                        } else {
+                                            net.tell(to, &line);
+                                        }
+                                    }
+                                    format!("Gave {who} {got} {what}.")
+                                }
+                            }
+                        };
+                        if owner == Some(by) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(by, &text);
+                        }
+                    }
                     Answer::Tell { who, text } if owner == Some(who) => toasts.push(text),
                     Answer::Tell { who, text } => net.tell(who, &text),
                 }
@@ -725,6 +770,17 @@ pub fn fill(mut focus: ResMut<Focus>, chat: Res<Chat>, net: Res<Net>, settings: 
 pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> Vec<crate::ui::Item> {
     use crate::ui::{button, field, note, Act, Item, Kind};
     let mut v = vec![];
+    if focus.fields.contains_key("picks") && settings.chat && allowed {
+        // the selector: the options for the word being typed
+        let typed = focus.fields.get("say").cloned().unwrap_or_default();
+        let (_, options) = crate::commands::candidates(&typed, &crate::commands::Words { players: &chat.names, op: chat.op });
+        v.push(note("Pick one"));
+        for o in options {
+            v.push(Item { label: o.clone(), kind: Kind::Chip(Act::Pick(o)) });
+        }
+        v.push(button("Back", Act::Pick(String::new())));
+        return v;
+    }
     if !settings.chat {
         v.push(note("A parent turned chat off."));
     } else if !allowed {
@@ -740,6 +796,9 @@ pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> 
         if !settings.young {
             let typed = focus.fields.get("say").cloned().unwrap_or_default();
             v.push(field("Say something, or /help", "say", typed.clone()));
+            if typed.starts_with('/') {
+                v.push(button("Complete (Tab)", Act::Complete));
+            }
             v.push(button("Send", Act::Say(typed)));
             v.push(note("Or a quick line"));
         } else {
@@ -780,7 +839,7 @@ pub fn acts(
     mut acts: ResMut<crate::ui::Acts>,
     mut focus: ResMut<Focus>,
     mut chat: ResMut<Chat>,
-    me: Res<crate::player::Me>,
+    mut me: ResMut<crate::player::Me>,
     mut settings: ResMut<Settings>,
     info: Res<WorldInfo>,
     mut travel: ResMut<crate::waypoints::Travel>,
@@ -793,6 +852,10 @@ pub fn acts(
         keep_mode(kept, &mut settings, &mut toasts);
     }
     let trips = net.trip_rules(settings.survival);
+    let fly = net.may_fly(settings.survival);
+    if me.can_fly != fly {
+        me.can_fly = fly;
+    }
     if !chat.found.is_empty() {
         crate::commands::found(&mut chat, trips, &me, &mut travel, &mut toasts);
     }
@@ -807,11 +870,37 @@ pub fn acts(
                 if let Some(cmd) = crate::commands::parse(&text) {
                     // alone, there's nobody to be an op among
                     let op = net.op() && !matches!(net.role, crate::net::Role::Solo);
-                    let here = crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &me, travel: &mut travel, toasts: &mut toasts, trips, op, kept: net.kept(), now: time.elapsed_secs_f64() };
+                    let here = crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips, op, kept: net.kept(), fly, now: time.elapsed_secs_f64() };
                     crate::commands::local(cmd, &text, here);
                 } else if !text.is_empty() {
                     chat.out.push(Say { text, place: None });
                 }
+            }
+            Act::Complete => {
+                use crate::commands::Tab;
+                let text = focus.fields.get("say").cloned().unwrap_or_default();
+                let words = crate::commands::Words { players: &chat.names, op: chat.op };
+                match crate::commands::tab(&text, &words) {
+                    Tab::Text(t) => {
+                        focus.fields.insert("say".into(), t);
+                    }
+                    Tab::Pick => {
+                        focus.fields.insert("picks".into(), "1".into());
+                        focus.sel = 1;
+                    }
+                    Tab::Nothing => toasts.push("Nothing to complete here."),
+                }
+            }
+            Act::Pick(choice) => {
+                focus.fields.remove("picks");
+                if !choice.is_empty() {
+                    let text = focus.fields.get("say").cloned().unwrap_or_default();
+                    let words = crate::commands::Words { players: &chat.names, op: chat.op };
+                    focus.fields.insert("say".into(), crate::commands::picked(&text, &words, &choice));
+                }
+                // back on the field
+                let v = items(&focus, &chat, net.chat_allowed(), &settings);
+                focus.sel = v.iter().position(|i| matches!(i.kind, crate::ui::Kind::Field { .. })).unwrap_or(0);
             }
             Act::SharePlace => {
                 let at = me.pos.floor().as_ivec3();

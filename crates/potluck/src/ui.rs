@@ -243,6 +243,10 @@ pub enum Act {
     OpenChat,
     /// Say something in chat.
     Say(String),
+    /// Chat: Tab, completing the command being typed.
+    Complete,
+    /// Chat's selector: put this option in the field (nothing: back).
+    Pick(String),
     /// Share where you are in chat.
     SharePlace,
     /// Every block to choose from (creative); in survival, the backpack.
@@ -1890,6 +1894,10 @@ pub fn menu_input(
             if c.backspace {
                 v.pop();
                 changed = true;
+            }
+            // Tab (or RB) finishes a command in chat
+            if c.page != 0 && focus.screen == Screen::Chat && key == "say" {
+                acts.0.push(Act::Complete);
             }
             if changed {
                 let v: String = v.chars().take(crate::keyboard::max_len(key)).collect();

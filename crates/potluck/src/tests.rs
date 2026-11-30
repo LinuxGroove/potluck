@@ -5995,7 +5995,7 @@ fn slash_commands_read_what_players_type() {
     assert_eq!(ok("/gamemode spectator"), Command::Spectate);
     assert!(err("/gamemode adventure").contains("survival, creative or spectator"));
     assert_eq!(ok("/help"), Command::Help);
-    assert!(err("/fly").contains("There's no /fly"));
+    assert!(err("/jump").contains("There's no /jump"));
     assert!(err("/").contains("after the slash"));
     assert_eq!(Coord::On(-3.0).of(10.0), 7.0);
     // names, longest first, in any case
@@ -6076,11 +6076,11 @@ fn private_messages_reach_only_whoever_theyre_for_and_never_younger_players() {
     say(&drew, "/msg Cy hi");
     say(&cy, "/msg Drew Hi!");
     // and commands that aren't, or that name nobody, go to nobody
-    say(&drew, "/fly");
+    say(&drew, "/jump");
     say(&drew, "/msg Kenny hi");
     pump(&mut app, &mut [&mut drew, &mut kaden, &mut cy], &|g| g[0].toasts.len() >= 3 && !g[2].toasts.is_empty());
     assert!(drew.toasts.iter().any(|t| t == "Cy can't get private messages."), "{:?}", drew.toasts);
-    assert!(drew.toasts.iter().any(|t| t.contains("There's no /fly")), "{:?}", drew.toasts);
+    assert!(drew.toasts.iter().any(|t| t.contains("There's no /jump")), "{:?}", drew.toasts);
     assert!(drew.toasts.iter().any(|t| t.contains("Nobody called Kenny")), "{:?}", drew.toasts);
     assert!(cy.toasts.iter().any(|t| t.contains("quick lines")), "{:?}", cy.toasts);
     // where someone is, for /tp NAME, but never a younger player
@@ -6152,8 +6152,8 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     // and anyone else stays, with a word on why
     {
         use crate::commands::{local, parse, Here};
-        let (mut chat, mut settings, me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), Travel::default(), Toasts::default());
-        let here = Here { chat: &mut chat, settings: &mut settings, me: &me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, now: 0.0 };
+        let (mut chat, mut settings, mut me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), Travel::default(), Toasts::default());
+        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, fly: false, now: 0.0 };
         local(parse("/tp 1 2 3").unwrap(), "/tp 1 2 3", here);
         assert!(travel.trip.is_none());
         assert!(toasts.0.iter().any(|(t, _)| t.contains("doesn't let players teleport")), "{:?}", toasts.0);
@@ -10578,4 +10578,56 @@ fn base_goals_name_things_that_exist() {
         }
     }
     assert!(checked > 60, "checked {checked} names");
+}
+
+#[test]
+fn give_and_fly_parse_complete_and_check_who_may() {
+    use crate::chat::{Chat, Speaker};
+    use crate::commands::{candidates, host, parse, picked, tab, Answer, Command, Player, Tab, Words};
+    assert!(matches!(parse("/give ken Stone 5"), Some(Ok(Command::Give(_)))));
+    assert!(matches!(parse("/give"), Some(Err(_))));
+    assert_eq!(parse("/fly"), Some(Ok(Command::Fly { name: String::new(), on: None })));
+    assert_eq!(parse("/fly drew off"), Some(Ok(Command::Fly { name: "drew".into(), on: Some(false) })));
+    assert_eq!(parse("/fly ON"), Some(Ok(Command::Fly { name: String::new(), on: Some(true) })));
+    let names = vec!["Ken".to_string(), "Drew".to_string(), "Mary Jane".to_string()];
+    let ops = Words { players: &names, op: true };
+    let plain = Words { players: &names, op: false };
+    // tab: one way finishes, many open the selector, ops' commands stay hidden
+    assert_eq!(tab("/gi", &ops), Tab::Text("/give ".into()));
+    assert_eq!(tab("/gi", &plain), Tab::Nothing);
+    assert_eq!(tab("/give d", &ops), Tab::Text("/give Drew ".into()));
+    assert_eq!(tab("/give ", &ops), Tab::Pick);
+    assert_eq!(candidates("/give mary j", &ops).1, ["Mary Jane"]);
+    let (at, items) = candidates("/give Ken Ston", &ops);
+    assert_eq!(at, "/give Ken ".len());
+    assert!(items.iter().any(|i| i == "Stone"), "{items:?}");
+    let (_, q) = candidates("/give Ken Stone ", &ops);
+    assert!(q.contains(&"5".to_string()));
+    assert_eq!(picked("/give ", &ops, "Ken"), "/give Ken ");
+    assert_eq!(candidates("/fly ", &ops).1.len(), 5);
+    assert_eq!(candidates("/fly ", &plain).1, ["on", "off"]);
+    assert_eq!(candidates("/fly drew ", &ops).1, ["on", "off"]);
+    // the host: ops give and let others fly, others can't
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op };
+    let here = vec![at(1, "Ken", true), at(2, "Drew", false), at(3, "Boss", true)];
+    let mut chat = Chat::default();
+    let kept = |_: u32| None;
+    let can_fly = |_: u32| false;
+    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, Speaker { id, name, young: false }, text, &here, Some(1), &kept, &can_fly, true, 0.0);
+    match ask(1, "Ken", "/give Drew Stone 5").unwrap().as_slice() {
+        [Answer::Give { to: 2, n: 5, by: 1, .. }] => {}
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(ask(1, "Ken", "/give Drew Stone").unwrap().as_slice(), [Answer::Give { n: 1, .. }]));
+    assert!(ask(1, "Ken", "/give Drew Nonsuch 2").is_err());
+    assert!(ask(1, "Ken", "/give Drew Stone 0").is_err());
+    assert!(ask(1, "Ken", "/give Nobody Stone").is_err());
+    assert!(ask(2, "Drew", "/give Drew Stone").is_err(), "not an op");
+    let a = ask(1, "Ken", "/fly Drew").unwrap();
+    assert!(matches!(a[0], Answer::Fly { who: 2, allowed: Some(true) }));
+    let a = ask(1, "Ken", "/fly Drew on").unwrap();
+    assert!(matches!(a[0], Answer::Fly { who: 2, allowed: Some(true) }));
+    assert!(ask(1, "Ken", "/fly Drew off").is_err(), "can't fly already");
+    assert!(ask(1, "Ken", "/fly Boss").is_err(), "ops always fly");
+    assert!(ask(2, "Drew", "/fly Drew on").is_err(), "only ops set others; own is local");
 }

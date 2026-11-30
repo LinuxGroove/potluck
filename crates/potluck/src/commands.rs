@@ -6,10 +6,14 @@
 //! - `/tp X Y Z`, `/tp X Z` (on the ground there) or `/tp NAME`: go there.
 //!   `~` is where you are along that way, `~5` five blocks on from it.
 //! - `/gamemode survival` or `/gamemode creative`.
+//! - `/fly`: fly, or land; `/fly on` and `/fly off` say which. Creative
+//!   players may; survival ones only when an op says so.
 //! - `/help`: these.
 //!
 //! And for ops:
 //!
+//! - `/give NAME ITEM [N]`: puts N (one) of an item in NAME's pockets.
+//! - `/fly NAME [on|off]`: lets NAME fly, or not (ops always may).
 //! - `/tp NAME OTHER`: sends NAME to OTHER.
 //! - `/gamemode MODE NAME`: keeps NAME in that mode.
 //! - `/op NAME` and `/deop NAME`: makes NAME an op until they leave, or not.
@@ -61,6 +65,10 @@ pub enum Command {
     Op(String),
     /// Makes someone not an op (ops).
     Deop(String),
+    /// What follows `/give`: a name, an item and how many (ops).
+    Give(String),
+    /// Flying: your own (no name), or whether an op lets someone fly.
+    Fly { name: String, on: Option<bool> },
 }
 
 /// One coordinate of `/tp`: a block, or blocks on from where you are (`~`).
@@ -92,6 +100,7 @@ impl Coord {
 }
 
 const TP: &str = "/tp X Y Z, /tp X Z or /tp NAME";
+const GIVE: &str = "/give NAME ITEM [QUANTITY]: puts them in NAME's pockets. Ops only.";
 const MODES: &str = "/gamemode survival, creative or spectator";
 
 /// What these words ask for, if they're a command: None when they don't
@@ -140,6 +149,20 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
                 (None, _) => Err(format!("Potluck has survival and creative: {MODES}.")),
             }
         }
+        "give" if args.is_empty() => Err(GIVE.into()),
+        "give" => Ok(Command::Give(args.into())),
+        "fly" => {
+            let mut parts: Vec<&str> = args.split_whitespace().collect();
+            let on = match parts.last().map(|w| w.to_lowercase()).as_deref() {
+                Some("on" | "true") => Some(true),
+                Some("off" | "false") => Some(false),
+                _ => None,
+            };
+            if on.is_some() {
+                parts.pop();
+            }
+            Ok(Command::Fly { name: parts.join(" "), on })
+        }
         "op" if args.is_empty() => Err("/op NAME: makes them an op until they leave.".into()),
         "op" => Ok(Command::Op(args.into())),
         "deop" if args.is_empty() => Err("/deop NAME: makes them not an op.".into()),
@@ -156,6 +179,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("/tp X Y Z  or  /tp NAME", "go there, while building"),
     ("/gamemode survival  or  creative", "switch, as in Settings"),
     ("/gamemode spectator", "float and watch; survival or creative ends it"),
+    ("/fly  or  /fly on|off", "fly, or land; creative, or when an op says"),
 ];
 
 /// What ops can do too, for their `/help`.
@@ -163,13 +187,15 @@ pub const OPS: &[(&str, &str)] = &[
     ("/tp NAME OTHER", "sends NAME to OTHER; ops go anywhere"),
     ("/gamemode MODE NAME", "keeps NAME in that mode"),
     ("/op NAME  or  /deop NAME", "makes them an op, or not"),
+    ("/give NAME ITEM [N]", "puts N of an item in their pockets"),
+    ("/fly NAME [on|off]", "lets them fly, or not"),
 ];
 
 /// What the player's own game needs to run a command.
 pub struct Here<'a> {
     pub chat: &'a mut Chat,
     pub settings: &'a mut crate::settings::Settings,
-    pub me: &'a crate::player::Me,
+    pub me: &'a mut crate::player::Me,
     pub travel: &'a mut Travel,
     pub toasts: &'a mut crate::ui::Toasts,
     /// What a trip goes by here: (survival, whether the world lets this
@@ -179,6 +205,8 @@ pub struct Here<'a> {
     pub op: bool,
     /// The mode the world keeps this player in, if it does.
     pub kept: Option<bool>,
+    /// This player may fly (`Net::may_fly`).
+    pub fly: bool,
     /// Seconds since the game started.
     pub now: f64,
 }
@@ -256,6 +284,30 @@ pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
             }
             Err(why) => h.toasts.push(why),
         },
+        Command::Give(_) if !h.op => h.toasts.push("Only ops can do that here."),
+        Command::Give(_) => h.chat.out.push(Say { text: text.into(), place: None }),
+        // someone else's flying is an op's to say (naming yourself is /fly)
+        Command::Fly { name, on } if !name.is_empty() && !name.eq_ignore_ascii_case(h.settings.name.trim()) => {
+            if h.op {
+                h.chat.out.push(Say { text: text.into(), place: None });
+            } else {
+                let _ = on;
+                h.toasts.push("Only ops can change someone else's flying. /fly alone is yours.");
+            }
+        }
+        Command::Fly { on, .. } if h.settings.spectator => {
+            let _ = on;
+            h.toasts.push("Spectators already float. /gamemode creative or survival ends it.");
+        }
+        Command::Fly { .. } if !h.fly => h.toasts.push(if h.settings.survival { "Flying is off in survival. An op can allow it: /fly NAME on." } else { "An op turned off your flying." }),
+        Command::Fly { on, .. } => {
+            let on = on.unwrap_or(!h.me.flying);
+            h.me.flying = on;
+            if on {
+                h.me.vel.y = 0.0;
+            }
+            h.toasts.push(if on { "Flying: Jump rises, Crouch sinks." } else { "Walking." });
+        }
         Command::Msg(_) | Command::Reply(_) | Command::ModeOf { .. } | Command::Op(_) | Command::Deop(_) => h.chat.out.push(Say { text: text.into(), place: None }),
     }
 }
@@ -316,6 +368,10 @@ pub enum Answer {
     Powers { who: u32, op: bool, kept: Option<bool> },
     /// A line on someone's screen.
     Tell { who: u32, text: String },
+    /// Things for a player's pockets (the host's word on `/give`).
+    Give { to: u32, thing: crate::items::Thing, n: u32, by: u32 },
+    /// Whether an op lets someone fly.
+    Fly { who: u32, allowed: Option<bool> },
 }
 
 /// Who a command names at the start of `text`, among those here: the
@@ -342,7 +398,7 @@ pub fn named<'a>(here: &'a [Player], text: &'a str) -> Result<(&'a Player, &'a s
 /// (empty when there's nothing to say). `owner` is the host's own player,
 /// if it has one (a server hasn't); `kept` is the mode each player is kept
 /// in, by id.
-pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: Option<u32>, kept: &dyn Fn(u32) -> Option<bool>, allowed: bool, now: f64) -> Result<Vec<Answer>, String> {
+pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: Option<u32>, kept: &dyn Fn(u32) -> Option<bool>, can_fly: &dyn Fn(u32) -> bool, allowed: bool, now: f64) -> Result<Vec<Answer>, String> {
     let cmd = match parse(text) {
         Some(Ok(c)) => c,
         Some(Err(why)) => return Err(why),
@@ -436,9 +492,186 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             }
             Ok(out)
         }
+        Command::Give(rest) => {
+            ops_only()?;
+            let (them, tail) = named(here, &rest).map_err(|e| format!("{e} {GIVE}"))?;
+            let (item, n) = match tail.rsplit_once(char::is_whitespace) {
+                Some((item, n)) if n.chars().all(|c| c.is_ascii_digit()) && !n.is_empty() => (item.trim(), n.parse::<u32>().unwrap_or(u32::MAX)),
+                _ => (tail, 1),
+            };
+            if item.is_empty() {
+                return Err(GIVE.into());
+            }
+            let Some(thing) = crate::items::by_name(item) else {
+                return Err(format!("There's no {} to give.", item.chars().take(30).collect::<String>()));
+            };
+            if n == 0 || n > MAX_GIVE {
+                return Err(format!("Give between 1 and {MAX_GIVE} at a time."));
+            }
+            Ok(vec![Answer::Give { to: them.id, thing, n, by: who.id }])
+        }
+        Command::Fly { name, on } if !name.is_empty() => {
+            ops_only()?;
+            let (them, _) = named(here, &name)?;
+            if them.op {
+                return Err(format!("{} is an op, so can always fly.", them.name));
+            }
+            let now = can_fly(them.id);
+            let want = on.unwrap_or(!now);
+            if want == now {
+                return Err(format!("{} {} fly already.", them.name, if now { "can" } else { "can't" }));
+            }
+            let mut out = vec![Answer::Fly { who: them.id, allowed: Some(want) }];
+            let by: String = who.name.chars().take(20).collect();
+            out.push(Answer::Tell { who: them.id, text: if want { format!("{by} lets you fly: double-tap Jump, or /fly.") } else { format!("{by} turned off your flying.") } });
+            if them.id != who.id {
+                out.push(Answer::Tell { who: who.id, text: format!("{} {} fly now.", them.name, if want { "can" } else { "can't" }) });
+            }
+            Ok(out)
+        }
         // the player's own game runs the rest
         _ => Err(String::new()),
     }
+}
+
+/// The most `/give` puts in at once.
+pub const MAX_GIVE: u32 = 999;
+
+/// What tab completion goes by.
+pub struct Words<'a> {
+    /// Everyone in the world, by name.
+    pub players: &'a [String],
+    /// This player is an op.
+    pub op: bool,
+}
+
+const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/msg", "/r", "/tp"];
+const OP_COMMANDS: &[&str] = &["/deop", "/give", "/op"];
+const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];
+
+/// What follows a player's name at the start of `rest`, when it starts with
+/// one (the longest, as whole words, in any case) and a space.
+fn after_player<'a>(rest: &'a str, players: &[String]) -> Option<&'a str> {
+    let lower = rest.to_lowercase();
+    players
+        .iter()
+        .filter(|p| !p.trim().is_empty())
+        .filter(|p| {
+            let n = p.trim().to_lowercase();
+            lower.starts_with(&n) && lower[n.len()..].starts_with(char::is_whitespace)
+        })
+        .max_by_key(|p| p.trim().len())
+        .map(|p| rest[p.trim().len()..].trim_start())
+}
+
+fn starting(options: impl IntoIterator<Item = impl AsRef<str>>, typed: &str) -> Vec<String> {
+    let t = typed.to_lowercase();
+    options.into_iter().map(|o| o.as_ref().to_string()).filter(|o| o.to_lowercase().starts_with(&t)).collect()
+}
+
+/// The names of items and blocks that start with what's typed (or, with
+/// none, contain it), once each, in the order of the Blocks sheet.
+fn item_names(typed: &str) -> Vec<String> {
+    let t = typed.trim().to_lowercase();
+    let mut names: Vec<String> = vec![];
+    for thing in crate::ui::guide_things("") {
+        let n = crate::items::name(thing);
+        if !names.iter().any(|x| x == n) {
+            names.push(n.to_string());
+        }
+    }
+    let starts: Vec<String> = names.iter().filter(|n| n.to_lowercase().starts_with(&t)).cloned().collect();
+    if !starts.is_empty() || t.is_empty() {
+        return starts;
+    }
+    names.into_iter().filter(|n| n.to_lowercase().contains(&t)).collect()
+}
+
+/// What could come at the end of `text`, a command being typed: where the
+/// part being completed starts, and what it could be there.
+pub fn candidates(text: &str, w: &Words) -> (usize, Vec<String>) {
+    if !text.starts_with('/') {
+        return (0, vec![]);
+    }
+    let Some((cmd, rest)) = text[1..].split_once(char::is_whitespace) else {
+        let all = COMMANDS.iter().chain(if w.op { OP_COMMANDS } else { &[] });
+        return (0, starting(all, text));
+    };
+    let rest = rest.trim_start();
+    let base = text.len() - rest.len();
+    let players = |typed: &str| starting(w.players, typed);
+    match cmd.to_lowercase().as_str() {
+        "give" if w.op => match after_player(rest, w.players) {
+            None => (base, players(rest)),
+            Some(tail) => {
+                let at = text.len() - tail.len();
+                if tail.ends_with(char::is_whitespace) && crate::items::by_name(tail.trim_end()).is_some() {
+                    (text.len(), QUANTITIES.iter().map(|q| q.to_string()).collect())
+                } else {
+                    (at, item_names(tail))
+                }
+            }
+        },
+        "fly" => match after_player(rest, w.players).filter(|_| w.op) {
+            Some(_) => (text.len(), vec!["on".into(), "off".into()]),
+            None if w.op => (base, players(rest).into_iter().chain(starting(["on", "off"], rest)).collect()),
+            None => (base, starting(["on", "off"], rest)),
+        },
+        "msg" | "tell" | "w" | "whisper" | "op" | "deop" => match after_player(rest, w.players) {
+            Some(_) => (text.len(), vec![]),
+            None => (base, players(rest)),
+        },
+        "tp" | "teleport" => match after_player(rest, w.players) {
+            Some(tail) if w.op => (text.len() - tail.len(), players(tail)),
+            Some(_) => (text.len(), vec![]),
+            None => (base, players(rest)),
+        },
+        "gamemode" => match rest.split_once(char::is_whitespace) {
+            None => (base, starting(["survival", "creative", "spectator"], rest)),
+            Some((_, name)) if w.op => (text.len() - name.trim_start().len(), players(name.trim_start())),
+            Some(_) => (text.len(), vec![]),
+        },
+        _ => (text.len(), vec![]),
+    }
+}
+
+/// What Tab does in the chat field.
+#[derive(Debug, PartialEq)]
+pub enum Tab {
+    /// The field says this now: a word finished, or as far as the options agree.
+    Text(String),
+    /// There's a choice: a selector lists the options.
+    Pick,
+    /// Nothing to complete here.
+    Nothing,
+}
+
+/// Tab on `text`: finishes the word when one option fits, goes as far as
+/// they agree, and otherwise says to show the options.
+pub fn tab(text: &str, w: &Words) -> Tab {
+    let (start, options) = candidates(text, w);
+    match options.len() {
+        0 => Tab::Nothing,
+        1 => Tab::Text(format!("{}{} ", &text[..start], options[0])),
+        _ => {
+            let first: Vec<char> = options[0].chars().collect();
+            let mut len = first.len();
+            for o in &options[1..] {
+                len = len.min(first.iter().zip(o.chars()).take_while(|(a, b)| a.eq_ignore_ascii_case(b)).count());
+            }
+            if len > text[start..].chars().count() {
+                Tab::Text(format!("{}{}", &text[..start], first[..len].iter().collect::<String>()))
+            } else {
+                Tab::Pick
+            }
+        }
+    }
+}
+
+/// `text` with the option picked from the selector put in.
+pub fn picked(text: &str, w: &Words, choice: &str) -> String {
+    let (start, _) = candidates(text, w);
+    format!("{}{} ", &text[..start], choice)
 }
 
 impl Chat {
