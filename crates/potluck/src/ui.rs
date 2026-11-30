@@ -812,7 +812,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.extend(focus.music_credits.iter().map(|c| note(c.clone())));
             }
             v.push(note("Fonts: Bungee by David Jonathan Ross and Barlow by Jeremy Tribby, under the SIL Open Font License."));
-            v.push(note("The code is MIT licensed, the base game's creations CC BY 4.0, and every other creation carries its maker's own license."));
+            v.push(note("The code is free software under the GNU AGPL, version 3 or later, the base game's creations are CC BY 4.0, and every other creation carries its maker's own license."));
             ("About".into(), v)
         }
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => focus.made.clone(),
