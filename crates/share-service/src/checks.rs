@@ -241,7 +241,7 @@ pub fn sound_problems(sounds: &BTreeMap<String, toml::Value>) -> Vec<String> {
 
 /// The most blocks a creation can make, and the most boxes in one (the
 /// game's `made`).
-pub const MAX_BLOCKS: usize = 32;
+pub const MAX_BLOCKS: usize = 64;
 const MAX_BLOCK_BOXES: usize = 16;
 /// A moving block's pictures, its own included (the game's `made::MOST_FRAMES`).
 const MAX_BLOCK_FRAMES: usize = 8;

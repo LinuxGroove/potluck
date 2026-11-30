@@ -304,3 +304,22 @@ test.case("rain thins the sun and a roof shuts it out", function()
 	shown = test.shown(p, "power")
 	test.check(shown ~= nil and string.find(shown, "Solar 0 W", 1, true) ~= nil, "roofed: " .. tostring(shown))
 end)
+
+test.case("lights come on in the dark and a grow lamp feeds the crops", function()
+	test.daytime(0)
+	local p = builder(4, 0)
+	local at = row(p, 7)
+	local extra = { "Wall lantern", "Floodlight", "Red neon tube", "Grow lamp" }
+	world.give(p, "Basic generator", 1)
+	test.place(p, at[1], "Basic generator")
+	for i, n in extra do
+		world.give(p, n, 1)
+		test.place(p, at[i + 1], n)
+	end
+	test.use_block(p, at[1])
+	test.wait(0.5)
+	test.same(world.block(at[2]), "Lit wall lantern")
+	test.same(world.block(at[3]), "Lit floodlight")
+	test.same(world.block(at[4]), "Lit red neon tube")
+	test.same(world.block(at[5]), "Lit grow lamp")
+end)

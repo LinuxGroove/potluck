@@ -22,7 +22,7 @@ use crate::blocks::{self, Block, BlockId, Cuboid, Shape, FIRST_MADE};
 pub mod items;
 
 /// How many blocks one creation can make.
-pub const MOST_EACH: usize = 32;
+pub const MOST_EACH: usize = 64;
 /// How many colours one block's pictures can use.
 pub const MOST_COLORS: usize = 24;
 /// How many boxes a block made of boxes can have.

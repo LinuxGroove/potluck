@@ -376,7 +376,12 @@ world.every(EVERY, function()
 				c.wet = true
 			end
 			local by_season = if open then SEASON_RATE[season] or 1 else 1
-			c.left -= (if c.wet then rate * 1.5 else rate) * by_season
+			-- a lit grow lamp near the bed is as good as noon
+			local r = rate
+			if rate < EVERY and world.find_block(at, 5, "Lit grow lamp") then
+				r = EVERY
+			end
+			c.left -= (if c.wet then r * 1.5 else r) * by_season
 			changed = true
 			if c.left <= 0 then
 				c.ripe = true

@@ -24,6 +24,10 @@ local knobs = tweak {
 	burn = { 1, min = 0.25, max = 4, label = "How fast generators burn fuel", order = 2 },
 	lamp = { 4, min = 1, max = 20, label = "Watts a street lamp takes", order = 3 },
 	solar = { 8, min = 1, max = 40, label = "Watts a solar panel makes at noon", order = 4 },
+	lantern = { 2, min = 1, max = 10, label = "Watts a wall lantern takes", order = 5 },
+	flood = { 12, min = 2, max = 50, label = "Watts a floodlight takes", order = 6 },
+	neon = { 3, min = 1, max = 20, label = "Watts a neon tube takes", order = 7 },
+	grow = { 10, min = 2, max = 50, label = "Watts a grow lamp takes", order = 8 },
 }
 
 -- Generators by tier. `watts` is what it makes at full tilt, `seconds` how
@@ -57,6 +61,12 @@ local BLOCKS: { [string]: { string } } = {
 	breaker = { "Open breaker", "Breaker" },
 	solar = { "Dark solar panel", "Solar panel" },
 	mast = { "Tracker mast" },
+	lantern = { "Wall lantern", "Lit wall lantern" },
+	flood = { "Floodlight", "Lit floodlight" },
+	neonr = { "Red neon tube", "Lit red neon tube" },
+	neong = { "Green neon tube", "Lit green neon tube" },
+	neonb = { "Blue neon tube", "Lit blue neon tube" },
+	grow = { "Grow lamp", "Lit grow lamp" },
 	battery = { "Battery", "Charged battery", "Full battery" },
 }
 local KIND: { [string]: { kind: string, on: boolean, tier: number? } } = {}
@@ -88,7 +98,16 @@ local FUELS: { { name: string, worth: number } } = {
 
 -- Loads shed last-class first: lights, farm, machines, heavy.
 local CLASSES = 4
-local LOADS: { [string]: { class: number } } = { lamp = { class = 1 }, mast = { class = 2 } }
+local LOADS: { [string]: { class: number } } = {
+	lamp = { class = 1 },
+	lantern = { class = 1 },
+	flood = { class = 1 },
+	neonr = { class = 1 },
+	neong = { class = 1 },
+	neonb = { class = 1 },
+	grow = { class = 2 },
+	mast = { class = 2 },
+}
 local MAST_W = 3
 
 local SIDES = {
@@ -231,6 +250,18 @@ local function show(p: Part, on: boolean)
 	end
 end
 
+-- What each kind of light takes.
+local function draw(kind: string): number
+	if kind == "lamp" then
+		return knobs.lamp
+	elseif kind == "lantern" then
+		return knobs.lantern
+	elseif kind == "flood" then
+		return knobs.flood
+	end
+	return knobs.neon
+end
+
 -- Whether a lamp wants to be on: it's dark, or a live wire beside it says so.
 local function wants_on(p: Part): boolean
 	if world.daylight(p.at) < knobs.dusk then
@@ -327,10 +358,12 @@ local function work(g: Grid, dt: number)
 			give += math.min(GIVE_RATE, p.fuel / dt)
 			devices += 1
 		elseif LOADS[p.kind] then
-			if p.kind == "lamp" then
-				p.wants = if wants_on(p) then knobs.lamp else 0
-			else
+			if p.kind == "mast" then
 				p.wants = if world.daylight(p.at) > 0.05 then MAST_W else 0
+			elseif p.kind == "grow" then
+				p.wants = if world.daylight(p.at) < 0.6 then knobs.grow else 0
+			else
+				p.wants = if wants_on(p) then draw(p.kind) else 0
 			end
 			table.insert(loads[p.class], p)
 			devices += 1
@@ -544,10 +577,16 @@ world.on("block_used", function(player, at: vector, block: string)
 end)
 
 -- What's lit breaks into what it is.
-for _, names in BLOCKS do
-	if #names > 1 and names[1] ~= "Grid tap" then
+-- what's lit breaks into what it is
+for kind, names in BLOCKS do
+	if #names > 1 and kind ~= "tap" and kind ~= "solar" and kind ~= "breaker" and kind ~= "battery" then
 		world.drops(names[2], { gives = names[1] })
 	end
+end
+world.drops("Dark solar panel", { gives = "Solar panel" })
+world.drops("Open breaker", { gives = "Breaker" })
+for _, n in { "Charged battery", "Full battery" } do
+	world.drops(n, { gives = "Battery" })
 end
 for _, t in TIERS do
 	world.drops(t.lit, { gives = t.name })

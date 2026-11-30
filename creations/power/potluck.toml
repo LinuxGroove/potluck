@@ -1,7 +1,7 @@
 name = "Power"
 by = "Potluck"
 kind = "mod"
-about = "Solar panels make power by day (less in rain, none under a roof), and a Tracker mast in the middle of a 3 by 3 of them adds half again. Generators, power cable, batteries and things that need watts. Four generators, Pity, Basic, Intermediate and Superior, burn coal, charcoal or logs, only as fast as their grid wants; the bigger ones make much more and need a chimney of Chimney blocks above them to run at full power. Hold the next upgrade kit and use a generator to upgrade it, keeping its fuel. Batteries keep what the generators have to spare and give it back when the grid wants more; a breaker cuts a grid in two. Power cable joins into a grid with whatever touches it; street lamps come on in the dark, and a power meter says what a grid makes and uses. When there isn't enough, lights go last. A Grid tap beside a grid and a copper wire tells Circuits when the grid has enough. Make the parts at a workbench. Specification by Phqen1x."
+about = "Solar panels make power by day (less in rain, none under a roof), and a Tracker mast in the middle of a 3 by 3 of them adds half again. Generators, power cable, batteries and things that need watts. Four generators, Pity, Basic, Intermediate and Superior, burn coal, charcoal or logs, only as fast as their grid wants; the bigger ones make much more and need a chimney of Chimney blocks above them to run at full power. Hold the next upgrade kit and use a generator to upgrade it, keeping its fuel. Batteries keep what the generators have to spare and give it back when the grid wants more; a breaker cuts a grid in two. Power cable joins into a grid with whatever touches it; street lamps, wall lanterns, floodlights and neon tubes come on in the dark, grow lamps keep crops growing at night, and a power meter says what a grid makes and uses. When there isn't enough, lights go last. A Grid tap beside a grid and a copper wire tells Circuits when the grid has enough. Make the parts at a workbench. Specification by Phqen1x."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
@@ -1450,4 +1450,748 @@ bbbbbbbbbbbbbbbb
 bbbbbbbbbbbbbbbb
 bbbbbbbbbbbbbbbb
 bbbbbbbbbbbbbbbb
+"""
+
+[blocks.lantern]
+name = "Wall lantern"
+kind = "hard"
+hardness = 1
+colors = { a = "#26292f", b = "#3c414a", w = "#fffbe8", y = "#ffd27a" }
+boxes = [[5, 3, 5, 11, 11, 11]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_lantern]
+name = "Lit wall lantern"
+kind = "hard"
+hardness = 1
+light = true
+glow = "yw"
+colors = { a = "#26292f", b = "#ffe9a8", w = "#fffbe8", y = "#ffd27a" }
+boxes = [[5, 3, 5, 11, 11, 11]]
+top = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+side = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+bottom = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+
+[blocks.floodlight]
+name = "Floodlight"
+kind = "hard"
+hardness = 1
+colors = { a = "#26292f", b = "#4a5060", w = "#fffbe8", y = "#fff4cc" }
+boxes = [[1, 3, 4, 15, 11, 12]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_floodlight]
+name = "Lit floodlight"
+kind = "hard"
+hardness = 1
+light = true
+glow = "yw"
+colors = { a = "#3c414a", b = "#ffffff", w = "#fffbe8", y = "#e8f2ff" }
+boxes = [[1, 3, 4, 15, 11, 12]]
+top = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+side = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+bottom = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+
+[blocks.neon_red]
+name = "Red neon tube"
+kind = "hard"
+hardness = 1
+colors = { a = "#3a1c20", b = "#6a2a30", w = "#fffbe8", y = "#ff5a6a" }
+boxes = [[0, 6, 6, 16, 10, 10]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_neon_red]
+name = "Lit red neon tube"
+kind = "hard"
+hardness = 1
+light = true
+glow = "yw"
+colors = { a = "#ff8a96", b = "#ffd6da", w = "#fffbe8", y = "#ff5a6a" }
+boxes = [[0, 6, 6, 16, 10, 10]]
+top = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+side = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+bottom = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+
+[blocks.neon_green]
+name = "Green neon tube"
+kind = "hard"
+hardness = 1
+colors = { a = "#1c3a24", b = "#2a6a3a", w = "#fffbe8", y = "#5aff8a" }
+boxes = [[0, 6, 6, 16, 10, 10]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_neon_green]
+name = "Lit green neon tube"
+kind = "hard"
+hardness = 1
+light = true
+glow = "yw"
+colors = { a = "#8affb0", b = "#d6ffe4", w = "#fffbe8", y = "#5aff8a" }
+boxes = [[0, 6, 6, 16, 10, 10]]
+top = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+side = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+bottom = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+
+[blocks.neon_blue]
+name = "Blue neon tube"
+kind = "hard"
+hardness = 1
+colors = { a = "#1c2a3a", b = "#2a4a6a", w = "#fffbe8", y = "#5aa0ff" }
+boxes = [[0, 6, 6, 16, 10, 10]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_neon_blue]
+name = "Lit blue neon tube"
+kind = "hard"
+hardness = 1
+light = true
+glow = "yw"
+colors = { a = "#8ac0ff", b = "#d6e8ff", w = "#fffbe8", y = "#5aa0ff" }
+boxes = [[0, 6, 6, 16, 10, 10]]
+top = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+side = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+bottom = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+
+[blocks.grow_lamp]
+name = "Grow lamp"
+kind = "hard"
+hardness = 1
+colors = { a = "#3a2036", b = "#6a3a62", w = "#fffbe8", y = "#ff7ad8" }
+boxes = [[2, 13, 2, 14, 16, 14]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+bottom = """
+aaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+abbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaa
+"""
+
+[blocks.lit_grow_lamp]
+name = "Lit grow lamp"
+kind = "hard"
+hardness = 1
+light = true
+glow = "yw"
+colors = { a = "#ff9ae0", b = "#ffd6f4", w = "#fffbe8", y = "#ff7ad8" }
+boxes = [[2, 13, 2, 14, 16, 14]]
+top = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+side = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
+"""
+bottom = """
+yyyyyyyyyyyyyyyy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+ywwwwwwwwwwwwwwy
+yyyyyyyyyyyyyyyy
 """
