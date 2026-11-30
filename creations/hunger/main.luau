@@ -1,65 +1,87 @@
 --!strict
--- Hunger, for survival. A food bar sits beside your health bar and goes
--- down slowly. When you get hungry you eat food you carry, a bite at a
--- time: the most filling that fits (FOODS below says what's food and how
--- filling each is, from a pie or stew down to raw wheat, and foods other
--- creations make count too). On an empty belly you stop healing by
--- yourself (world.healing) and it slowly hurts, but never below half your
--- health (world.hurt's down_to), and armor doesn't help (guarded = false).
--- When you're well fed you heal faster.
+-- Hunger, for survival. Ten drumsticks sit beside your hotbar (ui.food),
+-- two food points each. Sprinting, jumping and fighting wear you out
+-- (world.effort); every 4 points of that uses up a point of saturation, or a
+-- point of food once the saturation is gone. Eat food you carry, a bite at a
+-- time: each kind gives food points and saturation (FOODS below, and foods
+-- other creations make count too). Saturation is the yellow ring on a
+-- drumstick: it goes first, and it's what heals you quickly.
+--
+-- While you're nearly full (18 or more) you heal by yourself
+-- (world.healing): four times as fast while you have saturation, slowly
+-- once it's gone. Healing costs: every point you heal uses up some of it. On
+-- an empty belly you starve, a point every 4 seconds, but never below half
+-- your health on Gentle or the last half heart on Normal; on Hard it goes on
+-- (world.hurt's down_to, and armor doesn't help: guarded = false). On
+-- Peaceful you never get hungry.
+-- A golden apple heals a little and gives gold hearts (world.absorb).
 
-local world = require("@potluck/world@0.25")
+local world = require("@potluck/world@0.38")
 local tweak = require("@potluck/tweak")
-local ui = require("@potluck/ui@0.2")
+local ui = require("@potluck/ui@0.4")
 local sound = require("@potluck/sound@0.1")
 
 local knobs = tweak {
-	minutes = { 20, min = 5, max = 60, label = "Minutes from full to empty", order = 1 },
-	color = { "#e0a040", label = "Food bar", order = 2 },
-	well_fed = { true, label = "Heal faster when well fed", order = 3 },
+	color = { "#e0a040", label = "Food bar (when shown as a bar)", order = 1 },
+	idle = { 0, min = 0, max = 120, label = "Minutes from full to empty when still (0: only effort tires you)", order = 2 },
+	regen_at = { 18, min = 1, max = 20, label = "Heal by yourself at this much food or more", order = 3 },
 	hurts = { true, label = "An empty belly hurts", order = 4 },
-	down_to = { 10, min = 1, max = 19, label = "It hurts you down to (of 20)", order = 5 },
 }
 
 local FULL = 20
 local HUNGRY = 12 -- eat when the bar is this low or lower
-local WELL_FED = 16 -- heal faster at this or more
-local HURT_EVERY = 5 -- seconds between hurts on an empty belly
+local START_SATURATION = 5
+local EXHAUSTION_PER_POINT = 4 -- of effort for a point of saturation or food
+local HEAL_COST = 6 -- of effort for every point of health healed
+local FAST = 4 -- world.healing while there's saturation
+local SLOW = 1 -- and once it's gone
+local STARVE_EVERY = 4 -- seconds between hurts on an empty belly
+local HURT_BELOW = 12 -- a golden apple is eaten when you're this hurt or worse
+local GOLD_HEARTS = 8 -- points of absorption, four hearts
+local GOLD_SECONDS = 120
 
--- What's food and how filling each is, most filling first (but honey and
--- milk last, kept for the cooking pot): a remix can add its own. `back` is
--- what's left when it's eaten (the bucket milk was in).
-type Food = { name: string, fills: number, says: string, back: string? }
+-- What's food, how much food and saturation each gives, most filling first
+-- (but honey and milk last, kept for the cooking pot): a remix can add its
+-- own. `back` is what's left when it's eaten (the bucket milk was in);
+-- `absorb` and `heal` are for a golden apple, which is only eaten when
+-- you're hurt (`when_hurt`).
+type Food = { name: string, fills: number, sat: number, says: string, back: string?, absorb: number?, heal: number?, when_hurt: boolean? }
 local FOODS: { Food } = {
-	{ name = "Honey cake", fills = 12, says = "You ate some honey cake." },
-	{ name = "Pumpkin pie", fills = 11, says = "You ate some pumpkin pie." },
-	{ name = "Fish stew", fills = 10, says = "You ate some fish stew." },
-	{ name = "Berry pie", fills = 10, says = "You ate some berry pie." },
-	{ name = "Bean stew", fills = 9, says = "You ate some bean stew." },
-	{ name = "Cooked meat", fills = 9, says = "You ate some cooked meat." },
-	{ name = "Cooked fish", fills = 8, says = "You ate some cooked fish." },
-	{ name = "Bread", fills = 8, says = "You ate some bread." },
-	{ name = "Porridge", fills = 8, says = "You ate some porridge." },
-	{ name = "Baked potato", fills = 7, says = "You ate a baked potato." },
-	{ name = "Roasted carrots", fills = 7, says = "You ate some roasted carrots." },
-	{ name = "Fried egg", fills = 6, says = "You ate a fried egg." },
-	{ name = "Carrots", fills = 6, says = "You ate some carrots." },
-	{ name = "Apple", fills = 4, says = "You ate an apple." },
-	{ name = "Berries", fills = 3, says = "You ate some berries." },
-	{ name = "Beets", fills = 3, says = "You ate a raw beet." },
-	{ name = "Beans", fills = 3, says = "You ate some beans." },
-	{ name = "Raw fish", fills = 3, says = "You ate some raw fish." },
-	{ name = "Raw meat", fills = 2, says = "You ate some raw meat. Cooked would be better." },
-	{ name = "Potatoes", fills = 2, says = "You ate a raw potato." },
-	{ name = "Wheat", fills = 2, says = "You chewed some wheat." },
+	{ name = "Honey cake", fills = 12, sat = 9, says = "You ate some honey cake." },
+	{ name = "Pumpkin pie", fills = 11, sat = 8, says = "You ate some pumpkin pie." },
+	{ name = "Fish stew", fills = 10, sat = 10, says = "You ate some fish stew." },
+	{ name = "Berry pie", fills = 10, sat = 7, says = "You ate some berry pie." },
+	{ name = "Bean stew", fills = 9, sat = 9, says = "You ate some bean stew." },
+	{ name = "Cooked meat", fills = 9, sat = 13, says = "You ate some cooked meat." },
+	{ name = "Cooked fish", fills = 8, sat = 10, says = "You ate some cooked fish." },
+	{ name = "Bread", fills = 8, sat = 6, says = "You ate some bread." },
+	{ name = "Porridge", fills = 8, sat = 8, says = "You ate some porridge." },
+	{ name = "Baked potato", fills = 7, sat = 6, says = "You ate a baked potato." },
+	{ name = "Roasted carrots", fills = 7, sat = 4, says = "You ate some roasted carrots." },
+	{ name = "Fried egg", fills = 6, sat = 4, says = "You ate a fried egg." },
+	{ name = "Carrots", fills = 6, sat = 3, says = "You ate some carrots." },
+	{ name = "Apple", fills = 4, sat = 2, says = "You ate an apple." },
+	{ name = "Berries", fills = 3, sat = 0.5, says = "You ate some berries." },
+	{ name = "Beets", fills = 3, sat = 1, says = "You ate a raw beet." },
+	{ name = "Beans", fills = 3, sat = 1, says = "You ate some beans." },
+	{ name = "Raw fish", fills = 3, sat = 0.5, says = "You ate some raw fish." },
+	{ name = "Raw meat", fills = 2, sat = 0.5, says = "You ate some raw meat. Cooked would be better." },
+	{ name = "Potatoes", fills = 2, sat = 0.5, says = "You ate a raw potato." },
+	{ name = "Wheat", fills = 2, sat = 0, says = "You chewed some wheat." },
 	-- last of all, since they're for cooking
-	{ name = "Honey", fills = 4, says = "You ate some honey." },
-	{ name = "Milk bucket", fills = 4, says = "You drank some milk.", back = "Bucket" },
+	{ name = "Honey", fills = 4, sat = 1, says = "You ate some honey." },
+	{ name = "Milk bucket", fills = 4, sat = 1, says = "You drank some milk.", back = "Bucket" },
+	-- for when you're hurt
+	{ name = "Golden apple", fills = 4, sat = 9.6, says = "You ate a golden apple. Gold hearts shield you.", absorb = GOLD_HEARTS, heal = 4, when_hurt = true },
 }
 
 local food: { [number]: number } = {}
+local saturation: { [number]: number } = {}
+local exhaustion: { [number]: number } = {}
 local told: { [number]: number } = {} -- when they were last told they're hungry
 local empty: { [number]: number } = {} -- seconds on an empty belly
+local last_health: { [number]: number } = {}
+local healing: { [number]: number } = {} -- the rate they were left healing at
 
 -- Whether a food is in this world: potatoes, beans and eggs come from
 -- other creations (Farming, Hens), so a world without them has none.
@@ -80,9 +102,13 @@ local function menu(): { Food }
 		return menu_list
 	end
 	local list = table.clone(FOODS)
+	local known: { [string]: boolean } = {}
+	for _, kind in FOODS do
+		known[kind.name] = true
+	end
 	for _, name in world.items() do
 		local it = world.item(name)
-		if it and it.kind == "food" then
+		if it and it.kind == "food" and not known[name] then
 			local fills = it.food or 4
 			local at = #list + 1
 			for i, kind in list do
@@ -91,7 +117,7 @@ local function menu(): { Food }
 					break
 				end
 			end
-			table.insert(list, at, { name = name, fills = fills, says = it.says or ("You ate some " .. string.lower(name) .. ".") })
+			table.insert(list, at, { name = name, fills = fills, sat = fills * 0.5, says = it.says or ("You ate some " .. string.lower(name) .. ".") })
 		end
 	end
 	local here: { Food } = {}
@@ -104,52 +130,119 @@ local function menu(): { Food }
 	return here
 end
 
--- has a bite of something that fits, if they carry any. What they carry
--- is read once (`pockets`): asking world.has about every food for each of
--- fifty hungry players was most of a tick on a busy server.
-local function eat(p, f: number, pockets: { [string]: number }): number
+-- Eats a bite of something that fits, if they carry any: food and
+-- saturation after it. What they carry is read once (`pockets`): asking
+-- world.has about every food for each of fifty hungry players was most of a
+-- tick on a busy server. Hurt players eat to heal even if it overflows the
+-- bar, since they can't heal below `regen_at`.
+local function eat(p, f: number, s: number, hp: number, pockets: { [string]: number }): (number, number)
+	local hurt = hp < 20 and f < knobs.regen_at
 	for _, kind in menu() do
-		if f + kind.fills <= FULL and (pockets[kind.name] or 0) >= 1 and world.take(p, kind.name, 1) then
+		local fits = f + kind.fills <= FULL or hurt
+		local wanted = if kind.when_hurt then hp <= HURT_BELOW else fits
+		if wanted and (pockets[kind.name] or 0) >= 1 and world.take(p, kind.name, 1) then
 			if kind.back then
 				world.give(p, kind.back, 1)
+			end
+			if kind.absorb then
+				world.absorb(p, kind.absorb, GOLD_SECONDS)
+			end
+			if kind.heal then
+				world.heal(p, kind.heal)
 			end
 			ui.show(p, "ate", kind.says, { at = "bottom" })
 			world.after(3, function()
 				ui.hide(p, "ate")
 			end)
 			sound.play_for(p, "crack", { volume = 0.4, caption = "Crunch" })
-			return f + kind.fills
+			local nf = math.min(f + kind.fills, FULL)
+			return nf, math.min(s + kind.sat, nf)
 		end
 	end
-	return f
+	return f, s
+end
+
+-- How low health may be starved to, by the world's danger: nil means no
+-- hurt at all (Peaceful), 0 that it goes on to the end (Hard).
+local function starve_floor(): number?
+	local d = world.danger()
+	if d == "peaceful" then
+		return nil
+	elseif d == "gentle" then
+		return 10
+	elseif d == "normal" then
+		return 1
+	end
+	return 0
+end
+
+local function forget(p)
+	food[p.id] = nil
+	saturation[p.id] = nil
+	exhaustion[p.id] = nil
+	told[p.id] = nil
+	empty[p.id] = nil
+	last_health[p.id] = nil
+	healing[p.id] = nil
 end
 
 world.every(1, function()
 	local now = world.time()
+	local danger = world.danger()
 	for _, p in world.players() do
 		local pockets = world.pockets(p)
 		if pockets == nil then
 			-- creative: no hunger
 			if food[p.id] then
-				food[p.id] = nil
-				ui.meter(p, "food", nil)
+				forget(p)
+				ui.food(p, nil)
 				world.healing(p, 1)
 			end
 			continue
 		end
-		local f = (food[p.id] or FULL) - FULL / (knobs.minutes * 60)
-		f = math.max(f, 0)
-		if f <= HUNGRY then
-			f = eat(p, f, pockets)
+		local f = food[p.id] or FULL
+		local s = saturation[p.id] or START_SATURATION
+		local hp = world.health(p) or 20
+		local exh = exhaustion[p.id] or 0
+		if danger == "peaceful" then
+			-- never hungry
+			f, s, exh = FULL, START_SATURATION, 0
+		else
+			-- effort wears you out, and so does healing
+			exh += world.effort(p)
+			if knobs.idle > 0 then
+				exh += EXHAUSTION_PER_POINT * FULL / (knobs.idle * 60)
+			end
+			local was = last_health[p.id]
+			if was and (healing[p.id] or 0) > 0 and hp > was then
+				-- only what this creation let them heal counts
+				local most = (healing[p.id] or 0) * 0.25 + 0.5
+				exh += math.min(hp - was, most) * HEAL_COST
+			end
+			while exh >= EXHAUSTION_PER_POINT do
+				exh -= EXHAUSTION_PER_POINT
+				if s > 0 then
+					s = math.max(s - 1, 0)
+				else
+					f = math.max(f - 1, 0)
+				end
+			end
+			s = math.min(s, f)
 		end
-		food[p.id] = f
-		-- the bar moves in whole steps, so it isn't sent every second
-		ui.meter(p, "food", math.ceil(f) / FULL, { color = knobs.color })
-		if f <= 0 then
+		-- eat when hungry, or hurt and too hungry to heal
+		if f <= HUNGRY or (hp < 20 and f < knobs.regen_at) or hp <= HURT_BELOW then
+			f, s = eat(p, f, s, hp, pockets)
+		end
+		food[p.id], saturation[p.id], exhaustion[p.id] = f, s, exh
+		-- the bar moves in steps, so it isn't sent every second
+		ui.food(p, f, math.floor(s * 2) / 2)
+		if f <= 0 and danger ~= "peaceful" then
+			healing[p.id] = 0
 			world.healing(p, 0)
 			empty[p.id] = (empty[p.id] or 0) + 1
-			if knobs.hurts and empty[p.id] % HURT_EVERY == 0 then
-				world.hurt(p, 1, { down_to = knobs.down_to, guarded = false })
+			local least = starve_floor()
+			if knobs.hurts and least and empty[p.id] % STARVE_EVERY == 0 then
+				world.hurt(p, 1, { down_to = least, guarded = false })
 			end
 			if now - (told[p.id] or -1000) > 120 then
 				told[p.id] = now
@@ -163,17 +256,16 @@ world.every(1, function()
 			end
 		else
 			empty[p.id] = nil
-			if f >= WELL_FED and knobs.well_fed then
-				world.healing(p, 2)
-			else
-				world.healing(p, 1)
+			-- healing: fast on saturation, slow on food, none when too hungry
+			local rate = 0
+			if f >= knobs.regen_at then
+				rate = if s > 0 then FAST else SLOW
 			end
+			healing[p.id] = rate
+			world.healing(p, rate)
 		end
+		last_health[p.id] = hp
 	end
 end)
 
-world.on("player_left", function(p)
-	food[p.id] = nil
-	told[p.id] = nil
-	empty[p.id] = nil
-end)
+world.on("player_left", forget)

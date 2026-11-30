@@ -50,6 +50,7 @@ pub mod textures;
 pub mod transport;
 pub mod ui;
 pub mod underground;
+pub mod vitals;
 pub mod waypoints;
 pub mod world;
 pub mod worlds;

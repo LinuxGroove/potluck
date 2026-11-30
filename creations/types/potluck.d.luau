@@ -130,6 +130,13 @@ export type World = {
 	heal: (player: Player | number, amount: number) -> boolean,
 	-- 0.6
 	healing: (player: Player | number, rate: number) -> boolean,
+	-- 0.38: gold hearts that take hurts before health does: at least `points`
+	-- (0 to 20, two to a heart, 0 takes them away) for `seconds` (1 to 600, 120 if not said)
+	absorb: (player: Player | number, points: number, seconds: number?) -> boolean,
+	-- 0.38: a survival player's health as the host counts it (0 to 20), nil for none
+	health: (player: Player | number) -> number?,
+	-- 0.38: how much they've exerted since you last asked: sprinting, jumping and fighting
+	effort: (player: Player | number) -> number,
 	-- 0.8
 	held: (player: Player | number) -> string?,
 	kind: (block: string) -> "soft" | "hard" | "wood" | "plant" | "glass" | "water" | "air",
@@ -238,6 +245,8 @@ export type UI = {
 	-- 0.2
 	meter: (player: Player | number | nil, id: string, value: number?, opts: { color: string? }?) -> (),
 	effect: (player: Player | number | nil, id: string, icon: string?, text: string?) -> (),
+	-- 0.4: the hunger bar beside the hotbar: food and saturation, 0 to 20 each (two to a drumstick), nil takes it away
+	food: (player: Player | number | nil, food: number?, saturation: number?) -> (),
 	ask: (player: Player | number, question: Question, fn: (player: Player, choice: number?) -> ()) -> number,
 	close: (player: Player | number) -> boolean,
 }
@@ -305,8 +314,15 @@ export type Test = {
 	danger: (level: "peaceful" | "gentle" | "normal" | "hard") -> (), -- 0.7: the world's, for this case
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp", on: boolean) -> (), -- 0.9: the world's, for this case
 	daytime: (time: number) -> (), -- 0.8: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset; it stays there
+	-- 0.10: a player exerts themselves, as sprinting, jumping and fighting do
+	exert: (player: Player, amount: number) -> (),
+	-- 0.10: test players heal by themselves at the rate `world.healing` says (off unless a case asks)
+	regen: (on: boolean) -> (),
 	-- these only look
 	kind: (name: string) -> any,
+	-- 0.10: a player's absorption, and the hunger bar's food and saturation
+	absorbed: (player: Player | number) -> number,
+	food: (player: Player | number) -> (number?, number?),
 	creature: (id: number | Creature) -> Creature?,
 	health: (player: Player | number) -> number?,
 	shown: (player: Player | number, id: string) -> string?,

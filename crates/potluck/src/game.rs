@@ -47,6 +47,9 @@ pub enum Action {
     /// Hurt too badly in survival, from here, and back to the hill now
     /// (creations' `player_fell`).
     Fell([f32; 3]),
+    /// What this player has exerted since they last said: sprinting,
+    /// jumping and fighting (`world.effort`).
+    Effort(f32),
     /// Hit another player, by their id (creations' `player_hit`).
     HitPlayer(u32),
     /// Make things by hand, from the backpack: creations hear `block_used`
@@ -283,6 +286,9 @@ pub fn interact(
         if c.break_pressed {
             me.swing(crate::held::Swing::Strike);
             actions.0.push((pid, Action::HitPlayer(id)));
+            if settings.survival {
+                me.effort += 0.1;
+            }
             if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id) {
                 me.strikes.push((p.pos + Vec3::Y * 0.95, Vec3::new(0.8, 1.9, 0.8), 0.0));
             }
@@ -295,6 +301,9 @@ pub fn interact(
         if c.break_pressed {
             me.swing(crate::held::Swing::Strike);
             actions.0.push((pid, Action::Hit(id)));
+            if settings.survival {
+                me.effort += 0.1;
+            }
             if let Some(b) = herd.bodies.get(&id) {
                 let (lo, hi) = b.hit_box();
                 me.strikes.push((b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0), hi - lo, b.yaw));
@@ -374,6 +383,13 @@ pub fn host_step(
     }
     players.extend(net.remote_players().into_iter().map(|p| PlayerInfo { id: p.id, name: p.name.clone(), pos: p.pos }));
     scripts.players = players.clone();
+    // each player's health, for `world.health`
+    for p in &players {
+        let health = if p.id == my_id { me.as_ref().map(|m| m.health) } else { net.health_of(p.id) };
+        if let Some(h) = health {
+            scripts.set_vitals(p.id, h);
+        }
+    }
     // blocks this game's own player placed and broke
     if let Some(me) = me.as_mut() {
         for (at, old, new) in std::mem::take(&mut me.built) {
@@ -441,6 +457,7 @@ pub fn host_step(
                 scripts.set_pockets(pid, net.kept_of(pid).unwrap_or(survival), &slots[..slots.len().min(crate::items::POCKETS)], seen, guest.as_deref())
             }
             Action::Held(b) => scripts.set_held(pid, b),
+            Action::Effort(n) => scripts.add_effort(pid, n),
             Action::Fell(at) => {
                 // they wake by their bed or the start, however far that is
                 net.free_move(pid, crate::net::FREE_FOR);
@@ -635,6 +652,14 @@ pub fn host_step(
             me.as_mut().unwrap().healing = rate;
         } else {
             net.send_healing(pid, rate);
+        }
+    }
+    // absorption creations gave players
+    for (pid, points, seconds) in scripts.absorb_changes() {
+        if pid == my_id && me.is_some() {
+            me.as_mut().unwrap().absorbing(points, seconds);
+        } else {
+            net.send_absorb(pid, points, seconds);
         }
     }
     // XP, and how much faster charms dig, for each player's own game
@@ -1554,6 +1579,10 @@ pub fn do_acts(
             Act::InvertY => settings.invert_y = !settings.invert_y,
             Act::Lighting => {
                 settings.lighting = crate::render::Tier::next(&settings.lighting).into();
+                settings.save();
+            }
+            Act::Vitals => {
+                settings.vitals = crate::vitals::next_style(&settings.vitals).into();
                 settings.save();
             }
             // the map's and chat's own, done before this (`map::map_acts`,

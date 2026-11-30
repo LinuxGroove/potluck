@@ -173,6 +173,8 @@ pub enum Act {
     Survival,
     InvertY,
     Lighting,
+    /// Health and hunger as icons, numbers or bars.
+    Vitals,
     /// Share to the market: to Everyone (true) or by code only.
     ShareTo(String, bool),
     Suggest(String),
@@ -1531,6 +1533,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     button(format!("Your look: {}", settings.look().name), Act::OpenLook),
                     Item { label: "Survival".into(), kind: Kind::Toggle { key: "survival".into(), value: settings.survival } },
                     note("Health, and blocks that run out. Off, you build with everything."),
+                    Item { label: "Health and hunger".into(), kind: Kind::Choice { act: Act::Vitals, value: crate::vitals::style_name(&settings.vitals).into(), colour: None } },
+                    Item { label: "Shake when low".into(), kind: Kind::Toggle { key: "vitals_shake".into(), value: settings.vitals_shake } },
                     button("Your profile on the market", Act::Market("/me/profile".into(), "Your profile".into())),
                     button("Friends", Act::OpenFriends),
                     button("Link a device", Act::OpenDevices),
@@ -2027,6 +2031,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("music", KnobValue::Number(n)) => settings.music = n.clamp(0.0, 1.0) as f32,
         ("subtitles", KnobValue::Toggle(b)) => settings.subtitles = b,
         ("reduce_flashing", KnobValue::Toggle(b)) => settings.reduce_flashing = b,
+        ("vitals_shake", KnobValue::Toggle(b)) => settings.vitals_shake = b,
         ("fullscreen", KnobValue::Toggle(b)) => settings.fullscreen = b,
         ("bridge", KnobValue::Toggle(b)) => settings.dev_bridge = b,
         ("minimap_turns", KnobValue::Toggle(b)) => settings.minimap_turns = b,
@@ -2487,9 +2492,16 @@ pub fn update_hud(
         bg.0 = if settings.survival { RED.mix(&INK, flash) } else { Color::NONE };
     }
     // creations' meters share the row with it (health only in survival)
-    let meters: Vec<(f32, [u8; 3])> = me.pieces.values().filter(|p| p.at == crate::script::METER).filter_map(|p| p.meter).take(crate::script::MAX_METERS).collect();
+    let mut meters: Vec<(f32, [u8; 3])> = me.pieces.values().filter(|p| p.at == crate::script::METER).filter_map(|p| p.meter).take(crate::script::MAX_METERS).collect();
+    // the plain bars style shows hunger as one of them too
+    if settings.survival && settings.vitals == "bars" {
+        if let Some((food, _)) = crate::vitals::food_of(&me) {
+            meters.insert(0, (food / 20.0, [224, 160, 64]));
+            meters.truncate(crate::script::MAX_METERS);
+        }
+    }
     if let Ok(mut n) = bars.p1().single_mut() {
-        n.display = if settings.survival { Display::Flex } else { Display::None };
+        n.display = if settings.survival && settings.vitals == "bars" { Display::Flex } else { Display::None };
     }
     for (t, mut n) in &mut bars.p2() {
         n.display = if t.0 < meters.len() { Display::Flex } else { Display::None };

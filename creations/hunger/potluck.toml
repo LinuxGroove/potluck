@@ -1,13 +1,40 @@
 name = "Hunger"
 by = "Potluck"
 kind = "mod"
-about = "A food bar beside your health in survival. When you get hungry you eat what you carry, each food as filling as it is: pies, stews, meat, bread, fish, baked potatoes, fried eggs, carrots, apples, berries, milk and honey. On an empty belly you stop healing, and it slowly hurts you down to half health."
+about = "Ten drumsticks beside your hotbar in survival, two food points each. Sprinting, jumping and fighting use them up; you eat what you carry, each food as filling as it is, and some leave you with saturation, a yellow ring on a drumstick that goes first. While you're nearly full you slowly heal, much faster while saturated. On an empty belly you slowly starve: on Gentle it stops at half health, on Normal at the last half heart, on Hard it goes on. A golden apple heals and gives gold hearts that soak up hurts."
 main = "main.luau"
-version = 1
+version = 2
 license = "CC-BY-4.0"
 
 [needs]
-world = "0.25"
+world = "0.38"
 tweak = "0.1"
-ui = "0.2"
+ui = "0.4"
 sound = "0.1"
+
+[items.golden_apple]
+name = "Golden apple"
+kind = "food"
+food = 4
+stack = 16
+recipe = { Apple = 1, Honey = 3 }
+says = "You ate a golden apple. Gold hearts shield you."
+colors = { s = "#6b4a1f", l = "#4f9a3a", d = "#b8860b", y = "#f1c232", w = "#fff3a0" }
+picture = """
+................
+.......s..ll....
+.......s.lll....
+....ddddsdddd...
+...dyyyyyyyyyd..
+..dywwyyyyyyyyd.
+..dywyyyyyyyyyd.
+..dyyyyyyyyyyyd.
+..dyyyyyyyyyyyd.
+..dyyyyyyyyyyyd.
+..dyyyyyyyyyyyd.
+...dyyyyyyyyyd..
+...dyyyyyyyyyd..
+....dyyyyyyyd...
+.....ddd.ddd....
+................
+"""

@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 37), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 3), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 9), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 38), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 4), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 10), ("sky", 0, 2), ("power", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -190,6 +190,8 @@ pub const STORE_QUOTA: usize = 64 << 10;
 pub const MAX_PIECES: usize = 8;
 /// Where a piece can go: top right, top left, or above the hotbar.
 pub const PLACES: &[&str] = &["right", "left", "bottom"];
+/// The hunger bar's place, beside the hotbar (`ui.food`).
+pub const FOOD: &str = "food";
 /// A meter's place: a bar beside the health bar (`ui.meter`).
 pub const METER: &str = "meter";
 /// Meters a player's screen shows, from every creation together.
@@ -208,6 +210,13 @@ pub const PERKS: &[&str] = &["night_sight", "leap", "gills", "feather", "firepro
 pub const MAX_PERK: f64 = 4.0;
 /// The fastest `world.healing` makes a player heal by themselves.
 pub const MAX_HEALING: f64 = 4.0;
+/// The most absorption (`world.absorb`): ten hearts' worth.
+pub const MAX_ABSORB: f64 = 20.0;
+/// The most exertion one report counts, and the most kept for a creation.
+pub const MAX_EFFORT_AT_ONCE: f32 = 8.0;
+pub const MAX_EFFORT_KEPT: f32 = 100.0;
+/// The longest absorption lasts, in seconds.
+pub const MAX_ABSORB_SECONDS: f64 = 600.0;
 /// Choices a panel can offer.
 pub const MAX_CHOICES: usize = 8;
 /// The most `world.haste` or `world.might` changes a player by, either way.
@@ -395,6 +404,14 @@ pub struct GameShared {
     pub healing: BTreeMap<(u32, String), f32>,
     /// Players whose healing changed since the host last looked.
     pub healing_changed: BTreeSet<u32>,
+    /// Absorption creations gave players since the host last looked
+    /// (`world.absorb`): (player, points, seconds).
+    pub absorbs: Vec<(u32, f32, f32)>,
+    /// Each player's health, as the host last counted it (`world.health`).
+    pub vitals: HashMap<u32, f32>,
+    /// What each player's exertion has come to since a creation last asked
+    /// (`world.effort`): sprinting, jumping, fighting.
+    pub effort: HashMap<u32, f32>,
     /// How much of each hurt each creation lets through to each player
     /// (`world.guard`, armor), where it isn't 1: (player, creation).
     pub guard: BTreeMap<(u32, String), f32>,
@@ -592,6 +609,9 @@ pub struct Piece {
     /// An effect's picture: the name of a block or an item (`ui.effect`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The hunger bar (`ui.food`): food points and saturation, 0 to 20 each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub food: Option<(f32, f32)>,
 }
 
 /// A question a creation asks one player, and the choices they have.
@@ -1181,7 +1201,18 @@ pub(crate) fn piece_of(id: &str, text: &str, opts: Option<Table>) -> mlua::Resul
         return Err(bad(format!("a piece can go at: {}", PLACES.join(", "))));
     }
     let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
-    Ok((!text.is_empty()).then_some(Piece { text, at, meter: None, icon: None }))
+    Ok((!text.is_empty()).then_some(Piece { text, at, meter: None, icon: None, food: None }))
+}
+
+/// The hunger bar for `ui.food`: food points and saturation (0 to 20), nil
+/// takes it away.
+pub(crate) fn food_of(food: Option<f64>, saturation: Option<f64>) -> mlua::Result<Option<Piece>> {
+    let Some(f) = food else { return Ok(None) };
+    let s = saturation.unwrap_or(0.0);
+    if !f.is_finite() || !s.is_finite() || !(0.0..=20.0).contains(&f) || !(0.0..=20.0).contains(&s) {
+        return Err(bad("the food bar takes food and saturation from 0 to 20"));
+    }
+    Ok(Some(Piece { text: String::new(), at: FOOD.into(), meter: None, icon: None, food: Some((f as f32, s.min(f) as f32)) }))
 }
 
 /// A meter for `ui.meter`: how full (0 to 1, nil takes it away) and its colour.
@@ -1197,7 +1228,7 @@ pub(crate) fn meter_of(id: &str, value: Option<f64>, opts: Option<Table>) -> mlu
         Some(c) => parse_color(&c).ok_or_else(|| bad("a meter's color is \"#rrggbb\""))?.to_srgba().to_u8_array_no_alpha(),
         None => [224, 160, 64],
     };
-    Ok(Some(Piece { text: String::new(), at: METER.into(), meter: Some((v.clamp(0.0, 1.0) as f32, color)), icon: None }))
+    Ok(Some(Piece { text: String::new(), at: METER.into(), meter: Some((v.clamp(0.0, 1.0) as f32, color)), icon: None, food: None }))
 }
 
 /// An effect for `ui.effect`: a picture (a block's or an item's name) and
@@ -1211,7 +1242,7 @@ pub(crate) fn effect_of(id: &str, icon: &str, text: &str) -> mlua::Result<Option
     }
     // two short lines at most: its name, and how long it lasts
     let text: String = text.lines().take(2).map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(24).collect::<String>()).collect::<Vec<_>>().join("\n");
-    Ok((!text.is_empty()).then_some(Piece { text, at: EFFECT.into(), meter: None, icon: Some(icon.to_string()) }))
+    Ok((!text.is_empty()).then_some(Piece { text, at: EFFECT.into(), meter: None, icon: Some(icon.to_string()), food: None }))
 }
 
 /// (where, volume, pitch, caption) from `sound.play`'s options.
@@ -2048,6 +2079,42 @@ impl Vm {
                     })?,
                 )?;
             }
+            // world 0.38: absorption, health and exertion
+            {
+                let sh = shared.clone();
+                world.set(
+                    "absorb",
+                    lua.create_function(move |_, (player, points, seconds): (Value, f64, Option<f64>)| {
+                        let pid = pid_of(&player)?;
+                        let seconds = seconds.unwrap_or(120.0);
+                        if !points.is_finite() || !(0.0..=MAX_ABSORB).contains(&points) || !seconds.is_finite() || !(1.0..=MAX_ABSORB_SECONDS).contains(&seconds) {
+                            return Err(bad(format!("absorb takes points from 0 to {MAX_ABSORB} (0 takes it away) and seconds from 1 to {MAX_ABSORB_SECONDS}")));
+                        }
+                        let mut sh = sh.lock().unwrap();
+                        if !sh.pockets.contains_key(&pid) {
+                            return Ok(false);
+                        }
+                        sh.absorbs.push((pid, points as f32, seconds as f32));
+                        Ok(true)
+                    })?,
+                )?;
+                let sh = shared.clone();
+                world.set(
+                    "health",
+                    lua.create_function(move |_, player: Value| {
+                        let pid = pid_of(&player)?;
+                        Ok(sh.lock().unwrap().vitals.get(&pid).copied().map(|h| h as f64))
+                    })?,
+                )?;
+                let sh = shared.clone();
+                world.set(
+                    "effort",
+                    lua.create_function(move |_, player: Value| {
+                        let pid = pid_of(&player)?;
+                        Ok(sh.lock().unwrap().effort.remove(&pid).unwrap_or(0.0) as f64)
+                    })?,
+                )?;
+            }
             // world 0.18: how much of each hurt reaches a player (armor)
             {
                 let (sh, me) = (shared.clone(), creation.id.clone());
@@ -2520,6 +2587,16 @@ impl Vm {
                         let who = who_of(&player)?;
                         let piece = meter_of(&id, value, opts)?;
                         sh.lock().unwrap().ui.set_piece(who, &me, &id, piece).map_err(bad)
+                    })?,
+                )?;
+                // ui 0.4: the hunger bar beside the hotbar
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                ui.set(
+                    "food",
+                    lua.create_function(move |_, (player, food, saturation): (Value, Option<f64>, Option<f64>)| {
+                        let who = who_of(&player)?;
+                        let piece = food_of(food, saturation)?;
+                        sh.lock().unwrap().ui.set_piece(who, &me, FOOD, piece).map_err(bad)
                     })?,
                 )?;
                 // ui 0.3: an icon and a line or two in the column at the bottom left
@@ -4049,6 +4126,27 @@ impl Scripts {
         changed.into_iter().filter_map(|pid| sh.names.get(&pid).map(|n| (pid, sh.store.goals.get(n).map(|d| d.iter().cloned().collect()).unwrap_or_default()))).collect()
     }
 
+    /// Absorption creations gave players since last asked: (player, points,
+    /// seconds), for each player's own game to keep and use.
+    pub fn absorb_changes(&mut self) -> Vec<(u32, f32, f32)> {
+        std::mem::take(&mut self.shared.lock().unwrap().absorbs)
+    }
+
+    /// A player's health as the host counts it, for `world.health`.
+    pub fn set_vitals(&mut self, player: u32, health: f32) {
+        self.shared.lock().unwrap().vitals.insert(player, health);
+    }
+
+    /// What a player's game says they've exerted since it last said
+    /// (sprinting, jumping, fighting), for `world.effort`.
+    pub fn add_effort(&mut self, player: u32, n: f32) {
+        if n.is_finite() && n > 0.0 {
+            let mut sh = self.shared.lock().unwrap();
+            let e = sh.effort.entry(player).or_default();
+            *e = (*e + n.min(MAX_EFFORT_AT_ONCE)).min(MAX_EFFORT_KEPT);
+        }
+    }
+
     /// What a player has in hand now, as their game says (`world.held`).
     pub fn set_held(&mut self, player: u32, b: Thing) {
         self.shared.lock().unwrap().held.insert(player, b);
@@ -4482,6 +4580,9 @@ impl Scripts {
                 sh.healing.retain(|k, _| k.0 != p.id);
                 sh.guard.retain(|k, _| k.0 != p.id);
                 sh.healing_changed.remove(&p.id);
+                sh.absorbs.retain(|a| a.0 != p.id);
+                sh.vitals.remove(&p.id);
+                sh.effort.remove(&p.id);
                 sh.held.remove(&p.id);
                 sh.worn.remove(&p.id);
                 sh.names.remove(&p.id);

@@ -57,6 +57,12 @@ pub struct Settings {
     /// Keeps moving pictures (fire, lit furnaces) still; weather's lightning
     /// will heed it too.
     pub reduce_flashing: bool,
+    /// How health and hunger show: "icons" (hearts and drumsticks),
+    /// "numbers" (20/20) or "bars".
+    pub vitals: String,
+    /// Whether the health and hunger icons shake while low. Reduce flashing
+    /// keeps them still too.
+    pub vitals_shake: bool,
     /// Fill the screen, or play in a window (F11 switches).
     pub fullscreen: bool,
     /// The dev bridge: coding helpers on this computer can reload, test and
@@ -129,6 +135,8 @@ impl Default for Settings {
             music: 0.5,
             subtitles: false,
             reduce_flashing: false,
+            vitals: "icons".into(),
+            vitals_shake: true,
             fullscreen: true,
             dev_bridge: false,
             minimap: "middle".into(),

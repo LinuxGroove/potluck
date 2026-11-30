@@ -17,7 +17,7 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.34")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.34. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
-### `@potluck/world` 0.37
+### `@potluck/world` 0.38
 
 Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` working on them, `.x`, `.y` and `.z` to read them. A table `{ x, y, z }` works too. y is up; one block is 1.
 
@@ -198,7 +198,10 @@ How fast players heal (new in 0.6), for hunger, rest and healing springs:
 
 ```luau
 world.healing(player, 0)                  -- an empty belly: no healing by themselves
-world.healing(player, 2)                  -- well fed: twice as fast
+world.absorb(player, 8, 120)              -- gold hearts (new in 0.38): four hearts that take hurts first, for 2 minutes
+world.health(player)                      -- their health (0 to 20) as the host counts it, nil if unknown (new in 0.38)
+world.effort(player)                      -- what they've exerted since you last asked: sprinting, jumping, fighting (new in 0.38)
+world.healing(player, 4)                  -- saturated: four times as fast
 world.healing(player, 1)                  -- as usual again
 ```
 
@@ -552,6 +555,7 @@ end)
 
 - `ui.show(player, id, text, { at = ... }?)` shows one line, or changes the one with that id. `at` is `"right"` (top right, the default), `"left"` (top left) or `"bottom"` (above the hotbar). `player` nil shows it to everyone in the world, now and when they arrive. A line is up to 60 letters, on one line; a creation shows at most 8 at once (different ids).
 - `ui.hide(player, id)` takes it off; `ui.hide(nil, id)` takes it off every screen, including lines shown to one player with that id.
+- `ui.food(player, food, saturation?)` (new in ui 0.4) sets the hunger bar beside the hotbar: ten drumsticks, two points to each, `food` 0 to 20 and `saturation` 0 to 20 (a yellow ring round the drumsticks it covers, never more than the food there is). nil for `food` takes it away. It shows only in survival, and one bar to a player: the base Hunger creation sets it, so a remix of Hunger keeps it up to date and others needn't. Players can choose hearts and drumsticks, numbers (`Food 14/20`) or plain bars in Settings.
 - `ui.effect(player, id, icon?, text?)` (new in ui 0.3) shows a chip in the bottom-left column: an item's picture (`icon` is an item name) and up to two lines of 24 letters, such as a name and the time left. A screen shows 6 at most, from every creation together; they count among the creation's 8 pieces. nil or `ui.hide` takes it away.
 - `ui.meter(player, id, value, { color = "#rrggbb" }?)` shows a bar beside the health bar, `value` full from 0 to 1, amber if no color is given (food, air, a mini game's clock). nil for `value` takes it away, as does `ui.hide`. They share the row above the hotbar with the health bar (which shows only in survival); a screen shows 3 at most, from every creation together. Meters count among a creation's 8 pieces. Give each a color of its own and say once, with a line, what it means.
 - `ui.ask(player, { title?, text?, choices? }, fn)` asks one player a question. `title` is up to 40 letters (the creation's name if left out), `text` up to 300 (`"\n"` starts a new line), and up to 8 `choices` of 30 letters (`{ "OK" }` if left out). `fn(player, choice)` is called once, on a later tick, with the number of their choice, or nil if they closed it, the creation asked them something else first, or it couldn't be shown. It returns an id.

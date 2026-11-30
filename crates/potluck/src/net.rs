@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 58;
+pub const PROTOCOL: u32 = 59;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -185,6 +185,9 @@ pub enum Msg {
     Health(f32),
     /// How fast you heal by yourself now (1 as usual, 0 not at all).
     Healing(f32),
+    /// Absorption a creation gave you (`world.absorb`): at least this many
+    /// points, for this many seconds; 0 takes it away.
+    Absorb(f32, f32),
     /// Your XP here now (`world.reward`).
     Xp(u32),
     /// How much faster than usual you dig now (`world.haste`).
@@ -324,6 +327,9 @@ pub struct Remote {
     pub health: f32,
     /// How fast they heal by themselves, as creations last said.
     pub healing: f32,
+    /// Their absorption, as creations last gave it, and when it runs out.
+    pub absorb: f32,
+    pub absorb_until: f64,
     /// When the host last let them heal, and when it last put them down.
     pub healed_at: f64,
     pub downed_at: f64,
@@ -357,7 +363,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -1344,6 +1350,15 @@ impl Net {
             p.health = (p.health + change).min(MAX_HEALTH);
             return None;
         }
+        // absorption takes what it can first, as their own game does
+        let mut change = change;
+        if p.absorb > 0.0 && now < p.absorb_until {
+            let soaked = (-change).min(p.absorb);
+            p.absorb -= soaked;
+            change += soaked;
+        } else {
+            p.absorb = 0.0;
+        }
         let floor = if down_to > 0.0 { down_to.min(p.health) } else { f32::NEG_INFINITY };
         p.health = (p.health + change).max(floor);
         if p.health > 0.0 {
@@ -1356,6 +1371,33 @@ impl Net {
             let _ = o.send(frame_msg(&Msg::Down));
         }
         Some(p.pos)
+    }
+
+    /// A creation's absorption for a guest: their game keeps it, and the
+    /// host counts it so a hurt it soaks up doesn't put them down.
+    pub fn send_absorb(&mut self, pid: u32, points: f32, seconds: f32) {
+        if let Role::Host(h) = &mut self.role {
+            let now = h.now;
+            if let Some(p) = h.players.get_mut(&pid) {
+                if points <= 0.0 {
+                    p.absorb = 0.0;
+                } else if points >= p.absorb {
+                    p.absorb = points.min(crate::script::MAX_ABSORB as f32);
+                    p.absorb_until = now + seconds.clamp(1.0, crate::script::MAX_ABSORB_SECONDS as f32) as f64;
+                }
+                if let Some(o) = &p.out {
+                    let _ = o.send(frame_msg(&Msg::Absorb(points, seconds)));
+                }
+            }
+        }
+    }
+
+    /// A guest's health as the host counts it, for `world.health`.
+    pub fn health_of(&self, pid: u32) -> Option<f32> {
+        match &self.role {
+            Role::Host(h) => h.players.get(&pid).map(|p| p.health),
+            _ => None,
+        }
     }
 
     pub fn send_healing(&mut self, pid: u32, rate: f32) {
@@ -2171,6 +2213,7 @@ pub fn client_net(
                 }
                 Msg::Health(change) if change.is_finite() => me.health_due += change.clamp(-MAX_HEALTH, MAX_HEALTH),
                 Msg::Healing(rate) if rate.is_finite() => me.healing = rate.clamp(0.0, crate::script::MAX_HEALING as f32),
+                Msg::Absorb(points, seconds) if points.is_finite() && seconds.is_finite() => me.absorbing(points, seconds),
                 Msg::Xp(xp) => me.xp = Some(xp),
                 Msg::Sent { at, name } => me.sent = Some((Vec3::from_array(at), name.chars().take(40).collect())),
                 Msg::Haste(n) if n.is_finite() => me.haste = n.clamp(1.0 / crate::script::MAX_KNACK as f32, crate::script::MAX_KNACK as f32),

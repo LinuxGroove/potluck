@@ -41,7 +41,7 @@ pub const TEST_MODULE: &str = r#"
 local test = {}
 -- what the harness and the module share: the cases, and what the harness
 -- says about the world before each part of a case runs
-local h = { cases = {}, running = false, kinds = {}, bodies = {}, health = {}, shown = {}, asked = {}, heard = {}, sent = {} }
+local h = { cases = {}, running = false, kinds = {}, bodies = {}, health = {}, absorb = {}, foods = {}, shown = {}, asked = {}, heard = {}, sent = {} }
 local function ask(op, ...)
 	if not h.running or not coroutine.isyieldable() then
 		error("test." .. op .. " works only in a case, while the creation's tests run", 3)
@@ -96,6 +96,10 @@ function test.from_half(player, topic, value) ask("from_half", player, topic, va
 function test.danger(level) ask("danger", level) end
 function test.rule(name, on) ask("rule", name, on) end
 function test.daytime(time) ask("daytime", time) end
+-- 0.10: a player exerts themselves (what sprinting, jumping and fighting add up to)
+function test.exert(player, amount) ask("exert", player, amount) end
+-- 0.10: players heal by themselves at the rate creations say (`world.healing`); off unless a case asks
+function test.regen(on) ask("regen", on) end
 -- looking: these only read what the harness said
 function test.kind(name)
 	seen("kind")
@@ -117,6 +121,19 @@ end
 function test.health(player)
 	seen("health")
 	return h.health[pid(player, "health")]
+end
+-- 0.10: a player's absorption, and the hunger bar's food and saturation
+function test.absorbed(player)
+	seen("absorbed")
+	return h.absorb[pid(player, "absorbed")] or 0
+end
+function test.food(player)
+	seen("food")
+	local f = h.foods[pid(player, "food")]
+	if f then
+		return f[1], f[2]
+	end
+	return nil, nil
 end
 function test.shown(player, id)
 	seen("shown")
@@ -249,6 +266,12 @@ struct Harness {
     played: f32,
     /// Test players' health, which survival players' games keep in play.
     health: BTreeMap<u32, f32>,
+    /// Test players' absorption (`world.absorb`), and how fast they heal by
+    /// themselves (`world.healing`), as their games would keep them.
+    absorb: BTreeMap<u32, f32>,
+    healing: BTreeMap<u32, f32>,
+    /// Whether test players heal by themselves (`test.regen`).
+    regen: bool,
     /// The sounds the creation played since the case began, by the names it
     /// plays them by (`test.heard`).
     heard: BTreeMap<String, u32>,
@@ -265,7 +288,7 @@ enum Stop {
 
 impl Harness {
     fn new(creation: &Creation, voxels: Voxels, src: &str) -> Result<Harness, String> {
-        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), heard: BTreeMap::new(), sent: BTreeMap::new() };
+        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new() };
         h.scripts.start(creation, &mut h.herd).map_err(|e| format!("it didn't start: {e}"))?;
         let Harness { scripts, voxels, herd, id, .. } = &mut h;
         let vm = scripts.vms.get_mut(id.as_str()).ok_or("it didn't start")?;
@@ -392,7 +415,19 @@ impl Harness {
             let asked: Vec<_> = players.iter().filter_map(|p| sh.ui.panels.get(&p.id).and_then(|q| q.front().cloned()).map(|f| (p.id, f))).collect();
             (shown, asked)
         };
-        let Harness { scripts, herd, id, health, heard, sent, .. } = self;
+        let mut foods: Vec<(u32, (f32, f32))> = vec![];
+        {
+            let sh = self.scripts.shared.lock().unwrap();
+            for ((who, c, _), piece) in sh.ui.pieces.iter().filter(|((_, c, _), _)| *c == self.id) {
+                let _ = c;
+                for p in players.iter().filter(|p| who.is_none_or(|w| w == p.id)) {
+                    if let Some(f) = piece.food {
+                        foods.push((p.id, f));
+                    }
+                }
+            }
+        }
+        let Harness { scripts, herd, id, health, absorb, heard, sent, .. } = self;
         let vm = scripts.vms.get_mut(id.as_str()).expect("the creation runs");
         let lua = &vm.lua;
         let h = vm.test_harness.clone();
@@ -417,6 +452,16 @@ impl Harness {
             healths.set(p.id, health.get(&p.id).copied().unwrap_or(20.0))?;
         }
         h.set("health", healths)?;
+        let absorbs = lua.create_table()?;
+        for p in &players {
+            absorbs.set(p.id, absorb.get(&p.id).copied().unwrap_or(0.0))?;
+        }
+        h.set("absorb", absorbs)?;
+        let fs = lua.create_table()?;
+        for (pid, (f, s)) in &foods {
+            fs.set(*pid, vec![*f, *s])?;
+        }
+        h.set("foods", fs)?;
         let s = lua.create_table()?;
         for (pid, pieces) in shown {
             s.set(pid, lua.create_table_from(pieces)?)?;
@@ -466,7 +511,18 @@ impl Harness {
             creatures::separate(&mut self.herd, &self.voxels, &people);
             // what play would send to players' games, done here
             let _ = self.scripts.pocket_changes();
-            for (pid, d, to) in self.scripts.health_changes() {
+            for (pid, points, _) in self.scripts.absorb_changes() {
+                let a = self.absorb.entry(pid).or_insert(0.0);
+                *a = if points <= 0.0 { 0.0 } else { a.max(points) };
+            }
+            for (pid, mut d, to) in self.scripts.health_changes() {
+                // absorption takes a hurt first, as the player's game does
+                if d < 0.0 {
+                    let a = self.absorb.entry(pid).or_insert(0.0);
+                    let soaked = (-d).min(*a);
+                    *a -= soaked;
+                    d += soaked;
+                }
                 let h = self.health.entry(pid).or_insert(20.0);
                 *h = if d < 0.0 { (*h + d).max(to.min(*h)) } else { (*h + d).min(20.0) };
                 // hurt too badly: the game tells the host where they fell
@@ -493,7 +549,22 @@ impl Harness {
             self.listen();
             let _ = self.scripts.net_changes(&ids);
             let _ = self.scripts.focus_changes();
-            let _ = self.scripts.healing_changes();
+            for (pid, rate) in self.scripts.healing_changes() {
+                self.healing.insert(pid, rate);
+            }
+            // players heal by themselves, a point every 4 s at the usual rate
+            for (pid, h) in self.health.iter_mut().filter(|_| self.regen) {
+                if *h < 20.0 {
+                    // only where a creation has said how fast (`world.healing`)
+                    if let Some(rate) = self.healing.get(pid) {
+                        *h = (*h + STEP * rate / 4.0).min(20.0);
+                    }
+                }
+            }
+            let health: Vec<(u32, f32)> = self.health.iter().map(|(p, h)| (*p, *h)).collect();
+            for (pid, h) in health {
+                self.scripts.set_vitals(pid, h);
+            }
             let _ = self.scripts.digging_changes();
             let _ = self.scripts.drops_changes();
             let _ = self.scripts.sky_changes();
@@ -691,6 +762,20 @@ impl Harness {
                 }
                 self.herd.bodies.get_mut(&b).unwrap().rider = Some(p.id);
                 self.scripts.event(&mut self.voxels, &mut self.herd, b, "ridden", &p);
+                nothing
+            }
+            "regen" => {
+                self.regen = matches!(arg(1), Some(Value::Boolean(true)));
+                nothing
+            }
+            "exert" => {
+                let p = self.player(arg(1), "exert")?;
+                let n = match arg(2) {
+                    Some(Value::Integer(i)) => *i as f32,
+                    Some(Value::Number(n)) => *n as f32,
+                    _ => return Err(Stop::Problem("test.exert needs a player and a number".into())),
+                };
+                self.scripts.add_effort(p.id, n);
                 nothing
             }
             "hold" => {

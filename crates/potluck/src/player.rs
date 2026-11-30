@@ -91,6 +91,13 @@ pub struct Me {
     /// Moved by `place` since the host last heard where they are.
     pub jumped: bool,
     pub health: f32,
+    /// Extra hearts that take hurts before health does (`world.absorb`),
+    /// and the seconds they last.
+    pub absorb: f32,
+    pub absorb_left: f32,
+    /// Exertion since it was last reported to the host (`world.effort`):
+    /// sprinting, jumping and fighting, for the hunger bar.
+    pub effort: f32,
     pub(crate) fall_from: f32,
     last_jump: f64,
     pub breaking: Option<(IVec3, f32)>,
@@ -206,6 +213,9 @@ impl Default for Me {
             pockets: Slots::starting(STARTER_HOTBAR),
             jumped: false,
             health: MAX_HEALTH,
+            absorb: 0.0,
+            absorb_left: 0.0,
+            effort: 0.0,
             fall_from: 0.0,
             last_jump: -10.0,
             breaking: None,
@@ -393,9 +403,28 @@ impl Me {
         self.rules.speed(held, block) * self.haste
     }
 
+    /// A hurt: absorption takes what it can first, then health.
     pub fn hurt(&mut self, amount: f32) {
-        self.health -= amount;
+        let soaked = amount.min(self.absorb).max(0.0);
+        self.absorb -= soaked;
+        if self.absorb <= 0.0 {
+            self.absorb = 0.0;
+            self.absorb_left = 0.0;
+        }
+        self.health -= amount - soaked;
         self.hurt = 0.0;
+    }
+
+    /// Absorption from a creation: at least `points` for `seconds` (0 takes
+    /// it away).
+    pub fn absorbing(&mut self, points: f32, seconds: f32) {
+        if points <= 0.0 {
+            self.absorb = 0.0;
+            self.absorb_left = 0.0;
+        } else if points >= self.absorb {
+            self.absorb = points.min(crate::script::MAX_ABSORB as f32);
+            self.absorb_left = seconds.clamp(1.0, crate::script::MAX_ABSORB_SECONDS as f32);
+        }
     }
 }
 
@@ -659,6 +688,13 @@ pub fn walk(
             me.done_seen = Some(done.clone());
         }
     }
+    // absorption wears off
+    if me.absorb > 0.0 {
+        me.absorb_left -= dt;
+        if me.absorb_left <= 0.0 {
+            me.absorb = 0.0;
+        }
+    }
     // what creations did to your health, in survival
     let due = std::mem::take(&mut me.health_due);
     if settings.survival && due < 0.0 {
@@ -773,6 +809,9 @@ pub fn walk(
             vel.y = vel.y.max(if me.perks[FEATHER] > 0.0 { -SLOW_FALL } else { -60.0 });
             if playing && c.jump && me.on_ground {
                 vel.y = JUMP * (1.0 + LEAP_STEP * me.perks[LEAP].min(3.0));
+                if settings.survival {
+                    me.effort += if me.sprint { 0.2 } else { 0.05 };
+                }
             }
         }
     }
@@ -823,6 +862,15 @@ pub fn walk(
         }
         if settings.survival && !wet_now && fell > 3.5 && me.perks[FEATHER] <= 0.0 {
             me.hurt((fell - 3.0).floor());
+        }
+    }
+    // sprinting and swimming tire, in survival
+    if settings.survival && playing && !me.flying && !settings.spectator {
+        let went = Vec2::new(pos.x - me.pos.x, pos.z - me.pos.z).length().min(1.0);
+        if me.sprint && me.on_ground {
+            me.effort += went * 0.1;
+        } else if me.in_water {
+            me.effort += went * 0.01;
         }
     }
     me.on_ground = landed;
@@ -982,6 +1030,9 @@ pub fn build(
                     }
                 }
                 me.breaking = None;
+                if settings.survival {
+                    me.effort += 0.005;
+                }
                 if let Some(n) = stuff.breaks() {
                     heard.game(n, centre, 0.7, 1.0);
                 }
@@ -1197,6 +1248,10 @@ pub fn report_pockets(
     // where they fell, for `player_fell`, before what they carry changes
     if let Some(at) = me.fell.take() {
         actions.0.push((net.my_id, crate::game::Action::Fell(at.to_array())));
+    }
+    // what they've exerted, for `world.effort`
+    if me.effort >= 0.25 {
+        actions.0.push((net.my_id, crate::game::Action::Effort(std::mem::take(&mut me.effort))));
     }
     // what's in hand, for `world.held`
     let hand = (lib.world, me.held(settings.survival));

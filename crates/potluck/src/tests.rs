@@ -2606,7 +2606,7 @@ for i = 1, 7 do ui.hide(nil, "n" .. i) end
     let log = |s: &Scripts| s.vms["test"].log.join("\n");
     assert_eq!(scripts.vms["test"].error, None, "{}", log(&scripts));
     assert!(log(&scripts).contains("no middle") && log(&scripts).contains("no choice nine") && log(&scripts).contains("no nine"), "{}", log(&scripts));
-    let piece = |text: &str, at: &str| Some(Piece { text: text.into(), at: at.into(), meter: None, icon: None });
+    let piece = |text: &str, at: &str| Some(Piece { text: text.into(), at: at.into(), meter: None, icon: None, food: None });
     let shown = |ch: &[(u32, UiChange)], pid: u32, id: &str| {
         ch.iter().find_map(|(p, c)| match c {
             UiChange::Piece { id: i, piece, .. } if *p == pid && i == id => Some(piece.clone()),
@@ -3234,7 +3234,7 @@ for i = 1, 15 do net.send("spam") end
     halves[0].frame(0.1, &ada, for_ada, None);
     halves[0].frame(0.45, &ada, vec![], None);
     let out = halves[0].take();
-    let piece = |text: &str, at: &str| Some(Piece { text: text.into(), at: at.into(), meter: None, icon: None });
+    let piece = |text: &str, at: &str| Some(Piece { text: text.into(), at: at.into(), meter: None, icon: None, food: None });
     assert!(out.pieces.contains(&("test".into(), "hi".into(), piece("hi 2 b 2", "bottom"))), "{:?}", out.pieces);
     assert!(out.pieces.contains(&("test".into(), "got".into(), piece("got 30 at 0.55", "right"))), "its own clock: {:?}", out.pieces);
     assert_eq!(out.sounds.len(), 1);
@@ -4099,7 +4099,7 @@ end)
         UiChange::Piece { id, piece, .. } if *p == 7 && id == "fx1" => piece.clone(),
         _ => None,
     });
-    assert_eq!(fx, Some(Piece { text: "Night sight\n4:30".into(), at: "effect".into(), meter: None, icon: Some("Glass".into()) }));
+    assert_eq!(fx, Some(Piece { text: "Night sight\n4:30".into(), at: "effect".into(), meter: None, icon: Some("Glass".into()), food: None }));
     run(&mut scripts, &mut voxels, &mut herd, 0.5);
     let other_log = scripts.vms["other"].log.join("\n");
     assert!(other_log.contains("most 2 leap 2") && other_log.contains("less 1"), "the test creation's 1 is still there: {other_log}");
@@ -4513,7 +4513,7 @@ fn a_table_is_a_workbench_for_survival_players() {
             "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard", "Evensteel ingot", "Hush silk", "Sugar cane",
         ],
         vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta"],
-        vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets"],
+        vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets", "Apple", "Honey"],
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
         vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk"],
         vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks", "Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks"],
@@ -4712,7 +4712,7 @@ print(pcall(ui.meter, 7, "", 0.5) and "blank ok" or "no blank")
         UiChange::Piece { id: i, piece, creation } if *p == pid && i == id && creation == "test" => piece.clone(),
         _ => None,
     });
-    assert_eq!(meter(7, "food"), Some(Piece { text: String::new(), at: "meter".into(), meter: Some((0.75, [32, 160, 64])), icon: None }));
+    assert_eq!(meter(7, "food"), Some(Piece { text: String::new(), at: "meter".into(), meter: Some((0.75, [32, 160, 64])), icon: None, food: None }));
     assert_eq!(meter(8, "air").and_then(|p| p.meter), Some((1.0, [224, 160, 64])));
     // stopping one takes its rate away
     scripts.stop("test", &mut herd);
@@ -4752,66 +4752,40 @@ print(pcall(ui.meter, 7, "", 0.5) and "blank ok" or "no blank")
     assert!(MAX_HEALTH > 10.0);
 
     // what goes between devices
-    for m in [Msg::Healing(0.5), Msg::Piece { creation: "c".into(), id: "food".into(), piece: Some(Piece { text: String::new(), at: "meter".into(), meter: Some((0.5, [1, 2, 3])), icon: None }) }] {
+    for m in [Msg::Healing(0.5), Msg::Piece { creation: "c".into(), id: "food".into(), piece: Some(Piece { text: String::new(), at: "meter".into(), meter: Some((0.5, [1, 2, 3])), icon: None, food: None }) }] {
         let Some(Event::Msg(_, back)) = decode(transport::Wire::Data(1, frame_msg(&m))) else { panic!("didn't decode") };
         assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&m).unwrap());
     }
 }
 
-/// Hunger: the food bar goes down, the food you carry is eaten when you're
-/// hungry, an empty belly stops healing and a full one speeds it up.
+/// Hunger: the bar starts full with some saturation, there's none in
+/// creative, and food you carry is eaten when you're hungry (the rest is in
+/// the creation's own tests).
 #[test]
-fn hunger_eats_what_you_carry_and_an_empty_belly_stops_healing() {
-    use crate::blocks::{by_name, GLASS, STONE};
+fn hunger_shows_a_bar_and_eats_what_you_carry() {
+    use crate::blocks::by_name;
     home();
     let mut hunger = Library::load().list.remove("hunger").expect("the base game has hunger");
-    hunger.knobs.insert("minutes".into(), KnobValue::Number(5.0));
-    let (carrots, wheat) = (by_name("Carrots").unwrap(), by_name("Wheat").unwrap());
+    // a minute from full to empty when still, so it gets hungry quickly
+    hunger.knobs.insert("idle".into(), KnobValue::Number(2.0));
+    let carrots = by_name("Carrots").unwrap();
     let mut voxels = world();
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
-    scripts.carry(7, true, &[(carrots, 1), (wheat, 1)], 0);
+    scripts.carry(7, true, &[(carrots, 1)], 0);
     scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&hunger, &mut herd).unwrap();
-    let bar = |scripts: &Scripts, pid: u32| scripts.shared.lock().unwrap().ui.pieces.get(&(Some(pid), "hunger".into(), "food".into())).and_then(|p| p.meter).map(|m| m.0);
-    let carried = |scripts: &Scripts, b| scripts.carried(7, b);
-    let shown = |scripts: &Scripts, id: &str| scripts.shared.lock().unwrap().ui.pieces.get(&(Some(7), "hunger".into(), id.into())).map(|p| p.text.clone());
+    let bar = |scripts: &Scripts, pid: u32| scripts.shared.lock().unwrap().ui.pieces.get(&(Some(pid), "hunger".into(), "food".into())).and_then(|p| p.food);
     run(&mut scripts, &mut voxels, &mut herd, 1.5);
-    assert_eq!(bar(&scripts, 7), Some(1.0), "a full bar to start");
+    assert_eq!(bar(&scripts, 7), Some((20.0, 5.0)), "full, with some saturation");
     assert_eq!(bar(&scripts, 8), None, "no hunger in creative");
-    assert_eq!(scripts.healing_changes(), vec![(7, 2.0)], "well fed heals faster");
-    // 5 minutes from full to empty: down to 12 of 20 in two, then a carrot
-    run(&mut scripts, &mut voxels, &mut herd, 118.0);
-    assert_eq!(carried(&scripts, carrots), 1);
-    run(&mut scripts, &mut voxels, &mut herd, 4.0);
-    assert_eq!(carried(&scripts, carrots), 0, "ate the carrot");
-    assert_eq!(shown(&scripts, "ate").as_deref(), Some("You ate some carrots."));
-    assert!(bar(&scripts, 7).is_some_and(|b| b >= 0.85), "{:?}", bar(&scripts, 7));
-    // then the wheat, then nothing left: an empty belly stops healing
-    run(&mut scripts, &mut voxels, &mut herd, 100.0);
-    assert_eq!(carried(&scripts, wheat), 0, "chewed the wheat");
-    scripts.healing_changes();
-    run(&mut scripts, &mut voxels, &mut herd, 202.0);
-    assert_eq!(bar(&scripts, 7), Some(0.0));
-    assert_eq!(scripts.healing_changes(), vec![(7, 0.0)]);
-    assert!(shown(&scripts, "hungry").is_some_and(|t| t.contains("starving") && t.chars().count() <= 60), "{:?}", shown(&scripts, "hungry"));
-    // and it hurts, a little every few seconds, but only down to half
-    let hurts = scripts.health_changes();
-    assert!(!hurts.is_empty() && hurts.iter().all(|h| h.0 == 7 && h.1 == -1.0 && h.2 == 10.0), "{hurts:?}");
-    run(&mut scripts, &mut voxels, &mut herd, 10.0);
-    assert!(shown(&scripts, "hungry").is_none(), "said for a few seconds");
-    assert_eq!(scripts.health_changes(), vec![(7, -2.0, 10.0)], "one every five seconds");
-    // a carrot again: eaten at once, healing as usual and no more hurting
-    scripts.pocket_changes();
-    scripts.carry(7, true, &[(carrots, 1)], 1000);
-    run(&mut scripts, &mut voxels, &mut herd, 1.5);
-    assert_eq!(carried(&scripts, carrots), 0);
-    assert_eq!(scripts.healing_changes(), vec![(7, 1.0)]);
-    scripts.health_changes();
-    run(&mut scripts, &mut voxels, &mut herd, 10.0);
-    assert!(scripts.health_changes().is_empty(), "fed again");
-    // into creative: the bar goes and so does the slowing
+    // 2 minutes from full to empty: saturation goes, then food, then a carrot at 12
+    run(&mut scripts, &mut voxels, &mut herd, 80.0);
+    assert_eq!(scripts.carried(7, carrots), 0, "ate the carrot");
+    let shown = scripts.shared.lock().unwrap().ui.pieces.get(&(Some(7), "hunger".into(), "ate".into())).map(|p| p.text.clone());
+    assert_eq!(shown.as_deref(), Some("You ate some carrots."));
+    // into creative: the bar goes
     scripts.pocket_changes();
     scripts.set_pockets(7, false, &[], 1000, None);
     run(&mut scripts, &mut voxels, &mut herd, 1.5);
@@ -6691,6 +6665,8 @@ fn the_maps_chats_and_keyboards_systems_ask_for_what_they_can_have_together() {
     check(crate::ui::update_hud);
     check(crate::ui::update_effects);
     check(crate::ui::spawn_effects);
+    check(crate::vitals::spawn);
+    check(crate::vitals::update);
     check(crate::holders::draw);
     check(crate::game::interact);
 }
@@ -9257,11 +9233,17 @@ print(pick and pick.by, tostring(world.item("Stone") == nil), #world.items())"#;
     // Hunger eats made food, the most filling first
     let lib = Library::load();
     let mut hunger = lib.list["hunger"].clone();
-    hunger.knobs.insert("minutes".into(), KnobValue::Number(5.0));
+    hunger.knobs.insert("idle".into(), KnobValue::Number(5.0));
     let carrots = crate::blocks::by_name("Carrots").unwrap();
     scripts.carry(7, true, &[(jam, 1), (carrots.into(), 1), (hat, 1), (items::by_name("Flint").unwrap(), 2), (crate::blocks::PLANKS.into(), 1)], 0);
     scripts.start(&hunger, &mut herd).unwrap();
-    run(&mut scripts, &mut voxels, &mut herd, 122.0);
+    // until it's hungry enough to eat (the line it says goes after 3 seconds)
+    for _ in 0..150 {
+        run(&mut scripts, &mut voxels, &mut herd, 2.0);
+        if scripts.carried(7, jam) == 0 {
+            break;
+        }
+    }
     assert_eq!((scripts.carried(7, jam), scripts.carried(7, carrots)), (0, 1), "the jam first");
     let ate = scripts.shared.lock().unwrap().ui.pieces.get(&(Some(7), "hunger".into(), "ate".into())).map(|p| p.text.clone());
     assert_eq!(ate.as_deref(), Some("You ate some plum jam. Sweet!"));
