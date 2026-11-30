@@ -33,6 +33,8 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    # pull requests build amd64 only; main and releases build both
+    if: github.event_name != 'pull_request' || matrix.arch == 'amd64'
     steps:
       - uses: actions/checkout@v4
         with:
