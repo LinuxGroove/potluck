@@ -2,7 +2,7 @@
 -- Power's own tests: `potluck-server --test=power`.
 
 local test = require("@potluck/test@0.9")
-local world = require("@potluck/world@0.23")
+local world = require("@potluck/world@0.37")
 
 -- a row of spots in the air east of a player, clear to build in
 local function row(p, n: number): { vector }

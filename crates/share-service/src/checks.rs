@@ -356,6 +356,12 @@ pub fn block_problems(blocks: &BTreeMap<String, toml::Value>) -> Vec<String> {
                 out.push(format!("{what}'s boxes are 1 to {MAX_BLOCK_BOXES} lists of six sixteenths, [x, y, z, x, y, z], or {{ box = [x, y, z, x, y, z], joins = \"east\" }}"));
             }
         }
+        if t.get("brightness").is_some_and(|v| !v.as_float().or(v.as_integer().map(|i| i as f64)).is_some_and(|b| (0.2..=4.0).contains(&b))) {
+            out.push(format!("{what}'s brightness is 0.2 to 4, 1 as a lantern"));
+        }
+        if t.get("tone").is_some_and(|v| !v.as_str().is_some_and(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|d| d.is_ascii_hexdigit()))) {
+            out.push(format!("{what}'s tone is a color like \"#c86432\""));
+        }
         if t.get("turns").is_some_and(|v| v.as_bool().is_none()) {
             out.push(format!("{what}'s turns is true or false"));
         }
@@ -505,7 +511,7 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.36"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.3"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.9"), ("sky", "0.2")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.37"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.3"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.9"), ("sky", "0.2")];
 pub const KINDS: &[&str] = &["creature", "block", "tool", "game", "mod", "world", "thing"];
 pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 

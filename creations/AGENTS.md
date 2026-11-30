@@ -17,7 +17,7 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.34")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.34. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
-### `@potluck/world` 0.36
+### `@potluck/world` 0.37
 
 Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` working on them, `.x`, `.y` and `.z` to read them. A table `{ x, y, z }` works too. y is up; one block is 1.
 
@@ -366,6 +366,7 @@ mmmmmmmm
 - A picture is 8, 16, 32 or 64 pixels square: a string of lines, or a list of strings. `picture` is every side; `top`, `side` and `bottom` give one side each.
 - `shape`: `"solid"` (the default), `"see-through"` (glass and leaves: `.` pixels show what's behind) or `"plant"` (two crossed pictures, like flowers, that bodies walk through).
 - `boxes` makes a block of boxes instead: up to 16 of `[x, y, z, x, y, z]` in sixteenths of a block, from 0 to 16 (a slab is `[[0, 0, 0, 16, 8, 16]]`). Each side of a box shows the part of the picture it covers, so draw the side as the block looks from the side. `solid = false` lets bodies through.
+- (0.37) a block with `light = true` can say `brightness` (0.2 to 4; a lantern is 1) and `tone` (a color like `"#9ad0ff"`) for the light it gives.
 - `light = true` lights up what's around it, and the letters in `glow` (`glow = "yo"`) shine; a light with no `glow` shines in its brightest pixels.
 - Up to 64 blocks (32 before the Power creation, 16 before 0.23), 24 colors each. A block's name in `potluck.toml` is lowercase letters, digits and `_`; what players see it called can't be one of the game's blocks. Names are shared by every creation in a world, so pick one nobody else has.
 - Change a color or a row and save, and the world shows it. Each world gives a creation's blocks their ids the first time it runs there and keeps them.

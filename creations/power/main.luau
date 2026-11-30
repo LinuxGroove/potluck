@@ -13,7 +13,7 @@
 -- when something is put down or taken away. What the generators hold is
 -- kept in the world's store.
 
-local world = require("@potluck/world@0.23")
+local world = require("@potluck/world@0.37")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")

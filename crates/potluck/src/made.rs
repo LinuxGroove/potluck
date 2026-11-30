@@ -11,7 +11,16 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Mutex, RwLock};
+
+/// How bright a made block's light is and what color, by id.
+static LAMPS: std::sync::LazyLock<RwLock<HashMap<BlockId, (f32, Option<[u8; 3]>)>>> = std::sync::LazyLock::new(|| RwLock::new(HashMap::new()));
+
+/// A made block's light: its brightness and color, if it gives light.
+pub fn lamp_of(id: BlockId) -> Option<(f32, Option<[u8; 3]>)> {
+    LAMPS.read().ok().and_then(|l| l.get(&id).copied())
+}
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -37,7 +46,7 @@ pub const FASTEST: f32 = 8.0;
 /// The longest name a made block can have.
 pub(crate) const LONGEST_NAME: usize = 24;
 /// The keys a block's table can have.
-const KEYS: &[&str] = &["name", "shape", "kind", "hardness", "light", "glow", "colors", "picture", "top", "side", "bottom", "boxes", "solid", "frames", "speed", "turns"];
+const KEYS: &[&str] = &["name", "shape", "kind", "hardness", "light", "glow", "colors", "picture", "top", "side", "bottom", "boxes", "solid", "frames", "speed", "turns", "brightness", "tone"];
 /// The keys of a box written as a table (world 0.15).
 const BOX_KEYS: &[&str] = &["box", "joins"];
 /// The sides a box can join toward, as `blocks::SIDES` has them.
@@ -71,6 +80,10 @@ pub struct Def {
     pub shape: Shape,
     pub hardness: f32,
     pub light: bool,
+    /// How bright its light is, 0.2 to 4 (a lantern's is 1), and its color
+    /// (default a lantern's warm one): world 0.37's `brightness` and `tone`.
+    pub glare: f32,
+    pub tone: Option<[u8; 3]>,
     /// What it sounds like and which tools dig it: one of `sound::DIG_KINDS`,
     /// or None to go by its name, as the game's own blocks do.
     pub kind: Option<&'static str>,
@@ -317,6 +330,14 @@ pub fn read(key: &str, spec: &Value) -> Result<Def, String> {
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err(format!("{what}: light is true or false")),
     };
+    let glare = match t.get("brightness") {
+        None => 1.0,
+        Some(v) => v.as_f64().filter(|b| (0.2..=4.0).contains(b)).ok_or_else(|| format!("{what}: brightness is 0.2 to 4, 1 as a lantern"))? as f32,
+    };
+    let tone = match t.get("tone") {
+        None => None,
+        Some(v) => Some(hex(&what, "tone", v).map_err(|_| format!("{what}: tone is a color like \"#c86432\""))?),
+    };
     let colors = colors_of(&what, t.get("colors"), "a block")?;
     let glow: Vec<char> = match t.get("glow") {
         None => vec![],
@@ -393,7 +414,7 @@ pub fn read(key: &str, spec: &Value) -> Result<Def, String> {
     };
     let same = [0, if texts[1] == texts[0] { 0 } else { 1 }, if texts[2] == texts[0] { 0 } else if texts[2] == texts[1] { 1 } else { 2 }];
     let faces: [Picture; 3] = faces.try_into().unwrap();
-    Ok(Def { name, shape, hardness, light, kind, boxes, solid, faces, same, frames, speed, turns, quarter: 0 })
+    Ok(Def { name, shape, hardness, light, glare, tone, kind, boxes, solid, faces, same, frames, speed, turns, quarter: 0 })
 }
 
 /// Reads all of a creation's blocks.
@@ -497,6 +518,13 @@ fn install(s: &mut [Option<Slot>], id: BlockId, entry: Entry, def: Def) {
         carried: 0,
     }));
     blocks::set_made(id, Some(block));
+    if let Ok(mut l) = LAMPS.write() {
+        if def.light {
+            l.insert(id, (def.glare, def.tone));
+        } else {
+            l.remove(&id);
+        }
+    }
     s[(id - FIRST_MADE) as usize] = Some(Slot { entry: Entry { id, ..entry }, def, tiles });
 }
 

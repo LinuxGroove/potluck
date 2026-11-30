@@ -1021,7 +1021,10 @@ pub fn lamp(id: crate::blocks::BlockId) -> (f32, f32, Color, f32) {
         // a small open flame: a wall beside it would burn out to white at
         // a lantern's brightness
         TORCH => (0.6, 0.62, Color::srgb(1.0, 0.72, 0.4), 0.12),
-        _ => (1.0, 0.5, Color::srgb(1.0, 0.78, 0.48), 0.07),
+        _ => match crate::made::lamp_of(id) {
+            Some((k, tone)) => (k, 0.5, tone.map_or(Color::srgb(1.0, 0.78, 0.48), |c| Color::srgb_u8(c[0], c[1], c[2])), 0.07),
+            None => (1.0, 0.5, Color::srgb(1.0, 0.78, 0.48), 0.07),
+        },
     }
 }
 
