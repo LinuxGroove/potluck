@@ -1,11 +1,15 @@
 name: Windows and macOS
 
 # Builds the game and the server for Windows (x86_64) and macOS (a universal,
-# ad-hoc signed app). Pushes to main keep the zips as artifacts for 5 days;
-# releases also attach them. Run it by hand to try a branch. Linux players get snaps.
+# ad-hoc signed app). Releases attach the zips; run it by hand to try a branch.
+# Linux players get snaps.
+#
+# Pushes to main are switched off while all development and testing is on
+# Linux (it was 35 to 45 minutes of runner time a push that nobody tested).
+# To build on every push again, put this back under `on:`:
+#   push:
+#     branches: [main]
 on:
-  push:
-    branches: [main]
   release:
     types: [published]
   workflow_dispatch:

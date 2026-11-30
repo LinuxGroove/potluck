@@ -20,19 +20,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # pull requests build amd64 only; main and releases build both
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      arch: ${{ steps.arch.outputs.arch }}
+    steps:
+      - id: arch
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            echo 'arch=["amd64"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'arch=["amd64","arm64"]' >> "$GITHUB_OUTPUT"
+          fi
   snap:
     name: ${{ matrix.snap }} (${{ matrix.arch }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
         snap: [potluck, potluck-server, potluck-market]
-        arch: [amd64, arm64]
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+        arch: ${{ fromJSON(needs.plan.outputs.arch) }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
         with:
