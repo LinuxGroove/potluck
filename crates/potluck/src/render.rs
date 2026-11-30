@@ -11,7 +11,7 @@ use bevy::light::{
     light_consts::lux, Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, FogVolume,
     ShadowFilteringMethod, SunDisk, VolumetricFog, VolumetricLight,
 };
-use bevy::pbr::{AtmosphereSettings, ContactShadows, DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
+use bevy::pbr::{AtmosphereSettings, DistanceFog, FogFalloff,ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 
@@ -83,8 +83,8 @@ pub enum Tier {
     Low,
     /// The atmosphere lights the world, bloom, four cascades.
     Medium,
-    /// Temporal antialiasing, ambient occlusion, contact shadows, light
-    /// shafts through haze, sharper and longer shadows.
+    /// Temporal antialiasing, ambient occlusion, light shafts through haze,
+    /// sharper and longer shadows.
     High,
     /// High at its finest: more shadow detail and distance, finer haze.
     Ultra,
@@ -523,28 +523,24 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
         air.ground_albedo = Vec3::new(0.02, 0.07, 0.11);
         commands.spawn(air);
     }
-    // for measuring what High costs: POTLUCK_HIGH_OFF=ssao,contact,haze,taa,shadowmap
+    // for measuring what High costs: POTLUCK_HIGH_OFF=ssao,haze,taa,shadowmap
     let high_off = std::env::var("POTLUCK_HIGH_OFF").unwrap_or_default();
     let on = |what: &str| !high_off.split(',').any(|o| o.trim() == what);
     if high {
-        // TAA in place of MSAA: SSAO and contact shadows need it, and it
-        // smooths the shadow filter and the haze's ray marching too
+        // TAA in place of MSAA: SSAO needs it, and it smooths the shadow
+        // filter and the haze's ray marching too
         if on("taa") {
             commands.entity(cam).insert((Msaa::Off, TemporalAntiAliasing::default(), ShadowFilteringMethod::Temporal));
         } else {
             // SSAO won't run with MSAA
             commands.entity(cam).insert(Msaa::Off);
         }
+        // Ultra's ambient occlusion is High's, and neither has contact
+        // shadows: Ultra's finer occlusion and its contact shadows cost it
+        // 6 to 11 frames a second at 1440p on the p16g3. Without them the
+        // grass is a little lighter by day, as High's is; nights look the same
         if on("ssao") {
-            commands.entity(cam).insert(ScreenSpaceAmbientOcclusion {
-                quality_level: if ultra { ScreenSpaceAmbientOcclusionQualityLevel::Ultra } else { ScreenSpaceAmbientOcclusionQualityLevel::High },
-                ..default()
-            });
-        }
-        // contact shadows cost High half a millisecond for nothing anyone
-        // could see on the p16g3, so only Ultra without ray tracing keeps them
-        if ultra && on("contact") {
-            commands.entity(cam).insert(ContactShadows::default());
+            commands.entity(cam).insert(ScreenSpaceAmbientOcclusion { quality_level: ScreenSpaceAmbientOcclusionQualityLevel::High, ..default() });
         }
         if on("haze") {
             // TAA blends the jittered steps, so 8 look as good as 16 for half
@@ -611,7 +607,7 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
         }
     }
     let mut sun = commands.spawn((
-        DirectionalLight { shadow_maps_enabled: !rt.0, contact_shadows_enabled: high && ultra && on("contact"), illuminance: lux::RAW_SUNLIGHT, ..default() },
+        DirectionalLight { shadow_maps_enabled: !rt.0, illuminance: lux::RAW_SUNLIGHT, ..default() },
         cascades,
         SunDisk::EARTH,
         Transform::default(),
