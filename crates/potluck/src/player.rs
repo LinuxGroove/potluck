@@ -651,6 +651,12 @@ pub fn look(c: Res<Controls>, focus: Res<Focus>, mut me: ResMut<Me>) {
     me.pitch = (me.pitch - c.look.y).clamp(-1.55, 1.55);
 }
 
+/// The item that stands in for dying when it's in hand, and what it leaves.
+pub const TOTEM: &str = "Totem of undying";
+const TOTEM_HEALTH: f32 = 2.0;
+const TOTEM_GOLD: f32 = 4.0;
+const TOTEM_SECONDS: f32 = 8.0;
+
 pub fn walk(
     c: Res<Controls>,
     focus: Res<Focus>,
@@ -898,6 +904,19 @@ pub fn walk(
         if me.regen > 4.0 {
             me.regen = 0.0;
             me.health = (me.health + 1.0).min(MAX_HEALTH);
+        }
+    }
+    // a totem of undying in hand is used up instead of dying: one heart,
+    // and a little gold for a few seconds
+    if me.health <= 0.0 && settings.survival && me.pos.y >= MIN_Y as f32 - 20.0 {
+        let at = me.slot.min(HOTBAR - 1);
+        let held = me.pockets.0[at];
+        if !held.empty() && crate::items::item(held.thing).is_some_and(|i| i.name == TOTEM) {
+            me.pockets.0[at].count -= 1;
+            me.health = TOTEM_HEALTH;
+            me.absorbing(TOTEM_GOLD, TOTEM_SECONDS);
+            me.fall_from = me.pos.y;
+            toasts.push("Your totem crumbles. You live.".to_string());
         }
     }
     if me.pos.y < MIN_Y as f32 - 20.0 || me.health <= 0.0 {

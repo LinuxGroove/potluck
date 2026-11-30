@@ -27,10 +27,9 @@ pub const POINTS: i32 = 2;
 /// An icon's size and where the next one starts, in pixels.
 const SIZE: f32 = 18.0;
 const STEP: f32 = 19.0;
-/// Half the hotbar's width (nine 56 pixel slots with 6 between), and the
-/// gap between it and a row.
+/// Half the hotbar's width (nine 56 pixel slots with 6 between): the rows
+/// line up with its ends.
 const HOTBAR_HALF: f32 = 276.0;
-const GAP: f32 = 8.0;
 /// Rows shake at this many points or fewer: three hearts, three drumsticks.
 pub const LOW: f32 = 6.0;
 /// How wide the numbers style's words may be.
@@ -283,9 +282,10 @@ pub fn spawn(mut commands: Commands, fonts: Res<Fonts>, mut images: ResMut<Asset
     .clone();
     let ui = fonts.ui.clone();
     let width = ICONS as f32 * STEP;
-    let bottom = 16.0 + (56.0 - SIZE) / 2.0;
+    // above the hotbar and the XP bar and its level
+    let bottom = 88.0;
     for right in [false, true] {
-        let left = if right { HOTBAR_HALF + GAP } else { -(HOTBAR_HALF + GAP + width) };
+        let left = if right { HOTBAR_HALF - width } else { -HOTBAR_HALF };
         commands
             .spawn((
                 Hud,
