@@ -449,6 +449,12 @@ pub struct GameShared {
     pub sky: crate::sky::Sky,
     /// Whether `sky` changed since the host last sent it.
     pub sky_changed: bool,
+    /// An op's `/weather` holds the weather this many more seconds, and
+    /// what creations asked for meanwhile waits in `wanted`.
+    pub weather_hold: f32,
+    pub wanted: Option<crate::sky::Sky>,
+    /// An op's `/season set` holds the season until `/season set auto`.
+    pub season_lock: Option<crate::sky::Season>,
     /// Loads creations have registered with `@potluck/power`, by place, and
     /// the watts the Power creation last delivered to each.
     pub power_loads: BTreeMap<String, PowerLoad>,
@@ -2652,7 +2658,10 @@ impl Vm {
                     "set_weather",
                     lua.create_function(move |_, (kind, opts): (String, Option<Table>)| {
                         let k = crate::sky::Kind::named(&kind).ok_or_else(|| bad(format!("sky.set_weather: \"{kind}\" isn't weather (clear, cloudy, rain, storm, snow or fog)")))?;
-                        let mut s = sh.lock().unwrap().sky;
+                        let mut s = {
+                            let g = sh.lock().unwrap();
+                            if g.weather_hold > 0.0 { g.wanted.unwrap_or(g.sky) } else { g.sky }
+                        };
                         s.kind = k;
                         s.strength = if k == crate::sky::Kind::Clear { 0.0 } else { 0.6 };
                         s.over = crate::sky::OVER;
@@ -2680,7 +2689,10 @@ impl Vm {
                         }
                         let s = s.tidy();
                         let mut sh = sh.lock().unwrap();
-                        if sh.sky != s {
+                        if sh.weather_hold > 0.0 {
+                            // an op's weather holds: this is for after it
+                            sh.wanted = Some(s);
+                        } else if sh.sky != s {
                             sh.sky = s;
                             sh.sky_changed = true;
                         }
@@ -2706,6 +2718,9 @@ impl Vm {
                             Some(_) => return Err(bad("sky.set_season: how far through it is a number from 0 to 1")),
                         };
                         let mut sh = sh.lock().unwrap();
+                        if sh.season_lock.is_some() {
+                            return Ok(());
+                        }
                         let mut s = sh.sky;
                         (s.season, s.progress) = (season, progress);
                         if sh.sky != s {
@@ -4144,6 +4159,63 @@ impl Scripts {
     pub fn sky_changes(&mut self) -> Option<crate::sky::Sky> {
         let mut sh = self.shared.lock().unwrap();
         std::mem::take(&mut sh.sky_changed).then_some(sh.sky)
+    }
+
+    /// An op sets the weather for `seconds`; creations' own say waits.
+    pub fn hold_weather(&mut self, kind: crate::sky::Kind, strength: f32, seconds: f32) {
+        let mut sh = self.shared.lock().unwrap();
+        if sh.weather_hold <= 0.0 {
+            sh.wanted = Some(sh.sky);
+        }
+        sh.weather_hold = seconds.max(1.0);
+        sh.sky.kind = kind;
+        sh.sky.strength = strength;
+        sh.sky.over = crate::sky::OVER;
+        sh.sky = sh.sky.tidy();
+        sh.sky_changed = true;
+    }
+
+    /// Time passes for an op's weather: when it's over, the weather creations
+    /// asked for comes back.
+    pub fn tick_weather(&mut self, dt: f32) {
+        let mut sh = self.shared.lock().unwrap();
+        if sh.weather_hold <= 0.0 {
+            return;
+        }
+        sh.weather_hold -= dt;
+        if sh.weather_hold <= 0.0 {
+            sh.weather_hold = 0.0;
+            if let Some(w) = sh.wanted.take() {
+                sh.sky.kind = w.kind;
+                sh.sky.strength = w.strength;
+                sh.sky.wind = w.wind;
+                sh.sky.over = crate::sky::OVER;
+                sh.sky_changed = true;
+            }
+        }
+    }
+
+    /// An op holds the season at one, or lets the days say again (the
+    /// creation's next word puts it right).
+    pub fn lock_season(&mut self, season: Option<crate::sky::Season>) {
+        let mut sh = self.shared.lock().unwrap();
+        sh.season_lock = season;
+        if let Some(season) = season {
+            sh.sky.season = season;
+            sh.sky.progress = 0.5;
+            sh.sky_changed = true;
+        }
+    }
+
+    /// The season an op holds, if one.
+    pub fn season_locked(&self) -> Option<crate::sky::Season> {
+        self.shared.lock().unwrap().season_lock
+    }
+
+    /// The weather an op holds, and the seconds left of it.
+    pub fn weather_held(&self) -> Option<f32> {
+        let sh = self.shared.lock().unwrap();
+        (sh.weather_hold > 0.0).then_some(sh.weather_hold)
     }
 
     /// The sky as creations last said, for a game joining.

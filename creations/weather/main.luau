@@ -58,7 +58,8 @@ end
 
 -- A new spell for the season, a few minutes long.
 local function next_spell()
-	local name = season()
+	-- what the sky shows, which an op may hold
+	local name = sky.season()
 	local kind = if knobs.changes then climate.pick(name, knobs.storms) else "clear"
 	spell = {
 		kind = kind,

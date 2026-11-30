@@ -69,6 +69,10 @@ pub enum Command {
     Give(String),
     /// Flying: your own (no name), or whether an op lets someone fly.
     Fly { name: String, on: Option<bool> },
+    /// What follows `/time`, `/weather` and `/season` (ops).
+    Time(String),
+    Weather(String),
+    Season(String),
 }
 
 /// One coordinate of `/tp`: a block, or blocks on from where you are (`~`).
@@ -101,6 +105,9 @@ impl Coord {
 
 const TP: &str = "/tp X Y Z, /tp X Z or /tp NAME";
 const GIVE: &str = "/give NAME ITEM [QUANTITY]: puts them in NAME's pockets. Ops only.";
+const TIME: &str = "/time set day|noon|night|midnight|TICKS, /time add TICKS or /time query. Ops only.";
+const WEATHER: &str = "/weather clear|rain|thunder|snow|fog|cloudy [TIME]. Ops only.";
+const SEASON: &str = "/season set spring|summer|autumn|winter|auto, or /season query. Ops only.";
 const MODES: &str = "/gamemode survival, creative or spectator";
 
 /// What these words ask for, if they're a command: None when they don't
@@ -163,6 +170,12 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
             }
             Ok(Command::Fly { name: parts.join(" "), on })
         }
+        "time" if args.is_empty() => Err(TIME.into()),
+        "time" => Ok(Command::Time(args.into())),
+        "weather" if args.is_empty() => Err(WEATHER.into()),
+        "weather" => Ok(Command::Weather(args.into())),
+        "season" if args.is_empty() => Err(SEASON.into()),
+        "season" => Ok(Command::Season(args.into())),
         "op" if args.is_empty() => Err("/op NAME: makes them an op until they leave.".into()),
         "op" => Ok(Command::Op(args.into())),
         "deop" if args.is_empty() => Err("/deop NAME: makes them not an op.".into()),
@@ -189,6 +202,9 @@ pub const OPS: &[(&str, &str)] = &[
     ("/op NAME  or  /deop NAME", "makes them an op, or not"),
     ("/give NAME ITEM [N]", "puts N of an item in their pockets"),
     ("/fly NAME [on|off]", "lets them fly, or not"),
+    ("/time set day|noon|night|midnight|N", "sets the time of day; add N, or query"),
+    ("/weather clear|rain|thunder [TIME]", "sets the weather; also snow, fog, cloudy"),
+    ("/season set spring|summer|autumn|winter", "sets the season; auto goes by the days again"),
 ];
 
 /// What the player's own game needs to run a command.
@@ -284,6 +300,8 @@ pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
             }
             Err(why) => h.toasts.push(why),
         },
+        Command::Time(_) | Command::Weather(_) | Command::Season(_) if !h.op => h.toasts.push("Only ops can do that here."),
+        Command::Time(_) | Command::Weather(_) | Command::Season(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         Command::Give(_) if !h.op => h.toasts.push("Only ops can do that here."),
         Command::Give(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // someone else's flying is an op's to say (naming yourself is /fly)
@@ -372,6 +390,121 @@ pub enum Answer {
     Give { to: u32, thing: crate::items::Thing, n: u32, by: u32 },
     /// Whether an op lets someone fly.
     Fly { who: u32, allowed: Option<bool> },
+    /// An op sets, moves or asks the time of day.
+    Time { who: u32, how: TimeHow },
+    /// An op sets the weather, for `seconds` (None: a while).
+    Weather { who: u32, kind: crate::sky::Kind, strength: f32, seconds: Option<f32> },
+    /// An op sets the season, or asks it.
+    Season { who: u32, how: SeasonHow },
+}
+
+/// What `/time` asks for, in fractions of a day (the clock's own).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TimeHow {
+    Set(f32),
+    Add(f32),
+    Query,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SeasonHow {
+    /// Held at this season until `Auto`.
+    Set(crate::sky::Season),
+    /// By the days again.
+    Auto,
+    Query,
+}
+
+/// Ticks in a day, as Minecraft counts: 0 is sunrise, 6000 noon, 12000
+/// sunset and 18000 midnight.
+pub const DAY_TICKS: f32 = 24000.0;
+
+/// A span as Minecraft writes it: `100` or `100t` ticks, `5s` seconds,
+/// `0.5d` days.
+fn span(s: &str) -> Option<f32> {
+    let s = s.to_lowercase();
+    let (n, per) = match s.chars().last()? {
+        'd' => (&s[..s.len() - 1], DAY_TICKS),
+        's' => (&s[..s.len() - 1], 20.0),
+        't' => (&s[..s.len() - 1], 1.0),
+        _ => (&s[..], 1.0),
+    };
+    n.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7).map(|v| v * per)
+}
+
+/// The time of day for a tick count, as the clock holds it.
+pub fn clock_of(ticks: f32) -> f32 {
+    (0.25 + ticks / DAY_TICKS).rem_euclid(1.0)
+}
+
+/// The tick count of the day for the clock's time.
+pub fn ticks_of(time: f32) -> u32 {
+    ((time - 0.25).rem_euclid(1.0) * DAY_TICKS).round() as u32 % DAY_TICKS as u32
+}
+
+fn time_how(rest: &str) -> Result<TimeHow, String> {
+    let words: Vec<String> = rest.split_whitespace().map(|w| w.to_lowercase()).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["set", v] => {
+            let ticks = match *v {
+                "day" => 1000.0,
+                "noon" => 6000.0,
+                "night" => 13000.0,
+                "midnight" => 18000.0,
+                "sunrise" => 0.0,
+                "sunset" => 12000.0,
+                v => span(v).filter(|t| *t >= 0.0).ok_or(TIME)?,
+            };
+            Ok(TimeHow::Set(clock_of(ticks)))
+        }
+        ["add", v] => {
+            let ticks = span(v).ok_or(TIME)?;
+            Ok(TimeHow::Add((ticks / DAY_TICKS).rem_euclid(1.0)))
+        }
+        ["query"] | ["query", "daytime"] => Ok(TimeHow::Query),
+        _ => Err(TIME.into()),
+    }
+}
+
+fn weather_of(rest: &str) -> Result<(crate::sky::Kind, f32, Option<f32>), String> {
+    use crate::sky::Kind;
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let (kind, strength) = match words.first().map(|w| w.to_lowercase()).as_deref() {
+        Some("clear") => (Kind::Clear, 0.0),
+        Some("rain") => (Kind::Rain, 0.7),
+        Some("thunder" | "storm") => (Kind::Storm, 1.0),
+        Some("snow") => (Kind::Snow, 0.7),
+        Some("fog") => (Kind::Fog, 0.7),
+        Some("cloudy") => (Kind::Cloudy, 0.6),
+        _ => return Err(WEATHER.into()),
+    };
+    let seconds = match words.get(1) {
+        None => None,
+        Some(d) if words.len() == 2 => {
+            let ticks = span(d).filter(|t| *t >= 1.0 && *t <= 1_000_000.0).ok_or("The time is 1 to 1000000 ticks: 100, 30s or 0.5d.")?;
+            Some(ticks / 20.0)
+        }
+        _ => return Err(WEATHER.into()),
+    };
+    Ok((kind, strength, seconds))
+}
+
+fn season_how(rest: &str) -> Result<SeasonHow, String> {
+    use crate::sky::Season;
+    let words: Vec<String> = rest.split_whitespace().map(|w| w.to_lowercase()).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let (name, ok) = match words.as_slice() {
+        ["query"] => return Ok(SeasonHow::Query),
+        ["set", n] => (*n, true),
+        [n] => (*n, true),
+        _ => ("", false),
+    };
+    match name {
+        "auto" | "calendar" if ok => Ok(SeasonHow::Auto),
+        "fall" if ok => Ok(SeasonHow::Set(Season::Autumn)),
+        n => Season::named(n).filter(|_| ok).map(SeasonHow::Set).ok_or_else(|| SEASON.into()),
+    }
 }
 
 /// Who a command names at the start of `text`, among those here: the
@@ -529,6 +662,19 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             }
             Ok(out)
         }
+        Command::Time(rest) => {
+            ops_only()?;
+            Ok(vec![Answer::Time { who: who.id, how: time_how(&rest)? }])
+        }
+        Command::Weather(rest) => {
+            ops_only()?;
+            let (kind, strength, seconds) = weather_of(&rest)?;
+            Ok(vec![Answer::Weather { who: who.id, kind, strength, seconds }])
+        }
+        Command::Season(rest) => {
+            ops_only()?;
+            Ok(vec![Answer::Season { who: who.id, how: season_how(&rest)? }])
+        }
         // the player's own game runs the rest
         _ => Err(String::new()),
     }
@@ -546,7 +692,7 @@ pub struct Words<'a> {
 }
 
 const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/msg", "/r", "/tp"];
-const OP_COMMANDS: &[&str] = &["/deop", "/give", "/op"];
+const OP_COMMANDS: &[&str] = &["/deop", "/give", "/op", "/season", "/time", "/weather"];
 const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];
 
 /// What follows a player's name at the start of `rest`, when it starts with
@@ -620,6 +766,20 @@ pub fn candidates(text: &str, w: &Words) -> (usize, Vec<String>) {
         "msg" | "tell" | "w" | "whisper" | "op" | "deop" => match after_player(rest, w.players) {
             Some(_) => (text.len(), vec![]),
             None => (base, players(rest)),
+        },
+        "time" if w.op => match rest.split_once(char::is_whitespace) {
+            None => (base, starting(["set", "add", "query"], rest)),
+            Some(("set", v)) => (text.len() - v.trim_start().len(), starting(["day", "noon", "night", "midnight", "sunrise", "sunset"], v.trim_start())),
+            Some(_) => (text.len(), vec![]),
+        },
+        "weather" if w.op => match rest.split_once(char::is_whitespace) {
+            None => (base, starting(["clear", "rain", "thunder", "snow", "fog", "cloudy"], rest)),
+            Some(_) => (text.len(), vec![]),
+        },
+        "season" if w.op => match rest.split_once(char::is_whitespace) {
+            None => (base, starting(["set", "query"], rest)),
+            Some(("set", v)) => (text.len() - v.trim_start().len(), starting(["spring", "summer", "autumn", "winter", "auto"], v.trim_start())),
+            Some(_) => (text.len(), vec![]),
         },
         "tp" | "teleport" => match after_player(rest, w.players) {
             Some(tail) if w.op => (text.len() - tail.len(), players(tail)),

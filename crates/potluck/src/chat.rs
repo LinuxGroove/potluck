@@ -466,6 +466,7 @@ pub fn run(
     mut heard: ResMut<crate::sound::Heard>,
     me: Option<Res<crate::player::Me>>,
     mut scripts: ResMut<crate::script::Scripts>,
+    mut clock: ResMut<crate::render::Clock>,
 ) {
     let now = time.elapsed_secs_f64();
     // a new world starts its chat afresh
@@ -576,6 +577,58 @@ pub fn run(
                             toasts.push(text);
                         } else {
                             net.tell(by, &text);
+                        }
+                    }
+                    Answer::Time { who, how } => {
+                        use crate::commands::{ticks_of, TimeHow};
+                        let text = match how {
+                            TimeHow::Query => format!("The time is {} of {}.", ticks_of(clock.time), crate::commands::DAY_TICKS as u32),
+                            TimeHow::Set(t) | TimeHow::Add(t) => {
+                                let to = if matches!(how, TimeHow::Add(_)) { (clock.time + t).rem_euclid(1.0) } else { t };
+                                clock.time = to;
+                                scripts.set_day(to);
+                                net.broadcast_time(to);
+                                format!("The time is {}.", ticks_of(to))
+                            }
+                        };
+                        if owner == Some(who) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(who, &text);
+                        }
+                    }
+                    Answer::Weather { who, kind, strength, seconds } => {
+                        // MC picks a while when none is said: ten to twenty minutes
+                        let seconds = seconds.unwrap_or(600.0 + (now * 1000.0).fract() as f32 * 600.0);
+                        scripts.hold_weather(kind, strength, seconds);
+                        let word = if kind == crate::sky::Kind::Storm { "thunder" } else { kind.name() };
+                        let text = format!("The weather is {word} for {} minutes.", (seconds / 60.0).ceil() as u32);
+                        if owner == Some(who) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(who, &text);
+                        }
+                    }
+                    Answer::Season { who, how } => {
+                        use crate::commands::SeasonHow;
+                        let text = match how {
+                            SeasonHow::Set(s) => {
+                                scripts.lock_season(Some(s));
+                                format!("The season is {} until /season set auto.", s.name())
+                            }
+                            SeasonHow::Auto => {
+                                scripts.lock_season(None);
+                                "The seasons go by the days again.".to_string()
+                            }
+                            SeasonHow::Query => {
+                                let s = scripts.sky();
+                                format!("It's {}{}.", s.season.name(), if scripts.season_locked().is_some() { ", held" } else { "" })
+                            }
+                        };
+                        if owner == Some(who) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(who, &text);
                         }
                     }
                     Answer::Tell { who, text } if owner == Some(who) => toasts.push(text),

@@ -366,6 +366,7 @@ pub fn host_step(
     }
     let dt = time.delta_secs().min(0.05);
     scripts.set_day(clock.time);
+    scripts.tick_weather(dt);
     let my_id = net.my_id;
     let mut players = vec![];
     if let Some(me) = &me {

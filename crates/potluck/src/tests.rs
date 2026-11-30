@@ -10686,6 +10686,82 @@ fn give_and_fly_parse_complete_and_check_who_may() {
 }
 
 #[test]
+fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
+    use crate::chat::{Chat, Speaker};
+    use crate::commands::{candidates, clock_of, host, parse, ticks_of, Answer, Command, Player, SeasonHow, TimeHow, Words};
+    use crate::sky::{Kind, Season};
+    assert!(matches!(parse("/time set noon"), Some(Ok(Command::Time(_)))));
+    assert!(matches!(parse("/time"), Some(Err(_))));
+    assert!(matches!(parse("/weather rain"), Some(Ok(Command::Weather(_)))));
+    assert!(matches!(parse("/season"), Some(Err(_))));
+    // minecraft's ticks: 0 sunrise, 6000 noon, 12000 sunset, 18000 midnight
+    assert_eq!(clock_of(6000.0), 0.5);
+    assert_eq!(clock_of(18000.0), 0.0);
+    assert_eq!(ticks_of(0.5), 6000);
+    assert_eq!(ticks_of(clock_of(1000.0)), 1000);
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op };
+    let here = vec![at(1, "Ken", true), at(2, "Drew", false)];
+    let mut chat = Chat::default();
+    let kept = |_: u32| None;
+    let can_fly = |_: u32| false;
+    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, Speaker { id, name, young: false }, text, &here, Some(1), &kept, &can_fly, true, 0.0);
+    let one = |a: Vec<Answer>| a.into_iter().next().unwrap();
+    assert!(matches!(one(ask(1, "Ken", "/time set midnight").unwrap()), Answer::Time { how: TimeHow::Set(t), .. } if t == 0.0));
+    assert!(matches!(one(ask(1, "Ken", "/time set 6000").unwrap()), Answer::Time { how: TimeHow::Set(t), .. } if t == 0.5));
+    assert!(matches!(one(ask(1, "Ken", "/time add 0.5d").unwrap()), Answer::Time { how: TimeHow::Add(t), .. } if (t - 0.5).abs() < 1e-6));
+    assert!(matches!(one(ask(1, "Ken", "/time add 60s").unwrap()), Answer::Time { how: TimeHow::Add(_), .. }));
+    assert!(matches!(one(ask(1, "Ken", "/time query daytime").unwrap()), Answer::Time { how: TimeHow::Query, .. }));
+    assert!(ask(1, "Ken", "/time set later").is_err());
+    assert!(ask(1, "Ken", "/time set -5").is_err());
+    assert!(ask(2, "Drew", "/time set day").is_err(), "not an op");
+    match one(ask(1, "Ken", "/weather thunder 30s").unwrap()) {
+        Answer::Weather { kind: Kind::Storm, seconds: Some(s), .. } => assert_eq!(s, 30.0),
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(one(ask(1, "Ken", "/weather clear").unwrap()), Answer::Weather { kind: Kind::Clear, seconds: None, .. }));
+    assert!(ask(1, "Ken", "/weather hail").is_err());
+    assert!(ask(1, "Ken", "/weather rain 0").is_err());
+    assert!(ask(2, "Drew", "/weather clear").is_err());
+    assert!(matches!(one(ask(1, "Ken", "/season set winter").unwrap()), Answer::Season { how: SeasonHow::Set(Season::Winter), .. }));
+    assert!(matches!(one(ask(1, "Ken", "/season set fall").unwrap()), Answer::Season { how: SeasonHow::Set(Season::Autumn), .. }));
+    assert!(matches!(one(ask(1, "Ken", "/season set auto").unwrap()), Answer::Season { how: SeasonHow::Auto, .. }));
+    assert!(matches!(one(ask(1, "Ken", "/season query").unwrap()), Answer::Season { how: SeasonHow::Query, .. }));
+    assert!(ask(1, "Ken", "/season set monsoon").is_err());
+    assert!(ask(2, "Drew", "/season query").is_err());
+    // tab
+    let names = vec!["Ken".to_string()];
+    let ops = Words { players: &names, op: true };
+    let plain = Words { players: &names, op: false };
+    assert_eq!(candidates("/time set n", &ops).1, ["noon", "night"]);
+    assert_eq!(candidates("/weather t", &ops).1, ["thunder"]);
+    assert_eq!(candidates("/season set w", &ops).1, ["winter"]);
+    assert!(candidates("/weather ", &plain).1.is_empty());
+    assert!(!candidates("/", &plain).1.contains(&"/time".to_string()));
+    assert!(candidates("/", &ops).1.contains(&"/time".to_string()));
+}
+
+#[test]
+fn an_ops_weather_holds_against_creations_then_gives_way_and_season_holds() {
+    use crate::script::Scripts;
+    use crate::sky::{Kind, Season};
+    let mut scripts = Scripts::default();
+    let before = scripts.sky();
+    scripts.hold_weather(Kind::Storm, 1.0, 10.0);
+    assert_eq!(scripts.sky().kind, Kind::Storm);
+    assert!(scripts.weather_held().is_some());
+    scripts.tick_weather(4.0);
+    assert_eq!(scripts.sky().kind, Kind::Storm);
+    scripts.tick_weather(7.0);
+    assert!(scripts.weather_held().is_none());
+    assert_eq!(scripts.sky().kind, before.kind, "back to what creations said");
+    scripts.lock_season(Some(Season::Winter));
+    assert_eq!(scripts.sky().season, Season::Winter);
+    assert_eq!(scripts.season_locked(), Some(Season::Winter));
+    scripts.lock_season(None);
+    assert_eq!(scripts.season_locked(), None);
+}
+
+#[test]
 fn enter_in_the_chat_field_sends_even_for_a_command() {
     use crate::ui::{Act, Focus};
     let mut focus = Focus::default();

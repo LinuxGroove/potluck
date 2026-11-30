@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 57;
+pub const PROTOCOL: u32 = 58;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -165,6 +165,8 @@ pub enum Msg {
     Toast(String),
     /// Everyone slept: it's morning, at this time of day.
     Morning(f32),
+    /// An op set the time of day.
+    Time(f32),
     Tweak { id: String, knobs: BTreeMap<String, serde_json::Value> },
     /// The creation that has your controls now (`input.focus`), or none.
     Focus(Option<String>),
@@ -738,6 +740,9 @@ impl Net {
     }
     pub fn broadcast_toast(&mut self, t: &str) {
         self.pending.push(Msg::Toast(t.to_string()));
+    }
+    pub fn broadcast_time(&mut self, time: f32) {
+        self.pending.push(Msg::Time(time));
     }
     pub fn broadcast_morning(&mut self, time: f32) {
         self.pending.push(Msg::Morning(time));
@@ -2131,6 +2136,8 @@ pub fn client_net(
                 }
                 Msg::Thrown(v) => throw(&mut me, Vec3::from_array(v)),
                 Msg::Toast(t) => toasts.push(t),
+                Msg::Time(t) if t.is_finite() => clock.time = t.rem_euclid(1.0),
+                Msg::Time(_) => {}
                 Msg::Morning(t) => {
                     clock.time = t;
                     me.woke = true;
