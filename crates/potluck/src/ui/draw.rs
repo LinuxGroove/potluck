@@ -98,7 +98,7 @@ fn row_gap(rows: Rows) -> f32 {
 const TITLE: f32 = 42.0;
 const SHEET_TITLE: f32 = 36.0;
 /// The title screen's picture of the name is this wide.
-const LOGO: f32 = 500.0;
+const LOGO: f32 = 380.0;
 /// A code shown big (to read out or type in).
 const BIG: f32 = 50.0;
 /// A QR code's side.
