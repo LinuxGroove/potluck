@@ -7559,9 +7559,10 @@ fn the_island_is_made_as_it_always_was() {
     // checked block for block against the island maker before the world
     // went on past it, then again when caves and ores came (world::GEN 2):
     // they change only what's under the ground and cave mouths inland
-    // then the tag wall by the start (the island's only change since)
-    assert_eq!(island_print(&world::generate(26)), 0x55334018376f5f79);
-    assert_eq!(island_print(&world::generate(7)), 0xb041baf04344884a);
+    // then the tag wall by the start, and its move to the side (the
+    // island's only changes since)
+    assert_eq!(island_print(&world::generate(26)), 0xa45ebd3cfb70824f);
+    assert_eq!(island_print(&world::generate(7)), 0x8bacafbdc960ad48);
 }
 
 #[test]

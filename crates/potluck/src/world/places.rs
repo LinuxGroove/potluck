@@ -17,11 +17,20 @@ pub const FARM: (i32, i32, i32, i32) = (206, 236, 296, 322);
 /// The villa's terrace, west to east and north to south.
 pub const VILLA: (i32, i32, i32, i32) = (38, 64, 194, 218);
 
-/// The tag wall by the start, east of the path up to the Green: the x of
-/// the air in front of its west face (which looks back at the path, so it's
-/// seen at an angle on the way up and stands clear of the Green), its north
-/// end's z, its length and the height of its top above the ground.
-pub const TAG_WALL: (i32, i32, i32, i32) = (203, 262, 14, 5);
+/// The tag wall by the start, off to the left of the view from the hill and
+/// turned in toward it, so it is seen at an angle and isn't between players
+/// and the Green: the left end of its face (x and z, as the one looking at it
+/// sees it), which way the face looks, its length and the height of its top
+/// above the ground it stands on.
+pub const TAG_WALL: (i32, i32, IVec3, i32, i32) = (172, 272, IVec3::X, 10, 5);
+
+/// The column `along` the tag wall from its left end and `out` in front of
+/// its face (less than 0 is behind it).
+fn tag_wall_at(along: i32, out: i32) -> (i32, i32) {
+    let (x, z, n, ..) = TAG_WALL;
+    let r = crate::tags::right_of(n);
+    (x + r.x * along + n.x * out, z + r.z * along + n.z * out)
+}
 
 /// The height of the tag wall's picture above the wall's ground: two blocks
 /// up, or the next 32 blocks' boundary when that would cut a 3 high picture
@@ -38,15 +47,15 @@ pub fn tag_wall_row(ground: i32) -> i32 {
 /// A column in front of the tag wall that nothing stands on: its top is the
 /// wall's ground.
 pub fn tag_wall_front() -> (i32, i32) {
-    let (xf, z0, len, _) = TAG_WALL;
-    (xf - 3, z0 + len / 2)
+    tag_wall_at(TAG_WALL.3 / 2 + 3, 3)
 }
 
-/// Where the big tag hangs on the tag wall (the lower left of its picture,
-/// facing west, so its picture runs south), from the ground in front of it.
-pub fn tag_wall_spot(ground: i32) -> IVec3 {
-    let (xf, z0, len, _) = TAG_WALL;
-    IVec3::new(xf + 1, tag_wall_row(ground), z0 + (len - 6) / 2)
+/// Where the big tag hangs on the tag wall (the lower left of its picture)
+/// and which way it faces, from the ground in front of it.
+pub fn tag_wall_spot(ground: i32) -> (IVec3, IVec3) {
+    let (_, _, n, len, _) = TAG_WALL;
+    let (x, z) = tag_wall_at((len - 6) / 2, 0);
+    (IVec3::new(x, tag_wall_row(ground), z), n)
 }
 
 /// Whether trees and plants should stay off a spot (the places' grounds).
@@ -382,31 +391,51 @@ fn villa(w: &mut Area, ground: &dyn Fn(i32, i32) -> i32) {
 
 // ---------- the tag wall ----------
 
-/// A low stone wall beside the way from the start up to the Green, with the
-/// LinuxGroove tag on its west face (`tags::place` hangs it), a lantern
+/// A low stone wall to the left of the way from the start up to the Green,
+/// with the LinuxGroove tag on its face (`tags::place` hangs it), a lantern
 /// post at each end and a bench in front, so it is one of the first things
-/// a new player sees.
+/// a new player sees without standing in front of anything else.
 fn tag_wall(w: &mut Area, ground: &dyn Fn(i32, i32) -> i32) {
-    let (xf, z0, len, h) = TAG_WALL;
-    let (zm, z1) = (z0 + len / 2, z0 + len - 1);
-    let y0 = ground(xf + 1, zm);
+    let (_, _, _, len, h) = TAG_WALL;
+    let mid = len / 2;
+    let (xm, zm) = tag_wall_at(mid, 0);
+    let y0 = ground(xm, zm);
+    // the trees here and just round it go whole, so none hides the wall or
+    // is left cut in half
+    for along in -2..len + 6 {
+        for out in -6..=9 {
+            let (x, z) = tag_wall_at(along, out);
+            for y in y0 - 3..=y0 + 20 {
+                let b = w.get(x, y, z);
+                if blocks::is_leaves(b) || blocks::is_log(b) {
+                    w.put(x, y, z, AIR);
+                }
+            }
+        }
+    }
     // level pad, a gravel strip along the front
-    for x in xf - 4..=xf + 4 {
-        for z in z0 - 2..=z1 + 2 {
-            level(w, x, z, y0, if x < xf && x >= xf - 2 { GRAVEL } else { GRASS }, 14);
+    for out in -3..=4 {
+        for along in -2..len + 2 {
+            let (x, z) = tag_wall_at(along, out);
+            level(w, x, z, y0, if out == 1 || out == 2 { GRAVEL } else { GRASS }, 14);
         }
     }
     // taller where the picture needs the next chunk up
     let top = (y0 + h).max(tag_wall_row(y0) + 3);
-    for x in [xf + 1, xf + 2] {
-        fill(w, x..=x, y0 + 1..=top - 1, z0..=z1, STONE_BRICKS);
-        fill(w, x..=x, top..=top, z0..=z1, MOSSY);
+    for along in 0..len {
+        for out in [-1, 0] {
+            let (x, z) = tag_wall_at(along, out);
+            fill(w, x..=x, y0 + 1..=top - 1, z..=z, STONE_BRICKS);
+            w.put(x, top, z, MOSSY);
+        }
     }
-    for z in [z0, z1] {
-        w.put(xf + 1, top + 1, z, FENCE);
-        w.put(xf + 1, top + 2, z, LANTERN);
+    for along in [0, len - 1] {
+        let (x, z) = tag_wall_at(along, 0);
+        w.put(x, top + 1, z, FENCE);
+        w.put(x, top + 2, z, LANTERN);
     }
-    for z in [zm - 2, zm + 1] {
-        w.put(xf - 2, y0 + 1, z, STOOL);
+    for along in [mid - 2, mid + 1] {
+        let (x, z) = tag_wall_at(along, 3);
+        w.put(x, y0 + 1, z, STOOL);
     }
 }

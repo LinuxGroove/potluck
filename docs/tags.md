@@ -18,13 +18,13 @@ count on finding one on any particular building. Pictures of how they look are i
 
 ## The tag wall by the start
 
-A low stone wall stands about 20 blocks north-east of where a new player starts,
-beside the way up to the Green, running north and south and facing the path
-(seen at an angle, never between the player and the Green). It is `places::TAG_WALL`,
-built with the island, so it is the same in every world. The big tag always hangs on its west face: `tags::place`
-puts it first in the wall's chunk (`places::tag_wall_spot`), and it goes with
-the wall like any other. Worlds saved before it keep what players changed and
-get the wall in ground they hadn't touched.
+A low stone wall stands ahead and to the left of where a new player starts,
+running north and south, so it is seen at an angle with the way to the Green
+left open (`places::TAG_WALL`, built with the island, so it is the same in
+every world). The big tag always hangs on its east face: `tags::place` puts it
+first in the wall's chunk (`places::tag_wall_spot`), and it goes with the wall
+like any other. The trees where it stands are taken away. Worlds saved before
+it keep what players changed and get the wall in ground they hadn't touched.
 
 ## How they appear
 
@@ -83,8 +83,9 @@ Tags don't change what the seed makes (they are drawn, not blocks), so
 `world::GEN` never moves for them. A host and its guests must see the same
 tags in the same places, so bump `net::PROTOCOL` when the placement rule
 changes (where spots are tried or what makes one fit): PROTOCOL 49 is the
-spots picked straight from the seed (`tags::tries`), and 50 the 3 x 2 tried
-where the 6 x 3 doesn't fit, and 55 the tag wall by the start (below). Adding a tag to the list needs no bump.
+spots picked straight from the seed (`tags::tries`), 50 the 3 x 2 tried
+where the 6 x 3 doesn't fit, 55 the tag wall by the start (below), and 56 that
+wall's move to the side. Adding a tag to the list needs no bump.
 
 ## Splash
 

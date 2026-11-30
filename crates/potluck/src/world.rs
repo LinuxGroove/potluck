@@ -49,7 +49,7 @@ pub const BORDER: i32 = 30_000;
 /// Which way of making the world this is. Saves say which they were made
 /// with; bump it when what the seed makes changes. Columns players changed
 /// are kept whole, so a new version only changes ground nobody touched.
-pub const GEN: u32 = 5;
+pub const GEN: u32 = 6;
 /// Where deep stone (slate) starts, about.
 pub const SLATE_Y: i32 = -40;
 
