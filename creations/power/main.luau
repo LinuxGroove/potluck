@@ -17,11 +17,13 @@ local world = require("@potluck/world@0.23")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
+local sky = require("@potluck/sky@0.2")
 
 local knobs = tweak {
 	dusk = { 0.3, min = 0.05, max = 0.9, label = "How dark it is when lamps come on", order = 1 },
 	burn = { 1, min = 0.25, max = 4, label = "How fast generators burn fuel", order = 2 },
 	lamp = { 4, min = 1, max = 20, label = "Watts a street lamp takes", order = 3 },
+	solar = { 8, min = 1, max = 40, label = "Watts a solar panel makes at noon", order = 4 },
 }
 
 -- Generators by tier. `watts` is what it makes at full tilt, `seconds` how
@@ -53,6 +55,8 @@ local BLOCKS: { [string]: { string } } = {
 	meter = { "Power meter" },
 	tap = { "Grid tap", "Live grid tap" },
 	breaker = { "Open breaker", "Breaker" },
+	solar = { "Dark solar panel", "Solar panel" },
+	mast = { "Tracker mast" },
 	battery = { "Battery", "Charged battery", "Full battery" },
 }
 local KIND: { [string]: { kind: string, on: boolean, tier: number? } } = {}
@@ -84,7 +88,8 @@ local FUELS: { { name: string, worth: number } } = {
 
 -- Loads shed last-class first: lights, farm, machines, heavy.
 local CLASSES = 4
-local LOADS: { [string]: { class: number } } = { lamp = { class = 1 } }
+local LOADS: { [string]: { class: number } } = { lamp = { class = 1 }, mast = { class = 2 } }
+local MAST_W = 3
 
 local SIDES = {
 	vector.create(1, 0, 0),
@@ -118,7 +123,7 @@ type Part = {
 }
 local parts: { [string]: Part } = {}
 -- A grid: everything one piece of cable can reach, and what's on it.
-type Grid = { nodes: { Part }, making: number, using: number, cap: number, fuel: number, devices: number, stored: number, room: number }
+type Grid = { nodes: { Part }, making: number, using: number, cap: number, fuel: number, devices: number, stored: number, room: number, solar: number }
 local grids: { Grid } = {}
 local grid_of: { [string]: Grid } = {}
 local shaped = false
@@ -185,7 +190,7 @@ local function shape()
 		if grid_of[k] then
 			continue
 		end
-		local g: Grid = { nodes = {}, making = 0, using = 0, cap = 0, fuel = 0, devices = 0, stored = 0, room = 0 }
+		local g: Grid = { nodes = {}, making = 0, using = 0, cap = 0, fuel = 0, devices = 0, stored = 0, room = 0, solar = 0 }
 		table.insert(grids, g)
 		local todo = { p }
 		grid_of[k] = g
@@ -245,7 +250,7 @@ local function flue(p: Part): number
 	if need == 0 then
 		return 1
 	end
-	local x, y, z = p.at.x, p.at.y, p.at.z
+	local x, y, z = p.at.x, math.floor(p.at.y), p.at.z
 	local n = 0
 	while n < need and world.block(vector.create(x, y + 1 + n, z)) == "Chimney" do
 		n += 1
@@ -258,6 +263,30 @@ end
 
 local ticks = 0
 
+-- How much sky a panel sees: all of it, half through leaves, none under a roof.
+local function sky_open(p: Part): number
+	local x, y, z = p.at.x, math.floor(p.at.y), p.at.z
+	local top = world.top(x, z)
+	if top <= y then
+		return 1
+	end
+	local seen = 1
+	for h = y + 1, math.min(top, y + 24) do
+		local b = world.block(vector.create(x, h, z))
+		if b ~= "Air" then
+			if string.find(b, "leaves", 1, true) or b == "Water" then
+				seen = 0.5
+			else
+				return 0
+			end
+		end
+	end
+	return seen
+end
+
+-- What the weather lets through.
+local WEATHER: { [string]: number } = { clear = 1, cloudy = 0.8, rain = 0.3, storm = 0.15, snow = 0.5, fog = 0.6 }
+
 -- One tick of a grid: what's wanted, what the generators and batteries make,
 -- who gets it, and what the surplus charges.
 local function work(g: Grid, dt: number)
@@ -265,7 +294,8 @@ local function work(g: Grid, dt: number)
 	for c = 1, CLASSES do
 		loads[c] = {}
 	end
-	local cap, devices, give = 0, 0, 0
+	local cap, devices, give, solar = 0, 0, 0, 0
+	local weather = WEATHER[sky.weather().kind] or 1
 	local batteries: { Part } = {}
 	for _, p in g.nodes do
 		if p.kind == "gen" then
@@ -276,18 +306,38 @@ local function work(g: Grid, dt: number)
 				cap += TIERS[p.tier].watts * p.flue
 			end
 			devices += 1
+		elseif p.kind == "solar" then
+			if ticks % 20 == 0 then
+				p.flue = sky_open(p)
+			end
+			local bonus = 1
+			for dx = -1, 1 do
+				for dz = -1, 1 do
+					local m = parts[key(p.at + vector.create(dx, 0, dz))]
+					if m and m.kind == "mast" and m.got > 0 then
+						bonus = 1.5
+					end
+				end
+			end
+			p.out = knobs.solar * world.daylight(p.at) * weather * p.flue * bonus
+			solar += p.out
+			devices += 1
 		elseif p.kind == "battery" then
 			table.insert(batteries, p)
 			give += math.min(GIVE_RATE, p.fuel / dt)
 			devices += 1
 		elseif LOADS[p.kind] then
-			p.wants = if p.kind == "lamp" and wants_on(p) then knobs.lamp else 0
+			if p.kind == "lamp" then
+				p.wants = if wants_on(p) then knobs.lamp else 0
+			else
+				p.wants = if world.daylight(p.at) > 0.05 then MAST_W else 0
+			end
 			table.insert(loads[p.class], p)
 			devices += 1
 		end
 	end
 	-- shed from the last class: each load gets all it wants, or what's left
-	local wanted, left = 0, cap + give
+	local wanted, left = 0, cap + give + solar
 	for c = 1, CLASSES do
 		table.sort(loads[c], function(a: Part, b: Part)
 			return key(a.at) < key(b.at)
@@ -302,11 +352,13 @@ local function work(g: Grid, dt: number)
 			end
 		end
 	end
-	local used = cap + give - left
-	local from_gen = math.min(used, cap)
-	local from_bat = used - from_gen
-	-- batteries give what the generators can't, and take what they have over
-	local surplus = cap - from_gen
+	local used = cap + give + solar - left
+	local from_solar = math.min(used, solar)
+	local from_gen = math.min(used - from_solar, cap)
+	local from_bat = used - from_solar - from_gen
+	-- batteries give what the rest can't, and take what they have over
+	local solar_spare = solar - from_solar
+	local surplus = cap - from_gen + solar_spare
 	local stored, room, charged = 0, 0, 0
 	for _, b in batteries do
 		if from_bat > 0 and give > 0 then
@@ -321,9 +373,10 @@ local function work(g: Grid, dt: number)
 		room += BATTERY_MAX - b.fuel
 		show(b, true)
 	end
-	local making = from_gen + charged + from_bat
-	-- the generators share the work by their size and burn what they make
-	local gen_made = from_gen + charged
+	local making = from_solar + from_gen + from_bat + charged
+	-- the generators share the work by their size and burn what they make;
+	-- sun that's going spare charges batteries first
+	local gen_made = from_gen + math.max(0, charged - solar_spare)
 	for _, p in g.nodes do
 		if p.kind == "gen" then
 			local t = TIERS[p.tier]
@@ -341,6 +394,12 @@ local function work(g: Grid, dt: number)
 				p.on = on
 				show(p, on)
 			end
+		elseif p.kind == "solar" then
+			local on = p.out > 0.05
+			if on ~= p.on then
+				p.on = on
+				show(p, on)
+			end
 		elseif p.kind == "cable" then
 			local on = making > 0
 			if on ~= p.on then
@@ -349,7 +408,7 @@ local function work(g: Grid, dt: number)
 			end
 		elseif p.kind == "tap" then
 			-- live when the grid is making all it's asked
-			local on = cap + give > 0 and wanted <= cap + give
+			local on = cap + give + solar > 0 and wanted <= cap + give + solar
 			if on ~= p.on then
 				p.on = on
 				show(p, on)
@@ -365,7 +424,8 @@ local function work(g: Grid, dt: number)
 	if from_bat > 0 or charged > 0 then
 		changed = true
 	end
-	g.making, g.using, g.cap, g.fuel, g.devices = making, wanted, cap + give, fuel, devices
+	g.making, g.using, g.cap, g.fuel, g.devices = making, wanted, cap + give + solar, fuel, devices
+	g.solar = solar
 	g.stored, g.room = stored, room
 end
 
@@ -470,11 +530,12 @@ world.on("block_used", function(player, at: vector, block: string)
 			player,
 			"power",
 			string.format(
-				"Making %s of %s · Using %s · Fuel %.1f coal · Stored %d%% · %d devices",
+				"Making %s of %s · Using %s · Fuel %.1f coal · Solar %s · Stored %d%% · %d devices",
 				watts(g.making),
 				watts(g.cap),
 				watts(g.using),
 				g.fuel,
+				watts(g.solar),
 				if g.stored + g.room > 0 then math.floor(g.stored / (g.stored + g.room) * 100 + 0.5) else 0,
 				g.devices
 			)

@@ -226,3 +226,81 @@ test.case("an upgrade kit turns a generator up a tier and keeps its fuel", funct
 	test.check(b == "Basic generator" or b == "Lit basic generator", "now basic: " .. b)
 	test.same(world.has(p, "Basic upgrade kit"), 0, "the kit is used")
 end)
+
+-- a 3x3 of ground-level spots in the air east of a player, cleared
+local function square(p)
+	local x, z = math.floor(p.position.x) + 4, math.floor(p.position.z) + 4
+	local y = world.top(x, z) + 5
+	local out = {}
+	for dx = -1, 1 do
+		for dz = -1, 1 do
+			local at = vector.create(x + dx, y, z + dz)
+			world.set_block(at, "Air")
+			world.set_block(at + vector.create(0, 1, 0), "Air")
+			out[dx * 3 + dz] = at
+		end
+	end
+	return out, vector.create(x, y, z)
+end
+
+local function array(p)
+	local at, mid = square(p)
+	for dx = -1, 1 do
+		for dz = -1, 1 do
+			if dx ~= 0 or dz ~= 0 then
+				test.place(p, at[dx * 3 + dz], "Solar panel")
+			end
+		end
+	end
+	test.place(p, at[0], "Tracker mast")
+	local meter = mid + vector.create(2, 0, 0)
+	world.set_block(meter, "Air")
+	test.place(p, meter, "Power meter")
+	return mid, meter
+end
+
+local function sun(extra: { [string]: number })
+	local c: { [string]: number } = { ["Solar panel"] = 8, ["Tracker mast"] = 1, ["Power meter"] = 1 }
+	for k, v in extra do
+		c[k] = v
+	end
+	return test.player("Ada", { survival = true, carrying = c })
+end
+
+test.case("a tracker array makes 96 W at noon and nothing at night", function()
+	test.daytime(0.5)
+	local p = sun({})
+	local _, meter = array(p)
+	test.wait(1)
+	test.use_block(p, meter)
+	local shown = test.shown(p, "power")
+	test.check(shown ~= nil and string.find(shown, "Solar 96 W", 1, true) ~= nil, "noon: " .. tostring(shown))
+	test.daytime(0)
+	test.wait(1)
+	test.use_block(p, meter)
+	shown = test.shown(p, "power")
+	test.check(shown ~= nil and string.find(shown, "Solar 0 W", 1, true) ~= nil, "night: " .. tostring(shown))
+end)
+
+test.case("rain thins the sun and a roof shuts it out", function()
+	test.daytime(0.5)
+	local p = sun({ Stone = 4 })
+	local mid, meter = array(p)
+	local sky = require("@potluck/sky@0.2")
+	sky.set_weather("rain", { strength = 0.5, over = 0 })
+	test.wait(1)
+	test.use_block(p, meter)
+	local shown = test.shown(p, "power")
+	test.check(shown ~= nil and string.find(shown, "Solar 29 W", 1, true) ~= nil, "rain: " .. tostring(shown))
+	sky.set_weather("clear", { over = 0 })
+	for dx = -2, 2 do
+		for dz = -2, 2 do
+			local a = mid + vector.create(dx, 2, dz)
+			world.set_block(a, "Stone")
+		end
+	end
+	test.wait(2.5)
+	test.use_block(p, meter)
+	shown = test.shown(p, "power")
+	test.check(shown ~= nil and string.find(shown, "Solar 0 W", 1, true) ~= nil, "roofed: " .. tostring(shown))
+end)

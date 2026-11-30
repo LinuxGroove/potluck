@@ -1,7 +1,7 @@
 name = "Power"
 by = "Potluck"
 kind = "mod"
-about = "Generators, power cable, batteries and things that need watts. Four generators, Pity, Basic, Intermediate and Superior, burn coal, charcoal or logs, only as fast as their grid wants; the bigger ones make much more and need a chimney of Chimney blocks above them to run at full power. Hold the next upgrade kit and use a generator to upgrade it, keeping its fuel. Batteries keep what the generators have to spare and give it back when the grid wants more; a breaker cuts a grid in two. Power cable joins into a grid with whatever touches it; street lamps come on in the dark, and a power meter says what a grid makes and uses. When there isn't enough, lights go last. A Grid tap beside a grid and a copper wire tells Circuits when the grid has enough. Make the parts at a workbench. Specification by Phqen1x."
+about = "Solar panels make power by day (less in rain, none under a roof), and a Tracker mast in the middle of a 3 by 3 of them adds half again. Generators, power cable, batteries and things that need watts. Four generators, Pity, Basic, Intermediate and Superior, burn coal, charcoal or logs, only as fast as their grid wants; the bigger ones make much more and need a chimney of Chimney blocks above them to run at full power. Hold the next upgrade kit and use a generator to upgrade it, keeping its fuel. Batteries keep what the generators have to spare and give it back when the grid wants more; a breaker cuts a grid in two. Power cable joins into a grid with whatever touches it; street lamps come on in the dark, and a power meter says what a grid makes and uses. When there isn't enough, lights go last. A Grid tap beside a grid and a copper wire tells Circuits when the grid has enough. Make the parts at a workbench. Specification by Phqen1x."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
@@ -11,6 +11,7 @@ world = "0.23"
 tweak = "0.1"
 store = "0.1"
 ui = "0.2"
+sky = "0.2"
 
 # Cable joins cable beside it, above and below it. Each part has an off
 # and an on look and the creation swaps one for the other. Pictures are
@@ -1266,4 +1267,187 @@ picture = """
 ................
 ................
 ................
+"""
+
+[blocks.solar_panel]
+name = "Solar panel"
+kind = "hard"
+hardness = 1.5
+colors = { a = "#c8ccd4", b = "#1d3f8f", c = "#3d74e6", e = "#4a4e58" }
+boxes = [[0, 0, 0, 16, 3, 16]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbacbbbabbcba
+abbbbabbbbabcbba
+abbbcabbbbacbbba
+abbcbabbbbabbbba
+aaaaaaaaaaaaaaaa
+acbbbabbcbabbbba
+abbbbabcbbabbbca
+abbbbacbbbabbcba
+abbbbabbbbabcbba
+aaaaaaaaaaaaaaaa
+abbcbabbbbabbbba
+abcbbabbbcabbbba
+acbbbabbcbabbbba
+abbbbabcbbabbbca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+"""
+bottom = """
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+"""
+
+[blocks.dark_solar_panel]
+name = "Dark solar panel"
+kind = "hard"
+hardness = 1.5
+colors = { a = "#c8ccd4", b = "#14203a", c = "#1a2c55", e = "#4a4e58" }
+boxes = [[0, 0, 0, 16, 3, 16]]
+top = """
+aaaaaaaaaaaaaaaa
+abbbbacbbbabbcba
+abbbbabbbbabcbba
+abbbcabbbbacbbba
+abbcbabbbbabbbba
+aaaaaaaaaaaaaaaa
+acbbbabbcbabbbba
+abbbbabcbbabbbca
+abbbbacbbbabbcba
+abbbbabbbbabcbba
+aaaaaaaaaaaaaaaa
+abbcbabbbbabbbba
+abcbbabbbcabbbba
+acbbbabbcbabbbba
+abbbbabcbbabbbca
+aaaaaaaaaaaaaaaa
+"""
+side = """
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaa
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+"""
+bottom = """
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeee
+"""
+
+[blocks.tracker_mast]
+name = "Tracker mast"
+kind = "hard"
+hardness = 2
+colors = { a = "#c8ccd4", b = "#4a4e58", c = "#ffc35c", d = "#2c5bc4" }
+boxes = [[6, 0, 6, 10, 10, 10], [3, 10, 3, 13, 12, 13]]
+top = """
+................
+................
+................
+...aaaaaaaaaa...
+...adddddddda...
+...adddddddda...
+...adddddddda...
+...adddddddda...
+...adddddddda...
+...adddddddda...
+...adddddddda...
+...adddddddda...
+...aaaaaaaaaa...
+................
+................
+................
+"""
+side = """
+................
+................
+................
+................
+...aaaaaaaaaa...
+...adddcddddaa..
+......bbbb......
+......bbbb......
+......bbbb......
+......bbbb......
+......bbbb......
+......bbbb......
+......bbbb......
+......bbbb......
+......bbbb......
+......bbbb......
+"""
+bottom = """
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
 """
