@@ -207,6 +207,78 @@ Games get the new address from the market the next time they share or join a wor
 
 Potluck signs players in through the shared LinuxGroove game server (Nakama, `LinuxGroove/game-server`), the same one every other game uses: device sign-in, the older share codes and the launch ping. It's already running at `play.linuxgroove.com`; its own `docs/operations.md` covers backups, moving the database off and what comes after one machine. Potluck adds little to it: one sign-in each time the game starts and needs it, and the market's check of a session, which the market keeps for five minutes.
 
+## Growing past one VPS: Kubernetes
+
+This is the path from the small VPS in "A cheap start" to a cluster where worlds start and stop with demand and the market can run more than one copy. It's a plan with the steps in order; nothing here was run on a real cluster, and what the code can't do yet is marked **needs code**.
+
+### Snaps and Kubernetes
+
+Potluck is deployed as snaps, and Kubernetes schedules container images, so one of them has to give a little. Three ways, in the order we'd choose:
+
+1. **Nodes that are snaps, images made from the snaps.** Canonical Kubernetes (`sudo snap install k8s --classic`) or MicroK8s (`sudo snap install microk8s --classic`) put the cluster itself on snaps: one command per node, upgraded with `snap refresh`. The pods need an OCI image, and the image is built from the same snap, so a pod runs exactly the binary a snap install does: `rockcraft pack` (Canonical's tool, no Docker daemon) wraps the `potluck-server` and `potluck-market` builds as images. No Dockerfile and no compose file. Use this when you want autoscaling.
+2. **Snaps on autoscaled machines, no Kubernetes.** The cloud's autoscaling group (or LXD/MicroCloud on your own hardware) starts a plain Ubuntu machine from an image whose first-boot script runs `snap install potluck-server` and `snap set` from the fleet agent's instructions. The guide's "Several worlds on one machine" is this, repeated. Slower to react (a machine takes a minute or two, a pod a few seconds) but there's no container anywhere. Use this if images are off the table; it covers stages 1 and 2 below.
+3. **Plain Kubernetes with hand-written images.** Works, but gives up the one-build-two-outputs of the first path. Not recommended.
+
+Everything below is written for the first path; where the second differs it says so.
+
+### What scales and what doesn't
+
+| Piece | Scales by | Why |
+|---|---|---|
+| World server | More worlds, never more copies of one world | A world is one process holding its blocks and creatures; players are tied to it. Autoscaling means starting and stopping *worlds* to follow demand, not adding replicas. |
+| Market (`potluck-share`) | **Needs code**: more copies behind a load balancer | Today it's one SQLite connection behind a mutex, and one global git write lock. One replica is the right number until it moves to PostgreSQL (see "Other code changes"). |
+| Forgejo | Up and out of the way, not out | Give it its own pod with a volume (or PostgreSQL and shared storage); it isn't the part that gets busy. |
+| Relay (`iroh-relay`) | More copies, each with its own address | Stateless; each game picks a relay by URL, so run one per region on its own hostname. |
+| Game server (Nakama) | Per game-server's own plan | Not Potluck's to scale here. |
+
+### Stage A: one cluster, the market as it is
+
+1. **Build the cluster.** Three small nodes (2 vCPUs, 4 GB) for the control plane and the market, in the region of the current VPS. On each: `sudo snap install k8s --classic`, then `sudo k8s bootstrap` on the first and `sudo k8s join-cluster <token>` on the others (`k8s get-join-token`). Add an ingress (the snap's `k8s enable ingress`, or Caddy as below), a load balancer address and cert-manager for Let's Encrypt.
+2. **Move the market first, as one replica.** A StatefulSet with one pod holding `potluck-share`, Forgejo and the relay's config, `/var/snap/potluck-market/common/` mapped to a volume (what to keep is the table in "The market"; `signing.key` most of all). `replicas: 1`, `strategy: Recreate`, because two copies on one SQLite file corrupt it. Restore by stopping the snap on the VPS, copying `common/` to the volume (`rsync`), and starting the pod; then move the DNS name. Keep the VPS for a week as the way back.
+3. **Backups don't change.** A CronJob runs `sqlite3 market.db ".backup"` and `restic` to the same bucket; Forgejo is stopped for the copy as today, or run on PostgreSQL once it can.
+4. **Move the files to S3** (`store = "s3"`, with the CDN) before this step if you haven't: pods then keep nothing but the SQLite file and Forgejo's repositories.
+
+### Stage B: worlds that autoscale
+
+A world is a StatefulSet of one, or better an Agones `GameServer` (Agones is a Kubernetes add-on made for one-process game servers):
+
+- **One pod per world,** the `potluck-server` image, `--port=47126`, `--config` from a ConfigMap (name, seed, `max_players`, `all_ages`, boards), data in a volume at the world folder. Request about 100m CPU and 256 MB for an empty world and set the limit by `max_players` from "What a player costs": 50 players is 10% of a core and 122 MB, 200 is 56% and 265 MB. Set `terminationGracePeriodSeconds: 30` so the world saves on `SIGTERM` (it saves every 60 s and on stop).
+- **Pods, not CPU, are what you scale.** The ordinary Horizontal Pod Autoscaler is the wrong tool (it adds copies of the same thing; players can't move between worlds). Agones' `FleetAutoscaler` with a buffer policy ("keep 3 worlds ready with room") does it: when the fullest worlds pass the line it starts another, and a world with nobody for ten minutes is shut down. Without Agones, the fleet agent in "Stage 1: a fleet of worlds" does the same through the Kubernetes API (create or delete a StatefulSet).
+- **Nodes follow the pods.** The cluster autoscaler (your cloud's, or Karpenter) adds a node when worlds don't fit and removes empty ones. Size a node to hold 8 to 16 worlds of 50 (8 vCPUs, 16 to 32 GB).
+- **Getting players in.** Players connect by `wss://name.worlds.example.org`. Two ways:
+  - *Ingress terminating TLS* (an Envoy gateway or ingress-nginx with a wildcard certificate): the world stays on plain `ws://` inside the cluster and the route is `hostname → service`. WebSockets need the proxy's idle timeout above 60 s (a world sends something every second or so, so 120 s is plenty).
+  - *Direct to the node* (Agones' `hostPort`): lowest latency and no proxy bandwidth to pay for, with the world serving its own TLS (`--tls-port`, `--cert`, `--key` from a cert-manager secret) on a wildcard name that points at the node.
+  
+  The market's `status_url` refuses addresses with a path, so give every world a hostname (or port), never `/w/3`.
+- **Letting the market know.** Each world's heartbeat already lists it; give a hosted world an `official` token that doesn't count against `MAX_SERVERS` (5 per account). **Needs code.**
+- **Sleeping worlds.** A world's save lives on a volume today, so it can't leave its node. For sleep-and-wake across nodes the save goes to object storage on stop and comes back on start. **Needs code** (`world.potluck`, `world-creations.json`, `boards.json` and `store.json`: four files, all small).
+- **Updates.** A new image rolls one world at a time (`maxUnavailable: 1`; players in it get a short "reconnecting"). When `PROTOCOL` changes, old games can't join the new worlds; keep the old image's worlds until their players have updated, as the status page says.
+
+### Stage C: the market that autoscales
+
+The market scales out like any web service once its state is out of the process. Until the first three steps are done it must stay at one replica; after them, autoscaling is ordinary.
+
+1. **PostgreSQL.** Move `db.rs` from SQLite to a connection pool on PostgreSQL (CloudNativePG runs it in the cluster, with a primary, two replicas and backups to the bucket; PgBouncer in front keeps many market pods from using up connections). **Needs code.** The migration is a one-time copy of the tables. The 100,000-creation measurements in "The market" say reads are cheap; the single connection and its mutex are what stop it.
+2. **Per-creation git locks** in place of the global write lock, so copies commit to different repositories at once. **Needs code.**
+3. **Shared caches.** Cache `/api/green` for a minute and keep the identity cache (a session's check with the game server, 300 s) in Redis or Valkey, or every new copy asks the game server for every session again. **Needs code.**
+4. **Forgejo behind it.** Run Forgejo on PostgreSQL with its repositories on a shared volume (ReadWriteMany, or the object storage Forgejo supports) and scale it separately: one to three pods, and `potluck-share` talks to it through its service name. Most traffic never reaches it (loads come from `/f/{sha}` through the CDN), so it grows slowly.
+5. **Autoscale the web copies.** A Deployment of `potluck-share` with a HorizontalPodAutoscaler:
+
+   - `minReplicas: 2` (so a node loss isn't an outage), `maxReplicas: 12`.
+   - Scale on CPU at 60% **and** on requests a second per pod (KEDA, from the market's `/metrics`, which **needs code** to add; CPU alone is enough to start).
+   - `scaleUp` fast (add 4 pods a minute), `scaleDown` slow (a 5 minute window), because a cold copy has an empty cache.
+   - A PodDisruptionBudget of `minAvailable: 1`, a readiness check (a `/health` that answers when the database does, **needs code**) and a preStop pause so a draining copy finishes its requests.
+
+   Nodes follow through the cluster autoscaler, as for worlds.
+6. **The file path scales on its own.** Files are served from the bucket and CDN (`/f/{sha}` is immutable and cached), so most of a launch day's load never touches the market. Check the CDN's hit ratio first when the market is busy.
+7. **The relay** is its own Deployment, one per region, each on its own hostname (`relay.<region>.potluck.example.org`) with a UDP load balancer for QUIC (7842) and a TCP one for 8443. Scale it on bandwidth (a node-level metric, or KEDA on the relay's `/metrics`), at about 192 KB/s per game at most (`relay.rate`), so 1 Gbit/s serves around 650 games sending at the cap.
+
+For a first guess at the size: the measured 1,570 loads a second on one core and 13 `/api/green` requests a second say a launch-day market is a handful of two-vCPU pods, a PostgreSQL primary of 4 vCPUs and 16 GB, and the CDN; the measured numbers have no database server in them, so measure again after step 1 with a load test (`wrk` against `/api/green` and `/api/creation/<code>`) before setting `maxReplicas`.
+
+### Cost and cutover order
+
+Do these in order, and stop when it's enough: A (the market in the cluster) gives you nothing new but nodes to grow on, so it's only worth doing together with B; B (autoscaling worlds) is the part that saves money and carries load; C (the market that autoscales) is what to build once one market copy saturates, or sooner if a launch is coming: its first three steps are code, so start them early. A cluster has a floor: three small nodes cost more per month than the VPS in "A cheap start", so don't move until the VPS is full or Stage B is what you want. On the VPS, the same worlds on a fleet agent (option 2 above) cost nothing extra.
+
 ## The scaling plan
 
 The rule of thumb for turning players into machines (**estimate**): at the busiest hour, about 3% of a month's players are online at once, and a world fills to about 80% before players are sent to another. So 300,000 players a month is about 10,000 online at the peak.
