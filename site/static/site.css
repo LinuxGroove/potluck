@@ -1,60 +1,4 @@
-/* Potluck's website. Layout: "open air", as the game's menus are: words on
-   a soft shade down the left over full-bleed pictures of the world, and a
-   plain sheet with a page rail for what's read and looked up. */
-@font-face { font-family: "Bungee"; src: url("fonts/Bungee-Regular.woff2") format("woff2"); font-display: swap; }
-@font-face { font-family: "Barlow"; font-weight: 500; src: url("fonts/Barlow-Medium.woff2") format("woff2"); font-display: swap; }
-@font-face { font-family: "Barlow"; font-weight: 600; src: url("fonts/Barlow-SemiBold.woff2") format("woff2"); font-display: swap; }
-
-:root {
-  /* night on the meadow: green-biased darks, the menus' mint, evening sun */
-  --bg: #0f1411;
-  --sheet: #151c17;
-  --raise: #1d261f;
-  --line: #2c3830;
-  --fg: #ecf1e7;
-  --muted: #a2b0a1;
-  --mint: #5fe3bd;
-  --mint-ink: #0b2a20;
-  --sun: #ffc65c;
-  --code-bg: #0b100d;
-  --code-fg: #dfe8dc;
-  --code-c: #7f9a86;
-  --code-s: #f2c879;
-  --code-k: #6fdcc0;
-  --code-n: #f29b7d;
-  --code-b: #a9c7ff;
-  /* over pictures: the same in both themes, always on a dark shade */
-  --on-photo: #f6faf2;
-  --on-photo-muted: #d3dccf;
-  --shade: rgb(7 11 9 / 0.78);
-  --display: "Bungee", "Arial Black", "Helvetica Neue", Arial, sans-serif;
-  --text: "Barlow", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", Menlo, Consolas, monospace;
-  --step--1: 0.875rem;
-  --step-0: 1.0625rem;
-  --step-1: 1.25rem;
-  --step-2: 1.6rem;
-  --step-3: 2.2rem;
-  --step-4: clamp(2.4rem, 5vw, 3.6rem);
-  --wide: 1180px;
-  --read: 44rem;
-  color-scheme: dark;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    --bg: #eef3ec; --sheet: #ffffff; --raise: #e3ebe0; --line: #c9d6c5; --fg: #152018; --muted: #4b5a4c;
-    --mint: #0b8565; --mint-ink: #ffffff; --sun: #9a5f00;
-    --code-bg: #f6f9f4; --code-fg: #1c2a20; --code-c: #6c7f70; --code-s: #8a5a00; --code-k: #0a7458; --code-n: #b2462a; --code-b: #2f55a8;
-    color-scheme: light;
-  }
-}
-:root[data-theme="light"] {
-  --bg: #eef3ec; --sheet: #ffffff; --raise: #e3ebe0; --line: #c9d6c5; --fg: #152018; --muted: #4b5a4c;
-  --mint: #0b8565; --mint-ink: #ffffff; --sun: #9a5f00;
-  --code-bg: #f6f9f4; --code-fg: #1c2a20; --code-c: #6c7f70; --code-s: #8a5a00; --code-k: #0a7458; --code-n: #b2462a; --code-b: #2f55a8;
-  color-scheme: light;
-}
-
+/* Potluck's website: layout and parts. Colors and fonts are in theme.css. */
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 5rem; }
 body {
@@ -82,22 +26,24 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--raise); pa
 
 /* ---------- the bar along the top ---------- */
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--bg); }
-.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); border-bottom: 0; }
+.bar::after { content: ""; display: block; height: 4px; background: var(--rainbow); }
 .bar .wrap { display: flex; align-items: center; gap: 1rem 1.5rem; min-height: 3.75rem; flex-wrap: wrap; padding-block: 0.4rem; }
 .brand { display: flex; align-items: center; gap: 0.6rem; text-decoration: none; color: var(--fg); }
-.brand img { width: 128px; height: auto; display: block; }
+.brand img { width: auto; height: 46px; display: block; }
 .brand span { font-size: var(--step--1); color: var(--muted); border-left: 1px solid var(--line); padding-left: 0.6rem; }
 .bar nav { display: flex; gap: 0.25rem; flex-wrap: wrap; margin-left: auto; }
 .bar nav a { color: var(--fg); text-decoration: none; font-weight: 600; padding: 0.35rem 0.7rem; border-left: 3px solid transparent; }
 .bar nav a:hover { background: var(--raise); }
 .bar nav a[aria-current="page"] { border-left-color: var(--mint); background: linear-gradient(90deg, color-mix(in srgb, var(--mint) 28%, transparent), transparent); }
-.bar nav a.get { background: var(--mint); color: var(--mint-ink); border-radius: 3px; border-left: 0; margin-left: 0.4rem; }
-@media (max-width: 760px) { .brand span { display: none; } .bar nav { margin-left: 0; width: 100%; } .bar nav a { padding: 0.3rem 0.5rem; } }
+.bar nav a.get { background: var(--mint); color: var(--mint-ink); border-radius: 6px; border-left: 0; margin-left: 0.4rem; }
+@media (max-width: 760px) { .brand img { height: 38px; } .bar nav a.get { margin-left: auto; } .brand span { display: none; } .bar nav { margin-left: 0; width: 100%; } .bar nav a { padding: 0.3rem 0.5rem; } }
 
 /* ---------- buttons, keys, chips ---------- */
 .buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
-.btn { display: inline-flex; align-items: center; gap: 0.5rem; font: 600 var(--step-0)/1 var(--text); padding: 0.85rem 1.25rem; border-radius: 3px; text-decoration: none; border: 2px solid var(--mint); color: var(--on-photo); }
-.btn.go { background: var(--mint); color: var(--mint-ink); }
+.btn { display: inline-flex; align-items: center; gap: 0.5rem; font: 600 var(--step-0)/1 var(--text); padding: 0.85rem 1.25rem; border-radius: 6px; text-decoration: none; border: 2px solid var(--mint); color: var(--fg); }
+.btn.go { background: var(--mint); color: var(--mint-ink); box-shadow: 0 4px 0 color-mix(in srgb, var(--mint) 55%, #000); }
+.btn.go:active { transform: translateY(2px); box-shadow: 0 2px 0 color-mix(in srgb, var(--mint) 55%, #000); }
 .btn:hover { filter: brightness(1.08); }
 kbd, .key { font: 600 0.8em/1 var(--text); display: inline-block; padding: 0.25em 0.5em; border-radius: 4px; background: var(--raise); color: var(--fg); border: 1px solid var(--line); border-bottom-width: 2px; white-space: nowrap; }
 .chip { display: inline-block; font: 600 var(--step--1)/1.2 var(--text); padding: 0.2rem 0.55rem; border-radius: 99px; background: var(--raise); color: var(--muted); border: 1px solid var(--line); }
@@ -107,22 +53,26 @@ kbd, .key { font: 600 0.8em/1 var(--text); display: inline-block; padding: 0.25e
 /* ---------- the grass lip: the game's own grass, along an edge ---------- */
 .lip { height: 24px; background: url("grass_side.png") repeat-x 0 0 / 48px 48px; image-rendering: pixelated; }
 
-/* ---------- the opening picture ---------- */
-.hero { position: relative; color: var(--on-photo); isolation: isolate; overflow: hidden; background: #0c120e; }
-.hero > picture img, .hero > img.bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
-.hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgb(6 10 8 / 0.86) 0%, rgb(6 10 8 / 0.55) 42%, rgb(6 10 8 / 0) 72%), linear-gradient(0deg, rgb(6 10 8 / 0.65), transparent 35%); }
-.hero .wrap { padding-block: clamp(3rem, 9vw, 7.5rem) clamp(2.5rem, 7vw, 5rem); display: grid; gap: 1.5rem; }
-.hero .title { width: min(560px, 92%); filter: drop-shadow(0 8px 18px rgb(0 0 0 / 0.45)); }
-.hero h1 { font-family: var(--text); font-weight: 600; font-size: clamp(1.6rem, 3.4vw, 2.5rem); max-width: 30rem; line-height: 1.2; letter-spacing: 0; }
-.hero p { max-width: 34rem; font-size: var(--step-1); color: var(--on-photo-muted); }
-.hero .facts { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; font-size: var(--step--1); color: var(--on-photo-muted); }
-.hero .facts span::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em; background: var(--mint); margin-right: 0.5em; vertical-align: 0.1em; }
-.hero .btn:not(.go) { background: rgb(6 10 8 / 0.4); }
-.hero .credit { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: 0.75rem; font-size: 0.75rem; color: var(--on-photo-muted); opacity: 0.8; }
+/* ---------- the opening picture: the village at sunset, logo and all ---------- */
+.hero { position: relative; isolation: isolate; background: var(--bg); overflow: hidden; }
+.hero picture { display: block; position: relative; }
+.hero picture img { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 86vh; object-fit: cover; object-position: 50% 25%; }
+.hero picture::after { content: ""; position: absolute; inset: auto 0 0; height: 45%; background: linear-gradient(0deg, var(--bg), transparent); }
+.hero .wrap.copy { position: relative; margin-top: calc(-1 * clamp(2rem, 7vw, 6rem)); padding-block: 0 clamp(2.5rem, 6vw, 4.5rem); display: grid; gap: 1.25rem; justify-items: center; text-align: center; }
+.hero h1 { font-family: var(--text); font-weight: 600; font-size: clamp(1.6rem, 3.6vw, 2.6rem); max-width: 34rem; line-height: 1.2; letter-spacing: 0; text-shadow: 0 2px 14px var(--bg); }
+.hero p { max-width: 38rem; font-size: var(--step-1); color: var(--muted); }
+.hero .buttons { justify-content: center; }
+.hero .facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 1.2rem; font-size: var(--step--1); }
+.hero .facts span::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-right: 0.5em; vertical-align: 0.1em; background: var(--r4); }
+.hero .facts span:nth-child(4n+1)::before { background: var(--r1); }
+.hero .facts span:nth-child(4n+2)::before { background: var(--r3); }
+.hero .facts span:nth-child(4n+3)::before { background: var(--r5); }
+.hero .facts span:nth-child(4n)::before { background: var(--r6); }
+.hero .credit { text-align: center; font-size: 0.75rem; color: var(--muted); padding-bottom: 0.5rem; }
 
 /* ---------- sections ---------- */
 .band { padding-block: clamp(3rem, 7vw, 5.5rem); }
-.band.alt { background: var(--sheet); }
+.band.alt { background: linear-gradient(180deg, var(--sheet), color-mix(in srgb, var(--sheet) 88%, var(--r2))); }
 .band header { display: grid; gap: 0.75rem; margin-bottom: 2.25rem; max-width: 46rem; }
 .band h2 { font-size: var(--step-3); }
 .band header p { color: var(--muted); font-size: var(--step-1); }
@@ -162,6 +112,8 @@ kbd, .key { font: 600 0.8em/1 var(--text); display: inline-block; padding: 0.25e
 .counts a:hover { background: var(--raise); }
 .counts b { font-family: var(--display); font-weight: 400; font-size: var(--step-3); color: var(--mint); font-variant-numeric: tabular-nums; line-height: 1.1; }
 .counts span { color: var(--muted); font-size: var(--step--1); }
+.counts a:nth-child(6n+1) b { color: var(--r1); } .counts a:nth-child(6n+2) b { color: var(--r2); } .counts a:nth-child(6n+3) b { color: var(--r3); }
+.counts a:nth-child(6n+4) b { color: var(--r4); } .counts a:nth-child(6n+5) b { color: var(--r5); } .counts a:nth-child(6n) b { color: var(--r6); }
 
 /* a parade of creatures */
 .parade { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 0.5rem; }
@@ -297,17 +249,13 @@ a.thing:hover { text-decoration: underline; }
 .files { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 
 /* ---------- the foot ---------- */
-.foot { border-top: 1px solid var(--line); padding-block: 2.5rem 3rem; color: var(--muted); font-size: var(--step--1); background: var(--sheet); }
+.foot { border-top: 4px solid transparent; border-image: var(--rainbow) 1; padding-block: 2.5rem 3rem; color: var(--muted); font-size: var(--step--1); background: var(--sheet); }
 .foot .wrap { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 1.5rem; }
 .foot b { display: block; color: var(--fg); font-family: var(--display); font-weight: 400; font-size: 0.8rem; letter-spacing: 0.08em; margin-bottom: 0.4rem; }
 .foot a { color: var(--muted); display: block; text-decoration: none; padding: 0.1rem 0; }
 .foot a:hover { color: var(--fg); }
 @media (max-width: 760px) { .foot .wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 
-@media (prefers-reduced-motion: no-preference) {
-  .hero .title { animation: rise 0.7s ease-out both; }
-  @keyframes rise { from { transform: translateY(10px); } to { transform: none; } }
-}
 .creation-shot { margin: 1.5rem 0 0; max-width: 760px; }
 .creation-shot img { display: block; width: 100%; height: auto; border-radius: 4px; }
 .creation-shot figcaption { font-size: var(--step--1); color: var(--muted); margin-top: 0.4rem; }

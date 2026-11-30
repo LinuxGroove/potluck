@@ -104,8 +104,6 @@ class Site:
                 c["picture"] = f"img/creatures/{name}.png"
             c["anchor"] = "creature-" + name
         shutil.copy(tiles / "grass_side.png", self.out / "static" / "grass_side.png")
-        # the tab's icon: a grass block, as the game draws it
-        shutil.copy(img / "blocks" / "grass.png", self.out / "static" / "icon.png")
 
     def thing(self, page, name, count=None):
         """A thing's name with its icon, linked to its card."""
@@ -139,7 +137,7 @@ class Site:
         nav.append(f'<a class="get" href="{r("get.html")}">Get Potluck</a>')
         full_title = "Potluck" if page == "index.html" else f"{title} · Potluck"
         base = self.config.get("url", "").rstrip("/")
-        og = f'<meta property="og:image" content="{base}/img/shots/hero-green-evening-1600.jpg">' if base else ""
+        og = f'<meta property="og:image" content="{base}/static/og.jpg">' if base else ""
         return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -148,20 +146,23 @@ class Site:
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>{esc(full_title)}</title>
 <meta name="description" content="{esc(description)}">
-<meta name="theme-color" content="#0f1411">
+<meta name="theme-color" content="#140f2b">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{esc(full_title)}">
 <meta property="og:description" content="{esc(description)}">
 {og}
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" type="image/png" href="{r('static/icon.png')}">
+<link rel="icon" href="{r('static/favicon.ico')}" sizes="48x48">
+<link rel="icon" type="image/png" href="{r('static/icon-192.png')}" sizes="192x192">
+<link rel="apple-touch-icon" href="{r('static/icon-180.png')}">
 <link rel="preload" href="{r('static/fonts/Bungee-Regular.woff2')}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{r('static/theme.css')}">
 <link rel="stylesheet" href="{r('static/site.css')}">
 {extra_head}</head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
 <header class="bar"><div class="wrap">
-  <a class="brand" href="{r('index.html')}" aria-label="Potluck, the front page"><img src="{r('static/title.png')}" alt="Potluck" width="128" height="26"><span>a LinuxGroove game</span></a>
+  <a class="brand" href="{r('index.html')}" aria-label="Potluck, the front page"><img src="{r('static/logo-400.webp')}" alt="Potluck" width="120" height="46"><span>a LinuxGroove game</span></a>
   <nav aria-label="Pages">{''.join(nav)}</nav>
 </div></header>
 <main id="main">
@@ -216,7 +217,6 @@ def main():
     shutil.copytree(SITE / "static", out / "static")
     if (SITE / "img").exists():
         shutil.copytree(SITE / "img", out / "img")
-    shutil.copy(ROOT / "assets" / "title" / "potluck.png", out / "static" / "title.png")
     site = Site(data, out, config)
     site.pictures()
     from sitelib import pages

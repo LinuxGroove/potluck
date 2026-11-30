@@ -1,0 +1,64 @@
+/* Potluck's shared look: colors, fonts and sizes as custom properties, for
+   the website, the market's pages and the server's status page. Dark violet
+   dusk by default, cream and magenta in a light scheme. Load this, then use
+   var(--bg), var(--fg), var(--mint) (the accent), --sun (kickers), --r1..--r6
+   (the title's six letter colors) and --rainbow (a stripe). Art: logo-400.webp,
+   logo-800.webp, village-*.webp, icon-*.png, favicon.ico, og.jpg. */
+@font-face { font-family: "Bungee"; src: url("fonts/Bungee-Regular.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Barlow"; font-weight: 500; src: url("fonts/Barlow-Medium.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Barlow"; font-weight: 600; src: url("fonts/Barlow-SemiBold.woff2") format("woff2"); font-display: swap; }
+
+:root {
+  /* dusk over the village: violet darks, lantern amber, clouds in pink */
+  --bg: #140f2b;
+  --sheet: #1b1538;
+  --raise: #261e49;
+  --line: #3d3367;
+  --fg: #f7f1ff;
+  --muted: #bdb2dc;
+  --mint: #ffc04d;        /* the accent: lantern amber (name kept from the old green) */
+  --mint-ink: #2a1700;
+  --sun: #ff86cf;         /* kickers: cloud pink */
+  --grass: #8be04e;
+  --code-bg: #100b22;
+  --code-fg: #ece6fb;
+  --code-c: #9a8fc0;
+  --code-s: #ffd27a;
+  --code-k: #8fe4c9;
+  --code-n: #ff9f86;
+  --code-b: #a9c7ff;
+  /* the six letters of the title, P O T L U C K */
+  --r1: #ff4545; --r2: #ff52b6; --r3: #ff9a2a; --r4: #ffd43b; --r5: #82dd40; --r6: #34c9ff;
+  --rainbow: linear-gradient(90deg, var(--r1) 0 16.66%, var(--r2) 0 33.33%, var(--r3) 0 50%, var(--r4) 0 66.66%, var(--r5) 0 83.33%, var(--r6) 0);
+  /* over pictures: the same in both themes, always on a dark shade */
+  --on-photo: #fbf7ff;
+  --on-photo-muted: #ddd5f2;
+  --shade: rgb(14 9 32 / 0.8);
+  --display: "Bungee", "Arial Black", "Helvetica Neue", Arial, sans-serif;
+  --text: "Barlow", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  --step--1: 0.875rem;
+  --step-0: 1.0625rem;
+  --step-1: 1.25rem;
+  --step-2: 1.6rem;
+  --step-3: 2.2rem;
+  --step-4: clamp(2.4rem, 5vw, 3.6rem);
+  --wide: 1180px;
+  --read: 44rem;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #fff6ea; --sheet: #ffffff; --raise: #f4e9fb; --line: #dccbe8; --fg: #251639; --muted: #5b4a74;
+    --mint: #a3125f; --mint-ink: #ffffff; --sun: #7b2fb0; --grass: #2f7d12; --r3: #d1600a; --r4: #b98200; --r5: #3a8f12; --r6: #0b80bd; 
+    --code-bg: #faf4ff; --code-fg: #2a1a40; --code-c: #7a6c96; --code-s: #8a5a00; --code-k: #0a7458; --code-n: #b2462a; --code-b: #2f55a8;
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #fff6ea; --sheet: #ffffff; --raise: #f4e9fb; --line: #dccbe8; --fg: #251639; --muted: #5b4a74;
+  --mint: #a3125f; --mint-ink: #ffffff; --sun: #7b2fb0; --grass: #2f7d12; --r3: #d1600a; --r4: #b98200; --r5: #3a8f12; --r6: #0b80bd; 
+  --code-bg: #faf4ff; --code-fg: #2a1a40; --code-c: #7a6c96; --code-s: #8a5a00; --code-k: #0a7458; --code-n: #b2462a; --code-b: #2f55a8;
+  color-scheme: light;
+}
+
