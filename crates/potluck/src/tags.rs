@@ -32,7 +32,7 @@ use crate::world::Voxels;
 pub const ONE_IN: u32 = 12_000;
 
 /// The most blocks a tag may be wide or tall.
-pub const MAX_BLOCKS: i32 = 8;
+pub const MAX_BLOCKS: i32 = 9;
 
 /// How far a tag stands off its wall, so it never fights the wall's faces
 /// for the depth buffer.
@@ -191,6 +191,8 @@ const IMAGES: &[(&str, &[u8])] = &[
     ("linuxgroove.png", include_bytes!("../../../assets/tags/linuxgroove.png")),
     ("linuxgroove-penguin.png", include_bytes!("../../../assets/tags/linuxgroove-penguin.png")),
     ("linuxgroove-small.png", include_bytes!("../../../assets/tags/linuxgroove-small.png")),
+    ("potluck.png", include_bytes!("../../../assets/tags/potluck.png")),
+    ("potluck-small.png", include_bytes!("../../../assets/tags/potluck-small.png")),
 ];
 
 /// A tag found on a wall.
@@ -288,12 +290,13 @@ fn place_with(w: &Voxels, chunk: IVec3, one_in: u32) -> Vec<Placed> {
                 (at, [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X][(k >> 20) as usize & 3], reg.pick(k))
             })
             .collect();
-        // the wall by the start always has the big tag, if it still stands
+        // the wall by the start always has its two tags, if it still stands
         let (fx, fz) = crate::world::places::tag_wall_front();
-        let (wall, face) = crate::world::places::tag_wall_spot(w.top(fx, fz));
-        if let Some(big) = reg.tags.iter().position(|t| t.id == "linuxgroove" && t.owner.is_none()) {
-            if wall.cmpge(o).all() && wall.cmplt(o + n).all() {
-                spots.insert(0, (wall, face, big));
+        for (nth, (id, wall, face)) in crate::world::places::tag_wall_spots(w.top(fx, fz)).into_iter().enumerate() {
+            if let Some(tag) = reg.tags.iter().position(|t| t.id == id && t.owner.is_none()) {
+                if wall.cmpge(o).all() && wall.cmplt(o + n).all() {
+                    spots.insert(nth, (wall, face, tag));
+                }
             }
         }
         let inside = |p: IVec3| p.cmpge(o).all() && p.cmplt(o + n).all();
@@ -506,7 +509,7 @@ mod tests {
         let found = place_with(&w, c, 1);
         let ids: Vec<String> = found.iter().map(|t| with(|r| r.tags[t.tag].id.clone())).collect();
         assert!(!found.is_empty(), "a small wall has room for the small tag");
-        assert!(ids.iter().all(|id| id == "linuxgroove-small"), "and only that: {ids:?}");
+        assert!(ids.iter().all(|id| id == "linuxgroove-small" || id == "potluck-small"), "and only the small ones: {ids:?}");
         assert!(found.iter().all(|t| t.n.z != 0 && w.at(t.at) == blocks::COBBLE), "on the wall, facing out of it");
         // a wall the big one fits gets it there too
         for x in 0..32 {
@@ -547,7 +550,7 @@ mod tests {
         assert_eq!(r.grant("Cy", TagDef { id: "no spaces".into(), ..mine("x") }), Err(Refused::Bad));
         let t = r.of("ADA").expect("Ada's tag");
         assert_eq!((t.owner.as_deref(), t.weight), (Some("Ada"), 1), "a player's tag is theirs and counts once");
-        assert_eq!(r.tags.iter().filter(|t| t.owner.is_none() && t.weight > 0).count(), 1, "still only the house tag without an owner");
+        assert_eq!(r.tags.iter().filter(|t| t.owner.is_none() && t.weight > 0).count(), 2, "still only the two house tags without an owner");
     }
 
     #[test]
@@ -557,6 +560,21 @@ mod tests {
         let house = (0..10_000u32).filter(|h| r.tags[r.pick(h.wrapping_mul(2_654_435_761))].owner.is_none()).count();
         assert!(house > 6_000, "the house tag is most of what's found ({house} of 10000)");
         assert!(house < 10_000, "a player's tag is found too");
+    }
+
+    #[test]
+    fn the_potluck_and_linuxgroove_tags_are_each_picked_on_their_own() {
+        with(|r| {
+            let mut count = std::collections::HashMap::new();
+            for k in 0..10_000u32 {
+                *count.entry(r.tags[r.pick(hash(5, k as i32, 1, 2))].id.clone()).or_insert(0u32) += 1;
+            }
+            for id in ["potluck", "linuxgroove"] {
+                let n = count.get(id).copied().unwrap_or(0);
+                assert!(n > 1_000, "{id} is picked on random walls: {n} of 10000");
+            }
+            assert!(!count.contains_key("potluck-small"), "the small one is only a fallback");
+        });
     }
 
     #[test]
@@ -570,19 +588,23 @@ mod tests {
     }
 
     #[test]
-    fn the_wall_by_the_start_always_has_the_big_tag() {
+    fn the_wall_by_the_start_always_has_its_two_tags() {
         use crate::world::{places, CHUNK};
         for seed in [0u32, 1, 7, 12345] {
             let mut w = crate::world::generate(seed);
             let (fx, fz) = places::tag_wall_front();
-            let (want, face) = places::tag_wall_spot(w.top(fx, fz));
-            let c = want.div_euclid(IVec3::splat(CHUNK));
-            let found = place(&w, c);
-            let big = with(|r| r.tags.iter().position(|t| t.id == "linuxgroove").unwrap());
-            assert!(found.iter().any(|t| t.at == want && t.n == face && t.tag == big), "seed {seed}: no tag at {want}");
-            // it goes with its wall
-            w.set(want + face, blocks::COBBLE);
-            assert!(!place(&w, c).iter().any(|t| t.at == want), "a block in front takes it away");
+            let spots = places::tag_wall_spots(w.top(fx, fz));
+            assert_eq!(spots.len(), 2);
+            for (id, want, face) in spots {
+                let c = want.div_euclid(IVec3::splat(CHUNK));
+                let found = place(&w, c);
+                let tag = with(|r| r.tags.iter().position(|t| t.id == id).unwrap());
+                assert!(found.iter().any(|t| t.at == want && t.n == face && t.tag == tag), "seed {seed}: no {id} at {want}");
+                // it goes with its wall
+                w.set(want + face, blocks::COBBLE);
+                assert!(!place(&w, c).iter().any(|t| t.at == want), "a block in front takes it away");
+                w.set(want + face, blocks::AIR);
+            }
         }
     }
 

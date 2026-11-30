@@ -2,8 +2,9 @@
 
 Sprayed pictures on walls, found while exploring: in caves, on cliffs and
 inside old workings, and once in a long while on a big built wall. The
-**LinuxGroove tag** (the penguin and the lettering) is the house tag. It
-belongs to nobody.
+**LinuxGroove tag** (the penguin and the lettering) and the **Potluck tag**
+(the game's title, 9 x 3, with a 6 x 2 one for tighter walls) are the house
+tags. They belong to nobody.
 
 The house tag comes in three sizes: the full picture, 6 x 3 blocks, a 3 x 2
 one (`linuxgroove-small.png`, the same penguin and lettering rearranged, not
@@ -18,13 +19,15 @@ count on finding one on any particular building. Pictures of how they look are i
 
 ## The tag wall by the start
 
-A low stone wall stands ahead and to the left of where a new player starts,
-running north and south, so it is seen at an angle with the way to the Green
-left open (`places::TAG_WALL`, built with the island, so it is the same in
-every world). The big tag always hangs on its east face: `tags::place` puts it
-first in the wall's chunk (`places::tag_wall_spot`), and it goes with the wall
-like any other. The trees where it stands are taken away. Worlds saved before
-it keep what players changed and get the wall in ground they hadn't touched.
+A stone wall 12 blocks long and 6 high stands ahead and to the left of where
+a new player starts, running north and south, so it is seen at an angle with
+the way to the Green left open (`places::TAG_WALL`, built with the island, so
+it is the same in every world). Two tags always hang on its east face: the
+Potluck title at the top left and the small LinuxGroove tag at the bottom
+right, two thirds of it under the title. `tags::place` puts both first in the
+wall's chunk (`places::tag_wall_spots`), and they go with the wall like any
+other. The trees where it stands are taken away. Worlds saved before it keep
+what players changed and get the wall in ground they hadn't touched.
 
 ## How they appear
 

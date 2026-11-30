@@ -22,7 +22,7 @@ pub const VILLA: (i32, i32, i32, i32) = (38, 64, 194, 218);
 /// and the Green: the left end of its face (x and z, as the one looking at it
 /// sees it), which way the face looks, its length and the height of its top
 /// above the ground it stands on.
-pub const TAG_WALL: (i32, i32, IVec3, i32, i32) = (172, 272, IVec3::X, 10, 5);
+pub const TAG_WALL: (i32, i32, IVec3, i32, i32) = (172, 272, IVec3::X, 12, 6);
 
 /// The column `along` the tag wall from its left end and `out` in front of
 /// its face (less than 0 is behind it).
@@ -32,15 +32,16 @@ fn tag_wall_at(along: i32, out: i32) -> (i32, i32) {
     (x + r.x * along + n.x * out, z + r.z * along + n.z * out)
 }
 
-/// The height of the tag wall's picture above the wall's ground: two blocks
-/// up, or the next 32 blocks' boundary when that would cut a 3 high picture
-/// across two chunks (a tag stands wholly in one).
+/// Where the wall's pictures hang: the lowest row of the small LinuxGroove
+/// tag (two high), with the Potluck title (three high) just above it. Two
+/// blocks up from the ground, or higher where a picture would otherwise
+/// cross into the next 32 blocks (a tag stands wholly in one chunk).
 pub fn tag_wall_row(ground: i32) -> i32 {
-    let y = ground + 2;
-    if y.rem_euclid(32) > 29 {
-        (y / 32 + 1) * 32
+    let b = ground + 2;
+    if (b + 2).rem_euclid(32) > 29 {
+        ((b + 2) / 32 + 1) * 32 - 2
     } else {
-        y
+        b
     }
 }
 
@@ -50,12 +51,18 @@ pub fn tag_wall_front() -> (i32, i32) {
     tag_wall_at(TAG_WALL.3 / 2 + 3, 3)
 }
 
-/// Where the big tag hangs on the tag wall (the lower left of its picture)
-/// and which way it faces, from the ground in front of it.
-pub fn tag_wall_spot(ground: i32) -> (IVec3, IVec3) {
-    let (_, _, n, len, _) = TAG_WALL;
-    let (x, z) = tag_wall_at((len - 6) / 2, 0);
-    (IVec3::new(x, tag_wall_row(ground), z), n)
+/// The tags hung on the tag wall (their ids, the lower left of each picture
+/// and which way it faces), from the ground in front of it: the Potluck
+/// title at the top left and the small LinuxGroove tag at the bottom right,
+/// two thirds of it under the title.
+pub fn tag_wall_spots(ground: i32) -> Vec<(&'static str, IVec3, IVec3)> {
+    let n = TAG_WALL.2;
+    let b = tag_wall_row(ground);
+    let at = |along: i32, y: i32| {
+        let (x, z) = tag_wall_at(along, 0);
+        IVec3::new(x, y, z)
+    };
+    vec![("potluck", at(1, b + 2), n), ("linuxgroove-small", at(8, b), n)]
 }
 
 /// Whether trees and plants should stay off a spot (the places' grounds).
@@ -392,7 +399,7 @@ fn villa(w: &mut Area, ground: &dyn Fn(i32, i32) -> i32) {
 // ---------- the tag wall ----------
 
 /// A low stone wall to the left of the way from the start up to the Green,
-/// with the LinuxGroove tag on its face (`tags::place` hangs it), a lantern
+/// with the Potluck and LinuxGroove tags on its face (`tags::place` hangs them), a lantern
 /// post at each end and a bench in front, so it is one of the first things
 /// a new player sees without standing in front of anything else.
 fn tag_wall(w: &mut Area, ground: &dyn Fn(i32, i32) -> i32) {
@@ -420,8 +427,8 @@ fn tag_wall(w: &mut Area, ground: &dyn Fn(i32, i32) -> i32) {
             level(w, x, z, y0, if out == 1 || out == 2 { GRAVEL } else { GRASS }, 14);
         }
     }
-    // taller where the picture needs the next chunk up
-    let top = (y0 + h).max(tag_wall_row(y0) + 3);
+    // taller where the pictures need the next chunk up
+    let top = (y0 + h + 1).max(tag_wall_row(y0) + 5);
     for along in 0..len {
         for out in [-1, 0] {
             let (x, z) = tag_wall_at(along, out);

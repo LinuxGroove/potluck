@@ -7612,8 +7612,8 @@ fn the_island_is_made_as_it_always_was() {
     // they change only what's under the ground and cave mouths inland
     // then the tag wall by the start, and its move to the side (the
     // island's only changes since)
-    assert_eq!(island_print(&world::generate(26)), 0xa45ebd3cfb70824f);
-    assert_eq!(island_print(&world::generate(7)), 0x8bacafbdc960ad48);
+    assert_eq!(island_print(&world::generate(26)), 0x313b1015a93fd219);
+    assert_eq!(island_print(&world::generate(7)), 0x54e0d3571ae131c0);
 }
 
 #[test]

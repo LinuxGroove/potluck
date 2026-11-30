@@ -37,3 +37,23 @@ image = "linuxgroove-penguin.png"
 width = 2
 height = 2
 weight = 0
+
+# the game's title picture, for random walls as much as the house tag; the
+# wall by the start hangs it too (places.rs)
+[[tag]]
+id = "potluck"
+name = "Potluck"
+image = "potluck.png"
+width = 9
+height = 3
+weight = 8
+smaller = "potluck-small"
+
+# the same picture smaller, for walls with no room for the big one
+[[tag]]
+id = "potluck-small"
+name = "Potluck"
+image = "potluck-small.png"
+width = 6
+height = 2
+weight = 0
