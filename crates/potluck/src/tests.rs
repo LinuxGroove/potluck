@@ -10633,3 +10633,13 @@ fn give_and_fly_parse_complete_and_check_who_may() {
     assert!(ask(1, "Ken", "/fly Boss").is_err(), "ops always fly");
     assert!(ask(2, "Drew", "/fly Drew on").is_err(), "only ops set others; own is local");
 }
+
+#[test]
+fn enter_in_the_chat_field_sends_even_for_a_command() {
+    use crate::ui::{Act, Focus};
+    let mut focus = Focus::default();
+    focus.fields.insert("say".into(), "/help".into());
+    let chat = crate::chat::Chat::default();
+    let items = crate::chat::items(&focus, &chat, true, &crate::settings::Settings::default());
+    assert_eq!(crate::keyboard::after(&items, "say", "/help"), Some(Act::Say("/help".into())));
+}
