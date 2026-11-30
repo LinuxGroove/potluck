@@ -171,7 +171,7 @@ class Site:
 <footer class="foot"><div class="wrap">
   <div><b>Potluck</b><p>A block sandbox where everything is made by someone you know. Free and open source: the code is under the GNU AGPL, the base game's creations CC-BY-4.0.</p><p style="margin-top:.6rem">© The LinuxGroove team</p></div>
   <div><b>Play</b><a href="{r('get.html')}">Get Potluck</a><a href="{r('guide.html')}">How to play</a><a href="{r('field-guide/index.html')}">Field guide</a></div>
-  <div><b>Make</b><a href="{r('make/index.html')}">Make with Claude</a><a href="{r('make/api.html')}">The creation API</a><a href="{r('make/promise.html')}">The API's promise</a><a href="{r('share.html')}">Share</a></div>
+  <div><b>Make</b><a href="{r('make/index.html')}">Make with a coding helper</a><a href="{r('make/api.html')}">The creation API</a><a href="{r('make/promise.html')}">The API's promise</a><a href="{r('share.html')}">Share</a></div>
   <div><b>LinuxGroove</b><a href="https://linuxgroove.com/">LinuxGroove Games</a><a href="{REPO}">Source on GitHub</a><a href="{REPO}/issues">Report a problem</a></div>
 </div></footer>
 <script src="{r('static/site.js')}" defer></script>
