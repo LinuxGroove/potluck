@@ -1797,6 +1797,11 @@ fn every_base_creation_runs_and_answers_players() {
     assert!(built(&scripts), "the Old Greens build their ruins");
     voxels.changes.clear();
     let kinds: std::collections::BTreeSet<String> = herd.bodies.values().map(|b| b.kind.clone()).collect();
+    // creatures with arms and legs play the humanoid clips (`anim`): the villagers do
+    let walkers: std::collections::BTreeSet<String> = scripts.vms.values().flat_map(|vm| vm.kinds.iter()).filter(|k| crate::anim::Rig::rigged(&k.parts).is_some()).map(|k| k.name.clone()).collect();
+    eprintln!("humanoid kinds: {walkers:?}");
+    assert!(herd.bodies.values().filter(|b| b.kind == "Carpenter").all(|b| crate::creatures::Walker::new(b).is_some()), "a villager plays the clips");
+    assert!(walkers.contains("Carpenter") && walkers.contains("Mason"), "the Green's villagers are humanoid: {walkers:?}");
     // everything but the wild creatures that only turn up near survival players (Gloomlings
     // at night, and the woods' and caves' ones), mods with no bodies, balloons (which only
     // come from a basket put down), the Old Greens, the Diggings and the Crystal Grottos
@@ -2285,7 +2290,8 @@ fn a_person_changes_look_and_keeps_their_armor() {
     }
     let parts = |app: &mut App| app.world_mut().query::<&creatures::PartView>().iter(app.world()).count();
     let pieces = |app: &mut App| app.world_mut().query::<&Piece>().iter(app.world()).count();
-    assert_eq!(parts(&mut app), LOOKS[0].parts().len());
+    // the limbs are cut in two at the elbows and knees
+    assert_eq!(parts(&mut app), crate::anim::Rig::rigged(&LOOKS[0].parts()).unwrap().parts.len());
     let helmet_boxes = pieces(&mut app);
     assert!(helmet_boxes > 0);
     app.world_mut().get_mut::<creatures::Person>(body).unwrap().wear(&LOOKS[2]);

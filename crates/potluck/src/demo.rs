@@ -159,13 +159,16 @@ pub struct Demo {
 #[derive(Component)]
 pub struct Caption;
 
-pub fn add(app: &mut App, dir: PathBuf, size: UVec2) {
+pub fn add(app: &mut App, dir: PathBuf, size: UVec2, cast: bool) {
     let _ = std::fs::create_dir_all(&dir);
     let rec = Recorder { ffmpeg: None, size, out: dir.clone(), waiting: BTreeMap::new(), next: 0, failed: false };
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1.0 / FPS)))
-        .insert_resource(Demo { steps: script(), at: 0, since: 0.0, frames: 0, shot: 0, rec: Arc::new(Mutex::new(rec)), dir, stills: 0, started: false, ended: 0.0, wall: std::time::Instant::now() })
+        .insert_resource(Demo { steps: if cast { cast_script() } else { script() }, at: 0, since: 0.0, frames: 0, shot: 0, rec: Arc::new(Mutex::new(rec)), dir, stills: 0, started: false, ended: 0.0, wall: std::time::Instant::now() })
         .add_systems(PostStartup, spawn_caption)
         .add_systems(Update, (drive.after(crate::input::read).before(ui::menu_input), toasts_below_caption));
+    if cast {
+        app.init_resource::<Cast>().add_systems(Update, cast_drive);
+    }
 }
 
 /// Messages show under the caption rather than behind it.
@@ -608,4 +611,72 @@ fn script() -> Vec<Step> {
             false
         }),
     ]
+}
+
+// ---------- the walk cast ----------
+
+/// `--demo=DIR --walkcast --play`: a short film of a player and a villager
+/// walking, then running, along a lane on the Green, side on.
+fn cast_script() -> Vec<Step> {
+    vec![
+        step("Walking", 6.0, |_| false),
+        step("Running", 5.0, |_| false),
+        step("Walking again", 3.0, |_| false),
+    ]
+}
+
+#[derive(Resource, Default)]
+struct Cast {
+    person: Option<Entity>,
+    villager: Option<u64>,
+    x: f32,
+    y: [f32; 2],
+}
+
+fn cast_drive(
+    mut commands: Commands,
+    demo: Res<Demo>,
+    time: Res<Time>,
+    mut cast: ResMut<Cast>,
+    mut herd: ResMut<Herd>,
+    mut me: ResMut<Me>,
+    mut people: Query<&mut Transform, With<crate::creatures::Person>>,
+    voxels: Res<Voxels>,
+) {
+    if !demo.started || demo.at >= demo.steps.len() {
+        return;
+    }
+    let dt = time.delta_secs();
+    let lane_z = world::GREEN.z + 7.0;
+    let ground = |x: f32, z: f32| voxels.top(x.floor() as i32, z.floor() as i32) as f32 + 1.0;
+    if cast.person.is_none() {
+        cast.x = world::GREEN.x - 12.0;
+        cast.y = [ground(cast.x, lane_z); 2];
+        let at = Vec3::new(cast.x, cast.y[0], lane_z);
+        cast.person = Some(commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)), Visibility::default(), crate::creatures::Person::new(&crate::skins::LOOKS[0]), crate::held::Holds(0), crate::worn::Wears::default())).id());
+        cast.villager = herd.bodies.values().find(|b| b.kind == "Carpenter").map(|b| b.id);
+    }
+    let speed = if demo.at == 1 { 4.0 } else { 1.3 };
+    cast.x += speed * dt;
+    // the ground rises and falls a step at a time: ease over it, so nothing jumps
+    for (i, z) in [lane_z, lane_z - 1.3].into_iter().enumerate() {
+        let want = ground(cast.x, z);
+        let d = (want - cast.y[i]).clamp(-1.5 * dt, 1.5 * dt);
+        cast.y[i] += d;
+    }
+    if let Some(mut t) = cast.person.and_then(|e| people.get_mut(e).ok()) {
+        t.translation = Vec3::new(cast.x, cast.y[0], lane_z);
+    }
+    if let Some(b) = cast.villager.and_then(|id| herd.bodies.get_mut(&id)) {
+        b.pos = Vec3::new(cast.x, cast.y[1], lane_z - 1.3);
+        b.vel = Vec3::ZERO;
+        b.goal = None;
+        b.wander = false;
+        b.yaw = -std::f32::consts::FRAC_PI_2;
+    }
+    // the camera keeps level with them, a few blocks off
+    me.pos = Vec3::new(cast.x, cast.y[0] + 1.6, lane_z + 4.5);
+    me.vel = Vec3::ZERO;
+    me.yaw = 0.0;
+    me.pitch = -0.04;
 }
