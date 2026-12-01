@@ -1030,7 +1030,7 @@ pub fn part_mesh(size: Vec3, skin: Skin, colours: bool) -> Mesh {
 pub fn draw(
     mut commands: Commands,
     herd: Res<Herd>,
-    mut views: Query<(Entity, &mut BodyView, &mut Transform, Option<&Children>)>,
+    mut views: Query<(Entity, &mut BodyView, &mut Transform, Option<&Children>, Option<&mut Walker>)>,
     mut parts: Query<(&PartView, &mut Transform), Without<BodyView>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
@@ -1039,33 +1039,58 @@ pub fn draw(
     rt: Option<Res<crate::render::Raytraced>>,
     lib: Res<crate::creations::Library>,
     time: Res<Time>,
+    held_clip: Option<Res<crate::anim::StillClip>>,
 ) {
     let dt = time.delta_secs();
     let mut looks = Looks { meshes: &mut meshes, mats: &mut mats, images: &mut images, cache: &mut cache, rt: rt.is_some_and(|r| r.0), lib: Some(&lib) };
     let mut seen = std::collections::HashSet::new();
-    for (e, mut v, mut t, children) in &mut views {
+    for (e, mut v, mut t, children, mut walker) in &mut views {
         let Some(b) = herd.bodies.get(&v.id) else {
             commands.entity(e).despawn();
             continue;
         };
         seen.insert(b.id);
+        let was = t.translation;
         t.translation = shown_at(t.translation, b.pos, dt);
         t.rotation = Quat::from_rotation_y(b.yaw);
         if v.rev != b.rev {
             v.rev = b.rev;
+            commands.entity(e).remove::<Walker>();
+            let w = Walker::new(b);
             if let Some(ch) = children {
                 for c in ch.iter() {
                     commands.entity(c).despawn();
                 }
             }
-            spawn_parts(&mut commands, e, b, &mut looks);
+            spawn_parts(&mut commands, e, b, w.as_ref().map_or(&b.parts, |w| &w.parts), &mut looks);
+            if let Some(w) = w {
+                commands.entity(e).insert(w);
+            }
             continue;
         }
+        // a body with arms and legs plays the baked clips for how it moves
+        let walk = walker.as_deref_mut().map(|w| {
+            let flat = (t.translation - was).xz().length() / dt.max(1e-4);
+            let flat = if flat > 20.0 { 0.0 } else { flat };
+            let pose = w.anim.step(dt, flat, 0.0, false);
+            held_clip.as_ref().and_then(|c| c.pose()).unwrap_or(pose)
+        });
+        let walker = walker.as_deref();
         if let Some(ch) = children {
             for c in ch.iter() {
                 if let Ok((pv, mut pt)) = parts.get_mut(c) {
-                    let Some(p) = b.parts.get(pv.index) else { continue };
-                    pose(p, pv.index, b.phase, &mut pt);
+                    match (&walk, walker) {
+                        (Some(pose), Some(w)) => {
+                            let Some(p) = w.parts.get(pv.index) else { continue };
+                            let (at, rot) = w.rig.place(pv.index, p, pose, Quat::IDENTITY);
+                            pt.translation = at;
+                            pt.rotation = rot;
+                        }
+                        _ => {
+                            let Some(p) = b.parts.get(pv.index) else { continue };
+                            pose(p, pv.index, b.phase, &mut pt)
+                        }
+                    }
                 }
             }
         }
@@ -1073,7 +1098,11 @@ pub fn draw(
     for b in herd.bodies.values() {
         if !seen.contains(&b.id) {
             let e = commands.spawn((BodyView { id: b.id, rev: b.rev }, Transform::from_translation(b.pos), Visibility::default())).id();
-            spawn_parts(&mut commands, e, b, &mut looks);
+            let w = Walker::new(b);
+            spawn_parts(&mut commands, e, b, w.as_ref().map_or(&b.parts, |w| &w.parts), &mut looks);
+            if let Some(w) = w {
+                commands.entity(e).insert(w);
+            }
         }
     }
 }
@@ -1214,6 +1243,26 @@ fn pose(p: &Part, i: usize, phase: f32, t: &mut Transform) {
     }
 }
 
+/// A creature with arms and legs, which plays the baked humanoid clips
+/// (`anim`) in place of swinging its legs. Its limbs are cut at the elbows
+/// and knees, so they bend: `parts` are what's drawn.
+#[derive(Component)]
+pub struct Walker {
+    rig: crate::anim::Rig,
+    pub parts: Vec<Part>,
+    anim: crate::anim::Animator,
+}
+
+impl Walker {
+    /// None for a body that can't move (a sleeping statue stays as built).
+    pub fn new(b: &Body) -> Option<Walker> {
+        if b.speed <= 0.0 {
+            return None;
+        }
+        crate::anim::Rig::rigged(&b.parts).map(|r| Walker { rig: r.rig, parts: r.parts, anim: Default::default() })
+    }
+}
+
 /// What drawing parts needs at hand.
 struct Looks<'a> {
     meshes: &'a mut Assets<Mesh>,
@@ -1328,9 +1377,8 @@ impl Looks<'_> {
     }
 }
 
-fn spawn_parts(commands: &mut Commands, e: Entity, b: &Body, looks: &mut Looks) {
-    let parts: Vec<_> = b
-        .parts
+fn spawn_parts(commands: &mut Commands, e: Entity, b: &Body, drawn: &[Part], looks: &mut Looks) {
+    let parts: Vec<_> = drawn
         .iter()
         .enumerate()
         .map(|(i, p)| {
@@ -1359,14 +1407,15 @@ fn spawn_parts(commands: &mut Commands, e: Entity, b: &Body, looks: &mut Looks) 
 /// arms and legs as it moves.
 #[derive(Component)]
 pub struct Person {
+    /// The look's parts, its arms and legs cut at the elbows and knees.
     parts: Vec<Part>,
-    /// Each swinging part's pivot (a hip or a shoulder) and where in the
-    /// stride it starts.
-    limbs: Vec<Option<(Vec3, f32)>>,
+    /// Which joint each part turns about, and where (`anim`).
+    rig: Option<crate::anim::Rig>,
+    /// Where each cut part came from, for what's hung on it (`worn`).
+    origins: Vec<Option<crate::anim::Origin>>,
+    anim: crate::anim::Animator,
     dressed: bool,
     last: Option<Vec3>,
-    phase: f32,
-    stride: f32,
     /// The look it wears (`skins::Look::key`).
     look: String,
     /// The right arm's swing (`held::Swing`), as its player digs, strikes
@@ -1375,32 +1424,24 @@ pub struct Person {
 }
 
 /// Where arms swing from (their shoulders) and legs (their hips).
-use crate::skins::{HIP, SHOULDER};
+use crate::skins::SHOULDER;
 
 impl Person {
     pub fn new(look: &crate::skins::Look) -> Self {
-        let parts = look.parts();
-        // hands hang from the shoulders, shoes from the hips; each arm
-        // swings with the other leg
-        let limbs = parts
-            .iter()
-            .map(|q| {
-                q.leg.then(|| {
-                    let arm = q.at.y > 0.9 - crate::skins::DROP || q.name.contains("hand");
-                    let left = q.at.x < 0.0;
-                    (Vec3::new(q.at.x, if arm { SHOULDER } else { HIP }, q.at.z), if left != arm { 0.0 } else { std::f32::consts::PI })
-                })
-            })
-            .collect();
-        Self { parts, limbs, dressed: false, last: None, phase: 0.0, stride: 0.0, look: look.key.to_string(), swing: Default::default() }
+        let raw = look.parts();
+        let (parts, rig, origins) = match crate::anim::Rig::rigged(&raw) {
+            Some(r) => (r.parts, Some(r.rig), r.origins),
+            None => (raw, None, vec![]),
+        };
+        Self { parts, rig, origins, anim: Default::default(), dressed: false, last: None, look: look.key.to_string(), swing: Default::default() }
     }
 
     /// Puts on another look: `people` dresses the body again (and `worn`
     /// hangs its armor on the new parts), mid-stride as it was.
     pub fn wear(&mut self, look: &crate::skins::Look) {
         if self.look != look.key {
-            let (last, phase, stride) = (self.last, self.phase, self.stride);
-            *self = Self { last, phase, stride, ..Self::new(look) };
+            let (last, anim) = (self.last, std::mem::take(&mut self.anim));
+            *self = Self { last, anim, ..Self::new(look) };
         }
     }
 
@@ -1422,6 +1463,11 @@ impl Person {
     /// The part a part's view draws (where `worn` hangs armor).
     pub fn part(&self, p: &PartView) -> Option<&Part> {
         self.parts.get(p.index)
+    }
+
+    /// Where the part came from, when its limb was cut in two.
+    pub fn origin(&self, p: &PartView) -> Option<crate::anim::Origin> {
+        self.origins.get(p.index).copied().flatten()
     }
 }
 
@@ -1454,6 +1500,7 @@ pub fn people(
     rt: Option<Res<crate::render::Raytraced>>,
     mut rims: Option<ResMut<Assets<crate::render::RimMaterial>>>,
     still: Option<Res<crate::held::StillSwing>>,
+    held_clip: Option<Res<crate::anim::StillClip>>,
 ) {
     let mut looks = Looks { meshes: &mut meshes, mats: &mut mats, images: &mut images, cache: &mut cache, rt: rt.is_some_and(|r| r.0), lib: None };
     let dt = time.delta_secs().max(1e-4);
@@ -1491,39 +1538,27 @@ pub fn people(
             });
             continue;
         }
-        let moved = p.last.map_or(0.0, |l| (t.translation - l).xz().length());
+        let (moved, rose) = p.last.map_or((0.0, 0.0), |l| ((t.translation - l).xz().length(), t.translation.y - l.y));
         p.last = Some(t.translation);
         // a teleport isn't a step
-        let moved = if moved > 2.0 { 0.0 } else { moved };
-        p.phase += moved * 3.2;
-        let want = (moved / dt / 4.0).min(1.0);
-        p.stride += (want - p.stride) * (dt * 8.0).min(1.0);
+        let teleported = moved > 2.0 || rose.abs() > 2.0;
+        let (speed, vy) = if teleported { (0.0, 0.0) } else { (moved / dt, rose / dt) };
         let swing = p.swing.step(dt);
         let swing = still.as_ref().map_or(swing, |s| Some((s.0, s.1)));
         let Some(children) = children else { continue };
-        // everything over the hips bobs a little with each step and
-        // breathes when standing (the body only: no camera follows it)
-        let still = 1.0 - p.stride;
-        let breath = (time.elapsed_secs() * 2.1 + e.index().index() as f32 * 1.7).sin();
-        let lift = (p.phase * 2.0).sin().abs() * 0.035 * p.stride + breath * 0.008 * still;
+        let pose = p.anim.step(dt, speed, vy, true);
+        let pose = held_clip.as_ref().and_then(|c| c.pose()).unwrap_or(pose);
+        let Some(rig) = p.rig.clone() else { continue };
         for c in children.iter() {
             let Ok((v, mut lt)) = limbs.get_mut(c) else { continue };
             let Some(q) = p.parts.get(v.index) else { continue };
-            match p.limbs.get(v.index) {
-                Some(Some((pivot, start))) => {
-                    let arm = pivot.y == SHOULDER;
-                    // arms hang a touch out and sway with the breath
-                    let sway = if arm { breath * 0.025 * still } else { 0.0 };
-                    // the right arm (a person faces -z, so +x) swings
-                    // forward and across as its player uses what's in hand
-                    let (up, across) = swing.filter(|_| arm && pivot.x > 0.0).map_or((0.0, 0.0), |(s, t)| crate::held::arm_swing(s, t));
-                    let rot = Quat::from_rotation_y(across) * Quat::from_rotation_x((p.phase + start).sin() * 0.6 * p.stride + sway + up);
-                    lt.translation = *pivot + rot * (q.at - *pivot) + if arm { Vec3::Y * lift } else { Vec3::ZERO };
-                    lt.rotation = rot;
-                }
-                _ if q.at.y > HIP => lt.translation = q.at + Vec3::Y * lift,
-                _ => {}
-            }
+            // the right arm (a person faces -z, so +x) swings forward and
+            // across as its player uses what's in hand
+            let (up, across) = swing.map_or((0.0, 0.0), |(s, t)| crate::held::arm_swing(s, t));
+            let extra = Quat::from_rotation_y(across) * Quat::from_rotation_x(up);
+            let (at, rot) = rig.place(v.index, q, &pose, extra);
+            lt.translation = at;
+            lt.rotation = rot;
         }
     }
 }

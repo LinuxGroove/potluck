@@ -244,11 +244,15 @@ pub fn wear(
             continue;
         }
         let Some(children) = children else { continue };
-        let spots: Vec<(Entity, Spot, f32)> = children
+        let spots: Vec<(Entity, Spot, f32, Option<(crate::anim::Origin, Vec3)>)> = children
             .iter()
             .filter_map(|c| {
-                let p = person.part(parts.get(c).ok()?.0)?;
-                Some((c, spot(p)?, p.at.x.signum()))
+                let view = parts.get(c).ok()?.0;
+                let p = person.part(view)?;
+                // a sleeve or leg cut at the elbow or knee: each half gets the boxes
+                // on its side of the cut, placed from its own middle
+                let cut = person.origin(view).map(|o| (o, o.at - p.at));
+                Some((c, spot(p)?, p.at.x.signum(), cut))
             })
             .collect();
         // not dressed yet (`creatures::people`)
@@ -264,7 +268,7 @@ pub fn wear(
         }
         for (slot, &thing) in wears.0.iter().enumerate() {
             let Some(stuff) = Stuff::of(thing) else { continue };
-            for &(part, spot, side) in &spots {
+            for &(part, spot, side, cut) in &spots {
                 // the looks are drawn chunky (`skins::chunky`): a bigger
                 // head and shorter legs than the boxes are written for
                 let k = match spot {
@@ -274,6 +278,16 @@ pub fn wear(
                 };
                 for (size, at, trim) in boxes(slot, stuff, spot, side) {
                     let (size, at) = (size * k, at * k);
+                    let at = match cut {
+                        Some((o, shift)) => {
+                            // which half a box belongs to: by where its middle is
+                            if (o.at.y + at.y < o.cut) != o.lower {
+                                continue;
+                            }
+                            at + shift
+                        }
+                        None => at,
+                    };
                     let (mesh, mat) = dressing.look(size, stuff, trim);
                     commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at), Visibility::Inherited, Piece(thing), ChildOf(part)));
                 }

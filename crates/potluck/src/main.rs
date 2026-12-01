@@ -287,7 +287,7 @@ fn main() {
     }
     // a scripted play-through, recorded: --demo=DIR [--size=1280x720]
     if let Some(dir) = opt("demo") {
-        demo::add(&mut app, dir.into(), size);
+        demo::add(&mut app, dir.into(), size, args.iter().any(|a| a == "--walkcast"));
     }
     // a screenshot: --shot=out.png [--after=8] [--at=x,y,z,yaw,pitch] [--time=0.5] [--screen=inside]
     // (a y of 0 or less is that far above the ground: --at=186,-1.5,286,0,-5,
@@ -316,6 +316,8 @@ fn main() {
         // --lines puts a few lines of chat on the screen, as friends might say
         let lines = args.iter().any(|a| a == "--lines");
         let exact = args.iter().any(|a| a == "--exact");
+        // --face=90 turns the --person that many degrees from facing you
+        let face: f32 = opt("face").and_then(|v| v.parse().ok()).unwrap_or(0.0);
         // --clean leaves out the HUD, the map and what's in hand (a picture
         // of the world alone); --hand keeps what's in hand, and its light
         let clean = args.iter().any(|a| a == "--clean");
@@ -329,6 +331,11 @@ fn main() {
             let (kind, p) = sw.split_once(':').unwrap_or(("strike", sw.as_str()));
             let kind = if kind == "use" { held::Swing::Use } else { held::Swing::Strike };
             app.insert_resource(held::StillSwing(kind, p.parse::<f32>().unwrap_or(0.3).clamp(0.0, 1.0)));
+        }
+        // --clip=run:0.4 holds every person that far through a clip
+        if let Some(c) = opt("clip") {
+            let (name, at) = c.split_once(':').unwrap_or((c.as_str(), "0"));
+            app.insert_resource(potluck::anim::StillClip(name.to_string(), at.parse().unwrap_or(0.0)));
         }
         // --wear="Iron helmet,Iron coat,Iron leggings,Iron boots,Shield" dresses the --person
         let wear = opt("wear").map(|list| {
@@ -391,7 +398,7 @@ fn main() {
             Some("front") => player::View::Front,
             _ => player::View::First,
         };
-        app.insert_resource(Shot { eyes, path, after, at, exact, tod, screen, creature, person, hold, wear, lines, view: None, stepped: false, done: false, frames: 0 });
+        app.insert_resource(Shot { eyes, path, after, at, exact, face, tod, screen, creature, person, hold, wear, lines, view: None, stepped: false, done: false, frames: 0 });
         app.add_systems(Update, shot.after(Sim));
         if clean {
             app.add_systems(PostUpdate, (move |mut q: Query<(&mut Visibility, Has<held::InView>), Or<(With<ui::Hud>, With<map::Minimap>, With<held::InView>)>>| {
@@ -434,6 +441,7 @@ struct Shot {
     at: Option<Vec<f32>>,
     /// `at`'s height as it is, even at 0 or below (caves).
     exact: bool,
+    face: f32,
     tod: Option<f32>,
     screen: Option<String>,
     /// Which creature to look in the face, counting by id, or the first of a creation's.
@@ -605,7 +613,7 @@ fn shot(
         let right = Vec3::new(me.yaw.cos(), 0.0, -me.yaw.sin());
         let mut at = me.pos + fwd * (2.4 + 0.8 * (n - 1.0)) + right * (i as f32 - (n - 1.0) / 2.0);
         at.y = voxels.top(at.x.floor() as i32, at.z.floor() as i32) as f32 + 1.0;
-        commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(me.yaw + std::f32::consts::PI)), Visibility::default(), creatures::Person::new(&look), held::Holds(s.hold.unwrap_or(0)), worn::Wears(s.wear.unwrap_or_default())));
+        commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(me.yaw + std::f32::consts::PI + s.face.to_radians())), Visibility::default(), creatures::Person::new(&look), held::Holds(s.hold.unwrap_or(0)), worn::Wears(s.wear.unwrap_or_default())));
     }
     let t = time.elapsed_secs();
     if t > 1.0 && focus.screen == ui::Screen::Title {
