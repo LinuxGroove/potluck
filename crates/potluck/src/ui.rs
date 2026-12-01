@@ -309,6 +309,8 @@ pub enum Act {
     Make(u8, i8),
     /// Wear the look made in the maker.
     WearMade,
+    /// Done picking a color: back to the maker's rows.
+    PickDone,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -436,6 +438,9 @@ pub struct Focus {
     pub parents_page: usize,
     /// The look being made.
     pub maker: crate::skins::Made,
+    /// The maker's row whose color is being picked (hue, saturation, brightness in `pick`).
+    pub picking: Option<u8>,
+    pub pick: [f64; 3],
     /// Your look is open the first time the game starts (`Act::FirstLook`).
     pub first_look: bool,
     /// Each piece of music's credit, for About (`music::Tracks::credits`).
@@ -510,6 +515,8 @@ impl Default for Focus {
             maker_page: 0,
             parents_page: 0,
             maker: Default::default(),
+            picking: None,
+            pick: [0.0; 3],
             first_look: false,
             music_credits: vec![],
             cols: 4,
@@ -523,6 +530,13 @@ impl Default for Focus {
 }
 
 impl Focus {
+    /// Opens the color picker on a maker row that's on Custom, at its color.
+    pub fn start_picking(&mut self, field: usize) {
+        self.picking = Some(field as u8);
+        self.pick = crate::skins::rgb_to_hsv(self.maker.colour(field));
+        self.fields.remove("pick_hex");
+    }
+
     pub fn playing(&self) -> bool {
         self.screen == Screen::Playing
     }
@@ -1509,18 +1523,44 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             ((if first { "Choose your look" } else { "Your look" }).into(), v)
         }
         Screen::Maker => {
-            use crate::skins::{FIELDS, MAKER_PAGES};
+            use crate::skins::{FIELDS, MAKER_PAGES, SLOTS};
             let page = focus.maker_page.min(MAKER_PAGES.len() - 1);
             let made = focus.maker;
-            let mut v: Vec<Item> = FIELDS
-                .iter()
-                .enumerate()
-                .filter(|(_, f)| f.page == page)
-                .map(|(n, f)| {
-                    let i = made.get(n);
-                    Item { label: made.label(n).into(), kind: Kind::Choice { act: Act::Make(n as u8, 1), value: f.options.name(i).into(), colour: f.options.colour(i) } }
-                })
-                .collect();
+            if let Some(f) = focus.picking {
+                let f = f as usize;
+                let [h, sa, va] = focus.pick;
+                let rgb = crate::skins::hsv_to_rgb(h, sa, va);
+                let hex = format!("{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+                let v = vec![
+                    note(format!("Pick any color for {}.", made.label(f).to_lowercase())),
+                    Item { label: "Color".into(), kind: Kind::Choice { act: Act::PickDone, value: format!("#{hex}"), colour: Some(rgb.map(|b| b as f32 / 255.0)) } },
+                    Item { label: "Hue".into(), kind: Kind::Slider { key: "pick_h".into(), value: h, min: 0.0, max: 359.0 } },
+                    Item { label: "Saturation".into(), kind: Kind::Slider { key: "pick_s".into(), value: sa, min: 0.0, max: 1.0 } },
+                    Item { label: "Brightness".into(), kind: Kind::Slider { key: "pick_v".into(), value: va, min: 0.0, max: 1.0 } },
+                    Item { label: "Hex".into(), kind: Kind::Field { key: "pick_hex".into(), value: focus.fields.get("pick_hex").cloned().unwrap_or(hex) } },
+                    button("Done", Act::PickDone),
+                ];
+                return ("Pick a color".into(), v);
+            }
+            let mut v: Vec<Item> = if MAKER_PAGES[page] == "Pieces" {
+                let mut v = vec![note("What you wear in each place. Pieces players make will join these.")];
+                for slot in SLOTS.iter().filter(|s| s.field.is_some()) {
+                    let n = slot.field.unwrap_or(0);
+                    v.push(Item { label: slot.label.into(), kind: Kind::Choice { act: Act::Make(n as u8, 1), value: made.choice_name(n).into(), colour: None } });
+                }
+                v
+            } else {
+                FIELDS
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| f.page == page)
+                    .map(|(n, f)| {
+                        let i = made.get(n);
+                        let colour = if made.is_custom(n) { Some(made.colour(n)) } else { f.options.colour(i) };
+                        Item { label: made.label(n).into(), kind: Kind::Choice { act: Act::Make(n as u8, 1), value: made.choice_name(n).into(), colour } }
+                    })
+                    .collect()
+            };
             v.push(button("Wear this", Act::WearMade));
             v.push(button("Back", Act::OpenLook));
             ("Make your own".into(), v)
@@ -1879,7 +1919,11 @@ pub fn menu_input(
                 }
             }
             let v = v.clamp(*min, *max);
-            if (v - value).abs() > 1e-9 {
+            if key.starts_with("pick_") && (v - value).abs() > 1e-9 {
+                let i = ["pick_h", "pick_s", "pick_v"].iter().position(|k| k == key).unwrap_or(0);
+                focus.pick[i] = if i == 0 { v.round() } else { (v * 100.0).round() / 100.0 };
+                crate::game::picked(&mut focus);
+            } else if (v - value).abs() > 1e-9 {
                 let v = if range >= 5.0 { (v * 10.0).round() / 10.0 } else { (v * 100.0).round() / 100.0 };
                 set_value(&focus, key, KnobValue::Number(v), &mut settings, &mut lib_mut);
             }
@@ -1944,6 +1988,7 @@ pub fn menu_input(
             // the first time, a look is chosen before anything else
             Screen::Look if focus.first_look => None,
             Screen::Devices | Screen::Parents | Screen::Controls | Screen::Look => Some(Act::OpenSettings),
+            Screen::Maker if focus.picking.is_some() => Some(Act::PickDone),
             Screen::Maker => Some(Act::OpenLook),
             Screen::Invite => Some(Act::OpenShareWorld),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
@@ -1981,6 +2026,18 @@ pub fn set_field(focus: &mut Focus, settings: &mut Settings, key: &str, v: &str)
         "name" => settings.name = v.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ').take(20).collect(),
         "server" => settings.server = v.to_string(),
         "market" => settings.market = v.to_string(),
+        "pick_hex" => {
+            let hex = v.trim().trim_start_matches('#');
+            if hex.len() == 6 && hex.is_ascii() {
+                if let Ok(n) = u32::from_str_radix(hex, 16) {
+                    let rgb = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+                    focus.pick = crate::skins::rgb_to_hsv(rgb.map(|b| b as f32 / 255.0));
+                    if let Some(f) = focus.picking {
+                        focus.maker.set_custom(f as usize, rgb);
+                    }
+                }
+            }
+        }
         _ => {}
     }
 }

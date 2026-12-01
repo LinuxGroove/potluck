@@ -2047,6 +2047,121 @@ fn the_look_maker_makes_looks_armor_fits() {
     }
 }
 
+/// Every color row ends with Custom: any color, three bytes, spelled in an
+/// m2 code that fits what hosts pass on; old m1 codes keep their meaning,
+/// the picker moves the color live, and the Pieces page names the built-in
+/// piece in each slot with a key that doesn't change.
+#[test]
+fn any_color_can_be_picked_and_pieces_have_stable_keys() {
+    use crate::skins::{by_key, hsv_to_rgb, rgb_to_hsv, Made, SkinId, FIELDS, HAIR, HAIR_COLOUR, LOOKS, SHOE_COLOUR, SKIN, SLOTS, TOP, TOP_COLOUR, TRIM, TROUSERS, EYES};
+    use crate::ui::{menu_items, Act, Acts, Focus, Item, Kind, WorldInfo};
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::settings::Settings;
+    // the four and every old code are as they were
+    for l in LOOKS.iter() {
+        assert!(l.made.code().starts_with("m1-"), "{}", l.name);
+        assert_eq!(Made::parse(&l.made.code()), Some(l.made));
+    }
+    // a color row ends with Custom, a style row doesn't
+    assert_eq!(Made::choices(SKIN), FIELDS[SKIN].options.len() + 1);
+    assert_eq!(Made::choices(HAIR), FIELDS[HAIR].options.len());
+    // stepping past the last color lands on Custom, starting from the color left
+    let mut m = LOOKS[0].made;
+    let before = m.colour(HAIR_COLOUR);
+    m.0[HAIR_COLOUR] = (FIELDS[HAIR_COLOUR].options.len() - 1) as u8;
+    let last = m.colour(HAIR_COLOUR);
+    m.step(HAIR_COLOUR, 1);
+    assert!(m.is_custom(HAIR_COLOUR));
+    for (a, b) in m.colour(HAIR_COLOUR).iter().zip(last) {
+        assert!((a - b).abs() < 0.005, "starts from the color left, not {before:?}");
+    }
+    // a color of any kind spells, parses, fits and draws
+    let mut m = LOOKS[1].made;
+    m.set_custom(SKIN, [255, 0, 128]);
+    m.set_custom(TOP_COLOUR, [1, 2, 3]);
+    m.set_custom(SHOE_COLOUR, [0, 0, 0]);
+    for f in [TRIM, TROUSERS, HAIR_COLOUR, EYES] {
+        m.set_custom(f, [0xab, 0xcd, 0xef]);
+    }
+    let code = m.code();
+    assert!(code.starts_with("m2-"));
+    assert!(code.len() <= 3 + FIELDS.len() + 6 * 7, "{code}");
+    assert_eq!(Made::parse(&code), Some(m));
+    assert_eq!(SkinId::builtin(&code).cleaned(true), Some(SkinId::builtin(&code)), "younger players can wear it");
+    assert_eq!(by_key(&code).map(|l| l.made), Some(m));
+    let pink = m.parts().iter().filter(|p| p.name == "face").count();
+    assert!(pink >= 1);
+    assert_eq!(m.parts().len(), LOOKS[1].made.parts().len(), "the same parts, other colors");
+    for bad in [code.replace("m2-", "m1-"), code[..code.len() - 1].to_string(), format!("{code}00"), code.replace("ff0080", "gg0080")] {
+        assert_eq!(Made::parse(&bad), None, "{bad}");
+    }
+    // a custom digit with no color after it, and colors with none custom, are no code
+    assert_eq!(Made::parse(&format!("m2-{}", &LOOKS[0].made.code()[3..])), None);
+    // hue, saturation and brightness go round
+    for rgb in [[255u8, 0, 0], [12, 200, 90], [255, 255, 255], [0, 0, 0], [77, 77, 200]] {
+        let [h, s, v] = rgb_to_hsv(rgb.map(|b| b as f32 / 255.0));
+        let back = hsv_to_rgb(h, s, v);
+        for k in 0..3 {
+            assert!((back[k] as i32 - rgb[k] as i32).abs() <= 1, "{rgb:?} {back:?}");
+        }
+    }
+    // pieces are named by slot, and their names stay
+    assert_eq!(LOOKS[0].made.piece(&SLOTS[1]).as_deref(), Some("hair/tousled"));
+    assert_eq!(LOOKS[2].made.piece(&SLOTS[1]).as_deref(), Some("hair/long-with-a-daisy"));
+    assert_eq!(LOOKS[0].made.piece(&SLOTS[3]).as_deref(), Some("torso/jacket-and-scarf"));
+    assert_eq!(LOOKS[0].made.piece(&SLOTS[0]), None);
+    assert!(SLOTS.iter().filter(|s| s.required).count() == 6);
+    let _ = TOP;
+    // the picker: Custom opens it, moving a slider changes the color, hex sets it, Done closes it
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let offline = Settings { market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), device: "0123456789abcdef0123456789abcdef".into(), ..Default::default() };
+    app.insert_resource(offline).insert_resource(crate::player::Me::default());
+    let run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    let menu = |app: &App| -> (String, Vec<Item>) {
+        let w = app.world();
+        menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>())
+    };
+    run(&mut app, Act::OpenMaker);
+    app.world_mut().resource_mut::<Focus>().maker.0[SKIN] = (FIELDS[SKIN].options.len() - 1) as u8;
+    run(&mut app, Act::Make(SKIN as u8, 1));
+    assert_eq!(app.world().resource::<Focus>().picking, Some(SKIN as u8), "Custom opens the picker");
+    let (title, items) = menu(&app);
+    assert_eq!(title, "Pick a color");
+    assert!(items.iter().any(|i| i.label == "Hue" && matches!(i.kind, Kind::Slider { .. })));
+    {
+        let mut focus = app.world_mut().resource_mut::<Focus>();
+        focus.pick = [120.0, 1.0, 1.0];
+        crate::game::picked(&mut focus);
+        assert_eq!(focus.maker.1[SKIN], [0, 255, 0]);
+    }
+    let mut settings = app.world().resource::<Settings>().clone();
+    let mut focus = app.world_mut().resource_mut::<Focus>();
+    crate::ui::set_field(&mut focus, &mut settings, "pick_hex", "#ff8000");
+    assert_eq!(focus.maker.1[SKIN], [255, 128, 0]);
+    drop(focus);
+    run(&mut app, Act::PickDone);
+    let focus = app.world().resource::<Focus>();
+    assert_eq!(focus.picking, None);
+    assert!(focus.maker.is_custom(SKIN));
+    let (title, items) = menu(&app);
+    assert_eq!(title, "Make your own");
+    assert!(items.iter().any(|i| matches!(&i.kind, Kind::Choice { value, colour: Some(c), .. } if value == "Custom..." && (c[0] - 1.0).abs() < 0.01)));
+    // the Pieces page lists the slots that have built-in pieces
+    app.world_mut().resource_mut::<Focus>().maker_page = 2;
+    let (_, items) = menu(&app);
+    let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
+    for want in ["Hair", "Eyes and face", "Torso", "Shoes"] {
+        assert!(labels.contains(&want), "{labels:?}");
+    }
+}
+
 /// The first time the game starts, a player chooses their look before the
 /// title, with no way back; choosing one, or making one, goes on to the
 /// title. Your look offers what they made again later.

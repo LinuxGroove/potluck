@@ -1423,7 +1423,22 @@ pub fn do_acts(
                 focus.maker_page = 0;
                 focus.go(Screen::Maker);
             }
-            Act::Make(field, by) => focus.maker.step(field as usize, by as i32),
+            Act::Make(field, by) => {
+                let f = field as usize;
+                // A on a picked color picks again; moving onto Custom starts picking
+                if focus.maker.is_custom(f) && by > 0 {
+                    focus.start_picking(f);
+                } else {
+                    focus.maker.step(f, by as i32);
+                    if focus.maker.is_custom(f) {
+                        focus.start_picking(f);
+                    }
+                }
+            }
+            Act::PickDone => {
+                focus.picking = None;
+                focus.fields.remove("pick_hex");
+            }
             Act::WearMade => {
                 let l = crate::skins::Look::of(focus.maker);
                 // one of the four, made again, doesn't take the place of your own
@@ -1939,5 +1954,14 @@ pub fn short_path(dir: &std::path::Path) -> String {
             format!("~/{}", dir.strip_prefix(&home).unwrap_or(dir).display())
         }
         _ => dir.display().to_string(),
+    }
+}
+
+/// A slider of the color picker moved: the row being picked takes the color.
+pub fn picked(focus: &mut crate::ui::Focus) {
+    focus.fields.remove("pick_hex");
+    if let Some(f) = focus.picking {
+        let [h, s, v] = focus.pick;
+        focus.maker.set_custom(f as usize, crate::skins::hsv_to_rgb(h, s, v));
     }
 }
