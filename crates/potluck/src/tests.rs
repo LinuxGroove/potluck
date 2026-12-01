@@ -4429,6 +4429,9 @@ fn a_table_is_a_workbench_for_survival_players() {
         let c = lib.remove(id).expect("a base creation");
         crate::made::register(&c.id, &c.manifest.blocks).unwrap();
     }
+    // and the totem of undying when Hunger's items are
+    let hunger = lib.remove("hunger").expect("a base creation");
+    crate::made::items::register(&hunger.id, &hunger.manifest.items).unwrap();
     let b = |n: &str| by_name(n).unwrap();
     let (table, oak, glass, cobble) = (b("Table"), b("Oak log"), b("Glass"), b("Cobblestone"));
     let mut voxels = world();
@@ -4507,15 +4510,15 @@ fn a_table_is_a_workbench_for_survival_players() {
     let inputs = [
         vec![
             "Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Mahogany log", "Cypress log", "Plum log", "Sand", "Stone",
-            "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Gold ingot", "Golden apple", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure",
+            "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure",
             // the Long Dusk's (no planks, as for the other woods: a slab
             // cut from them lists the slabs back into planks after it)
             "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard", "Evensteel ingot", "Hush silk", "Sugar cane",
         ],
-        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta", "Moonsilver ingot", "Golden apple"],
+        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets", "Apple", "Honey"],
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
-        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk"],
+        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk", "Gold ingot", "Moonsilver ingot", "Golden apple"],
         vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks", "Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks"],
         vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate", "Red dye", "Green dye", "Blue dye", "Pink dye"],
     ];
