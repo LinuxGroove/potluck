@@ -210,7 +210,9 @@ impl Rig {
     /// Sorts a body's parts and cuts its limbs at the elbows and knees, or
     /// says it isn't a humanoid: it needs a leg and an arm on each side.
     /// Legs and arms are the parts marked `leg` (arms by their names: arm,
-    /// sleeve, hand, glove or cuff).
+    /// sleeve, hand, glove or cuff). One by another name that lies on an arm
+    /// (a stripe round a sleeve) goes with that arm and says nothing about
+    /// where the joints are.
     pub fn rigged(parts: &[Part]) -> Option<Rigged> {
         let side = |p: &Part| (p.at.x.abs() > 0.03).then_some(p.at.x > 0.0);
         let mut kind: Vec<Option<(bool, bool)>> = vec![None; parts.len()]; // (arm, right)
@@ -218,9 +220,17 @@ impl Rig {
         let mut bottom = [[f32::MAX; 2]; 2];
         let mut x_sum = [[0.0f32; 2]; 2];
         let mut n = [[0u32; 2]; 2];
+        // whether a part sits on one of its side's arms, by that arm's parts
+        let on_an_arm = |p: &Part, s: bool| {
+            parts.iter().any(|a| a.leg && is_arm(&a.name) && side(a) == Some(s) && (a.at.x - p.at.x).abs() < 0.03 && (p.at.y - a.at.y).abs() <= a.size.y / 2.0 + 0.05)
+        };
         for (i, p) in parts.iter().enumerate() {
             let (Some(s), true) = (side(p), p.leg) else { continue };
             let arm = is_arm(&p.name);
+            if !arm && on_an_arm(p, s) {
+                kind[i] = Some((true, s));
+                continue;
+            }
             let (k, si) = (arm as usize, s as usize);
             kind[i] = Some((arm, s));
             top[k][si] = top[k][si].max(p.at.y + p.size.y / 2.0);
@@ -508,6 +518,37 @@ mod tests {
         let half = walk.length() / 2.0;
         let speed = (ankle(half * 0.95) - ankle(half * 0.05)) / (half * 0.9);
         assert!((speed - WALK_SPEED).abs() < 0.05, "the planted boot goes back at {speed}");
+    }
+
+    #[test]
+    fn what_trims_a_sleeve_goes_with_its_arm() {
+        use crate::skins::{Made, BODY, TOP};
+        // every top on both bodies: nothing on an arm is taken for a leg
+        for body in 0..2 {
+            for top in 0..6 {
+                let mut made = Made::default();
+                made.0[BODY] = body;
+                made.0[TOP] = top;
+                let r = Rig::rigged(&made.parts()).expect("a look is a humanoid");
+                assert!(r.rig.hip.y < 0.75, "body {body}, top {top}: the hips are at {}", r.rig.hip.y);
+                for (p, joint) in r.parts.iter().zip(&r.rig.joints) {
+                    // the arms are the limbs furthest out
+                    match joint {
+                        Joint::Leg(..) => assert!(p.at.x.abs() < 0.22, "body {body}, top {top}: {} at {} walks as a leg", p.name, p.at),
+                        Joint::Arm(..) => assert!(p.at.x.abs() > 0.22, "body {body}, top {top}: {} at {} swings as an arm", p.name, p.at),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        // the Skipper's striped sleeves bend with them, and its knees are
+        // halfway down its legs
+        let skipper = Rig::rigged(&crate::skins::LOOKS[3].parts()).unwrap();
+        let stripes: Vec<_> = skipper.parts.iter().zip(&skipper.rig.joints).filter(|(p, _)| p.name == "stripe cloth" && p.at.x.abs() > 0.22).collect();
+        assert!(!stripes.is_empty() && stripes.iter().all(|(_, j)| matches!(j, Joint::Arm(..))));
+        let rambler = Rig::rigged(&crate::skins::LOOKS[0].parts()).unwrap();
+        assert!((skipper.rig.knee[0].y - rambler.rig.knee[0].y).abs() < 0.02, "{} {}", skipper.rig.knee[0].y, rambler.rig.knee[0].y);
+        assert!((skipper.rig.shoulder[0].y - rambler.rig.shoulder[0].y).abs() < 0.05);
     }
 
     #[test]

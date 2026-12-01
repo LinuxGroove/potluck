@@ -2299,7 +2299,7 @@ fn a_person_changes_look_and_keeps_their_armor() {
         app.update();
     }
     assert_eq!(app.world().get::<creatures::Person>(body).unwrap().look(), LOOKS[2].key);
-    assert_eq!(parts(&mut app), LOOKS[2].parts().len(), "the old look's parts are gone");
+    assert_eq!(parts(&mut app), crate::anim::Rig::rigged(&LOOKS[2].parts()).unwrap().parts.len(), "the old look's parts are gone");
     assert_eq!(pieces(&mut app), helmet_boxes, "the helmet's on the new head");
 }
 
