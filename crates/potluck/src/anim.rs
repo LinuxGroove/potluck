@@ -254,7 +254,7 @@ impl Rig {
         let mut origins = vec![];
         for (i, p) in parts.iter().enumerate() {
             let Some((arm, right)) = kind[i] else {
-                let head = p.head || p.at.y >= shoulder_y - 0.02;
+                let head = p.head || p.name == "hair" || p.at.y >= shoulder_y - 0.02;
                 out.push(p.clone());
                 joints.push(if head { Joint::Head } else { Joint::Spine });
                 origins.push(None);
@@ -551,6 +551,21 @@ mod tests {
         let rambler = Rig::rigged(&crate::skins::LOOKS[0].parts()).unwrap();
         assert!((skipper.rig.knee[0].y - rambler.rig.knee[0].y).abs() < 0.02, "{} {}", skipper.rig.knee[0].y, rambler.rig.knee[0].y);
         assert!((skipper.rig.shoulder[0].y - rambler.rig.shoulder[0].y).abs() < 0.05);
+    }
+
+    #[test]
+    fn hair_moves_with_the_head_whatever_its_length() {
+        use crate::skins::{Made, HAIR};
+        for style in 0..8 {
+            let mut made = Made::default();
+            made.0[HAIR] = style;
+            let r = Rig::rigged(&made.parts()).expect("a look is a humanoid");
+            for (p, joint) in r.parts.iter().zip(&r.rig.joints) {
+                if p.name == "hair" {
+                    assert!(matches!(joint, Joint::Head), "style {style}: hair at {} follows the chest", p.at);
+                }
+            }
+        }
     }
 
     #[test]
