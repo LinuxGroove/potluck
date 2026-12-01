@@ -10949,3 +10949,62 @@ fn the_camera_cycles_and_keeps_out_of_walls() {
         assert!((p - eye).length() < 2.0 && !crate::blocks::is_solid(w.at(p.floor().as_ivec3())), "{view:?} {p}");
     }
 }
+
+/// Every creature the base game has that moves and isn't a person is rigged
+/// to be moved by rule (`anim::beast`), each the way its body asks, and
+/// walking never puts a foot far under the ground.
+#[test]
+fn creatures_that_are_not_people_move_as_they_are_built() {
+    use crate::anim::beast::{Animator, Gait, Pose, Rig, Role};
+    home();
+    let lib = Library::load().list;
+    let kind = |creation: &str, name: &str| {
+        let mut herd = Herd::default();
+        let mut scripts = Scripts::default();
+        scripts.start(&lib[creation], &mut herd).unwrap();
+        let k = scripts.vms[creation].kinds.iter().find(|k| k.name == name).unwrap_or_else(|| panic!("{creation} has a {name}")).clone();
+        assert!(crate::anim::Rig::rigged(&k.parts).is_none(), "{name} is no person");
+        Rig::new(&k.parts, k.flies && !k.rideable).unwrap_or_else(|| panic!("{name} has something to move"))
+    };
+    for (creation, name) in [("woolly", "Woolly"), ("goats", "Goat"), ("ponies", "Pony"), ("mossback", "Mossback"), ("pup", "Pup"), ("hedgehog", "Hedgehog"), ("rodeo-ram", "Rodeo Ram"), ("boars", "Bramble Boar")] {
+        let r = kind(creation, name);
+        assert_eq!((r.rig.gait, r.rig.limbs.len()), (Gait::Four, 4), "{name}");
+        assert_eq!(r.rig.limbs.iter().filter(|l| l.front).count(), 2, "{name} has two legs in front");
+        for speed in [0.0, 1.2, 3.0] {
+            let mut a = Animator::new(2);
+            for _ in 0..300 {
+                let pose = a.step(&r.rig, 1.0 / 60.0, speed, 0.0);
+                for (i, p) in r.parts.iter().enumerate().filter(|(i, _)| matches!(r.rig.roles[*i], Role::Leg { .. })) {
+                    let (at, turn, _) = r.rig.place(i, p, &pose);
+                    let low = (0..8).map(|c| (at + turn * (p.size * (Vec3::new((c & 1) as f32, (c >> 1 & 1) as f32, (c >> 2 & 1) as f32) - 0.5))).y).fold(f32::MAX, f32::min);
+                    assert!(low > -0.09, "{name} at {speed}: {} goes {low} into the ground", p.name);
+                }
+            }
+        }
+    }
+    for (creation, name) in [("hens", "Hen"), ("duck", "Duck"), ("duck", "Duckling")] {
+        let r = kind(creation, name);
+        assert!(r.rig.gait == Gait::Two && r.rig.bird, "{name} is a bird");
+    }
+    assert_eq!(kind("frog", "Frog").rig.gait, Gait::Hop);
+    assert_eq!(kind("crawlers", "Cave Crawler").rig.gait, Gait::Many);
+    let wings = |r: &crate::anim::beast::Rigged| r.rig.roles.iter().filter(|x| matches!(x, Role::Wing { .. })).count();
+    for (creation, name) in [("bees", "Bee"), ("glowbug", "Glowbug"), ("duskwasps", "Duskwasp"), ("imps", "Ember Imp")] {
+        assert_eq!(wings(&kind(creation, name)), 2, "{name} flaps");
+    }
+    assert!(kind("fish", "Perch").rig.swimmer && kind("sea-turtles", "Sea turtle").rig.swimmer);
+    assert!(kind("eels", "Snapjaw eel").rig.winds);
+    assert!(kind("jelly", "Jelly").rig.soft);
+    // a crab's two slabs of legs rock, and its claws pinch
+    let crab = kind("pebble-crab", "Pebble Crab");
+    assert!(crab.rig.roles.iter().any(|x| matches!(x, Role::Slab { .. })) && crab.rig.roles.iter().any(|x| matches!(x, Role::Claw { .. })));
+    // and every one of them, at rest, is as it was built
+    for (creation, name) in [("woolly", "Woolly"), ("hens", "Hen"), ("bees", "Bee"), ("fish", "Perch"), ("jelly", "Jelly"), ("pebble-crab", "Pebble Crab")] {
+        let r = kind(creation, name);
+        let pose = Pose { legs: vec![Default::default(); r.rig.limbs.len()], ..Default::default() };
+        for (i, p) in r.parts.iter().enumerate() {
+            let (at, turn, scale) = r.rig.place(i, p, &pose);
+            assert!(at.distance(p.at) < 1e-5 && turn.angle_between(Quat::IDENTITY) < 1e-3 && scale == Vec3::ONE, "{name}: {}", p.name);
+        }
+    }
+}

@@ -1030,7 +1030,7 @@ pub fn part_mesh(size: Vec3, skin: Skin, colours: bool) -> Mesh {
 pub fn draw(
     mut commands: Commands,
     herd: Res<Herd>,
-    mut views: Query<(Entity, &mut BodyView, &mut Transform, Option<&Children>, Option<&mut Walker>)>,
+    mut views: Query<(Entity, &mut BodyView, &mut Transform, Option<&Children>, Option<&mut Walker>, Option<&mut Critter>)>,
     mut parts: Query<(&PartView, &mut Transform), Without<BodyView>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
@@ -1044,7 +1044,7 @@ pub fn draw(
     let dt = time.delta_secs();
     let mut looks = Looks { meshes: &mut meshes, mats: &mut mats, images: &mut images, cache: &mut cache, rt: rt.is_some_and(|r| r.0), lib: Some(&lib) };
     let mut seen = std::collections::HashSet::new();
-    for (e, mut v, mut t, children, mut walker) in &mut views {
+    for (e, mut v, mut t, children, mut walker, mut critter) in &mut views {
         let Some(b) = herd.bodies.get(&v.id) else {
             commands.entity(e).despawn();
             continue;
@@ -1055,36 +1055,50 @@ pub fn draw(
         t.rotation = Quat::from_rotation_y(b.yaw);
         if v.rev != b.rev {
             v.rev = b.rev;
-            commands.entity(e).remove::<Walker>();
-            let w = Walker::new(b);
+            commands.entity(e).remove::<(Walker, Critter)>();
             if let Some(ch) = children {
                 for c in ch.iter() {
                     commands.entity(c).despawn();
                 }
             }
-            spawn_parts(&mut commands, e, b, w.as_ref().map_or(&b.parts, |w| &w.parts), &mut looks);
-            if let Some(w) = w {
-                commands.entity(e).insert(w);
-            }
+            dress(&mut commands, e, b, &mut looks);
             continue;
         }
+        // how it's moving, as it's drawn (a jump across the world isn't)
+        let moved = (t.translation - was) / dt.max(1e-4);
+        let moved = if moved.length() > 20.0 { Vec3::ZERO } else { moved };
+        let flat = moved.xz().length();
         // a body with arms and legs plays the baked clips for how it moves
         let walk = walker.as_deref_mut().map(|w| {
-            let flat = (t.translation - was).xz().length() / dt.max(1e-4);
-            let flat = if flat > 20.0 { 0.0 } else { flat };
             let pose = w.anim.step(dt, flat, 0.0, false);
             held_clip.as_ref().and_then(|c| c.pose()).unwrap_or(pose)
         });
         let walker = walker.as_deref();
+        // and any other creature moves by rule
+        let pose_of = critter.as_deref_mut().map(|c| {
+            let pose = c.anim.step(&c.rig, dt, flat, moved.y);
+            match held_clip.as_ref() {
+                Some(h) => crate::anim::beast::Animator::still(&c.rig, &h.0, h.1, b.speed),
+                None => pose,
+            }
+        });
+        let critter = critter.as_deref();
         if let Some(ch) = children {
             for c in ch.iter() {
                 if let Ok((pv, mut pt)) = parts.get_mut(c) {
-                    match (&walk, walker) {
-                        (Some(pose), Some(w)) => {
+                    match (&walk, walker, &pose_of, critter) {
+                        (Some(pose), Some(w), ..) => {
                             let Some(p) = w.parts.get(pv.index) else { continue };
                             let (at, rot) = w.rig.place(pv.index, p, pose, Quat::IDENTITY);
                             pt.translation = at;
                             pt.rotation = rot;
+                        }
+                        (_, _, Some(pose), Some(c)) => {
+                            let Some(p) = c.parts.get(pv.index) else { continue };
+                            let (at, rot, scale) = c.rig.place(pv.index, p, pose);
+                            pt.translation = at;
+                            pt.rotation = rot;
+                            pt.scale = scale;
                         }
                         _ => {
                             let Some(p) = b.parts.get(pv.index) else { continue };
@@ -1098,11 +1112,7 @@ pub fn draw(
     for b in herd.bodies.values() {
         if !seen.contains(&b.id) {
             let e = commands.spawn((BodyView { id: b.id, rev: b.rev }, Transform::from_translation(b.pos), Visibility::default())).id();
-            let w = Walker::new(b);
-            spawn_parts(&mut commands, e, b, w.as_ref().map_or(&b.parts, |w| &w.parts), &mut looks);
-            if let Some(w) = w {
-                commands.entity(e).insert(w);
-            }
+            dress(&mut commands, e, b, &mut looks);
         }
     }
 }
@@ -1260,6 +1270,40 @@ impl Walker {
             return None;
         }
         crate::anim::Rig::rigged(&b.parts).map(|r| Walker { rig: r.rig, parts: r.parts, anim: Default::default() })
+    }
+}
+
+/// Any other creature with something to move, which `anim::beast` moves by
+/// rule: `parts` are what's drawn, its long legs cut at the knees.
+#[derive(Component)]
+pub struct Critter {
+    rig: crate::anim::beast::Rig,
+    pub parts: Vec<Part>,
+    anim: crate::anim::beast::Animator,
+}
+
+impl Critter {
+    /// None for a body that can't move, or has nothing to move.
+    pub fn new(b: &Body) -> Option<Critter> {
+        if b.speed <= 0.0 {
+            return None;
+        }
+        // one ridden through the air holds still under its rider
+        let hovers = b.flies && !b.rideable;
+        crate::anim::beast::Rig::new(&b.parts, hovers).map(|r| Critter { rig: r.rig, parts: r.parts, anim: crate::anim::beast::Animator::new(b.id) })
+    }
+}
+
+/// Draws a body's parts as whatever moves it wants them.
+fn dress(commands: &mut Commands, e: Entity, b: &Body, looks: &mut Looks) {
+    if let Some(w) = Walker::new(b) {
+        spawn_parts(commands, e, b, &w.parts, looks);
+        commands.entity(e).insert(w);
+    } else if let Some(c) = Critter::new(b) {
+        spawn_parts(commands, e, b, &c.parts, looks);
+        commands.entity(e).insert(c);
+    } else {
+        spawn_parts(commands, e, b, &b.parts, looks);
     }
 }
 
