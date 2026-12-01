@@ -342,7 +342,7 @@ pub fn interact(
         focus.go(Screen::Library);
     }
     if c.camera {
-        me.third_person = !me.third_person;
+        me.view = me.view.next();
     }
 }
 

@@ -541,7 +541,7 @@ pub fn mine(
         commands.entity(cam).with_child((InView { shown: None, grip: Grip::Arm, dip: 1.0, swing: Swinging::default() }, Transform::default(), Visibility::Hidden));
         return;
     };
-    let show = !me.third_person && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen);
+    let show = me.first_person() && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen);
     vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
     if let Some(s) = swung.filter(|_| show) {
         v.swing.ask(s);

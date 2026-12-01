@@ -476,7 +476,7 @@ fn script() -> Vec<Step> {
             false
         }),
         step("Climb on with Interact", 10.0, |x| {
-            x.me.third_person = true;
+            x.me.view = crate::player::View::Back;
             mount(x)
         }),
         step("Ride it: a Mossback is a creation written in Luau", 7.0, |x| {
@@ -579,7 +579,7 @@ fn script() -> Vec<Step> {
             thrown && x.me.on_ground && x.t - x.mem.from > 2.0
         }),
         step("Build: every block is yours to place", 11.0, |x| {
-            x.me.third_person = false;
+            x.me.view = crate::player::View::First;
             if x.frame == 0 {
                 x.mem.placed = 0;
                 x.mem.built = 0;

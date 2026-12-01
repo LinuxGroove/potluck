@@ -2415,7 +2415,7 @@ pub fn draw_me(
             person.swing(me.swung.unwrap_or(crate::held::Swing::Strike));
         }
     }
-    let want = if me.third_person || mirror_on { Visibility::Inherited } else { Visibility::Hidden };
+    let want = if me.third_person() || mirror_on { Visibility::Inherited } else { Visibility::Hidden };
     if *vis != want {
         *vis = want;
     }

@@ -392,7 +392,13 @@ fn main() {
                 }
             }).after(Sim));
         }
-        app.insert_resource(Shot { path, after, at, exact, face, tod, screen, creature, person, hold, wear, lines, view: None, stepped: false, done: false, frames: 0 });
+        // --view=back or --view=front puts the camera round the player (F5's views)
+        let eyes = match opt("view").as_deref() {
+            Some("back") => player::View::Back,
+            Some("front") => player::View::Front,
+            _ => player::View::First,
+        };
+        app.insert_resource(Shot { eyes, path, after, at, exact, face, tod, screen, creature, person, hold, wear, lines, view: None, stepped: false, done: false, frames: 0 });
         app.add_systems(Update, shot.after(Sim));
         if clean {
             app.add_systems(PostUpdate, (move |mut q: Query<(&mut Visibility, Has<held::InView>), Or<(With<ui::Hud>, With<map::Minimap>, With<held::InView>)>>| {
@@ -428,6 +434,8 @@ struct OffscreenSize(UVec2);
 
 #[derive(Resource)]
 struct Shot {
+    /// The camera's view of the player.
+    eyes: player::View,
     path: String,
     after: f32,
     at: Option<Vec<f32>>,
@@ -551,6 +559,7 @@ fn shot(
             me.yaw = at[3].to_radians();
             me.pitch = at[4].to_radians();
             me.flying = true;
+            me.view = s.eyes;
         }
     }
     if let Some(n) = s.creature.clone() {
