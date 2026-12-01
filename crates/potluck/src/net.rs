@@ -32,7 +32,7 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 59;
+pub const PROTOCOL: u32 = 60;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -90,6 +90,10 @@ pub struct Look {
     pub half: [f32; 3],
     pub seat: f32,
     pub rideable: bool,
+    /// How fast it can go (0 for one that never moves) and whether it
+    /// flies, for how it's animated.
+    pub speed: f32,
+    pub flies: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -838,7 +842,7 @@ fn snap_bodies(herd: &Herd) -> Vec<BodySnap> {
 }
 
 fn look_of(b: &Body) -> Look {
-    Look { id: b.id, rev: b.rev, parts: b.parts.clone(), half: b.half.to_array(), seat: b.seat, rideable: b.rideable }
+    Look { id: b.id, rev: b.rev, parts: b.parts.clone(), half: b.half.to_array(), seat: b.seat, rideable: b.rideable, speed: b.speed, flies: b.flies }
 }
 
 /// Worlds found on the local network show in the Join screen.
@@ -2157,6 +2161,8 @@ pub fn client_net(
                         b.half = Vec3::from_array(l.half);
                         b.seat = l.seat;
                         b.rideable = l.rideable;
+                        b.speed = if l.speed.is_finite() { l.speed.max(0.0) } else { 0.0 };
+                        b.flies = l.flies;
                     }
                 }
                 Msg::Bodies { list, gone } => {

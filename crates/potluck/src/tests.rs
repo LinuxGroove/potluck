@@ -583,8 +583,9 @@ fn a_friend_joins_a_hosted_world_and_gets_it_with_its_creations() {
     to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None })).unwrap();
 
     let (mut welcome, mut world, mut mossback, mut herd) = (None, None, false, std::collections::HashSet::new());
+    let mut speeds = std::collections::HashMap::new();
     let t = Instant::now();
-    while t.elapsed() < Duration::from_secs(20) && !(welcome.is_some() && world.is_some() && mossback && herd.len() == 3) {
+    while t.elapsed() < Duration::from_secs(20) && !(welcome.is_some() && world.is_some() && mossback && herd.len() == 3 && herd.iter().all(|id| speeds.contains_key(id))) {
         app.update();
         std::thread::sleep(Duration::from_millis(10));
         for w in rx.try_iter() {
@@ -593,6 +594,7 @@ fn a_friend_joins_a_hosted_world_and_gets_it_with_its_creations() {
                 Some(Event::World(_, bytes)) => world = Voxels::decode(crate::SEED, &bytes),
                 Some(Event::Msg(_, Msg::Creation(p))) => mossback |= p.manifest.name == "Mossback",
                 Some(Event::Msg(_, Msg::Bodies { list, .. })) => herd.extend(list.iter().filter(|b| b.creation == "mossback").map(|b| b.id)),
+                Some(Event::Msg(_, Msg::Looks(list))) => speeds.extend(list.iter().map(|l| (l.id, l.speed))),
                 _ => {}
             }
         }
@@ -603,6 +605,8 @@ fn a_friend_joins_a_hosted_world_and_gets_it_with_its_creations() {
     assert!(world.encode() == app.world().resource::<Voxels>().encode(), "block for block the host's world");
     assert!(mossback, "the creations running in the world come with it");
     assert_eq!(herd.len(), 3, "and so do its creatures: the three mossbacks");
+    // with how fast they go, so a friend's game animates them
+    assert!(herd.iter().all(|id| speeds.get(id).is_some_and(|s| *s > 0.0)), "{speeds:?}");
 }
 
 /// With POTLUCK_DUMP_TEX=<dir>, writes every drawn texture there to look at.
