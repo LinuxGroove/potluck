@@ -4507,7 +4507,7 @@ fn a_table_is_a_workbench_for_survival_players() {
     let inputs = [
         vec![
             "Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Mahogany log", "Cypress log", "Plum log", "Sand", "Stone",
-            "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure",
+            "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Gold ingot", "Golden apple", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure",
             // the Long Dusk's (no planks, as for the other woods: a slab
             // cut from them lists the slabs back into planks after it)
             "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard", "Evensteel ingot", "Hush silk", "Sugar cane",
@@ -4522,7 +4522,8 @@ fn a_table_is_a_workbench_for_survival_players() {
     for (kind, want) in inputs.iter().enumerate() {
         scripts.pocket_changes();
         // (other creations' things are only here when a test before this one made them)
-        let carry: Vec<_> = want.iter().filter_map(|n| crate::items::by_name(n)).map(|t| (t, 64)).collect();
+        // (a stack of each, so ones that stack small don't fill the pockets)
+        let carry: Vec<_> = want.iter().filter_map(|n| crate::items::by_name(n)).map(|t| (t, crate::items::stack(t))).collect();
         scripts.carry(7, true, &carry, 1_000_000);
         scripts.use_block(7, at, table);
         run(&mut scripts, &mut voxels, &mut herd, 0.2);
