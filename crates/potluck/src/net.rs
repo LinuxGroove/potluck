@@ -2354,6 +2354,8 @@ pub fn draw_players(
     mut commands: Commands,
     net: Res<Net>,
     mut views: Query<(Entity, &mut PlayerView, &mut Transform, &mut crate::held::Holds, &mut crate::worn::Wears, &mut crate::creatures::Person)>,
+    herd: Res<crate::creatures::Herd>,
+    bounce: Option<Res<crate::creatures::Bounce>>,
 ) {
     let players = net.remote_players();
     let mut seen = std::collections::HashSet::new();
@@ -2361,7 +2363,11 @@ pub fn draw_players(
         match players.iter().find(|p| p.id == v.0) {
             Some(p) => {
                 seen.insert(p.id);
-                t.translation = t.translation.lerp(p.pos, 0.4);
+                // on a mount they sit, rising and falling with its stride
+                let mount = herd.bodies.values().find(|b| b.rider == Some(p.id));
+                person.sit(mount.is_some());
+                let lift = mount.and_then(|b| bounce.as_ref().and_then(|x| x.0.get(&b.id))).copied().unwrap_or(0.0);
+                t.translation = t.translation.lerp(p.pos + Vec3::Y * lift, 0.4);
                 t.rotation = Quat::from_rotation_y(p.yaw);
                 holds.set_if_neq(crate::held::Holds(p.held));
                 wears.set_if_neq(crate::worn::Wears(p.worn));
@@ -2400,6 +2406,7 @@ pub fn draw_me(
     mirror: Res<crate::skins::Mirror>,
     mut view: Query<(&mut Transform, &mut Visibility, &mut crate::worn::Wears, &mut crate::creatures::Person), With<MyView>>,
     mut swings: Local<u8>,
+    bounce: Option<Res<crate::creatures::Bounce>>,
 ) {
     let Ok((mut t, mut vis, mut wears, mut person)) = view.single_mut() else {
         spawn_person(&mut commands, &settings.look(), me.pos).insert((MyView, Visibility::Hidden));
@@ -2412,7 +2419,10 @@ pub fn draw_me(
     if person.look() != look.key {
         person.wear(&look);
     }
-    t.translation = me.pos;
+    // on a mount you sit, rising and falling with its stride (your view doesn't)
+    let lift = me.riding.filter(|_| !mirror_on).and_then(|id| bounce.as_ref().and_then(|x| x.0.get(&id))).copied().unwrap_or(0.0);
+    person.sit(me.riding.is_some() && !mirror_on);
+    t.translation = me.pos + Vec3::Y * lift;
     t.rotation = Quat::from_rotation_y(if mirror_on { mirror.way + mirror.turn } else { me.yaw });
     // seen from behind, your arm swings as the view's thing does
     if *swings != me.swings {

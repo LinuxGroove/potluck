@@ -215,6 +215,7 @@ fn main() {
         .init_resource::<mesh::Cover>()
         .init_resource::<mesh::View>()
         .init_resource::<creatures::PartMaterials>()
+        .init_resource::<creatures::Bounce>()
         .init_resource::<held::HeldLooks>()
         .init_resource::<worn::WornLooks>()
         .init_resource::<skins::Mirror>()

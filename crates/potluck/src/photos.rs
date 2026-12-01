@@ -60,7 +60,9 @@ impl Photos {
 }
 
 fn folder() -> PathBuf {
-    crate::settings::data_dir().join("pictures")
+    // v2: creatures move as they're built now, so pictures taken before
+    // (their legs mid-swing, stiff) are taken again
+    crate::settings::data_dir().join("pictures").join("v2")
 }
 
 /// A file name safe for any creation's id.
@@ -104,6 +106,12 @@ pub fn worth_keeping(rgba: &[u8]) -> bool {
     let mean = lum.iter().sum::<f32>() / lum.len() as f32;
     let var = lum.iter().map(|l| (l - mean) * (l - mean)).sum::<f32>() / lum.len() as f32;
     var.sqrt() > 14.0
+}
+
+/// Whether a creature is standing about, not mid-stride, mid-hop or being
+/// carried off: its card's picture should show it at rest.
+fn at_rest(b: &crate::creatures::Body) -> bool {
+    b.vel.xz().length() < 0.1 && b.vel.y.abs() < 0.5 && b.path.is_empty()
 }
 
 /// Loads the kept pictures once, then takes new ones while the sheet is open.
@@ -193,7 +201,7 @@ pub fn take(
     };
     let now = time.elapsed_secs();
     let ready = |id: &str| photos.tries.get(id).is_none_or(|(n, at)| *n < TRIES && now >= *at);
-    let mut bodies: Vec<_> = herd.bodies.values().filter(|b| lib.running.contains(&b.creation) && !photos.fresh.contains(&b.creation) && ready(&b.creation) && b.rider.is_none()).collect();
+    let mut bodies: Vec<_> = herd.bodies.values().filter(|b| lib.running.contains(&b.creation) && !photos.fresh.contains(&b.creation) && ready(&b.creation) && b.rider.is_none() && at_rest(b)).collect();
     bodies.sort_by(|a, b| {
         let first = |c: &str| chosen.as_deref() != Some(c);
         (first(&a.creation), a.pos.distance_squared(me.pos)).partial_cmp(&(first(&b.creation), b.pos.distance_squared(me.pos))).unwrap_or(std::cmp::Ordering::Equal)
