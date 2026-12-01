@@ -12,6 +12,8 @@
 //! turning about its pivot: `pivot + turn * (at - pivot)`. The clips come
 //! from `tools/anim/bake_kaykit.py`.
 
+pub mod beast;
+
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::HashMap;
