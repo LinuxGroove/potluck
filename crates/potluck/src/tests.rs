@@ -10898,3 +10898,40 @@ fn enter_in_the_chat_field_sends_even_for_a_command() {
     let items = crate::chat::items(&focus, &chat, true, &crate::settings::Settings::default());
     assert_eq!(crate::keyboard::after(&items, "say", "/help"), Some(Act::Say("/help".into())));
 }
+
+/// F5 goes round the three views, the camera stands four blocks off in the
+/// open, never inside a wall, and in front it faces back at the player.
+#[test]
+fn the_camera_cycles_and_keeps_out_of_walls() {
+    use crate::player::{third_camera, View, VIEW_DISTANCE};
+    assert_eq!(View::First.next(), View::Back);
+    assert_eq!(View::Back.next(), View::Front);
+    assert_eq!(View::Front.next(), View::First);
+    let mut w = Voxels::empty(1);
+    let eye = Vec3::new(16.5, 20.0, 16.5);
+    let (yaw, pitch) = (0.7f32, 0.3f32);
+    let look = Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0) * Vec3::NEG_Z;
+    let (p, _) = third_camera(&w, eye, yaw, pitch, View::First);
+    assert_eq!(p, eye);
+    let (p, r) = third_camera(&w, eye, yaw, pitch, View::Back);
+    assert!(((p - eye).length() - VIEW_DISTANCE).abs() < 0.01 && (p - eye).dot(look) < 0.0);
+    assert!((r * Vec3::NEG_Z).dot(look) > 0.99, "behind, it looks the way you do");
+    let (p, r) = third_camera(&w, eye, yaw, pitch, View::Front);
+    assert!(((p - eye).length() - VIEW_DISTANCE).abs() < 0.01 && (p - eye).dot(look) > 0.0);
+    assert!((r * Vec3::NEG_Z).dot(look) < -0.99, "in front, it looks back at the player");
+    assert!((r * Vec3::X).y.abs() < 1e-4, "the horizon stays level");
+    // a wall right behind and in front brings it in close, outside the blocks
+    for dx in -6..=6 {
+        for dz in -6..=6 {
+            for dy in -6..=6 {
+                if (dx, dy, dz) != (0, 0, 0) && (dx as i32).abs().max((dz as i32).abs()).max((dy as i32).abs()) == 2 {
+                    w.set(IVec3::new(16 + dx, 20 + dy, 16 + dz), crate::blocks::STONE);
+                }
+            }
+        }
+    }
+    for view in [View::Back, View::Front] {
+        let (p, _) = third_camera(&w, eye, yaw, pitch, view);
+        assert!((p - eye).length() < 2.0 && !crate::blocks::is_solid(w.at(p.floor().as_ivec3())), "{view:?} {p}");
+    }
+}

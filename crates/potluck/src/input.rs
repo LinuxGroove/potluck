@@ -400,6 +400,7 @@ pub fn glyph(pad: bool, action: &str) -> &'static str {
         (true, "map") => "View",
         (true, "chat") => "D-pad up",
         (true, "mark") => "D-pad down",
+        (true, "camera") => "Right stick click",
         (false, "break") => "Left click",
         (false, "place") => "Right click",
         (false, "interact") => "F",
@@ -413,6 +414,7 @@ pub fn glyph(pad: bool, action: &str) -> &'static str {
         (false, "map") => "M",
         (false, "chat") => "T",
         (false, "mark") => "B",
+        (false, "camera") => "F5",
         _ => "?",
     }
 }

@@ -104,7 +104,8 @@ pub struct Me {
     repeat: f32,
     /// The creature being ridden.
     pub riding: Option<u64>,
-    pub third_person: bool,
+    /// Where the camera is: F5 (the right stick) cycles it, as Minecraft does.
+    pub view: View,
     pub target: Option<Hit>,
     /// Water in the crosshair, nearer than any block: Interact with an
     /// item in hand uses it (a bucket filling, a rod cast).
@@ -221,7 +222,7 @@ impl Default for Me {
             breaking: None,
             repeat: 0.0,
             riding: None,
-            third_person: false,
+            view: View::First,
             target: None,
             water: None,
             aim_body: None,
@@ -1217,25 +1218,71 @@ pub fn place_camera(
         *t = crate::skins::mirror_camera(me.pos, way, far, aspect);
         return;
     }
-    let rot = Quat::from_euler(EulerRot::YXZ, me.yaw, me.pitch, 0.0);
     let eye = me.eye() - Vec3::Y * me.step_lag;
-    if me.third_person {
-        // back off behind and above the player, stopping short of blocks
-        let back = rot * Vec3::new(0.0, 0.3, 1.0).normalize();
-        let mut d = 4.5;
-        let mut s = 0.0;
-        while s < 4.5 {
-            s += 0.25;
-            if blocks::is_solid(voxels.at((eye + back * s).floor().as_ivec3())) {
-                d = (s - 0.4).max(0.3);
-                break;
-            }
+    let (pos, rotation) = third_camera(&voxels, eye, me.yaw, me.pitch, me.view);
+    t.translation = pos;
+    t.rotation = rotation;
+}
+
+/// How far the camera stands from the player's eye in the third person views.
+pub const VIEW_DISTANCE: f32 = 4.0;
+
+/// Which way the camera looks: from the eyes, from behind the player, or from
+/// in front of them looking back at their face (Minecraft's F5 views).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum View {
+    #[default]
+    First,
+    Back,
+    Front,
+}
+
+impl View {
+    /// The next view when F5 or the right stick is pressed.
+    pub fn next(self) -> View {
+        match self {
+            View::First => View::Back,
+            View::Back => View::Front,
+            View::Front => View::First,
         }
-        t.translation = eye + back * d;
-    } else {
-        t.translation = eye;
     }
-    t.rotation = rot;
+}
+
+impl Me {
+    /// Seen through the player's own eyes (what's in hand is drawn, the body is hidden).
+    pub fn first_person(&self) -> bool {
+        self.view == View::First
+    }
+    pub fn third_person(&self) -> bool {
+        self.view != View::First
+    }
+}
+
+/// Where the camera goes and how it turns. Never closer than `0.3` and always
+/// stopping short of blocks, so it never looks out of the inside of a wall.
+/// The horizon stays level in every view.
+pub fn third_camera(voxels: &Voxels, eye: Vec3, yaw: f32, pitch: f32, view: View) -> (Vec3, Quat) {
+    let rot = Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0);
+    if view == View::First {
+        return (eye, rot);
+    }
+    // front: stand where the player looks and face back at them, so the
+    // pitch turns the other way
+    let (way, look) = if view == View::Front {
+        (rot * Vec3::NEG_Z, Quat::from_euler(EulerRot::YXZ, yaw + std::f32::consts::PI, -pitch, 0.0))
+    } else {
+        (rot * Vec3::Z, rot)
+    };
+    let mut d = VIEW_DISTANCE;
+    let mut s = 0.0;
+    while s < VIEW_DISTANCE {
+        s += 0.1;
+        if blocks::is_solid(voxels.at((eye + way * s).floor().as_ivec3())) {
+            d = (s - 0.4).max(0.3);
+            break;
+        }
+    }
+    (eye + way * d, look)
 }
 
 /// Tells the host what this player carries whenever it changes, for
