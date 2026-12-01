@@ -246,6 +246,7 @@ fn main() {
                     photos::take,
                     game::title_view,
                     skins::mirror,
+                    painter::paint,
                 )
                     .chain(),
                 (player::look, player::walk, game::interact, player::build, player::settle_plants, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),
@@ -638,7 +639,7 @@ fn shot(
                     ui::Screen::Guide
                 }
                 "look" | "first" => ui::Screen::Look,
-                "maker" => ui::Screen::Maker,
+                "maker" | "painter" => ui::Screen::Maker,
                 _ => ui::Screen::Playing,
             };
             focus.go(to);
@@ -673,6 +674,27 @@ fn shot(
                 // making a look from what you wear, on the page asked for: maker:1
                 focus.maker = settings.look().made;
                 focus.maker_page = page;
+            }
+            if sc == "painter" {
+                // painting a piece (POTLUCK_PIECE=hair|hat|glasses|back|neck): a few pixels laid on it
+                let slot = std::env::var("POTLUCK_PIECE").ok().and_then(|k| potluck::pieces::Slot::of(&k)).unwrap_or(potluck::pieces::Slot::Hat);
+                focus.maker = settings.look().made;
+                focus.maker_page = 2;
+                let mut d = potluck::pieces::Piece::blank(slot, "Sample", [200, 40, 60]);
+                let stripe = d.letter_for([250, 220, 60]);
+                if let Some(l) = stripe {
+                    for face in 0..6 {
+                        let (w, h) = potluck::pieces::face_pixels(d.boxes[0].size)[face];
+                        for y in 0..h {
+                            for x in 0..w {
+                                if (x / 2 + y / 2) % 3 == 0 {
+                                    d.paint(potluck::pieces::Hit { boxed: 0, face, over: false, x, y }, l);
+                                }
+                            }
+                        }
+                    }
+                }
+                focus.draft = Some(d);
             }
             if sc == "market" {
                 // what the market would send: a sign-in link for the phone

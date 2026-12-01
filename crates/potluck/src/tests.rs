@@ -11054,3 +11054,227 @@ fn the_camera_cycles_and_keeps_out_of_walls() {
         assert!((p - eye).length() < 2.0 && !crate::blocks::is_solid(w.at(p.floor().as_ivec3())), "{view:?} {p}");
     }
 }
+
+/// Pieces: a blank one for each slot passes the checks, the file and its id
+/// come back the same, what the checks refuse is refused with a reason (the
+/// outline, too many boxes, too many colors, odd pictures, see-through
+/// pixels anywhere but hair and glasses), pixels are the same size on every
+/// part, a ray finds the pixel it hits, painting changes only that pixel,
+/// and a piece draws as painted parts on a person.
+#[test]
+fn pieces_are_checked_painted_and_drawn() {
+    use crate::pieces::{face_pixels, Piece, Slot, MAX_BOXES, MAX_COLOURS, PIXELS, SLOTS};
+    use bevy::math::Vec3;
+    for slot in SLOTS {
+        let p = Piece::blank(slot, "Plain one", [200, 40, 40]);
+        assert_eq!(p.check(), Ok(()), "{}", slot.key());
+        let bytes = p.to_bytes();
+        assert!(bytes.len() < 4000, "{} bytes", bytes.len());
+        let back = Piece::from_bytes(&bytes).unwrap();
+        assert_eq!(back, p);
+        assert_eq!(back.id(), p.id());
+        assert_eq!(p.id().len(), 64);
+    }
+    // the same size of pixel on every part: a face has PIXELS a sixteenth
+    let hair = Piece::blank(Slot::Hair, "Cap", [0, 0, 0]);
+    let b = &hair.boxes[0];
+    let px = face_pixels(b.size);
+    assert_eq!(px[2], (b.size[0] * PIXELS, b.size[1] * PIXELS));
+    assert_eq!(px[4], (b.size[0] * PIXELS, b.size[2] * PIXELS));
+    // what's refused
+    let refused = |mutate: &dyn Fn(&mut Piece), what: &str| {
+        let mut p = Piece::blank(Slot::Hat, "Hat", [1, 2, 3]);
+        mutate(&mut p);
+        let e = p.check().expect_err(what);
+        assert!(!e.is_empty(), "{what}");
+        let bytes = p.to_bytes();
+        assert!(Piece::from_bytes(&bytes).is_err(), "{what}");
+    };
+    refused(&|p| p.boxes[0].min[1] = 20, "outside the outline");
+    refused(&|p| p.name = String::new(), "no name");
+    refused(&|p| p.name = "<script>".into(), "odd name");
+    refused(&|p| { let b = p.boxes[0].clone(); p.boxes = vec![b; MAX_BOXES + 1]; }, "too many boxes");
+    refused(&|p| p.palette = vec!["ffffff".into(); MAX_COLOURS + 1], "too many colors");
+    refused(&|p| p.palette = vec!["zz".into()], "bad color");
+    refused(&|p| p.boxes[0].faces[0].base.pop().map(|_| ()).unwrap_or(()), "short picture");
+    refused(&|p| p.boxes[0].faces[2].base[0] = "1".repeat(p.boxes[0].faces[2].base[0].len()), "color outside the palette");
+    refused(&|p| p.boxes[0].faces[2].base[0].replace_range(0..1, "."), "see-through on a hat");
+    refused(&|p| p.boxes[0].shade = "glass".into(), "odd shade");
+    refused(&|p| p.v = 2, "newer file");
+    refused(&|p| p.boxes[0].size = [18, 4, 18], "outside the outline by size");
+    // see-through pixels are fine in hair and glasses
+    for slot in [Slot::Hair, Slot::Glasses] {
+        let mut p = Piece::blank(slot, "Strands", [9, 9, 9]);
+        p.boxes[0].faces[2].base[0].replace_range(0..1, ".");
+        assert_eq!(p.check(), Ok(()), "{}", slot.key());
+    }
+    // a layer over a face has to stay near the outline, and reaches by a sixteenth
+    let mut hat = Piece::blank(Slot::Hat, "Hat", [1, 2, 3]);
+    let hit = hat.boxes[0].clone();
+    let (omin, osize) = crate::pieces::over_box(hit.min, hit.size);
+    let (w, h) = face_pixels(osize)[2];
+    hat.boxes[0].faces[2].over = vec!["0".repeat(w as usize); h as usize];
+    assert_eq!(hat.check(), Ok(()));
+    assert_eq!(omin[0], hit.min[0] - 1);
+    hat.boxes[0].faces[2].over.pop();
+    assert!(hat.check().is_err());
+    // a ray from the front finds the front face and its pixel; painting changes that pixel only
+    let mut p = Piece::blank(Slot::Hat, "Hat", [200, 0, 0]);
+    let anchor = Slot::Hat.anchor();
+    let (min, size) = (p.boxes[0].min, p.boxes[0].size);
+    let front_z = anchor.z + min[2] as f32 / 16.0;
+    let left = anchor.x + min[0] as f32 / 16.0;
+    let top = anchor.y + (min[1] + size[1] as i32) as f32 / 16.0;
+    // 1.5 pixels in from the left, 0.5 pixels down from the top, looking along +z
+    let from = Vec3::new(left + 1.5 * 0.5 / 16.0 + 0.001, top - 0.5 * 0.5 / 16.0, front_z - 1.0);
+    let hit = p.hit(from, Vec3::Z).expect("hits the front");
+    assert_eq!((hit.face, hit.x, hit.y, hit.over), (3, size[0] * 2 - 2, 0, false), "north is the front: it's seen from outside, so its left is the person's right");
+    let blue = p.letter_for([0, 0, 255]).unwrap();
+    assert!(p.paint(hit, blue));
+    assert!(!p.paint(hit, blue), "same color changes nothing");
+    assert_eq!(p.check(), Ok(()));
+    let rows = &p.boxes[0].faces[3].base;
+    assert_eq!(rows[0].as_bytes()[hit.x as usize], blue);
+    assert_eq!(rows.iter().flat_map(|r| r.bytes()).filter(|&c| c == blue).count(), 1);
+    // from behind it is the back's pixel, and hitting nothing finds nothing
+    assert_eq!(p.hit(from + Vec3::Z * 2.0, -Vec3::Z).map(|h| h.face), Some(2));
+    assert!(p.hit(Vec3::new(5.0, 5.0, 5.0), Vec3::Z).is_none());
+    // a pixel's corners are where its pixel is: a ray at their middle, from outside, finds the pixel again
+    let find = |p: &Piece, h: crate::pieces::Hit| {
+        let c = p.pixel_corners(h);
+        let mid = (c[0] + c[2]) / 2.0;
+        let n = (c[1] - c[0]).cross(c[3] - c[0]).normalize();
+        [n, -n].into_iter().filter_map(|n| p.hit(mid + n * 0.5, -n)).find(|f| f.face == h.face).map(|f| (f.face, f.x, f.y))
+    };
+    assert_eq!(find(&p, hit), Some((hit.face, hit.x, hit.y)));
+    for face in 0..6 {
+        let h = crate::pieces::Hit { boxed: 0, face, over: false, x: 2, y: 1 };
+        assert_eq!(find(&p, h), Some((face, 2, 1)), "face {face}");
+    }
+    // a hat's pixels can't be rubbed out, a hair piece's can
+    assert!(!p.paint(hit, b'.'));
+    let mut hair = Piece::blank(Slot::Hair, "Hair", [9, 9, 9]);
+    let hh = crate::pieces::Hit { boxed: 0, face: 2, over: false, x: 0, y: 0 };
+    assert!(hair.paint(hh, b'.'));
+    assert_eq!(hair.check(), Ok(()));
+    // a layer over a face starts when it's painted and goes when it's empty again
+    let oh = crate::pieces::Hit { boxed: 0, face: 2, over: true, x: 1, y: 1 };
+    let c = hat.palette.len();
+    assert!(c >= 1);
+    assert!(p.paint(oh, blue));
+    assert!(!p.boxes[0].faces[2].over.is_empty());
+    assert_eq!(p.check(), Ok(()));
+    assert!(p.paint(oh, b'.'));
+    p.tidy();
+    assert!(p.boxes[0].faces[2].over.is_empty());
+    // saved by id, checked when read back
+    home();
+    let id = crate::pieces::save(&p).unwrap();
+    assert_eq!(id, p.id());
+    assert!(crate::pieces::drafts().iter().any(|(i, d)| *i == id && *d == p));
+    // it draws: a part with a picture for each box, kept by the piece's id, over a person
+    let parts = p.parts();
+    assert_eq!(parts.len(), 1);
+    let paint = parts[0].paint.as_ref().unwrap();
+    let sheet = crate::pieces::sheet(&paint.file).expect("the picture is kept");
+    let [u0, v0, u1, v1] = paint.faces[3].unwrap();
+    assert!(((u1 - u0) * sheet.width() as f32 - (size[0] * 2) as f32).abs() < 0.01);
+    assert!(((v1 - v0) * sheet.height() as f32 - (size[1] * 2) as f32).abs() < 0.01);
+    assert!(parts[0].head && parts[0].at.y > crate::skins::HEAD_CENTRE);
+    // a piece worn: hair takes the place of the look's hair, a hat adds to it, and the key says which
+    use crate::skins::LOOKS;
+    let bare = LOOKS[0].clone();
+    let n = bare.parts().len();
+    let wearing = bare.clone().wearing(vec![(hair.id(), std::sync::Arc::new(hair.clone()))]);
+    assert_ne!(wearing.key, bare.key);
+    assert!(wearing.parts().iter().all(|q| q.name != "hair"), "the look's hair goes");
+    assert!(wearing.parts().iter().any(|q| q.name == "hair piece"));
+    let hatted = bare.clone().wearing(vec![(p.id(), std::sync::Arc::new(p.clone()))]);
+    assert_eq!(hatted.parts().len(), n + 1);
+    assert_eq!(bare.clone().wearing(vec![]).key, bare.key);
+}
+
+/// The piece painter in the maker: Make a piece starts one for the slot
+/// chosen, painting changes it, Save keeps it in `pieces/` (and Done saves
+/// too), the Pieces page lists it, Wear it puts it on the player's look in
+/// place of another piece in its slot, and the mirror shows it.
+#[test]
+fn a_piece_is_painted_saved_and_worn_from_the_maker() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::pieces::{Slot, SLOTS};
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, Act, Acts, Focus, Item, Kind, WorldInfo};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let offline = Settings { market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), device: "0123456789abcdef0123456789abcdef".into(), ..Default::default() };
+    app.insert_resource(offline).insert_resource(crate::player::Me::default());
+    let run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    let menu = |app: &App| -> (String, Vec<Item>) {
+        let w = app.world();
+        menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>())
+    };
+    run(&mut app, Act::OpenMaker);
+    app.world_mut().resource_mut::<Focus>().maker_page = 2;
+    // the slot: step to Hat, then start
+    let hat = SLOTS.iter().position(|s| *s == Slot::Hat).unwrap();
+    run(&mut app, Act::PieceSlot(hat as i8));
+    assert_eq!(app.world().resource::<Focus>().new_slot, hat);
+    let (_, items) = menu(&app);
+    assert!(items.iter().any(|i| i.label == "Make a piece for" && matches!(&i.kind, Kind::Choice { value, .. } if value == "Hat")));
+    run(&mut app, Act::NewPiece);
+    let (title, items) = menu(&app);
+    assert_eq!(title, "Make a piece");
+    for want in ["Name", "Color", "Hue", "Paint", "Tool"] {
+        assert!(items.iter().any(|i| i.label == want), "{want}");
+    }
+    // paint a pixel, in a color of the brush
+    {
+        let mut focus = app.world_mut().resource_mut::<Focus>();
+        focus.brush = [120.0, 1.0, 1.0];
+        let rgb = crate::skins::hsv_to_rgb(120.0, 1.0, 1.0);
+        let d = focus.draft.as_mut().unwrap();
+        let l = d.letter_for(rgb).unwrap();
+        assert!(d.paint(crate::pieces::Hit { boxed: 0, face: 4, over: false, x: 3, y: 3 }, l));
+        assert_eq!(d.palette.len(), 2);
+        crate::ui::set_field(&mut focus, &mut Settings::default(), "piece_name", "Green hat");
+        assert_eq!(focus.draft.as_ref().unwrap().name, "Green hat");
+    }
+    run(&mut app, Act::BrushNext);
+    run(&mut app, Act::PaintLayer);
+    assert!(app.world().resource::<Focus>().over);
+    run(&mut app, Act::PaintTool);
+    assert!(app.world().resource::<Focus>().erase);
+    // the mirror's look wears it
+    let id = app.world().resource::<Focus>().draft.as_ref().unwrap().id();
+    run(&mut app, Act::SavePiece);
+    assert!(crate::pieces::drafts().iter().any(|(i, d)| *i == id && d.name == "Green hat"));
+    run(&mut app, Act::WearPiece);
+    assert_eq!(app.world().resource::<Settings>().pieces, vec![id.clone()]);
+    let look = app.world().resource::<Settings>().look();
+    assert!(look.key.contains(&id));
+    assert!(look.parts().iter().any(|p| p.name == "hat piece" && p.paint.is_some()));
+    // done goes back to the Pieces page, which lists it as worn
+    run(&mut app, Act::PaintDone);
+    assert!(app.world().resource::<Focus>().draft.is_none());
+    app.world_mut().resource_mut::<Focus>().maker_page = 3;
+    let (title, items) = menu(&app);
+    assert_eq!(title, "Make your own");
+    assert!(items.iter().any(|i| i.label.starts_with("Green hat (hat)") && i.label.ends_with("wearing")), "{:?}", items.iter().map(|i| &i.label).collect::<Vec<_>>());
+    // editing it opens it again; another hat takes its place; taking it off puts it away
+    run(&mut app, Act::EditPiece(0));
+    assert_eq!(app.world().resource::<Focus>().draft.as_ref().unwrap().id(), id);
+    run(&mut app, Act::NewPiece);
+    run(&mut app, Act::WearPiece);
+    let other = app.world().resource::<Focus>().draft.as_ref().unwrap().id();
+    assert_ne!(other, id);
+    assert_eq!(app.world().resource::<Settings>().pieces, vec![other.clone()], "one piece to a slot");
+    run(&mut app, Act::WearPiece);
+    assert!(app.world().resource::<Settings>().pieces.is_empty());
+    assert!(!app.world().resource::<Settings>().look().key.contains('+'), "nothing worn over the look");
+}

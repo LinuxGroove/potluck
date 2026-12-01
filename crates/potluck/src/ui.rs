@@ -311,6 +311,21 @@ pub enum Act {
     WearMade,
     /// Done picking a color: back to the maker's rows.
     PickDone,
+    /// Pieces page: the slot a new piece is for, on (1) or back (-1).
+    PieceSlot(i8),
+    /// Start a piece of that slot and paint it.
+    NewPiece,
+    /// Paint one of the drafts saved here, by its place in the list.
+    EditPiece(u8),
+    /// The painter: the next color of the piece's palette, the layer over a
+    /// face or the face itself, painting or rubbing out, saving, and wearing it.
+    BrushNext,
+    PaintLayer,
+    PaintTool,
+    SavePiece,
+    WearPiece,
+    /// Leave the painter (the piece is saved).
+    PaintDone,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -441,6 +456,17 @@ pub struct Focus {
     /// The maker's row whose color is being picked (hue, saturation, brightness in `pick`).
     pub picking: Option<u8>,
     pub pick: [f64; 3],
+    /// The piece being painted (`pieces`), when the maker's painter is open:
+    /// the brush's color (hue, saturation, brightness), whether it paints a
+    /// layer over a face, whether it rubs out, and where the dot is on the screen.
+    pub draft: Option<crate::pieces::Piece>,
+    pub brush: [f64; 3],
+    pub over: bool,
+    pub erase: bool,
+    pub reticle: Vec2,
+    /// The slot a new piece is for, and the drafts saved here (`pieces::drafts`).
+    pub new_slot: usize,
+    pub drafts: Vec<(String, crate::pieces::Piece)>,
     /// Your look is open the first time the game starts (`Act::FirstLook`).
     pub first_look: bool,
     /// Each piece of music's credit, for About (`music::Tracks::credits`).
@@ -517,6 +543,13 @@ impl Default for Focus {
             maker: Default::default(),
             picking: None,
             pick: [0.0; 3],
+            draft: None,
+            brush: [0.0, 0.8, 0.9],
+            over: false,
+            erase: false,
+            reticle: Vec2::new(-1.0, -1.0),
+            new_slot: 0,
+            drafts: vec![],
             first_look: false,
             music_credits: vec![],
             cols: 4,
@@ -530,6 +563,15 @@ impl Default for Focus {
 }
 
 impl Focus {
+    /// The piece the painter has open, if it does.
+    pub fn painting_piece(&self) -> Option<&crate::pieces::Piece> {
+        if self.screen == Screen::Maker {
+            self.draft.as_ref()
+        } else {
+            None
+        }
+    }
+
     /// Opens the color picker on a maker row that's on Custom, at its color.
     pub fn start_picking(&mut self, field: usize) {
         self.picking = Some(field as u8);
@@ -1542,12 +1584,47 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 ];
                 return ("Pick a color".into(), v);
             }
-            let mut v: Vec<Item> = if MAKER_PAGES[page] == "Pieces" {
+            if let Some(draft) = focus.painting_piece() {
+                let [h, sa, va] = focus.brush;
+                let rgb = crate::skins::hsv_to_rgb(h, sa, va);
+                let worn = settings.pieces.contains(&draft.id());
+                let v = vec![
+                    note(format!("Aim at the {} and click to paint (right click rubs out). On a pad: right stick to aim, RT paints, LT rubs out, X turns.", draft.slot.label().to_lowercase())),
+                    Item { label: "Name".into(), kind: Kind::Field { key: "piece_name".into(), value: focus.fields.get("piece_name").cloned().unwrap_or_else(|| draft.name.clone()) } },
+                    Item { label: "Color".into(), kind: Kind::Choice { act: Act::BrushNext, value: format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]), colour: Some(rgb.map(|b| b as f32 / 255.0)) } },
+                    Item { label: "Hue".into(), kind: Kind::Slider { key: "brush_h".into(), value: h, min: 0.0, max: 359.0 } },
+                    Item { label: "Saturation".into(), kind: Kind::Slider { key: "brush_s".into(), value: sa, min: 0.0, max: 1.0 } },
+                    Item { label: "Brightness".into(), kind: Kind::Slider { key: "brush_v".into(), value: va, min: 0.0, max: 1.0 } },
+                    Item { label: "Paint".into(), kind: Kind::Choice { act: Act::PaintLayer, value: if focus.over { "On a layer over" } else { "On the piece" }.into(), colour: None } },
+                    Item { label: "Tool".into(), kind: Kind::Choice { act: Act::PaintTool, value: if focus.erase { "Rub out" } else { "Paint" }.into(), colour: None } },
+                    button("Save", Act::SavePiece),
+                    button(if worn { "Take it off" } else { "Wear it" }, Act::WearPiece),
+                    button("Done", Act::PaintDone),
+                ];
+                return ("Make a piece".into(), v);
+            }
+            let mut v: Vec<Item> = if MAKER_PAGES[page] == "My pieces" {
+                let mut v = vec![];
+                if focus.drafts.is_empty() {
+                    v.push(note("Pieces you paint are kept here."));
+                }
+                for (i, (id, d)) in focus.drafts.iter().enumerate().take(5) {
+                    let on = if settings.pieces.contains(id) { "  \u{b7}  wearing" } else { "" };
+                    v.push(button(format!("{} ({}){on}", d.name, d.slot.label().to_lowercase()), Act::EditPiece(i as u8)));
+                }
+                if focus.drafts.len() > 5 {
+                    v.push(note("The five newest are shown."));
+                }
+                v
+            } else if MAKER_PAGES[page] == "Pieces" {
                 let mut v = vec![note("What you wear in each place. Pieces players make will join these.")];
                 for slot in SLOTS.iter().filter(|s| s.field.is_some()) {
                     let n = slot.field.unwrap_or(0);
                     v.push(Item { label: slot.label.into(), kind: Kind::Choice { act: Act::Make(n as u8, 1), value: made.choice_name(n).into(), colour: None } });
                 }
+                let slot = crate::pieces::SLOTS[focus.new_slot % crate::pieces::SLOTS.len()];
+                v.push(Item { label: "Make a piece for".into(), kind: Kind::Choice { act: Act::PieceSlot(1), value: slot.label().into(), colour: None } });
+                v.push(button("Start painting", Act::NewPiece));
                 v
             } else {
                 FIELDS
@@ -1899,6 +1976,7 @@ pub fn menu_input(
                 // the maker's rows go back as well as on
                 acts.0.push(match act {
                     Act::Make(f, _) => Act::Make(*f, if step < 0.0 { -1 } else { 1 }),
+                    Act::PieceSlot(_) => Act::PieceSlot(if step < 0.0 { -1 } else { 1 }),
                     Act::GoalsGroup(_) => Act::GoalsGroup(if step < 0.0 { -1 } else { 1 }),
                     a => a.clone(),
                 });
@@ -1923,6 +2001,9 @@ pub fn menu_input(
                 let i = ["pick_h", "pick_s", "pick_v"].iter().position(|k| k == key).unwrap_or(0);
                 focus.pick[i] = if i == 0 { v.round() } else { (v * 100.0).round() / 100.0 };
                 crate::game::picked(&mut focus);
+            } else if key.starts_with("brush_") && (v - value).abs() > 1e-9 {
+                let i = ["brush_h", "brush_s", "brush_v"].iter().position(|k| k == key).unwrap_or(0);
+                focus.brush[i] = if i == 0 { v.round() } else { (v * 100.0).round() / 100.0 };
             } else if (v - value).abs() > 1e-9 {
                 let v = if range >= 5.0 { (v * 10.0).round() / 10.0 } else { (v * 100.0).round() / 100.0 };
                 set_value(&focus, key, KnobValue::Number(v), &mut settings, &mut lib_mut);
@@ -1988,6 +2069,7 @@ pub fn menu_input(
             // the first time, a look is chosen before anything else
             Screen::Look if focus.first_look => None,
             Screen::Devices | Screen::Parents | Screen::Controls | Screen::Look => Some(Act::OpenSettings),
+            Screen::Maker if focus.painting_piece().is_some() => Some(Act::PaintDone),
             Screen::Maker if focus.picking.is_some() => Some(Act::PickDone),
             Screen::Maker => Some(Act::OpenLook),
             Screen::Invite => Some(Act::OpenShareWorld),
@@ -2026,6 +2108,12 @@ pub fn set_field(focus: &mut Focus, settings: &mut Settings, key: &str, v: &str)
         "name" => settings.name = v.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ').take(20).collect(),
         "server" => settings.server = v.to_string(),
         "market" => settings.market = v.to_string(),
+        "piece_name" => {
+            let name: String = v.chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '\'' || *c == '-').take(24).collect();
+            if let Some(d) = focus.draft.as_mut() {
+                d.name = name;
+            }
+        }
         "pick_hex" => {
             let hex = v.trim().trim_start_matches('#');
             if hex.len() == 6 && hex.is_ascii() {

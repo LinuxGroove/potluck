@@ -109,13 +109,32 @@ pub struct Look {
     /// What the picker calls it.
     pub name: Cow<'static, str>,
     pub made: Made,
+    /// Pieces worn over it (`pieces`): a hair piece takes the place of its hair.
+    pub pieces: Vec<std::sync::Arc<crate::pieces::Piece>>,
 }
 
 impl Look {
+    /// This look wearing pieces, under a key that says which.
+    pub fn wearing(mut self, pieces: Vec<(String, std::sync::Arc<crate::pieces::Piece>)>) -> Look {
+        if !pieces.is_empty() {
+            let ids: Vec<&str> = pieces.iter().map(|(id, _)| id.as_str()).collect();
+            self.key = format!("{}+{}", self.key, ids.join("+")).into();
+            self.pieces = pieces.into_iter().map(|(_, p)| p).collect();
+        }
+        self
+    }
+
     /// A person's parts in this look, feet at the origin, facing -z; legs,
     /// arms and everything on them are marked `leg`, to swing.
     pub fn parts(&self) -> Vec<Part> {
-        self.made.parts()
+        let mut parts = self.made.parts();
+        if self.pieces.iter().any(|p| p.slot == crate::pieces::Slot::Hair) {
+            parts.retain(|p| !matches!(p.name.as_str(), "hair" | "petal" | "tie cloth"));
+        }
+        for piece in &self.pieces {
+            parts.extend(piece.parts());
+        }
+        parts
     }
 
     pub fn skin(&self) -> SkinId {
@@ -125,12 +144,12 @@ impl Look {
     /// The look these choices make: one of the four when they're the same,
     /// else the player's own, by its code.
     pub fn of(made: Made) -> Look {
-        LOOKS.iter().find(|l| l.made == made).cloned().unwrap_or_else(|| Look { key: made.code().into(), name: OWN.into(), made })
+        LOOKS.iter().find(|l| l.made == made).cloned().unwrap_or_else(|| Look { key: made.code().into(), name: OWN.into(), made, pieces: Vec::new() })
     }
 }
 
 const fn preset(key: &'static str, name: &'static str, made: [u8; FIELDS.len()]) -> Look {
-    Look { key: Cow::Borrowed(key), name: Cow::Borrowed(name), made: Made::of(made) }
+    Look { key: Cow::Borrowed(key), name: Cow::Borrowed(name), made: Made::of(made), pieces: Vec::new() }
 }
 
 /// The game's own looks, in the picker's order: two read as men (short
@@ -197,7 +216,7 @@ impl Options {
 }
 
 /// The maker's pages.
-pub const MAKER_PAGES: &[&str] = &["Body and face", "Clothes", "Pieces"];
+pub const MAKER_PAGES: &[&str] = &["Body and face", "Clothes", "Pieces", "My pieces"];
 
 /// A place on a person a piece goes, as the look is made of them. The
 /// built-in hair, faces, tops and shoes are the first pieces; pieces
@@ -618,6 +637,11 @@ struct Colours {
 }
 
 const HEAD_Y: f32 = 1.7;
+/// Where a person's head, torso and the top of it are, in blocks, as pieces
+/// are measured from (feet at the origin, after `chunky`).
+pub const HEAD_CENTRE: f32 = NECK + (HEAD_Y - NECK) * HEAD - DROP;
+pub const TORSO_CENTRE: f32 = 1.14 - DROP;
+pub const NECK_TOP: f32 = 1.14 + 0.34 - DROP;
 /// The front of the face (people face -z).
 const FRONT: f32 = -0.21;
 /// The parts on the face sit just in front of it.
@@ -1056,7 +1080,7 @@ pub fn mirror(
     }
     let maker = focus.screen == Screen::Maker;
     let preview = if maker {
-        Some(Look::of(focus.maker))
+        Some(Look::of(focus.maker).wearing(maker_pieces(&focus, &settings)))
     } else {
         let (_, items) = crate::ui::menu_items(&focus, &lib, &scripts, &settings, &info);
         match items.get(focus.sel).map(|i| &i.kind) {
@@ -1071,9 +1095,21 @@ pub fn mirror(
     let step = std::f32::consts::FRAC_PI_4;
     let clicked = clicks.iter().any(|(i, p)| *i == Interaction::Pressed && *p == crate::ui::MenuPrompt::Turn);
     let keys = if maker { c.interact as i32 } else { c.right as i32 - c.left as i32 };
-    mirror.want += (keys + clicked as i32) as f32 * step + c.slide * dt * 2.5;
+    let slide = if focus.painting_piece().is_some() { 0.0 } else { c.slide };
+    mirror.want += (keys + clicked as i32) as f32 * step + slide * dt * 2.5;
     let k = (dt * 6.0).min(1.0);
     mirror.turn += (mirror.want - mirror.turn) * k;
+}
+
+/// The pieces worn in the maker's mirror: the ones worn, and the one being
+/// painted in place of any worn in its slot.
+fn maker_pieces(focus: &crate::ui::Focus, settings: &crate::settings::Settings) -> Vec<(String, std::sync::Arc<crate::pieces::Piece>)> {
+    let mut worn: Vec<_> = settings.pieces.iter().filter_map(|id| crate::pieces::cached(id).map(|p| (id.clone(), p))).collect();
+    if let Some(d) = focus.painting_piece() {
+        worn.retain(|(_, p)| p.slot != d.slot);
+        worn.push((d.id(), std::sync::Arc::new(d.clone())));
+    }
+    worn
 }
 
 /// What this player wears, for the hello and the host (`Net::skin`), kept

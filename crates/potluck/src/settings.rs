@@ -95,6 +95,9 @@ pub struct Settings {
     /// The look this player made in the look maker (`skins::Made::code`),
     /// kept while they wear another, so Your look still offers it.
     pub made: Option<String>,
+    /// The ids of the pieces this player wears over their look (`pieces`): drafts
+    /// kept in `pieces/`. Only this player's own game draws them for now.
+    pub pieces: Vec<String>,
     /// How this player looks to everyone (`skins`), as they chose it on
     /// Your look. None until they do: then the game picks one from this
     /// device's id (`look`), and the game asks them first.
@@ -149,6 +152,7 @@ impl Default for Settings {
             join_worlds: true,
             friends_ok: true,
             unchecked: false,
+            pieces: vec![],
             made: None,
             skin: None,
         }
@@ -194,7 +198,8 @@ impl Settings {
     /// this device's id, the same every time.
     pub fn look(&self) -> crate::skins::Look {
         let n = crate::skins::device_number(&self.device);
-        self.skin.as_ref().map_or_else(|| crate::skins::pick(n).clone(), |s| s.look(n))
+        let look = self.skin.as_ref().map_or_else(|| crate::skins::pick(n).clone(), |s| s.look(n));
+        look.wearing(self.pieces.iter().filter_map(|id| crate::pieces::cached(id).map(|p| (id.clone(), p))).collect())
     }
 
     /// The skin to tell other games about.

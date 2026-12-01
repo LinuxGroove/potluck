@@ -1419,6 +1419,8 @@ pub fn do_acts(
                 }
             }
             Act::OpenMaker => {
+                focus.draft = None;
+                focus.drafts = crate::pieces::drafts();
                 focus.maker = settings.look().made;
                 focus.maker_page = 0;
                 focus.go(Screen::Maker);
@@ -1432,6 +1434,68 @@ pub fn do_acts(
                     focus.maker.step(f, by as i32);
                     if focus.maker.is_custom(f) {
                         focus.start_picking(f);
+                    }
+                }
+            }
+            Act::PieceSlot(by) => {
+                let n = crate::pieces::SLOTS.len() as i32;
+                focus.new_slot = (focus.new_slot as i32 + by as i32).rem_euclid(n) as usize;
+            }
+            Act::NewPiece => {
+                let slot = crate::pieces::SLOTS[focus.new_slot % crate::pieces::SLOTS.len()];
+                let rgb = crate::skins::hsv_to_rgb(focus.brush[0], focus.brush[1], focus.brush[2]);
+                focus.fields.remove("piece_name");
+                focus.draft = Some(crate::pieces::Piece::blank(slot, &format!("My {}", slot.label().to_lowercase()), rgb));
+            }
+            Act::EditPiece(i) => {
+                focus.fields.remove("piece_name");
+                if let Some((_, d)) = focus.drafts.get(i as usize) {
+                    focus.draft = Some(d.clone());
+                }
+            }
+            Act::BrushNext => {
+                if let Some(d) = focus.draft.as_ref() {
+                    let rgb = crate::skins::hsv_to_rgb(focus.brush[0], focus.brush[1], focus.brush[2]);
+                    let now = format!("{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+                    let i = d.palette.iter().position(|c| *c == now).map_or(0, |i| i + 1) % d.palette.len();
+                    if let Ok(n) = u32::from_str_radix(&d.palette[i], 16) {
+                        focus.brush = crate::skins::rgb_to_hsv([(n >> 16) as u8, (n >> 8) as u8, n as u8].map(|b| b as f32 / 255.0));
+                    }
+                }
+            }
+            Act::PaintLayer => focus.over = !focus.over,
+            Act::PaintTool => focus.erase = !focus.erase,
+            Act::SavePiece | Act::PaintDone => {
+                if let Some(mut d) = focus.draft.clone() {
+                    d.tidy();
+                    match d.check().and_then(|_| crate::pieces::save(&d).map_err(|e| e.to_string())) {
+                        Ok(_) => focus.status = "Saved.".into(),
+                        Err(e) => focus.status = e,
+                    }
+                    focus.draft = Some(d);
+                    focus.drafts = crate::pieces::drafts();
+                }
+                if act == Act::PaintDone {
+                    focus.draft = None;
+                    focus.fields.remove("piece_name");
+                }
+            }
+            Act::WearPiece => {
+                if let Some(mut d) = focus.draft.clone() {
+                    d.tidy();
+                    if d.check().is_ok() {
+                        if let Ok(id) = crate::pieces::save(&d) {
+                            // one piece to a slot
+                            let id_slot = |i: &String| crate::pieces::cached(i).map(|p| p.slot);
+                            if settings.pieces.contains(&id) {
+                                settings.pieces.retain(|i| *i != id);
+                            } else {
+                                settings.pieces.retain(|i| id_slot(i) != Some(d.slot));
+                                settings.pieces.push(id);
+                            }
+                            settings.save();
+                            focus.drafts = crate::pieces::drafts();
+                        }
                     }
                 }
             }

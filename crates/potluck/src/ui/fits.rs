@@ -176,6 +176,37 @@ pub fn cases() -> Vec<Case> {
         },
         Case {
             long: false,
+            name: "look maker: pieces, with drafts",
+            set: |w| {
+                go(w, Screen::Maker);
+                let mut f = focus(w);
+                f.maker_page = 3;
+                f.new_slot = 2;
+                f.drafts = (0..6).map(|n| (format!("{n:064}"), crate::pieces::Piece::blank(crate::pieces::Slot::Glasses, "A long name for glasses", [1, 2, 3]))).collect();
+            },
+        },
+        Case {
+            long: false,
+            name: "look maker: picking a color",
+            set: |w| {
+                go(w, Screen::Maker);
+                let mut f = focus(w);
+                f.maker.set_custom(crate::skins::SKIN, [200, 120, 80]);
+                f.start_picking(crate::skins::SKIN);
+            },
+        },
+        Case {
+            long: false,
+            name: "look maker: painting a piece",
+            set: |w| {
+                go(w, Screen::Maker);
+                let mut f = focus(w);
+                f.maker_page = 2;
+                f.draft = Some(crate::pieces::Piece::blank(crate::pieces::Slot::Glasses, "Round glasses", [1, 2, 3]));
+            },
+        },
+        Case {
+            long: false,
             name: "moving a button",
             set: |w| {
                 go(w, Screen::Controls);
