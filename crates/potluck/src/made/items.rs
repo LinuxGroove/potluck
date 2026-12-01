@@ -333,6 +333,14 @@ pub fn adopt(entries: &[Entry]) {
     }
 }
 
+/// A creation's tool or weapon, by name and picture, if `t` is one (what's
+/// held in a hand is built from them: `held::models`).
+pub fn tool(t: Thing) -> Option<(&'static str, Picture)> {
+    let s = slots();
+    let x = s.get(t.checked_sub(FIRST_MADE_ITEM)? as usize)?.as_ref()?;
+    matches!(x.def.kind, "tool" | "weapon").then(|| (items::made_item(t).map_or("", |i| i.name), x.def.picture.clone()))
+}
+
 /// A made item's table for creations (`world.item`): what was written, with
 /// its name, kind and stack filled in and the creation that made it as `by`.
 pub fn info(t: Thing) -> Option<(Value, &'static str)> {
