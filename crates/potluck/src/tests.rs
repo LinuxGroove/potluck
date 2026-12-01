@@ -4435,6 +4435,9 @@ fn a_table_is_a_workbench_for_survival_players() {
         let c = lib.remove(id).expect("a base creation");
         crate::made::register(&c.id, &c.manifest.blocks).unwrap();
     }
+    // and the totem of undying when Hunger's items are
+    let hunger = lib.remove("hunger").expect("a base creation");
+    crate::made::items::register(&hunger.id, &hunger.manifest.items).unwrap();
     let b = |n: &str| by_name(n).unwrap();
     let (table, oak, glass, cobble) = (b("Table"), b("Oak log"), b("Glass"), b("Cobblestone"));
     let mut voxels = world();
@@ -4518,17 +4521,18 @@ fn a_table_is_a_workbench_for_survival_players() {
             // cut from them lists the slabs back into planks after it)
             "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard", "Evensteel ingot", "Hush silk", "Sugar cane",
         ],
-        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta", "Moonsilver ingot", "Golden apple"],
+        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta"],
         vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets", "Apple", "Honey"],
         vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
-        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk"],
+        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk", "Gold ingot", "Moonsilver ingot", "Golden apple"],
         vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks", "Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks"],
         vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate", "Red dye", "Green dye", "Blue dye", "Pink dye"],
     ];
     for (kind, want) in inputs.iter().enumerate() {
         scripts.pocket_changes();
         // (other creations' things are only here when a test before this one made them)
-        let carry: Vec<_> = want.iter().filter_map(|n| crate::items::by_name(n)).map(|t| (t, 64)).collect();
+        // (a stack of each, so ones that stack small don't fill the pockets)
+        let carry: Vec<_> = want.iter().filter_map(|n| crate::items::by_name(n)).map(|t| (t, crate::items::stack(t))).collect();
         scripts.carry(7, true, &carry, 1_000_000);
         scripts.use_block(7, at, table);
         run(&mut scripts, &mut voxels, &mut herd, 0.2);

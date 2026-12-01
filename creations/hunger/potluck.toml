@@ -1,7 +1,7 @@
 name = "Hunger"
 by = "Potluck"
 kind = "mod"
-about = "Hearts and ten drumsticks above your hotbar in survival, two food points each. Sprinting, jumping and fighting use them up; you eat what you carry, each food as filling as it is, and some leave you with saturation, a yellow ring on a drumstick that goes first. While you're nearly full you slowly heal, much faster while saturated. On an empty belly you slowly starve: on Gentle it stops at half health, on Normal at the last half heart, on Hard it goes on. A golden apple heals and gives gold hearts that soak up hurts, and so does dying with a totem of undying in hand."
+about = "Hearts and ten drumsticks above your hotbar in survival, two food points each. Sprinting, jumping and fighting use them up; you eat what you carry, and some foods leave you saturated, a yellow ring on a drumstick that goes first. Nearly full, you slowly heal, faster while saturated. Starving stops at half health on Gentle and at the last half heart on Normal; on Hard it doesn't. A golden apple heals and gives gold hearts that soak up hurts, and so does dying with a totem of undying in hand."
 main = "main.luau"
 version = 3
 license = "CC-BY-4.0"

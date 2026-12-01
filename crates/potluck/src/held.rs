@@ -2,13 +2,16 @@
 //! bottom right of the view in first person, and in the right hand of
 //! people's bodies (`Holds`: yours seen from behind, and other players'
 //! once their games say what they hold). A block is a small cube in its
-//! own faces; a tool, an item or a block that isn't a cube (a torch, a
-//! plant, a model) is its icon cut out and given a pixel's thickness. A
-//! flame in hand lights the way round the player. An empty hand shows the
+//! own faces, and a model (a torch, a lantern) is itself; a tool or a
+//! weapon is built of boxes (`models`), held by its handle, with your own
+//! arm holding it in the view; anything else (food, materials, a plant) is
+//! its icon cut out and given a pixel's thickness. A flame in hand lights the way round the player. An empty hand shows the
 //! player's own arm in the view. What's in hand swings as it's used (a
 //! blow for digging, chopping and striking, a push for placing and using),
 //! in the view and on bodies; otherwise it never sways or bobs, and only
 //! dips out and back as it changes. Nothing here moves the camera.
+
+pub mod models;
 
 use std::collections::HashMap;
 
@@ -18,6 +21,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
 use crate::blocks::{self, Shape};
+use models::{Finish, Hold};
 use crate::items::{self, Thing};
 use crate::player::{MainCamera, Me};
 use crate::render::{Clock, Eye, LanternLight, NotRaytraced};
@@ -31,8 +35,8 @@ pub struct Holds(pub Thing);
 #[derive(Component)]
 pub struct InHand(pub Thing);
 
-/// The first person view's hold on its thing: what's drawn (and, for an
-/// empty hand, the look its arm is in), how it's held, how far it's dipped
+/// The first person view's hold on its thing: what's drawn (and the look
+/// its arm is in), how it's held, how far it's dipped
 /// out of view (0 up, 1 gone) while it changes, and its swing.
 #[derive(Component)]
 pub struct InView {
@@ -50,8 +54,10 @@ enum Grip {
     Arm,
     /// A block, or a model (a torch, a lantern), in the palm.
     Cube,
-    /// A picture cut out (a tool, an item), held by its bottom left corner.
+    /// A picture cut out (an item), held by its bottom left corner.
     Picture,
+    /// A tool or a weapon's model, in the arm's hand.
+    Model(Hold),
 }
 
 /// A swing of what's in hand.
@@ -156,6 +162,8 @@ pub struct Look {
     pub parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>)>,
     /// A block (a cube or a model), rather than a cut out picture.
     pub cube: bool,
+    /// How a tool or weapon's model is held; None for anything else.
+    pub hold: Option<Hold>,
     /// The picture's pixels that show, for a cut out one: when a
     /// creation's block is drawn again they may change.
     stamp: u64,
@@ -180,6 +188,10 @@ enum Kind {
 pub struct HeldLooks {
     looks: HashMap<Thing, Option<Look>>,
     mats: HashMap<(Kind, bool), Handle<StandardMaterial>>,
+    /// Tools' and weapons' models, with the made items' list they're from
+    /// (None for things that have none).
+    models: HashMap<Thing, (u64, Option<Look>)>,
+    model_mats: HashMap<bool, Handle<StandardMaterial>>,
     /// The first person view's own copies of a flame's materials
     /// (`Making::for_view`).
     view: HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>,
@@ -247,6 +259,46 @@ impl Making<'_> {
         look
     }
 
+    /// How `thing` looks held in a hand: a tool or a weapon is its model,
+    /// in three dimensions, and anything else is as `look` draws it (as
+    /// frames and shelves show everything).
+    pub fn hand_look(&mut self, thing: Thing) -> Option<Look> {
+        let list = if thing >= items::FIRST_MADE_ITEM { crate::made::items::generation() } else { 0 };
+        let model = match self.looks.models.get(&thing) {
+            Some((from, look)) if *from == list => look.clone(),
+            _ => {
+                let look = self.model(thing);
+                self.looks.models.insert(thing, (list, look.clone()));
+                look
+            }
+        };
+        model.or_else(|| self.look(thing))
+    }
+
+    fn model(&mut self, thing: Thing) -> Option<Look> {
+        let model = match crate::made::items::tool(thing) {
+            Some((name, picture)) => models::of_made(name, &picture),
+            None => items::item(thing).and_then(|i| models::of_icon(i.icon)),
+        }?;
+        let mut parts = Vec::new();
+        for finish in [Finish::Matte, Finish::Metal] {
+            if let Some(mesh) = models::mesh(&model.bits, finish) {
+                let metal = finish == Finish::Metal;
+                let material = match self.looks.model_mats.get(&metal) {
+                    Some(m) => m.clone(),
+                    None => {
+                        // flat colors (the mesh's own), metal catching more light
+                        let m = self.mats.add(StandardMaterial { perceptual_roughness: if metal { 0.38 } else { 0.85 }, metallic: if metal { 0.35 } else { 0.0 }, reflectance: if metal { 0.5 } else { 0.25 }, ..default() });
+                        self.looks.model_mats.insert(metal, m.clone());
+                        m
+                    }
+                };
+                parts.push((self.meshes.add(mesh), material));
+            }
+        }
+        Some(Look { parts, cube: false, hold: Some(model.hold), stamp: 0 })
+    }
+
     fn make(&mut self, thing: Thing, stamp: u64) -> Option<Look> {
         let atlas = &self.atlas;
         let block = items::block(thing).map(blocks::block);
@@ -268,7 +320,7 @@ impl Making<'_> {
             let faces = b.faces.map(|f| BlockAtlas::uv(atlas.tile(f)));
             let kind = lit(if b.shape == Shape::Cutout { Kind::Cut } else { Kind::Solid });
             let mesh = cube(faces).with_generated_tangents().expect("a cube has UVs and normals");
-            return Some(Look { parts: vec![(self.meshes.add(mesh), self.material(kind, false))], cube: true, stamp });
+            return Some(Look { parts: vec![(self.meshes.add(mesh), self.material(kind, false))], cube: true, hold: None, stamp });
         }
         // a model (a torch, a lantern, a fence) is itself, small, its flame
         // glowing as one set down does
@@ -280,13 +332,13 @@ impl Making<'_> {
                     parts.push((self.meshes.add(data.into_mesh(true)), self.material(kind, false)));
                 }
             }
-            return (!parts.is_empty()).then_some(Look { parts, cube: true, stamp });
+            return (!parts.is_empty()).then_some(Look { parts, cube: true, hold: None, stamp });
         }
         let name = items::icon(thing);
         let outline = atlas.outlines.get(name)?;
         let mesh = sprite(outline, BlockAtlas::uv(atlas.tile(name)));
         let kind = lit(Kind::Cut);
-        Some(Look { parts: vec![(self.meshes.add(mesh), self.material(kind, true))], cube: false, stamp })
+        Some(Look { parts: vec![(self.meshes.add(mesh), self.material(kind, true))], cube: false, hold: None, stamp })
     }
 
     /// How `look` is drawn in the first person view: a flame's stick (or
@@ -471,6 +523,22 @@ fn in_view(grip: Grip) -> Transform {
         // forward, up and a little in, so the hand shows (smaller than
         // life, as the other things are, so it doesn't fill the corner)
         Grip::Arm => Transform::from_xyz(0.44, -0.33, -0.08).with_rotation(Quat::from_rotation_y(0.35) * Quat::from_rotation_x(1.95)).with_scale(Vec3::splat(0.55)),
+        // the grip at the bottom right, the rest leaning up, ahead and in:
+        // `roll` toward the middle, `tip` away from the eye, and `turn`
+        // about the handle, so what works faces ahead, the way it strikes,
+        // a little toward the middle so its side shows
+        Grip::Model(hold) => {
+            let (at, roll, tip, turn, size) = match hold {
+                Hold::Blade => ([0.36, -0.30, -0.64], 0.45, -0.75, 0.5, 0.6),
+                Hold::Tool => ([0.38, -0.32, -0.64], 0.4, -0.45, 0.6, 0.6),
+                Hold::Rod => ([0.38, -0.32, -0.64], 0.55, -0.7, 0.6, 0.55),
+                Hold::Bow => ([0.28, -0.16, -0.7], 0.25, -0.15, 0.7, 0.6),
+                Hold::Shield => ([0.38, -0.27, -0.66], 0.1, 0.0, 0.45, 0.6),
+                Hold::Hang => ([0.25, -0.12, -0.7], 0.0, 0.1, 0.6, 0.55),
+            };
+            let turn = Quat::from_rotation_z(roll) * Quat::from_rotation_x(tip) * Quat::from_rotation_y(turn);
+            Transform::from_translation(Vec3::from_array(at)).with_rotation(turn).with_scale(Vec3::splat(size))
+        }
     };
     Transform { translation: t.translation * CLOSE, scale: t.scale * CLOSE, ..t }
 }
@@ -485,6 +553,9 @@ fn posed(grip: Grip, swing: Option<(Swing, f32)>) -> Transform {
     // where it's held (in its own space), how it turns there and how far
     // it reaches (in the view's), all at the most
     let (at, turn, reach) = match (grip, kind) {
+        // swept across toward the left as it tips ahead, so it stays in sight
+        (Grip::Model(_), Swing::Strike) => (Vec3::ZERO, Quat::from_rotation_z(0.65 * over) * Quat::from_rotation_x(-0.55 * over), Vec3::new(-0.16, 0.1, -0.08)),
+        (Grip::Model(_), Swing::Use) => (Vec3::ZERO, Quat::from_rotation_x(-0.3 * over), Vec3::new(-0.04, 0.03, -0.12)),
         (Grip::Picture, Swing::Strike) => (Vec3::new(-0.3, -0.3, 0.0), Quat::from_rotation_y(0.3 * over) * Quat::from_rotation_x(-0.9 * over), Vec3::new(-0.22, 0.2, -0.06)),
         (Grip::Picture, Swing::Use) => (Vec3::new(-0.3, -0.3, 0.0), Quat::from_rotation_x(-0.3 * over), Vec3::new(-0.04, 0.03, -0.12)),
         (Grip::Cube, Swing::Strike) => (Vec3::ZERO, Quat::from_rotation_x(-0.6 * over), Vec3::new(-0.15, 0.03, -0.12)),
@@ -509,6 +580,67 @@ fn in_a_hand(cube: bool) -> Transform {
     }
 }
 
+/// What hangs or stands from a hand (a pail, a can, a sling, a shield, a
+/// bow): it stays upright however the arm is held.
+#[derive(Component, Clone, Copy)]
+pub struct Upright(Hold);
+
+fn stays_upright(hold: Hold) -> bool {
+    matches!(hold, Hold::Hang | Hold::Shield | Hold::Bow)
+}
+
+/// Where a tool or weapon's model sits in a person's right hand, from the
+/// middle of the hand: leaning forward from the arm, by how it's held, or,
+/// for what stays upright, from the body, undoing the arm's own turn
+/// (`arm`).
+fn model_in_a_hand(hold: Hold, arm: Quat) -> Transform {
+    let lean: f32 = match hold {
+        Hold::Blade => -95.0,
+        Hold::Rod => -73.0,
+        Hold::Tool => -68.0,
+        Hold::Bow => -15.0,
+        Hold::Shield | Hold::Hang => 0.0,
+    };
+    // a shield stands off the knuckles, and a bow clear of the forearm
+    let off = match hold {
+        Hold::Shield => Vec3::new(0.03, 0.0, -0.06),
+        Hold::Bow => Vec3::new(0.02, 0.0, -0.09),
+        // a pail hangs clear of the leg
+        Hold::Hang => Vec3::new(0.06, 0.0, 0.0),
+        _ => Vec3::ZERO,
+    };
+    let upright = if stays_upright(hold) { arm.inverse() } else { Quat::IDENTITY };
+    Transform::from_translation(off).with_rotation(upright * Quat::from_rotation_x(lean.to_radians()))
+}
+
+/// The view's arm holding a tool or weapon's model: how the model's held,
+/// and where its hand is from its shoulder.
+#[derive(Component, Clone, Copy)]
+pub struct HoldingArm {
+    hold: Hold,
+    hand: Vec3,
+}
+
+impl HoldingArm {
+    /// Where the arm goes, resting or `p` through a swing: its hand stays at
+    /// the grip wherever the model goes, and it turns only a little with it,
+    /// so the shoulder never swings up into view.
+    fn posed(&self, swing: Option<(Swing, f32)>) -> Transform {
+        let grip = Grip::Model(self.hold);
+        let (model, rest) = (posed(grip, swing), in_view(grip));
+        let arm = in_view(Grip::Arm);
+        // from the corner, as the empty arm reaches; from further to the
+        // side for what hangs below the hand or stands up from it, so the
+        // arm doesn't cross it
+        let reach = match self.hold {
+            Hold::Hang | Hold::Bow => Quat::from_rotation_y(1.05) * Quat::from_rotation_x(1.72),
+            _ => arm.rotation,
+        };
+        let rotation = Quat::IDENTITY.slerp(model.rotation * rest.rotation.inverse(), 0.2) * reach;
+        Transform { translation: model.translation - rotation * (self.hand * arm.scale), rotation, scale: arm.scale }
+    }
+}
+
 /// How long the view's thing takes to dip out, and again to come back.
 const DIP: f32 = 0.12;
 
@@ -528,6 +660,7 @@ pub fn mine(
     cam: Query<Entity, With<MainCamera>>,
     mut view: Query<(Entity, &mut InView, &mut Transform, &mut Visibility, Option<&Children>)>,
     mut things: Query<&mut Transform, (With<InHand>, Without<InView>)>,
+    mut arms: Query<(&HoldingArm, &mut Transform), (Without<InHand>, Without<InView>)>,
     mut body: Query<&mut Holds, With<crate::net::MyView>>,
 ) {
     let held = me.held(settings.survival);
@@ -551,27 +684,40 @@ pub fn mine(
     let step = time.delta_secs() / DIP;
     // an empty hand is the arm, in the look worn
     let look = (held == 0).then(|| settings.look());
-    let want = (held, look.as_ref().map(|l| l.key.to_string()).unwrap_or_default());
+    // (the look too: the arm's drawn in it, empty or holding a tool)
+    let want = (held, settings.look().key.to_string());
     let drawn: Vec<Entity> = children.map(|c| c.iter().filter(|c| things.contains(*c)).collect()).unwrap_or_default();
+    let holding: Vec<Entity> = children.map(|c| c.iter().filter(|c| arms.contains(*c)).collect()).unwrap_or_default();
     if v.shown.as_ref() != Some(&want) || (held != 0 && drawn.is_empty()) {
         // dip out, change, come back
         v.dip = (v.dip + step).min(1.0);
         if v.dip >= 1.0 || !show {
-            for c in &drawn {
+            for c in drawn.iter().chain(&holding) {
                 commands.entity(*c).despawn();
             }
             v.shown = Some(want);
             if let Some(look) = look {
                 v.grip = Grip::Arm;
                 let thing = commands.spawn((posed(Grip::Arm, swing), Visibility::Inherited, InHand(0), ChildOf(e))).id();
-                for (mesh, mat, at) in making.arm(&look) {
-                    commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at), NotRaytraced, NotShadowCaster, ChildOf(thing)));
-                }
-            } else if let Some(l) = making.look(held) {
+                draw_arm(&mut commands, thing, making.arm(&look));
+            } else if let Some(l) = making.hand_look(held) {
                 let l = making.for_view(&l);
-                v.grip = if l.cube { Grip::Cube } else { Grip::Picture };
+                v.grip = match l.hold {
+                    Some(hold) => Grip::Model(hold),
+                    None if l.cube => Grip::Cube,
+                    None => Grip::Picture,
+                };
                 let thing = commands.spawn((posed(v.grip, swing), Visibility::Inherited, InHand(held), ChildOf(e))).id();
                 draw(&mut commands, thing, &l, true);
+                // your arm holds a tool or weapon
+                if let Some(hold) = l.hold {
+                    let arm = making.arm(&settings.look());
+                    if let Some(hand) = arm.iter().map(|a| a.2).min_by(|a, b| a.y.total_cmp(&b.y)) {
+                        let holding = HoldingArm { hold, hand };
+                        let on = commands.spawn((holding.posed(swing), Visibility::Inherited, holding, ChildOf(e))).id();
+                        draw_arm(&mut commands, on, arm);
+                    }
+                }
             }
         }
     } else {
@@ -583,6 +729,18 @@ pub fn mine(
         if let Ok(mut ct) = things.get_mut(*c) {
             *ct = posed(v.grip, swing);
         }
+    }
+    for c in &holding {
+        if let Ok((a, mut at)) = arms.get_mut(*c) {
+            *at = a.posed(swing);
+        }
+    }
+}
+
+/// Hangs the view's arm (`Making::arm`) on `on`.
+fn draw_arm(commands: &mut Commands, on: Entity, arm: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Vec3)>) {
+    for (mesh, mat, at) in arm {
+        commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at), NotRaytraced, NotShadowCaster, ChildOf(on)));
     }
 }
 
@@ -603,21 +761,31 @@ pub fn hands(
     mut commands: Commands,
     mut making: Making,
     people: Query<(&crate::creatures::Person, &Holds, &Children)>,
-    parts: Query<(&crate::creatures::PartView, Option<&Children>)>,
+    parts: Query<(&crate::creatures::PartView, Option<&Children>, &Transform), Without<Upright>>,
     things: Query<&InHand>,
+    mut upright: Query<(&Upright, &mut Transform)>,
 ) {
     for (person, holds, children) in &people {
-        let Some(hand) = children.iter().find(|c| parts.get(*c).is_ok_and(|(p, _)| person.is_right_hand(p))) else { continue };
-        let Ok((_, inside)) = parts.get(hand) else { continue };
+        let Some(hand) = children.iter().find(|c| parts.get(*c).is_ok_and(|(p, ..)| person.is_right_hand(p))) else { continue };
+        let Ok((_, inside, arm)) = parts.get(hand) else { continue };
         let drawn: Vec<(Entity, Thing)> = inside.map(|c| c.iter().filter_map(|c| things.get(c).ok().map(|t| (c, t.0))).collect()).unwrap_or_default();
         if drawn.len() == usize::from(holds.0 != 0) && drawn.iter().all(|(_, t)| *t == holds.0) {
+            for (c, _) in drawn {
+                if let Ok((u, mut at)) = upright.get_mut(c) {
+                    at.rotation = model_in_a_hand(u.0, arm.rotation).rotation;
+                }
+            }
             continue;
         }
         for (c, _) in drawn {
             commands.entity(c).despawn();
         }
-        if let Some(l) = making.look(holds.0) {
-            let thing = commands.spawn((in_a_hand(l.cube), Visibility::Inherited, InHand(holds.0), ChildOf(hand))).id();
+        if let Some(l) = making.hand_look(holds.0) {
+            let at = l.hold.map_or_else(|| in_a_hand(l.cube), |h| model_in_a_hand(h, arm.rotation));
+            let thing = commands.spawn((at, Visibility::Inherited, InHand(holds.0), ChildOf(hand))).id();
+            if let Some(hold) = l.hold.filter(|h| stays_upright(*h)) {
+                commands.entity(thing).insert(Upright(hold));
+            }
             draw(&mut commands, thing, &l, false);
         }
     }
@@ -661,5 +829,30 @@ pub fn hand_light(
         let mut data = crate::mesh::MeshData::default();
         crate::mesh::stand_in_round(&mut data, Vec3::ZERO, b);
         crate::render::trace_only(&mut e, meshes.add(data.into_mesh(true)), m.lamps.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_works_faces_ahead_in_the_view() {
+        for hold in [Hold::Blade, Hold::Tool, Hold::Rod, Hold::Bow] {
+            // what works is a model's -Z, and ahead is the view's
+            let works = in_view(Grip::Model(hold)).rotation * Vec3::NEG_Z;
+            assert!(works.z < -0.5, "{hold:?}: {works}");
+        }
+    }
+
+    #[test]
+    fn what_hangs_from_a_hand_stays_upright() {
+        for turn in [-1.2f32, 0.0, 0.5, 2.0] {
+            let arm = Quat::from_rotation_x(turn);
+            for hold in [Hold::Hang, Hold::Shield] {
+                let up = arm * model_in_a_hand(hold, arm).rotation * Vec3::Y;
+                assert!(up.distance(Vec3::Y) < 1e-4, "{hold:?} {turn}: {up}");
+            }
+        }
     }
 }

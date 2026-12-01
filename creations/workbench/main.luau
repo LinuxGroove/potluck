@@ -355,6 +355,11 @@ local MADE_KINDS: { [string]: string } = {
 	weapon = "Weapons and armor",
 	armor = "Weapons and armor",
 }
+-- and the ones that go somewhere else than their kind would put them: a
+-- totem of undying is held to keep you safe, so it's with the shield
+local MADE_NAMES: { [string]: string } = {
+	["Totem of undying"] = "Weapons and armor",
+}
 
 -- What hands can make without a table: planks and the table itself, wooden
 -- tools and torches, the first things to find your feet with.
@@ -393,7 +398,7 @@ local function made(): { [string]: { Recipe } }
 		for _, name in world.items() do
 			local it = world.item(name)
 			-- boats go with the travel
-			local kind = if it and it.recipe then (if string.find(name, " boat$") then "Travel" else MADE_KINDS[it.kind or "material"]) else nil
+			local kind = if it and it.recipe then (if string.find(name, " boat$") then "Travel" else MADE_NAMES[name] or MADE_KINDS[it.kind or "material"]) else nil
 			if it and kind then
 				local list = made_list[kind] or {}
 				made_list[kind] = list
