@@ -1027,6 +1027,17 @@ pub fn part_mesh(size: Vec3, skin: Skin, colours: bool) -> Mesh {
     m.with_generated_tangents().expect("a box has UVs and normals")
 }
 
+/// Creatures stay out of the mirror, where you choose or make your look:
+/// nothing walks into the shot.
+pub fn hide_for_mirror(focus: Res<crate::ui::Focus>, mut views: Query<&mut Visibility, With<BodyView>>) {
+    let want = if focus.screen.mirror() { Visibility::Hidden } else { Visibility::Inherited };
+    for mut v in &mut views {
+        if *v != want {
+            *v = want;
+        }
+    }
+}
+
 pub fn draw(
     mut commands: Commands,
     herd: Res<Herd>,
