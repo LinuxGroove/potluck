@@ -10,6 +10,11 @@ spine and head are armature-space deltas from the rest pose (frame 0 of Idle_A).
 The eight limb joints are made for straight boxes: the shortest arc (no twist) that takes straight down,
 (0, -1, 0), onto the segment's direction in armature space, from its joint to the next one. Idle_A plays
 no part in them. The elbow or knee turn alone is inverse(arm) * fore, inverse(leg) * shin.
+The walk's limbs are made here (`walk_aims`), not taken from Walking_A, which lifts the thighs to the waist
+and never swings the arms past the body (a march, on these bodies): each boot goes back at one speed for
+half the cycle and swings forward for the other, the knee bends by a set curve, the hips ride at the height
+that puts the planted boot on the ground, and the arms swing evenly each way against the legs. Walking_A
+still gives the spine, the head, the hips' sway and the cycle's length.
 Loop clips hold frames 0..N-1 of the cycle (the duplicate end frame is dropped): wrap N back to 0,
 so a cycle lasts N / fps seconds. Non-loop clips last (N - 1) / fps seconds.
 """
@@ -149,9 +154,79 @@ def to_potluck_q(q):
     return Quaternion((q.w, -q.x, q.z, q.y))
 
 
-def bake(frames, rest):
+# the walk made here: blocks, degrees (+ = forward) and shares of the cycle
+WALK = {
+    'stride': 0.56,  # how far a planted ankle travels back
+    # the knee's bend through one leg's cycle: it lands (0), stands, pushes off (0.5) and swings through
+    'knee': [(0.0, 6.0), (0.12, 16.0), (0.3, 8.0), (0.5, 46.0), (0.68, 64.0), (0.86, 24.0)],
+    'handoff': 0.1,  # how long, either side of a landing, the hips take to pass from one boot to the other
+    'arm': 26.0,  # an upper arm's swing, each way
+    'elbow': (18.0, 32.0),  # the elbow's bend with the arm back, and forward
+}
+ARM_OUT = math.radians(36)  # arms are held out this far, since the game pulls them in (anim.rs, ARMS_IN)
+LIMB = 0.3  # Potluck's thigh, and shin
+SOLE = (-0.17, 0.14)  # a boot's toe and heel, along z from under the leg
+
+
+def aim(deg, side=0.0, spread=0.0):
+    """Where a limb points: pitched `deg` forward, and `spread` radians out to a side."""
+    p = math.radians(deg)
+    return Vector((side * math.sin(spread), -math.cos(spread) * math.cos(p), -math.cos(spread) * math.sin(p)))
+
+
+def eased(keys, t):
+    """A smooth loop through (time, value) keys over 0 to 1."""
+    loop = [(keys[-1][0] - 1, keys[-1][1]), *keys, (keys[0][0] + 1, keys[0][1]), (keys[1][0] + 1, keys[1][1])]
+    for (t0, a), (t1, b) in zip(loop, loop[1:]):
+        if t0 <= t <= t1:
+            k = (t - t0) / (t1 - t0)
+            return a + (b - a) * k * k * (3 - 2 * k)
+    raise ValueError(t)
+
+
+def leg_for(step):
+    """The thigh and shin `step` through a leg's cycle, and how far under the hip its boot then reaches."""
+    half = WALK['stride'] / 2
+    if step < 0.5:  # planted, going back
+        z = -half + 4 * half * step
+    else:  # swinging forward, leaving and landing at the planted boot's speed
+        t = (step - 0.5) * 2
+        z = (half * (2 * t**3 - 3 * t**2 + 1) + 2 * half * (t**3 - 2 * t**2 + t)
+             - half * (-2 * t**3 + 3 * t**2) + 2 * half * (t**3 - t**2))
+    bend = eased(WALK['knee'], step)
+    # the leg's line from hip to ankle, tipped to put the ankle at z
+    line = math.degrees(math.asin(-z / (2 * LIMB * math.cos(math.radians(bend) / 2))))
+    thigh, shin = aim(line + bend / 2), aim(line - bend / 2)
+    turn = DOWN.rotation_difference(shin)
+    boot = min((turn @ Vector((0, 0, e))).y for e in SOLE)  # a tilted boot's lower corner
+    return thigh, shin, -(LIMB * thigh.y + LIMB * shin.y + boot)
+
+
+def walk_aims(i, count):
+    """The limbs' directions and the hips' height (from standing) on frame i of the walk."""
+    phase = i / count  # the left boot lands at 0, the right at 0.5
+    out, reach, weight = {}, [], []
+    for side, x, offset in (('l', -1.0, 0.0), ('r', 1.0, 0.5)):
+        step = (phase + offset) % 1.0
+        out['leg_' + side], out['shin_' + side], down = leg_for(step)
+        reach.append(down)
+        # how much this boot carries: all of it while planted, passing over smoothly at each end
+        near = min(max((0.25 - abs((step - 0.25 + 0.5) % 1.0 - 0.5)) / WALK['handoff'] * 0.5 + 0.5, 0.0), 1.0)
+        weight.append(near * near * (3 - 2 * near))
+        forward = -math.cos(2 * math.pi * step)  # an arm is back as its leg lands ahead
+        swing = WALK['arm'] * forward
+        back, front = WALK['elbow']
+        bend = back + (front - back) * (forward + 1) / 2
+        out['arm_' + side] = aim(swing, x, ARM_OUT)
+        out['fore_' + side] = aim(swing + bend, x, ARM_OUT)
+    hips = sum(r * w for r, w in zip(reach, weight)) / sum(weight)
+    return out, hips - HIP_HEIGHT
+
+
+def bake(frames, rest, key):
     roots, rots = [], {j: [] for j in JOINTS[1:]}
-    for f in frames:
+    aims = []  # where each limb points, frame by frame
+    for i, f in enumerate(frames):
         def d(bone):
             q = f[bone][0] @ rest[bone][0].inverted()
             q.normalize()
@@ -160,10 +235,14 @@ def bake(frames, rest):
         def segment(start, end):
             return to_potluck_v(f[end][1] - f[start][1]).normalized()
 
+        dirs = {joint: segment(*ends) for joint, ends in LIMBS.items()}
+        if key == 'walk':  # the last source frame repeats the first
+            dirs, height = walk_aims(i, len(frames) - 1)
+        aims.append(dirs)
         pose = {
             'spine': to_potluck_q(d('spine').slerp(d('chest'), 0.5)),
             'head': to_potluck_q(d('head')),
-            **{joint: DOWN.rotation_difference(segment(*ends)) for joint, ends in LIMBS.items()},
+            **{joint: DOWN.rotation_difference(v) for joint, v in dirs.items()},
         }
         for joint, q in pose.items():
             q.normalize()
@@ -171,8 +250,11 @@ def bake(frames, rest):
             if q.dot(prev) < 0:  # keep neighbouring frames in one hemisphere, so nlerp is safe
                 q.negate()
             rots[joint].append(q)
-        roots.append(to_potluck_v((f['hips'][1] - rest['hips'][1]) * ROOT_SCALE))
-    return roots, rots
+        root = to_potluck_v((f['hips'][1] - rest['hips'][1]) * ROOT_SCALE)
+        if key == 'walk':
+            root.y = height
+        roots.append(root)
+    return roots, rots, aims
 
 
 def num(v, places):
@@ -242,10 +324,10 @@ def main():
             if where[action] == path:
                 sampled[key] = sample(arm, action)
 
-    clips, notes, strides = {}, [], []
+    clips, notes, strides, wanted = {}, [], [], {}
     for key, (action, loop) in CLIPS.items():
         frames = sampled[key]
-        roots, rots = bake(frames, rest)
+        roots, rots, wanted[key] = bake(frames, rest, key)
         source = len(frames)
         seam = max(angle(r[0], r[-1]) for r in rots.values()), (roots[0] - roots[-1]).length
         if key.startswith('death') and min(v.y for v in roots) < DEATH_FLOOR:
@@ -281,6 +363,9 @@ def main():
                 f' | 2 x span {sum(spans) * ROOT_SCALE:.3f} | foot path length {sum(path) / 2 * ROOT_SCALE:.3f}\n'
                 f'       planted foot: {foot * ROOT_SCALE:.3f} u/s -> {foot * ROOT_SCALE * seconds:.3f} u/cycle'
                 f' ({samples} samples) | planted toes: {toe * ROOT_SCALE:.3f} u/s -> {toe * ROOT_SCALE * seconds:.3f} u/cycle')
+            if key == 'walk':
+                speed = WALK['stride'] / (seconds / 2)
+                strides.append(f'       as made here: planted boot {speed:.3f} u/s; anim.rs WALK_SPEED matches this')
 
     doc = {'fps': FPS, 'joints': JOINTS, 'clips': clips}
     json_path = os.path.join(OUT, f'humanoid_clips{SUFFIX}.json')
@@ -315,8 +400,8 @@ def main():
     miss = 0.0
     for key, c in got['clips'].items():
         for joint, (start, end) in LIMBS.items():
-            for v, f in zip(c['rot'][joint], sampled[key]):
-                want = to_potluck_v(f[end][1] - f[start][1])
+            for v, aim in zip(c['rot'][joint], wanted[key]):
+                want = aim[joint]
                 miss = max(miss, math.degrees(direction(v).angle(want)))
     assert miss < 0.1, miss
     left = to_potluck_v(rest['upperarm.l'][1])
@@ -330,8 +415,10 @@ def main():
         f'left upper arm at Potluck x {left.x:.3f}',
         f'root scale {ROOT_SCALE}; the scale that puts KayKit hips at Potluck {HIP_HEIGHT} is {HIP_HEIGHT / rest_hips.z:.4f}',
         'spine = slerp(spine delta, chest delta, 0.5); loop clips drop the end frame (duration N/30)',
-        'arm/fore/leg/shin = shortest arc from (0, -1, 0) to the segment direction (straight boxes, no Idle_A)',
-        f'limb check: written quaternions point within {miss:.3f} deg of the source segments on every frame',
+        'arm/fore/leg/shin = shortest arc from (0, -1, 0) to the segment direction (straight boxes, no Idle_A); the '
+        'walk\'s directions are made by walk_aims',
+        f'limb check: written quaternions point within {miss:.3f} deg of their aims on every frame (the source segments, '
+        'or as made here for the walk)',
         '',
         f"{'clip':12s} {'action':34s} {'N':>4s} {'loop':5s} {'secs':>6s} {'rootYmin':>8s} {'rootYmax':>8s} {'maxdeg':>7s}",
         *rows, '',

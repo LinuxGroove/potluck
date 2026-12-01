@@ -8,16 +8,24 @@
 //! ```
 //!
 //! DIR gets `potluck-test-run.mp4` and numbered PNG stills.
+//!
+//! Recording starts once the world is drawn: its chunks meshed and the
+//! graphics card's pipelines compiled, which carries on in the background
+//! while the first frames show an empty or half-drawn world.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
+use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::screenshot::ScreenshotCaptured;
+use bevy::render::{Render, RenderApp, RenderSystems};
 
+use crate::blocks;
 use crate::creations::Library;
 use crate::creatures::Herd;
 use crate::input::Controls;
@@ -29,6 +37,24 @@ use crate::ui::{self, Acts, Focus, Kind, Screen, WorldInfo};
 use crate::world::{self, Voxels};
 
 pub const FPS: f64 = 30.0;
+
+/// How many frames in a row the world has had every pipeline it needs before
+/// recording starts, and how long to wait for that at most.
+const DRAWN_FRAMES: u32 = 15;
+const DRAWN_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Frames in a row drawn with no pipeline still compiling, counted in the
+/// render world.
+#[derive(Resource, Clone, Default)]
+struct Drawn(Arc<AtomicU32>);
+
+fn count_drawn(pipelines: Res<PipelineCache>, drawn: Res<Drawn>) {
+    if pipelines.waiting_pipelines().next().is_none() {
+        drawn.0.fetch_add(1, Ordering::Relaxed);
+    } else {
+        drawn.0.store(0, Ordering::Relaxed);
+    }
+}
 
 /// What the steps share: the creature being ridden, the remix's id.
 #[derive(Default)]
@@ -162,6 +188,11 @@ pub struct Caption;
 pub fn add(app: &mut App, dir: PathBuf, size: UVec2, cast: bool) {
     let _ = std::fs::create_dir_all(&dir);
     let rec = Recorder { ffmpeg: None, size, out: dir.clone(), waiting: BTreeMap::new(), next: 0, failed: false };
+    let drawn = Drawn::default();
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render.insert_resource(drawn.clone()).add_systems(Render, count_drawn.in_set(RenderSystems::Cleanup));
+    }
+    app.insert_resource(drawn);
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1.0 / FPS)))
         .insert_resource(Demo { steps: if cast { cast_script() } else { script() }, at: 0, since: 0.0, frames: 0, shot: 0, rec: Arc::new(Mutex::new(rec)), dir, stills: 0, started: false, ended: 0.0, wall: std::time::Instant::now() })
         .add_systems(PostStartup, spawn_caption)
@@ -205,6 +236,7 @@ fn drive(
     mut acts: ResMut<Acts>,
     mut clock: ResMut<Clock>,
     world: (Res<Herd>, Res<Library>, Res<Scripts>, Res<Settings>, Res<WorldInfo>, Res<Voxels>),
+    ready: (Res<Drawn>, Option<Res<Cast>>),
     mut caption: Query<(&mut Text, &mut Visibility), With<Caption>>,
     mut mem: Local<Mem>,
     off: Option<Res<crate::render::Offscreen>>,
@@ -212,9 +244,13 @@ fn drive(
 ) {
     let (herd, lib, scripts, settings, info, voxels) = world;
     let dt = time.delta_secs();
-    // wait for the world to be drawn before the first frame
+    // wait for the world to be drawn before the first frame, and for the
+    // walk cast to take its places
     if !demo.started {
-        if time.elapsed_secs() > 2.0 && voxels.dirty.is_empty() {
+        let (drawn, cast) = ready;
+        let drawn = drawn.0.load(Ordering::Relaxed) >= DRAWN_FRAMES || demo.wall.elapsed() > DRAWN_WAIT;
+        let placed = cast.is_none_or(|c| c.ready(time.elapsed_secs()));
+        if time.elapsed_secs() > 2.0 && voxels.dirty.is_empty() && drawn && placed {
             demo.started = true;
             demo.wall = std::time::Instant::now();
             info!("Demo: the world is ready; recording");
@@ -616,7 +652,8 @@ fn script() -> Vec<Step> {
 // ---------- the walk cast ----------
 
 /// `--demo=DIR --walkcast --play`: a short film of a player and a villager
-/// walking, then running, along a lane on the Green, side on.
+/// walking, then running, side on, along a boardwalk laid for them on the
+/// grass south of the Green.
 fn cast_script() -> Vec<Step> {
     vec![
         step("Walking", 6.0, |_| false),
@@ -625,12 +662,46 @@ fn cast_script() -> Vec<Step> {
     ]
 }
 
+/// Where the cast starts, west to east, and how far they go in the film.
+const CAST_FROM: f32 = world::GREEN.x - 14.0;
+const CAST_FAR: f32 = 32.0;
+/// The player's line, and how far behind it and behind the player the
+/// villager walks.
+const CAST_LANE: f32 = world::GREEN.z + 15.0;
+const VILLAGER_ASIDE: Vec2 = Vec2::new(-1.6, -1.3);
+/// Where the camera keeps, from the player: between the two, a few blocks off.
+const CAMERA_ASIDE: Vec2 = Vec2::new(-0.8, 3.0);
+
 #[derive(Resource, Default)]
 struct Cast {
     person: Option<Entity>,
-    villager: Option<u64>,
+    /// The villager that has come out, and when it was first seen.
+    seen: Option<(u64, f32)>,
+    /// The one filmed, and when it took its place.
+    villager: Option<(u64, f32)>,
     x: f32,
-    y: [f32; 2],
+}
+
+impl Cast {
+    /// Whether filming can start: the villager has stood in its place long
+    /// enough to be drawn there (or none has come, and none will).
+    fn ready(&self, now: f32) -> bool {
+        self.villager.map_or(now > 30.0, |(_, since)| now - since > 0.5)
+    }
+}
+
+/// A flat plank floor along the cast's way with nothing over it, so no grass,
+/// step or hay hides their feet. Only in the film's own world.
+fn lay_boardwalk(voxels: &mut Voxels) {
+    let lane = CAST_LANE.floor() as i32;
+    for x in (CAST_FROM - 9.0) as i32..=(CAST_FROM + CAST_FAR + 9.0) as i32 {
+        for z in lane - 3..=lane + 4 {
+            voxels.set(IVec3::new(x, world::GREEN_Y, z), blocks::PLANKS);
+            for y in world::GREEN_Y + 1..=world::GREEN_Y + 6 {
+                voxels.set(IVec3::new(x, y, z), blocks::AIR);
+            }
+        }
+    }
 }
 
 fn cast_drive(
@@ -641,42 +712,54 @@ fn cast_drive(
     mut herd: ResMut<Herd>,
     mut me: ResMut<Me>,
     mut people: Query<&mut Transform, With<crate::creatures::Person>>,
-    voxels: Res<Voxels>,
+    mut voxels: ResMut<Voxels>,
 ) {
-    if !demo.started || demo.at >= demo.steps.len() {
+    let now = time.elapsed_secs();
+    // they take their places before the film starts, once the world is open
+    if now < 1.0 || demo.at >= demo.steps.len() {
         return;
     }
-    let dt = time.delta_secs();
-    let lane_z = world::GREEN.z + 7.0;
-    let ground = |x: f32, z: f32| voxels.top(x.floor() as i32, z.floor() as i32) as f32 + 1.0;
+    let y = (world::GREEN_Y + 1) as f32;
+    let east = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
     if cast.person.is_none() {
-        cast.x = world::GREEN.x - 12.0;
-        cast.y = [ground(cast.x, lane_z); 2];
-        let at = Vec3::new(cast.x, cast.y[0], lane_z);
-        cast.person = Some(commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)), Visibility::default(), crate::creatures::Person::new(&crate::skins::LOOKS[0]), crate::held::Holds(0), crate::worn::Wears::default())).id());
-        cast.villager = herd.bodies.values().find(|b| b.kind == "Carpenter").map(|b| b.id);
+        lay_boardwalk(&mut voxels);
+        cast.x = CAST_FROM;
+        let at = Vec3::new(cast.x, y, CAST_LANE);
+        cast.person = Some(commands.spawn((Transform::from_translation(at).with_rotation(east), Visibility::default(), crate::creatures::Person::new(&crate::skins::LOOKS[0]), crate::held::Holds(0), crate::worn::Wears::default())).id());
     }
-    let speed = if demo.at == 1 { 4.0 } else { 1.3 };
-    cast.x += speed * dt;
-    // the ground rises and falls a step at a time: ease over it, so nothing jumps
-    for (i, z) in [lane_z, lane_z - 1.3].into_iter().enumerate() {
-        let want = ground(cast.x, z);
-        let d = (want - cast.y[i]).clamp(-1.5 * dt, 1.5 * dt);
-        cast.y[i] += d;
+    // the Green's villagers come out a moment after the world opens, and one
+    // moved before its creation has greeted it is taken for a stray and
+    // removed, so it stands a second first
+    if cast.villager.is_none_or(|(id, _)| !herd.bodies.contains_key(&id)) {
+        cast.villager = None;
+        let out = herd.bodies.values().filter(|b| b.kind == "Carpenter").map(|b| b.id).max();
+        if out != cast.seen.map(|s| s.0) {
+            cast.seen = out.map(|id| (id, now));
+        }
+        if let Some((id, since)) = cast.seen {
+            if now - since > 1.0 {
+                cast.villager = Some((id, now));
+            }
+        }
     }
+    if demo.started {
+        let speed = if demo.at == 1 { 4.0 } else { 1.3 };
+        cast.x += speed * time.delta_secs();
+    }
+    let at = Vec3::new(cast.x, y, CAST_LANE);
     if let Some(mut t) = cast.person.and_then(|e| people.get_mut(e).ok()) {
-        t.translation = Vec3::new(cast.x, cast.y[0], lane_z);
+        t.translation = at;
     }
-    if let Some(b) = cast.villager.and_then(|id| herd.bodies.get_mut(&id)) {
-        b.pos = Vec3::new(cast.x, cast.y[1], lane_z - 1.3);
+    if let Some(b) = cast.villager.and_then(|(id, _)| herd.bodies.get_mut(&id)) {
+        b.pos = at + Vec3::new(VILLAGER_ASIDE.x, 0.0, VILLAGER_ASIDE.y);
         b.vel = Vec3::ZERO;
         b.goal = None;
         b.wander = false;
         b.yaw = -std::f32::consts::FRAC_PI_2;
     }
-    // the camera keeps level with them, a few blocks off
-    me.pos = Vec3::new(cast.x, cast.y[0] + 1.6, lane_z + 4.5);
+    // the camera keeps level with them, at about a player's own height
+    me.pos = at + Vec3::new(CAMERA_ASIDE.x, 0.0, CAMERA_ASIDE.y);
     me.vel = Vec3::ZERO;
     me.yaw = 0.0;
-    me.pitch = -0.04;
+    me.pitch = -0.2;
 }

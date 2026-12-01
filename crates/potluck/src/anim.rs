@@ -40,7 +40,7 @@ const FADE: f32 = 0.18;
 /// The ground speed (blocks a second) the walk and run clips cover at
 /// their own pace; the clips play faster or slower to keep a body's feet
 /// on the ground.
-const WALK_SPEED: f32 = 1.1;
+const WALK_SPEED: f32 = 1.05;
 const RUN_SPEED: f32 = 3.2;
 /// Above this ground speed a body runs, below it walks, and under
 /// `STILL` it stands.
@@ -466,6 +466,48 @@ mod tests {
         }
         let quad = |name: &str, x: f32| Part { name: name.into(), size: Vec3::splat(0.2), at: Vec3::new(x, 0.3, 0.0), color: [1.0; 3], leg: true, head: false, glow: false, light: 0.0, paint: None };
         assert!(Rig::rigged(&[quad("leg a", -0.2), quad("leg b", 0.2)]).is_none(), "legs alone are no humanoid");
+    }
+
+    #[test]
+    fn the_walk_keeps_a_boot_on_the_ground_and_swings_gently() {
+        let walk = clips().get("walk").unwrap();
+        let rig = Rig::rigged(&crate::skins::LOOKS[0].parts()).unwrap();
+        // how far each limb gets forward (-z) and back, in degrees from down
+        let swing = |pose: &Pose, j: usize| {
+            let d = pose.rot[j] * Vec3::NEG_Y;
+            (-d.z).atan2(-d.y).to_degrees()
+        };
+        let (mut arm, mut thigh, mut knee) = ((0.0f32, 0.0f32), 0.0f32, 0.0f32);
+        let n = 64;
+        for k in 0..n {
+            let t = k as f32 / n as f32 * walk.length();
+            let pose = walk.sample(t);
+            let a = swing(&pose, ARM_L);
+            arm = (arm.0.min(a), arm.1.max(a));
+            thigh = thigh.max(swing(&pose, LEG_L)).max(swing(&pose, LEG_R));
+            knee = knee.max((pose.rot[LEG_L] * Vec3::NEG_Y).angle_between(pose.rot[SHIN_L] * Vec3::NEG_Y).to_degrees());
+            // the lowest corner of either boot is at the ground, give or take
+            // the other boot's toe as it leaves
+            let mut low = f32::MAX;
+            for (i, p) in rig.parts.iter().enumerate().filter(|(i, _)| matches!(rig.rig.joints[*i], Joint::Leg(_, true))) {
+                let (at, turn) = rig.rig.place(i, p, &pose, Quat::IDENTITY);
+                for c in 0..8 {
+                    let corner = Vec3::new((c & 1) as f32, (c >> 1 & 1) as f32, (c >> 2 & 1) as f32) - 0.5;
+                    low = low.min((at + turn * (p.size * corner)).y);
+                }
+            }
+            assert!((-0.05..0.03).contains(&low), "at {t:.2} s the lower boot is {low} from the ground");
+        }
+        assert!(arm.0 < -20.0 && arm.1 > 20.0, "the arms swing both ways: {arm:?}");
+        assert!(thigh < 45.0 && knee < 70.0, "no marching: thigh {thigh}, knee {knee}");
+        // and the planted left ankle goes back at the speed the clip is played to
+        let ankle = |t: f32| {
+            let p = walk.sample(t);
+            (p.rot[LEG_L] * Vec3::NEG_Y * 0.3 + p.rot[SHIN_L] * Vec3::NEG_Y * 0.3).z
+        };
+        let half = walk.length() / 2.0;
+        let speed = (ankle(half * 0.95) - ankle(half * 0.05)) / (half * 0.9);
+        assert!((speed - WALK_SPEED).abs() < 0.05, "the planted boot goes back at {speed}");
     }
 
     #[test]
