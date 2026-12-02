@@ -35,7 +35,7 @@ pub fn paint(
     let _ = &mut person;
     let painting = focus.painting_piece().is_some();
     // the color picker is open over the mirror: clicks are its own
-    let painting = painting && focus.picking.is_none();
+    let painting = painting && focus.picking.is_none() && !focus.shaping;
     if !painting {
         for (_, mut v) in &mut cursor {
             *v = Visibility::Hidden;

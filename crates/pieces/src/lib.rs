@@ -438,6 +438,72 @@ impl Piece {
         true
     }
 
+    /// Adds a small box (a bill, a brim, a bow) at the front edge of the
+    /// slot, painted all in `letter`; it's the new last box. None when the
+    /// piece already has `MAX_BOXES`.
+    pub fn add_box(&mut self, letter: u8) -> Option<usize> {
+        if self.boxes.len() >= MAX_BOXES {
+            return None;
+        }
+        let (lo, _) = self.slot.outline();
+        let (blank, _) = self.slot.blank();
+        let size = [6u32, 2, 4];
+        let min = [-(size[0] as i32) / 2, blank[1], lo[2]];
+        let faces = face_pixels(size).iter().map(|&(w, h)| Face { base: vec![(letter as char).to_string().repeat(w as usize); h as usize], over: vec![] }).collect();
+        self.boxes.push(Boxed { min, size, shade: default_shade(self.slot).into(), faces });
+        Some(self.boxes.len() - 1)
+    }
+
+    /// Takes a box away (never the last one).
+    pub fn remove_box(&mut self, n: usize) -> bool {
+        if self.boxes.len() <= 1 || n >= self.boxes.len() {
+            return false;
+        }
+        self.boxes.remove(n);
+        true
+    }
+
+    /// Moves a box a sixteenth along an axis (0 sideways, 1 up, 2 front to
+    /// back), staying inside the slot's outline.
+    pub fn move_box(&mut self, n: usize, axis: usize, by: i32) -> bool {
+        let (lo, hi) = self.slot.outline();
+        let Some(b) = self.boxes.get_mut(n).filter(|_| axis < 3) else { return false };
+        let at = b.min[axis] + by;
+        if at < lo[axis] || at + b.size[axis] as i32 > hi[axis] {
+            return false;
+        }
+        b.min[axis] = at;
+        true
+    }
+
+    /// Makes a box a sixteenth longer or shorter along an axis, keeping the
+    /// picture where it was and stretching its edge pixels into new room;
+    /// a layer over a face is lost.
+    pub fn size_box(&mut self, n: usize, axis: usize, by: i32) -> bool {
+        let (lo, hi) = self.slot.outline();
+        let Some(b) = self.boxes.get_mut(n).filter(|_| axis < 3) else { return false };
+        let len = b.size[axis] as i32 + by;
+        if len < 1 || len > 32 || b.min[axis] + len > hi[axis] || b.min[axis] < lo[axis] {
+            return false;
+        }
+        let old = face_pixels(b.size);
+        b.size[axis] = len as u32;
+        let new = face_pixels(b.size);
+        for (f, face) in b.faces.iter_mut().enumerate() {
+            let (ow, oh) = (old[f].0 as usize, old[f].1 as usize);
+            let (nw, nh) = (new[f].0 as usize, new[f].1 as usize);
+            let rows: Vec<String> = (0..nh)
+                .map(|y| {
+                    let src = face.base[y.min(oh - 1)].as_bytes();
+                    (0..nw).map(|x| src[x.min(ow - 1)] as char).collect()
+                })
+                .collect();
+            face.base = rows;
+            face.over.clear();
+        }
+        true
+    }
+
     /// Takes a layer off a face again when it has nothing left on it.
     pub fn tidy(&mut self) {
         for b in &mut self.boxes {

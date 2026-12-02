@@ -11275,6 +11275,21 @@ fn a_piece_is_painted_saved_and_worn_from_the_maker() {
     assert_eq!(app.world().resource::<Focus>().brush, before);
     assert_eq!(app.world().resource::<Focus>().picking, None);
     run(&mut app, Act::BrushNext);
+    // a bill: a second box, moved and made longer, and the piece stays valid
+    run(&mut app, Act::Shape);
+    assert_eq!(menu(&app).0, "Shape the piece");
+    run(&mut app, Act::BoxAdd);
+    run(&mut app, Act::BoxSize(0, 1));
+    run(&mut app, Act::BoxMove(2, -1));
+    {
+        let focus = app.world().resource::<Focus>();
+        let d = focus.draft.as_ref().unwrap();
+        assert_eq!((focus.box_sel, d.boxes.len(), d.boxes[1].size[0]), (1, 2, 7));
+        assert!(d.check().is_ok(), "{:?}", d.check());
+    }
+    run(&mut app, Act::BoxRemove);
+    assert_eq!(app.world().resource::<Focus>().draft.as_ref().unwrap().boxes.len(), 1);
+    run(&mut app, Act::Shape);
     run(&mut app, Act::PaintLayer);
     assert!(app.world().resource::<Focus>().over);
     run(&mut app, Act::PaintTool);
