@@ -188,6 +188,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     conn.execute_batch(crate::jams::SCHEMA)?;
     conn.execute_batch(crate::friends::SCHEMA)?;
     conn.execute_batch(crate::worlds::SCHEMA)?;
+    conn.execute_batch(crate::pieces::SCHEMA)?;
     add_columns(&conn)?;
     Ok(conn)
 }

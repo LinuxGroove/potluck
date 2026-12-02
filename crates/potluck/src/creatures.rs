@@ -1027,6 +1027,17 @@ pub fn part_mesh(size: Vec3, skin: Skin, colours: bool) -> Mesh {
     m.with_generated_tangents().expect("a box has UVs and normals")
 }
 
+/// Creatures stay out of the mirror, where you choose or make your look:
+/// nothing walks into the shot.
+pub fn hide_for_mirror(focus: Res<crate::ui::Focus>, mut views: Query<&mut Visibility, With<BodyView>>) {
+    let want = if focus.screen.mirror() { Visibility::Hidden } else { Visibility::Inherited };
+    for mut v in &mut views {
+        if *v != want {
+            *v = want;
+        }
+    }
+}
+
 pub fn draw(
     mut commands: Commands,
     herd: Res<Herd>,
@@ -1370,15 +1381,18 @@ impl Looks<'_> {
     /// when this game has the model and can read it.
     fn painted(&mut self, creation: &str, p: &Part) -> Option<(Handle<Mesh>, Handle<StandardMaterial>)> {
         let pic = p.paint.as_ref()?;
-        let lib = self.lib?;
+        let lib = self.lib;
         let images = &mut *self.images;
         let image = self
             .cache
             .pictures
             .entry((creation.to_string(), pic.file.clone(), pic.texture, pic.stamp))
             .or_insert_with(|| {
-                let text = lib.list.get(creation)?.files.get(&pic.file)?;
-                let rgba = crate::model::image(text, pic.texture)?;
+                // a player's piece keeps its picture by its id; a model's is in its creation's files
+                let rgba = match crate::pieces::sheet(&pic.file) {
+                    Some(sheet) => (*sheet).clone(),
+                    None => crate::model::image(lib?.list.get(creation)?.files.get(&pic.file)?, pic.texture)?,
+                };
                 let mut img = Image::new(
                     bevy::render::render_resource::Extent3d { width: rgba.width(), height: rgba.height(), depth_or_array_layers: 1 },
                     bevy::render::render_resource::TextureDimension::D2,
@@ -1571,7 +1585,14 @@ pub fn people(
                 }
             }
             commands.entity(e).remove::<crate::worn::WornDrawn>();
-            let parts: Vec<_> = p.parts.iter().map(|q| (looks.mesh(q, Skin::of(&q.name)), looks.material(q, Skin::of(&q.name)), Transform::from_translation(q.at), looks.glint(q))).collect();
+            let parts: Vec<_> = p
+                .parts
+                .iter()
+                .map(|q| match looks.painted("", q) {
+                    Some((mesh, mat)) => (mesh, mat, Transform::from_translation(q.at), None),
+                    None => (looks.mesh(q, Skin::of(&q.name)), looks.material(q, Skin::of(&q.name)), Transform::from_translation(q.at), looks.glint(q)),
+                })
+                .collect();
             // with a rim of light round them, unless ray traced
             let rimmed: Vec<_> = parts
                 .iter()

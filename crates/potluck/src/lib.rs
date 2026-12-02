@@ -40,6 +40,8 @@ pub mod script;
 pub mod settings;
 pub mod share;
 pub mod shots;
+pub mod painter;
+pub mod pieces;
 pub mod skins;
 pub mod music;
 pub mod sky;

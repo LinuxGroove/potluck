@@ -150,7 +150,7 @@ pub fn cases() -> Vec<Case> {
             long: false,
             name: "your look, the first time, with your own",
             set: |w| {
-                w.resource_mut::<Settings>().made = Some(crate::skins::Made([1, 7, 3, 12, 4, 5, 7, 5, 16, 17, 3, 2, 19]).code());
+                w.resource_mut::<Settings>().made = Some(crate::skins::Made::of([1, 7, 3, 12, 4, 5, 7, 5, 16, 17, 3, 2, 19]).code());
                 go(w, Screen::Look);
                 focus(w).first_look = true;
             },
@@ -161,7 +161,7 @@ pub fn cases() -> Vec<Case> {
             set: |w| {
                 go(w, Screen::Maker);
                 // the longest names
-                focus(w).maker = crate::skins::Made([1, 7, 3, 12, 3, 5, 7, 0, 16, 17, 3, 2, 19]);
+                focus(w).maker = crate::skins::Made::of([1, 7, 3, 12, 3, 5, 7, 0, 16, 17, 3, 2, 19]);
             },
         },
         Case {
@@ -171,7 +171,57 @@ pub fn cases() -> Vec<Case> {
                 go(w, Screen::Maker);
                 let mut f = focus(w);
                 f.maker_page = 1;
-                f.maker = crate::skins::Made([1, 7, 3, 12, 3, 5, 7, 0, 16, 17, 3, 2, 19]);
+                f.maker = crate::skins::Made::of([1, 7, 3, 12, 3, 5, 7, 0, 16, 17, 3, 2, 19]);
+            },
+        },
+        Case {
+            long: false,
+            name: "look maker: pieces, with drafts",
+            set: |w| {
+                go(w, Screen::Maker);
+                let mut f = focus(w);
+                f.maker_page = 3;
+                f.new_slot = 2;
+                f.drafts = (0..6).map(|n| (format!("{n:064}"), crate::pieces::Piece::blank(crate::pieces::Slot::Glasses, "A long name for glasses", [1, 2, 3]))).collect();
+            },
+        },
+        Case {
+            long: false,
+            name: "look maker: the library",
+            set: |w| {
+                go(w, Screen::Maker);
+                let mut f = focus(w);
+                f.maker_page = 4;
+                f.lib_pick = Some(0);
+                f.library = (0..6).map(|n| crate::share::LibPiece { id: format!("{n:064}"), slot: "hat".into(), name: "A long name for a hat".into(), by: "somebody-long".into(), stars: n, ..Default::default() }).collect();
+            },
+        },
+        Case {
+            long: false,
+            name: "look maker: the look code",
+            set: |w| {
+                go(w, Screen::Maker);
+                focus(w).maker_page = 5;
+            },
+        },
+        Case {
+            long: false,
+            name: "look maker: picking a color",
+            set: |w| {
+                go(w, Screen::Maker);
+                let mut f = focus(w);
+                f.maker.set_custom(crate::skins::SKIN, [200, 120, 80]);
+                f.start_picking(crate::skins::SKIN);
+            },
+        },
+        Case {
+            long: false,
+            name: "look maker: painting a piece",
+            set: |w| {
+                go(w, Screen::Maker);
+                let mut f = focus(w);
+                f.maker_page = 2;
+                f.draft = Some(crate::pieces::Piece::blank(crate::pieces::Slot::Glasses, "Round glasses", [1, 2, 3]));
             },
         },
         Case {

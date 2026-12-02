@@ -2056,6 +2056,127 @@ fn the_look_maker_makes_looks_armor_fits() {
     }
 }
 
+/// Every color row ends with Custom: any color, three bytes, spelled in an
+/// m2 code that fits what hosts pass on; old m1 codes keep their meaning,
+/// the picker moves the color live, and the Pieces page names the built-in
+/// piece in each slot with a key that doesn't change.
+#[test]
+fn any_color_can_be_picked_and_pieces_have_stable_keys() {
+    use crate::skins::{by_key, hsv_to_rgb, rgb_to_hsv, Made, SkinId, FIELDS, HAIR, HAIR_COLOUR, LOOKS, SHOE_COLOUR, SKIN, SLOTS, TOP, TOP_COLOUR, TRIM, TROUSERS, EYES};
+    use crate::ui::{menu_items, Act, Acts, Focus, Item, Kind, WorldInfo};
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::settings::Settings;
+    // the four and every old code are as they were
+    for l in LOOKS.iter() {
+        assert!(l.made.code().starts_with("m1-"), "{}", l.name);
+        assert_eq!(Made::parse(&l.made.code()), Some(l.made));
+    }
+    // a color row ends with Custom, a style row doesn't
+    assert_eq!(Made::choices(SKIN), FIELDS[SKIN].options.len() + 1);
+    assert_eq!(Made::choices(HAIR), FIELDS[HAIR].options.len());
+    // stepping past the last color lands on Custom, starting from the color left
+    let mut m = LOOKS[0].made;
+    let before = m.colour(HAIR_COLOUR);
+    m.0[HAIR_COLOUR] = (FIELDS[HAIR_COLOUR].options.len() - 1) as u8;
+    let last = m.colour(HAIR_COLOUR);
+    m.step(HAIR_COLOUR, 1);
+    assert!(m.is_custom(HAIR_COLOUR));
+    for (a, b) in m.colour(HAIR_COLOUR).iter().zip(last) {
+        assert!((a - b).abs() < 0.005, "starts from the color left, not {before:?}");
+    }
+    // a color of any kind spells, parses, fits and draws
+    let mut m = LOOKS[1].made;
+    m.set_custom(SKIN, [255, 0, 128]);
+    m.set_custom(TOP_COLOUR, [1, 2, 3]);
+    m.set_custom(SHOE_COLOUR, [0, 0, 0]);
+    for f in [TRIM, TROUSERS, HAIR_COLOUR, EYES] {
+        m.set_custom(f, [0xab, 0xcd, 0xef]);
+    }
+    let code = m.code();
+    assert!(code.starts_with("m2-"));
+    assert!(code.len() <= 3 + FIELDS.len() + 6 * 7, "{code}");
+    assert_eq!(Made::parse(&code), Some(m));
+    assert_eq!(SkinId::builtin(&code).cleaned(true), Some(SkinId::builtin(&code)), "younger players can wear it");
+    assert_eq!(by_key(&code).map(|l| l.made), Some(m));
+    let pink = m.parts().iter().filter(|p| p.name == "face").count();
+    assert!(pink >= 1);
+    assert_eq!(m.parts().len(), LOOKS[1].made.parts().len(), "the same parts, other colors");
+    for bad in [code.replace("m2-", "m1-"), code[..code.len() - 1].to_string(), format!("{code}00"), code.replace("ff0080", "gg0080")] {
+        assert_eq!(Made::parse(&bad), None, "{bad}");
+    }
+    // a custom digit with no color after it, and colors with none custom, are no code
+    assert_eq!(Made::parse(&format!("m2-{}", &LOOKS[0].made.code()[3..])), None);
+    // hue, saturation and brightness go round
+    for rgb in [[255u8, 0, 0], [12, 200, 90], [255, 255, 255], [0, 0, 0], [77, 77, 200]] {
+        let [h, s, v] = rgb_to_hsv(rgb.map(|b| b as f32 / 255.0));
+        let back = hsv_to_rgb(h, s, v);
+        for k in 0..3 {
+            assert!((back[k] as i32 - rgb[k] as i32).abs() <= 1, "{rgb:?} {back:?}");
+        }
+    }
+    // pieces are named by slot, and their names stay
+    assert_eq!(LOOKS[0].made.piece(&SLOTS[1]).as_deref(), Some("hair/tousled"));
+    assert_eq!(LOOKS[2].made.piece(&SLOTS[1]).as_deref(), Some("hair/long-with-a-daisy"));
+    assert_eq!(LOOKS[0].made.piece(&SLOTS[3]).as_deref(), Some("torso/jacket-and-scarf"));
+    assert_eq!(LOOKS[0].made.piece(&SLOTS[0]), None);
+    assert!(SLOTS.iter().filter(|s| s.required).count() == 6);
+    let _ = TOP;
+    // the picker: Custom opens it, moving a slider changes the color, hex sets it, Done closes it
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let offline = Settings { market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), device: "0123456789abcdef0123456789abcdef".into(), ..Default::default() };
+    app.insert_resource(offline).insert_resource(crate::player::Me::default());
+    let run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    let menu = |app: &App| -> (String, Vec<Item>) {
+        let w = app.world();
+        menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>())
+    };
+    run(&mut app, Act::OpenMaker);
+    app.world_mut().resource_mut::<Focus>().maker.0[SKIN] = (FIELDS[SKIN].options.len() - 1) as u8;
+    run(&mut app, Act::Make(SKIN as u8, 1));
+    assert_eq!(app.world().resource::<Focus>().picking, Some(SKIN as u8), "Custom opens the picker");
+    assert!(app.world().resource::<Focus>().pick_before.is_some(), "Cancel has the look as it was");
+    {
+        let mut focus = app.world_mut().resource_mut::<Focus>();
+        focus.pick = [120.0, 1.0, 1.0];
+        crate::game::picked(&mut focus);
+        assert_eq!(focus.maker.1[SKIN], [0, 255, 0]);
+    }
+    let mut settings = app.world().resource::<Settings>().clone();
+    let mut focus = app.world_mut().resource_mut::<Focus>();
+    crate::ui::set_field(&mut focus, &mut settings, "pick_hex", "#ff8000");
+    assert_eq!(focus.maker.1[SKIN], [255, 128, 0]);
+    drop(focus);
+    run(&mut app, Act::PickDone);
+    let focus = app.world().resource::<Focus>();
+    assert_eq!(focus.picking, None);
+    assert!(focus.maker.is_custom(SKIN));
+    assert_eq!(app.world().resource::<Settings>().recent_colours, vec!["ff8000".to_string()], "the color is kept as a recent one");
+    // Cancel puts the row back as it was
+    app.world_mut().resource_mut::<Focus>().start_picking(SKIN);
+    app.world_mut().resource_mut::<Focus>().maker.set_custom(SKIN, [1, 2, 3]);
+    run(&mut app, Act::PickCancel);
+    let focus = app.world().resource::<Focus>();
+    assert_eq!(focus.picking, None);
+    assert_eq!(focus.maker.1[SKIN], [255, 128, 0]);
+    let (title, items) = menu(&app);
+    assert_eq!(title, "Make your own");
+    assert!(items.iter().any(|i| matches!(&i.kind, Kind::Choice { value, colour: Some(c), .. } if value == "Custom..." && (c[0] - 1.0).abs() < 0.01)));
+    // the Pieces page lists the slots that have built-in pieces
+    app.world_mut().resource_mut::<Focus>().maker_page = 2;
+    let (_, items) = menu(&app);
+    let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
+    for want in ["Hair", "Eyes and face", "Torso", "Shoes"] {
+        assert!(labels.contains(&want), "{labels:?}");
+    }
+}
+
 /// The first time the game starts, a player chooses their look before the
 /// title, with no way back; choosing one, or making one, goes on to the
 /// title. Your look offers what they made again later.
@@ -2175,7 +2296,7 @@ fn friends_hear_your_look_once_and_again_when_it_changes() {
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     use crate::skins::SkinId;
     let herd = Herd::default();
-    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0) };
+    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0), pieces: None };
     let mut seen = Seen::default();
     let mut hear = |seen: &mut Seen, p: PlayerSnap| {
         news_for(1, Vec3::new(0.0, 10.0, 0.0), [0; 5], seen, &[p], &[], &herd).into_iter().find_map(|m| if let Msg::People { list, .. } = m { list.into_iter().next() } else { None })
@@ -9322,7 +9443,7 @@ fn players_hear_what_others_hold_and_wear_and_what_they_wear_only_when_it_change
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     let herd = Herd::default();
     let (pick, helmet, shield) = (by_name("Iron pickaxe").unwrap(), by_name("Iron helmet").unwrap(), by_name("Shield").unwrap());
-    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0) };
+    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0), pieces: None };
     let mut seen = Seen::default();
     let people = |msgs: Vec<Msg>| msgs.into_iter().find_map(|m| if let Msg::People { list, gone, wear } = m { Some((list, gone, wear)) } else { None });
     let mut hear = |seen: &mut Seen, everyone: &[PlayerSnap], wear: [Thing; 5]| people(news_for(1, Vec3::new(0.0, 10.0, 0.0), wear, seen, everyone, &[], &herd));
@@ -10950,6 +11071,267 @@ fn the_camera_cycles_and_keeps_out_of_walls() {
     }
 }
 
+/// Pieces: a blank one for each slot passes the checks, the file and its id
+/// come back the same, what the checks refuse is refused with a reason (the
+/// outline, too many boxes, too many colors, odd pictures, see-through
+/// pixels anywhere but hair and glasses), pixels are the same size on every
+/// part, a ray finds the pixel it hits, painting changes only that pixel,
+/// and a piece draws as painted parts on a person.
+#[test]
+fn pieces_are_checked_painted_and_drawn() {
+    use crate::pieces::{face_pixels, Piece, Slot, MAX_BOXES, MAX_COLOURS, PIXELS, SLOTS};
+    use bevy::math::Vec3;
+    for slot in SLOTS {
+        let p = Piece::blank(slot, "Plain one", [200, 40, 40]);
+        assert_eq!(p.check(), Ok(()), "{}", slot.key());
+        let bytes = p.to_bytes();
+        assert!(bytes.len() < 4000, "{} bytes", bytes.len());
+        let back = Piece::from_bytes(&bytes).unwrap();
+        assert_eq!(back, p);
+        assert_eq!(back.id(), p.id());
+        assert_eq!(p.id().len(), 64);
+    }
+    // the same size of pixel on every part: a face has PIXELS a sixteenth
+    let hair = Piece::blank(Slot::Hair, "Cap", [0, 0, 0]);
+    let b = &hair.boxes[0];
+    let px = face_pixels(b.size);
+    assert_eq!(px[2], (b.size[0] * PIXELS, b.size[1] * PIXELS));
+    assert_eq!(px[4], (b.size[0] * PIXELS, b.size[2] * PIXELS));
+    // what's refused
+    let refused = |mutate: &dyn Fn(&mut Piece), what: &str| {
+        let mut p = Piece::blank(Slot::Hat, "Hat", [1, 2, 3]);
+        mutate(&mut p);
+        let e = p.check().expect_err(what);
+        assert!(!e.is_empty(), "{what}");
+        let bytes = p.to_bytes();
+        assert!(Piece::from_bytes(&bytes).is_err(), "{what}");
+    };
+    refused(&|p| p.boxes[0].min[1] = 20, "outside the outline");
+    refused(&|p| p.name = String::new(), "no name");
+    refused(&|p| p.name = "<script>".into(), "odd name");
+    refused(&|p| { let b = p.boxes[0].clone(); p.boxes = vec![b; MAX_BOXES + 1]; }, "too many boxes");
+    refused(&|p| p.palette = vec!["ffffff".into(); MAX_COLOURS + 1], "too many colors");
+    refused(&|p| p.palette = vec!["zz".into()], "bad color");
+    refused(&|p| p.boxes[0].faces[0].base.pop().map(|_| ()).unwrap_or(()), "short picture");
+    refused(&|p| p.boxes[0].faces[2].base[0] = "1".repeat(p.boxes[0].faces[2].base[0].len()), "color outside the palette");
+    refused(&|p| p.boxes[0].faces[2].base[0].replace_range(0..1, "."), "see-through on a hat");
+    refused(&|p| p.boxes[0].shade = "glass".into(), "odd shade");
+    refused(&|p| p.v = 2, "newer file");
+    refused(&|p| p.boxes[0].size = [18, 4, 18], "outside the outline by size");
+    // see-through pixels are fine in hair and glasses
+    for slot in [Slot::Hair, Slot::Glasses] {
+        let mut p = Piece::blank(slot, "Strands", [9, 9, 9]);
+        p.boxes[0].faces[2].base[0].replace_range(0..1, ".");
+        assert_eq!(p.check(), Ok(()), "{}", slot.key());
+    }
+    // a layer over a face has to stay near the outline, and reaches by a sixteenth
+    let mut hat = Piece::blank(Slot::Hat, "Hat", [1, 2, 3]);
+    let hit = hat.boxes[0].clone();
+    let (omin, osize) = crate::pieces::over_box(hit.min, hit.size);
+    let (w, h) = face_pixels(osize)[2];
+    hat.boxes[0].faces[2].over = vec!["0".repeat(w as usize); h as usize];
+    assert_eq!(hat.check(), Ok(()));
+    assert_eq!(omin[0], hit.min[0] - 1);
+    hat.boxes[0].faces[2].over.pop();
+    assert!(hat.check().is_err());
+    // a ray from the front finds the front face and its pixel; painting changes that pixel only
+    let mut p = Piece::blank(Slot::Hat, "Hat", [200, 0, 0]);
+    let anchor = Slot::Hat.anchor();
+    let (min, size) = (p.boxes[0].min, p.boxes[0].size);
+    let front_z = anchor.z + min[2] as f32 / 16.0;
+    let left = anchor.x + min[0] as f32 / 16.0;
+    let top = anchor.y + (min[1] + size[1] as i32) as f32 / 16.0;
+    // 1.5 pixels in from the left, 0.5 pixels down from the top, looking along +z
+    let from = Vec3::new(left + 1.5 * 0.5 / 16.0 + 0.001, top - 0.5 * 0.5 / 16.0, front_z - 1.0);
+    let hit = p.hit(from, Vec3::Z).expect("hits the front");
+    assert_eq!((hit.face, hit.x, hit.y, hit.over), (3, size[0] * 2 - 2, 0, false), "north is the front: it's seen from outside, so its left is the person's right");
+    let blue = p.letter_for([0, 0, 255]).unwrap();
+    assert!(p.paint(hit, blue));
+    assert!(!p.paint(hit, blue), "same color changes nothing");
+    assert_eq!(p.check(), Ok(()));
+    let rows = &p.boxes[0].faces[3].base;
+    assert_eq!(rows[0].as_bytes()[hit.x as usize], blue);
+    assert_eq!(rows.iter().flat_map(|r| r.bytes()).filter(|&c| c == blue).count(), 1);
+    // from behind it is the back's pixel, and hitting nothing finds nothing
+    assert_eq!(p.hit(from + Vec3::Z * 2.0, -Vec3::Z).map(|h| h.face), Some(2));
+    assert!(p.hit(Vec3::new(5.0, 5.0, 5.0), Vec3::Z).is_none());
+    // a pixel's corners are where its pixel is: a ray at their middle, from outside, finds the pixel again
+    let find = |p: &Piece, h: crate::pieces::Hit| {
+        let c = p.pixel_corners(h);
+        let mid = (c[0] + c[2]) / 2.0;
+        let n = (c[1] - c[0]).cross(c[3] - c[0]).normalize();
+        [n, -n].into_iter().filter_map(|n| p.hit(mid + n * 0.5, -n)).find(|f| f.face == h.face).map(|f| (f.face, f.x, f.y))
+    };
+    assert_eq!(find(&p, hit), Some((hit.face, hit.x, hit.y)));
+    for face in 0..6 {
+        let h = crate::pieces::Hit { boxed: 0, face, over: false, x: 2, y: 1 };
+        assert_eq!(find(&p, h), Some((face, 2, 1)), "face {face}");
+    }
+    // a hat's pixels can't be rubbed out, a hair piece's can
+    assert!(!p.paint(hit, b'.'));
+    let mut hair = Piece::blank(Slot::Hair, "Hair", [9, 9, 9]);
+    let hh = crate::pieces::Hit { boxed: 0, face: 2, over: false, x: 0, y: 0 };
+    assert!(hair.paint(hh, b'.'));
+    assert_eq!(hair.check(), Ok(()));
+    // a layer over a face starts when it's painted and goes when it's empty again
+    let oh = crate::pieces::Hit { boxed: 0, face: 2, over: true, x: 1, y: 1 };
+    let c = hat.palette.len();
+    assert!(c >= 1);
+    assert!(p.paint(oh, blue));
+    assert!(!p.boxes[0].faces[2].over.is_empty());
+    assert_eq!(p.check(), Ok(()));
+    assert!(p.paint(oh, b'.'));
+    p.tidy();
+    assert!(p.boxes[0].faces[2].over.is_empty());
+    // saved by id, checked when read back
+    home();
+    let id = crate::pieces::save(&p).unwrap();
+    assert_eq!(id, p.id());
+    assert!(crate::pieces::drafts().iter().any(|(i, d)| *i == id && *d == p));
+    // it draws: a part with a picture for each box, kept by the piece's id, over a person
+    let parts = crate::pieces::parts(&p);
+    assert_eq!(parts.len(), 1);
+    let paint = parts[0].paint.as_ref().unwrap();
+    let sheet = crate::pieces::sheet(&paint.file).expect("the picture is kept");
+    let [u0, v0, u1, v1] = paint.faces[3].unwrap();
+    assert!(((u1 - u0) * sheet.width() as f32 - (size[0] * 2) as f32).abs() < 0.01);
+    assert!(((v1 - v0) * sheet.height() as f32 - (size[1] * 2) as f32).abs() < 0.01);
+    assert!(parts[0].head && parts[0].at.y > crate::skins::HEAD_CENTRE);
+    // the shared crate's anchors are where the look puts a head, a torso and a neck
+    assert!((crate::pieces::HEAD_CENTRE - crate::skins::HEAD_CENTRE).abs() < 1e-4);
+    assert!((crate::pieces::TORSO_CENTRE - crate::skins::TORSO_CENTRE).abs() < 1e-4);
+    assert!((crate::pieces::NECK_TOP - crate::skins::NECK_TOP).abs() < 1e-4);
+    // a piece worn: hair takes the place of the look's hair, a hat adds to it, and the key says which
+    use crate::skins::LOOKS;
+    let bare = LOOKS[0].clone();
+    let n = bare.parts().len();
+    let wearing = bare.clone().wearing(vec![(hair.id(), std::sync::Arc::new(hair.clone()))]);
+    assert_ne!(wearing.key, bare.key);
+    assert!(wearing.parts().iter().all(|q| q.name != "hair"), "the look's hair goes");
+    assert!(wearing.parts().iter().any(|q| q.name == "hair piece"));
+    let hatted = bare.clone().wearing(vec![(p.id(), std::sync::Arc::new(p.clone()))]);
+    assert_eq!(hatted.parts().len(), n + 1);
+    assert_eq!(bare.clone().wearing(vec![]).key, bare.key);
+}
+
+/// The piece painter in the maker: Make a piece starts one for the slot
+/// chosen, painting changes it, Save keeps it in `pieces/` (and Done saves
+/// too), the Pieces page lists it, Wear it puts it on the player's look in
+/// place of another piece in its slot, and the mirror shows it.
+#[test]
+fn a_piece_is_painted_saved_and_worn_from_the_maker() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::pieces::{Slot, SLOTS};
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, Act, Acts, Focus, Item, Kind, WorldInfo};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let offline = Settings { market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), device: "0123456789abcdef0123456789abcdef".into(), ..Default::default() };
+    app.insert_resource(offline).insert_resource(crate::player::Me::default());
+    let run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    let menu = |app: &App| -> (String, Vec<Item>) {
+        let w = app.world();
+        menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>())
+    };
+    run(&mut app, Act::OpenMaker);
+    app.world_mut().resource_mut::<Focus>().maker_page = 2;
+    // the slot: step to Hat, then start
+    let hat = SLOTS.iter().position(|s| *s == Slot::Hat).unwrap();
+    run(&mut app, Act::PieceSlot(hat as i8));
+    assert_eq!(app.world().resource::<Focus>().new_slot, hat);
+    let (_, items) = menu(&app);
+    assert!(items.iter().any(|i| i.label == "Make a piece for" && matches!(&i.kind, Kind::Choice { value, .. } if value == "Hat")));
+    run(&mut app, Act::NewPiece);
+    let (title, items) = menu(&app);
+    assert_eq!(title, "Make a piece");
+    for want in ["Name", "Color", "Piece colors", "Paint", "Tool"] {
+        assert!(items.iter().any(|i| i.label == want), "{want}");
+    }
+    // paint a pixel, in a color of the brush
+    {
+        let mut focus = app.world_mut().resource_mut::<Focus>();
+        focus.brush = [120.0, 1.0, 1.0];
+        let rgb = crate::skins::hsv_to_rgb(120.0, 1.0, 1.0);
+        let d = focus.draft.as_mut().unwrap();
+        let l = d.letter_for(rgb).unwrap();
+        assert!(d.paint(crate::pieces::Hit { boxed: 0, face: 4, over: false, x: 3, y: 3 }, l));
+        assert_eq!(d.palette.len(), 2);
+        crate::ui::set_field(&mut focus, &mut Settings::default(), "piece_name", "Green hat");
+        assert_eq!(focus.draft.as_ref().unwrap().name, "Green hat");
+    }
+    // the Color row opens the same picker, on the brush; cancel puts the color back
+    let before = app.world().resource::<Focus>().brush;
+    run(&mut app, Act::PickBrush);
+    assert_eq!(app.world().resource::<Focus>().picking, Some(crate::ui::BRUSH_ROW));
+    app.world_mut().resource_mut::<Focus>().pick_set([10, 20, 30]);
+    assert_eq!(app.world().resource::<Focus>().pick_rgb(), [10, 20, 30]);
+    run(&mut app, Act::PickCancel);
+    assert_eq!(app.world().resource::<Focus>().brush, before);
+    assert_eq!(app.world().resource::<Focus>().picking, None);
+    run(&mut app, Act::BrushNext);
+    // a bill: a second box, moved and made longer, and the piece stays valid
+    run(&mut app, Act::Shape);
+    assert_eq!(menu(&app).0, "Shape the piece");
+    run(&mut app, Act::BoxAdd);
+    run(&mut app, Act::BoxSize(0, 1));
+    run(&mut app, Act::BoxMove(2, -1));
+    {
+        let focus = app.world().resource::<Focus>();
+        let d = focus.draft.as_ref().unwrap();
+        assert_eq!((focus.box_sel, d.boxes.len(), d.boxes[1].size[0]), (1, 2, 7));
+        assert!(d.check().is_ok(), "{:?}", d.check());
+    }
+    // fill paints every face of the box in the brush's color
+    app.world_mut().resource_mut::<Focus>().brush = [200.0, 1.0, 1.0];
+    run(&mut app, Act::BoxFill);
+    {
+        let d = app.world().resource::<Focus>().draft.clone().unwrap();
+        let l = d.boxes[1].faces[0].base[0].clone();
+        assert!(d.boxes[1].faces.iter().all(|f| f.base.iter().all(|r| *r == l.chars().next().unwrap().to_string().repeat(r.len()))));
+        assert!(d.check().is_ok(), "{:?}", d.check());
+    }
+    run(&mut app, Act::BoxRemove);
+    assert_eq!(app.world().resource::<Focus>().draft.as_ref().unwrap().boxes.len(), 1);
+    run(&mut app, Act::Shape);
+    run(&mut app, Act::PaintLayer);
+    assert!(app.world().resource::<Focus>().over);
+    run(&mut app, Act::PaintTool);
+    assert!(app.world().resource::<Focus>().erase);
+    // the mirror's look wears it
+    let id = app.world().resource::<Focus>().draft.as_ref().unwrap().id();
+    run(&mut app, Act::SavePiece);
+    assert!(crate::pieces::drafts().iter().any(|(i, d)| *i == id && d.name == "Green hat"));
+    run(&mut app, Act::WearPiece);
+    assert_eq!(app.world().resource::<Settings>().pieces, vec![id.clone()]);
+    let look = app.world().resource::<Settings>().look();
+    assert!(look.key.contains(&id));
+    assert!(look.parts().iter().any(|p| p.name == "hat piece" && p.paint.is_some()));
+    // done goes back to the Pieces page, which lists it as worn
+    run(&mut app, Act::PaintDone);
+    assert!(app.world().resource::<Focus>().draft.is_none());
+    app.world_mut().resource_mut::<Focus>().maker_page = 3;
+    let (title, items) = menu(&app);
+    assert_eq!(title, "Make your own");
+    assert!(items.iter().any(|i| i.label.starts_with("Green hat (hat)") && i.label.ends_with("wearing")), "{:?}", items.iter().map(|i| &i.label).collect::<Vec<_>>());
+    // editing it opens it again; another hat takes its place; taking it off puts it away
+    run(&mut app, Act::EditPiece(0));
+    assert_eq!(app.world().resource::<Focus>().draft.as_ref().unwrap().id(), id);
+    run(&mut app, Act::NewPiece);
+    run(&mut app, Act::WearPiece);
+    let other = app.world().resource::<Focus>().draft.as_ref().unwrap().id();
+    assert_ne!(other, id);
+    assert_eq!(app.world().resource::<Settings>().pieces, vec![other.clone()], "one piece to a slot");
+    run(&mut app, Act::WearPiece);
+    assert!(app.world().resource::<Settings>().pieces.is_empty());
+    assert!(!app.world().resource::<Settings>().look().key.contains('+'), "nothing worn over the look");
+}
+
 /// Every creature the base game has that moves and isn't a person is rigged
 /// to be moved by rule (`anim::beast`), each the way its body asks, and
 /// walking never puts a foot far under the ground.
@@ -11007,4 +11389,71 @@ fn creatures_that_are_not_people_move_as_they_are_built() {
             assert!(at.distance(p.at) < 1e-5 && turn.angle_between(Quat::IDENTITY) < 1e-3 && scale == Vec3::ONE, "{name}: {}", p.name);
         }
     }
+}
+
+#[test]
+fn a_library_piece_is_kept_only_when_it_is_the_file_asked_for_and_passes_the_checks() {
+    use crate::pieces::{keep_library, cached, Piece, Slot};
+    home();
+    let mut p = Piece::blank(Slot::Hat, "Library hat", [12, 90, 200]);
+    p.tidy();
+    let bytes = p.to_bytes();
+    let id = crate::pieces::id_of(&bytes);
+    assert!(cached(&id).is_none(), "a miss is remembered");
+    assert!(keep_library(&"0".repeat(64), &bytes).is_err(), "not the file asked for");
+    assert!(keep_library(&id, b"not a piece").is_err());
+    keep_library(&id, &bytes).unwrap();
+    assert_eq!(cached(&id).map(|c| c.name.clone()), Some("Library hat".to_string()), "the earlier miss is forgotten");
+    assert!(crate::pieces::drafts().iter().all(|(i, _)| *i != id), "library pieces aren't drafts");
+}
+
+
+#[test]
+fn a_worn_piece_is_relayed_only_as_the_small_checked_file_its_id_says() {
+    use crate::pieces::{file_of, relay_put, relayed, Piece, Slot};
+    home();
+    let mut p = Piece::blank(Slot::Glasses, "Relay specs", [30, 30, 30]);
+    p.tidy();
+    let text = String::from_utf8(p.to_bytes()).unwrap();
+    let id = crate::pieces::id_of(text.as_bytes());
+    assert!(!relay_put(&"1".repeat(64), &text), "not the file its id says");
+    assert!(!relay_put(&id, "{}"), "not a piece");
+    assert!(!relay_put(&id, &format!("{text}{}", " ".repeat(crate::pieces::RELAY_BYTES))), "too big");
+    assert!(relayed(&id).is_none());
+    assert!(relay_put(&id, &text));
+    assert_eq!(file_of(&id).as_deref(), Some(&text));
+    // drawn by whoever has the file, over their look
+    let mut theirs = crate::net::remote_for_test(5);
+    theirs.pieces = vec![id.clone()];
+    let look = crate::net::look_of_player_for_test(&theirs, false);
+    assert!(look.key.ends_with(&format!("+{id}")), "worn: {}", look.key);
+    let young = crate::net::look_of_player_for_test(&theirs, true);
+    assert!(!young.key.contains('+'), "younger players draw only library pieces");
+}
+
+#[test]
+fn what_others_wear_goes_to_a_guest_as_a_change_in_their_snap() {
+    use crate::net::{news_for, Msg, PlayerSnap, Seen};
+    let friend = |pieces: Option<Vec<String>>| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: None, swings: Some(0), pieces };
+    let herd = Herd::default();
+    let mut seen = Seen::default();
+    let id = "a".repeat(64);
+    let first = news_for(3, Vec3::new(0.0, 10.0, 0.0), [0; 5], &mut seen, &[friend(Some(vec![id.clone()]))], &[], &herd);
+    let Some(Msg::People { list, .. }) = first.first() else { panic!("no people") };
+    assert_eq!(list[0].pieces, Some(vec![id.clone()]));
+    let again = news_for(3, Vec3::new(0.0, 10.0, 0.0), [0; 5], &mut seen, &[friend(Some(vec![id.clone()]))], &[], &herd);
+    assert!(again.is_empty(), "nothing changed: {again:?}");
+    let off = news_for(3, Vec3::new(0.0, 10.0, 0.0), [0; 5], &mut seen, &[friend(Some(vec![]))], &[], &herd);
+    let Some(Msg::People { list, .. }) = off.first() else { panic!("no people") };
+    assert_eq!(list[0].pieces, Some(vec![]), "taking them off is told too");
+}
+
+
+#[test]
+fn a_look_code_typed_in_the_maker_shows_that_look_and_a_wrong_one_doesnt() {
+    use crate::skins::Made;
+    let made = Made::default();
+    let code = made.code();
+    assert_eq!(Made::parse(&code), Some(made), "a look's code spells the look");
+    assert!(Made::parse("not-a-look").is_none());
 }

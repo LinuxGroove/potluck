@@ -109,13 +109,32 @@ pub struct Look {
     /// What the picker calls it.
     pub name: Cow<'static, str>,
     pub made: Made,
+    /// Pieces worn over it (`pieces`): a hair piece takes the place of its hair.
+    pub pieces: Vec<std::sync::Arc<crate::pieces::Piece>>,
 }
 
 impl Look {
+    /// This look wearing pieces, under a key that says which.
+    pub fn wearing(mut self, pieces: Vec<(String, std::sync::Arc<crate::pieces::Piece>)>) -> Look {
+        if !pieces.is_empty() {
+            let ids: Vec<&str> = pieces.iter().map(|(id, _)| id.as_str()).collect();
+            self.key = format!("{}+{}", self.key, ids.join("+")).into();
+            self.pieces = pieces.into_iter().map(|(_, p)| p).collect();
+        }
+        self
+    }
+
     /// A person's parts in this look, feet at the origin, facing -z; legs,
     /// arms and everything on them are marked `leg`, to swing.
     pub fn parts(&self) -> Vec<Part> {
-        self.made.parts()
+        let mut parts = self.made.parts();
+        if self.pieces.iter().any(|p| p.slot == crate::pieces::Slot::Hair) {
+            parts.retain(|p| !matches!(p.name.as_str(), "hair" | "petal" | "tie cloth"));
+        }
+        for piece in &self.pieces {
+            parts.extend(crate::pieces::parts(piece));
+        }
+        parts
     }
 
     pub fn skin(&self) -> SkinId {
@@ -125,12 +144,12 @@ impl Look {
     /// The look these choices make: one of the four when they're the same,
     /// else the player's own, by its code.
     pub fn of(made: Made) -> Look {
-        LOOKS.iter().find(|l| l.made == made).cloned().unwrap_or_else(|| Look { key: made.code().into(), name: OWN.into(), made })
+        LOOKS.iter().find(|l| l.made == made).cloned().unwrap_or_else(|| Look { key: made.code().into(), name: OWN.into(), made, pieces: Vec::new() })
     }
 }
 
 const fn preset(key: &'static str, name: &'static str, made: [u8; FIELDS.len()]) -> Look {
-    Look { key: Cow::Borrowed(key), name: Cow::Borrowed(name), made: Made(made) }
+    Look { key: Cow::Borrowed(key), name: Cow::Borrowed(name), made: Made::of(made), pieces: Vec::new() }
 }
 
 /// The game's own looks, in the picker's order: two read as men (short
@@ -197,7 +216,66 @@ impl Options {
 }
 
 /// The maker's pages.
-pub const MAKER_PAGES: &[&str] = &["Body and face", "Clothes"];
+pub const MAKER_PAGES: &[&str] = &["Body and face", "Clothes", "Pieces", "My pieces", "Library", "Look code"];
+
+/// A place on a person a piece goes, as the look is made of them. The
+/// built-in hair, faces, tops and shoes are the first pieces; pieces
+/// players make come later and fill the same slots.
+pub struct Slot {
+    pub key: &'static str,
+    pub label: &'static str,
+    /// Every person has one.
+    pub required: bool,
+    /// The maker's row whose choices are this slot's built-in pieces, if any yet.
+    pub field: Option<usize>,
+}
+
+pub static SLOTS: [Slot; 11] = [
+    Slot { key: "head", label: "Head", required: true, field: None },
+    Slot { key: "hair", label: "Hair", required: false, field: Some(HAIR) },
+    Slot { key: "face", label: "Eyes and face", required: true, field: Some(FACE) },
+    Slot { key: "torso", label: "Torso", required: true, field: Some(TOP) },
+    Slot { key: "arms", label: "Arms", required: true, field: None },
+    Slot { key: "legs", label: "Legs", required: true, field: None },
+    Slot { key: "shoes", label: "Shoes", required: true, field: Some(SHOES) },
+    Slot { key: "hat", label: "Hat", required: false, field: None },
+    Slot { key: "glasses", label: "Glasses", required: false, field: None },
+    Slot { key: "back", label: "Back", required: false, field: None },
+    Slot { key: "neck", label: "Neck", required: false, field: None },
+];
+
+/// Red, green and blue (0 to 1) as hue (0 to 360), saturation and brightness.
+pub fn rgb_to_hsv(c: [f32; 3]) -> [f64; 3] {
+    let [r, g, b] = c.map(|v| v as f64);
+    let max = r.max(g).max(b);
+    let d = max - r.min(g).min(b);
+    let h = if d == 0.0 {
+        0.0
+    } else if max == r {
+        60.0 * (((g - b) / d).rem_euclid(6.0))
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    [h, if max == 0.0 { 0.0 } else { d / max }, max]
+}
+
+/// The other way round: hue (0 to 360), saturation and brightness to bytes.
+pub fn hsv_to_rgb(h: f64, s: f64, v: f64) -> [u8; 3] {
+    let c = v * s;
+    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let (r, g, b) = match (h.rem_euclid(360.0) / 60.0) as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = v - c;
+    [r + m, g + m, b + m].map(|k| (k * 255.0).round().clamp(0.0, 255.0) as u8)
+}
 
 pub const BODY: usize = 0;
 pub const SKIN: usize = 1;
@@ -301,11 +379,12 @@ pub static FIELDS: [Field; 13] = [
 ];
 
 /// What a look is made of: one choice from each of the maker's rows
-/// (`FIELDS`), in order. Any game draws it from code, so it needs no
-/// pictures, nothing in it needs moderating and younger players can make
-/// one.
+/// (`FIELDS`), in order, and for a row of colours that chose Custom, the
+/// color picked (red, green, blue). Any game draws it from code, so it
+/// needs no pictures, nothing in it needs moderating and younger players
+/// can make one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Made(pub [u8; FIELDS.len()]);
+pub struct Made(pub [u8; FIELDS.len()], pub [[u8; 3]; FIELDS.len()]);
 
 impl Default for Made {
     fn default() -> Self {
@@ -315,32 +394,79 @@ impl Default for Made {
 
 /// How a made look's code starts: the maker's first set of rows.
 const CODE: &str = "m1-";
+/// How a code starts when some color is Custom: the same digits, then the
+/// custom colors in hex, in row order (at most 58 letters in all).
+const CODE_CUSTOM: &str = "m2-";
 const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
 impl Made {
+    /// A look of built-in choices only.
+    pub const fn of(v: [u8; FIELDS.len()]) -> Made {
+        Made(v, [[0; 3]; FIELDS.len()])
+    }
+
+    /// Whether a row of colours is on its last choice, Custom.
+    pub fn is_custom(&self, field: usize) -> bool {
+        matches!(FIELDS[field].options, Options::Colours(_)) && self.get(field) == FIELDS[field].options.len()
+    }
+
+    /// How many choices a row has: its list, and Custom after a list of colours.
+    pub fn choices(field: usize) -> usize {
+        FIELDS[field].options.len() + matches!(FIELDS[field].options, Options::Colours(_)) as usize
+    }
+
+    /// Sets a row to Custom with this color.
+    pub fn set_custom(&mut self, field: usize, rgb: [u8; 3]) {
+        if matches!(FIELDS[field].options, Options::Colours(_)) {
+            self.0[field] = FIELDS[field].options.len() as u8;
+            self.1[field] = rgb;
+        }
+    }
+
     /// A short id that spells out the choices, one letter or digit a row:
-    /// "m1-0103030..." (16 letters, well inside what hosts pass on).
+    /// "m1-0103030..." (16 letters, well inside what hosts pass on). With a
+    /// custom color it is "m2-", the digits and each custom color in hex.
     pub fn code(&self) -> String {
-        let mut s = String::from(CODE);
+        let custom: Vec<usize> = (0..FIELDS.len()).filter(|&f| self.is_custom(f)).collect();
+        let mut s = String::from(if custom.is_empty() { CODE } else { CODE_CUSTOM });
         s.extend(self.0.iter().map(|&v| DIGITS[(v as usize).min(35)] as char));
+        for f in custom {
+            let [r, g, b] = self.1[f];
+            s.push_str(&format!("{r:02x}{g:02x}{b:02x}"));
+        }
         s
     }
 
     /// The choices a code spells, when every one is on this game's lists.
     pub fn parse(code: &str) -> Option<Made> {
-        let rest = code.strip_prefix(CODE)?.as_bytes();
-        if rest.len() != FIELDS.len() {
+        let (rest, custom) = match code.strip_prefix(CODE) {
+            Some(r) => (r, false),
+            None => (code.strip_prefix(CODE_CUSTOM)?, true),
+        };
+        let bytes = rest.as_bytes();
+        if bytes.len() < FIELDS.len() || !rest.is_ascii() {
             return None;
         }
-        let mut v = [0u8; FIELDS.len()];
-        for (i, b) in rest.iter().enumerate() {
+        let (digits, hex) = bytes.split_at(FIELDS.len());
+        let mut m = Made::of([0; FIELDS.len()]);
+        let mut hex = std::str::from_utf8(hex).ok()?;
+        for (i, b) in digits.iter().enumerate() {
             let d = DIGITS.iter().position(|d| d == b)?;
-            if d >= FIELDS[i].options.len() {
+            if d >= Made::choices(i) {
                 return None;
             }
-            v[i] = d as u8;
+            m.0[i] = d as u8;
+            if m.is_custom(i) {
+                if !custom || hex.len() < 6 || !hex[..6].chars().all(|c| c.is_ascii_hexdigit()) {
+                    return None;
+                }
+                let n = u32::from_str_radix(&hex[..6], 16).ok()?;
+                m.1[i] = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+                hex = &hex[6..];
+            }
         }
-        Some(Made(v))
+        // m1 codes have no colors, and m2 codes have at least one and nothing over
+        (hex.is_empty() && custom == (0..FIELDS.len()).any(|f| m.is_custom(f))).then_some(m)
     }
 
     /// The choice on a row, as its index.
@@ -351,8 +477,16 @@ impl Made {
     /// Moves a row's choice on (or back), round to the other end.
     pub fn step(&mut self, field: usize, by: i32) {
         let Some(f) = FIELDS.get(field) else { return };
-        let n = f.options.len() as i32;
+        let _ = f;
+        let n = Made::choices(field) as i32;
+        let before = self.colour(field);
         self.0[field] = (self.0[field] as i32 + by).rem_euclid(n) as u8;
+        // arriving on Custom starts from the color just left
+        if self.is_custom(field) {
+            self.1[field] = before.map(|v| (v * 255.0).round() as u8);
+        } else {
+            self.1[field] = [0; 3];
+        }
     }
 
     /// What a row is called: the trim is named for what it is on the top
@@ -364,8 +498,30 @@ impl Made {
         FIELDS[field].label
     }
 
-    fn colour(&self, field: usize) -> [f32; 3] {
+    /// The built-in piece worn in a slot, by its key like "hair/tousled": the
+    /// slot and the choice's name, which never change once a game has shipped
+    /// them. None for a slot with no built-in pieces yet.
+    pub fn piece(&self, slot: &Slot) -> Option<String> {
+        let name = self.choice_name(slot.field?).to_lowercase();
+        let words: Vec<String> = name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect();
+        Some(format!("{}/{}", slot.key, words.join("-")))
+    }
+
+    /// A row's color, from its list or what was picked.
+    pub fn colour(&self, field: usize) -> [f32; 3] {
+        if self.is_custom(field) {
+            return self.1[field].map(|v| v as f32 / 255.0);
+        }
         FIELDS[field].options.colour(self.get(field)).unwrap_or([1.0; 3])
+    }
+
+    /// What a row's choice is called: Custom for a picked color.
+    pub fn choice_name(&self, field: usize) -> &'static str {
+        if self.is_custom(field) {
+            "Custom..."
+        } else {
+            FIELDS[field].options.name(self.get(field))
+        }
     }
 
     /// A person's parts in this look (`Look::parts`).
@@ -481,6 +637,11 @@ struct Colours {
 }
 
 const HEAD_Y: f32 = 1.7;
+/// Where a person's head, torso and the top of it are, in blocks, as pieces
+/// are measured from (feet at the origin, after `chunky`).
+pub const HEAD_CENTRE: f32 = NECK + (HEAD_Y - NECK) * HEAD - DROP;
+pub const TORSO_CENTRE: f32 = 1.14 - DROP;
+pub const NECK_TOP: f32 = 1.14 + 0.34 - DROP;
 /// The front of the face (people face -z).
 const FRONT: f32 = -0.21;
 /// The parts on the face sit just in front of it.
@@ -919,7 +1080,7 @@ pub fn mirror(
     }
     let maker = focus.screen == Screen::Maker;
     let preview = if maker {
-        Some(Look::of(focus.maker))
+        Some(Look::of(focus.maker).wearing(maker_pieces(&focus, &settings)))
     } else {
         let (_, items) = crate::ui::menu_items(&focus, &lib, &scripts, &settings, &info);
         match items.get(focus.sel).map(|i| &i.kind) {
@@ -933,10 +1094,22 @@ pub fn mirror(
     let dt = time.delta_secs();
     let step = std::f32::consts::FRAC_PI_4;
     let clicked = clicks.iter().any(|(i, p)| *i == Interaction::Pressed && *p == crate::ui::MenuPrompt::Turn);
-    let keys = if maker { c.interact as i32 } else { c.right as i32 - c.left as i32 };
-    mirror.want += (keys + clicked as i32) as f32 * step + c.slide * dt * 2.5;
+    let keys = if maker { (c.interact && focus.picking.is_none()) as i32 } else { c.right as i32 - c.left as i32 };
+    let slide = if focus.painting_piece().is_some() { 0.0 } else { c.slide };
+    mirror.want += (keys + clicked as i32) as f32 * step + slide * dt * 2.5;
     let k = (dt * 6.0).min(1.0);
     mirror.turn += (mirror.want - mirror.turn) * k;
+}
+
+/// The pieces worn in the maker's mirror: the ones worn, and the one being
+/// painted in place of any worn in its slot.
+fn maker_pieces(focus: &crate::ui::Focus, settings: &crate::settings::Settings) -> Vec<(String, std::sync::Arc<crate::pieces::Piece>)> {
+    let mut worn: Vec<_> = settings.pieces.iter().filter_map(|id| crate::pieces::cached(id).map(|p| (id.clone(), p))).collect();
+    if let Some(d) = focus.painting_piece() {
+        worn.retain(|(_, p)| p.slot != d.slot);
+        worn.push((d.id(), std::sync::Arc::new(d.clone())));
+    }
+    worn
 }
 
 /// What this player wears, for the hello and the host (`Net::skin`), kept
@@ -945,6 +1118,9 @@ pub fn keep(settings: Res<crate::settings::Settings>, mut net: ResMut<crate::net
     let now = Some(settings.skin_id());
     if net.skin != now {
         net.skin = now;
+    }
+    if net.pieces != settings.pieces {
+        net.pieces = settings.pieces.clone();
     }
 }
 

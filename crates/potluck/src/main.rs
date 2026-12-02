@@ -235,6 +235,7 @@ fn main() {
                     input::read,
                     keyboard::input,
                     ui::menu_input,
+                    ui::draw::picker::input,
                     map::screen_size,
                     map::map_input,
                     ui::menu_owns,
@@ -244,9 +245,12 @@ fn main() {
                     map::fill,
                     chat::fill,
                     ui::draw_menu,
+                    ui::draw::picker::draw,
                     photos::take,
                     game::title_view,
                     skins::mirror,
+                    painter::paint,
+                    painter::mark_box,
                 )
                     .chain(),
                 (player::look, player::walk, game::interact, player::build, player::settle_plants, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),
@@ -259,7 +263,7 @@ fn main() {
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
                 (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
-                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, render::rainbow::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), holders::draw, game::labels, ui::update_hud, ui::update_effects, vitals::update, ui::cursor, ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
+                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, render::rainbow::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, creatures::hide_for_mirror, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), holders::draw, game::labels, ui::update_hud, ui::update_effects, vitals::update, ui::cursor, ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw),
             )
                 .chain()
@@ -647,7 +651,7 @@ fn shot(
                     ui::Screen::Guide
                 }
                 "look" | "first" => ui::Screen::Look,
-                "maker" => ui::Screen::Maker,
+                "maker" | "painter" => ui::Screen::Maker,
                 _ => ui::Screen::Playing,
             };
             focus.go(to);
@@ -682,6 +686,32 @@ fn shot(
                 // making a look from what you wear, on the page asked for: maker:1
                 focus.maker = settings.look().made;
                 focus.maker_page = page;
+                // POTLUCK_PICK=<row>: that row on Custom, with the color picker open
+                if let Some(f) = std::env::var("POTLUCK_PICK").ok().and_then(|v| v.parse::<usize>().ok()) {
+                    focus.maker.set_custom(f, [200, 120, 80]);
+                    focus.start_picking(f);
+                }
+            }
+            if sc == "painter" {
+                // painting a piece (POTLUCK_PIECE=hair|hat|glasses|back|neck): a few pixels laid on it
+                let slot = std::env::var("POTLUCK_PIECE").ok().and_then(|k| potluck::pieces::Slot::of(&k)).unwrap_or(potluck::pieces::Slot::Hat);
+                focus.maker = settings.look().made;
+                focus.maker_page = 2;
+                let mut d = potluck::pieces::Piece::blank(slot, "Sample", [200, 40, 60]);
+                let stripe = d.letter_for([250, 220, 60]);
+                if let Some(l) = stripe {
+                    for face in 0..6 {
+                        let (w, h) = potluck::pieces::face_pixels(d.boxes[0].size)[face];
+                        for y in 0..h {
+                            for x in 0..w {
+                                if (x / 2 + y / 2) % 3 == 0 {
+                                    d.paint(potluck::pieces::Hit { boxed: 0, face, over: false, x, y }, l);
+                                }
+                            }
+                        }
+                    }
+                }
+                focus.draft = Some(d);
             }
             if sc == "market" {
                 // what the market would send: a sign-in link for the phone

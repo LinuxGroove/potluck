@@ -160,3 +160,14 @@ select { font: inherit; padding: 6px 10px; border-radius: 10px; border: 1px soli
 
 header.top { position: relative; padding-bottom: 16px; }
 header.top::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--rainbow); }
+
+/* pieces: the library and the 3D viewer */
+.pieces { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; margin: 16px 0; }
+.pieces a.piececard { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; color: var(--ink); text-decoration: none; }
+.pieces a.piececard:hover, .pieces a.piececard:focus-visible { border-color: var(--brand); }
+.pieces .name { font-weight: 800; display: block; margin: 6px 0 2px; }
+#pieceview { position: relative; height: 380px; perspective: 900px; background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; touch-action: none; cursor: grab; display: flex; align-items: center; justify-content: center; }
+#pieceview:focus-visible { outline: 2px solid var(--brand); }
+.pscene, .pholder { transform-style: preserve-3d; position: relative; width: 0; height: 0; }
+.pscene canvas, .pholder canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; image-rendering: pixelated; }
+.pview-buttons { display: flex; gap: 8px; margin: 10px 0 16px; flex-wrap: wrap; }

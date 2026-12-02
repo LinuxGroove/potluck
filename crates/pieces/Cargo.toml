@@ -1,0 +1,14 @@
+[package]
+name = "potluck-pieces"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Potluck's pieces: the file format and checks the game and the market share"
+
+[dependencies]
+glam = "0.33"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+image = { version = "0.25", default-features = false, features = ["png"] }

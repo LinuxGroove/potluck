@@ -6656,6 +6656,7 @@ dependencies = [
  "luau-config",
  "luau-syntax",
  "mlua",
+ "potluck-pieces",
  "potluck-share",
  "qrcode",
  "rcgen",
@@ -6671,6 +6672,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "potluck-pieces"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "potluck-share"
 version = "0.1.0"
 dependencies = [
@@ -6681,6 +6693,7 @@ dependencies = [
  "getrandom 0.3.4",
  "maud",
  "mlua",
+ "potluck-pieces",
  "reqwest",
  "rusqlite",
  "rusty-s3",

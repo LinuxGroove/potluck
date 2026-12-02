@@ -1419,11 +1419,218 @@ pub fn do_acts(
                 }
             }
             Act::OpenMaker => {
+                focus.draft = None;
+                focus.drafts = crate::pieces::drafts();
                 focus.maker = settings.look().made;
                 focus.maker_page = 0;
                 focus.go(Screen::Maker);
             }
-            Act::Make(field, by) => focus.maker.step(field as usize, by as i32),
+            Act::Make(field, by) => {
+                let f = field as usize;
+                // A on a picked color picks again; moving onto Custom starts picking
+                if focus.maker.is_custom(f) && by > 0 {
+                    focus.start_picking(f);
+                } else {
+                    focus.maker.step(f, by as i32);
+                    if focus.maker.is_custom(f) {
+                        focus.start_picking(f);
+                    }
+                }
+            }
+            Act::PieceSlot(by) => {
+                let n = crate::pieces::SLOTS.len() as i32;
+                focus.new_slot = (focus.new_slot as i32 + by as i32).rem_euclid(n) as usize;
+            }
+            Act::NewPiece => {
+                let slot = crate::pieces::SLOTS[focus.new_slot % crate::pieces::SLOTS.len()];
+                let rgb = crate::skins::hsv_to_rgb(focus.brush[0], focus.brush[1], focus.brush[2]);
+                focus.fields.remove("piece_name");
+                focus.shaping = false;
+                focus.box_sel = 0;
+                focus.draft = Some(crate::pieces::Piece::blank(slot, &format!("My {}", slot.label().to_lowercase()), rgb));
+            }
+            Act::EditPiece(i) => {
+                focus.fields.remove("piece_name");
+                if let Some(d) = focus.drafts.get(i as usize).map(|(_, d)| d.clone()) {
+                    focus.shaping = false;
+                    focus.box_sel = 0;
+                    focus.draft = Some(d);
+                }
+            }
+            Act::BrushNext => {
+                if let Some(d) = focus.draft.as_ref() {
+                    let rgb = crate::skins::hsv_to_rgb(focus.brush[0], focus.brush[1], focus.brush[2]);
+                    let now = format!("{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+                    let i = d.palette.iter().position(|c| *c == now).map_or(0, |i| i + 1) % d.palette.len();
+                    if let Ok(n) = u32::from_str_radix(&d.palette[i], 16) {
+                        focus.brush = crate::skins::rgb_to_hsv([(n >> 16) as u8, (n >> 8) as u8, n as u8].map(|b| b as f32 / 255.0));
+                    }
+                }
+            }
+            Act::PaintLayer => focus.over = !focus.over,
+            Act::Shape => focus.shaping = !focus.shaping,
+            Act::BoxNext(by) => {
+                if let Some(d) = focus.draft.as_ref() {
+                    focus.box_sel = (focus.box_sel as i32 + by as i32).rem_euclid(d.boxes.len() as i32) as usize;
+                }
+            }
+            Act::BoxAdd => {
+                let rgb = crate::skins::hsv_to_rgb(focus.brush[0], focus.brush[1], focus.brush[2]);
+                if let Some(d) = focus.draft.as_mut() {
+                    match d.letter_for(rgb).and_then(|l| d.add_box(l)) {
+                        Some(n) => focus.box_sel = n,
+                        None => focus.status = "That piece has all the boxes or colors it can use.".into(),
+                    }
+                }
+            }
+            Act::BoxFill => {
+                let rgb = crate::skins::hsv_to_rgb(focus.brush[0], focus.brush[1], focus.brush[2]);
+                let n = focus.box_sel;
+                if let Some(d) = focus.draft.as_mut() {
+                    match d.letter_for(rgb) {
+                        Some(l) => {
+                            d.fill_box(n, l);
+                        }
+                        None => focus.status = "That piece has all 32 colors it can use.".into(),
+                    }
+                }
+            }
+            Act::BoxRemove => {
+                let n = focus.box_sel;
+                if let Some(d) = focus.draft.as_mut() {
+                    if d.remove_box(n) {
+                        focus.box_sel = n.saturating_sub(1);
+                    }
+                }
+            }
+            Act::BoxMove(axis, by) => {
+                let n = focus.box_sel;
+                if let Some(d) = focus.draft.as_mut() {
+                    d.move_box(n, axis as usize, by as i32);
+                }
+            }
+            Act::BoxSize(axis, by) => {
+                let n = focus.box_sel;
+                if let Some(d) = focus.draft.as_mut() {
+                    d.size_box(n, axis as usize, by as i32);
+                }
+            }
+            Act::PaintTool => focus.erase = !focus.erase,
+            Act::SavePiece | Act::PaintDone => {
+                if let Some(mut d) = focus.draft.clone() {
+                    d.tidy();
+                    match d.check().and_then(|_| crate::pieces::save(&d).map_err(|e| e.to_string())) {
+                        Ok(_) => focus.status = "Saved.".into(),
+                        Err(e) => focus.status = e,
+                    }
+                    focus.draft = Some(d);
+                    focus.drafts = crate::pieces::drafts();
+                }
+                if act == Act::PaintDone {
+                    focus.draft = None;
+                    focus.fields.remove("piece_name");
+                }
+            }
+            Act::SharePiece | Act::ShareDraft(_) => {
+                let draft = match act {
+                    Act::ShareDraft(i) => focus.drafts.get(i as usize).map(|d| d.1.clone()),
+                    _ => focus.draft.clone().map(|mut d| {
+                        d.tidy();
+                        d
+                    }),
+                };
+                match draft.map(|d| d.check().and_then(|_| crate::pieces::save(&d).map_err(|e| e.to_string())).map(|id| (id, d))) {
+                    Some(Ok((id, _))) => match std::fs::read_to_string(crate::pieces::folder().join(format!("{id}.json"))) {
+                        Ok(file) => {
+                            shares.share_piece(&Who::of(&settings), &id, file);
+                            focus.status = "Sending it...".into();
+                            focus.drafts = crate::pieces::drafts();
+                        }
+                        Err(e) => focus.status = format!("Couldn't read it back: {e}"),
+                    },
+                    Some(Err(e)) => focus.status = e,
+                    None => {}
+                }
+            }
+            Act::LibrarySlot(by) => {
+                let n = crate::pieces::SLOTS.len() as i32 + 1;
+                focus.lib_slot = (focus.lib_slot as i32 + by as i32).rem_euclid(n) as usize;
+                focus.library.clear();
+                let slot = if focus.lib_slot == 0 { "" } else { crate::pieces::SLOTS[focus.lib_slot - 1].key() };
+                shares.library(&Who::of(&settings), slot, "popular", false);
+            }
+            Act::LibraryFetch => {
+                let slot = if focus.lib_slot == 0 { "" } else { crate::pieces::SLOTS[focus.lib_slot - 1].key() };
+                shares.library(&Who::of(&settings), slot, "popular", false);
+            }
+            Act::WearLibrary(i) => {
+                if let Some(id) = focus.library.get(i as usize).map(|p| p.id.clone()) {
+                    focus.lib_pick = Some(i as usize);
+                    focus.status = "Fetching it...".into();
+                    shares.fetch_piece(&Who::of(&settings), &id);
+                }
+            }
+            Act::StarLibrary => {
+                if let Some(p) = focus.lib_pick.and_then(|i| focus.library.get(i)) {
+                    shares.star_piece(&Who::of(&settings), &p.id, true);
+                }
+            }
+            Act::ReportLibrary => {
+                if let Some(p) = focus.lib_pick.and_then(|i| focus.library.get(i)) {
+                    shares.report_piece(&Who::of(&settings), &p.id);
+                }
+            }
+            Act::WearPiece => {
+                if let Some(mut d) = focus.draft.clone() {
+                    d.tidy();
+                    if d.check().is_ok() {
+                        if let Ok(id) = crate::pieces::save(&d) {
+                            // one piece to a slot
+                            let id_slot = |i: &String| crate::pieces::cached(i).map(|p| p.slot);
+                            if settings.pieces.contains(&id) {
+                                settings.pieces.retain(|i| *i != id);
+                            } else {
+                                settings.pieces.retain(|i| id_slot(i) != Some(d.slot));
+                                settings.pieces.push(id);
+                            }
+                            settings.save();
+                            focus.drafts = crate::pieces::drafts();
+                        }
+                    }
+                }
+            }
+            Act::PickDone => {
+                // the color goes to the top of the ones picked lately
+                if focus.picking.is_some() {
+                    let rgb = focus.pick_rgb();
+                    let hex = crate::ui::draw::picker::hex(rgb);
+                    settings.recent_colours.retain(|h| *h != hex);
+                    settings.recent_colours.insert(0, hex);
+                    settings.recent_colours.truncate(crate::ui::draw::picker::RECENT);
+                    settings.save();
+                }
+                focus.picking = None;
+                focus.pick_before = None;
+                focus.fields.remove("pick_hex");
+            }
+            Act::PickBrush => focus.start_brush_picking(),
+            Act::PickCancel => {
+                if focus.picking == Some(crate::ui::BRUSH_ROW) {
+                    focus.brush = focus.brush_before;
+                } else if let Some(before) = focus.pick_before.take() {
+                    focus.maker = before;
+                }
+                focus.picking = None;
+                focus.fields.remove("pick_hex");
+            }
+            Act::UseLookCode(code) => match crate::skins::Made::parse(code.trim()) {
+                Some(made) => {
+                    focus.maker = made;
+                    focus.fields.remove("lookcode");
+                    focus.status = "That look is in the mirror. Wear this keeps it.".into();
+                }
+                None => focus.status = "That isn't a look code.".into(),
+            },
             Act::WearMade => {
                 let l = crate::skins::Look::of(focus.maker);
                 // one of the four, made again, doesn't take the place of your own
@@ -1611,7 +1818,7 @@ fn open_sign(focus: &mut Focus, voxels: &Voxels, settings: &Settings, toasts: &m
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::ShareTo(..) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends
     )
 }
 
@@ -1855,6 +2062,24 @@ pub fn share_results(
                 focus.status = s.clone();
                 toasts.push(s);
             }
+            Done::Library(list) => {
+                focus.status = if list.is_empty() { "Nothing here yet.".into() } else { String::new() };
+                focus.library = list;
+            }
+            // one piece to a slot, as with the ones painted here
+            Done::PieceReady { id } => match crate::pieces::cached(&id) {
+                Some(p) => {
+                    if settings.pieces.contains(&id) {
+                        settings.pieces.retain(|i| *i != id);
+                    } else {
+                        settings.pieces.retain(|i| crate::pieces::cached(i).map(|q| q.slot) != Some(p.slot));
+                        settings.pieces.push(id);
+                    }
+                    settings.save();
+                    focus.status.clear();
+                }
+                None => focus.status = "That piece didn't pass the game's checks.".into(),
+            },
             Done::Green { picks, jam } => {
                 green.picks = picks;
                 focus.jam = jam;
@@ -1939,5 +2164,14 @@ pub fn short_path(dir: &std::path::Path) -> String {
             format!("~/{}", dir.strip_prefix(&home).unwrap_or(dir).display())
         }
         _ => dir.display().to_string(),
+    }
+}
+
+/// A slider of the color picker moved: the row being picked takes the color.
+pub fn picked(focus: &mut crate::ui::Focus) {
+    focus.fields.remove("pick_hex");
+    if focus.picking.is_some() {
+        let [h, s, v] = focus.pick;
+        focus.pick_set(crate::skins::hsv_to_rgb(h, s, v));
     }
 }
