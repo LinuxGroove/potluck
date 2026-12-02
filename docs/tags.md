@@ -136,5 +136,12 @@ the house tags.
   block takes it too. Using the Tag on a tagged block takes the tag off if it's
   yours, or you run the world: the host, or an op on a server. Tags never
   appear on walls by themselves; `tags::place` is unchanged.
+- **Survival**: a player whose host-checked tag isn't empty is given one Tag
+  item as they play (it isn't used up by placing), so the item works in survival
+  too.
+- **From the command line**: `potluck-share tag set HANDLE FILE.png [NAME]`
+  makes the player's tag from a PNG and lists it at once (the same checks as a
+  request); `tag remove ID` takes it back. House tags:
+  `potluck-share group add linuxgroove HANDLE`.
 - Not built: a web form for requests and a page for group admins (the API and
-  `potluck-share` do it), and getting the Tag item in survival.
+  `potluck-share` do it).

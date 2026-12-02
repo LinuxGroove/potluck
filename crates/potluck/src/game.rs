@@ -138,7 +138,7 @@ pub struct HerdRng(pub Rng);
 /// Who's lying in bed, on the host, and where they lay down: once everyone
 /// in the world is, at night, it's morning. Walking off gets them up.
 #[derive(Resource, Default)]
-pub struct Beds(pub std::collections::HashMap<u32, Vec3>);
+pub struct Beds(pub std::collections::HashMap<u32, Vec3>, pub std::collections::HashSet<u32>);
 
 /// The time of day everyone wakes at (just after sunrise).
 pub const MORNING: f32 = 0.26;
@@ -391,6 +391,15 @@ pub fn host_step(
     }
     players.extend(net.remote_players().into_iter().map(|p| PlayerInfo { id: p.id, name: p.name.clone(), pos: p.pos }));
     scripts.players = players.clone();
+    // a player the market gave a tag to gets the Tag item once as they play, so survival has it too
+    if let Some(tag_item) = crate::items::by_name("Tag") {
+        for p in &players {
+            if !beds.1.contains(&p.id) && !net.tag_of(p.id).is_empty() {
+                beds.1.insert(p.id);
+                scripts.give_to(p.id, tag_item, 1);
+            }
+        }
+    }
     // each player's health, for `world.health`
     for p in &players {
         let health = if p.id == my_id { me.as_ref().map(|m| m.health) } else { net.health_of(p.id) };

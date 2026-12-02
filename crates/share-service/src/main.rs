@@ -255,9 +255,25 @@ fn tag_command(cfg: &config::Config, args: &[String]) -> i32 {
                 println!("{}  @{}  {}  {}x{} blocks  waiting", t.id, t.by, t.name, t.width, t.height);
             }
         }),
+        // a player's tag from a PNG, listed at once: tag set HANDLE FILE.png NAME
+        "set" => {
+            let (handle, file, name) = (arg(1), arg(2), arg(3));
+            let who = db::account_by_handle(&app.db(), handle).ok().flatten();
+            match (who, std::fs::read(file)) {
+                (None, _) => Err(market::Fail { status: 404, message: format!("no account has the handle {handle}") }),
+                (_, Err(e)) => Err(market::Fail { status: 400, message: format!("couldn't read {file}: {e}") }),
+                (Some(owner), Ok(bytes)) => {
+                    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a tokio runtime");
+                    rt.block_on(app.request_tag(&owner, if name.is_empty() { handle } else { name }, &bytes)).and_then(|t| match t.status.as_str() {
+                        "waiting" => app.tag_decide(&operator, &t.id, "approve", ""),
+                        _ => Ok(t),
+                    }).map(|t| println!("done: {} is {} for @{handle}", t.id, t.status))
+                }
+            }
+        }
         "approve" | "reject" | "remove" => app.tag_decide(&operator, arg(1), arg(0), arg(2)).map(|t| println!("done: {} is {}", t.id, t.status)),
         _ => {
-            eprintln!("potluck-share tag list | approve ID | reject ID [WHY] | remove ID [WHY]");
+            eprintln!("potluck-share tag list | set HANDLE FILE.png [NAME] | approve ID | reject ID [WHY] | remove ID [WHY]");
             return 2;
         }
     };
