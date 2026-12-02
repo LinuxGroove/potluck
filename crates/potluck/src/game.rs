@@ -1552,6 +1552,14 @@ pub fn do_acts(
                 focus.picking = None;
                 focus.fields.remove("pick_hex");
             }
+            Act::UseLookCode(code) => match crate::skins::Made::parse(code.trim()) {
+                Some(made) => {
+                    focus.maker = made;
+                    focus.fields.remove("lookcode");
+                    focus.status = "That look is in the mirror. Wear this keeps it.".into();
+                }
+                None => focus.status = "That isn't a look code.".into(),
+            },
             Act::WearMade => {
                 let l = crate::skins::Look::of(focus.maker);
                 // one of the four, made again, doesn't take the place of your own

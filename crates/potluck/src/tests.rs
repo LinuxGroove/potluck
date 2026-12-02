@@ -11408,3 +11408,13 @@ fn what_others_wear_goes_to_a_guest_as_a_change_in_their_snap() {
     let Some(Msg::People { list, .. }) = off.first() else { panic!("no people") };
     assert_eq!(list[0].pieces, Some(vec![]), "taking them off is told too");
 }
+
+
+#[test]
+fn a_look_code_typed_in_the_maker_shows_that_look_and_a_wrong_one_doesnt() {
+    use crate::skins::Made;
+    let made = Made::default();
+    let code = made.code();
+    assert_eq!(Made::parse(&code), Some(made), "a look's code spells the look");
+    assert!(Made::parse("not-a-look").is_none());
+}

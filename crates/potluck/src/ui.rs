@@ -309,6 +309,8 @@ pub enum Act {
     Make(u8, i8),
     /// Wear the look made in the maker.
     WearMade,
+    /// Shows the look a typed code spells in the mirror (the look maker's Look code page).
+    UseLookCode(String),
     /// Done picking a color: back to the maker's rows.
     PickDone,
     /// Pieces page: the slot a new piece is for, on (1) or back (-1).
@@ -1656,6 +1658,13 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     v.push(button("Report the last one", Act::ReportLibrary));
                 }
                 v
+            } else if MAKER_PAGES[page] == "Look code" {
+                let typed = focus.fields.get("lookcode").cloned().unwrap_or_else(|| made.code());
+                vec![
+                    note("The code for the look in the mirror, without its pieces. Give it to a friend, or type theirs."),
+                    Item { label: "Look code".into(), kind: Kind::Field { key: "lookcode".into(), value: typed.clone() } },
+                    button("Use this code", Act::UseLookCode(typed)),
+                ]
             } else if MAKER_PAGES[page] == "Pieces" {
                 let mut v = vec![note("What you wear in each place. Pieces players make will join these.")];
                 for slot in SLOTS.iter().filter(|s| s.field.is_some()) {
@@ -2173,7 +2182,7 @@ pub fn set_field(focus: &mut Focus, settings: &mut Settings, key: &str, v: &str)
 /// A field's button with what the field says in it (Enter in a field).
 pub fn with_value(mut a: Act, v: &str) -> Act {
     match &mut a {
-        Act::JoinAddress(s) | Act::LoadCode(s) | Act::LinkDevice(s) | Act::UnlockParents(s) | Act::SetPin(s) | Act::Say(s) | Act::RenameWaypoint(_, s) | Act::JoinCode(s) | Act::AddFriend(s) | Act::ParentOk(s) => *s = v.to_string(),
+        Act::JoinAddress(s) | Act::LoadCode(s) | Act::LinkDevice(s) | Act::UnlockParents(s) | Act::SetPin(s) | Act::Say(s) | Act::RenameWaypoint(_, s) | Act::JoinCode(s) | Act::AddFriend(s) | Act::ParentOk(s) | Act::UseLookCode(s) => *s = v.to_string(),
         _ => {}
     }
     a

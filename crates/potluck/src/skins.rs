@@ -216,7 +216,7 @@ impl Options {
 }
 
 /// The maker's pages.
-pub const MAKER_PAGES: &[&str] = &["Body and face", "Clothes", "Pieces", "My pieces", "Library"];
+pub const MAKER_PAGES: &[&str] = &["Body and face", "Clothes", "Pieces", "My pieces", "Library", "Look code"];
 
 /// A place on a person a piece goes, as the look is made of them. The
 /// built-in hair, faces, tops and shoes are the first pieces; pieces

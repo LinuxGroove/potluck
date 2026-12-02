@@ -198,6 +198,14 @@ pub fn cases() -> Vec<Case> {
         },
         Case {
             long: false,
+            name: "look maker: the look code",
+            set: |w| {
+                go(w, Screen::Maker);
+                focus(w).maker_page = 5;
+            },
+        },
+        Case {
+            long: false,
             name: "look maker: picking a color",
             set: |w| {
                 go(w, Screen::Maker);
