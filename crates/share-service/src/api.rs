@@ -322,12 +322,17 @@ struct LinkReq {
     /// What the device is, for the account's list: "Steam Deck", "Windows".
     #[serde(default)]
     device: String,
+    /// The device's own name and system, left out for younger players.
+    #[serde(default)]
+    host: String,
+    #[serde(default)]
+    os: String,
 }
 
 /// This device plays as the account a link or recovery code belongs to.
 async fn link(State(app): State<Shared>, h: HeaderMap, Json(r): Json<LinkReq>) -> R<Json<Value>> {
     let Some(token) = bearer(&h) else { return Err(Fail { status: 401, message: "sign in to the game server first".into() }) };
-    let l = app.link(&token, &r.code, &r.device).await?;
+    let l = app.link(&token, &r.code, &r.device, &r.host, &r.os).await?;
     Ok(Json(serde_json::to_value(l).unwrap_or_default()))
 }
 

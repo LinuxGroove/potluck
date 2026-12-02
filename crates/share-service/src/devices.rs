@@ -34,7 +34,9 @@ CREATE TABLE IF NOT EXISTS devices (
     account TEXT NOT NULL REFERENCES accounts(user_id),
     label TEXT NOT NULL DEFAULT '',
     linked INTEGER NOT NULL,
-    seen INTEGER NOT NULL
+    seen INTEGER NOT NULL,
+    host TEXT NOT NULL DEFAULT '',
+    os TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS devices_account ON devices(account);
 CREATE TABLE IF NOT EXISTS link_codes (
@@ -56,6 +58,12 @@ pub struct Device {
     pub label: String,
     pub linked: i64,
     pub seen: i64,
+    /// What the device calls itself (never sent for a younger player's).
+    pub host: String,
+    /// Its system, such as "Ubuntu 26.04".
+    pub os: String,
+    /// The last four characters of its id, to tell two alike apart.
+    pub short: String,
 }
 
 /// What linking did: the account this device plays as now.
@@ -95,6 +103,11 @@ fn too_many(device: &str) -> bool {
 
 fn missed(device: &str) {
     tries().lock().unwrap().entry(device.to_string()).or_insert((0, now())).0 += 1;
+}
+
+/// A line of text from a device or its owner: no control characters, short.
+fn tidy(s: &str) -> String {
+    s.trim().chars().filter(|c| !c.is_control()).take(40).collect()
 }
 
 fn hash(code: &str) -> String {
@@ -139,25 +152,32 @@ impl App {
     /// The devices linked to this account (the first isn't in the list).
     pub fn devices(&self, me: &Account) -> R<Vec<Device>> {
         let db = self.db();
-        let mut st = db.prepare("SELECT id, label, linked, seen FROM devices WHERE account = ?1 ORDER BY linked")?;
-        let list = st.query_map([&me.user_id], |r| Ok(Device { id: r.get(0)?, label: r.get(1)?, linked: r.get(2)?, seen: r.get(3)? }))?.collect::<Result<Vec<_>, _>>()?;
+        let mut st = db.prepare("SELECT id, label, linked, seen, host, os, device FROM devices WHERE account = ?1 ORDER BY linked")?;
+        let list = st
+            .query_map([&me.user_id], |r| {
+                let id: String = r.get(6)?;
+                let short: String = id.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+                Ok(Device { id: r.get(0)?, label: r.get(1)?, linked: r.get(2)?, seen: r.get(3)?, host: r.get(4)?, os: r.get(5)?, short })
+            })?.collect::<Result<Vec<_>, _>>()?;
         Ok(list)
     }
 
     /// The device behind a game's session plays as the account a code
     /// belongs to from now on: a link code, or a recovery code, which is
     /// then used up.
-    pub async fn link(&self, token: &str, code: &str, label: &str) -> R<Linked> {
+    pub async fn link(&self, token: &str, code: &str, label: &str, host: &str, os: &str) -> R<Linked> {
         let device = self.ids.user_id(token).await.map_err(|m| Fail { status: 401, message: m })?;
-        self.link_device(&device, code, label)
+        self.link_device(&device, code, label, host, os)
     }
 
-    pub fn link_device(&self, device: &str, code: &str, label: &str) -> R<Linked> {
+    pub fn link_device(&self, device: &str, code: &str, label: &str, host: &str, os: &str) -> R<Linked> {
         if too_many(device) {
             return fail(429, "that's a lot of wrong codes: wait an hour and try again");
         }
         let code = codes::clean(code);
-        let label: String = label.trim().chars().filter(|c| !c.is_control()).take(40).collect();
+        let label = tidy(label);
+        let host = tidy(host);
+        let os = tidy(os);
         let db = self.db();
         let tx = db.unchecked_transaction()?;
         let (account, recovery): (Option<String>, bool) = match code.len() {
@@ -206,8 +226,8 @@ impl App {
             }
         }
         tx.execute(
-            "INSERT INTO devices (device, account, label, linked, seen) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT(device) DO UPDATE SET account = excluded.account, label = excluded.label, linked = excluded.linked, seen = excluded.seen",
-            params![device, account, label, now()],
+            "INSERT INTO devices (device, account, label, linked, seen, host, os) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6) ON CONFLICT(device) DO UPDATE SET account = excluded.account, label = excluded.label, linked = excluded.linked, seen = excluded.seen, host = excluded.host, os = excluded.os",
+            params![device, account, label, now(), host, os],
         )?;
         if recovery {
             tx.execute("DELETE FROM recovery WHERE account = ?1", [&account])?;
@@ -218,6 +238,14 @@ impl App {
         db::log(&tx, &account, if recovery { "recovered" } else { "linked" }, &a.handle, &label);
         tx.commit()?;
         Ok(Linked { handle: a.handle, name: a.name, recovery })
+    }
+
+    /// The owner's own name for a device, such as "Living room Claw".
+    pub fn rename_device(&self, me: &Account, id: i64, name: &str) -> R<()> {
+        if self.db().execute("UPDATE devices SET label = ?3 WHERE id = ?1 AND account = ?2", params![id, me.user_id, tidy(name)])? == 0 {
+            return fail(404, "that device isn't linked to you");
+        }
+        Ok(())
     }
 
     /// Takes a linked device off this account, from its page on the web.

@@ -1475,6 +1475,10 @@ fn another_device_plays_as_you_with_a_code() {
     let listed = mkt.devices(&ada_row).unwrap();
     assert_eq!(listed.len(), 2, "{listed:?}");
     assert!(listed.iter().all(|d| d.label == crate::share::device_label()));
+    assert!(listed.iter().all(|d| d.short.len() == 4 && d.os == crate::share::system_name()), "{listed:?}");
+    mkt.rename_device(&ada_row, listed[0].id, "Living room Claw").unwrap();
+    assert_eq!(mkt.devices(&ada_row).unwrap()[0].label, "Living room Claw");
+    assert!(mkt.rename_device(&ada_row, 9999, "x").is_err(), "only her own devices");
     deck.1.unlink(&deck.0);
     let Done::Unlinked = done(&deck.1, "the Deck leaves") else { panic!("not unlinked") };
     let after = account(&deck);
