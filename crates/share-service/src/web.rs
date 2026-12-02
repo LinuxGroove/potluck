@@ -25,6 +25,7 @@ use crate::market::{App, Fail, Manifest};
 
 const CSS: &str = include_str!("../market/market.css");
 const JS: &str = include_str!("../market/market.js");
+const PIECE_JS: &str = include_str!("../market/piece.js");
 const LOGO: &[u8] = include_bytes!("../market/logo-400.webp");
 const ICON: &[u8] = include_bytes!("../market/icon-32.png");
 const BUNGEE: &[u8] = include_bytes!("../market/Bungee-Regular.woff2");
@@ -42,6 +43,9 @@ pub fn routes() -> Router<Shared> {
         .route("/", get(explore))
         .route("/static/market.css", get(|| async { ([(header::CONTENT_TYPE, "text/css"), (header::CACHE_CONTROL, "public, max-age=3600")], CSS) }))
         .route("/static/market.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript"), (header::CACHE_CONTROL, "public, max-age=3600")], JS) }))
+        .route("/static/piece.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript"), (header::CACHE_CONTROL, "public, max-age=3600")], PIECE_JS) }))
+        .route("/pieces", get(pieces_page))
+        .route("/pieces/{id}", get(piece_page))
         .route("/static/potluck.webp", asset("image/webp", LOGO))
         .route("/static/icon.png", asset("image/png", ICON))
         .route("/static/Bungee-Regular.woff2", asset("font/woff2", BUNGEE))
@@ -137,6 +141,7 @@ fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) -> Html<Strin
                         nav.top {
                             a href="/?sort=new" { "New" }
                             a href="/?sort=remixed" { "Most remixed" }
+                            a href="/pieces" { "Pieces" }
                             a href="/boards" { "Boards" }
                             a href="/jams" { "Jams" }
                             a href="/servers" { "Servers" }
@@ -2118,4 +2123,87 @@ async fn leave_jam(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<Str
         Ok(()) => Redirect::to(&format!("/jams/{slug}?done=left")).into_response(),
         Err(e) => fail_page(&app, &p, e),
     }
+}
+
+
+// ---------- pieces ----------
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PiecesQ {
+    slot: String,
+    sort: String,
+}
+
+async fn pieces_page(State(app): State<Shared>, h: HeaderMap, Query(q): Query<PiecesQ>) -> Response {
+    let p = page(&app, &h);
+    let young = p.me.as_ref().is_some_and(|m| m.young);
+    let slot = potluck_pieces::Slot::of(&q.slot);
+    let query = crate::pieces::Query { slot: slot.map(|s| s.key().to_string()), sort: q.sort.clone(), ..Default::default() };
+    let list = match app.piece_list(p.me.as_ref(), young, &query) {
+        Ok(l) => l,
+        Err(e) => return fail_page(&app, &p, e),
+    };
+    let sort = if q.sort == "new" { "new" } else { "stars" };
+    let body = html! {
+        h1 { "Pieces" }
+        p.sub { "Hair, hats, glasses, things for your back and your neck, made by players. Wear one in the game: Your look, Make your own, Library." }
+        nav.tabs {
+            a href={ "/pieces?sort=" (sort) } aria-current=[slot.is_none().then_some("page")] { "All" }
+            @for s in potluck_pieces::SLOTS {
+                a href={ "/pieces?slot=" (s.key()) "&sort=" (sort) } aria-current=[(slot == Some(s)).then_some("page")] { (s.label()) }
+            }
+        }
+        nav.tabs {
+            a href={ "/pieces?sort=stars" @if let Some(s) = slot { "&slot=" (s.key()) } } aria-current=[(sort == "stars").then_some("page")] { "Most starred" }
+            a href={ "/pieces?sort=new" @if let Some(s) = slot { "&slot=" (s.key()) } } aria-current=[(sort == "new").then_some("page")] { "New" }
+        }
+        @if list.is_empty() {
+            p { "Nothing here yet." }
+        } @else {
+            div.pieces {
+                @for l in &list {
+                    a.piececard href={ "/pieces/" (l.id) } {
+                        span.kind { (l.slot) }
+                        span.name { (l.name) }
+                        span.sub { "by " (if l.by.is_empty() { "someone" } else { l.by.as_str() }) " · " (l.stars) " stars" }
+                    }
+                }
+            }
+        }
+    };
+    layout(&app, &p, "Pieces", "", body).into_response()
+}
+
+async fn piece_page(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>) -> Response {
+    let p = page(&app, &h);
+    let young = p.me.as_ref().is_some_and(|m| m.young);
+    let listed = {
+        let db = app.db();
+        crate::pieces::get(&db, &id).ok().flatten()
+    };
+    let Some((l, hidden, owner)) = listed.filter(|(l, hidden, owner)| crate::pieces::visible(l, *hidden, owner, p.me.as_ref(), young)) else {
+        return error_page(&app, &p, 404, "No piece has that id, or it isn't shown yet.");
+    };
+    let bytes = match app.piece_file(p.me.as_ref(), young, &id).await {
+        Ok(b) => b,
+        Err(e) => return fail_page(&app, &p, e),
+    };
+    // inside a script tag, so nothing may close it
+    let json = String::from_utf8_lossy(&bytes).replace('<', "\\u003c");
+    let body = html! {
+        h1 { (l.name) }
+        p.sub { span.kind { (l.slot) } " by " (if l.by.is_empty() { "someone" } else { l.by.as_str() }) " · " (l.stars) " stars" @if l.status != "listed" { " · " b { (l.status) } } }
+        div id="pieceview" tabindex="0" role="img" aria-label={ "A 3D view of " (l.name) ", turned with the mouse or the arrow keys" } {}
+        div.pview-buttons {
+            button id="pv-front" type="button" { "Front" }
+            button id="pv-side" type="button" { "Side" }
+            button id="pv-back" type="button" { "Back" }
+        }
+        script id="piecedata" type="application/json" { (PreEscaped(json)) }
+        script src="/static/piece.js" defer {}
+        p { "To wear it: in the game, Your look, Make your own, Library." }
+        p.sub { "Its id is " code { (l.id) } "." }
+    };
+    layout(&app, &p, &l.name, "", body).into_response()
 }
