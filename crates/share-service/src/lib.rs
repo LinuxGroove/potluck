@@ -11,6 +11,7 @@ pub mod db;
 pub mod devices;
 pub mod forgejo;
 pub mod friends;
+pub mod groups;
 pub mod highlight;
 pub mod identity;
 pub mod jams;

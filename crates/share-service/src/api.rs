@@ -71,6 +71,10 @@ pub fn routes() -> Router<Shared> {
         .route("/api/friends/remove", post(remove_friend))
         .route("/api/friends/block", post(block))
         .route("/api/friends/unblock", post(unblock))
+        .route("/api/rights", get(rights))
+        .route("/api/groups/{slug}", get(group))
+        .route("/api/groups/{slug}/add", post(group_add))
+        .route("/api/groups/{slug}/remove", post(group_remove))
         .route("/api/worlds", get(worlds))
         .route("/api/worlds/share", post(share_world))
         .route("/api/worlds/stop", post(stop_world))
@@ -550,6 +554,38 @@ async fn unblock(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleRe
     let a = who(&app, &h).await?;
     app.unblock(&a, &r.handle)?;
     Ok(Json(json!({ "blocked": false })))
+}
+
+// ---------- groups and rights ----------
+
+/// What this player may wear: the groups they're in, their own tag and the
+/// house tags.
+async fn rights(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(serde_json::to_value(app.rights_of(&a)?).unwrap_or_default()))
+}
+
+async fn group(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<String>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(serde_json::to_value(app.group_page(&a, &slug)?).unwrap_or_default()))
+}
+
+#[derive(Deserialize)]
+struct MemberReq {
+    handle: String,
+    #[serde(default)]
+    admin: bool,
+}
+
+async fn group_add(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<String>, Json(r): Json<MemberReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(serde_json::to_value(app.group_add(Some(&a), &slug, &r.handle, r.admin)?).unwrap_or_default()))
+}
+
+async fn group_remove(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<String>, Json(r): Json<HandleReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.group_remove(Some(&a), &slug, &r.handle)?;
+    Ok(Json(json!({ "removed": true })))
 }
 
 // ---------- worlds shared from home ----------

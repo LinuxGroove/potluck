@@ -13,6 +13,9 @@ const HELP: &str = "potluck-share: Potluck's share service and web market
   potluck-share [--config FILE] moderator NAME  make a maker (by handle) a moderator
   potluck-share [--config FILE] invite [N]      print N invite codes for the closed beta
   potluck-share [--config FILE] trust NAME      list a maker's shares without a look first
+  potluck-share [--config FILE] group list                 every group and who is in it
+  potluck-share [--config FILE] group add GROUP NAME [admin]    put a maker in a group (admins add the rest)
+  potluck-share [--config FILE] group remove GROUP NAME
   potluck-share check FOLDER                    run the market's checks on a creation's folder
 
 The config file is TOML (see deploy/market/share.toml); FORGEJO_TOKEN,
@@ -70,6 +73,10 @@ fn main() {
                 }
             }
             return;
+        }
+        Some("group") => {
+            drop(conn);
+            std::process::exit(group_command(&cfg, &args[1..]));
         }
         Some("invite") => {
             let n: usize = args.get(1).and_then(|n| n.parse().ok()).unwrap_or(1);
@@ -187,4 +194,40 @@ fn check_folder(dir: &str) -> i32 {
         println!("{:4}  {}: {}", c.result, c.name, c.note);
     }
     if checks::failed(&results) { 1 } else { 0 }
+}
+
+/// `potluck-share group ...`: the operator's way into groups, which is how
+/// the first admins of the LinuxGroove group are named.
+fn group_command(cfg: &config::Config, args: &[String]) -> i32 {
+    let app = match market::App::open(cfg.clone(), checks::Words::default()) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("potluck-share: {e}");
+            return 2;
+        }
+    };
+    let arg = |i: usize| args.get(i).map(|s| s.as_str()).unwrap_or("");
+    let result = match arg(0) {
+        "list" => app.groups_list().map(|groups| {
+            for g in groups {
+                println!("{} ({}): carries {}", g.slug, g.name, if g.rights.is_empty() { "nothing".to_string() } else { g.rights.join(", ") });
+                for m in g.members {
+                    println!("  @{}{}", m.handle, if m.admin { "  admin" } else { "" });
+                }
+            }
+        }),
+        "add" => app.group_add(None, arg(1), arg(2), arg(3) == "admin").map(|m| println!("done: @{} is in {}{}", m.handle, arg(1), if m.admin { " as an admin" } else { "" })),
+        "remove" => app.group_remove(None, arg(1), arg(2)).map(|_| println!("done: @{} is out of {}", arg(2).trim_start_matches('@'), arg(1))),
+        _ => {
+            eprintln!("potluck-share group list | add GROUP NAME [admin] | remove GROUP NAME");
+            return 2;
+        }
+    };
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("potluck-share: {}", e.message);
+            1
+        }
+    }
 }
