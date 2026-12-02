@@ -19,6 +19,7 @@ pub mod market;
 pub mod pieces;
 pub mod servers;
 pub mod store;
+pub mod tags;
 pub mod web;
 pub mod worlds;
 

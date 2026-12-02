@@ -72,6 +72,13 @@ pub fn routes() -> Router<Shared> {
         .route("/api/friends/block", post(block))
         .route("/api/friends/unblock", post(unblock))
         .route("/api/rights", get(rights))
+        .route("/api/tagpass", get(tagpass))
+        .route("/api/tags", get(tags_signed))
+        .route("/api/tags/mine", get(tag_mine))
+        .route("/api/tags/request", post(tag_request))
+        .route("/api/tags/queue", get(tag_queue))
+        .route("/api/tags/{id}/picture", get(tag_picture))
+        .route("/api/tags/{id}/decide", post(tag_decide))
         .route("/api/groups/{slug}", get(group))
         .route("/api/groups/{slug}/add", post(group_add))
         .route("/api/groups/{slug}/remove", post(group_remove))
@@ -586,6 +593,63 @@ async fn group_remove(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<
     let a = who(&app, &h).await?;
     app.group_remove(Some(&a), &slug, &r.handle)?;
     Ok(Json(json!({ "removed": true })))
+}
+
+// ---------- players' own tags ----------
+
+/// A signed statement of which tags this player may wear, for a day. The
+/// game shows it to the host, which checks it with the market's key.
+async fn tagpass(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "pass": app.tag_pass(&a)?, "expires_in": crate::tags::PASS_SECONDS })))
+}
+
+/// Every listed tag, signed.
+async fn tags_signed(State(app): State<Shared>) -> R<Json<Value>> {
+    Ok(Json(json!({ "tags": app.signed_tags()? })))
+}
+
+async fn tag_mine(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "tag": app.my_tag(&a)? })))
+}
+
+#[derive(Deserialize)]
+struct TagReq {
+    name: String,
+    /// The PNG, in base64.
+    png: String,
+}
+
+async fn tag_request(State(app): State<Shared>, h: HeaderMap, Json(r): Json<TagReq>) -> R<Json<Value>> {
+    use base64::Engine;
+    let a = who(&app, &h).await?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(r.png.trim()).map_err(|_| Fail { status: 400, message: "the picture wasn't sent as base64".into() })?;
+    Ok(Json(json!({ "tag": app.request_tag(&a, &r.name, &bytes).await? })))
+}
+
+async fn tag_queue(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "tags": app.tag_queue(&a)? })))
+}
+
+async fn tag_picture(State(app): State<Shared>, Path(id): Path<String>) -> Response {
+    match app.tag_picture(&id).await {
+        Ok(b) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=300")], b).into_response(),
+        Err(e) => (StatusCode::from_u16(e.status).unwrap_or(StatusCode::NOT_FOUND), e.message).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct TagDecision {
+    action: String,
+    #[serde(default)]
+    why: String,
+}
+
+async fn tag_decide(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>, Json(r): Json<TagDecision>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "tag": app.tag_decide(&a, &id, &r.action, &r.why)? })))
 }
 
 // ---------- worlds shared from home ----------

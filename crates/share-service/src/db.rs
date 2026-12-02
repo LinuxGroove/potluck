@@ -188,6 +188,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     conn.execute_batch(crate::jams::SCHEMA)?;
     conn.execute_batch(crate::friends::SCHEMA)?;
     conn.execute_batch(crate::groups::SCHEMA)?;
+    conn.execute_batch(crate::tags::SCHEMA)?;
     conn.execute_batch(crate::worlds::SCHEMA)?;
     conn.execute_batch(crate::pieces::SCHEMA)?;
     crate::groups::seed(&conn)?;
