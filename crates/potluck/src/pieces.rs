@@ -91,6 +91,65 @@ pub fn keep_library(id: &str, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+// ---------- worn by other players ----------
+
+/// The most a relayed piece file may be, and how many a game keeps at once.
+pub const RELAY_BYTES: usize = 8 * 1024;
+const RELAY_FILES: usize = 256;
+
+static RELAYED: RwLock<Option<HashMap<String, Arc<String>>>> = RwLock::new(None);
+
+/// Keeps a piece file another player wears, once it's the file its id says,
+/// small and passing the checks. Returns whether it's kept.
+pub fn relay_put(id: &str, file: &str) -> bool {
+    if file.len() > RELAY_BYTES || id_of(file.as_bytes()) != id {
+        return false;
+    }
+    if Piece::from_bytes(file.as_bytes()).and_then(|p| p.check()).is_err() {
+        return false;
+    }
+    {
+        let mut m = RELAYED.write().unwrap_or_else(|e| e.into_inner());
+        let m = m.get_or_insert_with(HashMap::new);
+        if m.len() >= RELAY_FILES && !m.contains_key(id) {
+            return false;
+        }
+        m.insert(id.to_string(), Arc::new(file.to_string()));
+    }
+    // a miss remembered before the file came
+    if let Some(c) = CACHED.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        c.remove(id);
+    }
+    true
+}
+
+/// A relayed file by its id.
+pub fn relayed(id: &str) -> Option<Arc<String>> {
+    RELAYED.read().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(id).cloned()
+}
+
+/// The file of a piece this player wears or was sent, for sending on: a
+/// draft, a library piece or one relayed, if it's small enough to relay.
+pub fn file_of(id: &str) -> Option<Arc<String>> {
+    if let Some(f) = relayed(id) {
+        return Some(f);
+    }
+    let bytes = is_id(id).then(|| std::fs::read(folder().join(format!("{id}.json"))).ok().or_else(|| std::fs::read(library_folder().join(format!("{id}.json"))).ok())).flatten()?;
+    let text = String::from_utf8(bytes).ok()?;
+    relay_put(id, &text).then(|| relayed(id)).flatten()
+}
+
+/// Whether this exact piece is in the library folder (fetched from the
+/// market, which only lists what's checked): younger players draw only those.
+pub fn in_library(id: &str) -> bool {
+    is_id(id) && library_folder().join(format!("{id}.json")).is_file()
+}
+
+/// A piece id as the host takes it: 64 hex digits.
+pub fn is_id(id: &str) -> bool {
+    id.len() == 64 && id.chars().all(|c| c.is_ascii_hexdigit())
+}
+
 /// Saves a draft by its id (the same piece is the same file); returns the id.
 pub fn save(piece: &Piece) -> std::io::Result<String> {
     let dir = folder();
@@ -132,6 +191,7 @@ pub fn cached(id: &str) -> Option<Arc<Piece>> {
     let piece = ok
         .then(|| std::fs::read(folder().join(format!("{id}.json"))).ok().or_else(|| std::fs::read(library_folder().join(format!("{id}.json"))).ok()))
         .flatten()
+        .or_else(|| relayed(id).map(|f| f.as_bytes().to_vec()))
         .filter(|b| id_of(b) == id)
         .and_then(|b| Piece::from_bytes(&b).ok())
         .map(Arc::new);

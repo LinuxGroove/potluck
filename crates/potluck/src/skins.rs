@@ -1119,6 +1119,9 @@ pub fn keep(settings: Res<crate::settings::Settings>, mut net: ResMut<crate::net
     if net.skin != now {
         net.skin = now;
     }
+    if net.pieces != settings.pieces {
+        net.pieces = settings.pieces.clone();
+    }
 }
 
 /// A soft light by the mirror, so a body shows at night and in caves too:

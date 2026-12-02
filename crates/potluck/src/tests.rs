@@ -2290,7 +2290,7 @@ fn friends_hear_your_look_once_and_again_when_it_changes() {
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     use crate::skins::SkinId;
     let herd = Herd::default();
-    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0) };
+    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0), pieces: None };
     let mut seen = Seen::default();
     let mut hear = |seen: &mut Seen, p: PlayerSnap| {
         news_for(1, Vec3::new(0.0, 10.0, 0.0), [0; 5], seen, &[p], &[], &herd).into_iter().find_map(|m| if let Msg::People { list, .. } = m { list.into_iter().next() } else { None })
@@ -9437,7 +9437,7 @@ fn players_hear_what_others_hold_and_wear_and_what_they_wear_only_when_it_change
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     let herd = Herd::default();
     let (pick, helmet, shield) = (by_name("Iron pickaxe").unwrap(), by_name("Iron helmet").unwrap(), by_name("Shield").unwrap());
-    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0) };
+    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0), pieces: None };
     let mut seen = Seen::default();
     let people = |msgs: Vec<Msg>| msgs.into_iter().find_map(|m| if let Msg::People { list, gone, wear } = m { Some((list, gone, wear)) } else { None });
     let mut hear = |seen: &mut Seen, everyone: &[PlayerSnap], wear: [Thing; 5]| people(news_for(1, Vec3::new(0.0, 10.0, 0.0), wear, seen, everyone, &[], &herd));
@@ -11366,4 +11366,45 @@ fn a_library_piece_is_kept_only_when_it_is_the_file_asked_for_and_passes_the_che
     keep_library(&id, &bytes).unwrap();
     assert_eq!(cached(&id).map(|c| c.name.clone()), Some("Library hat".to_string()), "the earlier miss is forgotten");
     assert!(crate::pieces::drafts().iter().all(|(i, _)| *i != id), "library pieces aren't drafts");
+}
+
+
+#[test]
+fn a_worn_piece_is_relayed_only_as_the_small_checked_file_its_id_says() {
+    use crate::pieces::{file_of, relay_put, relayed, Piece, Slot};
+    home();
+    let mut p = Piece::blank(Slot::Glasses, "Relay specs", [30, 30, 30]);
+    p.tidy();
+    let text = String::from_utf8(p.to_bytes()).unwrap();
+    let id = crate::pieces::id_of(text.as_bytes());
+    assert!(!relay_put(&"1".repeat(64), &text), "not the file its id says");
+    assert!(!relay_put(&id, "{}"), "not a piece");
+    assert!(!relay_put(&id, &format!("{text}{}", " ".repeat(crate::pieces::RELAY_BYTES))), "too big");
+    assert!(relayed(&id).is_none());
+    assert!(relay_put(&id, &text));
+    assert_eq!(file_of(&id).as_deref(), Some(&text));
+    // drawn by whoever has the file, over their look
+    let mut theirs = crate::net::remote_for_test(5);
+    theirs.pieces = vec![id.clone()];
+    let look = crate::net::look_of_player_for_test(&theirs, false);
+    assert!(look.key.ends_with(&format!("+{id}")), "worn: {}", look.key);
+    let young = crate::net::look_of_player_for_test(&theirs, true);
+    assert!(!young.key.contains('+'), "younger players draw only library pieces");
+}
+
+#[test]
+fn what_others_wear_goes_to_a_guest_as_a_change_in_their_snap() {
+    use crate::net::{news_for, Msg, PlayerSnap, Seen};
+    let friend = |pieces: Option<Vec<String>>| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: None, swings: Some(0), pieces };
+    let herd = Herd::default();
+    let mut seen = Seen::default();
+    let id = "a".repeat(64);
+    let first = news_for(3, Vec3::new(0.0, 10.0, 0.0), [0; 5], &mut seen, &[friend(Some(vec![id.clone()]))], &[], &herd);
+    let Some(Msg::People { list, .. }) = first.first() else { panic!("no people") };
+    assert_eq!(list[0].pieces, Some(vec![id.clone()]));
+    let again = news_for(3, Vec3::new(0.0, 10.0, 0.0), [0; 5], &mut seen, &[friend(Some(vec![id.clone()]))], &[], &herd);
+    assert!(again.is_empty(), "nothing changed: {again:?}");
+    let off = news_for(3, Vec3::new(0.0, 10.0, 0.0), [0; 5], &mut seen, &[friend(Some(vec![]))], &[], &herd);
+    let Some(Msg::People { list, .. }) = off.first() else { panic!("no people") };
+    assert_eq!(list[0].pieces, Some(vec![]), "taking them off is told too");
 }

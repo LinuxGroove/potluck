@@ -32,7 +32,9 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
-pub const PROTOCOL: u32 = 60;
+/// Most pieces worn over a look (one a slot).
+pub const MAX_WORN: usize = 5;
+pub const PROTOCOL: u32 = 61;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -62,6 +64,10 @@ pub struct PlayerSnap {
     /// (`player::Me::swings`), sent when it changes: their arm swings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swings: Option<u8>,
+    /// The pieces they wear over their look (`pieces`, PROTOCOL 61), by id,
+    /// sent when it changes; their files come as `Msg::PieceFile` first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pieces: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -113,6 +119,12 @@ pub enum Msg {
     },
     /// A player wears another skin now (to the host).
     Skin(SkinId),
+    /// A player wears these pieces now (to the host, PROTOCOL 61): ids, at
+    /// most `MAX_WORN`, whose files follow as `PieceFile`s.
+    Wear(Vec<String>),
+    /// A piece's file, under its id (both ways): kept only when it's that
+    /// file and passes the checks; the host gives it to each player once.
+    PieceFile { id: String, file: String },
     /// `teleport` and `chat`: what this world lets players do.
     Welcome { id: u32, seed: u32, time: f32, host: String, teleport: bool, chat: bool, #[serde(default = "yes")] screens: bool, #[serde(default = "yes")] ores: bool },
     Refused(String),
@@ -301,6 +313,12 @@ pub struct Remote {
     pub worn: [Thing; 5],
     /// Their skin, as they said (none: the game picks one by their number).
     pub skin: Option<SkinId>,
+    /// The pieces they wear over it (ids; the files are kept apart).
+    pub pieces: Vec<String>,
+    /// On the host: the piece files this player has been given, and how
+    /// many they've given the host.
+    pub given: HashSet<String>,
+    pub gave: u8,
     /// Their swings so far, counting round (`Me::swings`).
     pub swings: u8,
     /// Under 13, as the player said when they joined.
@@ -367,7 +385,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], given: HashSet::new(), gave: 0, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -440,6 +458,8 @@ pub struct ClientNet {
     p2p: bool,
     /// The skin the host was last told this player wears.
     told: Option<SkinId>,
+    /// The pieces the host was last told this player wears.
+    told_pieces: Vec<String>,
 }
 
 pub enum Role {
@@ -461,6 +481,8 @@ pub struct Net {
     /// This player's skin, as settings say (`skins::keep`): sent with the
     /// hello, and to the host whenever it changes.
     pub skin: Option<SkinId>,
+    /// The pieces this player wears over it (`skins::keep`), told the same way.
+    pub pieces: Vec<String>,
     /// The mode the kept world being played keeps everyone in (true for
     /// survival), when it says: a game shared on the market, say. Guests
     /// follow the host's own mode, so it holds for them too.
@@ -469,7 +491,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, world_mode: None }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, pieces: vec![], world_mode: None }
     }
 }
 
@@ -519,6 +541,7 @@ impl ClientNet {
             link: None,
             p2p: false,
             told: None,
+            told_pieces: vec![],
         }
     }
 }
@@ -1133,6 +1156,21 @@ pub fn host_net(
                         }
                     }
                 }
+                Msg::Wear(ids) => {
+                    if let Role::Host(h) = &mut net.role {
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
+                            p.pieces = ids.into_iter().filter(|i| crate::pieces::is_id(i)).take(MAX_WORN).collect();
+                        }
+                    }
+                }
+                Msg::PieceFile { id: file_id, file } => {
+                    if let Role::Host(h) = &mut net.role {
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed && p.gave < 16) {
+                            p.gave += 1;
+                            crate::pieces::relay_put(&file_id, &file);
+                        }
+                    }
+                }
                 Msg::Say(say) => {
                     if let Role::Host(h) = &mut net.role {
                         if h.players.get(&id).is_some_and(|p| p.welcomed) && h.says.len() < 256 {
@@ -1249,14 +1287,28 @@ pub fn host_net(
         let mut everyone = vec![];
         if let Some(me) = &me {
             let (held, worn) = (Some(me.held(settings.survival)), Some(net.worn));
-            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.skin_id()), swings: Some(me.swings) });
+            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.skin_id()), swings: Some(me.swings), pieces: Some(net.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()) });
         }
-        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone(), swings: Some(p.swings) }));
+        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone(), swings: Some(p.swings), pieces: Some(p.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()) }));
         let bodies = snap_bodies(&herd);
         if let Role::Host(h) = &mut net.role {
             let mut sent = 0;
             for p in h.players.values_mut().filter(|p| p.welcomed) {
                 let Some(out) = &p.out else { continue };
+                // the files of what others wear, once each, ahead of who wears them
+                for s in everyone.iter().filter(|s| s.id != p.id) {
+                    for id in s.pieces.iter().flatten() {
+                        if p.given.contains(id) {
+                            continue;
+                        }
+                        if let Some(file) = crate::pieces::file_of(id) {
+                            p.given.insert(id.clone());
+                            let f = frame_msg(&Msg::PieceFile { id: id.clone(), file: file.to_string() });
+                            sent += f.len();
+                            let _ = out.send(f);
+                        }
+                    }
+                }
                 for m in news_for(p.id, p.pos, p.worn, &mut p.seen, &everyone, &bodies, &herd) {
                     let f = frame_msg(&m);
                     sent += f.len();
@@ -1842,7 +1894,7 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
         if old.is_some() && later(p.id as u64, p.pos) {
             continue;
         }
-        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin || old.swings != p.swings) {
+        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin || old.swings != p.swings || old.pieces != p.pieces) {
             let mut snap = p.clone();
             if let Some(o) = old {
                 // only what changed goes again
@@ -1860,6 +1912,9 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
                 }
                 if o.swings == p.swings {
                     snap.swings = None;
+                }
+                if o.pieces == p.pieces {
+                    snap.pieces = None;
                 }
             }
             seen.players.insert(p.id, p.clone());
@@ -2106,6 +2161,16 @@ pub fn client_net(
                             if let Some(n) = p.swings {
                                 r.swings = n;
                             }
+                            if let Some(ids) = p.pieces {
+                                r.pieces = ids.into_iter().filter(|i| crate::pieces::is_id(i)).take(MAX_WORN).collect();
+                            }
+                        }
+                    }
+                }
+                Msg::PieceFile { id, file } => {
+                    if let Role::Client(c) = &net.role {
+                        if c.welcomed {
+                            crate::pieces::relay_put(&id, &file);
                         }
                     }
                 }
@@ -2283,6 +2348,19 @@ pub fn client_net(
                 c.told = skin;
             }
         }
+        // and the pieces over it, with the files the host hasn't got
+        let worn = net.pieces.clone();
+        if matches!(&net.role, Role::Client(c) if c.welcomed && c.told_pieces != worn) {
+            net.send_host(&Msg::Wear(worn.clone()));
+            for id in &worn {
+                if let Some(file) = crate::pieces::file_of(id) {
+                    net.send_host(&Msg::PieceFile { id: id.clone(), file: file.to_string() });
+                }
+            }
+            if let Role::Client(c) = &mut net.role {
+                c.told_pieces = worn;
+            }
+        }
     }
     if let Role::Client(c) = &net.role {
         let way = match (&c.link, c.p2p) {
@@ -2344,8 +2422,10 @@ fn spawn_person<'a>(commands: &'a mut Commands, look: &crate::skins::Look, pos: 
 
 /// The look another player wears: their skin, or for one who didn't say,
 /// the one their number picks.
-fn look_of_player(p: &Remote) -> crate::skins::Look {
-    p.skin.as_ref().map_or_else(|| crate::skins::pick(p.id as u64).clone(), |s| s.look(p.id as u64))
+fn look_of_player(p: &Remote, young: bool) -> crate::skins::Look {
+    let look = p.skin.as_ref().map_or_else(|| crate::skins::pick(p.id as u64).clone(), |s| s.look(p.id as u64));
+    // what they wear over it: younger players draw only pieces from the library
+    look.wearing(p.pieces.iter().filter(|id| !young || crate::pieces::in_library(id)).filter_map(|id| crate::pieces::cached(id).map(|piece| (id.clone(), piece))).collect())
 }
 
 /// Other players' bodies where they are, holding and wearing what they do,
@@ -2353,6 +2433,7 @@ fn look_of_player(p: &Remote) -> crate::skins::Look {
 pub fn draw_players(
     mut commands: Commands,
     net: Res<Net>,
+    settings: Res<Settings>,
     mut views: Query<(Entity, &mut PlayerView, &mut Transform, &mut crate::held::Holds, &mut crate::worn::Wears, &mut crate::creatures::Person)>,
 ) {
     let players = net.remote_players();
@@ -2365,7 +2446,7 @@ pub fn draw_players(
                 t.rotation = Quat::from_rotation_y(p.yaw);
                 holds.set_if_neq(crate::held::Holds(p.held));
                 wears.set_if_neq(crate::worn::Wears(p.worn));
-                let look = look_of_player(p);
+                let look = look_of_player(p, settings.young);
                 if person.look() != look.key {
                     person.wear(&look);
                 }
@@ -2381,7 +2462,7 @@ pub fn draw_players(
         if seen.contains(&p.id) {
             continue;
         }
-        spawn_person(&mut commands, &look_of_player(p), p.pos).insert(PlayerView(p.id, p.swings));
+        spawn_person(&mut commands, &look_of_player(p, settings.young), p.pos).insert(PlayerView(p.id, p.swings));
     }
 }
 
@@ -2470,4 +2551,14 @@ pub fn note_news(voxels: &mut Voxels) -> Option<Vec<([i32; 3], Option<crate::hol
     at.sort_by_key(|p| p.to_array());
     at.dedup();
     Some(at.into_iter().map(|p| (p.to_array(), voxels.notes.get(&p).cloned())).collect())
+}
+
+#[cfg(test)]
+pub(crate) fn remote_for_test(id: u32) -> Remote {
+    remote(id, "Test".into(), None)
+}
+
+#[cfg(test)]
+pub(crate) fn look_of_player_for_test(p: &Remote, young: bool) -> crate::skins::Look {
+    look_of_player(p, young)
 }
