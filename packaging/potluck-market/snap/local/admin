@@ -4,12 +4,15 @@
 #   sudo potluck-market.admin moderator <handle>   make a maker a moderator
 #   sudo potluck-market.admin trust <handle>       a maker whose shares skip review
 #   sudo potluck-market.admin invite [N]           N invite codes for sharing to Everyone
+#   sudo potluck-market.admin group list|add GROUP NAME [admin]|remove GROUP NAME
+#   sudo potluck-market.admin tag list|set HANDLE FILE.png [NAME]|approve ID|reject ID|remove ID
+#                                                  (FILE under /var/snap/potluck-market/common/)
 . "$SNAP/bin/common.sh"
 
 [ "$(id -u)" = 0 ] || fail "Run it with sudo: sudo potluck-market.admin $*"
 case "${1:-}" in
-  moderator | trust | invite) ;;
-  *) fail "Usage: sudo potluck-market.admin moderator <handle> | trust <handle> | invite [N]" ;;
+  moderator | trust | invite | group | tag) ;;
+  *) fail "Usage: sudo potluck-market.admin moderator <handle> | trust <handle> | invite [N] | group ... | tag ..." ;;
 esac
 [ -f "$SHARE_TOML" ] || fail "The market hasn't started yet: see sudo potluck-market.info"
 cd "$MARKET"

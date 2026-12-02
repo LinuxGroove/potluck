@@ -25,6 +25,7 @@ description: |
 
       sudo potluck-market.admin moderator <your handle>
       sudo potluck-market.admin invite 20
+      sudo potluck-market.admin group add linuxgroove <handle> admin
 
   Settings: domain, email (for Let's Encrypt), nakama (the game server
   players sign in to), invite-only (true), hide-after-reports (5),
