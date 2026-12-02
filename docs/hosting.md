@@ -174,7 +174,11 @@ On its first start the snap makes Forgejo's secrets, Forgejo's account for the m
 ```sh
 sudo potluck-market.admin moderator <your handle>
 sudo potluck-market.admin invite 20
+sudo potluck-market.admin group add linuxgroove <handle> admin   # the first admins of the LinuxGroove group
+sudo potluck-market.admin tag set <handle> /var/snap/potluck-market/common/tag.png   # a player's own tag, approved at once
 ```
+
+`tag` and `group` also have `list`, and tags `approve`, `reject` and `remove`; the PNG has to be under the snap's `common/` folder, since the snap can't see other paths.
 
 Settings are `snap set potluck-market`, and the snap writes the market's, Forgejo's, Caddy's and the relay's configs from them at every start: `nakama` (the game server, `https://play.linuxgroove.com`), `invite-only`, `hide-after-reports`, `email-domain`, `store=s3` with `s3.endpoint`, `s3.bucket`, `s3.region`, `s3.public-url`, `s3.key` and `s3.secret`, `proxy.worlds` (worlds on this machine), and the relay's below. A word list of your own goes in `/var/snap/potluck-market/common/words.txt`. Logs: `sudo snap logs -n 100 potluck-market`.
 
