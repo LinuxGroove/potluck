@@ -682,6 +682,11 @@ fn shot(
                 // making a look from what you wear, on the page asked for: maker:1
                 focus.maker = settings.look().made;
                 focus.maker_page = page;
+                // POTLUCK_PICK=<row>: that row on Custom, with the color picker open
+                if let Some(f) = std::env::var("POTLUCK_PICK").ok().and_then(|v| v.parse::<usize>().ok()) {
+                    focus.maker.set_custom(f, [200, 120, 80]);
+                    focus.start_picking(f);
+                }
             }
             if sc == "painter" {
                 // painting a piece (POTLUCK_PIECE=hair|hat|glasses|back|neck): a few pixels laid on it
