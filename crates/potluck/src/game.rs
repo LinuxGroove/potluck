@@ -1549,6 +1549,23 @@ pub fn do_acts(
                 }
             }
             Act::PickDone => {
+                // the color goes to the top of the ones picked lately
+                if let Some(f) = focus.picking {
+                    let rgb = focus.maker.colour(f as usize).map(|v| (v * 255.0).round() as u8);
+                    let hex = crate::ui::draw::picker::hex(rgb);
+                    settings.recent_colours.retain(|h| *h != hex);
+                    settings.recent_colours.insert(0, hex);
+                    settings.recent_colours.truncate(crate::ui::draw::picker::RECENT);
+                    settings.save();
+                }
+                focus.picking = None;
+                focus.pick_before = None;
+                focus.fields.remove("pick_hex");
+            }
+            Act::PickCancel => {
+                if let Some(before) = focus.pick_before.take() {
+                    focus.maker = before;
+                }
                 focus.picking = None;
                 focus.fields.remove("pick_hex");
             }

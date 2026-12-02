@@ -2141,9 +2141,7 @@ fn any_color_can_be_picked_and_pieces_have_stable_keys() {
     app.world_mut().resource_mut::<Focus>().maker.0[SKIN] = (FIELDS[SKIN].options.len() - 1) as u8;
     run(&mut app, Act::Make(SKIN as u8, 1));
     assert_eq!(app.world().resource::<Focus>().picking, Some(SKIN as u8), "Custom opens the picker");
-    let (title, items) = menu(&app);
-    assert_eq!(title, "Pick a color");
-    assert!(items.iter().any(|i| i.label == "Hue" && matches!(i.kind, Kind::Slider { .. })));
+    assert!(app.world().resource::<Focus>().pick_before.is_some(), "Cancel has the look as it was");
     {
         let mut focus = app.world_mut().resource_mut::<Focus>();
         focus.pick = [120.0, 1.0, 1.0];
@@ -2159,6 +2157,14 @@ fn any_color_can_be_picked_and_pieces_have_stable_keys() {
     let focus = app.world().resource::<Focus>();
     assert_eq!(focus.picking, None);
     assert!(focus.maker.is_custom(SKIN));
+    assert_eq!(app.world().resource::<Settings>().recent_colours, vec!["ff8000".to_string()], "the color is kept as a recent one");
+    // Cancel puts the row back as it was
+    app.world_mut().resource_mut::<Focus>().start_picking(SKIN);
+    app.world_mut().resource_mut::<Focus>().maker.set_custom(SKIN, [1, 2, 3]);
+    run(&mut app, Act::PickCancel);
+    let focus = app.world().resource::<Focus>();
+    assert_eq!(focus.picking, None);
+    assert_eq!(focus.maker.1[SKIN], [255, 128, 0]);
     let (title, items) = menu(&app);
     assert_eq!(title, "Make your own");
     assert!(items.iter().any(|i| matches!(&i.kind, Kind::Choice { value, colour: Some(c), .. } if value == "Custom..." && (c[0] - 1.0).abs() < 0.01)));

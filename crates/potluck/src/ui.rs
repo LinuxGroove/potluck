@@ -313,6 +313,8 @@ pub enum Act {
     UseLookCode(String),
     /// Done picking a color: back to the maker's rows.
     PickDone,
+    /// Gives up on the color being picked: the row goes back to what it was.
+    PickCancel,
     /// Pieces page: the slot a new piece is for, on (1) or back (-1).
     PieceSlot(i8),
     /// Start a piece of that slot and paint it.
@@ -470,6 +472,8 @@ pub struct Focus {
     pub maker: crate::skins::Made,
     /// The maker's row whose color is being picked (hue, saturation, brightness in `pick`).
     pub picking: Option<u8>,
+    /// What the look was when the picker opened, for Cancel.
+    pub pick_before: Option<crate::skins::Made>,
     pub pick: [f64; 3],
     /// The piece being painted (`pieces`), when the maker's painter is open:
     /// the brush's color (hue, saturation, brightness), whether it paints a
@@ -561,6 +565,7 @@ impl Default for Focus {
             parents_page: 0,
             maker: Default::default(),
             picking: None,
+            pick_before: None,
             pick: [0.0; 3],
             draft: None,
             brush: [0.0, 0.8, 0.9],
@@ -596,6 +601,7 @@ impl Focus {
 
     /// Opens the color picker on a maker row that's on Custom, at its color.
     pub fn start_picking(&mut self, field: usize) {
+        self.pick_before = Some(self.maker);
         self.picking = Some(field as u8);
         self.pick = crate::skins::rgb_to_hsv(self.maker.colour(field));
         self.fields.remove("pick_hex");
@@ -1591,22 +1597,6 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             use crate::skins::{FIELDS, MAKER_PAGES, SLOTS};
             let page = focus.maker_page.min(MAKER_PAGES.len() - 1);
             let made = focus.maker;
-            if let Some(f) = focus.picking {
-                let f = f as usize;
-                let [h, sa, va] = focus.pick;
-                let rgb = crate::skins::hsv_to_rgb(h, sa, va);
-                let hex = format!("{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
-                let v = vec![
-                    note(format!("Pick any color for {}.", made.label(f).to_lowercase())),
-                    Item { label: "Color".into(), kind: Kind::Choice { act: Act::PickDone, value: format!("#{hex}"), colour: Some(rgb.map(|b| b as f32 / 255.0)) } },
-                    Item { label: "Hue".into(), kind: Kind::Slider { key: "pick_h".into(), value: h, min: 0.0, max: 359.0 } },
-                    Item { label: "Saturation".into(), kind: Kind::Slider { key: "pick_s".into(), value: sa, min: 0.0, max: 1.0 } },
-                    Item { label: "Brightness".into(), kind: Kind::Slider { key: "pick_v".into(), value: va, min: 0.0, max: 1.0 } },
-                    Item { label: "Hex".into(), kind: Kind::Field { key: "pick_hex".into(), value: focus.fields.get("pick_hex").cloned().unwrap_or(hex) } },
-                    button("Done", Act::PickDone),
-                ];
-                return ("Pick a color".into(), v);
-            }
             if let Some(draft) = focus.painting_piece() {
                 let [h, sa, va] = focus.brush;
                 let rgb = crate::skins::hsv_to_rgb(h, sa, va);
@@ -1850,7 +1840,8 @@ pub fn menu_input(
     let cursor = windows.single().ok().and_then(|w| w.cursor_position());
     let moved = cursor.is_some() && cursor != *last_cursor;
     *last_cursor = cursor;
-    if focus.playing() || focus.keyboard.is_some() {
+    // the color picker has the keys while it's open (`ui::draw::picker::input`)
+    if focus.playing() || focus.keyboard.is_some() || (focus.screen == Screen::Maker && focus.picking.is_some()) {
         return;
     }
     // the next button or key for a creation's action
@@ -2119,7 +2110,7 @@ pub fn menu_input(
             Screen::Look if focus.first_look => None,
             Screen::Devices | Screen::Parents | Screen::Controls | Screen::Look => Some(Act::OpenSettings),
             Screen::Maker if focus.painting_piece().is_some() => Some(Act::PaintDone),
-            Screen::Maker if focus.picking.is_some() => Some(Act::PickDone),
+            Screen::Maker if focus.picking.is_some() => Some(Act::PickCancel),
             Screen::Maker => Some(Act::OpenLook),
             Screen::Invite => Some(Act::OpenShareWorld),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),

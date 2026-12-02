@@ -98,6 +98,8 @@ pub struct Settings {
     /// The ids of the pieces this player wears over their look (`pieces`): drafts
     /// kept in `pieces/`. Only this player's own game draws them for now.
     pub pieces: Vec<String>,
+    /// The colors picked lately in the look maker's picker, newest first (`rrggbb`).
+    pub recent_colours: Vec<String>,
     /// How this player looks to everyone (`skins`), as they chose it on
     /// Your look. None until they do: then the game picks one from this
     /// device's id (`look`), and the game asks them first.
@@ -153,6 +155,7 @@ impl Default for Settings {
             friends_ok: true,
             unchecked: false,
             pieces: vec![],
+            recent_colours: vec![],
             made: None,
             skin: None,
         }
