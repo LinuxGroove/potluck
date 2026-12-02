@@ -257,6 +257,30 @@ pub fn device_label() -> &'static str {
     }
 }
 
+/// The system, such as "Ubuntu 26.04", for telling devices apart.
+pub fn system_name() -> String {
+    #[cfg(target_os = "linux")]
+    if let Ok(t) = std::fs::read_to_string("/etc/os-release") {
+        if let Some(n) = t.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")) {
+            return n.trim_matches('"').to_string();
+        }
+    }
+    device_label().to_string()
+}
+
+/// What this computer calls itself. Sent only when linking, only for
+/// players who aren't young, and shown only to the account's owner.
+pub fn host_name() -> String {
+    for k in ["HOSTNAME", "COMPUTERNAME"] {
+        if let Ok(v) = std::env::var(k) {
+            if !v.is_empty() {
+                return v;
+            }
+        }
+    }
+    std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
 /// A server in the market's list.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Listed {
@@ -962,7 +986,9 @@ impl ShareJobs {
     /// belongs to.
     pub fn link_device(&self, who: &Who, code: &str) {
         let code = clean_code(code);
-        self.run(who, move |c| match c.market("POST", "/api/link", Some(json!({ "code": code, "device": device_label() }))) {
+        // a hostname can hold a real name, so younger players send none
+        let host = if who.young { String::new() } else { host_name() };
+        self.run(who, move |c| match c.market("POST", "/api/link", Some(json!({ "code": code, "device": device_label(), "host": host, "os": system_name() }))) {
             Ok(v) => Done::Linked {
                 name: v["name"].as_str().unwrap_or("").to_string(),
                 handle: v["handle"].as_str().unwrap_or("").to_string(),

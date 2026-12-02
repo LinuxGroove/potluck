@@ -205,6 +205,9 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("versions", "all_ages", "INTEGER NOT NULL DEFAULT 0"),
     // the server says it's for all ages
     ("servers", "all_ages", "INTEGER NOT NULL DEFAULT 0"),
+    // what a linked device calls itself and its system (no addresses, ever)
+    ("devices", "host", "TEXT NOT NULL DEFAULT ''"),
+    ("devices", "os", "TEXT NOT NULL DEFAULT ''"),
 ];
 
 fn add_columns(conn: &Connection) -> rusqlite::Result<()> {

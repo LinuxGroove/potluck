@@ -72,6 +72,7 @@ pub fn routes() -> Router<Shared> {
         .route("/me/devices", get(my_devices))
         .route("/me/devices/code", post(device_code))
         .route("/me/devices/{id}/unlink", post(unlink_device))
+        .route("/me/devices/{id}/rename", post(rename_device))
         .route("/me/recovery", post(make_recovery))
         .route("/jams", get(jams_page).post(make_jam))
         .route("/boards", get(boards_page))
@@ -1756,9 +1757,15 @@ fn devices_page(app: &App, p: &Page, me: &Account, made: Made) -> Response {
             }
             @for d in &list {
                 li {
-                    b { @if d.label.is_empty() { "A device" } @else { (d.label) } }
+                    b { @if d.label.is_empty() { "A device" } @else { (d.label) } " " span.sub { "(" (d.short) ")" } }
+                    @let what = [d.host.as_str(), d.os.as_str()].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
+                    @if !what.is_empty() { span.sub { (what) } }
                     span.sub { "linked " (ago(d.linked)) }
                     span.when { "last here " (ago(d.seen)) }
+                    form.inline method="post" action={ "/me/devices/" (d.id) "/rename" } {
+                        input type="text" name="name" maxlength="40" placeholder="Rename, e.g. Living room Claw" value=(d.label);
+                        button.btn type="submit" { "Rename" }
+                    }
                     form.inline method="post" action={ "/me/devices/" (d.id) "/unlink" } { button.btn type="submit" { "Unlink" } }
                 }
             }
@@ -1823,6 +1830,27 @@ async fn unlink_device(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i
     };
     match app.unlink(&me, id) {
         Ok(()) => Redirect::to("/me/devices?done=unlinked").into_response(),
+        Err(e) => fail_page(&app, &p, e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RenameForm {
+    name: String,
+}
+
+async fn rename_device(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i64>, Form(f): Form<RenameForm>) -> Response {
+    let p = page(&app, &h);
+    if let Err(r) = same_site(&app, &h) {
+        return r;
+    }
+    let me = match need_me(&app, &p) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    match app.rename_device(&me, id, &f.name) {
+        Ok(()) => Redirect::to("/me/devices").into_response(),
         Err(e) => fail_page(&app, &p, e),
     }
 }
