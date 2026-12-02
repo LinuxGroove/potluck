@@ -11287,6 +11287,15 @@ fn a_piece_is_painted_saved_and_worn_from_the_maker() {
         assert_eq!((focus.box_sel, d.boxes.len(), d.boxes[1].size[0]), (1, 2, 7));
         assert!(d.check().is_ok(), "{:?}", d.check());
     }
+    // fill paints every face of the box in the brush's color
+    app.world_mut().resource_mut::<Focus>().brush = [200.0, 1.0, 1.0];
+    run(&mut app, Act::BoxFill);
+    {
+        let d = app.world().resource::<Focus>().draft.clone().unwrap();
+        let l = d.boxes[1].faces[0].base[0].clone();
+        assert!(d.boxes[1].faces.iter().all(|f| f.base.iter().all(|r| *r == l.chars().next().unwrap().to_string().repeat(r.len()))));
+        assert!(d.check().is_ok(), "{:?}", d.check());
+    }
     run(&mut app, Act::BoxRemove);
     assert_eq!(app.world().resource::<Focus>().draft.as_ref().unwrap().boxes.len(), 1);
     run(&mut app, Act::Shape);

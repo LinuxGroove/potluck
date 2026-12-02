@@ -454,6 +454,18 @@ impl Piece {
         Some(self.boxes.len() - 1)
     }
 
+    /// Paints every face of a box in one letter's color, taking any layer
+    /// over its faces off.
+    pub fn fill_box(&mut self, n: usize, letter: u8) -> bool {
+        let Some(b) = self.boxes.get_mut(n) else { return false };
+        let px = face_pixels(b.size);
+        for (f, face) in b.faces.iter_mut().enumerate() {
+            face.base = vec![(letter as char).to_string().repeat(px[f].0 as usize); px[f].1 as usize];
+            face.over.clear();
+        }
+        true
+    }
+
     /// Takes a box away (never the last one).
     pub fn remove_box(&mut self, n: usize) -> bool {
         if self.boxes.len() <= 1 || n >= self.boxes.len() {

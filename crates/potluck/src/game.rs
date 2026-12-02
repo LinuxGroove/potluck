@@ -1483,6 +1483,18 @@ pub fn do_acts(
                     }
                 }
             }
+            Act::BoxFill => {
+                let rgb = crate::skins::hsv_to_rgb(focus.brush[0], focus.brush[1], focus.brush[2]);
+                let n = focus.box_sel;
+                if let Some(d) = focus.draft.as_mut() {
+                    match d.letter_for(rgb) {
+                        Some(l) => {
+                            d.fill_box(n, l);
+                        }
+                        None => focus.status = "That piece has all 32 colors it can use.".into(),
+                    }
+                }
+            }
             Act::BoxRemove => {
                 let n = focus.box_sel;
                 if let Some(d) = focus.draft.as_mut() {

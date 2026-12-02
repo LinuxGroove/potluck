@@ -333,6 +333,8 @@ pub enum Act {
     Shape,
     BoxNext(i8),
     BoxAdd,
+    /// Paints the whole box in the brush's color.
+    BoxFill,
     BoxRemove,
     BoxMove(u8, i8),
     BoxSize(u8, i8),
@@ -1658,6 +1660,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                         note("Each box is one block of the piece. Add one for a bill or a brim, then move it and make it longer or shorter. Left and right change a row."),
                         row("Box", Act::BoxNext(1), format!("{} of {}", n + 1, draft.boxes.len())),
                         button("Add a box", Act::BoxAdd),
+                        button("Fill this box with the color", Act::BoxFill),
                         button("Take this box away", Act::BoxRemove),
                         row("Move sideways", Act::BoxMove(0, 1), format!("{}", b.min[0])),
                         row("Move up", Act::BoxMove(1, 1), format!("{}", b.min[1])),
