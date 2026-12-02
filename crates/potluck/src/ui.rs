@@ -313,6 +313,8 @@ pub enum Act {
     UseLookCode(String),
     /// Done picking a color: back to the maker's rows.
     PickDone,
+    /// The painter's Color row: opens the picker on the brush.
+    PickBrush,
     /// Gives up on the color being picked: the row goes back to what it was.
     PickCancel,
     /// Pieces page: the slot a new piece is for, on (1) or back (-1).
@@ -399,6 +401,9 @@ impl Item {
     }
 }
 
+/// `Focus::picking` when the color being picked is the piece painter's brush.
+pub const BRUSH_ROW: u8 = 255;
+
 #[derive(Resource)]
 pub struct Focus {
     pub screen: Screen,
@@ -474,6 +479,8 @@ pub struct Focus {
     pub picking: Option<u8>,
     /// What the look was when the picker opened, for Cancel.
     pub pick_before: Option<crate::skins::Made>,
+    /// The piece brush's color when its picker opened, to go back to.
+    pub brush_before: [f64; 3],
     pub pick: [f64; 3],
     /// The piece being painted (`pieces`), when the maker's painter is open:
     /// the brush's color (hue, saturation, brightness), whether it paints a
@@ -566,6 +573,7 @@ impl Default for Focus {
             maker: Default::default(),
             picking: None,
             pick_before: None,
+            brush_before: [0.0, 0.8, 0.9],
             pick: [0.0; 3],
             draft: None,
             brush: [0.0, 0.8, 0.9],
@@ -605,6 +613,33 @@ impl Focus {
         self.picking = Some(field as u8);
         self.pick = crate::skins::rgb_to_hsv(self.maker.colour(field));
         self.fields.remove("pick_hex");
+    }
+
+    /// Opens the color picker on the piece painter's brush.
+    pub fn start_brush_picking(&mut self) {
+        self.brush_before = self.brush;
+        self.pick_before = None;
+        self.picking = Some(BRUSH_ROW);
+        self.pick = self.brush;
+        self.fields.remove("pick_hex");
+    }
+
+    /// The color being picked, whether it is a maker row's or the brush's.
+    pub fn pick_rgb(&self) -> [u8; 3] {
+        match self.picking {
+            Some(BRUSH_ROW) => crate::skins::hsv_to_rgb(self.brush[0], self.brush[1], self.brush[2]),
+            Some(f) => self.maker.colour(f as usize).map(|v| (v * 255.0).round() as u8),
+            None => [0; 3],
+        }
+    }
+
+    /// Gives the thing being picked this color.
+    pub fn pick_set(&mut self, rgb: [u8; 3]) {
+        match self.picking {
+            Some(BRUSH_ROW) => self.brush = crate::skins::rgb_to_hsv(rgb.map(|b| b as f32 / 255.0)),
+            Some(f) => self.maker.set_custom(f as usize, rgb),
+            None => {}
+        }
     }
 
     pub fn playing(&self) -> bool {
@@ -1604,10 +1639,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 let v = vec![
                     note(format!("Aim at the {} and click to paint (right click rubs out). On a pad: right stick to aim, RT paints, LT rubs out, X turns.", draft.slot.label().to_lowercase())),
                     Item { label: "Name".into(), kind: Kind::Field { key: "piece_name".into(), value: focus.fields.get("piece_name").cloned().unwrap_or_else(|| draft.name.clone()) } },
-                    Item { label: "Color".into(), kind: Kind::Choice { act: Act::BrushNext, value: format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]), colour: Some(rgb.map(|b| b as f32 / 255.0)) } },
-                    Item { label: "Hue".into(), kind: Kind::Slider { key: "brush_h".into(), value: h, min: 0.0, max: 359.0 } },
-                    Item { label: "Saturation".into(), kind: Kind::Slider { key: "brush_s".into(), value: sa, min: 0.0, max: 1.0 } },
-                    Item { label: "Brightness".into(), kind: Kind::Slider { key: "brush_v".into(), value: va, min: 0.0, max: 1.0 } },
+                    Item { label: "Color".into(), kind: Kind::Choice { act: Act::PickBrush, value: format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]), colour: Some(rgb.map(|b| b as f32 / 255.0)) } },
+                    Item { label: "Piece colors".into(), kind: Kind::Choice { act: Act::BrushNext, value: "Next one".into(), colour: None } },
                     Item { label: "Paint".into(), kind: Kind::Choice { act: Act::PaintLayer, value: if focus.over { "On a layer over" } else { "On the piece" }.into(), colour: None } },
                     Item { label: "Tool".into(), kind: Kind::Choice { act: Act::PaintTool, value: if focus.erase { "Rub out" } else { "Paint" }.into(), colour: None } },
                     button("Save", Act::SavePiece),
@@ -2109,8 +2142,8 @@ pub fn menu_input(
             // the first time, a look is chosen before anything else
             Screen::Look if focus.first_look => None,
             Screen::Devices | Screen::Parents | Screen::Controls | Screen::Look => Some(Act::OpenSettings),
-            Screen::Maker if focus.painting_piece().is_some() => Some(Act::PaintDone),
             Screen::Maker if focus.picking.is_some() => Some(Act::PickCancel),
+            Screen::Maker if focus.painting_piece().is_some() => Some(Act::PaintDone),
             Screen::Maker => Some(Act::OpenLook),
             Screen::Invite => Some(Act::OpenShareWorld),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
@@ -2160,9 +2193,7 @@ pub fn set_field(focus: &mut Focus, settings: &mut Settings, key: &str, v: &str)
                 if let Ok(n) = u32::from_str_radix(hex, 16) {
                     let rgb = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
                     focus.pick = crate::skins::rgb_to_hsv(rgb.map(|b| b as f32 / 255.0));
-                    if let Some(f) = focus.picking {
-                        focus.maker.set_custom(f as usize, rgb);
-                    }
+                    focus.pick_set(rgb);
                 }
             }
         }

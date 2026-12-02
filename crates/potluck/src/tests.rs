@@ -11250,7 +11250,7 @@ fn a_piece_is_painted_saved_and_worn_from_the_maker() {
     run(&mut app, Act::NewPiece);
     let (title, items) = menu(&app);
     assert_eq!(title, "Make a piece");
-    for want in ["Name", "Color", "Hue", "Paint", "Tool"] {
+    for want in ["Name", "Color", "Piece colors", "Paint", "Tool"] {
         assert!(items.iter().any(|i| i.label == want), "{want}");
     }
     // paint a pixel, in a color of the brush
@@ -11265,6 +11265,15 @@ fn a_piece_is_painted_saved_and_worn_from_the_maker() {
         crate::ui::set_field(&mut focus, &mut Settings::default(), "piece_name", "Green hat");
         assert_eq!(focus.draft.as_ref().unwrap().name, "Green hat");
     }
+    // the Color row opens the same picker, on the brush; cancel puts the color back
+    let before = app.world().resource::<Focus>().brush;
+    run(&mut app, Act::PickBrush);
+    assert_eq!(app.world().resource::<Focus>().picking, Some(crate::ui::BRUSH_ROW));
+    app.world_mut().resource_mut::<Focus>().pick_set([10, 20, 30]);
+    assert_eq!(app.world().resource::<Focus>().pick_rgb(), [10, 20, 30]);
+    run(&mut app, Act::PickCancel);
+    assert_eq!(app.world().resource::<Focus>().brush, before);
+    assert_eq!(app.world().resource::<Focus>().picking, None);
     run(&mut app, Act::BrushNext);
     run(&mut app, Act::PaintLayer);
     assert!(app.world().resource::<Focus>().over);

@@ -1550,8 +1550,8 @@ pub fn do_acts(
             }
             Act::PickDone => {
                 // the color goes to the top of the ones picked lately
-                if let Some(f) = focus.picking {
-                    let rgb = focus.maker.colour(f as usize).map(|v| (v * 255.0).round() as u8);
+                if focus.picking.is_some() {
+                    let rgb = focus.pick_rgb();
                     let hex = crate::ui::draw::picker::hex(rgb);
                     settings.recent_colours.retain(|h| *h != hex);
                     settings.recent_colours.insert(0, hex);
@@ -1562,8 +1562,11 @@ pub fn do_acts(
                 focus.pick_before = None;
                 focus.fields.remove("pick_hex");
             }
+            Act::PickBrush => focus.start_brush_picking(),
             Act::PickCancel => {
-                if let Some(before) = focus.pick_before.take() {
+                if focus.picking == Some(crate::ui::BRUSH_ROW) {
+                    focus.brush = focus.brush_before;
+                } else if let Some(before) = focus.pick_before.take() {
                     focus.maker = before;
                 }
                 focus.picking = None;
@@ -2116,8 +2119,8 @@ pub fn short_path(dir: &std::path::Path) -> String {
 /// A slider of the color picker moved: the row being picked takes the color.
 pub fn picked(focus: &mut crate::ui::Focus) {
     focus.fields.remove("pick_hex");
-    if let Some(f) = focus.picking {
+    if focus.picking.is_some() {
         let [h, s, v] = focus.pick;
-        focus.maker.set_custom(f as usize, crate::skins::hsv_to_rgb(h, s, v));
+        focus.pick_set(crate::skins::hsv_to_rgb(h, s, v));
     }
 }

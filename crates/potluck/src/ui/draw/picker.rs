@@ -69,9 +69,9 @@ fn others(made: &Made, row: usize) -> Vec<[u8; 3]> {
 
 /// Makes the picked color the row's, exactly.
 fn take(focus: &mut Focus, rgb: [u8; 3]) {
-    if let Some(f) = focus.picking {
+    if focus.picking.is_some() {
         focus.pick = rgb_to_hsv(rgb.map(|b| b as f32 / 255.0));
-        focus.maker.set_custom(f as usize, rgb);
+        focus.pick_set(rgb);
         focus.fields.remove("pick_hex");
     }
 }
@@ -166,7 +166,7 @@ pub fn input(
         if typed.len() == 6 {
             if let Some(rgb) = parse_hex(&typed) {
                 focus.pick = rgb_to_hsv(rgb.map(|b| b as f32 / 255.0));
-                focus.maker.set_custom(row as usize, rgb);
+                focus.pick_set(rgb);
             }
         }
     }
@@ -238,7 +238,7 @@ pub fn draw(
     let row = focus.picking.unwrap_or(0) as usize;
     let [h, sa, va] = focus.pick;
     let rgb = hsv_to_rgb(h, sa, va);
-    let rgb = if focus.maker.is_custom(row) { focus.maker.colour(row).map(|v| (v * 255.0).round() as u8) } else { rgb };
+    let rgb = if focus.picking == Some(crate::ui::BRUSH_ROW) || focus.maker.is_custom(row) { focus.pick_rgb() } else { rgb };
     let win_h = windows.single().map(|w| w.height()).unwrap_or(720.0);
     let s = (win_h / 720.0).clamp(0.75, 2.5);
     if parts.is_none() {
@@ -361,7 +361,7 @@ pub fn draw(
             }
         }
     };
-    set(&mut texts, p.title, focus.maker.label(row).to_string());
+    set(&mut texts, p.title, if focus.picking == Some(crate::ui::BRUSH_ROW) { "Brush color".to_string() } else { focus.maker.label(row).to_string() });
     let typing = focus.fields.get("pick_hex").filter(|t| !t.is_empty());
     set(&mut texts, p.hex, match typing {
         Some(t) => format!("#{t}_"),
