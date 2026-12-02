@@ -34,6 +34,8 @@ pub fn paint(
 ) {
     let _ = &mut person;
     let painting = focus.painting_piece().is_some();
+    // the color picker is open over the mirror: clicks are its own
+    let painting = painting && focus.picking.is_none() && !focus.shaping;
     if !painting {
         for (_, mut v) in &mut cursor {
             *v = Visibility::Hidden;
@@ -123,5 +125,56 @@ pub fn paint(
     };
     if let Some(d) = focus.draft.as_mut() {
         d.paint(hit, letter);
+    }
+}
+
+/// The frame round the box the Shape page works on, so it's plain which one
+/// that is.
+#[derive(Component)]
+pub struct BoxMark;
+
+pub fn mark_box(
+    mut commands: Commands,
+    focus: Res<Focus>,
+    me: Res<Me>,
+    mirror: Res<Mirror>,
+    cam: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
+    mut mark: Query<(&mut Node, &mut Visibility), With<BoxMark>>,
+) {
+    let draft = focus.painting_piece().filter(|_| focus.shaping && focus.picking.is_none());
+    let frame = draft.and_then(|d| {
+        let (camera, gt) = cam.single().ok()?;
+        let body = Transform::from_translation(me.pos).with_rotation(Quat::from_rotation_y(mirror.way + mirror.turn));
+        let pts: Vec<Vec2> = d.box_corners(focus.box_sel.min(d.boxes.len() - 1)).iter().filter_map(|p| camera.world_to_viewport(gt, body.transform_point(*p)).ok()).collect();
+        if pts.len() < 8 {
+            return None;
+        }
+        let lo = pts.iter().fold(Vec2::MAX, |a, p| a.min(*p));
+        let hi = pts.iter().fold(Vec2::MIN, |a, p| a.max(*p));
+        Some((lo, (hi - lo).max(Vec2::splat(8.0))))
+    });
+    let Some((lo, size)) = frame else {
+        for (_, mut v) in &mut mark {
+            *v = Visibility::Hidden;
+        }
+        return;
+    };
+    let mut found = false;
+    for (mut n, mut v) in &mut mark {
+        n.left = Val::Px(lo.x);
+        n.top = Val::Px(lo.y);
+        n.width = Val::Px(size.x);
+        n.height = Val::Px(size.y);
+        *v = Visibility::Inherited;
+        found = true;
+    }
+    if !found {
+        commands.spawn((
+            BoxMark,
+            Node { position_type: PositionType::Absolute, left: Val::Px(lo.x), top: Val::Px(lo.y), width: Val::Px(size.x), height: Val::Px(size.y), border: UiRect::all(Val::Px(2.0)), ..default() },
+            BorderColor::all(Color::srgb(1.0, 0.85, 0.3)),
+            GlobalZIndex(40),
+            Pickable::IGNORE,
+        ));
     }
 }

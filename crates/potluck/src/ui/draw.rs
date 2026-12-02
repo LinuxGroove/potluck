@@ -6,6 +6,8 @@
 
 use bevy::text::LetterSpacing;
 
+pub mod picker;
+
 use super::*;
 
 const SLATE: (f32, f32, f32) = (0.039, 0.055, 0.078);

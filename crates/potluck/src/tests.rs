@@ -2141,9 +2141,7 @@ fn any_color_can_be_picked_and_pieces_have_stable_keys() {
     app.world_mut().resource_mut::<Focus>().maker.0[SKIN] = (FIELDS[SKIN].options.len() - 1) as u8;
     run(&mut app, Act::Make(SKIN as u8, 1));
     assert_eq!(app.world().resource::<Focus>().picking, Some(SKIN as u8), "Custom opens the picker");
-    let (title, items) = menu(&app);
-    assert_eq!(title, "Pick a color");
-    assert!(items.iter().any(|i| i.label == "Hue" && matches!(i.kind, Kind::Slider { .. })));
+    assert!(app.world().resource::<Focus>().pick_before.is_some(), "Cancel has the look as it was");
     {
         let mut focus = app.world_mut().resource_mut::<Focus>();
         focus.pick = [120.0, 1.0, 1.0];
@@ -2159,6 +2157,14 @@ fn any_color_can_be_picked_and_pieces_have_stable_keys() {
     let focus = app.world().resource::<Focus>();
     assert_eq!(focus.picking, None);
     assert!(focus.maker.is_custom(SKIN));
+    assert_eq!(app.world().resource::<Settings>().recent_colours, vec!["ff8000".to_string()], "the color is kept as a recent one");
+    // Cancel puts the row back as it was
+    app.world_mut().resource_mut::<Focus>().start_picking(SKIN);
+    app.world_mut().resource_mut::<Focus>().maker.set_custom(SKIN, [1, 2, 3]);
+    run(&mut app, Act::PickCancel);
+    let focus = app.world().resource::<Focus>();
+    assert_eq!(focus.picking, None);
+    assert_eq!(focus.maker.1[SKIN], [255, 128, 0]);
     let (title, items) = menu(&app);
     assert_eq!(title, "Make your own");
     assert!(items.iter().any(|i| matches!(&i.kind, Kind::Choice { value, colour: Some(c), .. } if value == "Custom..." && (c[0] - 1.0).abs() < 0.01)));
@@ -11245,7 +11251,7 @@ fn a_piece_is_painted_saved_and_worn_from_the_maker() {
     run(&mut app, Act::NewPiece);
     let (title, items) = menu(&app);
     assert_eq!(title, "Make a piece");
-    for want in ["Name", "Color", "Hue", "Paint", "Tool"] {
+    for want in ["Name", "Color", "Piece colors", "Paint", "Tool"] {
         assert!(items.iter().any(|i| i.label == want), "{want}");
     }
     // paint a pixel, in a color of the brush
@@ -11260,7 +11266,40 @@ fn a_piece_is_painted_saved_and_worn_from_the_maker() {
         crate::ui::set_field(&mut focus, &mut Settings::default(), "piece_name", "Green hat");
         assert_eq!(focus.draft.as_ref().unwrap().name, "Green hat");
     }
+    // the Color row opens the same picker, on the brush; cancel puts the color back
+    let before = app.world().resource::<Focus>().brush;
+    run(&mut app, Act::PickBrush);
+    assert_eq!(app.world().resource::<Focus>().picking, Some(crate::ui::BRUSH_ROW));
+    app.world_mut().resource_mut::<Focus>().pick_set([10, 20, 30]);
+    assert_eq!(app.world().resource::<Focus>().pick_rgb(), [10, 20, 30]);
+    run(&mut app, Act::PickCancel);
+    assert_eq!(app.world().resource::<Focus>().brush, before);
+    assert_eq!(app.world().resource::<Focus>().picking, None);
     run(&mut app, Act::BrushNext);
+    // a bill: a second box, moved and made longer, and the piece stays valid
+    run(&mut app, Act::Shape);
+    assert_eq!(menu(&app).0, "Shape the piece");
+    run(&mut app, Act::BoxAdd);
+    run(&mut app, Act::BoxSize(0, 1));
+    run(&mut app, Act::BoxMove(2, -1));
+    {
+        let focus = app.world().resource::<Focus>();
+        let d = focus.draft.as_ref().unwrap();
+        assert_eq!((focus.box_sel, d.boxes.len(), d.boxes[1].size[0]), (1, 2, 7));
+        assert!(d.check().is_ok(), "{:?}", d.check());
+    }
+    // fill paints every face of the box in the brush's color
+    app.world_mut().resource_mut::<Focus>().brush = [200.0, 1.0, 1.0];
+    run(&mut app, Act::BoxFill);
+    {
+        let d = app.world().resource::<Focus>().draft.clone().unwrap();
+        let l = d.boxes[1].faces[0].base[0].clone();
+        assert!(d.boxes[1].faces.iter().all(|f| f.base.iter().all(|r| *r == l.chars().next().unwrap().to_string().repeat(r.len()))));
+        assert!(d.check().is_ok(), "{:?}", d.check());
+    }
+    run(&mut app, Act::BoxRemove);
+    assert_eq!(app.world().resource::<Focus>().draft.as_ref().unwrap().boxes.len(), 1);
+    run(&mut app, Act::Shape);
     run(&mut app, Act::PaintLayer);
     assert!(app.world().resource::<Focus>().over);
     run(&mut app, Act::PaintTool);

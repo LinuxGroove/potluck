@@ -51,6 +51,13 @@ const STILL: f32 = 0.15;
 /// How far the arms are pulled in toward the body, in radians: KayKit's
 /// wide shoulders hold them well out, and these bodies are narrower.
 const ARMS_IN: f32 = 0.5;
+/// A rider's seat (radians, and how far the hips stay above the saddle):
+/// thighs forward, the knee bent back, arms forward and the forearms up.
+const SIT_THIGH: f32 = 1.35;
+const SIT_KNEE: f32 = 1.25;
+const SIT_ARM: f32 = 0.5;
+const SIT_FORE: f32 = 0.5;
+const SIT_HIGH: f32 = 0.12;
 
 #[derive(Deserialize)]
 struct RawClip {
@@ -204,6 +211,29 @@ pub struct Rigged {
     pub origins: Vec<Option<Origin>>,
 }
 
+/// A painted box's picture for one half of it, cut across at `upper` (the
+/// share of its height above the cut, 0 to 1): the sides show their top or
+/// bottom part, the top only the upper half and the bottom only the lower.
+fn cut_paint(paint: &crate::creatures::Painted, upper: f32, lower: bool) -> crate::creatures::Painted {
+    let mut out = paint.clone();
+    for (i, face) in out.faces.iter_mut().enumerate() {
+        match (i, face.as_mut()) {
+            (4, _) if lower => *face = None,
+            (5, _) if !lower => *face = None,
+            (4 | 5, _) | (_, None) => {}
+            (_, Some(r)) => {
+                let at = r[1] + (r[3] - r[1]) * upper;
+                if lower {
+                    r[1] = at;
+                } else {
+                    r[3] = at;
+                }
+            }
+        }
+    }
+    out
+}
+
 fn is_arm(name: &str) -> bool {
     ["arm", "sleeve", "hand", "glove", "cuff"].iter().any(|w| name.contains(w))
 }
@@ -278,6 +308,10 @@ impl Rig {
                     let mut half = p.clone();
                     half.size.y = hi - lo;
                     half.at.y = (hi + lo) / 2.0;
+                    // a painted model's picture goes with the half it's on
+                    if let Some(paint) = &p.paint {
+                        half.paint = Some(Box::new(cut_paint(paint, (t - cut) / (t - b), lower)));
+                    }
                     out.push(half);
                     joints.push(joint(lower));
                     origins.push(Some(Origin { at: p.at, cut, lower }));
@@ -294,6 +328,20 @@ impl Rig {
             knee: [at(0, 0, knee_y(0)), at(0, 1, knee_y(1))],
         };
         Some(Rigged { rig, parts: out, origins })
+    }
+
+    /// Sitting astride a saddle: thighs forward, shins hanging, hands
+    /// forward on the reins, the hips lowered to sit where the feet stood.
+    pub fn seated(&self) -> Pose {
+        let mut pose = Pose::REST;
+        for s in 0..2 {
+            pose.rot[LEG_L + s] = Quat::from_rotation_x(SIT_THIGH);
+            pose.rot[SHIN_L + s] = Quat::from_rotation_x(SIT_THIGH - SIT_KNEE);
+            pose.rot[ARM_L + s] = Quat::from_rotation_x(SIT_ARM);
+            pose.rot[FORE_L + s] = Quat::from_rotation_x(SIT_ARM + SIT_FORE);
+        }
+        pose.root = Vec3::new(0.0, -(self.hip.y - SIT_HIGH), 0.0);
+        pose
     }
 
     /// Where part `i` (of the cut parts) goes in `pose`, and how it turns.
@@ -442,6 +490,37 @@ mod tests {
             assert!(p.rot[j].angle_between(Quat::IDENTITY) < 0.7, "limb {j} hangs: {:?}", p.rot[j].angle_between(Quat::IDENTITY));
         }
         assert!(p.root.length() < 0.01);
+    }
+
+    #[test]
+    fn a_painted_limb_keeps_its_picture_across_the_cut() {
+        let mut raw = crate::skins::LOOKS[0].parts();
+        let leg = raw.iter().position(|p| p.leg && p.at.x > 0.0 && !p.name.contains("arm") && !p.name.contains("sleeve") && !p.name.contains("hand") && p.at.y < 0.5).expect("a leg");
+        raw[leg].paint = Some(Box::new(crate::creatures::Painted { file: "m.bbmodel".into(), texture: 0, faces: [Some([0.0, 0.0, 0.5, 1.0]); 6], tint: [1.0; 3], stamp: 1 }));
+        let r = Rig::rigged(&raw).expect("still a humanoid");
+        let halves: Vec<_> = r.parts.iter().filter(|p| p.paint.is_some()).collect();
+        assert_eq!(halves.len(), 2, "cut in two");
+        let (up, down) = if halves[0].at.y > halves[1].at.y { (halves[0], halves[1]) } else { (halves[1], halves[0]) };
+        let (up, down) = (up.paint.as_ref().unwrap(), down.paint.as_ref().unwrap());
+        // the sides' picture is shared out down the cut, with no gap or overlap
+        assert_eq!(up.faces[2].unwrap()[3], down.faces[2].unwrap()[1]);
+        assert_eq!(up.faces[2].unwrap()[1], 0.0);
+        assert_eq!(down.faces[2].unwrap()[3], 1.0);
+        // and the top and bottom each go to the half they're on
+        assert!(up.faces[4].is_some() && up.faces[5].is_none());
+        assert!(down.faces[5].is_some() && down.faces[4].is_none());
+    }
+
+    #[test]
+    fn a_rider_sits_with_thighs_forward_and_hips_low() {
+        let r = Rig::rigged(&crate::skins::LOOKS[0].parts()).unwrap();
+        let sat = r.rig.seated();
+        assert!(sat.root.y < -0.3 && sat.root.y > -0.9, "the hips come down to the saddle: {}", sat.root.y);
+        // a thigh points forward (a body faces -z), a shin down
+        let thigh = sat.rot[LEG_R] * Vec3::NEG_Y;
+        let shin = sat.rot[SHIN_R] * Vec3::NEG_Y;
+        assert!(thigh.z < -0.9 && thigh.y.abs() < 0.3, "{thigh}");
+        assert!(shin.y < -0.9, "{shin}");
     }
 
     #[test]

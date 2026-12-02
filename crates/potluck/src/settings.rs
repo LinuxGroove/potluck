@@ -103,6 +103,8 @@ pub struct Settings {
     /// time the game asked, good for a day).
     pub tag_choice: String,
     pub tag_pass: String,
+    /// The colors picked lately in the look maker's picker, newest first (`rrggbb`).
+    pub recent_colours: Vec<String>,
     /// How this player looks to everyone (`skins`), as they chose it on
     /// Your look. None until they do: then the game picks one from this
     /// device's id (`look`), and the game asks them first.
@@ -160,6 +162,7 @@ impl Default for Settings {
             pieces: vec![],
             tag_choice: String::new(),
             tag_pass: String::new(),
+            recent_colours: vec![],
             made: None,
             skin: None,
         }

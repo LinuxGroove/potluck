@@ -1051,6 +1051,7 @@ pub fn draw(
     lib: Res<crate::creations::Library>,
     time: Res<Time>,
     held_clip: Option<Res<crate::anim::StillClip>>,
+    mut bounce: Option<ResMut<Bounce>>,
 ) {
     let dt = time.delta_secs();
     let mut looks = Looks { meshes: &mut meshes, mats: &mut mats, images: &mut images, cache: &mut cache, rt: rt.is_some_and(|r| r.0), lib: Some(&lib) };
@@ -1094,6 +1095,9 @@ pub fn draw(
             }
         });
         let critter = critter.as_deref();
+        if let (true, Some(bounce)) = (b.rideable, bounce.as_deref_mut()) {
+            bounce.0.insert(b.id, pose_of.as_ref().map_or(0.0, |p| p.root.y));
+        }
         if let Some(ch) = children {
             for c in ch.iter() {
                 if let Ok((pv, mut pt)) = parts.get_mut(c) {
@@ -1479,6 +1483,8 @@ pub struct Person {
     /// The right arm's swing (`held::Swing`), as its player digs, strikes
     /// and uses things.
     swing: crate::held::Swinging,
+    /// Sitting on a mount: the seated pose, not walking in the air.
+    seated: bool,
 }
 
 /// Where arms swing from (their shoulders) and legs (their hips).
@@ -1491,7 +1497,7 @@ impl Person {
             Some(r) => (r.parts, Some(r.rig), r.origins),
             None => (raw, None, vec![]),
         };
-        Self { parts, rig, origins, anim: Default::default(), dressed: false, last: None, look: look.key.to_string(), swing: Default::default() }
+        Self { parts, rig, origins, anim: Default::default(), dressed: false, last: None, look: look.key.to_string(), swing: Default::default(), seated: false }
     }
 
     /// Puts on another look: `people` dresses the body again (and `worn`
@@ -1505,6 +1511,13 @@ impl Person {
 
     pub fn look(&self) -> &str {
         &self.look
+    }
+
+    /// Sits on a mount (or gets down).
+    pub fn sit(&mut self, on: bool) {
+        if self.seated != on {
+            self.seated = on;
+        }
     }
 
     /// Swings the right arm, and what's in its hand.
@@ -1614,6 +1627,7 @@ pub fn people(
         let pose = p.anim.step(dt, speed, vy, true);
         let pose = held_clip.as_ref().and_then(|c| c.pose()).unwrap_or(pose);
         let Some(rig) = p.rig.clone() else { continue };
+        let pose = if p.seated { rig.seated() } else { pose };
         for c in children.iter() {
             let Ok((v, mut lt)) = limbs.get_mut(c) else { continue };
             let Some(q) = p.parts.get(v.index) else { continue };
@@ -1627,6 +1641,12 @@ pub fn people(
         }
     }
 }
+
+/// How far each creature's own movement lifts its back (a pony's
+/// stride, a turtle's stroke), by creature, so its rider's body rides it.
+/// Only drawn bodies use it: a rider's view never moves with it.
+#[derive(Resource, Default)]
+pub struct Bounce(pub HashMap<u64, f32>);
 
 /// Keeps the local player in the saddle. A friend's game hears where its
 /// ride is twenty times a second, so there the view glides after it rather

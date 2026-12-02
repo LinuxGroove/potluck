@@ -1113,7 +1113,7 @@ pub fn mirror(
     let dt = time.delta_secs();
     let step = std::f32::consts::FRAC_PI_4;
     let clicked = clicks.iter().any(|(i, p)| *i == Interaction::Pressed && *p == crate::ui::MenuPrompt::Turn);
-    let keys = if maker { c.interact as i32 } else { c.right as i32 - c.left as i32 };
+    let keys = if maker { (c.interact && focus.picking.is_none()) as i32 } else { c.right as i32 - c.left as i32 };
     let slide = if focus.painting_piece().is_some() { 0.0 } else { c.slide };
     mirror.want += (keys + clicked as i32) as f32 * step + slide * dt * 2.5;
     let k = (dt * 6.0).min(1.0);

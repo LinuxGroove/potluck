@@ -215,6 +215,7 @@ fn main() {
         .init_resource::<mesh::Cover>()
         .init_resource::<mesh::View>()
         .init_resource::<creatures::PartMaterials>()
+        .init_resource::<creatures::Bounce>()
         .init_resource::<held::HeldLooks>()
         .init_resource::<worn::WornLooks>()
         .init_resource::<skins::Mirror>()
@@ -234,6 +235,7 @@ fn main() {
                     input::read,
                     keyboard::input,
                     ui::menu_input,
+                    ui::draw::picker::input,
                     map::screen_size,
                     map::map_input,
                     ui::menu_owns,
@@ -243,10 +245,12 @@ fn main() {
                     map::fill,
                     chat::fill,
                     ui::draw_menu,
+                    ui::draw::picker::draw,
                     photos::take,
                     game::title_view,
                     skins::mirror,
                     painter::paint,
+                    painter::mark_box,
                 )
                     .chain(),
                 (player::look, player::walk, game::interact, player::build, player::settle_plants, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),
@@ -682,6 +686,11 @@ fn shot(
                 // making a look from what you wear, on the page asked for: maker:1
                 focus.maker = settings.look().made;
                 focus.maker_page = page;
+                // POTLUCK_PICK=<row>: that row on Custom, with the color picker open
+                if let Some(f) = std::env::var("POTLUCK_PICK").ok().and_then(|v| v.parse::<usize>().ok()) {
+                    focus.maker.set_custom(f, [200, 120, 80]);
+                    focus.start_picking(f);
+                }
             }
             if sc == "painter" {
                 // painting a piece (POTLUCK_PIECE=hair|hat|glasses|back|neck): a few pixels laid on it

@@ -1497,12 +1497,16 @@ pub fn do_acts(
                 let slot = crate::pieces::SLOTS[focus.new_slot % crate::pieces::SLOTS.len()];
                 let rgb = crate::skins::hsv_to_rgb(focus.brush[0], focus.brush[1], focus.brush[2]);
                 focus.fields.remove("piece_name");
+                focus.shaping = false;
+                focus.box_sel = 0;
                 focus.draft = Some(crate::pieces::Piece::blank(slot, &format!("My {}", slot.label().to_lowercase()), rgb));
             }
             Act::EditPiece(i) => {
                 focus.fields.remove("piece_name");
-                if let Some((_, d)) = focus.drafts.get(i as usize) {
-                    focus.draft = Some(d.clone());
+                if let Some(d) = focus.drafts.get(i as usize).map(|(_, d)| d.clone()) {
+                    focus.shaping = false;
+                    focus.box_sel = 0;
+                    focus.draft = Some(d);
                 }
             }
             Act::BrushNext => {
@@ -1516,6 +1520,53 @@ pub fn do_acts(
                 }
             }
             Act::PaintLayer => focus.over = !focus.over,
+            Act::Shape => focus.shaping = !focus.shaping,
+            Act::BoxNext(by) => {
+                if let Some(d) = focus.draft.as_ref() {
+                    focus.box_sel = (focus.box_sel as i32 + by as i32).rem_euclid(d.boxes.len() as i32) as usize;
+                }
+            }
+            Act::BoxAdd => {
+                let rgb = crate::skins::hsv_to_rgb(focus.brush[0], focus.brush[1], focus.brush[2]);
+                if let Some(d) = focus.draft.as_mut() {
+                    match d.letter_for(rgb).and_then(|l| d.add_box(l)) {
+                        Some(n) => focus.box_sel = n,
+                        None => focus.status = "That piece has all the boxes or colors it can use.".into(),
+                    }
+                }
+            }
+            Act::BoxFill => {
+                let rgb = crate::skins::hsv_to_rgb(focus.brush[0], focus.brush[1], focus.brush[2]);
+                let n = focus.box_sel;
+                if let Some(d) = focus.draft.as_mut() {
+                    match d.letter_for(rgb) {
+                        Some(l) => {
+                            d.fill_box(n, l);
+                        }
+                        None => focus.status = "That piece has all 32 colors it can use.".into(),
+                    }
+                }
+            }
+            Act::BoxRemove => {
+                let n = focus.box_sel;
+                if let Some(d) = focus.draft.as_mut() {
+                    if d.remove_box(n) {
+                        focus.box_sel = n.saturating_sub(1);
+                    }
+                }
+            }
+            Act::BoxMove(axis, by) => {
+                let n = focus.box_sel;
+                if let Some(d) = focus.draft.as_mut() {
+                    d.move_box(n, axis as usize, by as i32);
+                }
+            }
+            Act::BoxSize(axis, by) => {
+                let n = focus.box_sel;
+                if let Some(d) = focus.draft.as_mut() {
+                    d.size_box(n, axis as usize, by as i32);
+                }
+            }
             Act::PaintTool => focus.erase = !focus.erase,
             Act::SavePiece | Act::PaintDone => {
                 if let Some(mut d) = focus.draft.clone() {
@@ -1601,6 +1652,26 @@ pub fn do_acts(
                 }
             }
             Act::PickDone => {
+                // the color goes to the top of the ones picked lately
+                if focus.picking.is_some() {
+                    let rgb = focus.pick_rgb();
+                    let hex = crate::ui::draw::picker::hex(rgb);
+                    settings.recent_colours.retain(|h| *h != hex);
+                    settings.recent_colours.insert(0, hex);
+                    settings.recent_colours.truncate(crate::ui::draw::picker::RECENT);
+                    settings.save();
+                }
+                focus.picking = None;
+                focus.pick_before = None;
+                focus.fields.remove("pick_hex");
+            }
+            Act::PickBrush => focus.start_brush_picking(),
+            Act::PickCancel => {
+                if focus.picking == Some(crate::ui::BRUSH_ROW) {
+                    focus.brush = focus.brush_before;
+                } else if let Some(before) = focus.pick_before.take() {
+                    focus.maker = before;
+                }
                 focus.picking = None;
                 focus.fields.remove("pick_hex");
             }
@@ -2158,8 +2229,8 @@ pub fn short_path(dir: &std::path::Path) -> String {
 /// A slider of the color picker moved: the row being picked takes the color.
 pub fn picked(focus: &mut crate::ui::Focus) {
     focus.fields.remove("pick_hex");
-    if let Some(f) = focus.picking {
+    if focus.picking.is_some() {
         let [h, s, v] = focus.pick;
-        focus.maker.set_custom(f as usize, crate::skins::hsv_to_rgb(h, s, v));
+        focus.pick_set(crate::skins::hsv_to_rgb(h, s, v));
     }
 }
