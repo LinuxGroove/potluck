@@ -11183,7 +11183,7 @@ fn pieces_are_checked_painted_and_drawn() {
     assert_eq!(id, p.id());
     assert!(crate::pieces::drafts().iter().any(|(i, d)| *i == id && *d == p));
     // it draws: a part with a picture for each box, kept by the piece's id, over a person
-    let parts = p.parts();
+    let parts = crate::pieces::parts(&p);
     assert_eq!(parts.len(), 1);
     let paint = parts[0].paint.as_ref().unwrap();
     let sheet = crate::pieces::sheet(&paint.file).expect("the picture is kept");
@@ -11191,6 +11191,10 @@ fn pieces_are_checked_painted_and_drawn() {
     assert!(((u1 - u0) * sheet.width() as f32 - (size[0] * 2) as f32).abs() < 0.01);
     assert!(((v1 - v0) * sheet.height() as f32 - (size[1] * 2) as f32).abs() < 0.01);
     assert!(parts[0].head && parts[0].at.y > crate::skins::HEAD_CENTRE);
+    // the shared crate's anchors are where the look puts a head, a torso and a neck
+    assert!((crate::pieces::HEAD_CENTRE - crate::skins::HEAD_CENTRE).abs() < 1e-4);
+    assert!((crate::pieces::TORSO_CENTRE - crate::skins::TORSO_CENTRE).abs() < 1e-4);
+    assert!((crate::pieces::NECK_TOP - crate::skins::NECK_TOP).abs() < 1e-4);
     // a piece worn: hair takes the place of the look's hair, a hat adds to it, and the key says which
     use crate::skins::LOOKS;
     let bare = LOOKS[0].clone();

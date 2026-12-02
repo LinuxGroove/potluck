@@ -8,6 +8,7 @@ description = "A block sandbox where everything is made by someone you know"
 
 [dependencies]
 bevy = "0.20.1"
+potluck-pieces = { path = "../pieces" }
 mlua = { version = "0.12.3", features = ["luau", "vendored", "send"] }
 ureq = "3"
 tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }

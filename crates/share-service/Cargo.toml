@@ -26,6 +26,7 @@ url = "2"
 similar = "3"
 mlua = { version = "0.12.3", features = ["luau", "vendored", "send"] }
 futures-util = "0.3"
+potluck-pieces = { path = "../pieces" }
 
 [[bin]]
 name = "potluck-share"

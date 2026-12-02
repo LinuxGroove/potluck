@@ -132,7 +132,7 @@ impl Look {
             parts.retain(|p| !matches!(p.name.as_str(), "hair" | "petal" | "tie cloth"));
         }
         for piece in &self.pieces {
-            parts.extend(piece.parts());
+            parts.extend(crate::pieces::parts(piece));
         }
         parts
     }
