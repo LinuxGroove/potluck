@@ -2290,7 +2290,7 @@ fn friends_hear_your_look_once_and_again_when_it_changes() {
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     use crate::skins::SkinId;
     let herd = Herd::default();
-    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0), pieces: None };
+    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0), pieces: None, tag: None };
     let mut seen = Seen::default();
     let mut hear = |seen: &mut Seen, p: PlayerSnap| {
         news_for(1, Vec3::new(0.0, 10.0, 0.0), [0; 5], seen, &[p], &[], &herd).into_iter().find_map(|m| if let Msg::People { list, .. } = m { list.into_iter().next() } else { None })
@@ -6797,6 +6797,7 @@ fn the_maps_chats_and_keyboards_systems_ask_for_what_they_can_have_together() {
     check(crate::vitals::spawn);
     check(crate::vitals::update);
     check(crate::holders::draw);
+    check(crate::tagpass::draw_walls);
     check(crate::game::interact);
 }
 
@@ -9437,7 +9438,7 @@ fn players_hear_what_others_hold_and_wear_and_what_they_wear_only_when_it_change
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     let herd = Herd::default();
     let (pick, helmet, shield) = (by_name("Iron pickaxe").unwrap(), by_name("Iron helmet").unwrap(), by_name("Shield").unwrap());
-    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0), pieces: None };
+    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0), pieces: None, tag: None };
     let mut seen = Seen::default();
     let people = |msgs: Vec<Msg>| msgs.into_iter().find_map(|m| if let Msg::People { list, gone, wear } = m { Some((list, gone, wear)) } else { None });
     let mut hear = |seen: &mut Seen, everyone: &[PlayerSnap], wear: [Thing; 5]| people(news_for(1, Vec3::new(0.0, 10.0, 0.0), wear, seen, everyone, &[], &herd));
@@ -11395,7 +11396,7 @@ fn a_worn_piece_is_relayed_only_as_the_small_checked_file_its_id_says() {
 #[test]
 fn what_others_wear_goes_to_a_guest_as_a_change_in_their_snap() {
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
-    let friend = |pieces: Option<Vec<String>>| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: None, swings: Some(0), pieces };
+    let friend = |pieces: Option<Vec<String>>| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: None, swings: Some(0), pieces, tag: None };
     let herd = Herd::default();
     let mut seen = Seen::default();
     let id = "a".repeat(64);
@@ -11417,4 +11418,86 @@ fn a_look_code_typed_in_the_maker_shows_that_look_and_a_wrong_one_doesnt() {
     let code = made.code();
     assert_eq!(Made::parse(&code), Some(made), "a look's code spells the look");
     assert!(Made::parse("not-a-look").is_none());
+}
+
+/// A pass the way the market makes one, signed with a key of the test's own.
+fn test_pass(sk: &ed25519_dalek::SigningKey, handle: &str, own: &str, house: bool, exp: i64) -> String {
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let json = serde_json::json!({ "handle": handle, "own": own, "house": house, "exp": exp }).to_string();
+    let sig = sk.sign(json.as_bytes());
+    format!("{}.{}", b64.encode(json.as_bytes()), b64.encode(sig.to_bytes()))
+}
+
+#[test]
+fn a_host_shows_only_tags_the_market_signed_for_that_player() {
+    use crate::tagpass::resolve;
+    use base64::Engine;
+    let sk = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let other = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+    let key = base64::engine::general_purpose::STANDARD.encode(sk.verifying_key().to_bytes());
+    let soon = crate::hosting::now() + 3600;
+    let pass = test_pass(&sk, "kaden", "t1", true, soon);
+    assert_eq!(resolve(&pass, &key, "own", Some("kaden")).unwrap(), "own:t1");
+    assert_eq!(resolve(&pass, &key, "linuxgroove", Some("KADEN")).unwrap(), "house:linuxgroove");
+    assert_eq!(resolve(&pass, &key, "", None).unwrap(), "");
+    // somebody else's handle, a forged signature and a pass that ran out are all refused
+    assert!(resolve(&pass, &key, "own", Some("mallory")).is_err());
+    assert!(resolve(&test_pass(&other, "kaden", "t1", true, soon), &key, "own", Some("kaden")).is_err());
+    assert!(resolve(&test_pass(&sk, "kaden", "t1", true, crate::hosting::now() - 5), &key, "own", Some("kaden")).is_err());
+    // a pass with no house right doesn't give a house tag, nor one with no tag its own
+    assert!(resolve(&test_pass(&sk, "kaden", "", false, soon), &key, "potluck", Some("kaden")).is_err());
+    assert!(resolve(&test_pass(&sk, "kaden", "", false, soon), &key, "own", Some("kaden")).is_err());
+    assert_eq!(crate::tagpass::choices(&test_pass(&sk, "kaden", "t1", true, soon)), vec!["own", "linuxgroove", "potluck"]);
+    assert!(crate::tagpass::choices(&test_pass(&sk, "kaden", "", false, soon)).is_empty());
+}
+
+#[test]
+fn an_own_tag_shows_on_the_hoodie_only_and_house_tags_on_any_shirt() {
+    use crate::skins::{Look, Made, HOODIE, LOOKS, TOP};
+    use image::{ImageBuffer, Rgba};
+    let png = {
+        let img: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_pixel(96, 32, Rgba([200, 30, 30, 255]));
+        let mut out = vec![];
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    };
+    crate::tagpass::keep_own("shirt-test", &png).unwrap();
+    assert!(crate::tagpass::keep_own("bad", &[1, 2, 3]).is_err());
+    let mut hood: Made = LOOKS[0].made;
+    hood.0[TOP] = HOODIE as u8;
+    let mut plain = hood;
+    plain.0[TOP] = ((HOODIE + 1) % crate::skins::Made::choices(TOP)) as u8;
+    let tag = "own:shirt-test";
+    let on = Look::of(hood).tagged(tag);
+    assert_eq!(on.tag, tag);
+    assert!(on.parts().iter().any(|p| p.name == "tag decal"));
+    assert_ne!(on.key, Look::of(hood).key, "a tagged look is its own look");
+    let off = Look::of(plain).tagged(tag);
+    assert!(off.tag.is_empty() && !off.parts().iter().any(|p| p.name == "tag decal"), "an own tag stays off other shirts");
+    let house = Look::of(plain).tagged("house:linuxgroove");
+    assert!(house.parts().iter().any(|p| p.name == "tag decal"), "a house tag goes on any shirt");
+    // a tag whose picture hasn't come yet leaves the look plain
+    assert!(Look::of(hood).tagged("own:not-here").tag.is_empty());
+}
+
+#[test]
+fn a_tag_on_a_wall_is_a_note_that_goes_with_its_block() {
+    use crate::tagpass::{face_of, wall_note, wall_tag};
+    use bevy::prelude::IVec3;
+    assert_eq!(face_of(IVec3::new(0, 1, 0)), None, "not on floors");
+    assert_eq!(face_of(IVec3::new(-1, 0, 0)), Some(3));
+    let n = wall_note("own:abc", 2, "Kaden");
+    assert_eq!(wall_tag(&n), Some(("own:abc".into(), 2, "Kaden".into())));
+    // a sign's lines aren't a tag, nor are lines that name no tag
+    assert_eq!(wall_tag(&crate::holders::Note { lines: vec!["tag".into(), "hello".into(), "0".into(), "x".into()], things: vec![] }), None);
+    assert_eq!(wall_tag(&crate::holders::Note { lines: vec!["a".into()], things: vec![] }), None);
+    let mut v = crate::world::Voxels::empty(crate::SEED);
+    let at = IVec3::new(5, 5, 5);
+    v.set(at, crate::blocks::STONE);
+    v.set_note(at, n);
+    assert!(v.notes.contains_key(&at));
+    v.set(at, 0);
+    assert!(!v.notes.contains_key(&at), "breaking the wall takes the tag with it");
 }

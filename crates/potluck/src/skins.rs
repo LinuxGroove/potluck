@@ -111,9 +111,22 @@ pub struct Look {
     pub made: Made,
     /// Pieces worn over it (`pieces`): a hair piece takes the place of its hair.
     pub pieces: Vec<std::sync::Arc<crate::pieces::Piece>>,
+    /// The tag on its back (`tagpass`: `own:ID` or `house:NAME`), empty for none.
+    pub tag: String,
 }
 
 impl Look {
+    /// This look with a tag on its back, when the tag may go on this torso
+    /// and its picture is here (else it's plain, and a look made when the
+    /// picture comes is a different one).
+    pub fn tagged(mut self, tag: &str) -> Look {
+        if !tag.is_empty() && crate::tagpass::allowed(tag, self.made.get(TOP) == HOODIE) && crate::tagpass::ready(tag) {
+            self.key = format!("{}~{tag}", self.key).into();
+            self.tag = tag.to_string();
+        }
+        self
+    }
+
     /// This look wearing pieces, under a key that says which.
     pub fn wearing(mut self, pieces: Vec<(String, std::sync::Arc<crate::pieces::Piece>)>) -> Look {
         if !pieces.is_empty() {
@@ -134,6 +147,10 @@ impl Look {
         for piece in &self.pieces {
             parts.extend(crate::pieces::parts(piece));
         }
+        if !self.tag.is_empty() {
+            let depth = if self.made.get(BODY) == 1 { 0.28 } else { 0.3 };
+            parts.extend(crate::tagpass::decal(&self.tag, depth));
+        }
         parts
     }
 
@@ -144,12 +161,12 @@ impl Look {
     /// The look these choices make: one of the four when they're the same,
     /// else the player's own, by its code.
     pub fn of(made: Made) -> Look {
-        LOOKS.iter().find(|l| l.made == made).cloned().unwrap_or_else(|| Look { key: made.code().into(), name: OWN.into(), made, pieces: Vec::new() })
+        LOOKS.iter().find(|l| l.made == made).cloned().unwrap_or_else(|| Look { key: made.code().into(), name: OWN.into(), made, pieces: Vec::new(), tag: String::new() })
     }
 }
 
 const fn preset(key: &'static str, name: &'static str, made: [u8; FIELDS.len()]) -> Look {
-    Look { key: Cow::Borrowed(key), name: Cow::Borrowed(name), made: Made::of(made), pieces: Vec::new() }
+    Look { key: Cow::Borrowed(key), name: Cow::Borrowed(name), made: Made::of(made), pieces: Vec::new(), tag: String::new() }
 }
 
 /// The game's own looks, in the picker's order: two read as men (short
@@ -285,6 +302,8 @@ pub const BEARD: usize = 4;
 pub const EYES: usize = 5;
 pub const FACE: usize = 6;
 pub const TOP: usize = 7;
+/// The hoodie's place in the tops (`TOPS`): the only torso an own tag goes on.
+pub const HOODIE: usize = 5;
 pub const TOP_COLOUR: usize = 8;
 pub const TRIM: usize = 9;
 pub const TROUSERS: usize = 10;
@@ -1121,6 +1140,10 @@ pub fn keep(settings: Res<crate::settings::Settings>, mut net: ResMut<crate::net
     }
     if net.pieces != settings.pieces {
         net.pieces = settings.pieces.clone();
+    }
+    if net.tag_pass != settings.tag_pass || net.tag_choice != settings.tag_choice {
+        net.tag_pass = settings.tag_pass.clone();
+        net.tag_choice = settings.tag_choice.clone();
     }
 }
 

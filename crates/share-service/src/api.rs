@@ -611,7 +611,14 @@ async fn tags_signed(State(app): State<Shared>) -> R<Json<Value>> {
 
 async fn tag_mine(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
-    Ok(Json(json!({ "tag": app.my_tag(&a)? })))
+    use base64::Engine;
+    let tag = app.my_tag(&a)?;
+    // a listed tag comes with its picture, so the game can draw it
+    let png = match tag.as_ref().filter(|t| t.status == "listed") {
+        Some(t) => app.tag_picture(&t.id).await.ok().map(|b| base64::engine::general_purpose::STANDARD.encode(b)),
+        None => None,
+    };
+    Ok(Json(json!({ "tag": tag, "png": png })))
 }
 
 #[derive(Deserialize)]

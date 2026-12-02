@@ -101,3 +101,40 @@ pictures of the window until one isn't black and counts from that frame (3 s
 at most), and a hitch counts as a fifteenth of a second. A key, click or
 button skips it after 0.4 seconds. Not shown in shots, recordings, `--play`,
 `--look` or with `--nosplash`.
+
+## Players' own tags, and tags on backs
+
+A few players have a tag of their own, and LinuxGroove team members may wear
+the house tags.
+
+- **Market groups and rights** (`groups.rs` in the market): groups have
+  members and admins, and rights (`own_tag`, `house_tags`) belong to an
+  account or a group. The LinuxGroove group holds `house_tags`; only its
+  admins add or remove members (`potluck-share group add linuxgroove NAME admin`
+  names the first ones, and `/api/groups/{slug}` does the rest). An own tag is
+  one per account, ever; a ban takes it away.
+- **Getting one** (`tags.rs` in the market): `POST /api/tags/request` with a
+  name and a PNG of whole 32 px blocks, at most 9 x 3. The name goes through the
+  word filter, the picture through the automatic check, and a moderator
+  decides (`GET /api/tags/queue`, `POST /api/tags/{id}/decide`, or
+  `potluck-share tag ...`). Removing a listed tag takes the right away.
+  Younger players and banned accounts can't ask.
+- **The pass**: `GET /api/tagpass` is a signed statement (handle, own tag,
+  house right, expiry a day on). The game sends it with the tag it wants to a
+  host (`Msg::Tag`); the host checks the signature, the expiry and the
+  handle with the market's key and tells everyone only the result
+  (`PlayerSnap::tag`: `own:ID`, `house:linuxgroove`, `house:potluck`). With no
+  key or no pass a host shows nothing, and offline there is no tag. PROTOCOL 62.
+- **On a back**: Make your own, Clothes, has a Tag on your back row (None, My
+  tag, LinuxGroove, Potluck) only for accounts with a right. It's kept in
+  settings, not in the look code. The tag is a flat picture on the back of the
+  torso (`tagpass::decal`); an own tag shows only on the Hoodie, house tags on
+  any shirt.
+- **On a wall**: the Tag item (creative Materials page) is used on a wall's
+  side, and the host checks it's in hand and the placer's resolved tag is
+  theirs. It's kept as a note on the block (like a sign), so breaking the
+  block takes it too. Using the Tag on a tagged block takes the tag off if it's
+  yours, or you run the world: the host, or an op on a server. Tags never
+  appear on walls by themselves; `tags::place` is unchanged.
+- Not built: a web form for requests and a page for group admins (the API and
+  `potluck-share` do it), and getting the Tag item in survival.

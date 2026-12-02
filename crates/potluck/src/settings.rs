@@ -98,6 +98,11 @@ pub struct Settings {
     /// The ids of the pieces this player wears over their look (`pieces`): drafts
     /// kept in `pieces/`. Only this player's own game draws them for now.
     pub pieces: Vec<String>,
+    /// The tag worn on the back (`tagpass`): "" for none, "own", "linuxgroove"
+    /// or "potluck", and the market's pass that backs it (kept from the last
+    /// time the game asked, good for a day).
+    pub tag_choice: String,
+    pub tag_pass: String,
     /// How this player looks to everyone (`skins`), as they chose it on
     /// Your look. None until they do: then the game picks one from this
     /// device's id (`look`), and the game asks them first.
@@ -153,6 +158,8 @@ impl Default for Settings {
             friends_ok: true,
             unchecked: false,
             pieces: vec![],
+            tag_choice: String::new(),
+            tag_pass: String::new(),
             made: None,
             skin: None,
         }
@@ -200,6 +207,17 @@ impl Settings {
         let n = crate::skins::device_number(&self.device);
         let look = self.skin.as_ref().map_or_else(|| crate::skins::pick(n).clone(), |s| s.look(n));
         look.wearing(self.pieces.iter().filter_map(|id| crate::pieces::cached(id).map(|p| (id.clone(), p))).collect())
+    }
+
+    /// The tag this player may show now, as hosts will resolve it (`own:ID`,
+    /// `house:NAME` or empty): their choice, backed by a pass that hasn't run out.
+    pub fn my_tag(&self) -> String {
+        crate::tagpass::resolve_own(&self.tag_pass, &self.tag_choice)
+    }
+
+    /// The look as it's drawn on this player's own body: with their tag.
+    pub fn look_worn(&self) -> crate::skins::Look {
+        self.look().tagged(&self.my_tag())
     }
 
     /// The skin to tell other games about.

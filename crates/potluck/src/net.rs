@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 5;
-pub const PROTOCOL: u32 = 61;
+pub const PROTOCOL: u32 = 62;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -68,6 +68,10 @@ pub struct PlayerSnap {
     /// sent when it changes; their files come as `Msg::PieceFile` first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pieces: Option<Vec<String>>,
+    /// The tag on their back (`tagpass`, PROTOCOL 62), as the host checked
+    /// it: `own:ID`, `house:NAME` or empty for none, sent when it changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -125,6 +129,10 @@ pub enum Msg {
     /// A piece's file, under its id (both ways): kept only when it's that
     /// file and passes the checks; the host gives it to each player once.
     PieceFile { id: String, file: String },
+    /// A player asks to wear a tag (to the host, PROTOCOL 62): the market's
+    /// tag pass and which tag ("own", "linuxgroove" or "potluck"). The host
+    /// checks the pass and tells others only what it allows.
+    Tag { pass: String, choice: String },
     /// `teleport` and `chat`: what this world lets players do.
     Welcome { id: u32, seed: u32, time: f32, host: String, teleport: bool, chat: bool, #[serde(default = "yes")] screens: bool, #[serde(default = "yes")] ores: bool },
     Refused(String),
@@ -315,6 +323,8 @@ pub struct Remote {
     pub skin: Option<SkinId>,
     /// The pieces they wear over it (ids; the files are kept apart).
     pub pieces: Vec<String>,
+    /// The tag on their back, as the host allowed it (`tagpass::resolve`).
+    pub tag: String,
     /// On the host: the piece files this player has been given, and how
     /// many they've given the host.
     pub given: HashSet<String>,
@@ -385,7 +395,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], given: HashSet::new(), gave: 0, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -460,6 +470,8 @@ pub struct ClientNet {
     told: Option<SkinId>,
     /// The pieces the host was last told this player wears.
     told_pieces: Vec<String>,
+    /// The pass and choice the host was last told.
+    told_tag: (String, String),
 }
 
 pub enum Role {
@@ -483,6 +495,10 @@ pub struct Net {
     pub skin: Option<SkinId>,
     /// The pieces this player wears over it (`skins::keep`), told the same way.
     pub pieces: Vec<String>,
+    /// The tag pass and choice this player wears a tag by (`skins::keep`):
+    /// told to the host the same way.
+    pub tag_pass: String,
+    pub tag_choice: String,
     /// The mode the kept world being played keeps everyone in (true for
     /// survival), when it says: a game shared on the market, say. Guests
     /// follow the host's own mode, so it holds for them too.
@@ -491,7 +507,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, pieces: vec![], world_mode: None }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None }
     }
 }
 
@@ -542,6 +558,7 @@ impl ClientNet {
             p2p: false,
             told: None,
             told_pieces: vec![],
+            told_tag: Default::default(),
         }
     }
 }
@@ -1163,6 +1180,17 @@ pub fn host_net(
                         }
                     }
                 }
+                Msg::Tag { pass, choice } => {
+                    if let Role::Host(h) = &mut net.role {
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
+                            // backed by the market's word, for this player where the host knows who they are
+                            p.tag = match crate::tagpass::key() {
+                                Some(key) if pass.len() < 2048 && choice.len() < 32 => crate::tagpass::resolve(&pass, &key, &choice, p.handle.as_deref()).unwrap_or_default(),
+                                _ => String::new(),
+                            };
+                        }
+                    }
+                }
                 Msg::PieceFile { id: file_id, file } => {
                     if let Role::Host(h) = &mut net.role {
                         if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed && p.gave < 16) {
@@ -1287,9 +1315,9 @@ pub fn host_net(
         let mut everyone = vec![];
         if let Some(me) = &me {
             let (held, worn) = (Some(me.held(settings.survival)), Some(net.worn));
-            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.skin_id()), swings: Some(me.swings), pieces: Some(net.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()) });
+            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.skin_id()), swings: Some(me.swings), pieces: Some(net.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(crate::tagpass::resolve_own(&net.tag_pass, &net.tag_choice)) });
         }
-        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone(), swings: Some(p.swings), pieces: Some(p.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()) }));
+        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone(), swings: Some(p.swings), pieces: Some(p.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(p.tag.clone()) }));
         let bodies = snap_bodies(&herd);
         if let Role::Host(h) = &mut net.role {
             let mut sent = 0;
@@ -1594,6 +1622,15 @@ impl Net {
         }
     }
 
+    /// The tag a player here may show (`own:ID`, `house:NAME` or none), as
+    /// the host checked it.
+    pub fn tag_of(&self, pid: u32) -> String {
+        if pid == self.my_id {
+            return crate::tagpass::resolve_own(&self.tag_pass, &self.tag_choice);
+        }
+        self.remote_players().iter().find(|p| p.id == pid).map(|p| p.tag.clone()).unwrap_or_default()
+    }
+
     /// A player's name here, as others see it.
     pub fn name_of(&self, pid: u32) -> Option<String> {
         match &self.role {
@@ -1894,7 +1931,7 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
         if old.is_some() && later(p.id as u64, p.pos) {
             continue;
         }
-        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin || old.swings != p.swings || old.pieces != p.pieces) {
+        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin || old.swings != p.swings || old.pieces != p.pieces || old.tag != p.tag) {
             let mut snap = p.clone();
             if let Some(o) = old {
                 // only what changed goes again
@@ -1915,6 +1952,9 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
                 }
                 if o.pieces == p.pieces {
                     snap.pieces = None;
+                }
+                if o.tag == p.tag {
+                    snap.tag = None;
                 }
             }
             seen.players.insert(p.id, p.clone());
@@ -2164,6 +2204,9 @@ pub fn client_net(
                             if let Some(ids) = p.pieces {
                                 r.pieces = ids.into_iter().filter(|i| crate::pieces::is_id(i)).take(MAX_WORN).collect();
                             }
+                            if let Some(t) = p.tag {
+                                r.tag = tidy_tag(&t);
+                            }
                         }
                     }
                 }
@@ -2362,6 +2405,14 @@ pub fn client_net(
             }
         }
     }
+    // and the tag on its back, with the pass that backs it
+    let tag = (net.tag_pass.clone(), net.tag_choice.clone());
+    if tick && matches!(&net.role, Role::Client(c) if c.welcomed && c.told_tag != tag) {
+        net.send_host(&Msg::Tag { pass: tag.0.clone(), choice: tag.1.clone() });
+        if let Role::Client(c) = &mut net.role {
+            c.told_tag = tag;
+        }
+    }
     if let Role::Client(c) = &net.role {
         let way = match (&c.link, c.p2p) {
             (Some(l), true) if l.relayed => "  ·  through LinuxGroove",
@@ -2425,7 +2476,14 @@ fn spawn_person<'a>(commands: &'a mut Commands, look: &crate::skins::Look, pos: 
 fn look_of_player(p: &Remote, young: bool) -> crate::skins::Look {
     let look = p.skin.as_ref().map_or_else(|| crate::skins::pick(p.id as u64).clone(), |s| s.look(p.id as u64));
     // what they wear over it: younger players draw only pieces from the library
-    look.wearing(p.pieces.iter().filter(|id| !young || crate::pieces::in_library(id)).filter_map(|id| crate::pieces::cached(id).map(|piece| (id.clone(), piece))).collect())
+    look.wearing(p.pieces.iter().filter(|id| !young || crate::pieces::in_library(id)).filter_map(|id| crate::pieces::cached(id).map(|piece| (id.clone(), piece))).collect()).tagged(&p.tag)
+}
+
+/// A tag as a game keeps one it was told of: `own:ID` or `house:NAME` made of
+/// plain letters, else none.
+fn tidy_tag(t: &str) -> String {
+    let ok = t.len() <= 60 && (t.starts_with("own:") || t.starts_with("house:")) && t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'));
+    if ok { t.to_string() } else { String::new() }
 }
 
 /// Other players' bodies where they are, holding and wearing what they do,
@@ -2483,13 +2541,13 @@ pub fn draw_me(
     mut swings: Local<u8>,
 ) {
     let Ok((mut t, mut vis, mut wears, mut person)) = view.single_mut() else {
-        spawn_person(&mut commands, &settings.look(), me.pos).insert((MyView, Visibility::Hidden));
+        spawn_person(&mut commands, &settings.look_worn(), me.pos).insert((MyView, Visibility::Hidden));
         return;
     };
     wears.set_if_neq(crate::worn::Wears(net.worn));
     let mirror_on = focus.screen.mirror();
     // in the mirror, the look under the picker's cursor or the one being made
-    let look = mirror.preview.clone().filter(|_| mirror_on).unwrap_or_else(|| settings.look());
+    let look = mirror.preview.clone().filter(|_| mirror_on).map(|l| l.tagged(&settings.my_tag())).unwrap_or_else(|| settings.look_worn());
     if person.look() != look.key {
         person.wear(&look);
     }

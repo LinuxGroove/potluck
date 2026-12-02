@@ -237,6 +237,8 @@ pub static ITEMS: &[Item] = &[
     stuff("Purple dye", "dye_purple"),
     stuff("Magenta dye", "dye_magenta"),
     stuff("Pink dye", "dye_pink"),
+    // a player's own tag, to put on a wall (the host checks it is theirs)
+    tool("Tag", "banner_red"),
 ];
 
 /// A block as a thing to carry.
