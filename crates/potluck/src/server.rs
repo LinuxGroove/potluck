@@ -319,6 +319,9 @@ fn open(opts: Res<Opts>, mut net: ResMut<net::Net>, mut exit: MessageWriter<AppE
     };
     let mut rules = c.rules();
     rules.market_key = opts.market_key.clone();
+    if let Some(k) = &opts.market_key {
+        crate::tagpass::set_key(k);
+    }
     let o = net::HostOptions { name: c.name.clone(), port: c.port, tls: tls.clone(), beacon: c.beacon, rules };
     match net.host_with(o) {
         Ok(addr) => {

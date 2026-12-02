@@ -13,6 +13,10 @@ const HELP: &str = "potluck-share: Potluck's share service and web market
   potluck-share [--config FILE] moderator NAME  make a maker (by handle) a moderator
   potluck-share [--config FILE] invite [N]      print N invite codes for the closed beta
   potluck-share [--config FILE] trust NAME      list a maker's shares without a look first
+  potluck-share [--config FILE] group list                 every group and who is in it
+  potluck-share [--config FILE] group add GROUP NAME [admin]    put a maker in a group (admins add the rest)
+  potluck-share [--config FILE] group remove GROUP NAME
+  potluck-share [--config FILE] tag list|approve ID|reject ID [WHY]|remove ID [WHY]   players' own tags
   potluck-share check FOLDER                    run the market's checks on a creation's folder
 
 The config file is TOML (see deploy/market/share.toml); FORGEJO_TOKEN,
@@ -70,6 +74,14 @@ fn main() {
                 }
             }
             return;
+        }
+        Some("tag") => {
+            drop(conn);
+            std::process::exit(tag_command(&cfg, &args[1..]));
+        }
+        Some("group") => {
+            drop(conn);
+            std::process::exit(group_command(&cfg, &args[1..]));
         }
         Some("invite") => {
             let n: usize = args.get(1).and_then(|n| n.parse().ok()).unwrap_or(1);
@@ -187,4 +199,89 @@ fn check_folder(dir: &str) -> i32 {
         println!("{:4}  {}: {}", c.result, c.name, c.note);
     }
     if checks::failed(&results) { 1 } else { 0 }
+}
+
+/// `potluck-share group ...`: the operator's way into groups, which is how
+/// the first admins of the LinuxGroove group are named.
+fn group_command(cfg: &config::Config, args: &[String]) -> i32 {
+    let app = match market::App::open(cfg.clone(), checks::Words::default()) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("potluck-share: {e}");
+            return 2;
+        }
+    };
+    let arg = |i: usize| args.get(i).map(|s| s.as_str()).unwrap_or("");
+    let result = match arg(0) {
+        "list" => app.groups_list().map(|groups| {
+            for g in groups {
+                println!("{} ({}): carries {}", g.slug, g.name, if g.rights.is_empty() { "nothing".to_string() } else { g.rights.join(", ") });
+                for m in g.members {
+                    println!("  @{}{}", m.handle, if m.admin { "  admin" } else { "" });
+                }
+            }
+        }),
+        "add" => app.group_add(None, arg(1), arg(2), arg(3) == "admin").map(|m| println!("done: @{} is in {}{}", m.handle, arg(1), if m.admin { " as an admin" } else { "" })),
+        "remove" => app.group_remove(None, arg(1), arg(2)).map(|_| println!("done: @{} is out of {}", arg(2).trim_start_matches('@'), arg(1))),
+        _ => {
+            eprintln!("potluck-share group list | add GROUP NAME [admin] | remove GROUP NAME");
+            return 2;
+        }
+    };
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("potluck-share: {}", e.message);
+            1
+        }
+    }
+}
+
+/// `potluck-share tag ...`: the operator's way to look at players' tags
+/// (the web has no page for them yet).
+fn tag_command(cfg: &config::Config, args: &[String]) -> i32 {
+    let app = match market::App::open(cfg.clone(), checks::Words::default()) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("potluck-share: {e}");
+            return 2;
+        }
+    };
+    let arg = |i: usize| args.get(i).map(|s| s.as_str()).unwrap_or("");
+    let operator = db::Account { user_id: "operator".into(), handle: String::new(), name: String::new(), created: 0, beta: true, moderator: true, trusted: true, banned: false, about: String::new(), avatar: String::new(), named_on_web: false, young: false };
+    let result = match arg(0) {
+        "list" => app.tag_queue(&operator).map(|list| {
+            for t in list {
+                println!("{}  @{}  {}  {}x{} blocks  waiting", t.id, t.by, t.name, t.width, t.height);
+            }
+        }),
+        // a player's tag from a PNG, listed at once: tag set HANDLE FILE.png NAME
+        "set" => {
+            let (handle, file, name) = (arg(1), arg(2), arg(3));
+            let who = db::account_by_handle(&app.db(), handle).ok().flatten();
+            match (who, std::fs::read(file)) {
+                (None, _) => Err(market::Fail { status: 404, message: format!("no account has the handle {handle}") }),
+                (_, Err(e)) => Err(market::Fail { status: 400, message: format!("couldn't read {file}: {e}") }),
+                (Some(owner), Ok(bytes)) => {
+                    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a tokio runtime");
+                    rt.block_on(app.request_tag(&owner, if name.is_empty() { handle } else { name }, &bytes)).and_then(|t| match t.status.as_str() {
+                        "waiting" => app.tag_decide(&operator, &t.id, "approve", ""),
+                        _ => Ok(t),
+                    }).map(|t| println!("done: {} is {} for @{handle}", t.id, t.status))
+                }
+            }
+        }
+        "approve" | "reject" | "remove" => app.tag_decide(&operator, arg(1), arg(0), arg(2)).map(|t| println!("done: {} is {}", t.id, t.status)),
+        _ => {
+            eprintln!("potluck-share tag list | set HANDLE FILE.png [NAME] | approve ID | reject ID [WHY] | remove ID [WHY]");
+            return 2;
+        }
+    };
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("potluck-share: {}", e.message);
+            1
+        }
+    }
 }

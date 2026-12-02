@@ -50,6 +50,8 @@ pub struct Suggestion {
 }
 
 pub enum Done {
+    /// The market's tag pass for this player (empty when they have no right to a tag), and the market's key to check passes with.
+    TagPass { pass: String },
     /// Shared: on the market (`version` 1 or more), or as a game server code (0).
     Shared { id: String, code: String, version: u32, everyone: bool, message: String },
     Loaded { code: String, version: u32, payload: Payload },
@@ -990,6 +992,28 @@ impl ShareJobs {
             }
             // quietly: the arches show what players bring instead
             Err(_) => Done::Green { picks: vec![], jam: None },
+        });
+    }
+
+    /// Asks the market which tags this player may wear (a signed pass the
+    /// hosts check) and, when they have their own, fetches its picture.
+    /// Quietly empty when offline: no tag then.
+    pub fn tag_pass(&self, who: &Who) {
+        self.run(who, |c| {
+            if let Ok(v) = c.market.call("GET", "/api/key", None, "", None) {
+                if let Ok(k) = trusted_key(&c.who.market, v["key"].as_str().unwrap_or("")) {
+                    crate::tagpass::set_key(&k);
+                }
+            }
+            let Ok(v) = c.market("GET", "/api/tagpass", None) else { return Done::TagPass { pass: String::new() } };
+            let pass = v["pass"].as_str().unwrap_or("").to_string();
+            if let (Some(own), Ok(m)) = (crate::tagpass::read(&pass).map(|p| p.own).filter(|o| !o.is_empty()), c.market("GET", "/api/tags/mine", None)) {
+                use base64::Engine;
+                if let Some(png) = m["png"].as_str().and_then(|p| base64::engine::general_purpose::STANDARD.decode(p).ok()) {
+                    let _ = crate::tagpass::keep_own(&own, &png);
+                }
+            }
+            Done::TagPass { pass }
         });
     }
 

@@ -37,6 +37,8 @@ pub enum Action {
     Pockets { survival: bool, slots: Vec<(u8, crate::items::Thing, u32)>, seen: u32 },
     /// Interact on a block, for creations' `block_used`.
     UseBlock([i32; 3]),
+    /// Put the tag in hand on a wall: the block, and which side (`tagpass::FACES`).
+    PlaceTag { at: [i32; 3], face: u8 },
     /// Writing on a sign (`holders`): its lines, top first.
     Write { at: [i32; 3], lines: Vec<String> },
     /// What this player has in hand now (`world.held`); 0 for nothing.
@@ -136,7 +138,7 @@ pub struct HerdRng(pub Rng);
 /// Who's lying in bed, on the host, and where they lay down: once everyone
 /// in the world is, at night, it's morning. Walking off gets them up.
 #[derive(Resource, Default)]
-pub struct Beds(pub std::collections::HashMap<u32, Vec3>);
+pub struct Beds(pub std::collections::HashMap<u32, Vec3>, pub std::collections::HashSet<u32>);
 
 /// The time of day everyone wakes at (just after sunrise).
 pub const MORNING: f32 = 0.26;
@@ -320,6 +322,12 @@ pub fn interact(
         // water, with an item in hand: a bucket to fill, a rod to cast
         me.swing(crate::held::Swing::Use);
         actions.0.push((pid, Action::UseBlock(at.to_array())));
+    } else if let Some(hit) = me.target.filter(|_| c.interact && crate::items::by_name("Tag") == Some(me.held(settings.survival))) {
+        // a tag in hand goes on the wall it's aimed at
+        me.swing(crate::held::Swing::Use);
+        if let Some(face) = crate::tagpass::face_of(hit.normal) {
+            actions.0.push((pid, Action::PlaceTag { at: hit.block.to_array(), face }));
+        }
     } else if let Some(hit) = me.target.filter(|h| c.interact || c.place_pressed && !c.crouch && crate::blocks::use_verb(crate::blocks::block(h.id).name).is_some()) {
         // a block: creations may answer it (a table to craft at, say), and a
         // sign opens to write on
@@ -383,6 +391,15 @@ pub fn host_step(
     }
     players.extend(net.remote_players().into_iter().map(|p| PlayerInfo { id: p.id, name: p.name.clone(), pos: p.pos }));
     scripts.players = players.clone();
+    // a player the market gave a tag to gets the Tag item once as they play, so survival has it too
+    if let Some(tag_item) = crate::items::by_name("Tag") {
+        for p in &players {
+            if !beds.1.contains(&p.id) && !net.own_tag_of(p.id).is_empty() {
+                beds.1.insert(p.id);
+                scripts.give_to(p.id, tag_item, 1);
+            }
+        }
+    }
     // each player's health, for `world.health`
     for p in &players {
         let health = if p.id == my_id { me.as_ref().map(|m| m.health) } else { net.health_of(p.id) };
@@ -527,6 +544,31 @@ pub fn host_step(
                 if !young {
                     let lines: Vec<String> = crate::holders::tidy(&lines).iter().map(|l| chat.mask(l)).collect();
                     crate::holders::write(&mut voxels, at, lines);
+                }
+            }
+            Action::PlaceTag { at, face } => {
+                let at = IVec3::from_array(at);
+                let centre = at.as_vec3() + Vec3::splat(0.5);
+                // the tag in their hand, and a tag the market signed for them
+                let tag = net.own_tag_of(pid);
+                if centre.distance(player.pos) > USE_REACH || scripts.held_by(pid) != crate::items::by_name("Tag").unwrap_or(0) || voxels.at(at) == 0 {
+                    continue;
+                }
+                let mine = tag.starts_with("own:");
+                match voxels.notes.get(&at).and_then(crate::tagpass::wall_tag) {
+                    // a tag already there comes off if it's theirs, or they run the world
+                    Some((_, _, by)) => {
+                        if by == player.name || net.op_of(pid) {
+                            voxels.set_note(at, Default::default());
+                            heard.game("place", centre, 0.4, 1.3);
+                        }
+                    }
+                    None if mine => {
+                        let n = crate::tagpass::wall_note(&tag, face, &player.name);
+                        voxels.set_note(at, n);
+                        heard.game("place", centre, 0.5, 1.0);
+                    }
+                    None => {}
                 }
             }
             Action::UseBlock(at) if crate::holders::holder(voxels.at(IVec3::from_array(at))).is_some_and(|h| h.room() > 0) => {
@@ -917,6 +959,9 @@ pub fn do_acts(
         green.asked = Some(std::time::Instant::now());
         // until a player says how old they are, only what's for all ages
         shares.green(&Who { young: settings.young || !settings.age_asked, ..Who::of(&settings) });
+        if !settings.young && settings.age_asked {
+            shares.tag_pass(&Who::of(&settings));
+        }
     }
     // the backpack shows what's carried now (a creation may give or take while it's open)
     if focus.screen == Screen::Backpack && focus.pockets != me.pockets {
@@ -1436,6 +1481,13 @@ pub fn do_acts(
                         focus.start_picking(f);
                     }
                 }
+            }
+            Act::TagChoice(by) => {
+                let mut all = vec![String::new()];
+                all.extend(crate::tagpass::choices(&settings.tag_pass));
+                let at = all.iter().position(|c| *c == settings.tag_choice).unwrap_or(0) as i32;
+                settings.tag_choice = all[(at + by as i32).rem_euclid(all.len() as i32) as usize].clone();
+                settings.save();
             }
             Act::PieceSlot(by) => {
                 let n = crate::pieces::SLOTS.len() as i32;
@@ -2080,6 +2132,12 @@ pub fn share_results(
                 }
                 None => focus.status = "That piece didn't pass the game's checks.".into(),
             },
+            Done::TagPass { pass } => {
+                if settings.tag_pass != pass {
+                    settings.tag_pass = pass;
+                    settings.save();
+                }
+            }
             Done::Green { picks, jam } => {
                 green.picks = picks;
                 focus.jam = jam;
@@ -2099,6 +2157,7 @@ pub fn share_results(
                 Some(secret) => {
                     let key = crate::p2p::key_text(&secret);
                     let rules = Rules { max_players: HOME_PLAYERS, join: Join::SignedIn, address: format!("p2p:{key}"), market_key: Some(w.market_key.clone()), ..Default::default() };
+                crate::tagpass::set_key(&w.market_key);
                     match net.share_from_home(&settings.name, &w.code, secret, crate::p2p::Relay::parse(&w.relay), settings.through_relay, rules) {
                         Ok(()) => {
                             focus.status.clear();

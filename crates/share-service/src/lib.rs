@@ -11,6 +11,7 @@ pub mod db;
 pub mod devices;
 pub mod forgejo;
 pub mod friends;
+pub mod groups;
 pub mod highlight;
 pub mod identity;
 pub mod jams;
@@ -18,6 +19,7 @@ pub mod market;
 pub mod pieces;
 pub mod servers;
 pub mod store;
+pub mod tags;
 pub mod web;
 pub mod worlds;
 

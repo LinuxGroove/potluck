@@ -47,6 +47,7 @@ pub mod music;
 pub mod sky;
 pub mod sound;
 pub mod splash;
+pub mod tagpass;
 pub mod tags;
 pub mod testing;
 pub mod textures;

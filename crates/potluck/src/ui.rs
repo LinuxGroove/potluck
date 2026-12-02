@@ -307,6 +307,8 @@ pub enum Act {
     OpenMaker,
     /// Move a row of the maker on (1) or back (-1).
     Make(u8, i8),
+    /// The tag on your back: none, yours, or a house tag the account may wear.
+    TagChoice(i8),
     /// Wear the look made in the maker.
     WearMade,
     /// Shows the look a typed code spells in the mirror (the look maker's Look code page).
@@ -1747,6 +1749,13 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     })
                     .collect()
             };
+            if MAKER_PAGES[page] == "Clothes" {
+                let allowed = crate::tagpass::choices(&settings.tag_pass);
+                if !allowed.is_empty() {
+                    let now = if allowed.contains(&settings.tag_choice) { crate::tagpass::choice_name(&settings.tag_choice) } else { "None".into() };
+                    v.push(Item { label: "Tag on your back".into(), kind: Kind::Choice { act: Act::TagChoice(1), value: now, colour: None } });
+                }
+            }
             v.push(button("Wear this", Act::WearMade));
             v.push(button("Back", Act::OpenLook));
             ("Make your own".into(), v)
@@ -2086,6 +2095,7 @@ pub fn menu_input(
                 // the maker's rows go back as well as on
                 acts.0.push(match act {
                     Act::Make(f, _) => Act::Make(*f, if step < 0.0 { -1 } else { 1 }),
+                    Act::TagChoice(_) => Act::TagChoice(if step < 0.0 { -1 } else { 1 }),
                     Act::PieceSlot(_) => Act::PieceSlot(if step < 0.0 { -1 } else { 1 }),
                     Act::BoxNext(_) => Act::BoxNext(if step < 0.0 { -1 } else { 1 }),
                     Act::BoxMove(a, _) => Act::BoxMove(*a, if step < 0.0 { -1 } else { 1 }),

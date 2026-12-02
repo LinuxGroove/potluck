@@ -1389,7 +1389,7 @@ impl Looks<'_> {
             .entry((creation.to_string(), pic.file.clone(), pic.texture, pic.stamp))
             .or_insert_with(|| {
                 // a player's piece keeps its picture by its id; a model's is in its creation's files
-                let rgba = match crate::pieces::sheet(&pic.file) {
+                let rgba = match crate::pieces::sheet(&pic.file).or_else(|| crate::tagpass::sheet(&pic.file)) {
                     Some(sheet) => (*sheet).clone(),
                     None => crate::model::image(lib?.list.get(creation)?.files.get(&pic.file)?, pic.texture)?,
                 };
