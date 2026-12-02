@@ -68,6 +68,29 @@ pub fn folder() -> PathBuf {
     crate::settings::data_dir().join("pieces")
 }
 
+/// Where pieces fetched from the library are kept: `pieces/library/`, apart
+/// from the player's own drafts.
+pub fn library_folder() -> PathBuf {
+    folder().join("library")
+}
+
+/// Keeps a piece the market sent under the id it was asked for, once it's
+/// the same file (by hash) and passes the checks.
+pub fn keep_library(id: &str, bytes: &[u8]) -> Result<(), String> {
+    if id_of(bytes) != id {
+        return Err("The market sent a different file than was asked for.".into());
+    }
+    Piece::from_bytes(bytes).and_then(|p| p.check())?;
+    let dir = library_folder();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(format!("{id}.json")), bytes).map_err(|e| e.to_string())?;
+    // a miss remembered before the file came
+    if let Some(m) = CACHED.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        m.remove(id);
+    }
+    Ok(())
+}
+
 /// Saves a draft by its id (the same piece is the same file); returns the id.
 pub fn save(piece: &Piece) -> std::io::Result<String> {
     let dir = folder();
@@ -107,7 +130,7 @@ pub fn cached(id: &str) -> Option<Arc<Piece>> {
     }
     let ok = id.len() == 64 && id.chars().all(|c| c.is_ascii_hexdigit());
     let piece = ok
-        .then(|| std::fs::read(folder().join(format!("{id}.json"))).ok())
+        .then(|| std::fs::read(folder().join(format!("{id}.json"))).ok().or_else(|| std::fs::read(library_folder().join(format!("{id}.json"))).ok()))
         .flatten()
         .filter(|b| id_of(b) == id)
         .and_then(|b| Piece::from_bytes(&b).ok())

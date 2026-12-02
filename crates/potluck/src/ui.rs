@@ -323,6 +323,19 @@ pub enum Act {
     PaintLayer,
     PaintTool,
     SavePiece,
+    /// Send the piece being painted to the library.
+    SharePiece,
+    /// Send a saved piece to the library, by its place in the drafts.
+    ShareDraft(u8),
+    /// Fetch the library again, for the slot looked in.
+    LibraryFetch,
+    /// The slot the library shows: any, then each of the places.
+    LibrarySlot(i8),
+    /// Wear a piece from the library, by its place in the list.
+    WearLibrary(u8),
+    /// Star or report the piece picked last.
+    StarLibrary,
+    ReportLibrary,
     WearPiece,
     /// Leave the painter (the piece is saved).
     PaintDone,
@@ -467,6 +480,10 @@ pub struct Focus {
     /// The slot a new piece is for, and the drafts saved here (`pieces::drafts`).
     pub new_slot: usize,
     pub drafts: Vec<(String, crate::pieces::Piece)>,
+    /// The library's pieces, the slot it shows (0 is any), and the one picked last.
+    pub library: Vec<crate::share::LibPiece>,
+    pub lib_slot: usize,
+    pub lib_pick: Option<usize>,
     /// Your look is open the first time the game starts (`Act::FirstLook`).
     pub first_look: bool,
     /// Each piece of music's credit, for About (`music::Tracks::credits`).
@@ -550,6 +567,9 @@ impl Default for Focus {
             reticle: Vec2::new(-1.0, -1.0),
             new_slot: 0,
             drafts: vec![],
+            library: vec![],
+            lib_slot: 0,
+            lib_pick: None,
             first_look: false,
             music_credits: vec![],
             cols: 4,
@@ -1609,12 +1629,31 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 if focus.drafts.is_empty() {
                     v.push(note("Pieces you paint are kept here."));
                 }
-                for (i, (id, d)) in focus.drafts.iter().enumerate().take(5) {
+                for (i, (id, d)) in focus.drafts.iter().enumerate().take(3) {
                     let on = if settings.pieces.contains(id) { "  \u{b7}  wearing" } else { "" };
                     v.push(button(format!("{} ({}){on}", d.name, d.slot.label().to_lowercase()), Act::EditPiece(i as u8)));
+                    v.push(button(format!("Share {}", d.name), Act::ShareDraft(i as u8)));
                 }
-                if focus.drafts.len() > 5 {
-                    v.push(note("The five newest are shown."));
+                if focus.drafts.len() > 3 {
+                    v.push(note("The three newest are shown."));
+                }
+                v
+            } else if MAKER_PAGES[page] == "Library" {
+                let slot = if focus.lib_slot == 0 { "Any place".to_string() } else { crate::pieces::SLOTS[(focus.lib_slot - 1) % crate::pieces::SLOTS.len()].label().to_string() };
+                let mut v = vec![Item { label: "Look in".into(), kind: Kind::Choice { act: Act::LibrarySlot(1), value: slot, colour: None } }, button("Look again", Act::LibraryFetch)];
+                if focus.library.is_empty() {
+                    v.push(note("Pieces players share show here."));
+                }
+                for (i, p) in focus.library.iter().enumerate().take(3) {
+                    let on = if settings.pieces.contains(&p.id) { "  \u{b7}  wearing" } else { "" };
+                    v.push(button(format!("{} by {} ({}){on}", p.name, if p.by.is_empty() { "you" } else { &p.by }, p.stars), Act::WearLibrary(i as u8)));
+                }
+                if focus.library.len() > 3 {
+                    v.push(note("The first three are shown."));
+                }
+                if focus.lib_pick.is_some() {
+                    v.push(button("Star the last one", Act::StarLibrary));
+                    v.push(button("Report the last one", Act::ReportLibrary));
                 }
                 v
             } else if MAKER_PAGES[page] == "Pieces" {

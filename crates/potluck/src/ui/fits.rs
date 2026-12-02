@@ -187,6 +187,17 @@ pub fn cases() -> Vec<Case> {
         },
         Case {
             long: false,
+            name: "look maker: the library",
+            set: |w| {
+                go(w, Screen::Maker);
+                let mut f = focus(w);
+                f.maker_page = 4;
+                f.lib_pick = Some(0);
+                f.library = (0..6).map(|n| crate::share::LibPiece { id: format!("{n:064}"), slot: "hat".into(), name: "A long name for a hat".into(), by: "somebody-long".into(), stars: n, ..Default::default() }).collect();
+            },
+        },
+        Case {
+            long: false,
             name: "look maker: picking a color",
             set: |w| {
                 go(w, Screen::Maker);

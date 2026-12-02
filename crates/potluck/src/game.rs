@@ -1480,6 +1480,55 @@ pub fn do_acts(
                     focus.fields.remove("piece_name");
                 }
             }
+            Act::SharePiece | Act::ShareDraft(_) => {
+                let draft = match act {
+                    Act::ShareDraft(i) => focus.drafts.get(i as usize).map(|d| d.1.clone()),
+                    _ => focus.draft.clone().map(|mut d| {
+                        d.tidy();
+                        d
+                    }),
+                };
+                match draft.map(|d| d.check().and_then(|_| crate::pieces::save(&d).map_err(|e| e.to_string())).map(|id| (id, d))) {
+                    Some(Ok((id, _))) => match std::fs::read_to_string(crate::pieces::folder().join(format!("{id}.json"))) {
+                        Ok(file) => {
+                            shares.share_piece(&Who::of(&settings), &id, file);
+                            focus.status = "Sending it...".into();
+                            focus.drafts = crate::pieces::drafts();
+                        }
+                        Err(e) => focus.status = format!("Couldn't read it back: {e}"),
+                    },
+                    Some(Err(e)) => focus.status = e,
+                    None => {}
+                }
+            }
+            Act::LibrarySlot(by) => {
+                let n = crate::pieces::SLOTS.len() as i32 + 1;
+                focus.lib_slot = (focus.lib_slot as i32 + by as i32).rem_euclid(n) as usize;
+                focus.library.clear();
+                let slot = if focus.lib_slot == 0 { "" } else { crate::pieces::SLOTS[focus.lib_slot - 1].key() };
+                shares.library(&Who::of(&settings), slot, "popular", false);
+            }
+            Act::LibraryFetch => {
+                let slot = if focus.lib_slot == 0 { "" } else { crate::pieces::SLOTS[focus.lib_slot - 1].key() };
+                shares.library(&Who::of(&settings), slot, "popular", false);
+            }
+            Act::WearLibrary(i) => {
+                if let Some(id) = focus.library.get(i as usize).map(|p| p.id.clone()) {
+                    focus.lib_pick = Some(i as usize);
+                    focus.status = "Fetching it...".into();
+                    shares.fetch_piece(&Who::of(&settings), &id);
+                }
+            }
+            Act::StarLibrary => {
+                if let Some(p) = focus.lib_pick.and_then(|i| focus.library.get(i)) {
+                    shares.star_piece(&Who::of(&settings), &p.id, true);
+                }
+            }
+            Act::ReportLibrary => {
+                if let Some(p) = focus.lib_pick.and_then(|i| focus.library.get(i)) {
+                    shares.report_piece(&Who::of(&settings), &p.id);
+                }
+            }
             Act::WearPiece => {
                 if let Some(mut d) = focus.draft.clone() {
                     d.tidy();
@@ -1690,7 +1739,7 @@ fn open_sign(focus: &mut Focus, voxels: &Voxels, settings: &Settings, toasts: &m
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::ShareTo(..) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends
     )
 }
 
@@ -1934,6 +1983,24 @@ pub fn share_results(
                 focus.status = s.clone();
                 toasts.push(s);
             }
+            Done::Library(list) => {
+                focus.status = if list.is_empty() { "Nothing here yet.".into() } else { String::new() };
+                focus.library = list;
+            }
+            // one piece to a slot, as with the ones painted here
+            Done::PieceReady { id } => match crate::pieces::cached(&id) {
+                Some(p) => {
+                    if settings.pieces.contains(&id) {
+                        settings.pieces.retain(|i| *i != id);
+                    } else {
+                        settings.pieces.retain(|i| crate::pieces::cached(i).map(|q| q.slot) != Some(p.slot));
+                        settings.pieces.push(id);
+                    }
+                    settings.save();
+                    focus.status.clear();
+                }
+                None => focus.status = "That piece didn't pass the game's checks.".into(),
+            },
             Done::Green { picks, jam } => {
                 green.picks = picks;
                 focus.jam = jam;

@@ -643,10 +643,16 @@ async fn pieces_list(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Pi
     Ok(Json(json!({ "pieces": pieces })))
 }
 
-/// The piece's file as the body; the answer says where it stands.
-async fn pieces_share(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) -> R<Json<Value>> {
+#[derive(Deserialize)]
+struct FileReq {
+    file: String,
+}
+
+/// The piece's file as text (its hash is of exactly these bytes); the
+/// answer says where it stands.
+async fn pieces_share(State(app): State<Shared>, h: HeaderMap, Json(r): Json<FileReq>) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
-    let p = app.share_piece(&a, &body).await?;
+    let p = app.share_piece(&a, r.file.as_bytes()).await?;
     Ok(Json(json!({ "piece": p })))
 }
 
@@ -662,7 +668,8 @@ async fn piece_file(State(app): State<Shared>, h: HeaderMap, Path(id): Path<Stri
     let me = maybe(&app, &h).await;
     let kid = young(&h).or(me.as_ref().map(|m| m.young)).unwrap_or(false);
     let bytes = app.piece_file(me.as_ref(), kid, &id).await?;
-    Ok(([(header::CONTENT_TYPE, "application/json")], bytes).into_response())
+    // the game reads JSON answers, so the file comes as text inside one
+    Ok(Json(json!({ "file": String::from_utf8_lossy(&bytes) })).into_response())
 }
 
 async fn piece_star(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>, Json(r): Json<StarReq>) -> R<Json<Value>> {

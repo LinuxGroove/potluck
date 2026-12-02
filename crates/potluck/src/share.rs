@@ -85,10 +85,30 @@ pub enum Done {
     WorldWay(WorldWay),
     /// Friends' worlds open now, invitations first.
     Worlds(Vec<OpenWorld>),
+    /// The library's pieces for a place (or all), newest or most starred.
+    Library(Vec<LibPiece>),
+    /// A library piece is checked and kept here, ready to wear.
+    PieceReady { id: String },
     Said(String),
     Failed(String),
     /// Done, with nothing to show.
     Quiet,
+}
+
+/// A piece in the library, as the market lists it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct LibPiece {
+    pub id: String,
+    pub slot: String,
+    pub name: String,
+    #[serde(default)]
+    pub by: String,
+    #[serde(default)]
+    pub stars: i64,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub why: String,
 }
 
 /// Someone on the player's friends page.
@@ -809,6 +829,70 @@ impl ShareJobs {
     pub fn close_suggestion(&self, who: &Who, suggestion: i64) {
         self.run(who, move |c| match c.market("POST", &format!("/api/suggestions/{suggestion}/close"), None) {
             Ok(_) => Done::Said("Closed. It stays in their remix.".into()),
+            Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    /// Shares a saved piece with the library. The market looks at it before
+    /// anyone else sees it.
+    pub fn share_piece(&self, who: &Who, id: &str, file: String) {
+        let id = id.to_string();
+        self.run(who, move |c| match c.market("POST", "/api/pieces", Some(json!({ "file": file }))) {
+            Ok(v) => {
+                let p = &v["piece"];
+                let text = match p["status"].as_str().unwrap_or("") {
+                    "listed" => "In the library now.".to_string(),
+                    "waiting" => "Sent. A person will look at it before others see it.".to_string(),
+                    "rejected" => format!("The market turned it down: {}", p["why"].as_str().unwrap_or("")),
+                    s => format!("The market has it ({s})."),
+                };
+                let _ = &id;
+                Done::Said(text)
+            }
+            Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    /// The library for one place ("" for all), by "new" or "popular", or
+    /// the player's own pieces.
+    pub fn library(&self, who: &Who, slot: &str, sort: &str, mine: bool) {
+        let path = format!("/api/pieces?slot={slot}&sort={sort}&mine={mine}");
+        self.run(who, move |c| match c.market_get(&path) {
+            Ok(v) => Done::Library(serde_json::from_value(v["pieces"].clone()).unwrap_or_default()),
+            Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    /// Fetches a piece by its hash, checks it as the market did and keeps
+    /// it in the library folder.
+    pub fn fetch_piece(&self, who: &Who, id: &str) {
+        let id = id.to_string();
+        self.run(who, move |c| {
+            if crate::pieces::cached(&id).is_some() {
+                return Done::PieceReady { id };
+            }
+            match c.market_get(&format!("/api/pieces/{id}")) {
+                Ok(v) => match crate::pieces::keep_library(&id, v["file"].as_str().unwrap_or("").as_bytes()) {
+                    Ok(()) => Done::PieceReady { id },
+                    Err(e) => Done::Failed(e),
+                },
+                Err(e) => Done::Failed(e.text()),
+            }
+        });
+    }
+
+    pub fn star_piece(&self, who: &Who, id: &str, on: bool) {
+        let id = id.to_string();
+        self.run(who, move |c| match c.market("POST", &format!("/api/pieces/{id}/star"), Some(json!({ "on": on }))) {
+            Ok(v) => Done::Said(format!("{} stars.", v["stars"].as_i64().unwrap_or(0))),
+            Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    pub fn report_piece(&self, who: &Who, id: &str) {
+        let id = id.to_string();
+        self.run(who, move |c| match c.market("POST", &format!("/api/pieces/{id}/report"), Some(json!({ "reason": "other" }))) {
+            Ok(_) => Done::Said("Thanks. A moderator will look at it.".into()),
             Err(e) => Done::Failed(e.text()),
         });
     }

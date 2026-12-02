@@ -11351,3 +11351,19 @@ fn creatures_that_are_not_people_move_as_they_are_built() {
         }
     }
 }
+
+#[test]
+fn a_library_piece_is_kept_only_when_it_is_the_file_asked_for_and_passes_the_checks() {
+    use crate::pieces::{keep_library, cached, Piece, Slot};
+    home();
+    let mut p = Piece::blank(Slot::Hat, "Library hat", [12, 90, 200]);
+    p.tidy();
+    let bytes = p.to_bytes();
+    let id = crate::pieces::id_of(&bytes);
+    assert!(cached(&id).is_none(), "a miss is remembered");
+    assert!(keep_library(&"0".repeat(64), &bytes).is_err(), "not the file asked for");
+    assert!(keep_library(&id, b"not a piece").is_err());
+    keep_library(&id, &bytes).unwrap();
+    assert_eq!(cached(&id).map(|c| c.name.clone()), Some("Library hat".to_string()), "the earlier miss is forgotten");
+    assert!(crate::pieces::drafts().iter().all(|(i, _)| *i != id), "library pieces aren't drafts");
+}
