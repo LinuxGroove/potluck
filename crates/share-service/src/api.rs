@@ -54,6 +54,12 @@ pub fn routes() -> Router<Shared> {
         .route("/api/jams", get(jams))
         .route("/api/jams/{slug}/enter", post(enter_jam))
         .route("/api/green", get(green))
+        .route("/api/pieces", get(pieces_list).post(pieces_share))
+        .route("/api/pieces/queue", get(pieces_queue))
+        .route("/api/pieces/{id}", get(piece_file))
+        .route("/api/pieces/{id}/star", post(piece_star))
+        .route("/api/pieces/{id}/report", post(piece_report))
+        .route("/api/pieces/{id}/decide", post(piece_decide))
         .route("/api/servers", get(servers))
         .route("/api/servers/heartbeat", post(heartbeat))
         .route("/api/servers/boards", post(boards_post))
@@ -605,4 +611,79 @@ async fn relay_allow(State(app): State<Shared>, h: HeaderMap) -> Response {
     let key = h.get("x-iroh-endpoint-id").and_then(|v| v.to_str().ok()).unwrap_or("").to_lowercase();
     let allowed = ok && app.relay_allows(&key).unwrap_or(false);
     (StatusCode::OK, if allowed { "true" } else { "false" }).into_response()
+}
+
+// ---------- pieces ----------
+
+/// Who is asking, when they say: the library can be browsed signed out.
+async fn maybe(app: &App, h: &HeaderMap) -> Option<Account> {
+    bearer(h)?;
+    who(app, h).await.ok()
+}
+
+#[derive(Deserialize)]
+struct PiecesQuery {
+    #[serde(default)]
+    slot: String,
+    #[serde(default)]
+    sort: String,
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    mine: bool,
+    #[serde(default)]
+    page: i64,
+}
+
+async fn pieces_list(State(app): State<Shared>, h: HeaderMap, Query(q): Query<PiecesQuery>) -> R<Json<Value>> {
+    let me = maybe(&app, &h).await;
+    let kid = young(&h).or(me.as_ref().map(|m| m.young)).unwrap_or(false);
+    let query = crate::pieces::Query { slot: Some(q.slot).filter(|s| !s.is_empty()), sort: q.sort, q: q.q, mine: q.mine, page: q.page };
+    let pieces = app.piece_list(me.as_ref(), kid, &query)?;
+    Ok(Json(json!({ "pieces": pieces })))
+}
+
+/// The piece's file as the body; the answer says where it stands.
+async fn pieces_share(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    let p = app.share_piece(&a, &body).await?;
+    Ok(Json(json!({ "piece": p })))
+}
+
+async fn pieces_queue(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "pieces": app.piece_queue(&a)? })))
+}
+
+async fn piece_file(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>) -> R<Response> {
+    if !is_hash(&id) {
+        return Err(Fail { status: 404, message: "no piece has that id".into() });
+    }
+    let me = maybe(&app, &h).await;
+    let kid = young(&h).or(me.as_ref().map(|m| m.young)).unwrap_or(false);
+    let bytes = app.piece_file(me.as_ref(), kid, &id).await?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], bytes).into_response())
+}
+
+async fn piece_star(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>, Json(r): Json<StarReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "stars": app.piece_star(&a, &id, r.on)? })))
+}
+
+async fn piece_report(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>, Json(r): Json<ReportReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.piece_report(&a, &id, &r.reason, &r.note)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct DecideReq {
+    action: String,
+    #[serde(default)]
+    why: String,
+}
+
+async fn piece_decide(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>, Json(r): Json<DecideReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "piece": app.piece_decide(&a, &id, &r.action, &r.why)? })))
 }

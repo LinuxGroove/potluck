@@ -15,6 +15,7 @@ pub mod highlight;
 pub mod identity;
 pub mod jams;
 pub mod market;
+pub mod pieces;
 pub mod servers;
 pub mod store;
 pub mod web;
