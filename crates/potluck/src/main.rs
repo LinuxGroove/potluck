@@ -249,6 +249,7 @@ fn main() {
                     game::title_view,
                     skins::mirror,
                     painter::paint,
+                    painter::mark_box,
                 )
                     .chain(),
                 (player::look, player::walk, game::interact, player::build, player::settle_plants, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),

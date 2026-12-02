@@ -598,6 +598,14 @@ pub fn id_of(bytes: &[u8]) -> String {
 }
 
 impl Piece {
+    /// The eight corners of a box, in blocks on a person standing at the origin.
+    pub fn box_corners(&self, n: usize) -> Vec<Vec3> {
+        let Some(b) = self.boxes.get(n) else { return vec![] };
+        let lo = self.slot.anchor() + Vec3::new(b.min[0] as f32, b.min[1] as f32, b.min[2] as f32) * SIXTEENTH;
+        let hi = lo + Vec3::new(b.size[0] as f32, b.size[1] as f32, b.size[2] as f32) * SIXTEENTH;
+        (0..8).map(|i| Vec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z })).collect()
+    }
+
     /// The four corners of a pixel on a face, in blocks on a person standing
     /// at the origin, a little off the face so they show.
     pub fn pixel_corners(&self, hit: Hit) -> [Vec3; 4] {
