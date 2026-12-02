@@ -394,7 +394,7 @@ pub fn host_step(
     // a player the market gave a tag to gets the Tag item once as they play, so survival has it too
     if let Some(tag_item) = crate::items::by_name("Tag") {
         for p in &players {
-            if !beds.1.contains(&p.id) && !net.tag_of(p.id).is_empty() {
+            if !beds.1.contains(&p.id) && !net.own_tag_of(p.id).is_empty() {
                 beds.1.insert(p.id);
                 scripts.give_to(p.id, tag_item, 1);
             }
@@ -550,7 +550,7 @@ pub fn host_step(
                 let at = IVec3::from_array(at);
                 let centre = at.as_vec3() + Vec3::splat(0.5);
                 // the tag in their hand, and a tag the market signed for them
-                let tag = net.tag_of(pid);
+                let tag = net.own_tag_of(pid);
                 if centre.distance(player.pos) > USE_REACH || scripts.held_by(pid) != crate::items::by_name("Tag").unwrap_or(0) || voxels.at(at) == 0 {
                     continue;
                 }
@@ -563,7 +563,7 @@ pub fn host_step(
                             heard.game("place", centre, 0.4, 1.3);
                         }
                     }
-                    None if mine || tag.starts_with("house:") => {
+                    None if mine => {
                         let n = crate::tagpass::wall_note(&tag, face, &player.name);
                         voxels.set_note(at, n);
                         heard.game("place", centre, 0.5, 1.0);

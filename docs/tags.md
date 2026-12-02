@@ -131,12 +131,11 @@ the house tags.
   torso (`tagpass::decal`); an own tag shows only on the Hoodie, house tags on
   any shirt.
 - **On a wall**: the Tag item (creative Materials page) is used on a wall's
-  side, and the host checks it's in hand and the placer's resolved tag is
-  theirs. It's kept as a note on the block (like a sign), so breaking the
+  side, and the host checks it's in hand and the tag is the placer's own (never a house tag, and whatever they wear on their back). It's kept as a note on the block (like a sign), so breaking the
   block takes it too. Using the Tag on a tagged block takes the tag off if it's
   yours, or you run the world: the host, or an op on a server. Tags never
   appear on walls by themselves; `tags::place` is unchanged.
-- **Survival**: a player whose host-checked tag isn't empty is given one Tag
+- **Survival**: a player with an own tag the host checked is given one Tag
   item as they play (it isn't used up by placing), so the item works in survival
   too.
 - **From the command line**: `potluck-share tag set HANDLE FILE.png [NAME]`

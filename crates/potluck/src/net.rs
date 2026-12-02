@@ -325,6 +325,8 @@ pub struct Remote {
     pub pieces: Vec<String>,
     /// The tag on their back, as the host allowed it (`tagpass::resolve`).
     pub tag: String,
+    /// Their own tag as the host allowed it, whatever they wear (what the Tag item puts on walls).
+    pub own_tag: String,
     /// On the host: the piece files this player has been given, and how
     /// many they've given the host.
     pub given: HashSet<String>,
@@ -395,7 +397,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -1184,6 +1186,10 @@ pub fn host_net(
                     if let Role::Host(h) = &mut net.role {
                         if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
                             // backed by the market's word, for this player where the host knows who they are
+                            p.own_tag = match crate::tagpass::key() {
+                                Some(key) if pass.len() < 2048 => crate::tagpass::resolve(&pass, &key, "own", p.handle.as_deref()).unwrap_or_default(),
+                                _ => String::new(),
+                            };
                             p.tag = match crate::tagpass::key() {
                                 Some(key) if pass.len() < 2048 && choice.len() < 32 => crate::tagpass::resolve(&pass, &key, &choice, p.handle.as_deref()).unwrap_or_default(),
                                 _ => String::new(),
@@ -1629,6 +1635,14 @@ impl Net {
             return crate::tagpass::resolve_own(&self.tag_pass, &self.tag_choice);
         }
         self.remote_players().iter().find(|p| p.id == pid).map(|p| p.tag.clone()).unwrap_or_default()
+    }
+
+    /// A player's own tag, the one the Tag item puts on walls: theirs whatever they wear, never a house tag.
+    pub fn own_tag_of(&self, pid: u32) -> String {
+        if pid == self.my_id {
+            return crate::tagpass::resolve_own(&self.tag_pass, "own");
+        }
+        self.remote_players().iter().find(|p| p.id == pid).map(|p| p.own_tag.clone()).unwrap_or_default()
     }
 
     /// A player's name here, as others see it.
