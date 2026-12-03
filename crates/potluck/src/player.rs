@@ -752,7 +752,7 @@ pub fn walk(
     // somewhere made since the player got there (a trip or a respawn out
     // past the island): up out of whatever's grown there
     let body = |p: Vec3| (Vec3::new(p.x - HALF_W, p.y, p.z - HALF_W), Vec3::new(HALF_W * 2.0, HEIGHT, HALF_W * 2.0));
-    if voxels.loaded(me.pos.x.floor() as i32, me.pos.z.floor() as i32) {
+    if !settings.spectator && voxels.loaded(me.pos.x.floor() as i32, me.pos.z.floor() as i32) {
         let mut p = me.pos;
         while p.y < WY as f32 && { let (a, b) = body(p); blocked(&voxels, a, b) } {
             p.y = p.y.floor() + 1.0;

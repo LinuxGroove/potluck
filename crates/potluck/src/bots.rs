@@ -78,6 +78,7 @@ fn cpu_seconds(pid: &str) -> Option<(f64, u64)> {
 
 struct Bot {
     name: String,
+    look: String,
     out: Option<Sender<Vec<u8>>>,
     rx: Option<Receiver<Wire>>,
     welcomed: bool,
@@ -143,6 +144,9 @@ fn main() {
     let every: f32 = arg(&args, "every").and_then(|v| v.parse().ok()).unwrap_or(60.0);
     let report = arg(&args, "report");
     let pid = arg(&args, "pid");
+    // --names=Nova,Ember and --looks=CODE,CODE: bots with names and looks of their own, in turn
+    let names: Vec<String> = arg(&args, "names").map(|v| v.split(',').map(String::from).collect()).unwrap_or_default();
+    let looks: Vec<String> = arg(&args, "looks").map(|v| v.split(',').map(String::from).collect()).unwrap_or_default();
     let status = status_url(&address);
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().into();
 
@@ -151,7 +155,8 @@ fn main() {
     let mut rng = Rng::new(7);
     let mut bots: Vec<Bot> = (0..count)
         .map(|i| Bot {
-            name: format!("Bot {:02}", i + 1),
+            name: names.get(i).cloned().unwrap_or_else(|| format!("Bot {:02}", i + 1)),
+            look: looks.get(i).cloned().unwrap_or_default(),
             out: None,
             rx: None,
             welcomed: false,
@@ -245,7 +250,7 @@ fn tick(bot: &mut Bot, dt: f32, address: &str, ground: &mut Ground, counts: &mut
         let (tx, rx) = channel();
         match transport::connect(address, net::PORT, tx) {
             Ok(out) => {
-                let _ = out.send(net::frame_msg(&Msg::Hello { name: bot.name.clone(), protocol: net::PROTOCOL, pass: None, young: false, skin: Some(potluck::skins::pick(bot.name.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))).skin()) }));
+                let _ = out.send(net::frame_msg(&Msg::Hello { name: bot.name.clone(), protocol: net::PROTOCOL, pass: None, young: false, skin: Some(potluck::skins::by_key(&bot.look).unwrap_or_else(|| potluck::skins::pick(bot.name.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))).clone()).skin()) }));
                 bot.out = Some(out);
                 bot.rx = Some(rx);
             }
