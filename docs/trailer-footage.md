@@ -64,3 +64,22 @@ Server weather and time can't be set from a non-op client.
 ## Web clips
 
 Chrome plus `playwright-core` (`npm i playwright-core`, `executablePath: /usr/bin/google-chrome`) with `recordVideo`; Playwright's ffmpeg path can be a symlink to `/usr/bin/ffmpeg`. Slow `mouse.wheel` steps for smooth scrolling; convert webm with `ffmpeg -c:v libx264 -crf 18`. Public pages only, nobody signed in.
+
+## The trailer edit (2026-12-03)
+
+Everything is in `tools/trailer/` (copy it into `~/potluck-trailer/` to run; paths assume that folder). `make-all.sh` lists the order. Pieces:
+
+1. **Game clips**: `plans/gen.py` writes every plan; `final.sh` renders them (use High; Ultra's ray traced noise reads as grain). Special scenes are plans too: `40-power-generator-street` (Pity generator, chimney, power cable, street lamps; hold Coal and press interact on the generator), `41-boss-gloam`. Trim the unsettled first seconds of a clip with `ffmpeg -ss`. Make 1080p60 copies for editing (`-crf 18 -maxrate 30M -g 60`).
+2. **Gloam boss**: start in `/gamemode spectator` at (186,-90,293) (a vault builds there, seal at 178,-93,267), switch to survival and stand in the sanctum (eye 178.5,-91.4,266.5) with `"god": true`; the hollow opens (altar at 178,-101,242, about 30 s); go spectator to fly down, survival again at the altar, `hold` "Moon bell", `press interact` aimed at the altar. The Gloam wakes. Camera on screen from about 37 s on.
+3. **Social screens**: the `--shot --screen=share|friends|chat --lines` stills (sample data: friends Drew, Kaden, Cy; the share screen's name is Robin) become slow zooms in `build.py`. Multiplayer: server + `potluck-bots --names --looks` with `POTLUCK_BOT_RADIUS=6` and a still camera plan joined with `--join`, at High; trim the first 4 s.
+4. **Music**: Lemonade (`localhost:13305`) `POST /v1/audio/generations` with model `ACE-Step-Music`, `"lyrics":"[Instrumental]"`, `duration` 110, a seed; about a minute each. `music-gen.sh` makes three; pick by listening. `build.py` snaps cuts to the strong onsets it finds in the track.
+5. **Cards**: `trailer/cards.js` renders the title, end and caption PNGs in Chrome from `site/static` (logo-800.webp, Bungee, the six letter colors, the rainbow stripe), so a brand change in `theme.css` carries over.
+6. **Assembly**: `build.py TRACK` plans shots per section (the `P` list at the top: clip, in-point, length), cuts each to 1080p60, concatenates, overlays captions (qtrle .mov per caption with `-itsoffset`; looped PNG inputs stalled ffmpeg), adds the track with fades and loudnorm. Edit `P` to change the story.
+
+Gotchas: don't use `pkill -f` with a pattern that appears in your own command line (it kills the shell); long runs go in `systemd-run --user`; a stuck game window holds `/tmp/potluck-capture.lock` (kill it by pid).
+
+### Update (music and characters)
+
+* **Music**: the final trailer uses the CC0 loop "Sketchbook 2024-07-04" (electronic) from the Tallbeard/Abstraction Music Loop Bundle (https://tallbeard.itch.io/music-loop-bundle, free; downloads work by POSTing `download_url` then `file/UPLOAD_ID` with the page's csrf token). `song-browser.zip` holds `js/csv_data.js` with each track's tags, energy, brightness and speed, for picking by data. `python3 trailer/build.py LABEL path/to/loop.ogg` loops a file to length; `build.py track3` still uses the ACE-Step track. `trailer/multi.sh` builds several music versions.
+* **Characters**: plan key `"cast"` (`look` code, `lane`, `start`, `walk`, `run`, `hold`) with `"run_at"` seconds and an `"orbit"` camera makes players walk, then run, along a boardwalk south of the Green (see plans `50-players-walk-run.json`, `52-players-closeup.json`; look codes from `looks.txt`). Clip 52 (close-up) and 50 open the trailer under a "Your style, your way" caption.
+* **Short and vertical cuts**: `python3 trailer/build.py electro "path/to/loop.ogg" --short [--vertical]` (45 s; the shot list is `P_SHORT`) and `VERT=1 node trailer/cards.js` first for 1080x1920 title, end and caption cards (`v-*.png`). Vertical crops game footage to the centre and fits UI, web and still shots over a blurred copy of themselves. `trailer/cuts.sh` runs both.

@@ -364,7 +364,8 @@ fn tick(bot: &mut Bot, dt: f32, address: &str, ground: &mut Ground, counts: &mut
             Some(p) => p,
             None => {
                 let a = rng.next() * std::f32::consts::TAU;
-                let r = 4.0 + rng.next() * 44.0;
+                let reach: f32 = std::env::var("POTLUCK_BOT_RADIUS").ok().and_then(|v| v.parse().ok()).unwrap_or(44.0);
+                let r = 4.0_f32.min(reach) + rng.next() * (reach - 4.0_f32.min(reach));
                 let s = world::START;
                 Vec3::new(s.x + a.cos() * r, 0.0, s.z + a.sin() * r)
             }

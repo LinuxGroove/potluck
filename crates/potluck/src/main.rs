@@ -798,13 +798,13 @@ fn shot(
             }
             if sc == "share" {
                 // shared for real, with no relay and no market, so it stays shared
-                let _ = sharing.share_from_home("Ken", "K7FQ2M", p2p::new_key(), None, false, Default::default());
+                let _ = sharing.share_from_home("Robin", "K7FQ2M", p2p::new_key(), None, false, Default::default());
                 let sent_addrs = sharing.shared().map(|(_, _, a)| a).unwrap_or_default();
                 focus.shared = Some(ui::SharedWorld {
                     code: "K7FQ2M".into(),
                     url: "https://potluck.linuxgroove.com/w/K7FQ2M".into(),
                     who: "friends".into(),
-                    name: "Ken's world".into(),
+                    name: "Robin's world".into(),
                     sent_addrs,
                     // no heartbeat to the market, which a build without the
                     // game server's key can't sign in to
