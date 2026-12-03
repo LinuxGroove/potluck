@@ -849,6 +849,9 @@ fn film_script(plan: &str) -> Vec<Step> {
     let scan: Vec<String> = json["scan"].as_array().map(|a| a.iter().filter_map(|n| n.as_str()).map(String::from).collect()).unwrap_or_default();
     // "orbit": {radius, height, deg_per_s, start}: circle whoever else is in the world
     let orbit = json["orbit"].as_object().map(|o| { let g = |k: &str, d: f64| o.get(k).and_then(|v| v.as_f64()).unwrap_or(d) as f32; (g("radius", 6.0), g("height", 2.0), g("deg_per_s", 6.0), g("start", 0.0)) });
+    // "dump": [x, z, y0, y1] logs the names of the blocks in that column, now and then
+    let dump_row: Option<(i32, i32, i32)> = json["row"].as_array().map(|a| { let n = |i: usize| a[i].as_f64().unwrap_or(0.0) as i32; (n(0), n(1), n(2)) });
+    let dump: Option<(i32, i32, i32, i32)> = json["dump"].as_array().map(|a| { let n = |i: usize| a[i].as_f64().unwrap_or(0.0) as i32; (n(0), n(1), n(2), n(3)) });
     let god = json["god"].as_bool().unwrap_or(false);
     let warm_secs = json["warm"].as_f64().unwrap_or(8.0) as f32;
     let mut next = 0usize;
@@ -956,6 +959,16 @@ fn film_script(plan: &str) -> Vec<Step> {
             x.me.flying = true;
             if x.frame % 90 == 0 {
                 info!("Film: {:.1} s, the player is at {:.1}", x.t, x.me.pos);
+            }
+            if let (Some((y, z, x0)), true) = (dump_row, x.frame % 150 == 0) {
+                let row: Vec<String> = (x0..x0 + 12).map(|px| format!("{px}:{}", crate::blocks::block(x.voxels.at(IVec3::new(px, y, z))).name)).collect();
+                info!("Film: row y{y} z{z}: {}", row.join(" "));
+                let zs: Vec<String> = (z - 6..z + 6).map(|pz| format!("{pz}:{}", crate::blocks::block(x.voxels.at(IVec3::new(178, y, pz))).name)).collect();
+                info!("Film: z-line y{y} x178: {}", zs.join(" "));
+            }
+            if let (Some((dx, dz, y0, y1)), true) = (dump, x.frame % 150 == 0) {
+                let col: Vec<String> = (y0..=y1).map(|y| format!("{y}:{}", crate::blocks::block(x.voxels.at(IVec3::new(dx, y, dz))).name)).collect();
+                info!("Film: column {dx},{dz}: {}", col.join(" "));
             }
             if x.frame % 150 == 0 {
                 let c = x.me.pos.floor().as_ivec3();
