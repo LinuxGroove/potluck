@@ -1,0 +1,45 @@
+{
+ "secs": 14,
+ "warm": 25,
+ "hand": true,
+ "events": [
+  {
+   "t": -1,
+   "cmd": "/gamemode spectator"
+  },
+  {
+   "t": 0,
+   "hold": "Torch"
+  }
+ ],
+ "clock": [
+  {
+   "t": 0,
+   "v": 0.5
+  }
+ ],
+ "cam": [
+  {
+   "t": 0,
+   "at": [
+    181.5,
+    -95,
+    282.5
+   ],
+   "yaw": -90,
+   "pitch": -40,
+   "abs": true
+  },
+  {
+   "t": 14,
+   "at": [
+    180.5,
+    -94.5,
+    282.5
+   ],
+   "yaw": -60,
+   "pitch": -25,
+   "abs": true
+  }
+ ]
+}

@@ -1,0 +1,67 @@
+{
+ "secs": 24,
+ "warm": 25,
+ "hand": true,
+ "events": [
+  {
+   "t": -1,
+   "cmd": "/gamemode spectator"
+  },
+  {
+   "t": 0,
+   "hold": "Torch"
+  }
+ ],
+ "clock": [
+  {
+   "t": 0,
+   "v": 0.5
+  }
+ ],
+ "cam": [
+  {
+   "t": 0,
+   "at": [
+    186,
+    -90,
+    293
+   ],
+   "yaw": 0,
+   "pitch": 0,
+   "abs": true
+  },
+  {
+   "t": 8,
+   "at": [
+    179,
+    -90,
+    285
+   ],
+   "yaw": -5,
+   "pitch": 0,
+   "abs": true
+  },
+  {
+   "t": 16,
+   "at": [
+    171,
+    -90,
+    277
+   ],
+   "yaw": -10,
+   "pitch": 0,
+   "abs": true
+  },
+  {
+   "t": 24,
+   "at": [
+    163,
+    -90,
+    270
+   ],
+   "yaw": -30,
+   "pitch": 0,
+   "abs": true
+  }
+ ]
+}
