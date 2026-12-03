@@ -122,6 +122,12 @@ pub struct ServerConfig {
     pub mob_griefing: bool,
     /// Whether players can hurt each other.
     pub pvp: bool,
+    /// Holds the time of day still: day, noon, night, midnight, sunrise,
+    /// sunset or a tick count (6000 is noon). Empty: the day goes by.
+    pub time: String,
+    /// Holds the weather: clear, cloudy, rain, thunder, snow or fog.
+    /// Empty: creations pick it, and ops' `/weather` can change it.
+    pub weather: String,
 }
 
 impl Default for ServerConfig {
@@ -157,6 +163,8 @@ impl Default for ServerConfig {
             danger: crate::script::Danger::Gentle,
             fire_spreads: true,
             mob_griefing: true,
+            time: String::new(),
+            weather: String::new(),
             pvp: false,
         }
     }
@@ -166,6 +174,22 @@ impl ServerConfig {
     /// The world's rules, as `world.rule` gives them.
     pub fn world_rules(&self) -> crate::script::WorldRules {
         crate::script::WorldRules { fire_spreads: self.fire_spreads, mob_griefing: self.mob_griefing, pvp: self.pvp, guests_bring: self.bring != Bring::Nobody }
+    }
+
+    /// The time of day `time` holds, as the clock has it.
+    pub fn held_time(&self) -> Option<f32> {
+        match crate::commands::time_how(&format!("set {}", self.time.trim())) {
+            Ok(crate::commands::TimeHow::Set(t)) if !self.time.trim().is_empty() => Some(t),
+            _ => None,
+        }
+    }
+
+    /// The weather `weather` holds, and how strong.
+    pub fn held_weather(&self) -> Option<(crate::sky::Kind, f32)> {
+        if self.weather.trim().is_empty() {
+            return None;
+        }
+        crate::commands::weather_of(self.weather.trim()).ok().map(|(k, s, _)| (k, s))
     }
 
     pub fn read(path: &Path) -> Result<ServerConfig, String> {
@@ -178,6 +202,12 @@ impl ServerConfig {
 
     /// Problems worth stopping for, in words an operator can act on.
     pub fn check(&self) -> Result<(), String> {
+        if !self.time.trim().is_empty() && self.held_time().is_none() {
+            return Err(format!("time = \"{}\" isn't a time: day, noon, night, midnight, sunrise, sunset or a tick count", self.time));
+        }
+        if !self.weather.trim().is_empty() && self.held_weather().is_none() {
+            return Err(format!("weather = \"{}\" isn't weather: clear, cloudy, rain, thunder, snow or fog", self.weather));
+        }
         if self.max_players == 0 {
             return Err("max_players is 0, so nobody could join".into());
         }
@@ -570,6 +600,13 @@ mod tests {
         let r = ServerConfig::default().rules();
         assert!(r.ops.is_empty() && r.mode.kept() == Some(true), "no ops, and everyone plays survival, unless a server says");
         assert_eq!(r.bring, Bring::Nobody, "only ops bring creations, unless a server says");
+        let c = toml::from_str::<ServerConfig>("time = \"noon\"\nweather = \"thunder\"").unwrap();
+        assert!(c.check().is_ok());
+        assert!((c.held_time().unwrap() - 0.5).abs() < 1e-6, "noon is half the clock");
+        assert_eq!(c.held_weather().unwrap().0, crate::sky::Kind::Storm);
+        assert!(ServerConfig::default().held_time().is_none() && ServerConfig::default().held_weather().is_none());
+        assert!(toml::from_str::<ServerConfig>("time = \"soon\"").unwrap().check().is_err());
+        assert!(toml::from_str::<ServerConfig>("weather = \"hail\"").unwrap().check().is_err());
         let r = toml::from_str::<ServerConfig>("ops = [\"@Ada\", \"bo\"]\nmode = \"survival\"").unwrap().rules();
         assert_eq!(r.ops, ["ada", "bo"]);
         assert!(r.is_op(Some("ada")) && r.is_op(Some("Bo")) && !r.is_op(Some("cy")) && !r.is_op(None), "by handle, signed in");

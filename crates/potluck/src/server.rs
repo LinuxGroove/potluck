@@ -287,6 +287,17 @@ fn main() {
         shared.danger = cfg.danger;
         shared.rules = cfg.world_rules();
     }
+    // a held time stands still, and held weather never runs out
+    if let Some(t) = cfg.held_time() {
+        let mut c = app.world_mut().resource_mut::<render::Clock>();
+        c.time = t;
+        c.running = false;
+        app.world_mut().resource_mut::<script::Scripts>().set_day(t);
+    }
+    if let Some((kind, strength)) = cfg.held_weather() {
+        app.world_mut().resource_mut::<sky::Weather>().fresh = true;
+        app.world_mut().resource_mut::<script::Scripts>().hold_weather(kind, strength, f32::MAX / 4.0);
+    }
     {
         // every line of chat, for the operator; their own word list, if they keep one
         let mut chat = app.world_mut().resource_mut::<chat::Chat>();
@@ -433,6 +444,9 @@ fn list_on_market(time: Res<Time>, mut listing: ResMut<Listing>, net: Res<net::N
 }
 
 fn clock(time: Res<Time>, mut clock: ResMut<render::Clock>) {
+    if !clock.running {
+        return;
+    }
     clock.time = (clock.time + time.delta_secs() / (20.0 * 60.0)) % 1.0;
 }
 
