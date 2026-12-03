@@ -853,6 +853,8 @@ fn film_script(plan: &str) -> Vec<Step> {
     let warm_secs = json["warm"].as_f64().unwrap_or(8.0) as f32;
     let mut next = 0usize;
     let mut ground = 0i32;
+    // the ground height under a free camera, followed slowly so treetops don't bob it
+    let mut smooth: Option<f32> = None;
     let first = cam.first().cloned();
     let before: Vec<String> = events.iter().filter(|e| num(e, "t") < 0.0).filter_map(|e| e["cmd"].as_str().map(String::from)).collect();
     let mut warm = step("", 120.0, {
@@ -930,7 +932,20 @@ fn film_script(plan: &str) -> Vec<Step> {
             let pitch = cam[i].3 * h00 + pitch_slope(i) * (h10 * dt) + cam[j].3 * h01 + pitch_slope(j) * (h11 * dt);
             let (vx, vz, y) = match origin {
                 Some((ox, oz)) => (v.x + ox as f32, v.z + oz as f32, ground as f32 + v.y),
-                None if rel => (v.x, v.z, x.voxels.top(v.x.floor() as i32, v.z.floor() as i32) as f32 + 1.0 - v.y),
+                None if rel => {
+                    // the highest ground within a few blocks, then eased toward over a couple of seconds
+                    let (cx, cz) = (v.x.floor() as i32, v.z.floor() as i32);
+                    let mut top = i32::MIN;
+                    for dx in (-8..=8).step_by(4) {
+                        for dz in (-8..=8).step_by(4) {
+                            top = top.max(x.voxels.top(cx + dx, cz + dz));
+                        }
+                    }
+                    let target = top as f32 + 1.0;
+                    let g = smooth.get_or_insert(target);
+                    *g += (target - *g) * (1.0 - (-x.dt * 0.6).exp());
+                    (v.x, v.z, *g - v.y)
+                }
                 None => (v.x, v.z, v.y),
             };
             // the camera is an eye: the player stands an eye's height below it
