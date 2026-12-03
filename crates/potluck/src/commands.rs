@@ -442,7 +442,7 @@ pub fn ticks_of(time: f32) -> u32 {
     ((time - 0.25).rem_euclid(1.0) * DAY_TICKS).round() as u32 % DAY_TICKS as u32
 }
 
-fn time_how(rest: &str) -> Result<TimeHow, String> {
+pub(crate) fn time_how(rest: &str) -> Result<TimeHow, String> {
     let words: Vec<String> = rest.split_whitespace().map(|w| w.to_lowercase()).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
@@ -467,7 +467,7 @@ fn time_how(rest: &str) -> Result<TimeHow, String> {
     }
 }
 
-fn weather_of(rest: &str) -> Result<(crate::sky::Kind, f32, Option<f32>), String> {
+pub(crate) fn weather_of(rest: &str) -> Result<(crate::sky::Kind, f32, Option<f32>), String> {
     use crate::sky::Kind;
     let words: Vec<&str> = rest.split_whitespace().collect();
     let (kind, strength) = match words.first().map(|w| w.to_lowercase()).as_deref() {
