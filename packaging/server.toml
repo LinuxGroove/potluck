@@ -73,6 +73,12 @@ mob_griefing = true
 # Players can hurt each other, by hand, with swords and with what they
 # shoot. Off, they still bump into each other but nobody is hurt.
 pvp = false
+# Hold the time of day still (day, noon, night, midnight, sunrise, sunset
+# or a tick count, 6000 is noon) and the weather (clear, cloudy, rain,
+# thunder, snow or fog), for filming or a world that's always bright.
+# Leave them out and the day goes by; ops can still use /time and /weather.
+# time = "noon"
+# weather = "clear"
 
 # Tell the local network about this world.
 beacon = true

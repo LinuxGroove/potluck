@@ -125,6 +125,10 @@ fn main() {
     if let Some(l) = opt("lighting") {
         settings.lighting = render::Tier::NAMES[render::Tier::of(&l) as usize].into();
     }
+    // a film has no waypoint names floating in the world
+    if args.iter().any(|a| a.starts_with("--film=")) {
+        settings.waypoint_labels = false;
+    }
     // a player who never chose a look chooses one first (not in shots,
     // recordings or straight into play)
     let first_look = settings.skin.is_none() && !args.iter().any(|a| a == "--play" || a.starts_with("--shot") || a.starts_with("--demo") || a.starts_with("--look"));
@@ -284,7 +288,10 @@ fn main() {
     if play && !args.iter().any(|a| a == "--play" || a == "--nosplash" || a.starts_with("--look")) {
         splash::add(&mut app);
     }
-    if args.iter().any(|a| a == "--play") {
+    if let Some(addr) = opt("join") {
+        // --join=ws://host:port goes straight into a friend's world
+        app.add_systems(PostStartup, move |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::JoinAddress(addr.clone())));
+    } else if args.iter().any(|a| a == "--play") {
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::PlayAlone));
     } else if first_look {
         // the first time the game starts, a look is chosen before anything else
@@ -292,7 +299,55 @@ fn main() {
     }
     // a scripted play-through, recorded: --demo=DIR [--size=1280x720]
     if let Some(dir) = opt("demo") {
-        demo::add(&mut app, dir.into(), size, args.iter().any(|a| a == "--walkcast"));
+        let film = opt("film").and_then(|f| f.split_once(':').map(|(n, p)| (n.to_string(), p.to_string())));
+        let rate = opt("fps").and_then(|v| v.parse().ok()).unwrap_or(30);
+        demo::add(&mut app, dir.into(), size, args.iter().any(|a| a == "--walkcast"), film, rate);
+        // --hud leaves the screen's furniture on in a film; otherwise just the world
+        if args.iter().any(|a| a.starts_with("--film=")) && !args.iter().any(|a| a == "--hud") {
+            let hand = args.iter().any(|a| a == "--hand");
+            app.add_systems(PostUpdate, (move |mut q: Query<(&mut Visibility, Has<held::InView>), Or<(With<ui::Hud>, With<map::Minimap>, With<held::InView>, With<ui::ToastBox>, With<chat::Feed>)>>| {
+                for (mut v, in_hand) in &mut q {
+                    if !(in_hand && hand) {
+                        v.set_if_neq(Visibility::Hidden);
+                    }
+                }
+            })
+            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
+            app.add_systems(Startup, |mut gizmos: ResMut<GizmoConfigStore>| gizmos.config_mut::<DefaultGizmoConfigGroup>().0.enabled = false);
+        }
+        // --weather=rain:0.8 and --season=winter:0.5 hold the sky that way in a film too
+        if opt("weather").is_some() || opt("season").is_some() || opt("rainbow").is_some() {
+            // high summer unless said, so only the weather shows
+            let mut held = sky::Sky { season: sky::Season::Summer, progress: 0.5, ..default() };
+            if let Some(w) = opt("weather") {
+                let mut it = w.split(':');
+                held.kind = it.next().and_then(sky::Kind::named).unwrap_or_default();
+                held.strength = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.8);
+                if let Some(wind) = it.next() {
+                    let v: Vec<f32> = wind.split(',').filter_map(|n| n.parse().ok()).collect();
+                    held.wind = [v.first().copied().unwrap_or(0.0), v.get(1).copied().unwrap_or(0.0)];
+                }
+            }
+            if let Some(s) = opt("season") {
+                let mut it = s.split(':');
+                held.season = it.next().and_then(sky::Season::named).unwrap_or_default();
+                held.progress = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.5);
+            }
+            // --rainbow=x,y,z,heading puts a rainbow's foot there
+            if let Some(b) = opt("rainbow") {
+                let v: Vec<f32> = b.split(',').filter_map(|n| n.parse().ok()).collect();
+                if v.len() >= 3 {
+                    held.bow = [v[0], v[1], v[2], v.get(3).copied().unwrap_or(0.0), 1.0];
+                }
+            }
+            let held = held.tidy();
+            app.add_systems(Update, (move |mut w: ResMut<sky::Weather>| {
+                if w.sky != held {
+                    w.sky = held;
+                    w.settle();
+                }
+            }).after(Sim));
+        }
     }
     // a screenshot: --shot=out.png [--after=8] [--at=x,y,z,yaw,pitch] [--time=0.5] [--screen=inside]
     // (a y of 0 or less is that far above the ground: --at=186,-1.5,286,0,-5,
