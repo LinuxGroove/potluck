@@ -66,15 +66,12 @@ fn count_drawn(pipelines: Res<PipelineCache>, drawn: Res<Drawn>) {
 /// Where the other players are, on average (for a film that follows a crowd).
 static CROWD: Mutex<Option<Vec3>> = Mutex::new(None);
 
-fn watch_crowd(people: Query<(Entity, &GlobalTransform), With<crate::creatures::Person>>, mut chosen: Local<Option<Entity>>) {
-    // follow one of them for good: the one nearest the Green when first seen, and no other
-    if chosen.is_none_or(|e| people.get(e).is_err()) {
-        let from = Vec2::new(world::GREEN.x as f32, world::GREEN.z as f32);
-        *chosen = people.iter().min_by(|a, b| a.1.translation().xz().distance(from).total_cmp(&b.1.translation().xz().distance(from))).map(|p| p.0);
-    }
-    if let Some((_, t)) = chosen.and_then(|e| people.get(e).ok()) {
-        *CROWD.lock().unwrap() = Some(t.translation());
-    }
+fn watch_crowd(people: Query<&GlobalTransform, With<crate::creatures::Person>>) {
+    // follow one of them: the one nearest where the last was seen (the Green, to begin with)
+    let from = (*CROWD.lock().unwrap()).unwrap_or(Vec3::new(world::GREEN.x as f32, 0.0, world::GREEN.z as f32));
+    let near = people.iter().map(|t| t.translation()).min_by(|a, b| a.xz().distance(from.xz()).total_cmp(&b.xz().distance(from.xz())));
+    let mut held = CROWD.lock().unwrap();
+    *held = near.or(*held);
 }
 
 /// What the steps share: the creature being ridden, the remix's id.
