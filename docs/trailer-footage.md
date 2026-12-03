@@ -77,3 +77,8 @@ Everything is in `tools/trailer/` (copy it into `~/potluck-trailer/` to run; pat
 6. **Assembly**: `build.py TRACK` plans shots per section (the `P` list at the top: clip, in-point, length), cuts each to 1080p60, concatenates, overlays captions (qtrle .mov per caption with `-itsoffset`; looped PNG inputs stalled ffmpeg), adds the track with fades and loudnorm. Edit `P` to change the story.
 
 Gotchas: don't use `pkill -f` with a pattern that appears in your own command line (it kills the shell); long runs go in `systemd-run --user`; a stuck game window holds `/tmp/potluck-capture.lock` (kill it by pid).
+
+### Update (music and characters)
+
+* **Music**: the final trailer uses the CC0 loop "Sketchbook 2024-07-04" (electronic) from the Tallbeard/Abstraction Music Loop Bundle (https://tallbeard.itch.io/music-loop-bundle, free; downloads work by POSTing `download_url` then `file/UPLOAD_ID` with the page's csrf token). `song-browser.zip` holds `js/csv_data.js` with each track's tags, energy, brightness and speed, for picking by data. `python3 trailer/build.py LABEL path/to/loop.ogg` loops a file to length; `build.py track3` still uses the ACE-Step track. `trailer/multi.sh` builds several music versions.
+* **Characters**: plan key `"cast"` (`look` code, `lane`, `start`, `walk`, `run`, `hold`) with `"run_at"` seconds and an `"orbit"` camera makes players walk, then run, along a boardwalk south of the Green (see plans `50-players-walk-run.json`, `52-players-closeup.json`; look codes from `looks.txt`). Clip 52 (close-up) and 50 open the trailer under a "Your style, your way" caption.

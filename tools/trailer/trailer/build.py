@@ -8,7 +8,7 @@ ST = H + '/trailer/stills/'
 OUT = H + '/trailer/out'; TMP = OUT + '/tmp'
 os.makedirs(TMP, exist_ok=True)
 track = sys.argv[1] if len(sys.argv) > 1 else 'track3'
-MUSIC = H + f'/trailer/music/{track}.wav'
+MUSIC = sys.argv[2] if len(sys.argv) > 2 else H + f'/trailer/music/{track}.wav'   # a loop file loops to the length
 
 def run(*a):
     r = subprocess.run(a, capture_output=True, text=True)
@@ -21,7 +21,9 @@ e = [math.sqrt(sum(v*v for v in x[k*hop:(k+1)*hop])/hop) for k in range(n//hop)]
 o = [max(0, e[k+1]-e[k]) for k in range(len(e)-1)]
 sm = [sum(o[max(0,k-1):k+2])/3 for k in range(len(o))]
 thr = sorted(sm)[int(len(sm)*0.75)]
+LEN = float(subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',MUSIC],capture_output=True,text=True).stdout)
 peaks = [k/50 for k in range(2, len(sm)-2) if sm[k] > thr and sm[k] >= max(sm[k-2:k+3])]
+peaks = [p + LEN * r for r in range(0, int(130 / LEN) + 2) for p in peaks]
 def snap(t):
     near = [p for p in peaks if abs(p-t) < 0.3]
     return min(near, key=lambda p: abs(p-t)) if near else t
@@ -29,6 +31,7 @@ def snap(t):
 # ---- the plan: (section caption, [(source, in-point seconds, planned length)]) ----
 P = [
  (None,       [('title', 0, 4.6)]),
+ ('style',    [('52-players-closeup',2,2.5),('50-players-walk-run',2.5,2.3),('52-players-closeup',9,2.0),('50-players-walk-run',10.5,2.1),('50-players-walk-run',16,2.1)]),
  ('explore',  [('02-explore-blossom-grove',2,2.4),('03-explore-pine-snow',3,2.0),('07-explore-coast-reef',4,2.0),('04-explore-desert',5,2.0),('01-explore-meadow',5,2.0),('02-explore-blossom-grove',13,2.0),('09-weather-storm',5,1.8),('11-day-to-night-green',8,2.4),('10-weather-snow-winter',4,1.8)]),
  ('build',    [('08-build-cottage',1,2.4),('08-build-cottage',7,2.0),('08-build-cottage',13,2.0),('08-build-cottage',19,2.6)]),
  ('power',    [('14-contraption-lever-lamps',8,2.4),('40-power-generator-street',2,2.0),('40-power-generator-street',8,2.4),('40-power-generator-street',14,2.4)]),
@@ -94,5 +97,5 @@ for k, (i, s) in enumerate(caplist):
     fc.append(f"[{last}][{k+1}:v]overlay=eof_action=pass:format=auto[v{k}]"); last = f'v{k}'
 run('ffmpeg','-y','-loglevel','error',*ins,'-filter_complex',';'.join(fc),'-map',f'[{last}]','-c:v','libx264','-crf','17','-preset','fast','-pix_fmt','yuv420p',f'{TMP}/captioned.mp4')
 # music: from the start, faded, matched to the length
-run('ffmpeg','-y','-loglevel','error','-i',f'{TMP}/captioned.mp4','-i',MUSIC,'-filter_complex',f"[1:a]atrim=0:{total:.2f},afade=t=in:st=0:d=1.0,afade=t=out:st={total-3.5:.2f}:d=3.5,loudnorm=I=-14:TP=-1.5[a]",'-map','0:v','-map','[a]','-c:v','copy','-c:a','aac','-b:a','256k','-movflags','+faststart',f'{OUT}/potluck-trailer-{track}.mp4')
+run('ffmpeg','-y','-loglevel','error','-i',f'{TMP}/captioned.mp4','-stream_loop','-1','-i',MUSIC,'-filter_complex',f"[1:a]atrim=0:{total:.2f},afade=t=in:st=0:d=1.0,afade=t=out:st={total-3.5:.2f}:d=3.5,loudnorm=I=-14:TP=-1.5[a]",'-map','0:v','-map','[a]','-c:v','copy','-c:a','aac','-b:a','256k','-movflags','+faststart',f'{OUT}/potluck-trailer-{track}.mp4')
 print('done', f'{OUT}/potluck-trailer-{track}.mp4')

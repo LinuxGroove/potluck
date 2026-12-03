@@ -67,11 +67,87 @@ fn count_drawn(pipelines: Res<PipelineCache>, drawn: Res<Drawn>) {
 static CROWD: Mutex<Option<Vec3>> = Mutex::new(None);
 
 fn watch_crowd(people: Query<&GlobalTransform, With<crate::creatures::Person>>) {
+    if CAST.lock().unwrap().is_some() {
+        return;
+    }
     // follow one of them: the one nearest where the last was seen (the Green, to begin with)
     let from = (*CROWD.lock().unwrap()).unwrap_or(Vec3::new(world::GREEN.x as f32, 0.0, world::GREEN.z as f32));
     let near = people.iter().map(|t| t.translation()).min_by(|a, b| a.xz().distance(from.xz()).total_cmp(&b.xz().distance(from.xz())));
     let mut held = CROWD.lock().unwrap();
     *held = near.or(*held);
+}
+
+/// People for a film to walk and run: looks, lanes and speeds from the plan's "cast".
+struct Walker {
+    look: String,
+    lane: f32,
+    start: f32,
+    walk: f32,
+    run: f32,
+    hold: String,
+}
+struct FilmCast {
+    walkers: Vec<Walker>,
+    run_at: f32,
+}
+static CAST: Mutex<Option<FilmCast>> = Mutex::new(None);
+/// Seconds into the film, and whether it has begun.
+static FILM_T: Mutex<Option<f32>> = Mutex::new(None);
+
+#[derive(Default)]
+struct CastState {
+    spawned: Vec<(Entity, f32)>,
+    x: Vec<f32>,
+    last: f32,
+}
+
+fn film_cast(mut commands: Commands, mut st: Local<CastState>, mut people: Query<&mut Transform, With<crate::creatures::Person>>, mut voxels: ResMut<Voxels>, time: Res<Time>) {
+    let guard = CAST.lock().unwrap();
+    let Some(cast) = guard.as_ref() else { return };
+    let y = (world::GREEN_Y + 1) as f32;
+    if st.spawned.is_empty() {
+        if time.elapsed_secs() < 1.0 {
+            return;
+        }
+        let lo = cast.walkers.iter().map(|w| w.start).fold(f32::MAX, f32::min);
+        let lane = CAST_LANE.floor() as i32;
+        for x in (lo - 12.0) as i32..=(lo + 90.0) as i32 {
+            for z in lane - 6..=lane + 8 {
+                voxels.set(IVec3::new(x, world::GREEN_Y, z), blocks::PLANKS);
+                for h in world::GREEN_Y + 1..=world::GREEN_Y + 6 {
+                    voxels.set(IVec3::new(x, h, z), blocks::AIR);
+                }
+            }
+        }
+        for w in &cast.walkers {
+            let Some(look) = crate::skins::by_key(&w.look) else { continue };
+            let hold = crate::items::by_name(&w.hold).unwrap_or(0);
+            let at = Vec3::new(w.start, y, CAST_LANE + w.lane);
+            let e = commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)), Visibility::default(), crate::creatures::Person::new(&look), crate::held::Holds(hold), crate::worn::Wears::default())).id();
+            st.spawned.push((e, w.start));
+            st.x.push(w.start);
+        }
+        return;
+    }
+    let t = FILM_T.lock().unwrap().unwrap_or(-1.0);
+    let dt = if t >= 0.0 { (t - st.last).max(0.0) } else { 0.0 };
+    if t >= 0.0 {
+        st.last = t;
+    }
+    let mut sum = Vec3::ZERO;
+    for i in 0..st.spawned.len() {
+        let w = &cast.walkers[i];
+        let speed = if t >= cast.run_at { w.run } else { w.walk };
+        st.x[i] += speed * dt;
+        let at = Vec3::new(st.x[i], y, CAST_LANE + w.lane);
+        if let Ok(mut tr) = people.get_mut(st.spawned[i].0) {
+            tr.translation = at;
+        }
+        sum += at;
+    }
+    if !st.spawned.is_empty() {
+        *CROWD.lock().unwrap() = Some(sum / st.spawned.len() as f32);
+    }
 }
 
 /// What the steps share: the creature being ridden, the remix's id.
@@ -221,7 +297,7 @@ pub fn add(app: &mut App, dir: PathBuf, size: UVec2, cast: bool, film: Option<(S
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1.0 / fps())))
         .insert_resource(Demo { steps: match &film { Some((_, plan)) => film_script(plan), None if cast => cast_script(), None => script() }, at: 0, since: 0.0, frames: 0, shot: 0, rec: Arc::new(Mutex::new(rec)), dir, stills: 0, started: false, ended: 0.0, wall: std::time::Instant::now() })
         .add_systems(PostStartup, spawn_caption)
-        .add_systems(Update, (drive.after(crate::input::read).before(ui::menu_input), toasts_below_caption, watch_crowd));
+        .add_systems(Update, (drive.after(crate::input::read).before(ui::menu_input), toasts_below_caption, watch_crowd, film_cast));
     if cast {
         app.init_resource::<Cast>().add_systems(Update, cast_drive);
     }
@@ -852,6 +928,13 @@ fn film_script(plan: &str) -> Vec<Step> {
     // "dump": [x, z, y0, y1] logs the names of the blocks in that column, now and then
     let dump_row: Option<(i32, i32, i32)> = json["row"].as_array().map(|a| { let n = |i: usize| a[i].as_f64().unwrap_or(0.0) as i32; (n(0), n(1), n(2)) });
     let dump: Option<(i32, i32, i32, i32)> = json["dump"].as_array().map(|a| { let n = |i: usize| a[i].as_f64().unwrap_or(0.0) as i32; (n(0), n(1), n(2), n(3)) });
+    // "cast": [{look, lane, start, walk, run, hold}], "run_at": seconds: people who walk, then run, along a boardwalk south of the Green
+    if let Some(list) = json["cast"].as_array() {
+        let g = |w: &serde_json::Value, k: &str, d: f64| w[k].as_f64().unwrap_or(d) as f32;
+        let walkers = list.iter().map(|w| Walker { look: w["look"].as_str().unwrap_or("rambler").to_string(), lane: g(w, "lane", 0.0), start: g(w, "start", CAST_FROM as f64), walk: g(w, "walk", 1.3), run: g(w, "run", 4.0), hold: w["hold"].as_str().unwrap_or("").to_string() }).collect();
+        *CAST.lock().unwrap() = Some(FilmCast { walkers, run_at: json["run_at"].as_f64().unwrap_or(1.0e9) as f32 });
+        *FILM_T.lock().unwrap() = None;
+    }
     let god = json["god"].as_bool().unwrap_or(false);
     let warm_secs = json["warm"].as_f64().unwrap_or(8.0) as f32;
     let mut next = 0usize;
@@ -894,6 +977,7 @@ fn film_script(plan: &str) -> Vec<Step> {
             }
         }
         let t = x.t;
+        *FILM_T.lock().unwrap() = Some(t);
         if god {
             x.me.health = 20.0;
             x.me.hurt = 0.0;
