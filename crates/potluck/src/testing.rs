@@ -96,6 +96,8 @@ function test.from_half(player, topic, value) ask("from_half", player, topic, va
 function test.danger(level) ask("danger", level) end
 function test.rule(name, on) ask("rule", name, on) end
 function test.daytime(time) ask("daytime", time) end
+-- 0.11: a player types a command creations answer ("home"), heard as `command`
+function test.command(player, name) ask("command", player, name) end
 -- 0.10: a player exerts themselves (what sprinting, jumping and fighting add up to)
 function test.exert(player, amount) ask("exert", player, amount) end
 -- 0.10: players heal by themselves at the rate creations say (`world.healing`); off unless a case asks
@@ -797,6 +799,14 @@ impl Harness {
                     return Err(Stop::Problem("test.daytime needs a time of day from 0 to 1 (0 midnight, 0.5 noon)".into()));
                 }
                 self.scripts.set_day(t as f32);
+                nothing
+            }
+            "command" => {
+                // heard as `command` on the next tick, as the game passes it on
+                let p = self.player(arg(1), "command")?;
+                let name = arg(2).and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap_or_default();
+                self.scripts.command(p.id, &name);
+                self.pass(0.1);
                 nothing
             }
             "hit_player" => {

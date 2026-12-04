@@ -73,6 +73,8 @@ pub enum Command {
     Time(String),
     Weather(String),
     Season(String),
+    /// Home: to the player's own Hearthstone (the Hearths creation).
+    Home,
 }
 
 /// One coordinate of `/tp`: a block, or blocks on from where you are (`~`).
@@ -156,6 +158,7 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
                 (None, _) => Err(format!("Potluck has survival and creative: {MODES}.")),
             }
         }
+        "home" => Ok(Command::Home),
         "give" if args.is_empty() => Err(GIVE.into()),
         "give" => Ok(Command::Give(args.into())),
         "fly" => {
@@ -193,6 +196,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("/gamemode survival  or  creative", "switch, as in Settings"),
     ("/gamemode spectator", "float and watch; survival or creative ends it"),
     ("/fly  or  /fly on|off", "fly, or land; creative, or when an op says"),
+    ("/home", "back to your Hearthstone, after a short wait"),
 ];
 
 /// What ops can do too, for their `/help`.
@@ -302,6 +306,8 @@ pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
         },
         Command::Time(_) | Command::Weather(_) | Command::Season(_) if !h.op => h.toasts.push("Only ops can do that here."),
         Command::Time(_) | Command::Weather(_) | Command::Season(_) => h.chat.out.push(Say { text: text.into(), place: None }),
+        // the host hands it to the Hearths creation, which knows where home is
+        Command::Home => h.chat.out.push(Say { text: text.into(), place: None }),
         Command::Give(_) if !h.op => h.toasts.push("Only ops can do that here."),
         Command::Give(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // someone else's flying is an op's to say (naming yourself is /fly)
@@ -396,6 +402,8 @@ pub enum Answer {
     Weather { who: u32, kind: crate::sky::Kind, strength: f32, seconds: Option<f32> },
     /// An op sets the season, or asks it.
     Season { who: u32, how: SeasonHow },
+    /// A player asked to go home: creations hear `command` "home".
+    Home { who: u32 },
 }
 
 /// What `/time` asks for, in fractions of a day (the clock's own).
@@ -662,6 +670,11 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             }
             Ok(out)
         }
+        // younger players too: it only ever takes them to a block they put down
+        Command::Home => {
+            chat.slow(who.id, now)?;
+            Ok(vec![Answer::Home { who: who.id }])
+        }
         Command::Time(rest) => {
             ops_only()?;
             Ok(vec![Answer::Time { who: who.id, how: time_how(&rest)? }])
@@ -691,7 +704,7 @@ pub struct Words<'a> {
     pub op: bool,
 }
 
-const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/msg", "/r", "/tp"];
+const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/home", "/msg", "/r", "/tp"];
 const OP_COMMANDS: &[&str] = &["/deop", "/give", "/op", "/season", "/time", "/weather"];
 const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];
 
