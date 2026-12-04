@@ -793,9 +793,11 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                     Some(Event::Msg(_, Msg::Panel(Some(panel)))) => {
                         // the workbench asks what to make: pick what it needs next, or close it
                         let want = craft_wants(&s.pockets, &s.crafted);
-                        let pick = want.iter().find_map(|w| panel.choices.iter().position(|c| c.to_lowercase().contains(&w.to_lowercase())));
+                        let named = want.iter().find_map(|w| panel.choices.iter().position(|c| c.to_lowercase().contains(&w.to_lowercase())));
+                        // not on this page: the list of what's ready now has it
+                        let pick = named.or_else(|| if want.is_empty() { None } else { panel.choices.iter().position(|c| c == "Ready now") });
                         log(cfg, s.persona, json!({"kind": "bench", "title": panel.title, "text": panel.text, "choices": panel.choices, "wants": want, "picked": pick}));
-                        if let Some(i) = pick {
+                        if let Some(i) = named {
                             s.crafted.push(want.iter().find(|w| panel.choices[i].to_lowercase().contains(&w.to_lowercase())).cloned().unwrap_or_default());
                         }
                         sends.push(Msg::Act(potluck::game::Action::Answer { ask: panel.ask, choice: pick.map(|i| i as u32) }));
