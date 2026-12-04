@@ -2099,7 +2099,7 @@ pub fn share_results(
                 focus.fields.insert("name".into(), settings.name.clone());
                 focus.account = Some(crate::share::Account { handle, name: name.clone(), linked: true });
                 focus.status = if recovery {
-                    format!("This device plays as {name} now. Your recovery code is used up: make a new one on the market, under Your devices.")
+                    format!("This device plays as {name} now. Your recovery code still works.")
                 } else {
                     format!("This device plays as {name} now.")
                 };
