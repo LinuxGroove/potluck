@@ -50,6 +50,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/link", post(link))
         .route("/api/link/code", post(link_code))
         .route("/api/link/leave", post(leave))
+        .route("/api/skin", post(set_skin))
         .route("/api/pass", post(pass))
         .route("/api/jams", get(jams))
         .route("/api/jams/{slug}/enter", post(enter_jam))
@@ -129,9 +130,23 @@ async fn me(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
     Ok(Json(json!({
         "handle": a.handle, "name": a.name, "beta": a.beta || !app.cfg.invite_only, "moderator": a.moderator, "trusted": a.trusted,
         "linked": device != a.user_id, "young": a.young,
+        "skin": app.db_skin(&a.user_id),
         "url": format!("{}/@{}", app.cfg.public_url, a.handle),
         "about": a.about, "avatar": format!("{}/avatar/{}.svg", app.cfg.public_url, a.handle), "named_on_web": a.named_on_web,
     })))
+}
+
+#[derive(Deserialize)]
+struct SkinReq {
+    source: String,
+    id: String,
+}
+
+/// The look this account wears, for the devices linked to it.
+async fn set_skin(State(app): State<Shared>, h: HeaderMap, Json(r): Json<SkinReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.set_skin(&a, &r.source, &r.id)?;
+    Ok(Json(json!({ "skin": true })))
 }
 
 async fn base(State(app): State<Shared>) -> R<Json<Value>> {

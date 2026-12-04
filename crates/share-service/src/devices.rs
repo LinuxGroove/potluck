@@ -73,6 +73,17 @@ pub struct Linked {
     pub name: String,
     /// A recovery code did it, and is used up.
     pub recovery: bool,
+    /// The account's player is under 13: the device it links must be too.
+    pub young: bool,
+    /// The look the account wears, so the device can wear it too.
+    pub skin: Option<SkinRef>,
+}
+
+/// A look as the market keeps it: where it comes from and its id.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct SkinRef {
+    pub source: String,
+    pub id: String,
 }
 
 /// The account a device plays as: the one it was linked to, or its own.
@@ -237,7 +248,25 @@ impl App {
         let a = db::account(&tx, &account)?.ok_or(Fail { status: 404, message: "that account has gone".into() })?;
         db::log(&tx, &account, if recovery { "recovered" } else { "linked" }, &a.handle, &label);
         tx.commit()?;
-        Ok(Linked { handle: a.handle, name: a.name, recovery })
+        let skin = db::skin(&db, &account)?.map(|(source, id)| SkinRef { source, id });
+        Ok(Linked { handle: a.handle, name: a.name, recovery, young: a.young, skin })
+    }
+
+    /// The look an account wears, as the game reads it.
+    pub fn db_skin(&self, account: &str) -> Option<SkinRef> {
+        db::skin(&self.db(), account).ok().flatten().map(|(source, id)| SkinRef { source, id })
+    }
+
+    /// The look this account wears, kept so the devices linked to it can
+    /// wear it too. Only a tidy id from a source the game knows, and only
+    /// the game's own looks for a younger player.
+    pub fn set_skin(&self, me: &Account, source: &str, id: &str) -> R<()> {
+        let fine = !id.is_empty() && id.len() <= 72 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if !fine || !matches!(source, "builtin" | "uploaded" | "generated") || (me.young && source != "builtin") {
+            return fail(400, "that look isn't one the market keeps");
+        }
+        self.db().execute("UPDATE accounts SET skin = ?2 WHERE user_id = ?1", params![me.user_id, format!("{source}:{id}")])?;
+        Ok(())
     }
 
     /// The owner's own name for a device, such as "Living room Claw".
@@ -269,5 +298,23 @@ impl App {
         db.execute("DELETE FROM devices WHERE device = ?1", [&device])?;
         db::log(&db, &account, "left", &device, "");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_account_keeps_its_look_for_linked_devices() {
+        let dir = std::env::temp_dir().join(format!("potluck-skin-test-{}", codes::new_code()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = db::open(&dir.join("market.db")).unwrap();
+        conn.execute("INSERT INTO accounts (user_id, handle, name, created) VALUES ('a', 'ann', 'Ann', 0)", []).unwrap();
+        assert_eq!(db::skin(&conn, "a").unwrap(), None, "no look kept yet");
+        conn.execute("UPDATE accounts SET skin = 'builtin:m1-0103' WHERE user_id = 'a'", []).unwrap();
+        assert_eq!(db::skin(&conn, "a").unwrap(), Some(("builtin".into(), "m1-0103".into())));
+        assert_eq!(db::skin(&conn, "nobody").unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

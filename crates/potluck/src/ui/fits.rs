@@ -138,12 +138,40 @@ pub fn cases() -> Vec<Case> {
             set: |w| {
                 go(w, Screen::Devices);
                 let mut f = focus(w);
-                f.account = Some(crate::share::Account { handle: "ken".into(), name: "Ken".into(), linked: true });
+                f.account = Some(crate::share::Account { handle: "ken".into(), name: "Ken".into(), linked: true, skin: None });
                 f.link_code = Some("4KQ-9TX".into());
                 f.status = "Linked. This device plays as Ken now.".into();
             },
         },
         Case { long: false, name: "who's playing", set: |w| go(w, Screen::Age(Box::new(Act::OpenJoin))) },
+        Case {
+            long: false,
+            name: "first run: birthday",
+            set: |w| {
+                go(w, Screen::Age(Box::new(Act::AskLink)));
+                let mut f = focus(w);
+                f.first_run = true;
+                f.birth = [8, 1999];
+            },
+        },
+        Case {
+            long: false,
+            name: "first run: link to an account",
+            set: |w| {
+                go(w, Screen::FirstLink);
+                focus(w).first_run = true;
+            },
+        },
+        Case {
+            long: false,
+            name: "first run: type the code",
+            set: |w| {
+                go(w, Screen::Devices);
+                let mut f = focus(w);
+                f.first_run = true;
+                f.status = "That code isn't one, or it has run out: make a new one on your other device.".into();
+            },
+        },
         Case { long: false, name: "creations' buttons", set: |w| go(w, Screen::Controls) },
         Case { long: false, name: "your look", set: |w| go(w, Screen::Look) },
         Case {

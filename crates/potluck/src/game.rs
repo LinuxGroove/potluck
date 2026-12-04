@@ -1442,6 +1442,39 @@ pub fn do_acts(
                 shares.link(&Who::of(&settings), &next, &title);
                 focus.go(Screen::Link);
             }
+            Act::FirstRun => {
+                focus.first_run = true;
+                let (year, month) = today();
+                focus.birth = [month - 1, year];
+                if settings.age_asked {
+                    acts.0.push(Act::AskLink);
+                } else {
+                    focus.go(Screen::Age(Box::new(Act::AskLink)));
+                }
+            }
+            Act::SyncSkin => shares.account(&Who::of(&settings)),
+            Act::AskLink => {
+                focus.status.clear();
+                focus.go(Screen::FirstLink);
+            }
+            Act::Birth(field, by) => {
+                let (this_year, _) = today();
+                let by = by as i32;
+                match field {
+                    0 => focus.birth[0] = (focus.birth[0] + by).rem_euclid(12),
+                    1 => focus.birth[1] += by * 10,
+                    _ => focus.birth[1] += by,
+                }
+                focus.birth[1] = focus.birth[1].clamp(this_year - 100, this_year);
+            }
+            Act::SetBirthday => {
+                let (year, month) = today();
+                let [m, y] = focus.birth;
+                // only the month is known, so the birthday counts as not yet
+                // come in the month itself: never older than they are
+                let age = year - y - if month - 1 <= m { 1 } else { 0 };
+                acts.0.push(Act::SetAge(age < 13));
+            }
             Act::OpenLook | Act::FirstLook => {
                 if act == Act::FirstLook {
                     focus.first_look = true;
@@ -1459,7 +1492,14 @@ pub fn do_acts(
                     // chosen the first time: on to the title
                     if focus.first_look {
                         focus.first_look = false;
+                        focus.first_run = false;
                         focus.go(Screen::Title);
+                    }
+                    // an account the look is kept with wears it on its other devices
+                    if settings.skin_sync {
+                        if let Some(skin) = settings.skin.as_ref() {
+                            shares.set_skin(&Who::of(&settings), skin);
+                        }
                     }
                 }
             }
@@ -1704,6 +1744,12 @@ pub fn do_acts(
             }
             Act::MakeLinkCode => {
                 focus.status = "Asking the market for a code...".into();
+                // the account keeps the look, for the device that links
+                settings.skin_sync = true;
+                settings.save();
+                if let Some(skin) = settings.skin.as_ref() {
+                    shares.set_skin(&Who::of(&settings), skin);
+                }
                 shares.link_code(&Who::of(&settings));
             }
             Act::LinkDevice(code) => {
@@ -1866,6 +1912,33 @@ fn open_sign(focus: &mut Focus, voxels: &Voxels, settings: &Settings, toasts: &m
     focus.go(Screen::Sign(at.to_array()));
 }
 
+/// Wear the look an account keeps, if this game can draw it (the game's
+/// own looks only, and only those for a younger player). True when it did.
+fn adopt_skin(settings: &mut Settings, skin: Option<crate::skins::SkinId>) -> bool {
+    let Some(s) = skin.and_then(|s| s.cleaned(settings.young)).filter(|s| s.source == crate::skins::Source::Builtin) else { return false };
+    let Some(l) = crate::skins::by_key(&s.id) else { return false };
+    if l.name == crate::skins::OWN {
+        settings.made = Some(s.id.clone());
+    }
+    settings.skin = Some(s);
+    true
+}
+
+/// This year and month (1 to 12), by the clock, in UTC.
+fn today() -> (i32, i32) {
+    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0) as i64;
+    // days since 1970 to a civil date
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + if month <= 2 { 1 } else { 0 };
+    (year as i32, month as i32)
+}
+
 /// Acts that reach other people: the first one asks who's playing.
 fn goes_online(act: &Act) -> bool {
     matches!(
@@ -1965,6 +2038,7 @@ pub fn share_results(
     info: Res<WorldInfo>,
     mut green: ResMut<Green>,
     mut current: ResMut<crate::worlds::Current>,
+    mut acts: ResMut<Acts>,
 ) {
     for done in shares.poll() {
         match done {
@@ -2083,12 +2157,30 @@ pub fn share_results(
                     Err(e) => focus.status = format!("Merged on the market, but couldn't write it here: {e}."),
                 }
             }
-            Done::Account(a) => focus.account = Some(a),
+            Done::Account(a) => {
+                // once a session, a device that keeps its look with the account wears the account's
+                if settings.skin_sync && !focus.skin_pulled {
+                    focus.skin_pulled = true;
+                    if adopt_skin(&mut settings, a.skin.clone()) {
+                        settings.save();
+                    }
+                }
+                focus.account = Some(a);
+            }
             Done::LinkCode(code) => {
                 focus.status.clear();
                 focus.link_code = Some(code);
             }
-            Done::Linked { name, handle, recovery } => {
+            Done::Linked { name, handle, recovery, young, skin } => {
+                // never looser than either: an account under 13 keeps this device to that too
+                if young && !settings.young {
+                    settings.young = true;
+                    settings.through_relay = true;
+                }
+                settings.age_asked = true;
+                settings.skin_sync = true;
+                // the look the account already wears, if this game can draw it
+                let worn = adopt_skin(&mut settings, skin);
                 // the account's name, as far as names in the game go
                 let game_name: String = name.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ').take(20).collect();
                 if !game_name.trim().is_empty() {
@@ -2097,13 +2189,23 @@ pub fn share_results(
                 }
                 focus.fields.remove("link");
                 focus.fields.insert("name".into(), settings.name.clone());
-                focus.account = Some(crate::share::Account { handle, name: name.clone(), linked: true });
+                focus.account = Some(crate::share::Account { handle, name: name.clone(), linked: true, skin: None });
                 focus.status = if recovery {
                     format!("This device plays as {name} now. Your recovery code is used up: make a new one on the market, under Your devices.")
                 } else {
                     format!("This device plays as {name} now.")
                 };
                 toasts.push(format!("Playing as {name}"));
+                // the first time: wearing the account's look, on to the title; none yet, choose one
+                if focus.first_run {
+                    if worn {
+                        focus.first_look = false;
+                        focus.first_run = false;
+                        focus.go(Screen::Title);
+                    } else {
+                        acts.0.push(Act::FirstLook);
+                    }
+                }
             }
             Done::Unlinked => {
                 focus.status = "Unlinked. This device starts an account of its own.".into();
