@@ -10598,6 +10598,74 @@ fn guests_change_only_what_the_host_lets_them() {
     assert!(toasts.iter().any(|t| t == "Drew brought Test"), "{toasts:?}");
 }
 
+/// A guest in survival who breaks a plant keeps what it gives: the host lets
+/// the break through, counts it as earned, and takes nothing back.
+#[test]
+fn a_guest_keeps_what_a_plant_they_broke_gives() {
+    use crate::blocks::{by_name, AIR};
+    use crate::game::Action;
+    use crate::net::{self, Event, Msg};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let mut me = crate::player::Me::default();
+    me.pos = Vec3::new(1.5, 30.0, 2.5);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(me);
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    let (tx, rx) = channel();
+    let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+    to.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None, ai: None })).unwrap();
+    let (mut carry, mut pockets, mut blocks) = (None, vec![], vec![]);
+    let mut pump = |app: &mut App, carry: &mut Option<u32>, pockets: &mut Vec<(crate::items::Thing, i32)>, blocks: &mut Vec<(i32, i32, i32, crate::blocks::BlockId)>, ms: u64| {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_millis(ms) || (carry.is_none() && t.elapsed() < Duration::from_secs(20)) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+            for w in rx.try_iter() {
+                match net::decode(w) {
+                    Some(Event::Msg(_, Msg::Carry { seq, .. })) => *carry = Some(seq),
+                    Some(Event::Msg(_, Msg::Pockets { changes, .. })) => pockets.extend(changes),
+                    Some(Event::Msg(_, Msg::Blocks(b))) => blocks.extend(b),
+                    _ => {}
+                }
+            }
+        }
+    };
+    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 300);
+    let send = |m: &Msg| to.send(net::frame_msg(m)).unwrap();
+    let t = Instant::now();
+    pump(&mut app, &mut carry, &mut pockets, &mut blocks, (net::FREE_FOR * 1000.0) as u64 + 500);
+    let _ = t;
+    // two breaks heard before the report of the first pickup: the report must
+    // not wipe what the second earned
+    let plant = by_name("Pine needles").unwrap();
+    let t = crate::items::of_block(plant);
+    let base = IVec3::new(crate::world::START.x as i32 + 2, 60, crate::world::START.z as i32 + 2);
+    send(&Msg::Me { pos: [base.x as f32 + 1.5, base.y as f32, base.z as f32 + 0.5], yaw: 0.0, swings: 0, jumped: true });
+    let spots: Vec<IVec3> = (0..3).map(|i| base + IVec3::new(0, 0, i)).collect();
+    for &s in &spots {
+        app.world_mut().resource_mut::<Voxels>().set(s, plant);
+    }
+    for &s in &spots {
+        send(&Msg::Blocks(vec![(s.x, s.y, s.z, AIR)]));
+    }
+    for n in 1..=3u32 {
+        send(&Msg::Act(Action::Pockets { survival: true, slots: vec![(0, t, n)], seen: carry.unwrap() }));
+    }
+    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 800);
+    for &s in &spots {
+        assert_eq!(app.world().resource::<Voxels>().at(s), AIR, "the break went through ({blocks:?})");
+    }
+    assert!(pockets.is_empty(), "nothing taken back: {pockets:?}");
+    // and what was never earned still goes back
+    send(&Msg::Act(Action::Pockets { survival: true, slots: vec![(0, t, 9)], seen: carry.unwrap() }));
+    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 500);
+    assert_eq!(pockets, [(t, -6)], "six more than they broke");
+}
+
 /// A screen creation (`side = "player"`) runs on its player's own screen in
 /// anyone's world, but sees only what they see: the block they aim at and
 /// themselves, never ore through rock or players out of sight, and sends
