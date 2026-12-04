@@ -250,7 +250,7 @@ fn tick(bot: &mut Bot, dt: f32, address: &str, ground: &mut Ground, counts: &mut
         let (tx, rx) = channel();
         match transport::connect(address, net::PORT, tx) {
             Ok(out) => {
-                let _ = out.send(net::frame_msg(&Msg::Hello { name: bot.name.clone(), protocol: net::PROTOCOL, pass: None, young: false, skin: Some(potluck::skins::by_key(&bot.look).unwrap_or_else(|| potluck::skins::pick(bot.name.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))).clone()).skin()) }));
+                let _ = out.send(net::frame_msg(&Msg::Hello { name: bot.name.clone(), protocol: net::PROTOCOL, pass: None, young: false, skin: Some(potluck::skins::by_key(&bot.look).unwrap_or_else(|| potluck::skins::pick(bot.name.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))).clone()).skin()) , ai: None }));
                 bot.out = Some(out);
                 bot.rx = Some(rx);
             }

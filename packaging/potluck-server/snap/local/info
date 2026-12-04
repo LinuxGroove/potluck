@@ -2,6 +2,24 @@
 # Prints how friends join, and who's playing now.
 . "$SNAP/bin/common.sh"
 
+if [ "${1:-}" = "--ai-key" ]; then
+  # the key AI players (potluck-players) prove themselves with; never shown elsewhere
+  if [ "$(id -u)" != 0 ]; then
+    fail "Run this with sudo: sudo potluck-server.info --ai-key"
+  fi
+  [ "$(cfg ai.players 0)" != 0 ] || fail "AI players are off. Turn them on first: sudo snap set potluck-server ai.players=2"
+  [ -r "$WORLD/ai.key" ] || fail "The key is made when the world starts with AI players on. Try again in a moment, or see: sudo snap logs potluck-server"
+  cat "$WORLD/ai.key"
+  exit 0
+fi
+if [ "${1:-}" = "--ai-key-rotate" ]; then
+  [ "$(id -u)" = 0 ] || fail "Run this with sudo: sudo potluck-server.info --ai-key-rotate"
+  "$SNAP/bin/potluck-server" --ai-key-rotate --data="$WORLD"
+  chown "$DAEMON_UID:$DAEMON_UID" "$WORLD/ai.key"
+  snapctl restart "$SNAP_INSTANCE_NAME.potluck-server" 2>/dev/null || true
+  echo "Give the new key to potluck-players: sudo potluck-players.set-key"
+  exit 0
+fi
 port="$(cfg port 47126)"
 domain="$(cfg domain)"
 echo "$(cfg name "Potluck server")"

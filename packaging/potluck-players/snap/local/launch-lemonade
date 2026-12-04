@@ -1,0 +1,37 @@
+#!/bin/bash
+# Service: the built-in Lemonade, on this machine only, with a key.
+# Fetches and loads the two models the first time, in the background.
+. "$SNAP/bin/common.sh"
+
+port="$(cfg lemonade-port 47195)"
+key="$(lemonade_key)"
+base="$SNAP_COMMON/lemonade"
+mkdir -p "$base/cache" "$base/config"
+chown -R "$DAEMON_UID:$DAEMON_UID" "$base"
+export HOME="$base"
+export LEMONADE_API_KEY="$key"
+
+setpriv --clear-groups --reuid "$DAEMON_UID" --regid "$DAEMON_UID" -- \
+  "$SNAP/lemonade/lemond" --host 127.0.0.1 --port "$port" --no-broadcast "$base/cache" "$base/config" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null' TERM INT
+
+(
+  api="http://127.0.0.1:$port/api/v1"
+  auth=(-H "Authorization: Bearer $key" -H "Content-Type: application/json")
+  for _ in $(seq 1 120); do
+    curl -fsS --max-time 2 "${auth[@]}" "$api/health" >/dev/null 2>&1 && break
+    sleep 1
+  done
+  for m in "$(cfg planner-model gpt-oss-120b)" "$(cfg planner-helper-model Qwen3-30B-A3B-Instruct-2507)"; do
+    if ! curl -fsS --max-time 20 "${auth[@]}" "$api/models" | grep -q "\"id\":\"$m\".*\"downloaded\":true\|\"downloaded\":true.*\"id\":\"$m\""; then
+      log "lemonade: downloading $m (this can take a long while)"
+      curl -sS --max-time 14400 "${auth[@]}" -d "{\"model_name\":\"$m\"}" "$api/pull" >/dev/null 2>&1 || log "lemonade: couldn't download $m"
+    fi
+    log "lemonade: loading $m"
+    curl -sS --max-time 900 "${auth[@]}" -d "{\"model_name\":\"$m\",\"ctx_size\":8192}" "$api/load" >/dev/null 2>&1 || log "lemonade: couldn't load $m"
+  done
+  log "lemonade: models ready"
+) &
+
+wait "$pid"

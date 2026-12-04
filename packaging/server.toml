@@ -110,3 +110,15 @@ all_ages = false
 # game.send(player, "rodeo").
 [links]
 # rodeo = "wss://rodeo.example.org"
+
+# AI players: players that aren't people, run by `potluck-players` (a
+# separate snap, on this machine or another). They're off unless `players`
+# is more than 0. Each one is shown as "Name (AI)", counts toward
+# max_players, can't be an op, and is kept off the boards. The key they
+# prove they hold is made on the first start and kept in ai.key in this
+# folder; the snap's `sudo potluck-server.info --ai-key` shows it.
+#
+# [ai]
+# players = 0        # the most AI players here at once
+# chat = true        # may they chat at all
+# all_ages = false   # may they join a world that's for all ages (kid-safe rules)

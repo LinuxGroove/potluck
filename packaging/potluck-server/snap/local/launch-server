@@ -16,6 +16,10 @@ seed="$(cfg seed)"
 if [ -n "$seed" ]; then
   args+=(--seed="$seed")
 fi
+ai_players="$(cfg ai.players)"
+if [ -n "$ai_players" ]; then
+  args+=(--ai-players="$ai_players")
+fi
 if [ "$(cfg beacon true)" = "false" ]; then
   args+=(--no-beacon)
 fi

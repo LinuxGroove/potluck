@@ -1,0 +1,54 @@
+#!/bin/bash
+# Check settings, keep the server key out of `snap get`, restart what changed.
+. "$SNAP/bin/common.sh"
+
+players="$(cfg players 2)"
+[[ "$players" =~ ^[0-9]{1,2}$ ]] && [ "$players" -ge 0 ] && [ "$players" -le 8 ] || fail "players must be a number from 0 to 8 (got '$players')"
+for k in server-port lemonade-port; do
+  v="$(cfg $k 1)"
+  [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 65535 ] || fail "$k must be a port number (got '$v')"
+done
+case "$(cfg server-tls false)" in true | false) ;; *) fail "server-tls must be true or false" ;; esac
+case "$(cfg accept-tasks friendly)" in true | false | friendly) ;; *) fail "accept-tasks must be true, false or friendly" ;; esac
+idle="$(cfg idle-timeout 30)"
+[[ "$idle" =~ ^[0-9]+$ ]] || fail "idle-timeout is a number of minutes (got '$idle')"
+days="$(cfg log-days 14)"
+[[ "$days" =~ ^[0-9]+$ ]] || fail "log-days is a number of days (got '$days')"
+case "$(cfg log-level info)" in error | warn | info | debug) ;; *) fail "log-level must be error, warn, info or debug" ;; esac
+[ "$(cfg lemonade-port 47195)" != "$(cfg server-port 47126)" ] || fail "lemonade-port can't be the server's port"
+for f in server-address planner-model planner-helper-model; do
+  v="$(cfg $f x)"
+  [[ "$v" =~ ^[A-Za-z0-9._:/@-]+$ ]] || fail "$f has characters it can't have"
+done
+names="$(cfg names)"
+if [ -n "$names" ] && ! [[ "$names" =~ ^[A-Za-z0-9\ ,.\'_-]+$ ]]; then
+  fail "names is a comma-separated list of short names (letters, numbers and spaces)"
+fi
+
+# a server key set here is kept in a private file, and the setting cleared
+key="$(snapctl get server-key 2>/dev/null || true)"
+if [ -n "$key" ]; then
+  [[ "$key" =~ ^plk_[A-Za-z0-9_-]{43}$ ]] || fail "that isn't a server key (it starts with plk_); get it with: sudo potluck-server.info --ai-key"
+  umask 077
+  mkdir -p "$SNAP_COMMON"
+  printf '%s\n' "$key" >"$SNAP_COMMON/server.key"
+  snapctl unset server-key
+fi
+
+applied="$SNAP_DATA/applied"
+mkdir -p "$applied"
+is_active() {
+  [ "$(snapctl services "$SNAP_INSTANCE_NAME.$1" 2>/dev/null | awk 'NR == 2 { print $3 }')" = "active" ]
+}
+restart_if_changed() {
+  local name="$1" sum
+  shift
+  sum="$(for k in "$@"; do snapctl get -d "$k" 2>/dev/null || true; done | sha256sum | cut -d' ' -f1)"
+  if [ -f "$applied/$name" ] && [ "$(cat "$applied/$name")" != "$sum" ] && is_active "$name"; then
+    snapctl restart "$SNAP_INSTANCE_NAME.$name"
+  fi
+  echo "$sum" >"$applied/$name"
+}
+restart_if_changed lemonade lemonade-port planner-model planner-helper-model
+restart_if_changed potluck-players players server-address server-port server-tls accept-tasks idle-timeout names log-days lemonade-port planner-model planner-helper-model
+[ ! -f "$SNAP_COMMON/server.key" ] || true

@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 5;
-pub const PROTOCOL: u32 = 62;
+pub const PROTOCOL: u32 = 63;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -120,7 +120,17 @@ pub enum Msg {
         /// How they look (`skins`): the game picks one when they don't say.
         #[serde(default)]
         skin: Option<SkinId>,
+        /// An AI player says so (PROTOCOL 63) and proves it holds the
+        /// server's key (`ai`): the host answers with `AiChallenge`.
+        #[serde(default)]
+        ai: Option<crate::ai::AiHello>,
     },
+    /// The host's nonce for an AI player's proof (to the AI player).
+    AiChallenge(String),
+    /// An AI player's proof of the key (to the host): `ai::proof`.
+    AiProof(String),
+    /// An AI player says what it's doing, for ops' `/ai list` (to the host).
+    AiStatus(String),
     /// A player wears another skin now (to the host).
     Skin(SkinId),
     /// A player wears these pieces now (to the host, PROTOCOL 61): ids, at
@@ -370,6 +380,13 @@ pub struct Remote {
     /// Columns whose ores the host has told this player of, where it keeps
     /// them to itself.
     pub ores_told: HashSet<IVec2>,
+    /// An AI player (proved the server's key), who it is, and the hello it
+    /// waits to have let through while its proof is out.
+    pub ai: bool,
+    ai_wait: Option<(String, f64, Msg)>,
+    ai_ok: bool,
+    /// What an AI player last said it's doing (`ai::tidy_goal`).
+    pub ai_goal: String,
     out: Option<Sender<Vec<u8>>>,
     welcomed: bool,
     /// What this player has been told, so only changes go out.
@@ -397,7 +414,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -411,6 +428,13 @@ pub struct HostNet {
     stop_beacon: Arc<Mutex<bool>>,
     pub rules: crate::hosting::Rules,
     since_roster: f32,
+    /// When bad AI proofs came, and until when the host isn't listening.
+    ai_fails: Vec<f64>,
+    ai_paused_until: f64,
+    /// Blocks people (not AI players) put down, which AI players leave alone,
+    /// and blocks AI players put down, which they may take back.
+    human_built: HashSet<IVec3>,
+    ai_built: HashSet<IVec3>,
     /// Bytes sent this second, and the last whole second's.
     sent: (usize, usize, f32),
     /// What players asked to say, for chat.
@@ -526,6 +550,10 @@ impl HostNet {
             stop_beacon,
             rules,
             since_roster: 9.0,
+            ai_fails: vec![],
+            ai_paused_until: 0.0,
+            human_built: HashSet::new(),
+            ai_built: HashSet::new(),
             sent: (0, 0, 0.0),
             says: vec![],
             welcomed: vec![],
@@ -684,7 +712,7 @@ impl Net {
         self.leave();
         let (tx, rx) = channel();
         let out = crate::p2p::dial(secret, relay, through_relay, host_key, addrs, tx)?;
-        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young, skin: self.skin.clone() }));
+        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young, skin: self.skin.clone(), ai: None }));
         let mut c = ClientNet::new(rx, out, &format!("p2p:{code}"), shown);
         c.told = self.skin.clone();
         c.p2p = true;
@@ -705,7 +733,7 @@ impl Net {
         self.leave();
         let (tx, rx) = channel();
         let out = transport::connect(addr, PORT, tx)?;
-        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone() }));
+        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone(), ai: None }));
         let mut c = ClientNet::new(rx, out, addr, addr);
         c.told = self.skin.clone();
         self.role = Role::Client(c);
@@ -985,7 +1013,8 @@ pub fn host_net(
     };
     // blocks a player may not change go back as they were, to them alone
     let mut undo: Vec<(u32, Vec<(i32, i32, i32, crate::blocks::BlockId)>)> = vec![];
-    for ev in events {
+    let mut events: std::collections::VecDeque<Event> = events.into();
+    while let Some(ev) = events.pop_front() {
         match ev {
             Event::Joined(id, out) => {
                 if let Role::Host(h) = &mut net.role {
@@ -1016,9 +1045,59 @@ pub fn host_net(
                 }
             }
             Event::Msg(id, m) => match m {
-                Msg::Hello { name, protocol, pass, young, skin } => {
+                Msg::AiProof(proof) => {
+                    let Role::Host(h) = &mut net.role else { continue };
+                    let now = h.now;
+                    let key = h.rules.ai_key.clone();
+                    let Some(p) = h.players.get_mut(&id) else { continue };
+                    let Some((nonce, at, hello)) = p.ai_wait.take() else { continue };
+                    let Msg::Hello { ai: Some(ai), .. } = &hello else { continue };
+                    let good = key.map(|k| crate::ai::same(&proof, &crate::ai::proof(&k, &nonce, &ai.nonce, PROTOCOL))).unwrap_or(false) && now - at <= crate::ai::CHALLENGE_SECONDS;
+                    if !good {
+                        let out = p.out.clone();
+                        h.ai_fails.retain(|t| now - t < 60.0);
+                        h.ai_fails.push(now);
+                        if h.ai_fails.len() >= crate::ai::FAILS_PER_MINUTE {
+                            h.ai_paused_until = now + crate::ai::PAUSE_SECONDS;
+                            h.ai_fails.clear();
+                            eprintln!("potluck: too many bad AI proofs; not listening for AI players for ten minutes");
+                        }
+                        if let Some(out) = out {
+                            let _ = out.send(frame_msg(&Msg::Refused("That isn't this server's AI key.".into())));
+                        }
+                        continue;
+                    }
+                    p.ai_ok = true;
+                    events.push_front(Event::Msg(id, hello));
+                }
+                Msg::Hello { name, protocol, pass, young, skin, ai } => {
                     let Role::Host(h) = &mut net.role else { continue };
                     let here = h.players.values().filter(|p| p.welcomed).count() + usize::from(me.is_some());
+                    let ais_here = h.players.values().filter(|p| p.welcomed && p.ai).count();
+                    let ai_now = h.now;
+                    let ai_paused = h.ai_paused_until > ai_now;
+                    // an AI player first gets a challenge, and its hello waits for the proof
+                    if let Some(a) = &ai {
+                        let Some(p) = h.players.get_mut(&id) else { continue };
+                        let Some(out) = p.out.clone() else { continue };
+                        if p.welcomed {
+                            continue;
+                        }
+                        if !p.ai_ok {
+                            if protocol != PROTOCOL {
+                                let _ = out.send(frame_msg(&Msg::Refused("This world runs a different version of Potluck.".into())));
+                            } else if ai_paused || h.rules.ai_key.is_none() || h.rules.ai_players == 0 {
+                                let _ = out.send(frame_msg(&Msg::Refused("This world doesn't have AI players.".into())));
+                            } else if a.nonce.len() < 16 || a.nonce.len() > 128 {
+                                let _ = out.send(frame_msg(&Msg::Refused("That isn't an AI player.".into())));
+                            } else {
+                                let nonce = crate::ai::random_hex(16);
+                                let _ = out.send(frame_msg(&Msg::AiChallenge(nonce.clone())));
+                                p.ai_wait = Some((nonce, ai_now, Msg::Hello { name, protocol, pass, young, skin, ai }));
+                            }
+                            continue;
+                        }
+                    }
                     let peer = h.players.get(&id).and_then(|p| p.link.as_ref()).map(|l| l.peer.clone());
                     // who came from home: the market's pass for this world and this player's key
                     let rules = match (&peer, &h.p2p) {
@@ -1035,9 +1114,16 @@ pub fn host_net(
                         let _ = out.send(frame_msg(&Msg::Refused("This world runs a different version of Potluck.".into())));
                         continue;
                     }
-                    let admitted = match &peer {
-                        Some(peer) => rules.admit_peer(pass.as_deref(), here, peer),
-                        None => rules.admit(&name, pass.as_deref(), here).map(|(shown, handle)| (shown, handle, young)),
+                    let is_ai = ai.is_some() && p.ai_ok;
+                    let admitted = if let (true, Some(a)) = (is_ai, &ai) {
+                        rules.admit_ai(&a.persona, here, ais_here).map(|shown| (shown, None, false))
+                    } else if ai.is_some() {
+                        Err("That isn't an AI player.".into())
+                    } else {
+                        match &peer {
+                            Some(peer) => rules.admit_peer(pass.as_deref(), here, peer),
+                            None => rules.admit(&name, pass.as_deref(), here).map(|(shown, handle)| (shown, handle, young)),
+                        }
                     };
                     let (shown, handle, young) = match admitted {
                         Ok(w) => w,
@@ -1046,7 +1132,9 @@ pub fn host_net(
                             continue;
                         }
                     };
-                    p.op = rules.is_op(handle.as_deref());
+                    p.ai = is_ai;
+                    // nobody else may carry the label, and an AI player is never an op
+                    p.op = !is_ai && rules.is_op(handle.as_deref());
                     p.kept = rules.mode.kept();
                     p.name = shown;
                     p.handle = handle;
@@ -1120,6 +1208,12 @@ pub fn host_net(
                                 refused.push((x, y, z, old));
                                 continue;
                             }
+                            // an AI player takes down only the land's own blocks nobody
+                            // put there, and its own work: never what people built
+                            if !net.ai_may_change(id, p, old, b) {
+                                refused.push((x, y, z, old));
+                                continue;
+                            }
                             // and in survival they put down only what they carry (a
                             // door's or a bed's other half comes with it)
                             use crate::blocks::{base, is_water, partner, AIR};
@@ -1135,6 +1229,7 @@ pub fn host_net(
                                 block_sound(&mut heard, p, old, b);
                             }
                             if voxels.set(p, b) {
+                                net.note_built(id, p, b);
                                 scripts.player_block(id, p, old, b);
                                 if survival && old != crate::blocks::AIR && !crate::blocks::is_water(old) {
                                     scripts.earn(id, old);
@@ -1164,6 +1259,13 @@ pub fn host_net(
                             }
                             p.yaw = if yaw.is_finite() { yaw } else { p.yaw };
                             p.swings = swings;
+                        }
+                    }
+                }
+                Msg::AiStatus(goal) => {
+                    if let Role::Host(h) = &mut net.role {
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed && p.ai) {
+                            p.ai_goal = crate::ai::tidy_goal(&goal);
                         }
                     }
                 }
@@ -1381,8 +1483,9 @@ pub fn host_net(
         h.since_status += dt;
         if h.since_status > 1.0 {
             h.since_status = 0.0;
+            let ais = h.players.values().filter(|p| p.welcomed && p.ai).count();
             *h.status.lock().unwrap() = serde_json::json!({
-                "name": h.name, "players": all, "max_players": h.rules.max_players, "creations": creations,
+                "name": h.name, "players": all, "humans": all.len().saturating_sub(ais), "ai_players": ais, "ai_max": h.rules.ai_players, "max_players": h.rules.max_players, "creations": creations,
                 "creatures": herd.bodies.len(), "version": crate::share::version(), "protocol": PROTOCOL,
                 "tick_ms": ticks.average_ms(), "tick_ms_max": ticks.max_ms(), "bytes_per_second": h.sent.1,
                 "up_seconds": ticks.up_seconds(),
@@ -1807,6 +1910,42 @@ impl Net {
         *across -= flat;
         *up -= rose;
         true
+    }
+
+    /// Whether an AI player may make this change: it takes down only the
+    /// land's own blocks that nobody placed, or what it placed itself, and
+    /// puts nothing where it would bury or wall in what people built.
+    /// Other players aren't asked.
+    pub fn ai_may_change(&self, pid: u32, at: IVec3, old: crate::blocks::BlockId, new: crate::blocks::BlockId) -> bool {
+        let Role::Host(h) = &self.role else { return true };
+        if !h.players.get(&pid).is_some_and(|p| p.ai) || old == new {
+            return true;
+        }
+        use crate::blocks::{block, is_water, AIR};
+        if old != AIR && !is_water(old) {
+            let mine = h.ai_built.contains(&at);
+            let land = !h.human_built.contains(&at) && crate::ai::natural_name(block(old).name);
+            if !mine && !land {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Remember who put a block down, for `ai_may_change`.
+    pub fn note_built(&mut self, pid: u32, at: IVec3, new: crate::blocks::BlockId) {
+        let Role::Host(h) = &mut self.role else { return };
+        let ai = h.players.get(&pid).is_some_and(|p| p.ai);
+        if new == crate::blocks::AIR {
+            h.ai_built.remove(&at);
+            h.human_built.remove(&at);
+        } else if ai {
+            if h.ai_built.len() < 200_000 {
+                h.ai_built.insert(at);
+            }
+        } else if h.human_built.len() < 400_000 {
+            h.human_built.insert(at);
+        }
     }
 
     /// Whether a guest's change to one block stands: within reach of where

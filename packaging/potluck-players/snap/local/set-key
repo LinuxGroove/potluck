@@ -1,0 +1,16 @@
+#!/bin/bash
+# Keeps the Potluck server's AI key: pipe it in or paste it when asked.
+#   sudo potluck-server.info --ai-key | sudo potluck-players.set-key
+. "$SNAP/bin/common.sh"
+[ "$(id -u)" = 0 ] || fail "Run this with sudo."
+if [ -t 0 ]; then
+  read -r -s -p "Server key (from: sudo potluck-server.info --ai-key): " key
+  echo
+else
+  read -r key
+fi
+key="$(echo "$key" | tr -d '[:space:]')"
+[[ "$key" =~ ^plk_[A-Za-z0-9_-]{43}$ ]] || fail "That isn't a server key (it starts with plk_)."
+umask 077
+printf '%s\n' "$key" >"$SNAP_COMMON/server.key"
+echo "Key kept. Restart the players to use it: sudo snap restart potluck-players"

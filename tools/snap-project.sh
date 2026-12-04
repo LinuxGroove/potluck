@@ -3,7 +3,7 @@
 # this checkout with that snap/ in place of the game's. A repository has
 # room for one snap/snapcraft.yaml, and the game has it.
 #
-#   tools/snap-project.sh potluck-server|potluck-market [build/<name>]
+#   tools/snap-project.sh potluck-server|potluck-market|potluck-players [build/<name>]
 #   cd build/<name> && snapcraft pack
 set -eu
 cd "$(dirname "$0")/.."

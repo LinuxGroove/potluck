@@ -1,0 +1,129 @@
+name: potluck-players
+title: Potluck players
+adopt-info: potluck-players
+base: core26
+summary: AI players for a Potluck server, driven by a local model
+description: |
+  Runs AI players that join a Potluck server the way people do: they walk
+  about, gather wood and talk with the people there. Each is shown as
+  "Name (AI)" and plays by the same rules as everyone, checked again by the
+  server. The thinking is done by a Lemonade server built into this snap,
+  listening only on this machine, with models kept in
+  /var/snap/potluck-players/common/lemonade. Nothing leaves the machine.
+
+  Set up (the server must run the potluck-server snap, or any Potluck
+  server, with AI players turned on):
+
+      sudo snap set potluck-server ai.players=2
+      sudo potluck-server.info --ai-key | sudo potluck-players.set-key
+      sudo snap set potluck-players players=2 server-address=127.0.0.1
+      sudo snap start --enable potluck-players
+
+  Settings: players (how many seats, 2), server-address (127.0.0.1),
+  server-port (47126), server-tls (false), server-key (set it with
+  set-key, which keeps it out of `snap get`), planner-model
+  (gpt-oss-120b) and planner-helper-model (Qwen3-30B-A3B-Instruct-2507)
+  for Strix Halo class machines, lemonade-port (47195), accept-tasks
+  (true, false or friendly), idle-timeout (minutes the seats stay after the
+  last person leaves, 30), names (comma-separated personas), log-level and
+  log-days. Run `potluck-players.status` to see what the seats are doing and
+  whether the models are ready.
+
+  The AI players leave a decision log, one file a day for each seat, in
+  /var/snap/potluck-players/common/data/logs.
+license: AGPL-3.0-or-later
+website: https://github.com/LinuxGroove/potluck
+source-code: https://github.com/LinuxGroove/potluck
+issues: https://github.com/LinuxGroove/potluck/issues
+grade: stable
+confinement: strict
+
+platforms:
+  amd64:
+  arm64:
+
+system-usernames:
+  snap_daemon: shared
+
+apps:
+  lemonade:
+    command: bin/launch-lemonade
+    daemon: simple
+    restart-condition: on-failure
+    restart-delay: 10s
+    environment:
+      PATH: $SNAP/bin:$SNAP/usr/bin:$PATH
+    plugs: [network, network-bind, opengl, hardware-observe, process-control, system-observe]
+
+  potluck-players:
+    command: bin/launch-players
+    daemon: simple
+    after: [lemonade]
+    # off until the key is set (sudo snap start --enable potluck-players)
+    install-mode: disable
+    restart-condition: on-failure
+    restart-delay: 10s
+    plugs: [network]
+
+  status:
+    command: bin/status
+    plugs: [network]
+
+  set-key:
+    command: bin/set-key
+
+parts:
+  potluck-players:
+    plugin: nil
+    source: .
+    build-snaps: [rustup]
+    build-packages:
+      - git
+      - pkg-config
+      - libasound2-dev
+      - libudev-dev
+      - libwayland-dev
+      - libxkbcommon-dev
+      - clang
+    stage-packages:
+      - libasound2t64
+      - libudev1
+    override-build: |
+      rustup toolchain install stable --profile minimal
+      rustup default stable
+      version="$(cat VERSION 2>/dev/null || tools/version.sh)"
+      craftctl set version="$(echo "$version" | cut -c1-32)"
+      POTLUCK_VERSION="$version" cargo build --release --locked --bin potluck-players
+      install -D -m 0755 target/release/potluck-players "$CRAFT_PART_INSTALL/bin/potluck-players"
+      install -D -m 0644 LICENSE "$CRAFT_PART_INSTALL/usr/share/doc/potluck-players/LICENSE"
+
+  lemonade:
+    plugin: nil
+    # Embedded, self-contained Lemonade Server, started privately on
+    # localhost with an API key of its own; models download into
+    # $SNAP_COMMON/lemonade the first time the snap runs.
+    source:
+      - on amd64: https://github.com/lemonade-sdk/lemonade/releases/download/v2026.40.0/lemonade-embeddable-2026.40.0-ubuntu-x64.tar.gz
+      - on arm64: https://github.com/lemonade-sdk/lemonade/releases/download/v2026.40.0/lemonade-embeddable-2026.40.0-ubuntu-arm64.tar.gz
+    source-type: tar
+    override-build: |
+      craftctl default
+      mkdir -p $CRAFT_PART_INSTALL/lemonade
+      cp -a LICENSE lemond lemonade resources $CRAFT_PART_INSTALL/lemonade/
+      # lemond unpacks its backends (.tar.xz) with "tar" from PATH; the base
+      # snap's GNU tar can't do xz under strict confinement, so bsdtar
+      # (libarchive) stands in as $SNAP/bin/tar, first on PATH.
+      mkdir -p $CRAFT_PART_INSTALL/bin
+      ln -sf ../usr/bin/bsdtar $CRAFT_PART_INSTALL/bin/tar
+    stage-packages:
+      - libssl3t64
+      - libarchive-tools
+      - curl
+      - util-linux
+      - ca-certificates
+
+  scripts:
+    plugin: dump
+    source: packaging/potluck-players/snap/local
+    organize:
+      "*": bin/
