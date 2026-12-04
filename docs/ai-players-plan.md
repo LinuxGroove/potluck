@@ -426,6 +426,8 @@ sudo snap set potluck-players planner-helper-model=Qwen3-30B-A3B-Instruct-2507
 | `idle-timeout` | `30` | Minutes the seats keep playing after the last human leaves, before they disconnect (6.1). `0` leaves at once. Seats join again as soon as a human is on. |
 | `presence` | `poll` | How the service learns who is on: `poll` (the server's `/status.json` every 5 s) or `always` (join at start and stay, for testing). |
 | `kid-safe` | `auto` | `auto` (only kid-safe personas, and fixed lines to younger players, on a server that allows AI in all-ages), `on` (always), `off` is not a setting: kid-safe behavior around younger players is always on. |
+| `log-level` | `decisions` | `quiet`, `decisions` or `debug` (10b). |
+| `log-days` | `14` | Days of logs kept. |
 | `config-file` | none | Path to a `players.toml` whose values override the above (for persona-by-persona tuning). |
 
 `snap get potluck-players` shows the effective values. The service reads its settings at start and the configure hook validates them (a bad model name or a port in use fails the `snap set` with a clear message instead of a crash loop). Logs: `sudo snap logs -n 100 potluck-players`, and a status command `potluck-players.status` prints seats, where they are, goals, model latency and tokens a minute.
@@ -461,6 +463,47 @@ persona = "personas/mara.toml"
 
 Seats come and go with humans (6.1) rather than staying forever, and a seat that dies respawns at its bed or the Green and tells the planner what happened. A seat's persona is the next unused one from the folder (stable across restarts, so "Mara" stays Mara).
 
+## 10b. The decision log
+
+Every seat writes a **decision log**: one JSON object per line (JSONL), compact, about the choices it makes and why, so a day's logs can be read by a person or by Claude to see how well the model is doing and to tune prompts, skills and defaults. It is not a replay of every tick and not the model's full output.
+
+**Where and how.** `$SNAP_COMMON/logs/YYYY-MM-DD/<persona>.jsonl` (UTC date), one file per seat per day, plus `process.jsonl` for the service itself (joins, leaves, presence, Lemonade health, budgets). Lines are appended and flushed as written, so a crash loses at most one. Files rotate at midnight UTC and at 50 MB; logs older than `log-days` (default 14) are deleted, and `potluck-players.logs export DATE` zips a day. The log setting `log-level` is `decisions` (default), `quiet` (goals, outcomes and problems only) or `debug` (adds the observation text and the raw model output, which is large; for tuning sessions).
+
+**Shape.** Every line has `t` (UTC time), `seat`, `seq` (a counter per seat) and `kind`. Common fields are short, stable names so analysis scripts keep working; the schema is versioned (`v` in the first line of each file and in `process.jsonl`) and documented in `docs/ai-players-log.md`.
+
+| `kind` | When | Main fields |
+|---|---|---|
+| `session` | join, leave, resume, death, respawn | `event`, `why` (human joined, grace ended, kicked, died), `pos`, `place`, `health`, `food` |
+| `goal` | a goal is set, changed, finished, failed or dropped | `id`, `parent`, `text`, `type` (mine, farm, build, craft, explore, social, survive), `status`, `source` (planner, default routine, resume, human request), `why` (the model's one-line reason, <=200 chars), `expect` (what done looks like) |
+| `plan` | a planner call returns | `call` (id), `trigger` (skill done, chat, timer, event), `choice` (the tools it picked with arguments), `why`, `alternatives` (what it considered, short), `latency_ms`, `tokens` {prompt, cached, out}, `model` |
+| `skill` | a skill starts or ends | `skill` (gather, goto, craft, build, eat, fight...), `args`, `result` (done, failed, interrupted, timeout), `reason`, `secs`, and a few counters (blocks broken, items gained, distance) |
+| `reflex` | the code layer overrides or acts alone | `what` (ate, fled, unstuck, sheltered, refused by a guard), `why`, `detail` |
+| `chat` | a line is heard, answered, held back or sent | `dir` (in/out/skipped), `from`, `text` (inbound from a younger player is never logged, only `young: true`), `decided` (reply / no reply and why), `delay_ms`, `blocked_by` (filter or guard, if any) |
+| `guard` | a policy check refuses or trims something | `rule`, `tool`, `target`, `side` (client or host) |
+| `memory` | a fact, note or reflection is written | `entry` summary, `reflection` text |
+| `stuck` | the stuck detector fires | `skill`, `pos`, `secs`, `recovery` |
+| `ops` | an op teleports, pauses or stops a seat | `by`, `command` |
+| `model` | Lemonade trouble | `event` (timeout, error, fallback to helper, step-down), `latency_ms` |
+| `outcome` | every few minutes and at leave | progress counters: goals done, blocks placed and broken, items crafted, food eaten, damage taken, deaths, chat lines, tokens used, model calls and seconds |
+
+Example lines:
+
+```json
+{"v":1,"t":"2026-12-04T03:41:12Z","seat":"mara","seq":412,"kind":"goal","id":"g17","type":"mine","text":"get 12 coal for torches before dark","status":"set","source":"planner","why":"dusk in 6 min, 0 torches, coal seen 14 S in a cave mouth","expect":"12 coal in pockets"}
+{"v":1,"t":"2026-12-04T03:41:13Z","seat":"mara","seq":413,"kind":"plan","call":"c88","trigger":"skill_done","choice":[{"tool":"gather","args":{"kind":"coal","count":12}}],"why":"nearest exposed coal, stone pickaxe in hand","alternatives":["craft torches from wood (no)","shelter now (too early)"],"latency_ms":2310,"tokens":{"prompt":790,"cached":640,"out":71},"model":"gpt-oss-120b"}
+{"v":1,"t":"2026-12-04T03:44:58Z","seat":"mara","seq":431,"kind":"skill","skill":"gather","args":{"kind":"coal","count":12},"result":"done","secs":225,"blocks":14,"items":{"coal":12}}
+{"v":1,"t":"2026-12-04T03:45:30Z","seat":"mara","seq":437,"kind":"guard","rule":"keep_out_made_by_someone","tool":"build","target":[212,64,-41],"side":"client"}
+```
+
+**Machine-readable by design.** Plain JSON lines, UTC ISO times, stable ids to join across lines (`goal.id`, `plan.call`), numbers as numbers, positions as `[x,y,z]`, no free-form prose except the short `why` and `text` fields. Prompts and tool definitions are not repeated in each line; instead `process.jsonl` records a **prompt version** and **config hash** (persona, models, skill level, settings) whenever they change, and each `plan` line carries them by id, so a day of logs can be tied to exactly what produced it.
+
+**What this is for.**
+- *Analysis you can ask for:* point Claude at a day's folder and ask questions such as which goals fail most and why, which skills stall, how long decisions take, how often guards fire and on what, whether goals match the persona, how much time is spent idle, or where a seat dies. The `outcome` lines make a per-seat, per-hour scorecard cheap to build, and a small script in `tools/` (`ai_log_report.py`, stdlib only) prints it.
+- *Tuning loops:* the same logs feed the replay tool in section 11, so a prompt change can be tried on a day's real observations and the choices diffed.
+- *Evaluation fields.* Each finished `goal` line records `progress` (a 0 to 1 estimate computed by code from the world, not by the model), so "the model said it was almost done" can be compared with what happened.
+
+**Privacy and safety of the log.** It stays on the machine (never sent anywhere by this program), is readable by the snap's user and root only, and holds game content only. Chat text from real players is logged for adults' public lines (the server already logs chat); younger players' lines are never written, only counted; private `/msg` text is logged only as `len` and `from`, not the words. The model's hidden reasoning isn't stored; `why` is a short, explicit field the model fills on purpose. A seat file or memory folder reset doesn't delete logs; `potluck-players.logs purge` does.
+
 ## 11. Testing
 
 1. **Unit tests** (headless, fast): observation builder (snapshots), A* and stepping against hand-built Voxels, the reflex state machines (stuck detection, eating rules, flee), the humanizer (delay, rate, typo), the guards (made-by-someone detection against a generated column), config parsing, the memory file format.
@@ -482,8 +525,9 @@ What it contains, thin but real, in build order:
 1. **Protocol 63 and the host's rules.** `Hello.ai`, the challenge and proof (8.3), the key made by the server and shown by `potluck-server.info --ai-key`, `[ai]` in `server.toml`, admission rules and refusals, `max_players` plus the AI limit, the three labels (name suffix, `ai-shirt` piece, AI tag), no op, no market handle, `status.json` with `humans` and `ai`, the host's block rules for AI sessions (8.5 rules 1, 2, 3, 7; the rest follow), `/ai list` and `/ai tp` and `Msg::AiStatus`, the `ai-seats.json` resume record.
 2. **`potluck-players`:** session and Mirror (world decode from the seed, People, Bodies, Chat, Pockets, Recipes, Digging), the Scheduler, presence polling and the grace timer, seat file save and resume, the observation builder, and the **reflex layer** for the basics (walk and path, gather logs and stone, craft a table and wooden then stone tools, eat when hungry, shelter and sleep at night, flee and fight a night creature, unstick). The extraction of `player::step` happens here.
 3. **A real planner on Lemonade:** the embedded Lemonade on its private port, the Broker, tool calls with the planner model and a helper, goals and the default routine as the fallback, personas (a few built in), memory in its simplest form (facts and people), and a chat that answers when spoken to, with the humanizer and the honesty answer, and the fixed-lines path for younger players.
-4. **Guards on the client** for the keep-out and distance rules, with the invariant checked in the soak.
-5. **The snap**, with the settings in 10, installed on amd-halo beside the server snap.
+4. **The decision log** (10b): goals, plans with reasons, skills, guards, outcomes, and the report script.
+5. **Guards on the client** for the keep-out and distance rules, with the invariant checked in the soak.
+6. **The snap**, with the settings in 10, installed on amd-halo beside the server snap.
 
 *Done when,* on amd-halo with the server snap and `potluck-players` both installed: with no one on, no AI seat is on; a human joins and three seats appear a few seconds later, labeled " (AI)" with AI shirts; they gather, craft, eat and survive a night; one answers a chat line in its own voice, says it's an AI when asked, and takes no part in a younger player's chat except fixed lines; an op sees them with `/ai list` and moves one with `/ai tp`; the human leaves and the seats keep working for 30 minutes, then disconnect; the human comes back and they are back where they were doing the same thing; and over a one hour session nothing within the keep-out of the human's builds changed.
 
