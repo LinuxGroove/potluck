@@ -580,7 +580,7 @@ fn a_friend_joins_a_hosted_world_and_gets_it_with_its_creations() {
 
     let (tx, rx) = channel();
     let to_host = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None })).unwrap();
+    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None , ai: None })).unwrap();
 
     let (mut welcome, mut world, mut mossback, mut herd) = (None, None, false, std::collections::HashSet::new());
     let mut speeds = std::collections::HashMap::new();
@@ -976,7 +976,7 @@ fn a_listed_server_lets_in_who_the_market_vouches_for() {
     let mut knock = |pass: Option<String>, name: &str| -> Result<String, String> {
         let (tx, rx) = channel();
         let to_host = transport::connect(&address, port, tx).unwrap();
-        to_host.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass, young: false, skin: None })).unwrap();
+        to_host.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass, young: false, skin: None , ai: None })).unwrap();
         let t = Instant::now();
         let mut welcomed = false;
         while t.elapsed() < Duration::from_secs(20) {
@@ -1235,7 +1235,7 @@ fn a_world_shared_from_home_lets_friends_in_peer_to_peer() {
     let knock = |host: &mut App, w: WorldWay, through: bool, hello: &str, young: bool, key: Option<iroh::SecretKey>| -> Result<(String, bool, std::sync::mpsc::Sender<Vec<u8>>), String> {
         let (tx, rx) = channel();
         let out = crate::p2p::dial(key.unwrap_or(w.secret), crate::p2p::Relay::parse(&w.relay), through, &w.key, &w.addrs, tx).unwrap();
-        out.send(net::frame_msg(&Msg::Hello { name: hello.into(), protocol: net::PROTOCOL, pass: Some(w.pass), young, skin: None })).unwrap();
+        out.send(net::frame_msg(&Msg::Hello { name: hello.into(), protocol: net::PROTOCOL, pass: Some(w.pass), young, skin: None , ai: None })).unwrap();
         let t = Instant::now();
         let (mut name, mut relayed) = (None, vec![]);
         while t.elapsed() < Duration::from_secs(40) {
@@ -2437,7 +2437,7 @@ fn a_friend_says_their_look_and_hears_the_hosts() {
     let join = |name: &str, young: bool, skin: SkinId| {
         let (tx, rx) = channel();
         let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: Some(skin) })).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: Some(skin) , ai: None })).unwrap();
         (to, rx)
     };
     let (drew, from_host) = join("Drew", false, SkinId::builtin("tinker"));
@@ -4589,7 +4589,7 @@ fn creations_hear_players_place_break_and_use_blocks() {
     app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: crate::hosting::Rules { mode: crate::hosting::Mode::Creative, ..Default::default() } }).unwrap();
     let (tx, rx) = channel();
     let to_host = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None })).unwrap();
+    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None , ai: None })).unwrap();
     let spot = IVec3::new(world::GREEN.x as i32 + 3, 100, world::GREEN.z as i32 + 3);
     let (mut welcomed, mut heard) = (false, false);
     let t = Instant::now();
@@ -6182,7 +6182,7 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
     let join = |name: &str, young: bool| {
         let (tx, rx) = channel();
         let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None })).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None , ai: None })).unwrap();
         Guest { to, from: rx, lines: vec![], toasts: vec![], welcome: None }
     };
     let pump = |app: &mut App, guests: &mut [&mut Guest], until: &dyn Fn(&[&mut Guest]) -> bool| {
@@ -6269,7 +6269,7 @@ fn slash_commands_read_what_players_type() {
     assert!(err("/").contains("after the slash"));
     assert_eq!(Coord::On(-3.0).of(10.0), 7.0);
     // names, longest first, in any case
-    let here = |id: u32, name: &str| crate::commands::Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op: false };
+    let here = |id: u32, name: &str| crate::commands::Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op: false, ai: None };
     let all = [here(2, "Ken"), here(3, "Ken V"), here(4, "Bo"), here(5, "bo")];
     let (p, rest) = crate::commands::named(&all, "ken v hello there").unwrap();
     assert_eq!((p.id, rest), (3, "hello there"));
@@ -6302,7 +6302,7 @@ fn private_messages_reach_only_whoever_theyre_for_and_never_younger_players() {
     let join = |name: &str, young: bool| {
         let (tx, rx) = channel();
         let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None })).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None , ai: None })).unwrap();
         Guest { to, from: rx, lines: vec![], toasts: vec![], found: vec![], id: None }
     };
     let pump = |app: &mut App, guests: &mut [&mut Guest], until: &dyn Fn(&[&mut Guest]) -> bool| {
@@ -6490,7 +6490,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     let join = |name: &str, young: bool| {
         let (tx, rx) = channel();
         let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None })).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None , ai: None })).unwrap();
         Guest { to, from: rx, id: None, toasts: vec![], found: vec![], powers: vec![] }
     };
     // Kaden plays on a game of their own, to see what it does with what it hears
@@ -10500,7 +10500,7 @@ fn guests_change_only_what_the_host_lets_them() {
     app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
     let (tx, rx) = channel();
     let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-    to.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None })).unwrap();
+    to.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None , ai: None })).unwrap();
     #[derive(Default)]
     struct Heard {
         id: Option<u32>,
@@ -10596,6 +10596,154 @@ fn guests_change_only_what_the_host_lets_them() {
         toasts.extend(std::mem::take(&mut app.world_mut().resource_mut::<crate::ui::Toasts>().0).into_iter().map(|(t, _)| t));
     }
     assert!(toasts.iter().any(|t| t == "Drew brought Test"), "{toasts:?}");
+}
+
+/// A guest in survival who breaks a plant keeps what it gives: the host lets
+/// the break through, counts it as earned, and takes nothing back.
+#[test]
+fn a_guest_keeps_what_a_plant_they_broke_gives() {
+    use crate::blocks::{by_name, AIR};
+    use crate::game::Action;
+    use crate::net::{self, Event, Msg};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let mut me = crate::player::Me::default();
+    me.pos = Vec3::new(1.5, 30.0, 2.5);
+    app.insert_resource(crate::settings::Settings { name: "Ken".into(), survival: true, ..Default::default() }).insert_resource(me);
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    let (tx, rx) = channel();
+    let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+    to.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None, ai: None })).unwrap();
+    let (mut carry, mut pockets, mut blocks) = (None, vec![], vec![]);
+    let mut pump = |app: &mut App, carry: &mut Option<u32>, pockets: &mut Vec<(crate::items::Thing, i32)>, blocks: &mut Vec<(i32, i32, i32, crate::blocks::BlockId)>, ms: u64| {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_millis(ms) || (carry.is_none() && t.elapsed() < Duration::from_secs(20)) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+            for w in rx.try_iter() {
+                match net::decode(w) {
+                    Some(Event::Msg(_, Msg::Carry { seq, .. })) => *carry = Some(seq),
+                    Some(Event::Msg(_, Msg::Pockets { changes, .. })) => pockets.extend(changes),
+                    Some(Event::Msg(_, Msg::Blocks(b))) => blocks.extend(b),
+                    _ => {}
+                }
+            }
+        }
+    };
+    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 300);
+    let send = |m: &Msg| to.send(net::frame_msg(m)).unwrap();
+    let t = Instant::now();
+    pump(&mut app, &mut carry, &mut pockets, &mut blocks, (net::FREE_FOR * 1000.0) as u64 + 500);
+    let _ = t;
+    // two breaks heard before the report of the first pickup: the report must
+    // not wipe what the second earned
+    let plant = by_name("Pine needles").unwrap();
+    let t = crate::items::of_block(plant);
+    let base = IVec3::new(crate::world::START.x as i32 + 2, 60, crate::world::START.z as i32 + 2);
+    send(&Msg::Me { pos: [base.x as f32 + 1.5, base.y as f32, base.z as f32 + 0.5], yaw: 0.0, swings: 0, jumped: true });
+    let spots: Vec<IVec3> = (0..3).map(|i| base + IVec3::new(0, 0, i)).collect();
+    for &s in &spots {
+        app.world_mut().resource_mut::<Voxels>().set(s, plant);
+    }
+    for &s in &spots {
+        send(&Msg::Blocks(vec![(s.x, s.y, s.z, AIR)]));
+    }
+    for n in 1..=3u32 {
+        send(&Msg::Act(Action::Pockets { survival: true, slots: vec![(0, t, n)], seen: carry.unwrap() }));
+    }
+    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 800);
+    for &s in &spots {
+        assert_eq!(app.world().resource::<Voxels>().at(s), AIR, "the break went through ({blocks:?})");
+    }
+    assert!(pockets.is_empty(), "nothing taken back: {pockets:?}");
+    // and what was never earned still goes back
+    send(&Msg::Act(Action::Pockets { survival: true, slots: vec![(0, t, 9)], seen: carry.unwrap() }));
+    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 500);
+    assert_eq!(pockets, [(t, -6)], "six more than they broke");
+}
+
+/// A joined game's breaks reach the host in the order the real game runs
+/// its systems (the player's work, then `Sim`, then `client_net`): nothing
+/// in between may throw away what the player changed.
+#[test]
+fn a_joined_games_break_reaches_the_host() {
+    use crate::blocks::{by_name, AIR};
+    use crate::{net, Sim};
+    home();
+    #[derive(Resource, Default)]
+    struct BreakIt(Option<IVec3>);
+    fn breaker(mut b: ResMut<BreakIt>, mut v: ResMut<Voxels>) {
+        if let Some(p) = b.0.take() {
+            v.place(p, AIR);
+        }
+    }
+    let (sx, sz) = (crate::world::START.x as i32 + 2, crate::world::START.z as i32 + 2);
+    let ground = {
+        world().top(sx, sz)
+    };
+    let spot = IVec3::new(sx, ground + 1, sz);
+    let bush = by_name("Bush").unwrap();
+    let mut host = App::new();
+    host.add_plugins(MinimalPlugins);
+    crate::sim(&mut host, crate::SEED);
+    host.insert_resource(crate::settings::Settings { name: "Ken's world".into(), ..Default::default() });
+    host.update();
+    let port = free_port();
+    host.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    let mut guest = App::new();
+    guest.add_plugins(MinimalPlugins);
+    crate::sim(&mut guest, crate::SEED);
+    guest
+        .init_resource::<crate::player::Me>()
+        .init_resource::<crate::mesh::ChunkEntities>()
+        .init_resource::<BreakIt>()
+        .insert_resource(crate::settings::Settings { name: "Drew".into(), survival: true, ..Default::default() })
+        .configure_sets(Update, Sim.after(breaker))
+        .add_systems(Update, breaker)
+        .add_systems(Update, net::client_net.after(Sim));
+    guest.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    guest.world_mut().resource_mut::<crate::player::Me>().pos = (spot.as_vec3() + Vec3::new(2.0, 0.0, 0.5)).into();
+    guest.update();
+    for app in [&mut host, &mut guest] {
+        let mut v = app.world_mut().resource_mut::<Voxels>();
+        v.set(spot, bush);
+        v.changes.clear();
+    }
+    guest.world_mut().resource_mut::<net::Net>().join(&format!("127.0.0.1:{port}"), "Drew", None, false).unwrap();
+    let t = Instant::now();
+    while !host.world().resource::<net::Net>().remote_players().iter().any(|p| p.name == "Drew") {
+        host.update();
+        guest.update();
+        assert!(t.elapsed() < Duration::from_secs(20), "Drew never got in");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs_f64(net::FREE_FOR + 0.5) {
+        host.update();
+        guest.update();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // stand beside it (a leap the host takes as a trip), and let that be heard
+    guest.world_mut().resource_mut::<crate::player::Me>().jumped = true;
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(500) {
+        host.update();
+        guest.update();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    guest.world_mut().resource_mut::<BreakIt>().0 = Some(spot);
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(3) && host.world().resource::<Voxels>().at(spot) != AIR {
+        host.update();
+        guest.update();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(guest.world().resource::<Voxels>().at(spot), AIR, "Drew broke it on their own game");
+    assert_eq!(host.world().resource::<Voxels>().at(spot), AIR, "and the host heard of it");
 }
 
 /// A screen creation (`side = "player"`) runs on its player's own screen in
@@ -11035,7 +11183,7 @@ fn give_and_fly_parse_complete_and_check_who_may() {
     assert_eq!(candidates("/fly ", &plain).1, ["on", "off"]);
     assert_eq!(candidates("/fly drew ", &ops).1, ["on", "off"]);
     // the host: ops give and let others fly, others can't
-    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op };
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op, ai: None };
     let here = vec![at(1, "Ken", true), at(2, "Drew", false), at(3, "Boss", true)];
     let mut chat = Chat::default();
     let kept = |_: u32| None;
@@ -11077,7 +11225,7 @@ fn time_weather_and_season_commands_are_ops_only_and_like_minecraft() {
     assert_eq!(clock_of(18000.0), 0.0);
     assert_eq!(ticks_of(0.5), 6000);
     assert_eq!(ticks_of(clock_of(1000.0)), 1000);
-    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op };
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op, ai: None };
     let here = vec![at(1, "Ken", true), at(2, "Drew", false)];
     let mut chat = Chat::default();
     let kept = |_: u32| None;

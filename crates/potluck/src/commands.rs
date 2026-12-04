@@ -73,6 +73,8 @@ pub enum Command {
     Time(String),
     Weather(String),
     Season(String),
+    /// What follows `/ai`: `list` or `find NAME` (ops).
+    Ai(String),
     /// Home: to the player's own Hearthstone (the Hearths creation).
     Home,
 }
@@ -179,6 +181,8 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
         "weather" => Ok(Command::Weather(args.into())),
         "season" if args.is_empty() => Err(SEASON.into()),
         "season" => Ok(Command::Season(args.into())),
+        "ai" if args.is_empty() => Err(AI.into()),
+        "ai" => Ok(Command::Ai(args.into())),
         "op" if args.is_empty() => Err("/op NAME: makes them an op until they leave.".into()),
         "op" => Ok(Command::Op(args.into())),
         "deop" if args.is_empty() => Err("/deop NAME: makes them not an op.".into()),
@@ -306,6 +310,8 @@ pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
         },
         Command::Time(_) | Command::Weather(_) | Command::Season(_) if !h.op => h.toasts.push("Only ops can do that here."),
         Command::Time(_) | Command::Weather(_) | Command::Season(_) => h.chat.out.push(Say { text: text.into(), place: None }),
+        Command::Ai(_) if !h.op => h.toasts.push("Only ops can do that here."),
+        Command::Ai(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // the host hands it to the Hearths creation, which knows where home is
         Command::Home => h.chat.out.push(Say { text: text.into(), place: None }),
         Command::Give(_) if !h.op => h.toasts.push("Only ops can do that here."),
@@ -378,6 +384,8 @@ pub struct Player {
     pub young: bool,
     pub pos: Vec3,
     pub op: bool,
+    /// An AI player, and what it last said it's doing.
+    pub ai: Option<String>,
 }
 
 /// What the host does with a command a player sent.
@@ -402,6 +410,8 @@ pub enum Answer {
     Weather { who: u32, kind: crate::sky::Kind, strength: f32, seconds: Option<f32> },
     /// An op sets the season, or asks it.
     Season { who: u32, how: SeasonHow },
+    /// An op pauses, resumes or stops the AI players.
+    AiControl { who: u32, how: &'static str },
     /// A player asked to go home: creations hear `command` "home".
     Home { who: u32 },
 }
@@ -688,6 +698,38 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             ops_only()?;
             Ok(vec![Answer::Season { who: who.id, how: season_how(&rest)? }])
         }
+        Command::Ai(rest) => {
+            ops_only()?;
+            let mut words = rest.split_whitespace();
+            let ais: Vec<&Player> = here.iter().filter(|p| p.ai.is_some()).collect();
+            let line = |p: &Player| format!("{} at {}, {}, {}: {}", p.name, p.pos.x.round(), p.pos.y.round(), p.pos.z.round(), p.ai.as_deref().filter(|g| !g.is_empty()).unwrap_or("no word yet"));
+            let text = match words.next().map(|w| w.to_lowercase()).as_deref() {
+                Some("list") => {
+                    if ais.is_empty() {
+                        "No AI players here.".to_string()
+                    } else {
+                        ais.iter().map(|p| line(p)).collect::<Vec<_>>().join("\n")
+                    }
+                }
+                Some("find") => {
+                    let name = words.collect::<Vec<_>>().join(" ");
+                    match here.iter().find(|p| p.name.eq_ignore_ascii_case(&name) || p.name.to_lowercase().starts_with(&name.to_lowercase())) {
+                        Some(p) => format!("{} is at {}, {}, {}.", p.name, p.pos.x.round(), p.pos.y.round(), p.pos.z.round()),
+                        None => format!("There's nobody called {name} here."),
+                    }
+                }
+                Some(w) if matches!(w, "pause" | "resume" | "stop") => {
+                    let how = match w {
+                        "pause" => "pause",
+                        "resume" => "resume",
+                        _ => "stop",
+                    };
+                    return Ok(vec![Answer::AiControl { who: who.id, how }]);
+                }
+                _ => return Err(AI.into()),
+            };
+            Ok(vec![Answer::Tell { who: who.id, text }])
+        }
         // the player's own game runs the rest
         _ => Err(String::new()),
     }
@@ -704,8 +746,9 @@ pub struct Words<'a> {
     pub op: bool,
 }
 
+const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /tp NAME OTHER sends one. /ai pause, /ai resume and /ai stop hold, free or send away the AI players.";
 const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/home", "/msg", "/r", "/tp"];
-const OP_COMMANDS: &[&str] = &["/deop", "/give", "/op", "/season", "/time", "/weather"];
+const OP_COMMANDS: &[&str] = &["/ai", "/deop", "/give", "/op", "/season", "/time", "/weather"];
 const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];
 
 /// What follows a player's name at the start of `rest`, when it starts with

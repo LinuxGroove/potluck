@@ -207,8 +207,9 @@ fn main() {
         let slabs = SlabAllocatorSettings { max_slab_size: 64 << 20, large_threshold: 32 << 20, ..default() };
         app.sub_app_mut(bevy::render::RenderApp).insert_resource(MeshAllocatorSettings { slab_allocator_settings: slabs, ..default() });
     }
+    let skin_sync = settings.skin_sync;
     app.insert_resource(music_tracks())
-        .insert_resource(settings)
+        .insert_resource(settings.clone())
         .init_resource::<input::Controls>()
         .init_resource::<player::Me>()
         .init_resource::<hitfx::HitBoxes>()
@@ -293,7 +294,7 @@ fn main() {
         app.add_systems(PostStartup, move |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::JoinAddress(addr.clone())));
     } else if args.iter().any(|a| a == "--play") {
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::PlayAlone));
-    } else if settings.skin_sync && !first_look {
+    } else if skin_sync && !first_look {
         // a device that keeps its look with the account asks which it wears now
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::SyncSkin));
     } else if first_look {

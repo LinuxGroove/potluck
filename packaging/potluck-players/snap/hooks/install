@@ -1,0 +1,6 @@
+#!/bin/bash
+# Publish the default settings so `snap get potluck-players` shows them.
+set -euo pipefail
+snapctl set players=2 server-address=127.0.0.1 server-port=47126 server-tls=false \
+  planner-model=gpt-oss-120b planner-helper-model=Qwen3-30B-A3B-Instruct-2507 \
+  lemonade-port=47195 accept-tasks=friendly idle-timeout=30 log-level=info log-days=14

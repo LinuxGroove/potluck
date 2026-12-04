@@ -76,6 +76,10 @@ const HELP: &str = "Options (or the POTLUCK_* environment variables; these win o
   --max-players=50     how many may play at once (POTLUCK_MAX_PLAYERS)
   --data=DIR           where the world is kept (POTLUCK_HOME)
   --no-beacon          don't announce the world on the local network
+  --ai-players=N       how many AI players the world takes (POTLUCK_AI_PLAYERS); the
+                       key they prove themselves with is made in the data folder
+                       (ai.key) and shown by the snap's `info --ai-key`
+  --ai-key-rotate      make a new AI key and stop (every AI player must be given it)
   --check              read the settings, say what's wrong, and stop
   --test=CREATION      run a creation's own tests (its test.luau) in a fresh world
                        and stop: an id, a folder, or all for every one that has
@@ -195,6 +199,9 @@ fn settings_from(args: &[String]) -> Result<ServerConfig, String> {
     if args.iter().any(|a| a == "--no-beacon") {
         c.beacon = false;
     }
+    if let Some(v) = arg(args, "ai-players", "POTLUCK_AI_PLAYERS").and_then(|p| p.parse().ok()) {
+        c.ai.players = v;
+    }
     c.check()?;
     Ok(c)
 }
@@ -215,6 +222,16 @@ fn main() {
     }
     if let Some(what) = args.iter().find_map(|a| a.strip_prefix("--typecheck=")) {
         std::process::exit(typecheck(what));
+    }
+    if args.iter().any(|a| a == "--ai-key-rotate") {
+        match crate::ai::rotate_key(&settings::data_dir()) {
+            Ok(_) => println!("A new AI key is in {}. AI players with the old one can't join now.", settings::data_dir().join("ai.key").display()),
+            Err(e) => {
+                eprintln!("potluck-server: couldn't make a new AI key: {e}");
+                std::process::exit(2);
+            }
+        }
+        return;
     }
     let cfg = match settings_from(&args) {
         Ok(c) => c,
@@ -330,6 +347,15 @@ fn open(opts: Res<Opts>, mut net: ResMut<net::Net>, mut exit: MessageWriter<AppE
     };
     let mut rules = c.rules();
     rules.market_key = opts.market_key.clone();
+    if c.ai.players > 0 {
+        match crate::ai::load_or_make_key(&settings::data_dir()) {
+            Ok(k) => {
+                rules.ai_key = Some(k);
+                info!("AI players: up to {}. The key is in {}", c.ai.players, settings::data_dir().join("ai.key").display());
+            }
+            Err(e) => error!("Couldn't make the AI key ({e}): no AI players can join"),
+        }
+    }
     if let Some(k) = &opts.market_key {
         crate::tagpass::set_key(k);
     }

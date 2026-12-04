@@ -1,0 +1,49 @@
+#!/bin/bash
+# Service: the built-in Lemonade, on this machine only, with a key.
+# Fetches and loads the two models the first time, in the background.
+. "$SNAP/bin/common.sh"
+
+port="$(cfg lemonade-port 47195)"
+key="$(lemonade_key)"
+base="$SNAP_COMMON/lemonade"
+mkdir -p "$base/cache" "$base/config"
+chown -R root:root "$base"
+export HOME="$base"
+export LEMONADE_API_KEY="$key"
+
+# Runs as root inside the snap's confinement: /dev/kfd and the render node
+# are group "render" on the host, which the shared snap_daemon user isn't in,
+# so ROCm can't see the GPU as snap_daemon. It listens on loopback only,
+# behind its API key, and touches only its own folders and the GPU.
+"$SNAP/lemonade/lemond" --host 127.0.0.1 --port "$port" --no-broadcast "$base/cache" "$base/config" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null' TERM INT
+
+(
+  api="http://127.0.0.1:$port/api/v1"
+  auth=(-H "Authorization: Bearer $key" -H "Content-Type: application/json")
+  for _ in $(seq 1 120); do
+    curl -fsS --max-time 2 "${auth[@]}" "$api/health" >/dev/null 2>&1 && break
+    sleep 1
+  done
+  # ROCm for the Radeon 8060S (Strix Halo): lemond fetches its own runtime
+  # and the ROCm llama.cpp build, which it then prefers to Vulkan
+  log "lemonade: installing the ROCm backend"
+  curl -sS --max-time 3600 "${auth[@]}" -d '{"recipe":"llamacpp","backend":"rocm"}' "$api/install" >/dev/null 2>&1 || log "lemonade: couldn't install the ROCm backend; Vulkan will be used"
+  for m in "$(cfg planner-model gpt-oss-120b)" "$(cfg planner-helper-model Qwen3-30B-A3B-Instruct-2507)"; do
+    if ! curl -fsS --max-time 20 "${auth[@]}" "$api/models" | grep -q "\"id\":\"$m\".*\"downloaded\":true\|\"downloaded\":true.*\"id\":\"$m\""; then
+      log "lemonade: downloading $m (this can take a long while)"
+      curl -sS --max-time 14400 "${auth[@]}" -d "{\"model_name\":\"$m\"}" "$api/pull" >/dev/null 2>&1 || log "lemonade: couldn't download $m"
+    fi
+    log "lemonade: loading $m"
+    if curl -fsS --max-time 900 "${auth[@]}" -d "{\"model_name\":\"$m\",\"ctx_size\":8192}" "$api/load" >/dev/null 2>&1; then
+      log "lemonade: $m is loaded"
+    else
+      log "lemonade: couldn't load $m (see the lines above)"
+      failed=1
+    fi
+  done
+  [ "${failed:-0}" = 0 ] && log "lemonade: models ready" || log "lemonade: not all models loaded"
+) &
+
+wait "$pid"

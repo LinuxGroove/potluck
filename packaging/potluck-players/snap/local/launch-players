@@ -1,0 +1,29 @@
+#!/bin/bash
+# Service: the AI players.
+. "$SNAP/bin/common.sh"
+
+[ -r "$SNAP_COMMON/server.key" ] || fail "No server key yet: sudo potluck-server.info --ai-key | sudo potluck-players.set-key"
+mkdir -p "$DATA"
+chown -R "$DAEMON_UID:$DAEMON_UID" "$DATA"
+chown "root:$DAEMON_UID" "$SNAP_COMMON/server.key"
+chmod 0640 "$SNAP_COMMON/server.key"
+
+scheme=ws
+[ "$(cfg server-tls false)" = true ] && scheme=wss
+args=(
+  --address="$scheme://$(cfg server-address 127.0.0.1):$(cfg server-port 47126)"
+  --key-file="$SNAP_COMMON/server.key"
+  --players="$(cfg players 2)"
+  --planner-url="http://127.0.0.1:$(cfg lemonade-port 47195)/api/v1"
+  --planner-model="$(cfg planner-model gpt-oss-120b)"
+  --helper-model="$(cfg planner-helper-model Qwen3-30B-A3B-Instruct-2507)"
+  --accept-tasks="$(cfg accept-tasks friendly)"
+  --idle-timeout="$(cfg idle-timeout 30)"
+  --log-days="$(cfg log-days 14)"
+  --data="$DATA"
+)
+names="$(cfg names)"
+[ -z "$names" ] || args+=(--names="$names")
+export POTLUCK_LEMONADE_KEY="$(lemonade_key)"
+export HOME="$DATA"
+exec setpriv --clear-groups --reuid "$DAEMON_UID" --regid "$DAEMON_UID" -- "$SNAP/bin/potluck-players" "${args[@]}"

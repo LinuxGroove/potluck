@@ -128,6 +128,28 @@ pub struct ServerConfig {
     /// Holds the weather: clear, cloudy, rain, thunder, snow or fog.
     /// Empty: creations pick it, and ops' `/weather` can change it.
     pub weather: String,
+    /// AI players (docs/ai-players-plan.md): off unless `players` is more than 0.
+    pub ai: AiConfig,
+}
+
+/// The `[ai]` table of server.toml.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct AiConfig {
+    /// The most AI players here at once; 0 turns them away. They count
+    /// toward `max_players` too.
+    pub players: usize,
+    /// Whether they may chat at all.
+    pub chat: bool,
+    /// Whether they may join a world that's for all ages: only with this
+    /// set, and then only with the kid-safe rules.
+    pub all_ages: bool,
+}
+
+impl Default for AiConfig {
+    fn default() -> Self {
+        AiConfig { players: 0, chat: true, all_ages: false }
+    }
 }
 
 impl Default for ServerConfig {
@@ -166,6 +188,7 @@ impl Default for ServerConfig {
             time: String::new(),
             weather: String::new(),
             pvp: false,
+            ai: AiConfig::default(),
         }
     }
 }
@@ -252,6 +275,10 @@ impl ServerConfig {
             teleport: self.teleport,
             chat: self.chat,
             screens: self.screens,
+            ai_players: self.ai.players,
+            ai_chat: self.ai.chat,
+            ai_all_ages: self.ai.all_ages,
+            ai_key: None,
         }
     }
 
@@ -295,11 +322,18 @@ pub struct Rules {
     pub chat: bool,
     /// Players may run their own screen creations.
     pub screens: bool,
+    /// The most AI players at once (0: none), whether they may chat and
+    /// whether an all-ages world takes them.
+    pub ai_players: usize,
+    pub ai_chat: bool,
+    pub ai_all_ages: bool,
+    /// The key an AI player proves it holds (`ai::proof`); none: no AI.
+    pub ai_key: Option<String>,
 }
 
 impl Default for Rules {
     fn default() -> Self {
-        Rules { max_players: 16, join: Join::Anyone, allow: vec![], ban: vec![], ops: vec![], mode: Mode::Survival, bring: Bring::Nobody, build: true, address: String::new(), links: BTreeMap::new(), market_key: None, listed: false, all_ages: false, teleport: true, chat: true, screens: true }
+        Rules { max_players: 16, join: Join::Anyone, allow: vec![], ban: vec![], ops: vec![], mode: Mode::Survival, bring: Bring::Nobody, build: true, address: String::new(), links: BTreeMap::new(), market_key: None, listed: false, all_ages: false, teleport: true, chat: true, screens: true, ai_players: 0, ai_chat: true, ai_all_ages: false, ai_key: None }
     }
 }
 
@@ -365,8 +399,14 @@ impl Pass {
 
 impl Rules {
     /// Whether a player who came with this handle is one of the world's ops.
-    pub fn is_op(&self, handle: Option<&str>) -> bool {
-        handle.is_some_and(|h| self.ops.iter().any(|o| o == &h.to_lowercase()))
+    ///
+    /// An entry like `name:Ken` matches a player by the name they typed,
+    /// for a world with no market to sign them in (a home server): with a
+    /// market, names prove nothing, so those entries are ignored.
+    pub fn is_op(&self, handle: Option<&str>, name: &str) -> bool {
+        let by_handle = handle.is_some_and(|h| self.ops.iter().any(|o| o == &h.to_lowercase()));
+        let by_name = self.market_key.is_none() && self.ops.iter().any(|o| o.strip_prefix("name:").is_some_and(|n| n.trim() == name.trim().to_lowercase()));
+        by_handle || by_name
     }
 
     /// Whether someone may come in, and as whom: (name, handle). `players`
@@ -374,6 +414,9 @@ impl Rules {
     pub fn admit(&self, name: &str, pass: Option<&str>, players: usize) -> Result<(String, Option<String>), String> {
         if players >= self.max_players {
             return Err(format!("This world is full ({} players).", self.max_players));
+        }
+        if crate::ai::is_labeled(name) {
+            return Err("Only AI players may end a name with (AI).".into());
         }
         let pass = match (pass, &self.market_key) {
             (Some(p), Some(k)) if !p.is_empty() => match Pass::open(p, k, &self.address) {
@@ -435,6 +478,25 @@ impl Rules {
             return Err("You can't join this world.".into());
         }
         Ok((p.name.chars().take(20).collect(), Some(handle), p.young))
+    }
+
+    /// Whether an AI player may come in, and as whom: the name it is shown
+    /// by. `players` are all who are here, `ais` the AI players among them.
+    /// The key is checked apart, by `ai::proof`.
+    pub fn admit_ai(&self, persona: &str, players: usize, ais: usize) -> Result<String, String> {
+        if self.ai_players == 0 || self.ai_key.is_none() {
+            return Err("This world doesn't have AI players.".into());
+        }
+        if self.all_ages && !self.ai_all_ages {
+            return Err("AI players aren't allowed in this world, which is for all ages.".into());
+        }
+        if ais >= self.ai_players {
+            return Err(format!("This world has all the AI players it takes ({}).", self.ai_players));
+        }
+        if players >= self.max_players {
+            return Err(format!("This world is full ({} players).", self.max_players));
+        }
+        crate::ai::persona_name(persona).map(|n| crate::ai::shown(&n))
     }
 
     pub fn may_bring(&self, handle: Option<&str>) -> bool {
@@ -609,7 +671,9 @@ mod tests {
         assert!(toml::from_str::<ServerConfig>("weather = \"hail\"").unwrap().check().is_err());
         let r = toml::from_str::<ServerConfig>("ops = [\"@Ada\", \"bo\"]\nmode = \"survival\"").unwrap().rules();
         assert_eq!(r.ops, ["ada", "bo"]);
-        assert!(r.is_op(Some("ada")) && r.is_op(Some("Bo")) && !r.is_op(Some("cy")) && !r.is_op(None), "by handle, signed in");
+        assert!(r.is_op(Some("ada"), "") && r.is_op(Some("Bo"), "") && !r.is_op(Some("cy"), "cy") && !r.is_op(None, "ada"), "by handle, signed in");
+        let named = toml::from_str::<ServerConfig>("ops = [\"name:Ken\"]").unwrap().rules();
+        assert!(named.is_op(None, "Ken") && !named.is_op(None, "Kenny"), "by name with no market");
         assert_eq!(r.mode.kept(), Some(true));
         assert_eq!(toml::from_str::<ServerConfig>("mode = \"creative\"").unwrap().mode.kept(), Some(false));
         assert!(toml::from_str::<ServerConfig>("mode = \"hardcore\"").is_err());

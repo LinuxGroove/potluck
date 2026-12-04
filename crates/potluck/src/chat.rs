@@ -507,9 +507,9 @@ pub fn run(
             let owner = me.as_ref().map(|_| net.my_id);
             // everyone here, for commands that name someone
             let here: Vec<crate::commands::Player> = if says.iter().any(|(_, s)| s.text.trim_start().starts_with('/')) {
-                let mut all: Vec<_> = net.remote_players().iter().map(|p| crate::commands::Player { id: p.id, name: p.name.clone(), young: p.young, pos: p.pos, op: net.op_of(p.id) }).collect();
+                let mut all: Vec<_> = net.remote_players().iter().map(|p| crate::commands::Player { id: p.id, name: p.name.clone(), young: p.young, pos: p.pos, op: net.op_of(p.id), ai: p.ai.then(|| p.ai_goal.clone()) }).collect();
                 if let Some(me) = &me {
-                    all.push(crate::commands::Player { id: net.my_id, name: name.chars().take(20).collect(), young, pos: me.pos, op: true });
+                    all.push(crate::commands::Player { id: net.my_id, name: name.chars().take(20).collect(), young, pos: me.pos, op: true, ai: None });
                 }
                 all
             } else {
@@ -625,6 +625,14 @@ pub fn run(
                                 format!("It's {}{}.", s.season.name(), if scripts.season_locked().is_some() { ", held" } else { "" })
                             }
                         };
+                        if owner == Some(who) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(who, &text);
+                        }
+                    }
+                    Answer::AiControl { who, how } => {
+                        let text = net.ai_control(how);
                         if owner == Some(who) {
                             toasts.push(text);
                         } else {

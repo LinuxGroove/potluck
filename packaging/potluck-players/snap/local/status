@@ -1,0 +1,32 @@
+#!/bin/bash
+# What the seats are doing, and whether the models are ready.
+. "$SNAP/bin/common.sh"
+port="$(cfg lemonade-port 47195)"
+# a plain HTTP GET from bash: this command has no graphics runtime, so the snap's curl can't load its libraries here
+get() {
+  local body
+  exec 3<>"/dev/tcp/127.0.0.1/$port" || return 1
+  printf 'GET %s HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer %s\r\n\r\n' "$1" "$key" >&3
+  body="$(cat <&3)"
+  exec 3<&- 3>&-
+  case "$body" in HTTP/*" 200 "*) printf '%s' "${body#*$'\r\n\r\n'}" ;; *) echo "${body%%$'\r'*}" >&2; return 1 ;; esac
+}
+key="$(cat "$SNAP_COMMON/lemonade.key" 2>/dev/null || true)"
+echo "Server: $(cfg server-address 127.0.0.1):$(cfg server-port 47126), seats: $(cfg players 2), key: $([ -s "$SNAP_COMMON/server.key" ] && echo set || echo MISSING)"
+if err="$(get /api/v1/health 2>&1 >/dev/null)"; then
+  models="$(get /api/v1/models 2>/dev/null || true)"
+  echo "Lemonade is up on port $port."
+  for m in "$(cfg planner-model gpt-oss-120b)" "$(cfg planner-helper-model Qwen3-30B-A3B-Instruct-2507)"; do
+    if echo "$models" | tr '{' '\n' | grep -F "\"$m\"" | grep -q '"downloaded":true'; then echo "  $m: downloaded"; else echo "  $m: not downloaded yet (see: sudo snap logs potluck-players.lemonade)"; fi
+  done
+else
+  echo "Lemonade isn't answering on port $port (${err:-no detail}). See: sudo snap logs potluck-players.lemonade"
+fi
+if [ -r "$DATA/status.json" ]; then
+  echo
+  cat "$DATA/status.json"
+  echo
+else
+  echo "The players haven't started. See: sudo snap logs potluck-players"
+fi
+echo "Decision logs: $DATA/logs"

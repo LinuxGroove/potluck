@@ -3942,10 +3942,20 @@ impl Scripts {
                 *earned -= ok;
                 let over = has - had - ok;
                 if over > 0 && new.take(t, over) {
+                    eprintln!("potluck: took back {over} {} from {name}: no break of theirs gave it (had {had}, report says {has}, earned {ok})", crate::items::name(t));
                     p.changes.push((t, -(over as i32)));
                 }
             }
-            p.earned.clear();
+            // what a break earned stays owed until a report counts it: breaks
+            // can reach the host before the report of an earlier pickup, and
+            // that report mustn't wipe what the later ones will need. A thing
+            // they carry less of than the host thought has been dropped or
+            // used, so its credit is spent.
+            let lost: Vec<Thing> = p.earned.keys().copied().filter(|&t| new.count(t) < p.slots.count(t)).collect();
+            for t in lost {
+                p.earned.remove(&t);
+            }
+            p.earned.retain(|_, n| *n > 0);
             p.placed.clear();
             let kept = Carried::of(&new);
             if sh.store.carried.get(name) != Some(&kept) {
@@ -3979,6 +3989,8 @@ impl Scripts {
         if let Some((t, n)) = rules.gives(block, 0.999) {
             let mut sh = self.shared.lock().unwrap();
             *sh.pockets.entry(player).or_default().earned.entry(t).or_default() += n;
+        } else {
+            eprintln!("potluck: breaking {} gives player {player} nothing", blocks::block(block).name);
         }
     }
 

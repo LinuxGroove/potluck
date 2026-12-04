@@ -16,6 +16,8 @@ case "$(cfg beacon true)" in
   true | false) ;;
   *) fail "beacon must be true or false" ;;
 esac
+ai_players="$(cfg ai.players 0)"
+[[ "$ai_players" =~ ^[0-9]{1,2}$ ]] || fail "ai.players must be a whole number from 0 to 99 (got '$ai_players')"
 name="$(cfg name "Potluck server")"
 [ "${#name}" -le 40 ] || fail "name must be 40 characters or fewer"
 
@@ -64,5 +66,5 @@ restart_if_changed() {
   fi
   echo "$sum" >"$applied/$name"
 }
-restart_if_changed potluck-server name port seed beacon tls
+restart_if_changed potluck-server name port seed beacon tls ai
 restart_if_changed proxy domain proxy port
