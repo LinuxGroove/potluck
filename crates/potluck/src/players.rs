@@ -24,6 +24,7 @@ use serde_json::{json, Value};
 use potluck::ai;
 use potluck::blocks::{block, is_leaves, is_log, is_water, AIR};
 use potluck::chat::{Say, Source};
+use potluck::items::{self, Slots, Thing};
 use potluck::net::{self, Event, Msg};
 use potluck::noise::Rng;
 use potluck::transport::{self, Wire};
@@ -231,6 +232,18 @@ struct Seat {
     goals_done: Vec<String>,
     /// an op paused it: stays on, does nothing
     paused: bool,
+    /// what it carries, as the host last said and as it has added by breaking
+    pockets: Slots,
+    /// how many lots of changes the host has sent
+    seen: u32,
+    rules: items::Rules,
+    /// the pockets last reported
+    reported: Vec<(u8, Thing, u32)>,
+    /// leaves still to pick off the tree it just felled (they give apples)
+    leaves_left: u32,
+    /// the bench's question it's answering, and when it may ask again
+    craft_at: f32,
+    crafted: Vec<String>,
 }
 
 impl Seat {
@@ -268,6 +281,13 @@ impl Seat {
             next_save: 20.0,
             goals_done: vec![],
             paused: false,
+            pockets: Slots::default(),
+            seen: 0,
+            rules: items::Rules::default(),
+            reported: vec![],
+            leaves_left: 0,
+            craft_at: 30.0,
+            crafted: vec![],
         }
     }
 
@@ -295,6 +315,9 @@ impl Seat {
         self.thinking = false;
         self.target = None;
         self.paused = false;
+        self.pockets = Slots::default();
+        self.seen = 0;
+        self.reported.clear();
     }
 
     /// Where the feet go: the ground, never on a tree or in water.
@@ -340,6 +363,28 @@ impl Seat {
         }
     }
 
+    /// A leaf within arm's reach of the head.
+    fn find_leaf(&self) -> Option<IVec3> {
+        let v = self.voxels.as_ref()?;
+        let eye = self.pos + Vec3::new(0.0, 1.6, 0.0);
+        let c = IVec3::new(eye.x.floor() as i32, eye.y.floor() as i32, eye.z.floor() as i32);
+        let mut best: Option<(f32, IVec3)> = None;
+        for dx in -4..=4 {
+            for dy in -2..=4 {
+                for dz in -4..=4 {
+                    let p = c + IVec3::new(dx, dy, dz);
+                    if is_leaves(v.at(p)) && !self.skip.contains(&p) {
+                        let d = (p.as_vec3() + Vec3::splat(0.5)).distance(eye);
+                        if d < 4.5 && best.is_none_or(|b| d < b.0) {
+                            best = Some((d, p));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+
     /// A tree's log nearby that's worth chopping: the lowest one of the
     /// nearest tree (a log with leaves above it, so never a built wall).
     fn find_log(&self) -> Option<IVec3> {
@@ -367,6 +412,24 @@ impl Seat {
         }
         best.map(|b| b.1)
     }
+}
+
+/// What the bench should make next, by what it carries and has made: the
+/// planks first, then a wooden pickaxe and axe.
+fn craft_wants(pockets: &Slots, crafted: &[String]) -> Vec<String> {
+    let have = |word: &str| pockets.carried().iter().filter(|(t, _)| items::name(*t).to_lowercase().contains(word)).map(|(_, n)| *n).sum::<u32>();
+    let made = |w: &str| crafted.iter().any(|c| c.eq_ignore_ascii_case(w));
+    let mut out = vec![];
+    if have("planks") < 8 && have("log") >= 2 {
+        out.push("Planks".to_string());
+    }
+    if !made("Wooden pickaxe") && have("planks") >= 3 {
+        out.push("Wooden pickaxe".to_string());
+    }
+    if !made("Wooden axe") && have("planks") >= 3 {
+        out.push("Wooden axe".to_string());
+    }
+    out
 }
 
 // ---------------------------------------------------------------- the talk
@@ -672,6 +735,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                         }
                     }
                     Some(Event::Msg(_, Msg::Back(p))) => {
+                        log(cfg, s.persona, json!({"kind": "back", "to": p, "was": s.pos.to_array()}));
                         s.pos = Vec3::from_array(p);
                     }
                     Some(Event::Msg(_, Msg::Found { at, .. })) => {
@@ -710,6 +774,34 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                                 s.chat.pop_front();
                             }
                         }
+                    }
+                    Some(Event::Msg(_, Msg::Carry { seq, slots })) => {
+                        s.pockets = Slots::from_filled(&slots);
+                        s.seen = seq;
+                    }
+                    Some(Event::Msg(_, Msg::Pockets { seq, changes })) => {
+                        for (th, d) in changes {
+                            if d > 0 {
+                                s.pockets.give(th, d as u32);
+                            } else if d < 0 {
+                                let n = d.unsigned_abs().min(s.pockets.count(th));
+                                s.pockets.take(th, n);
+                            }
+                        }
+                        s.seen = seq;
+                    }
+                    Some(Event::Msg(_, Msg::Panel(Some(panel)))) => {
+                        // the workbench asks what to make: pick what it needs next, or close it
+                        let want = craft_wants(&s.pockets, &s.crafted);
+                        let pick = want.iter().find_map(|w| panel.choices.iter().position(|c| c.to_lowercase().contains(&w.to_lowercase())));
+                        log(cfg, s.persona, json!({"kind": "bench", "title": panel.title, "text": panel.text, "choices": panel.choices, "wants": want, "picked": pick}));
+                        if let Some(i) = pick {
+                            s.crafted.push(want.iter().find(|w| panel.choices[i].to_lowercase().contains(&w.to_lowercase())).cloned().unwrap_or_default());
+                        }
+                        sends.push(Msg::Act(potluck::game::Action::Answer { ask: panel.ask, choice: pick.map(|i| i as u32) }));
+                    }
+                    Some(Event::Msg(_, Msg::Drops(list))) => {
+                        s.rules.drops = list.into_iter().collect();
                     }
                     Some(Event::Msg(_, Msg::AiPause(p))) => {
                         s.paused = p;
@@ -849,23 +941,39 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             // finish the log being broken
             if let Some((p, left)) = s.breaking {
                 let left = left - dt;
-                let still = s.voxels.as_ref().is_some_and(|v| is_log(v.at(p)));
+                let still = s.voxels.as_ref().is_some_and(|v| is_log(v.at(p)) || is_leaves(v.at(p)));
                 if !still || s.pos.distance(p.as_vec3() + Vec3::splat(0.5)) > 7.5 {
                     s.breaking = None;
                 } else if left > 0.0 {
                     s.breaking = Some((p, left));
                 } else {
                     s.breaking = None;
+                    let mut lost = AIR;
                     if let Some(v) = &mut s.voxels {
+                        lost = v.at(p);
                         v.apply(p, AIR);
                     }
-                    s.chopped += 1;
+                    if is_log(lost) {
+                        s.chopped += 1;
+                        s.leaves_left = 2;
+                    }
+                    let broke = s.voxels.as_ref().map(|_| lost).unwrap_or(AIR);
+                    if let Some((th, n)) = s.rules.gives(broke, rng.next()) {
+                        s.pockets.give(th, n);
+                    }
                     s.send(&Msg::Blocks(vec![(p.x, p.y, p.z, AIR)]));
                     if s.chopped % 5 == 0 {
-                        log(cfg, s.persona, json!({"kind": "chopped", "total": s.chopped}));
+                        log(cfg, s.persona, json!({"kind": "chopped", "total": s.chopped, "carrying": s.pockets.filled().len(), "items": s.pockets.filled().iter().map(|f| format!("{} x{}", items::name(f.1), f.2)).collect::<Vec<_>>()}));
                     }
                 }
+            } else if let Some(p) = (s.leaves_left > 0).then(|| s.find_leaf()).flatten() {
+                s.leaves_left -= 1;
+                let hard = block(s.voxels.as_ref().map(|v| v.at(p)).unwrap_or(AIR)).hardness.max(0.1);
+                s.breaking = Some((p, hard * 1.25 + 0.2));
+                let at = p.as_vec3() + Vec3::splat(0.5);
+                s.yaw = (-(at.x - s.pos.x)).atan2(-(at.z - s.pos.z));
             } else {
+                s.leaves_left = 0;
                 match s.find_log() {
                     None => {
                         s.why = "no trees in reach".into();
@@ -922,6 +1030,21 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
         }
     } else if let Some(g) = s.ground(s.pos.x, s.pos.z) {
         s.pos.y = g;
+    }
+    // out of wood and wanting a tool: open the bench by hand now and then
+    s.craft_at -= dt;
+    if s.craft_at <= 0.0 && !s.paused {
+        s.craft_at = 45.0;
+        if !craft_wants(&s.pockets, &s.crafted).is_empty() {
+            s.send(&Msg::Act(potluck::game::Action::HandCraft));
+        }
+    }
+    // what it carries, told to the host when it changes
+    let filled = s.pockets.filled();
+    if filled != s.reported {
+        s.reported = filled.clone();
+        let seen = s.seen;
+        s.send(&Msg::Act(potluck::game::Action::Pockets { survival: true, slots: filled, seen }));
     }
     let (pos, yaw) = (s.pos.to_array(), s.yaw);
     let swings = if s.breaking.is_some() { (clock * 2.0) as u8 } else { 0 };

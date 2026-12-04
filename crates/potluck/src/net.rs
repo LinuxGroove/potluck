@@ -1187,7 +1187,8 @@ pub fn host_net(
                     }
                     p.welcomed = true;
                     // where they first say they are is taken, however far from the start
-                    p.free_until = h.now + FREE_FOR;
+                    // an AI player's game needs a few seconds to read the world before it knows the ground
+                    p.free_until = h.now + if p.ai { FREE_FOR * 5.0 } else { FREE_FOR };
                     h.welcomed.push(id);
                     h.sent.0 += sent;
                     h.since_roster = 9.0;
