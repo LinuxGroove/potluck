@@ -118,6 +118,17 @@ parts:
     stage-packages:
       - libssl3t64
       - libarchive-tools
+      # what the llama.cpp backends lemond downloads load at run time
+      # (they are built with OpenMP and Vulkan), and the Vulkan driver for
+      # AMD graphics (Strix Halo) since a strict snap can't see the host's
+      - libgomp1
+      - libstdc++6
+      - libvulkan1
+      - mesa-vulkan-drivers
+      - libdrm2
+      - libdrm-amdgpu1
+      - libnuma1
+      - libelf1t64
       - curl
       - util-linux
       - ca-certificates
