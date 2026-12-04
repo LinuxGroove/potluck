@@ -232,7 +232,7 @@ impl App {
             missed(device);
             let spent: Option<(bool, i64)> = tx.query_row("SELECT recovery, at FROM spent_codes WHERE hash = ?1", [hash(&code)], |r| Ok((r.get::<_, i64>(0)? != 0, r.get(1)?))).optional()?;
             return match spent {
-                Some(_) => fail(404, "that link code was already used: make a new one on your other device"),
+                Some(_) => fail(404, "that link code was already used, so it has run out: make a new one on your other device"),
                 None if code.len() == RECOVERY_LENGTH => fail(404, "the market has no such recovery code. It may be mistyped, or a newer one was made (each new one replaces the last): check the one you saved last"),
                 None if code.len() == codes::LENGTH => fail(404, "the market has no such link code. It may be mistyped, or it ran out (link codes last ten minutes): make a new one on your other device"),
                 None => fail(404, "that isn't the length of a link code (8 letters) or a recovery code (20 letters)"),

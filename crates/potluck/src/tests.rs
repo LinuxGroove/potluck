@@ -1471,6 +1471,8 @@ fn another_device_plays_as_you_with_a_code() {
     let Done::Linked { recovery, .. } = done(&tablet.1, "the tablet recovers with the same code") else { panic!("not linked") };
     assert!(recovery, "a recovery code works again until a new one replaces it");
     assert!(mkt.recovery_made(&ada_row).unwrap().is_some(), "and it's still on her page");
+    tablet.1.unlink(&tablet.0);
+    let Done::Unlinked = done(&tablet.1, "the tablet leaves again") else { panic!("not unlinked") };
 
     // the Deck leaves; the web unlinks the phone
     let listed = mkt.devices(&ada_row).unwrap();
