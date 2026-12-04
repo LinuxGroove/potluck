@@ -2753,7 +2753,7 @@ pub fn update_hud(
             None => format!("Riding {kind}  ·  {} or {} to get off", glyph(pad, "interact"), if pad { "B" } else { "Shift" }),
         };
     } else if let Some(b) = me.aim_body.and_then(|id| herd.bodies.get(&id)) {
-        let name = lib.list.get(&b.creation).map(|c| format!("{} by {}", c.manifest.name, c.manifest.by)).unwrap_or(b.kind.clone());
+        let name = lib.list.get(&b.creation).map(|c| c.credit()).unwrap_or(b.kind.clone());
         let verb = if b.rideable && b.rider.is_none() { "Ride" } else { "Use" };
         prompt = format!("{name}\n{} {verb}   {} Look inside", glyph(pad, "interact"), glyph(pad, "inside"));
     } else if let Some((_, text)) = &me.aim_arch {

@@ -199,6 +199,12 @@ pub fn knob_from_json(v: &serde_json::Value) -> Option<KnobValue> {
 }
 
 impl Creation {
+    /// Its name with who made it, as labels in the world show it. What ships
+    /// with the game is Potluck's, so it needs no byline.
+    pub fn credit(&self) -> String {
+        if self.origin == Origin::Base { self.manifest.name.clone() } else { format!("{} by {}", self.manifest.name, self.manifest.by) }
+    }
+
     pub fn payload(&self) -> Payload {
         Payload {
             format: 1,

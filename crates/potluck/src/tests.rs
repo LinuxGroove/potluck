@@ -11802,3 +11802,15 @@ fn a_tag_on_a_wall_is_a_note_that_goes_with_its_block() {
     v.set(at, 0);
     assert!(!v.notes.contains_key(&at), "breaking the wall takes the tag with it");
 }
+
+#[test]
+fn base_creations_show_no_byline_in_the_world() {
+    home();
+    let lib = Library::load();
+    let base = lib.list.values().find(|c| c.origin == Origin::Base).unwrap();
+    assert_eq!(base.credit(), base.manifest.name, "built-in: name only");
+    let mut other = base.clone();
+    other.origin = Origin::Code("abc123".into());
+    other.manifest.by = "Ada".into();
+    assert_eq!(other.credit(), format!("{} by Ada", base.manifest.name), "a market maker keeps the byline");
+}

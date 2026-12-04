@@ -1477,7 +1477,7 @@ pub fn host_net(
         Role::Host(HostNet { lan: false, .. }) => format!("Not shared  ·  {friends}"),
         _ => format!("Hosting at {}  ·  {friends}", local_ip()),
     };
-    let creations: Vec<String> = lib.running.iter().filter_map(|id| lib.list.get(id)).map(|c| format!("{} by {}", c.manifest.name, c.manifest.by)).collect();
+    let creations: Vec<String> = lib.running.iter().filter_map(|id| lib.list.get(id)).map(|c| c.credit()).collect();
     let dt = time.delta_secs();
     let roster = {
         let Role::Host(h) = &mut net.role else { return };
