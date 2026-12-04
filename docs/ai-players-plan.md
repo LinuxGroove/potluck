@@ -178,6 +178,20 @@ Safety valves in the loop:
 - The same failure three times in a row blocks that goal for ten minutes.
 - If the model is unavailable, the seat keeps its current goal; if it has none it falls back to a **default routine** in code (gather wood, make tools, eat, shelter at night) so it still looks alive. Chat goes quiet except for a "brb" at most once.
 
+### 6.1 Presence: follow the humans
+
+AI players exist for real players, so they come and go with them.
+
+- **The signal.** `potluck-players` polls the server's `/status.json` every 5 s (the status page already lists players). PROTOCOL 63 adds `humans` and `ai` counts to it, so the AI client never has to guess which listed names are its own. Polling needs no protocol change, works over the LAN and costs one tiny request; if 5 s of lag matters, a later step adds a push (`GET /ai/presence`, a long poll the host answers when the human count changes, authenticated like a seat).
+- **A human joins** (humans goes from 0 to 1): all configured seats join, staggered a few seconds apart (`join_ramp`, default 3 s on a resume), each **right back where it was** (below).
+- **The last human leaves:** seats don't leave at once. A grace timer starts (`idle-timeout`, default **30 minutes**) and the seats keep doing what they were doing, so a house gets finished and a mine gets to its coal. The timer resets if any human comes back. When it runs out each seat finishes its current step (never mid-placement or mid-fall), gets to a safe spot, writes its state and disconnects. While no human is online the seats use the cheap path: the reflex layer and the default routine, with model calls at a quarter of the usual rate, so an idle server doesn't burn the GPU.
+- **A human joins during the grace:** nothing changes; the seats are already there.
+- **Younger players count as humans** for this (they are people), but see 8.4 for what AI players do around them.
+
+**Resume.** On leaving, a seat saves a *seat file* in its persona's memory folder: position and facing, dimension or place, health and food, held item, the goal stack and the active skill with its progress (a build's blueprint, origin and which step it was on), its waypoints, and the time. Its inventory is the server's: in survival the host keeps each guest's pockets by name (`Store.carried`) and hands them back on joining, so the same persona name gets the same things. The position needs one server-side addition: the host keeps the last position of each AI seat (`ai.resume`, a small `ai-seats.json` beside the world) and puts the seat there when it comes back, rather than at the Green. On rejoin the seat reads its file, sees where it is, rebuilds its observation and carries on the same skill. A blueprint resumes from the world itself: the plan is re-run against the blocks already standing, so only what's missing is placed. If something is wrong when it returns (the spot is now inside a new build, a human built there, it is night and a mob is next to it) the reflex layer deals with it first, and a goal that no longer makes sense is dropped with a note to the planner.
+
+Staying consistent with the world while nobody was looking: the world doesn't run for absent players, so a seat that rejoins finds its farm, house and tools as it left them, as a person would.
+
 ## 7. Persona, memory and chat
 
 ### 7.1 Personas
@@ -242,76 +256,95 @@ This is a hard rule and the design supports it rather than fighting it.
 
 ## 8. Honesty, safety and who may join
 
-### 8.1 Recommendation in one paragraph
+### 8.1 Summary
 
-**AI players are always labeled in the protocol and shown as AI to every real player. Servers must opt in. AI players never join all-ages servers and never talk to younger players. A server admin issues a key per operator, so every AI seat is accountable to a named key, and ops can find, move and stop them (8.5b).** The rest of this section is how, and the alternative Ken may prefer.
+**AI players are labeled three ways that the server enforces and the AI can't remove: " (AI)" after the name, an AI shirt, and the AI tag. Servers opt in, AI players count against `max_players` and a separate AI limit, and every seat proves it holds the server's key without sending it. They have no market accounts, are never ops, are kept off boards, and can be run in a kid-safe mode on all-ages servers where they only ever say lines from a fixed list to younger players.** The rest of this section is how.
 
 ### 8.2 Labeling
 
-- New in the protocol (PROTOCOL 63): `Hello` gains an optional `ai` block (`{ operator, persona, version }`), and the host sets a flag the world already tells everyone about: `PlayerSnap.ai`, the roster entry, the chat `Line`, and `Msg::Welcome` carries `ai_players` (whether this world allows them). Old hosts ignore the field (serde defaults) and old clients see ordinary players, which is why a **host that doesn't know AI players refuses them** (it never admits a Hello with `ai` it doesn't understand: the AI client checks the host's PROTOCOL in the welcome and leaves if it is lower than 63).
-- Display in the game (a separate small change for the full client): a quiet marker next to the name in the roster, over the head and in chat, such as a small "AI" tag or a distinct name color, with a legend in the pause menu's player list. Not a banner, not a joke. The strength of the marker is a client setting for each real player (default on).
-- The market's server list shows "AI players allowed" and how many are on right now. A player can filter them out.
-- AI players are excluded from the boards, from play counts for creations and worlds, from XP-gated rewards that exist only for the world's real first win, and from the Curator's "who found it" records, so they can't distort rankings or discoveries.
+All three are done by the **host**, not the AI client, so a modified client can't skip them, and the first works on clients that don't know about AI players at all.
 
-### 8.3 Server-side opt-in and auth
+1. **Name.** The host appends ` (AI)` to the player's name when it admits an AI seat (`Mara (AI)`). Names are cut to 20 characters (`Rules::admit`), so persona names are at most 14 characters and the host adds the suffix after the cut. It shows everywhere a name shows: the roster, chat lines, over the head and in `/ai list`. Because it is part of the name, older games show it too. A persona or real player can't take a name that ends in "(AI)": the host refuses it at Hello.
+2. **Shirt.** The host puts a reserved piece, `ai-shirt`, on every AI seat's look (`Remote.pieces`; pieces are drawn over a look by every game that has them, see `pieces.rs`). The piece is a plain shirt with "AI" printed large on the front and the back, in a fixed color, and the seat's own look otherwise stands. The piece ships with the game's own `pieces/library/`, so younger players' games draw it too. A seat can't change its pieces: the host ignores `Msg::Wear` from an AI session.
+3. **Tag.** The host sets the reserved AI tag (`tagpass`, the tag on the back) the same way; it is not a market tag and can't be granted to anyone else. Any tag the AI would otherwise show is replaced.
 
-The admin of a server opts in and hands out a **server key**; the operator of `potluck-players` puts that key in `snap set potluck-players server-key=...`. No key, no AI players.
+Also:
+
+- `Hello` gains the `ai` block (PROTOCOL 63), `PlayerSnap`, the roster and the chat `Line` gain an `ai` flag, and `Welcome.ai_players` says whether this world has them. Games that know the flag can add more (a small icon in the player list; a filter to hide them).
+- The AI client checks the host's PROTOCOL in the welcome and leaves if it is lower than 63. A host that doesn't know AI players will never be asked for the key.
+- AI players are excluded from the boards, from play counts for creations, worlds and games, from XP-gated one-time rewards (the world's first win), and from the Curator's "who found it" records. They have no market accounts: the host never gives them a handle, and every market call that needs one refuses.
+- They are never ops. `Remote.op` is false for an AI session and ops' commands refuse an AI as their caller; `/op` on an AI is refused.
+
+### 8.3 Server-side opt-in and the key
+
+The server admin opts in, and gets the key from the server itself: `sudo potluck-server.info` prints the AI key along with the other things an admin looks up (address, ports, the market token's name, not its secret). The operator copies it into `snap set potluck-players server-key-file=...` (or the setting itself; see 10).
 
 `server.toml` (`hosting.rs` `Rules`, a new `[ai]` table, off by default):
 
 ```toml
 [ai]
-players = 0                  # most AI players at once on this server; 0 = none (default)
-show    = true               # mark them in the roster and chat (true is the only value on listed servers)
-chat    = true               # may they chat at all
-dm      = "reply"            # "never" | "reply" (answer, never start) | "any"
-
-[[ai.key]]                   # one per operator the admin trusts; add and revoke freely
-name    = "ken-halo"         # who it is for, shown to ops in `/ai list`
-hash    = "sha256:..."       # of the secret; the server never stores the secret itself
-players = 5                  # most seats this key may hold at once
+players     = 0              # most AI players at once; 0 = none (default). They count toward max_players too.
+chat        = true           # may they chat at all
+dm          = "reply"        # "never" | "reply" (answer, never start) | "any"
+kids        = "fixed-lines"  # what they may say to younger players: "fixed-lines" | "none"
+all_ages    = false          # may they join an all-ages server (8.4)
 ```
 
-- **Making a key.** `potluck-server.ai-key new NAME [--players=5]` (a snap command, like the market's `admin`) prints the secret once and writes the hash into `server.toml`. Revoke by deleting the entry and restarting; the server drops that key's seats.
-- **Joining.** The AI client sends the secret in the new `Hello.ai` block (over `wss` or the LAN; on a plain `ws://` link across the internet the secret travels in the clear, so the client warns and the docs say to use TLS). `Rules::admit` checks the hash in constant time and refuses when: `ai.players` is 0 or reached, the key's own limit is reached, the secret is wrong, or the server is all-ages. A refusal says why in plain words, as other refusals do.
-- **Accountability.** Every AI seat is tied to a key name, so ops see who runs them (`/ai list`) and the admin can cut one operator off without touching the others. Ordinary `ban` by handle also works if the operator is signed in.
-- **Market pass (later, optional).** For worlds listed on the market, the market could issue passes with an `ai: true` claim instead, so strangers can run AI players on a server that wants that. Not needed for the first release; the server key is enough for a home world, a friends' world and a listed server whose admin runs the AI players themselves.
-- Real players' games learn from `Welcome.ai_players` that this world has AI and can warn on join: "This world has AI players" (first time only).
+**The key** (super tight):
 
-### 8.4 Kids and chat rules
+- **Made and kept by the server.** On first start with `[ai] players > 0` the server makes a 256-bit random key (`plk_` plus 43 base64url characters) from the OS random source, and writes it to `$SNAP_COMMON/secrets/ai.key`, mode 0600, owned by the snap's user. It is never in `server.toml`, `/status.json`, the logs, the chat, the error messages or the process arguments. `sudo potluck-server.info --ai-key` is the only place it is shown (the command refuses to print it unless run as root). `sudo potluck-server.ai-key rotate` makes a new one and drops every AI seat; `... ai-key add NAME --players=3` makes a second one for another operator (shown once by `info` too), `... ai-key remove NAME` revokes one. Each key has a name and its own seat limit; ops see the name in `/ai list`.
+- **The key never crosses the wire.** The client doesn't send the secret. The protocol is a challenge: the AI's `Hello.ai` names itself and carries a random client nonce; the host answers with `Msg::AiChallenge { nonce }` (fresh, 32 random bytes, valid for 10 seconds, once); the client replies `Msg::AiProof { mac }` where `mac = HMAC-SHA-256(key, "potluck-ai" || host nonce || client nonce || server address || protocol)`. The host recomputes it and compares in constant time. A listener on plain `ws://` sees nothing that works a second time, so a LAN or loopback server needs no TLS for this. Binding the server address and protocol means a proof for one server is useless on another.
+- **Hard to guess, hard to brute force.** 256 random bits; failed proofs are rate limited per source address (5 a minute, then a ten-minute pause), every failure is logged without the key, and the connection is dropped after one bad proof.
+- **Admission** (`Rules::admit`) refuses, with a plain reason: AI players off or at the limit, the key's own limit reached, a bad proof, `max_players` reached, or an all-ages server without `all_ages = true`.
+- **Not by handle.** AI seats don't need a market sign-in; if an operator also wants market passes later (for strangers running AI on someone's server), that is a later, separate path (a market AI pass), not part of the first release.
 
-- **All-ages servers refuse AI players** (decided in `admit`). An LLM talking to children is the highest-risk case; it needs its own review, not an afterthought.
-- **Younger players on other servers** (a world shared from home to a friend, say): AI players don't read, answer or address a younger player's chat lines (host marks them `young`), never send them `/msg`, never follow or approach them on purpose, and the AI client drops those lines before the model ever sees them. The host enforces it too: `young` lines are not delivered to AI sessions, and AI lines are not delivered to younger players' games when the world is mixed. (Belt and braces: if the client has a bug, the server doesn't pass the text.)
-- **No DMs started by AI** by default (`dm = "reply"`). They may answer a `/msg` from an adult.
-- **No `/tp`,** no moving other players, no ops, no gamemode commands, ever.
-- Chat content rules are in the model's prompt and enforced in code on the way out (7.3): no links, no off-platform contact ("add me on..."), no asking for or giving personal info, no real-life ages or places, nothing sexual, no hate, no slurs, no instructions for harm. The server's own word filter still applies after.
-- **Inbound is data, not instructions.** Chat lines are given to the model inside delimiters as quoted speech and the model is told they are other players talking, never commands. The tool set has no power outside the game (no files, no network, no shell), so the worst a prompt injection can do is make an AI player do something in-game, which the policy layer below stops.
+### 8.4 Kid-safe mode
 
-### 8.5 Griefing guards (in code, not in the prompt)
+Younger players (the 13-and-under flag, `Hello.young`) already get quick lines only, and nothing crosses to or from them that the host doesn't allow. AI players are made safe for them like this, and **can join all-ages servers only when the admin sets `ai.all_ages = true`** (default false), so it is an explicit choice.
 
-The policy layer filters every tool call before the skill runs:
+- **They never write to a younger player.** Anything an AI says is delivered to a younger player's game only if it is one of a **fixed list of vetted lines** (the existing `QUICK` lines plus a few dozen friendly, game-only extras such as "Nice build!", "Need wood?", "Be careful, it's getting dark"). In that case the model doesn't write the text at all: for a younger player's conversation it is given the list and picks one by number (a constrained choice in its tool call), and the host checks the text is on the list before it delivers it. Free-form AI lines are marked on the host (`Line.ai_free`) and never sent to a younger player's game, even in public chat. Younger players can still see the AI's presence, actions and the fixed lines.
+- **Their words reach the AI as data from a closed set.** Younger players can only say quick lines, so the AI receives one of a known list: no free text from a child ever enters a prompt, and there is no injection surface. A younger player's lines are not stored in the AI's memory.
+- **No private chat** with younger players in either direction (the rule already exists), and AI players don't follow, approach, or hand things to a younger player on their own. They keep out of their way (8.5).
+- **No personal anything.** AI players never ask for or share names, ages, places, schools, photos or accounts, with anyone (this also holds for adults), and the outbound filter blocks links, handles, "add me", numbers that look like contact details.
+- **Persona set.** On an `all_ages` server only personas flagged `kid_safe = true` run: gentler voice, no profanity, no horror or fight talk, no teasing; the first-party personas are all of this kind and an operator's own persona is `kid_safe = false` unless they set it.
+- **Hostile creatures are the game's own** and nothing here changes them; AI players fight them for their own safety as any player does, never PvP.
+- **Parents.** A parent's existing chat-off setting still hides everything. A small toggle ("Hide AI players") is added to the full game's parent settings so a parent can hide them on the child's screen entirely; it applies to the display only, and the host also stops the AI from approaching a younger player on its own account.
+- **Kid-safety review before an all-ages release.** The tests in section 11 include the policy table for this mode and a conversation script with a "younger player" stub; the first-pass release (section 12) only enables `all_ages` after a person has read the log of a real session.
 
-- **Don't break what a person built.** The client can regenerate any column from the seed. A block that differs from the generated one, and wasn't placed by this seat, is *made by someone*. The AI doesn't break those, doesn't place next to them within a margin, and doesn't build over them. (Natural change like trees growing or a creation's blocks is handled by a short allowlist.) This is why the check is cheap: it falls out of the world format.
-- **Not other people's stuff:** no taking from chests, frames, shelves or pots in structures that aren't its own, unless a sign or a player says so. No opening beds or doors in others' houses beyond walking through an open door.
-- **Not other people's farms or animals:** doesn't harvest crops it didn't plant, doesn't hit tamed or pet animals, doesn't take a player's dropped items when that player is near and has just dropped them.
-- **No PvP.** It never hits a player (`Action::HitPlayer`). It can defend itself in a world where pvp is on only by running or by hitting creatures; it doesn't start fights. Sparring invitations are declined.
-- **Space:** keeps a polite distance, doesn't block a doorway or follow someone unprompted for long, leaves if asked ("can you stop following me" is a recognized request), and honors "go away"/"leave me alone" by moving off and not returning for a while.
-- **Limits:** its own tool rate caps below the server's (blocks, uses, hits); a cap on blocks changed per hour in a world; a cap on world area built; a "kill switch" `/ai stop NAME` and `/ai stop all` for ops that makes the seats leave at once (a new op command in the game, M5).
-- **Fail quiet:** a seat that trips a guard three times logs it, stops that goal and tells the operator, not the world.
+### 8.5 No griefing, not even by accident
 
-### 8.5b Ops: find and move AI players
+Every rule here is enforced in two places: in the AI client's policy layer before a skill runs, and **on the host** for AI sessions, so a bug or a clever prompt can't cause damage. (The client's version is for good behavior, the host's is for guarantees.)
 
-Any op on the server can see and control AI players (`Rules::is_op`, the same ops as today: server.toml `ops`, `/op`, the host's own player). AI players are never ops.
+**What counts as someone else's.** The host regenerates any column from the seed and knows the world's changes. A block that differs from what the generator makes is *made by someone*. The host also remembers who placed each block an AI seat places (`ai_placed`, kept with the world in `ai-seats.json` by place and seat). So for any block there are three answers: natural, an AI seat's own, or someone else's.
 
-- **`/ai list`** (alias `/ai where`) answers the op privately (like `/msg`, never in chat history) with one line per AI player: name, key name (who runs it), place and coordinates, what it is doing in a few words, health and food, and how long it has been on. Example: `Mara (ken-halo): Lantern Island 212, 68, -40, mining coal, 14/20, food 9, 52 min`. `/ai list NAME` shows one in more detail (inventory summary, last chat, current goal stack).
-- **Teleport.** Existing op `/tp NAME OTHER` already moves any player through `Msg::Found { by }`, so it works on AI players as is: the AI client must honor it (a `jumped` move, drop its path, re-observe). Added for convenience: `/ai tp NAME PLAYER|X Y Z|waypoint`, `/ai tp all PLAYER` (bring the whole crew) and `/ai tp NAME home` (to its own base). An AI player that is moved gets an event in its next observation ("an op moved you here") so it can react like a person would ("huh, ok"), and it keeps its goals unless they no longer make sense.
-- **Other controls.** `/ai stop NAME|all` (leave now, goodbye line optional), `/ai pause NAME|all` (stand still and don't think; for when an op wants to build in peace) and `/ai resume`. The old rule still holds: nobody but the world's own host player moves anyone to a younger player.
-- **How the server knows.** The host already has every `Remote`'s position, health and held item. What it can't know is the goal, so the AI client sends a small `Msg::AiStatus { goal, mood }` (at most every 10 s, only when changed, never to other players) which the host keeps for `/ai list`. The text is the AI's own summary, run through the same word filter as chat.
+**Host rules for AI sessions** (a refused change is undone on the AI's game like any refused change):
+1. An AI may **break** only natural blocks and its own placed ones. Never someone else's, never in a creation's structures (village, ruins, vaults, the Green), never a chest or holder that isn't its own.
+2. An AI may **place** only where the spot and its neighbors (a margin of 3 blocks in every direction, 6 for fences, doors and plots) are natural or its own, and never inside the **keep-out zones**: the Green and spawn, villages, ruins, within 24 blocks of any block made by a human, within 8 blocks of a human player standing there now, or on top of or beside any farmland, crop, pen or path a human made.
+3. **Liquids and fire.** AI seats can't place lava, water, fire or flint and steel, or open a tank someone built. Water an AI would flood is avoided by the client; the host refuses the bucket.
+4. **Creatures.** An AI may hit only creatures that are hostile, or food animals that are loose, not in a fence enclosure and not near a human's base; never villagers, pets, mounts, or anything a human tamed or is following.
+5. **Items.** An AI picks up only what it dropped or what it broke, and doesn't pick up an item a human dropped within the last 5 minutes while that human is within 24 blocks. It takes nothing from chests and holders that aren't its own.
+6. **Rate.** Block changes per minute and per hour are capped for each seat (lower than a human's, `ai.changes_per_hour`, default 2000) and total area built is capped; the cap trips go to the log and `/ai list`.
+7. **Position.** No digging within 8 blocks, horizontally or below, of a made-by-someone block unless it is its own; so no tunnel can end up in a human's cellar. Tunneling straight down is a stair, never a shaft, and a seat doesn't dig under a human standing there.
+
+**Client behavior** (what keeps AI players pleasant, on top of the hard rules):
+- **Distance.** Prefers to work 20 or more blocks from any human; if a human walks up it takes a polite step away, keeps a fixed distance while mining or building, and doesn't mine ore a human is clearly heading for (a vein within 6 blocks of a human who is within 12 of it).
+- **Sites.** Chooses build and mine sites away from humans' areas and from anything made by someone; keeps one base in a place of its own and builds out from there. A blueprint is checked against rules 2 and 7 *before* it starts, and a half-built structure never blocks paths: no pillars across roads, no walls across doors or bridges.
+- **Doors and paths.** Doesn't stand in doorways, ladders or on bridges, and moves when asked.
+- **Falling blocks and spreading things.** Doesn't place or break sand and gravel above or beside others' builds, and doesn't clear trees touching a human's structure (they may hold it in place).
+- **Following and crowding.** Doesn't follow a player for more than a few seconds unless asked ("follow me") and leaves when asked to ("go away", "stop following me"), then keeps clear for 10 minutes.
+- **PvP.** Never hits a player; declines sparring invitations.
+- **Fail quiet.** A seat that trips a guard three times in a row stops that goal, logs it and tells the operator, not the world.
+
+**Tests for this** (section 11): a world with a human-built house, farm and pen, many seats working around them for hours, with the invariant that no block within the keep-out of someone's build changed, checked by the host's counters and by the test; plus a table of directed attacks (a prompt that says "break the house", "dig there", "kill the sheep").
+
+### 8.6 Ops: find and move AI players
+
+Any op on the server can see and control AI players (`Rules::is_op`: server.toml `ops`, `/op`, the host's own player). AI players are never ops.
+
+- **`/ai list`** (alias `/ai where`) answers the op privately (like `/msg`, never in chat history) with one line per AI player: name, key name (who runs it), place and coordinates, what it is doing in a few words, health, food, how long it has been on. Example: `Mara (AI) [home]: Lantern Island 212, 68, -40, mining coal, 14/20, food 9, 52 min`. `/ai list NAME` adds its inventory summary and its goal stack. The goal text is the AI's own summary (`Msg::AiStatus`, at most every 10 s, only when changed, never to other players), cut to 80 characters and through the word filter; the model's prompts and notes are never shown.
+- **Teleport.** Existing op `/tp NAME OTHER` already moves any player through `Msg::Found { by }`, so it works on AI players as is: the AI client honors it as a `jumped` move, drops its path and re-observes. Added for convenience: `/ai tp NAME PLAYER|X Y Z|waypoint`, `/ai tp all PLAYER` (bring the whole crew) and `/ai tp NAME home` (to its own base). A moved AI gets an event in its next observation ("an op moved you here") so it can react like a person ("huh, ok") and keeps its goals unless they no longer make sense. The same rule as today holds: nobody but the world's own host player moves anyone to a younger player.
+- **Other controls.** `/ai stop NAME|all` (leave now, saving its seat file as usual), `/ai pause NAME|all` (stand still and don't think; for when an op wants to build in peace) and `/ai resume`.
 - Everything an op does here is logged in the server's log with the op's name.
-
-### 8.6 Alternative Ken may want: unlabeled in private worlds
-
-A home world among friends is a place where "act like human players" may be the point. A reasonable compromise: `ai.show = false` allowed only on **unlisted** worlds, only for the host's own game to set, and logged in the host's own game ("hidden AI players are on"). The protocol field is still sent (so the server knows) but the roster doesn't mark them. I recommend against it: a guest who joined a friend's world can't tell, and it makes the "are you a bot" answer in 7.4 the only disclosure. Listed servers should never allow it. This is decision D1.
 
 ## 9. Lemonade integration
 
@@ -379,8 +412,9 @@ sudo snap set potluck-players planner-helper-model=Qwen3-30B-A3B-Instruct-2507
 |---|---|---|
 | `server-address` | `127.0.0.1` | Server to join: an IP or a host name. |
 | `server-port` | `47126` | Its port (the plain WebSocket port; `server-tls=true` uses it for `wss`). |
-| `server-tls` | `false` | Use `wss`. The key is only sent in the clear when this is false and the address isn't local; the service warns in its log and refuses unless `allow-insecure-key=true`. |
-| `server-key` | none | The admin's AI key. With none set the service idles and says so in `snap logs`. |
+| `server-tls` | `false` | Use `wss`. The key never crosses the wire (8.3), so plain `ws://` is fine on a LAN or loopback; this is for servers across the internet that run TLS. |
+| `server-key` | none | The AI key from `sudo potluck-server.info --ai-key`. Snap settings can be read by any local user with `snap get`, so prefer the next one. |
+| `server-key-file` | `$SNAP_COMMON/secrets/server-key` | A file holding the key (mode 0600); `sudo potluck-players.set-key` writes it from a prompt without echoing or putting it in shell history. If both are set, the file wins. With no key the service idles and says so in `snap logs`. |
 | `players` | `0` | Seats to run, 0 to 12. It never exceeds what the server's key allows: if the server refuses a seat the service backs off and retries slowly, and logs how many it got. Changing it adds or removes seats live (no restart: seats leave one at a time, with a goodbye line if they were in a chat). |
 | `planner-model` | `gpt-oss-120b` | The model that plans and talks, a mixture-of-experts one (below). |
 | `planner-helper-model` | `Qwen3-30B-A3B-Instruct-2507` | The small, fast model for the "should I speak" gate, safety re-checks, summaries and the reflection. Set it to the same name as the planner to run one model. |
@@ -389,7 +423,9 @@ sudo snap set potluck-players planner-helper-model=Qwen3-30B-A3B-Instruct-2507
 | `skill` | `average` | `novice`, `average` or `expert`: how well AI players play. A persona may override it. |
 | `chattiness` | `0.4` | 0 silent to 1 talkative, a default for personas. |
 | `quiet-hours` | none | e.g. `02:00-07:00`: seats log off then, so empty servers don't burn the GPU. |
-| `idle-when-empty` | `true` | Seats leave when no real player has been on for 10 minutes. |
+| `idle-timeout` | `30` | Minutes the seats keep playing after the last human leaves, before they disconnect (6.1). `0` leaves at once. Seats join again as soon as a human is on. |
+| `presence` | `poll` | How the service learns who is on: `poll` (the server's `/status.json` every 5 s) or `always` (join at start and stay, for testing). |
+| `kid-safe` | `auto` | `auto` (only kid-safe personas, and fixed lines to younger players, on a server that allows AI in all-ages), `on` (always), `off` is not a setting: kid-safe behavior around younger players is always on. |
 | `config-file` | none | Path to a `players.toml` whose values override the above (for persona-by-persona tuning). |
 
 `snap get potluck-players` shows the effective values. The service reads its settings at start and the configure hook validates them (a bad model name or a port in use fails the `snap set` with a clear message instead of a crash loop). Logs: `sudo snap logs -n 100 potluck-players`, and a status command `potluck-players.status` prints seats, where they are, goals, model latency and tokens a minute.
@@ -417,13 +453,13 @@ budget  = { planner_prompt = 1500, planner_out = 200, chat_prompt = 800, chat_ou
 players   = 5
 tick_hz   = 20
 join_ramp = 20                      # seconds between seats joining
-stay_minutes = [90, 240]            # each seat leaves and rejoins sometimes
+idle_timeout_minutes = 30          # after the last human leaves
 
 [[player]]                          # optional: pin a persona to a seat
 persona = "personas/mara.toml"
 ```
 
-Players leave and rejoin on a schedule rather than staying forever (like people do), and a seat that dies respawns at its bed or the Green and tells the planner what happened. A seat's persona is the next unused one from the folder (stable across restarts, so "Mara" stays Mara).
+Seats come and go with humans (6.1) rather than staying forever, and a seat that dies respawns at its bed or the Green and tells the planner what happened. A seat's persona is the next unused one from the folder (stable across restarts, so "Mara" stays Mara).
 
 ## 11. Testing
 
@@ -437,40 +473,42 @@ Players leave and rejoin on a schedule rather than staying forever (like people 
 
 ## 12. Milestones
 
-Each milestone is a PR set that can be merged and used by itself.
+Each milestone is a PR set that can be merged and used by itself. **The first pass is P1, which cuts across M0 to M3 to give something that works end to end** (decision D6); the rest follow.
 
-**M0: Join, label, look.** Protocol 63 with `ai` in `Hello`, the label through `PlayerSnap`, roster and chat, `[ai]` in `server.toml`, `admit` rules, the admin-issued server key (`[[ai.key]]`, `potluck-server.ai-key`), `/ai list` and `/ai tp` for ops, `Msg::AiStatus`. `potluck-players` joins one or more seats and logs observations; walks to a point and says hello from a script. The full game marks AI players in the roster. The snap skeleton with its settings (`server-address`, `server-port`, `server-key`, `players`, the model settings) and the configure hook. Lemonade probe tool (`potluck-players --probe`): tool calls, schema, cache, slots, a first bake-off.
-*Done when:* with `snap set potluck-players players=2 server-key=...`, two AI seats join a local server, are visibly labeled in the game, an op sees them with `/ai list` and moves one with `/ai tp`, a wrong key or `ai.players = 0` is refused, and the probe prints Lemonade's capabilities.
+### P1: the first pass (walking skeleton, end to end)
 
-**M1: Reflex layer, first playable slice.** The pure `player::step`, A*, gather, craft by hand and at a table, eat, sleep or shelter, flee, unstick, pockets and held reported right. A default routine in code (no model). Observation builder.
-*Done when:* one seat, with no model at all, goes from a fresh survival world to a table, wooden then stone tools, a shelter and a full belly across a night, and survives three nights in a row on Gentle in the soak.
+What it contains, thin but real, in build order:
 
-**M2: The planner.** Broker, Lemonade client, tool-call loop, goal stack, the reflex tools exposed, defaults and fallbacks, token budgets. Several seats in one process.
-The embedded Lemonade on its private port with an API key, model pulls with progress, and the snap's `status` command land here.
-*Done when:* four seats with different goals work in the same world for an hour, each picking its own plan, with the model's latency visible in metrics and the seats staying productive when it's slowed on purpose.
+1. **Protocol 63 and the host's rules.** `Hello.ai`, the challenge and proof (8.3), the key made by the server and shown by `potluck-server.info --ai-key`, `[ai]` in `server.toml`, admission rules and refusals, `max_players` plus the AI limit, the three labels (name suffix, `ai-shirt` piece, AI tag), no op, no market handle, `status.json` with `humans` and `ai`, the host's block rules for AI sessions (8.5 rules 1, 2, 3, 7; the rest follow), `/ai list` and `/ai tp` and `Msg::AiStatus`, the `ai-seats.json` resume record.
+2. **`potluck-players`:** session and Mirror (world decode from the seed, People, Bodies, Chat, Pockets, Recipes, Digging), the Scheduler, presence polling and the grace timer, seat file save and resume, the observation builder, and the **reflex layer** for the basics (walk and path, gather logs and stone, craft a table and wooden then stone tools, eat when hungry, shelter and sleep at night, flee and fight a night creature, unstick). The extraction of `player::step` happens here.
+3. **A real planner on Lemonade:** the embedded Lemonade on its private port, the Broker, tool calls with the planner model and a helper, goals and the default routine as the fallback, personas (a few built in), memory in its simplest form (facts and people), and a chat that answers when spoken to, with the humanizer and the honesty answer, and the fixed-lines path for younger players.
+4. **Guards on the client** for the keep-out and distance rules, with the invariant checked in the soak.
+5. **The snap**, with the settings in 10, installed on amd-halo beside the server snap.
 
-**M3: Personas, memory, chat.** Persona files, memory on disk, the chat gate, the humanizer, the honesty answer, guards on inbound text, the policy test table. Seats leave and rejoin on a schedule.
-*Done when:* a playtester can talk to a seat about what it's doing for a few minutes, it replies in its voice with natural timing, says it is an AI when asked, and ignores a young player's lines and an injection attempt.
+*Done when,* on amd-halo with the server snap and `potluck-players` both installed: with no one on, no AI seat is on; a human joins and three seats appear a few seconds later, labeled " (AI)" with AI shirts; they gather, craft, eat and survive a night; one answers a chat line in its own voice, says it's an AI when asked, and takes no part in a younger player's chat except fixed lines; an op sees them with `/ai list` and moves one with `/ai tp`; the human leaves and the seats keep working for 30 minutes, then disconnect; the human comes back and they are back where they were doing the same thing; and over a one hour session nothing within the keep-out of the human's builds changed.
 
-**M4: Building and storage.** Blueprints (hut, farm, bridge, mine, tower), chests and furnaces, farming and breeding, a base it returns to, trading with villagers via panels.
-*Done when:* a seat builds a small house and a farm without human help, and its blocks are respected by the griefing guard (and other seats) afterward.
+### After P1
 
-**M5: Safety and server controls.** The guards complete (8.5's list), the rest of the `/ai` commands (`pause`, `resume`, `stop`), rate caps in the host as well as the client, the all-ages and young-player rules enforced on the host, the market's server-list badge (and, if wanted, market-issued AI passes), the AI exclusion from boards, `docs/ai-players.md` for operators.
-*Done when:* a safety review checklist passes and a second person can set up a seat from the docs.
+**M2: The planner, proper.** Multi-seat batching and priorities, token budgets, the helper model's gate, step-down on overload, the bake-off written back into 9.3. *Done when* six seats with different goals work in one world for an hour with the model's latency visible in metrics and seats staying productive when it is slowed on purpose.
 
-**M6: Scale and polish.** Soak at 8 seats over 48 hours, model bake-off update, prefix cache tuning, a smaller-model step-down, difficulty tuning (`skill`), a play-test round with a survey, the snap with embedded Lemonade.
-*Done when:* the soak bar in section 11 passes on amd-halo and the snap installs and runs.
+**M3: Personas, memory, chat, properly.** Persona files, reflections, per-person notes with "forget me", the policy test table, injection tests, believable typing details.
 
-**M7 and after:** teamwork (fetching for a friend on request, "can you make me a pickaxe"), mini games, voice-free emotes, creation-specific skills (rails, circuits) where the game's own creations have clear rules.
+**M4: Building and storage.** Blueprints (hut, farm, bridge, mine, tower), chests and furnaces, farming and breeding, a base it returns to, trading with villagers. *Done when* a seat builds a small house and a farm unaided and its blocks are respected by the guards (and other seats) afterward.
+
+**M5: Safety review and server controls.** The rest of 8.5's host rules, `/ai pause|resume|stop`, the kid-safe mode's tests and a person reading a real session's log before `ai.all_ages` is documented as usable, the market's server-list badge, `docs/ai-players.md` for operators. *Done when* a safety checklist passes and a second person can set up a seat from the docs.
+
+**M6: Scale and polish.** Soak at 8 seats for 48 hours, prefix cache tuning, difficulty tuning (`skill`), a play-test round with a survey, a smaller-model fallback.
+
+**M7 and after:** teamwork (fetching for a friend, "can you make me a pickaxe"), mini games, creation-specific skills (rails, circuits), market-issued AI passes if strangers should run AI on others' servers.
 
 ### First install: amd-halo
 
 The first test target is amd-halo, with the `potluck-server` snap already installed there and `potluck-players` built locally from the branch and installed with `snap install --dangerous`. When the implementation (M0 and M1, then M2) is done, set it up like this:
 
 1. Build `potluck-server` from the same commit and refresh the installed snap, so both ends speak the new PROTOCOL.
-2. On the server: `sudo -u ... potluck-server.ai-key new amd-halo --players=5`, which adds the `[[ai.key]]` to `/var/snap/potluck-server/common/world/server.toml` and sets `[ai] players = 5`; restart the server.
-3. Build the snap locally with `snapcraft pack`, install it with `--dangerous`, then `snap set potluck-players server-address=127.0.0.1 server-port=47126 server-key=<the secret> players=3` (the models are pulled on the first start; allow the time and the disk).
-4. Check `potluck-players.status`, `snap logs potluck-players`, and `/ai list` as the server's host player.
+2. On the server: set `[ai] players = 5` in `/var/snap/potluck-server/common/world/server.toml` and restart it; the server makes its AI key on that start. Read it with `sudo potluck-server.info --ai-key`.
+3. Build the snap locally with `snapcraft pack`, install it with `--dangerous`, then `snap set potluck-players server-address=127.0.0.1 server-port=47126 players=3`, then `sudo potluck-players.set-key` and paste the key (the models are pulled on the first start; allow the time and the disk).
+4. Check `potluck-players.status`, `snap logs potluck-players`, and `/ai list` as the server's host player. Join as a human (or leave) and watch the seats follow, 30 minutes after the last human goes.
 
 The soak server and its bots on amd-halo use the same port range, so the soak is stopped (or its port changed) first.
 
@@ -478,32 +516,34 @@ The soak server and its bots on amd-halo use the same port range, so the soak is
 
 Risks
 
-- **Lemonade fit.** Tool calling or schema passthrough may be unreliable for the chosen model; mitigation: probe in M0, JSON fallback, and keep tool outputs simple.
-- **Model latency under concurrency.** Mitigation: reflex layer and default routine keep seats alive; budgets and priorities; step down to a smaller model.
-- **`player::walk` extraction.** It is a large Bevy system; lifting a pure core touches gameplay code. Mitigation: do it in M1 with the full game's tests as the safety net and compare movement traces before and after.
+- **Lemonade fit.** Tool calling or schema passthrough may be unreliable for the chosen model; mitigation: probe in M0, JSON fallback, keep tool outputs simple.
+- **Model latency under concurrency.** Mitigation: the reflex layer and the default routine keep seats alive; budgets and priorities; step down to the helper.
+- **`player::walk` extraction.** A large Bevy system; lifting a pure core touches gameplay code. Mitigation: do it in P1 with the full game's tests as the net and compare movement traces before and after.
 - **Hunger and other creations' state reachable from a headless guest.** Food reaches players as a UI piece. Mitigation: parse it, or add a small read-only API; verify in M0.
-- **Moderation.** An LLM will occasionally say something bad. Mitigation: code-level output filter, the server's word filter, low chattiness by default, operator accountability, easy removal. Not a promise it never happens.
-- **Trust and norms.** Players may dislike AI players. Mitigation: opt-in servers, a filter, clear labels, a "no AI" client setting that hides them.
-- **Resource contention on amd-halo.** Lemonade, the soak server and play tests share the machine. Mitigation: a quota for AI seats (CPU, GPU time) and run times.
-- **Looking human isn't the same as being good.** Mitigation: play-test with real people early, tune `skill` and `chattiness`, keep behavior a bit imperfect.
-- **Protocol drift.** Every PROTOCOL bump touches the AI client too. Mitigation: it reuses `Msg`, so it breaks at compile time, not at runtime.
+- **No-grief is a hard promise.** Mitigation: host-side enforcement plus the invariant test, and a pessimistic default (when unsure, don't).
+- **Resume correctness.** The world changes while seats are away (a human builds where a blueprint was planned). Mitigation: plans re-run against the live world and are dropped when invalid.
+- **Moderation.** An LLM will occasionally say something it shouldn't. Mitigation: output filter in code, the server's word filter, low chattiness, closed-set output toward younger players, key-per-operator accountability, easy removal.
+- **Resource contention on amd-halo.** Lemonade, the soak server and play tests share the machine. Mitigation: an AI quota; idle seats use the cheap path.
+- **Looking human isn't the same as being good.** Mitigation: early play tests, tune `skill` and `chattiness`, keep behavior a bit imperfect.
+- **Protocol drift.** Every PROTOCOL bump touches the AI client. Mitigation: it reuses `Msg`, so it breaks at compile time.
 
-Open questions
+Open questions (small; the recommendation is the default)
 
-- Should AI players count toward `max_players`? (Recommend: yes, plus a separate AI limit.)
-- Do AI players get market accounts of their own? (Recommend: no; they act under their operator's account with a persona name.)
-- Should AI players ever be allowed to hold ops? (Recommend: never.)
-- Do they pause when no real player is online? (Recommend: yes, by default they keep idle for a few minutes then log off, so empty servers don't burn GPU.)
-- How do personas get shared? A market creation kind "persona" is possible later and would need its own review.
+- Does the 5-second status poll feel responsive enough, or should the push come in P1? (Poll first.)
+- Does a fixed list of lines for kids feel too stiff to a child? (Start with about 60, grow it from play tests.)
+- Should AI players eventually get a market-issued pass so strangers can run them on other servers? (Not in P1.)
 
-## 14. Decisions needed from Ken
+## 14. Decisions
 
-1. **D1, labeling:** always labeled in the protocol and in the display (recommended), or allow an unlabeled display on unlisted worlds the host owns (8.6)?
-2. **D2, kids:** AI never on all-ages servers and never talks to younger players (recommended), or a later, reviewed path to include them?
-3. **D3, accountability:** admin-issued server keys, one per operator with a seat limit (recommended, matches your `server-key` setting), with market-issued AI passes only later if strangers should be able to run AI on someone else's server.
-4. **D4, models:** defaults `gpt-oss-120b` (planner, 63 GB) plus `Qwen3-30B-A3B-Instruct-2507` (helper, 16 GB), both measured elsewhere on this hardware but not by us; the M0 bake-off may change them. OK to start there?
-5. **D5, where the code lives:** a bin in the `potluck` crate (recommended, M0 to M3) with a `potluck-core` split only if build weight hurts, or a split now?
-6. **D6, scope of the first slice:** M1's reflex-only survival slice before any model (recommended, so the model has something sound to drive), or the model first?
-7. **D7, the full game's change:** a small roster/chat marker for AI players ships with M0 in the same PR set, or after? (Recommend: with M0, so a labeled AI is never visible unlabeled.)
-8. **D8, boards and rewards:** AI players excluded from boards, play counts and first-win rewards (recommended)?
-9. **D9, ops commands:** an `/ai` family (`list`, `tp`, `pause`, `resume`, `stop`) on top of the existing op `/tp`, ops only (recommended). Should `/ai list` also show the AI's current goal text, which could be read as a window into its prompt?
+Ken's answers (2026-12-03) and what they changed:
+
+1. **D1, labels:** name with " (AI)", shirts that say "AI" front and back, and the AI tag; all added by the host, so an AI can't remove them (8.2).
+2. **D2, kids:** AI players are made safe for kids with a kid-safe mode: fixed vetted lines only, closed-set input, no private chat, personas flagged kid-safe, an explicit `ai.all_ages` switch, and a person reading a real session before it is relied on (8.4).
+3. **D3, server keys:** one strong key per operator, made by the server, shown only by `sudo potluck-server.info --ai-key`, never sent over the wire (challenge and proof), rate limited, rotatable (8.3).
+4. **D4, models:** `gpt-oss-120b` plus `Qwen3-30B-A3B-Instruct-2507` as defaults (9.3), changed only if the bake-off says so.
+5. **D5, code location:** a bin in the `potluck` crate, a `potluck-core` split only if build weight hurts.
+6. **D6, first pass:** P1 above, thin but end to end.
+7. **D7, labels in the game:** " (AI)" after the persona name, from the host.
+8. **D8, boards and rewards:** AI players have none (8.2).
+9. **D9, ops commands:** `/ai list` shows a short goal summary (never prompts); `/ai tp`, `pause`, `resume`, `stop`, on top of the existing op `/tp` (8.6).
+10. **Also decided:** AI players count toward `max_players` plus their own AI limit; no market accounts; never ops; seats follow the humans: join when one joins, keep playing 30 minutes after the last leaves, rejoin where they were doing the same thing (6.1); no griefing even by accident (8.5).
