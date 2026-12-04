@@ -70,8 +70,8 @@ pub enum Done {
     /// A code for another device to type, to play as this account too.
     LinkCode(String),
     /// This device plays as another device's account now; `recovery` when
-    /// a recovery code did it (it's used up).
-    Linked { name: String, handle: String, recovery: bool },
+    /// a recovery code did it.
+    Linked { name: String, handle: String, recovery: bool, young: bool, skin: Option<crate::skins::SkinId> },
     /// This device left the account it was linked to.
     Unlinked,
     /// What the market offers the Green's arches, and the jam running now.
@@ -241,6 +241,9 @@ pub struct Account {
     /// Linked from another device, rather than started here.
     #[serde(default)]
     pub linked: bool,
+    /// The look the account wears, for a device that links to it.
+    #[serde(default)]
+    pub skin: Option<crate::skins::SkinId>,
 }
 
 /// What this device is, for the account's list of devices: never its name
@@ -993,8 +996,20 @@ impl ShareJobs {
                 name: v["name"].as_str().unwrap_or("").to_string(),
                 handle: v["handle"].as_str().unwrap_or("").to_string(),
                 recovery: v["recovery"].as_bool().unwrap_or(false),
+                young: v["young"].as_bool().unwrap_or(false),
+                skin: serde_json::from_value(v["skin"].clone()).ok(),
             },
             Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    /// The look this player wears, kept with the account so a device that
+    /// links to it can wear it too.
+    pub fn set_skin(&self, who: &Who, skin: &crate::skins::SkinId) {
+        let body = json!({ "source": skin.source, "id": skin.id });
+        self.run(who, move |c| match c.market("POST", "/api/skin", Some(body)) {
+            // quiet either way: the look is kept here, the market's copy can wait
+            Ok(_) | Err(_) => Done::Quiet,
         });
     }
 

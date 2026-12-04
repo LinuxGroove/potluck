@@ -37,6 +37,10 @@ pub struct Settings {
     pub spectator: bool,
     /// The player was asked their age, the first time they went online.
     pub age_asked: bool,
+    /// The look is kept on the market with the account, so a device that
+    /// links to it wears it too: on once this device has made a link code
+    /// or linked (nothing goes online before the player asks).
+    pub skin_sync: bool,
     /// Under 13: sharing by code only, with friends; only all-ages servers
     /// from the market; no suggestions to strangers.
     pub young: bool,
@@ -136,6 +140,7 @@ impl Default for Settings {
             sprint_hold: false,
             spectator: false,
             age_asked: false,
+            skin_sync: false,
             young: false,
             sharing: true,
             servers: true,

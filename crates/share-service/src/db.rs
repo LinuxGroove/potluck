@@ -208,6 +208,9 @@ const ADDED: &[(&str, &str, &str)] = &[
     // what a linked device calls itself and its system (no addresses, ever)
     ("devices", "host", "TEXT NOT NULL DEFAULT ''"),
     ("devices", "os", "TEXT NOT NULL DEFAULT ''"),
+    // the look the account wears, as "source:id" ("builtin:rambler"), so a
+    // device that links to the account can wear it too
+    ("accounts", "skin", "TEXT NOT NULL DEFAULT ''"),
 ];
 
 fn add_columns(conn: &Connection) -> rusqlite::Result<()> {
@@ -257,6 +260,12 @@ const ACCOUNT: &str = "SELECT user_id, handle, name, created, beta, moderator, t
 
 pub fn account(db: &Connection, user_id: &str) -> rusqlite::Result<Option<Account>> {
     db.query_row(&format!("{ACCOUNT} WHERE user_id = ?1"), [user_id], account_row).optional()
+}
+
+/// The look an account wears: its source and id, or none yet.
+pub fn skin(db: &Connection, user_id: &str) -> rusqlite::Result<Option<(String, String)>> {
+    let s: String = db.query_row("SELECT skin FROM accounts WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?.unwrap_or_default();
+    Ok(s.split_once(':').map(|(a, b)| (a.to_string(), b.to_string())))
 }
 
 pub fn account_by_handle(db: &Connection, handle: &str) -> rusqlite::Result<Option<Account>> {
