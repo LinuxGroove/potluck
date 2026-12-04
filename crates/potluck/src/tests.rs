@@ -1468,8 +1468,9 @@ fn another_device_plays_as_you_with_a_code() {
     assert!(recovery);
     assert!(account(&phone).linked);
     tablet.1.link_device(&tablet.0, &recovery_code);
-    assert!(failed(&tablet.1, "the recovery code again").contains("run out"), "a recovery code works once");
-    assert_eq!(mkt.recovery_made(&ada_row).unwrap(), None, "and it's gone from her page");
+    let Done::Linked { recovery, .. } = done(&tablet.1, "the tablet recovers with the same code") else { panic!("not linked") };
+    assert!(recovery, "a recovery code works again until a new one replaces it");
+    assert!(mkt.recovery_made(&ada_row).unwrap().is_some(), "and it's still on her page");
 
     // the Deck leaves; the web unlinks the phone
     let listed = mkt.devices(&ada_row).unwrap();
