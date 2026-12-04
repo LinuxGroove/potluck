@@ -254,6 +254,45 @@ This is a hard rule and the design supports it rather than fighting it.
 - Playful asks ("are you even real lol") get a light, honest answer.
 - It doesn't lecture about being AI otherwise and doesn't announce it every time it speaks; the label does that.
 
+### 7.5 Helping players: "can you help me with a task?"
+
+A player who finds an AI player can ask it, politely, for a hand, and it agrees, works on the task for a while, and then goes back to what it was doing.
+
+> "Hey Martha (AI), I'm trying to build a really tall tower, can you please help me collect birch wood planks and store them in this chest?"
+> "Sure, that sounds like fun!" ... (about 20 minutes later) ... "I've managed to bring you 94 planks for your awesome tower, but now I need to get back to what I was doing. Have a great day!"
+
+**Finding one.** Chat and the roster already show "(AI)" names. For anyone who can't spot one, `/ai find` (any player, not just ops) lists the AI players in the world with a rough distance and compass direction and whether each is free or helping someone ("Martha (AI), about 80 blocks north, free"). Exact coordinates stay with ops (`/ai list`). `/ai help` says how to ask, in a few lines.
+
+**One request at a time per AI player.** A seat has one `helping` slot.
+- Free and asked politely: it may accept. It is still a persona, not a vending machine: it can decline in character ("I'm in the middle of something, ask me in a bit") when its own situation calls for it (a fight, hunger, night, a goal it is close to finishing). Declines are logged with the reason.
+- Already helping someone: it says so and declines ("I'm helping Sam right now, ask me again later, or try Jun") and does not queue the new request. Other AI players, if any, are free to take it.
+- A player who just had help has a cool-off with the same seat (30 minutes) so one player doesn't hold a helper all day.
+- Rude, demanding or abusive asks are declined politely, with no lecture. "Nicely" is the model's judgment from tone and context; the code only enforces the slot, the catalog, the limits and the guards.
+
+**The catalog.** A request has to map onto a task type the seat has skills for; the model picks the type and fills in the parameters, and code checks them. Anything outside the catalog gets an honest "I don't know how to do that yet" and perhaps a suggestion.
+- *Gather and deliver* (the example): collect N of a block or item (wood, planks, stone, coal, sand, crops, food) and put it **in a designated chest** or **drop it at the player's feet**. Crafting on the way (logs into planks) is part of it.
+- *Fetch and craft:* make N of something craftable from what it can gather (torches, a stack of fence, a set of stone tools) and deliver it the same way.
+- *Mine for me:* bring back coal or stone or a named ore (ores in the open, as any player would find them).
+- *Hunt or forage food* for a player.
+- *Light the way:* place torches along a path between two spots the player names (later: the placement rules in 8.5 need a designated zone).
+- *Come with me:* go along and stay near for a while while they explore or work (no fighting for them in v1).
+- Not in v1: building for a player, moving or breaking blocks in the player's area, anything near their builds. These need a **work zone** the player designates (two corner markers or a standing spot and a radius), which the host would record as a grant; planned for a later step.
+
+**The chest.** The player points at it in chat ("this chest", "the chest by the door") and the seat takes the nearest chest to that player within 6 blocks, asking "this one?" with a short wait if two are close. To keep the no-grief rules intact, delivery is a **host-checked grant**: the seat sends `Msg::AiHelp { requester, chest, until }`; the host accepts it only if the requester is a human online within 12 blocks of that chest and spoke to this seat in the last minute, and then lets that seat *put items into* that one chest (never take out) until the grant ends. A chest nobody granted stays off limits.
+
+**Time and ending.**
+- The seat works for a random span of about 20 minutes (a range of 15 to 25, per seat from a hash of the persona and the request, so they differ), or until the amount asked for is done, or until the player says to stop. The player may ask for more once ("keep going a bit") for up to 10 more minutes.
+- Its own reflexes still come first: it eats, shelters, flees and sleeps as always, and may pause the job to do so.
+- At the end it brings what it has to the chest, then says a polite line to the requester, with the **real count from code** ("94 planks"); the model writes the wording, and a check rejects a line whose numbers don't match what was delivered. Then it pops the task and resumes its previous goal where it left off (the helping task is a goal on top of its goal stack, so what it was doing is still underneath).
+- If it can't do the job (no birch trees within 300 blocks, the chest is gone, the path is blocked), it says so after a reasonable try and ends early, never pretending.
+- If the requester leaves, the seat finishes its current delivery if it's quick, drops the rest in the chest and ends the task without a speech. If the whole world empties, the 30-minute grace (6.1) applies as usual, and an unfinished task is saved in the seat file with its remaining time; it resumes if the requester returns.
+
+**Kids.** Younger players can't type a request (quick lines only), and an AI never acts on a task whose text came from a child's free writing. To allow it safely later, the quick-line list gets a few fixed asks ("Can you get wood?", "Can you follow me?") that the AI can answer with a fixed line and a task from a fixed list; until then it answers a younger player's "Help!" with a vetted line like "Need wood?" and does nothing else.
+
+**Abuse.** The catalog and the host's rules do the protecting: a helper can't be told to break someone's house, take from another player's chest, kill pets, or give away what isn't its own. Amounts are capped (a stack or two per ask, scaled by the time), so it can't flood a chest for a farm of free items.
+
+**Logging.** `help` lines in the decision log (10b): the request (requester, text summary, task type and parameters), accepted or declined with the reason, progress and the final tally, and why it ended.
+
 ## 8. Honesty, safety and who may join
 
 ### 8.1 Summary
@@ -343,6 +382,7 @@ Any op on the server can see and control AI players (`Rules::is_op`: server.toml
 
 - **`/ai list`** (alias `/ai where`) answers the op privately (like `/msg`, never in chat history) with one line per AI player: name, key name (who runs it), place and coordinates, what it is doing in a few words, health, food, how long it has been on. Example: `Mara (AI) [home]: Lantern Island 212, 68, -40, mining coal, 14/20, food 9, 52 min`. `/ai list NAME` adds its inventory summary and its goal stack. The goal text is the AI's own summary (`Msg::AiStatus`, at most every 10 s, only when changed, never to other players), cut to 80 characters and through the word filter; the model's prompts and notes are never shown.
 - **Teleport.** Existing op `/tp NAME OTHER` already moves any player through `Msg::Found { by }`, so it works on AI players as is: the AI client honors it as a `jumped` move, drops its path and re-observes. Added for convenience: `/ai tp NAME PLAYER|X Y Z|waypoint`, `/ai tp all PLAYER` (bring the whole crew) and `/ai tp NAME home` (to its own base). A moved AI gets an event in its next observation ("an op moved you here") so it can react like a person ("huh, ok") and keeps its goals unless they no longer make sense. The same rule as today holds: nobody but the world's own host player moves anyone to a younger player.
+- **`/ai find`** is open to every player and shows only what the helper feature needs (7.5): name, rough distance and direction, free or helping. It never shows exact coordinates, goals or inventory.
 - **Other controls.** `/ai stop NAME|all` (leave now, saving its seat file as usual), `/ai pause NAME|all` (stand still and don't think; for when an op wants to build in peace) and `/ai resume`.
 - Everything an op does here is logged in the server's log with the op's name.
 
@@ -537,7 +577,9 @@ What it contains, thin but real, in build order:
 
 **M3: Personas, memory, chat, properly.** Persona files, reflections, per-person notes with "forget me", the policy test table, injection tests, believable typing details.
 
-**M4: Building and storage.** Blueprints (hut, farm, bridge, mine, tower), chests and furnaces, farming and breeding, a base it returns to, trading with villagers. *Done when* a seat builds a small house and a farm unaided and its blocks are respected by the guards (and other seats) afterward.
+**M4: Building, storage and helping.** Includes the help requests of 7.5 (gather and deliver to a chest or the player's feet, the chest grant, the one-request slot, the polite finish) and `/ai find`. Building for a player in a designated work zone comes after.
+
+**M4b: Building.** Blueprints (hut, farm, bridge, mine, tower), chests and furnaces, farming and breeding, a base it returns to, trading with villagers. *Done when* a seat builds a small house and a farm unaided and its blocks are respected by the guards (and other seats) afterward.
 
 **M5: Safety review and server controls.** The rest of 8.5's host rules, `/ai pause|resume|stop`, the kid-safe mode's tests and a person reading a real session's log before `ai.all_ages` is documented as usable, the market's server-list badge, `docs/ai-players.md` for operators. *Done when* a safety checklist passes and a second person can set up a seat from the docs.
 
@@ -590,4 +632,5 @@ Ken's answers (2026-12-03) and what they changed:
 7. **D7, labels in the game:** " (AI)" after the persona name, from the host.
 8. **D8, boards and rewards:** AI players have none (8.2).
 9. **D9, ops commands:** `/ai list` shows a short goal summary (never prompts); `/ai tp`, `pause`, `resume`, `stop`, on top of the existing op `/tp` (8.6).
-10. **Also decided:** AI players count toward `max_players` plus their own AI limit; no market accounts; never ops; seats follow the humans: join when one joins, keep playing 30 minutes after the last leaves, rejoin where they were doing the same thing (6.1); no griefing even by accident (8.5).
+10. **Asking an AI player for help** (7.5): polite requests, one at a time per seat, about 20 minutes, a polite finish with the real count, a chest grant checked by the host. Added at Ken's suggestion.
+11. **Also decided:** AI players count toward `max_players` plus their own AI limit; no market accounts; never ops; seats follow the humans: join when one joins, keep playing 30 minutes after the last leaves, rejoin where they were doing the same thing (6.1); no griefing even by accident (8.5).
