@@ -549,6 +549,7 @@ pub fn run(
                         let _ = allowed;
                     }
                     Answer::Fly { who, allowed } => net.set_fly(who, allowed),
+                    Answer::AiPause { to, paused } => net.send_to(to, crate::net::Msg::AiPause(paused)),
                     Answer::Give { to, thing, n, by } => {
                         let who = here.iter().find(|p| p.id == to).map(|p| p.name.clone()).unwrap_or_default();
                         let what = crate::items::name(thing);

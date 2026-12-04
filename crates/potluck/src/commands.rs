@@ -398,6 +398,8 @@ pub enum Answer {
     Give { to: u32, thing: crate::items::Thing, n: u32, by: u32 },
     /// Whether an op lets someone fly.
     Fly { who: u32, allowed: Option<bool> },
+    /// An op pauses or resumes an AI player.
+    AiPause { to: u32, paused: bool },
     /// An op sets, moves or asks the time of day.
     Time { who: u32, how: TimeHow },
     /// An op sets the weather, for `seconds` (None: a while).
@@ -703,6 +705,17 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
                         None => format!("There's nobody called {name} here."),
                     }
                 }
+                Some(w @ ("pause" | "resume")) => {
+                    let paused = w == "pause";
+                    let name = words.collect::<Vec<_>>().join(" ").to_lowercase();
+                    let hit: Vec<&&Player> = ais.iter().filter(|p| name.is_empty() || p.name.to_lowercase().starts_with(&name)).collect();
+                    if hit.is_empty() {
+                        return Err(if name.is_empty() { "No AI players here.".into() } else { format!("There's no AI player called {name} here.") });
+                    }
+                    let mut out: Vec<Answer> = hit.iter().map(|p| Answer::AiPause { to: p.id, paused }).collect();
+                    out.push(Answer::Tell { who: who.id, text: format!("{} {}.", hit.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "), if paused { "paused" } else { "back at it" }) });
+                    return Ok(out);
+                }
                 _ => return Err(AI.into()),
             };
             Ok(vec![Answer::Tell { who: who.id, text }])
@@ -723,7 +736,7 @@ pub struct Words<'a> {
     pub op: bool,
 }
 
-const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /tp NAME OTHER sends one.";
+const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /ai pause [NAME] and /ai resume [NAME]. /tp NAME OTHER sends one.";
 const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/msg", "/r", "/tp"];
 const OP_COMMANDS: &[&str] = &["/ai", "/deop", "/give", "/op", "/season", "/time", "/weather"];
 const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];

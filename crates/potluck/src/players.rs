@@ -229,6 +229,8 @@ struct Seat {
     next_status: f32,
     next_save: f32,
     goals_done: Vec<String>,
+    /// an op paused it: stays on, does nothing
+    paused: bool,
 }
 
 impl Seat {
@@ -265,6 +267,7 @@ impl Seat {
             next_status: 5.0,
             next_save: 20.0,
             goals_done: vec![],
+            paused: false,
         }
     }
 
@@ -291,6 +294,7 @@ impl Seat {
         self.planning = false;
         self.thinking = false;
         self.target = None;
+        self.paused = false;
     }
 
     /// Where the feet go: the ground, never on a tree or in water.
@@ -707,6 +711,12 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                             }
                         }
                     }
+                    Some(Event::Msg(_, Msg::AiPause(p))) => {
+                        s.paused = p;
+                        s.breaking = None;
+                        s.target = None;
+                        log(cfg, s.persona, json!({"kind": if p { "paused" } else { "resumed" }}));
+                    }
                     Some(Event::Msg(_, Msg::Stop(why))) => {
                         eprintln!("{}: the server stopped: {why}", s.persona);
                         gone = true;
@@ -772,8 +782,10 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     }
 
     // planning
-    s.next_plan -= dt;
-    if s.next_plan <= 0.0 && !s.planning {
+    if !s.paused {
+        s.next_plan -= dt;
+    }
+    if s.next_plan <= 0.0 && !s.planning && !s.paused {
         let trees = s.find_log().is_some();
         let humans: Vec<String> = s.people.values().filter(|(n, at)| !n.is_empty() && !ai::is_labeled(n) && at.distance(s.pos) < 40.0).map(|(n, _)| n.clone()).collect();
         if cfg.planner_url.is_some() {
@@ -795,6 +807,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     // acting on the goal
     let mut moving_to: Option<Vec3> = None;
     match s.goal {
+        _ if s.paused => {}
         Goal::Rest => {}
         Goal::Wander => {
             if s.wait > 0.0 {
@@ -918,7 +931,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     s.next_status -= dt;
     if s.next_status <= 0.0 {
         s.next_status = 10.0;
-        let line = format!("{}: {}", s.goal.line(), s.why);
+        let line = if s.paused { "paused by an op".to_string() } else { format!("{}: {}", s.goal.line(), s.why) };
         s.send(&Msg::AiStatus(line));
     }
     s.next_save -= dt;

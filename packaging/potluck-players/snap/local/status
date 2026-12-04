@@ -4,14 +4,14 @@
 port="$(cfg lemonade-port 47195)"
 key="$(cat "$SNAP_COMMON/lemonade.key" 2>/dev/null || true)"
 echo "Server: $(cfg server-address 127.0.0.1):$(cfg server-port 47126), seats: $(cfg players 2), key: $([ -s "$SNAP_COMMON/server.key" ] && echo set || echo MISSING)"
-if curl -sS --max-time 3 -o /dev/null -H "Authorization: Bearer $key" "http://127.0.0.1:$port/api/v1/health" 2>/dev/null; then
+if err="$(curl -sS --max-time 5 -o /dev/null -H "Authorization: Bearer $key" "http://127.0.0.1:$port/api/v1/health" 2>&1)"; then
   models="$(curl -sS --max-time 5 -H "Authorization: Bearer $key" "http://127.0.0.1:$port/api/v1/models" 2>/dev/null || true)"
   echo "Lemonade is up on port $port."
   for m in "$(cfg planner-model gpt-oss-120b)" "$(cfg planner-helper-model Qwen3-30B-A3B-Instruct-2507)"; do
     if echo "$models" | tr '{' '\n' | grep -F "\"$m\"" | grep -q '"downloaded":true'; then echo "  $m: downloaded"; else echo "  $m: not downloaded yet (see: sudo snap logs potluck-players.lemonade)"; fi
   done
 else
-  echo "Lemonade isn't answering on port $port. See: sudo snap logs potluck-players.lemonade"
+  echo "Lemonade isn't answering on port $port (${err:-no detail}). See: sudo snap logs potluck-players.lemonade"
 fi
 if [ -r "$DATA/status.json" ]; then
   echo
