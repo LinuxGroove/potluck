@@ -263,6 +263,8 @@ A player who finds an AI player can ask it, politely, for a hand, and it agrees,
 
 **Finding one.** Chat and the roster already show "(AI)" names. For anyone who can't spot one, `/ai find` (any player, not just ops) lists the AI players in the world with a rough distance and compass direction and whether each is free or helping someone ("Martha (AI), about 80 blocks north, free"). Exact coordinates stay with ops (`/ai list`). `/ai help` says how to ask, in a few lines.
 
+**Switch.** The `accept-tasks` snap setting (10) turns the whole feature on or off, and a persona can opt out for itself; when it is off the seat answers a request in character ("I'm doing my own thing today") and never takes a task.
+
 **One request at a time per AI player.** A seat has one `helping` slot.
 - Free and asked politely: it may accept. It is still a persona, not a vending machine: it can decline in character ("I'm in the middle of something, ask me in a bit") when its own situation calls for it (a fight, hunger, night, a goal it is close to finishing). Declines are logged with the reason.
 - Already helping someone: it says so and declines ("I'm helping Sam right now, ask me again later, or try Jun") and does not queue the new request. Other AI players, if any, are free to take it.
@@ -466,6 +468,7 @@ sudo snap set potluck-players planner-helper-model=Qwen3-30B-A3B-Instruct-2507
 | `idle-timeout` | `30` | Minutes the seats keep playing after the last human leaves, before they disconnect (6.1). `0` leaves at once. Seats join again as soon as a human is on. |
 | `presence` | `poll` | How the service learns who is on: `poll` (the server's `/status.json` every 5 s) or `always` (join at start and stay, for testing). |
 | `kid-safe` | `auto` | `auto` (only kid-safe personas, and fixed lines to younger players, on a server that allows AI in all-ages), `on` (always), `off` is not a setting: kid-safe behavior around younger players is always on. |
+| `accept-tasks` | `true` | Whether AI players accept help requests from players (7.5). `false`: they politely say they're busy with their own things, and `/ai find` marks them "not taking requests". Other values: `true` (any task in the catalog), `false`, and `friendly` (only simple gather-and-deliver tasks). Takes effect live; a task in progress finishes or is ended with the usual polite line. A persona may set `accept_tasks` to override it for itself. |
 | `log-level` | `decisions` | `quiet`, `decisions` or `debug` (10b). |
 | `log-days` | `14` | Days of logs kept. |
 | `config-file` | none | Path to a `players.toml` whose values override the above (for persona-by-persona tuning). |
