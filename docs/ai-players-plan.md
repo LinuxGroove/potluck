@@ -244,7 +244,7 @@ This is a hard rule and the design supports it rather than fighting it.
 
 ### 8.1 Recommendation in one paragraph
 
-**AI players are always labeled in the protocol and shown as AI to every real player. Servers must opt in. AI players never join all-ages servers and never talk to younger players. The operator is accountable: an AI session belongs to a signed-in market account.** The rest of this section is how, and the alternative Ken may prefer.
+**AI players are always labeled in the protocol and shown as AI to every real player. Servers must opt in. AI players never join all-ages servers and never talk to younger players. A server admin issues a key per operator, so every AI seat is accountable to a named key, and ops can find, move and stop them (8.5b).** The rest of this section is how, and the alternative Ken may prefer.
 
 ### 8.2 Labeling
 
@@ -255,22 +255,27 @@ This is a hard rule and the design supports it rather than fighting it.
 
 ### 8.3 Server-side opt-in and auth
 
+The admin of a server opts in and hands out a **server key**; the operator of `potluck-players` puts that key in `snap set potluck-players server-key=...`. No key, no AI players.
+
 `server.toml` (`hosting.rs` `Rules`, a new `[ai]` table, off by default):
 
 ```toml
 [ai]
-players       = 0            # most AI players at once; 0 = none (default)
-show          = true         # mark them in the roster and chat (true is the only value on listed servers)
-chat          = true         # may they chat at all
-dm            = "reply"      # "never" | "reply" (answer, never start) | "any"
-require_pass  = true         # AI sessions must present a market AI pass
-operators     = []           # market handles allowed to run AI players here (empty = any signed in)
-key           = ""           # for unlisted servers: a shared secret instead of a market pass (LAN, home)
+players = 0                  # most AI players at once on this server; 0 = none (default)
+show    = true               # mark them in the roster and chat (true is the only value on listed servers)
+chat    = true               # may they chat at all
+dm      = "reply"            # "never" | "reply" (answer, never start) | "any"
+
+[[ai.key]]                   # one per operator the admin trusts; add and revoke freely
+name    = "ken-halo"         # who it is for, shown to ops in `/ai list`
+hash    = "sha256:..."       # of the secret; the server never stores the secret itself
+players = 5                  # most seats this key may hold at once
 ```
 
-- **Market AI pass.** The market issues a pass like today's, with a new claim `ai: true`, only to a signed-in account, for a persona name that belongs to that account. The pass names the **operator** (the human account). A server sees who is running which AI player and can ban the operator (`ban` already works on handles; an AI session is banned by its operator's handle or by its own).
-- **Local servers.** For a LAN or home world with no market, the owner sets `ai.key` and gives the same value to `potluck-players`. No market, no pass, everything works offline. The label still applies.
-- **No opt-in, no admission.** `Rules::admit` rejects an `ai` Hello when `ai.players` is 0, when the server is at its AI limit, when `ai.require_pass` is set and the pass has no `ai` claim, when the operator isn't listed, or when the server is all-ages.
+- **Making a key.** `potluck-server.ai-key new NAME [--players=5]` (a snap command, like the market's `admin`) prints the secret once and writes the hash into `server.toml`. Revoke by deleting the entry and restarting; the server drops that key's seats.
+- **Joining.** The AI client sends the secret in the new `Hello.ai` block (over `wss` or the LAN; on a plain `ws://` link across the internet the secret travels in the clear, so the client warns and the docs say to use TLS). `Rules::admit` checks the hash in constant time and refuses when: `ai.players` is 0 or reached, the key's own limit is reached, the secret is wrong, or the server is all-ages. A refusal says why in plain words, as other refusals do.
+- **Accountability.** Every AI seat is tied to a key name, so ops see who runs them (`/ai list`) and the admin can cut one operator off without touching the others. Ordinary `ban` by handle also works if the operator is signed in.
+- **Market pass (later, optional).** For worlds listed on the market, the market could issue passes with an `ai: true` claim instead, so strangers can run AI players on a server that wants that. Not needed for the first release; the server key is enough for a home world, a friends' world and a listed server whose admin runs the AI players themselves.
 - Real players' games learn from `Welcome.ai_players` that this world has AI and can warn on join: "This world has AI players" (first time only).
 
 ### 8.4 Kids and chat rules
@@ -294,6 +299,16 @@ The policy layer filters every tool call before the skill runs:
 - **Limits:** its own tool rate caps below the server's (blocks, uses, hits); a cap on blocks changed per hour in a world; a cap on world area built; a "kill switch" `/ai stop NAME` and `/ai stop all` for ops that makes the seats leave at once (a new op command in the game, M5).
 - **Fail quiet:** a seat that trips a guard three times logs it, stops that goal and tells the operator, not the world.
 
+### 8.5b Ops: find and move AI players
+
+Any op on the server can see and control AI players (`Rules::is_op`, the same ops as today: server.toml `ops`, `/op`, the host's own player). AI players are never ops.
+
+- **`/ai list`** (alias `/ai where`) answers the op privately (like `/msg`, never in chat history) with one line per AI player: name, key name (who runs it), place and coordinates, what it is doing in a few words, health and food, and how long it has been on. Example: `Mara (ken-halo): Lantern Island 212, 68, -40, mining coal, 14/20, food 9, 52 min`. `/ai list NAME` shows one in more detail (inventory summary, last chat, current goal stack).
+- **Teleport.** Existing op `/tp NAME OTHER` already moves any player through `Msg::Found { by }`, so it works on AI players as is: the AI client must honor it (a `jumped` move, drop its path, re-observe). Added for convenience: `/ai tp NAME PLAYER|X Y Z|waypoint`, `/ai tp all PLAYER` (bring the whole crew) and `/ai tp NAME home` (to its own base). An AI player that is moved gets an event in its next observation ("an op moved you here") so it can react like a person would ("huh, ok"), and it keeps its goals unless they no longer make sense.
+- **Other controls.** `/ai stop NAME|all` (leave now, goodbye line optional), `/ai pause NAME|all` (stand still and don't think; for when an op wants to build in peace) and `/ai resume`. The old rule still holds: nobody but the world's own host player moves anyone to a younger player.
+- **How the server knows.** The host already has every `Remote`'s position, health and held item. What it can't know is the goal, so the AI client sends a small `Msg::AiStatus { goal, mood }` (at most every 10 s, only when changed, never to other players) which the host keeps for `/ai list`. The text is the AI's own summary, run through the same word filter as chat.
+- Everything an op does here is logged in the server's log with the op's name.
+
 ### 8.6 Alternative Ken may want: unlabeled in private worlds
 
 A home world among friends is a place where "act like human players" may be the point. A reasonable compromise: `ai.show = false` allowed only on **unlisted** worlds, only for the host's own game to set, and logged in the host's own game ("hidden AI players are on"). The protocol field is still sent (so the server knows) but the roster doesn't mark them. I recommend against it: a guest who joined a friend's world can't tell, and it makes the "are you a bot" answer in 7.4 the only disclosure. Listed servers should never allow it. This is decision D1.
@@ -304,22 +319,38 @@ A home world among friends is a place where "act like human players" may be the 
 
 OpenAI-style HTTP at `/api/v1` (Lemonade's chat, `models`, `pull`, `downloads`; see the Silver Tongue notes in project memory, whose `LlmClient` is the model to follow, though not reusable here since it is GDScript). The Rust side is a small client: `chat(messages, tools, schema?, stream?)`, `models()`, `pull()`, `health()`. **Verify** in M0: tool calling support, `response_format` json_schema passthrough, `n`/parallel slots, prompt cache reuse (look for `cached_tokens` in `usage`), streaming, and per-request `max_tokens` and stop.
 
-### 9.2 Embedded or external
+### 9.2 The embedded Lemonade (private to this snap)
 
-The snap carries Lemonade (the embeddable release, as Silver Tongue's does) as a part and `potluck-players` starts and supervises it as a child, or uses `[lemonade] url = "http://host:8000/api/v1"` for an external one. On amd-halo the plan is the embedded one in a snap, started by a `snap set` setting. Never Docker.
+The snap carries the embeddable Lemonade release as a part, the way the Silver Tongue snap does (`lemonade-embeddable-*`, with `lemond`, its resources and `bsdtar` on the path), and the service starts `lemond` as a child process.
 
-### 9.3 Models (candidates, to verify by measuring)
+- **Port.** High and out of the way: default **47195**, in the family of Potluck's own ports (the server 47126, the market 47180 to 47183, worlds from 47201) and clear of Lemonade's own default 8000, Ollama's 11434 and LM Studio's 1234. Set by `lemonade-port`; the configure hook refuses a port already bound.
+- **Loopback only.** It binds `127.0.0.1`, never `0.0.0.0`; the snap has no plug that lets another snap or the network reach it, and nothing else is told about it. Only `potluck-players` talks to it.
+- **Local processes too.** Loopback is open to any process on the machine, so the service generates a random API key at install (kept in `$SNAP_COMMON/secrets`, mode 0600) and starts Lemonade with it and sends it on every call. **Verify** that the embeddable build supports an API key; if not, bind a Unix socket instead or put a tiny authenticating proxy in the service.
+- **Supervision.** A health check every 10 s; on failure the child restarts, seats keep their goals meanwhile (section 6).
+- **External mode** (`mode = "external"`, a URL) exists for a shared Lemonade on another machine, but the default and the supported path is the embedded one.
+- **Models** are stored in the snap's common directory and pulled through Lemonade's `/pull` and `/downloads`. They are never uploaded anywhere.
 
-Strix Halo has about 256 GB/s of memory bandwidth, so decode speed is set by the active parameters, not the total. A mixture-of-experts model with a few billion active parameters decodes fast and still has a large knowledge base; a dense 70B decodes at single digits tokens a second (**estimate**, bandwidth over bytes read per token). Roughly 96 GB of the 128 GB can be GPU-addressable by default.
+### 9.3 Models: defaults for a 128 GB Strix Halo
 
-| Role | Candidate | Why | Fits |
-|---|---|---|---|
-| Planner and chat (default) | gpt-oss-120b (MXFP4, about 60 GB, about 5 B active) | strong tool calling and reasoning, fast decode for its size | yes, one copy |
-| Planner and chat (lighter) | Qwen3-30B-A3B instruct (4 or 8 bit, 18 to 32 GB, about 3 B active) | very fast, leaves room for a second model | yes |
-| Reflection and summaries | the same model as the planner | one resident model is simpler; swapping costs seconds | n/a |
-| Optional small helper | a 1 to 4 B model for the "should I speak" gate and the safety re-check | cheaper than waking the big one for 30 tokens | yes |
+Strix Halo moves about 256 GB/s, so generation speed is set by the **active** parameters per token, not the total. A mixture-of-experts model (MoE) with 3 to 5 billion active parameters is fast and still large and knowledgeable; a dense 70B would run at single digits. Roughly 96 GB of the 128 GB is addressable by the GPU by default.
 
-Models change fast; this table is a starting list for the M0 bake-off, not a decision. The bake-off scores each candidate on the same recorded scenarios (planner correctness, valid tool calls, chat voice, refusal behavior, speed under concurrency) and writes the result into this document.
+Measured by others on a Ryzen AI Max+ 395 with 128 GB, Vulkan llama.cpp, in the [strix-halo-llm-speeds list](https://github.com/huppiflupp/strix-halo-llm-speeds) (August to September 2026; their harnesses differ, so these are a guide, not a ranking, and none was measured by us):
+
+| Model | Shape | File | Generation | Prompt |
+|---|---|---|---|---|
+| gpt-oss-120b (MXFP4) | 117B MoE, 4 of 128 experts active (about 5 B) | 63.4 GB | about 54 tok/s (49 through Lemonade's own llama.cpp smoke test) | 780 to 1450 tok/s |
+| Qwen3-Coder-Next | 80B MoE, 3 B active | 52 GB | about 51 tok/s (Ollama) | not stated |
+| Qwen3-Next | 80B MoE, 3 B active | 50 GB | about 45 tok/s (Ollama) | not stated |
+| Qwen3-30B-A3B-Instruct-2507 (IQ4_XS) | 30B MoE, 3 B active | 16.4 GB | about 85 to 95 tok/s | 1380 to 2100 tok/s |
+
+Generation falls with long context (gpt-oss-120b: 49 tok/s at 8K, 41 at 32K), so the observation stays short on purpose. None of these sources measured several requests at once, so aggregate throughput under concurrency is ours to measure in M0.
+
+**Defaults, and why:**
+
+- **`planner-model = gpt-oss-120b`.** The largest and most capable MoE that runs briskly here, with the best-known tool calling of the group (a vendor and review claim, not a test we ran; **verify** in M0 with our own tool-call suite). It plans, picks goals, and writes chat. 63 GB resident.
+- **`planner-helper-model = Qwen3-30B-A3B-Instruct-2507`.** Nearly twice as fast, small (16 GB), good at short structured outputs. It runs the "should I speak" gate, the outbound safety re-check, summaries and reflection, and takes over planning if the big model is overloaded. Together about 80 GB of the roughly 96 GB the GPU can address, leaving about 16 GB for context caches and the OS share; **verify** the two fit with the slots at 8 and adjust (`slots`, or run one model).
+- **Smaller machines:** on 64 GB set both to the 30B-A3B (or smaller); on 32 GB use a 7 to 14 B dense model for both and expect slower, simpler seats. The docs list these as settings, not code.
+- The bake-off in M0 reruns this table on our recorded scenarios with our prompts and tool set, and the defaults change if something beats these (Qwen3-Next and Qwen3-Coder-Next are the first alternates).
 
 ### 9.4 Concurrency, latency, token budgets
 
@@ -331,44 +362,68 @@ Models change fast; this table is a starting list for the M0 bake-off, not a dec
 - **Estimate for 6 seats:** about 0.3 planner calls a second plus chat bursts; at 100 output tokens a call that is about 30 to 60 output tokens a second aggregate plus prompt processing of new tokens, well inside what a 3 B active model batched on this machine should do. A 120 B model with 5 B active should be in range but with less margin. The bake-off settles it.
 - **Fallback:** if Lemonade is slow or down, seats keep their goals, run the default routine, and chat goes quiet. A health check restarts the child if embedded and tells the operator. If a smaller model is available, the Broker steps down to it automatically and logs the change.
 
-## 10. Config
+## 10. The snap and its settings
 
-`players.toml` (the process), beside one `personas/*.toml` per player:
+`potluck-players` is a snap (strict confinement; plugs for network and network-bind on loopback only). It runs as one service, `potluck-players`, which supervises Lemonade as its child. Everything is set with `snap set`, and the snap's configure hook writes a generated `players.toml` and restarts the service. Never Docker.
+
+```sh
+sudo snap set potluck-players server-address=192.168.1.20       # IP or host name
+sudo snap set potluck-players server-port=47126
+sudo snap set potluck-players server-key=SOMESECRETSTRING        # from the server's admin
+sudo snap set potluck-players players=5                          # how many AI players to run
+sudo snap set potluck-players planner-model=gpt-oss-120b         # defaults below
+sudo snap set potluck-players planner-helper-model=Qwen3-30B-A3B-Instruct-2507
+```
+
+| Setting | Default | What |
+|---|---|---|
+| `server-address` | `127.0.0.1` | Server to join: an IP or a host name. |
+| `server-port` | `47126` | Its port (the plain WebSocket port; `server-tls=true` uses it for `wss`). |
+| `server-tls` | `false` | Use `wss`. The key is only sent in the clear when this is false and the address isn't local; the service warns in its log and refuses unless `allow-insecure-key=true`. |
+| `server-key` | none | The admin's AI key. With none set the service idles and says so in `snap logs`. |
+| `players` | `0` | Seats to run, 0 to 12. It never exceeds what the server's key allows: if the server refuses a seat the service backs off and retries slowly, and logs how many it got. Changing it adds or removes seats live (no restart: seats leave one at a time, with a goodbye line if they were in a chat). |
+| `planner-model` | `gpt-oss-120b` | The model that plans and talks, a mixture-of-experts one (below). |
+| `planner-helper-model` | `Qwen3-30B-A3B-Instruct-2507` | The small, fast model for the "should I speak" gate, safety re-checks, summaries and the reflection. Set it to the same name as the planner to run one model. |
+| `lemonade-port` | `47195` | A high loopback port for the embedded Lemonade (see 9.2). |
+| `personas` | built in | A folder of persona files; the snap ships a dozen. |
+| `skill` | `average` | `novice`, `average` or `expert`: how well AI players play. A persona may override it. |
+| `chattiness` | `0.4` | 0 silent to 1 talkative, a default for personas. |
+| `quiet-hours` | none | e.g. `02:00-07:00`: seats log off then, so empty servers don't burn the GPU. |
+| `idle-when-empty` | `true` | Seats leave when no real player has been on for 10 minutes. |
+| `config-file` | none | Path to a `players.toml` whose values override the above (for persona-by-persona tuning). |
+
+`snap get potluck-players` shows the effective values. The service reads its settings at start and the configure hook validates them (a bad model name or a port in use fails the `snap set` with a clear message instead of a crash loop). Logs: `sudo snap logs -n 100 potluck-players`, and a status command `potluck-players.status` prints seats, where they are, goals, model latency and tokens a minute.
+
+Data: `$SNAP_COMMON/personas/`, `$SNAP_COMMON/memory/<persona>/`, `$SNAP_COMMON/models/` (Lemonade's downloads, tens of GB), `$SNAP_COMMON/metrics.jsonl`. The first start (and a changed model setting) pulls the models through Lemonade's `/pull` with progress in the log, and seats don't join until the planner model is loaded. Deleting a persona's memory folder resets it.
+
+The generated `players.toml` (advanced; for tests and for `config-file`):
 
 ```toml
 [server]
-address   = "ws://127.0.0.1:47126"     # or a world code to resolve through the market
-pass_from = "market"                   # "market" (sign in as the operator) | "key" | "none"
-ai_key    = ""                         # for unlisted servers with ai.key set
-
-[operator]
-device_file = "~/.local/share/potluck-players/device"   # an account's device id for market sign-in
+address = "192.168.1.20"
+port    = 47126
+tls     = false
+key     = "SOMESECRETSTRING"
 
 [lemonade]
-mode      = "embedded"                 # "embedded" | "external"
-url       = "http://127.0.0.1:8000/api/v1"
-planner   = "gpt-oss-120b"
-gate      = "Qwen3-4B-Instruct"        # optional, small
-slots     = 8
-budget    = { planner_prompt = 1500, planner_out = 200, chat_prompt = 800, chat_out = 80, per_seat_per_min = 6, per_process_per_min = 30 }
+mode    = "embedded"                # or "external" with url = "http://host:8000/api/v1"
+port    = 47195
+planner = "gpt-oss-120b"
+helper  = "Qwen3-30B-A3B-Instruct-2507"
+slots   = 8
+budget  = { planner_prompt = 1500, planner_out = 200, chat_prompt = 800, chat_out = 80, per_seat_per_min = 6, per_process_per_min = 30 }
 
 [play]
+players   = 5
 tick_hz   = 20
-join_ramp = 20                         # seconds between seats joining
-stay_minutes = [90, 240]               # each seat leaves and rejoins sometimes
-quiet_hours = { start = "02:00", end = "07:00" }   # optional: seats log off
-metrics   = "~/.local/share/potluck-players/metrics.jsonl"
+join_ramp = 20                      # seconds between seats joining
+stay_minutes = [90, 240]            # each seat leaves and rejoins sometimes
 
-[[player]]
+[[player]]                          # optional: pin a persona to a seat
 persona = "personas/mara.toml"
-
-[[player]]
-persona = "personas/jun.toml"
 ```
 
-Players leave and rejoin on a schedule rather than staying forever (like people do), and a seat that dies respawns at its bed or the Green and tells the planner what happened.
-
-Packaging: a snap `potluck-players` (strict confinement, network plug, the Lemonade part, a config directory in `$SNAP_COMMON`), set up with `snap set potluck-players ...` like the server snaps. No containers.
+Players leave and rejoin on a schedule rather than staying forever (like people do), and a seat that dies respawns at its bed or the Green and tells the planner what happened. A seat's persona is the next unused one from the folder (stable across restarts, so "Mara" stays Mara).
 
 ## 11. Testing
 
@@ -384,13 +439,14 @@ Packaging: a snap `potluck-players` (strict confinement, network plug, the Lemon
 
 Each milestone is a PR set that can be merged and used by itself.
 
-**M0: Join, label, look.** Protocol 63 with `ai` in `Hello`, the label through `PlayerSnap`, roster and chat, `[ai]` in `server.toml`, `admit` rules, a market AI pass claim (or only `ai.key` first). `potluck-players` joins one or more seats and logs observations; walks to a point and says hello from a script. The full game marks AI players in the roster. Lemonade probe tool (`potluck-players --probe`): tool calls, schema, cache, slots, a first bake-off.
-*Done when:* two AI seats join a local server with `ai.players = 2`, are visibly labeled in the game, are refused when `players = 0`, and the probe prints Lemonade's capabilities.
+**M0: Join, label, look.** Protocol 63 with `ai` in `Hello`, the label through `PlayerSnap`, roster and chat, `[ai]` in `server.toml`, `admit` rules, the admin-issued server key (`[[ai.key]]`, `potluck-server.ai-key`), `/ai list` and `/ai tp` for ops, `Msg::AiStatus`. `potluck-players` joins one or more seats and logs observations; walks to a point and says hello from a script. The full game marks AI players in the roster. The snap skeleton with its settings (`server-address`, `server-port`, `server-key`, `players`, the model settings) and the configure hook. Lemonade probe tool (`potluck-players --probe`): tool calls, schema, cache, slots, a first bake-off.
+*Done when:* with `snap set potluck-players players=2 server-key=...`, two AI seats join a local server, are visibly labeled in the game, an op sees them with `/ai list` and moves one with `/ai tp`, a wrong key or `ai.players = 0` is refused, and the probe prints Lemonade's capabilities.
 
 **M1: Reflex layer, first playable slice.** The pure `player::step`, A*, gather, craft by hand and at a table, eat, sleep or shelter, flee, unstick, pockets and held reported right. A default routine in code (no model). Observation builder.
 *Done when:* one seat, with no model at all, goes from a fresh survival world to a table, wooden then stone tools, a shelter and a full belly across a night, and survives three nights in a row on Gentle in the soak.
 
 **M2: The planner.** Broker, Lemonade client, tool-call loop, goal stack, the reflex tools exposed, defaults and fallbacks, token budgets. Several seats in one process.
+The embedded Lemonade on its private port with an API key, model pulls with progress, and the snap's `status` command land here.
 *Done when:* four seats with different goals work in the same world for an hour, each picking its own plan, with the model's latency visible in metrics and the seats staying productive when it's slowed on purpose.
 
 **M3: Personas, memory, chat.** Persona files, memory on disk, the chat gate, the humanizer, the honesty answer, guards on inbound text, the policy test table. Seats leave and rejoin on a schedule.
@@ -399,7 +455,7 @@ Each milestone is a PR set that can be merged and used by itself.
 **M4: Building and storage.** Blueprints (hut, farm, bridge, mine, tower), chests and furnaces, farming and breeding, a base it returns to, trading with villagers via panels.
 *Done when:* a seat builds a small house and a farm without human help, and its blocks are respected by the griefing guard (and other seats) afterward.
 
-**M5: Safety and server controls.** The guards complete (8.5's list), `/ai stop`, rate caps in the host as well as the client, the all-ages and young-player rules enforced on the host, the market's server-list badge and AI pass issuance, the AI exclusion from boards, `docs/ai-players.md` for operators.
+**M5: Safety and server controls.** The guards complete (8.5's list), the rest of the `/ai` commands (`pause`, `resume`, `stop`), rate caps in the host as well as the client, the all-ages and young-player rules enforced on the host, the market's server-list badge (and, if wanted, market-issued AI passes), the AI exclusion from boards, `docs/ai-players.md` for operators.
 *Done when:* a safety review checklist passes and a second person can set up a seat from the docs.
 
 **M6: Scale and polish.** Soak at 8 seats over 48 hours, model bake-off update, prefix cache tuning, a smaller-model step-down, difficulty tuning (`skill`), a play-test round with a survey, the snap with embedded Lemonade.
@@ -433,9 +489,10 @@ Open questions
 
 1. **D1, labeling:** always labeled in the protocol and in the display (recommended), or allow an unlabeled display on unlisted worlds the host owns (8.6)?
 2. **D2, kids:** AI never on all-ages servers and never talks to younger players (recommended), or a later, reviewed path to include them?
-3. **D3, accountability:** AI sessions need a signed-in market account as operator via an AI pass (recommended for listed servers; `ai.key` for LAN and home), or open to anyone on servers that opt in?
-4. **D4, model:** start the bake-off with gpt-oss-120b and Qwen3-30B-A3B, plus a small gate model (recommended), or lock a model now?
+3. **D3, accountability:** admin-issued server keys, one per operator with a seat limit (recommended, matches your `server-key` setting), with market-issued AI passes only later if strangers should be able to run AI on someone else's server.
+4. **D4, models:** defaults `gpt-oss-120b` (planner, 63 GB) plus `Qwen3-30B-A3B-Instruct-2507` (helper, 16 GB), both measured elsewhere on this hardware but not by us; the M0 bake-off may change them. OK to start there?
 5. **D5, where the code lives:** a bin in the `potluck` crate (recommended, M0 to M3) with a `potluck-core` split only if build weight hurts, or a split now?
 6. **D6, scope of the first slice:** M1's reflex-only survival slice before any model (recommended, so the model has something sound to drive), or the model first?
 7. **D7, the full game's change:** a small roster/chat marker for AI players ships with M0 in the same PR set, or after? (Recommend: with M0, so a labeled AI is never visible unlabeled.)
 8. **D8, boards and rewards:** AI players excluded from boards, play counts and first-win rewards (recommended)?
+9. **D9, ops commands:** an `/ai` family (`list`, `tp`, `pause`, `resume`, `stop`) on top of the existing op `/tp`, ops only (recommended). Should `/ai list` also show the AI's current goal text, which could be read as a window into its prompt?
