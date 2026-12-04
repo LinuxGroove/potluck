@@ -60,8 +60,7 @@ apps:
     restart-delay: 10s
     environment:
       PATH: $SNAP/bin:$SNAP/usr/bin:$PATH
-    # /dev/kfd for ROCm comes through the accel plug (opengl has /dev/dri);
-    # if the GPU isn't found, check `snap connections potluck-players`
+    # /dev/kfd and /dev/dri for ROCm: opengl plus accel
     plugs: [network, network-bind, opengl, accel, hardware-observe, process-control, system-observe, kernel-module-observe]
 
   potluck-players:
