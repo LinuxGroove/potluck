@@ -293,9 +293,12 @@ fn main() {
         app.add_systems(PostStartup, move |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::JoinAddress(addr.clone())));
     } else if args.iter().any(|a| a == "--play") {
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::PlayAlone));
+    } else if settings.skin_sync && !first_look {
+        // a device that keeps its look with the account asks which it wears now
+        app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::SyncSkin));
     } else if first_look {
-        // the first time the game starts, a look is chosen before anything else
-        app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::FirstLook));
+        // the first time the game starts, birthday, linking and a look come before anything else
+        app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::FirstRun));
     }
     // a scripted play-through, recorded: --demo=DIR [--size=1280x720]
     if let Some(dir) = opt("demo") {

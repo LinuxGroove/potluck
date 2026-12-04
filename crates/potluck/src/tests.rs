@@ -1429,11 +1429,19 @@ fn another_device_plays_as_you_with_a_code() {
     let deck_own = account(&deck);
     assert_ne!(deck_own.handle, first.handle, "the Deck starts out as itself");
 
+    // Ada's look is kept with her account, and a rubbish one isn't
+    let look = crate::skins::SkinId::builtin("gardener");
+    ada.1.set_skin(&ada.0, &look);
+    assert!(matches!(done(&ada.1, "the look is kept"), Done::Quiet));
+    ada.1.set_skin(&ada.0, &crate::skins::SkinId::builtin("not a look!"));
+    assert!(matches!(done(&ada.1, "a bad look is refused"), Done::Quiet));
+    assert_eq!(account(&ada).skin, Some(look.clone()), "the account wears what was kept");
     ada.1.link_code(&ada.0);
     let Done::LinkCode(code) = done(&ada.1, "a link code") else { panic!("not a code") };
     assert_eq!(crate::share::clean_code(&code).len(), 8, "{code}");
     deck.1.link_device(&deck.0, &code.to_lowercase());
-    let Done::Linked { name, handle, recovery } = done(&deck.1, "the Deck links") else { panic!("not linked") };
+    let Done::Linked { name, handle, recovery, skin, young } = done(&deck.1, "the Deck links") else { panic!("not linked") };
+    assert_eq!((skin, young), (Some(look), false), "the Deck gets Ada's look");
     assert_eq!((name.as_str(), handle.as_str(), recovery), (ada.0.name.as_str(), first.handle.as_str(), false));
     let on_deck = account(&deck);
     assert!(on_deck.linked && on_deck.handle == first.handle, "the Deck plays as Ada: {on_deck:?}");
@@ -2182,6 +2190,101 @@ fn any_color_can_be_picked_and_pieces_have_stable_keys() {
     for want in ["Hair", "Eyes and face", "Torso", "Shoes"] {
         assert!(labels.contains(&want), "{labels:?}");
     }
+}
+
+/// The first time the game starts: birthday first (under 13 is worked out
+/// from it, and the default is today so nobody becomes an adult by pressing
+/// through), then whether to link to an account, then a look. No step has
+/// a way back, except Link's own Back, which returns to the question.
+#[test]
+fn first_run_asks_birthday_then_link_then_look() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, Act, Acts, Focus, Kind, Screen, WorldInfo};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let offline = Settings { market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), device: "0123456789abcdef0123456789abcdef".into(), ..Default::default() };
+    app.insert_resource(offline).insert_resource(crate::player::Me::default());
+    let run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        for _ in 0..4 {
+            app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        }
+    };
+    let menu = |app: &App| {
+        let w = app.world();
+        menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>())
+    };
+    run(&mut app, Act::FirstRun);
+    assert!(matches!(app.world().resource::<Focus>().screen, Screen::Age(_)), "the birthday first");
+    let (title, items) = menu(&app);
+    assert_eq!(title, "When's your birthday?");
+    assert!(!items.iter().any(|i| i.label == "Back"), "no way back");
+    assert_eq!(items.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), 3, "month, decade, year: all on a pad");
+    // pressing straight through makes a younger player
+    run(&mut app, Act::SetBirthday);
+    let settings = app.world().resource::<Settings>();
+    assert!(settings.age_asked && settings.young, "today's birthday is under 13");
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::FirstLink, "then whether to link");
+    assert!(app.world().resource::<Settings>().skin.is_none(), "no look yet");
+    // linking has its own screen, and Back asks the question again
+    run(&mut app, Act::OpenDevices);
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Devices);
+    let (title, items) = menu(&app);
+    assert_eq!(title, "Link to your account");
+    assert!(items.iter().any(|i| i.kind == Kind::Button(Act::AskLink)), "Back goes to the question");
+    run(&mut app, Act::AskLink);
+    // a new player goes on to choose a look
+    run(&mut app, Act::FirstLook);
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Look);
+    run(&mut app, Act::Wear(crate::skins::LOOKS[0].key.to_string()));
+    let focus = app.world().resource::<Focus>();
+    assert_eq!((focus.screen.clone(), focus.first_run, focus.first_look), (Screen::Title, false, false));
+}
+
+/// The birthday works out the age band from a month and a year, counting
+/// the month itself as not yet come.
+#[test]
+fn a_birthday_decides_the_age_band() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::settings::Settings;
+    use crate::ui::{Act, Acts, Focus};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), device: "0123456789abcdef0123456789abcdef".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    let mut run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        for _ in 0..4 {
+            app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        }
+    };
+    run(&mut app, Act::FirstRun);
+    let year = app.world().resource::<Focus>().birth[1];
+    // 30 years back: not young
+    for _ in 0..3 {
+        run(&mut app, Act::Birth(1, -1));
+    }
+    assert_eq!(app.world().resource::<Focus>().birth[1], year - 30);
+    run(&mut app, Act::SetBirthday);
+    assert!(!app.world().resource::<Settings>().young);
+    // the year can't go past today or a hundred years back, and months wrap
+    run(&mut app, Act::FirstRun);
+    run(&mut app, Act::Birth(1, 1));
+    assert_eq!(app.world().resource::<Focus>().birth[1], year);
+    for _ in 0..12 {
+        run(&mut app, Act::Birth(0, 1));
+    }
+    let month = app.world().resource::<Focus>().birth[0];
+    run(&mut app, Act::Birth(0, -1));
+    assert_eq!(app.world().resource::<Focus>().birth[0], (month + 11) % 12);
+    for _ in 0..12 {
+        run(&mut app, Act::Birth(1, -1));
+    }
+    assert_eq!(app.world().resource::<Focus>().birth[1], year - 100);
 }
 
 /// The first time the game starts, a player chooses their look before the
