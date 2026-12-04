@@ -1209,6 +1209,7 @@ pub fn host_net(
                             // the host's word on what a guest can change: near them,
                             // and in survival only what their hands can break, no faster
                             if !net.may_change(id, p, old, b, survival, now, &scripts) {
+                                net.why_refused(id, p, old, survival, &scripts);
                                 refused.push((x, y, z, old));
                                 continue;
                             }
@@ -1985,6 +1986,21 @@ impl Net {
         }
         *ahead -= takes;
         true
+    }
+
+    /// Says on stderr why the host refused a guest's block change (the server's log).
+    pub fn why_refused(&self, pid: u32, at: IVec3, old: crate::blocks::BlockId, survival: bool, scripts: &crate::script::Scripts) {
+        let Role::Host(h) = &self.role else { return };
+        let Some(p) = h.players.get(&pid) else { return };
+        let d = (at.as_vec3() + Vec3::splat(0.5)).distance(p.pos + Vec3::Y * 1.6);
+        eprintln!(
+            "potluck: refused {} at {at} for {}: {d:.1} away (reach {BUILD_REACH}), survival {survival}, changes left {:.1}, dig ahead {:.2}, dig time {:?}",
+            crate::blocks::block(old).name,
+            p.name,
+            p.changes_left.0,
+            p.dig.0,
+            scripts.dig_seconds(pid, old)
+        );
     }
 
     /// Whether a guest here may bring a creation, which runs for everyone:
