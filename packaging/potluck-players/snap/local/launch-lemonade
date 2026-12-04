@@ -30,6 +30,10 @@ trap 'kill "$pid" 2>/dev/null' TERM INT
     curl -fsS --max-time 2 "${auth[@]}" "$api/health" >/dev/null 2>&1 && break
     sleep 1
   done
+  # ROCm for the Radeon 8060S (Strix Halo): lemond fetches its own runtime
+  # and the ROCm llama.cpp build, which it then prefers to Vulkan
+  log "lemonade: installing the ROCm backend"
+  curl -sS --max-time 3600 "${auth[@]}" -d '{"recipe":"llamacpp","backend":"rocm"}' "$api/install" >/dev/null 2>&1 || log "lemonade: couldn't install the ROCm backend; Vulkan will be used"
   for m in "$(cfg planner-model gpt-oss-120b)" "$(cfg planner-helper-model Qwen3-30B-A3B-Instruct-2507)"; do
     if ! curl -fsS --max-time 20 "${auth[@]}" "$api/models" | grep -q "\"id\":\"$m\".*\"downloaded\":true\|\"downloaded\":true.*\"id\":\"$m\""; then
       log "lemonade: downloading $m (this can take a long while)"
