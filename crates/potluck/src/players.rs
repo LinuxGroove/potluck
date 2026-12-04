@@ -22,6 +22,7 @@ use bevy::math::{IVec3, Vec3};
 use serde_json::{json, Value};
 
 use potluck::ai;
+use potluck::ai_talk::{self, Kind, Notes};
 use potluck::blocks::{block, is_leaves, is_log, is_water, AIR};
 use potluck::chat::{Say, Source};
 use potluck::net::{self, Event, Msg};
@@ -41,7 +42,9 @@ const HELP: &str = "Options:
   --accept-tasks=friendly          true, false or friendly
   --names=Mara,Jory                personas, in order
   --data=DIR                       decision logs, saved places and status
-  --log-days=14                    days of logs to keep";
+  --log-days=14                    days of logs to keep
+  --seat-calls=8                   model calls a seat may make a minute
+  --total-calls=40                 model calls all seats may make a minute";
 
 const PERSONAS: [(&str, &str); 8] = [
     ("Mara", "a cheerful gatherer who loves trees"),
@@ -73,6 +76,9 @@ struct Cfg {
     accept: String,
     data: PathBuf,
     log_days: u64,
+    /// model calls a seat may make in a minute, and all seats together; past them a seat uses its routine
+    seat_calls: usize,
+    total_calls: usize,
 }
 
 // ---------------------------------------------------------------- the model
@@ -116,6 +122,7 @@ fn brain(cfg: Arc<Cfg>, rx: Receiver<Req>, tx: Sender<Resp>) {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(150))).build().into();
     let mut waiting: Vec<Req> = Vec::new();
     let mut calm_after: Option<Instant> = None;
+    let mut recent: VecDeque<(Instant, usize)> = VecDeque::new();
     loop {
         if waiting.is_empty() {
             match rx.recv() {
@@ -141,9 +148,16 @@ fn brain(cfg: Arc<Cfg>, rx: Receiver<Req>, tx: Sender<Resp>) {
             r.model = cfg.helper_model.clone();
         }
         let began = Instant::now();
+        while recent.front().is_some_and(|(t, _)| t.elapsed() > Duration::from_secs(60)) {
+            recent.pop_front();
+        }
+        let over = cfg.planner_url.is_some() && (recent.len() >= cfg.total_calls || recent.iter().filter(|(_, s)| *s == r.seat).count() >= cfg.seat_calls);
         let text = if waited > patience(r.kind) {
             Err(format!("dropped after waiting {} s", waited.as_secs()))
+        } else if over {
+            Err("capped: too many model calls this minute".to_string())
         } else {
+            recent.push_back((Instant::now(), r.seat));
             match &cfg.planner_url {
                 None => Err("no model".to_string()),
                 Some(url) => {
@@ -165,7 +179,7 @@ fn brain(cfg: Arc<Cfg>, rx: Receiver<Req>, tx: Sender<Resp>) {
         };
         let took = began.elapsed();
         // a planner that took longer than a plan is worth, or failed, is rested; the helper is not judged by this
-        if r.model == cfg.planner_model && cfg.helper_model != cfg.planner_model && (took > patience("plan") || (text.is_err() && cfg.planner_url.is_some() && !text.as_ref().err().is_some_and(|e| e.starts_with("dropped")))) {
+        if r.model == cfg.planner_model && cfg.helper_model != cfg.planner_model && (took > patience("plan") || (text.is_err() && cfg.planner_url.is_some() && !text.as_ref().err().is_some_and(|e| e.starts_with("dropped") || e.starts_with("capped")))) {
             calm_after = Some(Instant::now() + STEP_DOWN);
         }
         let _ = tx.send(Resp { seat: r.seat, kind: r.kind, model: r.model, text, ms: took.as_millis(), waited_ms: waited.as_millis(), backlog, stepped_down: stepped });
@@ -280,6 +294,8 @@ struct Seat {
     next_status: f32,
     next_save: f32,
     goals_done: Vec<String>,
+    /// what this seat remembers about people, kept in the data folder
+    notes: Notes,
 }
 
 impl Seat {
@@ -316,6 +332,7 @@ impl Seat {
             next_status: 5.0,
             next_save: 20.0,
             goals_done: vec![],
+            notes: Notes::default(),
         }
     }
 
@@ -418,6 +435,10 @@ impl Seat {
 
 // ---------------------------------------------------------------- the talk
 
+fn notes_path(cfg: &Cfg, persona: &str) -> PathBuf {
+    cfg.data.join("notes").join(format!("{persona}.json"))
+}
+
 /// What a player under 13 is ever answered with: fixed lines, never a model.
 const FOR_YOUNG: [&str; 3] = ["Hi! I'm an AI player. I'm busy gathering wood, but it's nice to see you!", "Hello! I'm an AI player, so I'm not much of a talker. Have fun!", "Hi there! I'm an AI player. Enjoy the world!"];
 
@@ -513,17 +534,30 @@ fn main() {
         accept: arg(&args, "accept-tasks").unwrap_or_else(|| "friendly".into()),
         data: PathBuf::from(arg(&args, "data").unwrap_or_else(|| "./potluck-players-data".into())),
         log_days: arg(&args, "log-days").and_then(|v| v.parse().ok()).unwrap_or(14),
+        seat_calls: arg(&args, "seat-calls").and_then(|v| v.parse().ok()).unwrap_or(8),
+        total_calls: arg(&args, "total-calls").and_then(|v| v.parse().ok()).unwrap_or(40),
     });
-    let count: usize = arg(&args, "players").and_then(|v| v.parse().ok()).unwrap_or(2).min(PERSONAS.len());
+    // the built-in personas, then any in <data>/personas/*.json: a file with the same name replaces the built-in's traits, others join the list
+    let mut people: Vec<(&'static str, &'static str)> = PERSONAS.to_vec();
+    for p in ai_talk::load_personas(&cfg.data.join("personas")) {
+        let (n, t): (&'static str, &'static str) = (Box::leak(p.name.clone().into_boxed_str()), Box::leak(p.traits.into_boxed_str()));
+        match people.iter().position(|(pn, _)| *pn == p.name) {
+            Some(at) => people[at] = (n, t),
+            None => people.push((n, t)),
+        }
+    }
+    let count: usize = arg(&args, "players").and_then(|v| v.parse().ok()).unwrap_or(2).min(people.len());
     let chosen: Vec<String> = arg(&args, "names").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
     let mut seats: Vec<Seat> = (0..count)
         .map(|i| {
-            let (n, t) = PERSONAS[i];
+            let (n, t) = people[i];
             let name: &'static str = match chosen.get(i).and_then(|c| ai::persona_name(c).ok()) {
                 Some(c) => Box::leak(c.into_boxed_str()),
                 None => n,
             };
-            Seat::new(i, name, t)
+            let mut seat = Seat::new(i, name, t);
+            seat.notes = Notes::load(&notes_path(&cfg, name));
+            seat
         })
         .collect();
     for s in seats.iter_mut() {
@@ -609,7 +643,7 @@ fn main() {
                 _ => {
                     s.thinking = false;
                     // a reply that waited past its patience is dropped: the conversation has moved on
-                    if r.text.as_ref().err().is_some_and(|e| e.starts_with("dropped")) {
+                    if r.text.as_ref().err().is_some_and(|e| e.starts_with("dropped") || e.starts_with("capped")) {
                         log(&cfg, s.persona, json!({"kind": "chat", "said": "", "dropped": true, "waited_ms": r.waited_ms as u64, "backlog": r.backlog}));
                         continue;
                     }
@@ -800,6 +834,19 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             continue;
         }
         s.last_said = clock;
+        // the rules first: some lines never reach a model, and a younger player never gets one's words
+        let kind = ai_talk::classify(&text);
+        if kind == Kind::Forget {
+            let had = s.notes.forget(&name);
+            s.notes.save(&notes_path(cfg, s.persona));
+            log(cfg, s.persona, json!({"kind": "forget", "who": name, "had_notes": had}));
+        }
+        if !young && kind != Kind::Talk {
+            let line = ai_talk::reply(kind, &name, (rng.next() * 1000.0) as usize).unwrap_or_default();
+            log(cfg, s.persona, json!({"kind": "chat", "to": name, "said": line, "vetted": true, "policy": format!("{kind:?}")}));
+            s.outbox.push_back((2.0 + rng.next() * 2.0, line));
+            continue;
+        }
         if young {
             // only fixed, vetted lines to younger players, never a model's
             let line = FOR_YOUNG[(rng.next() * 3.0) as usize % 3].to_string();
@@ -814,8 +861,10 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             continue;
         }
         s.thinking = true;
+        s.notes.met(&name);
+        s.notes.save(&notes_path(cfg, s.persona));
         let history = s.chat.iter().cloned().collect::<Vec<_>>().join("\n");
-        let _ = req_tx.send(Req { seat: i, kind: "chat", model: cfg.helper_model.clone(), system: chat_system(cfg, s), user: format!("Recent chat:\n{history}\n\nReply to {name}.") , max_tokens: 60, queued: Instant::now() });
+        let _ = req_tx.send(Req { seat: i, kind: "chat", model: cfg.helper_model.clone(), system: chat_system(cfg, s), user: format!("Recent chat:\n{history}\n\n{}Reply to {name}.", s.notes.about(&name).map(|a| format!("{a}\n")).unwrap_or_default()), max_tokens: 60, queued: Instant::now() });
     }
     // say what's been typed up
     if let Some(first) = s.outbox.front_mut() {
