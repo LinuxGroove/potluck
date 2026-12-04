@@ -7,12 +7,15 @@ port="$(cfg lemonade-port 47195)"
 key="$(lemonade_key)"
 base="$SNAP_COMMON/lemonade"
 mkdir -p "$base/cache" "$base/config"
-chown -R "$DAEMON_UID:$DAEMON_UID" "$base"
+chown -R root:root "$base"
 export HOME="$base"
 export LEMONADE_API_KEY="$key"
 
-setpriv --clear-groups --reuid "$DAEMON_UID" --regid "$DAEMON_UID" -- \
-  "$SNAP/lemonade/lemond" --host 127.0.0.1 --port "$port" --no-broadcast "$base/cache" "$base/config" &
+# Runs as root inside the snap's confinement: /dev/kfd and the render node
+# are group "render" on the host, which the shared snap_daemon user isn't in,
+# so ROCm can't see the GPU as snap_daemon. It listens on loopback only,
+# behind its API key, and touches only its own folders and the GPU.
+"$SNAP/lemonade/lemond" --host 127.0.0.1 --port "$port" --no-broadcast "$base/cache" "$base/config" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null' TERM INT
 
