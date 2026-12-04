@@ -631,6 +631,14 @@ pub fn run(
                             net.tell(who, &text);
                         }
                     }
+                    Answer::AiControl { who, how } => {
+                        let text = net.ai_control(how);
+                        if owner == Some(who) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(who, &text);
+                        }
+                    }
                     Answer::Tell { who, text } if owner == Some(who) => toasts.push(text),
                     Answer::Tell { who, text } => net.tell(who, &text),
                 }

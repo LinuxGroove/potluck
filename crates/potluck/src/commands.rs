@@ -404,6 +404,8 @@ pub enum Answer {
     Weather { who: u32, kind: crate::sky::Kind, strength: f32, seconds: Option<f32> },
     /// An op sets the season, or asks it.
     Season { who: u32, how: SeasonHow },
+    /// An op pauses, resumes or stops the AI players.
+    AiControl { who: u32, how: &'static str },
 }
 
 /// What `/time` asks for, in fractions of a day (the clock's own).
@@ -703,6 +705,14 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
                         None => format!("There's nobody called {name} here."),
                     }
                 }
+                Some(w) if matches!(w, "pause" | "resume" | "stop") => {
+                    let how = match w {
+                        "pause" => "pause",
+                        "resume" => "resume",
+                        _ => "stop",
+                    };
+                    return Ok(vec![Answer::AiControl { who: who.id, how }]);
+                }
                 _ => return Err(AI.into()),
             };
             Ok(vec![Answer::Tell { who: who.id, text }])
@@ -723,7 +733,7 @@ pub struct Words<'a> {
     pub op: bool,
 }
 
-const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /tp NAME OTHER sends one.";
+const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /tp NAME OTHER sends one. /ai pause, /ai resume and /ai stop hold, free or send away the AI players.";
 const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/msg", "/r", "/tp"];
 const OP_COMMANDS: &[&str] = &["/ai", "/deop", "/give", "/op", "/season", "/time", "/weather"];
 const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];

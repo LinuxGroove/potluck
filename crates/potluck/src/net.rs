@@ -431,6 +431,8 @@ pub struct HostNet {
     /// When bad AI proofs came, and until when the host isn't listening.
     ai_fails: Vec<f64>,
     ai_paused_until: f64,
+    /// An op paused the AI players: they stay, but change no blocks and say nothing.
+    ai_held: bool,
     /// Blocks people (not AI players) put down, which AI players leave alone,
     /// and blocks AI players put down, which they may take back.
     human_built: HashSet<IVec3>,
@@ -552,6 +554,7 @@ impl HostNet {
             since_roster: 9.0,
             ai_fails: vec![],
             ai_paused_until: 0.0,
+            ai_held: false,
             human_built: HashSet::new(),
             ai_built: HashSet::new(),
             sent: (0, 0, 0.0),
@@ -1309,7 +1312,7 @@ pub fn host_net(
                 }
                 Msg::Say(say) => {
                     if let Role::Host(h) = &mut net.role {
-                        if h.players.get(&id).is_some_and(|p| p.welcomed) && h.says.len() < 256 {
+                        if h.players.get(&id).is_some_and(|p| p.welcomed && !(p.ai && h.ai_held)) && h.says.len() < 256 {
                             h.says.push((id, say));
                         }
                     }
@@ -1921,6 +1924,9 @@ impl Net {
         if !h.players.get(&pid).is_some_and(|p| p.ai) || old == new {
             return true;
         }
+        if h.ai_held {
+            return false;
+        }
         use crate::blocks::{block, is_water, AIR};
         if old != AIR && !is_water(old) {
             let mine = h.ai_built.contains(&at);
@@ -2036,6 +2042,36 @@ impl Net {
                 if let Some(o) = &p.out {
                     let _ = o.send(frame_msg(&Msg::Powers { op, kept }));
                 }
+            }
+        }
+    }
+
+    /// An op's `/ai pause|resume|stop`: pause keeps AI players here but stops
+    /// their building, breaking and chat; stop sends them away and refuses AI
+    /// players until `resume`; resume undoes both. Returns what to tell the op.
+    pub fn ai_control(&mut self, how: &str) -> String {
+        let Role::Host(h) = &mut self.role else { return "Only the host can do that.".into() };
+        match how {
+            "pause" => {
+                h.ai_held = true;
+                "AI players are paused: they stay, but don't build, break or chat. /ai resume lets them go on.".into()
+            }
+            "resume" => {
+                h.ai_held = false;
+                h.ai_paused_until = 0.0;
+                "AI players may play again.".into()
+            }
+            _ => {
+                h.ai_held = false;
+                h.ai_paused_until = h.now + 1.0e9;
+                let mut n = 0;
+                for p in h.players.values().filter(|p| p.ai) {
+                    if let Some(o) = &p.out {
+                        let _ = o.send(frame_msg(&Msg::Refused("An op stopped the AI players. /ai resume lets them back.".into())));
+                        n += 1;
+                    }
+                }
+                format!("AI players stopped ({n} sent away). /ai resume lets them back.")
             }
         }
     }
