@@ -49,6 +49,12 @@ CREATE TABLE IF NOT EXISTS recovery (
     hash TEXT NOT NULL UNIQUE,
     created INTEGER NOT NULL
 );
+-- codes that worked, so the next try can say so instead of "not a code"
+CREATE TABLE IF NOT EXISTS spent_codes (
+    hash TEXT PRIMARY KEY,
+    recovery INTEGER NOT NULL,
+    at INTEGER NOT NULL
+);
 "#;
 
 /// A device linked to an account, as its page lists it.
@@ -71,8 +77,19 @@ pub struct Device {
 pub struct Linked {
     pub handle: String,
     pub name: String,
-    /// A recovery code did it, and is used up.
+    /// A recovery code did it.
     pub recovery: bool,
+    /// The account's player is under 13: the device it links must be too.
+    pub young: bool,
+    /// The look the account wears, so the device can wear it too.
+    pub skin: Option<SkinRef>,
+}
+
+/// A look as the market keeps it: where it comes from and its id.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct SkinRef {
+    pub source: String,
+    pub id: String,
 }
 
 /// The account a device plays as: the one it was linked to, or its own.
@@ -110,6 +127,42 @@ fn tidy(s: &str) -> String {
     s.trim().chars().filter(|c| !c.is_control()).take(40).collect()
 }
 
+/// From the market's own command line: a new recovery code for a maker,
+/// for when every one of their devices is gone and they have no code.
+pub fn admin_recovery(db: &Connection, handle: &str) -> R<String> {
+    let Some(me) = by_handle(db, handle)? else { return fail(404, "there's no such maker") };
+    let code = codes::letters(RECOVERY_LENGTH);
+    db.execute(
+        "INSERT INTO recovery (account, hash, created) VALUES (?1, ?2, ?3) ON CONFLICT(account) DO UPDATE SET hash = excluded.hash, created = excluded.created",
+        params![me.user_id, hash(&code), now()],
+    )?;
+    db::log(db, "operator", "recovery_code", &me.handle, "from the command line");
+    Ok(code)
+}
+
+/// From the market's own command line: make a device (the game server's id
+/// for it) play as a maker's account, as a link code would.
+pub fn admin_link(db: &Connection, handle: &str, device: &str) -> R<()> {
+    let Some(me) = by_handle(db, handle)? else { return fail(404, "there's no such maker") };
+    if device == me.user_id {
+        return fail(409, "that's the account's own first device already");
+    }
+    db.execute(
+        "INSERT INTO devices (device, account, label, linked, seen) VALUES (?1, ?2, 'added by the operator', ?3, ?3) ON CONFLICT(device) DO UPDATE SET account = excluded.account, label = excluded.label, linked = excluded.linked, seen = excluded.seen",
+        params![device, me.user_id, now()],
+    )?;
+    db::log(db, "operator", "linked", &me.handle, device);
+    Ok(())
+}
+
+fn by_handle(db: &Connection, handle: &str) -> rusqlite::Result<Option<Account>> {
+    let id: Option<String> = db.query_row("SELECT user_id FROM accounts WHERE handle = ?1 COLLATE NOCASE", [handle.trim_start_matches('@')], |r| r.get(0)).optional()?;
+    match id {
+        Some(id) => db::account(db, &id),
+        None => Ok(None),
+    }
+}
+
 fn hash(code: &str) -> String {
     codes::sha256_hex(code.as_bytes())
 }
@@ -132,7 +185,8 @@ impl App {
         Ok(code)
     }
 
-    /// A new recovery code, shown once: it replaces any earlier one.
+    /// A new recovery code, shown once: it works as often as needed until a
+    /// new one replaces it.
     pub fn recovery_code(&self, me: &Account) -> R<String> {
         let code = codes::letters(RECOVERY_LENGTH);
         let db = self.db();
@@ -163,8 +217,8 @@ impl App {
     }
 
     /// The device behind a game's session plays as the account a code
-    /// belongs to from now on: a link code, or a recovery code, which is
-    /// then used up.
+    /// belongs to from now on: a link code, or a recovery code, which stays
+    /// good until a new one replaces it.
     pub async fn link(&self, token: &str, code: &str, label: &str, host: &str, os: &str) -> R<Linked> {
         let device = self.ids.user_id(token).await.map_err(|m| Fail { status: 401, message: m })?;
         self.link_device(&device, code, label, host, os)
@@ -187,7 +241,13 @@ impl App {
         };
         let Some(account) = account else {
             missed(device);
-            return fail(404, "that code isn't one, or it has run out: make a new one on your other device");
+            let spent: Option<(bool, i64)> = tx.query_row("SELECT recovery, at FROM spent_codes WHERE hash = ?1", [hash(&code)], |r| Ok((r.get::<_, i64>(0)? != 0, r.get(1)?))).optional()?;
+            return match spent {
+                Some(_) => fail(404, "that link code was already used, so it has run out: make a new one on your other device"),
+                None if code.len() == RECOVERY_LENGTH => fail(404, "the market has no such recovery code. It may be mistyped, or a newer one was made (each new one replaces the last): check the one you saved last"),
+                None if code.len() == codes::LENGTH => fail(404, "the market has no such link code. It may be mistyped, or it ran out (link codes last ten minutes): make a new one on your other device"),
+                None => fail(404, "that isn't the length of a link code (8 letters) or a recovery code (20 letters)"),
+            };
         };
         let current = account_of(&tx, device)?;
         if current == account {
@@ -229,15 +289,34 @@ impl App {
             "INSERT INTO devices (device, account, label, linked, seen, host, os) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6) ON CONFLICT(device) DO UPDATE SET account = excluded.account, label = excluded.label, linked = excluded.linked, seen = excluded.seen, host = excluded.host, os = excluded.os",
             params![device, account, label, now(), host, os],
         )?;
-        if recovery {
-            tx.execute("DELETE FROM recovery WHERE account = ?1", [&account])?;
-        } else {
+        // A recovery code stays good until a new one replaces it, so losing
+        // every device again never leaves an account with no way back in.
+        if !recovery {
+            tx.execute("INSERT OR REPLACE INTO spent_codes (hash, recovery, at) VALUES (?1, 0, ?2)", params![hash(&code), now()])?;
             tx.execute("DELETE FROM link_codes WHERE hash = ?1", [hash(&code)])?;
         }
         let a = db::account(&tx, &account)?.ok_or(Fail { status: 404, message: "that account has gone".into() })?;
         db::log(&tx, &account, if recovery { "recovered" } else { "linked" }, &a.handle, &label);
         tx.commit()?;
-        Ok(Linked { handle: a.handle, name: a.name, recovery })
+        let skin = db::skin(&db, &account)?.map(|(source, id)| SkinRef { source, id });
+        Ok(Linked { handle: a.handle, name: a.name, recovery, young: a.young, skin })
+    }
+
+    /// The look an account wears, as the game reads it.
+    pub fn db_skin(&self, account: &str) -> Option<SkinRef> {
+        db::skin(&self.db(), account).ok().flatten().map(|(source, id)| SkinRef { source, id })
+    }
+
+    /// The look this account wears, kept so the devices linked to it can
+    /// wear it too. Only a tidy id from a source the game knows, and only
+    /// the game's own looks for a younger player.
+    pub fn set_skin(&self, me: &Account, source: &str, id: &str) -> R<()> {
+        let fine = !id.is_empty() && id.len() <= 72 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if !fine || !matches!(source, "builtin" | "uploaded" | "generated") || (me.young && source != "builtin") {
+            return fail(400, "that look isn't one the market keeps");
+        }
+        self.db().execute("UPDATE accounts SET skin = ?2 WHERE user_id = ?1", params![me.user_id, format!("{source}:{id}")])?;
+        Ok(())
     }
 
     /// The owner's own name for a device, such as "Living room Claw".
@@ -269,5 +348,23 @@ impl App {
         db.execute("DELETE FROM devices WHERE device = ?1", [&device])?;
         db::log(&db, &account, "left", &device, "");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_account_keeps_its_look_for_linked_devices() {
+        let dir = std::env::temp_dir().join(format!("potluck-skin-test-{}", codes::new_code()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = db::open(&dir.join("market.db")).unwrap();
+        conn.execute("INSERT INTO accounts (user_id, handle, name, created) VALUES ('a', 'ann', 'Ann', 0)", []).unwrap();
+        assert_eq!(db::skin(&conn, "a").unwrap(), None, "no look kept yet");
+        conn.execute("UPDATE accounts SET skin = 'builtin:m1-0103' WHERE user_id = 'a'", []).unwrap();
+        assert_eq!(db::skin(&conn, "a").unwrap(), Some(("builtin".into(), "m1-0103".into())));
+        assert_eq!(db::skin(&conn, "nobody").unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

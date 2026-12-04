@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 38), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 4), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 10), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 39), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 4), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 11), ("sky", 0, 2), ("power", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -82,7 +82,7 @@ pub const MAX_HANDLERS: usize = 32;
 /// What `sky.on("strike")` is kept as among a creation's handlers.
 const SKY_STRIKE: &str = "sky:strike";
 /// What `world.on` can listen for.
-pub const EVENTS: &[&str] = &["player_joined", "player_left", "block_placed", "block_broken", "block_used", "item_used", "player_fell", "player_hit", "recipe_fetch", "recipe_craft"];
+pub const EVENTS: &[&str] = &["player_joined", "player_left", "block_placed", "block_broken", "block_used", "item_used", "player_fell", "player_hit", "command", "recipe_fetch", "recipe_craft"];
 
 /// A world's rules (`world.rule`, world 0.28): what a server, or the host's
 /// own kept world, allows. What each means is up to the creations that
@@ -379,6 +379,10 @@ pub struct GameShared {
     pub boards: crate::hosting::Boards,
     pub links: Vec<String>,
     pub store: Store,
+    /// The server turned teleporting off (`world.may_travel`), and who it
+    /// doesn't apply to (ops).
+    pub no_travel: bool,
+    pub travel_ops: Vec<u32>,
     pub input: InputState,
     pub ui: UiState,
     /// Sounds creations played since the host last looked: (only this
@@ -1057,6 +1061,9 @@ pub struct Scripts {
     fell_events: Vec<(u32, Vec3)>,
     /// Players who hit another player (`player_hit`): (who hit, who was hit).
     hit_events: Vec<(u32, u32)>,
+    /// Commands players typed that creations answer (`command`, world 0.39):
+    /// (who, the command's name).
+    command_events: Vec<(u32, String)>,
     /// Recipes players asked to make from the item guide (`Scripts::use_recipe`):
     /// creations hear `recipe_fetch` first, so what's in nearby chests can
     /// come to the player, and the recipe's own creation `recipe_craft` on
@@ -2104,6 +2111,15 @@ impl Vm {
                     lua.create_function(move |_, player: Value| {
                         let pid = pid_of(&player)?;
                         Ok(sh.lock().unwrap().vitals.get(&pid).copied().map(|h| h as f64))
+                    })?,
+                )?;
+                let sh = shared.clone();
+                world.set(
+                    "may_travel",
+                    lua.create_function(move |_, player: Value| {
+                        let pid = pid_of(&player)?;
+                        let sh = sh.lock().unwrap();
+                        Ok(!sh.no_travel || sh.travel_ops.contains(&pid))
                     })?,
                 )?;
                 let sh = shared.clone();
@@ -4041,6 +4057,22 @@ impl Scripts {
         }
     }
 
+    /// A player typed a command creations answer (`/home`): they hear
+    /// `command` (world 0.39) with its name.
+    pub fn command(&mut self, player: u32, name: &str) {
+        if self.command_events.len() < BLOCK_EVENTS_WAITING {
+            self.command_events.push((player, name.chars().take(20).collect()));
+        }
+    }
+
+    /// Whether the world lets players travel by themselves (a server's
+    /// `teleport`), and which players it doesn't apply to: ops.
+    pub fn set_travel(&mut self, allowed: bool, ops: Vec<u32>) {
+        let mut sh = self.shared.lock().unwrap();
+        sh.no_travel = !allowed;
+        sh.travel_ops = ops;
+    }
+
     /// A player hit another (`Action::HitPlayer`): creations hear
     /// `player_hit` (world 0.28), whatever the rules; whether it hurts is
     /// theirs to say.
@@ -4561,6 +4593,7 @@ impl Scripts {
         // and who fell
         let fell_events = std::mem::take(&mut self.fell_events);
         let hit_events = std::mem::take(&mut self.hit_events);
+        let command_events = std::mem::take(&mut self.command_events);
         // recipes: the fetch now, the craft a tick after it
         let craft_events = std::mem::take(&mut self.craft_events);
         let fetch_events = std::mem::take(&mut self.fetch_events);
@@ -4711,6 +4744,16 @@ impl Scripts {
                         let Some(p) = players.iter().find(|p| p.id == *pid) else { continue };
                         for (_, f) in on.iter().filter(|(e, _)| e == "player_fell") {
                             f.call::<()>((player_table(lua, p)?, vector(*at)))?;
+                        }
+                    }
+                }
+                // commands players typed that creations answer (world 0.39)
+                if !command_events.is_empty() {
+                    let on = waiting.lock().unwrap().on.clone();
+                    for (pid, name) in &command_events {
+                        let Some(p) = players.iter().find(|p| p.id == *pid) else { continue };
+                        for (_, f) in on.iter().filter(|(e, _)| e == "command") {
+                            f.call::<()>((player_table(lua, p)?, name.as_str()))?;
                         }
                     }
                 }

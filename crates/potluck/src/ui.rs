@@ -31,6 +31,9 @@ pub const SWATCHES: &[&str] = &[
     "#4f7a3a", "#6fa64a", "#2f5d50", "#3a6fb0", "#5fe0c8", "#b18cff", "#ff7fa0", "#e84a4a", "#ffc35c", "#f0e0b0", "#8a7a52", "#3b2a1c", "#f5f5f5", "#2a2a2e",
 ];
 
+/// The months, for the birthday.
+pub const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Screen {
     Title,
@@ -56,6 +59,8 @@ pub enum Screen {
     /// Who's playing, asked once before the first thing that goes online;
     /// then the act that asked.
     Age(Box<Act>),
+    /// First run: link to an account you already have, or carry on as new.
+    FirstLink,
     /// What a parent decides, behind their PIN.
     Parents,
     /// Creations' actions, and the buttons they're on.
@@ -303,6 +308,17 @@ pub enum Act {
     /// Your look, asked the first time the game starts: no way back, and
     /// choosing goes on to the title.
     FirstLook,
+    /// The first time the game starts: birthday, then linking to an
+    /// account, then a look.
+    FirstRun,
+    /// Ask the market which look the account wears (once a session).
+    SyncSkin,
+    /// The step after the birthday: link to an account you already have?
+    AskLink,
+    /// Move the birthday's month (0), decade (1) or year (2) on or back.
+    Birth(u8, i8),
+    /// The birthday is set: works out which age band it makes.
+    SetBirthday,
     /// The look maker, starting from what you wear.
     OpenMaker,
     /// Move a row of the maker on (1) or back (-1).
@@ -515,6 +531,13 @@ pub struct Focus {
     pub lib_pick: Option<usize>,
     /// Your look is open the first time the game starts (`Act::FirstLook`).
     pub first_look: bool,
+    /// The first time the game starts: birthday, then linking to an
+    /// account, then a look (`Act::FirstRun`). No way back through any of it.
+    pub first_run: bool,
+    /// The account's look was fetched this session.
+    pub skin_pulled: bool,
+    /// The birthday being typed: month (0 to 11) and year.
+    pub birth: [i32; 2],
     /// Each piece of music's credit, for About (`music::Tracks::credits`).
     pub music_credits: Vec<String>,
     /// How many cards a row of the Creations sheet holds, as last drawn.
@@ -604,6 +627,9 @@ impl Default for Focus {
             lib_slot: 0,
             lib_pick: None,
             first_look: false,
+            first_run: false,
+            skin_pulled: false,
+            birth: [0, 2000],
             music_credits: vec![],
             cols: 4,
             first: 0,
@@ -1152,6 +1178,19 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Back", Act::Back));
             (title, v)
         }
+        Screen::Devices if focus.first_run => {
+            let typed = focus.fields.get("link").cloned().unwrap_or_default();
+            let mut v = vec![
+                note("On your other device, choose Settings, then Link a device, then make a code, and type it here. A recovery code from the market works too."),
+                Item { label: "A code from another device, or a recovery code".into(), kind: Kind::Field { key: "link".into(), value: typed.clone() } },
+                button("Play as that account here", Act::LinkDevice(typed)),
+            ];
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
+            v.push(button("Back", Act::AskLink));
+            ("Link to your account".into(), v)
+        }
         Screen::Devices => {
             let mut v = vec![];
             match &focus.account {
@@ -1178,13 +1217,26 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Back", Act::OpenSettings));
             ("Link a device".into(), v)
         }
-        Screen::Age(_) => (
-            "Who's playing?".into(),
+        Screen::Age(_) => {
+            let [month, year] = focus.birth;
+            let mut v = vec![
+                note(if focus.first_run { "When's your birthday? It sets what you can do online. It isn't kept, and a parent can change it later in Settings, Parent settings." } else { "When's your birthday? Younger players share with friends, by code, and play on servers open to all ages. It isn't kept; a parent can change it later in Settings, Parent settings." }),
+                Item { label: "Month".into(), kind: Kind::Choice { act: Act::Birth(0, 1), value: MONTHS[month.clamp(0, 11) as usize].into(), colour: None } },
+                Item { label: "Decade".into(), kind: Kind::Choice { act: Act::Birth(1, 1), value: format!("{}s", year / 10 * 10), colour: None } },
+                Item { label: "Year".into(), kind: Kind::Choice { act: Act::Birth(2, 1), value: year.to_string(), colour: None } },
+                button("That's my birthday", Act::SetBirthday),
+            ];
+            if !focus.first_run {
+                v.push(button("Back", Act::Back));
+            }
+            ("When's your birthday?".into(), v)
+        }
+        Screen::FirstLink => (
+            "Played Potluck before?".into(),
             vec![
-                note("Younger players share with friends, by code, and play on servers open to all ages. A parent can change it later in Settings, Parent settings."),
-                button("Under 13", Act::SetAge(true)),
-                button("13 or older", Act::SetAge(false)),
-                button("Back", Act::Back),
+                note("If you already have an account on another device, link this one to it. Your name and your look come along, so there's nothing to set up again."),
+                button("Link to my account", Act::OpenDevices),
+                button("No, I'm new here", Act::FirstLook),
             ],
         ),
         Screen::Parents => {
@@ -2101,6 +2153,7 @@ pub fn menu_input(
                     Act::BoxMove(a, _) => Act::BoxMove(*a, if step < 0.0 { -1 } else { 1 }),
                     Act::BoxSize(a, _) => Act::BoxSize(*a, if step < 0.0 { -1 } else { 1 }),
                     Act::GoalsGroup(_) => Act::GoalsGroup(if step < 0.0 { -1 } else { 1 }),
+                    Act::Birth(f, _) => Act::Birth(*f, if step < 0.0 { -1 } else { 1 }),
                     a => a.clone(),
                 });
             }
@@ -2191,6 +2244,9 @@ pub fn menu_input(
             Screen::Tweak(id) | Screen::Share(id) | Screen::Suggest(id) | Screen::Suggestions(id) | Screen::Report(id) => Some(Act::Inside(id.clone())),
             // the first time, a look is chosen before anything else
             Screen::Look if focus.first_look => None,
+            // birthday, then linking, then a look: no skipping ahead or back
+            Screen::Age(_) | Screen::FirstLink if focus.first_run => None,
+            Screen::Devices if focus.first_run => Some(Act::AskLink),
             Screen::Devices | Screen::Parents | Screen::Controls | Screen::Look => Some(Act::OpenSettings),
             Screen::Maker if focus.picking.is_some() => Some(Act::PickCancel),
             Screen::Maker if focus.painting_piece().is_some() && focus.shaping => Some(Act::Shape),

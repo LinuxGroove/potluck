@@ -114,6 +114,7 @@ export type World = {
 		& ((event: "item_used", fn: (player: Player, item: string?, aim: vector) -> ()) -> ())
 		& ((event: "player_fell", fn: (player: Player, at: vector) -> ()) -> ())
 		& ((event: "player_hit", fn: (attacker: Player, victim: Player) -> ()) -> ()) -- 0.28
+		& ((event: "command", fn: (player: Player, name: string) -> ()) -> ()) -- 0.39
 		& ((event: "recipe_fetch", fn: (player: Player, wants: { [string]: number }, at: vector) -> ()) -> ())
 		& ((event: "recipe_craft", fn: (player: Player, station: string, index: number) -> ()) -> ()), -- 0.29
 	-- 0.3
@@ -135,6 +136,9 @@ export type World = {
 	absorb: (player: Player | number, points: number, seconds: number?) -> boolean,
 	-- 0.38: a survival player's health as the host counts it (0 to 20), nil for none
 	health: (player: Player | number) -> number?,
+	-- 0.39: whether this player may travel by themselves: false where the server
+	-- turned teleporting off, unless they're an op
+	may_travel: (player: Player | number) -> boolean,
 	-- 0.38: how much they've exerted since you last asked: sprinting, jumping and fighting
 	effort: (player: Player | number) -> number,
 	-- 0.8
@@ -314,6 +318,8 @@ export type Test = {
 	danger: (level: "peaceful" | "gentle" | "normal" | "hard") -> (), -- 0.7: the world's, for this case
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp", on: boolean) -> (), -- 0.9: the world's, for this case
 	daytime: (time: number) -> (), -- 0.8: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset; it stays there
+	-- 0.11: a player types a command creations answer ("home"), heard as `command`
+	command: (player: Player, name: string) -> (),
 	-- 0.10: a player exerts themselves, as sprinting, jumping and fighting do
 	exert: (player: Player, amount: number) -> (),
 	-- 0.10: test players heal by themselves at the rate `world.healing` says (off unless a case asks)

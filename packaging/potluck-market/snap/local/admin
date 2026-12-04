@@ -4,6 +4,8 @@
 #   sudo potluck-market.admin moderator <handle>   make a maker a moderator
 #   sudo potluck-market.admin trust <handle>       a maker whose shares skip review
 #   sudo potluck-market.admin invite [N]           N invite codes for sharing to Everyone
+#   sudo potluck-market.admin recovery <handle>    a new recovery code for a maker who lost every device
+#   sudo potluck-market.admin link <handle> <device-id>   make a device play as that maker's account
 #   sudo potluck-market.admin group list|add GROUP NAME [admin]|remove GROUP NAME
 #   sudo potluck-market.admin tag list|set HANDLE FILE.png [NAME]|approve ID|reject ID|remove ID
 #                                                  (FILE under /var/snap/potluck-market/common/)
@@ -11,8 +13,8 @@
 
 [ "$(id -u)" = 0 ] || fail "Run it with sudo: sudo potluck-market.admin $*"
 case "${1:-}" in
-  moderator | trust | invite | group | tag) ;;
-  *) fail "Usage: sudo potluck-market.admin moderator <handle> | trust <handle> | invite [N] | group ... | tag ..." ;;
+  moderator | trust | invite | recovery | link | group | tag) ;;
+  *) fail "Usage: sudo potluck-market.admin moderator <handle> | trust <handle> | invite [N] | recovery <handle> | link <handle> <device> | group ... | tag ..." ;;
 esac
 [ -f "$SHARE_TOML" ] || fail "The market hasn't started yet: see sudo potluck-market.info"
 cd "$MARKET"

@@ -1744,7 +1744,7 @@ fn devices_page(app: &App, p: &Page, me: &Account, made: Made) -> Response {
                 div.note.ok {
                     p { "Your recovery code, shown only this once. Write it down and keep it somewhere safe:" }
                     p { span.bigcode { (pretty(code)) } (copy_btn(&pretty(code), "recovery code")) }
-                    p { "If you lose every device, type it in Potluck under Settings, then Link a device. It works once, and making a new one stops this one working." }
+                    p { "If you lose every device, type it in Potluck under Settings, then Link a device. It keeps working until you make a new one, which stops this one working." }
                 }
             }
             Made::Nothing => {}

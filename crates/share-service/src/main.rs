@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use potluck_share::{checks, codes, config, db, market};
+use potluck_share::{checks, codes, config, db, devices, market};
 
 const HELP: &str = "potluck-share: Potluck's share service and web market
 
@@ -13,6 +13,8 @@ const HELP: &str = "potluck-share: Potluck's share service and web market
   potluck-share [--config FILE] moderator NAME  make a maker (by handle) a moderator
   potluck-share [--config FILE] invite [N]      print N invite codes for the closed beta
   potluck-share [--config FILE] trust NAME      list a maker's shares without a look first
+  potluck-share [--config FILE] recovery NAME   a new recovery code for a maker whose devices are all gone
+  potluck-share [--config FILE] link NAME DEVICE   make a device (its game server id) play as a maker's account
   potluck-share [--config FILE] group list                 every group and who is in it
   potluck-share [--config FILE] group add GROUP NAME [admin]    put a maker in a group (admins add the rest)
   potluck-share [--config FILE] group remove GROUP NAME
@@ -78,6 +80,19 @@ fn main() {
         Some("tag") => {
             drop(conn);
             std::process::exit(tag_command(&cfg, &args[1..]));
+        }
+        Some("recovery") | Some("link") => {
+            let handle = args.get(1).map(|s| s.as_str()).unwrap_or("");
+            let done = if args[0] == "recovery" {
+                devices::admin_recovery(&conn, handle).map(|c| println!("a recovery code for @{}, shown once (it replaces any earlier one):\n{}", handle.trim_start_matches('@'), codes::pretty(&c)))
+            } else {
+                devices::admin_link(&conn, handle, args.get(2).map(|s| s.as_str()).unwrap_or("")).map(|_| println!("done: that device plays as @{} now", handle.trim_start_matches('@')))
+            };
+            if let Err(e) = done {
+                eprintln!("potluck-share: {}", e.message);
+                std::process::exit(1);
+            }
+            return;
         }
         Some("group") => {
             drop(conn);
