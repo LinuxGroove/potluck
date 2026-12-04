@@ -45,10 +45,17 @@ platforms:
 system-usernames:
   snap_daemon: shared
 
+layout:
+  /usr/share/libdrm:
+    bind: $SNAP/usr/share/libdrm
+
 apps:
   lemonade:
     command: bin/launch-lemonade
     daemon: simple
+    # the gnome extension brings the graphics stack (Mesa, Vulkan, the AMD
+    # drivers) the llama.cpp backends need, as Ken's infinity-arcade snap does
+    extensions: [gnome]
     restart-condition: on-failure
     restart-delay: 10s
     environment:
@@ -91,6 +98,8 @@ parts:
       - libasound2t64
       - libudev1
     override-build: |
+      # the gnome extension points LD_LIBRARY_PATH at its SDK, which breaks rustup
+      unset LD_LIBRARY_PATH
       rustup toolchain install stable --profile minimal
       rustup default stable
       version="$(cat VERSION 2>/dev/null || tools/version.sh)"
@@ -120,17 +129,9 @@ parts:
     stage-packages:
       - libssl3t64
       - libarchive-tools
-      # what the llama.cpp backends lemond downloads load at run time
-      # (they are built with OpenMP and Vulkan), and the Vulkan driver for
-      # AMD graphics (Strix Halo) since a strict snap can't see the host's
+      # the llama.cpp backends lemond downloads are built with OpenMP
       - libgomp1
-      - libstdc++6
-      - libvulkan1
-      - mesa-vulkan-drivers
-      - libdrm2
-      - libdrm-amdgpu1
       - libnuma1
-      - libelf1t64
       - curl
       - util-linux
       - ca-certificates
@@ -140,3 +141,4 @@ parts:
     source: packaging/potluck-players/snap/local
     organize:
       "*": bin/
+

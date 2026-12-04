@@ -10,13 +10,6 @@ mkdir -p "$base/cache" "$base/config"
 chown -R "$DAEMON_UID:$DAEMON_UID" "$base"
 export HOME="$base"
 export LEMONADE_API_KEY="$key"
-# the Vulkan driver is the snap's own (mesa), not the host's
-icds="$(ls "$SNAP"/usr/share/vulkan/icd.d/*.json 2>/dev/null | tr '\n' ':' | sed 's/:$//')"
-if [ -n "$icds" ]; then
-  export VK_DRIVER_FILES="$icds" VK_ICD_FILENAMES="$icds"
-fi
-export XDG_DATA_DIRS="$SNAP/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
-export LIBGL_DRIVERS_PATH="$SNAP/usr/lib/$(uname -m)-linux-gnu/dri"
 
 setpriv --clear-groups --reuid "$DAEMON_UID" --regid "$DAEMON_UID" -- \
   "$SNAP/lemonade/lemond" --host 127.0.0.1 --port "$port" --no-broadcast "$base/cache" "$base/config" &
