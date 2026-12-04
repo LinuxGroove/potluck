@@ -232,6 +232,7 @@ fn main() {
         .init_resource::<map::ScreenSize>()
         .init_resource::<map::MapImage>()
         .add_systems(Startup, ((ui::fonts, setup, ui::spawn_hud, ui::spawn_effects, vitals::spawn, map::spawn_hud, map::spawn_map, chat::spawn_feed, waypoints::spawn_fade).chain(), render::motes::setup, render::fall::setup))
+        .add_systems(PreUpdate, input::triggers_from_axes.before(bevy::input::InputSystems))
         .add_systems(PostStartup, map::palette)
         .add_systems(
             Update,

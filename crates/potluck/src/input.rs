@@ -418,3 +418,32 @@ pub fn glyph(pad: bool, action: &str) -> &'static str {
         _ => "?",
     }
 }
+
+/// Pads that report their triggers only as analog axes (the Legion Go S's are
+/// ABS_Z and ABS_RZ, resting at -1) give Bevy `LeftZ` and `RightZ` and no
+/// `LeftTrigger2` or `RightTrigger2`. Turn those axes into the trigger buttons
+/// so everything that reads triggers works unchanged.
+pub fn triggers_from_axes(
+    pads: Query<(Entity, &Gamepad)>,
+    mut raw: MessageWriter<bevy::input::gamepad::RawGamepadEvent>,
+    mut negative: Local<std::collections::HashSet<(Entity, bool)>>,
+) {
+    use bevy::input::gamepad::{GamepadAxis, RawGamepadButtonChangedEvent, RawGamepadEvent};
+    for (entity, pad) in &pads {
+        for (right, axis, button) in [
+            (false, GamepadAxis::LeftZ, GamepadButton::LeftTrigger2),
+            (true, GamepadAxis::RightZ, GamepadButton::RightTrigger2),
+        ] {
+            let Some(v) = pad.get_unclamped(axis) else { continue };
+            if v < -0.05 {
+                negative.insert((entity, right));
+            }
+            // a trigger that rests at -1 runs -1 to 1; one at 0 runs 0 to 1
+            let value = if negative.contains(&(entity, right)) { (v + 1.0) / 2.0 } else { v.max(0.0) };
+            let value = value.clamp(0.0, 1.0);
+            if (pad.get(button).unwrap_or(0.0) - value).abs() > 0.01 {
+                raw.write(RawGamepadEvent::Button(RawGamepadButtonChangedEvent::new(entity, button, value)));
+            }
+        }
+    }
+}
