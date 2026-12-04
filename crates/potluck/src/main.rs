@@ -209,7 +209,7 @@ fn main() {
     }
     let skin_sync = settings.skin_sync;
     app.insert_resource(music_tracks())
-        .insert_resource(settings)
+        .insert_resource(settings.clone())
         .init_resource::<input::Controls>()
         .init_resource::<player::Me>()
         .init_resource::<hitfx::HitBoxes>()

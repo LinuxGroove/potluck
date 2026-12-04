@@ -1210,7 +1210,7 @@ pub fn host_net(
                             // the host's word on what a guest can change: near them,
                             // and in survival only what their hands can break, no faster
                             if !net.may_change(id, p, old, b, survival, now, &scripts) {
-                                eprintln!("potluck: refused player {id}'s change of {} at {x},{y},{z} to {} (survival {survival}, they're {:.1} away)", crate::blocks::block(old).name, crate::blocks::block(b).name, net.guest_distance(id, p));
+                                net.why_refused(id, p, old, survival, &scripts);
                                 refused.push((x, y, z, old));
                                 continue;
                             }
@@ -1993,14 +1993,23 @@ impl Net {
         true
     }
 
-    /// Whether a guest here may bring a creation, which runs for everyone:
-    /// ops always may, others as the rules they came in by say.
-    /// How far a guest is from a spot, as the host last heard (for logs).
-    pub fn guest_distance(&self, pid: u32, at: IVec3) -> f32 {
-        let Role::Host(h) = &self.role else { return 0.0 };
-        h.players.get(&pid).map_or(-1.0, |p| (at.as_vec3() + Vec3::splat(0.5)).distance(p.pos + Vec3::Y * 1.6))
+    /// Says on stderr why the host refused a guest's block change (the server's log).
+    pub fn why_refused(&self, pid: u32, at: IVec3, old: crate::blocks::BlockId, survival: bool, scripts: &crate::script::Scripts) {
+        let Role::Host(h) = &self.role else { return };
+        let Some(p) = h.players.get(&pid) else { return };
+        let d = (at.as_vec3() + Vec3::splat(0.5)).distance(p.pos + Vec3::Y * 1.6);
+        eprintln!(
+            "potluck: refused {} at {at} for {}: {d:.1} away (reach {BUILD_REACH}), survival {survival}, changes left {:.1}, dig ahead {:.2}, dig time {:?}",
+            crate::blocks::block(old).name,
+            p.name,
+            p.changes_left.0,
+            p.dig.0,
+            scripts.dig_seconds(pid, old)
+        );
     }
 
+    /// Whether a guest here may bring a creation, which runs for everyone:
+    /// ops always may, others as the rules they came in by say.
     pub fn may_bring(&self, pid: u32) -> bool {
         let Role::Host(h) = &self.role else { return false };
         let Some(p) = h.players.get(&pid).filter(|p| p.welcomed) else { return false };
