@@ -391,6 +391,8 @@ pub fn host_step(
     }
     players.extend(net.remote_players().into_iter().map(|p| PlayerInfo { id: p.id, name: p.name.clone(), pos: p.pos }));
     scripts.players = players.clone();
+    // a server's teleport setting, for the Hearths' `world.may_travel`
+    scripts.set_travel(net.teleport_allowed(), players.iter().filter(|p| net.op_of(p.id)).map(|p| p.id).collect());
     // a player the market gave a tag to gets the Tag item once as they play, so survival has it too
     if let Some(tag_item) = crate::items::by_name("Tag") {
         for p in &players {
@@ -2191,7 +2193,7 @@ pub fn share_results(
                 focus.fields.insert("name".into(), settings.name.clone());
                 focus.account = Some(crate::share::Account { handle, name: name.clone(), linked: true, skin: None });
                 focus.status = if recovery {
-                    format!("This device plays as {name} now. Your recovery code is used up: make a new one on the market, under Your devices.")
+                    format!("This device plays as {name} now. Your recovery code still works.")
                 } else {
                     format!("This device plays as {name} now.")
                 };

@@ -1476,8 +1476,11 @@ fn another_device_plays_as_you_with_a_code() {
     assert!(recovery);
     assert!(account(&phone).linked);
     tablet.1.link_device(&tablet.0, &recovery_code);
-    assert!(failed(&tablet.1, "the recovery code again").contains("run out"), "a recovery code works once");
-    assert_eq!(mkt.recovery_made(&ada_row).unwrap(), None, "and it's gone from her page");
+    let Done::Linked { recovery, .. } = done(&tablet.1, "the tablet recovers with the same code") else { panic!("not linked") };
+    assert!(recovery, "a recovery code works again until a new one replaces it");
+    assert!(mkt.recovery_made(&ada_row).unwrap().is_some(), "and it's still on her page");
+    tablet.1.unlink(&tablet.0);
+    let Done::Unlinked = done(&tablet.1, "the tablet leaves again") else { panic!("not unlinked") };
 
     // the Deck leaves; the web unlinks the phone
     let listed = mkt.devices(&ada_row).unwrap();
@@ -11045,6 +11048,10 @@ fn give_and_fly_parse_complete_and_check_who_may() {
     assert!(matches!(ask(1, "Ken", "/give Drew Stone").unwrap().as_slice(), [Answer::Give { n: 1, .. }]));
     assert!(ask(1, "Ken", "/give Drew Nonsuch 2").is_err());
     assert!(ask(1, "Ken", "/give Drew Stone 0").is_err());
+    // /home goes to the Hearths creation for anyone, younger players too
+    assert!(matches!(parse("/home"), Some(Ok(Command::Home))));
+    assert!(matches!(ask(2, "Drew", "/home").unwrap().as_slice(), [Answer::Home { who: 2 }]));
+    assert!(candidates("/ho", &plain).1.contains(&"/home".to_string()));
     assert!(ask(1, "Ken", "/give Nobody Stone").is_err());
     assert!(ask(2, "Drew", "/give Drew Stone").is_err(), "not an op");
     let a = ask(1, "Ken", "/fly Drew").unwrap();

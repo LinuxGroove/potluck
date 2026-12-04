@@ -23,7 +23,7 @@ store = "0.1"
 
 | Module | Version | What |
 |---|---|---|
-| `@potluck/world` | 0.38 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbors) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking, flying or swimming, lighting what's around them, changing kind, behaviors that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, perks (night sight, higher jumps, breathing under water, slow falls, fire resistance, luck, speed), how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events, the world's rules, the recipe book, goals, the kind of land somewhere, doors and beds, and the Long Dusk (which place a spot is in, and sending players there and back) |
+| `@potluck/world` | 0.39 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbors) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking, flying or swimming, lighting what's around them, changing kind, behaviors that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, perks (night sight, higher jumps, breathing under water, slow falls, fire resistance, luck, speed), how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events, the world's rules, the recipe book, goals, the kind of land somewhere, doors and beds, and the Long Dusk (which place a spot is in, and sending players there and back) |
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
 | `@potluck/game` | 0.1 | Boards of players' bests, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
@@ -33,7 +33,7 @@ store = "0.1"
 | `@potluck/ui` | 0.4 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, and questions with choices |
 | `@potluck/sound` | 0.2 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
-| `@potluck/test` | 0.10 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
+| `@potluck/test` | 0.11 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
 
 Every module planned for the API is here, and client halves read the world as well as hear their creation.
 
@@ -133,6 +133,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 ### `@potluck/world`
 
 - **0.38**: `world.absorb(player, points, seconds?)` (gold hearts that take hurts before health does: 0 to 20 points, two to a heart, for 1 to 600 seconds, 120 if not said; a smaller grant never shrinks what's there, 0 takes it away), `world.health(player)` (their health as the host counts it) and `world.effort(player)` (what they've exerted since you last asked, from sprinting, jumping, fighting, swimming and breaking blocks). The base Hunger creation uses them: food and saturation, healing that costs food, and starving that depends on the world's danger. A golden apple (made by Hunger) gives gold hearts.
+- **0.39**: `world.on("command", fn(player, name))`, a command the game hands to creations (`"home"`, from `/home`), and `world.may_travel(player)`, whether the world lets them travel by themselves (false where a server turned teleporting off, unless they're an op). The Hearths creation uses them.
 - **0.37**: a made block that gives light (`light = true`) can say how bright it is (`brightness = 2`, 0.2 to 4, a lantern is 1) and what color (`tone = "#9ad0ff"`). The base game gains the Power creation: generators in four tiers, batteries, solar panels, lights, an electric furnace, heaters and sprinklers.
 - **0.36**: `world.goals(list)`, `world.achieve(player, id)` and `world.achieved(player, id)`: goals like advancements. A creation lists goals (title, text, group, what comes `after`, XP), hands them out as players do them, and players see them on the Goals screen in the pause menu, with a chime and a note when one is done. A creation can make 64 blocks (32 before): the limits only loosen.
 - **0.35**: `floats` for `world.creature`: a boat. A floating creature swims, and rides the top of the water, ridden or not, settling to the surface gently with no bob. Nothing else changes.
@@ -227,6 +228,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 - **0.8**: `test.daytime(time)`, the time of day for the case.
 - **0.9**: `test.rule(name, on)`, one of the world's rules for the case, and `test.hit(player, other_player)`, heard as `player_hit`.
 - **0.10**: `test.exert(player, amount)` (effort for `world.effort`), `test.absorbed(player)` and `test.food(player)` (food and saturation of the hunger bar). `test.regen(true)` makes test players heal by themselves at the rate `world.healing` says (off otherwise), and `world.health` reads their health, and `world.health` reads their health.
+- **0.11**: `test.command(player, name)`, a player typing a command creations answer (`"home"`), heard as `command`.
 
 ### `@potluck/power` 0.1
 

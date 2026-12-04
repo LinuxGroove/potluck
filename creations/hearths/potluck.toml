@@ -1,0 +1,110 @@
+name = "Hearths"
+by = "Potluck"
+kind = "mod"
+about = "Put down a Hearthstone to make a place yours: your home. Type /home, or ring a Hearth bell, and after a few quiet seconds you're back beside it. One home each: put a second stone down and the first is picked up."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.39"
+tweak = "0.1"
+ui = "0.1"
+store = "0.1"
+sound = "0.2"
+
+[blocks.hearthstone]
+name = "Hearthstone"
+kind = "hard"
+hardness = 2
+light = true
+glow = "def"
+colors = { a = "#5d5851", b = "#6c665e", c = "#4c4742", d = "#d9692a", e = "#f09a3a", f = "#ffe08a" }
+top = """
+aabaaaaaaaaaabaa
+bcbacacaaaababba
+aaaabaabaabbabac
+bacaabaaabbbcabb
+babcddddddddabab
+bcbadeeeeeedabaa
+aaabdeffffedaaac
+aaacdeffffedbcaa
+accadeffffedaaaa
+baaadeffffedabcb
+abbadeeeeeedcbcb
+aaabddddddddaaaa
+aaaaaaacbaaaaabc
+aaaaaabaacaaaaac
+cbaaababaabccbbb
+aaaaaaabcacccaaa
+"""
+side = """
+aabcbabbabcbbaab
+abcaacbaaacbabcb
+aaaacbacacbaaaab
+aaacaabcacaaaaaa
+abaabbaabbabaaba
+bbcabaddddabaaac
+bccabdeeeedcbaaa
+aaabbdeeeedcabba
+ccacadeeeedacbaa
+aaaabdeeeedabaaa
+baacbdeeeedcaaab
+aaacbdeffedaacbb
+aabaadeffedcbbac
+acaabdeffedcaaaa
+aaaaaabaaaaaaabb
+aacabaabaabcabbb
+"""
+bottom = """
+aaaaabaaabcbaaaa
+aaaccaacaaaaaaaa
+aaaaaaaababbbcaa
+cabbabcbbbaaabbb
+bcbbaaaaabbbbbaa
+bbaababaaababcaa
+abbbbaaababaaabb
+baaaaacaccaabcaa
+acabaacabacbacaa
+aaaaaaababbacbca
+aacbaaaaabacaaaa
+accbbccabababbaa
+caaaabcababaaaac
+aaccaaaaaaaabcba
+aaaaaacaabcaaaaa
+cbcaabcabaacbcca
+"""
+
+[items.hearth_bell]
+name = "Hearth bell"
+stack = 1
+recipe = { "Copper ingot" = 2, Cobblestone = 1 }
+colors = { k = "#5a3a1a", g = "#d8a03a", w = "#fff0b0", e = "#a8742a", f = "#f09a3a" }
+picture = """
+................
+......kkkk......
+.....kggggk.....
+.....kgwggk.....
+....kggggggk....
+....kggwgggk....
+...kgggggggk....
+...kggggggggk...
+..kgggwgggggek..
+..kgggggggggek..
+.kkkkkkkkkkkkkk.
+......kfffk.....
+.......fff......
+.......ff.......
+................
+................
+"""
+
+# A bell's two notes, rung when you set off and when you come home.
+[sounds.chime]
+caption = "A hearth bell rings"
+wave = "sine"
+notes = ["E5", "-", "B5", "-", "G5"]
+each = 0.25
+attack = 0.004
+decay = 0.9
+lowpass = 5000

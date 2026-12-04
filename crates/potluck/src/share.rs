@@ -70,7 +70,7 @@ pub enum Done {
     /// A code for another device to type, to play as this account too.
     LinkCode(String),
     /// This device plays as another device's account now; `recovery` when
-    /// a recovery code did it (it's used up).
+    /// a recovery code did it.
     Linked { name: String, handle: String, recovery: bool, young: bool, skin: Option<crate::skins::SkinId> },
     /// This device left the account it was linked to.
     Unlinked,
