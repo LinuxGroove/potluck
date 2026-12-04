@@ -954,9 +954,10 @@ pub fn host_net(
         net.worn = scripts.worn(net.my_id);
     }
     let Role::Host(_) = &net.role else {
-        voxels.changes.clear();
-        voxels.note_changes.clear();
+        // a joined game's changes are `client_net`'s to send, after this
         if !matches!(net.role, Role::Client(_)) {
+            voxels.changes.clear();
+            voxels.note_changes.clear();
             info.line = String::new();
         }
         return;
@@ -1242,6 +1243,8 @@ pub fn host_net(
                                     eprintln!("potluck: player {id} broke {} with no credit (survival {survival})", crate::blocks::block(old).name);
                                 }
                                 crate::holders::give_back(&mut voxels, &mut scripts, id, p);
+                            } else if old == b {
+                                eprintln!("potluck: player {id} changed {x},{y},{z} to {}, but the host's world already has that there", crate::blocks::block(b).name);
                             }
                         }
                         if !refused.is_empty() {

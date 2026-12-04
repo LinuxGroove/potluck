@@ -10666,6 +10666,86 @@ fn a_guest_keeps_what_a_plant_they_broke_gives() {
     assert_eq!(pockets, [(t, -6)], "six more than they broke");
 }
 
+/// A joined game's breaks reach the host in the order the real game runs
+/// its systems (the player's work, then `Sim`, then `client_net`): nothing
+/// in between may throw away what the player changed.
+#[test]
+fn a_joined_games_break_reaches_the_host() {
+    use crate::blocks::{by_name, AIR};
+    use crate::{net, Sim};
+    home();
+    #[derive(Resource, Default)]
+    struct BreakIt(Option<IVec3>);
+    fn breaker(mut b: ResMut<BreakIt>, mut v: ResMut<Voxels>) {
+        if let Some(p) = b.0.take() {
+            v.place(p, AIR);
+        }
+    }
+    let (sx, sz) = (crate::world::START.x as i32 + 2, crate::world::START.z as i32 + 2);
+    let ground = {
+        world().top(sx, sz)
+    };
+    let spot = IVec3::new(sx, ground + 1, sz);
+    let bush = by_name("Bush").unwrap();
+    let mut host = App::new();
+    host.add_plugins(MinimalPlugins);
+    crate::sim(&mut host, crate::SEED);
+    host.insert_resource(crate::settings::Settings { name: "Ken's world".into(), ..Default::default() });
+    host.update();
+    let port = free_port();
+    host.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    let mut guest = App::new();
+    guest.add_plugins(MinimalPlugins);
+    crate::sim(&mut guest, crate::SEED);
+    guest
+        .init_resource::<crate::player::Me>()
+        .init_resource::<crate::mesh::ChunkEntities>()
+        .init_resource::<BreakIt>()
+        .insert_resource(crate::settings::Settings { name: "Drew".into(), survival: true, ..Default::default() })
+        .configure_sets(Update, Sim.after(breaker))
+        .add_systems(Update, breaker)
+        .add_systems(Update, net::client_net.after(Sim));
+    guest.world_mut().resource_mut::<crate::ui::WorldInfo>().in_world = true;
+    guest.world_mut().resource_mut::<crate::player::Me>().pos = (spot.as_vec3() + Vec3::new(2.0, 0.0, 0.5)).into();
+    guest.update();
+    for app in [&mut host, &mut guest] {
+        let mut v = app.world_mut().resource_mut::<Voxels>();
+        v.set(spot, bush);
+        v.changes.clear();
+    }
+    guest.world_mut().resource_mut::<net::Net>().join(&format!("127.0.0.1:{port}"), "Drew", None, false).unwrap();
+    let t = Instant::now();
+    while !host.world().resource::<net::Net>().remote_players().iter().any(|p| p.name == "Drew") {
+        host.update();
+        guest.update();
+        assert!(t.elapsed() < Duration::from_secs(20), "Drew never got in");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs_f64(net::FREE_FOR + 0.5) {
+        host.update();
+        guest.update();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // stand beside it (a leap the host takes as a trip), and let that be heard
+    guest.world_mut().resource_mut::<crate::player::Me>().jumped = true;
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(500) {
+        host.update();
+        guest.update();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    guest.world_mut().resource_mut::<BreakIt>().0 = Some(spot);
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(3) && host.world().resource::<Voxels>().at(spot) != AIR {
+        host.update();
+        guest.update();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(guest.world().resource::<Voxels>().at(spot), AIR, "Drew broke it on their own game");
+    assert_eq!(host.world().resource::<Voxels>().at(spot), AIR, "and the host heard of it");
+}
+
 /// A screen creation (`side = "player"`) runs on its player's own screen in
 /// anyone's world, but sees only what they see: the block they aim at and
 /// themselves, never ore through rock or players out of sight, and sends
