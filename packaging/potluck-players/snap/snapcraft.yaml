@@ -114,8 +114,8 @@ parts:
     # localhost with an API key of its own; models download into
     # $SNAP_COMMON/lemonade the first time the snap runs.
     source:
-      - on amd64: https://github.com/lemonade-sdk/lemonade/releases/download/v2026.40.0/lemonade-embeddable-2026.40.0-ubuntu-x64.tar.gz
-      - on arm64: https://github.com/lemonade-sdk/lemonade/releases/download/v2026.40.0/lemonade-embeddable-2026.40.0-ubuntu-arm64.tar.gz
+      - on amd64: https://github.com/lemonade-sdk/lemonade/releases/download/v2026.49.0/lemonade-embeddable-2026.49.0-ubuntu-x64.tar.gz
+      - on arm64: https://github.com/lemonade-sdk/lemonade/releases/download/v2026.49.0/lemonade-embeddable-2026.49.0-ubuntu-arm64.tar.gz
     source-type: tar
     override-build: |
       craftctl default
