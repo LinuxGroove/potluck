@@ -463,6 +463,17 @@ The embedded Lemonade on its private port with an API key, model pulls with prog
 
 **M7 and after:** teamwork (fetching for a friend on request, "can you make me a pickaxe"), mini games, voice-free emotes, creation-specific skills (rails, circuits) where the game's own creations have clear rules.
 
+### First install: amd-halo
+
+The first test target is amd-halo, with the `potluck-server` snap already installed there and `potluck-players` built locally from the branch and installed with `snap install --dangerous`. When the implementation (M0 and M1, then M2) is done, set it up like this:
+
+1. Build `potluck-server` from the same commit and refresh the installed snap, so both ends speak the new PROTOCOL.
+2. On the server: `sudo -u ... potluck-server.ai-key new amd-halo --players=5`, which adds the `[[ai.key]]` to `/var/snap/potluck-server/common/world/server.toml` and sets `[ai] players = 5`; restart the server.
+3. Build the snap locally with `snapcraft pack`, install it with `--dangerous`, then `snap set potluck-players server-address=127.0.0.1 server-port=47126 server-key=<the secret> players=3` (the models are pulled on the first start; allow the time and the disk).
+4. Check `potluck-players.status`, `snap logs potluck-players`, and `/ai list` as the server's host player.
+
+The soak server and its bots on amd-halo use the same port range, so the soak is stopped (or its port changed) first.
+
 ## 13. Risks and open questions
 
 Risks
