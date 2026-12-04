@@ -11544,22 +11544,3 @@ fn a_tag_on_a_wall_is_a_note_that_goes_with_its_block() {
     v.set(at, 0);
     assert!(!v.notes.contains_key(&at), "breaking the wall takes the tag with it");
 }
-
-#[test]
-fn ops_pause_and_resume_ai_players() {
-    use crate::chat::{Chat, Speaker};
-    use crate::commands::{host, Answer, Player};
-    let at = |id: u32, name: &str, op: bool, ai: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op, ai: ai.then(|| "chopping".to_string()) };
-    let here = vec![at(1, "Ken", true, false), at(2, "Drew", false, false), at(3, "Mara (AI)", false, true), at(4, "Jory (AI)", false, true)];
-    let mut chat = Chat::default();
-    let kept = |_: u32| None;
-    let can_fly = |_: u32| false;
-    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, Speaker { id, name, young: false }, text, &here, Some(1), &kept, &can_fly, true, 0.0);
-    let a = ask(1, "Ken", "/ai pause mara").unwrap();
-    assert!(matches!(a[0], Answer::AiPause { to: 3, paused: true }));
-    assert_eq!(a.iter().filter(|x| matches!(x, Answer::AiPause { .. })).count(), 1);
-    let a = ask(1, "Ken", "/ai resume").unwrap();
-    assert_eq!(a.iter().filter(|x| matches!(x, Answer::AiPause { paused: false, .. })).count(), 2);
-    assert!(ask(1, "Ken", "/ai pause nobody").is_err());
-    assert!(ask(2, "Drew", "/ai pause").is_err(), "ops only");
-}

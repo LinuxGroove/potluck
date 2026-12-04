@@ -549,7 +549,6 @@ pub fn run(
                         let _ = allowed;
                     }
                     Answer::Fly { who, allowed } => net.set_fly(who, allowed),
-                    Answer::AiPause { to, paused } => net.send_to(to, crate::net::Msg::AiPause(paused)),
                     Answer::Give { to, thing, n, by } => {
                         let who = here.iter().find(|p| p.id == to).map(|p| p.name.clone()).unwrap_or_default();
                         let what = crate::items::name(thing);
@@ -626,6 +625,14 @@ pub fn run(
                                 format!("It's {}{}.", s.season.name(), if scripts.season_locked().is_some() { ", held" } else { "" })
                             }
                         };
+                        if owner == Some(who) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(who, &text);
+                        }
+                    }
+                    Answer::AiControl { who, how } => {
+                        let text = net.ai_control(how);
                         if owner == Some(who) {
                             toasts.push(text);
                         } else {
