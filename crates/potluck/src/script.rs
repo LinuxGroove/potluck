@@ -3926,6 +3926,7 @@ impl Scripts {
                 *earned -= ok;
                 let over = has - had - ok;
                 if over > 0 && new.take(t, over) {
+                    eprintln!("potluck: took back {over} {} from {name}: no break of theirs gave it (had {had}, report says {has}, earned {ok})", crate::items::name(t));
                     p.changes.push((t, -(over as i32)));
                 }
             }

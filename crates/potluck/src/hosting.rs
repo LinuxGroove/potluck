@@ -399,8 +399,14 @@ impl Pass {
 
 impl Rules {
     /// Whether a player who came with this handle is one of the world's ops.
-    pub fn is_op(&self, handle: Option<&str>) -> bool {
-        handle.is_some_and(|h| self.ops.iter().any(|o| o == &h.to_lowercase()))
+    ///
+    /// An entry like `name:Ken` matches a player by the name they typed,
+    /// for a world with no market to sign them in (a home server): with a
+    /// market, names prove nothing, so those entries are ignored.
+    pub fn is_op(&self, handle: Option<&str>, name: &str) -> bool {
+        let by_handle = handle.is_some_and(|h| self.ops.iter().any(|o| o == &h.to_lowercase()));
+        let by_name = self.market_key.is_none() && self.ops.iter().any(|o| o.strip_prefix("name:").is_some_and(|n| n.trim() == name.trim().to_lowercase()));
+        by_handle || by_name
     }
 
     /// Whether someone may come in, and as whom: (name, handle). `players`
@@ -665,7 +671,9 @@ mod tests {
         assert!(toml::from_str::<ServerConfig>("weather = \"hail\"").unwrap().check().is_err());
         let r = toml::from_str::<ServerConfig>("ops = [\"@Ada\", \"bo\"]\nmode = \"survival\"").unwrap().rules();
         assert_eq!(r.ops, ["ada", "bo"]);
-        assert!(r.is_op(Some("ada")) && r.is_op(Some("Bo")) && !r.is_op(Some("cy")) && !r.is_op(None), "by handle, signed in");
+        assert!(r.is_op(Some("ada"), "") && r.is_op(Some("Bo"), "") && !r.is_op(Some("cy"), "cy") && !r.is_op(None, "ada"), "by handle, signed in");
+        let named = toml::from_str::<ServerConfig>("ops = [\"name:Ken\"]").unwrap().rules();
+        assert!(named.is_op(None, "Ken") && !named.is_op(None, "Kenny"), "by name with no market");
         assert_eq!(r.mode.kept(), Some(true));
         assert_eq!(toml::from_str::<ServerConfig>("mode = \"creative\"").unwrap().mode.kept(), Some(false));
         assert!(toml::from_str::<ServerConfig>("mode = \"hardcore\"").is_err());

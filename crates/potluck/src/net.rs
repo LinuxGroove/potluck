@@ -1137,7 +1137,7 @@ pub fn host_net(
                     };
                     p.ai = is_ai;
                     // nobody else may carry the label, and an AI player is never an op
-                    p.op = !is_ai && rules.is_op(handle.as_deref());
+                    p.op = !is_ai && rules.is_op(handle.as_deref(), &shown);
                     p.kept = rules.mode.kept();
                     p.name = shown;
                     p.handle = handle;

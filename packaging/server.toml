@@ -30,6 +30,8 @@ ban = []
 # players to each other (/tp NAME OTHER), keep players in a mode
 # (/gamemode MODE NAME) and make others ops until they leave (/op NAME,
 # /deop NAME). Nobody but the world's host sends a younger player anywhere.
+# On a home server with no market to sign players in, "name:Ken" makes whoever joins as Ken an op;
+# with a market those entries are ignored, since names prove nothing there.
 ops = []
 
 # The mode players play in, as the host decides: "survival" or "creative"
