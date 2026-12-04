@@ -631,6 +631,7 @@ pub fn run(
                             net.tell(who, &text);
                         }
                     }
+                    Answer::Home { who } => scripts.command(who, "home"),
                     Answer::Tell { who, text } if owner == Some(who) => toasts.push(text),
                     Answer::Tell { who, text } => net.tell(who, &text),
                 }

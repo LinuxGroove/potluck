@@ -10943,6 +10943,10 @@ fn give_and_fly_parse_complete_and_check_who_may() {
     assert!(matches!(ask(1, "Ken", "/give Drew Stone").unwrap().as_slice(), [Answer::Give { n: 1, .. }]));
     assert!(ask(1, "Ken", "/give Drew Nonsuch 2").is_err());
     assert!(ask(1, "Ken", "/give Drew Stone 0").is_err());
+    // /home goes to the Hearths creation for anyone, younger players too
+    assert!(matches!(parse("/home"), Some(Ok(Command::Home))));
+    assert!(matches!(ask(2, "Drew", "/home").unwrap().as_slice(), [Answer::Home { who: 2 }]));
+    assert!(candidates("/ho", &plain).1.contains(&"/home".to_string()));
     assert!(ask(1, "Ken", "/give Nobody Stone").is_err());
     assert!(ask(2, "Drew", "/give Drew Stone").is_err(), "not an op");
     let a = ask(1, "Ken", "/fly Drew").unwrap();

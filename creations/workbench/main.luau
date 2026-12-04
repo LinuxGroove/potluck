@@ -81,6 +81,8 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Glass = 1, Cobblestone = 2 }, give = "Lantern", n = 1 },
 		{ want = { Cobblestone = 4, ["Oak log"] = 1 }, give = "Brazier", n = 1 },
 		{ want = { Candle = 1, ["Cream wool"] = 1 }, give = "Paper lantern", n = 2 },
+		-- puts down your home (the Hearths creation)
+		{ want = { Cobblestone = 4, Coal = 2, ["Gold ingot"] = 1 }, give = "Hearthstone", n = 1 },
 		{ want = { Planks = 3, Coal = 1 }, give = "Campfire", n = 1 },
 	},
 	["Garden and farm"] = {
