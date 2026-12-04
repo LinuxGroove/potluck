@@ -84,6 +84,7 @@ struct Req {
     system: String,
     user: String,
     max_tokens: u32,
+    queued: Instant,
 }
 
 struct Resp {
@@ -92,32 +93,82 @@ struct Resp {
     model: String,
     text: Result<String, String>,
     ms: u128,
+    /// how long the request waited for its turn, and how many were waiting behind it
+    waited_ms: u128,
+    backlog: usize,
+    /// the planner was slow or failing, so the helper model answered
+    stepped_down: bool,
 }
 
-/// One worker asks Lemonade one thing at a time: the model is one GPU.
+/// How long an answer is still worth having: a late chat reply is dropped, as is a plan a seat has moved on from.
+fn patience(kind: &str) -> Duration {
+    Duration::from_secs(if kind == "chat" { 8 } else { 20 })
+}
+
+/// How long the planner is left alone after it was too slow or failed.
+const STEP_DOWN: Duration = Duration::from_secs(120);
+
+/// One worker asks Lemonade one thing at a time: the model is one GPU. What waits is ordered: chat first
+/// (people are waiting), then plans, oldest first; anything older than its patience is answered with an error
+/// rather than asked, so seats fall back to their routine instead of waiting on a backed-up model. If the
+/// planner is slow (past its patience) or errors, plans go to the helper model for a while.
 fn brain(cfg: Arc<Cfg>, rx: Receiver<Req>, tx: Sender<Resp>) {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(150))).build().into();
-    while let Ok(r) = rx.recv() {
+    let mut waiting: Vec<Req> = Vec::new();
+    let mut calm_after: Option<Instant> = None;
+    loop {
+        if waiting.is_empty() {
+            match rx.recv() {
+                Ok(r) => waiting.push(r),
+                Err(_) => return,
+            }
+        }
+        while let Ok(r) = rx.try_recv() {
+            waiting.push(r);
+        }
+        // the oldest chat line first, then the oldest plan
+        let at = waiting
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, r)| (r.kind != "chat", r.queued))
+            .map(|(i, _)| i)
+            .unwrap_or(0);
+        let mut r = waiting.remove(at);
+        let backlog = waiting.len();
+        let waited = r.queued.elapsed();
+        let stepped = calm_after.is_some_and(|t| Instant::now() < t) && r.kind == "plan" && r.model == cfg.planner_model && cfg.helper_model != cfg.planner_model;
+        if stepped {
+            r.model = cfg.helper_model.clone();
+        }
         let began = Instant::now();
-        let text = match &cfg.planner_url {
-            None => Err("no model".to_string()),
-            Some(url) => {
-                let body = json!({
-                    "model": r.model, "max_tokens": r.max_tokens, "temperature": 0.8,
-                    "messages": [{"role": "system", "content": r.system}, {"role": "user", "content": r.user}],
-                });
-                let mut req = agent.post(&format!("{}/chat/completions", url.trim_end_matches('/'))).header("Content-Type", "application/json");
-                if let Some(k) = &cfg.lemonade_key {
-                    req = req.header("Authorization", &format!("Bearer {k}"));
+        let text = if waited > patience(r.kind) {
+            Err(format!("dropped after waiting {} s", waited.as_secs()))
+        } else {
+            match &cfg.planner_url {
+                None => Err("no model".to_string()),
+                Some(url) => {
+                    let body = json!({
+                        "model": r.model, "max_tokens": r.max_tokens, "temperature": 0.8,
+                        "messages": [{"role": "system", "content": r.system}, {"role": "user", "content": r.user}],
+                    });
+                    let mut req = agent.post(&format!("{}/chat/completions", url.trim_end_matches('/'))).header("Content-Type", "application/json");
+                    if let Some(k) = &cfg.lemonade_key {
+                        req = req.header("Authorization", &format!("Bearer {k}"));
+                    }
+                    req.send(body.to_string())
+                        .map_err(|e| e.to_string())
+                        .and_then(|mut resp| resp.body_mut().read_to_string().map_err(|e| e.to_string()))
+                        .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string()))
+                        .and_then(|v| v["choices"][0]["message"]["content"].as_str().map(|s| s.trim().to_string()).ok_or_else(|| "no answer".to_string()))
                 }
-                req.send(body.to_string())
-                    .map_err(|e| e.to_string())
-                    .and_then(|mut resp| resp.body_mut().read_to_string().map_err(|e| e.to_string()))
-                    .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string()))
-                    .and_then(|v| v["choices"][0]["message"]["content"].as_str().map(|s| s.trim().to_string()).ok_or_else(|| "no answer".to_string()))
             }
         };
-        let _ = tx.send(Resp { seat: r.seat, kind: r.kind, model: r.model, text, ms: began.elapsed().as_millis() });
+        let took = began.elapsed();
+        // a planner that took longer than a plan is worth, or failed, is rested; the helper is not judged by this
+        if r.model == cfg.planner_model && cfg.helper_model != cfg.planner_model && (took > patience("plan") || (text.is_err() && cfg.planner_url.is_some() && !text.as_ref().err().is_some_and(|e| e.starts_with("dropped")))) {
+            calm_after = Some(Instant::now() + STEP_DOWN);
+        }
+        let _ = tx.send(Resp { seat: r.seat, kind: r.kind, model: r.model, text, ms: took.as_millis(), waited_ms: waited.as_millis(), backlog, stepped_down: stepped });
     }
 }
 
@@ -548,7 +599,7 @@ fn main() {
                             (g, "no word from the model, so I picked".to_string(), true)
                         }
                     };
-                    log(&cfg, s.persona, json!({"kind": "plan", "goal": goal.name(), "why": why, "model": r.model, "ms": r.ms as u64, "fallback": fallback, "err": r.text.as_ref().err()}));
+                    log(&cfg, s.persona, json!({"kind": "plan", "goal": goal.name(), "why": why, "model": r.model, "ms": r.ms as u64, "waited_ms": r.waited_ms as u64, "backlog": r.backlog, "stepped_down": r.stepped_down, "fallback": fallback, "err": r.text.as_ref().err()}));
                     s.goal = goal;
                     s.why = why;
                     s.target = None;
@@ -557,12 +608,17 @@ fn main() {
                 }
                 _ => {
                     s.thinking = false;
+                    // a reply that waited past its patience is dropped: the conversation has moved on
+                    if r.text.as_ref().err().is_some_and(|e| e.starts_with("dropped")) {
+                        log(&cfg, s.persona, json!({"kind": "chat", "said": "", "dropped": true, "waited_ms": r.waited_ms as u64, "backlog": r.backlog}));
+                        continue;
+                    }
                     let said = match &r.text {
                         Ok(t) => clean_line(t),
                         Err(_) => String::new(),
                     };
                     let said = if said.is_empty() { "Hi! I'm busy right now, but good to see you.".to_string() } else { said };
-                    log(&cfg, s.persona, json!({"kind": "chat", "said": said, "model": r.model, "ms": r.ms as u64, "err": r.text.as_ref().err()}));
+                    log(&cfg, s.persona, json!({"kind": "chat", "said": said, "model": r.model, "ms": r.ms as u64, "waited_ms": r.waited_ms as u64, "backlog": r.backlog, "err": r.text.as_ref().err()}));
                     let typing = 1.2 + said.chars().count() as f32 * 0.07 + rng.next() * 1.5;
                     s.outbox.push_back((typing, said));
                 }
@@ -759,7 +815,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
         }
         s.thinking = true;
         let history = s.chat.iter().cloned().collect::<Vec<_>>().join("\n");
-        let _ = req_tx.send(Req { seat: i, kind: "chat", model: cfg.helper_model.clone(), system: chat_system(cfg, s), user: format!("Recent chat:\n{history}\n\nReply to {name}.") , max_tokens: 60 });
+        let _ = req_tx.send(Req { seat: i, kind: "chat", model: cfg.helper_model.clone(), system: chat_system(cfg, s), user: format!("Recent chat:\n{history}\n\nReply to {name}.") , max_tokens: 60, queued: Instant::now() });
     }
     // say what's been typed up
     if let Some(first) = s.outbox.front_mut() {
@@ -778,7 +834,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
         let humans: Vec<String> = s.people.values().filter(|(n, at)| !n.is_empty() && !ai::is_labeled(n) && at.distance(s.pos) < 40.0).map(|(n, _)| n.clone()).collect();
         if cfg.planner_url.is_some() {
             s.planning = true;
-            let _ = req_tx.send(Req { seat: i, kind: "plan", model: cfg.planner_model.clone(), system: plan_system(s), user: plan_user(s, trees, &humans), max_tokens: 400 });
+            let _ = req_tx.send(Req { seat: i, kind: "plan", model: cfg.planner_model.clone(), system: plan_system(s), user: plan_user(s, trees, &humans), max_tokens: 400, queued: Instant::now() });
             s.next_plan = 120.0;
         } else {
             // no model: pick something sensible
