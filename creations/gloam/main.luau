@@ -2,6 +2,19 @@
 -- The Gloam: a great beast of the dark that drinks the light, bound long
 -- ago by the old stone people in a hollow under their moonsilver vaults.
 --
+-- The hollow is a prison with three keepers, met in turn, each woken with
+-- its own Moon bell:
+--   0. The Hollow Warden, the stone watchman: slams, and at 55% snuffs the
+--      lamps (shielded until they're lit again). Leaves a Warden's helm.
+--   1. The Gloam Sovereign, what the vault holds: everything below, and it
+--      steps through shadow at whoever keeps back. Leaves its heart and a
+--      dawn cloak.
+--   2. The Bellwright, who forged the bell that locked it, and rings it:
+--      a toll that hurts everything close (and cracks the bell, so strike
+--      then), a charge with its shoulder, and the Sovereign's dark. The
+--      toughest. Leaves the mended bell, and the dawn stone on the Green.
+-- After the Bellwright the hollow starts over with the Sovereign.
+--
 -- When a player stands in a vault's sanctum (the Moonsilver Vaults
 -- creation's, behind its moon seal), the wall behind the coffer gives way
 -- to a stair down to the Gloam's hollow: a round cave floored with
@@ -9,7 +22,7 @@
 -- altar in the middle. In a world without the vaults a hollow opens on its
 -- own near a player far down instead.
 --
--- The Gloam sleeps at the hollow's north end. Ring a Moon bell (made at a
+-- Whoever is bound sleeps at the hollow's north end. Ring a Moon bell (made at a
 -- workbench from moonsilver and what the night's creatures leave) at the
 -- altar and it wakes, and fights in three parts:
 --   1. It slams: it swipes at whoever's close and now and then rears up
@@ -19,12 +32,12 @@
 --      takes only a quarter of every blow, so light them again (use them).
 --   3. At 32% it rages: quicker, harder, slamming more, and at 15% it
 --      drinks the light once more.
--- Beat it and everyone who fought gets its heart (a relic for the
--- Curator), moonsilver, XP, and the first time each, a dawn cloak; the
--- first time in a world a dawn stone goes up on the Green, with the names
--- of whoever beat it. The bell stays in the altar until the Gloam is
--- beaten, so a fight that goes badly can be tried again. After a minute it
--- gathers in the dark again, for another bell.
+-- Beat each and everyone who fought gets its prizes: the Sovereign's heart
+-- (a relic for the Curator), moonsilver, XP, and the first time each, a
+-- dawn cloak, a Warden's helm and a mended bell; the first time in a world
+-- the Bellwright falls a dawn stone goes up on the Green, with the names of
+-- whoever beat it. The bell stays in the altar until its keeper is beaten,
+-- so a fight that goes badly can be tried again.
 --
 -- How tough it is and how hard it hits go by the world's danger (and grow
 -- with every player who fights it). It never wakes on a Peaceful world,
@@ -57,6 +70,14 @@ local function danger()
 	return DANGER[world.danger()] or DANGER.gentle
 end
 
+-- The three keepers: how tough, how hard they hit, how fast, and what they're
+-- called (stage 0 the Warden, 1 the Sovereign, 2 the Bellwright)
+local STAGES: { [number]: { name: string, health: number, hurt: number, speed: number } } = {
+	[0] = { name = "The Hollow Warden", health = 0.5, hurt = 0.8, speed = 0.9 },
+	[1] = { name = "The Gloam", health = 1, hurt = 1, speed = 1.1 },
+	[2] = { name = "The Bellwright", health = 1.5, hurt = 1.3, speed = 0.9 },
+}
+
 local SWORDS: { [string]: number } = {
 	["Wooden sword"] = 2,
 	["Stone sword"] = 3,
@@ -80,6 +101,7 @@ end
 
 local STONE, ALTAR, LAMP, SNUFFED = "Gloamstone", "Gloam altar", "Moon lamp", "Snuffed moon lamp"
 local BELL, HEART, CLOAK, INGOT = "Moon bell", "Gloam's heart", "Dawn cloak", "Moonsilver ingot"
+local HELM, MENDED = "Warden's helm", "Mended Moon bell"
 local MOONSTONE, WALL, PILLAR, STAIR = "Moonstone", "Slate", "Polished basalt", "Slate stairs"
 local LIGHTS: { [string]: boolean } = { Torch = true, Lantern = true, Candle = true, Brazier = true }
 
@@ -149,8 +171,9 @@ end
 
 -- each hollow: the altar's cell (its middle on the floor), where the way in
 -- starts, how many stairs it has, whether it's built, whether a bell is in
--- its altar, and how many times its Gloam was beaten
-type Hollow = { at: vector, from: vector, stairs: number, sanctum: boolean, built: boolean, bell: boolean, beaten: number }
+-- its altar, how many times its Gloam was beaten, and which keeper is next
+-- (0 to 2; one with none is a hollow from before the Warden: the Sovereign)
+type Hollow = { at: vector, from: vector, stairs: number, sanctum: boolean, built: boolean, bell: boolean, beaten: number, stage: number? }
 local hollows: { Hollow } = store.get("hollows") or {}
 -- who has had a dawn cloak, by name
 local cloaks: { [string]: boolean } = store.get("cloaks") or {}
@@ -389,6 +412,7 @@ local function open(from: vector, stairs: number, sanctum: boolean)
 		built = false,
 		bell = false,
 		beaten = 0,
+		stage = 0,
 	}
 	table.insert(hollows, h)
 	building = #hollows
@@ -451,12 +475,12 @@ end
 local HIDE, DARK, VEIN = knobs.hide, "#0c0a12", "#7a58c8"
 local EYE, PUPIL, MAW, BONE = knobs.eyes, "#120a1e", "#5a3a9a", "#d8d0e8"
 
-local function awake_body(rear: boolean)
+local function awake_body(rear: boolean, form: number)
 	local lift = if rear then 0.3 else 0
 	local arm_y = if rear then 3.4 else 1.25
 	local claw_y = if rear then 4.35 else 0.2
 	local arm_z = if rear then -0.95 else -0.6
-	return {
+	local parts = {
 		{ "leg_left", size = { 0.7, 1.0, 0.8 }, at = { -0.8, 0.5, 0.7 }, color = DARK, leg = true },
 		{ "leg_right", size = { 0.7, 1.0, 0.8 }, at = { 0.8, 0.5, 0.7 }, color = DARK, leg = true },
 		{ "body", size = { 2.4, 1.6, 2.4 }, at = { 0, 1.7, 0.3 }, color = HIDE },
@@ -481,6 +505,46 @@ local function awake_body(rear: boolean)
 		{ "claws_left", size = { 0.72, 0.32, 0.72 }, at = { -1.5, claw_y, arm_z - 0.12 }, color = BONE, leg = not rear },
 		{ "claws_right", size = { 0.72, 0.32, 0.72 }, at = { 1.5, claw_y, arm_z - 0.12 }, color = BONE, leg = not rear },
 	}
+	if form == 0 then
+		-- the Warden: a stone watchman, a helm with one ember slit, no mane
+		local recolor: { [string]: string } = { [HIDE] = "#55555e", [DARK] = "#2e2e36", [VEIN] = "#e0a040", [EYE] = "#ffb050", [MAW] = "#8a5a28", [BONE] = "#a8a49c" }
+		local out = {}
+		for _, part in parts do
+			local name = part[1] :: string
+			if not (string.find(name, "horn") or name == "mane" or name == "fang_left" or name == "fang_right") then
+				part.color = recolor[part.color] or part.color
+				table.insert(out, part)
+			end
+		end
+		table.insert(out, { "shoulder_left", size = { 1.0, 0.6, 1.3 }, at = { -1.6, 2.5 + lift, 0.1 }, color = "#6a6a74" })
+		table.insert(out, { "shoulder_right", size = { 1.0, 0.6, 1.3 }, at = { 1.6, 2.5 + lift, 0.1 }, color = "#6a6a74" })
+		table.insert(out, { "crest", size = { 0.3, 0.7, 1.5 }, at = { 0, 3.5 + lift, -1.1 }, color = "#6a6a74", head = true })
+		return out
+	elseif form == 1 then
+		-- the Sovereign: tall antlers
+		table.insert(parts, { "antler_left", size = { 0.16, 1.1, 0.16 }, at = { -0.9, 4.5 + lift, -0.85 }, color = BONE, head = true })
+		table.insert(parts, { "antler_right", size = { 0.16, 1.1, 0.16 }, at = { 0.9, 4.5 + lift, -0.85 }, color = BONE, head = true })
+		table.insert(parts, { "tine_left", size = { 0.5, 0.14, 0.14 }, at = { -1.15, 4.7 + lift, -0.85 }, color = BONE, head = true })
+		table.insert(parts, { "tine_right", size = { 0.5, 0.14, 0.14 }, at = { 1.15, 4.7 + lift, -0.85 }, color = BONE, head = true })
+		return parts
+	end
+	-- the Bellwright: a hunched brute with a cracked moonsilver bell on its chest
+	local out = {}
+	for _, part in parts do
+		local name = part[1] :: string
+		if not string.find(name, "horn") then
+			if part.color == HIDE then
+				part.color = "#3a3036"
+			end
+			table.insert(out, part)
+		end
+	end
+	table.insert(out, { "bell", size = { 1.5, 1.5, 1.4 }, at = { 0, 1.85, -1.5 }, color = "#7a8a9a" })
+	table.insert(out, { "bell_rim", size = { 1.9, 0.25, 1.8 }, at = { 0, 1.0, -1.5 }, color = "#c8a040" })
+	table.insert(out, { "clapper", size = { 0.3, 0.5, 0.3 }, at = { 0, 0.7, -1.5 }, color = BONE })
+	table.insert(out, { "crack", size = { 0.1, 1.1, 0.05 }, at = { 0.3, 1.9, -2.22 }, color = "#e8f0ff", glow = true })
+	table.insert(out, { "hood", size = { 1.7, 0.5, 1.5 }, at = { 0, 3.35 + lift, -1.1 }, color = "#1c1620", head = true })
+	return out
 end
 
 local Asleep = world.creature {
@@ -511,7 +575,7 @@ local Gloam = world.creature {
 	home = "here",
 	size = { 2.8, 3.4, 2.8 },
 	behaviors = { wander = false },
-	body = awake_body(false),
+	body = awake_body(false, 1),
 }
 
 -- rearing up to slam: the same Gloam with its arms up
@@ -522,8 +586,36 @@ local Rearing = world.creature {
 	home = "here",
 	size = { 2.8, 3.4, 2.8 },
 	behaviors = { wander = false },
-	body = awake_body(true),
+	body = awake_body(true, 1),
 }
+
+local function keeper(name: string, speed: number, rear: boolean, form: number)
+	return world.creature {
+		name = name,
+		speed = speed,
+		count = 0,
+		home = "here",
+		size = if form == 2 then { 3.2, 3.6, 3.2 } else { 2.8, 3.4, 2.8 },
+		behaviors = { wander = false },
+		body = awake_body(rear, form),
+	}
+end
+local Warden = keeper("The Hollow Warden", 1.4, false, 0)
+local WardenRear = keeper("The Hollow Warden (rearing)", 0.1, true, 0)
+local Bellwright = keeper("The Bellwright", 1.4, false, 2)
+local BellwrightRear = keeper("The Bellwright (rearing)", 0.1, true, 2)
+
+-- a keeper's body: standing, or up on its hind legs
+local function reform(self, rear: boolean)
+	local s = self.stage or 1
+	if s == 0 then
+		self:become(if rear then WardenRear else Warden)
+	elseif s == 2 then
+		self:become(if rear then BellwrightRear else Bellwright)
+	else
+		self:become(if rear then Rearing else Gloam)
+	end
+end
 
 local Shade = world.creature {
 	name = "Gloam shade",
@@ -591,22 +683,25 @@ end
 local function wake(self, h: Hollow)
 	local d = danger()
 	local crew = math.max(#fighters(h), 1)
-	self:become(Gloam)
+	self.stage = h.stage or 1
+	reform(self, false)
 	self.phase = 1
 	self.crew = crew
-	self.most = knobs.health * d.health * (1 + 0.6 * (crew - 1))
+	self.most = knobs.health * d.health * STAGES[self.stage].health * (1 + 0.6 * (crew - 1))
 	self.health = self.most
 	self.slam_in, self.swipe_in, self.throw_in, self.look_in = 5, 1, 3, 0
 	self.alone = 0
 	self.rearing = 0
 	self.burst = false
+	self.cracked, self.tolling, self.ramming, self.dashing = 0, 0, 0, 0
+	self.step_in, self.toll_in, self.ram_in = 3, 8, 6
 	fights[self.hollow] = (fights[self.hollow] or 0) + 1
 	awake[self.hollow] = true
 	hitters[self.hollow] = {}
 	relight_all(h)
 	sound.play("roar", { at = self, volume = 1 })
 	for _, p in fighters(h) do
-		tell(p, "The Gloam wakes! The violet bar is its strength.")
+		tell(p, STAGES[self.stage].name .. " wakes! The violet bar is its strength.")
 		show_meter(p, self)
 	end
 end
@@ -643,7 +738,7 @@ end
 
 local function send_shades(self, h: Hollow)
 	local d = danger()
-	local n = math.min(8, math.floor(knobs.shades * d.shades + 0.5) + (self.crew or 1) - 1)
+	local n = math.min(8, math.floor(knobs.shades * d.shades + 0.5) + (self.crew or 1) - 1 + (if self.stage == 2 then 1 else 0))
 	local lamps = lamp_cells(h)
 	for k = 1, n do
 		local lamp = lamps[(k * 3) % #lamps + 1]
@@ -669,11 +764,11 @@ end
 
 -- the slam landing: everyone close is hurt, so step back when it rears
 local function slam(self, h: Hollow, d)
-	self:become(Gloam)
+	reform(self, false)
 	sound.play("slam", { at = self, volume = 1 })
 	for _, p in fighters(h) do
 		if flat(p.position, self.position) < 5.5 and math.abs(p.position.y - self.position.y) < 3 and knobs.hits > 0 then
-			world.hurt(p, knobs.hits * 1.6 * d.hurt * (if self.phase == 3 then 1.25 else 1))
+			world.hurt(p, knobs.hits * 1.6 * d.hurt * STAGES[self.stage].hurt * (if self.phase == 3 then 1.25 else 1))
 		end
 	end
 	self.slam_in = if self.phase == 3 then 4.5 else 7
@@ -712,7 +807,7 @@ function Gloam:tick(dt: number)
 		end
 		-- more players coming to the fight make it tougher
 		if #all > self.crew then
-			local more = knobs.health * d.health * 0.6 * (#all - self.crew)
+			local more = knobs.health * d.health * STAGES[self.stage].health * 0.6 * (#all - self.crew)
 			self.most += more
 			self.health += more
 			self.crew = #all
@@ -733,7 +828,59 @@ function Gloam:tick(dt: number)
 		self:stop()
 		return
 	end
-	local speed = 1.4 * d.speed * (if self.phase == 3 then 1.5 else 1)
+	local st = STAGES[self.stage]
+	local speed = 1.4 * d.speed * st.speed * (if self.phase == 3 then 1.5 else 1)
+	-- the cracked bell: winded, and open to blows
+	if self.cracked > 0 then
+		self.cracked -= dt
+		self:stop()
+		return
+	end
+	-- the toll: it lifts the bell, then everything close is struck
+	if self.tolling > 0 then
+		self.tolling -= dt
+		self:stop()
+		if self.tolling <= 0 then
+			reform(self, false)
+			sound.play("bell", { at = self, volume = 1, pitch = 0.5, caption = "The great bell tolls" })
+			for _, q in fighters(h) do
+				if flat(q.position, self.position) < 7 and knobs.hits > 0 then
+					world.hurt(q, knobs.hits * 1.2 * d.hurt * st.hurt)
+				end
+			end
+			self.cracked = 3
+			for _, q in fighters(h) do
+				tell(q, "The bell cracks! Strike now!")
+			end
+		end
+		return
+	end
+	-- the charge: it lowers its shoulder, then runs where you were
+	if self.ramming > 0 then
+		local before = self.ramming
+		self.ramming -= dt
+		if before > 0.9 then
+			self:stop()
+			self:face(p.position)
+		else
+			if not self.ram_to then
+				self.ram_to = p.position
+			end
+			self:walk_to(self.ram_to, 8 * d.speed)
+		end
+		if self.ramming <= 0 then
+			self.ram_to = nil
+			self:stop()
+			sound.play("slam", { at = self, volume = 1 })
+			for _, q in fighters(h) do
+				if flat(q.position, self.position) < 3.2 and knobs.hits > 0 then
+					world.hurt(q, knobs.hits * 1.8 * d.hurt * st.hurt)
+				end
+			end
+			self.cracked = 2
+		end
+		return
+	end
 	-- rearing up: it slams when it lands
 	if self.rearing > 0 then
 		self.rearing -= dt
@@ -746,7 +893,7 @@ function Gloam:tick(dt: number)
 	local veiled = self.phase >= 2 and (self.lit or LAMPS) * 2 < LAMPS
 	local dist = flat(p.position, self.position)
 	-- shards of night once it has drunk the light
-	if self.phase >= 2 then
+	if self.phase >= 2 and self.stage >= 1 then
 		self.throw_in -= dt
 		if self.throw_in <= 0 then
 			self.throw_in = if self.phase == 3 then 2 else 3
@@ -758,7 +905,7 @@ function Gloam:tick(dt: number)
 			end
 		end
 	end
-	if veiled then
+	if veiled and self.stage >= 1 then
 		-- wrapped in the dark, it keeps to its bed and throws
 		local home = bed(h)
 		if flat(self.position, home) > 1 then
@@ -769,12 +916,46 @@ function Gloam:tick(dt: number)
 		end
 		return
 	end
+	if self.stage == 1 then
+		-- the Sovereign steps through shadow at whoever keeps back
+		self.step_in -= dt
+		if self.dashing > 0 then
+			self.dashing -= dt
+			speed *= 4.5
+		elseif self.step_in <= 0 and dist > 6 then
+			self.step_in = if self.phase == 3 then 6 else 8
+			self.dashing = 0.7
+			self:face(p.position)
+			sound.play("whisper", { at = self, volume = 1, pitch = 0.6, caption = "The Gloam slips through shadow" })
+		end
+	elseif self.stage == 2 then
+		self.toll_in -= dt
+		self.ram_in -= dt
+		if self.toll_in <= 0 then
+			self.toll_in = if self.phase == 3 then 7 else 10
+			self.tolling = 1.2
+			self:stop()
+			reform(self, true)
+			sound.play("bell", { at = self, volume = 1, pitch = 0.7, caption = "The Bellwright lifts its bell" })
+			for _, q in fighters(h) do
+				tell(q, "It lifts the bell! Get back!")
+			end
+			return
+		elseif self.ram_in <= 0 and dist > 5 then
+			self.ram_in = if self.phase == 3 then 8 else 11
+			self.ramming = 1.7
+			self.ram_to = nil
+			self:face(p.position)
+			sound.play("rumble", { at = self, volume = 1, caption = "The Bellwright lowers its shoulder" })
+			return
+		end
+	end
 	self.slam_in -= dt
 	if self.slam_in <= 0 and dist < 7 then
 		self.rearing = 1.1
 		self:stop()
 		self:face(p.position)
-		self:become(Rearing)
+		reform(self, true)
 		sound.play("rumble", { at = self, volume = 1 })
 		return
 	end
@@ -786,7 +967,7 @@ function Gloam:tick(dt: number)
 			self.swipe_in = if self.phase == 3 then 1.1 else 1.6
 			sound.play("swipe", { at = self, volume = 1 })
 			if knobs.hits > 0 and math.abs(p.position.y - self.position.y) < 3 then
-				world.hurt(p, knobs.hits * d.hurt * (if self.phase == 3 then 1.25 else 1))
+				world.hurt(p, knobs.hits * d.hurt * st.hurt * (if self.phase == 3 then 1.25 else 1))
 			end
 		end
 	else
@@ -804,6 +985,7 @@ end
 -- beaten: the dark breaks into light, and everyone who fought is rewarded
 local function beaten(self, h: Hollow)
 	local i = self.hollow
+	local stage = self.stage or 1
 	fights[i] = (fights[i] or 0) + 1
 	awake[i] = nil
 	sound.play("dawn", { at = self, volume = 1 })
@@ -811,7 +993,9 @@ local function beaten(self, h: Hollow)
 	hide_meters(h)
 	h.bell = false
 	h.beaten += 1
-	resting[i] = world.time() + REST
+	-- the next keeper, and after the Bellwright the Sovereign again
+	h.stage = if stage >= 2 then 1 else stage + 1
+	resting[i] = world.time() + (if stage >= 2 then REST else 6)
 	save()
 	-- who fought: in the hollow now, or hit it and still near
 	local who = {}
@@ -821,24 +1005,45 @@ local function beaten(self, h: Hollow)
 			table.insert(who, p)
 		end
 	end
-	local first = dawn.at == nil
+	local first = dawn.at == nil and stage == 2
 	for _, p in who do
-		world.reward(p, 100)
-		world.give(p, HEART, 1)
-		local ingots = math.floor(world.random(3, 5.999))
+		world.reward(p, if stage == 0 then 40 else 100)
+		local ingots = if stage == 0 then math.floor(world.random(1, 2.999)) elseif stage == 1 then math.floor(world.random(3, 5.999)) else math.floor(world.random(4, 6.999))
 		world.give(p, INGOT, ingots)
-		local got = string.format("the Gloam's heart and %d moonsilver ingots", ingots)
-		if not cloaks[p.name] then
-			cloaks[p.name] = true
-			world.give(p, CLOAK, 1)
-			got = string.format("the Gloam's heart, %d moonsilver ingots and a dawn cloak", ingots)
+		local got = string.format("%d moonsilver ingots", ingots)
+		if stage == 0 and not cloaks["helm:" .. p.name] then
+			cloaks["helm:" .. p.name] = true
+			world.give(p, HELM, 1)
+			got ..= " and a Warden's helm"
+		elseif stage == 1 then
+			world.give(p, HEART, 1)
+			got = "the Gloam's heart, " .. got
+			if not cloaks[p.name] then
+				cloaks[p.name] = true
+				world.give(p, CLOAK, 1)
+				got ..= " and a dawn cloak"
+			end
+		elseif stage == 2 and not cloaks["bell:" .. p.name] then
+			cloaks["bell:" .. p.name] = true
+			world.give(p, MENDED, 1)
+			got ..= " and the mended bell"
 		end
-		local text = "The dark breaks into light, and the hollow is still. You won " .. got .. "."
-		if first then
-			text ..= "\nA dawn stone now stands on the Green with your name on it."
+		local text, title
+		if stage == 0 then
+			title = "The Warden is beaten"
+			text = "The stone watchman crumbles. You won " .. got .. ".\nThe vault's prisoner stirs. Ring another moon bell."
+		elseif stage == 1 then
+			title = "The Gloam is beaten"
+			text = "The dark breaks into light. You won " .. got .. ".\nBut something below it tolls. Ring another moon bell for the Bellwright."
+		else
+			title = "The Bellwright is beaten"
+			text = "The great bell falls silent, mended at last. You won " .. got .. "."
+			if first then
+				text ..= "\nA dawn stone now stands on the Green with your name on it."
+			end
+			text ..= "\nIn time the prisoner gathers in the dark again, for another moon bell."
 		end
-		text ..= "\nIn time it gathers in the dark again, for another moon bell."
-		ui.ask(p, { title = "The Gloam is beaten", text = text }, function() end)
+		ui.ask(p, { title = title, text = text }, function() end)
 		if #dawn.names < 12 and not table.find(dawn.names, p.name) then
 			table.insert(dawn.names, p.name)
 		end
@@ -872,7 +1077,7 @@ local function beaten(self, h: Hollow)
 				end
 			end
 			local by = table.concat(all, ", ") .. (if #who > 3 then " and friends" else "")
-			world.say("The Gloam is beaten, by " .. by .. ". A dawn stone stands on the Green.")
+			world.say("The Bellwright is beaten, by " .. by .. ". A dawn stone stands on the Green.")
 		end
 	end
 	store.set("dawn", dawn)
@@ -886,7 +1091,7 @@ function Gloam:hit(player, shot)
 		return
 	end
 	if world.pockets(player) == nil then
-		tell(player, "The Gloam fights only players in survival.")
+		tell(player, STAGES[self.stage or 1].name .. " fights only players in survival.")
 		return
 	end
 	local now = world.time()
@@ -905,6 +1110,9 @@ function Gloam:hit(player, shot)
 			end
 		end
 	end
+	if self.cracked and self.cracked > 0 and not veiled then
+		bop *= 2
+	end
 	self.health -= bop
 	hitters[i] = hitters[i] or {}
 	hitters[i][player.name] = true
@@ -914,24 +1122,37 @@ function Gloam:hit(player, shot)
 		return
 	end
 	local share = self.health / self.most
-	if self.phase == 1 and share <= DRINK then
+	local stage = self.stage or 1
+	if stage == 0 and self.phase == 1 and share <= 0.55 then
+		-- the Warden eats the lamps, with no shades or shards
 		self.phase = 2
 		self.told_veil = false
 		self.rearing = 0
-		self:become(Gloam)
+		reform(self, false)
+		snuff(h)
+		sound.play("roar", { at = self, volume = 1, pitch = 1.2 })
+		for _, p in fighters(h) do
+			tell(p, "It eats the light! Use the lamps to light them.")
+		end
+	elseif stage >= 1 and self.phase == 1 and share <= DRINK then
+		self.phase = 2
+		self.told_veil = false
+		self.rearing = 0
+		self.tolling, self.ramming = 0, 0
+		reform(self, false)
 		snuff(h)
 		send_shades(self, h)
 		sound.play("roar", { at = self, volume = 1 })
 		for _, p in fighters(h) do
 			tell(p, "It drinks the light! Use the lamps to light them.")
 		end
-	elseif self.phase == 2 and share <= RAGE then
+	elseif stage >= 1 and self.phase == 2 and share <= RAGE then
 		self.phase = 3
 		sound.play("roar", { at = self, volume = 1, pitch = 0.8 })
 		for _, p in fighters(h) do
 			tell(p, "The Gloam rages!")
 		end
-	elseif self.phase == 3 and not self.burst and share <= BURST then
+	elseif stage >= 1 and self.phase == 3 and not self.burst and share <= BURST then
 		self.burst = true
 		self.told_veil = false
 		snuff(h)
@@ -944,8 +1165,10 @@ function Gloam:hit(player, shot)
 	end
 end
 
-Rearing.tick = Gloam.tick
-Rearing.hit = Gloam.hit
+for _, kind in { Rearing, Warden, WardenRear, Bellwright, BellwrightRear } do
+	kind.tick = Gloam.tick
+	kind.hit = Gloam.hit
+end
 
 -- ---- its shades ----
 
