@@ -1,7 +1,7 @@
 name = "The Gloam"
 by = "Potluck"
 kind = "creature"
-about = "The Gloam, a great beast of the dark that drinks the light, sleeps in a hollow under the moonsilver vaults: open a vault's moon seal and a stair behind its coffer goes down to it. Make a Moon bell at a workbench from moonsilver and what the night's creatures leave, ring it at the altar and the Gloam wakes. Each slams, then snuffs the lamps (light them again to reach it); the Gloam sends shades and rages. It has three keepers, met in turn, each with its own Moon bell: the Hollow Warden, a stone watchman (beat it for a Warden's helm); the Gloam itself, which steps through shadow (its heart and a dawn cloak); and the Bellwright, who forged the bell that locked it in and tolls it (the mended bell, and a dawn stone on the Green). Never on Peaceful."
+about = "The Gloam, a great beast of the dark that drinks the light, is bound in a hollow under the moonsilver vaults: open a vault's moon seal and a stair behind its coffer goes down. It has three keepers, met in turn, each woken by its own Moon bell at the altar: the Hollow Warden, the Gloam itself and the Bellwright, who forged the bell that locked it in. Prizes: a helm, a heart, a cloak, a mended bell and a dawn stone. Never on Peaceful."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
