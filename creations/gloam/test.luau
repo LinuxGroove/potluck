@@ -69,7 +69,7 @@ local function ring(p, altar: vector)
 	test.wait(0.5)
 end
 
-test.case("far down a hollow opens, and a Moon bell at its altar wakes the Gloam", function()
+test.case("far down a hollow opens, and a Moon bell at its altar wakes the Hollow Warden", function()
 	test.danger("normal")
 	local p = test.player("Ada", { survival = true, carrying = { ["Moon bell"] = 1 } })
 	local altar = hollow(p, cave(p))
@@ -79,7 +79,8 @@ test.case("far down a hollow opens, and a Moon bell at its altar wakes the Gloam
 	test.wait(2)
 	test.same(#kind("The Gloam (asleep)"), 1, "it sleeps")
 	ring(p, altar)
-	test.same(#kind("The Gloam"), 1, "it wakes")
+	test.same(#kind("The Hollow Warden"), 1, "the watchman wakes first")
+	test.same(#kind("The Gloam"), 0, "not the Gloam yet")
 	test.same(world.has(p, "Moon bell"), 0, "the bell rang")
 	test.check(test.heard("roar") >= 1, "with a roar")
 	local lowest = 20
@@ -90,32 +91,44 @@ test.case("far down a hollow opens, and a Moon bell at its altar wakes the Gloam
 	test.check(lowest < 20, "and it fights")
 end)
 
-test.case("beaten in three parts: the lamps go out, it's shielded till they're lit, and it leaves its heart", function()
-	test.danger("gentle")
-	local p = test.player("Ada", { survival = true, carrying = { ["Moon bell"] = 1, ["Iron sword"] = 1 } })
-	local altar = hollow(p, cave(p))
+local NAMES = { "The Hollow Warden", "The Gloam", "The Bellwright" }
+
+-- rings a bell and fights whoever wakes with a moonsilver sword, relighting
+-- the lamps as they go out; says what happened along the way
+local function fight(p, altar: vector)
+	world.might(p, 1.2)
 	ring(p, altar)
-	test.hold(p, "Iron sword")
-	local id = kind("The Gloam")[1]
-	test.check(id ~= nil, "awake")
-	local dark, shades, shielded, raged = false, 0, false, false
-	for _ = 1, 400 do
+	test.move(p, altar + v(0, 0, 9))
+	test.hold(p, "Moonsilver sword")
+	local id, name = nil, ""
+	for _, n in NAMES do
+		local found = kind(n)[1]
+		if found then
+			id, name = found, n
+		end
+	end
+	test.check(id ~= nil, "something woke")
+	local s = { name = name, dark = false, shades = 0, shielded = false, raged = false, cracked = false, dashed = false, charged = false }
+	for _ = 1, 500 do
 		local g = test.creature(id)
 		if not g then
 			break
 		end
 		world.heal(p, 20)
-		raged = raged or g.phase == 3
+		s.raged = s.raged or g.phase == 3
+		s.cracked = s.cracked or (g.cracked or 0) > 0
+		s.dashed = s.dashed or (g.dashing or 0) > 0
+		s.charged = s.charged or (g.ramming or 0) > 0
 		local snuffed = world.find_block(altar, 12, "Snuffed moon lamp")
 		if snuffed then
-			if not dark then
-				dark = true
-				shades = #kind("Gloam shade")
-				-- while it's dark a blow does a quarter as much
+			if not s.dark then
+				s.dark = true
+				s.shades = #kind("Gloam shade")
+				-- while it's dark a blow does a quarter as much (6 a blow)
 				local before = g.health
 				test.hit(p, g)
 				local drop = before - test.creature(id).health
-				shielded = drop > 0.5 and drop < 1.5
+				s.shielded = drop > 0.7 and drop < 3
 				test.wait(0.5)
 			end
 			test.use_block(p, snuffed)
@@ -124,24 +137,64 @@ test.case("beaten in three parts: the lamps go out, it's shielded till they're l
 			test.wait(0.5)
 		end
 	end
-	test.same(test.creature(id), nil, "beaten")
-	test.check(dark, "it drank the light")
-	test.check(shades >= 1, "and sent its shades")
-	test.check(shielded, "shielded while the lamps were out")
-	test.check(raged, "and raged at the end")
-	test.same(#kind("Gloam shade"), 0, "its shades go with it")
+	test.same(test.creature(id), nil, name .. " beaten")
+	return s
+end
+
+test.case("the Warden snuffs the lamps but sends no shades, and leaves a helm", function()
+	test.danger("gentle")
+	local p = test.player("Ada", { survival = true, carrying = { ["Moon bell"] = 1, ["Moonsilver sword"] = 1 } })
+	local altar = hollow(p, cave(p))
+	local s = fight(p, altar)
+	test.same(s.name, "The Hollow Warden", "the watchman")
+	test.check(s.dark, "it ate the light")
+	test.same(s.shades, 0, "with no shades")
+	test.check(s.shielded, "shielded while the lamps were out")
+	test.check(not s.raged, "and it never rages")
+	test.same(world.has(p, "Warden's helm"), 1, "a Warden's helm")
+	test.same(world.has(p, "Gloam's heart"), 0, "no heart yet")
+	test.check(world.xp(p) >= 40, "and XP")
+	local card = test.asked(p)
+	test.same(card and card.title, "The Warden is beaten", "a card says so")
+end)
+
+test.case("the ladder: the Warden, then the Gloam that steps through shadow, then the Bellwright", function()
+	test.danger("gentle")
+	local p = test.player("Ada", { survival = true, carrying = { ["Moon bell"] = 3, ["Moonsilver sword"] = 1 } })
+	local altar = hollow(p, cave(p))
+	local first = fight(p, altar)
+	test.same(first.name, "The Hollow Warden", "first")
+	test.wait(7)
+	local second = fight(p, altar)
+	test.same(second.name, "The Gloam", "then the Sovereign")
+	test.check(second.dark and second.shades >= 1 and second.shielded and second.raged, "it drinks the light, sends shades, shielded, and rages")
+	test.check(second.dashed, "and steps through shadow")
 	test.same(world.has(p, "Gloam's heart"), 1, "its heart")
 	test.same(world.has(p, "Dawn cloak"), 1, "a dawn cloak")
-	test.check(world.has(p, "Moonsilver ingot") >= 3, "and moonsilver")
-	test.check(world.xp(p) >= 100, "and XP")
-	local card = test.asked(p)
-	test.same(card and card.title, "The Gloam is beaten", "a card says so")
 	local g = world.spot("green")
 	local x, z = math.floor(g.x) + 5, math.floor(g.z) + 5
+	test.check(world.find_block(v(x, world.top(x, z), z), 4, "Moon lamp") == nil, "no dawn stone yet")
+	test.wait(7)
+	local third = fight(p, altar)
+	test.same(third.name, "The Bellwright", "then the Bellwright")
+	test.check(third.cracked, "its toll cracks the bell")
+	test.check(third.charged, "it charges")
+	test.same(world.has(p, "Mended Moon bell"), 1, "the mended bell")
+	test.same(world.has(p, "Gloam's heart"), 1, "no second heart")
+	test.check(world.xp(p) >= 200, "XP for all three")
+	local card = test.asked(p)
+	test.same(card and card.title, "The Bellwright is beaten", "a card says so")
 	test.check(world.find_block(v(x, world.top(x, z), z), 4, "Moon lamp") ~= nil, "a dawn stone on the Green")
-	-- and the hollow rests a while before it gathers again
+	-- the hollow rests a while, then starts over with the Gloam
 	test.wait(3)
 	test.same(#kind("The Gloam (asleep)"), 0, "nothing stirs yet")
+	test.wait(60)
+	test.same(#kind("The Gloam (asleep)"), 1, "it gathers again")
+	test.move(p, altar + v(0, 0, 5))
+	test.hold(p, nil)
+	test.use_block(p, altar)
+	test.wait(0.5)
+	test.same(#kind("The Gloam"), 0, "no bell, no Gloam")
 end)
 
 test.case("it settles when you go, and the bell stays in the altar", function()
@@ -150,16 +203,16 @@ test.case("it settles when you go, and the bell stays in the altar", function()
 	local at = cave(p)
 	local altar = hollow(p, at)
 	ring(p, altar)
-	test.same(#kind("The Gloam"), 1, "awake")
+	test.same(#kind("The Hollow Warden"), 1, "awake")
 	test.move(p, at)
 	test.wait(17)
-	test.same(#kind("The Gloam"), 0, "it settles")
+	test.same(#kind("The Hollow Warden"), 0, "it settles")
 	test.same(#kind("The Gloam (asleep)"), 1, "back to sleep")
 	test.move(p, altar + v(0, 0, 5))
 	test.hold(p, nil)
 	test.use_block(p, altar)
 	test.wait(0.5)
-	test.same(#kind("The Gloam"), 1, "the bell in the altar wakes it again")
+	test.same(#kind("The Hollow Warden"), 1, "the bell in the altar wakes it again")
 end)
 
 test.case("never on Peaceful", function()
@@ -169,7 +222,7 @@ test.case("never on Peaceful", function()
 	ring(p, altar)
 	test.wait(2)
 	test.same(#kind("The Gloam (asleep)"), 0, "nothing sleeps there")
-	test.same(#kind("The Gloam"), 0, "nothing wakes")
+	test.same(#kind("The Hollow Warden"), 0, "nothing wakes")
 	test.same(world.has(p, "Moon bell"), 1, "the bell's kept")
 end)
 
