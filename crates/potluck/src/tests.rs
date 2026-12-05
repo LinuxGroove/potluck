@@ -11814,3 +11814,23 @@ fn base_creations_show_no_byline_in_the_world() {
     other.manifest.by = "Ada".into();
     assert_eq!(other.credit(), format!("{} by Ada", base.manifest.name), "a market maker keeps the byline");
 }
+
+#[test]
+fn integrated_graphics_sit_on_the_chipsets_bus_and_cards_in_slots_do_not() {
+    // an Alder Lake iGPU, and an Arc or other card in a slot
+    assert!(crate::render::on_chipset_bus("/sys/devices/pci0000:00/0000:00:02.0"));
+    assert!(!crate::render::on_chipset_bus("/sys/devices/pci0000:00/0000:00:01.0/0000:03:00.0"));
+    assert!(!crate::render::on_chipset_bus(""));
+}
+
+#[test]
+fn the_lighting_choice_is_kept_and_what_is_running_is_not() {
+    let s = crate::settings::Settings { lighting_chosen: true, lighting_running: "low".into(), ..Default::default() };
+    let text = toml::to_string(&s).unwrap();
+    assert!(text.contains("lighting_chosen = true"));
+    assert!(!text.contains("lighting_running"));
+    let back: crate::settings::Settings = toml::from_str(&text).unwrap();
+    assert!(back.lighting_chosen && back.lighting_running.is_empty());
+    let older: crate::settings::Settings = toml::from_str("lighting = \"medium\"").unwrap();
+    assert!(!older.lighting_chosen, "an older settings file hasn't chosen yet");
+}

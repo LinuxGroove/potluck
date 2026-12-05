@@ -108,6 +108,42 @@ impl Tier {
     }
 }
 
+/// Whether a PCI device's sysfs path is on the chipset's own bus (00), where
+/// integrated graphics sit; a graphics card in a slot is on another.
+pub(crate) fn on_chipset_bus(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|dev| dev.starts_with("0000:00:"))
+}
+
+/// Whether this computer's only graphics is Intel's integrated kind (Alder
+/// Lake and the like), which can't take Medium's atmosphere: its first
+/// frames hang the card until the kernel resets it. Looked up before the
+/// window opens, from the connectors' cards in /sys/class/drm; false where
+/// that can't be told.
+#[cfg(target_os = "linux")]
+pub fn intel_integrated_only() -> bool {
+    let mut any = false;
+    for e in std::fs::read_dir("/sys/class/drm").into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        // cardN, not cardN-HDMI-A-1 or renderD128
+        if !name.starts_with("card") || name.contains('-') {
+            continue;
+        }
+        let dev = e.path().join("device");
+        let vendor = std::fs::read_to_string(dev.join("vendor")).unwrap_or_default();
+        let path = std::fs::canonicalize(&dev).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        if vendor.trim() != "0x8086" || !on_chipset_bus(&path) {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn intel_integrated_only() -> bool {
+    false
+}
+
 /// Whether the world is ray traced: Ultra, on a graphics card that can,
 /// in a build with the `raytracing` feature.
 #[derive(Resource, Default, Clone, Copy)]
@@ -516,9 +552,31 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
         off.show(commands);
     }
     if medium {
-        commands.entity(cam).insert((AtmosphereSettings::default(), AtmosphereEnvironmentMapLight::default(), Bloom::NATURAL));
+        // for finding which of Medium's passes a graphics card chokes on (an
+        // Alder Lake iGPU hung on the job that draws them): POTLUCK_OFF=envmap,
+        // bloom leaves them out, POTLUCK_ATMOS=small draws the sky's tables
+        // at a quarter of the size and POTLUCK_MEDIUM=n makes the air's
+        // table n by n (256 is the game's)
+        let off = std::env::var("POTLUCK_OFF").unwrap_or_default();
+        let off = |what: &str| off.split(',').any(|o| o.trim() == what);
+        let mut atmosphere = AtmosphereSettings::default();
+        if std::env::var("POTLUCK_ATMOS").is_ok_and(|v| v == "small") {
+            atmosphere.transmittance_lut_size /= 2;
+            atmosphere.sky_view_lut_size /= 2;
+            atmosphere.aerial_view_lut_size = UVec3::new(16, 16, 16);
+            atmosphere.multiscattering_lut_dirs /= 2;
+            atmosphere.sky_max_samples /= 2;
+        }
+        commands.entity(cam).insert(atmosphere);
+        if !off("envmap") {
+            commands.entity(cam).insert(AtmosphereEnvironmentMapLight::default());
+        }
+        if !off("bloom") {
+            commands.entity(cam).insert(Bloom::NATURAL);
+        }
+        let table = std::env::var("POTLUCK_MEDIUM").ok().and_then(|n| n.parse::<u32>().ok()).unwrap_or(256).clamp(16, 256);
         // past the island is sea, not the beige ground under Earth's sky
-        let mut air = Atmosphere::earth(media.add(ScatteringMedium::earth(256, 256)));
+        let mut air = Atmosphere::earth(media.add(ScatteringMedium::earth(table, table)));
         air.ground_albedo = Vec3::new(0.02, 0.07, 0.11);
         commands.spawn(air);
     }

@@ -1886,6 +1886,7 @@ pub fn do_acts(
             Act::InvertY => settings.invert_y = !settings.invert_y,
             Act::Lighting => {
                 settings.lighting = crate::render::Tier::next(&settings.lighting).into();
+                settings.lighting_chosen = true;
                 settings.save();
             }
             Act::Vitals => {

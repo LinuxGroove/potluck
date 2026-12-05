@@ -1838,7 +1838,11 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 ],
                 "Picture and sound" => vec![
                     Item { label: "Lighting".into(), kind: Kind::Choice { act: Act::Lighting, value: cap(&settings.lighting), colour: None } },
-                    note("Low for handhelds and laptops, High and Ultra for graphics cards. Takes effect after a restart."),
+                    if !settings.lighting_running.is_empty() && settings.lighting_running != settings.lighting {
+                        note(format!("Now {}. {} starts the next time you open the game.", cap(&settings.lighting_running), cap(&settings.lighting)))
+                    } else {
+                        note("Low for handhelds and laptops, High and Ultra for graphics cards. Takes effect after a restart.")
+                    },
                     Item { label: "Field of view".into(), kind: Kind::Slider { key: "fov".into(), value: settings.fov as f64, min: 70.0, max: 110.0 } },
                     Item { label: "Full screen (F11)".into(), kind: Kind::Toggle { key: "fullscreen".into(), value: settings.fullscreen } },
                     Item { label: "Sound volume".into(), kind: Kind::Slider { key: "volume".into(), value: settings.volume as f64, min: 0.0, max: 1.0 } },
