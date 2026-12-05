@@ -16,6 +16,14 @@ pub struct Settings {
     pub fov: f32,
     /// "low", "medium", "high" or "ultra" (`render::Tier`).
     pub lighting: String,
+    /// Whether the player has picked a lighting tier themselves. Until they
+    /// have, a computer with only Intel's integrated graphics starts on Low
+    /// (`render::intel_integrated_only`).
+    pub lighting_chosen: bool,
+    /// The tier this run started with, which the setting only reaches on the
+    /// next start (the sky, materials and view are made once).
+    #[serde(skip)]
+    pub lighting_running: String,
     /// The game server: signing in, and share codes made before the market.
     pub server: String,
     /// The market, where creations are shared and remixed.
@@ -132,6 +140,8 @@ impl Default for Settings {
             invert_y: false,
             fov: 90.0,
             lighting: "medium".into(),
+            lighting_chosen: false,
+            lighting_running: String::new(),
             server: crate::share::DEFAULT_SERVER.into(),
             market: crate::share::DEFAULT_MARKET.into(),
             device: String::new(),

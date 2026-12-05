@@ -124,7 +124,13 @@ fn main() {
     // try a lighting tier without changing the setting: --lighting=high
     if let Some(l) = opt("lighting") {
         settings.lighting = render::Tier::NAMES[render::Tier::of(&l) as usize].into();
+    } else if !settings.lighting_chosen && render::intel_integrated_only() {
+        // Medium's atmosphere hangs Intel's integrated graphics; the player
+        // can still pick another tier in Settings
+        info!("Intel integrated graphics: starting on Low lighting until you pick one in Settings");
+        settings.lighting = "low".into();
     }
+    settings.lighting_running = settings.lighting.clone();
     // a film has no waypoint names floating in the world
     if args.iter().any(|a| a.starts_with("--film=")) {
         settings.waypoint_labels = false;
