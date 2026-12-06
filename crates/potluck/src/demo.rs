@@ -896,7 +896,7 @@ fn cast_drive(
 ///   "clock": [{ "t": 0, "v": 0.68 }, { "t": 20, "v": 0.75 }],
 ///   "events": [{ "t": 0, "cmd": "/weather rain" }, { "t": 1, "put": [x, y, z, "Planks"] },
 ///              { "t": 2, "fill": [x0, y0, z0, x1, y1, z1, "Stone"] }, { "t": 3, "hold": "Torch" },
-///              { "t": 4, "press": "place" }, { "t": 5, "screen": "backpack" }] }
+///              { "t": 4, "press": "place" }, { "t": 5, "screen": "backpack" }, { "t": 6, "answer": 0 }] }
 /// ```
 ///
 /// A camera height of 0 or less is that far above the ground there (as
@@ -1091,6 +1091,10 @@ fn film_script(plan: &str) -> Vec<Step> {
             next += 1;
             if let Some(c) = e["cmd"].as_str() {
                 x.acts.0.push(ui::Act::Say(c.to_string()));
+            }
+            if let Some(a) = e["answer"].as_u64() {
+                // answers the question or panel on the screen (a creation's boss ask, say)
+                x.acts.0.push(ui::Act::Answer(Some(a as u32)));
             }
             let n = |v: &serde_json::Value, i: usize| v[i].as_f64().unwrap_or(0.0) as i32;
             let base = origin.map_or(IVec3::ZERO, |(ox, oz)| IVec3::new(ox, ground, oz));
