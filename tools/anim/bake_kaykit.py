@@ -1,6 +1,10 @@
 """Bakes KayKit Rig_Medium clips into the compact JSON Potluck samples.
 
-blender -b --factory-startup -P scripts/bake_humanoid_clips.py [-- [--root-scale S] [--suffix _name]]
+blender -b --factory-startup -P tools/anim/bake_kaykit.py [-- [--rig Rig_Medium|Rig_Large] [--root-scale S] [--suffix _name]]
+
+--rig Rig_Large bakes the big characters' clips (bosses: `--rig Rig_Large --suffix _large`, written to
+out/humanoid_clips_large.json and shipped as assets/anim/humanoid_clips_large.json). They are baked at the
+medium body's size (hips at 0.6) and the game scales them to the body's own hip height.
 
 --root-scale changes the root (hips translation) scale and the stride numbers (default 1.5303);
 --suffix names the output humanoid_clips<suffix>.json and its report (default _limbs).
@@ -21,15 +25,16 @@ so a cycle lasts N / fps seconds. Non-loop clips last (N - 1) / fps seconds.
 import bpy, json, math, os, struct, sys
 from mathutils import Quaternion, Vector
 
-HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 OPTS = dict(zip(args[::2], args[1::2]))
 SRC = os.path.join(HERE, 'dl/anim-extracted/KayKit_Character_Animations_1.1/Animations/gltf')
 OUT = os.path.join(HERE, 'out')
 SUFFIX = OPTS.get('--suffix', '_limbs')
+RIG = OPTS.get('--rig', 'Rig_Medium')
 
 FPS = 30
-ROOT_SCALE = float(OPTS.get('--root-scale', 1.5303))
+ROOT_SCALE = float(OPTS.get('--root-scale', 1.5303 if RIG == 'Rig_Medium' else 0.6251))
 DEATH_FLOOR = -0.55
 HIP_HEIGHT = 0.6  # Potluck hip height, for the report
 MAX_BYTES = 700 * 1000
@@ -44,7 +49,23 @@ LIMBS = {
 JOINTS = ['hips', 'spine', 'head', *LIMBS]
 
 # name -> (KayKit action, loop)
-CLIPS = {
+LARGE_CLIPS = {
+    'idle': ('Idle_A', True),
+    'idle2': ('Idle_B', True),
+    'walk': ('Walking_A', True),
+    'run': ('Running_A', True),
+    'hit': ('Hit_A', False),
+    'death': ('Death_A', False),
+    'dodge': ('Dodge_Forward', False),
+    'slam': ('Melee_2H_Attack', False),
+    'slash': ('Melee_1H_Slash', False),
+    'stab': ('Melee_1H_Stab', False),
+    'punch': ('Melee_Unarmed_Punch', False),
+    'kick': ('Melee_Unarmed_Kick', False),
+    'flex': ('Flexing', False),
+    'transform': ('EXPERIMENTAL_Large_Transform', False),
+}
+MEDIUM_CLIPS = {
     'idle': ('Idle_A', True),
     'idle2': ('Idle_B', True),
     'walk': ('Walking_A', True),
@@ -75,6 +96,8 @@ CLIPS = {
     'cast': ('Ranged_Magic_Shoot', False),
 }
 
+CLIPS = LARGE_CLIPS if RIG == 'Rig_Large' else MEDIUM_CLIPS
+
 
 def gltf_json(path):
     with open(path, 'rb') as f:
@@ -85,7 +108,7 @@ def gltf_json(path):
 
 def pack_files():
     found = []
-    for rig in ('Rig_Medium', 'Rig_Large'):
+    for rig in (RIG,):
         d = os.path.join(SRC, rig)
         found += [(rig, os.path.join(d, f)) for f in sorted(os.listdir(d)) if f.endswith('.glb')]
     return found
@@ -100,10 +123,10 @@ def list_names():
         for a in j.get('animations', []):
             seconds = max(j['accessors'][s['input']]['max'][0] for s in a['samplers'])
             lines.append(f"{a['name']}\t{seconds:.4f} s")
-            if rig == 'Rig_Medium' and a['name'] != 'T-Pose':
+            if a['name'] != 'T-Pose':
                 medium[a['name']] = path
         lines.append('')
-    head = [f'Rig_Medium actions without T-Pose: {len(medium)}', '', 'Mapping used (game name <- KayKit action, loop):']
+    head = [f'{RIG} actions without T-Pose: {len(medium)}', '', 'Mapping used (game name <- KayKit action, loop):']
     head += [f'{k} <- {a}{" (loop)" if loop else ""}' for k, (a, loop) in CLIPS.items()]
     absent = [w for w in ('swim', 'climb', 'danc') if not any(w in n.lower() for n in medium)]
     head += ['', 'No action in the pack for: ' + ', '.join('dance' if w == 'danc' else w for w in absent), '']
@@ -117,7 +140,7 @@ def load(path):
     bpy.context.scene.render.fps = FPS  # before import: glTF times become 30 fps frames
     bpy.context.scene.render.fps_base = 1.0
     bpy.ops.import_scene.gltf(filepath=path)
-    arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE' and o.name.startswith('Rig_Medium'))
+    arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE' and o.name.startswith(RIG))
     m = arm.matrix_world
     assert all(abs(m[r][c] - (r == c)) < 1e-5 for r in range(4) for c in range(4)), m
     return arm

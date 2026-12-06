@@ -981,6 +981,9 @@ fn film_script(plan: &str) -> Vec<Step> {
         if god {
             x.me.health = 20.0;
             x.me.hurt = 0.0;
+            // soaks a boss's single big hit before it can empty the hearts
+            x.me.absorb = 1.0e6;
+            x.me.absorb_left = 1.0e6;
         }
         if let (Some((r, h, rate, start)), Some(c)) = (orbit, *CROWD.lock().unwrap()) {
             let a = (start + rate * t).to_radians();
@@ -1092,9 +1095,9 @@ fn film_script(plan: &str) -> Vec<Step> {
             if let Some(c) = e["cmd"].as_str() {
                 x.acts.0.push(ui::Act::Say(c.to_string()));
             }
-            // "answer": N picks choice N of the creation's question on screen (a boss's "is beaten" panel)
-            if let Some(c) = e["answer"].as_u64() {
-                x.acts.0.push(ui::Act::Answer(Some(c as u32)));
+            if let Some(a) = e["answer"].as_u64() {
+                // answers the question or panel on the screen (a creation's boss ask, say)
+                x.acts.0.push(ui::Act::Answer(Some(a as u32)));
             }
             let n = |v: &serde_json::Value, i: usize| v[i].as_f64().unwrap_or(0.0) as i32;
             let base = origin.map_or(IVec3::ZERO, |(ox, oz)| IVec3::new(ox, ground, oz));

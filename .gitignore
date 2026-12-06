@@ -7,3 +7,6 @@
 # snaps built here, which tools/server-snap.sh would copy
 *.snap
 __pycache__/
+/dl
+/out
+potluck.login

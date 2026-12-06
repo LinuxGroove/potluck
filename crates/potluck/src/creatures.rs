@@ -103,12 +103,16 @@ pub struct Body {
     pub steer: bool,
     /// Whether doors it walks into open for it (a kind's `doors`, world 0.31).
     pub doors: bool,
+    /// The clip its look plays once when it's drawn anew (a kind's `clip`,
+    /// world 0.40).
+    pub clip: Option<String>,
 }
 
 impl Body {
     pub fn restyle(&mut self, k: &KindDef) {
-        if self.parts != k.parts {
+        if self.parts != k.parts || self.clip != k.clip {
             self.parts = k.parts.clone();
+            self.clip = k.clip.clone();
             self.rev += 1;
         }
         self.half = k.half;
@@ -247,6 +251,7 @@ impl Herd {
             along: 0.0,
             steer: true,
             doors: false,
+            clip: k.clip.clone(),
         };
         b.restyle(k);
         if k.home_here {
@@ -1284,7 +1289,13 @@ impl Walker {
         if b.speed <= 0.0 {
             return None;
         }
-        crate::anim::Rig::rigged(&b.parts).map(|r| Walker { rig: r.rig, parts: r.parts, anim: Default::default() })
+        crate::anim::Rig::rigged(&b.parts).map(|r| {
+            let mut anim = crate::anim::Animator::for_body(b.half.y, r.rig.hip_height());
+            if let Some(clip) = &b.clip {
+                anim.once(clip);
+            }
+            Walker { rig: r.rig, parts: r.parts, anim }
+        })
     }
 }
 

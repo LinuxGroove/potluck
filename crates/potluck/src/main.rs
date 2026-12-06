@@ -471,6 +471,9 @@ fn main() {
         };
         app.insert_resource(Shot { eyes, path, after, at, exact, face, tod, screen, creature, person, hold, wear, lines, view: None, stepped: false, done: false, frames: 0 });
         app.add_systems(Update, shot.after(Sim));
+        if std::env::var("POTLUCK_SHOT_STAGE").is_ok() {
+            app.add_systems(Update, shot_stage.after(Sim));
+        }
         if clean {
             app.add_systems(PostUpdate, (move |mut q: Query<(&mut Visibility, Has<held::InView>), Or<(With<ui::Hud>, With<map::Minimap>, With<held::InView>)>>| {
                 for (mut v, in_hand) in &mut q {
@@ -573,6 +576,45 @@ fn shot_view(herd: &creatures::Herd, voxels: &world::Voxels, id: u64, view: usiz
         })
         .count();
     Some((eye, yaw, pitch, hidden as f32 / points.len() as f32))
+}
+
+/// A dev aid for pictures of bodies that only a fight brings out:
+/// `POTLUCK_SHOT_STAGE="gloam:The Hollow Warden@x,z,yaw;..."` stands each
+/// creature of that creation's kinds there, once the world is up, outside
+/// the creation's own code (no handlers, so it only stands and plays its
+/// clip). Its clip is `POTLUCK_SHOT_CLIP`'s name if one is set.
+fn shot_stage(time: Res<Time>, scripts: Res<script::Scripts>, mut herd: ResMut<creatures::Herd>, voxels: Res<world::Voxels>, mut done: Local<bool>) {
+    if *done || time.elapsed_secs() < 2.0 {
+        return;
+    }
+    *done = true;
+    let Ok(list) = std::env::var("POTLUCK_SHOT_STAGE") else { return };
+    for item in list.split(';').filter(|i| !i.is_empty()) {
+        let Some((creation, rest)) = item.split_once(':') else { continue };
+        let Some((kind, place)) = rest.split_once('@') else { continue };
+        let n: Vec<f32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        let Some(def) = scripts.vms.get(creation).and_then(|vm| vm.kinds.iter().find(|k| k.name == kind)) else {
+            eprintln!("no kind {kind} in {creation}");
+            continue;
+        };
+        if n.len() < 2 {
+            continue;
+        }
+        let y = voxels.top(n[0].floor() as i32, n[1].floor() as i32) as f32 + 1.0;
+        let id = herd.spawn(creation, def, Vec3::new(n[0], y, n[1]));
+        if let Some(b) = herd.bodies.get_mut(&id) {
+            // a kind the creation has no handlers for: it stands, and its pictures are the creation's
+            b.kind = format!("{kind} (on show)");
+            b.yaw = n.get(2).copied().unwrap_or(0.0).to_radians();
+            b.parts = def.parts.clone();
+            b.clip = std::env::var("POTLUCK_SHOT_CLIP").ok().filter(|c| !c.is_empty()).or(def.clip.clone());
+            // POTLUCK_SHOT_STATIC leaves the body as built, with no clips
+            if std::env::var("POTLUCK_SHOT_STATIC").is_ok() {
+                b.speed = 0.0;
+            }
+            b.rev += 1;
+        }
+    }
 }
 
 fn shot(

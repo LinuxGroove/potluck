@@ -10,3 +10,9 @@ download is enough; the paid tier only adds `.blend` sources.
 
 The walk keeps the pack's spine, head, hip sway and timing from `Walking_A`, but
 its arms and legs are made by the script (`walk_aims`).
+
+`humanoid_clips_large.json` comes from the same pack's **Rig_Large** skeleton
+(the big, heavy build used for the Gloam's three keepers), baked by the same
+script with `--rig Rig_Large --suffix _large`. Its clips are baked at a hip height
+of 0.6 and scaled to each body at run time; the walk and run are made by the
+script as above.
