@@ -13,7 +13,7 @@ use crate::settings::data_dir;
 
 const MAX_FILE: u64 = 128 * 1024;
 const MAX_FILES: usize = 64;
-pub const MAX_SIZE: usize = 256 * 1024;
+pub const MAX_SIZE: usize = 384 * 1024;
 /// How big a shared world or game can be: its blocks come along, packed.
 pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
 

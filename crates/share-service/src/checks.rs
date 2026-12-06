@@ -517,7 +517,7 @@ pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 
 pub const MAX_FILES: usize = 64;
 pub const MAX_FILE: usize = 128 * 1024;
-pub const MAX_SIZE: usize = 256 * 1024;
+pub const MAX_SIZE: usize = 384 * 1024;
 /// A shared world or game, packed (the game's `creations::MAX_WORLD_SIZE`).
 pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
 const TEXT: &[&str] = &["luau", "lua", "toml", "md", "txt", "json", "bbmodel"];

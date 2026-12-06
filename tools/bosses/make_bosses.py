@@ -25,7 +25,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paint  # noqa: E402
 
-T = 12  # texels to a block, before the creation scales the model
+T = 22  # texels to a block, before the creation scales the model
 FACE_NAMES = ('east', 'west', 'south', 'north', 'up', 'down')
 
 
@@ -229,7 +229,7 @@ class Atlas:
         return sheet, spots
 
 
-def build(cubes, seed0, width=256):
+def build(cubes, seed0, width=384):
     atlas = Atlas(width)
     jobs = []
     for n, c in enumerate(cubes):
@@ -254,7 +254,7 @@ def build(cubes, seed0, width=256):
 def model(cubes, seed0, name):
     sheet, spots, atlas = build(cubes, seed0)
     # quantise to a palette that keeps the glow colours: a creation file is at most 128 KB
-    q = sheet.quantize(colors=18, method=Image.FASTOCTREE, dither=Image.NONE)
+    q = sheet.quantize(colors=64, method=Image.FASTOCTREE, dither=Image.NONE)
     buf = io.BytesIO()
     q.save(buf, 'PNG', optimize=True)
     png = buf.getvalue()
