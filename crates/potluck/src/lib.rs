@@ -2,6 +2,11 @@
 //! The game (`potluck`) and the dedicated server (`potluck-server`) share
 //! everything here; only the game draws.
 
+
+// Luau is C++, which the browser build can't compile: there `mlua` is a stand-in that
+// compiles the same and fails every call (creations load as errors and are left out)
+#[cfg(target_arch = "wasm32")]
+extern crate mlua_web as mlua;
 pub mod ai;
 pub mod ai_talk;
 pub mod anim;
@@ -12,6 +17,11 @@ pub mod chat;
 pub mod clipboard;
 pub mod commands;
 pub mod hitfx;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod check;
+// the type checker is Rust but heavy, and the browser has no creations to check
+#[cfg(target_arch = "wasm32")]
+#[path = "check_web.rs"]
 pub mod check;
 pub mod creations;
 pub mod creatures;
@@ -32,6 +42,11 @@ pub mod mesh;
 pub mod model;
 pub mod net;
 pub mod noise;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod p2p;
+// worlds shared from home need QUIC, which the browser can't open
+#[cfg(target_arch = "wasm32")]
+#[path = "p2p_web.rs"]
 pub mod p2p;
 pub mod goals;
 pub mod recipes;
@@ -53,6 +68,7 @@ pub mod tagpass;
 pub mod tags;
 pub mod testing;
 pub mod textures;
+pub mod time;
 pub mod transport;
 pub mod ui;
 pub mod underground;

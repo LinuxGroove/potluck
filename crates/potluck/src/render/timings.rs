@@ -7,7 +7,7 @@
 //! render diagnostics.
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use crate::time::Instant;
 
 use bevy::prelude::*;
 use bevy::render::view::prepare_windows;

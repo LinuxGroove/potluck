@@ -1,0 +1,66 @@
+name: Web build
+
+# Builds Potluck for the browser (WebAssembly and WebGPU) when run by hand and
+# keeps it as an artifact: download it, unzip it and serve the folder
+# (`python3 -m http.server`) to try it, or tick "publish" to put it on GitHub
+# Pages. Publishing replaces the website there until the Website workflow next
+# runs on main, which puts the website back. See docs/web.md for what works.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish it on GitHub Pages (replaces the website until the next push to main)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  build:
+    name: Build for the web
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: web
+      - name: Install wasm-bindgen (the version Cargo.lock has)
+        run: |
+          v=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/[version = "]/, ""); print; exit }' Cargo.lock)
+          curl -sSfL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" | tar xz
+          sudo mv wasm-bindgen-$v-x86_64-unknown-linux-musl/wasm-bindgen /usr/local/bin/
+      - name: Build
+        run: tools/web.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: potluck-web
+          path: build/web
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v3
+        if: inputs.publish
+        with:
+          path: build/web
+
+  deploy:
+    name: Publish it
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

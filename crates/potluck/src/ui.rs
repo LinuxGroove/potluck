@@ -475,7 +475,7 @@ pub struct Focus {
     /// Parent settings are unlocked until the screen is left.
     pub parents_open: bool,
     /// Wrong PINs lately: a few in a row wait a while.
-    pub pin_misses: Vec<std::time::Instant>,
+    pub pin_misses: Vec<crate::time::Instant>,
     /// The creation's question on the Panel screen.
     pub panel: Option<crate::script::Panel>,
     /// What Settings says under the dev bridge: its address, or why it

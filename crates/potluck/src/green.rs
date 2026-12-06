@@ -20,7 +20,7 @@ pub struct Green {
     /// What the market offered, best first.
     pub picks: Vec<Pick>,
     /// When the market was last asked, if it has been.
-    pub asked: Option<std::time::Instant>,
+    pub asked: Option<crate::time::Instant>,
     /// A code being fetched for an arch: bring it in when it comes.
     pub fetching: Option<String>,
 }

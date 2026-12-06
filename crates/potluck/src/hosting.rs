@@ -357,7 +357,7 @@ pub struct Pass {
 }
 
 pub fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    crate::time::SystemTime::now().duration_since(crate::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 /// Two ways of writing a server's address that mean the same server.
@@ -514,14 +514,14 @@ impl Rules {
 /// soak tests.
 #[derive(bevy::prelude::Resource)]
 pub struct TickTimes {
-    started: std::time::Instant,
-    frame: Option<std::time::Instant>,
+    started: crate::time::Instant,
+    frame: Option<crate::time::Instant>,
     recent: std::collections::VecDeque<f32>,
 }
 
 impl Default for TickTimes {
     fn default() -> Self {
-        Self { started: std::time::Instant::now(), frame: None, recent: Default::default() }
+        Self { started: crate::time::Instant::now(), frame: None, recent: Default::default() }
     }
 }
 
@@ -543,7 +543,7 @@ impl TickTimes {
 }
 
 pub fn tick_begins(mut t: bevy::prelude::ResMut<TickTimes>) {
-    t.frame = Some(std::time::Instant::now());
+    t.frame = Some(crate::time::Instant::now());
 }
 
 pub fn tick_ends(mut t: bevy::prelude::ResMut<TickTimes>) {

@@ -5,14 +5,10 @@
 //! Worlds shared from home come in peer to peer instead (`p2p.rs`), as the
 //! same events.
 
-use std::io::{self, Read, Write};
-use std::net::{TcpListener, TcpStream, ToSocketAddrs};
-use std::path::Path;
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+#[cfg(target_arch = "wasm32")]
+use std::sync::mpsc::channel;
+use std::sync::mpsc::Sender;
 
-use tungstenite::{Message, WebSocket};
 
 /// What a connection thread tells the game.
 pub enum Wire {
@@ -33,6 +29,16 @@ pub struct Link {
     pub relayed: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::{split_host, Link, Wire};
+    use std::io::{self, Read, Write};
+    use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+    use std::path::Path;
+    use std::sync::mpsc::{channel, Receiver, Sender};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    use tungstenite::{Message, WebSocket};
 /// A server side stream: plain TCP or TLS.
 pub enum Stream {
     Plain(TcpStream),
@@ -262,6 +268,40 @@ pub fn listen(port: u16, tls: Option<Arc<rustls::ServerConfig>>, tx: Sender<Wire
     Ok(())
 }
 
+pub(super) fn connect_url(url: &str, default_port: u16, tx: Sender<Wire>) -> Result<Sender<Vec<u8>>, String> {
+    let secure = url.starts_with("wss://");
+    let hostport = url.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("").to_string();
+    let hostport = if split_host(&hostport).1.is_some() { hostport } else { format!("{hostport}:{}", if secure { 443 } else { default_port }) };
+    let sa = hostport.to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("no such address")?;
+    let tcp = TcpStream::connect_timeout(&sa, Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    let _ = tcp.set_nodelay(true);
+    let _ = tcp.set_read_timeout(Some(Duration::from_secs(8)));
+    // tungstenite asks rustls for the process's provider: with the market's
+    // and iroh's crates in the build, rustls has two to pick from and won't
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let (ws, _) = tungstenite::client_tls_with_config(url, tcp, None, None).map_err(|e| match e {
+        tungstenite::HandshakeError::Failure(e) => e.to_string(),
+        _ => "the world didn't answer".into(),
+    })?;
+    match ws.get_ref() {
+        tungstenite::stream::MaybeTlsStream::Plain(s) => {
+            let _ = s.set_read_timeout(Some(Duration::from_millis(8)));
+        }
+        tungstenite::stream::MaybeTlsStream::Rustls(s) => {
+            let _ = s.sock.set_read_timeout(Some(Duration::from_millis(8)));
+        }
+        _ => {}
+    }
+    let (otx, orx) = channel();
+    std::thread::spawn(move || pump(ws, 1, tx, orx));
+    Ok(otx)
+}
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::*;
+#[cfg(not(target_arch = "wasm32"))]
+use native::connect_url;
+
 /// Turns what a player typed into the WebSocket addresses to try, best first:
 /// `192.168.1.20`, `host:port`, `world.example.com`, `ws://...`, `wss://...`
 /// or an `https://` page. With no scheme, a name that looks like it's on the
@@ -296,7 +336,7 @@ pub fn urls_for(addr: &str, default_port: u16) -> Vec<String> {
 }
 
 /// A host and the port after it, if one was typed (IPv6 in brackets).
-fn split_host(h: &str) -> (&str, Option<u16>) {
+pub(crate) fn split_host(h: &str) -> (&str, Option<u16>) {
     if let Some(rest) = h.strip_prefix('[') {
         let (ip, after) = rest.split_once(']').unwrap_or((rest, ""));
         return (ip, after.strip_prefix(':').and_then(|p| p.parse().ok()));
@@ -336,31 +376,82 @@ pub fn connect(addr: &str, default_port: u16, tx: Sender<Wire>) -> Result<Sender
     Err(format!("Couldn't reach {host}: {first}"))
 }
 
-fn connect_url(url: &str, default_port: u16, tx: Sender<Wire>) -> Result<Sender<Vec<u8>>, String> {
-    let secure = url.starts_with("wss://");
-    let hostport = url.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("").to_string();
-    let hostport = if split_host(&hostport).1.is_some() { hostport } else { format!("{hostport}:{}", if secure { 443 } else { default_port }) };
-    let sa = hostport.to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("no such address")?;
-    let tcp = TcpStream::connect_timeout(&sa, Duration::from_secs(5)).map_err(|e| e.to_string())?;
-    let _ = tcp.set_nodelay(true);
-    let _ = tcp.set_read_timeout(Some(Duration::from_secs(8)));
-    // tungstenite asks rustls for the process's provider: with the market's
-    // and iroh's crates in the build, rustls has two to pick from and won't
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let (ws, _) = tungstenite::client_tls_with_config(url, tcp, None, None).map_err(|e| match e {
-        tungstenite::HandshakeError::Failure(e) => e.to_string(),
-        _ => "the world didn't answer".into(),
-    })?;
-    match ws.get_ref() {
-        tungstenite::stream::MaybeTlsStream::Plain(s) => {
-            let _ = s.set_read_timeout(Some(Duration::from_millis(8)));
+
+/// In the browser a world is joined through the page's own WebSocket (the
+/// browser only allows wss:// from an https page). A timer on the page hands
+/// the game's outgoing messages to it, since there are no threads to wait on.
+#[cfg(target_arch = "wasm32")]
+fn connect_url(url: &str, _default_port: u16, tx: Sender<Wire>) -> Result<Sender<Vec<u8>>, String> {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use wasm_bindgen::prelude::*;
+    use wasm_bindgen::JsCast;
+    use web_sys::{BinaryType, CloseEvent, Event, MessageEvent, WebSocket};
+
+    let ws = WebSocket::new(url).map_err(|e| format!("{e:?}"))?;
+    ws.set_binary_type(BinaryType::Arraybuffer);
+    let (otx, orx) = channel::<Vec<u8>>();
+    let gone = Rc::new(Cell::new(false));
+
+    let t = tx.clone();
+    let onmessage = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+        if let Ok(buf) = e.data().dyn_into::<js_sys::ArrayBuffer>() {
+            let _ = t.send(Wire::Data(1, js_sys::Uint8Array::new(&buf).to_vec()));
         }
-        tungstenite::stream::MaybeTlsStream::Rustls(s) => {
-            let _ = s.sock.set_read_timeout(Some(Duration::from_millis(8)));
+    });
+    ws.set_onmessage(Some(onmessage.as_ref().unchecked_ref()));
+    onmessage.forget();
+
+    let (t, g) = (tx.clone(), gone.clone());
+    let onclose = Closure::<dyn FnMut(CloseEvent)>::new(move |_| {
+        if !g.replace(true) {
+            let _ = t.send(Wire::Gone(1));
         }
-        _ => {}
-    }
-    let (otx, orx) = channel();
-    std::thread::spawn(move || pump(ws, 1, tx, orx));
+    });
+    ws.set_onclose(Some(onclose.as_ref().unchecked_ref()));
+    onclose.forget();
+
+    let (t, g) = (tx, gone.clone());
+    let onerror = Closure::<dyn FnMut(Event)>::new(move |_| {
+        if !g.replace(true) {
+            let _ = t.send(Wire::Gone(1));
+        }
+    });
+    ws.set_onerror(Some(onerror.as_ref().unchecked_ref()));
+    onerror.forget();
+
+    let sock = ws.clone();
+    let pump = Closure::<dyn FnMut()>::new(move || {
+        // anything sent before the socket opens waits in the queue
+        if sock.ready_state() == WebSocket::OPEN {
+            for f in orx.try_iter() {
+                let _ = sock.send_with_u8_array(&f);
+            }
+        }
+    });
+    let window = web_sys::window().ok_or("no window")?;
+    window.set_interval_with_callback_and_timeout_and_arguments_0(pump.as_ref().unchecked_ref(), 8).map_err(|e| format!("{e:?}"))?;
+    pump.forget();
     Ok(otx)
 }
+
+/// A server's certificate and key.
+#[cfg(target_arch = "wasm32")]
+pub struct TlsFiles<'a> {
+    pub cert: &'a std::path::Path,
+    pub key: &'a std::path::Path,
+}
+
+/// Servers can't run in a browser: these say so.
+#[cfg(target_arch = "wasm32")]
+pub fn tls_config(_files: &TlsFiles) -> Result<(), String> {
+    Err(NO_SERVER.into())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn listen(_port: u16, _tls: Option<()>, _tx: Sender<Wire>, _status: std::sync::Arc<std::sync::Mutex<String>>, _next: std::sync::Arc<std::sync::Mutex<u32>>) -> Result<(), String> {
+    Err(NO_SERVER.into())
+}
+
+#[cfg(target_arch = "wasm32")]
+const NO_SERVER: &str = "A browser can't host a world: other players can't connect to a web page. Join one by its address instead.";

@@ -7,7 +7,8 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::time::Instant;
 
 use bevy::prelude::*;
 use mlua::{Function, Lua, Table, Value, Vector, VmState};
