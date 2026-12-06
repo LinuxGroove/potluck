@@ -931,6 +931,7 @@ mod tests {
         f.insert("world/0.txt".into(), format!("{}grumble{}", "A".repeat(100_000), "B".repeat(20_000)));
         f.insert("world/1.txt".into(), "C".repeat(100_000));
         f.insert("world/2.txt".into(), "D".repeat(100_000));
+        f.insert("world/3.txt".into(), "E".repeat(100_000));
         let (m, checks) = run(&f, &words, &|_| false);
         assert!(m.unwrap().is_world());
         assert!(checks.iter().all(|c| c.result == "pass"), "{checks:?}");
