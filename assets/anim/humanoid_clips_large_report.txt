@@ -1,0 +1,50 @@
+/home/ken/src/github/linuxgroove/potluck/out/humanoid_clips_large.json: 221578 bytes, 14 clips, 785 frames, loads OK
+rest hips height 0.9598 KayKit -> 0.6000 Potluck; left upper arm at Potluck x -0.881
+root scale 0.6251; the scale that puts KayKit hips at Potluck 0.6 is 0.6251
+spine = slerp(spine delta, chest delta, 0.5); loop clips drop the end frame (duration N/30)
+arm/fore/leg/shin = shortest arc from (0, -1, 0) to the segment direction (straight boxes, no Idle_A); the walk's directions are made by walk_aims
+limb check: written quaternions point within 0.000 deg of their aims on every frame (the source segments, or as made here for the walk)
+
+clip         action                                N loop    secs rootYmin rootYmax  maxdeg
+idle         Idle_A                               59 True   1.967  -0.0424   0.0000     1.8
+idle2        Idle_B                              180 True   6.000  -0.1461  -0.0746     1.7
+walk         Walking_A                            32 True   1.067  -0.0088   0.0438    12.2
+run          Running_A                            32 True   1.067  -0.0881   0.0861    54.0
+hit          Hit_A                                22 False  0.700  -0.0424   0.0000    20.9
+death        Death_A                              46 False  1.500  -0.2369   0.0000    33.0
+dodge        Dodge_Forward                        11 False  0.333  -0.1006   0.0000    63.9
+slam         Melee_2H_Attack                      41 False  1.333  -0.0476  -0.0215    40.5
+slash        Melee_1H_Slash                       48 False  1.567  -0.0615   0.0000    31.4
+stab         Melee_1H_Stab                        43 False  1.400  -0.1494   0.0000    42.5
+punch        Melee_Unarmed_Punch                  38 False  1.233  -0.0911  -0.0602   166.5
+kick         Melee_Unarmed_Kick                   52 False  1.700  -0.0615   0.1429    79.8
+flex         Flexing                             130 False  4.300  -0.0186   0.0079    25.5
+transform    EXPERIMENTAL_Large_Transform         51 False  1.667  -0.4089  -0.0746    19.4
+
+maxdeg = largest joint turn between neighbouring frames (loop seam included)
+
+Stride estimates, Potluck units (KayKit distance x 0.6251); match speed with a "planted" number
+walk   cycle 1.0667 s | foot fore-aft span 0.609 | 2 x span 1.217 | foot path length 1.543
+       planted foot: 1.187 u/s -> 1.267 u/cycle (14 samples) | planted toes: 1.561 u/s -> 1.665 u/cycle
+       as made here: planted boot 1.050 u/s; anim.rs WALK_SPEED matches this
+run    cycle 1.0667 s | foot fore-aft span 0.873 | 2 x span 1.746 | foot path length 2.152
+       planted foot: 9.521 u/s -> 10.155 u/cycle (4 samples) | planted toes: 4.029 u/s -> 4.297 u/cycle
+
+Limb angles in degrees from straight down. pitch: side view, + = far end forward (-z), - = back.
+joint      idle0   pitch  walk max walk fwd  walk bk all clips clip
+arm_l       43.9   -33.2      43.4    +26.0    -26.0     114.8 stab
+arm_r       49.9   -43.2      43.4    +26.0    -26.0     114.0 run
+fore_l      33.4   +32.8      64.6    +58.0     -8.0     166.0 flex
+fore_r      26.5   +25.1      64.6    +58.0     -8.0     145.4 flex
+leg_l       24.5   +20.7      38.1    +38.1     -9.7      84.9 death
+leg_r       13.6    +6.5      38.1    +38.1     -9.7     138.1 kick
+shin_l      23.4   -23.4      59.8    +26.2    -59.8     112.9 run
+shin_r      33.7   -33.7      59.8    +26.2    -59.8     112.0 run
+          (walk fwd / walk bk: highest and lowest pitch over the walk)
+
+Notes
+idle: 60 source frames -> 59
+idle2: 181 source frames -> 180
+walk: 33 source frames -> 32
+run: 33 source frames -> 32
+death: 51 source frames -> 46

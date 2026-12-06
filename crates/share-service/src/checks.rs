@@ -511,13 +511,13 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.39"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.4"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.11"), ("sky", "0.2"), ("power", "0.1")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.40"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.4"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.11"), ("sky", "0.2"), ("power", "0.1")];
 pub const KINDS: &[&str] = &["creature", "block", "tool", "game", "mod", "world", "thing"];
 pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 
 pub const MAX_FILES: usize = 64;
 pub const MAX_FILE: usize = 128 * 1024;
-pub const MAX_SIZE: usize = 256 * 1024;
+pub const MAX_SIZE: usize = 384 * 1024;
 /// A shared world or game, packed (the game's `creations::MAX_WORLD_SIZE`).
 pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
 const TEXT: &[&str] = &["luau", "lua", "toml", "md", "txt", "json", "bbmodel"];
@@ -931,6 +931,7 @@ mod tests {
         f.insert("world/0.txt".into(), format!("{}grumble{}", "A".repeat(100_000), "B".repeat(20_000)));
         f.insert("world/1.txt".into(), "C".repeat(100_000));
         f.insert("world/2.txt".into(), "D".repeat(100_000));
+        f.insert("world/3.txt".into(), "E".repeat(100_000));
         let (m, checks) = run(&f, &words, &|_| false);
         assert!(m.unwrap().is_world());
         assert!(checks.iter().all(|c| c.result == "pass"), "{checks:?}");

@@ -43,7 +43,7 @@
 -- with every player who fights it). It never wakes on a Peaceful world,
 -- and fights only players in survival.
 
-local world = require("@potluck/world@0.33")
+local world = require("@potluck/world@0.40")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
@@ -173,7 +173,7 @@ end
 -- starts, how many stairs it has, whether it's built, whether a bell is in
 -- its altar, how many times its Gloam was beaten, and which keeper is next
 -- (0 to 2; one with none is a hollow from before the Warden: the Sovereign)
-type Hollow = { at: vector, from: vector, stairs: number, sanctum: boolean, built: boolean, bell: boolean, beaten: number, stage: number? }
+type Hollow = { at: vector, from: vector, stairs: number, sanctum: boolean, built: boolean, bell: boolean, beaten: number, stage: number?, belfry: boolean? }
 local hollows: { Hollow } = store.get("hollows") or {}
 -- who has had a dawn cloak, by name
 local cloaks: { [string]: boolean } = store.get("cloaks") or {}
@@ -190,28 +190,45 @@ end
 -- ---- where things are in a hollow ----
 
 -- how high the hollow is (in blocks of air) this far out, by the square
-local function height(d2: number): number
-	return H - math.floor(d2 / ((R + 0.5) * (R + 0.5)) * 4)
+local function height(d2: number, top: number?): number
+	return (top or H) - math.floor(d2 / ((R + 0.5) * (R + 0.5)) * 4)
 end
 
-local function lamp_cells(h: Hollow): { vector }
+local BELFRY = v(0, 0, 46) -- the Bellwright's arena lies this far south of the hollow
+local TALL = H + 12 -- and its roof is this high in the middle, so the bell hangs well clear of the Bellwright
+
+-- where a hollow's fight is: the hollow itself, or for the Bellwright, the
+-- belfry, a round hall of its own further off, with its great bell hung
+-- over the altar
+local function site(h: Hollow): vector
+	return if h.stage == 2 then h.at + BELFRY else h.at
+end
+
+local function lamp_ring(c: vector): { vector }
 	local out = {}
 	for k = 0, LAMPS - 1 do
 		local a = (k + 0.5) * 2 * math.pi / LAMPS
-		table.insert(out, h.at + v(math.floor(math.cos(a) * 8 + 0.5), 2, math.floor(math.sin(a) * 8 + 0.5)))
+		table.insert(out, c + v(math.floor(math.cos(a) * 8 + 0.5), 2, math.floor(math.sin(a) * 8 + 0.5)))
 	end
 	return out
 end
 
--- where the Gloam sleeps: the hollow's north end
+local function lamp_cells(h: Hollow): { vector }
+	return lamp_ring(site(h))
+end
+
+-- where the Gloam sleeps: the hall's north end
 local function bed(h: Hollow): vector
-	return h.at + v(0.5, 0, -4.5)
+	return site(h) + v(0.5, 0, -4.5)
 end
 
 local function nearest_hollow(at: vector, within: number): number?
 	local best, best_d = nil, within
 	for i, h in hollows do
 		local d = vector.magnitude(at - h.at)
+		if h.belfry then
+			d = math.min(d, vector.magnitude(at - (h.at + BELFRY)))
+		end
 		if d < best_d then
 			best, best_d = i, d
 		end
@@ -220,7 +237,8 @@ local function nearest_hollow(at: vector, within: number): number?
 end
 
 local function in_hollow(h: Hollow, at: vector): boolean
-	return flat(at, h.at + v(0.5, 0, 0.5)) < R + 1 and at.y > h.at.y - 2 and at.y < h.at.y + H
+	local c = site(h)
+	return flat(at, c + v(0.5, 0, 0.5)) < R + 1 and at.y > c.y - 2 and at.y < c.y + (if h.stage == 2 then TALL else H)
 end
 
 -- the players in survival in a hollow
@@ -242,10 +260,12 @@ type Work = { at: vector, name: string, facing: string?, force: boolean? }
 local work: { Work } = {}
 local done = 0
 local building: number? = nil
+local building_belfry = false
 
-local function plan(i: number)
+local function plan(i: number, belfry: boolean?)
 	local h = hollows[i]
-	local c = h.at
+	local c = if belfry then h.at + BELFRY else h.at
+	local top = if belfry then TALL else H
 	work, done = {}, 0
 	local function put(at: vector, name: string, facing: string?, force: boolean?)
 		table.insert(work, { at = at, name = name, facing = facing, force = force })
@@ -257,23 +277,50 @@ local function plan(i: number)
 			local d2 = dx * dx + dz * dz
 			if d2 <= outer then
 				local within = d2 <= inner
-				local up = if within then height(d2) else 0
+				local up = if within then height(d2, top) else 0
 				put(c + v(dx, -1, dz), if within then STONE else WALL)
-				for dy = 0, H do
+				for dy = 0, top do
 					put(c + v(dx, dy, dz), if dy < up then "" else WALL)
 				end
 			end
 		end
 	end
 	-- the pillars, each with its lamp
-	for _, lamp in lamp_cells(h) do
+	for _, lamp in lamp_ring(c) do
 		local base = lamp - v(0, 2, 0)
 		local d = base - c
-		for dy = 0, height(d.x * d.x + d.z * d.z) - 1 do
+		for dy = 0, height(d.x * d.x + d.z * d.z, top) - 1 do
 			put(base + v(0, dy, 0), if dy == 2 then LAMP else PILLAR)
 		end
 	end
 	put(c, ALTAR)
+	if belfry then
+		-- the great bell, hung over the altar from the roof by a chain, a
+		-- cracked bell of moonstone (slate where there is none) rimmed in basalt
+		local hide = if exists(MOONSTONE) then MOONSTONE else WALL
+		for dy = 16, 20 do
+			put(c + v(0, dy, 0), PILLAR)
+		end
+		local rings = { { 15, 1 }, { 14, 2 }, { 13, 2 }, { 12, 3 }, { 11, 3 } }
+		for _, ring in rings do
+			local dy, r = ring[1], ring[2]
+			for dx = -r, r do
+				for dz = -r, r do
+					if dx * dx + dz * dz <= r * r + 1 then
+						put(c + v(dx, dy, dz), hide)
+					end
+				end
+			end
+		end
+		for dx = -3, 3 do
+			for dz = -3, 3 do
+				if dx * dx + dz * dz <= 10 and dx * dx + dz * dz >= 5 then
+					put(c + v(dx, 10, dz), PILLAR)
+				end
+			end
+		end
+		return
+	end
 	-- the way in, from its start north to the hollow: a stair, then two
 	-- level steps; its first row (through the vault's wall) last of all,
 	-- so nobody walks in before it's done
@@ -338,8 +385,12 @@ local function step()
 	if done >= #work then
 		work, done = {}, 0
 		local i = building
-		building = nil
-		if i then
+		local belfry = building_belfry
+		building, building_belfry = nil, false
+		if i and belfry then
+			hollows[i].belfry = true
+			save()
+		elseif i then
 			local h = hollows[i]
 			h.built = true
 			save()
@@ -475,76 +526,91 @@ end
 local HIDE, DARK, VEIN = knobs.hide, "#0c0a12", "#7a58c8"
 local EYE, PUPIL, MAW, BONE = knobs.eyes, "#120a1e", "#5a3a9a", "#d8d0e8"
 
-local function awake_body(rear: boolean, form: number)
-	local lift = if rear then 0.3 else 0
-	local arm_y = if rear then 3.4 else 1.25
-	local claw_y = if rear then 4.35 else 0.2
-	local arm_z = if rear then -0.95 else -0.6
-	local parts = {
-		{ "leg_left", size = { 0.7, 1.0, 0.8 }, at = { -0.8, 0.5, 0.7 }, color = DARK, leg = true },
-		{ "leg_right", size = { 0.7, 1.0, 0.8 }, at = { 0.8, 0.5, 0.7 }, color = DARK, leg = true },
-		{ "body", size = { 2.4, 1.6, 2.4 }, at = { 0, 1.7, 0.3 }, color = HIDE },
-		{ "veins", size = { 2.44, 0.1, 1.7 }, at = { 0, 1.95, 0.4 }, color = VEIN, glow = true },
-		{ "mane", size = { 2.7, 0.9, 1.4 }, at = { 0, 2.6 + lift, -0.3 }, color = DARK },
-		{ "tail", size = { 0.5, 0.5, 1.5 }, at = { 0, 1.2, 2.1 }, color = DARK },
-		{ "head", size = { 1.5, 1.1, 1.2 }, at = { 0, 2.7 + lift, -1.15 }, color = HIDE, head = true },
-		{ "brow", size = { 1.6, 0.22, 0.3 }, at = { 0, 3.2 + lift, -1.65 }, color = DARK, head = true },
-		{ "eye_left", size = { 0.44, 0.44, 0.06 }, at = { -0.38, 2.86 + lift, -1.77 }, color = EYE, glow = true, head = true },
-		{ "pupil_left", size = { 0.2, 0.26, 0.05 }, at = { -0.34, 2.84 + lift, -1.82 }, color = PUPIL, head = true },
-		{ "eye_right", size = { 0.44, 0.44, 0.06 }, at = { 0.38, 2.86 + lift, -1.77 }, color = EYE, glow = true, head = true },
-		{ "pupil_right", size = { 0.2, 0.26, 0.05 }, at = { 0.34, 2.84 + lift, -1.82 }, color = PUPIL, head = true },
-		{ "maw", size = { 1.0, 0.24, 0.06 }, at = { 0, 2.38 + lift, -1.77 }, color = MAW, glow = true, head = true },
-		{ "fang_left", size = { 0.1, 0.2, 0.05 }, at = { -0.3, 2.26 + lift, -1.8 }, color = BONE, head = true },
-		{ "fang_right", size = { 0.1, 0.2, 0.05 }, at = { 0.3, 2.26 + lift, -1.8 }, color = BONE, head = true },
-		{ "horn_left", size = { 0.2, 0.7, 0.2 }, at = { -0.62, 3.6 + lift, -0.95 }, color = BONE, head = true },
-		{ "horn_right", size = { 0.2, 0.7, 0.2 }, at = { 0.62, 3.6 + lift, -0.95 }, color = BONE, head = true },
-		{ "horn_tip_left", size = { 0.14, 0.34, 0.14 }, at = { -0.76, 4.05 + lift, -0.85 }, color = VEIN, glow = true, head = true },
-		{ "horn_tip_right", size = { 0.14, 0.34, 0.14 }, at = { 0.76, 4.05 + lift, -0.85 }, color = VEIN, glow = true, head = true },
-		{ "arm_left", size = { 0.6, 1.6, 0.6 }, at = { -1.5, arm_y, arm_z }, color = DARK, leg = not rear },
-		{ "arm_right", size = { 0.6, 1.6, 0.6 }, at = { 1.5, arm_y, arm_z }, color = DARK, leg = not rear },
-		{ "claws_left", size = { 0.72, 0.32, 0.72 }, at = { -1.5, claw_y, arm_z - 0.12 }, color = BONE, leg = not rear },
-		{ "claws_right", size = { 0.72, 0.32, 0.72 }, at = { 1.5, claw_y, arm_z - 0.12 }, color = BONE, leg = not rear },
-	}
-	if form == 0 then
-		-- the Warden: a stone watchman, a helm with one ember slit, no mane
-		local recolor: { [string]: string } = { [HIDE] = "#55555e", [DARK] = "#2e2e36", [VEIN] = "#e0a040", [EYE] = "#ffb050", [MAW] = "#8a5a28", [BONE] = "#a8a49c" }
-		local out = {}
-		for _, part in parts do
-			local name = part[1] :: string
-			if not (string.find(name, "horn") or name == "mane" or name == "fang_left" or name == "fang_right") then
-				part.color = recolor[part.color] or part.color
-				table.insert(out, part)
-			end
-		end
-		table.insert(out, { "shoulder_left", size = { 1.0, 0.6, 1.3 }, at = { -1.6, 2.5 + lift, 0.1 }, color = "#6a6a74" })
-		table.insert(out, { "shoulder_right", size = { 1.0, 0.6, 1.3 }, at = { 1.6, 2.5 + lift, 0.1 }, color = "#6a6a74" })
-		table.insert(out, { "crest", size = { 0.3, 0.7, 1.5 }, at = { 0, 3.5 + lift, -1.1 }, color = "#6a6a74", head = true })
-		return out
-	elseif form == 1 then
-		-- the Sovereign: tall antlers
-		table.insert(parts, { "antler_left", size = { 0.16, 1.1, 0.16 }, at = { -0.9, 4.5 + lift, -0.85 }, color = BONE, head = true })
-		table.insert(parts, { "antler_right", size = { 0.16, 1.1, 0.16 }, at = { 0.9, 4.5 + lift, -0.85 }, color = BONE, head = true })
-		table.insert(parts, { "tine_left", size = { 0.5, 0.14, 0.14 }, at = { -1.15, 4.7 + lift, -0.85 }, color = BONE, head = true })
-		table.insert(parts, { "tine_right", size = { 0.5, 0.14, 0.14 }, at = { 1.15, 4.7 + lift, -0.85 }, color = BONE, head = true })
-		return parts
-	end
-	-- the Bellwright: a hunched brute with a cracked moonsilver bell on its chest
+-- The keepers' bodies are painted Blockbench models (warden.bbmodel,
+-- sovereign.bbmodel and bellwright.bbmodel, made by
+-- tools/bosses/make_bosses.py: cubes laid out as in the boss mockups, every
+-- face painted, glowing parts on cubes named "glow"). Each has the arm and
+-- leg on each side the game wants for its clips: the limbs are cut at the
+-- elbows and knees and move by the big characters' baked clips (KayKit's
+-- Rig_Large, tools/anim/bake_kaykit.py). A cube's name says what it is: the
+-- ones for limbs swing, "plate_" ones are only there while the Warden has
+-- its plates, "bare_" ones only once they're off.
+local LIMBS = { "^arm", "^hand", "^thigh", "^shin", "^foot", "^knee" }
+local GLOWS = { "eye", "core", "rim", "rib", "tip" }
+
+local function dimmed(color: string, by: number): string
+	local r, g, b = tonumber(string.sub(color, 2, 3), 16) or 0, tonumber(string.sub(color, 4, 5), 16) or 0, tonumber(string.sub(color, 6, 7), 16) or 0
+	return string.format("#%02x%02x%02x", math.floor(r * by), math.floor(g * by), math.floor(b * by))
+end
+
+-- a model's cubes as a body, keeping those `keep` says yes to; `dim` darkens
+-- what doesn't glow
+local function from_model(file: string, scale: number, keep: (string) -> boolean, dim: number?)
 	local out = {}
-	for _, part in parts do
+	for _, part in world.model(file, scale) :: { any } do
 		local name = part[1] :: string
-		if not string.find(name, "horn") then
-			if part.color == HIDE then
-				part.color = "#3a3036"
+		if keep(name) then
+			for _, pattern in LIMBS do
+				if string.find(name, pattern) then
+					part.leg = true
+				end
+			end
+			if part.glow then
+				for _, word in GLOWS do
+					if string.find(name, word) then
+						part.light = 0.4
+					end
+				end
+			elseif dim then
+				part.color = dimmed(part.color, dim)
 			end
 			table.insert(out, part)
 		end
 	end
-	table.insert(out, { "bell", size = { 1.5, 1.5, 1.4 }, at = { 0, 1.85, -1.5 }, color = "#7a8a9a" })
-	table.insert(out, { "bell_rim", size = { 1.9, 0.25, 1.8 }, at = { 0, 1.0, -1.5 }, color = "#c8a040" })
-	table.insert(out, { "clapper", size = { 0.3, 0.5, 0.3 }, at = { 0, 0.7, -1.5 }, color = BONE })
-	table.insert(out, { "crack", size = { 0.1, 1.1, 0.05 }, at = { 0.3, 1.9, -2.22 }, color = "#e8f0ff", glow = true })
-	table.insert(out, { "hood", size = { 1.7, 0.5, 1.5 }, at = { 0, 3.35 + lift, -1.1 }, color = "#1c1620", head = true })
 	return out
+end
+
+-- The Hollow Warden: an armored colossus, slate plates over a hollow chest
+-- with a cold core where the vault's lamps hung, a tower slab on its left
+-- forearm and a tiny horned helm with one slit eye. `bare`: its plates burst
+-- off and the core is open.
+local function warden_body(bare: boolean)
+	return from_model("warden.bbmodel", 0.85, function(name)
+		return not string.find(name, if bare then "^plate" else "^bare")
+	end)
+end
+
+-- The Gloam Sovereign: tall and thin, arms nearly to the ground, a pale
+-- skull mask on a black body, ribs lit through a torn chest, a crown of
+-- black glass antlers and a ragged cloak. `veil`: the Dusk Veil, all of it
+-- dark but its eyes.
+local function sovereign_body(veil: boolean)
+	return from_model("sovereign.bbmodel", 0.78, function(name)
+		return not (veil and (string.find(name, "rib") or string.find(name, "tip")))
+	end, if veil then 0.25 else nil)
+end
+
+-- The Bellwright: a hunched brute, rock hide veined with moonsilver, an
+-- iron mask with amber eyes, one huge fist and one small arm hauling a
+-- rope, and the cracked moonsilver bell on its back.
+local function bellwright_body()
+	return from_model("bellwright.bbmodel", 0.85, function(_name)
+		return true
+	end)
+end
+
+-- The keepers' resting places, a stone heap with a dim core, and the dust
+local function heap_body()
+	return {
+		{ "mass", size = { 4.4, 1.5, 3.4 }, at = { 0, 0.75, 0.3 }, color = "#262b37" },
+		{ "shoulder_l", size = { 1.6, 1.0, 1.8 }, at = { -1.6, 1.8, 0.2 }, color = "#303644" },
+		{ "shoulder_r", size = { 1.6, 1.0, 1.8 }, at = { 1.6, 1.8, 0.2 }, color = "#303644" },
+		{ "head", size = { 1.1, 0.9, 1.1 }, at = { 0, 1.4, -1.6 }, color = "#15181f" },
+		{ "slit", size = { 0.7, 0.08, 0.06 }, at = { 0, 1.5, -2.17 }, color = "#6a7a8a", glow = true },
+		{ "core", size = { 0.8, 0.5, 0.3 }, at = { 0, 1.1, -1.4 }, color = "#cff6ff", glow = true },
+		{ "arm_l", size = { 0.9, 0.8, 2.0 }, at = { -2.1, 0.5, -0.9 }, color = "#363c4b" },
+		{ "arm_r", size = { 0.9, 0.8, 2.0 }, at = { 2.1, 0.5, -0.9 }, color = "#363c4b" },
+	}
 end
 
 local Asleep = world.creature {
@@ -568,54 +634,142 @@ local Asleep = world.creature {
 	},
 }
 
-local Gloam = world.creature {
-	name = "The Gloam",
-	speed = 1.4,
+local AsleepStone = world.creature {
+	name = "The keeper (asleep)",
+	speed = 0.5,
 	count = 0,
 	home = "here",
-	size = { 2.8, 3.4, 2.8 },
+	size = { 3.4, 2.4, 3.4 },
 	behaviors = { wander = false },
-	body = awake_body(false, 1),
+	body = heap_body(),
 }
 
--- rearing up to slam: the same Gloam with its arms up
-local Rearing = world.creature {
-	name = "The Gloam (rearing)",
+local function keeper(name: string, size: { number }, body: any, speed: number?, clip: string?)
+	return world.creature {
+		name = name,
+		speed = speed or 0.1,
+		count = 0,
+		home = "here",
+		size = size,
+		behaviors = { wander = false },
+		body = body,
+		clip = clip,
+	}
+end
+
+local W_SIZE, S_SIZE, B_SIZE = { 3.2, 5.4, 3.2 }, { 2.0, 6.4, 2.0 }, { 3.6, 5.2, 3.6 }
+local w_plated, w_bare, s_body, s_veil, b_body = warden_body(false), warden_body(true), sovereign_body(false), sovereign_body(true), bellwright_body()
+
+-- every form a keeper takes: standing, up for its slam (`rear`), and the
+-- rest by clip: the Warden feeding on the lamps, then shedding its plates;
+-- the Sovereign sunk into a pool of shadow or wrapped in its veil; the
+-- Bellwright ringing its bell and changing as it cracks
+local forms: { [number]: { [string]: any } } = {
+	[0] = {
+		stand = keeper("The Hollow Warden", W_SIZE, w_plated, 1.4),
+		rear = keeper("The Hollow Warden (slamming)", W_SIZE, w_plated, nil, "slam"),
+		feed = keeper("The Hollow Warden (feeding)", W_SIZE, w_plated, nil, "flex"),
+		burst = keeper("The Hollow Warden (breaking)", W_SIZE, w_bare, nil, "transform"),
+		bare = keeper("The Hollow Warden (bare)", W_SIZE, w_bare, 1.4),
+		barerear = keeper("The Hollow Warden (bare, slamming)", W_SIZE, w_bare, nil, "slam"),
+	},
+	[1] = {
+		stand = keeper("The Gloam", S_SIZE, s_body, 1.4),
+		rear = keeper("The Gloam (sweeping)", S_SIZE, s_body, nil, "slash"),
+		veil = keeper("The Gloam (veiled)", S_SIZE, s_veil, 1.4, "transform"),
+		pool = keeper("The Gloam (in shadow)", { 1.4, 0.5, 1.4 }, {
+			{ "pool", size = { 3.2, 0.12, 3.2 }, at = { 0, 0.06, 0 }, color = "#06050a" },
+			{ "pool_in", size = { 2.2, 0.16, 2.2 }, at = { 0, 0.08, 0 }, color = "#120c1e" },
+			{ "eye_l", size = { 0.34, 0.12, 0.14 }, at = { -0.36, 0.2, -0.5 }, color = EYE, glow = true, light = 0.3 },
+			{ "eye_r", size = { 0.34, 0.12, 0.14 }, at = { 0.36, 0.2, -0.5 }, color = EYE, glow = true, light = 0.3 },
+		}, 1.4),
+	},
+	[2] = {
+		stand = keeper("The Bellwright", B_SIZE, b_body, 1.4),
+		rear = keeper("The Bellwright (haymaker)", B_SIZE, b_body, nil, "punch"),
+		toll = keeper("The Bellwright (tolling)", B_SIZE, b_body, nil, "slam"),
+		change = keeper("The Bellwright (cracking)", B_SIZE, b_body, nil, "transform"),
+	},
+}
+-- what they become when beaten (spawned in place, so the beaten keeper's own
+-- code is done with)
+local dying: { [number]: any } = {
+	[0] = keeper("The Hollow Warden (falling)", W_SIZE, w_bare, nil, "death"),
+	[1] = keeper("The Gloam (falling)", S_SIZE, s_body, nil, "death"),
+	[2] = keeper("The Bellwright (falling)", B_SIZE, b_body, nil, "death"),
+}
+-- the Warden's plates burst off in its last part
+local BARE_OF: { [string]: string } = { stand = "bare", rear = "barerear" }
+
+-- where a keeper's slam, sweep or toll will land: a square on the floor
+local function ring_body(half: number)
+	local parts = {}
+	local long = half
+	for _, sg in { -1, 1 } do
+		for _, at in { -0.5, 0.5 } do
+			table.insert(parts, { "edge", size = { long, 0.1, 0.3 }, at = { at * long, 0.06, sg * half }, color = "#ffd28a", glow = true })
+			table.insert(parts, { "edge", size = { 0.3, 0.1, long }, at = { sg * half, 0.06, at * long }, color = "#ffd28a", glow = true })
+		end
+	end
+	return parts
+end
+local Mark = world.creature {
+	name = "Danger mark",
 	speed = 0.1,
 	count = 0,
 	home = "here",
-	size = { 2.8, 3.4, 2.8 },
+	size = { 1, 0.2, 1 },
 	behaviors = { wander = false },
-	body = awake_body(true, 1),
+	body = ring_body(5.5),
 }
 
-local function keeper(name: string, speed: number, rear: boolean, form: number)
-	return world.creature {
-		name = name,
-		speed = speed,
-		count = 0,
-		home = "here",
-		size = if form == 2 then { 3.2, 3.6, 3.2 } else { 2.8, 3.4, 2.8 },
-		behaviors = { wander = false },
-		body = awake_body(rear, form),
-	}
+-- the Warden's chain: eight links and a hook, out along its way
+local function chain_body()
+	local parts = {}
+	for i = 0, 7 do
+		table.insert(parts, { "link", size = { 0.34, 0.34, 0.9 }, at = { 0, 2.0, -(0.5 + i) }, color = if i % 2 == 0 then "#8a94a8" else "#cfd8e8", glow = i % 2 == 1 })
+	end
+	table.insert(parts, { "hook", size = { 0.8, 0.8, 0.8 }, at = { 0, 2.0, -8.4 }, color = "#aee8ff", glow = true })
+	return parts
 end
-local Warden = keeper("The Hollow Warden", 1.4, false, 0)
-local WardenRear = keeper("The Hollow Warden (rearing)", 0.1, true, 0)
-local Bellwright = keeper("The Bellwright", 1.4, false, 2)
-local BellwrightRear = keeper("The Bellwright (rearing)", 0.1, true, 2)
+local Chain = world.creature {
+	name = "The Warden's chain",
+	speed = 0.1,
+	count = 0,
+	home = "here",
+	size = { 1.4, 1.2, 1.4 },
+	behaviors = { wander = false },
+	body = chain_body(),
+}
 
--- a keeper's body: standing, or up on its hind legs
-local function reform(self, rear: boolean)
-	local s = self.stage or 1
-	if s == 0 then
-		self:become(if rear then WardenRear else Warden)
-	elseif s == 2 then
-		self:become(if rear then BellwrightRear else Bellwright)
-	else
-		self:become(if rear then Rearing else Gloam)
+-- a keeper in its present form, by what it's doing; the Warden's last part
+-- has no plates
+local function reform(self, how: string)
+	local stage = self.stage or 1
+	if stage == 0 and self.bare then
+		how = BARE_OF[how] or how
+	end
+	if self.how ~= how then
+		self.how = how
+		self:become(forms[stage][how] or forms[stage].stand)
 	end
 end
+
+-- the kinds an awake keeper can be in
+local awake_kinds = {}
+for _, set in forms do
+	for _, k in set do
+		table.insert(awake_kinds, k)
+	end
+end
+
+-- where a keeper sleeps
+local function sleeper(stage: number)
+	return if stage == 1 then Asleep else AsleepStone
+end
+
+-- the Sovereign's standing form holds the handlers the others share
+local Gloam = forms[1].stand
 
 local Shade = world.creature {
 	name = "Gloam shade",
@@ -647,6 +801,10 @@ local hitters: { [number]: { [string]: boolean } } = {}
 local resting: { [number]: number } = {}
 local metered: { [number]: boolean } = {}
 local last_hit: { [number]: number } = {}
+-- the rubble the ceiling has dropped in a fight: floor and block cells
+local rubble: { [number]: { vector } } = {}
+-- where a beaten keeper falls facing
+local fall_to: vector? = nil
 
 local function stale(i: number): boolean
 	return world.time() - (stirred[i] or -10) > 2
@@ -684,7 +842,8 @@ local function wake(self, h: Hollow)
 	local d = danger()
 	local crew = math.max(#fighters(h), 1)
 	self.stage = h.stage or 1
-	reform(self, false)
+	self.how, self.bare = nil, false
+	reform(self, "stand")
 	self.phase = 1
 	self.crew = crew
 	self.most = knobs.health * d.health * STAGES[self.stage].health * (1 + 0.6 * (crew - 1))
@@ -695,6 +854,7 @@ local function wake(self, h: Hollow)
 	self.burst = false
 	self.cracked, self.tolling, self.ramming, self.dashing = 0, 0, 0, 0
 	self.step_in, self.toll_in, self.ram_in = 3, 8, 6
+	self.busy, self.chain_in, self.chaining, self.rock_in, self.rest = 0, 9, 0, 3, 0
 	fights[self.hollow] = (fights[self.hollow] or 0) + 1
 	awake[self.hollow] = true
 	hitters[self.hollow] = {}
@@ -740,10 +900,21 @@ local function send_shades(self, h: Hollow)
 	local d = danger()
 	local n = math.min(8, math.floor(knobs.shades * d.shades + 0.5) + (self.crew or 1) - 1 + (if self.stage == 2 then 1 else 0))
 	local lamps = lamp_cells(h)
+	local c = site(h)
 	for k = 1, n do
 		local lamp = lamps[(k * 3) % #lamps + 1]
-		world.spawn(Shade, h.at + (lamp - h.at) * 0.6 + v(0.5, 0.5, 0.5))
+		world.spawn(Shade, c + (lamp - c) * 0.6 + v(0.5, 0.5, 0.5))
 	end
+end
+
+-- rubble the ceiling dropped stays until the fight is over
+local function clear_rubble(i: number)
+	for _, at in rubble[i] or {} do
+		if world.block(at) == "Cobblestone" then
+			world.set_block(at, "Air")
+		end
+	end
+	rubble[i] = {}
 end
 
 local function settle(self, h: Hollow)
@@ -751,27 +922,178 @@ local function settle(self, h: Hollow)
 	awake[self.hollow] = nil
 	relight_all(h)
 	hide_meters(h)
+	clear_rubble(self.hollow)
 	h.bell = true
 	save()
 	for _, p in world.players() do
-		if vector.magnitude(p.position - h.at) < 30 then
+		if vector.magnitude(p.position - site(h)) < 30 then
 			tell(p, "The Gloam settles back to sleep. The bell stays.")
 		end
 	end
-	self:become(Asleep)
+	self.how = nil
+	self:become(sleeper(self.stage or 1))
 	self.breath_in = 3
+end
+
+-- whether `a` is within a square of half-width `half` round `b`: how the
+-- danger marks are drawn
+local function within(a: vector, b: vector, half: number): boolean
+	return math.abs(a.x - b.x) < half and math.abs(a.z - b.z) < half and math.abs(a.y - b.y) < 3
+end
+local MARK = 5.7 -- slams, sweeps and tolls reach this far each way, as the marks show
+
+-- the floor marks where a blow will land
+local function mark(at: vector)
+	world.spawn(Mark, at)
+end
+
+-- the toll's shockwave: three rings of light run out over the floor, one
+-- after another, as far as the toll reaches
+local function ring_kind(name: string, r: number, dots: number)
+	local parts = {}
+	for k = 0, dots - 1 do
+		local a = k * 2 * math.pi / dots
+		table.insert(parts, { "dot", size = { 0.7, 0.18, 0.7 }, at = { math.cos(a) * r, 0.12, math.sin(a) * r }, color = "#aee8ff", glow = true })
+	end
+	return world.creature {
+		name = name,
+		speed = 0.1,
+		count = 0,
+		home = "here",
+		size = { 1, 0.2, 1 },
+		behaviors = { wander = false },
+		body = parts,
+	}
+end
+local TollRings = { ring_kind("Toll ring near", 2.2, 12), ring_kind("Toll ring mid", 4.2, 20), ring_kind("Toll ring far", 6.2, 28) }
+for _, k in TollRings do
+	function k:tick(dt: number)
+		self.age = (self.age or 0) + dt
+		if self.age > 0.55 then
+			self:remove()
+		end
+	end
+end
+local function toll_rings(at: vector)
+	for i, k in TollRings do
+		world.after((i - 1) * 0.14, function()
+			world.spawn(k, at)
+		end)
+	end
+end
+
+function Mark:tick(dt: number)
+	self.age = (self.age or 0) + dt
+	if self.age > 1.5 then
+		self:remove()
+	end
 end
 
 -- the slam landing: everyone close is hurt, so step back when it rears
 local function slam(self, h: Hollow, d)
-	reform(self, false)
+	reform(self, "stand")
 	sound.play("slam", { at = self, volume = 1 })
 	for _, p in fighters(h) do
-		if flat(p.position, self.position) < 5.5 and math.abs(p.position.y - self.position.y) < 3 and knobs.hits > 0 then
+		if within(p.position, self.position, MARK) and knobs.hits > 0 then
 			world.hurt(p, knobs.hits * 1.6 * d.hurt * STAGES[self.stage].hurt * (if self.phase == 3 then 1.25 else 1))
 		end
 	end
 	self.slam_in = if self.phase == 3 then 4.5 else 7
+	-- the Warden's fists stay planted: a free blow
+	if self.stage == 0 then
+		self.cracked = 0.8
+	end
+end
+
+-- rock falls from the roof: squares of floor light up, then the ceiling
+-- comes down on them and some of it stays
+local function rockfall(self, h: Hollow, target)
+	local i = self.hollow
+	local c = site(h)
+	local at = target.position + v(world.random(-2, 2), 0, world.random(-2, 2))
+	local off = vector.create(at.x - c.x, 0, at.z - c.z)
+	if vector.magnitude(off) > R - 3 then
+		off = vector.normalize(off) * (R - 3)
+	end
+	local mid = v(math.floor(c.x + off.x), c.y, math.floor(c.z + off.z))
+	local floor = {}
+	for dx = -1, 1 do
+		for dz = -1, 1 do
+			local cellp = mid + v(dx, -1, dz)
+			if world.block(cellp) == STONE then
+				world.set_block(cellp, LAMP)
+				table.insert(floor, cellp)
+			end
+		end
+	end
+	sound.play("rumble", { at = mid, volume = 1, caption = "The roof shakes" })
+	local d = danger()
+	world.after(1.6, function()
+		for _, cellp in floor do
+			if world.block(cellp) == LAMP then
+				world.set_block(cellp, STONE)
+			end
+		end
+		sound.play("slam", { at = mid, volume = 1, caption = "Rock falls" })
+		local mine = hollows[i]
+		if not mine then
+			return
+		end
+		for _, q in fighters(mine) do
+			if within(q.position, mid, 2.4) and knobs.hits > 0 then
+				world.hurt(q, knobs.hits * 1.0 * d.hurt)
+			end
+		end
+		rubble[i] = rubble[i] or {}
+		for _, lump in { mid, mid + UP, mid + v(1, 0, 0), mid + v(-1, 0, 1) } do
+			if world.block(lump) == "Air" and #(rubble[i] :: { vector }) < 14 then
+				world.set_block(lump, "Cobblestone")
+				table.insert(rubble[i] :: { vector }, lump)
+			end
+		end
+	end)
+end
+
+-- the Warden's chain: it flies out along the floor, and after a breath the
+-- one it caught is hauled in, unless it was struck or got away
+local chain_to: vector? = nil
+local chain_cut: { [number]: boolean } = {}
+
+function Chain:spawned()
+	self.hollow = nearest_hollow(self.position, 60)
+	self.dies = world.time() + 1.2
+	if chain_to then
+		self:face(chain_to)
+	end
+end
+
+function Chain:tick(_dt: number)
+	self:stop()
+	if world.time() > self.dies then
+		self:remove()
+	end
+end
+
+function Chain:hit(player, _shot)
+	local i = self.hollow
+	if i then
+		chain_cut[i] = true
+	end
+	sound.play("swipe", { at = self, volume = 1, pitch = 1.4, caption = "The chain is struck" })
+	if world.pockets(player) ~= nil then
+		tell(player, "The chain breaks!")
+	end
+	self:remove()
+end
+
+local function throw_chain(self, p)
+	local from = self.position
+	local dir = vector.create(p.position.x - from.x, 0, p.position.z - from.z)
+	chain_to = from + vector.normalize(dir) * 8
+	chain_cut[self.hollow] = false
+	world.spawn(Chain, from + vector.normalize(dir) * 0.8)
+	sound.play("swipe", { at = self, volume = 1, pitch = 0.5, caption = "A chain rattles" })
+	tell(p, "The Warden throws its chain! Strike it, or run!")
 end
 
 function Gloam:tick(dt: number)
@@ -782,6 +1104,7 @@ function Gloam:tick(dt: number)
 		if h then
 			hide_meters(h)
 			relight_all(h)
+			clear_rubble(i)
 		end
 		if i then
 			awake[i] = nil
@@ -830,6 +1153,24 @@ function Gloam:tick(dt: number)
 	end
 	local st = STAGES[self.stage]
 	local speed = 1.4 * d.speed * st.speed * (if self.phase == 3 then 1.5 else 1)
+	-- changing: feeding on the lamps, shedding plates, the bell cracking
+	if self.busy > 0 then
+		self.busy -= dt
+		self:stop()
+		self:face(p.position)
+		if self.busy <= 0 then
+			reform(self, "stand")
+		end
+		return
+	end
+	-- the ceiling comes down in the last part, on whoever stands still
+	if self.phase == 3 and self.stage ~= 1 then
+		self.rock_in -= dt
+		if self.rock_in <= 0 then
+			self.rock_in = 3.5
+			rockfall(self, h, p)
+		end
+	end
 	-- the cracked bell: winded, and open to blows
 	if self.cracked > 0 then
 		self.cracked -= dt
@@ -841,13 +1182,25 @@ function Gloam:tick(dt: number)
 		self.tolling -= dt
 		self:stop()
 		if self.tolling <= 0 then
-			reform(self, false)
 			sound.play("bell", { at = self, volume = 1, pitch = 0.5, caption = "The great bell tolls" })
+			toll_rings(self.position)
 			for _, q in fighters(h) do
-				if flat(q.position, self.position) < 7 and knobs.hits > 0 then
+				if within(q.position, self.position, MARK) and knobs.hits > 0 then
 					world.hurt(q, knobs.hits * 1.2 * d.hurt * st.hurt)
 				end
 			end
+			-- the last toll calls a shade out of the wall
+			if self.phase == 3 then
+				send_shades(self, h)
+			end
+			if self.again then
+				-- from the bell's cracking on, tolls come in pairs
+				self.again = false
+				self.tolling = 0.9
+				mark(self.position)
+				return
+			end
+			reform(self, "stand")
 			self.cracked = 3
 			for _, q in fighters(h) do
 				tell(q, "The bell cracks! Strike now!")
@@ -890,8 +1243,31 @@ function Gloam:tick(dt: number)
 		end
 		return
 	end
+	-- the chain: out, a breath, then the haul
+	if self.chaining > 0 then
+		self.chaining -= dt
+		self:stop()
+		self:face(p.position)
+		if self.chaining <= 0 then
+			if not chain_cut[i] and flat(p.position, self.position) <= 12 then
+				local dir = vector.create(p.position.x - self.position.x, 0, p.position.z - self.position.z)
+				world.send(p, self.position + vector.normalize(dir) * 3.8, "the Warden's grip")
+				world.hurt(p, 1.5 * knobs.hits * d.hurt * st.hurt)
+				sound.play("slam", { at = self, volume = 1 })
+				-- and its fists come down
+				self.slam_in = math.min(self.slam_in, 1.2)
+			else
+				tell(p, "The chain falls slack.")
+			end
+		end
+		return
+	end
 	local veiled = self.phase >= 2 and (self.lit or LAMPS) * 2 < LAMPS
 	local dist = flat(p.position, self.position)
+	-- the Dusk Veil: all of it dark but its eyes
+	if self.stage == 1 and (self.how == "stand" or self.how == "veil") then
+		reform(self, if veiled then "veil" else "stand")
+	end
 	-- shards of night once it has drunk the light
 	if self.phase >= 2 and self.stage >= 1 then
 		self.throw_in -= dt
@@ -916,16 +1292,41 @@ function Gloam:tick(dt: number)
 		end
 		return
 	end
-	if self.stage == 1 then
-		-- the Sovereign steps through shadow at whoever keeps back
+	if self.stage == 0 then
+		self.chain_in -= dt
+		if self.chain_in <= 0 and dist > 5 and dist < 9 then
+			self.chain_in = if self.phase == 3 then 9 else 14
+			self.chaining = 1.1
+			self:stop()
+			self:face(p.position)
+			throw_chain(self, p)
+			return
+		end
+	elseif self.stage == 1 then
+		-- the Sovereign sinks into shadow and runs at whoever keeps back,
+		-- rising behind them; ground that is lit stops it short
 		self.step_in -= dt
 		if self.dashing > 0 then
 			self.dashing -= dt
 			speed *= 4.5
+			local short = world.find_light(self.position, 2.5) ~= nil
+			if short then
+				self.dashing = 0
+			end
+			if self.dashing <= 0 then
+				reform(self, "stand")
+				sound.play("whisper", { at = self, volume = 1, pitch = 0.8 })
+				if not short and dist < 5 and knobs.hits > 0 then
+					world.hurt(p, knobs.hits * d.hurt * st.hurt)
+				elseif short then
+					tell(p, "The light stops it short.")
+				end
+			end
 		elseif self.step_in <= 0 and dist > 6 then
 			self.step_in = if self.phase == 3 then 6 else 8
-			self.dashing = 0.7
+			self.dashing = 0.9
 			self:face(p.position)
+			reform(self, "pool")
 			sound.play("whisper", { at = self, volume = 1, pitch = 0.6, caption = "The Gloam slips through shadow" })
 		end
 	elseif self.stage == 2 then
@@ -934,8 +1335,10 @@ function Gloam:tick(dt: number)
 		if self.toll_in <= 0 then
 			self.toll_in = if self.phase == 3 then 7 else 10
 			self.tolling = 1.2
+			self.again = self.phase >= 2
 			self:stop()
-			reform(self, true)
+			reform(self, "toll")
+			mark(self.position)
 			sound.play("bell", { at = self, volume = 1, pitch = 0.7, caption = "The Bellwright lifts its bell" })
 			for _, q in fighters(h) do
 				tell(q, "It lifts the bell! Get back!")
@@ -955,7 +1358,8 @@ function Gloam:tick(dt: number)
 		self.rearing = 1.1
 		self:stop()
 		self:face(p.position)
-		reform(self, true)
+		reform(self, "rear")
+		mark(self.position)
 		sound.play("rumble", { at = self, volume = 1 })
 		return
 	end
@@ -973,12 +1377,30 @@ function Gloam:tick(dt: number)
 	else
 		-- after them, but never out of its hollow
 		local to = p.position
-		local c = h.at + v(0.5, 0, 0.5)
+		local c = site(h) + v(0.5, 0, 0.5)
 		if flat(to, c) > R - 2 then
 			local off = vector.create(to.x - c.x, 0, to.z - c.z)
 			to = c + vector.normalize(off) * (R - 2)
 		end
 		self:walk_to(to, speed)
+	end
+end
+
+-- a beaten keeper falls, lies a moment and is gone
+for _, kind in dying do
+	kind.spawned = function(self)
+		self.age = 0
+		if fall_to then
+			self:face(fall_to)
+		end
+	end
+	kind.tick = function(self, dt: number)
+		self:stop()
+		self.age += dt
+		if self.age > 3.6 then
+			sound.play("relight", { at = self, volume = 0.6, pitch = 0.6 })
+			self:remove()
+		end
 	end
 end
 
@@ -991,18 +1413,34 @@ local function beaten(self, h: Hollow)
 	sound.play("dawn", { at = self, volume = 1 })
 	relight_all(h)
 	hide_meters(h)
+	clear_rubble(i)
 	h.bell = false
 	h.beaten += 1
-	-- the next keeper, and after the Bellwright the Sovereign again
-	h.stage = if stage >= 2 then 1 else stage + 1
-	resting[i] = world.time() + (if stage >= 2 then REST else 6)
-	save()
-	-- who fought: in the hollow now, or hit it and still near
+	-- who fought: in the hall now, or hit it and still near
 	local who = {}
 	local names = hitters[i] or {}
 	for _, p in world.players() do
-		if world.pockets(p) ~= nil and (in_hollow(h, p.position) or (names[p.name] and vector.magnitude(p.position - h.at) < 40)) then
+		if world.pockets(p) ~= nil and (in_hollow(h, p.position) or (names[p.name] and vector.magnitude(p.position - site(h)) < 40)) then
 			table.insert(who, p)
+		end
+	end
+	-- it falls where it stood
+	fall_to = self.position + v(0, 0, 1) * 2
+	local target = by_id(self.target)
+	if target then
+		fall_to = target.position
+	end
+	world.spawn(dying[stage], self.position)
+	-- the next keeper, and after the Bellwright the Sovereign again; the
+	-- Bellwright's hall is the belfry, so whoever's there is sent back up
+	h.stage = if stage >= 2 then 1 else stage + 1
+	resting[i] = world.time() + (if stage >= 2 then REST else 6)
+	save()
+	if stage >= 2 then
+		for _, p in who do
+			world.after(3, function()
+				world.send(p, h.at + v(0.5, 0.2, 6.5), "the hollow")
+			end)
 		end
 	end
 	local first = dawn.at == nil and stage == 2
@@ -1034,7 +1472,7 @@ local function beaten(self, h: Hollow)
 			text = "The stone watchman crumbles. You won " .. got .. ".\nThe vault's prisoner stirs. Ring another moon bell."
 		elseif stage == 1 then
 			title = "The Gloam is beaten"
-			text = "The dark breaks into light. You won " .. got .. ".\nBut something below it tolls. Ring another moon bell for the Bellwright."
+			text = "The dark breaks into light. You won " .. got .. ".\nThe bell cracks, and something far below tolls. Ring another moon bell at the altar to go down to it."
 		else
 			title = "The Bellwright is beaten"
 			text = "The great bell falls silent, mended at last. You won " .. got .. "."
@@ -1113,6 +1551,10 @@ function Gloam:hit(player, shot)
 	if self.cracked and self.cracked > 0 and not veiled then
 		bop *= 2
 	end
+	-- while the Warden feeds, and once its plates are off, its core takes more
+	if self.stage == 0 and (self.how == "feed" or self.bare) then
+		bop *= 1.5
+	end
 	self.health -= bop
 	hitters[i] = hitters[i] or {}
 	hitters[i][player.name] = true
@@ -1128,18 +1570,37 @@ function Gloam:hit(player, shot)
 		self.phase = 2
 		self.told_veil = false
 		self.rearing = 0
-		reform(self, false)
+		self.chaining = 0
+		self.busy = 2.4
+		reform(self, "feed")
 		snuff(h)
 		sound.play("roar", { at = self, volume = 1, pitch = 1.2 })
 		for _, p in fighters(h) do
 			tell(p, "It eats the light! Use the lamps to light them.")
+		end
+	elseif stage == 0 and self.phase == 2 and share <= RAGE then
+		-- its plates burst off and the core is open
+		self.phase = 3
+		self.rearing, self.chaining = 0, 0
+		self.bare = true
+		self.rock_in = 0.5
+		self.busy = 1.8
+		reform(self, "burst")
+		sound.play("roar", { at = self, volume = 1, pitch = 0.8 })
+		for _, p in fighters(h) do
+			tell(p, "Its plates burst off! The core is open, but the roof is coming down.")
 		end
 	elseif stage >= 1 and self.phase == 1 and share <= DRINK then
 		self.phase = 2
 		self.told_veil = false
 		self.rearing = 0
 		self.tolling, self.ramming = 0, 0
-		reform(self, false)
+		if stage == 2 then
+			self.busy = 1.8
+			reform(self, "change")
+		else
+			reform(self, "stand")
+		end
 		snuff(h)
 		send_shades(self, h)
 		sound.play("roar", { at = self, volume = 1 })
@@ -1148,9 +1609,15 @@ function Gloam:hit(player, shot)
 		end
 	elseif stage >= 1 and self.phase == 2 and share <= RAGE then
 		self.phase = 3
+		if stage == 2 then
+			self.tolling, self.ramming, self.rearing = 0, 0, 0
+			self.rock_in = 0.5
+			self.busy = 1.8
+			reform(self, "change")
+		end
 		sound.play("roar", { at = self, volume = 1, pitch = 0.8 })
 		for _, p in fighters(h) do
-			tell(p, "The Gloam rages!")
+			tell(p, if stage == 2 then "The bell cracks again! Each toll calls a shade, and the roof is coming down." else "The Gloam rages!")
 		end
 	elseif stage >= 1 and self.phase == 3 and not self.burst and share <= BURST then
 		self.burst = true
@@ -1165,9 +1632,15 @@ function Gloam:hit(player, shot)
 	end
 end
 
-for _, kind in { Rearing, Warden, WardenRear, Bellwright, BellwrightRear } do
-	kind.tick = Gloam.tick
-	kind.hit = Gloam.hit
+for _, kind in awake_kinds do
+	if kind ~= Gloam then
+		kind.tick = Gloam.tick
+		kind.hit = Gloam.hit
+	end
+end
+for _, kind in { AsleepStone } do
+	kind.spawned = Asleep.spawned
+	kind.tick = Asleep.tick
 end
 
 -- ---- its shades ----
@@ -1265,14 +1738,36 @@ world.on("block_used", function(player, at: vector, block: string)
 			return
 		elseif (resting[i] or 0) > world.time() then
 			tell(player, "The hollow is still. Nothing stirs yet.")
+		elseif h.stage == 2 and not h.belfry then
+			tell(player, "The bell is cracked. A way down is still being cut. Try again in a moment.")
 		elseif h.bell or (world.held(player) == BELL and world.take(player, BELL, 1)) then
 			h.bell = true
 			save()
 			sound.play("bell", { at = at, volume = 1 })
-			waking[i] = true
-			if stale(i) then
-				world.spawn(Asleep, bed(h))
-				stirred[i] = world.time()
+			if h.stage == 2 and flat(at, h.at) < 3 then
+				-- the cracked bell tolls down to the belfry: everyone close
+				-- is taken there, and the Bellwright wakes when they arrive
+				for _, q in world.players() do
+					if world.pockets(q) ~= nil and flat(q.position, h.at) < R + 1 then
+						world.send(q, site(h) + v(0.5, 0.2, 7.5), "the Belfry")
+					end
+				end
+				waking[i] = true
+				world.after(2.5, function()
+					if stale(i) then
+						world.spawn(sleeper(2), bed(h))
+						stirred[i] = world.time()
+					end
+				end)
+				world.after(10, function()
+					waking[i] = nil
+				end)
+			else
+				waking[i] = true
+				if stale(i) then
+					world.spawn(sleeper(h.stage or 1), bed(h))
+					stirred[i] = world.time()
+				end
 			end
 		else
 			tell(player, "A bell-shaped hollow. A Moon bell rings here.")
@@ -1349,9 +1844,14 @@ world.every(0.1, function()
 	end
 	-- the sleeper, wherever someone's near a hollow it isn't in
 	for i, h in hollows do
-		if h.built and stale(i) and (resting[i] or 0) <= world.time() and world.nearest_player(h.at, NEAR) then
-			world.spawn(Asleep, bed(h))
+		if h.built and (h.stage ~= 2 or h.belfry) and stale(i) and (resting[i] or 0) <= world.time() and world.nearest_player(site(h), NEAR) then
+			world.spawn(sleeper(h.stage or 1), bed(h))
 			stirred[i] = world.time()
+		end
+		-- once the Sovereign is beaten, the belfry is built below
+		if h.built and h.stage == 2 and not h.belfry and not building then
+			building, building_belfry = i, true
+			plan(i, true)
 		end
 	end
 	-- on their first dark night, players hear it
