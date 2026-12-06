@@ -195,7 +195,7 @@ local function height(d2: number, top: number?): number
 end
 
 local BELFRY = v(0, 0, 46) -- the Bellwright's arena lies this far south of the hollow
-local TALL = H + 5 -- and its roof is this high in the middle
+local TALL = H + 12 -- and its roof is this high in the middle, so the bell hangs well clear of the Bellwright
 
 -- where a hollow's fight is: the hollow itself, or for the Bellwright, the
 -- belfry, a round hall of its own further off, with its great bell hung
@@ -298,10 +298,10 @@ local function plan(i: number, belfry: boolean?)
 		-- the great bell, hung over the altar from the roof by a chain, a
 		-- cracked bell of moonstone (slate where there is none) rimmed in basalt
 		local hide = if exists(MOONSTONE) then MOONSTONE else WALL
-		for dy = 9, 13 do
+		for dy = 16, 20 do
 			put(c + v(0, dy, 0), PILLAR)
 		end
-		local rings = { { 8, 1 }, { 7, 2 }, { 6, 2 }, { 5, 3 }, { 4, 3 } }
+		local rings = { { 15, 1 }, { 14, 2 }, { 13, 2 }, { 12, 3 }, { 11, 3 } }
 		for _, ring in rings do
 			local dy, r = ring[1], ring[2]
 			for dx = -r, r do
@@ -315,7 +315,7 @@ local function plan(i: number, belfry: boolean?)
 		for dx = -3, 3 do
 			for dz = -3, 3 do
 				if dx * dx + dz * dz <= 10 and dx * dx + dz * dz >= 5 then
-					put(c + v(dx, 3, dz), PILLAR)
+					put(c + v(dx, 10, dz), PILLAR)
 				end
 			end
 		end
@@ -727,9 +727,9 @@ local Mark = world.creature {
 local function chain_body()
 	local parts = {}
 	for i = 0, 7 do
-		table.insert(parts, { "link", size = { 0.22, 0.22, 0.8 }, at = { 0, 2.0, -(0.5 + i) }, color = if i % 2 == 0 then "#30333b" else "#6a7080" })
+		table.insert(parts, { "link", size = { 0.34, 0.34, 0.9 }, at = { 0, 2.0, -(0.5 + i) }, color = if i % 2 == 0 then "#8a94a8" else "#cfd8e8", glow = i % 2 == 1 })
 	end
-	table.insert(parts, { "hook", size = { 0.6, 0.6, 0.6 }, at = { 0, 2.0, -8.3 }, color = "#9aa4b8" })
+	table.insert(parts, { "hook", size = { 0.8, 0.8, 0.8 }, at = { 0, 2.0, -8.4 }, color = "#aee8ff", glow = true })
 	return parts
 end
 local Chain = world.creature {
@@ -947,6 +947,41 @@ local function mark(at: vector)
 	world.spawn(Mark, at)
 end
 
+-- the toll's shockwave: three rings of light run out over the floor, one
+-- after another, as far as the toll reaches
+local function ring_kind(name: string, r: number, dots: number)
+	local parts = {}
+	for k = 0, dots - 1 do
+		local a = k * 2 * math.pi / dots
+		table.insert(parts, { "dot", size = { 0.7, 0.18, 0.7 }, at = { math.cos(a) * r, 0.12, math.sin(a) * r }, color = "#aee8ff", glow = true })
+	end
+	return world.creature {
+		name = name,
+		speed = 0.1,
+		count = 0,
+		home = "here",
+		size = { 1, 0.2, 1 },
+		behaviors = { wander = false },
+		body = parts,
+	}
+end
+local TollRings = { ring_kind("Toll ring near", 2.2, 12), ring_kind("Toll ring mid", 4.2, 20), ring_kind("Toll ring far", 6.2, 28) }
+for _, k in TollRings do
+	function k:tick(dt: number)
+		self.age = (self.age or 0) + dt
+		if self.age > 0.55 then
+			self:remove()
+		end
+	end
+end
+local function toll_rings(at: vector)
+	for i, k in TollRings do
+		world.after((i - 1) * 0.14, function()
+			world.spawn(k, at)
+		end)
+	end
+end
+
 function Mark:tick(dt: number)
 	self.age = (self.age or 0) + dt
 	if self.age > 1.5 then
@@ -1148,6 +1183,7 @@ function Gloam:tick(dt: number)
 		self:stop()
 		if self.tolling <= 0 then
 			sound.play("bell", { at = self, volume = 1, pitch = 0.5, caption = "The great bell tolls" })
+			toll_rings(self.position)
 			for _, q in fighters(h) do
 				if within(q.position, self.position, MARK) and knobs.hits > 0 then
 					world.hurt(q, knobs.hits * 1.2 * d.hurt * st.hurt)

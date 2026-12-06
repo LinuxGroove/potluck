@@ -981,6 +981,9 @@ fn film_script(plan: &str) -> Vec<Step> {
         if god {
             x.me.health = 20.0;
             x.me.hurt = 0.0;
+            // soaks a boss's single big hit before it can empty the hearts
+            x.me.absorb = 1.0e6;
+            x.me.absorb_left = 1.0e6;
         }
         if let (Some((r, h, rate, start)), Some(c)) = (orbit, *CROWD.lock().unwrap()) {
             let a = (start + rate * t).to_radians();

@@ -1800,8 +1800,8 @@ impl Vm {
                         if s.kinds.iter().any(|(k, _)| k.name == kind.name) {
                             return Err(bad(format!("there's already a creature called \"{}\"", kind.name)));
                         }
-                        if s.kinds.len() >= 24 {
-                            return Err(bad("a creation can define at most 24 creatures"));
+                        if s.kinds.len() >= 28 {
+                            return Err(bad("a creation can define at most 28 creatures"));
                         }
                         s.kinds.push((kind, Some(def.clone())));
                         Ok(def)
