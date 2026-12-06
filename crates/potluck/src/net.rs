@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 5;
-pub const PROTOCOL: u32 = 63;
+pub const PROTOCOL: u32 = 64;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -104,6 +104,9 @@ pub struct Look {
     /// flies, for how it's animated.
     pub speed: f32,
     pub flies: bool,
+    /// The clip it plays once as it's drawn (`clip`, PROTOCOL 64).
+    #[serde(default)]
+    pub clip: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -915,7 +918,7 @@ fn snap_bodies(herd: &Herd) -> Vec<BodySnap> {
 }
 
 fn look_of(b: &Body) -> Look {
-    Look { id: b.id, rev: b.rev, parts: b.parts.clone(), half: b.half.to_array(), seat: b.seat, rideable: b.rideable, speed: b.speed, flies: b.flies }
+    Look { id: b.id, rev: b.rev, parts: b.parts.clone(), half: b.half.to_array(), seat: b.seat, rideable: b.rideable, speed: b.speed, flies: b.flies, clip: b.clip.clone() }
 }
 
 /// Worlds found on the local network show in the Join screen.
@@ -2482,6 +2485,7 @@ pub fn client_net(
                         b.rideable = l.rideable;
                         b.speed = if l.speed.is_finite() { l.speed.max(0.0) } else { 0.0 };
                         b.flies = l.flies;
+                        b.clip = l.clip;
                     }
                 }
                 Msg::Bodies { list, gone } => {
@@ -2667,6 +2671,7 @@ fn blank_body(id: u64) -> Body {
         along: 0.0,
         steer: true,
         doors: false,
+        clip: None,
     }
 }
 

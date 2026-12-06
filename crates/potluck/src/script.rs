@@ -20,7 +20,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 39), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 4), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 11), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 40), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 4), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 11), ("sky", 0, 2), ("power", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -317,6 +317,10 @@ pub struct KindDef {
     /// Whether doors it walks into open for it, and shut behind it
     /// (world 0.31): `doors = true` for villagers, never for monsters.
     pub doors: bool,
+    /// A clip its body plays once whenever it takes this kind's body, over
+    /// whatever it was doing (world 0.40): `"slam"`, `"death"`. A body with
+    /// arms and legs 3 blocks tall or more has the big characters' clips.
+    pub clip: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -1701,6 +1705,7 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
         floats,
         steer: def.get::<Option<bool>>("steer")?.unwrap_or(true),
         doors: def.get::<Option<bool>>("doors")?.unwrap_or(false),
+        clip: def.get::<Option<String>>("clip")?.filter(|c| !c.is_empty()).map(|c| c.chars().take(20).collect()),
         count: def.get::<Option<u32>>("count")?.unwrap_or(1).min(32),
         home,
         home_here,
@@ -1795,8 +1800,8 @@ impl Vm {
                         if s.kinds.iter().any(|(k, _)| k.name == kind.name) {
                             return Err(bad(format!("there's already a creature called \"{}\"", kind.name)));
                         }
-                        if s.kinds.len() >= 16 {
-                            return Err(bad("a creation can define at most 16 creatures"));
+                        if s.kinds.len() >= 24 {
+                            return Err(bad("a creation can define at most 24 creatures"));
                         }
                         s.kinds.push((kind, Some(def.clone())));
                         Ok(def)

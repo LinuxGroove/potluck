@@ -44,6 +44,10 @@ export type CreatureDef = {
 	steer: boolean?,
 	-- 0.32: true so doors it walks into open for it, and shut behind it
 	doors: boolean?,
+	-- 0.40: a clip its body plays once whenever a creature takes this kind's
+	-- body (`"slam"`, `"death"`); bodies with arms and legs 3 blocks tall or
+	-- more have the big characters' clips
+	clip: string?,
 	behaviors: Behaviors?,
 }
 

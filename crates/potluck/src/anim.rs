@@ -144,12 +144,38 @@ impl Clips {
 }
 
 const DATA: &str = include_str!("../../../assets/anim/humanoid_clips.json");
+/// The big characters' clips (KayKit's Rig_Large: slam, slash, punch, flex,
+/// transform, death), baked at the medium body's size for bosses to use.
+const LARGE_DATA: &str = include_str!("../../../assets/anim/humanoid_clips_large.json");
+
+/// A body at least this tall (blocks) with arms and legs plays the large
+/// set, scaled to its own hip height.
+pub const LARGE_FROM: f32 = 3.0;
+/// The hip height the clips were baked at.
+const BAKED_HIP: f32 = 0.6;
 
 /// The clips, read once.
 pub fn clips() -> &'static Clips {
     static CLIPS: OnceLock<Clips> = OnceLock::new();
-    CLIPS.get_or_init(|| {
-        let raw: Raw = serde_json::from_str(DATA).expect("assets/anim/humanoid_clips.json is a clip file");
+    CLIPS.get_or_init(|| read(DATA))
+}
+
+/// The large set, read once.
+pub fn large_clips() -> &'static Clips {
+    static CLIPS: OnceLock<Clips> = OnceLock::new();
+    CLIPS.get_or_init(|| read(LARGE_DATA))
+}
+
+impl Clips {
+    /// A clip's name as kept here, for a player's or a kind's word for it.
+    pub fn name(&'static self, name: &str) -> Option<&'static str> {
+        self.0.get_key_value(name).map(|(k, _)| k.as_str())
+    }
+}
+
+fn read(data: &str) -> Clips {
+    {
+        let raw: Raw = serde_json::from_str(data).expect("a clip file");
         let quats = |v: Option<&Vec<[f32; 4]>>| v.map(|v| v.iter().map(|q| Quat::from_xyzw(q[0], q[1], q[2], q[3]).normalize()).collect::<Vec<_>>()).unwrap_or_default();
         Clips(
             raw.clips
@@ -167,7 +193,7 @@ pub fn clips() -> &'static Clips {
                 })
                 .collect(),
         )
-    })
+    }
 }
 
 /// Which joint a part belongs to.
@@ -330,6 +356,11 @@ impl Rig {
         Some(Rigged { rig, parts: out, origins })
     }
 
+    /// How high its hips stand, in blocks.
+    pub fn hip_height(&self) -> f32 {
+        self.hip.y
+    }
+
     /// Sitting astride a saddle: thighs forward, shins hanging, hands
     /// forward on the reins, the hips lowered to sit where the feet stood.
     pub fn seated(&self) -> Pose {
@@ -404,13 +435,30 @@ pub struct Animator {
     last: Option<Pose>,
     once: Option<&'static str>,
     air: bool,
+    /// For a big body: its hip height over the baked one, which scales the
+    /// hips' travel and the pace of its walk, and plays the large clips.
+    big: Option<f32>,
 }
 
 impl Animator {
+    /// An animator for a body whose hips stand `hip` blocks up: the large
+    /// clips if it's a tall one, the usual ones if not.
+    pub fn for_body(height: f32, hip: f32) -> Animator {
+        Animator { big: (height >= LARGE_FROM && hip > 0.1).then(|| hip / BAKED_HIP), ..Default::default() }
+    }
+
+    fn set(&self) -> &'static Clips {
+        if self.big.is_some() {
+            large_clips()
+        } else {
+            clips()
+        }
+    }
+
     /// Plays a clip once, over whatever the body was doing (a jump, a
     /// hit). Nothing happens when there's no such clip.
-    pub fn once(&mut self, name: &'static str) {
-        if clips().get(name).is_some() {
+    pub fn once(&mut self, name: &str) {
+        if let Some(name) = self.set().name(name) {
             self.once = Some(name);
             self.time = 0.0;
         }
@@ -419,7 +467,8 @@ impl Animator {
     /// Steps `dt` seconds for a body moving at `speed` blocks a second
     /// along the ground and `vy` up, and returns its pose.
     pub fn step(&mut self, dt: f32, speed: f32, vy: f32, jumps: bool) -> Pose {
-        let clips = clips();
+        let clips = self.set();
+        let scale = self.big.unwrap_or(1.0);
         if jumps {
             if vy > 3.0 && !self.air {
                 self.air = true;
@@ -446,13 +495,18 @@ impl Animator {
             }
         }
         let rate = match want {
-            "walk" => (speed / WALK_SPEED).clamp(0.6, 2.2),
-            "run" => (speed / RUN_SPEED).clamp(0.6, 1.8),
+            "walk" => (speed / (WALK_SPEED * scale)).clamp(0.6, 2.2),
+            "run" => (speed / (RUN_SPEED * scale)).clamp(0.6, 1.8),
             _ => 1.0,
         };
         self.time += dt * rate;
+        // a death is held where it ends: a body that has fallen stays down
         if self.once.is_some() && self.time >= clip.length() {
-            self.once = None;
+            if self.once == Some("death") {
+                self.time = clip.length();
+            } else {
+                self.once = None;
+            }
         }
         let mut pose = clip.sample(self.time);
         if let Some((from, left)) = &mut self.fade {
@@ -465,6 +519,8 @@ impl Animator {
             }
         }
         self.last = Some(pose);
+        // a big body's hips travel as far as it is big
+        pose.root *= scale;
         pose
     }
 }
