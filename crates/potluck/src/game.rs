@@ -901,7 +901,7 @@ pub fn reloads(
     lib.watch(time.delta_secs());
     for id in std::mem::take(&mut lib.changed) {
         let name = lib.list.get(&id).map(|c| c.manifest.name.clone()).unwrap_or_default();
-        let before = std::time::Instant::now();
+        let before = crate::time::Instant::now();
         bring(&id, &mut lib, &mut scripts, &mut herd, &mut net, &mut toasts);
         let ok = scripts.vms.get(&id).map(|v| v.error.is_none()).unwrap_or(false);
         if ok {
@@ -958,7 +958,7 @@ pub fn do_acts(
 ) {
     // what the Green's arches can offer, asked for now and then while playing
     if info.in_world && green.asked.is_none_or(|t| t.elapsed().as_secs_f32() > green::ASK_EVERY) {
-        green.asked = Some(std::time::Instant::now());
+        green.asked = Some(crate::time::Instant::now());
         // until a player says how old they are, only what's for all ages
         shares.green(&Who { young: settings.young || !settings.age_asked, ..Who::of(&settings) });
         if !settings.young && settings.age_asked {
@@ -1043,7 +1043,7 @@ pub fn do_acts(
                 focus.go(Screen::Parents);
             }
             Act::UnlockParents(pin) => {
-                let now = std::time::Instant::now();
+                let now = crate::time::Instant::now();
                 focus.pin_misses.retain(|t| now.duration_since(*t).as_secs() < 300);
                 focus.fields.remove("pin");
                 if focus.pin_misses.len() >= 5 {
@@ -1194,7 +1194,7 @@ pub fn do_acts(
                 }
             }
             Act::ParentOk(pin) => {
-                let now = std::time::Instant::now();
+                let now = crate::time::Instant::now();
                 focus.pin_misses.retain(|t| now.duration_since(*t).as_secs() < 300);
                 focus.fields.remove("okpin");
                 if focus.pin_misses.len() >= 5 {
@@ -1929,7 +1929,7 @@ fn adopt_skin(settings: &mut Settings, skin: Option<crate::skins::SkinId>) -> bo
 
 /// This year and month (1 to 12), by the clock, in UTC.
 fn today() -> (i32, i32) {
-    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0) as i64;
+    let days = crate::time::SystemTime::now().duration_since(crate::time::UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0) as i64;
     // days since 1970 to a civil date
     let z = days + 719468;
     let era = z.div_euclid(146097);

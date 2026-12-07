@@ -1,0 +1,9 @@
+[package]
+name = "wasm-libc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "What Luau's C++ (built with wasi-sdk) asks libc for in the browser: one allocator and the clock"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"

@@ -97,15 +97,36 @@ fn full_screen(
 }
 
 // MUSIC: every Ogg file in assets/music, by name (build.rs)
+// (the web build leaves the music out: 45 MB the page would download first)
+#[cfg(not(target_arch = "wasm32"))]
 include!(concat!(env!("OUT_DIR"), "/music_files.rs"));
+#[cfg(target_arch = "wasm32")]
+const MUSIC: &[(&str, &[u8])] = &[];
 
 /// The music in assets/music, built into the game (not the server) by
 /// build.rs, with music.toml's credits.
 fn music_tracks() -> music::Tracks {
+    // no files in the web build, so nothing to list
+    if MUSIC.is_empty() {
+        return music::Tracks::default();
+    }
     music::Tracks::read(include_str!("../../../assets/music/music.toml"), MUSIC).unwrap_or_else(|e| {
         warn!("{e}");
         music::Tracks::default()
     })
+}
+
+/// In a browser there's no command line: the page's address stands in for it,
+/// `?play&lighting=low` working as `--play --lighting=low`.
+#[cfg(target_arch = "wasm32")]
+fn web_args() -> Vec<String> {
+    let search = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
+    std::iter::once("potluck".to_string()).chain(search.trim_start_matches('?').split('&').filter(|p| !p.is_empty()).map(|p| format!("--{p}"))).collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn web_args() -> Vec<String> {
+    std::env::args().collect()
 }
 
 fn main() {
@@ -119,7 +140,7 @@ fn main() {
     }
     let mut settings = settings::Settings::load();
     share::launch_ping(&settings.server);
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = web_args();
     let opt = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("--{k}=")).map(|s| s.to_string()));
     // try a lighting tier without changing the setting: --lighting=high
     if let Some(l) = opt("lighting") {
@@ -128,6 +149,12 @@ fn main() {
         // Medium's atmosphere hangs Intel's integrated graphics; the player
         // can still pick another tier in Settings
         info!("Intel integrated graphics: starting on Low lighting until you pick one in Settings");
+        settings.lighting = "low".into();
+    }
+    // nothing is kept between visits in a browser yet, so every visit starts on
+    // the lightest lighting (?lighting=medium asks for more)
+    #[cfg(target_arch = "wasm32")]
+    if opt("lighting").is_none() {
         settings.lighting = "low".into();
     }
     settings.lighting_running = settings.lighting.clone();
@@ -157,7 +184,10 @@ fn main() {
     // --size opens a window this once
     let play = !offscreen && !onscreen;
     let windowed = args.iter().any(|a| a == "--windowed") || opt("size").is_some();
-    let mode = if play && settings.fullscreen && !windowed { WindowMode::BorderlessFullscreen(MonitorSelection::Primary) } else { WindowMode::Windowed };
+    // a page fills its own canvas: the browser's full screen is the page's to ask for
+    let mode = if cfg!(target_arch = "wasm32") {
+        WindowMode::Windowed
+    } else if play && settings.fullscreen && !windowed { WindowMode::BorderlessFullscreen(MonitorSelection::Primary) } else { WindowMode::Windowed };
     let present_asked = opt("present").is_some() || args.iter().any(|a| a == "--no-vsync");
     let mut app = App::new();
     // wgpu cuts graphics memory from blocks of 128 to 256 MB by default, and
@@ -173,6 +203,13 @@ fn main() {
         primary_window: Some(Window {
             title: "Potluck".into(),
             resolution,
+            // the web page's own canvas, as big as its box
+            #[cfg(target_arch = "wasm32")]
+            canvas: Some("#potluck".into()),
+            #[cfg(target_arch = "wasm32")]
+            fit_canvas_to_parent: true,
+            #[cfg(target_arch = "wasm32")]
+            prevent_default_event_handling: true,
             mode,
             // --latency=N lets N frames queue for the screen (2 unless asked)
             desired_maximum_frame_latency: opt("latency").and_then(|n| n.parse().ok()).and_then(std::num::NonZero::new),

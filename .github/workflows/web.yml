@@ -1,0 +1,92 @@
+name: Web build
+
+# Builds Potluck for the browser (WebAssembly and WebGPU) when run by hand and
+# keeps it as an artifact: download it, unzip it and serve the folder
+# (`python3 -m http.server`) to try it, or tick "publish" to put it at /play on
+# GitHub Pages beside the website (which is built again and published with it).
+# The build is also kept in the `web-latest` release, which the Website workflow
+# puts back at /play whenever it publishes. See docs/web.md for what works.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish it at /play on GitHub Pages, with the website"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  build:
+    name: Build for the web
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: web
+      - name: Install wasm-bindgen (the version Cargo.lock has)
+        run: |
+          v=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/[version = "]/, ""); print; exit }' Cargo.lock)
+          curl -sSfL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" | tar xz
+          sudo mv wasm-bindgen-$v-x86_64-unknown-linux-musl/wasm-bindgen /usr/local/bin/
+      - name: Build
+        run: tools/web.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: potluck-web
+          path: build/web
+          if-no-files-found: error
+      - name: Keep it for the Website workflow
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar czf play.tar.gz -C build/web .
+          gh release view web-latest >/dev/null 2>&1 || gh release create web-latest --prerelease --title "Web build" --notes "The latest browser build, published at /play by the Web build workflow."
+          gh release upload web-latest play.tar.gz --clobber
+
+  deploy:
+    name: Publish it
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: potluck-web
+          path: build/web
+      - name: Install Bevy's build dependencies, Pillow and numpy
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev python3-pil python3-numpy
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Write what the game holds
+        run: "POTLUCK_SITE_DATA=$PWD/build/site-data cargo test --locked -p potluck site::"
+      - name: Build the website
+        run: python3 tools/website.py
+      - name: Put the game at /play
+        run: mkdir -p build/site/play && cp -r build/web/. build/site/play/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+      - id: deploy
+        uses: actions/deploy-pages@v4

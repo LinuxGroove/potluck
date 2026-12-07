@@ -7,6 +7,11 @@ pub fn paste() -> String {
     if let Some(s) = test::FAKE.with(|f| f.borrow().clone()) {
         return tidy(&s);
     }
+    // the browser only hands over the clipboard from a paste event, so
+    // pasting there waits for the page to send those on
+    #[cfg(target_arch = "wasm32")]
+    return String::new();
+    #[cfg(not(target_arch = "wasm32"))]
     match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
         Ok(s) => tidy(&s),
         Err(_) => String::new(),

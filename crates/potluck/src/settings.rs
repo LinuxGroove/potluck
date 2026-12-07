@@ -287,7 +287,7 @@ pub fn random_hex(n: usize) -> String {
     while out.len() < n {
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
         h.write_u64(i);
-        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        h.write_u128(crate::time::SystemTime::now().duration_since(crate::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
         out.push_str(&format!("{:016x}", h.finish()));
         i += 1;
     }

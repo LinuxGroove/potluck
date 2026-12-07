@@ -419,7 +419,7 @@ pub struct Music {
 
 impl Default for Music {
     fn default() -> Self {
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
+        let seed = crate::time::SystemTime::now().duration_since(crate::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
         Self { director: Director::new(seed, Place::Menu), duck: 0.0, started: Vec::new(), waited: Vec::new(), handles: Vec::new(), place: Place::Menu, since: 1.0 }
     }
 }

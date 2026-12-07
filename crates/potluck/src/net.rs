@@ -659,7 +659,7 @@ impl Net {
     /// `secret`'s key dial it peer to peer. A world that isn't open to the
     /// local network already opens to nobody else. `rules` say who comes in
     /// (passes for `p2p:<key>`, from the market).
-    pub fn share_from_home(&mut self, name: &str, code: &str, secret: iroh::SecretKey, relay: Option<crate::p2p::Relay>, through_relay: bool, rules: crate::hosting::Rules) -> Result<(), String> {
+    pub fn share_from_home(&mut self, name: &str, code: &str, secret: crate::p2p::SecretKey, relay: Option<crate::p2p::Relay>, through_relay: bool, rules: crate::hosting::Rules) -> Result<(), String> {
         if let Role::Client(_) = self.role {
             return Err("only the world's host can share it".into());
         }
@@ -714,7 +714,7 @@ impl Net {
 
     /// Joins a world shared from home, by what the market said of it.
     #[allow(clippy::too_many_arguments)]
-    pub fn join_p2p(&mut self, code: &str, shown: &str, host_key: &str, addrs: &[String], secret: iroh::SecretKey, relay: Option<crate::p2p::Relay>, through_relay: bool, name: &str, pass: String, young: bool) -> Result<(), String> {
+    pub fn join_p2p(&mut self, code: &str, shown: &str, host_key: &str, addrs: &[String], secret: crate::p2p::SecretKey, relay: Option<crate::p2p::Relay>, through_relay: bool, name: &str, pass: String, young: bool) -> Result<(), String> {
         self.leave();
         let (tx, rx) = channel();
         let out = crate::p2p::dial(secret, relay, through_relay, host_key, addrs, tx)?;
@@ -784,7 +784,7 @@ impl Net {
             return;
         }
         let (tx, rx) = channel();
-        std::thread::spawn(move || {
+        crate::time::spawn(move || {
             let Ok(s) = UdpSocket::bind(("0.0.0.0", BEACON)) else { return };
             let mut buf = [0u8; 256];
             while let Ok((n, from)) = s.recv_from(&mut buf) {

@@ -5,6 +5,10 @@
 //! codes made before the market. Network calls run on their own thread and
 //! report back by channel.
 
+// the browser has no blocking HTTP: a stand-in that is always offline
+#[cfg(target_arch = "wasm32")]
+#[path = "ureq_web.rs"]
+mod ureq;
 use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -180,7 +184,7 @@ pub struct WorldOpen {
     pub relay: String,
     pub market_key: String,
     /// The key to share it with, when this opened it: None on a heartbeat.
-    pub secret: Option<iroh::SecretKey>,
+    pub secret: Option<crate::p2p::SecretKey>,
 }
 
 /// What a game needs to reach a world shared from home.
@@ -194,7 +198,7 @@ pub struct WorldWay {
     pub relay: String,
     pub pass: String,
     /// This game's key for the connection, which the pass names.
-    pub secret: iroh::SecretKey,
+    pub secret: crate::p2p::SecretKey,
 }
 
 /// A world's heartbeat to the market, while it's shared from home.
@@ -714,7 +718,7 @@ impl ShareJobs {
             who: who.clone(),
             token: self.token.clone(),
         };
-        std::thread::spawn(move || {
+        crate::time::spawn(move || {
             let _ = tx.send(job(&ctx));
         });
     }
@@ -952,7 +956,7 @@ impl ShareJobs {
             who,
             token: self.token.clone(),
         };
-        std::thread::spawn(move || {
+        crate::time::spawn(move || {
             let pass = ctx.market("POST", "/api/pass", Some(json!({ "server": address }))).ok().and_then(|v| v["pass"].as_str().map(|s| s.to_string()));
             let _ = tx.send(Done::Pass { address, pass });
         });
@@ -1125,7 +1129,7 @@ impl ShareJobs {
 
     /// Opens a world to friends on the market, or keeps it open: with
     /// `open` a fresh key goes with it, to share the world with.
-    pub fn share_world(&self, who: &Who, beat: WorldBeat, secret: Option<iroh::SecretKey>) {
+    pub fn share_world(&self, who: &Who, beat: WorldBeat, secret: Option<crate::p2p::SecretKey>) {
         self.run(who, move |c| {
             let market = c.who.market.trim_end_matches('/').to_string();
             match c.market("POST", "/api/worlds/share", Some(serde_json::to_value(&beat).unwrap_or_default())) {
@@ -1254,6 +1258,10 @@ fn install_id() -> String {
 /// "Launch pings"). It never signs in, never waits and never retries. Builds
 /// from source (no POTLUCK_VERSION) and DO_NOT_TRACK skip it.
 pub fn launch_ping(server: &str) {
+    // the web build can't send it from a thread (and the server doesn't answer pages yet)
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     if option_env!("POTLUCK_VERSION").is_none() || opted_out(&std::env::var("DO_NOT_TRACK").unwrap_or_default()) {
         return;
     }
