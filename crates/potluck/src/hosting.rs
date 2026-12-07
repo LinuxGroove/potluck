@@ -216,7 +216,7 @@ impl ServerConfig {
     }
 
     pub fn read(path: &Path) -> Result<ServerConfig, String> {
-        match std::fs::read_to_string(path) {
+        match crate::fs::read_to_string(path) {
             Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {}", path.display(), e.message())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ServerConfig::default()),
             Err(e) => Err(format!("couldn't read {}: {e}", path.display())),
@@ -590,13 +590,13 @@ pub struct Boards {
 
 impl Boards {
     pub fn load(path: &Path) -> Boards {
-        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        crate::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
 
     pub fn save(&self, path: &Path) {
         let tmp = path.with_extension("tmp");
-        if std::fs::write(&tmp, serde_json::to_string(self).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(tmp, path);
+        if crate::fs::write(&tmp, serde_json::to_string(self).unwrap_or_default()).is_ok() {
+            let _ = crate::fs::rename(tmp, path);
         }
     }
 

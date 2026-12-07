@@ -823,7 +823,7 @@ fn entry_size(key: &str, value: &serde_json::Value) -> usize {
 
 impl Store {
     pub fn load(path: &std::path::Path) -> Store {
-        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        crate::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
 
     pub fn save(&mut self, path: &std::path::Path) {
@@ -831,7 +831,7 @@ impl Store {
             return;
         }
         let tmp = path.with_extension("tmp");
-        if std::fs::write(&tmp, serde_json::to_string(self).unwrap_or_default()).is_ok() && std::fs::rename(tmp, path).is_ok() {
+        if crate::fs::write(&tmp, serde_json::to_string(self).unwrap_or_default()).is_ok() && crate::fs::rename(tmp, path).is_ok() {
             self.dirty = false;
         }
     }

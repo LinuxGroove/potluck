@@ -72,7 +72,7 @@ fn file(id: &str) -> PathBuf {
 }
 
 fn load(path: &std::path::Path) -> Option<Image> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = crate::fs::read(path).ok()?;
     let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?.to_rgba8();
     let (w, h) = img.dimensions();
     Some(Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, img.into_raw(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD))
@@ -151,7 +151,7 @@ pub fn take(
             continue;
         }
         if let Some(img) = image::RgbaImage::from_raw(w, h, rgba.clone()) {
-            let _ = std::fs::create_dir_all(folder());
+            let _ = crate::fs::create_dir_all(folder());
             if let Err(e) = img.save_with_format(file(&id), image::ImageFormat::Png) {
                 warn!("couldn't keep the picture of {id}: {e}");
             }
