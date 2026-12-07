@@ -31,6 +31,13 @@ jobs:
         run: "POTLUCK_SITE_DATA=$PWD/build/site-data cargo test --locked -p potluck site::"
       - name: Build the pages
         run: python3 tools/website.py
+      - name: Put the browser build back at /play, if there is one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download web-latest -p play.tar.gz -D build 2>/dev/null; then
+            mkdir -p build/site/play && tar xzf build/play.tar.gz -C build/site/play
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/site

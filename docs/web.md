@@ -9,8 +9,9 @@ a replacement for the snap or the desktop zips yet.
 - **From CI:** Actions, Web build, Run workflow. Download the `potluck-web`
   artifact, unzip it, run `python3 -m http.server` in the folder and open
   `http://localhost:8000`. (The page has to come over http or https, not file.)
-  Tick **publish** to put it on GitHub Pages instead; that replaces the website
-  there until the Website workflow next runs on main.
+  Tick **publish** to put it at `/play` on GitHub Pages: the website is built
+  again and published with it, and the build is kept in the `web-latest`
+  release so the Website workflow puts it back at `/play` on every push to main.
 - **Locally:** `tools/web.sh` (needs `rustup target add wasm32-unknown-unknown`
   and `wasm-bindgen-cli` at the version in Cargo.lock), then
   `python3 -m http.server -d build/web 8080`.
