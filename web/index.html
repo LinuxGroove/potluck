@@ -10,7 +10,7 @@
   #potluck { display: block; width: 100%; height: 100%; outline: none; }
   #note { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1em; pointer-events: none; }
   #note h1 { font: 400 2rem 'Arial Black', 'Helvetica Neue', Arial, sans-serif; color: #ffc04d; margin: 0 0 .4em; }
-  #note p { max-width: 34em; margin: .3em 0; }
+  #note p { max-width: 34em; overflow-wrap: anywhere; margin: .3em 0; }
   #note.gone { display: none; }
   #note.failed h1 { color: #ff86cf; }
 </style>
@@ -21,23 +21,55 @@
 <script type="module">
   const note = document.getElementById('note');
   const status = document.getElementById('status');
-  const fail = (m) => { note.classList.add('failed'); status.textContent = m; };
+  const linux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+  const chrome = /Chrome\//.test(navigator.userAgent);
+  const help = linux && chrome
+    ? ' On Linux, Chrome needs WebGPU turned on: start it with --enable-unsafe-webgpu --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'
+    : '';
+  // the first failure is the one worth showing; later ones are its echoes
+  let failed = false;
+  const fail = (m) => {
+    if (failed) return;
+    failed = true;
+    note.classList.remove('gone');
+    note.classList.add('failed');
+    status.textContent = m;
+  };
+  // Bevy ends its main loop by throwing this on purpose; anything else is a real failure
+  const benign = (e) => String(e && (e.message || e)).includes('Using exceptions for control flow');
+  // a Rust panic runs on a later frame, after init has returned: it reaches the page as an
+  // uncaught RuntimeError (the panic message itself is in the console). Other stray errors,
+  // such as pointer lock refused before a click, are harmless and left alone.
+  addEventListener('error', (e) => {
+    if (e.error instanceof WebAssembly.RuntimeError) fail('The game stopped: ' + e.error + '. The browser console says why.' + help);
+  });
+  // a lost GPU device makes Bevy quit quietly, leaving the last frame (or nothing) on screen
+  if (navigator.gpu && window.GPUAdapter) {
+    const requestDevice = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (...args) {
+      const device = await requestDevice.apply(this, args);
+      device.lost.then((info) => { if (info.reason !== 'destroyed') fail('The browser lost the GPU: ' + info.message + help); });
+      return device;
+    };
+  }
+  const adapter = navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
   if (!navigator.gpu) {
-    fail('Potluck in the browser needs WebGPU. Use a recent Chrome or Edge (or another browser with WebGPU turned on).');
+    fail('Potluck in the browser needs WebGPU. Use a recent Chrome or Edge (or another browser with WebGPU turned on).' + help);
+  } else if (!adapter) {
+    fail('This browser has WebGPU but gave the page no GPU to use.' + (help || ' Check that hardware acceleration is on.'));
   } else {
     try {
       const init = (await import('./potluck.js')).default;
       const wasm = await init();
       window.__mem = wasm.memory;
     } catch (e) {
-      // Bevy ends its main loop by throwing this on purpose; anything else is a real failure
-      if (!String(e).includes("Using exceptions for control flow")) {
+      if (!benign(e)) {
         console.error(e);
         fail('The game stopped: ' + e);
       }
     }
-    // hide the note shortly after start whatever happens
-    setTimeout(() => { if (!note.classList.contains('failed')) note.classList.add('gone'); }, 4000);
+    // hide the note shortly after start, unless something failed
+    setTimeout(() => { if (!failed) note.classList.add('gone'); }, 4000);
   }
 </script>
 </body>
