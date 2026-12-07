@@ -47,8 +47,10 @@ page says so instead of showing an empty screen.
 
 ## What doesn't (and why)
 
-- **Nothing is saved.** Settings, worlds and waypoints use files, which the
-  browser doesn't have; saving them in the page's storage is the next step.
+- **Saving is small.** Files are kept in the page's localStorage (`crates/potluck/src/fs.rs`,
+  std::fs on a desktop): settings, waypoints, the creations you make and a world's changes
+  are saved, but the browser allows only about 5 MB for the whole site, a full store makes
+  saving fail with a message, and clearing the site's data erases it all.
 - **No market, codes or sign-in:** the HTTP calls are replaced by ones that say
   they're offline (`ureq_web.rs`), and the market doesn't allow cross-origin
   requests yet.

@@ -211,7 +211,7 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        let mut s: Settings = std::fs::read_to_string(Self::path()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
+        let mut s: Settings = crate::fs::read_to_string(Self::path()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
         if s.device.len() < 16 {
             s.device = random_hex(32);
             s.save();
@@ -272,9 +272,9 @@ impl Settings {
     }
 
     pub fn save(&self) {
-        let _ = std::fs::create_dir_all(data_dir());
+        let _ = crate::fs::create_dir_all(data_dir());
         if let Ok(t) = toml::to_string_pretty(&self.as_saved()) {
-            let _ = std::fs::write(Self::path(), t);
+            let _ = crate::fs::write(Self::path(), t);
         }
     }
 }

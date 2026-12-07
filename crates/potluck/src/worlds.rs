@@ -223,17 +223,17 @@ fn now() -> u64 {
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("couldn't save {}: {e}", path.display()))
+    crate::fs::write(&tmp, bytes).and_then(|_| crate::fs::rename(&tmp, path)).map_err(|e| format!("couldn't save {}: {e}", path.display()))
 }
 
 fn read_json<T: for<'a> Deserialize<'a>>(path: &Path) -> Option<T> {
-    std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok())
+    crate::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok())
 }
 
 /// The kept worlds, last played first.
 pub fn list() -> Vec<Kept> {
     let mut out = vec![];
-    for entry in std::fs::read_dir(root()).into_iter().flatten().flatten() {
+    for entry in crate::fs::read_dir(root()).into_iter().flatten().flatten() {
         let id = entry.file_name().to_string_lossy().to_string();
         if dir(&id).is_none() {
             continue;
@@ -251,14 +251,14 @@ pub fn list() -> Vec<Kept> {
 /// a seed of its own.
 pub fn make(seed: Option<u32>) -> Result<Kept, String> {
     let have = list();
-    let n = (1..).find(|n| !have.iter().any(|k| k.name == format!("World {n}")) && dir(&format!("world-{n}")).is_some_and(|d| !d.exists())).unwrap_or(1);
+    let n = (1..).find(|n| !have.iter().any(|k| k.name == format!("World {n}")) && dir(&format!("world-{n}")).is_some_and(|d| !crate::fs::exists(d))).unwrap_or(1);
     let seed = seed.unwrap_or_else(|| {
         let t = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         (t as u32) ^ ((t >> 32) as u32).rotate_left(7) ^ getrandom::u32().unwrap_or(0)
     });
     let kept = Kept { id: format!("world-{n}"), name: format!("World {n}"), seed, created: now(), played: now(), ..Default::default() };
     let d = dir(&kept.id).ok_or("a world needs a plain name")?;
-    std::fs::create_dir_all(&d).map_err(|e| format!("couldn't make {}: {e}", d.display()))?;
+    crate::fs::create_dir_all(&d).map_err(|e| format!("couldn't make {}: {e}", d.display()))?;
     write(&d.join("meta.json"), serde_json::to_string_pretty(&kept).unwrap_or_default().as_bytes())?;
     Ok(kept)
 }
@@ -296,10 +296,10 @@ pub fn flip_rule(id: &str, rule: &str) -> Result<crate::script::WorldRules, Stri
 /// Deletes a world for good.
 pub fn forget(id: &str) -> Result<(), String> {
     let d = dir(id).ok_or("no such world")?;
-    if !d.join("meta.json").exists() {
+    if !crate::fs::exists(d.join("meta.json")) {
         return Err("no such world".into());
     }
-    std::fs::remove_dir_all(&d).map_err(|e| format!("couldn't delete {}: {e}", d.display()))
+    crate::fs::remove_dir_all(&d).map_err(|e| format!("couldn't delete {}: {e}", d.display()))
 }
 
 /// Saves the world as it is into its folder.
@@ -443,12 +443,12 @@ pub fn package(id: &str, lib: &Library, game: bool, by: &str) -> Result<Payload,
     let mut files = std::collections::BTreeMap::new();
     files.insert("potluck.toml".to_string(), toml::to_string(&manifest).map_err(|e| e.to_string())?);
     files.insert("world.toml".to_string(), toml::to_string(&plan).map_err(|e| e.to_string())?);
-    if let Ok(store) = std::fs::read_to_string(d.join("store.json")) {
+    if let Ok(store) = crate::fs::read_to_string(d.join("store.json")) {
         if !matches!(store.trim(), "" | "{}") {
             files.insert("store.json".to_string(), store);
         }
     }
-    if let Ok(bytes) = std::fs::read(d.join("world.potluck")) {
+    if let Ok(bytes) = crate::fs::read(d.join("world.potluck")) {
         for (i, piece) in pack(&bytes).iter().enumerate() {
             files.insert(format!("world/{i}.txt"), piece.clone());
         }
@@ -551,7 +551,7 @@ pub fn load(id: &str) -> Result<Loaded, String> {
     let d = dir(id).ok_or("no such world")?;
     let mut kept: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
     kept.id = id.to_string();
-    let voxels = match std::fs::read(d.join("world.potluck")) {
+    let voxels = match crate::fs::read(d.join("world.potluck")) {
         Ok(bytes) => Some(crate::made::read_world(&bytes).ok_or_else(|| format!("{} is damaged", kept.name))?),
         Err(_) => None,
     };

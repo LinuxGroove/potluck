@@ -1634,7 +1634,7 @@ pub fn do_acts(
                     }),
                 };
                 match draft.map(|d| d.check().and_then(|_| crate::pieces::save(&d).map_err(|e| e.to_string())).map(|id| (id, d))) {
-                    Some(Ok((id, _))) => match std::fs::read_to_string(crate::pieces::folder().join(format!("{id}.json"))) {
+                    Some(Ok((id, _))) => match crate::fs::read_to_string(crate::pieces::folder().join(format!("{id}.json"))) {
                         Ok(file) => {
                             shares.share_piece(&Who::of(&settings), &id, file);
                             focus.status = "Sending it...".into();

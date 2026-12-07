@@ -113,7 +113,7 @@ pub struct Waypoints {
 impl Waypoints {
     pub fn load() -> Self {
         let file = crate::settings::data_dir().join("waypoints.json");
-        let mut w: Waypoints = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut w: Waypoints = crate::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         w.file = Some(file);
         w
     }
@@ -124,10 +124,10 @@ impl Waypoints {
         }
         self.dirty = false;
         let Some(file) = &self.file else { return };
-        let _ = std::fs::create_dir_all(crate::settings::data_dir());
+        let _ = crate::fs::create_dir_all(crate::settings::data_dir());
         let tmp = file.with_extension("tmp");
-        if std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(tmp, file);
+        if crate::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default()).is_ok() {
+            let _ = crate::fs::rename(tmp, file);
         }
     }
 

@@ -337,7 +337,7 @@ impl Library {
         if on {
             self.screens.push(id.to_string());
         }
-        let _ = std::fs::write(screens_path(), serde_json::to_string(&self.screens).unwrap_or_default());
+        let _ = crate::fs::write(screens_path(), serde_json::to_string(&self.screens).unwrap_or_default());
     }
 }
 
@@ -350,7 +350,7 @@ fn read_dir_files(dir: &Path) -> (BTreeMap<String, String>, u64) {
     let mut stamp = 0u64;
     let mut stack = vec![(dir.to_path_buf(), String::new())];
     while let Some((d, prefix)) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = crate::fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
             let p = e.path();
             let name = format!("{prefix}{}", e.file_name().to_string_lossy());
@@ -370,7 +370,7 @@ fn read_dir_files(dir: &Path) -> (BTreeMap<String, String>, u64) {
             }
             let m = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
             stamp = stamp.wrapping_add(m.wrapping_mul(31)).wrapping_add(meta.len());
-            if let Ok(t) = std::fs::read_to_string(&p) {
+            if let Ok(t) = crate::fs::read_to_string(&p) {
                 files.insert(name, t);
             }
             if files.len() >= MAX_FILES {
@@ -395,8 +395,8 @@ impl Library {
     pub fn to_test(&self, what: &str) -> Result<Creation, String> {
         let path = Path::new(what);
         let dir = if what.contains('/') || what.starts_with('.') { path.to_path_buf() } else { mine_dir().join(what) };
-        let mut c = if dir.join("potluck.toml").is_file() {
-            let toml_text = std::fs::read_to_string(dir.join("potluck.toml")).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let mut c = if crate::fs::is_file(dir.join("potluck.toml")) {
+            let toml_text = crate::fs::read_to_string(dir.join("potluck.toml")).map_err(|e| format!("{}: {e}", dir.display()))?;
             toml::from_str::<Manifest>(&toml_text).map_err(|e| format!("potluck.toml: {}", e.message()))?;
             let id = dir.canonicalize().ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().to_string())).unwrap_or_else(|| what.to_string());
             load_dir(&id, &dir).ok_or_else(|| format!("couldn't read {}", dir.display()))?
@@ -416,9 +416,9 @@ impl Library {
             let manifest: Manifest = toml::from_str(&files["potluck.toml"]).expect("base creation manifest");
             lib.list.insert(id.to_string(), Creation { id: id.to_string(), manifest, files, dir: None, origin: Origin::Base, stamp: 0, knobs: BTreeMap::new(), code: None, all_ages: true });
         }
-        if let Ok(rd) = std::fs::read_dir(mine_dir()) {
+        if let Ok(rd) = crate::fs::read_dir(mine_dir()) {
             for e in rd.flatten() {
-                if e.path().is_dir() {
+                if crate::fs::is_dir(e.path()) {
                     let id = e.file_name().to_string_lossy().to_string();
                     if let Some(c) = load_dir(&id, &e.path()) {
                         lib.list.insert(id, c);
@@ -426,9 +426,9 @@ impl Library {
                 }
             }
         }
-        lib.marks = std::fs::read_to_string(marks_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        lib.marks = crate::fs::read_to_string(marks_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         // the screen creations the player keeps on
-        let on: Vec<String> = std::fs::read_to_string(screens_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let on: Vec<String> = crate::fs::read_to_string(screens_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         lib.screens = on.into_iter().filter(|id| lib.list.get(id).is_some_and(|c| c.manifest.on_screen_only())).collect();
         for (id, m) in &lib.marks {
             if let Some(c) = lib.list.get_mut(id).filter(|c| c.origin == Origin::Mine) {
@@ -436,7 +436,7 @@ impl Library {
             }
         }
         // knob settings for every creation
-        if let Ok(t) = std::fs::read_to_string(tweaks_path()) {
+        if let Ok(t) = crate::fs::read_to_string(tweaks_path()) {
             if let Ok(m) = serde_json::from_str::<BTreeMap<String, BTreeMap<String, serde_json::Value>>>(&t) {
                 for (id, knobs) in m {
                     if let Some(c) = lib.list.get_mut(&id) {
@@ -455,9 +455,9 @@ impl Library {
             .filter(|(_, c)| !c.knobs.is_empty() && matches!(c.origin, Origin::Base | Origin::Mine))
             .map(|(id, c)| (id, c.knobs.iter().map(|(k, v)| (k, knob_to_json(v))).collect()))
             .collect();
-        let _ = std::fs::create_dir_all(data_dir());
+        let _ = crate::fs::create_dir_all(data_dir());
         if let Ok(t) = serde_json::to_string_pretty(&m) {
-            let _ = std::fs::write(tweaks_path(), t);
+            let _ = crate::fs::write(tweaks_path(), t);
         }
     }
 
@@ -468,9 +468,9 @@ impl Library {
         }
         self.marks.insert(id.to_string(), mark);
         let mine: BTreeMap<&String, &Mark> = self.marks.iter().filter(|(id, _)| self.list.get(*id).is_some_and(|c| c.origin == Origin::Mine)).collect();
-        let _ = std::fs::create_dir_all(data_dir());
+        let _ = crate::fs::create_dir_all(data_dir());
         if let Ok(t) = serde_json::to_string_pretty(&mine) {
-            let _ = std::fs::write(marks_path(), t);
+            let _ = crate::fs::write(marks_path(), t);
         }
     }
 
@@ -485,14 +485,14 @@ impl Library {
             }
         }
         for name in c.files.keys().filter(|n| !files.contains_key(*n)) {
-            let _ = std::fs::remove_file(dir.join(name));
+            let _ = crate::fs::remove_file(dir.join(name));
         }
         for (name, text) in &files {
             let p = dir.join(name);
             if let Some(parent) = p.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                let _ = crate::fs::create_dir_all(parent);
             }
-            std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
+            crate::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
         }
         if let Ok(m) = toml::from_str::<Manifest>(files.get("potluck.toml").map(|s| s.as_str()).unwrap_or("")) {
             c.manifest = m;
@@ -538,18 +538,18 @@ impl Library {
             return Err(format!("\"{id}\" isn't a creation's folder name"));
         }
         let dir = mine_dir().join(id);
-        let toml_text = std::fs::read_to_string(dir.join("potluck.toml")).map_err(|_| format!("there's no {} with a potluck.toml", dir.display()))?;
+        let toml_text = crate::fs::read_to_string(dir.join("potluck.toml")).map_err(|_| format!("there's no {} with a potluck.toml", dir.display()))?;
         toml::from_str::<Manifest>(&toml_text).map_err(|e| format!("potluck.toml: {}", e.message()))?;
         if let Some(old) = self.list.get(id).filter(|c| !matches!(c.origin, Origin::Mine | Origin::Base)) {
             return Err(format!("{} from another world has that id: give the folder another name", old.manifest.name));
         }
         for (name, text) in [("AGENTS.md", AGENTS_MD), ("types/potluck.d.luau", TYPES)] {
             let p = dir.join(name);
-            if !p.exists() {
+            if !crate::fs::exists(&p) {
                 if let Some(parent) = p.parent() {
-                    let _ = std::fs::create_dir_all(parent);
+                    let _ = crate::fs::create_dir_all(parent);
                 }
-                let _ = std::fs::write(&p, text);
+                let _ = crate::fs::write(&p, text);
             }
         }
         let mut c = load_dir(id, &dir).ok_or_else(|| format!("couldn't read {}", dir.display()))?;
@@ -571,12 +571,12 @@ impl Library {
         let base = slug(&format!("{}-{}", src.manifest.name, me));
         let mut new_id = base.clone();
         let mut n = 2;
-        while self.list.contains_key(&new_id) || mine_dir().join(&new_id).exists() {
+        while self.list.contains_key(&new_id) || crate::fs::exists(mine_dir().join(&new_id)) {
             new_id = format!("{base}-{n}");
             n += 1;
         }
         let dir = mine_dir().join(&new_id);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
+        crate::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
         let mut manifest = src.manifest.clone();
         manifest.remix_of = Some(match &src.code {
             Some(code) => format!("{} ({code})", src.manifest.name),
@@ -596,9 +596,9 @@ impl Library {
         for (name, text) in &files {
             let p = dir.join(name);
             if let Some(parent) = p.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                let _ = crate::fs::create_dir_all(parent);
             }
-            std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
+            crate::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
         }
         let mut c = load_dir(&new_id, &dir).ok_or("couldn't read the remix back")?;
         c.knobs = src.knobs.clone();
