@@ -45,4 +45,6 @@ if command -v wasm-opt >/dev/null 2>&1; then
   wasm-opt -Os -o build/web/potluck_bg.wasm.opt build/web/potluck_bg.wasm && mv build/web/potluck_bg.wasm.opt build/web/potluck_bg.wasm
 fi
 cp web/index.html web/env.js web/wasi.js build/web/
+# the page shows download progress against the wasm's real size (servers compress it on the way)
+sed -i "s/name=\"potluck-wasm-size\" content=\"0\"/name=\"potluck-wasm-size\" content=\"$(wc -c < build/web/potluck_bg.wasm)\"/" build/web/index.html
 ls -l build/web

@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Potluck</title>
+<!-- the wasm's size in bytes, written by tools/web.sh: servers send it compressed, so its Content-Length can't say how far the download is -->
+<meta name="potluck-wasm-size" content="0">
 <script type="importmap">{"imports":{"env":"./env.js","wasi_snapshot_preview1":"./wasi.js"}}</script>
 <style>
   html, body { margin: 0; height: 100%; background: #140f2b; color: #f7f1ff; font: 500 17px/1.5 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; overflow: hidden; }
@@ -13,11 +15,14 @@
   #note p { max-width: 34em; overflow-wrap: anywhere; margin: .3em 0; }
   #note.gone { display: none; }
   #note.failed h1 { color: #ff86cf; }
+  #bar { width: min(22em, 80vw); height: .5em; margin: .8em 0 0; border-radius: .25em; background: #ffffff22; overflow: hidden; visibility: hidden; }
+  #bar div { width: 0; height: 100%; background: #ffc04d; transition: width .2s; }
+  #note.failed #bar { display: none; }
 </style>
 </head>
 <body>
 <canvas id="potluck" tabindex="0"></canvas>
-<div id="note"><h1>Potluck</h1><p id="status">Loading the game. This is a big download the first time.</p></div>
+<div id="note"><h1>Potluck</h1><p id="status">Loading the game. This is a big download the first time.</p><div id="bar"><div></div></div></div>
 <script type="module">
   const note = document.getElementById('note');
   const status = document.getElementById('status');
@@ -52,6 +57,46 @@
       return device;
     };
   }
+  // fetches the game with a progress bar, handing it on as a Response so it still compiles while streaming
+  const bar = document.getElementById('bar');
+  const mb = (n) => (n / 1e6).toFixed(0);
+  async function download(url) {
+    const res = await fetch(url);
+    if (!res.ok || !res.body) return res;
+    // the size of what the stream gives (the uncompressed wasm): the build's note of it, or the
+    // Content-Length when the server sent the file as it is
+    const noted = +document.querySelector('meta[name=potluck-wasm-size]')?.content || 0;
+    const total = noted || (res.headers.get('Content-Encoding') ? 0 : +res.headers.get('Content-Length') || 0);
+    let got = 0;
+    const show = () => {
+      if (failed) return;
+      if (total) {
+        const pct = Math.min(100, Math.floor(got * 100 / total));
+        bar.style.visibility = 'visible';
+        bar.firstElementChild.style.width = pct + '%';
+        status.textContent = `Downloading the game: ${mb(got)} of ${mb(total)} MB (${pct}%)`;
+      } else {
+        status.textContent = `Downloading the game: ${mb(got)} MB`;
+      }
+    };
+    show();
+    const reader = res.body.getReader();
+    const body = new ReadableStream({
+      async pull(c) {
+        const { done, value } = await reader.read();
+        if (done) {
+          c.close();
+          if (!failed) { bar.style.visibility = 'hidden'; status.textContent = 'Starting the game.'; }
+          return;
+        }
+        got += value.byteLength;
+        show();
+        c.enqueue(value);
+      },
+      cancel(r) { reader.cancel(r); },
+    });
+    return new Response(body, { headers: { 'Content-Type': 'application/wasm' } });
+  }
   const adapter = navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
   if (!navigator.gpu) {
     fail('Potluck in the browser needs WebGPU. Use a recent Chrome or Edge (or another browser with WebGPU turned on).' + help);
@@ -60,7 +105,7 @@
   } else {
     try {
       const init = (await import('./potluck.js')).default;
-      const wasm = await init();
+      const wasm = await init({ module_or_path: await download('./potluck_bg.wasm') });
       window.__mem = wasm.memory;
     } catch (e) {
       if (!benign(e)) {
