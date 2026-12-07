@@ -44,5 +44,6 @@ wasm-bindgen --target web --no-typescript --remove-name-section --remove-produce
 if command -v wasm-opt >/dev/null 2>&1; then
   wasm-opt -Os -o build/web/potluck_bg.wasm.opt build/web/potluck_bg.wasm && mv build/web/potluck_bg.wasm.opt build/web/potluck_bg.wasm
 fi
+wc -c < build/web/potluck_bg.wasm | tr -d ' ' > build/web/wasm-size.txt
 cp web/index.html web/env.js web/wasi.js build/web/
 ls -l build/web

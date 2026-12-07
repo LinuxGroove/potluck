@@ -11,16 +11,20 @@
   #note { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1em; pointer-events: none; }
   #note h1 { font: 400 2rem 'Arial Black', 'Helvetica Neue', Arial, sans-serif; color: #ffc04d; margin: 0 0 .4em; }
   #note p { max-width: 34em; overflow-wrap: anywhere; margin: .3em 0; }
+  #bar { width: min(26em, 80vw); height: .7em; margin: .8em 0 .2em; background: #2b2250; border-radius: .35em; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: #ffc04d; }
+  #bar.none { display: none; }
   #note.gone { display: none; }
   #note.failed h1 { color: #ff86cf; }
 </style>
 </head>
 <body>
 <canvas id="potluck" tabindex="0"></canvas>
-<div id="note"><h1>Potluck</h1><p id="status">Loading the game. This is a big download the first time.</p></div>
+<div id="note"><h1>Potluck</h1><p id="status">Loading the game. This is a big download the first time.</p><div id="bar" class="none"><i></i></div></div>
 <script type="module">
   const note = document.getElementById('note');
   const status = document.getElementById('status');
+  const bar = document.getElementById('bar');
   const linux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
   const chrome = /Chrome\//.test(navigator.userAgent);
   const help = linux && chrome
@@ -60,7 +64,36 @@
   } else {
     try {
       const init = (await import('./potluck.js')).default;
-      const wasm = await init();
+      // download the game ourselves so the note can say how far along it is
+      const res = await fetch('./potluck_bg.wasm');
+      if (!res.ok) throw new Error('could not download the game (' + res.status + ')');
+      // the size on the wire may be compressed, so the build writes the real size beside it
+      const size = Number(await fetch('./wasm-size.txt').then((r) => r.ok ? r.text() : '0').catch(() => '0')) || Number(res.headers.get('content-length')) || 0;
+      let got = 0;
+      const mb = (n) => (n / 1048576).toFixed(0);
+      const counted = new ReadableStream({
+        async start(controller) {
+          const reader = res.body.getReader();
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            got += value.length;
+            if (size) {
+              const p = Math.min(1, got / size);
+              bar.classList.remove('none');
+              bar.firstChild.style.width = (p * 100) + '%';
+              status.textContent = 'Downloading the game: ' + mb(got) + ' of ' + mb(size) + ' MB (' + Math.floor(p * 100) + '%)';
+            } else {
+              status.textContent = 'Downloading the game: ' + mb(got) + ' MB';
+            }
+            controller.enqueue(value);
+          }
+          status.textContent = 'Starting the game. Compiling it takes a moment.';
+          bar.classList.add('none');
+          controller.close();
+        },
+      });
+      const wasm = await init({ module_or_path: new Response(counted, { headers: { 'content-type': 'application/wasm' } }) });
       window.__mem = wasm.memory;
     } catch (e) {
       if (!benign(e)) {
