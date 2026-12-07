@@ -22,6 +22,15 @@ Firefox with it turned on. The address stands in for the command line:
 more than the default Low, `?size=1280x720` is ignored (the canvas fills the
 page).
 
+**Chrome on Linux** has WebGPU but gives pages no GPU unless it's turned on, and
+with Vulkan alone the GPU is lost on the first frame (Dawn can't import the
+canvas memory). Start it with ANGLE on Vulkan too:
+
+    google-chrome --enable-unsafe-webgpu --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan
+
+(Close every Chrome window first, or the flags are ignored.) Without the flags the
+page says so instead of showing an empty screen.
+
 ## What works
 
 - The world: terrain, biomes, caves, building and breaking, the sky, weather,
