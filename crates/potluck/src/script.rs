@@ -1387,7 +1387,7 @@ fn drop_rule(t: &Table, block: &str) -> mlua::Result<items::Drop> {
     };
     let level = match t.get::<Value>("level")? {
         Value::Nil => 0,
-        Value::Integer(n) if (0..=items::MAX_LEVEL as i64).contains(&n) => n as u8,
+        Value::Integer(n) if (0..=items::MAX_LEVEL as i64).contains(&i64::from(n)) => n as u8,
         Value::Number(n) if n.fract() == 0.0 && (0.0..=items::MAX_LEVEL as f64).contains(&n) => n as u8,
         _ => return Err(bad(format!("a drop's level is a whole number from 0 to {}", items::MAX_LEVEL))),
     };

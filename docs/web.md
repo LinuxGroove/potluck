@@ -29,14 +29,14 @@ page).
 - Joining a server by address (`wss://` only, since pages can't open `ws://`),
   through the browser's own WebSocket.
 
+- Creations run: Luau (C++) is built for the browser with wasi-sdk (`tools/web.sh`
+  fetches it): its libc++ and setjmp, with `crates/wasm-libc` answering the
+  allocator and the clock, and `web/env.js` and `web/wasi.js` filling the few
+  imports left. Villagers, mobs, tools and the rest play as on the desktop.
+  Type checking isn't there (`check_web.rs`).
+
 ## What doesn't (and why)
 
-- **Creations don't run.** They're Luau, which is C++ and needs a C library the
-  browser target doesn't have. `crates/mlua-web` is a stand-in with mlua's API
-  in which every call fails, so each creation shows as failed to load and the
-  game plays as the bare world: no villagers, mobs, tools' wear, crops,
-  crafting and the rest, which are all creations. Running them needs Luau built
-  for wasm (wasi-sdk's libc++ plus setjmp support) or a Luau written in Rust.
 - **Nothing is saved.** Settings, worlds and waypoints use files, which the
   browser doesn't have; saving them in the page's storage is the next step.
 - **No market, codes or sign-in:** the HTTP calls are replaced by ones that say

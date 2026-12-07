@@ -47,8 +47,9 @@ arboard = { version = "3.7.0", default-features = false, features = ["wayland-da
 web-time = "1"
 # WebGPU first: the shaders need storage buffers and compute, which WebGL2 lacks
 bevy = { version = "0.20.1", features = ["webgpu"] }
-# Luau is C++, which wasm32-unknown-unknown can't build, so creations don't run in the browser
-mlua-web = { path = "../mlua-web" }
+# Luau is C++: built with wasi-sdk (tools/web.sh), its libc's allocator and clock answered by wasm-libc
+mlua = { version = "0.12.3", features = ["luau", "vendored", "send"] }
+wasm-libc = { path = "../wasm-libc" }
 getrandom = { version = "0.3", features = ["wasm_js"] }
 getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 getrandom04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }

@@ -16,8 +16,25 @@ if [ "$want" != "$have" ]; then
   exit 1
 fi
 
-# getrandom picks the browser's randomness by cfg, not by feature
-RUSTFLAGS="${RUSTFLAGS:-} --cfg getrandom_backend=\"wasm_js\"" \
+# Luau is C++, built with wasi-sdk (libc, libc++ and setjmp for wasm32): WASI_SDK is its folder,
+# fetched into build/wasi-sdk when not set
+if [ -z "${WASI_SDK:-}" ]; then
+  WASI_SDK="$PWD/build/wasi-sdk/wasi-sdk-30.0-x86_64-linux"
+  if [ ! -x "$WASI_SDK/bin/clang" ]; then
+    mkdir -p build/wasi-sdk
+    curl -sSfL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-30/wasi-sdk-30.0-x86_64-linux.tar.gz | tar xz -C build/wasi-sdk
+  fi
+fi
+SR="$WASI_SDK/share/wasi-sysroot"
+L="$SR/lib/wasm32-wasip1"
+export CC_wasm32_unknown_unknown="$WASI_SDK/bin/clang" CXX_wasm32_unknown_unknown="$WASI_SDK/bin/clang++" AR_wasm32_unknown_unknown="$WASI_SDK/bin/llvm-ar"
+export CFLAGS_wasm32_unknown_unknown="--sysroot=$SR -isystem $SR/include/wasm32-wasip1"
+export CXXFLAGS_wasm32_unknown_unknown="--sysroot=$SR -isystem $SR/include/wasm32-wasip1/c++/v1 -isystem $SR/include/c++/v1 -isystem $SR/include/wasm32-wasip1 -DLUA_USE_LONGJMP=1 -mllvm -wasm-enable-sjlj"
+export CXXSTDLIB_wasm32_unknown_unknown=c++
+
+# getrandom picks the browser's randomness by cfg, not by feature. crt1-reactor.o keeps lld from
+# wrapping every export in the C++ constructors (main runs them once); the rest is Luau's libc.
+RUSTFLAGS="${RUSTFLAGS:-} --cfg getrandom_backend=\"wasm_js\" -L native=$L -C link-arg=-lc++abi -C link-arg=-lsetjmp -C link-arg=-lc -C link-arg=--allow-undefined -C link-arg=$L/crt1-reactor.o -C link-arg=--allow-multiple-definition" \
   cargo build --profile web --bin potluck --target wasm32-unknown-unknown
 
 rm -rf build/web
@@ -27,5 +44,5 @@ wasm-bindgen --target web --no-typescript --remove-name-section --remove-produce
 if command -v wasm-opt >/dev/null 2>&1; then
   wasm-opt -Os -o build/web/potluck_bg.wasm.opt build/web/potluck_bg.wasm && mv build/web/potluck_bg.wasm.opt build/web/potluck_bg.wasm
 fi
-cp web/index.html build/web/index.html
+cp web/index.html web/env.js web/wasi.js build/web/
 ls -l build/web

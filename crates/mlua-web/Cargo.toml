@@ -1,8 +1,0 @@
-[package]
-name = "mlua-web"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-description = "A stand-in for mlua's API in the web build, where Luau (C++) isn't built: nothing runs, every call says so"
-

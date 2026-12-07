@@ -3,10 +3,6 @@
 //! everything here; only the game draws.
 
 
-// Luau is C++, which the browser build can't compile: there `mlua` is a stand-in that
-// compiles the same and fails every call (creations load as errors and are left out)
-#[cfg(target_arch = "wasm32")]
-extern crate mlua_web as mlua;
 pub mod ai;
 pub mod ai_talk;
 pub mod anim;
