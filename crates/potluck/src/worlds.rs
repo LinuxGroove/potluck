@@ -254,7 +254,7 @@ pub fn make(seed: Option<u32>) -> Result<Kept, String> {
     let n = (1..).find(|n| !have.iter().any(|k| k.name == format!("World {n}")) && dir(&format!("world-{n}")).is_some_and(|d| !d.exists())).unwrap_or(1);
     let seed = seed.unwrap_or_else(|| {
         let t = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        (t as u32) ^ ((t >> 32) as u32).rotate_left(7) ^ std::process::id()
+        (t as u32) ^ ((t >> 32) as u32).rotate_left(7) ^ getrandom::u32().unwrap_or(0)
     });
     let kept = Kept { id: format!("world-{n}"), name: format!("World {n}"), seed, created: now(), played: now(), ..Default::default() };
     let d = dir(&kept.id).ok_or("a world needs a plain name")?;
