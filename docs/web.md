@@ -26,9 +26,9 @@ page).
 with Vulkan alone the GPU is lost on the first frame (Dawn can't import the
 canvas memory). Start it with ANGLE on Vulkan too:
 
-    google-chrome --enable-unsafe-webgpu --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan
+    google-chrome --ozone-platform=x11 --enable-unsafe-webgpu --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan
 
-(Close every Chrome window first, or the flags are ignored.) Without the flags the
+`--ozone-platform=x11` matters on a Wayland desktop: Chrome can't show Vulkan output as a Wayland window, so the window stays black while the game runs. (Close every Chrome window first, or the flags are ignored.) Without the flags the
 page says so instead of showing an empty screen.
 
 ## What works
