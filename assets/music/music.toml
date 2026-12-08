@@ -15,68 +15,52 @@ license = "CC0 1.0"
 source = "https://opengameart.org/content/yoiyami-core-theme-%E2%80%93-deep-blue-ambient-piano"
 
 [[track]]
-file = "day_1_core-theme.ogg"
+file = "day_1_build-mode.ogg"
 place = "day"
-title = "Core Theme I"
+title = "Build Mode I"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 22; see CREDITS.md"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 101; see CREDITS.md"
 
 [[track]]
-file = "day_2_core-theme-ii.ogg"
+file = "day_2_build-mode-ii.ogg"
 place = "day"
-title = "Core Theme II"
+title = "Build Mode II"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 33; see CREDITS.md"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 104; see CREDITS.md"
 
 [[track]]
-file = "day_3_core-theme-iii.ogg"
-place = "day"
-title = "Core Theme III"
-by = "ACE-Step 1.5 via Lemonade, AI-generated"
-license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 44; see CREDITS.md"
-
-[[track]]
-file = "day_4_infinite-world.ogg"
-place = "day"
-title = "Infinite World"
-by = "Umplix"
-license = "CC0 1.0"
-source = "https://opengameart.org/content/infinite-world"
-
-[[track]]
-file = "morning_1_chill-crafting.ogg"
+file = "morning_1_sunny-side.ogg"
 place = "morning"
-title = "Chill Crafting I"
+title = "Sunny Side I"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 22; see CREDITS.md"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 101; see CREDITS.md"
 
 [[track]]
-file = "morning_2_chill-crafting-ii.ogg"
+file = "morning_2_sunny-side-ii.ogg"
 place = "morning"
-title = "Chill Crafting II"
+title = "Sunny Side II"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 44; see CREDITS.md"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 104; see CREDITS.md"
 
 [[track]]
-file = "afternoon_1_tinkering.ogg"
+file = "afternoon_1_tinker-time.ogg"
 place = "afternoon"
-title = "Afternoon Tinkering I"
+title = "Tinker Time I"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 11; see CREDITS.md"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 105; see CREDITS.md"
 
 [[track]]
-file = "afternoon_2_tinkering-ii.ogg"
+file = "afternoon_2_tinker-time-ii.ogg"
 place = "afternoon"
-title = "Afternoon Tinkering II"
+title = "Tinker Time II"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 33; see CREDITS.md"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 104; see CREDITS.md"
 
 [[track]]
 file = "night_1_starfield.ogg"
@@ -87,28 +71,20 @@ license = "CC0 1.0"
 source = "https://opengameart.org/content/starfield-romance-%E2%80%93-cc0-ambient-emotional-space-theme-yoiyami-blue-series-%E2%80%93-no3"
 
 [[track]]
-file = "night_2_campfire.ogg"
+file = "night_2_neon-night.ogg"
 place = "night"
-title = "Campfire Evening I"
+title = "Neon Night I"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 11; see CREDITS.md"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 106; see CREDITS.md"
 
 [[track]]
-file = "night_3_campfire-ii.ogg"
+file = "night_3_neon-night-ii.ogg"
 place = "night"
-title = "Campfire Evening II"
+title = "Neon Night II"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 33; see CREDITS.md"
-
-[[track]]
-file = "night_4_campfire-iii.ogg"
-place = "night"
-title = "Campfire Evening III"
-by = "ACE-Step 1.5 via Lemonade, AI-generated"
-license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 44; see CREDITS.md"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 102; see CREDITS.md"
 
 [[track]]
 file = "caves_1_cave-theme.ogg"
@@ -252,7 +228,7 @@ place = "wilds"
 title = "Over the Hill I"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 11; see CREDITS.md"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 104; see CREDITS.md"
 
 [[track]]
 file = "wilds_2_over-the-hill-ii.ogg"
@@ -260,7 +236,7 @@ place = "wilds"
 title = "Over the Hill II"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 33; see CREDITS.md"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 103; see CREDITS.md"
 
 [[track]]
 file = "boss_1_the-final-battle.ogg"

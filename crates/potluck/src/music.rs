@@ -755,7 +755,7 @@ mod tests {
     #[test]
     fn the_game_starts_a_piece() {
         use std::time::Duration;
-        let bytes: &'static [u8] = Box::leak(std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/music/day_4_infinite-world.ogg")).unwrap().into_boxed_slice());
+        let bytes: &'static [u8] = Box::leak(std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/music/underwater_1_lonely-echoes.ogg")).unwrap().into_boxed_slice());
         let mut t = tracks(&[Place::Day]);
         t.0[0].bytes = bytes;
         let mut focus = crate::ui::Focus::default();
