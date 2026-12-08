@@ -97,7 +97,7 @@ fn full_screen(
 }
 
 // MUSIC: every Ogg file in assets/music, by name (build.rs)
-// (the web build leaves the music out: 45 MB the page would download first)
+// (the web build leaves the music out: 48 MB the page would download first)
 #[cfg(not(target_arch = "wasm32"))]
 include!(concat!(env!("OUT_DIR"), "/music_files.rs"));
 #[cfg(target_arch = "wasm32")]

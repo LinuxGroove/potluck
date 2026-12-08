@@ -1,9 +1,10 @@
 # The game's music: every Ogg file here, with where it plays and its
-# credits (shown on About). `place` is menu, day, night, caves, underwater,
-# villages, dusk (the Long Dusk's lit lands), long-night (the Long Dusk's
-# dark end), snow (snowfields and mountains), desert (deserts and
-# badlands), sea (the open sea) or boss (fighting the Gloam); files are
-# named for their place. See CREDITS.md.
+# credits (shown on About). `place` is menu, day (out in the open round
+# midday), morning, afternoon, night, caves, underwater, villages, dusk (the
+# Long Dusk's lit lands), long-night (the Long Dusk's dark end), snow
+# (snowfields and mountains), desert (deserts and badlands), sea (the open
+# sea), wilds (the wild lands' woods, meadows and marshes by day) or boss
+# (fighting the Gloam); files are named for their place. See CREDITS.md.
 
 [[track]]
 file = "menu_1_core-theme.ogg"
@@ -14,28 +15,28 @@ license = "CC0 1.0"
 source = "https://opengameart.org/content/yoiyami-core-theme-%E2%80%93-deep-blue-ambient-piano"
 
 [[track]]
-file = "day_1_crickets.ogg"
+file = "day_1_core-theme.ogg"
 place = "day"
-title = "Crickets"
-by = "SpringySpringo"
+title = "Core Theme I"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "https://opengameart.org/content/crickets-general-calm-ambient-music"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 22; see CREDITS.md"
 
 [[track]]
-file = "day_2_first-light.ogg"
+file = "day_2_core-theme-ii.ogg"
 place = "day"
-title = "First Light Particles"
-by = "Yoiyami"
+title = "Core Theme II"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
-source = "https://opengameart.org/content/first-light-particles-%E2%80%93-cc0-atmospheric-pianoambient-track"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 33; see CREDITS.md"
 
 [[track]]
-file = "day_3_graupel.ogg"
+file = "day_3_core-theme-iii.ogg"
 place = "day"
-title = "Graupel falling in April"
-by = "Brylie Christopher Oxley"
-license = "CC BY 4.0"
-source = "https://opengameart.org/content/graupel-falling-in-april"
+title = "Core Theme III"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 44; see CREDITS.md"
 
 [[track]]
 file = "day_4_infinite-world.ogg"
@@ -46,6 +47,38 @@ license = "CC0 1.0"
 source = "https://opengameart.org/content/infinite-world"
 
 [[track]]
+file = "morning_1_chill-crafting.ogg"
+place = "morning"
+title = "Chill Crafting I"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 22; see CREDITS.md"
+
+[[track]]
+file = "morning_2_chill-crafting-ii.ogg"
+place = "morning"
+title = "Chill Crafting II"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 44; see CREDITS.md"
+
+[[track]]
+file = "afternoon_1_tinkering.ogg"
+place = "afternoon"
+title = "Afternoon Tinkering I"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 11; see CREDITS.md"
+
+[[track]]
+file = "afternoon_2_tinkering-ii.ogg"
+place = "afternoon"
+title = "Afternoon Tinkering II"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 33; see CREDITS.md"
+
+[[track]]
 file = "night_1_starfield.ogg"
 place = "night"
 title = "Starfield Romance"
@@ -54,12 +87,28 @@ license = "CC0 1.0"
 source = "https://opengameart.org/content/starfield-romance-%E2%80%93-cc0-ambient-emotional-space-theme-yoiyami-blue-series-%E2%80%93-no3"
 
 [[track]]
-file = "night_2_one-breath.ogg"
+file = "night_2_campfire.ogg"
 place = "night"
-title = "One Breath at a Time"
-by = "Brylie Christopher Oxley"
-license = "CC BY 4.0"
-source = "https://opengameart.org/content/one-breath-at-a-time"
+title = "Campfire Evening I"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 11; see CREDITS.md"
+
+[[track]]
+file = "night_3_campfire-ii.ogg"
+place = "night"
+title = "Campfire Evening II"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 33; see CREDITS.md"
+
+[[track]]
+file = "night_4_campfire-iii.ogg"
+place = "night"
+title = "Campfire Evening III"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 44; see CREDITS.md"
 
 [[track]]
 file = "caves_1_cave-theme.ogg"
@@ -196,6 +245,22 @@ title = "Ripples"
 by = "Kevin MacLeod"
 license = "CC BY 4.0"
 source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100691"
+
+[[track]]
+file = "wilds_1_over-the-hill.ogg"
+place = "wilds"
+title = "Over the Hill I"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 11; see CREDITS.md"
+
+[[track]]
+file = "wilds_2_over-the-hill-ii.ogg"
+place = "wilds"
+title = "Over the Hill II"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 33; see CREDITS.md"
 
 [[track]]
 file = "boss_1_the-final-battle.ogg"

@@ -1,17 +1,25 @@
 # Music credits
 
-Twenty-five pieces for Potluck. All but one are calm: sparse piano, soft pads, slow drones, harp, guzheng, bells and gentle guitar, with no drums and no words. They're grouped by where they play: `day`, `night`, `caves`, `underwater`, `villages` and `menu`; `snow`, `desert` and `sea` for snowfields and mountains, deserts and badlands and the open sea; and in the Long Dusk, `dusk` for its lit lands (the Glare, the Gold and the Gloaming) and `long-night` for the Long Night. The one that isn't calm is `boss`, for the fight with the Gloam: it has drums and tension, but no words either.
+Thirty-three pieces for Potluck. They're grouped by where they play: `day` (out in the open round midday), `morning`, `afternoon`, `night`, `caves`, `underwater`, `villages` and `menu`; `snow`, `desert` and `sea` for snowfields and mountains, deserts and badlands and the open sea; `wilds` for the wild lands' woods, meadows and marshes by day; in the Long Dusk, `dusk` for its lit lands (the Glare, the Gold and the Gloaming) and `long-night` for the Long Night; and `boss`, for the fight with the Gloam. The twenty-one existing recordings are calm: sparse piano, soft pads, slow drones, harp, guzheng, bells and gentle guitar, with no words; only `boss` has drums. The twelve generated pieces (see [Generated with ACE-Step](#generated-with-ace-step)) are warmer and busier, with light percussion and beats, and no words either.
 
-All twenty-five are existing recordings shared under CC0 or CC BY 4.0. None was generated. Each license was checked on the track's own page on November 29, 2026, and the license texts are in [LICENSES](LICENSES/).
+Twenty-one are existing recordings shared under CC0 or CC BY 4.0; each license was checked on the track's own page on November 29, 2026, and the license texts are in [LICENSES](LICENSES/). Twelve were generated on December 7, 2026 with the ACE-Step 1.5 music model, run locally through Lemonade Server, and are dedicated to the public domain under CC0 1.0.
 
 | File | Title | Author | License | Source | Length | Mood |
 |---|---|---|---|---|---|---|
-| `day_1_crickets.ogg` | Crickets | SpringySpringo | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/crickets-general-calm-ambient-music) | 3:29 | Unhurried pads and piano in the spirit of a sandbox score |
-| `day_2_first-light.ogg` | First Light Particles | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/first-light-particles-%E2%80%93-cc0-atmospheric-pianoambient-track) | 2:12 | Soft, shimmering piano over pads, like early morning light |
-| `day_3_graupel.ogg` | Graupel falling in April | Brylie Christopher Oxley (brylie) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [OpenGameArt](https://opengameart.org/content/graupel-falling-in-april) | 3:04 | A gentle solo piano improvisation, steady and warm |
+| `day_1_core-theme.ogg` | Core Theme I | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 22 | 1:22 | Felt piano, plucked guitar and marimba over brushed percussion, cheerful and storybook |
+| `day_2_core-theme-ii.ogg` | Core Theme II | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 33 | 1:22 | Felt piano, plucked guitar and marimba over brushed percussion, cheerful and storybook |
+| `day_3_core-theme-iii.ogg` | Core Theme III | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 44 | 1:21 | Felt piano, plucked guitar and marimba over brushed percussion, cheerful and storybook |
+| `morning_1_chill-crafting.ogg` | Chill Crafting I | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 22 | 1:12 | Lo-fi chillhop: Rhodes, upright bass, ukulele and kalimba over a soft beat |
+| `morning_2_chill-crafting-ii.ogg` | Chill Crafting II | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 44 | 1:19 | Lo-fi chillhop: Rhodes, upright bass, ukulele and kalimba over a soft beat |
+| `afternoon_1_tinkering.ogg` | Afternoon Tinkering I | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 11 | 1:12 | Bouncy chiptune folk: pizzicato, strummed guitar, xylophone and snappy drums |
+| `afternoon_2_tinkering-ii.ogg` | Afternoon Tinkering II | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 33 | 1:15 | Bouncy chiptune folk: pizzicato, strummed guitar, xylophone and snappy drums |
+| `night_2_campfire.ogg` | Campfire Evening I | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 11 | 1:28 | Nylon guitar, cello swells and celesta, slow and dreamy |
+| `night_3_campfire-ii.ogg` | Campfire Evening II | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 33 | 1:29 | Nylon guitar, cello swells and celesta, slow and dreamy |
+| `night_4_campfire-iii.ogg` | Campfire Evening III | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 44 | 1:28 | Nylon guitar, cello swells and celesta, slow and dreamy |
+| `wilds_1_over-the-hill.ogg` | Over the Hill I | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 11 | 1:24 | Light orchestral adventure: flute, harp, horn and strings |
+| `wilds_2_over-the-hill-ii.ogg` | Over the Hill II | ACE-Step 1.5 via Lemonade (AI-generated) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | generated, seed 33 | 1:24 | Light orchestral adventure: flute, harp, horn and strings |
 | `day_4_infinite-world.ogg` | Infinite World | Umplix | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/infinite-world) | 1:32 | Calm, wandering keys for open land |
 | `night_1_starfield.ogg` | Starfield Romance | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/starfield-romance-%E2%80%93-cc0-ambient-emotional-space-theme-yoiyami-blue-series-%E2%80%93-no3) | 3:37 | Quiet piano and airy pads under a starry sky |
-| `night_2_one-breath.ogg` | One Breath at a Time | Brylie Christopher Oxley (brylie) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [OpenGameArt](https://opengameart.org/content/one-breath-at-a-time) | 4:28 | Slow solo piano with room to breathe between phrases |
 | `caves_1_cave-theme.ogg` | Cave Theme | HaelDB | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/cave-theme) | 4:30 | A low, steady drone with sparse notes, mysterious rather than scary |
 | `caves_2_sirens.ogg` | Sirens in Darkness | The Cynic Project (cynicmusic.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/sirens-in-darkness) | 3:45 | Warm, dark pads and distant piano, pensive |
 | `underwater_1_lonely-echoes.ogg` | Lonely Echoes | Tsorthan Grove | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/lonely-echoes) | 1:32 | Muffled, softly rolling notes, as if heard through water |
@@ -32,14 +40,13 @@ All twenty-five are existing recordings shared under CC0 or CC BY 4.0. None was 
 | `sea_2_ripples.ogg` | Ripples | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100691) | 3:21 | Solitary guzheng plucks that flow like water, serene |
 | `boss_1_the-final-battle.ogg` | The Final Battle | skrjablin | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/the-final-battle) | 2:26 | Orchestral battle drama for a final boss, tense from the start |
 
-CC0 needs no credit, but every author is credited anyway, and some (Yoiyami, The Cynic Project) ask for it. Kevin MacLeod asks to be credited as: "Title" Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/. "Crickets" is offered under CC0 or CC BY 3.0, and "Cave Theme" and "Egyptian meditation music" under CC0 or OGA-BY 3.0; all three are used here under CC0.
+CC0 needs no credit, but every author is credited anyway, and some (Yoiyami, The Cynic Project) ask for it. Kevin MacLeod asks to be credited as: "Title" Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/. "Cave Theme" and "Egyptian meditation music" are offered under CC0 or OGA-BY 3.0; both are used here under CC0.
 
 ## What was changed
 
-Every file was made the same way from the author's download (WAV, FLAC, MP3 or Ogg): leading and trailing silence trimmed (below -60 dBFS), resampled to 44.1 kHz stereo where it wasn't, loudness set to -20 LUFS integrated with true peaks under -2 dBTP, and encoded as Ogg Vorbis at quality 2. The tags hold the title, author, license and source page. Beyond that:
+Every existing recording was made the same way from the author's download (WAV, FLAC, MP3 or Ogg): leading and trailing silence trimmed (below -60 dBFS), resampled to 44.1 kHz stereo where it wasn't, loudness set to -20 LUFS integrated with true peaks under -2 dBTP, and encoded as Ogg Vorbis at quality 2. The tags hold the title, author, license and source page. Beyond that:
 
 - `day_4_infinite-world.ogg` begins mid-sound, so it fades in over 2 seconds. It's made from the "with end tail" download.
-- `night_2_one-breath.ogg` is cut from 4:51 to 4:28, fading out over its last 4 seconds.
 - `caves_1_cave-theme.ogg` is cut from 4:40 to 4:30, fading out over its last 4 seconds.
 - `villages_1_sunset-plains.ogg` is cut from 5:30 to 4:28, fading out over its last 4 seconds.
 - `underwater_1_lonely-echoes.ogg` lost about 15 seconds of near-silence at its end.
@@ -52,6 +59,47 @@ Every file was made the same way from the author's download (WAV, FLAC, MP3 or O
 - `sea_1_song-of-the-sea.ogg` lost about 5 seconds of near-silence at its end, `snow_2_first-snow.ogg` about 6 seconds and `sea_2_ripples.ogg` about 4 seconds. A gentle limiter holds the few highest peaks of "Ripples" under -2 dBTP.
 
 Long pieces end on the quietest 4 seconds between 4:15 and 4:30. Nothing else was edited.
+
+## Generated with ACE-Step
+
+Twelve pieces were generated on December 7, 2026 on the development machine with **ACE-Step 1.5** (ACE Studio and StepFun; the GGUF build `Serveurperso/ACE-Step-1.5-GGUF`, `acestep-v15-xl-sft-Q8_0` with the `acestep-5Hz-lm-4B` language model), served by Lemonade Server as `ACE-Step-Music` through its `/api/v1/audio/generations` endpoint.
+
+**License.** ACE-Step 1.5's code and weights are under the MIT license (its GitHub repository and Hugging Face model card, checked December 7, 2026). Its model card says the generated music can be used for commercial purposes, and nothing there claims rights over what it generates or asks for credit. Its README asks users to check that generated works are original and to disclose AI involvement, which this file and the About page do. Potluck dedicates these twelve files to the public domain under CC0 1.0. The model cards give no separate license for the Qwen3-based language model and text encoder inside it.
+
+Five "stations", each one prompt, generated with seeds 11, 22, 33 and 44, so the pieces of a station share their instruments. Every request had the lyrics field `[Instrumental]` `[Intro]` `[Verse]` `[Chorus]` `[Bridge]` `[Outro]` (one tag per line), so the model lays out a song with an intro and an outro but has no words to sing.
+
+| Station | Plays in | Prompt | Asked for |
+|---|---|---|---|
+| core | `day`, out in the open round midday (the building hours) | cozy indie game soundtrack, acoustic folk-tronica, warm felt piano, plucked acoustic guitar, marimba, light brushed percussion, gentle ambient synth pads, 95 bpm, cheerful, nostalgic, whimsical, storybook village, clean studio mix, instrumental | 85 s |
+| morning | `morning`, out in the open before midday | lo-fi chillhop, cozy sandbox game music, soft Rhodes electric piano, warm upright bass, gentle vinyl crackle, fingerpicked ukulele, kalimba accents, 80 bpm, relaxed, sunny morning, peaceful, minimalist, instrumental | 80 s |
+| afternoon | `afternoon`, out in the open after midday | upbeat indie chiptune folk, playful game soundtrack, pizzicato strings, acoustic guitar strumming, bright xylophone, subtle 8-bit arpeggios, snappy acoustic drums, 118 bpm, energetic, creative, lighthearted, bouncy, instrumental | 75 s |
+| evening | `night`, beside "Starfield Romance" | ambient acoustic folk, cozy night time game music, solo nylon guitar, warm cello swell, soft celesta, distant wind chimes, slow pad textures, 72 bpm, tranquil, dreamy, cozy campfire, spacious reverb, instrumental | 90 s |
+| adventure | `wilds`, the wild lands away from the island by day | orchestral indie game soundtrack, light adventure theme, flute melody, harp arpeggios, warm French horn, soft hand percussion, lush strings, 105 bpm, curious, wonder, scenic, uplifting, instrumental | 85 s |
+
+Twenty takes were made and twelve kept. Nobody listened to them before they were picked; they were judged by measurement:
+
+- **Voices.** None of the kept pieces shows a voice. Every take was checked two ways: a pitch-tracking score for gliding and vibrato pitch (what a singing voice does and plucked or struck instruments don't), and linear 0 to 4 kHz spectrograms of two 15-second stretches of each take, looked at beside a control take generated with real sung lyrics. The control's voice shows plainly as wavy, bending harmonics; none of the twenty takes has anything like it, only the flat lines of fixed-pitch instruments and drum hits. The pitch score alone doesn't separate them (the control scores 0.18, cello and flute takes up to 0.15, and existing recordings here such as "Overheat" 0.18), so it was a flag for a closer look, not a verdict. Two-thirds of each take wasn't looked at in a spectrogram, so a short vocal-like sound could still hide there.
+- **Gaps.** One take (afternoon, seed 44) drops out for about a second 48 seconds in, and was left out.
+- **Ends.** Takes whose sound dies away on its own were preferred. ACE-Step tends to stop a few seconds before the length asked for and leave silence after.
+
+Each kept take went through the same steps as the recordings: silence trimmed at both ends (below -55 dBFS over 0.3 s), a 2-second fade in where the first sound starts abruptly and a 4-second fade out where the end is still loud, -20 LUFS integrated with true peaks under -2 dBTP (no limiting was needed), Ogg Vorbis quality 2.
+
+| File | Seed | Take | Kept | Loudness range | Edges |
+|---|---|---|---|---|---|
+| `day_1_core-theme.ogg` | 22 | 84.6 s | 81.6 s | 2.9 LU | as generated |
+| `day_2_core-theme-ii.ogg` | 33 | 84.2 s | 81.5 s | 1.6 LU | as generated |
+| `day_3_core-theme-iii.ogg` | 44 | 85.0 s | 81.1 s | 4.9 LU | last 4 s faded |
+| `morning_1_chill-crafting.ogg` | 22 | 79.4 s | 72.3 s | 1.9 LU | faded in, last 4 s faded |
+| `morning_2_chill-crafting-ii.ogg` | 44 | 79.2 s | 79.0 s | 1.5 LU | faded in |
+| `afternoon_1_tinkering.ogg` | 11 | 75.0 s | 72.3 s | 7.3 LU | faded in, last 4 s faded |
+| `afternoon_2_tinkering-ii.ogg` | 33 | 74.6 s | 74.6 s | 5.2 LU | as generated |
+| `night_2_campfire.ogg` | 11 | 89.8 s | 87.8 s | 2.6 LU | faded in |
+| `night_3_campfire-ii.ogg` | 33 | 89.4 s | 89.4 s | 5.4 LU | faded in |
+| `night_4_campfire-iii.ogg` | 44 | 90.0 s | 87.8 s | 4.1 LU | last 4 s faded |
+| `wilds_1_over-the-hill.ogg` | 11 | 84.4 s | 84.4 s | 6.5 LU | as generated |
+| `wilds_2_over-the-hill-ii.ogg` | 33 | 84.4 s | 84.4 s | 2.1 LU | as generated |
+
+To make room (the music stays under 48 MB), four existing recordings were taken out: "Crickets", "First Light Particles" and "Graupel falling in April" from `day`, where the core theme now plays, and "One Breath at a Time" from `night`, the longest piece there. All four are still on OpenGameArt if they're wanted back.
 
 ## The Long Dusk
 

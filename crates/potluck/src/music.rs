@@ -19,7 +19,12 @@ use crate::settings::Settings;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Place {
     Menu,
+    /// Out in the open by day, round midday: the building hours.
     Day,
+    /// Out in the open in the morning.
+    Morning,
+    /// Out in the open in the afternoon.
+    Afternoon,
     Night,
     Caves,
     Underwater,
@@ -36,12 +41,17 @@ pub enum Place {
     Sea,
     /// Fighting the Gloam.
     Boss,
+    /// Away from the island in the wild lands' woods, meadows, marshes
+    /// and the like, by day.
+    Wilds,
 }
 
 /// The kind of land the player is on, as far as music cares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Land {
     Other,
+    /// The wild lands away from the island that have no music of their own.
+    Wild,
     Snow,
     Desert,
     Sea,
@@ -54,15 +64,18 @@ impl Land {
             Biome::Snowfield | Biome::Mountain => Land::Snow,
             Biome::Desert | Biome::Badlands => Land::Desert,
             Biome::Sea | Biome::DeepOcean | Biome::CoralReef => Land::Sea,
-            _ => Land::Other,
+            Biome::Home | Biome::Beach | Biome::Glare | Biome::Gold | Biome::Gloaming | Biome::LongNight => Land::Other,
+            _ => Land::Wild,
         }
     }
 }
 
 impl Place {
-    pub const ALL: [Place; 12] = [
+    pub const ALL: [Place; 15] = [
         Place::Menu,
         Place::Day,
+        Place::Morning,
+        Place::Afternoon,
         Place::Night,
         Place::Caves,
         Place::Underwater,
@@ -73,6 +86,7 @@ impl Place {
         Place::Desert,
         Place::Sea,
         Place::Boss,
+        Place::Wilds,
     ];
 
     /// Its name in `music.toml` and the files' names.
@@ -80,6 +94,8 @@ impl Place {
         match self {
             Place::Menu => "menu",
             Place::Day => "day",
+            Place::Morning => "morning",
+            Place::Afternoon => "afternoon",
             Place::Night => "night",
             Place::Caves => "caves",
             Place::Underwater => "underwater",
@@ -90,6 +106,7 @@ impl Place {
             Place::Desert => "desert",
             Place::Sea => "sea",
             Place::Boss => "boss",
+            Place::Wilds => "wilds",
         }
     }
 
@@ -102,6 +119,7 @@ impl Place {
         match self {
             Place::Menu => &[Place::Day],
             Place::Day => &[Place::Village, Place::Night],
+            Place::Morning | Place::Afternoon | Place::Wilds => &[Place::Day],
             Place::Night => &[Place::Day],
             Place::Caves => &[Place::Night, Place::Underwater],
             Place::Underwater => &[Place::Caves, Place::Night],
@@ -316,7 +334,7 @@ impl Director {
         // dusk and dawn wait for the piece to end, and so does walking
         // into the Long Night; going through a mirror doesn't
         let sky = |p: Place| match p {
-            Place::Day | Place::Night => Some(false),
+            Place::Day | Place::Morning | Place::Afternoon | Place::Night => Some(false),
             Place::Dusk | Place::LongNight => Some(true),
             _ => None,
         };
@@ -355,10 +373,11 @@ impl Director {
 
 /// Where the player is, for music: the menus off in a world, under water,
 /// deep in rock, in the Long Dusk (`dusk_sun` is how high its standing sun
-/// is there, in degrees), among villagers, or out in the open by day or
-/// night.
+/// is there, in degrees), among villagers, or out in the open by day (in
+/// the morning, round midday or in the afternoon: `time` is the time of
+/// day, 0.25 sunrise and 0.5 noon) or night.
 #[allow(clippy::too_many_arguments)]
-pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<f32>, villagers: usize, daylight: f32, land: Land, boss: bool) -> Place {
+pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<f32>, villagers: usize, daylight: f32, time: f32, land: Land, boss: bool) -> Place {
     if !in_world {
         Place::Menu
     } else if boss {
@@ -380,6 +399,9 @@ pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<
             Land::Snow => Place::Snow,
             Land::Desert => Place::Desert,
             Land::Sea => Place::Sea,
+            Land::Wild => Place::Wilds,
+            Land::Other if time < MIDDAY.0 => Place::Morning,
+            Land::Other if time >= MIDDAY.1 => Place::Afternoon,
             Land::Other => Place::Day,
         }
     } else {
@@ -387,6 +409,9 @@ pub fn place_of(in_world: bool, under_water: bool, below: f32, dusk_sun: Option<
     }
 }
 
+/// When the building hours round midday begin and end, as times of day:
+/// before is the morning, after the afternoon.
+pub const MIDDAY: (f32, f32) = (0.40, 0.60);
 /// How far under the horizon the Long Dusk's sun is where the Long Night's
 /// music comes in, in degrees: past the Gloaming's afterglow, about where
 /// the Long Night's frost begins (`dusk::biome`'s edge wanders either side).
@@ -488,7 +513,8 @@ fn play(
             eye.map_or(0.0, |e| e.below),
             (crate::world::Place::at(me.pos) == crate::world::Place::Dusk).then(|| crate::world::dusk::sun_degrees(me.pos.x)),
             villagers,
-            clock.map_or(1.0, |c| c.daylight()),
+            clock.as_ref().map_or(1.0, |c| c.daylight()),
+            clock.as_ref().map_or(0.5, |c| c.shown()),
             Land::of(crate::world::biome(voxels.seed, me.pos.x, me.pos.z)),
             herd.bodies.values().any(|b| b.creation == GLOAM && (b.kind == "The Gloam" || b.kind == "The Gloam (rearing)") && b.pos.distance(me.pos) < BOSS_WITHIN),
         );
@@ -585,27 +611,34 @@ mod tests {
 
     #[test]
     fn places() {
-        assert_eq!(place_of(false, true, 1.0, None, 5, 1.0, Land::Other, false), Place::Menu);
-        assert_eq!(place_of(true, true, 1.0, None, 5, 1.0, Land::Other, false), Place::Underwater);
-        assert_eq!(place_of(true, false, 0.9, None, 5, 1.0, Land::Other, false), Place::Caves);
-        assert_eq!(place_of(true, false, 0.2, None, 3, 0.0, Land::Other, false), Place::Village);
-        assert_eq!(place_of(true, false, 0.2, None, 1, 0.9, Land::Other, false), Place::Day);
-        assert_eq!(place_of(true, false, 0.2, None, 0, 0.1, Land::Other, false), Place::Night);
+        assert_eq!(place_of(false, true, 1.0, None, 5, 1.0, 0.5, Land::Other, false), Place::Menu);
+        assert_eq!(place_of(true, true, 1.0, None, 5, 1.0, 0.5, Land::Other, false), Place::Underwater);
+        assert_eq!(place_of(true, false, 0.9, None, 5, 1.0, 0.5, Land::Other, false), Place::Caves);
+        assert_eq!(place_of(true, false, 0.2, None, 3, 0.0, 0.5, Land::Other, false), Place::Village);
+        assert_eq!(place_of(true, false, 0.2, None, 1, 0.9, 0.5, Land::Other, false), Place::Day);
+        assert_eq!(place_of(true, false, 0.2, None, 0, 0.1, 0.5, Land::Other, false), Place::Night);
         // the Long Dusk's own, by its standing sun, whatever the world's time
         use crate::world::dusk;
-        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(24_700.0)), 0, 0.0, Land::Other, false), Place::Dusk, "the Gold");
-        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(22_000.0)), 0, 0.0, Land::Other, false), Place::Dusk, "the Glare");
-        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(25_900.0)), 0, 0.0, Land::Other, false), Place::Dusk, "the Gloaming");
-        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(29_000.0)), 0, 1.0, Land::Other, false), Place::LongNight, "the Long Night");
-        assert_eq!(place_of(true, false, 0.9, Some(dusk::sun_degrees(29_000.0)), 0, 1.0, Land::Other, false), Place::Caves, "under it");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(24_700.0)), 0, 0.0, 0.5, Land::Other, false), Place::Dusk, "the Gold");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(22_000.0)), 0, 0.0, 0.5, Land::Other, false), Place::Dusk, "the Glare");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(25_900.0)), 0, 0.0, 0.5, Land::Other, false), Place::Dusk, "the Gloaming");
+        assert_eq!(place_of(true, false, 0.2, Some(dusk::sun_degrees(29_000.0)), 0, 1.0, 0.5, Land::Other, false), Place::LongNight, "the Long Night");
+        assert_eq!(place_of(true, false, 0.9, Some(dusk::sun_degrees(29_000.0)), 0, 1.0, 0.5, Land::Other, false), Place::Caves, "under it");
         // by day the land has its own music, by night one piece for all, and the boss over everything
-        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, Land::Snow, false), Place::Snow);
-        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, Land::Desert, false), Place::Desert);
-        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, Land::Sea, false), Place::Sea);
-        assert_eq!(place_of(true, false, 0.0, None, 0, 0.0, Land::Snow, false), Place::Night);
-        assert_eq!(place_of(true, false, 0.9, None, 0, 0.0, Land::Snow, true), Place::Boss);
-        assert_eq!(place_of(true, true, 0.0, None, 0, 1.0, Land::Sea, true), Place::Boss);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, 0.5, Land::Snow, false), Place::Snow);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, 0.5, Land::Desert, false), Place::Desert);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, 0.5, Land::Sea, false), Place::Sea);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 0.0, 0.5, Land::Snow, false), Place::Night);
+        assert_eq!(place_of(true, false, 0.9, None, 0, 0.0, 0.5, Land::Snow, true), Place::Boss);
+        assert_eq!(place_of(true, true, 0.0, None, 0, 1.0, 0.5, Land::Sea, true), Place::Boss);
         assert_eq!(Land::of(crate::world::wild::Biome::Badlands), Land::Desert);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, 0.3, Land::Other, false), Place::Morning);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, 0.65, Land::Other, false), Place::Afternoon);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 1.0, 0.3, Land::Wild, false), Place::Wilds);
+        assert_eq!(place_of(true, false, 0.0, None, 0, 0.0, 0.9, Land::Wild, false), Place::Night, "the wilds by night are night");
+        assert_eq!(place_of(true, false, 0.0, None, 3, 1.0, 0.3, Land::Wild, false), Place::Village);
+        assert_eq!(Land::of(crate::world::wild::Biome::Forest), Land::Wild);
+        assert_eq!(Land::of(crate::world::wild::Biome::Home), Land::Other);
     }
 
     #[test]
