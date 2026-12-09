@@ -250,6 +250,9 @@ pub enum Act {
     OpenChat,
     /// Say something in chat.
     Say(String),
+    /// Tune the world's radio to this station (its id, "" for Auto), as
+    /// `/station` does, from the pause menu.
+    Tune(String),
     /// Chat: Tab, completing the command being typed.
     Complete,
     /// Chat's selector: put this option in the field (nothing: back).
@@ -916,9 +919,26 @@ pub struct WorldInfo {
     pub in_world: bool,
     /// In someone else's world, rather than one this game runs.
     pub joined: bool,
+    /// The world's radio station (`Net::station`: an id, "" for Auto).
+    pub radio: String,
+    /// Whether this player may change it: an op, or playing alone.
+    pub tune: bool,
 }
 
 // ---------- the menus' contents ----------
+
+/// A radio station's name, by its id ("" and unknown ones: Auto).
+pub fn radio_name(id: &str) -> &'static str {
+    crate::music::station_named(id).map_or("Auto", |s| s.name.as_str())
+}
+
+/// The station after this one, round the list, as `Act::Tune` takes it.
+pub fn next_station(id: &str) -> String {
+    let all = crate::music::stations();
+    let on = crate::music::station_named(id).and_then(|s| all.iter().position(|x| x.id == s.id)).unwrap_or(0);
+    let next = &all[(on + 1) % all.len()];
+    if next.id == crate::music::AUTO { String::new() } else { next.id.clone() }
+}
 
 pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Settings, info: &WorldInfo) -> (String, Vec<Item>) {
     match &focus.screen {
@@ -1836,7 +1856,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     button("Show or hide hit boxes", Act::HitBoxes),
                     button("Creations' buttons", Act::OpenControls),
                 ],
-                "Picture and sound" => vec![
+                "Picture and sound" => {
+                    let mut v = vec![
                     Item { label: "Lighting".into(), kind: Kind::Choice { act: Act::Lighting, value: cap(&settings.lighting), colour: None } },
                     if !settings.lighting_running.is_empty() && settings.lighting_running != settings.lighting {
                         note(format!("Now {}. {} starts the next time you open the game.", cap(&settings.lighting_running), cap(&settings.lighting)))
@@ -1850,7 +1871,21 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     Item { label: "Subtitles for sounds".into(), kind: Kind::Toggle { key: "subtitles".into(), value: settings.subtitles } },
                     Item { label: "Reduce flashing".into(), kind: Kind::Toggle { key: "reduce_flashing".into(), value: settings.reduce_flashing } },
                     note("Fire and other moving blocks keep still."),
-                ],
+                    ];
+                    // the world's radio station, after the music's volume: ops
+                    // (and a lone player) go round them, others see it (the
+                    // pause menu has no room; a toast says when it changes)
+                    if info.in_world {
+                        let at = v.iter().position(|i| i.label == "Music volume").map_or(v.len(), |i| i + 1);
+                        let radio = if info.tune {
+                            Item { label: "Radio".into(), kind: Kind::Choice { act: Act::Tune(next_station(&info.radio)), value: radio_name(&info.radio).into(), colour: None } }
+                        } else {
+                            note(format!("Radio: {}. An op can change it.", radio_name(&info.radio)))
+                        };
+                        v.insert(at, radio);
+                    }
+                    v
+                }
                 "Online" => vec![
                     Item { label: "Game server".into(), kind: Kind::Field { key: "server".into(), value: field_of("server", &settings.server) } },
                     Item { label: "Market".into(), kind: Kind::Field { key: "market".into(), value: field_of("market", &settings.market) } },

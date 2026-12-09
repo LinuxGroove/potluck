@@ -56,4 +56,7 @@ page says so instead of showing an empty screen.
   QUIC (`p2p_web.rs`, `transport.rs`).
 - **No clipboard paste, dev bridge, type checking or play bots.**
 - Lighting starts at Low; the ray traced tier isn't in the web build.
-- Music and sound start only after the first click, as browsers require.
+- Sound starts only after the first click, as browsers require.
+- No music: the Ogg files (about 65 MB) are left out of the page (`MUSIC` in
+  `main.rs`). `/station` and the pause menu's Radio still tune the world for
+  players on other builds.

@@ -77,6 +77,9 @@ pub enum Command {
     Ai(String),
     /// Home: to the player's own Hearthstone (the Hearths creation).
     Home,
+    /// What follows `/station` (or `/radio`): nothing to hear the stations,
+    /// or a station to tune the world to (ops).
+    Station(String),
 }
 
 /// One coordinate of `/tp`: a block, or blocks on from where you are (`~`).
@@ -181,6 +184,7 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
         "weather" => Ok(Command::Weather(args.into())),
         "season" if args.is_empty() => Err(SEASON.into()),
         "season" => Ok(Command::Season(args.into())),
+        "station" | "radio" => Ok(Command::Station(args.into())),
         "ai" if args.is_empty() => Err(AI.into()),
         "ai" => Ok(Command::Ai(args.into())),
         "op" if args.is_empty() => Err("/op NAME: makes them an op until they leave.".into()),
@@ -201,6 +205,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("/gamemode spectator", "float and watch; survival or creative ends it"),
     ("/fly  or  /fly on|off", "fly, or land; creative, or when an op says"),
     ("/home", "back to your Hearthstone, after a short wait"),
+    ("/station", "the radio stations, and which is on"),
 ];
 
 /// What ops can do too, for their `/help`.
@@ -213,6 +218,7 @@ pub const OPS: &[(&str, &str)] = &[
     ("/time set day|noon|night|midnight|N", "sets the time of day; add N, or query"),
     ("/weather clear|rain|thunder [TIME]", "sets the weather; also snow, fog, cloudy"),
     ("/season set spring|summer|autumn|winter", "sets the season; auto goes by the days again"),
+    ("/station NAME", "tunes everyone's music to a station; auto by place"),
 ];
 
 /// What the player's own game needs to run a command.
@@ -233,6 +239,8 @@ pub struct Here<'a> {
     pub fly: bool,
     /// Seconds since the game started.
     pub now: f64,
+    /// Playing alone: the world is this player's to say about.
+    pub alone: bool,
 }
 
 /// What the world keeping someone in a mode says.
@@ -310,6 +318,8 @@ pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
         },
         Command::Time(_) | Command::Weather(_) | Command::Season(_) if !h.op => h.toasts.push("Only ops can do that here."),
         Command::Time(_) | Command::Weather(_) | Command::Season(_) => h.chat.out.push(Say { text: text.into(), place: None }),
+        Command::Station(name) if !name.trim().is_empty() && !h.op && !h.alone => h.toasts.push("Only ops can change the station here. /station lists them."),
+        Command::Station(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         Command::Ai(_) if !h.op => h.toasts.push("Only ops can do that here."),
         Command::Ai(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // the host hands it to the Hearths creation, which knows where home is
@@ -414,6 +424,27 @@ pub enum Answer {
     AiControl { who: u32, how: &'static str },
     /// A player asked to go home: creations hear `command` "home".
     Home { who: u32 },
+    /// The radio: `to` a station's id ("" for Auto) when an op tunes it,
+    /// None to tell `who` the stations.
+    Station { who: u32, to: Option<String> },
+}
+
+/// The station `/station NAME` means, as the id the world keeps: "" for
+/// Auto.
+pub fn station_of(name: &str) -> Result<&'static str, String> {
+    match crate::music::station_named(name) {
+        Some(s) if s.id == crate::music::AUTO => Ok(""),
+        Some(s) => Ok(&s.id),
+        None => Err(format!("There's no {} station. /station lists them.", name.trim().chars().take(30).collect::<String>())),
+    }
+}
+
+/// What `/station` says: the station on, and the others.
+pub fn stations_line(on: &str) -> String {
+    let all = crate::music::stations();
+    let now = crate::music::station_named(on).map_or("Auto", |s| s.name.as_str());
+    let names: Vec<&str> = all.iter().map(|s| s.name.as_str()).collect();
+    format!("Radio: {now}. Stations: {}. Ops tune in with /station NAME.", names.join(", "))
 }
 
 /// What `/time` asks for, in fractions of a day (the clock's own).
@@ -698,6 +729,11 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             ops_only()?;
             Ok(vec![Answer::Season { who: who.id, how: season_how(&rest)? }])
         }
+        Command::Station(name) if name.trim().is_empty() => Ok(vec![Answer::Station { who: who.id, to: None }]),
+        Command::Station(name) => {
+            ops_only()?;
+            Ok(vec![Answer::Station { who: who.id, to: Some(station_of(&name)?.to_string()) }])
+        }
         Command::Ai(rest) => {
             ops_only()?;
             let mut words = rest.split_whitespace();
@@ -747,7 +783,7 @@ pub struct Words<'a> {
 }
 
 const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /tp NAME OTHER sends one. /ai pause, /ai resume and /ai stop hold, free or send away the AI players.";
-const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/home", "/msg", "/r", "/tp"];
+const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/home", "/msg", "/r", "/station", "/tp"];
 const OP_COMMANDS: &[&str] = &["/ai", "/deop", "/give", "/op", "/season", "/time", "/weather"];
 const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];
 
@@ -837,6 +873,7 @@ pub fn candidates(text: &str, w: &Words) -> (usize, Vec<String>) {
             Some(("set", v)) => (text.len() - v.trim_start().len(), starting(["spring", "summer", "autumn", "winter", "auto"], v.trim_start())),
             Some(_) => (text.len(), vec![]),
         },
+        "station" | "radio" if w.op => (base, starting(crate::music::stations().iter().map(|s| s.id.as_str()), rest)),
         "tp" | "teleport" => match after_player(rest, w.players) {
             Some(tail) if w.op => (text.len() - tail.len(), players(tail)),
             Some(_) => (text.len(), vec![]),

@@ -5,6 +5,59 @@
 # (snowfields and mountains), desert (deserts and badlands), sea (the open
 # sea), wilds (the wild lands' woods, meadows and marshes by day) or boss
 # (fighting the Gloam); files are named for their place. See CREDITS.md.
+#
+# Stations are radio stations a world can tune to (`/station`, or the
+# pause menu for ops): each [[station]] below, and the tracks that name it
+# with `station`. A world on no station ("auto") picks by place and time of
+# day, from every track. A track with `loops` is a seamless loop, played
+# that many times through and faded at its end; `seconds` is one time
+# through (a test checks it).
+
+[[station]]
+id = "build-mode"
+name = "Build Mode"
+blurb = "Bouncy indie-pop electronic with punchy drums, 120 bpm. AI-generated."
+
+[[station]]
+id = "sunny-side"
+name = "Sunny Side"
+blurb = "Bright lo-fi future bass with crunchy beats, 96 bpm. AI-generated."
+
+[[station]]
+id = "tinker-time"
+name = "Tinker Time"
+blurb = "Chiptune electro-pop with square-wave hooks, 128 bpm. AI-generated."
+
+[[station]]
+id = "neon-night"
+name = "Neon Night"
+blurb = "Dreamy synthwave with gated drums, 100 bpm. AI-generated."
+
+[[station]]
+id = "over-the-hill"
+name = "Over the Hill"
+blurb = "Big upbeat adventure music, 132 bpm. AI-generated."
+
+[[station]]
+id = "sketchbook"
+name = "Sketchbook"
+blurb = "Electronic and drum and bass by Abstraction, who scored the trailer."
+
+[[station]]
+id = "lofi"
+name = "Lo-fi Lounge"
+blurb = "Lo-fi, jazzy loops by Abstraction."
+
+[[station]]
+id = "three-red-hearts"
+name = "Three Red Hearts"
+blurb = "Chiptune by Abstraction."
+
+[[station]]
+id = "calm"
+name = "Calm"
+blurb = "The quiet piano, pads and strings from OpenGameArt and Kevin MacLeod."
+
 
 [[track]]
 file = "menu_1_core-theme.ogg"
@@ -13,6 +66,7 @@ title = "Yoiyami Core Theme"
 by = "Yoiyami"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/yoiyami-core-theme-%E2%80%93-deep-blue-ambient-piano"
+station = "calm"
 
 [[track]]
 file = "day_1_build-mode.ogg"
@@ -21,6 +75,7 @@ title = "Build Mode I"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
 source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 101; see CREDITS.md"
+station = "build-mode"
 
 [[track]]
 file = "day_2_build-mode-ii.ogg"
@@ -29,6 +84,49 @@ title = "Build Mode II"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
 source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 104; see CREDITS.md"
+station = "build-mode"
+
+[[track]]
+file = "day_3_build-mode-iii.ogg"
+place = "day"
+title = "Build Mode III"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 103; see CREDITS.md"
+station = "build-mode"
+
+[[track]]
+file = "day_4_sketchbook-2024-07-04.ogg"
+place = "day"
+title = "Sketchbook 2024-07-04"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "sketchbook"
+loops = 2
+seconds = 58.668
+
+[[track]]
+file = "day_5_sketchbook-2024-10-30.ogg"
+place = "day"
+title = "Sketchbook 2024-10-30"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "sketchbook"
+loops = 2
+seconds = 53.538
+
+[[track]]
+file = "day_6_sketchbook-2024-11-29.ogg"
+place = "day"
+title = "Sketchbook 2024-11-29"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "sketchbook"
+loops = 2
+seconds = 52.8
 
 [[track]]
 file = "morning_1_sunny-side.ogg"
@@ -37,6 +135,7 @@ title = "Sunny Side I"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
 source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 101; see CREDITS.md"
+station = "sunny-side"
 
 [[track]]
 file = "morning_2_sunny-side-ii.ogg"
@@ -45,6 +144,49 @@ title = "Sunny Side II"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
 source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 104; see CREDITS.md"
+station = "sunny-side"
+
+[[track]]
+file = "morning_3_sunny-side-iii.ogg"
+place = "morning"
+title = "Sunny Side III"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 106; see CREDITS.md"
+station = "sunny-side"
+
+[[track]]
+file = "morning_4_sketchbook-2024-09-25.ogg"
+place = "morning"
+title = "Sketchbook 2024-09-25"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "lofi"
+loops = 2
+seconds = 90.353
+
+[[track]]
+file = "morning_5_birdecorator-decorate.ogg"
+place = "morning"
+title = "Interior Birdecorator Decorate"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "lofi"
+loops = 2
+seconds = 87.273
+
+[[track]]
+file = "morning_6_sketchbook-2024-11-20.ogg"
+place = "morning"
+title = "Sketchbook 2024-11-20"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "lofi"
+loops = 2
+seconds = 75.789
 
 [[track]]
 file = "afternoon_1_tinker-time.ogg"
@@ -53,6 +195,7 @@ title = "Tinker Time I"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
 source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 105; see CREDITS.md"
+station = "tinker-time"
 
 [[track]]
 file = "afternoon_2_tinker-time-ii.ogg"
@@ -61,6 +204,60 @@ title = "Tinker Time II"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
 source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 104; see CREDITS.md"
+station = "tinker-time"
+
+[[track]]
+file = "afternoon_3_tinker-time-iii.ogg"
+place = "afternoon"
+title = "Tinker Time III"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 103; see CREDITS.md"
+station = "tinker-time"
+
+[[track]]
+file = "afternoon_4_penguins-vs-rabbits.ogg"
+place = "afternoon"
+title = "Three Red Hearts Penguins vs Rabbits"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "three-red-hearts"
+loops = 2
+seconds = 61.433
+
+[[track]]
+file = "afternoon_5_candy.ogg"
+place = "afternoon"
+title = "Three Red Hearts Candy"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "three-red-hearts"
+loops = 2
+seconds = 52.174
+
+[[track]]
+file = "afternoon_6_go.ogg"
+place = "afternoon"
+title = "Three Red Hearts Go"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "three-red-hearts"
+loops = 2
+seconds = 70.588
+
+[[track]]
+file = "afternoon_7_princess-quest.ogg"
+place = "afternoon"
+title = "Three Red Hearts Princess Quest"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "three-red-hearts"
+loops = 2
+seconds = 89.609
 
 [[track]]
 file = "night_1_starfield.ogg"
@@ -69,6 +266,7 @@ title = "Starfield Romance"
 by = "Yoiyami"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/starfield-romance-%E2%80%93-cc0-ambient-emotional-space-theme-yoiyami-blue-series-%E2%80%93-no3"
+station = "calm"
 
 [[track]]
 file = "night_2_neon-night.ogg"
@@ -77,6 +275,7 @@ title = "Neon Night I"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
 source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 106; see CREDITS.md"
+station = "neon-night"
 
 [[track]]
 file = "night_3_neon-night-ii.ogg"
@@ -85,6 +284,49 @@ title = "Neon Night II"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
 source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 102; see CREDITS.md"
+station = "neon-night"
+
+[[track]]
+file = "night_4_neon-night-iii.ogg"
+place = "night"
+title = "Neon Night III"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 104; see CREDITS.md"
+station = "neon-night"
+
+[[track]]
+file = "night_5_sketchbook-2024-07-03.ogg"
+place = "night"
+title = "Sketchbook 2024-07-03"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "lofi"
+loops = 2
+seconds = 60.923
+
+[[track]]
+file = "night_6_sketchbook-2024-11-07.ogg"
+place = "night"
+title = "Sketchbook 2024-11-07"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "lofi"
+loops = 1
+seconds = 115.385
+
+[[track]]
+file = "night_7_sanctuary.ogg"
+place = "night"
+title = "Three Red Hearts Sanctuary"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "three-red-hearts"
+loops = 2
+seconds = 76.807
 
 [[track]]
 file = "caves_1_cave-theme.ogg"
@@ -93,6 +335,7 @@ title = "Cave Theme"
 by = "HaelDB"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/cave-theme"
+station = "calm"
 
 [[track]]
 file = "caves_2_sirens.ogg"
@@ -101,6 +344,7 @@ title = "Sirens in Darkness"
 by = "The Cynic Project"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/sirens-in-darkness"
+station = "calm"
 
 [[track]]
 file = "underwater_1_lonely-echoes.ogg"
@@ -109,6 +353,7 @@ title = "Lonely Echoes"
 by = "Tsorthan Grove"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/lonely-echoes"
+station = "calm"
 
 [[track]]
 file = "villages_1_sunset-plains.ogg"
@@ -117,6 +362,7 @@ title = "Sunset Plains"
 by = "Yoiyami"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/sunset-plains"
+station = "calm"
 
 [[track]]
 file = "villages_2_meadow-thoughts.ogg"
@@ -125,6 +371,7 @@ title = "Meadow Thoughts"
 by = "Écrivain"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/meadow-thoughts"
+station = "calm"
 
 [[track]]
 file = "dusk_1_equatorial-complex.ogg"
@@ -133,6 +380,7 @@ title = "Equatorial Complex"
 by = "Kevin MacLeod"
 license = "CC BY 4.0"
 source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN2300008"
+station = "calm"
 
 [[track]]
 file = "dusk_2_overheat.ogg"
@@ -141,6 +389,7 @@ title = "Overheat"
 by = "Kevin MacLeod"
 license = "CC BY 4.0"
 source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100477"
+station = "calm"
 
 [[track]]
 file = "dusk_3_breathe-daylights.ogg"
@@ -149,6 +398,7 @@ title = "Breathe (Daylights)"
 by = "onemansymphony"
 license = "CC BY 4.0"
 source = "https://opengameart.org/content/breathe-daylights"
+station = "calm"
 
 [[track]]
 file = "long-night_1_winter-reflections.ogg"
@@ -157,6 +407,7 @@ title = "Winter Reflections"
 by = "Kevin MacLeod"
 license = "CC BY 4.0"
 source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100580"
+station = "calm"
 
 [[track]]
 file = "long-night_2_moongate.ogg"
@@ -165,6 +416,7 @@ title = "Moongate"
 by = "Tsorthan Grove"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/moongate"
+station = "calm"
 
 [[track]]
 file = "long-night_3_tundra-biome.ogg"
@@ -173,6 +425,7 @@ title = "Tundra Biome"
 by = "joeBaxterWebb"
 license = "CC BY 4.0"
 source = "https://opengameart.org/content/tundra-biome"
+station = "calm"
 
 [[track]]
 file = "snow_1_winter.ogg"
@@ -181,6 +434,7 @@ title = "Winter"
 by = "MAOU"
 license = "CC BY 4.0"
 source = "https://opengameart.org/content/winter-0"
+station = "calm"
 
 [[track]]
 file = "snow_2_first-snow.ogg"
@@ -189,6 +443,7 @@ title = "First Snow"
 by = "Tsorthan Grove"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/first-snow-1"
+station = "calm"
 
 [[track]]
 file = "desert_1_egyptian-meditation.ogg"
@@ -197,6 +452,7 @@ title = "Egyptian meditation music"
 by = "HaelDB"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/egyptian-meditation-music"
+station = "calm"
 
 [[track]]
 file = "desert_2_when-the-wind-blows.ogg"
@@ -205,6 +461,7 @@ title = "When The Wind Blows"
 by = "Kevin MacLeod"
 license = "CC BY 4.0"
 source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100717"
+station = "calm"
 
 [[track]]
 file = "sea_1_song-of-the-sea.ogg"
@@ -213,6 +470,7 @@ title = "Song of the Sea"
 by = "Kistol"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/song-of-the-sea"
+station = "calm"
 
 [[track]]
 file = "sea_2_ripples.ogg"
@@ -221,6 +479,7 @@ title = "Ripples"
 by = "Kevin MacLeod"
 license = "CC BY 4.0"
 source = "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100691"
+station = "calm"
 
 [[track]]
 file = "wilds_1_over-the-hill.ogg"
@@ -229,6 +488,7 @@ title = "Over the Hill I"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
 source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 104; see CREDITS.md"
+station = "over-the-hill"
 
 [[track]]
 file = "wilds_2_over-the-hill-ii.ogg"
@@ -237,6 +497,49 @@ title = "Over the Hill II"
 by = "ACE-Step 1.5 via Lemonade, AI-generated"
 license = "CC0 1.0"
 source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 103; see CREDITS.md"
+station = "over-the-hill"
+
+[[track]]
+file = "wilds_3_over-the-hill-iii.ogg"
+place = "wilds"
+title = "Over the Hill III"
+by = "ACE-Step 1.5 via Lemonade, AI-generated"
+license = "CC0 1.0"
+source = "Generated with ACE-Step 1.5 (MIT license) through Lemonade, seed 101; see CREDITS.md"
+station = "over-the-hill"
+
+[[track]]
+file = "wilds_4_sketchbook-2024-02-07.ogg"
+place = "wilds"
+title = "Sketchbook 2024-02-07"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "sketchbook"
+loops = 2
+seconds = 84.706
+
+[[track]]
+file = "wilds_5_sketchbook-2024-08-07.ogg"
+place = "wilds"
+title = "Sketchbook 2024-08-07"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "sketchbook"
+loops = 2
+seconds = 56.471
+
+[[track]]
+file = "wilds_6_out-of-time.ogg"
+place = "wilds"
+title = "Three Red Hearts Out of Time"
+by = "Abstraction"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
+station = "three-red-hearts"
+loops = 2
+seconds = 61.34
 
 [[track]]
 file = "boss_1_the-final-battle.ogg"

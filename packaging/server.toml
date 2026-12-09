@@ -82,6 +82,12 @@ pvp = false
 # time = "noon"
 # weather = "clear"
 
+# The radio station everyone's music plays from: build-mode, sunny-side,
+# tinker-time, neon-night, over-the-hill, sketchbook, lofi,
+# three-red-hearts or calm. Leave it out (or "auto") for music that goes
+# with the place and the time of day. Ops can change it with /station.
+# station = "neon-night"
+
 # Tell the local network about this world.
 beacon = true
 

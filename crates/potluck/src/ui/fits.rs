@@ -108,6 +108,7 @@ pub fn cases() -> Vec<Case> {
         Case { long: false, name: "settings: you", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 0 } },
         Case { long: false, name: "settings: controls", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 1 } },
         Case { long: false, name: "settings: picture and sound", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 2 } },
+        Case { long: false, name: "settings: picture and sound, with the radio", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 2; w.resource_mut::<WorldInfo>().tune = true; w.resource_mut::<WorldInfo>().radio = "three-red-hearts".into() } },
         Case {
             long: false,
             name: "settings: online",

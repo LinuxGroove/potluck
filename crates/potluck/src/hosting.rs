@@ -128,6 +128,10 @@ pub struct ServerConfig {
     /// Holds the weather: clear, cloudy, rain, thunder, snow or fog.
     /// Empty: creations pick it, and ops' `/weather` can change it.
     pub weather: String,
+    /// The radio station everyone hears (`/station` lists them): a
+    /// station's name, or empty (or "auto") for music by place and time of
+    /// day. Ops' `/station` can change it until the server restarts.
+    pub station: String,
     /// AI players (docs/ai-players-plan.md): off unless `players` is more than 0.
     pub ai: AiConfig,
 }
@@ -187,6 +191,7 @@ impl Default for ServerConfig {
             mob_griefing: true,
             time: String::new(),
             weather: String::new(),
+            station: String::new(),
             pvp: false,
             ai: AiConfig::default(),
         }
@@ -215,6 +220,12 @@ impl ServerConfig {
         crate::commands::weather_of(self.weather.trim()).ok().map(|(k, s, _)| (k, s))
     }
 
+    /// The station `station` names, as the world keeps it ("" for Auto,
+    /// and for a station there isn't: `check` says).
+    pub fn held_station(&self) -> &'static str {
+        crate::commands::station_of(&self.station).unwrap_or("")
+    }
+
     pub fn read(path: &Path) -> Result<ServerConfig, String> {
         match std::fs::read_to_string(path) {
             Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {}", path.display(), e.message())),
@@ -230,6 +241,9 @@ impl ServerConfig {
         }
         if !self.weather.trim().is_empty() && self.held_weather().is_none() {
             return Err(format!("weather = \"{}\" isn't weather: clear, cloudy, rain, thunder, snow or fog", self.weather));
+        }
+        if let Err(e) = crate::commands::station_of(&self.station) {
+            return Err(format!("station = \"{}\": {}", self.station, e.replace(" /station lists them.", "")));
         }
         if self.max_players == 0 {
             return Err("max_players is 0, so nobody could join".into());

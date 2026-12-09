@@ -163,16 +163,82 @@ pub struct Track {
     pub license: String,
     pub source: String,
     pub bytes: &'static [u8],
+    /// A seamless loop played this many times through (0: not a loop, it
+    /// plays once and ends by itself).
+    pub loops: u32,
+    /// One time through a loop, in seconds.
+    pub seconds: f32,
 }
 
-/// Every piece, given by the game's binary: none on the server or in tests.
+impl Track {
+    /// How long a loop plays for, all the times through; None for a piece
+    /// that ends by itself.
+    pub fn looped_for(&self) -> Option<f32> {
+        (self.loops > 0 && self.seconds > 0.0).then(|| self.loops as f32 * self.seconds)
+    }
+}
+
+/// A radio station: a named list of pieces a world can tune to instead of
+/// the music picked for the place and the time of day. Kept small and
+/// plain so more can hang off it later (what's on, announcements between
+/// pieces).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Station {
+    /// Its name in `music.toml`, `/station` and saves: "build-mode".
+    pub id: String,
+    /// What players see: "Build Mode".
+    pub name: String,
+    /// A line about it.
+    pub blurb: String,
+    /// Its pieces, as indices into `Tracks` (empty in `stations()`, which
+    /// knows no files).
+    pub tracks: Vec<usize>,
+}
+
+/// The station that isn't one: music by place and time of day.
+pub const AUTO: &str = "auto";
+
+/// The stations `music.toml` lists, Auto first, known to every build (the
+/// server and tests too), with no pieces of their own.
+pub fn stations() -> &'static [Station] {
+    static LIST: std::sync::OnceLock<Vec<Station>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        let mut v = vec![Station { id: AUTO.into(), name: "Auto".into(), blurb: "Music for where you are and the time of day.".into(), tracks: vec![] }];
+        if let Ok(l) = toml::from_str::<Listed>(include_str!("../../../assets/music/music.toml")) {
+            v.extend(l.station.into_iter().map(|s| Station { id: s.id, name: s.name, blurb: s.blurb, tracks: vec![] }));
+        }
+        v
+    })
+}
+
+/// The station a name means: its id or its name, in any case, with or
+/// without spaces and dashes ("Build Mode", "build-mode", "buildmode").
+/// "auto" and "" are Auto.
+pub fn station_named(name: &str) -> Option<&'static Station> {
+    let squash = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let want = squash(name);
+    let want = if want.is_empty() { AUTO.to_string() } else { want };
+    stations().iter().find(|s| squash(&s.id) == want || squash(&s.name) == want)
+}
+
+/// Every piece, given by the game's binary (none on the server or in
+/// tests), and the stations with their pieces.
 #[derive(Resource, Default, Clone)]
-pub struct Tracks(pub Vec<Track>);
+pub struct Tracks(pub Vec<Track>, pub Vec<Station>);
 
 #[derive(serde::Deserialize)]
 struct Listed {
     #[serde(default)]
     track: Vec<ListedTrack>,
+    #[serde(default)]
+    station: Vec<ListedStation>,
+}
+
+#[derive(serde::Deserialize)]
+struct ListedStation {
+    id: String,
+    name: String,
+    blurb: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -184,6 +250,12 @@ struct ListedTrack {
     license: String,
     #[serde(default)]
     source: String,
+    #[serde(default)]
+    station: String,
+    #[serde(default)]
+    loops: u32,
+    #[serde(default)]
+    seconds: f32,
 }
 
 impl Tracks {
@@ -193,20 +265,31 @@ impl Tracks {
     pub fn read(list: &str, files: &[(&str, &'static [u8])]) -> Result<Tracks, String> {
         let listed: Listed = toml::from_str(list).map_err(|e| format!("music.toml: {e}"))?;
         let mut out = Vec::new();
+        let mut stations: Vec<Station> = listed.station.into_iter().map(|s| Station { id: s.id, name: s.name, blurb: s.blurb, tracks: vec![] }).collect();
         for t in listed.track {
             let place = Place::named(&t.place).ok_or_else(|| format!("music.toml: {} has no place called {}", t.file, t.place))?;
             let Some((_, bytes)) = files.iter().find(|(f, _)| *f == t.file) else {
                 warn!("music.toml lists {}, which isn't in assets/music", t.file);
                 continue;
             };
-            out.push(Track { file: t.file, place, title: t.title, by: t.by, license: t.license, source: t.source, bytes });
+            if !t.station.is_empty() {
+                let s = stations.iter_mut().find(|s| s.id == t.station).ok_or_else(|| format!("music.toml: {} is on a station called {}, which isn't listed", t.file, t.station))?;
+                s.tracks.push(out.len());
+            }
+            out.push(Track { file: t.file, place, title: t.title, by: t.by, license: t.license, source: t.source, bytes, loops: t.loops, seconds: t.seconds });
         }
         for (f, _) in files {
             if !out.iter().any(|t| t.file == *f) {
                 warn!("assets/music/{f} isn't in music.toml, so it doesn't play");
             }
         }
-        Ok(Tracks(out))
+        Ok(Tracks(out, stations))
+    }
+
+    /// The station with this id, as an index into the stations; None for
+    /// Auto and for a station this build doesn't have.
+    pub fn station(&self, id: &str) -> Option<usize> {
+        self.1.iter().position(|s| s.id == id && !s.tracks.is_empty())
     }
 
     /// The pieces for a place, or for the places that stand in for it.
@@ -219,9 +302,26 @@ impl Tracks {
         place.instead().iter().map(|p| of(*p)).find(|v| !v.is_empty()).unwrap_or_default()
     }
 
-    /// One line per piece for the About page: "Title by Who (license)".
+    /// The About page's lines, by station: the station's name, then one
+    /// line per piece, "Title by Who (license)"; then pieces on no station.
     pub fn credits(&self) -> Vec<String> {
-        self.0.iter().map(|t| format!("{} by {} ({})", t.title, t.by, t.license)).collect()
+        let line = |t: &Track| format!("{} by {} ({})", t.title, t.by, t.license);
+        let mut v = Vec::new();
+        for s in &self.1 {
+            if s.tracks.is_empty() {
+                continue;
+            }
+            v.push(format!("{} station:", s.name));
+            v.extend(s.tracks.iter().map(|&i| line(&self.0[i])));
+        }
+        let off: Vec<&Track> = self.0.iter().enumerate().filter(|(i, _)| !self.1.iter().any(|s| s.tracks.contains(i))).map(|(_, t)| t).collect();
+        if !off.is_empty() {
+            if !v.is_empty() {
+                v.push("And:".into());
+            }
+            v.extend(off.into_iter().map(line));
+        }
+        v
     }
 }
 
@@ -240,6 +340,9 @@ pub struct Voice {
     pub gain: f32,
     /// 1 while it plays, 0 once it's fading out.
     pub target: f32,
+    /// Seconds left of a loop (`Track::looped_for`), which never ends by
+    /// itself: it fades out over the last `FADE_OUT` of them.
+    pub left: Option<f32>,
 }
 
 /// What music plays, worked out with no nodes: given where the player is
@@ -257,12 +360,16 @@ pub struct Director {
     played: Vec<usize>,
     next_id: u64,
     rng: Rng,
+    /// The station tuned to, as an index into `Tracks`' stations; None: Auto.
+    pub station: Option<usize>,
+    /// Just tuned: the next step takes where the player is at once.
+    retuned: bool,
 }
 
 impl Director {
     /// Starting at `place` (the game starts on the title's menu).
     pub fn new(seed: u32, place: Place) -> Self {
-        Self { place, seen: place, held: 0.0, voices: Vec::new(), wait: 2.0, played: Vec::new(), next_id: 1, rng: Rng::new(seed) }
+        Self { place, seen: place, held: 0.0, voices: Vec::new(), wait: 2.0, played: Vec::new(), next_id: 1, rng: Rng::new(seed), station: None, retuned: false }
     }
 
     /// The piece playing now (not one fading out).
@@ -279,11 +386,29 @@ impl Director {
     /// whose pieces finished, `muted` whether music is turned all the way
     /// down (nothing new starts). Returns the voices to start.
     pub fn step(&mut self, dt: f32, place: Place, ended: &[u64], tracks: &Tracks, muted: bool) -> Vec<Voice> {
-        // a piece that finished leaves a quiet gap
+        // on a station the music stays on it wherever the player goes in a
+        // world: everywhere there is one place
+        let place = if self.station.is_some() && place != Place::Menu { Place::Day } else { place };
+        // tuning faded what was on already: no waiting to settle
+        if std::mem::take(&mut self.retuned) {
+            (self.seen, self.held, self.place) = (place, 0.0, place);
+        }
+        // a piece that finished leaves a quiet gap, and so does a loop
+        // that has played its times through, once it has faded
         let was = self.playing().map(|v| v.id);
         self.voices.retain(|v| !ended.contains(&v.id));
+        let mut looped = false;
+        for v in &mut self.voices {
+            if let Some(left) = &mut v.left {
+                *left -= dt;
+                if *left <= FADE_OUT && v.target > 0.0 {
+                    v.target = 0.0;
+                    looped = true;
+                }
+            }
+        }
         if was.is_some() && self.playing().is_none() {
-            self.wait = self.gap(self.place);
+            self.wait = self.gap(self.place) + if looped { FADE_OUT } else { 0.0 };
         }
         // somewhere new, once it holds
         if place != self.seen {
@@ -310,7 +435,7 @@ impl Director {
             self.wait -= dt;
             if self.wait <= 0.0 && !muted {
                 if let Some(track) = self.pick(tracks) {
-                    let v = Voice { id: self.next_id, track, gain: 0.0, target: 1.0 };
+                    let v = Voice { id: self.next_id, track, gain: 0.0, target: 1.0, left: tracks.0.get(track).and_then(Track::looped_for) };
                     self.next_id += 1;
                     self.played.push(track);
                     if self.played.len() > 8 {
@@ -325,6 +450,27 @@ impl Director {
             }
         }
         start
+    }
+
+    /// Tune to a station (an index into `Tracks`' stations), or to Auto
+    /// with None: what's playing fades out and the station's first piece
+    /// comes in as it goes.
+    pub fn tune(&mut self, station: Option<usize>) {
+        if station == self.station {
+            return;
+        }
+        self.station = station;
+        self.retuned = true;
+        // the next piece comes from the station, so nothing it just played
+        // counts against it
+        self.played.clear();
+        let playing = self.playing().is_some();
+        for v in &mut self.voices {
+            v.target = 0.0;
+        }
+        if self.place != Place::Menu {
+            self.wait = if playing { 2.0 } else { self.wait.min(3.0) };
+        }
     }
 
     /// The music's place changed.
@@ -359,7 +505,10 @@ impl Director {
     /// A piece for the place, not one of the last few played if there's
     /// another.
     fn pick(&mut self, tracks: &Tracks) -> Option<usize> {
-        let all = tracks.for_place(self.place);
+        let all = match self.station.and_then(|s| tracks.1.get(s)) {
+            Some(s) if self.place != Place::Menu => s.tracks.clone(),
+            _ => tracks.for_place(self.place),
+        };
         if all.is_empty() {
             return None;
         }
@@ -495,6 +644,7 @@ fn play(
     voxels: Res<crate::world::Voxels>,
     herd: Res<crate::creatures::Herd>,
     windows: Query<&Window>,
+    net: Option<Res<crate::net::Net>>,
     mut sinks: Query<(Entity, &MusicVoice, Option<&mut AudioSink>)>,
 ) {
     let Some(tracks) = tracks else { return };
@@ -549,6 +699,8 @@ fn play(
     m.waited.retain(|w| w.1 <= 10.0);
     // the window away: everything waits where it is
     let away = !focused && m.duck < 0.01;
+    // the world's radio station, as the host says
+    m.director.tune(net.and_then(|n| tracks.station(&n.station)));
     let start = if away { Vec::new() } else { m.director.step(dt, m.place, &ended, &tracks, level <= 0.0) };
     if m.handles.len() != tracks.0.len() {
         m.handles = vec![None; tracks.0.len()];
@@ -556,7 +708,9 @@ fn play(
     for v in start {
         let h = m.handles[v.track].get_or_insert_with(|| sources.add(AudioSource { bytes: tracks.0[v.track].bytes.into() })).clone();
         m.waited.push((v.id, 0.0));
-        commands.spawn((AudioPlayer::<AudioSource>(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(0.0), ..default() }, MusicVoice(v.id)));
+        // a loop goes round until the director fades it out
+        let mode = if v.left.is_some() { PlaybackMode::Loop } else { PlaybackMode::Despawn };
+        commands.spawn((AudioPlayer::<AudioSource>(h), PlaybackSettings { mode, volume: Volume::Linear(0.0), ..default() }, MusicVoice(v.id)));
         info!("music: {} ({})", tracks.0[v.track].title, m.director.place.name());
     }
     for (e, voice, sink) in &mut sinks {
@@ -583,8 +737,9 @@ mod tests {
             places
                 .iter()
                 .enumerate()
-                .map(|(i, p)| Track { file: format!("{}_{i}.ogg", p.name()), place: *p, title: format!("T{i}"), by: "Me".into(), license: "CC0".into(), source: String::new(), bytes: &[] })
+                .map(|(i, p)| Track { file: format!("{}_{i}.ogg", p.name()), place: *p, title: format!("T{i}"), by: "Me".into(), license: "CC0".into(), source: String::new(), bytes: &[], loops: 0, seconds: 0.0 })
                 .collect(),
+            vec![],
         )
     }
 
@@ -820,7 +975,134 @@ mod tests {
         for p in Place::ALL {
             assert!(!t.for_place(p).is_empty(), "something plays for {}", p.name());
         }
+        // the stations: as `stations()` lists them, each with a few pieces,
+        // and every piece on one but the boss fight's
+        let ids: Vec<&str> = stations().iter().skip(1).map(|s| s.id.as_str()).collect();
+        assert_eq!(t.1.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ids);
+        assert_eq!(stations()[0].id, AUTO);
+        for s in &t.1 {
+            assert!(s.tracks.len() >= 3, "{} has a few pieces to go round: {}", s.id, s.tracks.len());
+            assert!(!s.name.is_empty() && !s.blurb.is_empty(), "{} says what it is", s.id);
+            assert_eq!(t.station(&s.id), Some(t.1.iter().position(|x| x.id == s.id).unwrap()));
+        }
+        for (i, tr) in t.0.iter().enumerate() {
+            let on = t.1.iter().filter(|s| s.tracks.contains(&i)).count();
+            assert_eq!(on, usize::from(tr.place != Place::Boss), "{} is on one station (the boss fight's on none)", tr.file);
+        }
+        // a loop is stored once: `seconds` is one time through it, to the
+        // sample near enough, so it fades out where `loops` says
+        for tr in t.0.iter().filter(|t| t.loops > 0) {
+            use bevy::audio::Decodable;
+            let source = AudioSource { bytes: std::fs::read(dir.join(&tr.file)).unwrap().into() };
+            let frames = source.decoder().count() as f32 / 2.0;
+            assert!((frames / 44100.0 - tr.seconds).abs() < 0.05, "{}: {} s, not {}", tr.file, frames / 44100.0, tr.seconds);
+            let all = tr.looped_for().unwrap();
+            assert!((90.0..=200.0).contains(&all), "{} plays a while, not forever: {all} s", tr.file);
+        }
+        // Every piece is in the game's binary (and the snap's, and the wasm
+        // build's that has music: tools/web.sh leaves it out of the web's).
+        // 51 pieces, nine stations' worth, come to about 65 MB as Ogg
+        // Vorbis at quality 2, loops stored once; 72 MB leaves room for a
+        // few more without letting the download creep up unnoticed.
         let size: u64 = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".ogg")).map(|e| e.metadata().unwrap().len()).sum();
-        assert!(size < 48 << 20, "the music stays under 48 MB: {} MB", size >> 20);
+        assert!(size < 72 << 20, "the music stays under 72 MB: {} MB", size >> 20);
+    }
+
+    /// Tracks with a station "s" of the given pieces.
+    fn with_station(places: &[Place], on: &[usize]) -> Tracks {
+        let mut t = tracks(places);
+        t.1.push(Station { id: "s".into(), name: "S".into(), blurb: "A station.".into(), tracks: on.to_vec() });
+        t
+    }
+
+    #[test]
+    fn stations_are_named_any_way() {
+        assert_eq!(stations()[0].id, AUTO, "Auto first");
+        assert!(stations().len() >= 6, "{:?}", stations());
+        for name in ["Build Mode", "build-mode", "buildmode", "BUILD MODE"] {
+            assert_eq!(station_named(name).map(|s| s.id.as_str()), Some("build-mode"), "{name}");
+        }
+        assert_eq!(station_named("Lo-fi Lounge").map(|s| s.id.as_str()), Some("lofi"));
+        for name in ["auto", "", " ", "AUTO"] {
+            assert_eq!(station_named(name).map(|s| s.id.as_str()), Some(AUTO), "{name:?}");
+        }
+        assert!(station_named("polka").is_none());
+        let t = with_station(&[Place::Day], &[0]);
+        assert_eq!((t.station("s"), t.station(""), t.station("nope")), (Some(0), None, None));
+    }
+
+    #[test]
+    fn a_station_plays_only_its_pieces_wherever_you_go() {
+        // pieces for the day, the night, caves and the day again; the
+        // station plays the night's and the second day's
+        let t = with_station(&[Place::Day, Place::Night, Place::Caves, Place::Day], &[1, 3]);
+        let mut d = Director::new(5, Place::Day);
+        d.tune(t.station("s"));
+        let mut ages = Vec::new();
+        let mut played = run(&mut d, &t, Place::Day, 600.0, 60.0, &mut ages);
+        // down a cave and under the night sky it stays on the station
+        played.extend(run(&mut d, &t, Place::Caves, 600.0, 60.0, &mut ages));
+        played.extend(run(&mut d, &t, Place::Night, 600.0, 60.0, &mut ages));
+        assert!(played.len() >= 8, "{played:?}");
+        assert!(played.iter().all(|i| *i == 1 || *i == 3), "only the station's: {played:?}");
+        for w in played.windows(2) {
+            assert_ne!(w[0], w[1], "never the same piece twice running");
+        }
+        // back to Auto, in a cave: the cave's piece comes in as the
+        // station's fades
+        run(&mut d, &t, Place::Caves, 30.0, 1000.0, &mut ages);
+        let was = d.playing().map(|v| v.track);
+        d.tune(None);
+        assert!(d.voices.iter().all(|v| v.target == 0.0), "what's on fades");
+        let next = run(&mut d, &t, Place::Caves, 10.0, 1000.0, &mut ages);
+        assert_eq!(next, vec![2], "after {was:?}, the cave's own");
+    }
+
+    #[test]
+    fn tuning_in_crosses_to_the_station() {
+        let t = with_station(&[Place::Day, Place::Day], &[1]);
+        let mut d = Director::new(9, Place::Day);
+        let mut ages = Vec::new();
+        run(&mut d, &t, Place::Day, 20.0, 1000.0, &mut ages);
+        let first = d.playing().unwrap().track;
+        d.tune(t.station("s"));
+        d.tune(t.station("s"));
+        let started = run(&mut d, &t, Place::Day, 3.0, 1000.0, &mut ages);
+        assert_eq!(started, vec![1], "the station's piece in a moment (after {first})");
+        assert_eq!(d.voices.len(), 2, "both, crossing");
+        // the menus off in a world keep their own music, station or not
+        let t = with_station(&[Place::Menu, Place::Day], &[1]);
+        let mut d = Director::new(2, Place::Menu);
+        d.tune(t.station("s"));
+        assert_eq!(run(&mut d, &t, Place::Menu, 3.0, 1000.0, &mut ages), vec![0]);
+    }
+
+    #[test]
+    fn a_loop_fades_out_after_its_times_through() {
+        let mut t = with_station(&[Place::Day, Place::Day], &[0, 1]);
+        t.0[0].loops = 2;
+        t.0[0].seconds = 30.0;
+        t.0[1].loops = 2;
+        t.0[1].seconds = 30.0;
+        assert_eq!(t.0[0].looped_for(), Some(60.0));
+        assert_eq!(tracks(&[Place::Day]).0[0].looped_for(), None, "a piece that ends by itself");
+        let mut d = Director::new(4, Place::Day);
+        d.tune(t.station("s"));
+        let mut ages = Vec::new();
+        // a loop never ends by itself: pieces "last" forever here
+        let first = run(&mut d, &t, Place::Day, 10.0, 1e9, &mut ages);
+        assert_eq!(first.len(), 1);
+        assert!(d.playing().unwrap().left.is_some());
+        // it came in a couple of seconds after the start
+        run(&mut d, &t, Place::Day, 60.0 - FADE_OUT - 10.0, 1e9, &mut ages);
+        assert!(d.playing().is_some(), "still going round");
+        run(&mut d, &t, Place::Day, 3.0, 1e9, &mut ages);
+        assert!(d.playing().is_none(), "fading over its last seconds");
+        assert_eq!(d.voices.len(), 1);
+        run(&mut d, &t, Place::Day, FADE_OUT, 1e9, &mut ages);
+        assert!(d.voices.is_empty(), "gone, without being cut");
+        // then quiet, as after any piece, and the other one
+        let next = run(&mut d, &t, Place::Day, 200.0, 1e9, &mut ages);
+        assert_eq!(next.first(), Some(&(1 - first[0])), "{next:?}");
     }
 }

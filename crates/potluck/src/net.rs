@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 5;
-pub const PROTOCOL: u32 = 64;
+pub const PROTOCOL: u32 = 65;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -274,6 +274,11 @@ pub enum Msg {
     /// come into survival in someone else's world (you bring nothing from
     /// elsewhere), with the count of the host's changes so far.
     Carry { seq: u32, slots: Vec<(u8, Thing, u32)> },
+    /// The world's radio station (`/station`, PROTOCOL 65): a station's id
+    /// from `music::stations`, or "" for Auto (music by place and time of
+    /// day). Sent after the welcome when it isn't Auto, and to everyone
+    /// when an op changes it.
+    Station(String),
 }
 
 pub enum Event {
@@ -534,11 +539,15 @@ pub struct Net {
     /// survival), when it says: a game shared on the market, say. Guests
     /// follow the host's own mode, so it holds for them too.
     pub world_mode: Option<bool>,
+    /// The world's radio station: a station's id from `music::stations`,
+    /// or "" for Auto. The host's (or a lone game's) is the world's, kept
+    /// with a kept world; a guest's is what the host last said.
+    pub station: String,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, station: String::new() }
     }
 }
 
@@ -839,6 +848,14 @@ impl Net {
     pub fn broadcast_drops(&mut self, drops: Vec<(crate::blocks::BlockId, crate::items::Drop)>) {
         self.pending.push(Msg::Drops(drops));
     }
+    /// Tune the world to a station ("" for Auto) and tell everyone.
+    pub fn set_station(&mut self, id: &str) {
+        self.station = id.to_string();
+        if matches!(self.role, Role::Host(_)) {
+            self.pending.push(Msg::Station(self.station.clone()));
+        }
+    }
+
     pub fn broadcast_sky(&mut self, sky: crate::sky::Sky) {
         self.pending.push(Msg::Sky(sky));
     }
@@ -951,7 +968,12 @@ pub fn host_net(
     mut made_sent: Local<(u64, u64, u64, u64)>,
 ) {
     let pending = std::mem::take(&mut net.pending);
+    let station = net.station.clone();
     info.joined = matches!(net.role, Role::Client(_));
+    if info.radio != net.station {
+        info.radio = net.station.clone();
+    }
+    info.tune = net.op();
     if !info.joined {
         // alone or hosting, what you wear is what creations say
         net.worn = scripts.worn(net.my_id);
@@ -1186,6 +1208,8 @@ pub fn host_net(
                     }
                     // and the weather
                     let _ = out.send(frame_msg(&Msg::Sky(scripts.sky())));
+                    // and the radio
+                    let _ = out.send(frame_msg(&Msg::Station(station.clone())));
                     // and what they may do here, when it's more than most
                     if p.op || p.kept.is_some() {
                         let _ = out.send(frame_msg(&Msg::Powers { op: p.op, kept: p.kept }));
@@ -2462,6 +2486,12 @@ pub fn client_net(
                 Msg::Fly { allowed } => {
                     if let Role::Client(c) = &mut net.role {
                         c.fly = allowed;
+                    }
+                }
+                Msg::Station(id) => {
+                    if id != net.station {
+                        toasts.push(format!("Radio: {}", crate::music::station_named(&id).map_or("Auto", |s| s.name.as_str())));
+                        net.station = id;
                     }
                 }
                 Msg::Go { address, note } => {
