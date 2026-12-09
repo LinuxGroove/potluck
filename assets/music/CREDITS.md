@@ -1,23 +1,126 @@
 # Music credits
 
-Twenty-five pieces for Potluck. All but one are calm: sparse piano, soft pads, slow drones, harp, guzheng, bells and gentle guitar, with no drums and no words. They're grouped by where they play: `day`, `night`, `caves`, `underwater`, `villages` and `menu`; `snow`, `desert` and `sea` for snowfields and mountains, deserts and badlands and the open sea; and in the Long Dusk, `dusk` for its lit lands (the Glare, the Gold and the Gloaming) and `long-night` for the Long Night. The one that isn't calm is `boss`, for the fight with the Gloam: it has drums and tension, but no words either.
+Fifty-one pieces for Potluck, on nine radio stations. A world plays **Auto** unless an op tunes it to a station with `/station NAME` (or the pause menu's Radio button, or `station` in server.toml): Auto picks by where the player is and the time of day, from every piece, so menus, caves, under water, villages, the Long Dusk and the Gloam's fight keep their own music. On a station, the music stays on that station's pieces wherever the player goes.
 
-All twenty-five are existing recordings shared under CC0 or CC BY 4.0. None was generated. Each license was checked on the track's own page on November 29, 2026, and the license texts are in [LICENSES](LICENSES/).
+Each file is also named for the place it plays in on Auto: `day` (out in the open round midday), `morning`, `afternoon`, `night`, `caves`, `underwater`, `villages` and `menu`; `snow`, `desert` and `sea` for snowfields and mountains, deserts and badlands and the open sea; `wilds` for the wild lands' woods, meadows and marshes by day; in the Long Dusk, `dusk` for its lit lands and `long-night` for the Long Night; and `boss`, for the fight with the Gloam (on no station).
+
+- Fifteen were **generated** on December 7, 2026 with the ACE-Step 1.5 music model, run locally through Lemonade Server, and are dedicated to the public domain under CC0 1.0 (see [Generated with ACE-Step](#generated-with-ace-step)). They make the first five stations.
+- Sixteen are by **Abstraction** (Benjamin Burnes, Tallbeard Studios), from the free [Music Loop Bundle](https://tallbeard.itch.io/music-loop-bundle), under CC0 (see [Abstraction](#abstraction)). Abstraction also scored the trailer.
+- Twenty are existing recordings from OpenGameArt and incompetech, shared under CC0 or CC BY 4.0; each license was checked on the track's own page on November 29, 2026. All but the boss fight's piece make the Calm station.
+
+The license texts are in [LICENSES](LICENSES/).
+
+| Station | Id | Pieces | What it is |
+|---|---|---|---|
+| Build Mode | `build-mode` | 3 | Bouncy indie-pop electronic with punchy drums, 120 bpm. AI-generated. |
+| Sunny Side | `sunny-side` | 3 | Bright lo-fi future bass with crunchy beats, 96 bpm. AI-generated. |
+| Tinker Time | `tinker-time` | 3 | Chiptune electro-pop with square-wave hooks, 128 bpm. AI-generated. |
+| Neon Night | `neon-night` | 3 | Dreamy synthwave with gated drums, 100 bpm. AI-generated. |
+| Over the Hill | `over-the-hill` | 3 | Big upbeat adventure music, 132 bpm. AI-generated. |
+| Sketchbook | `sketchbook` | 5 | Electronic and drum and bass by Abstraction, who scored the trailer. |
+| Lo-fi Lounge | `lofi` | 5 | Lo-fi, jazzy loops by Abstraction. |
+| Three Red Hearts | `three-red-hearts` | 6 | Chiptune by Abstraction. |
+| Calm | `calm` | 19 | The quiet piano, pads and strings from OpenGameArt and Kevin MacLeod. |
+| (none) | | 1 | "The Final Battle", for the fight with the Gloam on Auto |
+
+## Build Mode station
+
+Generated with ACE-Step 1.5 (`day` on Auto), 120 bpm. All three are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| File | Title | Author | Seed | Length |
+|---|---|---|---|---|
+| `day_1_build-mode.ogg` | Build Mode I | ACE-Step 1.5 via Lemonade (AI-generated) | 101 | 1:41 |
+| `day_2_build-mode-ii.ogg` | Build Mode II | ACE-Step 1.5 via Lemonade (AI-generated) | 104 | 1:41 |
+| `day_3_build-mode-iii.ogg` | Build Mode III | ACE-Step 1.5 via Lemonade (AI-generated) | 103 | 1:44 |
+
+## Sunny Side station
+
+Generated with ACE-Step 1.5 (`morning` on Auto), 96 bpm. All three are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| File | Title | Author | Seed | Length |
+|---|---|---|---|---|
+| `morning_1_sunny-side.ogg` | Sunny Side I | ACE-Step 1.5 via Lemonade (AI-generated) | 101 | 1:43 |
+| `morning_2_sunny-side-ii.ogg` | Sunny Side II | ACE-Step 1.5 via Lemonade (AI-generated) | 104 | 1:41 |
+| `morning_3_sunny-side-iii.ogg` | Sunny Side III | ACE-Step 1.5 via Lemonade (AI-generated) | 106 | 1:41 |
+
+## Tinker Time station
+
+Generated with ACE-Step 1.5 (`afternoon` on Auto), 128 bpm. All three are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| File | Title | Author | Seed | Length |
+|---|---|---|---|---|
+| `afternoon_1_tinker-time.ogg` | Tinker Time I | ACE-Step 1.5 via Lemonade (AI-generated) | 105 | 1:44 |
+| `afternoon_2_tinker-time-ii.ogg` | Tinker Time II | ACE-Step 1.5 via Lemonade (AI-generated) | 104 | 1:40 |
+| `afternoon_3_tinker-time-iii.ogg` | Tinker Time III | ACE-Step 1.5 via Lemonade (AI-generated) | 103 | 1:45 |
+
+## Neon Night station
+
+Generated with ACE-Step 1.5 (`night` on Auto), 100 bpm. All three are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| File | Title | Author | Seed | Length |
+|---|---|---|---|---|
+| `night_2_neon-night.ogg` | Neon Night I | ACE-Step 1.5 via Lemonade (AI-generated) | 106 | 1:42 |
+| `night_3_neon-night-ii.ogg` | Neon Night II | ACE-Step 1.5 via Lemonade (AI-generated) | 102 | 1:38 |
+| `night_4_neon-night-iii.ogg` | Neon Night III | ACE-Step 1.5 via Lemonade (AI-generated) | 104 | 1:42 |
+
+## Over the Hill station
+
+Generated with ACE-Step 1.5 (`wilds` on Auto), 132 bpm. All three are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| File | Title | Author | Seed | Length |
+|---|---|---|---|---|
+| `wilds_1_over-the-hill.ogg` | Over the Hill I | ACE-Step 1.5 via Lemonade (AI-generated) | 104 | 1:40 |
+| `wilds_2_over-the-hill-ii.ogg` | Over the Hill II | ACE-Step 1.5 via Lemonade (AI-generated) | 103 | 1:43 |
+| `wilds_3_over-the-hill-iii.ogg` | Over the Hill III | ACE-Step 1.5 via Lemonade (AI-generated) | 101 | 1:42 |
+
+## Sketchbook station
+
+By Abstraction, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), from the [Music Loop Bundle](https://tallbeard.itch.io/music-loop-bundle). Each is a seamless loop, stored once and played through twice ("Sketchbook 2024-11-07", nearly two minutes already, once) before it fades out.
+
+| File | Title | Author | License | One time through | Plays for |
+|---|---|---|---|---|---|
+| `day_4_sketchbook-2024-07-04.ogg` | Sketchbook 2024-07-04 | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 0:59 | 1:57 |
+| `day_5_sketchbook-2024-10-30.ogg` | Sketchbook 2024-10-30 | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 0:54 | 1:47 |
+| `day_6_sketchbook-2024-11-29.ogg` | Sketchbook 2024-11-29 | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 0:53 | 1:46 |
+| `wilds_4_sketchbook-2024-02-07.ogg` | Sketchbook 2024-02-07 | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:25 | 2:49 |
+| `wilds_5_sketchbook-2024-08-07.ogg` | Sketchbook 2024-08-07 | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 0:56 | 1:53 |
+
+## Lo-fi Lounge station
+
+By Abstraction, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), from the [Music Loop Bundle](https://tallbeard.itch.io/music-loop-bundle). Each is a seamless loop, stored once and played through twice ("Sketchbook 2024-11-07", nearly two minutes already, once) before it fades out.
+
+| File | Title | Author | License | One time through | Plays for |
+|---|---|---|---|---|---|
+| `morning_4_sketchbook-2024-09-25.ogg` | Sketchbook 2024-09-25 | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:30 | 3:01 |
+| `morning_5_birdecorator-decorate.ogg` | Interior Birdecorator Decorate | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:27 | 2:55 |
+| `morning_6_sketchbook-2024-11-20.ogg` | Sketchbook 2024-11-20 | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:16 | 2:32 |
+| `night_5_sketchbook-2024-07-03.ogg` | Sketchbook 2024-07-03 | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:01 | 2:02 |
+| `night_6_sketchbook-2024-11-07.ogg` | Sketchbook 2024-11-07 | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:55 | 1:55 |
+
+## Three Red Hearts station
+
+By Abstraction, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), from the [Music Loop Bundle](https://tallbeard.itch.io/music-loop-bundle). Each is a seamless loop, stored once and played through twice ("Sketchbook 2024-11-07", nearly two minutes already, once) before it fades out.
+
+| File | Title | Author | License | One time through | Plays for |
+|---|---|---|---|---|---|
+| `afternoon_4_penguins-vs-rabbits.ogg` | Three Red Hearts Penguins vs Rabbits | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:01 | 2:03 |
+| `afternoon_5_candy.ogg` | Three Red Hearts Candy | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 0:52 | 1:44 |
+| `afternoon_6_go.ogg` | Three Red Hearts Go | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:11 | 2:21 |
+| `afternoon_7_princess-quest.ogg` | Three Red Hearts Princess Quest | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:30 | 2:59 |
+| `night_7_sanctuary.ogg` | Three Red Hearts Sanctuary | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:17 | 2:34 |
+| `wilds_6_out-of-time.ogg` | Three Red Hearts Out of Time | Abstraction | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 1:01 | 2:03 |
+
+## Calm station
 
 | File | Title | Author | License | Source | Length | Mood |
 |---|---|---|---|---|---|---|
-| `day_1_crickets.ogg` | Crickets | SpringySpringo | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/crickets-general-calm-ambient-music) | 3:29 | Unhurried pads and piano in the spirit of a sandbox score |
-| `day_2_first-light.ogg` | First Light Particles | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/first-light-particles-%E2%80%93-cc0-atmospheric-pianoambient-track) | 2:12 | Soft, shimmering piano over pads, like early morning light |
-| `day_3_graupel.ogg` | Graupel falling in April | Brylie Christopher Oxley (brylie) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [OpenGameArt](https://opengameart.org/content/graupel-falling-in-april) | 3:04 | A gentle solo piano improvisation, steady and warm |
-| `day_4_infinite-world.ogg` | Infinite World | Umplix | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/infinite-world) | 1:32 | Calm, wandering keys for open land |
+| `menu_1_core-theme.ogg` | Yoiyami Core Theme (Deep Blue Ambient Piano) | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/yoiyami-core-theme-%E2%80%93-deep-blue-ambient-piano) | 3:55 | A welcoming main theme: piano, warm bass and airy pads |
 | `night_1_starfield.ogg` | Starfield Romance | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/starfield-romance-%E2%80%93-cc0-ambient-emotional-space-theme-yoiyami-blue-series-%E2%80%93-no3) | 3:37 | Quiet piano and airy pads under a starry sky |
-| `night_2_one-breath.ogg` | One Breath at a Time | Brylie Christopher Oxley (brylie) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [OpenGameArt](https://opengameart.org/content/one-breath-at-a-time) | 4:28 | Slow solo piano with room to breathe between phrases |
 | `caves_1_cave-theme.ogg` | Cave Theme | HaelDB | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/cave-theme) | 4:30 | A low, steady drone with sparse notes, mysterious rather than scary |
 | `caves_2_sirens.ogg` | Sirens in Darkness | The Cynic Project (cynicmusic.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/sirens-in-darkness) | 3:45 | Warm, dark pads and distant piano, pensive |
 | `underwater_1_lonely-echoes.ogg` | Lonely Echoes | Tsorthan Grove | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/lonely-echoes) | 1:32 | Muffled, softly rolling notes, as if heard through water |
 | `villages_1_sunset-plains.ogg` | Sunset Plains | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/sunset-plains) | 4:28 | Gentle guitar and soft pads, warm and homely |
 | `villages_2_meadow-thoughts.ogg` | Meadow Thoughts | Écrivain | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/meadow-thoughts) | 2:29 | Solo harp, cozy and melodic |
-| `menu_1_core-theme.ogg` | Yoiyami Core Theme (Deep Blue Ambient Piano) | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/yoiyami-core-theme-%E2%80%93-deep-blue-ambient-piano) | 3:55 | A welcoming main theme: piano, warm bass and airy pads |
 | `dusk_1_equatorial-complex.ogg` | Equatorial Complex | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN2300008) | 2:56 | Warm synth and wordless vocal pads, still as a sun-drenched afternoon |
 | `dusk_2_overheat.ogg` | Overheat | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100477) | 4:28 | Slow, trance-like minimalism for flute, synth and violin, like heat shimmer |
 | `dusk_3_breathe-daylights.ogg` | Breathe (Daylights) | onemansymphony | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [OpenGameArt](https://opengameart.org/content/breathe-daylights) | 3:20 | Broad ambient pads and a soft violin, unhurried |
@@ -30,16 +133,19 @@ All twenty-five are existing recordings shared under CC0 or CC BY 4.0. None was 
 | `desert_2_when-the-wind-blows.ogg` | When The Wind Blows | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100717) | 4:25 | Slow, meandering winds over a steady guitar, calm with an edge of solemnity |
 | `sea_1_song-of-the-sea.ogg` | Song of the Sea | Kistol | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/song-of-the-sea) | 2:44 | Bright and flowing, rising gently in its middle and settling again |
 | `sea_2_ripples.ogg` | Ripples | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100691) | 3:21 | Solitary guzheng plucks that flow like water, serene |
+
+## No station
+
+| File | Title | Author | License | Source | Length | Mood |
+|---|---|---|---|---|---|---|
 | `boss_1_the-final-battle.ogg` | The Final Battle | skrjablin | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [OpenGameArt](https://opengameart.org/content/the-final-battle) | 2:26 | Orchestral battle drama for a final boss, tense from the start |
 
-CC0 needs no credit, but every author is credited anyway, and some (Yoiyami, The Cynic Project) ask for it. Kevin MacLeod asks to be credited as: "Title" Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/. "Crickets" is offered under CC0 or CC BY 3.0, and "Cave Theme" and "Egyptian meditation music" under CC0 or OGA-BY 3.0; all three are used here under CC0.
+CC0 needs no credit, but every author is credited anyway, and some (Yoiyami, The Cynic Project) ask for it. Kevin MacLeod asks to be credited as: "Title" Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/. "Cave Theme" and "Egyptian meditation music" are offered under CC0 or OGA-BY 3.0; both are used here under CC0.
 
 ## What was changed
 
-Every file was made the same way from the author's download (WAV, FLAC, MP3 or Ogg): leading and trailing silence trimmed (below -60 dBFS), resampled to 44.1 kHz stereo where it wasn't, loudness set to -20 LUFS integrated with true peaks under -2 dBTP, and encoded as Ogg Vorbis at quality 2. The tags hold the title, author, license and source page. Beyond that:
+Every existing recording was made the same way from the author's download (WAV, FLAC, MP3 or Ogg): leading and trailing silence trimmed (below -60 dBFS), resampled to 44.1 kHz stereo where it wasn't, loudness set to -20 LUFS integrated with true peaks under -2 dBTP, and encoded as Ogg Vorbis at quality 2. The tags hold the title, author, license and source page. Beyond that:
 
-- `day_4_infinite-world.ogg` begins mid-sound, so it fades in over 2 seconds. It's made from the "with end tail" download.
-- `night_2_one-breath.ogg` is cut from 4:51 to 4:28, fading out over its last 4 seconds.
 - `caves_1_cave-theme.ogg` is cut from 4:40 to 4:30, fading out over its last 4 seconds.
 - `villages_1_sunset-plains.ogg` is cut from 5:30 to 4:28, fading out over its last 4 seconds.
 - `underwater_1_lonely-echoes.ogg` lost about 15 seconds of near-silence at its end.
@@ -52,6 +158,62 @@ Every file was made the same way from the author's download (WAV, FLAC, MP3 or O
 - `sea_1_song-of-the-sea.ogg` lost about 5 seconds of near-silence at its end, `snow_2_first-snow.ogg` about 6 seconds and `sea_2_ripples.ogg` about 4 seconds. A gentle limiter holds the few highest peaks of "Ripples" under -2 dBTP.
 
 Long pieces end on the quietest 4 seconds between 4:15 and 4:30. Nothing else was edited.
+
+## Generated with ACE-Step
+
+Fifteen pieces were generated on December 7, 2026 on the development machine with **ACE-Step 1.5** (ACE Studio and StepFun), the GGUF build `Serveurperso/ACE-Step-1.5-GGUF`: the `acestep-v15-xl-sft-Q8_0` diffusion model (the largest and highest-quality ACE-Step 1.5 variant Lemonade offers; it has no other music model), the `acestep-5Hz-lm-4B-Q8_0` planning language model, the `Qwen3-Embedding-0.6B` text encoder and the BF16 VAE. Lemonade Server loads it as `ACE-Step-Music` and runs it with acestep.cpp; the requests went straight to that acestep.cpp server (its `/lm` and `/synth` jobs) rather than through Lemonade's `/api/v1/audio/generations`, because only the direct API takes a tempo.
+
+**License.** ACE-Step 1.5's code and weights are under the MIT license (its GitHub repository and Hugging Face model card, checked December 7, 2026). Its model card says the generated music can be used for commercial purposes, and nothing there claims rights over what it generates or asks for credit. Its README asks users to check that generated works are original and to disclose AI involvement, which this file and the About page do. Potluck dedicates these fifteen files to the public domain under CC0 1.0. The model cards give no separate license for the Qwen3-based language model and text encoder inside it.
+
+**How.** Five "stations", each one prompt (the caption) with a tempo, generated with seeds 101 to 106, 105 seconds asked for. Every request had the lyrics `[Instrumental]`, `vocal_language` `en`, `use_cot_caption` on (the language model rewrites the caption into a fuller description before planning; what it wrote is kept with each take in the work folder) and the model's own sft settings (50 steps, Euler). The trailer's music, "Sketchbook 2024-07-04" by Abstraction (about 120 bpm, electronic), set the target: upbeat, bright and busy, unlike the calm pieces.
+
+| Station | Plays in on Auto | Caption (the prompt, word for word) | bpm |
+|---|---|---|---|
+| Build Mode | `day`, out in the open round midday | upbeat indie pop electronic video game soundtrack, bouncy synth bass, punchy crisp drums, bright plucky marimba and synth lead with a catchy hook, sparkling arpeggios, sidechained chords, 120 bpm, joyful, playful, feel-good, polished modern production, instrumental | 120 |
+| Sunny Side | `morning`, out in the open before midday | bright lo-fi future bass, cozy upbeat game music, warm sidechained supersaw chords, crunchy lo-fi drums with a head-nodding groove, plucky kalimba hook, soft synth lead, round sub bass, 96 bpm, sunny, optimistic, chill but catchy, modern bedroom pop production, instrumental | 96 |
+| Tinker Time | `afternoon`, out in the open after midday | energetic chiptune electro pop, playful sandbox game soundtrack, glossy hyperpop synths, bouncy square-wave lead with a catchy hook, punchy four-on-the-floor drums, wobbly bass, bright bell arpeggios, 128 bpm, fun, cheeky, high energy but not harsh, instrumental | 128 |
+| Neon Night | `night`, with "Starfield Romance" | dreamy synthwave chillwave, nighttime game soundtrack, warm analog pads, gated reverb drums, pulsing arpeggiated bass, glassy lead melody with a memorable hook, shimmering chorus guitar, 100 bpm, nostalgic, mellow but groovy, neon night, instrumental | 100 |
+| Over the Hill | `wilds`, the wild lands away from the island by day | big upbeat adventure game soundtrack, hype exploration theme, driving drums, bright brass stabs, soaring synth lead with a heroic catchy hook, energetic staccato strings, big build to an uplifting drop, 132 bpm, exciting, triumphant, fun, modern cinematic electronic, instrumental | 132 |
+
+Thirty takes were made and fifteen kept, the best three of each station by measurement. Nobody listened before they were picked:
+
+- **Voices.** Each take got a pitch-tracking score for gliding and vibrato pitch, and each kept take two 15-second linear 0 to 4 kHz spectrograms, looked at beside a control take generated with sung lyrics, whose voice shows as wavy, bending harmonics. None of the kept pieces shows that. One take (wilds, seed 105) has a wavering lead around 66 seconds in that could be a voice-like synth, and was swapped out. The score alone doesn't separate voices from synth leads and glides, so it only flagged takes for a closer look; a short vocal-like sound could still hide in the parts not looked at.
+- **Gaps.** One take (afternoon, seed 102) drops out twice for half a second, and was left out.
+- **Ends and energy.** Takes whose sound dies away on its own and that keep a steady, busy beat (onset density, loudness through the body) were preferred. ACE-Step tends to stop 1 to 5 seconds before the length asked for and leave silence after.
+
+Each kept take went through the same steps as the recordings: silence trimmed at both ends (below -55 dBFS over 0.3 s), resampled from 48 to 44.1 kHz, a 2-second fade in where the first sound starts abruptly and a 4-second fade out where the end is still loud, -20 LUFS integrated with true peaks under -2 dBTP, Ogg Vorbis quality 2.
+
+| File | Seed | Take | Kept | Loudness range | Edges |
+|---|---|---|---|---|---|
+| `day_1_build-mode.ogg` | 101 | 105.0 s | 100.6 s | 0.8 LU | as generated |
+| `day_2_build-mode-ii.ogg` | 104 | 104.2 s | 101.3 s | 2.3 LU | faded in |
+| `day_3_build-mode-iii.ogg` | 103 | 104.6 s | 104.4 s | 2.8 LU | as generated |
+| `morning_1_sunny-side.ogg` | 101 | 104.2 s | 102.9 s | 4.5 LU | faded in |
+| `morning_2_sunny-side-ii.ogg` | 104 | 104.2 s | 101.4 s | 2.1 LU | faded in, last 4 s faded |
+| `morning_3_sunny-side-iii.ogg` | 106 | 104.4 s | 101.4 s | 3.8 LU | peaks limited |
+| `afternoon_1_tinker-time.ogg` | 105 | 104.2 s | 104.0 s | 7.4 LU | faded in |
+| `afternoon_2_tinker-time-ii.ogg` | 104 | 104.2 s | 100.2 s | 7.1 LU | peaks limited |
+| `afternoon_3_tinker-time-iii.ogg` | 103 | 105.0 s | 104.9 s | 4.7 LU | as generated |
+| `night_2_neon-night.ogg` | 106 | 104.2 s | 102.5 s | 7.1 LU | faded in |
+| `night_3_neon-night-ii.ogg` | 102 | 104.2 s | 97.6 s | 1.6 LU | as generated |
+| `night_4_neon-night-iii.ogg` | 104 | 104.2 s | 102.3 s | 2.7 LU | faded in |
+| `wilds_1_over-the-hill.ogg` | 104 | 104.2 s | 100.0 s | 3.3 LU | as generated |
+| `wilds_2_over-the-hill-ii.ogg` | 103 | 104.6 s | 103.1 s | 4.1 LU | faded in |
+| `wilds_3_over-the-hill-iii.ogg` | 101 | 105.0 s | 101.6 s | 1.8 LU | as generated |
+
+An earlier set of twelve, made with calmer folk and acoustic prompts, was listened to and replaced by these.
+
+Earlier, to keep the music under 48 MB, five existing recordings were taken out: "Crickets", "First Light Particles", "Graupel falling in April" and "Infinite World" from `day`, and "One Breath at a Time" from `night`. All five are still on OpenGameArt if they're wanted back.
+
+The third take of each station (seeds above) was added with the stations, on December 8, 2026; it went through the same checks. Wilds seed 105, with the voice-like lead, stays out.
+
+## Abstraction
+
+The sixteen loops are from Abstraction's free **Music Loop Bundle** (https://tallbeard.itch.io/music-loop-bundle): the 2024 Q1, Q3 and Q4 packs and the chiptune pack ("Three Red Hearts"). The bundle's `_LICENSE.txt` puts them in the public domain under CC0 1.0 and allows any commercial or non-commercial use and changes. Credit isn't required, but the README asks for the artist name "Abstraction" and a link to the itch page, which About and this file give. The license file also says Abstraction and Tallbeard Studios "do not endorse" their music's use in projects relating to NFTs, AI/machine learning or resale of the unmodified files. That isn't a condition of the license, but Potluck has AI-generated music and AI players, so it's noted here.
+
+What was changed: each Ogg was decoded, its loudness set to -20 LUFS integrated (one gain for the whole file, so the loop point still meets), resampled to 44.1 kHz stereo where needed and encoded as Ogg Vorbis quality 2, keeping every sample: one time through is the same length as the download ("Sketchbook 2024-07-04" comes out 64 samples, 1.5 ms, longer). Nothing is cut or faded in the file. The game plays each as a loop, `loops` times through (`music.toml`), and fades it out over its last 7 seconds.
+
+Picked for upbeat, bright pieces like the trailer's: electronic and drum and bass for Sketchbook, the slower jazzy loops for Lo-fi Lounge, and the brightest chiptune for Three Red Hearts.
 
 ## The Long Dusk
 

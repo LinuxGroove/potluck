@@ -64,6 +64,10 @@ pub struct Kept {
     /// The creations it came with, by market code, fetched once it's here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wants: Vec<Want>,
+    /// The radio station it plays (`/station`): a station's id, or empty
+    /// for Auto.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub station: String,
 }
 
 /// A creation a shared world brings along, by its market code.
@@ -597,6 +601,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
         sh.rules = loaded.kept.rules;
     }
     net.world_mode = loaded.kept.mode;
+    net.station = loaded.kept.station.clone();
     crate::game::start_world(lib, scripts, herd, net, toasts);
     for r in loaded.ran {
         if r.mine {
@@ -773,11 +778,13 @@ pub fn acts(
             }
             Act::Leave | Act::Quit => {
                 net.world_mode = None;
+                let station = std::mem::take(&mut net.station);
                 if let Some(id) = current.id.take() {
                     if info.in_world && !guest(&net) {
                         if let Err(e) = save(&id, &voxels, &lib, &scripts, &me) {
                             warn!("{e}");
                         }
+                        keep_station(&id, &station);
                     }
                 }
                 rest.push(act);
@@ -802,6 +809,18 @@ pub fn autosave(time: Res<Time>, mut current: ResMut<Current>, focus: Res<Focus>
     if current.since >= SAVE_EVERY || opened {
         current.since = 0.0;
         if let Err(e) = save(&id, &voxels, &lib, &scripts, &me) {
+            warn!("{e}");
+        }
+        keep_station(&id, &net.station);
+    }
+}
+
+/// Keeps the radio station a kept world plays (`Net::station`), when it
+/// changed.
+pub fn keep_station(id: &str, station: &str) {
+    let same = dir(id).and_then(|d| read_json::<Kept>(&d.join("meta.json"))).is_some_and(|k| k.station == station);
+    if !same {
+        if let Err(e) = change(id, |k| k.station = station.to_string()) {
             warn!("{e}");
         }
     }

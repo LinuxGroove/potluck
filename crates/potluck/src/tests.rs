@@ -6423,7 +6423,7 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     {
         use crate::commands::{local, parse, Here};
         let (mut chat, mut settings, mut me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), Travel::default(), Toasts::default());
-        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, fly: false, now: 0.0 };
+        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, fly: false, now: 0.0, alone: false };
         local(parse("/tp 1 2 3").unwrap(), "/tp 1 2 3", here);
         assert!(travel.trip.is_none());
         assert!(toasts.0.iter().any(|(t, _)| t.contains("doesn't let players teleport")), "{:?}", toasts.0);
@@ -11209,6 +11209,88 @@ fn give_and_fly_parse_complete_and_check_who_may() {
     assert!(ask(1, "Ken", "/fly Drew off").is_err(), "can't fly already");
     assert!(ask(1, "Ken", "/fly Boss").is_err(), "ops always fly");
     assert!(ask(2, "Drew", "/fly Drew on").is_err(), "only ops set others; own is local");
+}
+
+#[test]
+fn station_command_lists_for_anyone_and_tunes_for_ops() {
+    use crate::chat::{Chat, Speaker};
+    use crate::commands::{candidates, host, parse, station_of, stations_line, Answer, Command, Player, Words};
+    assert!(matches!(parse("/station"), Some(Ok(Command::Station(s))) if s.is_empty()));
+    assert!(matches!(parse("/station Neon Night"), Some(Ok(Command::Station(s))) if s == "Neon Night"));
+    assert!(matches!(parse("/radio lofi"), Some(Ok(Command::Station(s))) if s == "lofi"));
+    assert_eq!(station_of("neon night"), Ok("neon-night"));
+    assert_eq!(station_of("Auto"), Ok(""), "Auto is kept as nothing");
+    assert!(station_of("polka").unwrap_err().contains("/station lists them"));
+    let line = stations_line("tinker-time");
+    assert!(line.starts_with("Radio: Tinker Time.") && line.contains("Auto, Build Mode") && line.contains("Calm"), "{line}");
+    assert!(stations_line("").starts_with("Radio: Auto."));
+    let at = |id: u32, name: &str, op: bool| Player { id, name: name.into(), young: false, pos: Vec3::ZERO, op, ai: None };
+    let here = vec![at(1, "Ken", true), at(2, "Drew", false)];
+    let mut chat = Chat::default();
+    let kept = |_: u32| None;
+    let can_fly = |_: u32| false;
+    let mut ask = |id: u32, name: &str, text: &str| host(&mut chat, Speaker { id, name, young: false }, text, &here, Some(1), &kept, &can_fly, true, 0.0);
+    let one = |a: Vec<Answer>| a.into_iter().next().unwrap();
+    assert!(matches!(one(ask(2, "Drew", "/station").unwrap()), Answer::Station { who: 2, to: None }), "anyone can ask what's on");
+    assert!(ask(2, "Drew", "/station calm").unwrap_err().contains("Only ops"));
+    assert!(matches!(one(ask(1, "Ken", "/station Sunny Side").unwrap()), Answer::Station { who: 1, to: Some(s) } if s == "sunny-side"));
+    assert!(matches!(one(ask(1, "Ken", "/radio auto").unwrap()), Answer::Station { to: Some(s), .. } if s.is_empty()));
+    assert!(ask(1, "Ken", "/station polka").is_err());
+    // tab: everyone sees /station; ops the stations after it
+    let names = vec!["Ken".to_string()];
+    assert!(candidates("/sta", &Words { players: &names, op: false }).1.contains(&"/station".to_string()));
+    assert_eq!(candidates("/station neon", &Words { players: &names, op: true }).1, ["neon-night"]);
+    // server.toml can name one, and a wrong name stops the server
+    let c = toml::from_str::<crate::hosting::ServerConfig>("station = \"Neon Night\"").unwrap();
+    assert_eq!(c.held_station(), "neon-night");
+    assert!(c.check().is_ok());
+    assert_eq!(crate::hosting::ServerConfig::default().held_station(), "");
+    assert!(toml::from_str::<crate::hosting::ServerConfig>("station = \"polka\"").unwrap().check().is_err());
+    // a kept world keeps it; older ones play Auto
+    let old: crate::worlds::Kept = serde_json::from_str(r#"{"name":"a","seed":1,"created":0,"played":0}"#).unwrap();
+    assert_eq!(old.station, "");
+    let tuned = crate::worlds::Kept { station: "calm".into(), ..old };
+    let back: crate::worlds::Kept = serde_json::from_str(&serde_json::to_string(&tuned).unwrap()).unwrap();
+    assert_eq!(back.station, "calm");
+}
+
+#[test]
+fn a_friend_hears_the_hosts_radio_station() {
+    use crate::net::{self, Event, Msg};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken's world".into(), ..Default::default() });
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<net::Net>().station = "neon-night".into();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    let (tx, rx) = channel();
+    let to_host = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None, ai: None })).unwrap();
+    let mut heard = vec![];
+    let mut tuned = false;
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(20) && heard.len() < 2 {
+        app.update();
+        std::thread::sleep(Duration::from_millis(10));
+        for w in rx.try_iter() {
+            if let Some(Event::Msg(_, Msg::Station(s))) = net::decode(w) {
+                heard.push(s);
+            }
+        }
+        // once they're in, an op tunes everyone to another
+        if !heard.is_empty() && !tuned {
+            app.world_mut().resource_mut::<net::Net>().set_station("calm");
+            tuned = true;
+        }
+    }
+    assert_eq!(heard, ["neon-night", "calm"], "with the welcome, then when it changes");
+    assert!(app.world().resource::<crate::ui::WorldInfo>().radio == "calm", "and the pause menu says so");
+    let m = Msg::Station("lofi".into());
+    let Some(Event::Msg(_, back)) = net::decode(transport::Wire::Data(1, net::frame_msg(&m))) else { panic!() };
+    assert!(matches!(back, Msg::Station(s) if s == "lofi"));
 }
 
 #[test]

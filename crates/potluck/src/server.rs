@@ -360,6 +360,8 @@ fn open(opts: Res<Opts>, mut net: ResMut<net::Net>, mut exit: MessageWriter<AppE
         crate::tagpass::set_key(k);
     }
     let o = net::HostOptions { name: c.name.clone(), port: c.port, tls: tls.clone(), beacon: c.beacon, rules };
+    // the radio station players hear here, until an op changes it
+    net.station = c.held_station().to_string();
     match net.host_with(o) {
         Ok(addr) => {
             info!("{} is open at ws://{addr} (and http://{addr} for its status page)", c.name);

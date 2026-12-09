@@ -631,6 +631,27 @@ pub fn run(
                             net.tell(who, &text);
                         }
                     }
+                    Answer::Station { who, to } => {
+                        let text = match to {
+                            None => crate::commands::stations_line(&net.station),
+                            Some(id) if id == net.station => format!("The radio is on {} already.", crate::music::station_named(&id).map_or("Auto", |s| s.name.as_str())),
+                            Some(id) => {
+                                net.set_station(&id);
+                                let name = crate::music::station_named(&id).map_or("Auto", |s| s.name.as_str()).to_string();
+                                let by: String = here.iter().find(|p| p.id == who).map(|p| p.name.chars().take(20).collect()).unwrap_or_default();
+                                // everyone else hears the change from `Msg::Station`
+                                if owner != Some(who) {
+                                    toasts.push(format!("{by} tuned the radio to {name}."));
+                                }
+                                format!("Radio: {name}.")
+                            }
+                        };
+                        if owner == Some(who) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(who, &text);
+                        }
+                    }
                     Answer::AiControl { who, how } => {
                         let text = net.ai_control(how);
                         if owner == Some(who) {
@@ -923,14 +944,21 @@ pub fn acts(
     for act in std::mem::take(&mut acts.0) {
         match act {
             Act::OpenChat if info.in_world => open(&mut focus, &settings, &mut toasts),
-            Act::Say(text) => {
-                let text = tidy(&text);
-                focus.fields.remove("say");
-                focus.go(Screen::Playing);
+            Act::Say(_) | Act::Tune(_) => {
+                // the pause menu's radio button tunes in where it is
+                let text = match act {
+                    Act::Tune(id) => format!("/station {}", if id.is_empty() { crate::music::AUTO } else { &id }),
+                    Act::Say(text) => {
+                        focus.fields.remove("say");
+                        focus.go(Screen::Playing);
+                        tidy(&text)
+                    }
+                    _ => unreachable!(),
+                };
                 if let Some(cmd) = crate::commands::parse(&text) {
                     // alone, there's nobody to be an op among
                     let op = net.op() && !matches!(net.role, crate::net::Role::Solo);
-                    let here = crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips, op, kept: net.kept(), fly, now: time.elapsed_secs_f64() };
+                    let here = crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips, op, kept: net.kept(), fly, now: time.elapsed_secs_f64(), alone: matches!(net.role, crate::net::Role::Solo) };
                     crate::commands::local(cmd, &text, here);
                 } else if !text.is_empty() {
                     chat.out.push(Say { text, place: None });
