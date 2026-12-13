@@ -536,10 +536,14 @@ fn solids(w: &Voxels, min: Vec3, size: Vec3, mut f: impl FnMut(Vec3, Vec3) -> bo
     let max = min + size;
     let a = min.floor().as_ivec3();
     let b = (max - Vec3::splat(1e-4)).floor().as_ivec3();
-    for y in a.y..=b.y {
+    // one cell lower too: a fence stands taller than its own cell
+    for y in a.y - 1..=b.y {
         for z in a.z..=b.z {
             for x in a.x..=b.x {
                 let at = Vec3::new(x as f32, y as f32, z as f32);
+                if y < a.y && (y < MIN_Y || !w.loaded(x, z) || !matches!(blocks::collide(w.get(x, y, z)), blocks::Collide::Boxes)) {
+                    continue;
+                }
                 // bedrock's floor, and land that isn't made yet
                 if y < MIN_Y || !w.loaded(x, z) {
                     if f(at, at + Vec3::ONE) {
@@ -554,10 +558,10 @@ fn solids(w: &Voxels, min: Vec3, size: Vec3, mut f: impl FnMut(Vec3, Vec3) -> bo
                             return;
                         }
                     }
-                    blocks::Collide::Boxes(boxes) => {
-                        for c in boxes {
-                            let lo = at + Vec3::new(c.from[0] as f32, c.from[1] as f32, c.from[2] as f32) / 16.0;
-                            let hi = at + Vec3::new(c.to[0] as f32, c.to[1] as f32, c.to[2] as f32) / 16.0;
+                    blocks::Collide::Boxes => {
+                        let id = w.get(x, y, z);
+                        for (l, h) in blocks::collide_boxes(id, |d| w.at(IVec3::new(x, y, z) + IVec3::from(blocks::SIDES[d]))) {
+                            let (lo, hi) = (at + l, at + h);
                             if lo.cmplt(max).all() && hi.cmpgt(min).all() && f(lo, hi) {
                                 return;
                             }
@@ -679,14 +683,17 @@ fn ray(w: &Voxels, from: Vec3, dir: Vec3, reach: f32, stop: impl Fn(BlockId) -> 
     while t <= reach {
         let id = w.at(p);
         if stop(id) {
-            // a ladder is only its rails and rungs against a wall: a ray
-            // that passes through the empty part of its block goes on
-            if blocks::is_ladder(id) {
-                if let Some(n) = ray_boxes(from, dir, p, blocks::block(id).model, reach) {
-                    return Some(Hit { block: p, normal: n, id });
+            // only the part of the cell that's there can be aimed at
+            match blocks::shape(id) {
+                Shape::Cross | Shape::Model => {
+                    let boxes = blocks::select_boxes(id, |d| w.at(p + IVec3::from(blocks::SIDES[d])));
+                    let local = from - p.as_vec3();
+                    let best = boxes.into_iter().filter_map(|b| blocks::ray_box(b, local, dir, reach)).min_by(|a, b| a.0.total_cmp(&b.0));
+                    if let Some((_, n)) = best {
+                        return Some(Hit { block: p, normal: if n == IVec3::ZERO { normal } else { n }, id });
+                    }
                 }
-            } else {
-                return Some(Hit { block: p, normal, id });
+                _ => return Some(Hit { block: p, normal, id }),
             }
         }
         if t_max.x < t_max.y && t_max.x < t_max.z {

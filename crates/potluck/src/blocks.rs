@@ -15,6 +15,8 @@
 
 mod building;
 pub use building::*;
+mod hitbox;
+pub use hitbox::*;
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -1359,19 +1361,22 @@ pub fn is_water(id: BlockId) -> bool {
 pub enum Collide {
     None,
     Full,
-    Boxes(&'static [Cuboid]),
+    /// Its model's boxes (`collide_boxes`).
+    Boxes,
 }
 
 pub fn collide(id: BlockId) -> Collide {
     // a door or trapdoor, open or shut, is its leaf; a bed is its boxes
     if hinged(id).is_some() || bed(id).is_some() {
-        return Collide::Boxes(block(id).model);
+        return Collide::Boxes;
     }
     if !is_solid(id) {
         return Collide::None;
     }
     match form(id) {
-        Some((_, Form::Stairs(_) | Form::Slab | Form::TopSlab)) => Collide::Boxes(block(id).model),
+        Some((_, Form::Stairs(_) | Form::Slab | Form::TopSlab)) => Collide::Boxes,
+        // a table, a fence or a pane stops bodies by what's there
+        _ if block(id).shape == Shape::Model && !block(id).model.is_empty() => Collide::Boxes,
         _ => Collide::Full,
     }
 }

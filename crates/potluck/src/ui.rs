@@ -3052,13 +3052,16 @@ pub fn cursor(
 }
 
 /// A white outline round the block in the crosshair.
-pub fn outline(me: Res<Me>, focus: Res<Focus>, mut gizmos: Gizmos) {
+pub fn outline(me: Res<Me>, focus: Res<Focus>, voxels: Res<crate::world::Voxels>, mut gizmos: Gizmos) {
     if !focus.playing() || me.aim_body.is_some() || me.aim_player.is_some() {
         return;
     }
     if let Some(hit) = me.target {
-        let c = hit.block.as_vec3() + Vec3::splat(0.5);
-        gizmos.cube(Transform::from_translation(c).with_scale(Vec3::splat(1.004)), Color::srgba(1.0, 1.0, 1.0, 0.6));
+        // round what's there, not the whole cell
+        for (lo, hi) in crate::blocks::select_boxes(hit.id, |d| voxels.at(hit.block + IVec3::from(crate::blocks::SIDES[d]))) {
+            let (lo, hi) = (lo - Vec3::splat(0.002), hi + Vec3::splat(0.002));
+            gizmos.cube(Transform::from_translation(hit.block.as_vec3() + (lo + hi) / 2.0).with_scale(hi - lo), Color::srgba(1.0, 1.0, 1.0, 0.6));
+        }
     }
 }
 

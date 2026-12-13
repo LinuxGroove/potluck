@@ -8342,7 +8342,7 @@ fn creatures_step_up_a_block_and_stand_where_their_feet_are() {
     walk(&mut herd, Vec3::new(18.5, 21.0, 44.5));
     run(&mut herd, &mut rng, 8.0, &mut |b| highest = highest.max(b.pos.y));
     assert_eq!(highest, 21.0, "a fence keeps it in");
-    assert!(herd.bodies[&id].pos.z < 38.0);
+    assert!(herd.bodies[&id].pos.z < 38.5, "{:?}", herd.bodies[&id].pos);
     // dropped beside the step, it stands on the ground under its feet, not
     // on the block beside it
     let b = herd.bodies.get_mut(&id).unwrap();
@@ -10234,7 +10234,7 @@ fn doors_and_beds_stay_whole() {
     assert!(w.set_open(at + IVec3::Y, true));
     assert!(blocks::hinged(w.at(at)).unwrap().1.open() && blocks::hinged(w.at(at + IVec3::Y)).unwrap().1.open());
     assert!(!blocks::is_solid(w.at(at)), "an open door lets folk by");
-    assert!(matches!(blocks::collide(w.at(at)), blocks::Collide::Boxes(_)), "but its leaf is still there");
+    assert!(matches!(blocks::collide(w.at(at)), blocks::Collide::Boxes), "but its leaf is still there");
     assert!(!w.set_open(at, true), "already open");
     assert_eq!(blocks::base(w.at(at + IVec3::Y)), blocks::by_name("Pine door").unwrap(), "breaking any half gives a door");
     // taking either half takes both
@@ -12158,4 +12158,33 @@ fn a_ladder_is_only_as_big_as_its_rails() {
     let from = Vec3::new(5.05, 10.9, 2.5);
     let hit = crate::player::raycast(&v, from, Vec3::Z, 8.0).expect("the stone");
     assert_eq!(hit.block, IVec3::new(5, 10, 9), "through the empty part of the ladder's block");
+}
+
+/// Hit boxes follow what's drawn: a flower is a thin stalk you can aim past
+/// and walk through, a fence stands taller than a block for bodies.
+#[test]
+fn hit_boxes_are_the_size_of_what_is_there() {
+    use crate::blocks::{self, AIR, FENCE, STONE};
+    use crate::player::{blocked, raycast};
+    let mut w = world();
+    let flower = blocks::by_name("Red flower").unwrap();
+    let at = IVec3::new(100, 110, 100);
+    for x in 99..103 {
+        w.set(IVec3::new(x, 110, 100), AIR);
+    }
+    w.set(IVec3::new(101, 110, 100), STONE);
+    w.set(at, flower);
+    // a ray past the stalk's edge, low over the cell, goes on to the stone
+    let past = raycast(&w, Vec3::new(99.5, 110.2, 100.05), Vec3::X, 6.0).map(|h| h.block);
+    assert_eq!(past, Some(IVec3::new(101, 110, 100)), "aiming at the corner of its cell misses the flower");
+    let at_it = raycast(&w, Vec3::new(99.5, 110.3, 100.5), Vec3::X, 6.0).map(|h| h.block);
+    assert_eq!(at_it, Some(at), "aiming at the stalk hits it");
+    let above = raycast(&w, Vec3::new(99.5, 110.9, 100.5), Vec3::X, 6.0).map(|h| h.block);
+    assert_eq!(above, Some(IVec3::new(101, 110, 100)), "above its top is empty air");
+    assert!(!blocked(&w, Vec3::new(100.2, 110.0, 100.2), Vec3::new(0.6, 1.8, 0.6)), "plants don't stop anyone");
+    // a fence: only its post stops a body, and it's 1.5 tall
+    w.set(at, FENCE);
+    assert!(blocked(&w, Vec3::new(100.4, 110.0, 100.4), Vec3::new(0.2, 1.4, 0.2)), "the post is in the way");
+    assert!(blocked(&w, Vec3::new(100.4, 111.2, 100.4), Vec3::new(0.2, 0.2, 0.2)), "and stands past a block high");
+    assert!(!blocked(&w, Vec3::new(100.0, 110.0, 100.0), Vec3::new(0.2, 1.8, 0.2)), "its corner is clear");
 }

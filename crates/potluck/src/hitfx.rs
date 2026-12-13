@@ -32,9 +32,32 @@ pub fn toggle_boxes(keys: Res<ButtonInput<KeyCode>>, mut boxes: ResMut<HitBoxes>
 }
 
 /// Every creature's and player's hit box, while they're shown.
-pub fn draw_boxes(boxes: Res<HitBoxes>, herd: Res<Herd>, net: Res<Net>, mut gizmos: Gizmos) {
+pub fn draw_boxes(boxes: Res<HitBoxes>, herd: Res<Herd>, net: Res<Net>, me: Res<Me>, voxels: Res<crate::world::Voxels>, mut gizmos: Gizmos) {
     if !boxes.0 {
         return;
+    }
+    // blocks near you that aren't whole cubes: what you aim at (white), and
+    // what stops bodies (orange)
+    let at = me.pos.floor().as_ivec3();
+    for dy in -3..=4 {
+        for dz in -5..=5 {
+            for dx in -5..=5 {
+                let p = at + IVec3::new(dx, dy, dz);
+                let id = voxels.at(p);
+                if !matches!(crate::blocks::shape(id), crate::blocks::Shape::Cross | crate::blocks::Shape::Model) {
+                    continue;
+                }
+                let next = |d: usize| voxels.at(p + IVec3::from(crate::blocks::SIDES[d]));
+                for (lo, hi) in crate::blocks::select_boxes(id, next) {
+                    gizmos.cube(Transform::from_translation(p.as_vec3() + (lo + hi) / 2.0).with_scale(hi - lo), Color::srgb(0.95, 0.95, 0.95));
+                }
+                if matches!(crate::blocks::collide(id), crate::blocks::Collide::Boxes) {
+                    for (lo, hi) in crate::blocks::collide_boxes(id, next) {
+                        gizmos.cube(Transform::from_translation(p.as_vec3() + (lo + hi) / 2.0).with_scale(hi - lo), Color::srgb(1.0, 0.5, 0.1));
+                    }
+                }
+            }
+        }
     }
     for b in herd.bodies.values() {
         let (lo, hi) = b.hit_box();
