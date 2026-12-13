@@ -1488,8 +1488,18 @@ pub fn do_acts(
                     match me.pockets.0[..crate::items::HOTBAR].iter().position(|s| s.thing == t) {
                         Some(i) => me.slot = i,
                         None => {
-                            let s = me.slot;
-                            me.pockets.0[s].thing = t;
+                            // survival's stacks are the same pockets: pick a slot that
+                            // holds nothing there, never one that does
+                            let free = |me: &Me, i: usize| me.pockets.0[i].count == 0 || me.pockets.0[i].thing == t;
+                            let me = &mut *me;
+                            let pick = if free(&*me, me.slot) { Some(me.slot) } else { (0..crate::items::HOTBAR).find(|&i| free(&*me, i)) };
+                            match pick {
+                                Some(i) => {
+                                    me.pockets.0[i].thing = t;
+                                    me.slot = i;
+                                }
+                                None => toasts.push("The hotbar is full of items from survival".to_string()),
+                            }
                         }
                     }
                 }

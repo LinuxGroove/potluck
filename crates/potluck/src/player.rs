@@ -1138,6 +1138,23 @@ pub fn build(
     let stuff = crate::sound::material(hit.id);
     if riding {
         me.breaking = None;
+    } else if c.break_held && hit.normal.y == 1 && hit.id == blocks::GRASS && !crate::mesh::is_bare(&voxels, hit.block) && voxels.at(hit.block + IVec3::Y) == AIR && crate::mesh::tuft_here(hit.block.x, hit.block.y, hit.block.z) {
+        // the grass and snow lying on top break at once, and the block under
+        // them takes another go; the tuft now and then gives a seed
+        let mut note = voxels.notes.get(&hit.block).cloned().unwrap_or_default();
+        note.things.push("bare".to_string());
+        voxels.set_note(hit.block, note);
+        voxels.dirty.insert(IVec3::new(hit.block.x.div_euclid(32), hit.block.y.div_euclid(32), hit.block.z.div_euclid(32)));
+        me.breaking = None;
+        me.swing(Swing::Strike);
+        heard.game("rustle", centre, 0.4, 1.0);
+        if crate::noise::hash2(hit.block.x ^ (time.elapsed_secs() * 1000.0) as i32, hit.block.z, 5) < 0.2 {
+            if let Some(seeds) = items::by_name("Seeds") {
+                if settings.survival {
+                    me.pockets.give(seeds, 1);
+                }
+            }
+        }
     } else if c.break_held {
         let hardness = blocks::block(hit.id).hardness;
         if hardness < 0.0 {
