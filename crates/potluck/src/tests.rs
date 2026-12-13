@@ -12175,6 +12175,8 @@ fn a_ladder_is_only_as_big_as_its_rails() {
     let from = Vec3::new(5.05, 10.9, 2.5);
     let hit = crate::player::raycast(&v, from, Vec3::Z, 8.0).expect("the stone");
     assert_eq!(hit.block, IVec3::new(5, 10, 9), "through the empty part of the ladder's block");
+}
+
 /// A stool or a chair can be sat on, and the settings' game mode goes
 /// round creative, survival and spectator.
 #[test]
