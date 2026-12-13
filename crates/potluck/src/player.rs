@@ -53,6 +53,13 @@ pub const STRIDE: usize = 6;
 const LEAP_STEP: f32 = 0.28;
 const STRIDE_STEP: f32 = 0.3;
 const SLOW_FALL: f32 = 4.0;
+/// Food at or under this (of 20) is too little to sprint on.
+pub const WINDED_AT: f32 = 6.0;
+/// What a block of ground covered costs in effort (`world.effort`) walking
+/// and sprinting: running tires about seven times as fast.
+const WALK_EFFORT: f32 = 0.02;
+const SPRINT_EFFORT: f32 = 0.14;
+
 /// How often a block knocks while it gives in survival, and how often
 /// holding Break breaks the next in creative: each is a swing of what's in
 /// hand (`held::Swing`).
@@ -812,6 +819,10 @@ pub fn walk(
     let body = |p: Vec3| (Vec3::new(p.x - HALF_W, p.y, p.z - HALF_W), Vec3::new(HALF_W * 2.0, HEIGHT, HALF_W * 2.0));
     if !settings.spectator && voxels.loaded(me.pos.x.floor() as i32, me.pos.z.floor() as i32) {
         let mut p = me.pos;
+    // too hungry to run
+    if settings.survival && crate::vitals::food_of(&me).is_some_and(|(food, _)| food <= WINDED_AT) {
+        me.sprint = false;
+    }
         while p.y < WY as f32 && { let (a, b) = body(p); blocked(&voxels, a, b) } {
             p.y = p.y.floor() + 1.0;
         }
@@ -933,7 +944,9 @@ pub fn walk(
     if settings.survival && playing && !me.flying && !settings.spectator {
         let went = Vec2::new(pos.x - me.pos.x, pos.z - me.pos.z).length().min(1.0);
         if me.sprint && me.on_ground {
-            me.effort += went * 0.1;
+            me.effort += went * SPRINT_EFFORT;
+        } else if me.on_ground {
+            me.effort += went * WALK_EFFORT;
         } else if me.in_water {
             me.effort += went * 0.01;
         }
