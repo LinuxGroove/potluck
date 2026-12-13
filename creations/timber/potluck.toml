@@ -1,0 +1,11 @@
+name = "Timber"
+by = "Potluck"
+kind = "mod"
+about = "Chop through a tree's trunk and the logs above it come down. They fall the same way, in a direction nobody picked, and land as logs on the ground. Anyone standing where they land is hurt, so watch where you cut."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.28"
+tweak = "0.1"

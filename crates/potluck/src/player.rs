@@ -1005,7 +1005,10 @@ pub fn walk(
         if me.stride > if me.sprint { 2.4 } else { 1.9 } {
             me.stride = 0.0;
             if let Some(n) = under.step() {
-                heard.game(n, pos, if playing && c.crouch { 0.12 } else { 0.3 }, wobble);
+                // grass is quiet underfoot: the plants' soft brush, not the thud of earth
+                let grassy = crate::blocks::block(voxels.at((pos - Vec3::Y * 0.1).floor().as_ivec3())).name.to_lowercase().contains("grass");
+                let (n, loud) = if grassy { ("step_plant", 0.7) } else { (n, 1.0) };
+                heard.game(n, pos, loud * if playing && c.crouch { 0.12 } else { 0.3 }, wobble);
             }
         }
     }
@@ -1249,13 +1252,21 @@ pub fn build(
             toasts.push(if blocks::bed(id).is_some() { "No room for the bed's head there" } else { "No room for the door there" });
             return;
         }
+        let mut raise: Option<f32> = None;
         if blocks::is_solid(id) {
             let pmin = Vec3::new(me.pos.x - HALF_W, me.pos.y, me.pos.z - HALF_W);
             let psize = Vec3::new(HALF_W * 2.0, HEIGHT, HALF_W * 2.0);
             for min in std::iter::once(at).chain(other).map(|c| c.as_vec3()) {
                 let overlap = |amin: Vec3, asize: Vec3| (amin.cmplt(min + Vec3::ONE) & (amin + asize).cmpgt(min)).all();
                 if overlap(pmin, psize) {
-                    return;
+                    // jumping up and placing under your feet (a pillar): the block
+                    // lifts you the last little bit, as it does in other sandboxes
+                    let lift = min.y + 1.0 - pmin.y;
+                    if me.vel.y > 0.0 && lift > 0.0 && lift <= 0.35 && !me.flying {
+                        raise = Some(min.y + 1.0);
+                    } else {
+                        return;
+                    }
                 }
                 for b in herd.bodies.values() {
                     if overlap(b.pos - Vec3::new(b.half.x, 0.0, b.half.z), b.half * Vec3::new(2.0, 1.0, 2.0)) {
@@ -1269,6 +1280,9 @@ pub fn build(
             return;
         }
         if put(&mut voxels, &mut me, at, id) {
+            if let Some(y) = raise {
+                me.pos.y = y;
+            }
             if crate::holders::is_sign(id) {
                 me.write = Some(at);
             }
