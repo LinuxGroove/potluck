@@ -19,6 +19,9 @@ pub const FACES: [&str; 6] = ["east", "west", "south", "north", "up", "down"];
 pub const HEAD_CENTRE: f32 = 1.561;
 pub const TORSO_CENTRE: f32 = 0.935;
 pub const NECK_TOP: f32 = 1.275;
+pub const ARM_CENTRE: f32 = 0.97;
+pub const LEG_CENTRE: f32 = 0.3;
+pub const FOOT_CENTRE: f32 = 0.09;
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -46,7 +49,8 @@ const LETTERS: &[u8; MAX_COLOURS] = b"0123456789abcdefghijklmnopqrstuv";
 const REACH: i32 = 2 * OVER;
 
 /// Where a piece is worn. The slots drawn on top of the look are here, and
-/// the torso's shell; arms, legs and shoes (which swing) come later.
+/// the body's own: a shell over the torso, and over the arms, legs and feet
+/// (shaped for the right side and worn mirrored on both, swinging with them).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Slot {
@@ -56,9 +60,12 @@ pub enum Slot {
     Back,
     Neck,
     Torso,
+    Arms,
+    Legs,
+    Feet,
 }
 
-pub const SLOTS: [Slot; 6] = [Slot::Hair, Slot::Hat, Slot::Glasses, Slot::Back, Slot::Neck, Slot::Torso];
+pub const SLOTS: [Slot; 9] = [Slot::Hair, Slot::Hat, Slot::Glasses, Slot::Back, Slot::Neck, Slot::Torso, Slot::Arms, Slot::Legs, Slot::Feet];
 
 impl Slot {
     pub fn key(self) -> &'static str {
@@ -69,6 +76,9 @@ impl Slot {
             Slot::Back => "back",
             Slot::Neck => "neck",
             Slot::Torso => "torso",
+            Slot::Arms => "arms",
+            Slot::Legs => "legs",
+            Slot::Feet => "feet",
         }
     }
 
@@ -80,6 +90,9 @@ impl Slot {
             Slot::Back => "Back",
             Slot::Neck => "Neck",
             Slot::Torso => "Torso",
+            Slot::Arms => "Arms",
+            Slot::Legs => "Legs",
+            Slot::Feet => "Feet",
         }
     }
 
@@ -100,6 +113,9 @@ impl Slot {
         match self {
             Slot::Hair | Slot::Hat | Slot::Glasses => Vec3::new(0.0, HEAD_CENTRE, 0.0),
             Slot::Back | Slot::Torso => Vec3::new(0.0, TORSO_CENTRE, 0.0),
+            Slot::Arms => Vec3::new(0.0, ARM_CENTRE, 0.0),
+            Slot::Legs => Vec3::new(0.0, LEG_CENTRE, 0.0),
+            Slot::Feet => Vec3::new(0.0, FOOT_CENTRE, 0.0),
             Slot::Neck => Vec3::new(0.0, NECK_TOP, 0.0),
         }
     }
@@ -114,6 +130,9 @@ impl Slot {
             Slot::Back => ([-7, -7, 2], [7, 7, 9]),
             Slot::Neck => ([-6, -2, -6], [6, 2, 6]),
             Slot::Torso => ([-6, -7, -5], [6, 7, 5]),
+            Slot::Arms => ([3, -7, -4], [10, 7, 4]),
+            Slot::Legs => ([0, -5, -4], [6, 5, 4]),
+            Slot::Feet => ([0, -2, -6], [6, 3, 5]),
         }
     }
 
@@ -126,7 +145,16 @@ impl Slot {
             Slot::Back => ([-4, -4, 3], [8, 8, 3]),
             Slot::Neck => ([-5, -1, -5], [10, 2, 10]),
             Slot::Torso => ([-5, -4, -4], [10, 8, 8]),
+            Slot::Arms => ([4, -5, -3], [4, 10, 6]),
+            Slot::Legs => ([1, -4, -3], [4, 8, 6]),
+            Slot::Feet => ([1, -1, -5], [4, 3, 9]),
         }
+    }
+
+    /// Whether it's shaped for the body's right side and worn on both,
+    /// swinging with the limb.
+    pub fn mirrored(self) -> bool {
+        matches!(self, Slot::Arms | Slot::Legs | Slot::Feet)
     }
 
     /// Whether it sits on the head, so it moves with it.

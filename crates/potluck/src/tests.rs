@@ -12353,7 +12353,37 @@ fn a_torso_piece_is_a_shell_over_the_chest() {
     let (lo, hi) = Slot::Torso.outline();
     assert!(lo[0] < 0 && hi[0] > 0 && lo[1] < 0 && hi[1] > 0, "{lo:?} {hi:?}");
     let look = crate::skins::Look::of(crate::skins::LOOKS[0].made).wearing(vec![(p.id(), std::sync::Arc::new(p))]);
-    assert!(look.parts().len() > crate::skins::LOOKS[0].parts().len(), "worn over the look");
+    assert!(look.parts().iter().any(|p| p.name == "torso piece"), "worn on the look");
+    assert!(look.parts().iter().any(|p| p.name == "bare chest") && !look.parts().iter().any(|p| p.name == "shirt cloth"), "it stands where the top was");
+}
+
+/// Arm, leg and foot pieces are shaped for one side and worn on both,
+/// swinging with the limb, each side's picture turned like a mirror's.
+#[test]
+fn limb_pieces_are_worn_on_both_sides_and_swing() {
+    use crate::pieces::{parts, Piece, Slot};
+    for slot in [Slot::Arms, Slot::Legs, Slot::Feet] {
+        let p = Piece::blank(slot, "Sleeve", [90, 120, 60]);
+        assert!(p.check().is_ok(), "{slot:?} {:?}", p.check());
+        assert_eq!(Slot::of(slot.key()), Some(slot));
+        let ps = parts(&p);
+        assert!(ps.len() >= 2 && ps.len() % 2 == 0, "{slot:?}");
+        assert!(ps.iter().all(|x| x.leg), "{slot:?} swings");
+        assert!(ps.iter().any(|x| x.at.x > 0.0) && ps.iter().any(|x| x.at.x < 0.0), "{slot:?} on both sides");
+        let (a, b) = (&ps[0], &ps[1]);
+        assert!((a.at.x + b.at.x).abs() < 1e-5 && a.at.y == b.at.y && a.size == b.size, "{slot:?} mirrors");
+        let (fa, fb) = (a.paint.as_ref().unwrap().faces, b.paint.as_ref().unwrap().faces);
+        assert_eq!(fa[0].map(|r| [r[2], r[1], r[0], r[3]]), fb[1], "east and west trade, turned");
+    }
+    // worn over a look the rig still finds its legs and arms
+    let p = Piece::blank(Slot::Legs, "Legs", [1, 2, 3]);
+    let look = crate::skins::Look::of(crate::skins::LOOKS[1].made).wearing(vec![(p.id(), std::sync::Arc::new(p))]);
+    assert!(crate::anim::Rig::rigged(&look.parts()).is_some(), "still a body with limbs to bend");
+    for slot in [Slot::Arms, Slot::Feet] {
+        let p = Piece::blank(slot, "More", [1, 2, 3]);
+        let look = crate::skins::Look::of(crate::skins::LOOKS[2].made).wearing(vec![(p.id(), std::sync::Arc::new(p))]);
+        assert!(crate::anim::Rig::rigged(&look.parts()).is_some(), "{slot:?}");
+    }
 }
 
 // ---------- things on the ground ----------

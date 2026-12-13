@@ -140,7 +140,8 @@ impl Look {
     /// A person's parts in this look, feet at the origin, facing -z; legs,
     /// arms and everything on them are marked `leg`, to swing.
     pub fn parts(&self) -> Vec<Part> {
-        let mut parts = self.made.parts();
+        // a torso piece stands where the built-in top was
+        let mut parts = if self.pieces.iter().any(|p| p.slot == crate::pieces::Slot::Torso) { self.made.bare_parts() } else { self.made.parts() };
         if self.pieces.iter().any(|p| p.slot == crate::pieces::Slot::Hair) {
             parts.retain(|p| !matches!(p.name.as_str(), "hair" | "petal" | "tie cloth"));
         }
@@ -563,6 +564,16 @@ impl Made {
 
     /// A person's parts in this look (`Look::parts`).
     pub fn parts(&self) -> Vec<Part> {
+        self.build(false)
+    }
+
+    /// The parts with the top taken off, bare chest and arms in the skin's
+    /// color, for a torso piece to stand in its place.
+    pub fn bare_parts(&self) -> Vec<Part> {
+        self.build(true)
+    }
+
+    fn build(&self, bare: bool) -> Vec<Part> {
         let skin = self.colour(SKIN);
         let hair = self.colour(HAIR_COLOUR);
         let top = self.colour(TOP_COLOUR);
@@ -592,7 +603,18 @@ impl Made {
         }
         hair_style(&mut d, style, hair, skin);
         beard_style(&mut d, beard, hair, skin);
-        dress_top(&mut d, top_kind, &c, trim);
+        if bare {
+            d.parts.retain(|p| p.name != "belt");
+            for p in d.parts.iter_mut() {
+                match p.name.as_str() {
+                    "shirt cloth" => (p.name, p.color) = ("bare chest".into(), skin),
+                    "sleeve cloth" => (p.name, p.color) = ("bare arm".into(), skin),
+                    _ => {}
+                }
+            }
+        } else {
+            dress_top(&mut d, top_kind, &c, trim);
+        }
         shoes(&mut d, self.get(SHOES), c.shoes);
         chunky(&mut d.parts);
         d.parts
