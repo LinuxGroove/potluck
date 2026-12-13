@@ -11789,11 +11789,12 @@ fn a_tag_on_a_wall_is_a_note_that_goes_with_its_block() {
     use bevy::prelude::IVec3;
     assert_eq!(face_of(IVec3::new(0, 1, 0)), None, "not on floors");
     assert_eq!(face_of(IVec3::new(-1, 0, 0)), Some(3));
-    let n = wall_note("own:abc", 2, "Kaden");
-    assert_eq!(wall_tag(&n), Some(("own:abc".into(), 2, "Kaden".into())));
+    let n = wall_note("own:abc", 2, "Kaden", 3, 2);
+    let t = wall_tag(IVec3::new(5, 5, 5), &n).unwrap();
+    assert_eq!((t.tag.as_str(), t.face, t.by.as_str(), t.w, t.h), ("own:abc", 2, "Kaden", 3, 2));
     // a sign's lines aren't a tag, nor are lines that name no tag
-    assert_eq!(wall_tag(&crate::holders::Note { lines: vec!["tag".into(), "hello".into(), "0".into(), "x".into()], things: vec![] }), None);
-    assert_eq!(wall_tag(&crate::holders::Note { lines: vec!["a".into()], things: vec![] }), None);
+    assert_eq!(wall_tag(IVec3::ZERO, &crate::holders::Note { lines: vec!["tag".into(), "hello".into(), "0".into(), "x".into()], things: vec![] }), None);
+    assert_eq!(wall_tag(IVec3::ZERO, &crate::holders::Note { lines: vec!["a".into()], things: vec![] }), None);
     let mut v = crate::world::Voxels::empty(crate::SEED);
     let at = IVec3::new(5, 5, 5);
     v.set(at, crate::blocks::STONE);
@@ -11833,4 +11834,70 @@ fn the_lighting_choice_is_kept_and_what_is_running_is_not() {
     assert!(back.lighting_chosen && back.lighting_running.is_empty());
     let older: crate::settings::Settings = toml::from_str("lighting = \"medium\"").unwrap();
     assert!(!older.lighting_chosen, "an older settings file hasn't chosen yet");
+}
+
+/// A wall of `w` x `h` blocks facing +z, one block thick, in an empty world.
+fn tag_wall_world(w: i32, h: i32) -> crate::world::Voxels {
+    let mut v = crate::world::Voxels::empty(crate::SEED);
+    for x in 0..w {
+        for y in 0..h {
+            v.set(bevy::prelude::IVec3::new(100 + x, 50 + y, 100), crate::blocks::STONE);
+        }
+    }
+    v
+}
+
+#[test]
+fn a_tag_needs_a_flat_wall_as_big_as_its_picture() {
+    use crate::tagpass::fit;
+    use bevy::prelude::IVec3;
+    let v = tag_wall_world(6, 4);
+    // 3 x 2 on a 6 x 4 wall: centered on the aimed block, and the whole picture on the wall
+    let at = fit(&v, IVec3::new(102, 51, 100), 0, 3, 2).unwrap();
+    assert!(crate::tagpass::footprint(at, 0, 3, 2).contains(&IVec3::new(102, 51, 100)));
+    // aimed at the edge it slides in rather than hang off
+    let at = fit(&v, IVec3::new(100, 50, 100), 0, 3, 2).unwrap();
+    assert_eq!(at, IVec3::new(100, 50, 100));
+    // too wide or too tall for the wall: no place
+    assert_eq!(fit(&v, IVec3::new(102, 51, 100), 0, 7, 1), None);
+    assert_eq!(fit(&v, IVec3::new(102, 51, 100), 0, 3, 3 + 2), None);
+    let small = tag_wall_world(2, 2);
+    assert_eq!(fit(&small, IVec3::new(100, 50, 100), 0, 3, 2), None, "a 2 x 2 face can't hold 3 x 2");
+    // a hole in the wall, or something in front, spoils it
+    let mut hole = tag_wall_world(3, 2);
+    hole.set(IVec3::new(101, 51, 100), crate::blocks::AIR);
+    assert_eq!(fit(&hole, IVec3::new(100, 50, 100), 0, 3, 2), None);
+    let mut blocked = tag_wall_world(3, 2);
+    blocked.set(IVec3::new(102, 50, 101), crate::blocks::STONE);
+    assert_eq!(fit(&blocked, IVec3::new(100, 50, 100), 0, 3, 2), None);
+}
+
+#[test]
+fn tags_keep_their_blocks_for_their_owner_until_taken_off() {
+    use crate::tagpass::{covering, fit, footprint, may_change, prune, wall_note};
+    use bevy::prelude::IVec3;
+    let mut v = tag_wall_world(6, 4);
+    let at = fit(&v, IVec3::new(102, 51, 100), 0, 3, 2).unwrap();
+    v.set_note(at, wall_note("own:abc", 0, "Kaden", 3, 2));
+    // every block the picture covers is the tag's, and none beside it
+    for p in footprint(at, 0, 3, 2) {
+        assert_eq!(covering(&v, p).map(|t| t.at), Some(at));
+        assert!(may_change(&v, p, "Kaden", false), "the owner may");
+        assert!(!may_change(&v, p, "Drew", false), "others may not");
+        assert!(may_change(&v, p, "Drew", true), "an op may");
+    }
+    let beside = IVec3::new(105, 53, 100);
+    assert_eq!(covering(&v, beside), None);
+    assert!(may_change(&v, beside, "Drew", false));
+    // a second tag can't go over the first, but can go on the wall's other side
+    assert_eq!(fit(&v, footprint(at, 0, 3, 2)[1], 0, 3, 2), None);
+    for p in footprint(at, 0, 3, 2) {
+        assert!(crate::tagpass::covering_on(&v, p, Some(1)).is_none());
+    }
+    // breaking a block it lay on (not the lower left one) takes the tag off
+    assert_eq!(prune(&mut v), 0);
+    let hit = footprint(at, 0, 3, 2)[5];
+    v.set(hit, crate::blocks::AIR);
+    assert_eq!(prune(&mut v), 1);
+    assert_eq!(covering(&v, footprint(at, 0, 3, 2)[0]), None);
 }

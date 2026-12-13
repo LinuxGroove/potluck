@@ -37,8 +37,9 @@ pub enum Action {
     Pockets { survival: bool, slots: Vec<(u8, crate::items::Thing, u32)>, seen: u32 },
     /// Interact on a block, for creations' `block_used`.
     UseBlock([i32; 3]),
-    /// Put the tag in hand on a wall: the block, and which side (`tagpass::FACES`).
-    PlaceTag { at: [i32; 3], face: u8 },
+    /// Put the tag in hand on a wall, or take one off: the aimed block, which side
+    /// (`tagpass::face_of`) and the picture's size in blocks (PROTOCOL 65).
+    PlaceTag { at: [i32; 3], face: u8, w: u8, h: u8 },
     /// Writing on a sign (`holders`): its lines, top first.
     Write { at: [i32; 3], lines: Vec<String> },
     /// What this player has in hand now (`world.held`); 0 for nothing.
@@ -326,7 +327,14 @@ pub fn interact(
         // a tag in hand goes on the wall it's aimed at
         me.swing(crate::held::Swing::Use);
         if let Some(face) = crate::tagpass::face_of(hit.normal) {
-            actions.0.push((pid, Action::PlaceTag { at: hit.block.to_array(), face }));
+            let own = net.own_tag_of(pid);
+            let size = crate::tagpass::picture(&own).map(|p| (p.width, p.height)).unwrap_or((3, 2));
+            let covered = crate::tagpass::covering_on(&voxels, hit.block, Some(face)).is_some();
+            if covered || crate::tagpass::fit(&voxels, hit.block, face, size.0, size.1).is_some() {
+                actions.0.push((pid, Action::PlaceTag { at: hit.block.to_array(), face, w: size.0 as u8, h: size.1 as u8 }));
+            } else {
+                toasts.push("Not enough flat wall for your tag");
+            }
         }
     } else if let Some(hit) = me.target.filter(|h| c.interact || c.place_pressed && !c.crouch && crate::blocks::use_verb(crate::blocks::block(h.id).name).is_some()) {
         // a block: creations may answer it (a table to craft at, say), and a
@@ -548,27 +556,31 @@ pub fn host_step(
                     crate::holders::write(&mut voxels, at, lines);
                 }
             }
-            Action::PlaceTag { at, face } => {
+            Action::PlaceTag { at, face, w, h } => {
                 let at = IVec3::from_array(at);
                 let centre = at.as_vec3() + Vec3::splat(0.5);
                 // the tag in their hand, and a tag the market signed for them
                 let tag = net.own_tag_of(pid);
-                if centre.distance(player.pos) > USE_REACH || scripts.held_by(pid) != crate::items::by_name("Tag").unwrap_or(0) || voxels.at(at) == 0 {
+                if face > 3 || centre.distance(player.pos) > USE_REACH || scripts.held_by(pid) != crate::items::by_name("Tag").unwrap_or(0) || voxels.at(at) == 0 {
                     continue;
                 }
-                let mine = tag.starts_with("own:");
-                match voxels.notes.get(&at).and_then(crate::tagpass::wall_tag) {
+                match crate::tagpass::covering_on(&voxels, at, Some(face)) {
                     // a tag already there comes off if it's theirs, or they run the world
-                    Some((_, _, by)) => {
-                        if by == player.name || net.op_of(pid) {
-                            voxels.set_note(at, Default::default());
+                    Some(t) => {
+                        if t.by == player.name || net.op_of(pid) {
+                            voxels.set_note(t.at, Default::default());
                             heard.game("place", centre, 0.4, 1.3);
                         }
                     }
-                    None if mine => {
-                        let n = crate::tagpass::wall_note(&tag, face, &player.name);
-                        voxels.set_note(at, n);
-                        heard.game("place", centre, 0.5, 1.0);
+                    None if tag.starts_with("own:") => {
+                        // the picture's size, when this game knows it
+                        let (w, h) = crate::tagpass::picture(&tag).map_or((w as i32, h as i32), |p| (p.width, p.height));
+                        if let Some(anchor) = crate::tagpass::fit(&voxels, at, face, w, h) {
+                            voxels.set_note(anchor, crate::tagpass::wall_note(&tag, face, &player.name, w, h));
+                            heard.game("place", centre, 0.5, 1.0);
+                        } else if me.is_none() || pid != my_id {
+                            net.send_to(pid, crate::net::Msg::Toast("Not enough flat wall for your tag".into()));
+                        }
                     }
                     None => {}
                 }
@@ -611,6 +623,10 @@ pub fn host_step(
     }
     // what holders broken by anything but a player held is gone with them
     voxels.dropped.clear();
+    // tags whose wall was broken come off with it
+    for at in crate::tagpass::stale(&voxels) {
+        voxels.set_note(at, Default::default());
+    }
     // in bed: once everyone in the world is, at night, it's morning
     beds.0.retain(|pid, at| players.iter().any(|p| p.id == *pid && p.pos.distance(*at) < 1.0));
     if !night(clock.time) {

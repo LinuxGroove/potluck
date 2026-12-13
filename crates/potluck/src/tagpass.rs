@@ -241,16 +241,138 @@ pub fn face_of(normal: bevy::prelude::IVec3) -> Option<u8> {
     }
 }
 
-/// The note a wall keeps for a tag put on it: the marker, which tag
-/// (`own:ID`, `house:NAME`), the side and who put it there.
-pub fn wall_note(tag: &str, face: u8, by: &str) -> crate::holders::Note {
-    crate::holders::Note { lines: vec!["tag".into(), tag.into(), face.min(3).to_string(), by.into()], things: vec![] }
+/// A tag put on a wall by a player, as its note keeps it: the block at its
+/// lower left (as the one looking at it sees it) and how many blocks it
+/// covers across and up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WallTag {
+    pub at: bevy::prelude::IVec3,
+    pub tag: String,
+    pub face: u8,
+    pub by: String,
+    pub w: i32,
+    pub h: i32,
 }
 
-/// What a note says if it's a tag on a wall: (tag, side, who put it).
-pub fn wall_tag(note: &crate::holders::Note) -> Option<(String, u8, String)> {
-    let [mark, tag, face, by] = note.lines.as_slice() else { return None };
-    (mark == "tag" && (tag.starts_with("own:") || tag.starts_with("house:"))).then(|| (tag.clone(), face.parse().unwrap_or(0).min(3), by.clone()))
+/// The note a wall keeps for a tag put on it: the marker, which tag
+/// (`own:ID`, `house:NAME`), the side, who put it there and its size in
+/// blocks.
+pub fn wall_note(tag: &str, face: u8, by: &str, w: i32, h: i32) -> crate::holders::Note {
+    let (w, h) = (w.clamp(1, crate::tags::MAX_BLOCKS), h.clamp(1, 3));
+    crate::holders::Note { lines: vec!["tag".into(), tag.into(), face.min(3).to_string(), by.into(), w.to_string(), h.to_string()], things: vec![] }
+}
+
+/// What a note at `at` says if it's a tag on a wall. A note from before tags
+/// had a size covers one block.
+pub fn wall_tag(at: bevy::prelude::IVec3, note: &crate::holders::Note) -> Option<WallTag> {
+    let (mark, tag, face, by, size) = match note.lines.as_slice() {
+        [mark, tag, face, by] => (mark, tag, face, by, (1, 1)),
+        [mark, tag, face, by, w, h] => (mark, tag, face, by, (w.parse().ok()?, h.parse().ok()?)),
+        _ => return None,
+    };
+    if mark != "tag" || !(tag.starts_with("own:") || tag.starts_with("house:")) || !(1..=crate::tags::MAX_BLOCKS).contains(&size.0) || !(1..=3).contains(&size.1) {
+        return None;
+    }
+    Some(WallTag { at, tag: tag.clone(), face: face.parse().unwrap_or(0).min(3), by: by.clone(), w: size.0, h: size.1 })
+}
+
+/// The way a wall's face points, from the side number (`face_of`'s inverse).
+pub fn normal_of(face: u8) -> bevy::prelude::IVec3 {
+    use bevy::prelude::IVec3;
+    [IVec3::Z, IVec3::NEG_Z, IVec3::X, IVec3::NEG_X][face.min(3) as usize]
+}
+
+/// The blocks a tag of `w` x `h` covers from its lower left, across the wall.
+pub fn footprint(at: bevy::prelude::IVec3, face: u8, w: i32, h: i32) -> Vec<bevy::prelude::IVec3> {
+    let r = crate::tags::right_of(normal_of(face));
+    (0..h).flat_map(|j| (0..w).map(move |i| at + r * i + bevy::prelude::IVec3::Y * j)).collect()
+}
+
+impl WallTag {
+    pub fn blocks(&self) -> Vec<bevy::prelude::IVec3> {
+        footprint(self.at, self.face, self.w, self.h)
+    }
+}
+
+/// The tag on a wall that covers block `p` on any side, if one does.
+pub fn covering(voxels: &crate::world::Voxels, p: bevy::prelude::IVec3) -> Option<WallTag> {
+    covering_on(voxels, p, None)
+}
+
+/// `covering`, only tags on side `face` when one is given.
+pub fn covering_on(voxels: &crate::world::Voxels, p: bevy::prelude::IVec3, face: Option<u8>) -> Option<WallTag> {
+    use bevy::prelude::IVec3;
+    if voxels.notes.is_empty() {
+        return None;
+    }
+    let m = crate::tags::MAX_BLOCKS - 1;
+    for dy in -2..=0 {
+        for dx in -m..=m {
+            for dz in -m..=m {
+                let at = p + IVec3::new(dx, dy, dz);
+                if let Some(t) = voxels.notes.get(&at).and_then(|n| wall_tag(at, n)) {
+                    if face.is_none_or(|f| f == t.face) && t.blocks().contains(&p) {
+                        return Some(t);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Where a tag of `w` x `h` goes when the block `hit` on its side `face` is
+/// aimed at: the lower left of a place the whole picture lies on, flat. Every
+/// block it covers must be a whole solid block in the same wall with open air
+/// in front, and no other tag may be under it. The nearest to centered on the
+/// aimed block wins; None when the wall is too small or in the way.
+pub fn fit(voxels: &crate::world::Voxels, hit: bevy::prelude::IVec3, face: u8, w: i32, h: i32) -> Option<bevy::prelude::IVec3> {
+    use bevy::prelude::IVec3;
+    if !(1..=crate::tags::MAX_BLOCKS).contains(&w) || !(1..=3).contains(&h) {
+        return None;
+    }
+    let n = normal_of(face);
+    let r = crate::tags::right_of(n);
+    let mut options: Vec<(i32, IVec3)> = vec![];
+    for i in 0..w {
+        for j in 0..h {
+            // the aimed block is column i, row j of the picture
+            let at = hit - r * i - IVec3::Y * j;
+            let off = (2 * i - (w - 1)).abs() + (2 * j - (h - 1)).abs();
+            options.push((off, at));
+        }
+    }
+    options.sort_by_key(|(off, at)| (*off, at.to_array()));
+    options.into_iter().map(|(_, at)| at).find(|at| {
+        footprint(*at, face, w, h).into_iter().all(|p| crate::blocks::is_opaque(voxels.at(p)) && voxels.at(p + n) == crate::blocks::AIR && covering_on(voxels, p, Some(face)).is_none())
+    })
+}
+
+/// Whether a player may change block `p`: not while a tag someone else put
+/// on a wall sits on it (ops may, the tag then comes off with the block).
+pub fn may_change(voxels: &crate::world::Voxels, p: bevy::prelude::IVec3, name: &str, op: bool) -> bool {
+    op || covering(voxels, p).is_none_or(|t| t.by == name)
+}
+
+/// The lower left blocks of tags whose wall isn't whole any more (a block it
+/// lay on was broken or changed).
+pub fn stale(voxels: &crate::world::Voxels) -> Vec<bevy::prelude::IVec3> {
+    voxels
+        .notes
+        .iter()
+        .filter_map(|(at, n)| wall_tag(*at, n))
+        .filter(|t| !t.blocks().into_iter().all(|p| crate::blocks::is_opaque(voxels.at(p))))
+        .map(|t| t.at)
+        .collect()
+}
+
+/// Takes those tags off. Returns how many came off.
+pub fn prune(voxels: &mut crate::world::Voxels) -> usize {
+    let gone = stale(voxels);
+    for at in &gone {
+        voxels.set_note(*at, Default::default());
+    }
+    gone.len()
 }
 
 #[derive(bevy::prelude::Component)]
@@ -281,16 +403,16 @@ pub fn draw_walls(
         return;
     }
     *seen = (voxels.id, voxels.notes_rev, Some(here), pictures);
-    let mut want: HashMap<IVec3, (u64, String, u8)> = HashMap::new();
+    let mut want: HashMap<IVec3, (u64, String, u8, i32, i32)> = HashMap::new();
     for (at, note) in &voxels.notes {
-        let Some((tag, face, _)) = wall_tag(note) else { continue };
+        let Some(WallTag { tag, face, w, h, .. }) = wall_tag(*at, note) else { continue };
         if (at.as_vec3() + Vec3::splat(0.5)).distance(me.pos) > 64.0 || voxels.at(*at) == 0 {
             continue;
         }
         use std::hash::{Hash, Hasher};
-        let mut h = std::hash::DefaultHasher::new();
-        (&tag, face, ready(&tag) && picture(&tag).is_some()).hash(&mut h);
-        want.insert(*at, (h.finish(), tag, face));
+        let mut hasher = std::hash::DefaultHasher::new();
+        (&tag, face, w, h, ready(&tag) && picture(&tag).is_some()).hash(&mut hasher);
+        want.insert(*at, (hasher.finish(), tag, face, w, h));
     }
     for (e, v) in &views {
         if want.get(&v.at).is_some_and(|w| w.0 == v.stamp) {
@@ -299,9 +421,9 @@ pub fn draw_walls(
             commands.entity(e).despawn();
         }
     }
-    for (at, (stamp, tag, face)) in want {
+    for (at, (stamp, tag, face, bw, bh)) in want {
         let Some(pic) = picture(&tag) else { continue };
-        let (w, h) = (pic.width as f32, pic.height as f32);
+        let (w, h) = (bw as f32, bh as f32);
         let image = Image::new(
             bevy::render::render_resource::Extent3d { width: pic.image.width(), height: pic.image.height(), depth_or_array_layers: 1 },
             bevy::render::render_resource::TextureDimension::D2,
@@ -316,7 +438,9 @@ pub fn draw_walls(
             2 => (std::f32::consts::FRAC_PI_2, Vec3::X),
             _ => (-std::f32::consts::FRAC_PI_2, -Vec3::X),
         };
-        let t = Transform::from_translation(at.as_vec3() + Vec3::splat(0.5) + normal * 0.505).with_rotation(Quat::from_rotation_y(yaw));
+        let right = crate::tags::right_of(normal.as_ivec3()).as_vec3();
+        let middle = at.as_vec3() + Vec3::splat(0.5) + right * ((bw - 1) as f32 / 2.0) + Vec3::Y * ((bh - 1) as f32 / 2.0);
+        let t = Transform::from_translation(middle + normal * 0.505).with_rotation(Quat::from_rotation_y(yaw));
         commands.spawn((WallTagView { at, stamp }, Mesh3d(meshes.add(Rectangle::new(w, h))), MeshMaterial3d(mat), t, bevy::light::NotShadowCaster, crate::render::NotRaytraced));
     }
 }

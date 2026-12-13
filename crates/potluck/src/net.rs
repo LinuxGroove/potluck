@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 5;
-pub const PROTOCOL: u32 = 64;
+pub const PROTOCOL: u32 = 65;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -1214,6 +1214,12 @@ pub fn host_net(
                             // and in survival only what their hands can break, no faster
                             if !net.may_change(id, p, old, b, survival, now, &scripts) {
                                 net.why_refused(id, p, old, survival, &scripts);
+                                refused.push((x, y, z, old));
+                                continue;
+                            }
+                            // a tag on a wall keeps the blocks it sits on whole until
+                            // the one who put it there takes it off (ops may break it)
+                            if old != b && !crate::tagpass::may_change(&voxels, p, &net.name_of(id).unwrap_or_default(), net.op_of(id)) {
                                 refused.push((x, y, z, old));
                                 continue;
                             }
