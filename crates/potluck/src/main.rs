@@ -789,12 +789,14 @@ fn shot(
                 "share" => ui::Screen::ShareWorld,
                 "friends" => ui::Screen::Friends,
                 "worlds" => ui::Screen::Worlds(false),
-                "backpack" => ui::Screen::Backpack,
+                "backpack" | "workbench" => ui::Screen::Backpack,
                 "chest" => ui::Screen::Chest,
                 "goals" => ui::Screen::Goals,
                 "guide" => {
                     // on what makes planks, with a table beside you
-                    focus.guide = items::by_name("Planks").map(|t| (t, false));
+                    // (POTLUCK_GUIDE=<thing>: on what makes that instead)
+                    let thing = std::env::var("POTLUCK_GUIDE").unwrap_or_else(|_| "Planks".into());
+                    focus.guide = items::by_name(&thing).map(|t| (t, false));
                     focus.near_table = true;
                     ui::Screen::Guide
                 }
@@ -865,7 +867,7 @@ fn shot(
                 // what the market would send: a sign-in link for the phone
                 focus.link = Some(("https://potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
             }
-            if sc == "backpack" || sc == "chest" {
+            if sc == "backpack" || sc == "workbench" || sc == "chest" {
                 // a survival player's pockets, partly full, the second slot in hand
                 use potluck::items::{self, Slots};
                 let mut p = Slots::default();
@@ -879,6 +881,27 @@ fn shot(
                 focus.pockets = p;
                 // on the slot in hand: the backpack's 27 come first
                 focus.sel = items::POCKETS - items::HOTBAR + 1;
+            }
+            if sc == "backpack" || sc == "workbench" {
+                // survival's grid, the backpack's 2x2 or a table's 3x3,
+                // with something laid out on it
+                use potluck::items;
+                settings.survival = true;
+                focus.craft_size = if sc == "backpack" { 2 } else { 3 };
+                let laid: &[(usize, &str)] = if sc == "backpack" { &[(0, "Planks"), (1, "Planks"), (3, "Planks"), (4, "Planks")] } else { &[(0, "Stone"), (1, "Stone"), (2, "Stone"), (4, "Stick"), (7, "Stick")] };
+                for (name, n) in [("Stick", 8), ("Stone", 12)] {
+                    if let Some(t) = items::by_name(name) {
+                        me.pockets.give(t, n);
+                    }
+                }
+                focus.pockets = me.pockets;
+                for &(cell, name) in laid {
+                    if let Some(t) = items::by_name(name) {
+                        focus.cells[cell] = (t, 1);
+                    }
+                }
+                // on the result
+                focus.sel = (focus.craft_size * focus.craft_size) as usize;
             }
             if sc == "worlds" {
                 // the worlds kept in POTLUCK_HOME
