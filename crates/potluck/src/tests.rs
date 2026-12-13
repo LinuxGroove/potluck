@@ -2921,7 +2921,7 @@ for i = 1, 7 do ui.hide(nil, "n" .. i) end
     assert_eq!(shown(&ch, 8, "you"), Some(None));
 
     // what goes between devices
-    let p = Panel { creation: "test".into(), ask: 3, title: "Play?".into(), text: "Want a round?".into(), choices: vec!["Yes".into()] };
+    let p = Panel { creation: "test".into(), ask: 3, title: "Play?".into(), text: "Want a round?".into(), choices: vec!["Yes".into()], things: vec![], slots: 0 };
     for m in [Msg::Panel(Some(p.clone())), Msg::Piece { creation: "test".into(), id: "you".into(), piece: piece("Hi", "bottom") }, Msg::Act(Action::Answer { ask: 3, choice: Some(0) })] {
         let Some(Event::Msg(_, back)) = decode(Wire::Data(1, frame_msg(&m))) else { panic!("didn't decode") };
         assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&m).unwrap());
@@ -8841,7 +8841,7 @@ fn the_gloams_stair_opens_behind_a_vaults_sanctum() {
 }
 
 const DISPENSERS: &str = r##"
-local test = require("@potluck/test@0.7")
+local test = require("@potluck/test@0.12")
 local world = require("@potluck/world@0.15")
 local store = require("@potluck/store@0.1")
 local EAST, SOUTH = vector.create(1, 0, 0), vector.create(0, 0, 1)
@@ -8850,9 +8850,10 @@ local function held(at)
 	return (store.get("boxes") or {})[math.floor(at.x) .. "," .. math.floor(at.y) .. "," .. math.floor(at.z)] or {}
 end
 local function put(p, at, thing)
-	test.hold(p, thing)
 	test.use_block(p, at)
-	test.answer(p, 1)
+	local q = test.asked(p)
+	local j = table.find(q.choices, thing)
+	test.answer(p, 20000 + ((j or 1) - 1) * 100 + 99 + 1)
 end
 -- a dispenser facing east, with a lever beside it, and the player near
 local function dispenser(name, carrying)
@@ -11994,6 +11995,80 @@ fn making_things_by_hand_from_the_backpack_settles() {
         step(&mut app);
     }
     assert_eq!(app.world().resource::<Focus>().screen, Screen::Playing, "closed stays closed");
+    // and the button works again straight away, though they just closed it
+    app.world_mut().resource_mut::<Acts>().0.push(Act::HandCraft);
+    for _ in 0..20 {
+        step(&mut app);
+    }
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Panel, "opens again after closing");
+}
+
+/// A chest's screen: its squares then the backpack's, a click takes a stack
+/// out (right click half), picking up a backpack slot and clicking the chest
+/// puts it in, and what can't go in says so.
+#[test]
+fn a_chest_shows_its_squares_beside_the_backpack_and_moves_things_by_click() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::blocks::by_name;
+    use crate::game::{Action, Actions};
+    use crate::script::{put_choice, take_choice, Panel};
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, Act, Acts, Focus, Kind, Screen, WorldInfo};
+    home();
+    let (planks, stone) = (by_name("Planks").unwrap(), by_name("Stone").unwrap());
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    let mut pockets = crate::items::Slots::default();
+    pockets.give(planks, 30);
+    pockets.give(stone, 5);
+    app.world_mut().resource_mut::<crate::player::Me>().pockets = pockets;
+    let panel = Panel { creation: "storage".into(), ask: 9, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into()], things: vec![("Planks".into(), 120), ("Stone".into(), 3)], slots: 12 };
+    {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.panel = Some(panel);
+        f.pockets = pockets;
+        f.go(Screen::Chest);
+    }
+    let (_, items) = {
+        let w = app.world();
+        menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>())
+    };
+    let stash = items.iter().filter(|i| matches!(i.kind, Kind::Stash(_))).count();
+    let slots = items.iter().filter(|i| matches!(i.kind, Kind::Slot(_))).count();
+    assert_eq!((stash, slots), (12, crate::items::POCKETS), "the chest's squares, then the backpack's");
+    assert!(items[0].label.starts_with("Planks"), "{:?}", items[0]);
+    let answers = |app: &mut App| -> Vec<Option<u32>> {
+        app.world_mut().resource_mut::<Actions>().0.drain(..).filter_map(|(_, a)| if let Action::Answer { choice, .. } = a { Some(choice) } else { None }).collect()
+    };
+    let mut run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    // a click takes a stack: no more than one stack's worth (99 of a block)
+    run(&mut app, Act::StashTake(0, false));
+    assert_eq!(answers(&mut app), vec![Some(take_choice(0, 99))]);
+    run(&mut app, Act::StashTake(1, true));
+    assert_eq!(answers(&mut app), vec![Some(take_choice(1, 2))], "half of three, rounded up");
+    run(&mut app, Act::StashTake(5, false));
+    assert!(answers(&mut app).is_empty(), "an empty square takes nothing");
+    // shift-click puts a slot in; half is half
+    let planks_slot = app.world().resource::<crate::player::Me>().pockets.0.iter().position(|s| s.thing == planks && !s.empty()).unwrap();
+    run(&mut app, Act::StashPut(planks_slot, false));
+    assert_eq!(answers(&mut app), vec![Some(put_choice(0, 30))]);
+    run(&mut app, Act::StashPut(planks_slot, true));
+    assert_eq!(answers(&mut app), vec![Some(put_choice(0, 15))]);
+    // what the chest won't take isn't asked
+    let stone_slot = app.world().resource::<crate::player::Me>().pockets.0.iter().position(|s| s.thing == stone && !s.empty()).unwrap();
+    run(&mut app, Act::StashPut(stone_slot, false));
+    assert!(answers(&mut app).is_empty(), "stone isn't on offer");
+    // picking a slot up and clicking a square is the same as putting it in
+    run(&mut app, Act::Slot(planks_slot, false));
+    assert!(app.world().resource::<Focus>().moving.is_some());
+    run(&mut app, Act::StashPut(planks_slot, false));
+    assert!(app.world().resource::<Focus>().moving.is_none() && answers(&mut app).len() == 1);
 }
 
 /// The birthday has a month and a year to step through either way, or a

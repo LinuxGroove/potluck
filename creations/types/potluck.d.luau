@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.2, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.8, @potluck/sky 0.1, @potluck/power 0.1
+-- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.5, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.12, @potluck/sky 0.1, @potluck/power 0.1
 
 export type Position = vector | { number }
 
@@ -245,6 +245,11 @@ export type Question = {
 	title: string?,
 	text: string?,
 	choices: { string }?,
+	-- 0.5: a container: `slots` squares holding `things`, with the player's backpack beside
+	-- it; `choices` are the names of what they could put in, and the answer is a number
+	-- (10000 + square * 100 + n takes n out of a square, 20000 + choice * 100 + n puts n in)
+	slots: number?,
+	things: { { name: string, count: number } }?,
 }
 
 export type UI = {
@@ -336,7 +341,7 @@ export type Test = {
 	creature: (id: number | Creature) -> Creature?,
 	health: (player: Player | number) -> number?,
 	shown: (player: Player | number, id: string) -> string?,
-	asked: (player: Player | number) -> { title: string, text: string, choices: { string } }?,
+	asked: (player: Player | number) -> { title: string, text: string, choices: { string }, slots: number, things: { { name: string, count: number } } }?, -- 0.12: a container's slots and things
 	-- 0.2
 	heard: (name: string) -> number,
 	-- 0.3: the last value sent to that player's client half on a topic, and how many times

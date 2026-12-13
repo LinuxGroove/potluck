@@ -100,6 +100,8 @@ pub enum Screen {
     PublishWorld(String),
     /// What the player carries: the backpack and the hotbar (survival).
     Backpack,
+    /// A chest, crate or barrel (a creation's container panel): its squares, with the backpack beside them.
+    Chest,
     /// The item guide: every block and item to look up, what makes each and
     /// what it makes (`recipes`), with a table's + to make one.
     Guide,
@@ -271,6 +273,10 @@ pub enum Act {
     OpenBlocks,
     /// Make things by hand, from the backpack (survival).
     HandCraft,
+    /// A container's square: take its stack (or half) out.
+    StashTake(usize, bool),
+    /// A backpack slot's stack (or half): put it in the container.
+    StashPut(usize, bool),
     /// The item guide, from Blocks or the backpack.
     OpenGuide,
     /// A thing in the item guide: its recipes (false), or those that use it (true).
@@ -414,6 +420,8 @@ pub enum Kind {
     /// A slot of the pockets on the backpack (`items::POCKETS`): A moves
     /// what's in it, X half of it.
     Slot(usize),
+    /// A square of an open container (a chest): A takes what's in it.
+    Stash(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -483,6 +491,8 @@ pub struct Focus {
     pub rebinding: Option<(String, String)>,
     /// One of the game's controls waiting for its new key (a keymap id).
     pub rebinding_key: Option<String>,
+    /// Frames a chest stays up with no panel while the host asks again.
+    pub chest_grace: u32,
     /// Frames to let pass before taking the key, so the click that began it isn't it.
     pub key_wait: u8,
     /// A code for another device to type, on the Devices screen.
@@ -610,6 +620,7 @@ impl Default for Focus {
             jam: None,
             rebinding: None,
             rebinding_key: None,
+            chest_grace: 0,
             key_wait: 0,
             link_code: None,
             parents_open: false,
@@ -1496,6 +1507,26 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Tidy the backpack", Act::Tidy));
             ("Backpack".into(), v)
         }
+        Screen::Chest => {
+            use crate::items::{HOTBAR, POCKETS};
+            let Some(p) = &focus.panel else { return (String::new(), vec![button("Close", Act::Answer(None))]) };
+            let mut v: Vec<Item> = (0..p.slots as usize)
+                .map(|i| {
+                    let label = match p.things.get(i) {
+                        Some((name, n)) => format!("{name} \u{00d7}{n}"),
+                        None => String::new(),
+                    };
+                    Item { label, kind: Kind::Stash(i) }
+                })
+                .collect();
+            v.extend((HOTBAR..POCKETS).chain(0..HOTBAR).map(|i| {
+                let s = focus.pockets.0[i];
+                let label = if s.empty() { String::new() } else { format!("{} \u{00d7}{}", crate::items::name(s.thing), s.count) };
+                Item { label, kind: Kind::Slot(i) }
+            }));
+            v.push(button("Close", Act::Answer(None)));
+            (p.title.clone(), v)
+        }
         Screen::Guide => {
             let typed = focus.fields.get("guide").cloned().unwrap_or_default();
             let mut v: Vec<Item> = guide_things(&typed).into_iter().map(|t| Item { label: crate::items::name(t).to_string(), kind: Kind::Tile(t) }).collect();
@@ -2144,7 +2175,7 @@ pub fn menu_input(
     }
     // small buttons side by side: left and right go along them too
     let chip = matches!(items.get(focus.sel).map(|i| &i.kind), Some(Kind::Chip(_)));
-    if matches!(items.get(selectable[pos]).map(|i| &i.kind), Some(Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_))) {
+    if matches!(items.get(selectable[pos]).map(|i| &i.kind), Some(Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_) | Kind::Stash(_))) {
         // cards in rows: left and right along a row, up and down a row at a time
         let cols = focus.cols.max(1) as i32;
         let last = selectable.len() as i32 - 1;
@@ -2177,7 +2208,7 @@ pub fn menu_input(
     let step = if click_back && step == 0.0 { -1.0 } else { step };
     let accept = c.accept || clicked || prompt == Some(MenuPrompt::Accept);
     // in the item guide a right click on a thing asks what uses it
-    let interact = c.interact || prompt == Some(MenuPrompt::Interact) || (c.place_pressed && focus.screen == Screen::Guide);
+    let interact = c.interact || prompt == Some(MenuPrompt::Interact) || (c.place_pressed && matches!(focus.screen, Screen::Guide | Screen::Chest));
     match &item.kind {
         Kind::Button(act) | Kind::Chip(act) => {
             if accept {
@@ -2211,6 +2242,23 @@ pub fn menu_input(
             if accept {
                 heard.click();
                 acts.0.push(Act::Hold(*id));
+            }
+        }
+        Kind::Slot(i) if focus.screen == Screen::Chest => {
+            // shift (or crouch) puts it in at once; otherwise it's picked up, then put somewhere
+            if accept || interact {
+                heard.click();
+                acts.0.push(if c.crouch { Act::StashPut(*i, interact && !accept) } else { Act::Slot(*i, interact && !accept) });
+            }
+        }
+        Kind::Stash(i) => {
+            if accept || interact {
+                heard.click();
+                acts.0.push(match focus.moving {
+                    // what was picked up goes in
+                    Some((from, half)) => Act::StashPut(from, half),
+                    None => Act::StashTake(*i, interact && !accept),
+                });
             }
         }
         Kind::Slot(i) => {
@@ -2314,7 +2362,7 @@ pub fn menu_input(
         _ => {}
     }
     // the key that opened Blocks closes it
-    let shut = matches!(focus.screen, Screen::Blocks | Screen::Backpack | Screen::Guide) && c.blocks && !matches!(item.kind, Kind::Field { .. });
+    let shut = matches!(focus.screen, Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Chest) && c.blocks && !matches!(item.kind, Kind::Field { .. });
     if (c.back || shut || prompt == Some(MenuPrompt::Back)) && !matches!(item.kind, Kind::Field { .. } if c.backspace) {
         let back = match &focus.screen {
             Screen::Title => None,
@@ -2334,6 +2382,12 @@ pub fn menu_input(
             Screen::Invite => Some(Act::OpenShareWorld),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::Panel => Some(Act::Answer(None)),
+            // putting back what was picked up, then away
+            Screen::Chest if focus.moving.is_some() => {
+                focus.moving = None;
+                None
+            }
+            Screen::Chest => Some(Act::Answer(None)),
             Screen::Map | Screen::Chat | Screen::Blocks | Screen::Sign(_) => Some(Act::Resume),
             Screen::Guide if shut => Some(Act::Resume),
             Screen::Guide => Some(Act::OpenBlocks),

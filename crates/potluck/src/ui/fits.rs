@@ -410,6 +410,8 @@ pub fn cases() -> Vec<Case> {
                     title: "Ride me?".into(),
                     text: "I'll take you up the hill, but you'll have to hold on.".into(),
                     choices: vec!["Climb on".into(), "Feed it first".into(), "Not now".into()],
+                    things: vec![],
+                    slots: 0,
                 });
             },
         },
@@ -425,7 +427,18 @@ pub fn cases() -> Vec<Case> {
                     title: "By hand: Ready now (1 of 2)".into(),
                     text: format!("What would you like to make? The first 2 you can make now.\n\nStill needed:\n{}", lacks.join("\n")),
                     choices: ["Planks (4)", "Table", "Stool", "Torch (4)", "Chest", "Ladder (3)", "Fence (3)", "More"].iter().map(|c| c.to_string()).collect(),
+                    things: vec![],
+                    slots: 0,
                 });
+            },
+        },
+        Case {
+            long: true,
+            name: "a double chest",
+            set: |w| {
+                let things: Vec<(String, u32)> = ["Planks", "Stone", "Dirt"].iter().map(|n| (n.to_string(), 40)).collect();
+                focus(w).panel = Some(crate::script::Panel { creation: "storage".into(), ask: 3, title: "Double chest".into(), text: String::new(), choices: vec!["Planks".into()], things, slots: 24 });
+                go(w, Screen::Chest);
             },
         },
         Case { long: false, name: "creations", set: |w| { jam(w); go(w, Screen::Library) } },

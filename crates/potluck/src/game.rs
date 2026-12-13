@@ -205,19 +205,39 @@ pub fn interact(
     me.pressing = (live, now);
     // a creation's question: it opens once nothing else is on the screen,
     // and goes when the creation takes it back
-    if focus.screen == Screen::Panel {
+    if matches!(focus.screen, Screen::Panel | Screen::Chest) {
         match &me.panel {
-            Some(p) if focus.panel.as_ref().map(|q| q.ask) != Some(p.ask) => focus.panel = Some(p.clone()),
+            Some(p) if focus.panel.as_ref().map(|q| q.ask) != Some(p.ask) => {
+                focus.panel = Some(p.clone());
+                focus.chest_grace = 0;
+                // a container gets the backpack beside it
+                let now = if p.slots > 0 { Screen::Chest } else { Screen::Panel };
+                if focus.screen != now {
+                    focus.go(now);
+                }
+                if p.slots > 0 {
+                    focus.pockets = me.pockets;
+                }
+            }
             Some(_) => {}
+            // between one answer and the next question, a chest stays up
+            None if focus.screen == Screen::Chest && focus.chest_grace > 0 => focus.chest_grace -= 1,
             None => {
                 focus.panel = None;
+                focus.moving = None;
                 focus.go(Screen::Playing);
             }
         }
     } else if focus.playing() {
         if let Some(p) = &me.panel {
             focus.panel = Some(p.clone());
-            focus.go(Screen::Panel);
+            if p.slots > 0 {
+                focus.pockets = me.pockets;
+                focus.moving = None;
+                focus.go(Screen::Chest);
+            } else {
+                focus.go(Screen::Panel);
+            }
         }
     }
     if !focus.playing() {
@@ -986,7 +1006,7 @@ pub fn do_acts(
         }
     }
     // the backpack shows what's carried now (a creation may give or take while it's open)
-    if focus.screen == Screen::Backpack && focus.pockets != me.pockets {
+    if matches!(focus.screen, Screen::Backpack | Screen::Chest) && focus.pockets != me.pockets {
         focus.pockets = me.pockets;
     }
     // the goals show what's done now
@@ -1318,6 +1338,34 @@ pub fn do_acts(
             Act::HandCraft => {
                 actions.0.push((net.my_id, Action::HandCraft));
                 focus.go(Screen::Playing);
+            }
+            Act::StashTake(i, half) => {
+                if let Some(p) = focus.panel.clone() {
+                    if let Some((name, count)) = p.things.get(i) {
+                        let most = crate::items::by_name(name).map(crate::items::stack).unwrap_or(1).max(1) as u32;
+                        let n = (*count).min(most);
+                        let n = if half { n.div_ceil(2) } else { n };
+                        if n > 0 {
+                            actions.0.push((net.my_id, Action::Answer { ask: p.ask, choice: Some(crate::script::take_choice(i, n)) }));
+                            focus.chest_grace = 90;
+                        }
+                    }
+                }
+            }
+            Act::StashPut(slot, half) => {
+                focus.moving = None;
+                let s = me.pockets.0.get(slot).copied().filter(|s| !s.empty());
+                if let (Some(p), Some(s)) = (focus.panel.clone(), s) {
+                    let name = crate::items::name(s.thing);
+                    match p.choices.iter().position(|c| *c == name) {
+                        Some(j) => {
+                            let n = if half { (s.count as u32).div_ceil(2) } else { s.count as u32 };
+                            actions.0.push((net.my_id, Action::Answer { ask: p.ask, choice: Some(crate::script::put_choice(j, n)) }));
+                            focus.chest_grace = 90;
+                        }
+                        None => toasts.push("That can't go in just now"),
+                    }
+                }
             }
             Act::Tidy => {
                 me.pockets.tidy();
@@ -1889,7 +1937,8 @@ pub fn do_acts(
                         me.panel = None;
                     }
                 }
-                if focus.screen == Screen::Panel {
+                if matches!(focus.screen, Screen::Panel | Screen::Chest) {
+                    focus.moving = None;
                     focus.go(Screen::Playing);
                 }
             }

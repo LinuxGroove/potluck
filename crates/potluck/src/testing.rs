@@ -475,6 +475,15 @@ impl Harness {
             t.set("title", panel.title)?;
             t.set("text", panel.text)?;
             t.set("choices", panel.choices)?;
+            t.set("slots", panel.slots)?;
+            let things = lua.create_table()?;
+            for (name, count) in &panel.things {
+                let one = lua.create_table()?;
+                one.set("name", name.as_str())?;
+                one.set("count", *count)?;
+                things.push(one)?;
+            }
+            t.set("things", things)?;
             a.set(pid, t)?;
         }
         h.set("asked", a)?;

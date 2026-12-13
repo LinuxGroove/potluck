@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 40), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 4), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 11), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 40), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 5), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 12), ("sky", 0, 2), ("power", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -220,6 +220,8 @@ pub const MAX_EFFORT_KEPT: f32 = 100.0;
 pub const MAX_ABSORB_SECONDS: f64 = 600.0;
 /// Choices a panel can offer.
 pub const MAX_CHOICES: usize = 8;
+/// Squares a container's panel can have, and kinds of thing a player can put in.
+pub const MAX_SLOTS: usize = 54;
 /// The most `world.haste` or `world.might` changes a player by, either way.
 pub const MAX_KNACK: f64 = 4.0;
 /// The most XP one `world.reward` gives.
@@ -631,6 +633,25 @@ pub struct Panel {
     pub title: String,
     pub text: String,
     pub choices: Vec<String>,
+    /// A container's contents as squares (what, how many), with `slots` of
+    /// them (ui 0.5). With slots, the player's backpack shows beside it and
+    /// `choices` are what they could put in, by name; answers are
+    /// `take_choice` and `put_choice`.
+    #[serde(default)]
+    pub things: Vec<(String, u32)>,
+    #[serde(default)]
+    pub slots: u32,
+}
+
+/// The answer to a container's panel for taking `n` of the thing in its
+/// square `i` out (ui 0.5).
+pub fn take_choice(i: usize, n: u32) -> u32 {
+    10_000 + i as u32 * 100 + n.min(99)
+}
+
+/// The answer for putting `n` of the thing at `j` in `choices` in.
+pub fn put_choice(j: usize, n: u32) -> u32 {
+    20_000 + j as u32 * 100 + n.min(99)
 }
 
 /// What a player's screen should change, for the host to tell them.
@@ -2649,10 +2670,30 @@ impl Vm {
                                 }
                             }
                         }
-                        if choices.len() > MAX_CHOICES {
+                        // a container (ui 0.5): squares of things, and what could go in
+                        let slots = spec.get::<Option<u32>>("slots")?.unwrap_or(0) as usize;
+                        let mut things: Vec<(String, u32)> = vec![];
+                        if slots > 0 {
+                            if slots > MAX_SLOTS {
+                                return Err(bad(format!("a container's panel has at most {MAX_SLOTS} squares")));
+                            }
+                            if let Some(list) = spec.get::<Option<Table>>("things")? {
+                                for t in list.sequence_values::<Table>() {
+                                    let t = t?;
+                                    let name: String = t.get("name")?;
+                                    let count: u32 = t.get("count")?;
+                                    if things.len() < slots && count > 0 {
+                                        things.push((name.chars().take(40).collect(), count));
+                                    }
+                                }
+                            }
+                        } else if choices.len() > MAX_CHOICES {
                             return Err(bad(format!("a panel has at most {MAX_CHOICES} choices")));
                         }
-                        if choices.is_empty() {
+                        if slots > 0 && choices.len() > MAX_SLOTS {
+                            choices.truncate(MAX_SLOTS);
+                        }
+                        if choices.is_empty() && slots == 0 {
                             choices.push("OK".into());
                         }
                         let mut sh = sh.lock().unwrap();
@@ -2677,7 +2718,7 @@ impl Vm {
                         if quiet || q.len() >= MAX_PANELS {
                             w.answers.push((ask, pid, None));
                         } else {
-                            q.push_back(Panel { creation: me.clone(), ask, title, text, choices });
+                            q.push_back(Panel { creation: me.clone(), ask, title, text, choices, things, slots: slots as u32 });
                             if q.len() == 1 {
                                 ui.panels_changed.insert(pid);
                             }
@@ -3833,7 +3874,8 @@ impl Scripts {
             if i == 0 {
                 ui.panels_changed.insert(player);
             }
-            let choice = choice.filter(|c| (*c as usize) < p.choices.len());
+            // a container's answers are numbers of their own (`take_choice`, `put_choice`)
+            let choice = choice.filter(|c| if p.slots > 0 { *c >= 10_000 && *c < 30_000 } else { (*c as usize) < p.choices.len() });
             if choice.is_none() {
                 // closed: leave them be for a while
                 ui.quiet.insert((player, p.creation.clone()), ui.time + QUIET);

@@ -788,6 +788,7 @@ fn shot(
                 "friends" => ui::Screen::Friends,
                 "worlds" => ui::Screen::Worlds(false),
                 "backpack" => ui::Screen::Backpack,
+                "chest" => ui::Screen::Chest,
                 "goals" => ui::Screen::Goals,
                 "guide" => {
                     // on what makes planks, with a table beside you
@@ -862,7 +863,7 @@ fn shot(
                 // what the market would send: a sign-in link for the phone
                 focus.link = Some(("https://potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
             }
-            if sc == "backpack" {
+            if sc == "backpack" || sc == "chest" {
                 // a survival player's pockets, partly full, the second slot in hand
                 use potluck::items::{self, Slots};
                 let mut p = Slots::default();
@@ -881,9 +882,15 @@ fn shot(
                 // the worlds kept in POTLUCK_HOME
                 focus.worlds = potluck::worlds::list();
             }
+            if sc == "chest" {
+                let things = [("Planks", 120), ("Stone", 37), ("Lantern", 4), ("Coal", 17), ("Wheat", 12)].iter().map(|(n, c)| (n.to_string(), *c)).collect();
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into(), "Coal".into()], things, slots: 12 });
+                focus.panel = me.panel.clone();
+                focus.sel = 3;
+            }
             if sc == "question" {
                 // as a creation asks: through Me, which keeps it open
-                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()] });
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()], things: vec![], slots: 0 });
                 focus.panel = me.panel.clone();
             }
             if sc == "share" {

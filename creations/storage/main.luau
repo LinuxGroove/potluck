@@ -18,7 +18,7 @@
 
 local world = require("@potluck/world@0.29")
 local tweak = require("@potluck/tweak")
-local ui = require("@potluck/ui@0.1")
+local ui = require("@potluck/ui@0.5")
 local sound = require("@potluck/sound@0.1")
 local store = require("@potluck/store@0.1")
 
@@ -127,23 +127,6 @@ local function filled(): number
 	return n
 end
 
--- "12 Planks, 4 Stone and 1 Lantern"
-local function holds(box: Box): string
-	local parts = {}
-	for _, name in names(box) do
-		table.insert(parts, box[name] .. " " .. name)
-	end
-	if #parts == 0 then
-		return "nothing"
-	end
-	local last = table.remove(parts)
-	return if #parts == 0 then last else table.concat(parts, ", ") .. " and " .. last
-end
-
-local function cut(text: string): string
-	return if #text <= 30 then text else string.sub(text, 1, 29) .. "…"
-end
-
 local open
 
 -- How many kinds of thing a block holds, and how many of each (nil for
@@ -172,7 +155,7 @@ local function takes(at: vector, block: string, thing: string): number
 end
 
 -- Puts what's in their hand in, or says why not.
-local function put_in(player, at: vector, block: string, thing: string): string
+local function put_in(player, at: vector, block: string, thing: string, most: number?): string
 	local k = slot(at)
 	local box = boxes[k] or {}
 	local kinds = room(block, at)
@@ -185,7 +168,7 @@ local function put_in(player, at: vector, block: string, thing: string): string
 	if takes(at, block, thing) <= 0 then
 		return "It's full."
 	end
-	local n = math.min(world.has(player, thing), takes(at, block, thing))
+	local n = math.min(world.has(player, thing), takes(at, block, thing), most or LOAD)
 	if n <= 0 or not world.take(player, thing, n) then
 		return "You've no " .. thing .. " to put in."
 	end
@@ -197,13 +180,13 @@ local function put_in(player, at: vector, block: string, thing: string): string
 end
 
 -- Takes one kind of thing out, as much as their hotbar has room for.
-local function take_out(player, at: vector, thing: string): string
+local function take_out(player, at: vector, thing: string, most: number?): string
 	local k = slot(at)
 	local box = boxes[k]
 	if box == nil or box[thing] == nil then
 		return "There's no " .. thing .. " in it now."
 	end
-	local given = world.give(player, thing, math.min(box[thing], LOAD))
+	local given = world.give(player, thing, math.min(box[thing], most or LOAD, LOAD))
 	if given == 0 then
 		return "Your hotbar is full. Make some room first."
 	end
@@ -230,35 +213,34 @@ function open(player, at: vector, block: string, said: string?)
 		return
 	end
 	local box = boxes[slot(at)] or {}
-	local choices: { string } = {}
-	local does: { () -> string } = {}
-	local hand = world.held(player)
-	if hand and world.has(player, hand) > 0 then
-		table.insert(choices, cut("Put in your " .. hand))
-		table.insert(does, function()
-			return put_in(player, at, block, hand)
-		end)
-	end
+	-- squares of what's inside, and the names of what they could put in: the
+	-- game draws both with the backpack beside, and answers with a number
+	-- that says which, how many and which way (ui 0.5)
+	local things: { { name: string, count: number } } = {}
 	for _, name in names(box) do
-		if #choices >= 8 then
-			break
+		table.insert(things, { name = name, count = box[name] })
+	end
+	local carried: { string } = {}
+	for name in world.pockets(player) or {} do
+		table.insert(carried, name)
+	end
+	table.sort(carried)
+	local kinds = room(block, at)
+	ui.ask(player, { title = title, text = said or "", slots = kinds, things = things, choices = carried }, function(who, choice)
+		if not choice then
+			return
 		end
-		table.insert(choices, cut("Take out " .. name))
-		table.insert(does, function()
-			return take_out(player, at, name)
-		end)
-	end
-	local text = (if said then said .. "\n\n" else "")
-		.. (if next(box) then "It holds " .. holds(box) .. "." else "It's empty. Use it while you hold something to put that in.")
-	if #choices == 0 then
-		ui.ask(player, { title = title, text = text, choices = { "OK" } }, function() end)
-		return
-	end
-	ui.ask(player, { title = title, text = text, choices = choices }, function(who, choice)
-		local act = choice and does[choice]
-		if act then
-			-- ask again, so moving several things is quick
-			open(who, at, block, act())
+		local c = choice - 1
+		local which, index, n = c // 10000, (c % 10000) // 100, c % 100
+		local result: string?
+		if which == 1 and things[index + 1] then
+			result = take_out(who, at, things[index + 1].name, n)
+		elseif which == 2 and carried[index + 1] then
+			result = put_in(who, at, block, carried[index + 1], n)
+		end
+		-- ask again with what's there now, so moving several things is quick
+		if result then
+			open(who, at, block, result)
 		end
 	end)
 end
