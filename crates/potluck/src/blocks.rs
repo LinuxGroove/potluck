@@ -1366,6 +1366,19 @@ pub enum Collide {
     Boxes,
 }
 
+/// Whether a block can be sat on: a stool, a chair or a bench, whatever
+/// made it.
+pub fn is_seat(id: BlockId) -> bool {
+    let n = block(id).name.to_lowercase();
+    ["stool", "chair", "bench"].iter().any(|w| n.contains(w))
+}
+
+/// Where a body's feet are when it sits on the seat block at `at`: over the
+/// middle, low enough that its eyes are where a seated person's are.
+pub fn seat_spot(at: IVec3) -> Vec3 {
+    at.as_vec3() + Vec3::new(0.5, -0.3, 0.5)
+}
+
 pub fn collide(id: BlockId) -> Collide {
     // a door or trapdoor, open or shut, is its leaf; a bed is its boxes
     if hinged(id).is_some() || bed(id).is_some() {
