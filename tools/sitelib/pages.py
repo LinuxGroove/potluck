@@ -125,7 +125,7 @@ class Pages:
         for kind in seq(self.c("workbench", "KINDS") or {}) or []:
             g = (f"Workbench: {kind.lower()}", "workbench", "", [])
             for r in seq(recipes.get(kind, {})) or []:
-                add(g, r["give"], r.get("n", 1), r.get("want", {}))
+                add(g, r["give"], r.get("n", 1), r.get("want", {}), self.pattern(r))
             # made items with a recipe go in their kind's list
             made_kinds = self.c("workbench", "MADE_KINDS") or {}
             for it in self.cat["items"]:
@@ -692,6 +692,16 @@ class Pages:
         head = self.guide_head(P, "Field guide", "Creatures", lead, "creature-grid", [("ride", "You can ride"), ("flies", "Fly"), ("swims", "Swim"), ("wild", "Wild"), ("game", "Mini games")])
         body = f'<section class="band"><div class="wrap">{head}<div class="grid" id="creature-grid">{"".join(cards)}</div></div></section>'
         self.site.write(P, "Creatures", "Every creature in Potluck, drawn from its creation's own body.", body, "field-guide")
+
+    def pattern(self, r):
+        """A recipe's layout as text: its rows of squares, or any layout."""
+        shape, key = seq(r.get("shape")) or [], r.get("key") or {}
+        if not shape:
+            return "Any layout"
+        rows = []
+        for row in shape:
+            rows.append(" ".join(key.get(ch, "-") if ch.strip() and ch != "." else "-" for ch in row))
+        return "Layout: " + " / ".join(rows)
 
     def recipes_page(self):
         P = "field-guide/recipes.html"

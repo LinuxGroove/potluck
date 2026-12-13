@@ -116,7 +116,7 @@ The model chooses among a small set of tools. Each tool is a **skill** that Rust
 |---|---|---|
 | `goto(target)` | Walk to a place: coordinates, a waypoint, a player, or "nearest X". A* over the Mirror's voxels with the same step, jump and swim rules, door opening, ladders. Returns arrived, blocked, or interrupted. | `Me` |
 | `gather(kind, count)` | Find, walk to, break and pick up (logs, stone, ore, plants, sand, dirt). Chooses the right tool from `Digging` and `Drops`; waits out the dig time the host expects; tunnels safely (no digging straight down, no breaking the floor it stands on, watch for lava and water). | `Blocks`, `Held` |
-| `craft(item, count)` | By hand (`HandCraft`) or at a table and station near it (`UseRecipe`), from the recipe book. Fails with what it still needs. | `Act` |
+| `craft(item, count)` | On the 2x2 or 3x3 grid (`CraftGrid`) or at a table and station near it (`UseRecipe`), from the recipe book. Fails with what it still needs. | `Act` |
 | `place(block, where)` | Put a block from pockets at a spot in reach, facing rules included. | `Blocks`, `Pockets` |
 | `build(plan)` | Run a build plan (see 5.1). | `Blocks` |
 | `eat()` | Choose food from pockets by what Hunger accepts and use it. Also exposed to the reflex layer. | `Held`, `UseItem` |

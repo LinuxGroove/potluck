@@ -62,12 +62,13 @@ pub enum Action {
         all: bool,
         dir: [f32; 3],
     },
-    /// Make things by hand, from the backpack: creations hear `block_used`
-    /// on a table at the player's feet, where there's no block at all.
-    HandCraft,
     /// Make a recipe from the item guide at a table: the creation and
     /// station that keep it, and its place there.
     UseRecipe { creation: String, station: String, index: u16 },
+    /// Take what the crafting grid makes: `size` is 2 (the backpack's grid) or
+    /// 3 (a table's), `cells` are the squares in use (square, name, how many),
+    /// `pick` which of the recipes that fit it, and `times` how many times over.
+    CraftGrid { size: u8, cells: Vec<(u8, String, u32)>, pick: u8, times: u8 },
 }
 
 /// How far from a player a table counts as theirs to craft at.
@@ -380,6 +381,10 @@ pub fn interact(
         // sign opens to write on
         me.swing(crate::held::Swing::Use);
         actions.0.push((pid, Action::UseBlock(hit.block.to_array())));
+        // a table is a grid to lay things out on, in survival
+        if settings.survival && crate::recipes::grid_block(crate::blocks::block(hit.id).name) {
+            acts.0.push(Act::OpenTable);
+        }
         if crate::holders::is_sign(hit.id) {
             open_sign(&mut focus, &voxels, &settings, &mut toasts, hit.block);
         }
@@ -564,6 +569,23 @@ pub fn host_step(
                     scripts.use_recipe(pid, &creation, &station, index as usize, player.pos);
                 }
             }
+            Action::CraftGrid { size, cells, pick, times } => {
+                // the table's grid only at a table; the backpack's anywhere
+                let size = if size == 2 { 2 } else { 3 };
+                if size == 3 && !table_near(&voxels, player.pos) {
+                    continue;
+                }
+                let mut grid: crate::recipes::Cells = Default::default();
+                for (i, name, n) in cells.into_iter().take(9) {
+                    if let Some(sq) = grid.get_mut(i as usize) {
+                        *sq = Some((name.chars().take(60).collect(), n));
+                    }
+                }
+                let found = crate::recipes::matches(size, &grid);
+                if let Some(m) = found.get(pick as usize).or(found.first()) {
+                    scripts.craft_grid(pid, &m.creation, &m.station, m.index, m.used.clone(), (times as u32).clamp(1, m.times.max(1)));
+                }
+            }
             Action::Toss { slot, all, dir } => {
                 let dir = Vec3::from_array(dir);
                 if dir.is_finite() && (pid == my_id || press_allowed(&mut presses, pid, now)) {
@@ -579,10 +601,6 @@ pub fn host_step(
                         );
                     }
                 }
-            }
-            Action::HandCraft => {
-                let at = player.pos.floor().as_ivec3();
-                scripts.use_block(pid, at, crate::blocks::TABLE);
             }
             Action::UseBlock(at) if { let b = voxels.at(IVec3::from_array(at)); crate::blocks::hinged(b).is_some() || crate::blocks::gate(b).is_some() || crate::blocks::bed(b).is_some() } => {
                 let at = IVec3::from_array(at);
@@ -1086,6 +1104,10 @@ pub fn do_acts(
     if matches!(focus.screen, Screen::Backpack | Screen::Chest) && focus.pockets != me.pockets {
         focus.pockets = me.pockets;
     }
+    // what's laid in the grid is no more than what's carried
+    if focus.screen == Screen::Backpack && focus.craft_size > 0 {
+        focus.trim_grid();
+    }
     // the goals show what's done now
     if focus.screen == Screen::Goals {
         let done = me.done.clone().unwrap_or_default();
@@ -1393,6 +1415,8 @@ pub fn do_acts(
                 focus.pockets = me.pockets;
                 focus.moving = None;
                 focus.go(Screen::Backpack);
+                // with a grid to make things on, when something here says how
+                focus.craft_size = if crate::recipes::has_grid() { 2 } else { 0 };
                 let (_, items) = crate::ui::menu_items(&focus, &lib, &scripts, &settings, &info);
                 focus.sel = items.iter().position(|i| i.kind == crate::ui::Kind::Slot(me.slot)).unwrap_or(0);
             }
@@ -1410,6 +1434,91 @@ pub fn do_acts(
                     focus.pockets = me.pockets;
                 }
             },
+            Act::OpenTable => {
+                focus.pockets = me.pockets;
+                focus.moving = None;
+                focus.go(Screen::Backpack);
+                focus.craft_size = 3;
+                focus.sel = 0;
+            }
+            Act::Cell(k, one) if focus.craft_size > 0 => {
+                let idx = focus.cell_of(k);
+                match focus.moving {
+                    Some((from, _)) => {
+                        let s = focus.shown().0[from];
+                        if !s.empty() {
+                            let most = crate::items::stack(s.thing).max(1);
+                            let cell = focus.cells[idx];
+                            let held = if cell.1 > 0 && cell.0 == s.thing { cell.1 } else { 0 };
+                            let n = (if one { 1 } else { s.count }).min(most.saturating_sub(held));
+                            if n > 0 {
+                                focus.cells[idx] = (s.thing, held + n);
+                            }
+                            focus.grid_pick = 0;
+                            // one at a time keeps the stack in hand for the next square
+                            if !one || focus.shown().0[from].empty() {
+                                focus.moving = None;
+                            }
+                        }
+                    }
+                    None => {
+                        let cell = &mut focus.cells[idx];
+                        if one && cell.1 > 1 {
+                            cell.1 -= 1;
+                        } else {
+                            *cell = (0, 0);
+                        }
+                        focus.grid_pick = 0;
+                    }
+                }
+            }
+            Act::ToGrid(i) if focus.craft_size > 0 => {
+                let s = focus.shown().0[i];
+                let size = focus.craft_size as usize;
+                if !s.empty() {
+                    let most = crate::items::stack(s.thing).max(1);
+                    let squares: Vec<usize> = (0..size * size).map(|k| focus.cell_of(k)).collect();
+                    let at = squares.iter().copied().find(|&c| focus.cells[c].1 > 0 && focus.cells[c].0 == s.thing && focus.cells[c].1 < most).or_else(|| squares.iter().copied().find(|&c| focus.cells[c].1 == 0));
+                    if let Some(c) = at {
+                        let held = if focus.cells[c].1 > 0 { focus.cells[c].1 } else { 0 };
+                        focus.cells[c] = (s.thing, held + s.count.min(most - held));
+                        focus.grid_pick = 0;
+                    }
+                }
+                focus.moving = None;
+            }
+            Act::ClearGrid => {
+                focus.cells = [(0, 0); 9];
+                focus.grid_pick = 0;
+            }
+            Act::ResultNext => {
+                let n = focus.grid_matches().len().max(1);
+                focus.grid_pick = (focus.grid_pick + 1) % n;
+            }
+            Act::Result(all) if focus.craft_size > 0 => {
+                let found = focus.grid_matches();
+                if !found.is_empty() {
+                    let pick = focus.grid_pick % found.len();
+                    let m = &found[pick];
+                    let times = if all { m.times.min(crate::script::MAX_GRID_TIMES) } else { 1 };
+                    let cells: Vec<(u8, String, u32)> = focus.cells.iter().enumerate().filter(|(_, c)| c.1 > 0).map(|(i, c)| (i as u8, crate::items::name(c.0).to_string(), c.1)).collect();
+                    actions.0.push((net.my_id, Action::CraftGrid { size: focus.craft_size, cells, pick: pick as u8, times: times as u8 }));
+                    // what it took leaves the squares at once, the pockets when the host says
+                    for (name, k) in &m.used {
+                        let Some(t) = crate::items::by_name(name) else { continue };
+                        let mut left = k * times;
+                        for c in focus.cells.iter_mut().filter(|c| c.0 == t && c.1 > 0) {
+                            let take = left.min(c.1);
+                            c.1 -= take;
+                            left -= take;
+                            if c.1 == 0 {
+                                *c = (0, 0);
+                            }
+                        }
+                    }
+                    focus.grid_pick = 0;
+                }
+            }
             Act::OpenGuide => {
                 focus.guide_page = 0;
                 focus.near_table = table_near(&voxels, me.pos);
@@ -1430,10 +1539,6 @@ pub fn do_acts(
                 if focus.near_table {
                     actions.0.push((net.my_id, Action::UseRecipe { creation, station, index: index as u16 }));
                 }
-            }
-            Act::HandCraft => {
-                actions.0.push((net.my_id, Action::HandCraft));
-                focus.go(Screen::Playing);
             }
             Act::StashTake(i, half) => {
                 if let Some(p) = focus.panel.clone() {

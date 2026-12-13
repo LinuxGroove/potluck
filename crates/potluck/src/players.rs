@@ -877,16 +877,9 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                         s.seen = seq;
                     }
                     Some(Event::Msg(_, Msg::Panel(Some(panel)))) => {
-                        // the workbench asks what to make: pick what it needs next, or close it
-                        let want = craft_wants(&s.pockets, &s.crafted);
-                        let named = want.iter().find_map(|w| panel.choices.iter().position(|c| c.to_lowercase().contains(&w.to_lowercase())));
-                        // not on this page: the list of what's ready now has it
-                        let pick = named.or_else(|| if want.is_empty() { None } else { panel.choices.iter().position(|c| c == "Ready now") });
-                        log(cfg, s.persona, json!({"kind": "bench", "title": panel.title, "text": panel.text, "choices": panel.choices, "wants": want, "picked": pick}));
-                        if let Some(i) = named {
-                            s.crafted.push(want.iter().find(|w| panel.choices[i].to_lowercase().contains(&w.to_lowercase())).cloned().unwrap_or_default());
-                        }
-                        sends.push(Msg::Act(potluck::game::Action::Answer { ask: panel.ask, choice: pick.map(|i| i as u32) }));
+                        // a creation's question: nobody here answers it, so it's closed
+                        log(cfg, s.persona, json!({"kind": "panel", "title": panel.title, "text": panel.text, "choices": panel.choices}));
+                        sends.push(Msg::Act(potluck::game::Action::Answer { ask: panel.ask, choice: None }));
                     }
                     Some(Event::Msg(_, Msg::Drops(list))) => {
                         s.rules.drops = list.into_iter().collect();
@@ -1125,12 +1118,14 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     } else if let Some(g) = s.ground(s.pos.x, s.pos.z) {
         s.pos.y = g;
     }
-    // out of wood and wanting a tool: open the bench by hand now and then
+    // out of planks with logs in hand: lay a log on the backpack's grid now and then
+    // (tools need a table's grid, which it doesn't walk to yet)
     s.craft_at -= dt;
     if s.craft_at <= 0.0 {
         s.craft_at = 45.0;
-        if !craft_wants(&s.pockets, &s.crafted).is_empty() {
-            s.send(&Msg::Act(potluck::game::Action::HandCraft));
+        let log = s.pockets.carried().into_iter().find(|(t, n)| *n >= 2 && items::name(*t).ends_with(" log")).map(|(t, _)| items::name(t).to_string());
+        if let (true, Some(log)) = (craft_wants(&s.pockets, &s.crafted).iter().any(|w| w == "Planks"), log) {
+            s.send(&Msg::Act(potluck::game::Action::CraftGrid { size: 2, cells: vec![(0, log, 8)], pick: 0, times: 2 }));
         }
     }
     // what it carries, told to the host when it changes

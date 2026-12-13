@@ -120,7 +120,7 @@ export type World = {
 		& ((event: "player_hit", fn: (attacker: Player, victim: Player) -> ()) -> ()) -- 0.28
 		& ((event: "command", fn: (player: Player, name: string) -> ()) -> ()) -- 0.39
 		& ((event: "recipe_fetch", fn: (player: Player, wants: { [string]: number }, at: vector) -> ()) -> ())
-		& ((event: "recipe_craft", fn: (player: Player, station: string, index: number) -> ()) -> ()), -- 0.29
+		& ((event: "recipe_craft", fn: (player: Player, station: string, index: number, used: { [string]: number }?) -> ()) -> ()), -- 0.29, `used` 0.42
 	-- 0.3
 	pockets: (player: Player | number) -> { [string]: number }?,
 	has: (player: Player | number, block: string) -> number,
@@ -165,7 +165,8 @@ export type World = {
 	-- 0.21
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp") -> boolean, -- 0.28: what the world allows
-	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string? } }) -> (), -- 0.29: for the item guide
+	-- 0.29: for the item guide. 0.42: a recipe may have a `shape` (rows of up to 3 letters, a space for an empty square, with a `key` from letters to names), `cut` (takes exactly the named blocks, not any planks) and `hand` (fits the backpack's 2 by 2); a station's `block` makes it a crafting grid opened by using that block
+	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string?, shape: { string }?, key: { [string]: string }?, cut: boolean?, hand: boolean? } }, options: { block: string? }?) -> (),
 	-- 0.36: goals for the Goals screen: list them, then hand them out
 	goals: (list: { { id: string, title: string, text: string?, group: string?, after: string?, xp: number? } }) -> (),
 	achieve: (player: Player, id: string) -> boolean,

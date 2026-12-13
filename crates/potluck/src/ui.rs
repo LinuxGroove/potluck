@@ -272,8 +272,19 @@ pub enum Act {
     SharePlace,
     /// Every block to choose from (creative); in survival, the backpack.
     OpenBlocks,
-    /// Make things by hand, from the backpack (survival).
-    HandCraft,
+    /// A square of the crafting grid: put the thing being moved in it (all
+    /// of it, or one), or take back what's in it (all, or one).
+    Cell(usize, bool),
+    /// Move a backpack slot's whole stack into the crafting grid.
+    ToGrid(usize),
+    /// Take what the grid makes, once or as many times as it can.
+    Result(bool),
+    /// The next recipe that fits what's in the grid.
+    ResultNext,
+    /// Take everything back out of the grid.
+    ClearGrid,
+    /// Open a crafting table's grid, from the world.
+    OpenTable,
     /// A container's square: take its stack (or half) out.
     StashTake(usize, bool),
     /// A backpack slot's stack (or half): put it in the container.
@@ -423,6 +434,11 @@ pub enum Kind {
     Slot(usize),
     /// A square of an open container (a chest): A takes what's in it.
     Stash(usize),
+    /// A square of the crafting grid (from 0, row by row): A puts what's
+    /// being moved in it, or takes back what's in it.
+    Cell(usize),
+    /// What the crafting grid makes: A takes it, X takes all it can.
+    Result,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -484,6 +500,15 @@ pub struct Focus {
     pub goals_group: usize,
     /// The slot being moved on the backpack, and whether only half of it.
     pub moving: Option<(usize, bool)>,
+    /// The crafting grid on the backpack: 0 when there is none, 2 for the
+    /// one in the backpack, 3 at a table.
+    pub craft_size: u8,
+    /// Its squares, 3 by 3 row by row (a 2 by 2 uses the top left): a thing
+    /// and how many. What's in them stays in the pockets until something is
+    /// made, and is only left out of what the backpack shows.
+    pub cells: [(crate::items::Thing, u32); 9],
+    /// Which of the recipes that fit the grid it shows.
+    pub grid_pick: usize,
     /// Who this device plays as on the market, once asked.
     pub account: Option<crate::share::Account>,
     /// The jam running now, once the market's said.
@@ -617,6 +642,9 @@ impl Default for Focus {
             goals_done: Default::default(),
             goals_group: 0,
             moving: None,
+            craft_size: 0,
+            cells: [(0, 0); 9],
+            grid_pick: 0,
             account: None,
             jam: None,
             rebinding: None,
@@ -719,12 +747,85 @@ impl Focus {
         self.screen == Screen::Playing
     }
     pub fn go(&mut self, s: Screen) {
+        // leaving the backpack takes the grid's things back (they never left)
+        if self.screen == Screen::Backpack && s != Screen::Backpack {
+            self.shut_grid();
+        }
         self.screen = s;
         self.sel = 0;
         self.scroll = 0;
         // a new screen starts at its top
         self.first = 0;
     }
+    /// Puts the crafting grid away.
+    pub fn shut_grid(&mut self) {
+        self.craft_size = 0;
+        self.cells = [(0, 0); 9];
+        self.grid_pick = 0;
+        self.moving = None;
+    }
+
+    /// The square of `cells` for the grid's `k`th, row by row.
+    pub fn cell_of(&self, k: usize) -> usize {
+        let size = self.craft_size.max(2) as usize;
+        (k / size) * 3 + k % size
+    }
+
+    /// How many of a thing the grid's squares hold.
+    pub fn reserved(&self, t: crate::items::Thing) -> u32 {
+        self.cells.iter().filter(|c| c.1 > 0 && c.0 == t).map(|c| c.1).sum()
+    }
+
+    /// The pockets as the backpack shows them: what's in the grid's squares
+    /// left out, from the last slots first.
+    pub fn shown(&self) -> crate::items::Slots {
+        let mut s = self.pockets;
+        for t in self.cells.iter().filter(|c| c.1 > 0).map(|c| c.0).collect::<std::collections::BTreeSet<_>>() {
+            let mut left = self.reserved(t);
+            for slot in s.0.iter_mut().rev().filter(|x| x.thing == t && !x.empty()) {
+                let k = left.min(slot.count);
+                slot.count -= k;
+                left -= k;
+            }
+        }
+        s
+    }
+
+    /// Lets go of what the grid holds more of than is carried now.
+    pub fn trim_grid(&mut self) {
+        for i in 0..9 {
+            let (t, n) = self.cells[i];
+            if n == 0 {
+                continue;
+            }
+            let others: u32 = self.cells.iter().enumerate().filter(|(j, c)| *j != i && c.0 == t && c.1 > 0).map(|(_, c)| c.1).sum();
+            let room = self.pockets.count(t).saturating_sub(others);
+            self.cells[i].1 = n.min(room);
+            if self.cells[i].1 == 0 {
+                self.cells[i] = (0, 0);
+            }
+        }
+    }
+
+    /// The grid's squares by name, for finding what they make.
+    pub fn grid_cells(&self) -> crate::recipes::Cells {
+        let mut out: crate::recipes::Cells = Default::default();
+        for (i, c) in self.cells.iter().enumerate() {
+            if c.1 > 0 {
+                out[i] = Some((crate::items::name(c.0).to_string(), c.1));
+            }
+        }
+        out
+    }
+
+    /// The recipes the grid's squares make now.
+    pub fn grid_matches(&self) -> Vec<crate::recipes::Matched> {
+        if self.craft_size == 0 {
+            return vec![];
+        }
+        crate::recipes::matches(self.craft_size as usize, &self.grid_cells())
+    }
+
     /// The page open on a screen with pages, to change.
     fn page_mut(&mut self) -> Option<&mut usize> {
         match self.screen {
@@ -1493,20 +1594,37 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         }
         Screen::Backpack => {
             use crate::items::{HOTBAR, POCKETS};
-            // the backpack's rows, then the hotbar, as they're drawn
+            // the backpack's rows, then the hotbar, as they're drawn, less what's laid in the grid
+            let shown = focus.shown();
             let order = (HOTBAR..POCKETS).chain(0..HOTBAR);
-            let mut v: Vec<Item> = order
-                .map(|i| {
-                    let s = focus.pockets.0[i];
-                    let label = if s.empty() { String::new() } else { format!("{} \u{00d7}{}", crate::items::name(s.thing), s.count) };
-                    Item { label, kind: Kind::Slot(i) }
-                })
-                .collect();
-            if info.in_world && settings.survival {
-                v.push(button("Make things by hand", Act::HandCraft));
+            let size = focus.craft_size as usize;
+            let mut v: Vec<Item> = vec![];
+            let matches = if size > 0 { focus.grid_matches() } else { vec![] };
+            if size > 0 {
+                for k in 0..size * size {
+                    let (t, n) = focus.cells[focus.cell_of(k)];
+                    let label = if n == 0 { String::new() } else { format!("{} \u{00d7}{}", crate::items::name(t), n) };
+                    v.push(Item { label, kind: Kind::Cell(k) });
+                }
+                let label = match matches.get(focus.grid_pick % matches.len().max(1)) {
+                    Some(m) => format!("{} \u{00d7}{}", m.row.give, m.row.n),
+                    None => String::new(),
+                };
+                v.push(Item { label, kind: Kind::Result });
+            }
+            v.extend(order.map(|i| {
+                let s = shown.0[i];
+                let label = if s.empty() { String::new() } else { format!("{} \u{00d7}{}", crate::items::name(s.thing), s.count) };
+                Item { label, kind: Kind::Slot(i) }
+            }));
+            if matches.len() > 1 {
+                v.push(button("Other recipe", Act::ResultNext));
+            }
+            if size > 0 && focus.cells.iter().any(|c| c.1 > 0) {
+                v.push(button("Clear the grid", Act::ClearGrid));
             }
             v.push(button("Tidy the backpack", Act::Tidy));
-            ("Backpack".into(), v)
+            (if size == 3 { "Workbench".into() } else { "Backpack".into() }, v)
         }
         Screen::Chest => {
             use crate::items::{HOTBAR, POCKETS};
@@ -2176,7 +2294,12 @@ pub fn menu_input(
     }
     // small buttons side by side: left and right go along them too
     let chip = matches!(items.get(focus.sel).map(|i| &i.kind), Some(Kind::Chip(_)));
-    if matches!(items.get(selectable[pos]).map(|i| &i.kind), Some(Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_) | Kind::Stash(_))) {
+    if focus.screen == Screen::Backpack && focus.craft_size > 0 {
+        // the crafting grid, its result and the pockets: on to the nearest in the way pressed
+        let coords = craft_coords(&items, focus.craft_size as usize);
+        let to = craft_step(&coords, &selectable, selectable[pos], c.down as i32 - c.up as i32, c.right as i32 - c.left as i32);
+        pos = selectable.iter().position(|&i| i == to).unwrap_or(pos);
+    } else if matches!(items.get(selectable[pos]).map(|i| &i.kind), Some(Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_) | Kind::Stash(_))) {
         // cards in rows: left and right along a row, up and down a row at a time
         let cols = focus.cols.max(1) as i32;
         let last = selectable.len() as i32 - 1;
@@ -2209,7 +2332,7 @@ pub fn menu_input(
     let step = if click_back && step == 0.0 { -1.0 } else { step };
     let accept = c.accept || clicked || prompt == Some(MenuPrompt::Accept);
     // in the item guide a right click on a thing asks what uses it
-    let interact = c.interact || prompt == Some(MenuPrompt::Interact) || (c.place_pressed && matches!(focus.screen, Screen::Guide | Screen::Chest));
+    let interact = c.interact || prompt == Some(MenuPrompt::Interact) || (c.place_pressed && (matches!(focus.screen, Screen::Guide | Screen::Chest) || focus.screen == Screen::Backpack && focus.craft_size > 0));
     match &item.kind {
         Kind::Button(act) | Kind::Chip(act) => {
             if accept {
@@ -2261,6 +2384,24 @@ pub fn menu_input(
                     None => Act::StashTake(*i, interact && !accept),
                 });
             }
+        }
+        Kind::Cell(k) => {
+            if accept || interact {
+                heard.click();
+                acts.0.push(Act::Cell(*k, interact && !accept));
+            }
+        }
+        Kind::Result => {
+            // A makes one; shift, or X, makes all it can
+            if accept || interact {
+                heard.click();
+                acts.0.push(Act::Result(c.crouch || (interact && !accept)));
+            }
+        }
+        Kind::Slot(i) if focus.screen == Screen::Backpack && focus.craft_size > 0 && c.crouch && accept => {
+            // shift sends the whole stack to the grid
+            heard.click();
+            acts.0.push(Act::ToGrid(*i));
         }
         Kind::Slot(i) => {
             if accept || interact {
@@ -2405,6 +2546,50 @@ pub fn menu_input(
             acts.0.push(a);
         }
     }
+}
+
+/// Where each item sits on a backpack with a crafting grid, as (row, column):
+/// the grid's squares on the left, what it makes beside them, then the
+/// backpack's three rows, the hotbar and the buttons.
+pub fn craft_coords(items: &[Item], size: usize) -> Vec<Option<(i32, i32)>> {
+    let mut slot = 0;
+    let mut button = 0;
+    items
+        .iter()
+        .map(|it| match it.kind {
+            Kind::Cell(k) => Some(((k / size) as i32, (k % size) as i32)),
+            Kind::Result => Some(((size as i32 - 1) / 2, size as i32 + 1)),
+            Kind::Slot(_) => {
+                slot += 1;
+                let j = slot - 1;
+                Some(if j < 27 { (3 + j / 9, j % 9) } else { (6, j - 27) })
+            }
+            Kind::Button(_) => {
+                button += 1;
+                Some((7, button - 1))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The item to go to from `cur` when pressing up or down (`dr`) or left or
+/// right (`dc`): the nearest one that way, the same row or column first.
+pub fn craft_step(coords: &[Option<(i32, i32)>], selectable: &[usize], cur: usize, dr: i32, dc: i32) -> usize {
+    let Some(Some((r, c))) = coords.get(cur).copied() else { return cur };
+    let mut best: Option<((i32, i32), usize)> = None;
+    for &n in selectable {
+        let Some(Some((r2, c2))) = coords.get(n).copied() else { continue };
+        let ahead = if dr != 0 { (r2 - r) * dr > 0 } else if dc != 0 { (c2 - c) * dc > 0 } else { false };
+        if !ahead {
+            continue;
+        }
+        let score = if dr != 0 { ((r2 - r).abs(), (c2 - c).abs()) } else { ((c2 - c).abs(), (r2 - r).abs()) };
+        if best.is_none_or(|(b, _)| score < b) {
+            best = Some((score, n));
+        }
+    }
+    best.map(|(_, n)| n).unwrap_or(cur)
 }
 
 /// Where the wheel puts the item guide's selection: a row of `cols` squares

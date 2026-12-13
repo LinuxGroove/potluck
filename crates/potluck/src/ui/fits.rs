@@ -447,7 +447,7 @@ pub fn cases() -> Vec<Case> {
             long: false,
             name: "item guide",
             set: |w| {
-                let row = |give: &str, want: &[(&str, u32)]| crate::recipes::Row { give: give.into(), n: 4, want: want.iter().map(|(n, k)| (n.to_string(), *k)).collect(), note: String::new() };
+                let row = |give: &str, want: &[(&str, u32)]| crate::recipes::Row { give: give.into(), n: 4, want: want.iter().map(|(n, k)| (n.to_string(), *k)).collect(), ..Default::default() };
                 crate::recipes::set("fits", "Table", vec![row("Planks", &[("Oak log", 1)]), row("Planks", &[("Birch log", 1)]), row("Planks", &[("Oak log", 1), ("Stone", 2), ("Sand", 3)])]);
                 go(w, Screen::Guide);
                 let mut f = focus(w);

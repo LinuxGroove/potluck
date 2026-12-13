@@ -1,6 +1,6 @@
 <!--
 title: Crafting guide
-description: How crafting works in Potluck, for anyone who has played Minecraft: the table, making things by hand, chests and double chests, tools, armor, furnaces and the recipes to start with.
+description: How crafting works in Potluck, for anyone who has played Minecraft: the table, the crafting grid, chests and double chests, tools, armor, furnaces and the recipes to start with.
 section: guide.html
 -->
 <section class="band top">
@@ -28,20 +28,23 @@ section: guide.html
   <div class="prose">
 
 <h2 id="how">How crafting works</h2>
-<p>There is no grid to arrange. Use a {{ thing "Table" }} (Interact on it) and pick what you want from a list. A recipe takes what it needs from your hotbar and backpack, and gives you the result.</p>
+<p>Crafting is a grid, as in Minecraft. Your backpack has a 2×2 grid, and a {{ thing "Table" }} (Interact on it) opens a 3×3 grid. Put things in the squares, and what they make shows in the result square with its count.</p>
 <ul>
-<li><b>Ready now</b> is at the top of the list: everything you can make this minute, from every kind.</li>
-<li>Inside a kind, what you can make comes first, and the question says what you're still short of: "Anvil: 2 more Iron ingot."</li>
-<li>With no table near, open your backpack and choose <b>Make things by hand</b>. Hands can make the simple things: planks, a table, a chest, wooden tools, torches and little else. Everything else needs a table.</li>
-<li>Making one asks again, so making several is quick. Close it with B or Esc.</li>
+<li>A <b>shaped</b> recipe needs its pattern: a pickaxe is three planks over two more in a column, and the pattern may be flipped left to right. Anywhere on the grid works.</li>
+<li>A <b>shapeless</b> recipe takes the right things in any squares.</li>
+<li>Click or press A on a backpack slot to pick it up, then on a square to put one in (right click or X puts one). Shift-click sends a slot's whole pile to the grid.</li>
+<li>Take the result with a click or A. Shift-click or X makes as many as you have the things for.</li>
+<li>When two recipes fit the same squares, <b>Other recipe</b> switches between them. <b>Clear the grid</b> and closing the screen give everything back.</li>
+<li>The backpack's 2×2 grid makes the small things: planks, sticks, a table and little else. Tools and most other things need a table.</li>
 </ul>
+<p>The item guide (the button on the Blocks sheet and the backpack) shows each recipe's pattern as a little grid, and its + puts the things in for you at a table.</p>
 <p>Every recipe is on the <a href="{{ link field-guide/recipes.html }}">recipes page</a>, read from the Workbench's own code. Remix the Workbench and add a line, and it makes something new.</p>
 
 <h2 id="first">Your first day</h2>
 <ol>
 <li>Break an {{ thing "Oak log" }} or two (a tree's trunk). Bare hands work, slowly.</li>
-<li>Make {{ thing "Planks" }} from a log, four for one, by hand from the backpack.</li>
-<li>Make a {{ thing "Table" }} from six planks, by hand too, and put it down.</li>
+<li>Make {{ thing "Planks" }} from a log, four for one, on the backpack's 2×2 grid.</li>
+<li>Make a {{ thing "Table" }} from four planks in a square on the same grid, and put it down.</li>
 <li>At the table, make a {{ thing "Wooden pickaxe" }}, a {{ thing "Wooden axe" }} and a {{ thing "Wooden shovel" }}.</li>
 <li>Dig some {{ thing "Cobblestone" }}, and make stone tools: they dig faster and reach more ores.</li>
 <li>Find {{ thing "Coal" }}, and make {{ thing "Torch" }}es before it gets dark.</li>
@@ -79,9 +82,9 @@ section: guide.html
 <div class="table"><table>
 <thead><tr><th>In Minecraft</th><th>In Potluck</th></tr></thead>
 <tbody>
-<tr><td>A crafting grid, and recipes you place</td><td>A list at a table: pick what to make, nothing to arrange</td></tr>
-<tr><td>2×2 crafting in your inventory</td><td>Make things by hand in the backpack, for the simple things</td></tr>
-<tr><td>Sticks</td><td>Not needed: tools take planks directly</td></tr>
+<tr><td>A crafting grid, and recipes you place</td><td>The same: a 3×3 grid at a table, shaped and shapeless recipes</td></tr>
+<tr><td>2×2 crafting in your inventory</td><td>A 2×2 grid in the backpack, for the simple things</td></tr>
+<tr><td>Sticks</td><td>Tools use sticks as in Minecraft, made from two planks</td></tr>
 <tr><td>Chests, double chests</td><td>Chests from 8 planks; two side by side are doubled</td></tr>
 <tr><td>Crafting table</td><td>Any Table</td></tr>
 <tr><td>Redstone</td><td>Copper wire, levers, buttons, inverters, delays, pistons (the Circuits creation)</td></tr>

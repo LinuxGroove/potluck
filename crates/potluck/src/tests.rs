@@ -4669,39 +4669,55 @@ fn the_guides_plus_makes_a_recipe_from_nearby_chests() {
     // the Workbench told the guide what it makes
     let made = crate::recipes::find("Table", false);
     let found = made.iter().find(|f| f.creation == "workbench" && f.station == crate::recipes::TABLE).expect("the guide knows how to make a table");
-    assert_eq!(found.row.want, vec![("Planks".to_string(), 6)]);
+    assert_eq!(found.row.want, vec![("Planks".to_string(), 4)]);
     assert!(crate::recipes::find("Planks", true).iter().any(|f| f.row.give == "Table"), "and what planks go into");
     let _ = table;
     scripts.use_recipe(7, "workbench", crate::recipes::TABLE, found.index, Vec3::new(5.0, 60.0, 5.0));
     for _ in 0..3 {
         run(&mut scripts, &mut voxels, &mut herd, 0.2);
     }
-    assert_eq!((scripts.carried(7, by_name("Table").unwrap()), scripts.carried(7, PLANKS)), (1, 0), "Ada made the table from her 2 planks and 4 from the chest");
+    assert_eq!((scripts.carried(7, by_name("Table").unwrap()), scripts.carried(7, PLANKS)), (1, 0), "Ada made the table from her 2 planks and 2 from the chest");
     assert_eq!(scripts.carried(8, PLANKS), 5, "Bo's pockets aren't touched");
     let sh = scripts.shared.lock().unwrap();
     let boxes = sh.store.get("storage", "boxes").cloned().unwrap();
-    assert_eq!(boxes["6,60,5"]["Planks"], 6, "the nearby chest gave 4");
+    assert_eq!(boxes["6,60,5"]["Planks"], 8, "the nearby chest gave 2");
     assert_eq!(boxes["60,60,5"]["Planks"], 50, "the far one wasn't touched");
 }
 
-/// The Workbench: Interact on any table to make things from what you carry.
+/// Lays a Workbench recipe out on the grid as a player would, and takes what it
+/// makes: the recipes that fit, which one this is, and whether it was made.
+fn lay_out_and_take(scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, pid: u32, index: usize) -> Result<Vec<String>, String> {
+    let row = crate::recipes::get("workbench", "Table", index).expect("a recipe");
+    let size = if row.hand { 2 } else { 3 };
+    let found = crate::recipes::matches(size, &crate::recipes::laid_out(&row));
+    let Some(m) = found.iter().find(|m| m.creation == "workbench" && m.index == index) else {
+        return Err(format!("{} laid out at {size} ({:?}, hand {}, laid {:?}) fits {:?}", row.give, row.want, row.hand, crate::recipes::laid_out(&row), found.iter().map(|m| m.row.give.clone()).collect::<Vec<_>>()));
+    };
+    // a stack of what it takes, as many as it likes
+    scripts.pocket_changes();
+    let carry: Vec<_> = m.used.iter().filter_map(|(n, _)| crate::items::by_name(n)).map(|t| (t, crate::items::stack(t))).collect();
+    scripts.carry(pid, true, &carry, 1_000_000);
+    let give = crate::items::by_name(&row.give).expect("it exists");
+    let before = scripts.carried(pid, give);
+    scripts.craft_grid(pid, "workbench", "Table", index, m.used.clone(), 1);
+    run(scripts, voxels, herd, 0.2);
+    let made = scripts.carried(pid, give).saturating_sub(before);
+    if made != row.n && !m.used.iter().any(|(n, _)| *n == row.give) {
+        return Err(format!("{}: made {made}, not {}: {:?} {:?}", row.give, row.n, scripts.vms["workbench"].error, scripts.vms["workbench"].log.iter().rev().take(2).collect::<Vec<_>>()));
+    }
+    Ok(found.iter().filter(|o| !(o.creation == "workbench" && o.index == index)).map(|o| o.row.give.clone()).collect())
+}
+
+/// The Workbench's grid: every recipe is made by laying it out (shaped ones
+/// as drawn, the rest in any squares), taking from what the player carries.
 #[test]
-fn a_table_is_a_workbench_for_survival_players() {
+fn every_workbench_recipe_is_made_by_laying_it_out_on_the_grid() {
     use crate::blocks::{by_name, PLANKS, STONE};
     home();
     let mut lib = Library::load().list;
     let bench = lib.remove("workbench").expect("the base game has the workbench");
     // the circuit parts are there when the Circuits creation's blocks are
-    let circuits = lib.remove("circuits").expect("the base game has circuits");
-    crate::made::register(&circuits.id, &circuits.manifest.blocks).unwrap();
-    // and the anvil when the Tools creation's is
-    let tools = lib.remove("tools").expect("the base game has tools");
-    crate::made::register(&tools.id, &tools.manifest.blocks).unwrap();
-    // and the charm table when the Charms creation's is
-    let charms = lib.remove("charms").expect("the base game has charms");
-    crate::made::register(&charms.id, &charms.manifest.blocks).unwrap();
-    // and rails, carts, dispensers and chutes when Rails' and Storage's are
-    for id in ["rails", "storage"] {
+    for id in ["circuits", "tools", "charms", "rails", "storage"] {
         let c = lib.remove(id).expect("a base creation");
         crate::made::register(&c.id, &c.manifest.blocks).unwrap();
     }
@@ -4709,137 +4725,116 @@ fn a_table_is_a_workbench_for_survival_players() {
     let hunger = lib.remove("hunger").expect("a base creation");
     crate::made::items::register(&hunger.id, &hunger.manifest.items).unwrap();
     let b = |n: &str| by_name(n).unwrap();
-    let (table, oak, glass, cobble) = (b("Table"), b("Oak log"), b("Glass"), b("Cobblestone"));
+    let (table, oak) = (b("Table"), b("Oak log"));
     let mut voxels = world();
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
-    scripts.carry(7, true, &[(oak, 2), (glass, 1), (cobble, 2)], 0);
+    scripts.carry(7, true, &[(oak, 2)], 0);
     scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&bench, &mut herd).unwrap();
     let at = IVec3::new(5, 60, 5);
     let asked = |scripts: &Scripts, pid: u32| scripts.shared.lock().unwrap().ui.panels.get(&pid).and_then(|q| q.front().cloned());
-    let mut answer = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, choice: Option<u32>| {
-        let panel = asked(scripts, 7).unwrap_or_else(|| panic!("a question for Ada: {:?} {:?}", scripts.vms["workbench"].error, scripts.vms["workbench"].log));
-        scripts.answer(7, panel.ask, choice);
-        run(scripts, voxels, herd, 0.2);
-        asked(scripts, 7)
-    };
-    // anything but a table is just a block
+    // anything but a table is just a block, and a table opens no question in survival (the game opens its grid)
     scripts.use_block(7, at, STONE);
+    scripts.use_block(7, at, table);
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
     assert!(asked(&scripts, 7).is_none());
-    scripts.use_block(7, at, table);
-    run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    let panel = asked(&scripts, 7).unwrap_or_else(|| panic!("the table asks what to make: {:?} {:?}", scripts.vms["workbench"].error, scripts.vms["workbench"].log));
-    assert_eq!(panel.choices, ["Ready now", "Building", "Home and lights", "Garden and farm", "Tools", "Weapons and armor", "Travel", "Circuits"]);
-    // what she can make now is first, from every kind
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
-    assert_eq!(panel.title, "Workbench: Ready now");
-    assert!(panel.choices.iter().any(|c| c.contains("Planks")) && panel.choices.iter().any(|c| c.contains("Lantern")), "{:?}", panel.choices);
-    answer(&mut scripts, &mut voxels, &mut herd, None);
-    scripts.use_block(7, at, table);
-    run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(1)).unwrap();
-    assert_eq!(panel.choices[0], "4 Planks for 1 Oak log", "{:?}", panel.choices);
-    // it asks again with how it went, so making several is quick
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).expect("asks again");
-    assert!(panel.text.starts_with("Made 4 Planks."), "{}", panel.text);
-    assert_eq!((scripts.carried(7, oak), scripts.carried(7, PLANKS)), (1, 4));
-    // closing it and using the table again opens it at once
-    assert!(answer(&mut scripts, &mut voxels, &mut herd, None).is_none());
-    scripts.use_block(7, at, table);
-    run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    assert!(asked(&scripts, 7).is_some(), "using the table again asks again");
-    // a choice too long to fit says what it takes in the question
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(2)).unwrap();
-    assert!(panel.choices[0].contains("Stool") && panel.text.contains("The first 5 you can make now"), "what she can make comes first: {} {:?}", panel.text, panel.choices);
-    assert!(panel.text.contains("Barrel: 2 more Planks."), "and what she's short of is said: {}", panel.text);
-    assert_eq!(panel.choices[2], "1 Lantern", "{:?}", panel.choices);
-    assert!(panel.text.contains("1 Lantern takes 1 Glass and 2 Cobblestone."), "{}", panel.text);
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(2)).unwrap();
-    assert!(panel.text.starts_with("Made 1 Lantern."), "{}", panel.text);
-    assert_eq!((scripts.carried(7, b("Lantern")), scripts.carried(7, glass), scripts.carried(7, cobble)), (1, 0, 0));
-    // one she can't pay for takes nothing (after the four she can)
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(4)).unwrap();
-    assert!(panel.text.starts_with("You'll need 6 Planks for that."), "{}", panel.text);
-    assert_eq!((scripts.carried(7, oak), scripts.carried(7, PLANKS)), (1, 4));
-    answer(&mut scripts, &mut voxels, &mut herd, None);
-    // with no table (the backpack's "Make things by hand"), only the simple things
-    scripts.carry(7, true, &[(oak, 2), (PLANKS, 6), (cobble, 8)], 2000);
-    scripts.use_block(7, IVec3::ZERO, table);
-    run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    let panel = asked(&scripts, 7).expect("hands ask too");
-    assert_eq!(panel.title, "By hand");
-    assert!(panel.choices.contains(&"Ready now".to_string()) && !panel.choices.contains(&"Travel".to_string()), "{:?}", panel.choices);
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
-    assert!(panel.title.starts_with("By hand: Ready now") && panel.choices.iter().any(|c| c.contains("Stool")) && !panel.choices.iter().any(|c| c.contains("Furnace") || c.contains("Anvil")), "{:?}", panel.choices);
-    answer(&mut scripts, &mut voxels, &mut herd, None);
     // in creative there's nothing to make
     scripts.use_block(8, at, table);
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    let panel = asked(&scripts, 8).unwrap();
-    assert!(panel.text.contains("creative"), "{}", panel.text);
-
-    // every recipe makes what it says, with enough to hand
-    // (the kiln and paper lanterns are there when Brickworks is)
-    let inputs = [
-        vec![
-            "Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Mahogany log", "Cypress log", "Plum log", "Sand", "Stone",
-            "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure",
-            // the Long Dusk's (no planks, as for the other woods: a slab
-            // cut from them lists the slabs back into planks after it)
-            "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard", "Evensteel ingot", "Hush silk", "Sugar cane",
-        ],
-        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta", "Stick", "Grain", "Flour"],
-        vec!["Planks", "Dirt", "Stone", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets", "Apple", "Honey", "Grain", "Flour", "Stick"],
-        vec!["Planks", "Cobblestone", "Stone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks", "Stick", "Grain", "Flour"],
-        vec!["Planks", "Cobblestone", "Stone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk", "Gold ingot", "Moonsilver ingot", "Golden apple", "Stick"],
-        vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks", "Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks", "Stick", "Grain", "Flour"],
-        vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate", "Red dye", "Green dye", "Blue dye", "Pink dye"],
-    ];
-    for (kind, want) in inputs.iter().enumerate() {
-        scripts.pocket_changes();
-        // (other creations' things are only here when a test before this one made them)
-        // (a stack of each, so ones that stack small don't fill the pockets)
-        let carry: Vec<_> = want.iter().filter_map(|n| crate::items::by_name(n)).map(|t| (t, crate::items::stack(t))).collect();
-        scripts.carry(7, true, &carry, 1_000_000);
-        scripts.use_block(7, at, table);
-        run(&mut scripts, &mut voxels, &mut herd, 0.2);
-        let mut panel = answer(&mut scripts, &mut voxels, &mut herd, Some(kind as u32 + 1)).unwrap();
-        // a long list comes in pages, with More last, back round to the first
-        loop {
-            assert!(panel.choices.iter().all(|c| c.chars().count() <= 30), "{:?}", panel.choices);
-            assert!(panel.choices.len() <= 8 && panel.title.chars().count() <= 40, "{}: {:?}", panel.title, panel.choices);
-            let mut next = None;
-            for i in 0..panel.choices.len() {
-                // the same to hand for each, so the pockets never fill up
-                scripts.pocket_changes();
-                scripts.carry(7, true, &carry, 1_000_000);
-                let after = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap_or_else(|| panic!("{} {i} {:?}: {:?} {:?}", panel.title, panel.choices, scripts.vms["workbench"].error, scripts.vms["workbench"].log));
-                if panel.choices[i] == "More" {
-                    next = Some(after);
-                    break;
-                }
-                assert!(after.text.starts_with("Made"), "{} {i}: {}", panel.title, after.text);
-            }
-            match next {
-                Some(p) if !p.title.contains("(1 of") => panel = p,
-                _ => break,
-            }
-        }
-        answer(&mut scripts, &mut voxels, &mut herd, None);
-    }
-    assert_eq!(scripts.vms["workbench"].error, None, "{:?}", scripts.vms["workbench"].log);
-    // the whole bench fits in the recipe book, with room to spare
+    assert!(asked(&scripts, 8).unwrap().text.contains("creative"));
+    // a log is planks, and four planks a table
+    let log = crate::recipes::matches(2, &{ let mut c: crate::recipes::Cells = Default::default(); c[0] = Some(("Oak log".into(), 2)); c });
+    assert_eq!(log.iter().map(|m| m.row.give.as_str()).collect::<Vec<_>>(), ["Planks"]);
+    scripts.craft_grid(7, "workbench", "Table", log[0].index, log[0].used.clone(), 2);
+    run(&mut scripts, &mut voxels, &mut herd, 0.4);
+    assert_eq!((scripts.carried(7, oak), scripts.carried(7, PLANKS)), (0, 8), "two logs, two makings of four");
+    // taking what's made says so, and a layout that isn't there makes nothing
+    let sh = scripts.shared.lock().unwrap();
+    assert!(sh.ui.pieces.get(&(Some(7), "workbench".into(), "made".into())).is_some_and(|p| p.text.starts_with("Made 4 Planks")), "{:?}", sh.ui.pieces.keys().collect::<Vec<_>>());
+    drop(sh);
+    // every recipe in the book comes out of its own layout
     let rows = (0..crate::recipes::MAX_ROWS).take_while(|&i| crate::recipes::get("workbench", "Table", i).is_some()).count();
     assert!(rows > 300 && rows < crate::recipes::MAX_ROWS, "the Workbench tells the book {rows} recipes");
+    let (mut made, mut skipped, mut also) = (0, 0, std::collections::BTreeMap::<String, Vec<String>>::new());
+    let mut shaped = 0;
+    for i in 0..rows {
+        let row = crate::recipes::get("workbench", "Table", i).unwrap();
+        // (other creations' things are only here when a test before this one made them)
+        if crate::items::by_name(&row.give).is_none() || row.want.iter().any(|(w, _)| crate::items::by_name(w).is_none()) {
+            skipped += 1;
+            continue;
+        }
+        shaped += !row.shape.is_empty() as usize;
+        match lay_out_and_take(&mut scripts, &mut voxels, &mut herd, 7, i) {
+            Ok(others) => {
+                made += 1;
+                if !others.is_empty() {
+                    also.insert(row.give.clone(), others);
+                }
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+    assert_eq!(scripts.vms["workbench"].error, None, "{:?}", scripts.vms["workbench"].log);
+    assert!(made > 250 && shaped > 100, "{made} made ({shaped} shaped) and {skipped} left out");
+    // a layout that fits two recipes shows one and lets the player step to the other: not many do
+    eprintln!("{made} recipes made from their layouts, {shaped} of them shaped, {skipped} skipped; ambiguous: {also:?}");
+    assert!(also.len() < 40, "too many layouts fit more than one recipe: {also:?}");
     for color in ["Red", "Light blue", "Black"] {
         for (give, want) in [("stained glass", "Glass"), ("glazed tile", "Terracotta"), ("candle", "Candle")] {
             let found = crate::recipes::find(&format!("{color} {give}"), false);
             assert!(found.iter().any(|f| f.row.want.iter().any(|(w, _)| w == want)), "{color} {give}: {found:?}");
         }
     }
+}
+
+/// A first workbench by hand: logs to planks to a table on the backpack's 2 by 2
+/// grid, and the tools that need a table don't fit it.
+#[test]
+fn a_first_table_is_made_by_hand_from_logs() {
+    use crate::blocks::{by_name, PLANKS};
+    home();
+    let bench = Library::load().list.remove("workbench").expect("the base game has the workbench");
+    let (table, oak) = (by_name("Table").unwrap(), by_name("Oak log").unwrap());
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }];
+    scripts.carry(7, true, &[(oak, 2)], 0);
+    scripts.start(&bench, &mut herd).unwrap();
+    let cells = |list: &[(usize, &str, u32)]| {
+        let mut c: crate::recipes::Cells = Default::default();
+        for (i, n, k) in list {
+            c[*i] = Some((n.to_string(), *k));
+        }
+        c
+    };
+    let make = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, size: usize, laid: &crate::recipes::Cells, times: u32| {
+        let found = crate::recipes::matches(size, laid);
+        let m = found.first().unwrap_or_else(|| panic!("nothing fits {laid:?}"));
+        scripts.craft_grid(7, &m.creation, &m.station, m.index, m.used.clone(), times.min(m.times));
+        run(scripts, voxels, herd, 0.3);
+        m.row.give.clone()
+    };
+    // logs to planks, twice
+    assert_eq!(make(&mut scripts, &mut voxels, &mut herd, 2, &cells(&[(0, "Oak log", 2)]), 2), "Planks");
+    assert_eq!(scripts.carried(7, PLANKS), 8);
+    // and the planks to a table, two by two
+    let planks = cells(&[(0, "Planks", 1), (1, "Planks", 1), (3, "Planks", 1), (4, "Planks", 1)]);
+    assert_eq!(make(&mut scripts, &mut voxels, &mut herd, 2, &planks, 1), "Table");
+    assert_eq!((scripts.carried(7, table), scripts.carried(7, PLANKS)), (1, 4), "the first table is made by hand, and costs four planks");
+    // a pickaxe doesn't fit two by two, and at a table it does
+    let pick = cells(&[(0, "Planks", 1), (1, "Planks", 1), (2, "Planks", 1), (4, "Stick", 1), (7, "Stick", 1)]);
+    assert!(crate::recipes::matches(2, &pick).is_empty());
+    assert_eq!(crate::recipes::matches(3, &pick).first().map(|m| m.row.give.as_str()), Some("Wooden pickaxe"));
+    // a layout mixing woods' planks takes each as it was laid
+    scripts.pocket_changes();
+    scripts.carry(7, true, &[(by_name("Birch planks").unwrap(), 3), (PLANKS, 2), (crate::items::by_name("Stick").unwrap(), 4)], 1000);
+    let mixed = cells(&[(0, "Birch planks", 1), (1, "Planks", 1), (2, "Birch planks", 1), (4, "Stick", 1), (7, "Stick", 1)]);
+    assert_eq!(make(&mut scripts, &mut voxels, &mut herd, 3, &mixed, 1), "Wooden pickaxe");
+    assert_eq!((scripts.carried(7, by_name("Birch planks").unwrap()), scripts.carried(7, PLANKS)), (1, 1), "two birch and one oak went in");
 }
 
 /// Farming: dig farmland, plant, wait, harvest more than you sowed.
@@ -9594,30 +9589,15 @@ print(pick and pick.by, tostring(world.item("Stone") == nil), #world.items())"#;
     assert_eq!(sh.worn.get(&7).map(|w| w[0]), Some(hat));
     drop(sh);
 
-    // the Workbench makes what has a recipe, with its kind's
-    let table = crate::blocks::by_name("Table").unwrap();
+    // the Workbench makes what has a recipe, from its layout on the grid
     scripts.start(&lib.list["workbench"], &mut herd).unwrap();
-    scripts.use_block(7, IVec3::new(3, 60, 3), table);
     run(&mut scripts, &mut voxels, &mut herd, 0.1);
-    let asked = |scripts: &mut Scripts| scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned());
-    let kinds = asked(&mut scripts).unwrap_or_else(|| panic!("what to make: {:?} {:?}", scripts.vms["workbench"].error, scripts.vms["workbench"].log));
-    let tools = kinds.choices.iter().position(|c| c == "Tools").expect("Tools");
-    scripts.answer(7, kinds.ask, Some(tools as u32));
-    run(&mut scripts, &mut voxels, &mut herd, 0.1);
-    let mut found = false;
-    for _ in 0..6 {
-        let page = asked(&mut scripts).expect("the tools");
-        if let Some(i) = page.choices.iter().position(|c| c.contains("Flint pick")) {
-            scripts.answer(7, page.ask, Some(i as u32));
-            found = true;
-            break;
-        }
-        assert_eq!(page.choices.last().map(String::as_str), Some("More"), "{:?}", page.choices);
-        scripts.answer(7, page.ask, Some(page.choices.len() as u32 - 1));
-        run(&mut scripts, &mut voxels, &mut herd, 0.1);
-    }
-    assert!(found, "the Flint pick is on the bench");
-    run(&mut scripts, &mut voxels, &mut herd, 0.1);
+    let i = (0..crate::recipes::MAX_ROWS).map_while(|i| crate::recipes::get("workbench", "Table", i).map(|r| (i, r))).find(|(_, r)| r.give == "Flint pick").map(|(i, _)| i).expect("the Flint pick is on the bench");
+    let row = crate::recipes::get("workbench", "Table", i).unwrap();
+    let found = crate::recipes::matches(3, &crate::recipes::laid_out(&row));
+    let m = found.iter().find(|m| m.index == i).expect("it's made from its layout");
+    scripts.craft_grid(7, "workbench", "Table", i, m.used.clone(), 1);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
     assert_eq!(scripts.carried(7, pick), 1, "made");
     assert_eq!(scripts.carried(7, items::by_name("Flint").unwrap()), 0);
     for id in ["hunger", "armor", "workbench", "test-pantry"] {
@@ -10216,41 +10196,6 @@ fn right_click_opens_what_can_be_opened() {
     }
     assert_eq!(crate::blocks::use_verb("Chest"), Some("Open"));
     assert_eq!(crate::blocks::use_verb("Stone"), None);
-}
-
-/// A first workbench by hand: logs to planks to a table, with no table yet.
-#[test]
-fn a_first_table_is_made_by_hand_from_logs() {
-    use crate::blocks::{by_name, PLANKS};
-    home();
-    let bench = Library::load().list.remove("workbench").expect("the base game has the workbench");
-    let (table, oak) = (by_name("Table").unwrap(), by_name("Oak log").unwrap());
-    let mut voxels = world();
-    let mut herd = Herd::default();
-    let mut scripts = Scripts::default();
-    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }];
-    scripts.carry(7, true, &[(oak, 2)], 0);
-    scripts.start(&bench, &mut herd).unwrap();
-    let asked = |scripts: &Scripts| scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned());
-    let mut answer = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, choice: Option<u32>| {
-        let panel = asked(scripts).unwrap_or_else(|| panic!("a question: {:?}", scripts.vms["workbench"].log));
-        scripts.answer(7, panel.ask, choice);
-        run(scripts, voxels, herd, 0.2);
-        asked(scripts)
-    };
-    scripts.use_block(7, IVec3::ZERO, table);
-    run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    assert_eq!(asked(&scripts).expect("hands ask").title, "By hand");
-    // logs to planks, twice
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
-    let i = panel.choices.iter().position(|c| c.contains("Planks")).expect("planks from a log");
-    answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap();
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap();
-    assert_eq!(scripts.carried(7, PLANKS), 8, "{}", panel.text);
-    // and the planks to a table
-    let j = panel.choices.iter().position(|c| c.contains("Table")).unwrap_or_else(|| panic!("a table is on offer: {:?}", panel.choices));
-    answer(&mut scripts, &mut voxels, &mut herd, Some(j as u32));
-    assert_eq!(scripts.carried(7, table), 1, "the first table is made by hand");
 }
 
 #[test]
@@ -12059,16 +12004,16 @@ fn tags_keep_their_blocks_for_their_owner_until_taken_off() {
     assert_eq!(covering(&v, footprint(at, 0, 3, 2)[0]), None);
 }
 
-/// The backpack's "Make things by hand" opens the hands' question once, and
-/// closing it (or making something) never brings the backpack or a second
-/// question back by itself.
+/// The backpack's 2 by 2 grid: pick up a stack, put it in a square, and what
+/// it makes shows beside it; taking it makes it from the pockets, and
+/// leaving puts nothing anywhere, since nothing ever left them.
 #[test]
-fn making_things_by_hand_from_the_backpack_settles() {
+fn the_backpacks_grid_makes_things_from_what_is_laid_in_it() {
     use bevy::ecs::system::RunSystemOnce;
-    use crate::blocks::by_name;
+    use crate::blocks::{by_name, PLANKS};
     use crate::input::Controls;
     use crate::settings::Settings;
-    use crate::ui::{Act, Acts, Focus, Screen, WorldInfo};
+    use crate::ui::{menu_items, Act, Acts, Focus, Kind, Screen, WorldInfo};
     home();
     let mut app = App::new();
     app.add_plugins(MinimalPlugins);
@@ -12086,53 +12031,53 @@ fn making_things_by_hand_from_the_backpack_settles() {
         });
     }
     let me = app.world().resource::<crate::net::Net>().my_id;
+    let oak = by_name("Oak log").unwrap();
     {
         let mut s = app.world_mut().resource_mut::<Scripts>();
         s.players = vec![PlayerInfo { id: me, name: "Ada".into(), pos: Vec3::ZERO }];
-        s.carry(me, true, &[(by_name("Oak log").unwrap(), 2)], 0);
+        s.carry(me, true, &[(oak, 2)], 0);
     }
+    app.world_mut().resource_mut::<crate::player::Me>().pockets.give(oak, 2);
     let step = |app: &mut App| {
         app.world_mut().run_system_once(crate::game::interact).unwrap();
         app.world_mut().run_system_once(crate::game::do_acts).unwrap();
         app.update();
     };
-    // the backpack, then the button
-    app.world_mut().resource_mut::<Focus>().go(Screen::Backpack);
-    app.world_mut().resource_mut::<Acts>().0.push(Act::HandCraft);
-    let mut asked = 0;
-    let mut last = None;
-    for _ in 0..60 {
-        step(&mut app);
-        let f = app.world().resource::<Focus>();
-        assert_ne!(f.screen, Screen::Backpack, "the backpack stays shut");
-        let ask = f.panel.as_ref().map(|p| p.ask);
-        if ask != last && ask.is_some() {
-            asked += 1;
-        }
-        last = ask;
-    }
-    assert_eq!(asked, 1, "one question, not a stream of them");
-    assert_eq!(app.world().resource::<Focus>().screen, Screen::Panel);
-    // make something, twice: each time the same sort of question comes back
-    for _ in 0..3 {
-        app.world_mut().resource_mut::<Acts>().0.push(Act::Answer(Some(0)));
-        for _ in 0..10 {
-            step(&mut app);
-        }
-        assert_eq!(app.world().resource::<Focus>().screen, Screen::Panel, "the next question is up: {:?}", app.world().resource::<Focus>().panel);
-    }
-    // close it: nothing opens again
-    app.world_mut().resource_mut::<Acts>().0.push(Act::Answer(None));
-    for _ in 0..60 {
+    // the backpack opens with its grid, and a log alone makes planks
+    app.world_mut().resource_mut::<Acts>().0.push(Act::OpenBlocks);
+    step(&mut app);
+    let f = app.world().resource::<Focus>();
+    assert_eq!((f.screen.clone(), f.craft_size), (Screen::Backpack, 2));
+    let items = {
+        let (focus, lib, scripts, settings, info) = (app.world().resource::<Focus>(), app.world().resource::<Library>(), app.world().resource::<Scripts>(), app.world().resource::<Settings>(), app.world().resource::<WorldInfo>());
+        menu_items(focus, lib, scripts, settings, info).1
+    };
+    assert_eq!(items.iter().filter(|i| matches!(i.kind, Kind::Cell(_))).count(), 4, "a two by two");
+    assert!(items.iter().any(|i| i.kind == Kind::Result));
+    let slot = items.iter().find_map(|i| match i.kind { Kind::Slot(n) if i.label.starts_with("Oak log") => Some(n), _ => None }).expect("the logs in a slot");
+    // pick them up, put them in a square: all of the stack
+    app.world_mut().resource_mut::<Acts>().0.extend([Act::Slot(slot, false), Act::Cell(0, false)]);
+    step(&mut app);
+    let f = app.world().resource::<Focus>();
+    assert_eq!(f.cells[0], (oak, 2));
+    assert_eq!(f.shown().count(oak), 0, "what's in the square isn't shown in the slot");
+    assert_eq!(f.grid_matches().first().map(|m| m.row.give.clone()), Some("Planks".to_string()));
+    // taking one square back and putting one in again
+    app.world_mut().resource_mut::<Acts>().0.extend([Act::Cell(0, true), Act::Slot(slot, false), Act::Cell(0, true)]);
+    step(&mut app);
+    assert_eq!(app.world().resource::<Focus>().cells[0], (oak, 2), "one back, one in again");
+    // make all it can: two makings of four
+    app.world_mut().resource_mut::<Acts>().0.push(Act::Result(true));
+    for _ in 0..12 {
         step(&mut app);
     }
-    assert_eq!(app.world().resource::<Focus>().screen, Screen::Playing, "closed stays closed");
-    // and the button works again straight away, though they just closed it
-    app.world_mut().resource_mut::<Acts>().0.push(Act::HandCraft);
-    for _ in 0..20 {
-        step(&mut app);
-    }
-    assert_eq!(app.world().resource::<Focus>().screen, Screen::Panel, "opens again after closing");
+    assert_eq!(app.world().resource::<Scripts>().carried(me, PLANKS), 8, "{:?}", app.world().resource::<Scripts>().vms["workbench"].log);
+    assert_eq!(app.world().resource::<Focus>().cells[0].1, 0, "the squares are empty again");
+    // closing it takes the grid away with nothing to give back
+    app.world_mut().resource_mut::<Acts>().0.push(Act::Resume);
+    step(&mut app);
+    let f = app.world().resource::<Focus>();
+    assert_eq!((f.screen.clone(), f.craft_size), (Screen::Playing, 0));
 }
 
 /// A chest's screen: its squares then the backpack's, a click takes a stack

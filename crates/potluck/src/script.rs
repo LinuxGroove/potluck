@@ -21,7 +21,10 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 41), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 5), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 12), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 42), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 5), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 12), ("sky", 0, 2), ("power", 0, 1)];
+
+/// The most times one click of the grid's result makes it (a stack).
+pub const MAX_GRID_TIMES: u32 = 64;
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -187,6 +190,13 @@ pub const BLOCK_EVENTS_A_TICK: usize = 64;
 const BLOCK_EVENTS_WAITING: usize = 512;
 /// What one creation may keep with `@potluck/store`, counted as JSON.
 pub const STORE_QUOTA: usize = 64 << 10;
+/// What a store may hold: `STORE_QUOTA`, until the website's catalogue builder
+/// raises it so a creation's constants fit (`raise_store_quota`).
+static QUOTA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(STORE_QUOTA);
+
+pub fn raise_store_quota(to: usize) {
+    QUOTA.store(to, std::sync::atomic::Ordering::Relaxed);
+}
 /// Pieces (different ids) one creation may show at once with `@potluck/ui`.
 pub const MAX_PIECES: usize = 8;
 /// Where a piece can go: top right, top left, or above the hotbar.
@@ -894,7 +904,8 @@ impl Store {
         let used = self.used(creation);
         let old = self.get(creation, key).map(|v| entry_size(key, v)).unwrap_or(0);
         let new = value.as_ref().map(|v| entry_size(key, v)).unwrap_or(0);
-        if new > old && used - old + new > STORE_QUOTA {
+        let quota = QUOTA.load(std::sync::atomic::Ordering::Relaxed);
+        if new > old && used - old + new > quota {
             return Err(format!("this creation's store is full ({} KB): forget something with store.set(key, nil) first", STORE_QUOTA >> 10));
         }
         let keys = self.data.entry(creation.to_string()).or_default();
@@ -1113,7 +1124,9 @@ pub struct Scripts {
     /// come to the player, and the recipe's own creation `recipe_craft` on
     /// the tick after. (player, creation, station, index, where they stand)
     fetch_events: Vec<(u32, String, String, usize, Vec3)>,
-    craft_events: Vec<(u32, String, String, usize)>,
+    craft_events: Vec<(u32, String, String, usize, Vec<(String, u32)>)>,
+    /// Makings from the crafting grid, waiting for the next tick's `recipe_craft`.
+    grid_crafts: Vec<(u32, String, String, usize, Vec<(String, u32)>)>,
     /// Lightning that struck since the host last looked, for every game.
     strikes_out: Vec<Vec3>,
     /// Where each creature is with its kind's behaviours.
@@ -1964,10 +1977,15 @@ impl Vm {
                 let me = creation.id.clone();
                 world.set(
                     "recipes",
-                    lua.create_function(move |_, (station, rows): (String, Table)| {
+                    lua.create_function(move |_, (station, rows, opts): (String, Table, Option<Table>)| {
                         if station.is_empty() || station.chars().count() > 24 {
                             return Err(bad("a station's name is 1 to 24 letters, like \"Table\""));
                         }
+                        // world 0.42: a station with a `block` is a crafting grid opened by using that block
+                        let block: String = match &opts {
+                            Some(o) => o.get::<Option<String>>("block")?.unwrap_or_default().chars().take(40).collect(),
+                            None => String::new(),
+                        };
                         let mut out = vec![];
                         for r in rows.sequence_values::<Table>() {
                             let r = r.map_err(|_| bad("world.recipes takes a list of recipes, like { give = \"Planks\", n = 4, want = { [\"Oak log\"] = 1 } }"))?;
@@ -1986,15 +2004,70 @@ impl Vm {
                                     want.push((name, k as u32));
                                 }
                             }
+                            // world 0.42: a shape is rows of letters (a space is an empty square) and a key from letters to names
+                            let mut shape: Vec<Vec<String>> = vec![];
+                            if let Some(lines) = r.get::<Option<Table>>("shape")? {
+                                let key: Table = r.get::<Option<Table>>("key")?.ok_or_else(|| bad("a recipe with a shape needs a key from its letters to names, like key = { P = \"Planks\" }"))?;
+                                for line in lines.sequence_values::<String>() {
+                                    let line = line.map_err(|_| bad("a recipe's shape is a list of rows, like { \"PP\", \"PP\" }"))?;
+                                    let mut row = vec![];
+                                    for ch in line.chars() {
+                                        if ch == ' ' || ch == '.' {
+                                            row.push(String::new());
+                                        } else {
+                                            let name: String = key.get::<Option<String>>(ch.to_string())?.ok_or_else(|| bad(format!("a recipe's shape uses {ch}, which its key doesn't name")))?;
+                                            row.push(name);
+                                        }
+                                    }
+                                    shape.push(row);
+                                }
+                                if shape.is_empty() || shape.len() > 3 || shape.iter().any(|r| r.len() > 3) {
+                                    return Err(bad("a recipe's shape is at most 3 rows of 3 squares"));
+                                }
+                                // a square grid of squares, trimmed of empty edges
+                                let w = shape.iter().map(|r| r.len()).max().unwrap_or(0);
+                                for r in shape.iter_mut() {
+                                    r.resize(w, String::new());
+                                }
+                                while shape.first().is_some_and(|r| r.iter().all(|c| c.is_empty())) {
+                                    shape.remove(0);
+                                }
+                                while shape.last().is_some_and(|r| r.iter().all(|c| c.is_empty())) {
+                                    shape.pop();
+                                }
+                                while !shape.is_empty() && shape.iter().all(|r| r.first().is_some_and(|c| c.is_empty())) {
+                                    shape.iter_mut().for_each(|r| {
+                                        r.remove(0);
+                                    });
+                                }
+                                while !shape.is_empty() && shape.iter().all(|r| r.last().is_some_and(|c| c.is_empty())) {
+                                    shape.iter_mut().for_each(|r| {
+                                        r.pop();
+                                    });
+                                }
+                                if shape.is_empty() {
+                                    return Err(bad("a recipe's shape has to have something in it"));
+                                }
+                                // what it takes is what's in the shape
+                                want = vec![];
+                                for name in shape.iter().flatten().filter(|c| !c.is_empty()) {
+                                    match want.iter_mut().find(|(k, _): &&mut (String, u32)| k == name) {
+                                        Some(e) => e.1 += 1,
+                                        None => want.push((name.clone(), 1)),
+                                    }
+                                }
+                            }
                             want.sort();
                             want.truncate(crate::recipes::MAX_WANT);
                             let note: String = r.get::<Option<String>>("note")?.unwrap_or_default().chars().take(60).collect();
-                            out.push(crate::recipes::Row { give, n: n as u32, want, note });
+                            let exact = r.get::<Option<bool>>("cut")?.unwrap_or(false);
+                            let hand = r.get::<Option<bool>>("hand")?.unwrap_or(false);
+                            out.push(crate::recipes::Row { give, n: n as u32, want, note, shape, exact, hand });
                             if out.len() >= crate::recipes::MAX_ROWS {
                                 break;
                             }
                         }
-                        crate::recipes::set(&me, &station, out);
+                        crate::recipes::set_at(&me, &station, out, &block);
                         Ok(())
                     })?,
                 )?;
@@ -4263,6 +4336,19 @@ impl Scripts {
         }
     }
 
+    /// A player laid things out in the crafting grid and took what they
+    /// make (world 0.42), `times` over: the recipe's creation hears
+    /// `recipe_craft(player, station, index, used)` once for each, on the next
+    /// tick, with what each making takes from what's really in the squares.
+    pub fn craft_grid(&mut self, player: u32, creation: &str, station: &str, index: usize, used: Vec<(String, u32)>, times: u32) {
+        for _ in 0..times.min(MAX_GRID_TIMES) {
+            if self.grid_crafts.len() >= MAX_GRID_TIMES as usize * 2 {
+                break;
+            }
+            self.grid_crafts.push((player, creation.to_string(), station.to_string(), index, used.clone()));
+        }
+    }
+
     /// What the world allows, for `world.rule`.
     pub fn set_rules(&mut self, r: WorldRules) {
         self.shared.lock().unwrap().rules = r;
@@ -4767,8 +4853,10 @@ impl Scripts {
         let command_events = std::mem::take(&mut self.command_events);
         // recipes: the fetch now, the craft a tick after it
         let craft_events = std::mem::take(&mut self.craft_events);
+        let grid_crafts = std::mem::take(&mut self.grid_crafts);
         let fetch_events = std::mem::take(&mut self.fetch_events);
-        self.craft_events = fetch_events.iter().map(|(p, c, s, i, _)| (*p, c.clone(), s.clone(), *i)).collect();
+        self.craft_events = fetch_events.iter().map(|(p, c, s, i, _)| (*p, c.clone(), s.clone(), *i, vec![])).collect();
+        self.craft_events.extend(grid_crafts);
         // and where lightning struck, since the last tick
         let struck = std::mem::take(&mut self.shared.lock().unwrap().strikes);
         self.strikes_out.extend(struck.iter().copied());
@@ -4964,10 +5052,15 @@ impl Scripts {
                 }
                 if !craft_events.is_empty() {
                     let on = waiting.lock().unwrap().on.clone();
-                    for (pid, _creation, station, index) in craft_events.iter().filter(|e| e.1 == *id) {
+                    for (pid, _creation, station, index, used) in craft_events.iter().filter(|e| e.1 == *id) {
                         let Some(p) = players.iter().find(|p| p.id == *pid) else { continue };
                         for (_, f) in on.iter().filter(|(e, _)| e == "recipe_craft") {
-                            f.call::<()>((player_table(lua, p)?, station.as_str(), *index + 1))?;
+                            // world 0.42: made from the grid, what was laid out is what's taken
+                            let took = lua.create_table()?;
+                            for (name, n) in used {
+                                took.set(name.as_str(), *n)?;
+                            }
+                            f.call::<()>((player_table(lua, p)?, station.as_str(), *index + 1, if used.is_empty() { None } else { Some(took) }))?;
                         }
                     }
                 }
