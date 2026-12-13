@@ -12237,6 +12237,7 @@ fn hit_boxes_are_the_size_of_what_is_there() {
     assert!(blocked(&w, Vec3::new(100.4, 110.0, 100.4), Vec3::new(0.2, 1.4, 0.2)), "the post is in the way");
     assert!(blocked(&w, Vec3::new(100.4, 111.2, 100.4), Vec3::new(0.2, 0.2, 0.2)), "and stands past a block high");
     assert!(!blocked(&w, Vec3::new(100.0, 110.0, 100.0), Vec3::new(0.2, 1.8, 0.2)), "its corner is clear");
+}
 
 /// A torso piece is a shell over the chest: it passes the checks, makes
 /// boxes, and is worn over the look like any other piece.
