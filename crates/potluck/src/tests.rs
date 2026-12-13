@@ -12237,4 +12237,19 @@ fn hit_boxes_are_the_size_of_what_is_there() {
     assert!(blocked(&w, Vec3::new(100.4, 110.0, 100.4), Vec3::new(0.2, 1.4, 0.2)), "the post is in the way");
     assert!(blocked(&w, Vec3::new(100.4, 111.2, 100.4), Vec3::new(0.2, 0.2, 0.2)), "and stands past a block high");
     assert!(!blocked(&w, Vec3::new(100.0, 110.0, 100.0), Vec3::new(0.2, 1.8, 0.2)), "its corner is clear");
+
+/// A torso piece is a shell over the chest: it passes the checks, makes
+/// boxes, and is worn over the look like any other piece.
+#[test]
+fn a_torso_piece_is_a_shell_over_the_chest() {
+    use crate::pieces::{parts, Piece, Slot};
+    let p = Piece::blank(Slot::Torso, "Plate", [120, 130, 140]);
+    assert_eq!(Slot::of("torso"), Some(Slot::Torso));
+    assert!(p.check().is_ok(), "{:?}", p.check());
+    let boxes = parts(&p);
+    assert!(!boxes.is_empty());
+    let (lo, hi) = Slot::Torso.outline();
+    assert!(lo[0] < 0 && hi[0] > 0 && lo[1] < 0 && hi[1] > 0, "{lo:?} {hi:?}");
+    let look = crate::skins::Look::of(crate::skins::LOOKS[0].made).wearing(vec![(p.id(), std::sync::Arc::new(p))]);
+    assert!(look.parts().len() > crate::skins::LOOKS[0].parts().len(), "worn over the look");
 }

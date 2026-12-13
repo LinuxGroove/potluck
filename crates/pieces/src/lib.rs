@@ -45,8 +45,8 @@ const LETTERS: &[u8; MAX_COLOURS] = b"0123456789abcdefghijklmnopqrstuv";
 /// How far a layer over a box may reach past its slot's outline.
 const REACH: i32 = 2 * OVER;
 
-/// Where a piece is worn. Only the slots drawn on top of the look are here
-/// so far; the body's own (torso, arms, legs, shoes) come with the box editor.
+/// Where a piece is worn. The slots drawn on top of the look are here, and
+/// the torso's shell; arms, legs and shoes (which swing) come later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Slot {
@@ -55,9 +55,10 @@ pub enum Slot {
     Glasses,
     Back,
     Neck,
+    Torso,
 }
 
-pub const SLOTS: [Slot; 5] = [Slot::Hair, Slot::Hat, Slot::Glasses, Slot::Back, Slot::Neck];
+pub const SLOTS: [Slot; 6] = [Slot::Hair, Slot::Hat, Slot::Glasses, Slot::Back, Slot::Neck, Slot::Torso];
 
 impl Slot {
     pub fn key(self) -> &'static str {
@@ -67,6 +68,7 @@ impl Slot {
             Slot::Glasses => "glasses",
             Slot::Back => "back",
             Slot::Neck => "neck",
+            Slot::Torso => "torso",
         }
     }
 
@@ -77,6 +79,7 @@ impl Slot {
             Slot::Glasses => "Glasses",
             Slot::Back => "Back",
             Slot::Neck => "Neck",
+            Slot::Torso => "Torso",
         }
     }
 
@@ -96,7 +99,7 @@ impl Slot {
     pub fn anchor(self) -> Vec3 {
         match self {
             Slot::Hair | Slot::Hat | Slot::Glasses => Vec3::new(0.0, HEAD_CENTRE, 0.0),
-            Slot::Back => Vec3::new(0.0, TORSO_CENTRE, 0.0),
+            Slot::Back | Slot::Torso => Vec3::new(0.0, TORSO_CENTRE, 0.0),
             Slot::Neck => Vec3::new(0.0, NECK_TOP, 0.0),
         }
     }
@@ -110,6 +113,7 @@ impl Slot {
             Slot::Glasses => ([-6, -2, -7], [6, 4, -4]),
             Slot::Back => ([-7, -7, 2], [7, 7, 9]),
             Slot::Neck => ([-6, -2, -6], [6, 2, 6]),
+            Slot::Torso => ([-6, -7, -5], [6, 7, 5]),
         }
     }
 
@@ -121,6 +125,7 @@ impl Slot {
             Slot::Glasses => ([-5, 0, -6], [10, 3, 1]),
             Slot::Back => ([-4, -4, 3], [8, 8, 3]),
             Slot::Neck => ([-5, -1, -5], [10, 2, 10]),
+            Slot::Torso => ([-5, -4, -4], [10, 8, 8]),
         }
     }
 
