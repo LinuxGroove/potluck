@@ -95,6 +95,8 @@ pub struct Body {
     /// Points it goes through in turn (`creature:follow`, world 0.23), with
     /// no gravity, as a cart on rails.
     pub path: VecDeque<Vec3>,
+    /// A blow's push along the ground, easing off in a moment (`knock`).
+    pub shove: Vec2,
     /// The speed it was told to go along its path, and the speed it's
     /// going, which eases toward it.
     pub path_speed: f32,
@@ -215,6 +217,28 @@ pub struct Herd {
     pub last: HashMap<u64, Vec3>,
 }
 
+/// How hard a blow pushes a creature along the ground, and the little lift.
+pub const KNOCK: f32 = 5.0;
+
+impl Body {
+    /// Pushes this creature away from `from` (where the blow came from) a
+    /// little: short and low, never on a rider's mount or one on a path.
+    pub fn knock(&mut self, from: Vec3) {
+        if self.rider.is_some() || !self.path.is_empty() {
+            return;
+        }
+        let away = Vec2::new(self.pos.x - from.x, self.pos.z - from.z).normalize_or_zero();
+        if away == Vec2::ZERO {
+            return;
+        }
+        let scale = (1.0 / self.half.max_element().max(0.5)).clamp(0.4, 1.0);
+        self.shove = away * KNOCK * scale;
+        if self.on_ground && !self.flies && !self.swims {
+            self.vel.y = self.vel.y.max(2.2);
+        }
+    }
+}
+
 impl Herd {
     pub fn spawn(&mut self, creation: &str, k: &KindDef, at: Vec3) -> u64 {
         self.next += 1;
@@ -247,6 +271,7 @@ impl Herd {
             rev: 0,
             phase: 0.0,
             path: VecDeque::new(),
+            shove: Vec2::ZERO,
             path_speed: 0.0,
             along: 0.0,
             steer: true,
@@ -750,6 +775,15 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             // ridden, it keeps to the top of the water so its rider can breathe
             let over = b.pos + Vec3::Y * (b.half.y + 0.4);
             want.y = if crate::blocks::is_water(voxels.at(over.floor().as_ivec3())) { 1.2 } else { 0.0 };
+        }
+        // a blow's push: added to where it wants to go, then it fades
+        if b.shove != Vec2::ZERO {
+            want.x += b.shove.x;
+            want.z += b.shove.y;
+            b.shove *= (1.0 - 7.0 * dt).max(0.0);
+            if b.shove.length() < 0.15 {
+                b.shove = Vec2::ZERO;
+            }
         }
         // a flier in the air drifts: it gathers speed and slows down gently
         let grip = if b.on_ground { 8.0 } else if b.flies { FLIER_GRIP } else if swimming { SWIM_GRIP } else { 2.0 };

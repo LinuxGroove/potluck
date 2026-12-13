@@ -174,6 +174,8 @@ pub struct Me {
     regen: f32,
     /// Seconds since the last hurt, for the HUD's flash.
     pub hurt: f32,
+    /// How red the screen's edges are from a hurt, 1 down to 0 (`hitfx`).
+    pub vignette: f32,
     /// Strikes this player made since the last frame, for the red flash:
     /// (middle, size, yaw).
     pub strikes: Vec<crate::hitfx::Strike>,
@@ -263,6 +265,7 @@ impl Default for Me {
             stride: 0.0,
             regen: 0.0,
             hurt: 9.0,
+            vignette: 0.0,
             strikes: vec![],
             fell_at: None,
             fell: None,
@@ -446,6 +449,7 @@ impl Me {
         }
         self.health -= amount - soaked;
         self.hurt = 0.0;
+        self.vignette = 1.0;
     }
 
     /// Absorption from a creation: at least `points` for `seconds` (0 takes
@@ -589,6 +593,9 @@ fn solids(w: &Voxels, min: Vec3, size: Vec3, mut f: impl FnMut(Vec3, Vec3) -> bo
         }
     }
 }
+
+/// How hard a hurt pushes you back (blocks a second; a step or less).
+pub const KNOCKBACK: f32 = 4.0;
 
 /// Moves a body of the given half width and height by `d`, one axis at a
 /// time, stopping at blocks. Returns which axes hit something.
@@ -793,6 +800,7 @@ pub fn walk(
     }
     // what creations did to your health, in survival
     let due = std::mem::take(&mut me.health_due);
+    let before = me.health;
     if settings.survival && due < 0.0 {
         me.hurt(-due);
     } else if settings.survival && due > 0.0 {
@@ -802,6 +810,15 @@ pub fn walk(
         if settings.survival && me.health > down_to {
             let n = n.min(me.health - down_to);
             me.hurt(n);
+        }
+    }
+    // a blow pushes you back a little, short and low (Settings, Knockback)
+    if settings.survival && settings.knockback && me.health < before && me.riding.is_none() && me.seat.is_none() && !me.flying && !settings.spectator {
+        let back = Vec3::new(me.yaw.sin(), 0.0, me.yaw.cos());
+        me.vel.x += back.x * KNOCKBACK;
+        me.vel.z += back.z * KNOCKBACK;
+        if me.on_ground {
+            me.vel.y = me.vel.y.max(2.0);
         }
     }
     if me.riding.is_some() {

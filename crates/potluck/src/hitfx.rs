@@ -233,3 +233,55 @@ fn crack_pixels(stage: usize) -> Vec<u8> {
     }
     px
 }
+
+/// The red edges of the screen after a hurt.
+#[derive(Component)]
+pub struct Vignette;
+
+/// A square picture that is clear in the middle and red toward the edges,
+/// darkest in the corners, stretched over the screen.
+fn vignette_image() -> Image {
+    const N: usize = 64;
+    let mut data = Vec::with_capacity(N * N * 4);
+    for y in 0..N {
+        for x in 0..N {
+            let (dx, dy) = ((x as f32 + 0.5) / N as f32 * 2.0 - 1.0, (y as f32 + 0.5) / N as f32 * 2.0 - 1.0);
+            let t = (Vec2::new(dx, dy).length() / 1.414).clamp(0.0, 1.0);
+            let a = ((t - 0.3) / 0.7).clamp(0.0, 1.0).powf(1.7);
+            data.extend_from_slice(&[200, 8, 8, (a * 255.0) as u8]);
+        }
+    }
+    Image::new(
+        bevy::render::render_resource::Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 1 },
+        bevy::render::render_resource::TextureDimension::D2,
+        data,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+pub fn spawn_vignette(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    commands.spawn((
+        Vignette,
+        ImageNode::new(images.add(vignette_image())).with_color(Color::srgba(1.0, 1.0, 1.0, 0.0)),
+        Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() },
+        GlobalZIndex(20),
+        Pickable::IGNORE,
+    ));
+}
+
+/// How strong the red edges are `fade` (1 to 0) after a hurt: it fades out
+/// fast, less strong with Reduce flashing, and not at all if turned off.
+pub fn vignette_alpha(fade: f32, on: bool, reduce_flashing: bool) -> f32 {
+    if !on {
+        return 0.0;
+    }
+    fade.clamp(0.0, 1.0) * if reduce_flashing { 0.3 } else { 0.6 }
+}
+
+pub fn vignette(time: Res<Time>, mut me: ResMut<Me>, settings: Res<Settings>, mut q: Query<&mut ImageNode, With<Vignette>>) {
+    me.vignette = (me.vignette - time.delta_secs() / 0.7).max(0.0);
+    for mut img in &mut q {
+        img.color = Color::srgba(1.0, 1.0, 1.0, vignette_alpha(me.vignette, settings.hurt_flash, settings.reduce_flashing));
+    }
+}

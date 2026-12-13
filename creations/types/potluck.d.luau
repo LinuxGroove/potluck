@@ -149,6 +149,8 @@ export type World = {
 	-- 0.41: breaks a block as the player would: it turns to air and gives what `world.drops` says to a survival player's pockets; false for air, water and blocks that never break
 	break_block: (player: Player | number, at: Position) -> boolean,
 	exert: (player: Player | number, amount: number) -> (),
+	-- 0.43: fells a tree: the logs (positions of log blocks) leave the world and fall together as one trunk the way `side` points, then lie as logs where they land; whoever it falls on is hurt `hurt` once. False if nothing fell
+	fell: (at: Position, side: Position, logs: { Position }, hurt: number?) -> boolean,
 	-- 0.8
 	held: (player: Player | number) -> string?,
 	kind: (block: string) -> "soft" | "hard" | "wood" | "plant" | "glass" | "water" | "air",

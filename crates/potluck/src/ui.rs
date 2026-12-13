@@ -39,6 +39,8 @@ pub const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", 
 pub enum Screen {
     Title,
     Playing,
+    /// First run: picking a name.
+    FirstName,
     Pause,
     Inside(String),
     Tweak(String),
@@ -337,6 +339,8 @@ pub enum Act {
     /// Your look, asked the first time the game starts: no way back, and
     /// choosing goes on to the title.
     FirstLook,
+    /// First run: the name prompt, after linking and before a look.
+    AskName,
     /// The first time the game starts: birthday, then linking to an
     /// account, then a look.
     FirstRun,
@@ -1366,7 +1370,15 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             vec![
                 note("If you already have an account on another device, link this one to it. Your name and your look come along, so there's nothing to set up again."),
                 button("Link to my account", Act::OpenDevices),
-                button("No, I'm new here", Act::FirstLook),
+                button("No, I'm new here", Act::AskName),
+            ],
+        ),
+        Screen::FirstName => (
+            "What should we call you?".into(),
+            vec![
+                note("This is the name other players see. We picked one for you; keep it or type your own. You can change it later in Settings."),
+                Item { label: "Your name".into(), kind: Kind::Field { key: "name".into(), value: focus.fields.get("name").cloned().unwrap_or_else(|| settings.name.clone()) } },
+                button("That's my name", Act::FirstLook),
             ],
         ),
         Screen::Parents => {
@@ -2030,6 +2042,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     button("Throw away one of what's in hand", Act::ThrowAway),
                     button("Show or hide hit boxes", Act::HitBoxes),
                     button("Keys and mouse", Act::OpenKeys),
+                    Item { label: "Red edges when hurt".into(), kind: Kind::Toggle { key: "hurt_flash".into(), value: settings.hurt_flash } },
+                    Item { label: "Pushed back when hurt".into(), kind: Kind::Toggle { key: "knockback".into(), value: settings.knockback } },
                 ],
                 "Picture and sound" => vec![
                     Item { label: "Lighting".into(), kind: Kind::Choice { act: Act::Lighting, value: cap(&settings.lighting), colour: None } },
@@ -2513,7 +2527,7 @@ pub fn menu_input(
             // the first time, a look is chosen before anything else
             Screen::Look if focus.first_look => None,
             // birthday, then linking, then a look: no skipping ahead or back
-            Screen::Age(_) | Screen::FirstLink if focus.first_run => None,
+            Screen::Age(_) | Screen::FirstLink | Screen::FirstName if focus.first_run => None,
             Screen::Devices if focus.first_run => Some(Act::AskLink),
             Screen::Controls => Some(Act::OpenKeys),
             Screen::Devices | Screen::Parents | Screen::Keys | Screen::Look => Some(Act::OpenSettings),
@@ -2689,6 +2703,8 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("music", KnobValue::Number(n)) => settings.music = n.clamp(0.0, 1.0) as f32,
         ("subtitles", KnobValue::Toggle(b)) => settings.subtitles = b,
         ("reduce_flashing", KnobValue::Toggle(b)) => settings.reduce_flashing = b,
+        ("hurt_flash", KnobValue::Toggle(b)) => settings.hurt_flash = b,
+        ("knockback", KnobValue::Toggle(b)) => settings.knockback = b,
         ("vitals_shake", KnobValue::Toggle(b)) => settings.vitals_shake = b,
         ("fullscreen", KnobValue::Toggle(b)) => settings.fullscreen = b,
         ("bridge", KnobValue::Toggle(b)) => settings.dev_bridge = b,

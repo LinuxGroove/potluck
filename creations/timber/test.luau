@@ -2,7 +2,7 @@
 -- Timber's own tests: `potluck-server --test=timber`.
 
 local test = require("@potluck/test@0.9")
-local world = require("@potluck/world@0.35")
+local world = require("@potluck/world@0.43")
 
 test.case("a trunk's top falls and lands as logs on the ground", function()
 	local p = test.player("Ada", { survival = true })

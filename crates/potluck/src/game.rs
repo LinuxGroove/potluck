@@ -516,7 +516,12 @@ pub fn host_step(
                     scripts.event(&mut voxels, &mut herd, id, "used", &player);
                 }
             }
-            Action::Hit(id) => scripts.event(&mut voxels, &mut herd, id, "hit", &player),
+            Action::Hit(id) => {
+                if let Some(b) = herd.bodies.get_mut(&id) {
+                    b.knock(player.pos);
+                }
+                scripts.event(&mut voxels, &mut herd, id, "hit", &player)
+            }
             Action::Dismount => {
                 for b in herd.bodies.values_mut() {
                     if b.rider == Some(pid) {
@@ -768,6 +773,22 @@ pub fn host_step(
     }
     shots.loot.step(&voxels, dt);
     let walkers: Vec<(u32, Vec3)> = players.iter().map(|p| (p.id, p.pos)).collect();
+    // trees falling: new ones, who they fall on, and where they come to rest
+    shots.trunks.hosted = true;
+    for (pivot, dir, cells, hurt) in scripts.take_trunks() {
+        shots.trunks.fell(pivot, dir, cells, hurt);
+    }
+    let landed = shots.trunks.step_host(&mut voxels, &walkers, dt);
+    for (pid, amount) in landed.hurt {
+        scripts.hurt_player(pid, amount);
+    }
+    for (id, at) in landed.loose {
+        shots.loot.put(id as crate::items::Thing, 1, at + Vec3::Y * 0.5, Vec3::ZERO, crate::loot::BROKEN_WAIT);
+    }
+    let falling = std::mem::take(&mut shots.trunks.news);
+    if !falling.is_empty() {
+        net.broadcast_trunks(falling);
+    }
     for at in shots.loot.pick_up(&walkers, |pid, t, n| {
         if scripts.in_survival(pid) {
             scripts.give_to(pid, t, n)
@@ -1739,6 +1760,11 @@ pub fn do_acts(
                 focus.status.clear();
                 focus.go(Screen::FirstLink);
             }
+            Act::AskName => {
+                focus.status.clear();
+                focus.fields.insert("name".into(), settings.name.clone());
+                focus.go(Screen::FirstName);
+            }
             Act::Birth(field, by) => {
                 let (this_year, _) = today();
                 let by = by as i32;
@@ -1759,6 +1785,10 @@ pub fn do_acts(
             }
             Act::OpenLook | Act::FirstLook => {
                 if act == Act::FirstLook {
+                    if settings.name.trim().is_empty() {
+                        settings.name = crate::settings::petname(&crate::settings::random_hex(6));
+                        settings.save();
+                    }
                     focus.first_look = true;
                 }
                 focus.go(Screen::Look);

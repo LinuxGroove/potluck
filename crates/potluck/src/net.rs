@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 71;
+pub const PROTOCOL: u32 = 72;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -264,6 +264,11 @@ pub enum Msg {
     LooseCount(u32, u32),
     /// A lot on the ground was picked up or went.
     LooseGone(u32),
+    /// A tree began to fall (`trunk`): its id, where it turns, the way it
+    /// falls and its logs, each by where it stood from the pivot and what it is.
+    Trunk { id: u32, pivot: [f32; 3], dir: [f32; 3], cells: Vec<([i32; 3], u16)> },
+    /// A tree came to rest: its logs are blocks now.
+    TrunkDown(u32),
     /// What a player asks to say in chat (to the host).
     Say(crate::chat::Say),
     /// Lines of chat, as the host keeps them (from the host).
@@ -885,6 +890,15 @@ impl Net {
     pub fn send_loot_to(&mut self, pid: u32, list: &[crate::loot::Loose]) {
         for l in list {
             self.send_to(pid, loot_msg(crate::loot::News::Added(l.clone())));
+        }
+    }
+    /// Trees that began to fall or came down, for every game.
+    pub fn broadcast_trunks(&mut self, news: Vec<crate::trunk::News>) {
+        for n in news {
+            self.pending.push(match n {
+                crate::trunk::News::Fell(t) => Msg::Trunk { id: t.id, pivot: t.pivot.to_array(), dir: t.dir.to_array(), cells: t.cells.iter().map(|(c, b)| (c.to_array(), *b)).collect() },
+                crate::trunk::News::Down(id) => Msg::TrunkDown(id),
+            });
         }
     }
     pub fn send_creation(&self, c: &Creation) {
@@ -2604,19 +2618,19 @@ pub fn client_net(
                 } => {
                     let (pos, vel) = (Vec3::from_array(at), Vec3::from_array(vel));
                     if pos.is_finite() && vel.is_finite() && count > 0 {
-                        shots.loot.add(crate::loot::Loose {
-                            id,
-                            thing,
-                            count,
-                            pos,
-                            vel,
-                            age: 0.0,
-                            wait: 0.0,
-                        });
+                        shots.loot.add(crate::loot::Loose::fresh(id, thing, count, pos, vel, 0.0));
                     }
                 }
                 Msg::LooseCount(id, n) => shots.loot.set_count(id, n),
                 Msg::LooseGone(id) => shots.loot.gone(id),
+                Msg::Trunk { id, pivot, dir, cells } => {
+                    let (pivot, dir) = (Vec3::from_array(pivot), Vec3::from_array(dir));
+                    if pivot.is_finite() && dir.is_finite() && !cells.is_empty() && cells.len() <= crate::trunk::MOST {
+                        let cells = cells.into_iter().map(|(c, b)| (IVec3::from_array(c), b)).collect();
+                        shots.trunks.add(crate::trunk::Trunk::new(id, pivot, dir, cells, 0.0));
+                    }
+                }
+                Msg::TrunkDown(id) => shots.trunks.gone(id),
                 Msg::Sky(sky) => weather.take(sky),
                 Msg::Strike(at) => crate::sky::strike(&mut weather, &mut thunder, Vec3::from_array(at), Some(me.pos)),
                 Msg::Net(n) => me.notes.push(n),
@@ -2739,6 +2753,11 @@ pub fn client_net(
     }
 }
 
+/// A body with nothing in it, for tests.
+pub fn blank_body_for_tests() -> Body {
+    blank_body(0)
+}
+
 fn blank_body(id: u64) -> Body {
     Body {
         id,
@@ -2768,6 +2787,7 @@ fn blank_body(id: u64) -> Body {
         phase: 0.0,
         born: String::new(),
         path: Default::default(),
+        shove: Vec2::ZERO,
         path_speed: 0.0,
         along: 0.0,
         steer: true,

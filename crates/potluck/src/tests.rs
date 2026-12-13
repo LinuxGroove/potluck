@@ -2241,7 +2241,10 @@ fn first_run_asks_birthday_then_link_then_look() {
     assert_eq!(title, "Link to your account");
     assert!(items.iter().any(|i| i.kind == Kind::Button(Act::AskLink)), "Back goes to the question");
     run(&mut app, Act::AskLink);
-    // a new player goes on to choose a look
+    // a new player is asked their name, then chooses a look
+    run(&mut app, Act::AskName);
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::FirstName);
+    assert!(!app.world().resource::<Settings>().name.is_empty());
     run(&mut app, Act::FirstLook);
     assert_eq!(app.world().resource::<Focus>().screen, Screen::Look);
     run(&mut app, Act::Wear(crate::skins::LOOKS[0].key.to_string()));
@@ -12394,4 +12397,112 @@ fn a_tossed_thing_waits_before_it_can_be_picked_up() {
         1,
         "and now it's theirs"
     );
+}
+
+// ---------- Drew's play test round: knockback, tumbling, falling trees, names ----------
+
+/// A tossed thing turns as it flies, bounces if it lands hard, and then lies
+/// flat, still and not turning.
+#[test]
+fn things_tumble_in_the_air_and_stop_turning_when_they_land() {
+    use crate::loot::Loot;
+    let mut w = Voxels::empty(1);
+    for x in -4..12 {
+        for z in -4..12 {
+            w.set(IVec3::new(x, 10, z), crate::blocks::STONE);
+        }
+    }
+    let planks = crate::blocks::by_name("Planks").unwrap() as crate::items::Thing;
+    let mut loot = Loot::default();
+    loot.put(planks, 1, Vec3::new(2.5, 12.0, 2.5), Vec3::new(4.5, 3.0, 0.0), 0.0);
+    let first = loot.list[0].rot;
+    assert!(loot.list[0].spin.length() > 3.0, "thrown, it starts turning");
+    for _ in 0..12 {
+        loot.step(&w, 1.0 / 60.0);
+    }
+    assert!(loot.list[0].rot.angle_between(first) > 0.3, "and it turns in the air");
+    assert!(!loot.list[0].landed);
+    for _ in 0..300 {
+        loot.step(&w, 1.0 / 60.0);
+    }
+    let l = &loot.list[0];
+    assert!(l.landed && l.spin == Vec3::ZERO && l.vel == Vec3::ZERO, "down, it's still and not turning: {l:?}");
+    assert!((l.pos.y - 11.0).abs() < 0.05, "on the floor: {:?}", l.pos);
+    let rest = l.rot;
+    for _ in 0..60 {
+        loot.step(&w, 1.0 / 60.0);
+    }
+    assert_eq!(loot.list[0].rot, rest, "and stays as it lies");
+}
+
+/// A blow pushes a creature away, a little, and it eases off.
+#[test]
+fn a_blow_pushes_a_creature_away_a_little() {
+    let mut b = crate::net::blank_body_for_tests();
+    b.pos = Vec3::new(3.0, 11.0, 0.0);
+    b.half = Vec3::new(0.3, 0.4, 0.3);
+    b.on_ground = true;
+    b.knock(Vec3::new(1.0, 11.0, 0.0));
+    assert!(b.shove.x > 1.0 && b.shove.y.abs() < 0.01, "away from the hitter: {:?}", b.shove);
+    assert!(b.vel.y > 0.0, "with a little lift");
+    let mut rider = crate::net::blank_body_for_tests();
+    rider.rider = Some(1);
+    rider.knock(Vec3::NEG_X);
+    assert_eq!(rider.shove, Vec2::ZERO, "a ridden mount isn't shoved");
+}
+
+/// A felled tree falls as one thing, and where it comes to rest its logs lie
+/// as blocks; someone under it is hurt once.
+#[test]
+fn a_felled_tree_falls_together_and_lands_as_logs() {
+    use crate::trunk::Trunks;
+    let mut w = Voxels::empty(1);
+    for x in -12..12 {
+        for z in -12..12 {
+            w.set(IVec3::new(x, 10, z), crate::blocks::STONE);
+        }
+    }
+    let log = crate::blocks::by_name("Oak log").unwrap();
+    let cells: Vec<(IVec3, crate::blocks::BlockId)> = (1..=6).map(|y| (IVec3::new(0, y, 0), log)).collect();
+    let mut trunks = Trunks::default();
+    assert!(trunks.fell(Vec3::new(0.5, 11.5, 0.5), Vec3::X, cells, 3.0));
+    let someone = [(7u32, Vec3::new(4.5, 11.0, 0.5))];
+    let mut hurt = vec![];
+    let mut down = false;
+    let mut t = 0.0;
+    while !down && t < 20.0 {
+        let landed = trunks.step_host(&mut w, &someone, 1.0 / 60.0);
+        hurt.extend(landed.hurt);
+        down = trunks.list.is_empty();
+        t += 1.0 / 60.0;
+    }
+    assert!(down, "it comes down");
+    assert!(t > 0.8, "and takes a moment about it: {t}");
+    assert_eq!(hurt, vec![(7, 3.0)], "the one under it was hurt, once");
+    let lying = (1..=7).filter(|x| w.at(IVec3::new(*x, 11, 0)) == log).count();
+    assert_eq!(lying, 6, "six logs lie in a line from the stump");
+}
+
+/// A new player's name is a friendly one, never the computer's user name.
+#[test]
+fn a_new_players_name_is_a_pet_name() {
+    use crate::settings::petname;
+    let a = petname("abc");
+    assert_eq!(a, petname("abc"), "the same seed gives the same name");
+    assert!(a.len() >= 6 && a.chars().count() <= 20 && a.chars().all(|c| c.is_ascii_alphabetic()), "{a}");
+    let names: std::collections::HashSet<String> = (0..50).map(|i| petname(&format!("seed{i}"))).collect();
+    assert!(names.len() > 40, "names vary: {}", names.len());
+    let s = crate::settings::Settings::default();
+    assert!(!s.name.is_empty());
+}
+
+/// The red edges are strongest right after a hurt, fade to nothing, are
+/// gentler with Reduce flashing and off when turned off.
+#[test]
+fn the_hurt_flash_respects_the_settings() {
+    use crate::hitfx::vignette_alpha;
+    assert!(vignette_alpha(1.0, true, false) > vignette_alpha(0.3, true, false));
+    assert_eq!(vignette_alpha(0.0, true, false), 0.0);
+    assert!(vignette_alpha(1.0, true, true) < vignette_alpha(1.0, true, false));
+    assert_eq!(vignette_alpha(1.0, false, false), 0.0);
 }

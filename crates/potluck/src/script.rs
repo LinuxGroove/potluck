@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 42), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 5), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 12), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 43), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 5), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 12), ("sky", 0, 2), ("power", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -460,6 +460,9 @@ pub struct GameShared {
     /// Things for the ground, for the host to put down: who they're for,
     /// what, how many and where.
     pub loot_out: Vec<LootDrop>,
+    /// Trees to topple (world 0.42): where they turn, the way they fall,
+    /// their logs by where they stood and what they are, and the hurt.
+    pub trunks_out: Vec<(Vec3, Vec3, Vec<(IVec3, blocks::BlockId)>, f32)>,
     /// How many shots each creation has in the air.
     pub shots_flying: HashMap<String, usize>,
     /// Things held that are always aimed (`world.aims`): Interact with one
@@ -3386,6 +3389,38 @@ impl Vm {
                 // a door or a bed is put down whole (and comes away whole)
                 Ok(!ctx.voxels.place(p, blocks::turned(id, q)).is_empty())
             })?)?;
+            // world 0.43: fells a tree: its logs leave the world and fall
+            // together as one thing, landing as logs where they lie
+            {
+                let sh = shared.clone();
+                world.set("fell", s.create_function(move |_, (at, side, logs, hurt): (Value, Value, Table, Option<f32>)| {
+                    let at = vec_of(&at).ok_or_else(|| bad("world.fell needs the stump's position"))?.floor().as_ivec3();
+                    let side = vec_of(&side).ok_or_else(|| bad("world.fell needs the way it falls"))?;
+                    let mut ctx = c.borrow_mut();
+                    let mut cells = vec![];
+                    for v in logs.sequence_values::<Value>().take(crate::trunk::MOST) {
+                        let p = vec_of(&v?).ok_or_else(|| bad("world.fell's logs are positions"))?.floor().as_ivec3();
+                        let id = ctx.voxels.at(p);
+                        if blocks::is_log(id) && (p - at).abs().max_element() <= 24 {
+                            cells.push((p, id));
+                        }
+                    }
+                    if cells.is_empty() {
+                        return Ok(false);
+                    }
+                    for (p, _) in &cells {
+                        ctx.voxels.place(*p, blocks::AIR);
+                    }
+                    let pivot = at.as_vec3() + Vec3::splat(0.5);
+                    let cells = cells.into_iter().map(|(p, id)| (p - at, id)).collect();
+                    let mut shared = sh.lock().unwrap();
+                    if shared.trunks_out.len() >= crate::trunk::MOST_TRUNKS {
+                        return Ok(false);
+                    }
+                    shared.trunks_out.push((pivot, Vec3::new(side.x, 0.0, side.z), cells, hurt.unwrap_or(0.0).clamp(0.0, MAX_HURT as f32)));
+                    Ok(true)
+                })?)?;
+            }
             // world 0.41: breaks a block as a player would: what it gives goes
             // to their pockets by what `world.drops` said (a vein miner's)
             {
@@ -4209,6 +4244,17 @@ impl Scripts {
     }
 
     /// What's for the ground now.
+    pub fn take_trunks(&mut self) -> Vec<(Vec3, Vec3, Vec<(IVec3, blocks::BlockId)>, f32)> {
+        std::mem::take(&mut self.shared.lock().unwrap().trunks_out)
+    }
+
+    /// Hurts a player as a falling log would, with no guard to take any off.
+    pub fn hurt_player(&mut self, pid: u32, amount: f32) {
+        if amount > 0.0 {
+            self.shared.lock().unwrap().health.push((pid, -amount, 0.0));
+        }
+    }
+
     pub fn take_loot(&mut self) -> Vec<LootDrop> {
         std::mem::take(&mut self.shared.lock().unwrap().loot_out)
     }

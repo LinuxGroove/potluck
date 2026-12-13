@@ -1,10 +1,10 @@
 --!strict
--- Timber: break a log and the logs of the tree above it fall. They all
--- topple the same way (a random one of four), landing in a line from the
--- stump, and each one lands as a log block on the ground, so there are
--- logs to pick up. A player standing where a log lands is hurt, once.
+-- Timber: break a log and the logs of the tree above it fall, together as
+-- one trunk that you can watch topple (a random one of four ways). Where it
+-- lands the logs lie as log blocks on the ground, so there are logs to
+-- break and pick up. A player it lands on is hurt, once.
 
-local world = require("@potluck/world@0.28")
+local world = require("@potluck/world@0.43")
 local tweak = require("@potluck/tweak")
 
 local knobs = tweak {
@@ -51,28 +51,6 @@ local function logs_above(at: vector): { vector }
 	return found
 end
 
--- where a log that fell h blocks from the stump comes to rest
-local function landing(stump: vector, side: vector, h: number): vector?
-	local x, z = stump.x + side.x * h, stump.z + side.z * h
-	local y = stump.y
-	for _ = 0, 3 do
-		if world.block(vector.create(x, y, z)) == "Air" then
-			break
-		end
-		y += 1
-	end
-	if world.block(vector.create(x, y, z)) ~= "Air" then
-		return nil
-	end
-	for _ = 1, 40 do
-		if world.block(vector.create(x, y - 1, z)) ~= "Air" then
-			break
-		end
-		y -= 1
-	end
-	return vector.create(x, y, z)
-end
-
 world.on("block_broken", function(player, at: vector, block: string)
 	if not is_log(block) then
 		return
@@ -82,25 +60,7 @@ world.on("block_broken", function(player, at: vector, block: string)
 		return
 	end
 	local side = SIDES[math.floor(world.random(1, 4.999))]
-	local hit: { [number]: boolean } = {}
-	for _, v in logs do
-		local name = world.block(v)
-		world.set_block(v, "Air")
-		local h = math.max(1, math.floor(v.y - at.y))
-		world.after(0.12 * h, function()
-			local to = landing(at, side, h)
-			if not to then
-				world.give(player, name, 1)
-				return
-			end
-			world.set_block(to, name)
-			for _, p in world.players() do
-				local d = p.position - (to + vector.create(0.5, 0, 0.5))
-				if not hit[p.id] and math.abs(d.x) < 1.3 and math.abs(d.z) < 1.3 and math.abs(d.y) < 2.5 then
-					hit[p.id] = true
-					world.hurt(p, knobs.hurt)
-				end
-			end
-		end)
-	end
+	-- the logs come out of the world and fall together as one thing; where
+	-- it lands they lie as logs, and whoever it lands on is hurt, once
+	world.fell(at, side, logs, knobs.hurt)
 end)

@@ -2,8 +2,11 @@
 //! tossed. The host makes each one (`Loot::drop`), picks it up for whoever
 //! walks over it (`Loot::pick_up`) and tells every game (`Msg::Loose`,
 //! `Msg::LooseCount`, `Msg::LooseGone`); every game falls and rests its own
-//! copy the same way, and draws it (`draw`). There's no pop or spin: a
-//! thing just falls and lies there.
+//! copy the same way, and draws it (`draw`). A thing tumbles as it flies,
+//! turning by how hard and which way it was thrown or broken out, bounces
+//! a little on landing, and then comes to rest and stops turning. The turn
+//! is worked out from the thing's id and speed, so every game's copy turns
+//! alike and nothing about it is sent.
 
 use bevy::prelude::*;
 
@@ -28,6 +31,8 @@ pub const TOSS_WAIT: f32 = 1.2;
 const GRAVITY: f32 = 22.0;
 const HALF: f32 = 0.12;
 const HEIGHT: f32 = 0.25;
+/// Landing faster than this (blocks a second) bounces.
+const BOUNCE_FROM: f32 = 5.0;
 /// How fast sliding stops on the ground, a second.
 const FRICTION: f32 = 9.0;
 
@@ -43,6 +48,39 @@ pub struct Loose {
     pub age: f32,
     /// Seconds before it can be picked up.
     pub wait: f32,
+    /// How it's turned, and how fast it's turning (an axis times radians a
+    /// second): drawn only, never sent.
+    pub rot: Quat,
+    pub spin: Vec3,
+    /// It has come to rest on something.
+    pub landed: bool,
+}
+
+impl Loose {
+    /// A thing just let go, tumbling by how it was thrown.
+    pub fn fresh(id: u32, thing: Thing, count: u32, pos: Vec3, vel: Vec3, wait: f32) -> Self {
+        let h = (id as f32 * 12.9898).sin() * 43758.547;
+        let (a, b, c) = (h.fract(), (h * 1.7).fract(), (h * 2.9).fract());
+        // flying sideways turns it end over end about the way across; a
+        // little of each id's own wobble keeps drops from turning in step
+        let across = Vec3::new(vel.z, 0.0, -vel.x);
+        let speed = vel.length();
+        let axis = (across + Vec3::new(a - 0.5, b - 0.5, c - 0.5) * (1.0 + speed * 0.3)).normalize_or_zero();
+        let axis = if axis == Vec3::ZERO { Vec3::Y } else { axis };
+        let rate = (3.0 + speed * 1.6).min(14.0);
+        Self {
+            id,
+            thing,
+            count,
+            pos,
+            vel,
+            age: 0.0,
+            wait,
+            rot: Quat::from_euler(EulerRot::YXZ, a * 6.28, (b - 0.5) * 1.2, 0.0),
+            spin: axis * rate,
+            landed: false,
+        }
+    }
 }
 
 /// What the host tells every game about the ground.
@@ -89,15 +127,7 @@ impl Loot {
             self.news.push(News::Gone(old.id));
         }
         self.next = self.next.wrapping_add(1);
-        let l = Loose {
-            id: self.next,
-            thing,
-            count,
-            pos,
-            vel,
-            age: 0.0,
-            wait,
-        };
+        let l = Loose::fresh(self.next, thing, count, pos, vel, wait);
         self.news.push(News::Added(l.clone()));
         self.list.push(l);
     }
@@ -127,10 +157,24 @@ impl Loot {
             l.wait = (l.wait - dt).max(0.0);
             l.vel.y = (l.vel.y - GRAVITY * dt).max(-40.0);
             let mut pos = l.pos;
+            let fell = l.vel.y;
             let hit = crate::player::move_body(voxels, &mut pos, l.vel * dt, HALF, HEIGHT);
             l.pos = pos;
-            if hit.y {
+            if hit.y && fell < 0.0 {
+                if fell < -BOUNCE_FROM {
+                    // hits hard: a small bounce, losing most of its turn
+                    l.vel.y = -fell * 0.3;
+                    l.vel.x *= 0.7;
+                    l.vel.z *= 0.7;
+                    l.spin *= 0.6;
+                } else {
+                    l.vel.y = 0.0;
+                    l.landed = true;
+                }
+            } else if hit.y {
                 l.vel.y = 0.0;
+            }
+            if l.landed {
                 let slow = (1.0 - FRICTION * dt).max(0.0);
                 l.vel.x *= slow;
                 l.vel.z *= slow;
@@ -138,6 +182,24 @@ impl Loot {
                     l.vel.x = 0.0;
                     l.vel.z = 0.0;
                 }
+                // it stops turning and settles flat
+                l.spin *= (1.0 - 10.0 * dt).max(0.0);
+                let (yaw, _, _) = l.rot.to_euler(EulerRot::YXZ);
+                let flat = Quat::from_rotation_y(yaw);
+                l.rot = l.rot.slerp(flat, (12.0 * dt).min(1.0));
+                if l.spin.length() < 0.05 {
+                    l.spin = Vec3::ZERO;
+                    if l.rot.angle_between(flat) < 0.02 {
+                        l.rot = flat;
+                    }
+                }
+            } else if l.vel.y != 0.0 || !hit.y {
+                // in the air it keeps turning
+                l.landed = false;
+            }
+            if l.spin != Vec3::ZERO {
+                let w = l.spin.length();
+                l.rot = (Quat::from_axis_angle(l.spin / w, w * dt) * l.rot).normalize();
             }
             if hit.x {
                 l.vel.x = 0.0;
@@ -230,6 +292,7 @@ pub fn draw(
             Some(l) => {
                 seen.insert(l.id);
                 t.translation = resting(l);
+                t.rotation = l.rot;
             }
             None => commands.entity(e).despawn(),
         }
@@ -242,9 +305,8 @@ pub fn draw(
             continue;
         };
         let size = if look.cube { 0.28 } else { 0.42 };
-        let turn = Quat::from_rotation_y((l.id as f32) * 2.399);
         let t = Transform::from_translation(resting(l))
-            .with_rotation(turn)
+            .with_rotation(l.rot)
             .with_scale(Vec3::splat(size));
         let root = commands
             .spawn((

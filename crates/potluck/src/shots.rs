@@ -120,6 +120,8 @@ pub struct Shots {
     /// What lies on the ground (`loot`), kept here since the same systems
     /// that tell games of shots tell them of it.
     pub loot: crate::loot::Loot,
+    /// Trees falling (`trunk`).
+    pub trunks: crate::trunk::Trunks,
 }
 
 impl Shots {

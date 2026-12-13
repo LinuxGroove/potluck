@@ -164,6 +164,14 @@ pub fn cases() -> Vec<Case> {
         },
         Case {
             long: false,
+            name: "first run: your name",
+            set: |w| {
+                go(w, Screen::FirstName);
+                focus(w).first_run = true;
+            },
+        },
+        Case {
+            long: false,
             name: "first run: type the code",
             set: |w| {
                 go(w, Screen::Devices);
