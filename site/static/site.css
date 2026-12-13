@@ -274,3 +274,7 @@ a.thing:hover { text-decoration: underline; }
 #tool-claude:checked ~ .p-claude, #tool-opencode:checked ~ .p-opencode, #tool-pi:checked ~ .p-pi,
 #tool-antigravity:checked ~ .p-antigravity, #tool-codex:checked ~ .p-codex, #tool-other:checked ~ .p-other { display: block; }
 .fine { color: var(--muted); font-size: 0.9rem; margin-top: 1rem; }
+
+.mini { display: inline-grid; grid-template-columns: repeat(var(--cols), 28px); gap: 3px; vertical-align: middle; }
+.mini .sq { width: 28px; height: 28px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; display: grid; place-items: center; font-size: 0.65rem; color: var(--muted); }
+.mini .sq img { width: 22px; height: 22px; image-rendering: pixelated; }
