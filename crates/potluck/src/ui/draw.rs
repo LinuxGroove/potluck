@@ -1657,7 +1657,7 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
                 None if on_grid => "Crafting grid".into(),
                 None => String::new(),
             };
-            if !place.is_empty() {
+            if !place.is_empty() && size == 0 {
                 d.spawn((Text::new(place.to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(MINT)));
             }
             match slot {
@@ -1685,7 +1685,7 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
                 None => {}
             }
             let says = if size > 0 && on_grid {
-                "A puts a picked-up stack in a square, X one of it. Shaped recipes need their pattern. A takes what's made, X all you can."
+                "A lays a stack in a square, X one of it. A on the result takes it, X takes all."
             } else if focus.moving.is_some() {
                 "Choose where it goes. Onto the same thing it stacks; onto something else, the two swap."
             } else {
