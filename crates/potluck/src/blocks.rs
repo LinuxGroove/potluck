@@ -18,6 +18,7 @@ pub use building::*;
 mod hitbox;
 pub use hitbox::*;
 
+use bevy::math::{IVec3, Vec3};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 pub type BlockId = u16;

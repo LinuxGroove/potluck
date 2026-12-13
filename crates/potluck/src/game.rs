@@ -316,7 +316,7 @@ pub fn interact(
                 me.effort += 0.1;
             }
             if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id) {
-                me.strikes.push((p.pos + Vec3::Y * 0.95, Vec3::new(0.8, 1.9, 0.8), 0.0));
+                me.strikes.push((p.pos + Vec3::Y * 0.95, Vec3::new(0.8, 1.9, 0.8), 0.0, None));
             }
         }
     } else if let Some(id) = me.aim_body {
@@ -333,7 +333,7 @@ pub fn interact(
             }
             if let Some(b) = herd.bodies.get(&id) {
                 let (lo, hi) = b.hit_box();
-                me.strikes.push((b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0), hi - lo, b.yaw));
+                me.strikes.push((b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0), hi - lo, b.yaw, Some(id)));
             }
         }
         if c.look_inside {
@@ -360,6 +360,10 @@ pub fn interact(
                 toasts.push("Not enough flat wall for your tag");
             }
         }
+    } else if let Some(hit) = me.target.filter(|h| c.interact && crate::blocks::is_seat(h.id)) {
+        // a stool or chair: sit on it
+        me.seat = Some(hit.block);
+        me.vel = Vec3::ZERO;
     } else if let Some(hit) = me.target.filter(|h| c.interact || c.place_pressed && !c.crouch && crate::blocks::use_verb(crate::blocks::block(h.id).name).is_some()) {
         // a block: creations may answer it (a table to craft at, say), and a
         // sign opens to write on
@@ -1058,6 +1062,14 @@ pub fn do_acts(
                     toasts.push(if b.0 { "Hit boxes shown".to_string() } else { "Hit boxes hidden".to_string() });
                 }
                 focus.go(Screen::Playing);
+            }
+            Act::CycleMode => {
+                // creative, then survival, then spectator
+                let (survival, spectator) = if settings.spectator { (false, false) } else if settings.survival { (true, true) } else { (true, false) };
+                settings.survival = survival;
+                settings.spectator = spectator;
+                settings.save();
+                toasts.push(format!("Game mode: {}", crate::commands::mode_name(&settings)));
             }
             Act::Spectate => {
                 settings.spectator = !settings.spectator;

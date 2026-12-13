@@ -6410,7 +6410,14 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
         app.world_mut().resource_mut::<Acts>().0.push(Act::Say(text.into()));
         app.world_mut().run_system_once(crate::chat::acts).unwrap();
     };
-    let toasts = |app: &mut App| std::mem::take(&mut app.world_mut().resource_mut::<Toasts>().0).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    let toasts = |app: &mut App| {
+        // what a command answers: toasts, and lines only this player sees from "Game"
+        let mut said = std::mem::take(&mut app.world_mut().resource_mut::<Toasts>().0).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+        let mut chat = app.world_mut().resource_mut::<crate::chat::Chat>();
+        said.extend(chat.lines.iter().filter(|(l, _)| l.name == "Game").map(|(l, _)| l.text.clone()));
+        chat.lines.retain(|(l, _)| l.name != "Game");
+        said
+    };
     // building, a place on the map is a moment away
     run(&mut app, "/tp 100 40 -20");
     let trip = app.world().resource::<Travel>().trip.clone().expect("going");
@@ -6444,7 +6451,7 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
         let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, fly: false, now: 0.0 };
         local(parse("/tp 1 2 3").unwrap(), "/tp 1 2 3", here);
         assert!(travel.trip.is_none());
-        assert!(toasts.0.iter().any(|(t, _)| t.contains("doesn't let players teleport")), "{:?}", toasts.0);
+        assert!(chat.lines.iter().any(|(l, _)| l.text.contains("doesn't let players teleport")), "{:?}", chat.lines);
     }
     // the host's commands go to it as lines would, and /tp NAME waits for its answer
     run(&mut app, "/msg Kaden hi");
@@ -6461,6 +6468,7 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     app.world_mut().run_system_once(crate::chat::acts).unwrap();
     assert!(app.world().resource::<Travel>().trip.is_none());
     // /help, for this player only; typos say so
+    toasts(&mut app);
     run(&mut app, "/help");
     let chat = app.world().resource::<crate::chat::Chat>();
     let shown: Vec<String> = chat.seen().map(|(l, _)| l.who_for(chat.me)).collect();
@@ -6546,7 +6554,14 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
         kaden.world_mut().resource_mut::<Acts>().0.push(Act::Say(t.into()));
         kaden.world_mut().run_system_once(crate::chat::acts).unwrap();
     };
-    let toasts = |a: &mut App| std::mem::take(&mut a.world_mut().resource_mut::<Toasts>().0).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    let toasts = |a: &mut App| {
+        // what a command answers: toasts, and lines only this player sees from "Game"
+        let mut said = std::mem::take(&mut a.world_mut().resource_mut::<Toasts>().0).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+        let mut chat = a.world_mut().resource_mut::<crate::chat::Chat>();
+        said.extend(chat.lines.iter().filter(|(l, _)| l.name == "Game").map(|(l, _)| l.text.clone()));
+        chat.lines.retain(|(l, _)| l.name != "Game");
+        said
+    };
     let kept = |k: &App| k.world().resource::<net::Net>().kept();
     let survival = |k: &App| k.world().resource::<Settings>().survival;
     let mut drew = join("Drew", false);
@@ -6615,9 +6630,11 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     kaden_says(&mut kaden, "/tp 100 40 -20");
     let trip = kaden.world_mut().resource_mut::<Travel>().trip.take().expect("ops go");
     assert_eq!(trip.to, Vec3::new(100.0, 40.0, -20.0));
+    toasts(&mut kaden);
+    let before = kaden.world().resource::<crate::chat::Chat>().seen().count();
     kaden_says(&mut kaden, "/help");
     let chat = kaden.world().resource::<crate::chat::Chat>();
-    assert_eq!(chat.seen().count(), crate::commands::HELP.len() + crate::commands::OPS.len(), "ops' /help lists theirs too");
+    assert_eq!(chat.seen().count() - before, crate::commands::HELP.len() + crate::commands::OPS.len(), "ops' /help lists theirs too");
     // and stops being one
     say(&drew, "/deop Drew");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].powers.len() >= 3);
@@ -6840,7 +6857,7 @@ fn settings_come_in_pages_and_creations_on_shelves_of_cards() {
             }
         }
     }
-    for k in ["name", "survival", "mouse", "stick", "invert", "fov", "fullscreen", "volume", "subtitles", "Lighting", "server", "market", "bridge", "OpenKeys", "OpenDevices", "OpenParents", "Market"] {
+    for k in ["name", "CycleMode", "mouse", "stick", "invert", "fov", "fullscreen", "volume", "subtitles", "Lighting", "server", "market", "bridge", "OpenKeys", "OpenDevices", "OpenParents", "Market"] {
         assert_eq!(found.iter().filter(|f| f.as_str() == k || f.starts_with(&format!("{k}("))).count(), 1, "{k} on one page: {found:?}");
     }
 
@@ -12158,6 +12175,21 @@ fn a_ladder_is_only_as_big_as_its_rails() {
     let from = Vec3::new(5.05, 10.9, 2.5);
     let hit = crate::player::raycast(&v, from, Vec3::Z, 8.0).expect("the stone");
     assert_eq!(hit.block, IVec3::new(5, 10, 9), "through the empty part of the ladder's block");
+/// A stool or a chair can be sat on, and the settings' game mode goes
+/// round creative, survival and spectator.
+#[test]
+fn stools_are_seats_and_modes_go_round() {
+    use crate::blocks::{is_seat, FENCE, GRASS, STOOL};
+    assert!(is_seat(STOOL) && !is_seat(GRASS) && !is_seat(FENCE));
+    // the game mode in Settings goes round
+    let mut s = crate::settings::Settings::default();
+    s.survival = false;
+    s.spectator = false;
+    assert_eq!(crate::commands::mode_name(&s), "Creative");
+    s.survival = true;
+    assert_eq!(crate::commands::mode_name(&s), "Survival");
+    s.spectator = true;
+    assert_eq!(crate::commands::mode_name(&s), "Spectator");
 }
 
 /// Hit boxes follow what's drawn: a flower is a thin stalk you can aim past

@@ -582,6 +582,21 @@ impl Rules {
         self.digging.get(&held).filter(|d| d.speeds[k] > 1.0).map(|d| d.level).unwrap_or(0)
     }
 
+    /// What the block's own kind is best dug with, and the level that takes
+    /// (for the line over the crosshair): "Best tool: pickaxe, level 2".
+    pub fn best_tool_line(&self, b: BlockId) -> Option<String> {
+        let kind = crate::sound::material(b).dig()?;
+        let tool = match crate::sound::DIG_KINDS[kind] {
+            "hard" => "pickaxe",
+            "wood" => "axe",
+            "soft" => "shovel",
+            "plant" => "shears or hoe",
+            _ => return None,
+        };
+        let need = self.needs(b);
+        Some(if need > 1 { format!("Best tool: {tool}, level {need} or better") } else { format!("Best tool: {tool}") })
+    }
+
     /// The level a block needs before it breaks.
     pub fn needs(&self, b: BlockId) -> u8 {
         self.drops.get(&crate::blocks::base(b)).map(|d| d.level).unwrap_or(0)

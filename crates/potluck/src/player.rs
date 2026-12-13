@@ -118,6 +118,8 @@ pub struct Me {
     pub hit_wait: f32,
     /// The creature being ridden.
     pub riding: Option<u64>,
+    /// The stool or chair block being sat on (on this game only).
+    pub seat: Option<IVec3>,
     /// Where the camera is: F5 (the right stick) cycles it, as Minecraft does.
     pub view: View,
     pub target: Option<Hit>,
@@ -237,6 +239,7 @@ impl Default for Me {
             repeat: 0.0,
             hit_wait: 0.0,
             riding: None,
+            seat: None,
             view: View::First,
             target: None,
             water: None,
@@ -792,6 +795,21 @@ pub fn walk(
         me.fall_from = me.pos.y;
         return;
     }
+    // sitting: still, a little lower, until a move, a jump or crouching, or
+    // the seat going
+    if let Some(seat) = me.seat {
+        let gone = !blocks::is_seat(voxels.at(seat));
+        if gone || c.jump_pressed || c.crouch || (focus.playing() && c.mv.length() > 0.3) {
+            me.seat = None;
+            me.pos = seat.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+            me.vel = Vec3::ZERO;
+        } else {
+            me.pos = blocks::seat_spot(seat);
+            me.vel = Vec3::ZERO;
+            me.fall_from = me.pos.y;
+            return;
+        }
+    }
     let playing = focus.playing();
     let mv = if playing { c.mv } else { Vec2::ZERO };
     let fwd = Vec3::new(-me.yaw.sin(), 0.0, -me.yaw.cos());
@@ -1057,10 +1075,13 @@ pub fn build(
     let dir = me.forward();
     me.target = raycast(&voxels, me.eye(), dir, REACH);
     me.water = water_ahead(&voxels, me.eye(), dir, REACH);
-    if !focus.playing() || me.riding.is_some() || settings.spectator {
+    if !focus.playing() || settings.spectator {
         me.breaking = None;
         return;
     }
+    // riding, you still choose what's in hand and place blocks; digging and
+    // striking wait until you get off
+    let riding = me.riding.is_some();
     if c.drop {
         toasts.push(me.throw_away(c.sprint, settings.survival));
     }
@@ -1078,14 +1099,16 @@ pub fn build(
         }
         return;
     };
-    if me.aim_body.is_some() || me.aim_player.is_some() {
+    if !riding && (me.aim_body.is_some() || me.aim_player.is_some()) {
         me.breaking = None;
         return;
     }
     // breaking
     let centre = hit.block.as_vec3() + Vec3::splat(0.5);
     let stuff = crate::sound::material(hit.id);
-    if c.break_held {
+    if riding {
+        me.breaking = None;
+    } else if c.break_held {
         let hardness = blocks::block(hit.id).hardness;
         if hardness < 0.0 {
             // it won't give, but the swings show it's being tried

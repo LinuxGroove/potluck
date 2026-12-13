@@ -94,3 +94,21 @@ test.case("beaten, one leaves leather, bristles and meat", function()
 	test.check(world.has(p, "Raw meat") >= 1, "meat")
 	test.same(world.xp(p), 5, "and some XP")
 end)
+
+test.case("a pickaxe beats one too, with enough bops", function()
+	test.danger("peaceful")
+	local p = test.player("Ada", { survival = true, carrying = { ["Iron pickaxe"] = 1 } })
+	local at = wood()
+	test.move(p, at)
+	test.hold(p, "Iron pickaxe")
+	local id = world.spawn(test.kind("Bramble Boar"), at + vector.create(2, 0, 0))
+	test.wait(0.2)
+	for _ = 1, 12 do
+		if test.creature(id) == nil then
+			break
+		end
+		test.hit(p, test.creature(id))
+		test.wait(0.3)
+	end
+	test.same(test.creature(id), nil, "a pickaxe in hand still bops it down")
+end)

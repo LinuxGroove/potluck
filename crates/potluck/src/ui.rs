@@ -132,6 +132,7 @@ pub enum Act {
     HitBoxes,
     /// Pause menu: float and watch, or stop.
     Spectate,
+    CycleMode,
     /// Into the world as it is (the title's own, which isn't kept): `--play`.
     PlayAlone,
     /// The kept worlds, to play alone or (true) to host for friends.
@@ -1894,8 +1895,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 "You" => vec![
                     Item { label: "Your name".into(), kind: Kind::Field { key: "name".into(), value: field_of("name", &settings.name) } },
                     button(format!("Your look: {}", settings.look().name), Act::OpenLook),
-                    Item { label: "Survival".into(), kind: Kind::Toggle { key: "survival".into(), value: settings.survival } },
-                    note("Health, and blocks that run out. Off, you build with everything."),
+                    Item { label: "Game mode".into(), kind: Kind::Choice { act: Act::CycleMode, value: crate::commands::mode_name(&settings).into(), colour: None } },
+                    note("Survival has health and blocks that run out. Creative builds with everything. Spectator floats and watches."),
                     Item { label: "Health and hunger".into(), kind: Kind::Choice { act: Act::Vitals, value: crate::vitals::style_name(&settings.vitals).into(), colour: None } },
                     Item { label: "Shake when low".into(), kind: Kind::Toggle { key: "vitals_shake".into(), value: settings.vitals_shake } },
                     button("Your profile on the market", Act::Market("/me/profile".into(), "Your profile".into())),
@@ -1905,9 +1906,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 "Controls" => vec![
                     Item { label: "Mouse speed".into(), kind: Kind::Slider { key: "mouse".into(), value: settings.mouse_sensitivity as f64, min: 0.2, max: 3.0 } },
                     Item { label: "Stick speed".into(), kind: Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } },
-                    Item { label: "Look up and down the other way".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
-                    Item { label: "Hold Ctrl to sprint (off: Ctrl switches it on and off)".into(), kind: Kind::Toggle { key: "sprint_hold".into(), value: settings.sprint_hold } },
-                    button(if settings.spectator { "Stop spectating" } else { "Spectate (float and watch)" }, Act::Spectate),
+                    Item { label: "Inverted Y-Axis".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
+                    Item { label: "Toggle Sprint".into(), kind: Kind::Toggle { key: "sprint_toggle".into(), value: !settings.sprint_hold } },
+                    note("On, Ctrl switches sprinting on and off. Off, hold Ctrl to sprint."),
                     button("Throw away one of what's in hand", Act::ThrowAway),
                     button("Show or hide hit boxes", Act::HitBoxes),
                     button("Keys and mouse", Act::OpenKeys),
@@ -2497,7 +2498,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("stick", KnobValue::Number(n)) => settings.stick_sensitivity = n as f32,
         ("fov", KnobValue::Number(n)) => settings.fov = n.round() as f32,
         ("invert", KnobValue::Toggle(b)) => settings.invert_y = b,
-        ("sprint_hold", KnobValue::Toggle(b)) => settings.sprint_hold = b,
+        ("sprint_toggle", KnobValue::Toggle(b)) => settings.sprint_hold = !b,
         ("survival", KnobValue::Toggle(b)) => settings.survival = b,
         ("volume", KnobValue::Number(n)) => settings.volume = n.clamp(0.0, 1.0) as f32,
         ("music", KnobValue::Number(n)) => settings.music = n.clamp(0.0, 1.0) as f32,
@@ -2921,8 +2922,12 @@ pub fn update_hud(
         if let Some(verb) = blocks::use_verb(b.name) {
             prompt = if pad { format!("{}\n{} {verb}", b.name, glyph(pad, "interact")) } else { format!("{}\n{} or {} {verb}", b.name, glyph(pad, "interact"), glyph(pad, "place")) };
         }
+        if let Some(line) = me.rules.best_tool_line(hit.id).filter(|_| b.hardness > 0.0) {
+            prompt = format!("{prompt}\n{line}");
+        }
         if let Some((_, p)) = me.breaking {
-            prompt = format!("{}  {:.0}%", b.name, p * 100.0);
+            // the cracks on the block show how far; the name stays
+            let _ = p;
         }
     }
     if focus.screen != Screen::Playing {
@@ -3051,16 +3056,28 @@ pub fn cursor(
     }
 }
 
+/// Tabbing out while playing opens the pause menu, so the mouse is free
+/// when the player comes back. Chat and every other screen stay as they are.
+pub fn pause_on_blur(mut focus: ResMut<Focus>, windows: Query<&Window, With<PrimaryWindow>>, mut was: Local<bool>) {
+    let Ok(window) = windows.single() else { return };
+    let lost = *was && !window.focused;
+    *was = window.focused;
+    if lost && focus.playing() {
+        focus.go(Screen::Pause);
+    }
+}
+
 /// A white outline round the block in the crosshair.
-pub fn outline(me: Res<Me>, focus: Res<Focus>, voxels: Res<crate::world::Voxels>, mut gizmos: Gizmos) {
+pub fn outline(me: Res<Me>, focus: Res<Focus>, voxels: Res<crate::world::Voxels>, boxes: Res<crate::hitfx::HitBoxes>, mut gizmos: Gizmos) {
     if !focus.playing() || me.aim_body.is_some() || me.aim_player.is_some() {
         return;
     }
     if let Some(hit) = me.target {
-        // round what's there, not the whole cell
+        // round what's there, not the whole cell; with hit boxes shown (F4) in their color
+        let color = if boxes.0 { Color::srgb(1.0, 0.85, 0.2) } else { Color::srgba(1.0, 1.0, 1.0, 0.6) };
         for (lo, hi) in crate::blocks::select_boxes(hit.id, |d| voxels.at(hit.block + IVec3::from(crate::blocks::SIDES[d]))) {
             let (lo, hi) = (lo - Vec3::splat(0.002), hi + Vec3::splat(0.002));
-            gizmos.cube(Transform::from_translation(hit.block.as_vec3() + (lo + hi) / 2.0).with_scale(hi - lo), Color::srgba(1.0, 1.0, 1.0, 0.6));
+            gizmos.cube(Transform::from_translation(hit.block.as_vec3() + (lo + hi) / 2.0).with_scale(hi - lo), color);
         }
     }
 }
