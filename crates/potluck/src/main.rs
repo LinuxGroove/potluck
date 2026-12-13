@@ -130,6 +130,11 @@ fn web_args() -> Vec<String> {
 }
 
 fn main() {
+    // a panic in the browser ends as a bare "unreachable": say why in the console first
+    #[cfg(target_arch = "wasm32")]
+    std::panic::set_hook(Box::new(|info| {
+        web_sys::console::error_1(&format!("Potluck panicked: {info}").into());
+    }));
     // NVIDIA's driver on Wayland can lose the window a few seconds in with
     // explicit sync ("Timeline acquire sync point set, but no buffer
     // committed"), so it's off unless set otherwise

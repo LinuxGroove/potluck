@@ -267,7 +267,7 @@ pub fn device_label() -> &'static str {
 /// The system, such as "Ubuntu 26.04", for telling devices apart.
 pub fn system_name() -> String {
     #[cfg(target_os = "linux")]
-    if let Ok(t) = std::fs::read_to_string("/etc/os-release") {
+    if let Ok(t) = crate::fs::read_to_string("/etc/os-release") {
         if let Some(n) = t.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")) {
             return n.trim_matches('"').to_string();
         }
@@ -285,7 +285,7 @@ pub fn host_name() -> String {
             }
         }
     }
-    std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()).unwrap_or_default()
+    crate::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()).unwrap_or_default()
 }
 
 /// A server in the market's list.
@@ -624,14 +624,14 @@ fn trusted_key(market: &str, shown: &str) -> Result<String, String> {
         return Ok(k.to_string());
     }
     let path = crate::settings::data_dir().join("market-keys.json");
-    let mut keys: BTreeMap<String, String> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut keys: BTreeMap<String, String> = crate::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     match keys.get(market) {
         Some(k) if k == shown => Ok(k.clone()),
         Some(_) => Err("the market's signing key changed, so nothing from it loads. If that's expected, delete market-keys.json in Potluck's folder".into()),
         None if shown.len() == 44 => {
             keys.insert(market.to_string(), shown.to_string());
-            let _ = std::fs::create_dir_all(crate::settings::data_dir());
-            let _ = std::fs::write(&path, serde_json::to_string_pretty(&keys).unwrap_or_default());
+            let _ = crate::fs::create_dir_all(crate::settings::data_dir());
+            let _ = crate::fs::write(&path, serde_json::to_string_pretty(&keys).unwrap_or_default());
             Ok(shown.to_string())
         }
         None => Err("the market didn't say how to check its signatures".into()),
@@ -646,12 +646,12 @@ fn cached_file(sha: &str) -> Option<Vec<u8>> {
     if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
-    std::fs::read(cache_dir().join(sha)).ok()
+    crate::fs::read(cache_dir().join(sha)).ok()
 }
 
 fn cache_file(sha: &str, bytes: &[u8]) {
-    let _ = std::fs::create_dir_all(cache_dir());
-    let _ = std::fs::write(cache_dir().join(sha), bytes);
+    let _ = crate::fs::create_dir_all(cache_dir());
+    let _ = crate::fs::write(cache_dir().join(sha), bytes);
 }
 
 /// The market says things in lower case for the game to put in a sentence.
@@ -1234,7 +1234,7 @@ pub fn ping_body(install: &str) -> serde_json::Value {
         "aarch64" => "arm64",
         a => a,
     };
-    let distro = std::fs::read_to_string("/etc/os-release")
+    let distro = crate::fs::read_to_string("/etc/os-release")
         .ok()
         .and_then(|t| t.lines().find_map(|l| l.strip_prefix("NAME=").map(|v| v.trim_matches('"').chars().take(128).collect::<String>())))
         .unwrap_or_default();
@@ -1244,12 +1244,12 @@ pub fn ping_body(install: &str) -> serde_json::Value {
 /// This install's id: 32 random hex digits, made on the first run and kept.
 fn install_id() -> String {
     let path = crate::settings::data_dir().join("install_id");
-    let saved = std::fs::read_to_string(&path).unwrap_or_default().trim().to_string();
+    let saved = crate::fs::read_to_string(&path).unwrap_or_default().trim().to_string();
     if saved.len() == 32 && saved.chars().all(|c| c.is_ascii_hexdigit()) {
         return saved;
     }
     let made: String = crate::settings::random_hex(32).chars().take(32).collect();
-    let _ = std::fs::write(&path, &made);
+    let _ = crate::fs::write(&path, &made);
     made
 }
 

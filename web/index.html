@@ -29,7 +29,7 @@
   const linux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
   const chrome = /Chrome\//.test(navigator.userAgent);
   const help = linux && chrome
-    ? ' On Linux, Chrome needs WebGPU turned on: start it with --enable-unsafe-webgpu --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'
+    ? ' On Linux, Chrome needs WebGPU turned on: start it with --ozone-platform=x11 --enable-unsafe-webgpu --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'
     : '';
   // the first failure is the one worth showing; later ones are its echoes
   let failed = false;

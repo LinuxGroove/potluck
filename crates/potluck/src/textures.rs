@@ -1387,7 +1387,7 @@ pub fn colour_tiles() -> Vec<(&'static str, usize, Vec<[u8; 4]>)> {
 /// `<name>.ppm` (colour over grey where see-through), `<name>_n.ppm` and
 /// `<name>_r.ppm`. For looking at textures while drawing them.
 pub fn dump(dir: &std::path::Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
+    crate::fs::create_dir_all(dir)?;
     for (name, t) in draw_all() {
         let n = t.size;
         let write = |suffix: &str, f: &dyn Fn(usize) -> [f32; 3]| -> std::io::Result<()> {
@@ -1395,7 +1395,7 @@ pub fn dump(dir: &std::path::Path) -> std::io::Result<()> {
             for i in 0..n * n {
                 out.extend(f(i).map(|v| v.round().clamp(0.0, 255.0) as u8));
             }
-            std::fs::write(dir.join(format!("{name}{suffix}.ppm")), out)
+            crate::fs::write(dir.join(format!("{name}{suffix}.ppm")), out)
         };
         write("", &|i| {
             let p = t.rgba[i];

@@ -55,7 +55,7 @@ getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 getrandom04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
 wasm-bindgen = "0.2"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["Window", "Storage", "Location", "Document", "HtmlCanvasElement", "WebSocket", "MessageEvent", "CloseEvent", "Event", "BinaryType"] }
+web-sys = { version = "0.3", features = ["console", "Window", "Storage", "Location", "Document", "HtmlCanvasElement", "WebSocket", "MessageEvent", "CloseEvent", "Event", "BinaryType"] }
 
 # how long a creation's code really ran, not counting time the machine gave to others
 [target.'cfg(unix)'.dependencies]

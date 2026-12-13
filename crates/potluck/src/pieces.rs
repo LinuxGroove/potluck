@@ -82,8 +82,8 @@ pub fn keep_library(id: &str, bytes: &[u8]) -> Result<(), String> {
     }
     Piece::from_bytes(bytes).and_then(|p| p.check())?;
     let dir = library_folder();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(format!("{id}.json")), bytes).map_err(|e| e.to_string())?;
+    crate::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    crate::fs::write(dir.join(format!("{id}.json")), bytes).map_err(|e| e.to_string())?;
     // a miss remembered before the file came
     if let Some(m) = CACHED.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
         m.remove(id);
@@ -134,7 +134,7 @@ pub fn file_of(id: &str) -> Option<Arc<String>> {
     if let Some(f) = relayed(id) {
         return Some(f);
     }
-    let bytes = is_id(id).then(|| std::fs::read(folder().join(format!("{id}.json"))).ok().or_else(|| std::fs::read(library_folder().join(format!("{id}.json"))).ok())).flatten()?;
+    let bytes = is_id(id).then(|| crate::fs::read(folder().join(format!("{id}.json"))).ok().or_else(|| crate::fs::read(library_folder().join(format!("{id}.json"))).ok())).flatten()?;
     let text = String::from_utf8(bytes).ok()?;
     relay_put(id, &text).then(|| relayed(id)).flatten()
 }
@@ -142,7 +142,7 @@ pub fn file_of(id: &str) -> Option<Arc<String>> {
 /// Whether this exact piece is in the library folder (fetched from the
 /// market, which only lists what's checked): younger players draw only those.
 pub fn in_library(id: &str) -> bool {
-    is_id(id) && library_folder().join(format!("{id}.json")).is_file()
+    is_id(id) && crate::fs::is_file(library_folder().join(format!("{id}.json")))
 }
 
 /// A piece id as the host takes it: 64 hex digits.
@@ -153,23 +153,23 @@ pub fn is_id(id: &str) -> bool {
 /// Saves a draft by its id (the same piece is the same file); returns the id.
 pub fn save(piece: &Piece) -> std::io::Result<String> {
     let dir = folder();
-    std::fs::create_dir_all(&dir)?;
+    crate::fs::create_dir_all(&dir)?;
     let bytes = piece.to_bytes();
     let id = id_of(&bytes);
-    std::fs::write(dir.join(format!("{id}.json")), bytes)?;
+    crate::fs::write(dir.join(format!("{id}.json")), bytes)?;
     Ok(id)
 }
 
 /// The drafts saved here, newest first, each checked as it's read (a file
 /// that fails is left out).
 pub fn drafts() -> Vec<(String, Piece)> {
-    let Ok(rd) = std::fs::read_dir(folder()) else { return vec![] };
+    let Ok(rd) = crate::fs::read_dir(folder()) else { return vec![] };
     let mut v: Vec<_> = rd
         .flatten()
         .filter_map(|e| {
             let path = e.path();
             let id = path.file_stem()?.to_str()?.to_string();
-            let bytes = std::fs::read(&path).ok()?;
+            let bytes = crate::fs::read(&path).ok()?;
             let when = e.metadata().ok()?.modified().ok()?;
             (id_of(&bytes) == id).then_some(())?;
             Some((when, id, Piece::from_bytes(&bytes).ok()?))
@@ -189,7 +189,7 @@ pub fn cached(id: &str) -> Option<Arc<Piece>> {
     }
     let ok = id.len() == 64 && id.chars().all(|c| c.is_ascii_hexdigit());
     let piece = ok
-        .then(|| std::fs::read(folder().join(format!("{id}.json"))).ok().or_else(|| std::fs::read(library_folder().join(format!("{id}.json"))).ok()))
+        .then(|| crate::fs::read(folder().join(format!("{id}.json"))).ok().or_else(|| crate::fs::read(library_folder().join(format!("{id}.json"))).ok()))
         .flatten()
         .or_else(|| relayed(id).map(|f| f.as_bytes().to_vec()))
         .filter(|b| id_of(b) == id)
