@@ -1,7 +1,7 @@
 --!strict
--- Farming. In survival, Interact on grass or dirt to dig it into farmland;
--- with a hoe in hand (world.held) it digs a square at once, wider the
--- better the hoe (HOES below). Put a crop on farmland and it's planted:
+-- Farming. Interact on grass or dirt with a hoe in hand (world.held) to
+-- dig it into farmland; a better hoe digs a wider square at once
+-- (HOES below). Put a crop on farmland and it's planted:
 -- wheat, carrots, potatoes, beans, a pumpkin or a melon, sugar cane,
 -- cocoa, rice or beets (CROPS below), or use seeds
 -- on it for wheat. Each starts as a shoot and ripens after a few minutes
@@ -31,7 +31,7 @@ local sky = require("@potluck/sky@0.1")
 local knobs = tweak {
 	minutes = { 4, min = 1, max = 20, label = "Minutes to ripen", order = 1 },
 	harvest = { 2, min = 0, max = 4, label = "Extra from a ripe crop", order = 2 },
-	till = { true, label = "Interact on grass digs farmland", order = 3 },
+	till = { true, label = "A hoe digs farmland", order = 3 },
 	watering = { 1, min = 0, max = 4, label = "Minutes a watering saves", order = 4 },
 	fills = { 16, min = 1, max = 64, label = "Waterings in a full can", order = 5 },
 	wild = { 0.3, min = 0, max = 1, label = "How often wild crops come up", order = 6 },
@@ -79,11 +79,8 @@ local UP = vector.create(0, 1, 0)
 
 -- how far each hoe digs farmland around the block you use it on, each way:
 -- a copper hoe 3 by 3, iron 5 by 5 and moonsilver 7 by 7
-local HOES: { [string]: number } = { ["Copper hoe"] = 1, ["Iron hoe"] = 2, ["Moonsilver hoe"] = 3 }
+local HOES: { [string]: number } = { ["Wooden hoe"] = 0, ["Stone hoe"] = 0, ["Copper hoe"] = 1, ["Iron hoe"] = 2, ["Moonsilver hoe"] = 3 }
 
--- what doesn't dig farmland when it's in hand: what carries water and
--- the rod (the water creation's)
-local NOT_FOR_DIGGING: { [string]: boolean } = { Bucket = true, ["Water bucket"] = true, ["Watering can"] = true, ["Fishing rod"] = true }
 local CAN, SICKLE = "Watering can", "Sickle"
 
 local function key(at: vector): string
@@ -249,10 +246,11 @@ world.on("block_used", function(player, at: vector, block: string)
 		end
 		return
 	end
-	if not knobs.till or (held and NOT_FOR_DIGGING[held]) or not till(at) then
+	-- it takes a hoe in hand
+	if not knobs.till or not held or not HOES[held] or not till(at) then
 		return
 	end
-	local reach = held and HOES[held] or 0
+	local reach = HOES[held]
 	for dx = -reach, reach do
 		for dz = -reach, reach do
 			if dx ~= 0 or dz ~= 0 then

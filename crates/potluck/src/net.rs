@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 5;
-pub const PROTOCOL: u32 = 65;
+pub const PROTOCOL: u32 = 66;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -1244,6 +1244,10 @@ pub fn host_net(
                                 block_sound(&mut heard, p, old, b);
                             }
                             if voxels.set(p, b) {
+                                // a break under or beside water lets it in
+                                if b == crate::blocks::AIR {
+                                    voxels.flood_after_break(p);
+                                }
                                 net.note_built(id, p, b);
                                 scripts.player_block(id, p, old, b);
                                 if survival && old != crate::blocks::AIR && !crate::blocks::is_water(old) {
@@ -1993,7 +1997,8 @@ impl Net {
         }
         let Some(takes) = scripts.dig_seconds(pid, old) else { return false };
         let (ahead, then) = &mut p.dig;
-        *ahead = (*ahead + (now - *then) as f32 * DIG_SLACK).min(DIG_AHEAD);
+        // (a block that takes longer than the usual credit to break still can be, by waiting for it)
+        *ahead = (*ahead + (now - *then) as f32 * DIG_SLACK).min(DIG_AHEAD.max(takes));
         *then = now;
         if *ahead < takes {
             return false;

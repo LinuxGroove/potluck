@@ -4219,7 +4219,7 @@ impl Scripts {
             let sh = self.shared.lock().unwrap();
             sh.haste.iter().filter(|(k, _)| k.0 == player).map(|(_, r)| *r).product::<f32>().clamp(1.0 / MAX_KNACK as f32, MAX_KNACK as f32)
         };
-        Some(hardness.max(0.05) / (rules.speed(held, block) * haste).max(0.01))
+        Some(hardness.max(0.05) * crate::items::DIG_SCALE / (rules.speed(held, block) * haste).max(0.01))
     }
 
     /// Whether the host counts a player as in survival (their pockets' mode).

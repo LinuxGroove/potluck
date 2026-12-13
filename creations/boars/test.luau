@@ -33,23 +33,35 @@ test.case("boars root about in the woods by day", function()
 	test.check(#boars() >= 1, "a boar turned up")
 end)
 
-test.case("come too close and one charges, then leaves you be a while", function()
+test.case("a boar leaves you be until it's bopped, then charges for a while, then calms down", function()
 	test.danger("normal")
 	local p = test.player("Ada", { survival = true })
 	local at = wood()
 	test.move(p, at)
-	world.spawn(test.kind("Bramble Boar"), at + vector.create(3, 0, 0))
-	-- it looks about a few seconds first, then snorts and comes
-	for _ = 1, 40 do
+	local id = world.spawn(test.kind("Bramble Boar"), at + vector.create(3, 0, 0))
+	test.wait(12)
+	test.same(test.health(p), 20, "not charged unprovoked")
+	test.hit(p, test.creature(id))
+	-- angry now: it charges, rests a moment, and charges again
+	local hurt = 20
+	local charges = 0
+	for _ = 1, 160 do
 		test.wait(0.25)
-		if test.health(p) < 20 then
+		local h = test.health(p)
+		if h < hurt then
+			charges += 1
+			hurt = h
+		end
+		if charges >= 2 then
 			break
 		end
 	end
-	local hurt = test.health(p)
-	test.check(hurt < 20, "charged")
-	test.wait(4)
-	test.same(test.health(p), hurt, "and rests before another")
+	test.check(charges >= 2, "it charged more than once")
+	-- and a good while later it has calmed down
+	test.wait(30)
+	local calm = test.health(p)
+	test.wait(15)
+	test.same(test.health(p), calm, "no more charges once it calmed")
 end)
 
 test.case("on a Peaceful world they never charge", function()

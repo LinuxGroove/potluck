@@ -47,12 +47,15 @@ local function sown(): (any, vector)
 	return p, mid
 end
 
-test.case("a hand digs one block of farmland, a copper hoe three by three", function()
-	local p = test.player("Ada", { survival = true, carrying = { ["Copper hoe"] = 1, ["Water bucket"] = 1 } })
+test.case("it takes a hoe: a wooden one digs one block of farmland, a copper hoe three by three", function()
+	local p = test.player("Ada", { survival = true, carrying = { ["Wooden hoe"] = 1, ["Copper hoe"] = 1, ["Water bucket"] = 1 } })
 	local mid = patch()
 	test.hold(p, nil)
 	test.use_block(p, mid)
-	test.same(count(mid, 3, "Farmland"), 1, "one by hand")
+	test.same(count(mid, 3, "Farmland"), 0, "nothing by hand")
+	test.hold(p, "Wooden hoe")
+	test.use_block(p, mid)
+	test.same(count(mid, 3, "Farmland"), 1, "one with a wooden hoe")
 	world.set_block(mid, "Grass")
 	test.hold(p, "Copper hoe")
 	test.use_block(p, mid)

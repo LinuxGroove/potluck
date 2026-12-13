@@ -49,6 +49,8 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { ["Duskwood log"] = 1 }, give = "Duskwood planks", n = 4 },
 		{ want = { Sand = 4 }, give = "Sandstone", n = 1 },
 		{ want = { Stone = 4 }, give = "Mossy brick", n = 4 },
+		-- cobblestone is for building: it is made from stone, not mined
+		{ want = { Stone = 1 }, give = "Cobblestone", n = 1 },
 		-- Cave Crawlers' silk, spun
 		{ want = { Silk = 4 }, give = "Cream wool", n = 1 },
 		-- the Brickworks creation's, when it's in the world
@@ -90,6 +92,8 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Wheat = 4 }, give = "Hay", n = 1 },
 		{ want = { Dirt = 4 }, give = "Farmland", n = 4 },
 		-- tills a patch at a time (the farming creation)
+		{ want = { Planks = 4 }, give = "Wooden hoe", n = 1 },
+		{ want = { Stone = 2, Planks = 2 }, give = "Stone hoe", n = 1 },
 		{ want = { ["Copper ingot"] = 2, Planks = 2 }, give = "Copper hoe", n = 1 },
 		-- waters crops, and reaps them (farming too)
 		{ want = { ["Copper ingot"] = 3 }, give = "Watering can", n = 1 },
@@ -101,9 +105,9 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Planks = 3 }, give = "Wooden pickaxe", n = 1 },
 		{ want = { Planks = 3 }, give = "Wooden axe", n = 1 },
 		{ want = { Planks = 2 }, give = "Wooden shovel", n = 1 },
-		{ want = { Cobblestone = 3, Planks = 2 }, give = "Stone pickaxe", n = 1 },
-		{ want = { Cobblestone = 3, Planks = 2 }, give = "Stone axe", n = 1 },
-		{ want = { Cobblestone = 1, Planks = 2 }, give = "Stone shovel", n = 1 },
+		{ want = { Stone = 3, Planks = 2 }, give = "Stone pickaxe", n = 1 },
+		{ want = { Stone = 3, Planks = 2 }, give = "Stone axe", n = 1 },
+		{ want = { Stone = 1, Planks = 2 }, give = "Stone shovel", n = 1 },
 		-- copper ones here; iron and moonsilver at an anvil
 		{ want = { ["Copper ingot"] = 3, Planks = 2 }, give = "Copper pickaxe", n = 1 },
 		{ want = { ["Copper ingot"] = 3, Planks = 2 }, give = "Copper axe", n = 1 },
@@ -120,7 +124,7 @@ local RECIPES: { [string]: { Recipe } } = {
 	},
 	["Weapons and armor"] = {
 		{ want = { Planks = 2 }, give = "Wooden sword", n = 1 },
-		{ want = { Cobblestone = 2, Planks = 1 }, give = "Stone sword", n = 1 },
+		{ want = { Stone = 2, Planks = 1 }, give = "Stone sword", n = 1 },
 		{ want = { ["Copper ingot"] = 2, Planks = 1 }, give = "Copper sword", n = 1 },
 		-- shot and thrown (the Bows, slings and spears creation)
 		{ want = { Planks = 3, ["Cream wool"] = 2 }, give = "Bow", n = 1 },

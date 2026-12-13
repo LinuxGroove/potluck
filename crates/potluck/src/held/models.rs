@@ -508,7 +508,7 @@ mod tests {
             let verts: usize = [Finish::Matte, Finish::Metal].iter().filter_map(|f| mesh(&m.bits, *f)).map(|m| m.count_vertices()).sum();
             assert_eq!(verts, m.bits.len() * 24);
         }
-        assert_eq!(n, 23 + gear.len());
+        assert_eq!(n, 25 + gear.len());
         assert!(of_icon(crate::items::icon(SHIELD)).is_some());
     }
 

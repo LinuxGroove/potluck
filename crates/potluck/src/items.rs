@@ -239,6 +239,9 @@ pub static ITEMS: &[Item] = &[
     stuff("Pink dye", "dye_pink"),
     // a player's own tag, to put on a wall (the host checks it is theirs)
     tool("Tag", "banner_red"),
+    // the first hoes: tilling takes one in hand
+    tool("Wooden hoe", "hoe_wood"),
+    tool("Stone hoe", "hoe_stone"),
 ];
 
 /// A block as a thing to carry.
@@ -551,10 +554,25 @@ pub struct Rules {
     pub drops: std::collections::HashMap<BlockId, Drop>,
 }
 
+/// How many times longer than a block's hardness (its seconds by hand,
+/// before `HAND`) breaking it takes in survival, so a tool's speed is
+/// something to work for.
+pub const DIG_SCALE: f32 = 2.5;
+
+/// How fast a bare hand (or a tool that doesn't suit the block) digs each
+/// kind of block (`DIG_KINDS`: soft, hard, wood, plant, glass): stone and
+/// logs are slow going without a pickaxe or an axe.
+pub const HAND: [f32; 5] = [1.0, 0.3, 0.5, 1.0, 1.0];
+
 impl Rules {
-    /// How much faster than by hand `held` breaks a block.
+    /// How much faster than a hand on soft ground `held` breaks a block
+    /// (a tool that doesn't dig that kind of block faster digs it as a hand).
     pub fn speed(&self, held: Thing, b: BlockId) -> f32 {
-        crate::sound::material(b).dig().and_then(|k| self.digging.get(&held).map(|d| d.speeds[k])).unwrap_or(1.0)
+        let Some(k) = crate::sound::material(b).dig() else { return 1.0 };
+        match self.digging.get(&held).map(|d| d.speeds[k]) {
+            Some(s) if s > 1.0 => s,
+            _ => HAND[k],
+        }
     }
 
     /// How hard a block `held` reaches: its level, if it digs that kind of

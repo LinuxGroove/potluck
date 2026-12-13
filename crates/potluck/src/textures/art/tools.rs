@@ -429,8 +429,7 @@ fn gear(name: &'static str, g: Gear) -> Tex {
     a.finish(1.5, 0.5)
 }
 
-/// Every icon: what it's called, the tool and what it's made of. There
-/// are no wooden or stone hoes (a hand tills one block as well).
+/// Every icon: what it's called, the tool and what it's made of.
 const ICONS: &[(&str, Tool, Made)] = &[
     ("pickaxe_wood", Tool::Pickaxe, Made::Wood),
     ("axe_wood", Tool::Axe, Made::Wood),
@@ -444,6 +443,8 @@ const ICONS: &[(&str, Tool, Made)] = &[
     ("axe_copper", Tool::Axe, Made::Copper),
     ("shovel_copper", Tool::Shovel, Made::Copper),
     ("sword_copper", Tool::Sword, Made::Copper),
+    ("hoe_wood", Tool::Hoe, Made::Wood),
+    ("hoe_stone", Tool::Hoe, Made::Stone),
     ("hoe_copper", Tool::Hoe, Made::Copper),
     ("pickaxe_iron", Tool::Pickaxe, Made::Iron),
     ("axe_iron", Tool::Axe, Made::Iron),

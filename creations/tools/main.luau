@@ -49,19 +49,16 @@ local KINDS: { [string]: string } = { pickaxe = "hard", axe = "wood", shovel = "
 
 -- each material: its name in a tool's, what mends it, speed, level and uses
 local MATERIALS = {
-	{ name = "Wooden", made = "Planks", speed = 2.5, level = 1, uses = 60 },
-	{ name = "Stone", made = "Cobblestone", speed = 4, level = 2, uses = 130 },
+	{ name = "Wooden", made = "Planks", speed = 2, level = 1, uses = 60 },
+	{ name = "Stone", made = "Stone", speed = 3.5, level = 2, uses = 130 },
 	{ name = "Copper", made = "Copper ingot", speed = 5, level = 3, uses = 200 },
-	{ name = "Iron", made = "Iron ingot", speed = 6.5, level = 4, uses = 320 },
-	{ name = "Moonsilver", made = "Moonsilver ingot", speed = 8.5, level = 5, uses = 640 },
+	{ name = "Iron", made = "Iron ingot", speed = 7, level = 4, uses = 320 },
+	{ name = "Moonsilver", made = "Moonsilver ingot", speed = 10, level = 5, uses = 640 },
 }
 
 for _, m in MATERIALS do
 	for kind, digs in KINDS do
-		-- there are no wooden or stone hoes: a hand tills a block as well
-		if kind ~= "hoe" or m.level >= 3 then
-			TOOLS[m.name .. " " .. kind] = { digs = digs, speed = m.speed, level = m.level, uses = m.uses, made = m.made }
-		end
+		TOOLS[m.name .. " " .. kind] = { digs = digs, speed = m.speed, level = m.level, uses = m.uses, made = m.made }
 	end
 end
 

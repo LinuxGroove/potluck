@@ -164,7 +164,9 @@ pub fn interact(
     settings: Res<Settings>,
     voxels: Res<Voxels>,
     mut toasts: ResMut<Toasts>,
+    time: Res<Time>,
 ) {
+    me.hit_wait = (me.hit_wait - time.delta_secs()).max(0.0);
     // a sign just put down opens to write on
     if let Some(at) = me.write.take() {
         open_sign(&mut focus, &voxels, &settings, &mut toasts, at);
@@ -286,7 +288,8 @@ pub fn interact(
     }
     if let Some(id) = me.aim_player {
         // creations hear it; the world's rules say whether it hurts
-        if c.break_pressed {
+        if c.break_pressed && me.hit_wait <= 0.0 {
+            me.hit_wait = crate::player::HIT_WAIT;
             me.swing(crate::held::Swing::Strike);
             actions.0.push((pid, Action::HitPlayer(id)));
             if settings.survival {
@@ -301,7 +304,8 @@ pub fn interact(
             me.swing(crate::held::Swing::Use);
             actions.0.push((pid, Action::Use(id)));
         }
-        if c.break_pressed {
+        if c.break_pressed && me.hit_wait <= 0.0 {
+            me.hit_wait = crate::player::HIT_WAIT;
             me.swing(crate::held::Swing::Strike);
             actions.0.push((pid, Action::Hit(id)));
             if settings.survival {

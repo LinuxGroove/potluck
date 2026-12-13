@@ -4772,9 +4772,9 @@ fn a_table_is_a_workbench_for_survival_players() {
             "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard", "Evensteel ingot", "Hush silk", "Sugar cane",
         ],
         vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta"],
-        vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets", "Apple", "Honey"],
-        vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
-        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk", "Gold ingot", "Moonsilver ingot", "Golden apple"],
+        vec!["Planks", "Dirt", "Stone", "Wheat", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets", "Apple", "Honey"],
+        vec!["Planks", "Cobblestone", "Stone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
+        vec!["Planks", "Cobblestone", "Stone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk", "Gold ingot", "Moonsilver ingot", "Golden apple"],
         vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks", "Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks"],
         vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate", "Red dye", "Green dye", "Blue dye", "Pink dye"],
     ];
@@ -4860,7 +4860,10 @@ fn crops_planted_on_farmland_grow_and_give_more_back() {
         scripts.player_block(7, at(i) + up, was, AIR);
     };
 
-    // Interact digs farmland, in survival only
+    // Interact digs farmland, in survival only, with a hoe in hand
+    let hoe = crate::items::by_name("Wooden hoe").unwrap();
+    scripts.set_held(7, hoe);
+    scripts.set_held(8, hoe);
     for i in 0..5 {
         scripts.use_block(7, at(i), grass);
     }
@@ -5095,10 +5098,10 @@ fn tools_dig_faster_wear_out_and_break() {
     scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&tools, &mut herd).unwrap();
     let digging = scripts.digging_changes().expect("the tools say how they dig");
-    assert_eq!(digging.len(), 21, "five materials, three kinds each, three hoes, shears, a sickle and a hammer: {digging:?}");
+    assert_eq!(digging.len(), 23, "five materials, four kinds each, shears, a sickle and a hammer: {digging:?}");
     let speeds = |b| digging.iter().find(|d| d.0 == b).map(|d| d.1).unwrap();
-    assert_eq!(speeds(pick), crate::items::Digging { speeds: [1.0, 2.5, 1.0, 1.0, 1.0], level: 1 }, "a wooden pickaxe digs stone faster");
-    assert_eq!((speeds(axe).speeds[2], speeds(axe).level), (4.0, 2), "a stone axe chops faster, and reaches further");
+    assert_eq!(speeds(pick), crate::items::Digging { speeds: [1.0, 2.0, 1.0, 1.0, 1.0], level: 1 }, "a wooden pickaxe digs stone faster");
+    assert_eq!((speeds(axe).speeds[2], speeds(axe).level), (3.5, 2), "a stone axe chops faster, and reaches further");
     assert!(scripts.digging_changes().is_none(), "only told again when it changes");
 
     // on the player's game: faster with the right tool, as usual by hand or with the wrong one
@@ -5106,11 +5109,11 @@ fn tools_dig_faster_wear_out_and_break() {
     me.rules.digging = digging.iter().copied().collect();
     me.pockets.0[0] = crate::items::Slot { thing: pick, count: 1 };
     let (oak, dirt) = (by_name("Oak log").unwrap(), by_name("Dirt").unwrap());
-    assert_eq!((me.dig_speed(STONE), me.dig_speed(oak), me.dig_speed(dirt)), (2.5, 1.0, 1.0));
+    assert_eq!((me.dig_speed(STONE), me.dig_speed(oak), me.dig_speed(dirt)), (2.0, 0.5, 1.0), "a pickaxe digs stone faster, and logs and earth as a hand does");
     me.pockets.0[0].count = 0;
-    assert_eq!(me.dig_speed(STONE), 1.0, "an empty slot in survival is an empty hand");
+    assert_eq!(me.dig_speed(STONE), 0.3, "an empty slot in survival is an empty hand, which is slow on stone");
     me.pockets.0[0] = crate::items::Slot { thing: axe, count: 1 };
-    assert_eq!(me.dig_speed(oak), 4.0);
+    assert_eq!(me.dig_speed(oak), 3.5);
 
     // the wear bar shows while a tool is in hand, with a line saying what it is
     let piece = |scripts: &Scripts, pid: u32, id: &str| scripts.shared.lock().unwrap().ui.pieces.get(&(Some(pid), "tools".into(), id.into())).cloned();
@@ -8106,8 +8109,14 @@ fn players_float_swim_up_and_down_and_climb_out() {
     let mut app = pool();
     let me = |app: &App| (app.world().resource::<Me>().pos, app.world().resource::<Me>().vel, app.world().resource::<Me>().under_water);
     app.world_mut().resource_mut::<Me>().pos = Vec3::new(6.5, 11.0, 6.5);
-    // let go under water, they come up and float with their eyes out
-    swim_for(&mut app, 4.0);
+    // let go under water and they sink, gently, to the bottom
+    swim_for(&mut app, 3.0);
+    let (pos, _, _) = me(&app);
+    assert!(pos.y < 11.0 && pos.y >= 9.99, "sank to {pos}");
+    // pushing along, they come up and float with their eyes out
+    app.world_mut().resource_mut::<Me>().yaw = std::f32::consts::PI;
+    app.world_mut().resource_mut::<Controls>().mv = Vec2::new(0.0, 0.3);
+    swim_for(&mut app, 6.0);
     let (pos, vel, under) = me(&app);
     let rest = 17.88 - 1.35;
     assert!((pos.y - rest).abs() < 0.05 && vel.y.abs() < 0.05 && !under, "floating at {pos} {vel}");
@@ -12038,4 +12047,40 @@ fn the_picture_of_you_is_right_of_the_menu() {
     assert!(!over_body(Vec2::new(100.0, 300.0), w));
     assert!(over_body(Vec2::new(900.0, 300.0), w));
     assert!(over_body(Vec2::new(1500.0, 400.0), Vec2::new(1920.0, 1080.0)) && !over_body(Vec2::new(500.0, 400.0), Vec2::new(1920.0, 1080.0)));
+}
+
+#[test]
+fn breaking_under_or_beside_water_lets_it_in() {
+    use crate::blocks::{AIR, SAND, WATER};
+    let mut v = Voxels::empty(1);
+    for y in 10..=16 {
+        v.set(IVec3::new(5, y, 5), if y >= 14 { WATER } else { AIR });
+    }
+    v.set(IVec3::new(5, 13, 5), SAND);
+    v.set(IVec3::new(5, 9, 5), SAND);
+    // the shaft under the sand is open air; breaking the sand lets the water in and down
+    v.place(IVec3::new(5, 13, 5), AIR);
+    let done = v.flood_after_break(IVec3::new(5, 13, 5));
+    assert_eq!(done.len(), 4, "the hole and the three open blocks under it: {done:?}");
+    assert!((10..=13).all(|y| v.at(IVec3::new(5, y, 5)) == WATER));
+    // a break with no water near lets none in
+    v.set(IVec3::new(9, 12, 9), SAND);
+    v.place(IVec3::new(9, 12, 9), AIR);
+    assert!(v.flood_after_break(IVec3::new(9, 12, 9)).is_empty());
+}
+
+#[test]
+fn a_ladder_is_only_as_big_as_its_rails() {
+    use crate::blocks::LADDER;
+    let mut v = Voxels::empty(1);
+    v.set(IVec3::new(5, 10, 5), LADDER);
+    v.set(IVec3::new(5, 10, 9), crate::blocks::STONE);
+    let from = Vec3::new(5.5, 10.5, 2.5);
+    // down the middle (between the rails, over the rungs) the ladder is hit at a rung or not at all
+    let hit = crate::player::raycast(&v, from, Vec3::Z, 8.0).expect("something is hit");
+    assert!(hit.block == IVec3::new(5, 10, 5) || hit.block == IVec3::new(5, 10, 9));
+    // past the corner of the block the ray goes by it and finds the stone
+    let from = Vec3::new(5.05, 10.9, 2.5);
+    let hit = crate::player::raycast(&v, from, Vec3::Z, 8.0).expect("the stone");
+    assert_eq!(hit.block, IVec3::new(5, 10, 9), "through the empty part of the ladder's block");
 }

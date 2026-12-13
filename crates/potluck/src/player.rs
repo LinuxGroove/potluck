@@ -31,6 +31,8 @@ const REACH: f32 = 6.0;
 const SWIM_UP: f32 = 3.6;
 const SWIM: f32 = 3.0;
 const SWIM_FAST: f32 = 4.6;
+/// How fast someone not swimming sinks.
+const SINK: f32 = 1.2;
 const WATER_GRIP: f32 = 5.0;
 /// Where a floating player's feet rest under the surface, so the eyes are
 /// just above it.
@@ -56,6 +58,9 @@ const SLOW_FALL: f32 = 4.0;
 /// hand (`held::Swing`).
 pub const KNOCK: f32 = 0.25;
 pub const BREAK_EVERY: f32 = 0.22;
+/// The least time between one blow at a creature or a player and the
+/// next (breaking blocks has none).
+pub const HIT_WAIT: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Hit {
@@ -102,6 +107,8 @@ pub struct Me {
     last_jump: f64,
     pub breaking: Option<(IVec3, f32)>,
     repeat: f32,
+    /// Seconds before the next blow at a creature or a player may land.
+    pub hit_wait: f32,
     /// The creature being ridden.
     pub riding: Option<u64>,
     /// Where the camera is: F5 (the right stick) cycles it, as Minecraft does.
@@ -221,6 +228,7 @@ impl Default for Me {
             last_jump: -10.0,
             breaking: None,
             repeat: 0.0,
+            hit_wait: 0.0,
             riding: None,
             view: View::First,
             target: None,
@@ -475,11 +483,14 @@ fn swim(vel: &mut Vec3, me: &Me, w: &Voxels, wish: Vec3, up: bool, down: bool, d
         let look = me.forward();
         target = (Vec3::new(look.x, 0.0, look.z).normalize_or_zero() * me.pitch.cos() * along) * speed;
         me.pitch.sin() * along * speed
-    } else {
-        // float: up to the surface, easing in (critically damped with the
-        // grip below) so there's no bounce
+    } else if along > 0.1 {
+        // swimming along: stay up at the surface, easing in (critically
+        // damped with the grip below) so there's no bounce
         let rest = surface(w, me.pos) - FLOAT;
         ((rest - me.pos.y) * WATER_GRIP / 4.0).clamp(-1.5, 3.0)
+    } else {
+        // treading water takes swimming up: let go and you sink, gently
+        -SINK
     };
     vel.x += (target.x - vel.x) * grip;
     vel.z += (target.z - vel.z) * grip;
@@ -608,6 +619,45 @@ pub fn water_ahead(w: &Voxels, from: Vec3, dir: Vec3, reach: f32) -> Option<IVec
     ray(w, from, dir, reach, |id| id != AIR).filter(|h| h.id == WATER).map(|h| h.block)
 }
 
+/// Where a ray first meets any of a block's boxes (in sixteenths of the
+/// block at `p`): the side it comes in by, if it does within `reach`.
+fn ray_boxes(from: Vec3, dir: Vec3, p: IVec3, boxes: &[blocks::Cuboid], reach: f32) -> Option<IVec3> {
+    let base = p.as_vec3();
+    let mut best: Option<(f32, IVec3)> = None;
+    for b in boxes {
+        let lo = base + Vec3::new(b.from[0] as f32, b.from[1] as f32, b.from[2] as f32) / 16.0;
+        let hi = base + Vec3::new(b.to[0] as f32, b.to[1] as f32, b.to[2] as f32) / 16.0;
+        let (mut near, mut far, mut side) = (0.0f32, reach, IVec3::ZERO);
+        let mut ok = true;
+        for axis in 0..3 {
+            let (o, d, l, h) = (from[axis], dir[axis], lo[axis], hi[axis]);
+            if d.abs() < 1e-9 {
+                if o < l || o > h {
+                    ok = false;
+                    break;
+                }
+                continue;
+            }
+            let (t0, t1) = ((l - o) / d, (h - o) / d);
+            let (t_in, t_out) = if t0 < t1 { (t0, t1) } else { (t1, t0) };
+            if t_in > near {
+                near = t_in;
+                side = IVec3::ZERO;
+                side[axis] = if d > 0.0 { -1 } else { 1 };
+            }
+            far = far.min(t_out);
+            if near > far {
+                ok = false;
+                break;
+            }
+        }
+        if ok && best.is_none_or(|(t, _)| near < t) {
+            best = Some((near, side));
+        }
+    }
+    best.map(|(_, n)| n)
+}
+
 /// Walks a ray to the first block `stop` says.
 fn ray(w: &Voxels, from: Vec3, dir: Vec3, reach: f32, stop: impl Fn(BlockId) -> bool) -> Option<Hit> {
     let mut p = from.floor().as_ivec3();
@@ -622,7 +672,15 @@ fn ray(w: &Voxels, from: Vec3, dir: Vec3, reach: f32, stop: impl Fn(BlockId) -> 
     while t <= reach {
         let id = w.at(p);
         if stop(id) {
-            return Some(Hit { block: p, normal, id });
+            // a ladder is only its rails and rungs against a wall: a ray
+            // that passes through the empty part of its block goes on
+            if blocks::is_ladder(id) {
+                if let Some(n) = ray_boxes(from, dir, p, blocks::block(id).model, reach) {
+                    return Some(Hit { block: p, normal: n, id });
+                }
+            } else {
+                return Some(Hit { block: p, normal, id });
+            }
         }
         if t_max.x < t_max.y && t_max.x < t_max.z {
             p.x += step.x;
@@ -1026,7 +1084,7 @@ pub fn build(
             }
         } else if settings.survival {
             // a tool in hand digs its kind of block faster
-            let step = dt * me.dig_speed(hit.id) / hardness.max(0.05);
+            let step = dt * me.dig_speed(hit.id) / (hardness.max(0.05) * items::DIG_SCALE);
             let progress = match me.breaking {
                 Some((b, p)) if b == hit.block => p + step,
                 _ => step,
@@ -1166,7 +1224,11 @@ pub fn build(
 /// notes each cell it changed, for the host to tell creations. Says
 /// whether anything changed.
 fn put(voxels: &mut Voxels, me: &mut Me, at: IVec3, id: BlockId) -> bool {
-    let done = voxels.place(at, id);
+    let mut done = voxels.place(at, id);
+    // tunnelling into water lets it in
+    if id == AIR {
+        done.extend(voxels.flood_after_break(at));
+    }
     for &(p, was, now) in &done {
         me.note_built(p, was, now);
     }
