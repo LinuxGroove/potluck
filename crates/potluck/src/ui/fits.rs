@@ -173,6 +173,15 @@ pub fn cases() -> Vec<Case> {
             },
         },
         Case { long: false, name: "creations' buttons", set: |w| go(w, Screen::Controls) },
+        Case { long: true, name: "keys and mouse", set: |w| go(w, Screen::Keys) },
+        Case {
+            long: false,
+            name: "choosing a key",
+            set: |w| {
+                go(w, Screen::Keys);
+                focus(w).rebinding_key = Some("jump".into());
+            },
+        },
         Case { long: false, name: "your look", set: |w| go(w, Screen::Look) },
         Case {
             long: false,
@@ -401,6 +410,21 @@ pub fn cases() -> Vec<Case> {
                     title: "Ride me?".into(),
                     text: "I'll take you up the hill, but you'll have to hold on.".into(),
                     choices: vec!["Climb on".into(), "Feed it first".into(), "Not now".into()],
+                });
+            },
+        },
+        Case {
+            long: true,
+            name: "the workbench by hand",
+            set: |w| {
+                go(w, Screen::Panel);
+                let lacks: Vec<String> = (1..=7).map(|i| format!("Wooden pickaxe {i}: you'll need {i} Planks and 2 Sticks more.")).collect();
+                focus(w).panel = Some(crate::script::Panel {
+                    creation: "workbench".into(),
+                    ask: 2,
+                    title: "By hand: Ready now (1 of 2)".into(),
+                    text: format!("What would you like to make? The first 2 you can make now.\n\nStill needed:\n{}", lacks.join("\n")),
+                    choices: ["Planks (4)", "Table", "Stool", "Torch (4)", "Chest", "Ladder (3)", "Fence (3)", "More"].iter().map(|c| c.to_string()).collect(),
                 });
             },
         },

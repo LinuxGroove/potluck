@@ -65,6 +65,8 @@ pub enum Screen {
     Parents,
     /// Creations' actions, and the buttons they're on.
     Controls,
+    /// The game's own controls, and the keys and mouse buttons they're on.
+    Keys,
     /// A creation's question (`ui.ask`), with its choices.
     Panel,
     /// The whole map, with its list on the right (`map`).
@@ -210,6 +212,14 @@ pub enum Act {
     /// Put a creation shared to Everyone in the jam running now.
     EnterJam(String),
     OpenControls,
+    /// The game's own keys and mouse buttons.
+    OpenKeys,
+    /// Wait for the next key or mouse button for one of the game's controls.
+    RebindKey(String),
+    /// Every control of the game's back on its own key.
+    ResetKeys,
+    /// Save what's changed on Picture and sound.
+    SaveSettings,
     /// Wait for the next button or key for a creation's action.
     Rebind(String, String),
     /// Every creation's actions back on the buttons it chose.
@@ -470,6 +480,10 @@ pub struct Focus {
     pub jam: Option<crate::share::JamNow>,
     /// A creation's action waiting for its new button: (creation, action).
     pub rebinding: Option<(String, String)>,
+    /// One of the game's controls waiting for its new key (a keymap id).
+    pub rebinding_key: Option<String>,
+    /// Frames to let pass before taking the key, so the click that began it isn't it.
+    pub key_wait: u8,
     /// A code for another device to type, on the Devices screen.
     pub link_code: Option<String>,
     /// Parent settings are unlocked until the screen is left.
@@ -594,6 +608,8 @@ impl Default for Focus {
             account: None,
             jam: None,
             rebinding: None,
+            rebinding_key: None,
+            key_wait: 0,
             link_code: None,
             parents_open: false,
             pin_misses: vec![],
@@ -1506,15 +1522,35 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             ("Blocks".into(), v)
         }
+        Screen::Keys => {
+            let mut v = vec![];
+            if let Some(id) = &focus.rebinding_key {
+                let name = crate::keymap::action(id).map(|a| a.name).unwrap_or("");
+                v.push(Item { label: format!("Press a key or a mouse button for {name}"), kind: Kind::Big });
+                v.push(note("Whatever else was on it takes this one's key. Esc leaves it as it was."));
+                return ("Keys and mouse".into(), v);
+            }
+            v.push(note("Choose a control to give it another key or mouse button. Changes are saved as you make them."));
+            for a in crate::keymap::ACTIONS {
+                let on = crate::keymap::names(&settings.keys, a.id).join(" / ");
+                v.push(button(format!("{}   {}", a.name, on), Act::RebindKey(a.id.to_string())));
+            }
+            if !settings.keys.is_empty() {
+                v.push(button("Put them all back", Act::ResetKeys));
+            }
+            v.push(button("Ride and mini game buttons", Act::OpenControls));
+            v.push(button("Back", Act::OpenSettings));
+            ("Keys and mouse".into(), v)
+        }
         Screen::Controls => {
             let mut v = vec![];
             if let Some((cid, aid)) = &focus.rebinding {
                 let name = lib.list.get(cid).and_then(|c| c.manifest.actions.get(aid)).map(|a| a.name.clone()).unwrap_or_default();
                 v.push(Item { label: format!("Press a button or a key for {name}"), kind: Kind::Big });
                 v.push(note("A pad button moves it on the pad, a key on the keyboard. B or Esc leaves it as it was."));
-                return ("Creations' buttons".into(), v);
+                return ("Ride and mini game buttons".into(), v);
             }
-            v.push(note("What creations' buttons do while you ride their creatures, or while a mini game has your controls. Choose one to move it."));
+            v.push(note("Some creatures and mini games add buttons of their own while you ride or play them, like a burner or a gallop. Choose one to move it to another pad button or key."));
             // what's in this world first, then the rest
             let mut list: Vec<&crate::creations::Creation> = lib.list.values().filter(|c| !c.manifest.actions.is_empty()).collect();
             list.sort_by_key(|c| (!lib.running.contains(&c.id), c.manifest.name.clone()));
@@ -1531,8 +1567,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             if !settings.bindings.is_empty() {
                 v.push(button("Put them all back", Act::ResetControls));
             }
-            v.push(button("Back", Act::OpenSettings));
-            ("Creations' buttons".into(), v)
+            v.push(button("Back", Act::OpenKeys));
+            ("Ride and mini game buttons".into(), v)
         }
         Screen::Panel => {
             let Some(p) = &focus.panel else { return (String::new(), vec![button("Close", Act::Answer(None))]) };
@@ -1834,7 +1870,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     button(if settings.spectator { "Stop spectating" } else { "Spectate (float and watch)" }, Act::Spectate),
                     button("Throw away one of what's in hand", Act::ThrowAway),
                     button("Show or hide hit boxes", Act::HitBoxes),
-                    button("Creations' buttons", Act::OpenControls),
+                    button("Keys and mouse", Act::OpenKeys),
                 ],
                 "Picture and sound" => vec![
                     Item { label: "Lighting".into(), kind: Kind::Choice { act: Act::Lighting, value: cap(&settings.lighting), colour: None } },
@@ -1850,6 +1886,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     Item { label: "Subtitles for sounds".into(), kind: Kind::Toggle { key: "subtitles".into(), value: settings.subtitles } },
                     Item { label: "Reduce flashing".into(), kind: Kind::Toggle { key: "reduce_flashing".into(), value: settings.reduce_flashing } },
                     note("Fire and other moving blocks keep still."),
+                    button("Save", Act::SaveSettings),
                 ],
                 "Online" => vec![
                     Item { label: "Game server".into(), kind: Kind::Field { key: "server".into(), value: field_of("server", &settings.server) } },
@@ -1977,6 +2014,20 @@ pub fn menu_input(
     *last_cursor = cursor;
     // the color picker has the keys while it's open (`ui::draw::picker::input`)
     if focus.playing() || focus.keyboard.is_some() || (focus.screen == Screen::Maker && focus.picking.is_some()) {
+        return;
+    }
+    // the next key or mouse button for one of the game's own controls
+    if let Some(id) = focus.rebinding_key.clone() {
+        if focus.key_wait > 0 {
+            focus.key_wait -= 1;
+        } else if c.back || c.raw.iter().any(|k| k == "Esc") {
+            focus.rebinding_key = None;
+        } else if let Some(k) = c.raw.first() {
+            crate::keymap::assign(&mut settings.keys, &id, k);
+            crate::keymap::install(&settings.keys);
+            settings.save();
+            focus.rebinding_key = None;
+        }
         return;
     }
     // the next button or key for a creation's action
@@ -2251,7 +2302,8 @@ pub fn menu_input(
             // birthday, then linking, then a look: no skipping ahead or back
             Screen::Age(_) | Screen::FirstLink if focus.first_run => None,
             Screen::Devices if focus.first_run => Some(Act::AskLink),
-            Screen::Devices | Screen::Parents | Screen::Controls | Screen::Look => Some(Act::OpenSettings),
+            Screen::Controls => Some(Act::OpenKeys),
+            Screen::Devices | Screen::Parents | Screen::Keys | Screen::Look => Some(Act::OpenSettings),
             Screen::Maker if focus.picking.is_some() => Some(Act::PickCancel),
             Screen::Maker if focus.painting_piece().is_some() && focus.shaping => Some(Act::Shape),
             Screen::Maker if focus.painting_piece().is_some() => Some(Act::PaintDone),

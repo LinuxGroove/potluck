@@ -6822,7 +6822,7 @@ fn settings_come_in_pages_and_creations_on_shelves_of_cards() {
             }
         }
     }
-    for k in ["name", "survival", "mouse", "stick", "invert", "fov", "fullscreen", "volume", "subtitles", "Lighting", "server", "market", "bridge", "OpenControls", "OpenDevices", "OpenParents", "Market"] {
+    for k in ["name", "survival", "mouse", "stick", "invert", "fov", "fullscreen", "volume", "subtitles", "Lighting", "server", "market", "bridge", "OpenKeys", "OpenDevices", "OpenParents", "Market"] {
         assert_eq!(found.iter().filter(|f| f.as_str() == k || f.starts_with(&format!("{k}("))).count(), 1, "{k} on one page: {found:?}");
     }
 
@@ -11900,4 +11900,74 @@ fn tags_keep_their_blocks_for_their_owner_until_taken_off() {
     v.set(hit, crate::blocks::AIR);
     assert_eq!(prune(&mut v), 1);
     assert_eq!(covering(&v, footprint(at, 0, 3, 2)[0]), None);
+}
+
+/// The backpack's "Make things by hand" opens the hands' question once, and
+/// closing it (or making something) never brings the backpack or a second
+/// question back by itself.
+#[test]
+fn making_things_by_hand_from_the_backpack_settles() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::blocks::by_name;
+    use crate::input::Controls;
+    use crate::settings::Settings;
+    use crate::ui::{Act, Acts, Focus, Screen, WorldInfo};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { survival: true, ..Default::default() }).insert_resource(crate::player::Me::default()).insert_resource(Controls::default());
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    // every base creation runs, as in a new world
+    let all: Vec<_> = Library::load().list.into_values().filter(|c| c.origin == Origin::Base).collect();
+    for c in &all {
+        app.world_mut().resource_mut::<Library>().list.insert(c.id.clone(), c.clone());
+        app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
+            let mut herd = w.resource_mut::<Herd>();
+            let _ = s.start(c, &mut herd);
+        });
+    }
+    let me = app.world().resource::<crate::net::Net>().my_id;
+    {
+        let mut s = app.world_mut().resource_mut::<Scripts>();
+        s.players = vec![PlayerInfo { id: me, name: "Ada".into(), pos: Vec3::ZERO }];
+        s.carry(me, true, &[(by_name("Oak log").unwrap(), 2)], 0);
+    }
+    let step = |app: &mut App| {
+        app.world_mut().run_system_once(crate::game::interact).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        app.update();
+    };
+    // the backpack, then the button
+    app.world_mut().resource_mut::<Focus>().go(Screen::Backpack);
+    app.world_mut().resource_mut::<Acts>().0.push(Act::HandCraft);
+    let mut asked = 0;
+    let mut last = None;
+    for _ in 0..60 {
+        step(&mut app);
+        let f = app.world().resource::<Focus>();
+        assert_ne!(f.screen, Screen::Backpack, "the backpack stays shut");
+        let ask = f.panel.as_ref().map(|p| p.ask);
+        if ask != last && ask.is_some() {
+            asked += 1;
+        }
+        last = ask;
+    }
+    assert_eq!(asked, 1, "one question, not a stream of them");
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Panel);
+    // make something, twice: each time the same sort of question comes back
+    for _ in 0..3 {
+        app.world_mut().resource_mut::<Acts>().0.push(Act::Answer(Some(0)));
+        for _ in 0..10 {
+            step(&mut app);
+        }
+        assert_eq!(app.world().resource::<Focus>().screen, Screen::Panel, "the next question is up: {:?}", app.world().resource::<Focus>().panel);
+    }
+    // close it: nothing opens again
+    app.world_mut().resource_mut::<Acts>().0.push(Act::Answer(None));
+    for _ in 0..60 {
+        step(&mut app);
+    }
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Playing, "closed stays closed");
 }

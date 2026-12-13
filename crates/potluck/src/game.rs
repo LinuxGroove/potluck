@@ -1816,6 +1816,23 @@ pub fn do_acts(
                 focus.go(Screen::Controls);
             }
             Act::Rebind(creation, action) => focus.rebinding = Some((creation, action)),
+            Act::OpenKeys => {
+                focus.rebinding_key = None;
+                focus.go(Screen::Keys);
+            }
+            Act::RebindKey(id) => {
+                focus.rebinding_key = Some(id);
+                focus.key_wait = 2;
+            }
+            Act::ResetKeys => {
+                settings.keys.clear();
+                crate::keymap::install(&settings.keys);
+                settings.save();
+            }
+            Act::SaveSettings => {
+                settings.save();
+                toasts.push("Saved");
+            }
             Act::ResetControls => {
                 settings.bindings.clear();
                 settings.save();

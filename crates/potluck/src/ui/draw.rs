@@ -231,7 +231,7 @@ fn head_notes(screen: &Screen, items: &[Item]) -> (Option<String>, Option<String
             Some(k) => (Some(k), None, 1),
             None => (None, None, 0),
         },
-        Screen::Settings | Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Controls | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => (None, None, 0),
+        Screen::Settings | Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Controls | Screen::Keys | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => (None, None, 0),
         _ => match note_at(0) {
             Some(sub) => (None, Some(sub), 1),
             None => (None, None, 0),
@@ -345,7 +345,7 @@ pub fn draw_menu(
     let (kicker, sub, skip) = head_notes(&focus.screen, &items);
     let rows = if look == Look::Map || look == Look::Chat {
         Rows::Small
-    } else if look == Look::Sheet || focus.screen == Screen::Controls || items.iter().any(|i| matches!(i.kind, Kind::Slider { .. } | Kind::Toggle { .. } | Kind::Swatch { .. } | Kind::Field { .. } | Kind::Choice { .. })) {
+    } else if look == Look::Sheet || matches!(focus.screen, Screen::Controls | Screen::Keys) || items.iter().any(|i| matches!(i.kind, Kind::Slider { .. } | Kind::Toggle { .. } | Kind::Swatch { .. } | Kind::Field { .. } | Kind::Choice { .. })) {
         Rows::Values
     } else {
         Rows::Menu
