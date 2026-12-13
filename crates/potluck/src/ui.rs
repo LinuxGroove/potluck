@@ -2567,6 +2567,11 @@ pub struct Hud;
 pub struct HotbarSlot(usize);
 #[derive(Component)]
 pub struct HotbarCount(usize);
+
+/// The wear bar along the bottom of a tool's hotbar slot (the Tools
+/// creation's `wear:` meters, one for each tool it carries).
+#[derive(Component)]
+pub struct HotbarWear(usize);
 #[derive(Component)]
 pub struct Prompt;
 /// The prompt near the top: what you're looking at (the one above the
@@ -2737,6 +2742,11 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                     ))
                     .with_children(|s| {
                         s.spawn((HotbarCount(i), Text::new(""), TextFont { font: ui.clone().into(), font_size: FontSize::Px(14.0), ..default() }, TextColor(INK)));
+                        s.spawn((
+                            HotbarWear(i),
+                            Node { position_type: PositionType::Absolute, left: px(6), bottom: px(3), width: px(0), height: px(4), border_radius: BorderRadius::all(px(2)), display: Display::None, ..default() },
+                            BackgroundColor(Color::WHITE),
+                        ));
                     });
                 }
             });
@@ -2875,6 +2885,7 @@ pub fn update_hud(
         Query<(&MeterFill, &mut Node, &mut BackgroundColor), Without<LabelText>>,
         Query<&mut Node, (With<XpTrack>, Without<LabelText>)>,
         Query<&mut Node, (With<XpFill>, Without<LabelText>)>,
+        Query<(&HotbarWear, &mut Node, &mut BackgroundColor), Without<LabelText>>,
     )>,
     cam: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
 ) {
@@ -2896,6 +2907,22 @@ pub fn update_hud(
         // one of a thing that only comes one to a slot (a tool) needs no number
         let one = n == 1 && crate::items::stack(me.pockets.0[s.0].thing) == 1;
         t.0 = if settings.survival && n > 0 && !one { n.to_string() } else { String::new() };
+    }
+    // each tool's wear, along the bottom of its slot
+    for (w, mut n, mut bg) in &mut bars.p6() {
+        let slot = me.pockets.0[w.0];
+        let name = crate::items::name(slot.thing);
+        let wear = (!slot.empty() && settings.survival).then(|| me.pieces.get(&("tools".to_string(), format!("wear:{name}")))).flatten().and_then(|p| p.meter);
+        match wear {
+            Some((v, c)) => {
+                n.display = Display::Flex;
+                n.width = px(44.0 * v.clamp(0.0, 1.0));
+                // green, then amber, then red as it runs out
+                bg.0 = if v > 0.5 { Color::srgb(0.45, 0.85, 0.4) } else if v > 0.2 { Color::srgb(0.95, 0.75, 0.25) } else { Color::srgb(0.9, 0.3, 0.25) };
+                let _ = c;
+            }
+            None => n.display = Display::None,
+        }
     }
     // what pressing would do
     let pad = c.pad;
@@ -2974,7 +3001,7 @@ pub fn update_hud(
         bg.0 = if settings.survival { RED.mix(&INK, flash) } else { Color::NONE };
     }
     // creations' meters share the row with it (health only in survival)
-    let mut meters: Vec<(f32, [u8; 3])> = me.pieces.values().filter(|p| p.at == crate::script::METER).filter_map(|p| p.meter).take(crate::script::MAX_METERS).collect();
+    let mut meters: Vec<(f32, [u8; 3])> = me.pieces.iter().filter(|(k, p)| p.at == crate::script::METER && !k.1.starts_with("wear:")).filter_map(|(_, p)| p.meter).take(crate::script::MAX_METERS).collect();
     // the plain bars style shows hunger as one of them too
     if settings.survival && settings.vitals == "bars" {
         if let Some((food, _)) = crate::vitals::food_of(&me) {

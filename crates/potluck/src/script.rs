@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 40), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 5), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 12), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 41), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 5), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 12), ("sky", 0, 2), ("power", 0, 1)];
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -2196,6 +2196,20 @@ impl Vm {
                         Ok(sh.lock().unwrap().effort.remove(&pid).unwrap_or(0.0) as f64)
                     })?,
                 )?;
+                // world 0.41: a creation's own work wears a player out too (a vein miner's)
+                let sh = shared.clone();
+                world.set(
+                    "exert",
+                    lua.create_function(move |_, (player, n): (Value, f64)| {
+                        let pid = pid_of(&player)?;
+                        if n.is_finite() && n > 0.0 {
+                            let mut sh = sh.lock().unwrap();
+                            let e = sh.effort.entry(pid).or_default();
+                            *e = (*e + (n as f32).min(MAX_EFFORT_AT_ONCE)).min(MAX_EFFORT_KEPT);
+                        }
+                        Ok(())
+                    })?,
+                )?;
             }
             // world 0.18: how much of each hurt reaches a player (armor)
             {
@@ -3299,6 +3313,38 @@ impl Vm {
                 // a door or a bed is put down whole (and comes away whole)
                 Ok(!ctx.voxels.place(p, blocks::turned(id, q)).is_empty())
             })?)?;
+            // world 0.41: breaks a block as a player would: what it gives goes
+            // to their pockets by what `world.drops` said (a vein miner's)
+            {
+                let sh = shared.clone();
+                world.set("break_block", s.create_function(move |_, (player, p): (Value, Value)| {
+                    let pid = pid_of(&player)?;
+                    let p = vec_of(&p).ok_or_else(|| bad("world.break_block needs a position"))?.floor().as_ivec3();
+                    let mut ctx = c.borrow_mut();
+                    let here = ctx.voxels.at(p);
+                    if here == blocks::AIR || here == blocks::WATER || blocks::is_water(here) || blocks::block(here).hardness < 0.0 {
+                        return Ok(false);
+                    }
+                    let roll = ctx.rng.next();
+                    let mut shared = sh.lock().unwrap();
+                    // the last one said counts, as in `drops()`
+                    let mut said: BTreeMap<blocks::BlockId, (u64, items::Drop)> = BTreeMap::new();
+                    for ((b, _), &(n, d)) in &shared.drops {
+                        if said.get(b).is_none_or(|e| e.0 < n) {
+                            said.insert(*b, (n, d));
+                        }
+                    }
+                    let rules = items::Rules { digging: Default::default(), drops: said.into_iter().map(|(b, (_, d))| (b, d)).collect() };
+                    let gives = rules.gives(here, roll);
+                    if let (Some((t, n)), Some(pockets)) = (gives, shared.pockets.get_mut(&pid)) {
+                        if pockets.survival {
+                            pockets.give(t, n);
+                        }
+                    }
+                    drop(shared);
+                    Ok(!ctx.voxels.place(p, blocks::AIR).is_empty())
+                })?)?;
+            }
             world.set("is_open", s.create_function(move |_, p: Value| {
                 let p = vec_of(&p).ok_or_else(|| bad("world.is_open needs a position"))?;
                 Ok(blocks::hinged(c.borrow().voxels.at(p.floor().as_ivec3())).map(|(_, h)| h.open()))

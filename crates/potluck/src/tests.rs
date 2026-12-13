@@ -5149,17 +5149,15 @@ fn tools_dig_faster_wear_out_and_break() {
     me.pockets.0[0] = crate::items::Slot { thing: axe, count: 1 };
     assert_eq!(me.dig_speed(oak), 3.5);
 
-    // the wear bar shows while a tool is in hand, with a line saying what it is
+    // every tool they carry gets a wear bar for its hotbar slot, held or not
     let piece = |scripts: &Scripts, pid: u32, id: &str| scripts.shared.lock().unwrap().ui.pieces.get(&(Some(pid), "tools".into(), id.into())).cloned();
     let carried = |scripts: &Scripts, b: crate::items::Thing| scripts.carried(7, b);
     run(&mut scripts, &mut voxels, &mut herd, 0.6);
-    assert!(piece(&scripts, 7, "wear").is_none(), "nothing in hand, no bar");
+    assert_eq!(piece(&scripts, 7, "wear:Wooden pickaxe").and_then(|p| p.meter).map(|m| m.0), Some(1.0));
     scripts.set_held(7, pick);
     scripts.set_held(8, pick);
     run(&mut scripts, &mut voxels, &mut herd, 0.6);
-    assert_eq!(piece(&scripts, 7, "wear").and_then(|p| p.meter).map(|m| m.0), Some(1.0));
-    assert!(piece(&scripts, 7, "wear_says").is_some_and(|p| p.text.contains("wear") && p.text.chars().count() <= 60));
-    assert!(piece(&scripts, 8, "wear").is_none(), "tools don't wear in creative");
+    assert!(piece(&scripts, 8, "wear:Wooden pickaxe").is_none(), "tools don't wear in creative");
     // every block it breaks wears it, and the 60th breaks it
     let at = IVec3::new(10, 50, 12);
     for _ in 0..30 {
@@ -5167,7 +5165,7 @@ fn tools_dig_faster_wear_out_and_break() {
         scripts.player_block(8, at, STONE, AIR);
     }
     run(&mut scripts, &mut voxels, &mut herd, 0.6);
-    assert_eq!(piece(&scripts, 7, "wear").and_then(|p| p.meter).map(|m| m.0), Some(0.5));
+    assert_eq!(piece(&scripts, 7, "wear:Wooden pickaxe").and_then(|p| p.meter).map(|m| m.0), Some(0.5));
     for _ in 0..29 {
         scripts.player_block(7, at, STONE, AIR);
     }
@@ -5176,12 +5174,12 @@ fn tools_dig_faster_wear_out_and_break() {
     scripts.player_block(7, at, STONE, AIR);
     run(&mut scripts, &mut voxels, &mut herd, 0.6);
     assert_eq!(carried(&scripts, pick), 0, "worn out after 60");
-    assert_eq!(piece(&scripts, 7, "broke").map(|p| p.text).as_deref(), Some("Your wooden pickaxe broke."));
+    assert_eq!(piece(&scripts, 7, "broke").map(|p| p.text).as_deref(), Some("Your wooden pickaxe broke. An anvil mends it."));
     assert_eq!(carried(&scripts, axe), 1, "only the one in hand wears");
     // a sword isn't a tool: no bar
     scripts.set_held(7, sword);
     run(&mut scripts, &mut voxels, &mut herd, 0.6);
-    assert!(piece(&scripts, 7, "wear").is_none());
+    assert!(piece(&scripts, 7, "wear:Wooden sword").is_none());
     assert_eq!(scripts.vms["tools"].error, None, "{:?}", scripts.vms["tools"].log);
     // stopping takes its speeds away
     scripts.stop("tools", &mut herd);

@@ -145,6 +145,10 @@ export type World = {
 	may_travel: (player: Player | number) -> boolean,
 	-- 0.38: how much they've exerted since you last asked: sprinting, jumping and fighting
 	effort: (player: Player | number) -> number,
+	-- 0.41: wear a player out as work of their own would (counts toward what `effort` says); at most a few points at once
+	-- 0.41: breaks a block as the player would: it turns to air and gives what `world.drops` says to a survival player's pockets; false for air, water and blocks that never break
+	break_block: (player: Player | number, at: Position) -> boolean,
+	exert: (player: Player | number, amount: number) -> (),
 	-- 0.8
 	held: (player: Player | number) -> string?,
 	kind: (block: string) -> "soft" | "hard" | "wood" | "plant" | "glass" | "water" | "air",
