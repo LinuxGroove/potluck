@@ -1197,6 +1197,9 @@ pub fn keep(settings: Res<crate::settings::Settings>, mut net: ResMut<crate::net
     if net.skin != now {
         net.skin = now;
     }
+    if net.name != settings.name {
+        net.name = settings.name.clone();
+    }
     if net.pieces != settings.pieces {
         net.pieces = settings.pieces.clone();
     }

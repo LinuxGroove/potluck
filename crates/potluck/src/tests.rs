@@ -2485,6 +2485,22 @@ fn a_friend_says_their_look_and_hears_the_hosts() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(skins(&app)[0].1, Some(SkinId::builtin("gardener")));
+    // a new name, typed in the world: kept tidy, never the host's or a friend's
+    let names = |app: &App| -> Vec<String> {
+        let mut v: Vec<_> = app.world().resource::<net::Net>().remote_players().iter().map(|p| p.name.clone()).collect();
+        v.sort();
+        v
+    };
+    app.world_mut().resource_mut::<net::Net>().name = "Ken".into();
+    for (said, want) in [("Ken", "Drew"), ("Kaden", "Drew"), ("Drew <b>!", "Drew b"), ("Andrew", "Andrew")] {
+        drew.send(net::frame_msg(&Msg::Rename(said.into()))).unwrap();
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(1) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(names(&app).contains(&want.to_string()), "{said} -> {want}: {:?}", names(&app));
+    }
 }
 
 /// Your look's mirror stands back where nothing's in the way: straight

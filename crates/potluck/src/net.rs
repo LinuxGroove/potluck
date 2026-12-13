@@ -33,8 +33,8 @@ use crate::world::Voxels;
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
-pub const MAX_WORN: usize = 5;
-pub const PROTOCOL: u32 = 67;
+pub const MAX_WORN: usize = 6;
+pub const PROTOCOL: u32 = 68;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -136,6 +136,8 @@ pub enum Msg {
     AiStatus(String),
     /// A player wears another skin now (to the host).
     Skin(SkinId),
+    /// A player without a market pass changed their name (to the host).
+    Rename(String),
     /// A player wears these pieces now (to the host, PROTOCOL 61): ids, at
     /// most `MAX_WORN`, whose files follow as `PieceFile`s.
     Wear(Vec<String>),
@@ -499,6 +501,8 @@ pub struct ClientNet {
     p2p: bool,
     /// The skin the host was last told this player wears.
     told: Option<SkinId>,
+    /// The name the host was last told.
+    told_name: String,
     /// The pieces the host was last told this player wears.
     told_pieces: Vec<String>,
     /// The pass and choice the host was last told.
@@ -530,6 +534,8 @@ pub struct Net {
     /// told to the host the same way.
     pub tag_pass: String,
     pub tag_choice: String,
+    /// This player's name now (`Settings::name`), told to a host that changed it.
+    pub name: String,
     /// The mode the kept world being played keeps everyone in (true for
     /// survival), when it says: a game shared on the market, say. Guests
     /// follow the host's own mode, so it holds for them too.
@@ -538,7 +544,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None }
     }
 }
 
@@ -593,6 +599,7 @@ impl ClientNet {
             link: None,
             p2p: false,
             told: None,
+            told_name: String::new(),
             told_pieces: vec![],
             told_tag: Default::default(),
         }
@@ -721,6 +728,7 @@ impl Net {
         let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young, skin: self.skin.clone(), ai: None }));
         let mut c = ClientNet::new(rx, out, &format!("p2p:{code}"), shown);
         c.told = self.skin.clone();
+        c.told_name = name.to_string();
         c.p2p = true;
         self.role = Role::Client(c);
         Ok(())
@@ -742,6 +750,7 @@ impl Net {
         let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone(), ai: None }));
         let mut c = ClientNet::new(rx, out, addr, addr);
         c.told = self.skin.clone();
+        c.told_name = name.to_string();
         self.role = Role::Client(c);
         Ok(())
     }
@@ -1297,6 +1306,19 @@ pub fn host_net(
                     if let Role::Host(h) = &mut net.role {
                         if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
                             p.skin = skin.cleaned(p.young);
+                        }
+                    }
+                }
+                Msg::Rename(new) => {
+                    // only a name nobody vouches for can change; the market's names stay
+                    let hosts = net.name.clone();
+                    if let Role::Host(h) = &mut net.role {
+                        let new = tidy_name(&new);
+                        let taken = h.players.iter().any(|(pid, p)| *pid != id && p.name.eq_ignore_ascii_case(&new)) || hosts.eq_ignore_ascii_case(&new);
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed && p.handle.is_none() && !p.ai) {
+                            if !new.is_empty() && !taken && !crate::ai::is_labeled(&new) {
+                                p.name = new;
+                            }
                         }
                     }
                 }
@@ -2631,6 +2653,14 @@ pub fn client_net(
             }
         }
     }
+    // a new name, told to the host
+    if tick && matches!(&net.role, Role::Client(c) if c.welcomed && !net.name.is_empty() && c.told_name != net.name) {
+        let name = net.name.clone();
+        net.send_host(&Msg::Rename(name.clone()));
+        if let Role::Client(c) = &mut net.role {
+            c.told_name = name;
+        }
+    }
     // and the tag on its back, with the pass that backs it
     let tag = (net.tag_pass.clone(), net.tag_choice.clone());
     if tick && matches!(&net.role, Role::Client(c) if c.welcomed && c.told_tag != tag) {
@@ -2856,4 +2886,9 @@ pub(crate) fn remote_for_test(id: u32) -> Remote {
 #[cfg(test)]
 pub(crate) fn look_of_player_for_test(p: &Remote, young: bool) -> crate::skins::Look {
     look_of_player(p, young)
+}
+
+/// A name as a player may carry it: letters, digits, `_` and spaces, at most 20.
+pub fn tidy_name(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ').take(20).collect::<String>().trim().to_string()
 }
