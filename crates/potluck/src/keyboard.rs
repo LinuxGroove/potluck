@@ -103,6 +103,7 @@ pub fn max_len(field: &str) -> usize {
         "waypoint" => 32,
         "worldcode" | "friendcode" => 12,
         "okpin" => 8,
+        "birthyear" => 4,
         _ => 64,
     }
 }

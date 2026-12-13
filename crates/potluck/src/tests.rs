@@ -2222,7 +2222,8 @@ fn first_run_asks_birthday_then_link_then_look() {
     let (title, items) = menu(&app);
     assert_eq!(title, "When's your birthday?");
     assert!(!items.iter().any(|i| i.label == "Back"), "no way back");
-    assert_eq!(items.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), 3, "month, decade, year: all on a pad");
+    assert_eq!(items.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), 2, "month and year step on a pad");
+    assert!(items.iter().any(|i| matches!(&i.kind, Kind::Field { key, .. } if key == "birthyear")), "or type the year");
     // pressing straight through makes a younger player
     run(&mut app, Act::SetBirthday);
     let settings = app.world().resource::<Settings>();
@@ -2265,15 +2266,15 @@ fn a_birthday_decides_the_age_band() {
     run(&mut app, Act::FirstRun);
     let year = app.world().resource::<Focus>().birth[1];
     // 30 years back: not young
-    for _ in 0..3 {
-        run(&mut app, Act::Birth(1, -1));
+    for _ in 0..30 {
+        run(&mut app, Act::Birth(2, -1));
     }
     assert_eq!(app.world().resource::<Focus>().birth[1], year - 30);
     run(&mut app, Act::SetBirthday);
     assert!(!app.world().resource::<Settings>().young);
     // the year can't go past today or a hundred years back, and months wrap
     run(&mut app, Act::FirstRun);
-    run(&mut app, Act::Birth(1, 1));
+    run(&mut app, Act::Birth(2, 1));
     assert_eq!(app.world().resource::<Focus>().birth[1], year);
     for _ in 0..12 {
         run(&mut app, Act::Birth(0, 1));
@@ -2281,8 +2282,8 @@ fn a_birthday_decides_the_age_band() {
     let month = app.world().resource::<Focus>().birth[0];
     run(&mut app, Act::Birth(0, -1));
     assert_eq!(app.world().resource::<Focus>().birth[0], (month + 11) % 12);
-    for _ in 0..12 {
-        run(&mut app, Act::Birth(1, -1));
+    for _ in 0..105 {
+        run(&mut app, Act::Birth(2, -1));
     }
     assert_eq!(app.world().resource::<Focus>().birth[1], year - 100);
 }
@@ -2323,8 +2324,22 @@ fn a_new_player_chooses_a_look_first_and_can_make_one() {
     let start = app.world().resource::<Focus>().maker;
     assert_eq!(start, app.world().resource::<Settings>().look().made, "the maker starts from what you wear");
     let (_, rows) = menu(&app);
-    assert_eq!(rows.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), FIELDS.iter().filter(|f| f.page == 0).count());
+    assert_eq!(rows.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), FIELDS.iter().filter(|f| f.page == 0).count() + crate::skins::FACE_ROWS.len());
     assert!(rows.iter().any(|i| matches!(&i.kind, Kind::Choice { colour: Some(_), .. })), "colors show as colors");
+    // lashes, blush and freckles are rows of their own, each on or off
+    for (b, name) in crate::skins::FACE_ROWS.iter().enumerate() {
+        assert!(rows.iter().any(|i| i.label == *name), "{name} has a row");
+        let before = app.world().resource::<Focus>().maker;
+        run(&mut app, Act::Make((FIELDS.len() + b) as u8, 1));
+        let after = app.world().resource::<Focus>().maker;
+        assert_eq!(after.face_on(b), !before.face_on(b), "{name} toggles");
+        for other in (0..3).filter(|o| *o != b) {
+            assert_eq!(after.face_on(other), before.face_on(other), "{name} leaves the others alone");
+        }
+        run(&mut app, Act::Make((FIELDS.len() + b) as u8, -1));
+        assert_eq!(app.world().resource::<Focus>().maker, before, "and toggles back");
+    }
+    assert!(!rows.iter().any(|i| i.label == "Face"), "no preset face combinations");
     run(&mut app, Act::Make(HAIR as u8, 1));
     run(&mut app, Act::Make(TOP as u8, -1));
     let made = app.world().resource::<Focus>().maker;
@@ -11970,4 +11985,57 @@ fn making_things_by_hand_from_the_backpack_settles() {
         step(&mut app);
     }
     assert_eq!(app.world().resource::<Focus>().screen, Screen::Playing, "closed stays closed");
+}
+
+/// The birthday has a month and a year to step through either way, or a
+/// year to type, and no decade.
+#[test]
+fn birthday_steps_back_and_takes_a_typed_year() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, set_field, Act, Acts, Focus, Kind, Screen, WorldInfo};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings::default()).insert_resource(crate::player::Me::default());
+    let run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    app.world_mut().resource_mut::<Focus>().screen = Screen::Age(Box::new(Act::AskLink));
+    app.world_mut().resource_mut::<Focus>().birth = [5, 2000];
+    let menu = |app: &App| menu_items(app.world().resource::<Focus>(), app.world().resource::<crate::creations::Library>(), app.world().resource::<crate::script::Scripts>(), app.world().resource::<Settings>(), app.world().resource::<WorldInfo>()).1;
+    let items = menu(&app);
+    assert!(!items.iter().any(|i| i.label == "Decade"), "no decade");
+    assert!(items.iter().any(|i| matches!(&i.kind, Kind::Field { key, .. } if key == "birthyear")), "a year to type");
+    run(&mut app, Act::Birth(0, -1));
+    assert_eq!(app.world().resource::<Focus>().birth, [4, 2000], "month back");
+    run(&mut app, Act::Birth(2, -1));
+    run(&mut app, Act::Birth(2, -1));
+    assert_eq!(app.world().resource::<Focus>().birth[1], 1998, "year back");
+    run(&mut app, Act::Birth(2, 1));
+    assert_eq!(app.world().resource::<Focus>().birth[1], 1999, "year on");
+    {
+        let mut world = app.world_mut();
+        let mut focus = world.resource_mut::<Focus>();
+        let mut settings = Settings::default();
+        set_field(&mut focus, &mut settings, "birthyear", "19x8a");
+        assert_eq!(focus.fields.get("birthyear").map(String::as_str), Some("198"), "digits only");
+        assert_eq!(focus.birth[1], 1999, "part of a year changes nothing");
+        set_field(&mut focus, &mut settings, "birthyear", "1984");
+        assert_eq!(focus.birth[1], 1984, "a typed year");
+        set_field(&mut focus, &mut settings, "birthyear", "1800");
+        assert!(focus.birth[1] >= crate::game::today().0 - 100, "never more than a hundred years back");
+    }
+}
+
+/// Dragging and the wheel work over the picture of the body, not the menu.
+#[test]
+fn the_picture_of_you_is_right_of_the_menu() {
+    use crate::skins::over_body;
+    let w = Vec2::new(1280.0, 720.0);
+    assert!(!over_body(Vec2::new(100.0, 300.0), w));
+    assert!(over_body(Vec2::new(900.0, 300.0), w));
+    assert!(over_body(Vec2::new(1500.0, 400.0), Vec2::new(1920.0, 1080.0)) && !over_body(Vec2::new(500.0, 400.0), Vec2::new(1920.0, 1080.0)));
 }

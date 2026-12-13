@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
+use bevy::ui::{ComputedNode, UiGlobalTransform};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::blocks;
@@ -325,7 +326,7 @@ pub enum Act {
     SyncSkin,
     /// The step after the birthday: link to an account you already have?
     AskLink,
-    /// Move the birthday's month (0), decade (1) or year (2) on or back.
+    /// Move the birthday's month (0) or year (2) on or back.
     Birth(u8, i8),
     /// The birthday is set: works out which age band it makes.
     SetBirthday,
@@ -1238,8 +1239,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             let mut v = vec![
                 note(if focus.first_run { "When's your birthday? It sets what you can do online. It isn't kept, and a parent can change it later in Settings, Parent settings." } else { "When's your birthday? Younger players share with friends, by code, and play on servers open to all ages. It isn't kept; a parent can change it later in Settings, Parent settings." }),
                 Item { label: "Month".into(), kind: Kind::Choice { act: Act::Birth(0, 1), value: MONTHS[month.clamp(0, 11) as usize].into(), colour: None } },
-                Item { label: "Decade".into(), kind: Kind::Choice { act: Act::Birth(1, 1), value: format!("{}s", year / 10 * 10), colour: None } },
                 Item { label: "Year".into(), kind: Kind::Choice { act: Act::Birth(2, 1), value: year.to_string(), colour: None } },
+                field("Or type the year", "birthyear", focus.fields.get("birthyear").cloned().unwrap_or_default()),
                 button("That's my birthday", Act::SetBirthday),
             ];
             if !focus.first_run {
@@ -1837,6 +1838,14 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     })
                     .collect()
             };
+            if MAKER_PAGES[page] == "Body and face" {
+                // each touch of the face on its own
+                let at = v.iter().position(|i| i.label == "Eyes").map_or(v.len(), |p| p + 1);
+                for (b, name) in crate::skins::FACE_ROWS.iter().enumerate().rev() {
+                    let on = if made.face_on(b) { "On" } else { "Off" };
+                    v.insert(at, Item { label: (*name).into(), kind: Kind::Choice { act: Act::Make((FIELDS.len() + b) as u8, 1), value: on.into(), colour: None } });
+                }
+            }
             if MAKER_PAGES[page] == "Clothes" {
                 let allowed = crate::tagpass::choices(&settings.tag_pass);
                 if !allowed.is_empty() {
@@ -2001,6 +2010,7 @@ pub fn menu_input(
     mut acts: ResMut<Acts>,
     mut lib_mut: ResMut<crate::KnobEdits>,
     buttons: Query<(&Interaction, &MenuButton), Changed<Interaction>>,
+    choice_boxes: Query<(&ComputedNode, &UiGlobalTransform), With<ChoiceBox>>,
     clicks: Query<(&Interaction, Option<&MenuTab>, Option<&MenuPrompt>), (Changed<Interaction>, Or<(With<MenuTab>, With<MenuPrompt>)>)>,
     time: Res<Time>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -2097,12 +2107,21 @@ pub fn menu_input(
     let mut pos = selectable.iter().position(|&i| i == focus.sel).unwrap_or(0);
     // mouse
     let mut clicked = false;
+    let mut click_back = false;
     for (int, b) in &buttons {
         match int {
             Interaction::Pressed => {
                 if let Some(p) = selectable.iter().position(|&i| i == b.0) {
                     pos = p;
                     clicked = true;
+                    click_back = cursor.is_some_and(|cur| {
+                        let scale = windows.single().map(|w| w.scale_factor()).unwrap_or(1.0);
+                        let at = cur * scale;
+                        choice_boxes.iter().any(|(n, t)| {
+                            let r = Rect::from_center_size(t.translation, n.size());
+                            r.contains(at) && at.x < t.translation.x
+                        })
+                    });
                 }
             }
             Interaction::Hovered if moved => {
@@ -2134,7 +2153,9 @@ pub fn menu_input(
         p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32 + wheel) * cols;
         pos = if c.down && p > last && (pos as i32) / cols < last / cols { last } else { p.clamp(0, last) } as usize;
     } else {
-        if c.wheel != 0 && !matches!(focus.screen, Screen::Inside(_) | Screen::Guide) {
+        // over the picture of yourself the wheel zooms, not the list
+        let on_body = focus.screen.mirror() && cursor.zip(windows.single().ok()).is_some_and(|(p, w)| crate::skins::over_body(p, w.size()));
+        if c.wheel != 0 && !on_body && !matches!(focus.screen, Screen::Inside(_) | Screen::Guide) {
             // the wheel scrolls a list without wrapping round
             pos = (pos as i32 + c.wheel).clamp(0, selectable.len() as i32 - 1) as usize;
         }
@@ -2152,6 +2173,8 @@ pub fn menu_input(
     }
     let item = items[focus.sel].clone();
     let step = (c.right as i32 - c.left as i32) as f64;
+    // a click on a choice's left half steps back
+    let step = if click_back && step == 0.0 { -1.0 } else { step };
     let accept = c.accept || clicked || prompt == Some(MenuPrompt::Accept);
     // in the item guide a right click on a thing asks what uses it
     let interact = c.interact || prompt == Some(MenuPrompt::Interact) || (c.place_pressed && focus.screen == Screen::Guide);
@@ -2341,7 +2364,23 @@ pub fn guide_wheel(pos: usize, first: usize, tiles: usize, cols: usize, wheel: i
 pub fn set_field(focus: &mut Focus, settings: &mut Settings, key: &str, v: &str) {
     focus.fields.insert(key.to_string(), v.to_string());
     match key {
-        "name" => settings.name = v.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ').take(20).collect(),
+        "name" => {
+            // the name in the game follows at once, here and next time
+            let name: String = v.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ').take(20).collect();
+            if name != settings.name {
+                settings.name = name;
+                settings.save();
+            }
+        }
+        "birthyear" => {
+            // digits only; a whole year in range sets the birthday's year
+            let digits: String = v.chars().filter(|c| c.is_ascii_digit()).take(4).collect();
+            if let (4, Ok(y)) = (digits.len(), digits.parse::<i32>()) {
+                let (this_year, _) = crate::game::today();
+                focus.birth[1] = y.clamp(this_year - 100, this_year);
+            }
+            focus.fields.insert(key.to_string(), digits);
+        }
         "server" => settings.server = v.to_string(),
         "market" => settings.market = v.to_string(),
         "piece_name" => {
@@ -2444,6 +2483,11 @@ pub struct MenuRoot;
 
 #[derive(Component)]
 pub struct MenuButton(pub usize);
+
+/// The value part of a choice row (its arrows and what it's set to): a click
+/// on its left half steps back, on its right half steps on.
+#[derive(Component)]
+pub struct ChoiceBox;
 
 /// One of a screen's pages, to click.
 #[derive(Component)]

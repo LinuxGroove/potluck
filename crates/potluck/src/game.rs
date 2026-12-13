@@ -1464,6 +1464,7 @@ pub fn do_acts(
                 focus.first_run = true;
                 let (year, month) = today();
                 focus.birth = [month - 1, year];
+                focus.fields.remove("birthyear");
                 if settings.age_asked {
                     acts.0.push(Act::AskLink);
                 } else {
@@ -1478,9 +1479,9 @@ pub fn do_acts(
             Act::Birth(field, by) => {
                 let (this_year, _) = today();
                 let by = by as i32;
+                focus.fields.remove("birthyear");
                 match field {
                     0 => focus.birth[0] = (focus.birth[0] + by).rem_euclid(12),
-                    1 => focus.birth[1] += by * 10,
                     _ => focus.birth[1] += by,
                 }
                 focus.birth[1] = focus.birth[1].clamp(this_year - 100, this_year);
@@ -1530,6 +1531,11 @@ pub fn do_acts(
             }
             Act::Make(field, by) => {
                 let f = field as usize;
+                if f >= crate::skins::FIELDS.len() {
+                    // lashes, blush and freckles are each their own choice
+                    focus.maker.toggle_face(f - crate::skins::FIELDS.len());
+                    return;
+                }
                 // A on a picked color picks again; moving onto Custom starts picking
                 if focus.maker.is_custom(f) && by > 0 {
                     focus.start_picking(f);
@@ -1961,7 +1967,7 @@ fn adopt_skin(settings: &mut Settings, skin: Option<crate::skins::SkinId>) -> bo
 }
 
 /// This year and month (1 to 12), by the clock, in UTC.
-fn today() -> (i32, i32) {
+pub fn today() -> (i32, i32) {
     let days = crate::time::SystemTime::now().duration_since(crate::time::UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0) as i64;
     // days since 1970 to a civil date
     let z = days + 719468;

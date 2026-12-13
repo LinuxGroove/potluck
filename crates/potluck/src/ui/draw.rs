@@ -921,7 +921,7 @@ fn value(b: &mut ChildSpawnerCommands, ctx: &Ctx, item: &Item, picked: bool) {
             ));
         }
         Kind::Choice { value, colour, .. } => {
-            b.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(12.0), flex_shrink: 0.0, ..default() }).with_children(|v| {
+            b.spawn((ChoiceBox, Node { align_items: AlignItems::Center, column_gap: ctx.u(12.0), flex_shrink: 0.0, ..default() })).with_children(|v| {
                 arrow(v, "\u{2039}");
                 // a colour shows beside its name
                 if let Some([r, g, bl]) = colour {
@@ -933,7 +933,7 @@ fn value(b: &mut ChildSpawnerCommands, ctx: &Ctx, item: &Item, picked: bool) {
         }
         Kind::Swatch { value, .. } => {
             let col = crate::script::parse_color(value).unwrap_or(Color::WHITE);
-            b.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(12.0), flex_shrink: 0.0, ..default() }).with_children(|v| {
+            b.spawn((ChoiceBox, Node { align_items: AlignItems::Center, column_gap: ctx.u(12.0), flex_shrink: 0.0, ..default() })).with_children(|v| {
                 arrow(v, "\u{2039}");
                 v.spawn((Node { width: ctx.u(52.0), height: ctx.u(20.0), border_radius: BorderRadius::all(ctx.u(4.0)), ..default() }, BackgroundColor(col)));
                 arrow(v, "\u{203a}");

@@ -1215,7 +1215,7 @@ pub fn place_camera(
             Projection::Perspective(p) => p.aspect_ratio,
             _ => 16.0 / 9.0,
         };
-        *t = crate::skins::mirror_camera(me.pos, way, far, aspect);
+        *t = crate::skins::mirror_camera(me.pos, way, far, aspect, mirror.zoom);
         return;
     }
     let eye = me.eye() - Vec3::Y * me.step_lag;
