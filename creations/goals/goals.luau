@@ -88,7 +88,7 @@ local goals: { Goal } = {
 
 	-- farms and villages
 	{ id = "seeds", group = FARM, title = "Green thumb", text = "Plant a crop: seeds, a potato or a carrot in farmland.", placed = { "Wheat shoots", "Carrot shoots", "Potato shoots", "Bean shoots", "Pumpkin vine" }, xp = 5 },
-	{ id = "harvest", group = FARM, title = "Harvest time", text = "Pick a pumpkin, wheat or berries.", any = { "Pumpkin", "Wheat", "Berries", "Potatoes", "Beans" }, after = "seeds", xp = 10 },
+	{ id = "harvest", group = FARM, title = "Harvest time", text = "Pick a pumpkin, wheat or berries.", any = { "Pumpkin", "Wheat", "Grain", "Berries", "Potatoes", "Beans" }, after = "seeds", xp = 10 },
 	{ id = "fish", group = FARM, title = "Gone fishing", text = "Catch a fish.", any = { "Raw fish", "Cooked fish" }, xp = 10 },
 	{ id = "beads", group = FARM, title = "First beads", text = "Sell something to a villager for beads.", any = { "Beads" }, xp = 10 },
 	{ id = "rich", group = FARM, title = "Pockets full of beads", text = "Carry 40 beads.", any = { "Beads" }, count = 40, after = "beads", xp = 20 },

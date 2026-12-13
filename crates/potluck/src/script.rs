@@ -443,6 +443,13 @@ pub struct GameShared {
     pub drops_changed: bool,
     /// The last shot's id (`world.shoot`).
     pub shots_made: u32,
+    /// The player and block whose `block_broken` a creation is hearing now:
+    /// what `world.give` gives that player meanwhile lands on the ground
+    /// there (`loot`) rather than in their pockets.
+    pub dropping: Option<(u32, IVec3)>,
+    /// Things for the ground, for the host to put down: who they're for,
+    /// what, how many and where.
+    pub loot_out: Vec<LootDrop>,
     /// How many shots each creation has in the air.
     pub shots_flying: HashMap<String, usize>,
     /// Things held that are always aimed (`world.aims`): Interact with one
@@ -563,6 +570,17 @@ impl Pockets {
     pub fn count(&self, t: Thing) -> u32 {
         self.slots.count(t)
     }
+}
+
+/// Something to lie on the ground, from a broken block or a toss.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LootDrop {
+    pub player: u32,
+    pub thing: Thing,
+    pub count: u32,
+    pub at: Vec3,
+    pub vel: Vec3,
+    pub wait: f32,
 }
 
 /// Something a player can carry, by name, for give, take and holding.
@@ -1879,15 +1897,36 @@ impl Vm {
                 let sh = shared.clone();
                 world.set(
                     "give",
-                    lua.create_function(move |_, (player, name, n): (Value, String, Option<f64>)| {
+                    lua.create_function(
+                        move |_, (player, name, n): (Value, String, Option<f64>)| {
                         let pid = pid_of(&player)?;
                         let (t, n) = (carried_thing(&name)?, how_many(n)?);
-                        Ok(match sh.lock().unwrap().pockets.get_mut(&pid) {
+                            let mut sh = sh.lock().unwrap();
+                            // what a block gives, while its player's `block_broken`
+                            // is heard, lands where it was
+                            if let Some((who, at)) = sh.dropping.filter(|(who, _)| *who == pid) {
+                                if sh.pockets.get(&pid).is_some_and(|p| p.survival)
+                                    && sh.loot_out.len() < 256
+                                {
+                                    let at = at.as_vec3() + Vec3::splat(0.5);
+                                    sh.loot_out.push(LootDrop {
+                                        player: who,
+                                        thing: t,
+                                        count: n,
+                                        at,
+                                        vel: Vec3::ZERO,
+                                        wait: crate::loot::BROKEN_WAIT,
+                                    });
+                                    return Ok(n);
+                                }
+                            }
+                            Ok(match sh.pockets.get_mut(&pid) {
                             Some(p) if !p.survival => n,
                             Some(p) => p.give(t, n),
                             None => 0,
                         })
-                    })?,
+                        },
+                    )?,
                 )?;
             }
             // world 0.4: the time of day, and hurting and healing players
@@ -4030,16 +4069,42 @@ impl Scripts {
         true
     }
 
-    /// A guest in survival broke a block (the host let them): their game may
-    /// add what it can give.
-    pub fn earn(&mut self, player: u32, block: blocks::BlockId) {
+    /// A player in survival broke a block (the host let them): what it
+    /// gives lies where it was, for them to pick up. `roll` is 0 to 1.
+    pub fn broke(&mut self, player: u32, block: blocks::BlockId, at: IVec3, roll: f32) {
         let rules = self.rules();
-        if let Some((t, n)) = rules.gives(block, 0.999) {
+        if let Some((t, n)) = rules.gives(block, roll) {
+            let at = at.as_vec3() + Vec3::splat(0.5);
             let mut sh = self.shared.lock().unwrap();
-            *sh.pockets.entry(player).or_default().earned.entry(t).or_default() += n;
-        } else {
-            eprintln!("potluck: breaking {} gives player {player} nothing", blocks::block(block).name);
+            if sh.loot_out.len() < 256 {
+                sh.loot_out.push(LootDrop {
+                    player,
+                    thing: t,
+                    count: n,
+                    at,
+                    vel: Vec3::ZERO,
+                    wait: crate::loot::BROKEN_WAIT,
+                });
+            }
         }
+    }
+
+    /// What's for the ground now.
+    pub fn take_loot(&mut self) -> Vec<LootDrop> {
+        std::mem::take(&mut self.shared.lock().unwrap().loot_out)
+    }
+
+    /// A player tossed what's in a hotbar slot (one, or the whole lot): it
+    /// comes out of their pockets here, and what it was says so.
+    pub fn toss_from(&mut self, player: u32, slot: usize, all: bool) -> Option<(Thing, u32)> {
+        let mut sh = self.shared.lock().unwrap();
+        let p = sh.pockets.get_mut(&player).filter(|p| p.survival)?;
+        let s = *p.slots.0.get(slot.min(items::HOTBAR - 1))?;
+        if s.empty() {
+            return None;
+        }
+        let n = if all { s.count } else { 1 };
+        p.take(s.thing, n).then_some((s.thing, n))
     }
 
     /// What a guest coming into survival carries here: what the host kept
@@ -4641,6 +4706,7 @@ impl Scripts {
         let joined: Vec<PlayerInfo> = players.iter().filter(|p| !self.seen.iter().any(|q| q.id == p.id)).cloned().collect();
         let left: Vec<PlayerInfo> = self.seen.iter().filter(|q| !players.iter().any(|p| p.id == q.id)).cloned().collect();
         self.seen = players.clone();
+        let drop_shared = self.shared.clone();
         let n = self.block_events.len().min(BLOCK_EVENTS_A_TICK);
         let block_events: Vec<_> = self.block_events.drain(..n).collect();
         // and what they used their hands on nothing with
@@ -4780,9 +4846,19 @@ impl Scripts {
                     let on = waiting.lock().unwrap().on.clone();
                     for (pid, event, at, b) in &block_events {
                         let Some(p) = players.iter().find(|p| p.id == *pid) else { continue };
-                        for (_, f) in on.iter().filter(|(e, _)| e == event) {
-                            f.call::<()>((player_table(lua, p)?, vector(at.as_vec3() + Vec3::splat(0.5)), blocks::block(*b).name))?;
+                        // what a break gives lies where the block was
+                        if *event == "block_broken" {
+                            drop_shared.lock().unwrap().dropping = Some((*pid, *at));
                         }
+                        let mut done = Ok(());
+                        for (_, f) in on.iter().filter(|(e, _)| e == event) {
+                            done = f.call::<()>((player_table(lua, p)?, vector(at.as_vec3() + Vec3::splat(0.5)), blocks::block(*b).name));
+                            if done.is_err() {
+                                break;
+                            }
+                        }
+                        drop_shared.lock().unwrap().dropping = None;
+                        done?;
                     }
                 }
                 // what players used on nothing: what's in hand (nil for

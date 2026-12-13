@@ -50,7 +50,7 @@ name = "Miner's pasty"
 kind = "food"
 food = 11
 says = "You ate a miner's pasty, still warm in the middle."
-cook = { "Cooked meat" = 1, Potatoes = 1, Carrots = 1, Wheat = 2 }
+cook = { "Cooked meat" = 1, Potatoes = 1, Carrots = 1, Grain = 2 }
 makes = 3
 card = "Miner's pasty recipe"
 colors = { c = "#d8a050", e = "#a87028", h = "#f2cc80" }
@@ -106,7 +106,7 @@ name = "Feast pie"
 kind = "food"
 food = 14
 says = "You ate a slice of feast pie. It tastes like a party."
-cook = { Pumpkin = 1, Berries = 2, Apple = 1, Egg = 1, Wheat = 2 }
+cook = { Pumpkin = 1, Berries = 2, Apple = 1, Egg = 1, Grain = 2 }
 makes = 3
 card = "Feast pie recipe"
 colors = { c = "#e0a858", h = "#f4cc88", r = "#a8283a", e = "#b8803a", p = "#c8ccd8", d = "#9aa0b0" }

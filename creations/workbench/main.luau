@@ -78,7 +78,7 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { ["Iron ingot"] = 3 }, give = "Cooking pot", n = 1 },
 		-- puts charms on tools and weapons for XP (the Charms creation)
 		{ want = { ["Gold ingot"] = 2, Crystal = 1, Planks = 4 }, give = "Charm table", n = 1 },
-		{ want = { Coal = 1, Planks = 1 }, give = "Torch", n = 4 },
+		{ want = { Coal = 1, Stick = 1 }, give = "Torch", n = 4 },
 		{ want = { Hay = 1 }, give = "Candle", n = 2 },
 		{ want = { Glass = 1, Cobblestone = 2 }, give = "Lantern", n = 1 },
 		{ want = { Cobblestone = 4, ["Oak log"] = 1 }, give = "Brazier", n = 1 },
@@ -89,53 +89,58 @@ local RECIPES: { [string]: { Recipe } } = {
 	},
 	["Garden and farm"] = {
 		{ want = { Dirt = 3 }, give = "Clay pot", n = 1 },
-		{ want = { Wheat = 4 }, give = "Hay", n = 1 },
+		{ want = { Grain = 4 }, give = "Hay", n = 1 },
+		-- ripe wheat gives grain: ground into flour, then bread
+		{ want = { Grain = 1 }, give = "Flour", n = 1 },
+		{ want = { Flour = 3 }, give = "Bread", n = 1 },
 		{ want = { Dirt = 4 }, give = "Farmland", n = 4 },
 		-- tills a patch at a time (the farming creation)
-		{ want = { Planks = 4 }, give = "Wooden hoe", n = 1 },
-		{ want = { Stone = 2, Planks = 2 }, give = "Stone hoe", n = 1 },
-		{ want = { ["Copper ingot"] = 2, Planks = 2 }, give = "Copper hoe", n = 1 },
+		{ want = { Planks = 2, Stick = 2 }, give = "Wooden hoe", n = 1 },
+		{ want = { Stone = 2, Stick = 2 }, give = "Stone hoe", n = 1 },
+		{ want = { ["Copper ingot"] = 2, Stick = 2 }, give = "Copper hoe", n = 1 },
 		-- waters crops, and reaps them (farming too)
 		{ want = { ["Copper ingot"] = 3 }, give = "Watering can", n = 1 },
-		{ want = { ["Copper ingot"] = 2, Planks = 1 }, give = "Sickle", n = 1 },
+		{ want = { ["Copper ingot"] = 2, Stick = 1 }, give = "Sickle", n = 1 },
 		-- bees fill it with honey (the Bees creation)
 		{ want = { Planks = 4, Hay = 2 }, give = "Beehive", n = 1 },
 	},
 	Tools = {
-		{ want = { Planks = 3 }, give = "Wooden pickaxe", n = 1 },
-		{ want = { Planks = 3 }, give = "Wooden axe", n = 1 },
-		{ want = { Planks = 2 }, give = "Wooden shovel", n = 1 },
-		{ want = { Stone = 3, Planks = 2 }, give = "Stone pickaxe", n = 1 },
-		{ want = { Stone = 3, Planks = 2 }, give = "Stone axe", n = 1 },
-		{ want = { Stone = 1, Planks = 2 }, give = "Stone shovel", n = 1 },
+		-- handles for every tool
+		{ want = { Planks = 1 }, give = "Stick", n = 4 },
+		{ want = { Planks = 3, Stick = 2 }, give = "Wooden pickaxe", n = 1 },
+		{ want = { Planks = 3, Stick = 2 }, give = "Wooden axe", n = 1 },
+		{ want = { Planks = 1, Stick = 2 }, give = "Wooden shovel", n = 1 },
+		{ want = { Stone = 3, Stick = 2 }, give = "Stone pickaxe", n = 1 },
+		{ want = { Stone = 3, Stick = 2 }, give = "Stone axe", n = 1 },
+		{ want = { Stone = 1, Stick = 2 }, give = "Stone shovel", n = 1 },
 		-- copper ones here; iron and moonsilver at an anvil
-		{ want = { ["Copper ingot"] = 3, Planks = 2 }, give = "Copper pickaxe", n = 1 },
-		{ want = { ["Copper ingot"] = 3, Planks = 2 }, give = "Copper axe", n = 1 },
-		{ want = { ["Copper ingot"] = 1, Planks = 2 }, give = "Copper shovel", n = 1 },
+		{ want = { ["Copper ingot"] = 3, Stick = 2 }, give = "Copper pickaxe", n = 1 },
+		{ want = { ["Copper ingot"] = 3, Stick = 2 }, give = "Copper axe", n = 1 },
+		{ want = { ["Copper ingot"] = 1, Stick = 2 }, give = "Copper shovel", n = 1 },
 		-- shears and a hammer (the Tools creation), a bucket and a rod
 		-- (Buckets and fishing)
 		{ want = { ["Iron ingot"] = 2 }, give = "Shears", n = 1 },
-		{ want = { ["Iron ingot"] = 3, Planks = 2 }, give = "Hammer", n = 1 },
+		{ want = { ["Iron ingot"] = 3, Stick = 2 }, give = "Hammer", n = 1 },
 		{ want = { ["Iron ingot"] = 3 }, give = "Bucket", n = 1 },
-		{ want = { Planks = 3, ["Cream wool"] = 2 }, give = "Fishing rod", n = 1 },
-		{ want = { Planks = 3, Silk = 2 }, give = "Fishing rod", n = 1 },
+		{ want = { Stick = 3, ["Cream wool"] = 2 }, give = "Fishing rod", n = 1 },
+		{ want = { Stick = 3, Silk = 2 }, give = "Fishing rod", n = 1 },
 		-- lights fires (the fire creation)
 		{ want = { Flint = 1, ["Iron ingot"] = 1 }, give = "Flint and steel", n = 1 },
 	},
 	["Weapons and armor"] = {
-		{ want = { Planks = 2 }, give = "Wooden sword", n = 1 },
-		{ want = { Stone = 2, Planks = 1 }, give = "Stone sword", n = 1 },
-		{ want = { ["Copper ingot"] = 2, Planks = 1 }, give = "Copper sword", n = 1 },
+		{ want = { Planks = 1, Stick = 1 }, give = "Wooden sword", n = 1 },
+		{ want = { Stone = 2, Stick = 1 }, give = "Stone sword", n = 1 },
+		{ want = { ["Copper ingot"] = 2, Stick = 1 }, give = "Copper sword", n = 1 },
 		-- shot and thrown (the Bows, slings and spears creation)
-		{ want = { Planks = 3, ["Cream wool"] = 2 }, give = "Bow", n = 1 },
+		{ want = { Stick = 3, ["Cream wool"] = 2 }, give = "Bow", n = 1 },
 		-- silk strings a bow better than wool (Cave Crawlers leave it)
-		{ want = { Planks = 3, Silk = 2 }, give = "Bow", n = 1 },
-		{ want = { Flint = 1, Planks = 1 }, give = "Arrow", n = 4 },
-		{ want = { Flint = 1, Planks = 1, Feather = 1 }, give = "Arrow", n = 8 },
+		{ want = { Stick = 3, Silk = 2 }, give = "Bow", n = 1 },
+		{ want = { Flint = 1, Stick = 1 }, give = "Arrow", n = 4 },
+		{ want = { Flint = 1, Stick = 1, Feather = 1 }, give = "Arrow", n = 8 },
 		-- boar bristles fletch them as well as a feather
-		{ want = { Flint = 1, Planks = 1, Bristles = 1 }, give = "Arrow", n = 8 },
+		{ want = { Flint = 1, Stick = 1, Bristles = 1 }, give = "Arrow", n = 8 },
 		{ want = { ["Cream wool"] = 3 }, give = "Sling", n = 1 },
-		{ want = { Flint = 1, Planks = 3 }, give = "Spear", n = 1 },
+		{ want = { Flint = 1, Stick = 3 }, give = "Spear", n = 1 },
 		{ want = { Planks = 6, ["Iron ingot"] = 1 }, give = "Shield", n = 1 },
 		-- wool and copper armor here; iron and moonsilver at an anvil
 		{ want = { ["Cream wool"] = 5 }, give = "Wool cap", n = 1 },

@@ -44,6 +44,10 @@ pub(crate) fn run(scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, s
     for _ in 0..(secs * 20.0) as usize {
         creatures::step(herd, voxels, 0.05, &mut rng);
         scripts.tick(voxels, herd, 0.05);
+        // what lay on the ground is picked up at once
+        for d in scripts.take_loot() {
+            scripts.give_to(d.player, d.thing, d.count);
+        }
     }
 }
 
@@ -4787,11 +4791,11 @@ fn a_table_is_a_workbench_for_survival_players() {
             // cut from them lists the slabs back into planks after it)
             "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard", "Evensteel ingot", "Hush silk", "Sugar cane",
         ],
-        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta"],
-        vec!["Planks", "Dirt", "Stone", "Wheat", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets", "Apple", "Honey"],
-        vec!["Planks", "Cobblestone", "Stone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
-        vec!["Planks", "Cobblestone", "Stone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk", "Gold ingot", "Moonsilver ingot", "Golden apple"],
-        vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks", "Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks"],
+        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta", "Stick", "Grain", "Flour"],
+        vec!["Planks", "Dirt", "Stone", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets", "Apple", "Honey", "Grain", "Flour", "Stick"],
+        vec!["Planks", "Cobblestone", "Stone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks", "Stick", "Grain", "Flour"],
+        vec!["Planks", "Cobblestone", "Stone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk", "Gold ingot", "Moonsilver ingot", "Golden apple", "Stick"],
+        vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks", "Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks", "Stick", "Grain", "Flour"],
         vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate", "Red dye", "Green dye", "Blue dye", "Pink dye"],
     ];
     for (kind, want) in inputs.iter().enumerate() {
@@ -4910,7 +4914,17 @@ fn crops_planted_on_farmland_grow_and_give_more_back() {
     harvest(&mut scripts, &mut voxels, 0);
     harvest(&mut scripts, &mut voxels, 4);
     run(&mut scripts, &mut voxels, &mut herd, 0.5);
-    assert_eq!((carried(&scripts, wheat), carried(&scripts, carrots), scripts.carried(7, seeds)), (5, 3, 2));
+    let grain = crate::items::by_name("Grain").unwrap();
+    assert_eq!(
+        (
+            carried(&scripts, wheat),
+            scripts.carried(7, grain),
+            carried(&scripts, carrots)
+        ),
+        (3, 3, 3),
+        "wheat gives grain, and the block's own isn't dropped"
+    );
+    assert!(scripts.carried(7, seeds) >= 2, "and seeds to sow again");
     // at night, half as fast; and kept with the world, so it grows on after a restart
     scripts.set_day(0.0);
     plant(&mut scripts, &mut voxels, 2, wheat);
@@ -5059,8 +5073,12 @@ fn hunger_shows_a_bar_and_eats_what_you_carry() {
     run(&mut scripts, &mut voxels, &mut herd, 1.5);
     assert_eq!(bar(&scripts, 7), Some((20.0, 5.0)), "full, with some saturation");
     assert_eq!(bar(&scripts, 8), None, "no hunger in creative");
-    // 2 minutes from full to empty: saturation goes, then food, then a carrot at 12
+    // 2 minutes from full to empty: saturation goes, then food; nothing is eaten for you
     run(&mut scripts, &mut voxels, &mut herd, 80.0);
+    assert_eq!(scripts.carried(7, carrots), 1, "the carrot's still there");
+    scripts.set_held(7, carrots.into());
+    scripts.use_item(7, Vec3::NEG_Z);
+    run(&mut scripts, &mut voxels, &mut herd, 0.5);
     assert_eq!(scripts.carried(7, carrots), 0, "ate the carrot");
     let shown = scripts.shared.lock().unwrap().ui.pieces.get(&(Some(7), "hunger".into(), "ate".into())).map(|p| p.text.clone());
     assert_eq!(shown.as_deref(), Some("You ate some carrots."));
@@ -9541,15 +9559,29 @@ print(pick and pick.by, tostring(world.item("Stone") == nil), #world.items())"#;
     let carrots = crate::blocks::by_name("Carrots").unwrap();
     scripts.carry(7, true, &[(jam, 1), (carrots.into(), 1), (hat, 1), (items::by_name("Flint").unwrap(), 2), (crate::blocks::PLANKS.into(), 1)], 0);
     scripts.start(&hunger, &mut herd).unwrap();
-    // until it's hungry enough to eat (the line it says goes after 3 seconds)
-    for _ in 0..150 {
-        run(&mut scripts, &mut voxels, &mut herd, 2.0);
-        if scripts.carried(7, jam) == 0 {
-            break;
-        }
-    }
-    assert_eq!((scripts.carried(7, jam), scripts.carried(7, carrots)), (0, 1), "the jam first");
-    let ate = scripts.shared.lock().unwrap().ui.pieces.get(&(Some(7), "hunger".into(), "ate".into())).map(|p| p.text.clone());
+    // until it's hungry enough to have room (nothing is eaten for you)
+    run(&mut scripts, &mut voxels, &mut herd, 200.0);
+    assert_eq!(
+        (scripts.carried(7, jam), scripts.carried(7, carrots)),
+        (1, 1),
+        "still all there"
+    );
+    scripts.set_held(7, jam);
+    scripts.use_item(7, Vec3::NEG_Z);
+    run(&mut scripts, &mut voxels, &mut herd, 0.5);
+    assert_eq!(
+        (scripts.carried(7, jam), scripts.carried(7, carrots)),
+        (0, 1),
+        "the jam eaten"
+    );
+    let ate = scripts
+        .shared
+        .lock()
+        .unwrap()
+        .ui
+        .pieces
+        .get(&(Some(7), "hunger".into(), "ate".into()))
+        .map(|p| p.text.clone());
     assert_eq!(ate.as_deref(), Some("You ate some plum jam. Sweet!"));
 
     // Armor wears made armor by its slot and guard, and draws it on them
@@ -10446,6 +10478,8 @@ fn what_is_in_hand_swings_as_it_digs_strikes_and_places() {
         .init_resource::<Herd>()
         .init_resource::<crate::sound::Heard>()
         .init_resource::<Toasts>()
+        .init_resource::<crate::game::Actions>()
+        .init_resource::<crate::net::Net>()
         .add_systems(Update, crate::player::build);
     for _ in 0..100 {
         app.update();
@@ -10656,11 +10690,12 @@ fn guests_change_only_what_the_host_lets_them() {
     assert!(toasts.iter().any(|t| t == "Drew brought Test"), "{toasts:?}");
 }
 
-/// A guest in survival who breaks a plant keeps what it gives: the host lets
-/// the break through, counts it as earned, and takes nothing back.
+/// A guest in survival who breaks a plant gets what it gives on the ground
+/// where it was (every game is told), not in their pockets, and a report of
+/// more than the host can account for is still taken back.
 #[test]
-fn a_guest_keeps_what_a_plant_they_broke_gives() {
-    use crate::blocks::{by_name, AIR};
+fn what_a_plant_a_guest_broke_gives_lies_where_it_was() {
+    use crate::blocks::{AIR, by_name};
     use crate::game::Action;
     use crate::net::{self, Event, Msg};
     home();
@@ -10675,9 +10710,22 @@ fn a_guest_keeps_what_a_plant_they_broke_gives() {
     app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
     let (tx, rx) = channel();
     let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-    to.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None, ai: None })).unwrap();
-    let (mut carry, mut pockets, mut blocks) = (None, vec![], vec![]);
-    let mut pump = |app: &mut App, carry: &mut Option<u32>, pockets: &mut Vec<(crate::items::Thing, i32)>, blocks: &mut Vec<(i32, i32, i32, crate::blocks::BlockId)>, ms: u64| {
+    to.send(net::frame_msg(&Msg::Hello {
+        name: "Drew".into(),
+        protocol: net::PROTOCOL,
+        pass: None,
+        young: false,
+        skin: None,
+        ai: None,
+    }))
+    .unwrap();
+    let (mut carry, mut pockets, mut blocks, mut loose) = (None, vec![], vec![], vec![]);
+    let mut pump = |app: &mut App,
+                    carry: &mut Option<u32>,
+                    pockets: &mut Vec<(crate::items::Thing, i32)>,
+                    blocks: &mut Vec<(i32, i32, i32, crate::blocks::BlockId)>,
+                    loose: &mut Vec<(crate::items::Thing, u32)>,
+                    ms: u64| {
         let t = Instant::now();
         while t.elapsed() < Duration::from_millis(ms) || (carry.is_none() && t.elapsed() < Duration::from_secs(20)) {
             app.update();
@@ -10685,24 +10733,51 @@ fn a_guest_keeps_what_a_plant_they_broke_gives() {
             for w in rx.try_iter() {
                 match net::decode(w) {
                     Some(Event::Msg(_, Msg::Carry { seq, .. })) => *carry = Some(seq),
-                    Some(Event::Msg(_, Msg::Pockets { changes, .. })) => pockets.extend(changes),
+                    Some(Event::Msg(_, Msg::Pockets { seq, changes })) => {
+                        *carry = Some(seq);
+                        pockets.extend(changes);
+                    }
                     Some(Event::Msg(_, Msg::Blocks(b))) => blocks.extend(b),
+                    Some(Event::Msg(_, Msg::Loose { thing, count, .. })) => {
+                        loose.push((thing, count))
+                    }
                     _ => {}
                 }
             }
         }
     };
-    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 300);
+    pump(
+        &mut app,
+        &mut carry,
+        &mut pockets,
+        &mut blocks,
+        &mut loose,
+        300,
+    );
     let send = |m: &Msg| to.send(net::frame_msg(m)).unwrap();
     let t = Instant::now();
-    pump(&mut app, &mut carry, &mut pockets, &mut blocks, (net::FREE_FOR * 1000.0) as u64 + 500);
+    pump(
+        &mut app,
+        &mut carry,
+        &mut pockets,
+        &mut blocks,
+        &mut loose,
+        (net::FREE_FOR * 1000.0) as u64 + 500,
+    );
     let _ = t;
-    // two breaks heard before the report of the first pickup: the report must
-    // not wipe what the second earned
     let plant = by_name("Pine needles").unwrap();
     let t = crate::items::of_block(plant);
-    let base = IVec3::new(crate::world::START.x as i32 + 2, 60, crate::world::START.z as i32 + 2);
-    send(&Msg::Me { pos: [base.x as f32 + 1.5, base.y as f32, base.z as f32 + 0.5], yaw: 0.0, swings: 0, jumped: true });
+    let base = IVec3::new(
+        crate::world::START.x as i32 + 2,
+        60,
+        crate::world::START.z as i32 + 2,
+    );
+    send(&Msg::Me {
+        pos: [base.x as f32 + 1.5, base.y as f32, base.z as f32 + 1.5],
+        yaw: 0.0,
+        swings: 0,
+        jumped: true,
+    });
     let spots: Vec<IVec3> = (0..3).map(|i| base + IVec3::new(0, 0, i)).collect();
     for &s in &spots {
         app.world_mut().resource_mut::<Voxels>().set(s, plant);
@@ -10710,18 +10785,44 @@ fn a_guest_keeps_what_a_plant_they_broke_gives() {
     for &s in &spots {
         send(&Msg::Blocks(vec![(s.x, s.y, s.z, AIR)]));
     }
-    for n in 1..=3u32 {
-        send(&Msg::Act(Action::Pockets { survival: true, slots: vec![(0, t, n)], seen: carry.unwrap() }));
-    }
-    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 800);
+    pump(
+        &mut app,
+        &mut carry,
+        &mut pockets,
+        &mut blocks,
+        &mut loose,
+        800,
+    );
     for &s in &spots {
         assert_eq!(app.world().resource::<Voxels>().at(s), AIR, "the break went through ({blocks:?})");
     }
-    assert!(pockets.is_empty(), "nothing taken back: {pockets:?}");
-    // and what was never earned still goes back
-    send(&Msg::Act(Action::Pockets { survival: true, slots: vec![(0, t, 9)], seen: carry.unwrap() }));
-    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 500);
-    assert_eq!(pockets, [(t, -6)], "six more than they broke");
+    assert_eq!(
+        loose.iter().filter(|(thing, _)| *thing == t).count(),
+        3,
+        "each break left what it gives on the ground: {loose:?}"
+    );
+    // they stand beside it, so they pick it up: three, as the host counts
+    assert_eq!(
+        pockets.iter().map(|(_, n)| n).sum::<i32>(),
+        3,
+        "they picked up what they broke: {pockets:?}"
+    );
+    pockets.clear();
+    // what they never had still goes back
+    send(&Msg::Act(Action::Pockets {
+        survival: true,
+        slots: vec![(0, t, 9)],
+        seen: carry.unwrap(),
+    }));
+    pump(
+        &mut app,
+        &mut carry,
+        &mut pockets,
+        &mut blocks,
+        &mut loose,
+        500,
+    );
+    assert_eq!(pockets, [(t, -6)], "six more than they have");
 }
 
 /// A joined game's breaks reach the host in the order the real game runs
@@ -12253,4 +12354,71 @@ fn a_torso_piece_is_a_shell_over_the_chest() {
     assert!(lo[0] < 0 && hi[0] > 0 && lo[1] < 0 && hi[1] > 0, "{lo:?} {hi:?}");
     let look = crate::skins::Look::of(crate::skins::LOOKS[0].made).wearing(vec![(p.id(), std::sync::Arc::new(p))]);
     assert!(look.parts().len() > crate::skins::LOOKS[0].parts().len(), "worn over the look");
+}
+
+// ---------- things on the ground ----------
+
+/// What's dropped falls, lies on the floor, is picked up by someone beside it
+/// once its wait is over (a full pocket takes only what fits), and joins
+/// what lies beside it of its own kind.
+#[test]
+fn things_on_the_ground_fall_lie_and_are_picked_up() {
+    use crate::loot::{Loot, News};
+    let mut w = Voxels::empty(1);
+    for x in 0..8 {
+        for z in 0..8 {
+            w.set(IVec3::new(x, 10, z), crate::blocks::STONE);
+        }
+    }
+    let planks = crate::blocks::by_name("Planks").unwrap() as crate::items::Thing;
+    let mut loot = Loot::default();
+    loot.put(planks, 3, Vec3::new(4.5, 14.0, 4.5), Vec3::ZERO, 0.5);
+    assert!(matches!(loot.news.as_slice(), [News::Added(l)] if l.count == 3));
+    for _ in 0..120 {
+        loot.step(&w, 1.0 / 60.0);
+    }
+    let l = &loot.list[0];
+    assert!(
+        (l.pos.y - 11.0).abs() < 0.05,
+        "it lies on the floor: {:?}",
+        l.pos
+    );
+    assert_eq!(l.vel, Vec3::ZERO, "and it's still");
+    // one of its own kind beside it joins it
+    loot.put(planks, 2, l.pos + Vec3::X * 0.3, Vec3::ZERO, 0.0);
+    assert_eq!(loot.list.len(), 1);
+    assert_eq!(loot.list[0].count, 5);
+    // nobody's near
+    let far = [(1u32, Vec3::new(0.5, 11.0, 0.5))];
+    assert!(loot.pick_up(&far, |_, _, n| n).is_empty());
+    // someone beside it, whose pockets take only two
+    let near = [(2u32, Vec3::new(5.0, 11.0, 4.5))];
+    let got = loot.pick_up(&near, |pid, _, n| {
+        assert_eq!(pid, 2);
+        n.min(2)
+    });
+    assert_eq!(got.len(), 1);
+    assert_eq!(loot.list[0].count, 3, "three are left");
+    loot.pick_up(&near, |_, _, n| n);
+    assert!(loot.list.is_empty(), "and then the rest");
+    assert!(matches!(loot.news.last(), Some(News::Gone(_))));
+}
+
+/// A thing that's just dropped can't be picked up until its wait is over:
+/// a toss isn't caught by the one who threw it.
+#[test]
+fn a_tossed_thing_waits_before_it_can_be_picked_up() {
+    use crate::loot::Loot;
+    let w = Voxels::empty(1);
+    let mut loot = Loot::default();
+    loot.put(1, 1, Vec3::new(0.5, 40.0, 0.5), Vec3::ZERO, 1.0);
+    let at = [(1u32, Vec3::new(0.5, 39.5, 0.5))];
+    assert!(loot.pick_up(&at, |_, _, n| n).is_empty(), "too soon");
+    loot.step(&w, 1.1);
+    loot.list[0].pos = Vec3::new(0.5, 40.0, 0.5);
+    assert_eq!(
+        loot.pick_up(&at, |_, _, n| n).len(),
+        1,
+        "and now it's theirs"
+    );
 }

@@ -64,6 +64,9 @@ local CROPS: { [string]: Kind } = {
 local SOWN: { [string]: string } = { Seeds = "Wheat" }
 -- what a ripe crop gives besides itself: wheat gives seeds to sow again
 local ALSO: { [string]: string } = { Wheat = "Seeds" }
+-- what a ripe crop gives in place of its block, where that's an item that
+-- can't be planted: wheat gives grain, ground into flour for bread
+local YIELD: { [string]: string } = { Wheat = "Grain" }
 -- what comes up in the wild, each as likely as its count here
 local WILD = { "Potatoes", "Beans", "Pumpkin", "Berry bush", "Berry bush", "Carrots", "Melon", "Beets", "Sugar cane" }
 local BUSH, BARE = "Berry bush", "Bare berry bush"
@@ -229,10 +232,11 @@ world.on("block_used", function(player, at: vector, block: string)
 		tell(player, "Its berries haven't grown back yet.")
 		return
 	end
-	if world.pockets(player) == nil then
+	local held = world.held(player)
+	local survival = world.pockets(player) ~= nil
+	if not survival and not (held and SOWN[held]) then
 		return
 	end
-	local held = world.held(player)
 	if held == CAN then
 		water(player, at, block)
 		return
@@ -241,7 +245,9 @@ world.on("block_used", function(player, at: vector, block: string)
 	if sown then
 		-- seeds go in farmland, or in the farmland under a crop's spot
 		local soil = if block == SOIL then at else at - UP
-		if world.block(soil) == SOIL and world.block(soil + UP) == "Air" and count < MOST and world.take(player, held :: string, 1) then
+		if world.block(soil) ~= SOIL then
+			tell(player, "Seeds go in farmland. Dig the ground with a hoe first.")
+		elseif world.block(soil + UP) == "Air" and count < MOST and (not survival or world.take(player, held :: string, 1)) then
 			plant(soil + UP, sown)
 		end
 		return
@@ -310,11 +316,14 @@ world.on("block_broken", function(player, at: vector, block: string)
 	if c.ripe and block == c.crop then
 		-- a little XP for each ripe crop (world.reward)
 		local reaped = 1
-		if knobs.harvest > 0 then
-			world.give(player, c.crop, knobs.harvest)
+		-- (a crop that yields something else gives nothing of its own block)
+		local extra = knobs.harvest + (if YIELD[c.crop] then 1 else 0)
+		if extra > 0 then
+			world.give(player, YIELD[c.crop] or c.crop, extra)
 		end
 		if ALSO[c.crop] then
-			world.give(player, ALSO[c.crop], 1)
+			-- seeds to sow again, sometimes a second lot
+			world.give(player, ALSO[c.crop], if world.random() < 0.5 then 2 else 1)
 		end
 		-- a sickle reaps the ripe ones around it too
 		if world.held(player) == SICKLE then
@@ -323,7 +332,7 @@ world.on("block_broken", function(player, at: vector, block: string)
 				if o.ripe and world.block(n.at) == o.crop then
 					forget(n.k)
 					world.set_block(n.at, "Air")
-					world.give(player, o.crop, 1 + knobs.harvest)
+					world.give(player, YIELD[o.crop] or o.crop, 1 + knobs.harvest)
 					if ALSO[o.crop] then
 						world.give(player, ALSO[o.crop], 1)
 					end
@@ -345,6 +354,9 @@ for _, kind in CROPS do
 	world.drops(kind.shoot, { gives = false })
 end
 world.drops(BUSH, { gives = BARE })
+for crop in YIELD do
+	world.drops(crop, { gives = false })
+end
 
 -- whether there's anything over `at` but leaves: a roof keeps the rain
 -- off, and a greenhouse the winter

@@ -242,6 +242,11 @@ pub static ITEMS: &[Item] = &[
     // the first hoes: tilling takes one in hand
     tool("Wooden hoe", "hoe_wood"),
     tool("Stone hoe", "hoe_stone"),
+    // handles for tools (workbench), and what ripe wheat gives: grain,
+    // ground into flour for bread
+    stuff("Stick", "stick"),
+    stuff("Grain", "grain"),
+    stuff("Flour", "flour"),
 ];
 
 /// A block as a thing to carry.

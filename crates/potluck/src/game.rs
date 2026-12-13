@@ -55,6 +55,13 @@ pub enum Action {
     Effort(f32),
     /// Hit another player, by their id (creations' `player_hit`).
     HitPlayer(u32),
+    /// Toss what's in a hotbar slot (one, or all of it) the way they look:
+    /// it lies on the ground in front of them (PROTOCOL 66).
+    Toss {
+        slot: u8,
+        all: bool,
+        dir: [f32; 3],
+    },
     /// Make things by hand, from the backpack: creations hear `block_used`
     /// on a table at the player's feet, where there's no block at all.
     HandCraft,
@@ -139,7 +146,11 @@ pub struct HerdRng(pub Rng);
 /// Who's lying in bed, on the host, and where they lay down: once everyone
 /// in the world is, at night, it's morning. Walking off gets them up.
 #[derive(Resource, Default)]
-pub struct Beds(pub std::collections::HashMap<u32, Vec3>, pub std::collections::HashSet<u32>);
+pub struct Beds(
+    pub std::collections::HashMap<u32, Vec3>,
+    pub std::collections::HashSet<u32>,
+    pub std::collections::HashSet<u32>,
+);
 
 /// The time of day everyone wakes at (just after sunrise).
 pub const MORNING: f32 = 0.26;
@@ -449,6 +460,22 @@ pub fn host_step(
     if let Some(me) = me.as_mut() {
         for (at, old, new) in std::mem::take(&mut me.built) {
             scripts.player_block(my_id, at, old, new);
+            // what a block gives lies where it was
+            if old != crate::blocks::AIR
+                && !crate::blocks::is_water(old)
+                && scripts.in_survival(my_id)
+            {
+                scripts.broke(
+                    my_id,
+                    old,
+                    at,
+                    crate::noise::hash2(
+                        at.x ^ at.y.wrapping_mul(7919),
+                        at.z,
+                        (time.elapsed_secs() * 1000.0) as i32,
+                    ),
+                );
+            }
             crate::holders::give_back(&mut voxels, &mut scripts, my_id, at);
         }
     }
@@ -535,6 +562,22 @@ pub fn host_step(
                 // only at a table, and only recipes a table makes
                 if station == crate::recipes::TABLE && table_near(&voxels, player.pos) {
                     scripts.use_recipe(pid, &creation, &station, index as usize, player.pos);
+                }
+            }
+            Action::Toss { slot, all, dir } => {
+                let dir = Vec3::from_array(dir);
+                if dir.is_finite() && (pid == my_id || press_allowed(&mut presses, pid, now)) {
+                    if let Some((thing, n)) = scripts.toss_from(pid, slot as usize, all) {
+                        let dir = dir.normalize_or_zero();
+                        let at = player.pos + Vec3::Y * 1.3 + dir * 0.4;
+                        shots.loot.put(
+                            thing,
+                            n,
+                            at,
+                            dir * 4.5 + Vec3::Y * 1.5,
+                            crate::loot::TOSS_WAIT,
+                        );
+                    }
                 }
             }
             Action::HandCraft => {
@@ -699,6 +742,36 @@ pub fn host_step(
         } else {
             net.send_ui(pid, change);
         }
+    }
+    // what lies on the ground: new things, falling, being picked up
+    shots.loot.hosted = true;
+    for d in scripts.take_loot() {
+        shots.loot.put(d.thing, d.count, d.at, d.vel, d.wait);
+    }
+    shots.loot.step(&voxels, dt);
+    let walkers: Vec<(u32, Vec3)> = players.iter().map(|p| (p.id, p.pos)).collect();
+    for at in shots.loot.pick_up(&walkers, |pid, t, n| {
+        if scripts.in_survival(pid) {
+            scripts.give_to(pid, t, n)
+        } else {
+            0
+        }
+    }) {
+        heard.game("place", at, 0.3, 1.7);
+    }
+    let fresh: Vec<u32> = players
+        .iter()
+        .filter(|p| p.id != my_id && !beds.2.contains(&p.id))
+        .map(|p| p.id)
+        .collect();
+    for id in fresh {
+        net.send_loot_to(id, &shots.loot.list);
+        beds.2.insert(id);
+    }
+    beds.2.retain(|id| players.iter().any(|p| p.id == *id));
+    let news = std::mem::take(&mut shots.loot.news);
+    if !news.is_empty() {
+        net.broadcast_loot(news);
     }
     // blocks creations gave players or took from them
     for (pid, seq, changes) in scripts.pocket_changes() {
@@ -1053,7 +1126,18 @@ pub fn do_acts(
         match act {
             Act::Resume => focus.go(Screen::Playing),
             Act::ThrowAway => {
-                toasts.push(me.throw_away(false, settings.survival));
+                let (said, toss) = me.throw_away(false, settings.survival);
+                toasts.push(said);
+                if let Some(slot) = toss {
+                    actions.0.push((
+                        net.my_id,
+                        Action::Toss {
+                            slot,
+                            all: false,
+                            dir: me.forward().to_array(),
+                        },
+                    ));
+                }
                 focus.go(Screen::Playing);
             }
             Act::HitBoxes => {

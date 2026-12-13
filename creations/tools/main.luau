@@ -211,9 +211,9 @@ end)
 
 -- The anvil.
 
--- "3 Iron ingot and 2 Planks"
+-- "3 Iron ingot and 2 Sticks"
 local function needs(metal: string, r: Recipe): string
-	return r.metal .. " " .. metal .. " ingot" .. (if r.planks > 0 then " and " .. r.planks .. " Planks" else "")
+	return r.metal .. " " .. metal .. " ingot" .. (if r.planks > 0 then " and " .. r.planks .. " Sticks" else "")
 end
 
 local function title(s: string): string
@@ -243,19 +243,19 @@ local function make(player, at: vector, metal: string, kind: string, said: strin
 			return
 		end
 		local ingot = metal .. " ingot"
-		if world.has(who, ingot) < r.metal or world.has(who, "Planks") < r.planks then
+		if world.has(who, ingot) < r.metal or world.has(who, "Stick") < r.planks then
 			make(who, at, metal, kind, "You'll need " .. needs(metal, r) .. " for that.")
 			return
 		end
 		local tool = metal .. " " .. r.tool
 		world.take(who, ingot, r.metal)
 		if r.planks > 0 then
-			world.take(who, "Planks", r.planks)
+			world.take(who, "Stick", r.planks)
 		end
 		if world.give(who, tool, 1) == 0 then
 			world.give(who, ingot, r.metal)
 			if r.planks > 0 then
-				world.give(who, "Planks", r.planks)
+				world.give(who, "Stick", r.planks)
 			end
 			make(who, at, metal, kind, "Your pockets are full. Make some room first.")
 			return
@@ -387,7 +387,7 @@ do
 			for _, m in ANVIL_MAKES[kind] do
 				local want = { [metal .. " ingot"] = m.metal }
 				if m.planks > 0 then
-					want.Planks = m.planks
+					want.Stick = m.planks
 				end
 				table.insert(book, { give = metal .. " " .. m.tool, n = 1, want = want })
 			end

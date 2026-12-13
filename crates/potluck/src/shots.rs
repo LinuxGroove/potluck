@@ -117,6 +117,9 @@ fn hits(b: &Body, p: Vec3) -> bool {
 #[derive(Resource, Default)]
 pub struct Shots {
     pub list: Vec<Flying>,
+    /// What lies on the ground (`loot`), kept here since the same systems
+    /// that tell games of shots tell them of it.
+    pub loot: crate::loot::Loot,
 }
 
 impl Shots {

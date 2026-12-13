@@ -20,7 +20,7 @@ local knobs = tweak {
 }
 
 -- what they come for, and what makes two of them a kid
-local FOOD = { "Wheat", "Carrots" }
+local FOOD = { "Grain", "Carrots" }
 -- room for everything else of this creation's under the 64 a creation may have
 local MOST = 48
 

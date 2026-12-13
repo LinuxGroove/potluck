@@ -2,9 +2,10 @@
 -- Hunger, for survival. Ten drumsticks sit beside your hotbar (ui.food),
 -- two food points each. Sprinting, jumping and fighting wear you out
 -- (world.effort); every 4 points of that uses up a point of saturation, or a
--- point of food once the saturation is gone. Eat food you carry, a bite at a
--- time: each kind gives food points and saturation (FOODS below, and foods
--- other creations make count too). Saturation is the yellow ring on a
+-- point of food once the saturation is gone. Eating is your choice: hold
+-- some food and use it (Interact), and you eat one: each kind gives food
+-- points and saturation (FOODS below, and foods other creations make count
+-- too). Nothing is ever eaten for you. Saturation is the yellow ring on a
 -- drumstick: it goes first, and it's what heals you quickly.
 --
 -- While you're nearly full (18 or more) you heal by yourself
@@ -29,23 +30,21 @@ local knobs = tweak {
 }
 
 local FULL = 20
-local HUNGRY = 12 -- eat when the bar is this low or lower
 local START_SATURATION = 5
 local EXHAUSTION_PER_POINT = 4 -- of effort for a point of saturation or food
 local HEAL_COST = 6 -- of effort for every point of health healed
 local FAST = 4 -- world.healing while there's saturation
 local SLOW = 1 -- and once it's gone
 local STARVE_EVERY = 4 -- seconds between hurts on an empty belly
-local HURT_BELOW = 12 -- a golden apple is eaten when you're this hurt or worse
 local GOLD_HEARTS = 8 -- points of absorption, four hearts
 local GOLD_SECONDS = 120
 
 -- What's food, how much food and saturation each gives, most filling first
 -- (but honey and milk last, kept for the cooking pot): a remix can add its
 -- own. `back` is what's left when it's eaten (the bucket milk was in);
--- `absorb` and `heal` are for a golden apple, which is only eaten when
--- you're hurt (`when_hurt`).
-type Food = { name: string, fills: number, sat: number, says: string, back: string?, absorb: number?, heal: number?, when_hurt: boolean? }
+-- `absorb` and `heal` are for a golden apple, which you can eat even when
+-- you're full.
+type Food = { name: string, fills: number, sat: number, says: string, back: string?, absorb: number?, heal: number? }
 local FOODS: { Food } = {
 	{ name = "Honey cake", fills = 12, sat = 9, says = "You ate some honey cake." },
 	{ name = "Pumpkin pie", fills = 11, sat = 8, says = "You ate some pumpkin pie." },
@@ -67,12 +66,12 @@ local FOODS: { Food } = {
 	{ name = "Raw fish", fills = 3, sat = 0.5, says = "You ate some raw fish." },
 	{ name = "Raw meat", fills = 2, sat = 0.5, says = "You ate some raw meat. Cooked would be better." },
 	{ name = "Potatoes", fills = 2, sat = 0.5, says = "You ate a raw potato." },
+	{ name = "Grain", fills = 2, sat = 0, says = "You chewed some raw grain." },
 	{ name = "Wheat", fills = 2, sat = 0, says = "You chewed some wheat." },
 	-- last of all, since they're for cooking
 	{ name = "Honey", fills = 4, sat = 1, says = "You ate some honey." },
 	{ name = "Milk bucket", fills = 4, sat = 1, says = "You drank some milk.", back = "Bucket" },
-	-- for when you're hurt
-	{ name = "Golden apple", fills = 4, sat = 9.6, says = "You ate a golden apple. Gold hearts shield you.", absorb = GOLD_HEARTS, heal = 4, when_hurt = true },
+	{ name = "Golden apple", fills = 4, sat = 9.6, says = "You ate a golden apple. Gold hearts shield you.", absorb = GOLD_HEARTS, heal = 4 },
 }
 
 local food: { [number]: number } = {}
@@ -124,23 +123,31 @@ local function menu(): { Food }
 	for _, kind in list do
 		if exists(kind.name) then
 			table.insert(here, kind)
+			-- using it in hand eats it, whatever it points at (blocks, like
+			-- carrots, are eaten when used on something instead)
+			pcall(world.aims, kind.name, true)
 		end
 	end
 	menu_list, menu_at = here, now
 	return here
 end
 
--- Eats a bite of something that fits, if they carry any: food and
--- saturation after it. What they carry is read once (`pockets`): asking
--- world.has about every food for each of fifty hungry players was most of a
--- tick on a busy server. Hurt players eat to heal even if it overflows the
--- bar, since they can't heal below `regen_at`.
-local function eat(p, f: number, s: number, hp: number, pockets: { [string]: number }): (number, number)
-	local hurt = hp < 20 and f < knobs.regen_at
+-- Eats one of `name` when they choose to: food and saturation after it,
+-- or the same if there's nothing to eat or they're full.
+local function eat(p, name: string)
+	local pockets = world.pockets(p)
+	if pockets == nil then
+		return -- creative: no hunger
+	end
+	local f = food[p.id] or FULL
+	local s = saturation[p.id] or START_SATURATION
 	for _, kind in menu() do
-		local fits = f + kind.fills <= FULL or hurt
-		local wanted = if kind.when_hurt then hp <= HURT_BELOW else fits
-		if wanted and (pockets[kind.name] or 0) >= 1 and world.take(p, kind.name, 1) then
+		if kind.name ~= name then
+			continue
+		end
+		if f >= FULL and not kind.absorb then
+			ui.show(p, "ate", "You're full.", { at = "bottom" })
+		elseif (pockets[name] or 0) >= 1 and world.take(p, name, 1) then
 			if kind.back then
 				world.give(p, kind.back, 1)
 			end
@@ -151,15 +158,18 @@ local function eat(p, f: number, s: number, hp: number, pockets: { [string]: num
 				world.heal(p, kind.heal)
 			end
 			ui.show(p, "ate", kind.says, { at = "bottom" })
-			world.after(3, function()
-				ui.hide(p, "ate")
-			end)
 			sound.play_for(p, "crack", { volume = 0.4, caption = "Crunch" })
 			local nf = math.min(f + kind.fills, FULL)
-			return nf, math.min(s + kind.sat, nf)
+			food[p.id], saturation[p.id] = nf, math.min(s + kind.sat, nf)
+			ui.food(p, nf, math.floor(saturation[p.id] * 2) / 2)
+		else
+			return
 		end
+		world.after(3, function()
+			ui.hide(p, "ate")
+		end)
+		return
 	end
-	return f, s
 end
 
 -- How low health may be starved to, by the world's danger: nil means no
@@ -190,8 +200,7 @@ world.every(1, function()
 	local now = world.time()
 	local danger = world.danger()
 	for _, p in world.players() do
-		local pockets = world.pockets(p)
-		if pockets == nil then
+		if world.pockets(p) == nil then
 			-- creative: no hunger
 			if food[p.id] then
 				forget(p)
@@ -229,10 +238,6 @@ world.every(1, function()
 			end
 			s = math.min(s, f)
 		end
-		-- eat when hungry, or hurt and too hungry to heal
-		if f <= HUNGRY or (hp < 20 and f < knobs.regen_at) or hp <= HURT_BELOW then
-			f, s = eat(p, f, s, hp, pockets)
-		end
 		food[p.id], saturation[p.id], exhaustion[p.id] = f, s, exh
 		-- the bar moves in steps, so it isn't sent every second
 		ui.food(p, f, math.floor(s * 2) / 2)
@@ -247,8 +252,8 @@ world.every(1, function()
 			if now - (told[p.id] or -1000) > 120 then
 				told[p.id] = now
 				local says = if knobs.hurts
-					then "You're starving. Carry food and you'll eat: bread, carrots, berries, apples."
-					else "You're hungry, so you won't heal. Carry food: bread, carrots, berries, apples."
+					then "You're starving. Hold some food and use it to eat: bread, carrots, berries, apples."
+					else "You're hungry, so you won't heal. Hold some food and use it to eat."
 				ui.show(p, "hungry", says, { at = "left" })
 				world.after(8, function()
 					ui.hide(p, "hungry")
@@ -269,3 +274,20 @@ world.every(1, function()
 end)
 
 world.on("player_left", forget)
+
+-- eating is your choice: use the food in hand. Foods that are items are
+-- always aimed (world.aims), so it's item_used wherever they point; foods
+-- that are blocks (carrots, beans) are eaten when used on something, or on
+-- nothing.
+world.on("item_used", function(player, item: string?)
+	if item then
+		eat(player, item)
+	end
+end)
+
+world.on("block_used", function(player, _at: vector, _block: string)
+	local held = world.held(player)
+	if held then
+		eat(player, held)
+	end
+end)

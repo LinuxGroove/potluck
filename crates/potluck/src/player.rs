@@ -388,19 +388,33 @@ impl Me {
         }
     }
 
-    /// Throws away one of what's in hand, or all of it, and says what
-    /// happened. Nothing lies on the ground yet, so it's gone.
-    pub fn throw_away(&mut self, all: bool, survival: bool) -> String {
+    /// Tosses one of what's in hand, or all of it: says what happened and
+    /// which slot to toss. The host takes it out of their pockets and puts
+    /// it on the ground in front of them.
+    pub fn throw_away(&self, all: bool, survival: bool) -> (String, Option<u8>) {
         let slot = self.slot.min(HOTBAR - 1);
         let s = self.pockets.0[slot];
         if !survival {
-            "In creative you have everything, so there's nothing to throw away".to_string()
+            (
+                "In creative you have everything, so there's nothing to throw away".to_string(),
+                None,
+            )
         } else if s.empty() {
-            "Nothing in hand to throw away".to_string()
+            ("Nothing in hand to throw away".to_string(), None)
         } else {
             let n = if all { s.count } else { 1 };
-            self.pockets.0[slot].count -= n;
-            format!("Threw away {}{}", if n > 1 { format!("{n} ") } else { String::new() }, crate::items::name(s.thing))
+            (
+                format!(
+                    "Tossed {}{}",
+                    if n > 1 {
+                        format!("{n} ")
+                    } else {
+                        String::new()
+                    },
+                    crate::items::name(s.thing)
+                ),
+                Some(slot as u8),
+            )
         }
     }
 
@@ -830,6 +844,10 @@ pub fn walk(
     if mv.y <= 0.1 {
         me.sprint = false;
     }
+    // too hungry to run
+    if settings.survival && crate::vitals::food_of(&me).is_some_and(|(food, _)| food <= WINDED_AT) {
+        me.sprint = false;
+    }
     if playing && c.jump_pressed {
         if me.can_fly && now - me.last_jump < 0.3 {
             me.flying = !me.flying;
@@ -844,10 +862,6 @@ pub fn walk(
     let body = |p: Vec3| (Vec3::new(p.x - HALF_W, p.y, p.z - HALF_W), Vec3::new(HALF_W * 2.0, HEIGHT, HALF_W * 2.0));
     if !settings.spectator && voxels.loaded(me.pos.x.floor() as i32, me.pos.z.floor() as i32) {
         let mut p = me.pos;
-    // too hungry to run
-    if settings.survival && crate::vitals::food_of(&me).is_some_and(|(food, _)| food <= WINDED_AT) {
-        me.sprint = false;
-    }
         while p.y < WY as f32 && { let (a, b) = body(p); blocked(&voxels, a, b) } {
             p.y = p.y.floor() + 1.0;
         }
@@ -1070,6 +1084,8 @@ pub fn build(
     herd: Res<crate::creatures::Herd>,
     mut heard: ResMut<crate::sound::Heard>,
     mut toasts: ResMut<crate::ui::Toasts>,
+    mut actions: ResMut<crate::game::Actions>,
+    net: Res<crate::net::Net>,
 ) {
     let dt = time.delta_secs();
     let dir = me.forward();
@@ -1083,7 +1099,18 @@ pub fn build(
     // striking wait until you get off
     let riding = me.riding.is_some();
     if c.drop {
-        toasts.push(me.throw_away(c.sprint, settings.survival));
+        let (said, toss) = me.throw_away(c.sprint, settings.survival);
+        toasts.push(said);
+        if let Some(slot) = toss {
+            actions.0.push((
+                net.my_id,
+                crate::game::Action::Toss {
+                    slot,
+                    all: c.sprint,
+                    dir: me.forward().to_array(),
+                },
+            ));
+        }
     }
     if c.hotbar_step != 0 {
         me.slot = (me.slot as i32 + c.hotbar_step).rem_euclid(HOTBAR as i32) as usize;
@@ -1143,13 +1170,7 @@ pub fn build(
             }
             if progress >= 1.0 {
                 put(&mut voxels, &mut me, hit.block, AIR);
-                // what it gives: itself, or what creations say
-                let roll = crate::noise::hash2(hit.block.x ^ hit.block.y.wrapping_mul(7919), hit.block.z, (time.elapsed_secs() * 1000.0) as i32);
-                if let Some((t, n)) = me.rules.gives(hit.id, roll) {
-                    if me.pockets.give(t, n) < n {
-                        toasts.push("Your pockets are full");
-                    }
-                }
+                // what it gives lies where it was, for the host to put there
                 me.breaking = None;
                 if settings.survival {
                     me.effort += 0.005;

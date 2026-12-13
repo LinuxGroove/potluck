@@ -24,7 +24,7 @@ local knobs = tweak {
 	rest = { 5, min = 0.5, max = 30, label = "Minutes before a woolly has another lamb", order = 8 },
 }
 
-local FOOD = "Wheat"
+local FOOD = "Grain"
 -- room for everything else of this creation's under the 64 a creation may have
 local MOST = 48
 

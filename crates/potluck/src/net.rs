@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 6;
-pub const PROTOCOL: u32 = 68;
+pub const PROTOCOL: u32 = 69;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -250,6 +250,20 @@ pub enum Msg {
     Shot { id: u32, look: u8, at: [f32; 3], vel: [f32; 3], drop: f32 },
     /// A shot came down.
     ShotGone(u32),
+    /// Something lies on the ground (`loot`, PROTOCOL 66): its id, what it
+    /// is, how many, where and how fast it's moving. Every game lets it
+    /// fall the same way.
+    Loose {
+        id: u32,
+        thing: crate::items::Thing,
+        count: u32,
+        at: [f32; 3],
+        vel: [f32; 3],
+    },
+    /// How many are left in a lot on the ground.
+    LooseCount(u32, u32),
+    /// A lot on the ground was picked up or went.
+    LooseGone(u32),
     /// What a player asks to say in chat (to the host).
     Say(crate::chat::Say),
     /// Lines of chat, as the host keeps them (from the host).
@@ -861,6 +875,18 @@ impl Net {
             crate::script::ShotNews::Gone(id) => Msg::ShotGone(*id),
         });
     }
+    /// What happened on the ground, for every game.
+    pub fn broadcast_loot(&mut self, news: Vec<crate::loot::News>) {
+        for n in news {
+            self.pending.push(loot_msg(n));
+        }
+    }
+    /// Everything on the ground, for a game that has just come.
+    pub fn send_loot_to(&mut self, pid: u32, list: &[crate::loot::Loose]) {
+        for l in list {
+            self.send_to(pid, loot_msg(crate::loot::News::Added(l.clone())));
+        }
+    }
     pub fn send_creation(&self, c: &Creation) {
         self.send_host(&Msg::Creation(c.payload()));
     }
@@ -1259,8 +1285,20 @@ pub fn host_net(
                                 }
                                 net.note_built(id, p, b);
                                 scripts.player_block(id, p, old, b);
-                                if survival && old != crate::blocks::AIR && !crate::blocks::is_water(old) {
-                                    scripts.earn(id, old);
+                                if survival
+                                    && old != crate::blocks::AIR
+                                    && !crate::blocks::is_water(old)
+                                {
+                                    scripts.broke(
+                                        id,
+                                        old,
+                                        p,
+                                        crate::noise::hash2(
+                                            p.x ^ p.y.wrapping_mul(7919),
+                                            p.z,
+                                            (time.elapsed_secs() * 1000.0) as i32,
+                                        ),
+                                    );
                                 } else if old != crate::blocks::AIR {
                                     eprintln!("potluck: player {id} broke {} with no credit (survival {survival})", crate::blocks::block(old).name);
                                 }
@@ -2557,6 +2595,28 @@ pub fn client_net(
                     }
                 }
                 Msg::ShotGone(id) => shots.gone(id),
+                Msg::Loose {
+                    id,
+                    thing,
+                    count,
+                    at,
+                    vel,
+                } => {
+                    let (pos, vel) = (Vec3::from_array(at), Vec3::from_array(vel));
+                    if pos.is_finite() && vel.is_finite() && count > 0 {
+                        shots.loot.add(crate::loot::Loose {
+                            id,
+                            thing,
+                            count,
+                            pos,
+                            vel,
+                            age: 0.0,
+                            wait: 0.0,
+                        });
+                    }
+                }
+                Msg::LooseCount(id, n) => shots.loot.set_count(id, n),
+                Msg::LooseGone(id) => shots.loot.gone(id),
                 Msg::Sky(sky) => weather.take(sky),
                 Msg::Strike(at) => crate::sky::strike(&mut weather, &mut thunder, Vec3::from_array(at), Some(me.pos)),
                 Msg::Net(n) => me.notes.push(n),
@@ -2891,4 +2951,19 @@ pub(crate) fn look_of_player_for_test(p: &Remote, young: bool) -> crate::skins::
 /// A name as a player may carry it: letters, digits, `_` and spaces, at most 20.
 pub fn tidy_name(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ').take(20).collect::<String>().trim().to_string()
+}
+
+/// What the ground's news is as a message.
+fn loot_msg(n: crate::loot::News) -> Msg {
+    match n {
+        crate::loot::News::Added(l) => Msg::Loose {
+            id: l.id,
+            thing: l.thing,
+            count: l.count,
+            at: l.pos.to_array(),
+            vel: l.vel.to_array(),
+        },
+        crate::loot::News::Count(id, n) => Msg::LooseCount(id, n),
+        crate::loot::News::Gone(id) => Msg::LooseGone(id),
+    }
 }

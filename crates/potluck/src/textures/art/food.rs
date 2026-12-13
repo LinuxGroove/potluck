@@ -330,6 +330,64 @@ fn fried_egg() -> Tex {
     a.finish(1.3, 0.5)
 }
 
+const WOOD: &[u32] = &[0x2e1c0e, 0x4a2e18, 0x6a4424, 0x8c5e34, 0xae7c48];
+const GRAIN: &[u32] = &[0x7a5a18, 0xa88426, 0xcfa83a, 0xe8c85a, 0xf6e290];
+const FLOUR: &[u32] = &[0xb4ac9a, 0xd6d0c0, 0xece8dc, 0xfcfaf2];
+
+/// A short stick, corner to corner.
+fn stick() -> Tex {
+    let s = seed_of("stick");
+    let mut a = Art::new("stick", &[WOOD, OUTLINE]);
+    a.fill(|x, y, _| {
+        let (dx, dy) = (x + 0.5 - 32.0, y + 0.5 - 32.0);
+        let (u, v) = ((dx - dy) * std::f32::consts::FRAC_1_SQRT_2, (dx + dy) * std::f32::consts::FRAC_1_SQRT_2);
+        let bend = (u * 0.12).sin() * 1.2;
+        let w = 3.2 - u.abs() * 0.02;
+        if u.abs() <= 25.0 && (v - bend).abs() <= w {
+            let k = ((v - bend) / w + 1.0) / 2.0;
+            let grain = hash(x as i32, y as i32, s) * 0.12;
+            return px(0, 0.75 - 0.5 * k + grain, 0.4 + 0.5 * (1.0 - (2.0 * k - 1.0).abs()), 0.9);
+        }
+        clear()
+    });
+    outline(&mut a, 1);
+    a.finish(1.3, 0.5)
+}
+
+/// A bundle of wheat grains.
+fn grain() -> Tex {
+    let mut a = Art::new("grain", &[GRAIN, OUTLINE]);
+    let heads = [(24.0, 24.0, 0.5), (34.0, 20.0, -0.3), (44.0, 26.0, -0.9), (28.0, 36.0, 0.9), (40.0, 38.0, -0.6), (32.0, 48.0, 0.1), (22.0, 46.0, 1.1), (46.0, 46.0, -1.2)];
+    a.fill(|x, y, _| {
+        for &(cx, cy, turn) in &heads {
+            if let Some(d) = oval(x, y, cx, cy, 7.0, 3.4, turn) {
+                let seam = oval(x, y, cx, cy, 5.0, 0.7, turn).is_some() as i32 as f32;
+                return px(0, lit(x, y, cx, cy, 7.0, d) - 0.2 * seam, 0.4 + 0.5 * (1.0 - d), 0.8);
+            }
+        }
+        clear()
+    });
+    outline(&mut a, 1);
+    a.finish(1.4, 0.5)
+}
+
+/// A little heap of flour.
+fn flour() -> Tex {
+    let s = seed_of("flour");
+    let mut a = Art::new("flour", &[FLOUR, OUTLINE]);
+    a.fill(|x, y, _| {
+        let (dx, dy) = (x + 0.5 - 32.0, y + 0.5 - 40.0);
+        let edge = 20.0 + 2.0 * (hash(x as i32 / 3, y as i32 / 3, s) - 0.5);
+        let d = ((dx / edge).powi(2) + (dy / (edge * 0.6)).powi(2)).sqrt();
+        if d <= 1.0 && dy > -22.0 + 18.0 * (dx / 20.0).powi(2) {
+            return px(0, 0.9 - 0.4 * d + 0.1 * hash(x as i32, y as i32, s ^ 5), 0.3 + 0.6 * (1.0 - d), 0.95);
+        }
+        clear()
+    });
+    outline(&mut a, 1);
+    a.finish(1.2, 0.5)
+}
+
 /// Each one's icon.
 pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
     vec![
@@ -346,6 +404,9 @@ pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
         ("honey_cake", honey_cake()),
         ("feather", feather()),
         ("fried_egg", fried_egg()),
+        ("stick", stick()),
+        ("grain", grain()),
+        ("flour", flour()),
     ]
     .into_iter()
     .chain(drops::tiles())

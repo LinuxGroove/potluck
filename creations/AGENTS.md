@@ -71,7 +71,7 @@ local carried = world.pockets(player)     -- { ["Oak log"] = 3, Sand = 2 }, or n
 - `world.pockets(player)` is what they carry, by name, or nil for a player in creative.
 - `world.has(player, thing)` is how many of that block or item they carry (`math.huge` in creative).
 - `world.take(player, thing, n?)` takes `n` (1 if left out) if they carry that many, and returns whether it did. It takes from the backpack first, so what's in hand lasts. In creative it returns true and takes nothing.
-- `world.give(player, thing, n?)` puts up to `n` in their pockets and returns how many it gave, which is fewer when they haven't room. It tops up what they carry first, then fills empty slots, the hotbar before the backpack. In creative it returns `n` and gives nothing.
+- `world.give(player, thing, n?)` puts up to `n` in their pockets and returns how many it gave, which is fewer when they haven't room. It tops up what they carry first, then fills empty slots, the hotbar before the backpack. In creative it returns `n` and gives nothing. While your `block_broken` handler runs for a survival player, what you `give` them lies on the ground where the block was, for them to walk over and pick up, and the answer is `n`; the game does the same for what a broken block gives by itself (`world.drops`).
 - `n` is a whole number from 1 to 64. Players can't carry air, water or bedrock.
 - A player's pockets live on their own game, so what a creation sees is what their game last said, a moment ago. A player nobody's heard from yet carries nothing.
 
