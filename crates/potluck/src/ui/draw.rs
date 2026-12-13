@@ -1501,7 +1501,7 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
     // a square of the crafting grid, or what it makes (bigger)
     let tile = |g: &mut ChildSpawnerCommands, n: usize, what: Option<(items::Thing, u32)>, big: bool| {
         let picked = n == m.sel;
-        let side = ctx.u(if big { 92.0 } else { 70.0 });
+        let side = ctx.u(if big { 68.0 } else if size == 3 { 50.0 } else { 56.0 });
         let mut e = g.spawn((
             Interaction::default(),
             MenuButton(n),
@@ -1564,7 +1564,12 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
     });
     sh.spawn(Node { column_gap: ctx.u(24.0), flex_grow: 1.0, min_height: px(0), margin: UiRect::top(ctx.u(16.0)), ..default() }).with_children(|body| {
         // as wide as nine squares of about 76 each, at most
-        let wide = ctx.u(HOTBAR as f32 * 76.0 + (HOTBAR as f32 - 1.0) * 8.0);
+        let each = match size {
+            0 => 76.0,
+            3 => 50.0,
+            _ => 58.0,
+        };
+        let wide = ctx.u(HOTBAR as f32 * each + (HOTBAR as f32 - 1.0) * 8.0);
         body.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), max_width: wide, row_gap: ctx.u(8.0), ..default() }).with_children(|left| {
             // the crafting grid: its squares, then what they make
             if size > 0 {
@@ -1683,7 +1688,7 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
                 None => {}
             }
             let says = if size > 0 && on_grid {
-                "Pick up a stack, then choose a square: A puts all of it in, X one. A square you choose takes it back. Shaped recipes need their pattern, and shapeless ones any layout. A takes what's made, X as many as fit."
+                "A puts a picked-up stack in a square, X one of it. Shaped recipes need their pattern. A takes what's made, X all you can."
             } else if focus.moving.is_some() {
                 "Choose where it goes. Onto the same thing it stacks; onto something else, the two swap."
             } else {

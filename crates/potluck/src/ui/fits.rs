@@ -469,6 +469,38 @@ pub fn cases() -> Vec<Case> {
                 focus(w).pockets = p;
             },
         },
+        Case {
+            long: false,
+            name: "backpack with a crafting grid",
+            set: |w| {
+                go(w, Screen::Backpack);
+                let mut p = crate::items::Slots::default();
+                for name in ["Planks", "Stone pickaxe", "Cobblestone", "Oak log", "Lantern", "Coal"] {
+                    if let Some(t) = crate::items::by_name(name) {
+                        p.give(t, 12);
+                    }
+                }
+                let mut f = focus(w);
+                f.pockets = p;
+                f.craft_size = 2;
+            },
+        },
+        Case {
+            long: false,
+            name: "workbench grid",
+            set: |w| {
+                go(w, Screen::Backpack);
+                let mut p = crate::items::Slots::default();
+                for name in ["Planks", "Stone pickaxe", "Cobblestone", "Oak log", "Lantern", "Coal"] {
+                    if let Some(t) = crate::items::by_name(name) {
+                        p.give(t, 12);
+                    }
+                }
+                let mut f = focus(w);
+                f.pockets = p;
+                f.craft_size = 3;
+            },
+        },
         // more than a screen's worth: these scroll, and still fit
         Case {
             long: true,
