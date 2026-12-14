@@ -95,7 +95,7 @@ beacon = true
 creations = []
 
 # The market: where pinned creations come from, and the server list.
-market = "https://potluck.linuxgroove.com"
+market = "https://market.potluck.linuxgroove.com"
 
 # Show this world in the market's server list. Make a token on the market's
 # Your servers page, and give the address players use.

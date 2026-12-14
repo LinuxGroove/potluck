@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use crate::creations::{FromRef, Manifest, Payload};
 
 pub const DEFAULT_SERVER: &str = "https://play.linuxgroove.com";
-pub const DEFAULT_MARKET: &str = "https://potluck.linuxgroove.com";
+pub const DEFAULT_MARKET: &str = "https://market.potluck.linuxgroove.com";
 /// The game server's key; CI puts the real one in release builds.
 const SERVER_KEY: &str = match option_env!("POTLUCK_SERVER_KEY") {
     Some(k) => k,
