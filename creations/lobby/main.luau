@@ -18,6 +18,7 @@ local ROW_Z = 206 -- the first row of arches, north of the Green
 local APART = 8 -- between arches' middles
 local PER_ROW = 7
 local ROW_APART = 12
+local FLOOR = 23 -- the plaza's (and the Green's) paving
 local NEAR = 7 -- how close shows an arch's name
 local AGAIN = 4 -- seconds before the same player goes through again
 
@@ -62,7 +63,8 @@ local function same(a: { Arch }, b: { Portal }): boolean
 		return false
 	end
 	for i, p in b do
-		if a[i].id ~= p.id then
+		-- (an arch that sank into the floor is built again too)
+		if a[i].id ~= p.id or a[i].y ~= FLOOR + 1 then
 			return false
 		end
 	end
@@ -114,7 +116,8 @@ local function take_down()
 			world.set_block(sign_at(a), "Air")
 		end
 		shape(a, function(at, block)
-			if world.block(at) == block then
+			-- the pad is part of the floor, and stays
+			if at.y >= a.y and world.block(at) == block then
 				world.set_block(at, "Air")
 			end
 		end)
@@ -124,7 +127,25 @@ local function take_down()
 	store.set("arches", built)
 end
 
+-- Fills any holes in the floor where the arches stand and have stood.
+local function mend(rows: number)
+	for row = 0, rows - 1 do
+		local z = ROW_Z - row * ROW_APART
+		for x = MIDDLE_X - 30, MIDDLE_X + 30 do
+			for dz = -1, 1 do
+				for y = FLOOR - 3, FLOOR do
+					local at = vector.create(x, y, z + dz)
+					if world.block(at) == "Air" then
+						world.set_block(at, if y == FLOOR then PAD else "Stone")
+					end
+				end
+			end
+		end
+	end
+end
+
 local function put_up(list: { Portal })
+	mend(math.max(1, math.ceil(#list / PER_ROW)))
 	for i, p in list do
 		local row = (i - 1) // PER_ROW
 		local col = (i - 1) % PER_ROW
@@ -132,7 +153,7 @@ local function put_up(list: { Portal })
 		local x = MIDDLE_X + (col - (in_row - 1) / 2) * APART
 		x = math.floor(x)
 		local z = ROW_Z - row * ROW_APART
-		local y = world.top(x, z) + 1
+		local y = FLOOR + 1
 		local a: Arch = { id = p.id, x = x, y = y, z = z }
 		shape(a, function(at, block)
 			world.set_block(at, block)
