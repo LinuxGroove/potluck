@@ -832,6 +832,9 @@ impl Focus {
             self.shut_grid();
         }
         self.screen = s;
+        if self.screen == Screen::Title {
+            self.status.clear();
+        }
         self.sel = 0;
         self.scroll = 0;
         // a new screen starts at its top
@@ -1155,7 +1158,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         Screen::Title => (
             "Potluck".into(),
             vec![
-                note("A block world where everything is made by someone you know."),
+                // what the official server button is doing, or why it couldn't
+                note(if focus.status.is_empty() { "A block world where everything is made by someone you know.".to_string() } else { focus.status.clone() }),
                 button("Play alone", Act::OpenWorlds(false)),
                 button("Play on the official server", Act::PlayOfficial),
                 button("Host a world for friends", Act::OpenWorlds(true)),

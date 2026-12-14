@@ -259,11 +259,24 @@ impl Settings {
 
     pub fn load() -> Self {
         let mut s: Settings = std::fs::read_to_string(Self::path()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
+        if s.leave_old_market() {
+            s.save();
+        }
         if s.device.len() < 16 {
             s.device = random_hex(32);
             s.save();
         }
         s
+    }
+
+    /// The settings file keeps the market it was first written with, so a
+    /// game that had the old default moves to the new one.
+    fn leave_old_market(&mut self) -> bool {
+        let old = self.market.trim_end_matches('/') == "https://potluck.linuxgroove.com";
+        if old {
+            self.market = crate::share::DEFAULT_MARKET.into();
+        }
+        old
     }
 
     /// The look this player wears: the one they chose, or one picked from
@@ -340,4 +353,19 @@ pub fn random_hex(n: usize) -> String {
     }
     out.truncate(n);
     out
+}
+
+#[cfg(test)]
+mod market_tests {
+    use super::*;
+
+    #[test]
+    fn the_old_default_market_is_left_behind() {
+        let mut s = Settings { market: "https://potluck.linuxgroove.com/".into(), ..Default::default() };
+        assert!(s.leave_old_market());
+        assert_eq!(s.market, crate::share::DEFAULT_MARKET);
+        s.market = "https://market.example.org".into();
+        assert!(!s.leave_old_market());
+        assert_eq!(s.market, "https://market.example.org");
+    }
 }
