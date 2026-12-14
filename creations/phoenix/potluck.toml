@@ -1,7 +1,7 @@
 name = "Phoenix"
 by = "Potluck"
 kind = "creature"
-about = "The Phoenix: one in the world, a huge bird of red, orange, yellow and black with fire in its tail feathers, on its back and on its head, about 15 blocks from beak to tail. It rises over the island once, with a word to everyone, and flies high and calm until someone hits it; then it dive bombs, claws and breathes fire. Bring it fish or chicken (99 fish or 150 chicken, raw or cooked) to tame it, make it a Phoenix saddle at a workbench (evensteel, planks, leather and silk) and ride it: hold Rise or Lower to climb and sink, Claw to strike with beak and claws, Fire to breathe fire, Dive to dive bomb, each with its own cooldown. Beaten, it falls as ash and rises again between 10 and 100 days later."
+about = "The Phoenix: one in the world, a huge bird of red, orange, yellow and black with fire on its tail, back and head. It rises once with a word to everyone and flies high and calm until hit; then it dive bombs, claws and breathes fire. Feed it 99 fish or 150 chicken to tame it, saddle it (evensteel, planks, leather, silk) and ride it with buttons for Rise, Lower, Claw, Fire and Dive. Beaten, it falls as ash and rises again 10 to 100 days later."
 main = "main.luau"
 test = "test.luau"
 version = 1
