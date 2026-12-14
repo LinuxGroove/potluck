@@ -117,6 +117,9 @@ pub struct Rig {
     pub swimmer: bool,
     /// Hangs in the air, bobbing (told by the creature's kind).
     pub flies: bool,
+    /// How far the wings reach across, tip to tip (0 with none): bigger
+    /// wings beat slower.
+    pub span: f32,
 }
 
 /// A body's parts with its long legs cut at the knee, and their rig.
@@ -304,7 +307,8 @@ impl Rig {
         let winds = parts.iter().any(|p| p.leg && p.name == "neck") && any(&["tail"]);
         let moves = soft || winds || flies || roles.iter().any(|r| !matches!(r, Role::Body));
         let bird = gait == Gait::Two && any(&["beak", "bill"]);
-        moves.then(|| Rigged { rig: Rig { roles, limbs, gait, neck, bird, soft, winds, swimmer, flies }, parts: out })
+        let span = 2.0 * parts.iter().filter(|p| word(&p.name, &["wing", "wings"])).map(|p| p.at.x.abs() + p.size.x / 2.0).fold(0.0, f32::max);
+        moves.then(|| Rigged { rig: Rig { roles, limbs, gait, neck, bird, soft, winds, swimmer, flies, span }, parts: out })
     }
 
     /// Where part `i` (of the rigged parts) goes in `pose`, how it turns
@@ -635,7 +639,12 @@ impl Animator {
         // wings: quicker the smaller they are
         let wide = rig.roles.iter().zip(0..).find_map(|(r, i)| matches!(r, Role::Wing { kind: Wing::Flat | Wing::Fan, .. }).then_some(i));
         if wide.is_some() {
-            p.flap = 0.65 * (t * TAU * 7.5).sin() + 0.1;
+            // a songbird's beat is quick; big wings beat slowly, a little
+            // deeper, and hang out between beats like a soaring bird's
+            let big = ((rig.span - 1.5) / 4.5).clamp(0.0, 1.0);
+            let beat = 7.5 - 6.2 * big;
+            let soar = if big > 0.0 { big * 0.5 * (0.5 + 0.5 * (t * TAU * 0.11).sin()) } else { 0.0 };
+            p.flap = (0.65 + 0.15 * big) * (t * TAU * beat).sin() * (1.0 - soar) + 0.1;
         }
         let startle = air.max(if self.speed > 2.4 { 1.0 } else { 0.0 }).max(if self.stood > 0.5 { now_and_then(t + 2.0, 8.7, 0.9) } else { 0.0 });
         p.flutter = startle * (0.55 + 0.55 * (t * TAU * 6.0).sin());

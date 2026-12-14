@@ -116,7 +116,7 @@ A creature that can move (a `speed` over 0) is animated from its body: there's n
 | with `leg = true` and not one of the names below | A leg. Two take turns, four walk, trot and gallop, six or more ripple; a leg 0.25 blocks tall or more bends at the knee. Two with `back` in their names hop |
 | `legs` (one slab for a whole side), with `leg = true` | Rocks, as a crab's do |
 | `head`, `face` or `neck`, with `head = true` | The head parts look round, graze, and peck if there's a `beak` or `bill`; an `ear` twitches |
-| `wing` | Beats if it's flat or faces ahead; folded along the side, it flutters now and then |
+| `wing` | Beats if it's flat or faces ahead, quickly when small and slowly, deeper and with pauses to glide, when the wings span 6 blocks or more; folded along the side, it flutters now and then |
 | `tail` | Wags or swishes |
 | `fin` (with `leg = true`) or `flipper` | Paddles, and its creature swims with a wiggle |
 | `neck`, with `leg = true`, on a body with a `tail` | The whole body winds like an eel |
