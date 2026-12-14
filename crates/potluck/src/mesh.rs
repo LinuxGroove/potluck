@@ -1497,6 +1497,7 @@ pub fn remesh(
     cover: Res<Cover>,
     wind: Option<Res<Wind>>,
     tag_looks: Option<Res<crate::tags::Looks>>,
+    drawn: Query<&Mesh3d, With<ChunkPart>>,
 ) {
     // chunks the player has come near or left behind change their detail
     let changed: Vec<IVec3> = chunks.detail.iter().filter(|(c, d)| Detail::of(**c, focus.0, Some(**d)) != **d).map(|(c, _)| *c).collect();
@@ -1587,10 +1588,11 @@ pub fn remesh(
         let mut rock = Some(m.rock);
         let mut lamps = Some(m.lamps);
         for (i, mut data) in m.layers.into_iter().enumerate() {
-            if let Some(e) = slot[i].take() {
-                commands.entity(e).despawn();
-            }
+            let old = slot[i].take();
             if data.is_empty() {
+                if let Some(e) = old {
+                    commands.entity(e).despawn();
+                }
                 continue;
             }
             let apart = matches!(i, 2 | 3 | COVER | TINTED);
@@ -1610,12 +1612,36 @@ pub fn remesh(
                 mesh.indices().map_or(0, |x| x.len() as u64 * 4),
                 mesh.morph_targets().map_or(0, |t| (t.len() * std::mem::size_of::<MorphAttributes>()) as u64),
             ];
-            let mut e = commands.spawn((
-                // water and plants stay out of the ray traced scene, so they keep their colours
-                Mesh3d(meshes.add(mesh)),
-                Transform::IDENTITY,
-                ChunkPart,
-            ));
+            // a remesh keeps the chunk's entity and its mesh's id, and only
+            // puts new geometry under it. Bevy works out where a swaying
+            // mesh's morph targets are from what the entity drew the frame
+            // before, so a new entity or a new mesh drew the grass wrong for a
+            // frame, and it looked to start its wave again with each block broken
+            let kept = old.and_then(|e| drawn.get(e).ok()).map(|m| m.0.clone());
+            let mut e = match old {
+                Some(e) => {
+                    let mut e = commands.entity(e);
+                    e.despawn_related::<Children>();
+                    if !sways {
+                        e.remove::<MeshMorphWeights>();
+                    }
+                    e
+                }
+                None => commands.spawn((Transform::IDENTITY, ChunkPart)),
+            };
+            let handle = match kept {
+                Some(h) => match meshes.insert(h.id(), mesh) {
+                    Ok(()) => h,
+                    Err(err) => {
+                        error!("A chunk's mesh couldn't be replaced: {err}");
+                        h
+                    }
+                },
+                None => meshes.add(mesh),
+            };
+            // water and plants stay out of the ray traced scene, so they keep
+            // their colours; put again even if the same, so its bounds are redone
+            e.insert(Mesh3d(handle));
             if i == 2 {
                 e.insert(MeshMaterial3d(mats.water.clone()));
             } else {
@@ -1669,6 +1695,8 @@ pub fn remesh(
                     // further out, the shadow cascades are too coarse for tufts to show
                     if !cover.shadows || detail != Detail::Near {
                         e.insert(bevy::light::NotShadowCaster);
+                    } else {
+                        e.remove::<bevy::light::NotShadowCaster>();
                     }
                 }
                 _ => {}
