@@ -238,7 +238,49 @@ The worker is a process, so ordinary tools apply, within what a strict snap allo
 - **Snaps**: `snap.yml` installs the server snap, sets two worlds and a lobby, and checks the status page, `info` and a bot hop; the market's CI checks the registry endpoints.
 - **Screens**: `--screen=worlds` and `--screen=portal` shots (lavapipe) in the menus pass and the gallery.
 
-## 11. Milestones
+## 11. World data in the market's object store
+
+The market already keeps files by SHA-256 in a folder or S3 (`store.rs`), so worlds can use it for **backup and migration**. The world still runs from local disk (the tick can't wait on S3); the store is where a copy lives so a world can move or come back.
+
+- **What is stored.** A world's folder: blocks (`world.potluck`), `store.json`, `boards.json`, `creations.json`, `player.json` and `world.toml`. Files go in by hash, so an unchanged file costs nothing. A **manifest** (world id, a version counter, file hashes, node, time, protocol and `GEN`) names one consistent save.
+- **Sync, not rsync.** The supervisor uploads changed files after each autosave (default every 5 minutes) and on stop, then publishes the manifest last, so a reader never sees half a save. Large files go straight to S3 on a signed URL; the market only signs, records manifests and checks the lease.
+- **A lease decides who runs a world.** The market records which node holds each world and renews it with the node's heartbeat. A node starts a world only if it holds the lease, and a lease lapses 2 minutes after heartbeats stop. This prevents two copies of one world running, which is the one way this design loses player progress.
+- **Migration.** Pick a world and a target node: the source saves, uploads and releases the lease, the target takes it, downloads the manifest's files, starts the worker, and the registry flips the portal. Players are sent through the lobby's portals as usual, or held on a "moving" screen of a few seconds. Sleeping worlds can wake on any node; a dead node's worlds restart elsewhere from the last manifest (losing at most the sync interval).
+- **Automatic sync back.** A node joining the fleet, or a restored one, pulls the worlds it is given from their manifests and keeps them up to date as a warm standby only if told to (`standby = true`; it never starts one without the lease).
+- **Downsides.** The data-loss window is the sync interval; saves hold player names, pockets and chat logs, so they need per-world access tokens, encryption at rest and the age rules above; the first version copies whole changed files, so a big world re-uploads its changed `world.potluck` (chunked saves, from the hosting plan, fix that later); the market becomes a dependency of **moving and recovering**, not of playing (running worlds keep going if it's down); S3 requests cost a little at fleet scale.
+- **Who may use it.** Official fleets by default. Other operators opt in with a market token and a quota per account (worlds, GB), and nothing is public: a backup is only readable with its world's token.
+
+## 12. The admin console
+
+A web console on the market (behind the moderator and owner login the market already has) for people who run a fleet. It reads the registry and the manifests; it adds no new data of its own.
+
+- **Fleet view**: every node (region, version, protocol, CPU and memory, heartbeat age), its worlds (players, max, tick time, state, mode, age mark), the market and Forgejo, with health colours and the reason (stale heartbeat, version mismatch, over capacity).
+- **Add a node**: the page makes a one-time token and shows two commands: `sudo snap install potluck-server` and `sudo snap set potluck-server fleet.token=<token> fleet.region=<region>`. The node appears when its first heartbeat arrives and becomes a resource others can be placed on; revoking the token removes it.
+- **Move a world**: choose a world, choose a node, and watch the steps (save, upload, lease handed over, download, start, portals flipped) with a Cancel until the lease changes hands. Several worlds can be queued. It refuses a node with no room or a different `PROTOCOL`.
+- **Other actions**: start, stop, sleep or wake a world; drain a node (no new worlds, finish moving the old); change a world's limits; roll a node's key; read recent logs and the backup history with a restore point.
+- **The diagram**: an interactive SVG made from the registry and the portal lists: nodes as boxes containing their worlds, the lobby as a hub, and arrows for portals (local, remote, `group:`) with live counts. Clicking a world opens its actions; dragging a world onto a node starts a migration (with the same confirmation). Colour is never the only signal (state words and icons too).
+- **A matching in-game page** for home operators: the same worlds, counts and health in a menu screen, controller friendly, so the web console isn't the only way to see a fleet.
+- **Safety**: every action is an authenticated API call, written to an audit log (who, what, when), and anything that could lose data (delete, force-take a lease) asks twice and needs an owner, not just a moderator.
+
+## 13. Databases
+
+The data splits cleanly, and the answer isn't one database for all of it:
+
+| Data | Shape | Where it should live |
+|---|---|---|
+| World saves, creation files, pictures | Large blobs, written whole, read by hash | **Object store** (S3), as now |
+| Creation repositories (history, remixes, suggestions) | Git | **Forgejo** with its own database and a volume |
+| Market index (accounts, creations, versions, plays, stars, boards, friends, world codes, servers) | Relational, many small rows, joins and sorts, some counters | **SQLite now, PostgreSQL when a second market copy is needed** |
+| Fleet registry, leases, heartbeats | Tiny rows rewritten every 10 to 30 s, short lived, needs atomic "take if free" | **PostgreSQL, not SQLite**; or kept in memory with a periodic snapshot while there's one market process |
+| Audit log, plays history, metrics | Append only, big, mostly read as totals | Postgres tables with pruning; metrics through `/metrics` into Prometheus (or any scraper) rather than the database |
+| Sessions, tickets, caches, nonces | Short lived, hot | In memory with a short expiry (a shared cache like Valkey only when there are several market processes) |
+| Per-world game state (store.json, boards) | Small JSON, owned by one world | The world's own files, backed up as above |
+
+Recommendation: **PostgreSQL for the market from the start of fleet work (M6), not later.** The registry adds write-heavy rows with leases (`INSERT ... ON CONFLICT`, `SELECT ... FOR UPDATE SKIP LOCKED`), which SQLite handles poorly through one mutex-guarded connection, and the hosting plan already needs Postgres for two market copies. Postgres on a snap works: the market snap would take a connection string (`db.url`) and, for a one-VPS start, SQLite stays the default so a small market needs nothing extra. Do the move behind a trait in `db.rs` with both backends and run the tests on both (the existing market tests, plus a lease-contention test), then copy tables once. Nothing needs a document, time-series or key-value database: the one that fits "fleet state over time" is Prometheus-style scraping of `/metrics` plus the Postgres tables; I wouldn't add a third system.
+
+Deployment (snaps only): a VPS can run PostgreSQL as an apt package or a snap-delivered service (the market's own snap can bundle it as a service as it does Forgejo) for the small case, and a managed Postgres or CloudNativePG later; the hosting guide's Kubernetes section already assumes this.
+
+## 14. Milestones
 
 | # | What | Size | Notes |
 |---|---|---|---|
@@ -248,13 +290,15 @@ The worker is a process, so ordinary tools apply, within what a strict snap allo
 | M3 | **Auto lobby**: the generated plaza with arches and live counts; kids filter; example world setup in `packaging/server.toml`. | M | Makes the whole thing demo-able. |
 | M4 | **Remote portals**: `remote:` destinations, status check before leaving, market-pass path, trusted-peer tickets, version/protocol check, age rules. | M | Static split to a second VPS works here. |
 | M5 | **Portal API for creations** (`@potluck/portals@0.1`) and the Portal block; the two example lobby creations; `lobby.mode = "creation"` and `"world"`; docs/api.md and checks.rs updates. | M | Admin-designed lobbies. |
-| M6 | **Fleet registry**: `/api/fleet` on the market, node heartbeat, health, `group:` placement, start/stop on request, official fleet kind, metrics; the Worlds list shows groups. | L | Scales public servers; builds on `docs/hosting.md`'s `/api/play`. |
+| M6a | **Fleet registry**: `/api/fleet`, node heartbeat, health, `group:` placement, start/stop on request, official fleet kind, metrics. Market moves to PostgreSQL behind a `db.rs` trait first (section 13). | L | Scales public servers; builds on `docs/hosting.md`'s `/api/play`. |
+| M6b | **World backup and migration**: manifests, hash sync to the object store, leases, restore, warm standby (section 11). | L | The lease is the risky part. |
+| M6c | **Admin console**: fleet view, add a node, move a world, other actions, audit log; then the diagram (section 12). | L | List and actions first; the diagram last so it can't block the rest. |
 | M7 | **Per-world limits and inventory groups**: creation caps, tick budget, RLIMIT/nice, memory restarts; shared pockets inside a supervisor. | M | Can interleave earlier. |
 | M8 | **Optional front-door proxy** (`expose = "proxy"`), then carry across servers (signed, opt-in on both ends). | M | Last; both are the risky ones. |
 
-M0 to M3 is a usable multi-world server with an automatic lobby; M4 and M5 give the full ask; M6 is the scaling story.
+M0 to M3 is a usable multi-world server with an automatic lobby; M4 and M5 give the full ask; M6a to M6c are the scaling story (registry, backup and migration, console).
 
-## 12. Risks
+## 15. Risks
 
 - **Worker processes in a strict snap.** A snap daemon may spawn children of its own binary, but sockets, `setrlimit`, affinity and cgroups need a quick spike before M1 (a day). Fallback: workers as parallel installs started by the supervisor's `snapctl`, which keeps the plan and costs an experimental flag.
 - **Memory per world.** 75 MB each awake; a server with 20 busy worlds needs 1.5 GB just to idle. Sleep and group placement keep that bounded; a leaner empty world (shared read-only base creations) is a later saving.
@@ -265,7 +309,7 @@ M0 to M3 is a usable multi-world server with an automatic lobby; M4 and M5 give 
 - **Moderation across worlds** (a ban, a report) must follow a player across local worlds (done by the supervisor) and be shared between servers only through the market.
 - **Moving the market's list**: `status_url` refuses paths, so listed worlds need their own names, or the list must learn a `world` field; M4 touches `servers.rs`.
 
-## 13. Questions for Ken
+## 16. Questions for Ken
 
 1. **Worker processes (recommended) vs one process for all worlds.** OK to go with a supervisor and one process per world, even though it costs about 75 MB a running world?
 2. **Default carry.** Separate inventory per world as the default (recommended), with sharing only as an opt-in group on one server. Is that right for the official servers, or do you want a shared survival inventory across the official worlds from the start?
@@ -275,3 +319,5 @@ M0 to M3 is a usable multi-world server with an automatic lobby; M4 and M5 give 
 6. **Kids and remote worlds.** Younger players only go to worlds marked all-ages by us or by the market's list (recommended, strict), or may an operator vouch for their own servers' all-ages?
 7. **Naming.** "Lobby" and "portal" in the game's words, or something more Potluck (the Green and its arches already exist; the lobby could simply be "the Green" on a multi-world server)?
 8. **Order.** M0 to M3 first (local lobby), or do you want remote portals (M4) before the auto lobby so the first demo is the VPS split?
+9. **Backups.** Default sync interval 5 minutes plus on stop (recommended)? And may any operator back worlds up to our store (with a quota), or only official fleets at first?
+10. **PostgreSQL timing.** Move the market to PostgreSQL at the start of fleet work (recommended), or keep SQLite until a second market copy forces it?
