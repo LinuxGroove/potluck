@@ -845,6 +845,14 @@ pub fn host_step(
             net.send_pockets(pid, seq, changes);
         }
     }
+    // where the blows came from, ahead of the hurts themselves
+    for (pid, from) in scripts.hurt_sources() {
+        if pid == my_id && me.is_some() {
+            me.as_mut().unwrap().hurt_from = Some(from);
+        } else {
+            net.send_hurt_from(pid, from);
+        }
+    }
     // creations that hurt or healed players
     for (pid, change, down_to) in scripts.health_changes() {
         if pid == my_id && me.is_some() {

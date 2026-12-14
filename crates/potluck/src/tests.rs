@@ -13180,3 +13180,98 @@ fn every_breakable_block_gives_something_in_survival() {
     let bad: Vec<&String> = nothing.iter().filter(|n| !allowed.iter().any(|a| n.contains(a))).collect();
     assert!(bad.is_empty(), "these give nothing when broken: {bad:?}");
 }
+
+/// A blow pushes you straight away from whatever hit you, not back along
+/// the way you look; with no source (a fall, fire) there's no push.
+#[test]
+fn blows_knock_away_from_the_attacker() {
+    use crate::player::knock_away;
+    let pos = Vec3::new(10.0, 5.0, 10.0);
+    let d = knock_away(pos, Some(Vec3::new(10.0, 5.0, 12.0))).unwrap();
+    assert!((d - Vec3::new(0.0, 0.0, -1.0)).length() < 1e-4, "{d:?}");
+    let d = knock_away(pos, Some(Vec3::new(7.0, 9.0, 10.0))).unwrap();
+    assert!((d - Vec3::X).length() < 1e-4, "level, whatever the height: {d:?}");
+    assert!(knock_away(pos, None).is_none());
+    assert!(knock_away(pos, Some(pos + Vec3::Y * 2.0)).is_none(), "from right overhead pushes nobody");
+
+    // a creation says where its blow came from; one that doesn't says nothing
+    home();
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    let code = r#"
+local world = require("@potluck/world@0.46")
+world.after(0.1, function()
+	world.hurt(7, 2, { from = vector.create(3, 4, 5) })
+	world.hurt(8, 2)
+end)
+"#;
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
+    scripts.set_pockets(7, true, &[], 0, None);
+    scripts.set_pockets(8, true, &[], 0, None);
+    scripts.start(&creation(code), &mut herd).unwrap();
+    run(&mut scripts, &mut voxels, &mut herd, 0.3);
+    assert_eq!(scripts.vms["test"].error, None, "{}", scripts.vms["test"].log.join("\n"));
+    assert_eq!(scripts.hurt_sources(), vec![(7, Vec3::new(3.0, 4.0, 5.0))]);
+    assert!(scripts.hurt_sources().is_empty());
+
+    // the player's own game is pushed from the source, once
+    let mut me = crate::player::Me::default();
+    me.hurt_from = Some(Vec3::new(3.0, 4.0, 5.0));
+    assert_eq!(me.hurt_from.take().and_then(|f| knock_away(Vec3::new(3.0, 4.0, 2.0), Some(f))), Some(Vec3::new(0.0, 0.0, -1.0)));
+    assert!(me.hurt_from.is_none());
+}
+
+/// A swimmer stretches out flat, face down, as they move through water, and
+/// treads it upright when still.
+#[test]
+fn swimmers_stretch_out_and_tread_water() {
+    use crate::anim::{Rig, HEAD, LEG_L, SPINE};
+    let rig = Rig::rigged(&crate::skins::LOOKS[0].parts()).unwrap().rig;
+    let still = rig.swim(0.5, 0.0);
+    let going = rig.swim(0.5, 1.0);
+    // upright, the body is level with the ground; going, it's close to flat
+    let up = |q: Quat| (q * Vec3::Y).y;
+    assert!(up(still.rot[SPINE]) > 0.99, "treading water stands up");
+    assert!(up(going.rot[SPINE]) < 0.3, "swimming lies down: {}", up(going.rot[SPINE]));
+    // face down: the head is toward -z of the hips, the legs trail behind (+z)
+    assert!((going.rot[SPINE] * Vec3::Y).z < -0.9);
+    assert!((going.rot[LEG_L] * -Vec3::Y).z > 0.5, "legs trail");
+    assert!(up(going.rot[HEAD]) > 0.0, "the head stays up enough to look ahead");
+    // the stroke moves the arms and legs
+    let later = rig.swim(2.0, 1.0);
+    assert!(going.rot[LEG_L].angle_between(later.rot[LEG_L]) > 0.05);
+    assert!(going.rot[crate::anim::ARM_L].angle_between(later.rot[crate::anim::ARM_L]) > 0.5);
+    // water to the chest is swimming; to the knees is wading
+    let mut voxels = world();
+    let at = Vec3::new(5.5, 110.0, 5.5);
+    let cell = at.floor().as_ivec3();
+    voxels.set(cell, crate::blocks::WATER);
+    assert!(!crate::player::swimming_at(&voxels, at), "knee deep is wading");
+    voxels.set(cell + IVec3::Y, crate::blocks::WATER);
+    assert!(crate::player::swimming_at(&voxels, at));
+}
+
+/// The red hurt flash is stretched over the whole screen at any shape, not
+/// drawn as a square the height of it.
+#[test]
+fn the_hurt_flash_fills_the_screen() {
+    use crate::hitfx::{spawn_vignette, Vignette};
+    use bevy::ui::widget::NodeImageMode;
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).add_plugins(AssetPlugin::default()).init_asset::<Image>();
+    app.world_mut().run_system_once(spawn_vignette).unwrap();
+    let mut q = app.world_mut().query_filtered::<(&ImageNode, &Node), With<Vignette>>();
+    let (img, node) = q.single(app.world()).unwrap();
+    assert!(matches!(img.image_mode, NodeImageMode::Stretch));
+    assert_eq!((node.width, node.height), (Val::Percent(100.0), Val::Percent(100.0)));
+    // the picture is clear in the middle and red at every edge (so at any aspect)
+    let image = app.world().resource::<Assets<Image>>().get(&img.image).unwrap();
+    let n = image.width() as usize;
+    let a = |x: usize, y: usize| image.data.as_ref().unwrap()[(y * n + x) * 4 + 3];
+    assert_eq!(a(n / 2, n / 2), 0);
+    for (x, y) in [(0, n / 2), (n - 1, n / 2), (n / 2, 0), (n / 2, n - 1)] {
+        assert!(a(x, y) > 40, "edge {x},{y}: {}", a(x, y));
+    }
+}

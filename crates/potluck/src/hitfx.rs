@@ -263,7 +263,9 @@ fn vignette_image() -> Image {
 pub fn spawn_vignette(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     commands.spawn((
         Vignette,
-        ImageNode::new(images.add(vignette_image())).with_color(Color::srgba(1.0, 1.0, 1.0, 0.0)),
+        // stretched over the whole node, whatever its shape: left on Auto, the
+        // square picture drew as a square the height of the screen
+        ImageNode { image_mode: NodeImageMode::Stretch, ..ImageNode::new(images.add(vignette_image())).with_color(Color::srgba(1.0, 1.0, 1.0, 0.0)) },
         Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() },
         GlobalZIndex(20),
         Pickable::IGNORE,

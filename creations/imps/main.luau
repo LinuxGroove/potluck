@@ -205,7 +205,7 @@ local function sting(at: vector, block: string?, creature: number?, player)
 	local d = danger()
 	if player then
 		-- fireproof (a Cinderward tonic or an Ashen piece) shrugs the sting off
-		if knobs.burn > 0 and world.perk(player, "fireproof") == 0 and world.hurt(player, knobs.burn * d.hurt) then
+		if knobs.burn > 0 and world.perk(player, "fireproof") == 0 and world.hurt(player, knobs.burn * d.hurt, { from = at }) then
 			sound.play_for(player, "fling", { caption = "An ember stings you", volume = 0.8 })
 		end
 		if world.random() < 0.3 then

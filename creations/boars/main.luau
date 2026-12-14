@@ -195,7 +195,7 @@ function Boar:tick(dt: number)
 			self.charging, self.target = nil, nil
 			self.rest = if (self.anger or 0) > 0 then math.min(d.rest, 3) else d.rest
 			self:hop(0.4)
-			if knobs.hits > 0 and world.hurt(p, knobs.hits * d.hurt) then
+			if knobs.hits > 0 and world.hurt(p, knobs.hits * d.hurt, { from = self.position }) then
 				sound.play("grunt", { at = self, volume = 0.9, pitch = 0.8, caption = "A boar hits you" })
 			end
 			-- and off it goes

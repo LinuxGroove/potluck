@@ -186,7 +186,7 @@ function Sentinel:tick(dt: number)
 			self:hop(0.3)
 			sound.play("slam", { at = self, volume = 1 })
 			if knobs.slam > 0 then
-				world.hurt(p, knobs.slam * d.hurt)
+				world.hurt(p, knobs.slam * d.hurt, { from = self.position })
 			end
 		end
 	elseif flat(p.position, home) < LEASH then

@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 74;
+pub const PROTOCOL: u32 = 75;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -222,6 +222,8 @@ pub enum Msg {
     Pockets { seq: u32, changes: Vec<(crate::items::Thing, i32)> },
     /// A creation hurt (less than 0) or healed (more) you.
     Health(f32),
+    /// Where the next blow came from, so you're pushed away from it.
+    HurtFrom([f32; 3]),
     /// How fast you heal by yourself now (1 as usual, 0 not at all).
     Healing(f32),
     /// Absorption a creation gave you (`world.absorb`): at least this many
@@ -1616,6 +1618,15 @@ impl Net {
     }
 
     /// A sound for one player to hear.
+    /// Where a hurt came from, ahead of the health message that follows.
+    pub fn send_hurt_from(&self, pid: u32, from: Vec3) {
+        if let Role::Host(h) = &self.role {
+            if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
+                let _ = o.send(frame_msg(&Msg::HurtFrom(from.to_array())));
+            }
+        }
+    }
+
     pub fn send_pockets(&self, pid: u32, seq: u32, changes: Vec<(crate::items::Thing, i32)>) {
         if let Role::Host(h) = &self.role {
             if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
@@ -2663,6 +2674,7 @@ pub fn client_net(
                     me.pockets_seen = seq;
                 }
                 Msg::Health(change) if change.is_finite() => me.health_due += change.clamp(-MAX_HEALTH, MAX_HEALTH),
+                Msg::HurtFrom(at) if at.iter().all(|v| v.is_finite()) => me.hurt_from = Some(Vec3::from_array(at)),
                 Msg::Healing(rate) if rate.is_finite() => me.healing = rate.clamp(0.0, crate::script::MAX_HEALING as f32),
                 Msg::Absorb(points, seconds) if points.is_finite() && seconds.is_finite() => me.absorbing(points, seconds),
                 Msg::Xp(xp) => me.xp = Some(xp),
@@ -2845,6 +2857,7 @@ pub fn draw_players(
     net: Res<Net>,
     settings: Res<Settings>,
     mut views: Query<(Entity, &mut PlayerView, &mut Transform, &mut crate::held::Holds, &mut crate::worn::Wears, &mut crate::creatures::Person)>,
+    voxels: Res<Voxels>,
     herd: Res<crate::creatures::Herd>,
     bounce: Option<Res<crate::creatures::Bounce>>,
 ) {
@@ -2857,6 +2870,7 @@ pub fn draw_players(
                 // on a mount they sit, rising and falling with its stride
                 let mount = herd.bodies.values().find(|b| b.rider == Some(p.id));
                 person.sit(mount.is_some());
+                person.swim(mount.is_none() && crate::player::swimming_at(&voxels, p.pos));
                 let lift = mount.and_then(|b| bounce.as_ref().and_then(|x| x.0.get(&b.id))).copied().unwrap_or(0.0);
                 t.translation = t.translation.lerp(p.pos + Vec3::Y * lift, 0.4);
                 t.rotation = Quat::from_rotation_y(p.yaw);
@@ -2894,6 +2908,7 @@ pub fn draw_me(
     net: Res<Net>,
     settings: Res<Settings>,
     focus: Res<Focus>,
+    voxels: Res<Voxels>,
     mirror: Res<crate::skins::Mirror>,
     mut view: Query<(&mut Transform, &mut Visibility, &mut crate::worn::Wears, &mut crate::creatures::Person), With<MyView>>,
     mut swings: Local<u8>,
@@ -2913,6 +2928,7 @@ pub fn draw_me(
     // on a mount you sit, rising and falling with its stride (your view doesn't)
     let lift = me.riding.filter(|_| !mirror_on).and_then(|id| bounce.as_ref().and_then(|x| x.0.get(&id))).copied().unwrap_or(0.0);
     person.sit(me.riding.is_some() && !mirror_on);
+    person.swim(!mirror_on && me.riding.is_none() && me.seat.is_none() && !me.flying && crate::player::swimming_at(&voxels, me.pos));
     t.translation = me.pos + Vec3::Y * lift;
     t.rotation = Quat::from_rotation_y(if mirror_on { mirror.way + mirror.turn } else { me.yaw });
     // seen from behind, your arm swings as the view's thing does

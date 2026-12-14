@@ -88,7 +88,7 @@ print(world.daytime())                    -- 0.5 is noon
 - `world.daytime()` is the time of day, 0 to 1: 0 is midnight, 0.25 sunrise, 0.5 noon and 0.75 sunset. A day is 20 minutes.
 - `world.daylight(pos?)` is how light it is, 0 in the dead of night to 1 in full day (with a position in the Long Dusk, 0.33, how light it is there, which never changes). It's 1 through most of the day and 0 through most of the night, and moves between them in the minute or so around sunrise and sunset.
 - `world.find_light(pos, radius)` is the middle of the nearest block that gives light (a lantern, brazier, candle or torch) within `radius` (up to 16), or (new in 0.27) the lit part of a creature with `light`, or nil.
-- `world.hurt(player, amount)` takes `amount` from a player's health and `world.heal(player, amount)` gives it back. Health is 0 to 20; at 0 the player goes back to the hill. Only players in survival have health, so both return false, and do nothing, for anyone in creative. `amount` is 0 to 20.
+- `world.hurt(player, amount)` takes `amount` from a player's health and `world.heal(player, amount)` gives it back. Health is 0 to 20; at 0 the player goes back to the hill. Only players in survival have health, so both return false, and do nothing, for anyone in creative. `amount` is 0 to 20. A creature's or player's blow says where it came from, `world.hurt(player, 2, { from = self.position })`, and a player who has Pushed back when hurt on is knocked straight away from that spot; with no `from` (fire, hunger, cold) they aren't pushed.
 
 What players do to blocks (new in 0.5), for crafting tables, farms and anything a player builds:
 

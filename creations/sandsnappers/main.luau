@@ -331,7 +331,7 @@ function Snapper:tick(dt: number)
 		self:face(p.position)
 		if self.snap_in <= 0 then
 			self.snap_in = SNAP_EVERY
-			if knobs.snap > 0 and world.hurt(p, knobs.snap * d.hurt) then
+			if knobs.snap > 0 and world.hurt(p, knobs.snap * d.hurt, { from = self.position }) then
 				sound.play("snap", { at = self, volume = 0.9 })
 			end
 		end

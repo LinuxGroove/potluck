@@ -1530,6 +1530,13 @@ pub struct Person {
     swing: crate::held::Swinging,
     /// Sitting on a mount: the seated pose, not walking in the air.
     seated: bool,
+    /// In the water: swimming, not walking on it.
+    swimming: bool,
+    /// How far into the swimming pose it is (eased 0 to 1), how stretched
+    /// out it is, and where in its stroke.
+    swim_w: f32,
+    swim_lean: f32,
+    stroke: f32,
 }
 
 /// Where arms swing from (their shoulders) and legs (their hips).
@@ -1542,7 +1549,7 @@ impl Person {
             Some(r) => (r.parts, Some(r.rig), r.origins),
             None => (raw, None, vec![]),
         };
-        Self { parts, rig, origins, anim: Default::default(), dressed: false, last: None, look: look.key.to_string(), swing: Default::default(), seated: false }
+        Self { parts, rig, origins, anim: Default::default(), dressed: false, last: None, look: look.key.to_string(), swing: Default::default(), seated: false, swimming: false, swim_w: 0.0, swim_lean: 0.0, stroke: 0.0 }
     }
 
     /// Puts on another look: `people` dresses the body again (and `worn`
@@ -1563,6 +1570,12 @@ impl Person {
         if self.seated != on {
             self.seated = on;
         }
+    }
+
+    /// Swims (or gets out): the body stretches out as it moves through the
+    /// water and treads it when still.
+    pub fn swim(&mut self, on: bool) {
+        self.swimming = on;
     }
 
     /// Swings the right arm, and what's in its hand.
@@ -1673,6 +1686,18 @@ pub fn people(
         let pose = held_clip.as_ref().and_then(|c| c.pose()).unwrap_or(pose);
         let Some(rig) = p.rig.clone() else { continue };
         let pose = if p.seated { rig.seated() } else { pose };
+        // in the water: strokes keep time with how fast they go, the body
+        // easing out flat as they pick up speed and upright as they stop
+        let wanted = if p.swimming && !p.seated { 1.0 } else { 0.0 };
+        p.swim_w += (wanted - p.swim_w) * (dt * 5.0).min(1.0);
+        let pose = if p.swim_w > 0.002 {
+            let lean_to = (speed / 1.2).clamp(0.0, 1.0);
+            p.swim_lean += (lean_to - p.swim_lean) * (dt * 3.0).min(1.0);
+            p.stroke = (p.stroke + dt * (2.2 + speed * 1.6)) % std::f32::consts::TAU;
+            pose.mix(&rig.swim(p.stroke, p.swim_lean), p.swim_w.min(1.0))
+        } else {
+            pose
+        };
         for c in children.iter() {
             let Ok((v, mut lt)) = limbs.get_mut(c) else { continue };
             let Some(q) = p.parts.get(v.index) else { continue };

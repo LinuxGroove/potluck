@@ -217,7 +217,7 @@ end
 function Bee:hit(player)
 	self.goal = nil
 	self.pollen = nil
-	if knobs.sting > 0 and world.hurt(player, knobs.sting) then
+	if knobs.sting > 0 and world.hurt(player, knobs.sting, { from = self.position }) then
 		self:say("BZZT!")
 	else
 		self:say("Bzz!")

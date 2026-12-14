@@ -279,7 +279,7 @@ function Wasp:tick(dt: number)
 	self.sting_in -= dt
 	if self.sting_in <= 0 and vector.magnitude(self.position - head) < 1.6 then
 		self.sting_in = STING_EVERY * d.pace * world.random(0.8, 1.3)
-		if knobs.sting > 0 and world.hurt(target, knobs.sting * d.hurt) then
+		if knobs.sting > 0 and world.hurt(target, knobs.sting * d.hurt, { from = self.position }) then
 			sound.play("sting", { at = self, volume = 0.7 })
 		end
 	end

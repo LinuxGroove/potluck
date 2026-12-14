@@ -451,7 +451,7 @@ function Glint:tick(dt: number)
 	self:walk_to(p.position, 4.5)
 	if flat(self.position, p.position) < 1.1 and self.bite_in <= 0 then
 		self.bite_in = 1.6 * d.pace
-		if knobs.bite > 0 and world.hurt(p, knobs.bite * d.hurt) then
+		if knobs.bite > 0 and world.hurt(p, knobs.bite * d.hurt, { from = self.position }) then
 			sound.play("chitter", { at = self, pitch = 0.8 })
 		end
 		local away = self.position - p.position
@@ -534,7 +534,7 @@ function Husher:tick(dt: number)
 		self:walk_to(p.position, 2.2)
 	elseif self.reach_in <= 0 then
 		self.reach_in = 2.4 * d.pace * world.random(0.8, 1.3)
-		if knobs.touch > 0 and world.hurt(p, knobs.touch * d.hurt) then
+		if knobs.touch > 0 and world.hurt(p, knobs.touch * d.hurt, { from = self.position }) then
 			sound.play("hush", { at = self })
 		end
 		local away = self.position - p.position

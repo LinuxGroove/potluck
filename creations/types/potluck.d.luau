@@ -131,7 +131,7 @@ export type World = {
 	-- 0.33: with a position in the Long Dusk, its standing sun's light there
 	daylight: (pos: Position?) -> number,
 	find_light: (pos: Position, radius: number) -> vector?,
-	hurt: (player: Player | number, amount: number, opts: { down_to: number?, guarded: boolean? }?) -> boolean,
+	hurt: (player: Player | number, amount: number, opts: { down_to: number?, guarded: boolean?, from: Position? }?) -> boolean,
 	heal: (player: Player | number, amount: number) -> boolean,
 	-- 0.6
 	healing: (player: Player | number, rate: number) -> boolean,

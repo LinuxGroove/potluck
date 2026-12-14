@@ -95,7 +95,7 @@ world.on("item_used", function(player, item: string?, aim: vector)
 		if creature then
 			sound.play("thud", { at = at, volume = 0.7 })
 		elseif target and world.rule("pvp") then
-			world.hurt(target, opts.power)
+			world.hurt(target, opts.power, { from = player.position })
 			sound.play("thud", { at = at, volume = 0.7 })
 		end
 		if item == "Spear" then

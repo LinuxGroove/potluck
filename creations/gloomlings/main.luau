@@ -196,7 +196,7 @@ function Gloomling:tick(dt: number)
 		if self.nip_in <= 0 then
 			self.nip_in = NIP_EVERY
 			self:hop(0.5)
-			if knobs.bite > 0 and world.hurt(p, knobs.bite * danger().hurt) then
+			if knobs.bite > 0 and world.hurt(p, knobs.bite * danger().hurt, { from = self.position }) then
 				sound.play("grumble", { at = self, volume = 0.7, pitch = 1.9, caption = "A gloomling nips" })
 			end
 		end

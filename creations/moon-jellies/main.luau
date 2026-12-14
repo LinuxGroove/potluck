@@ -99,7 +99,7 @@ function Jelly:tick(dt: number)
 	for _, p in world.players() do
 		local d = vector.magnitude(p.position + UP * 0.8 - (self.position + UP * 0.4))
 		if d < 1.1 and now - (stung[p.id] or -10) > STING_EVERY then
-			if world.hurt(p, knobs.sting, { down_to = 6 }) then
+			if world.hurt(p, knobs.sting, { down_to = 6, from = self.position }) then
 				stung[p.id] = now
 				sound.play_for(p, "sting", { caption = "A jelly stings you" })
 			end

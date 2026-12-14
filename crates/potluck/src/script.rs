@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 45), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 46), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -425,6 +425,9 @@ pub struct GameShared {
     /// Hurts (less than 0) and heals creations gave players since the host
     /// last looked, and the least health each hurt leaves (0 for none).
     pub health: Vec<(u32, f32, f32)>,
+    /// Where each hurt came from this tick (`world.hurt`'s `from`), the
+    /// last said for each player, so their game can push them away from it.
+    pub hurt_from: Vec<(u32, Vec3)>,
     /// How fast each creation lets each player heal by themselves
     /// (`world.healing`), where it isn't 1: (player, creation).
     pub healing: BTreeMap<(u32, String), f32>,
@@ -2180,9 +2183,14 @@ impl Vm {
                             let n = health_amount(n)?;
                             // world 0.7: a hurt that stops at some health;
                             // 0.18: one armor doesn't keep off
-                            let (down_to, guarded) = match opts {
-                                Some(o) if sign < 0.0 => (down_to(o.get::<Option<f64>>("down_to")?)?, o.get::<Option<bool>>("guarded")?.unwrap_or(true)),
-                                _ => (0.0, true),
+                            let (down_to, guarded, from) = match opts {
+                                Some(o) if sign < 0.0 => (
+                                    down_to(o.get::<Option<f64>>("down_to")?)?,
+                                    o.get::<Option<bool>>("guarded")?.unwrap_or(true),
+                                    // world 0.45: where the blow came from
+                                    o.get::<Option<Value>>("from")?.and_then(|v| vec_of(&v)).filter(|v| v.is_finite()),
+                                ),
+                                _ => (0.0, true, None),
                             };
                             let mut sh = sh.lock().unwrap();
                             // only survival players have health to lose
@@ -2193,6 +2201,10 @@ impl Vm {
                             let share = if sign < 0.0 && guarded { sh.guard.iter().filter(|(k, _)| k.0 == pid).map(|(_, g)| *g).product::<f32>() } else { 1.0 };
                             if n > 0.0 && sh.health.len() < 1024 {
                                 sh.health.push((pid, sign * n * share, down_to));
+                                if let Some(from) = from {
+                                    sh.hurt_from.retain(|h| h.0 != pid);
+                                    sh.hurt_from.push((pid, from));
+                                }
                             }
                             Ok(true)
                         })?,
@@ -4752,6 +4764,11 @@ impl Scripts {
     /// it's called).
     pub fn send_changes(&mut self) -> Vec<(u32, Vec3, String)> {
         std::mem::take(&mut self.shared.lock().unwrap().sends)
+    }
+
+    /// Where this tick's hurts came from, for each player they have one for.
+    pub fn hurt_sources(&mut self) -> Vec<(u32, Vec3)> {
+        std::mem::take(&mut self.shared.lock().unwrap().hurt_from)
     }
 
     /// How creations hurt or healed players: (player, the change to their

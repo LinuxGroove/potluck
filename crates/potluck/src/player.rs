@@ -164,6 +164,9 @@ pub struct Me {
     /// Hurts (less than 0) and heals creations sent, for `walk` to apply
     /// in survival.
     pub health_due: f32,
+    /// Where the latest hurt came from (`world.hurt`'s `from`), which
+    /// `walk` pushes you away from; none for falls, fire and hunger.
+    pub hurt_from: Option<Vec3>,
     /// Hurts creations sent that stop at some health (`world.hurt`'s
     /// `down_to`): (how much, the least it leaves), for `walk`.
     pub hurts: Vec<(f32, f32)>,
@@ -273,6 +276,7 @@ impl Default for Me {
             cursor: None,
             fetching: None,
             health_due: 0.0,
+            hurt_from: None,
             hurts: vec![],
             healing: 1.0,
             rules: Default::default(),
@@ -859,6 +863,7 @@ pub fn walk(
     } else if settings.survival && due > 0.0 {
         me.health = (me.health + due).min(MAX_HEALTH);
     }
+    let had_hurts = !me.hurts.is_empty();
     for (n, down_to) in std::mem::take(&mut me.hurts) {
         if settings.survival && me.health > down_to {
             let n = n.min(me.health - down_to);
@@ -866,12 +871,15 @@ pub fn walk(
         }
     }
     // a blow pushes you back a little, short and low (Settings, Knockback)
+    // the source goes with the hurt it came for, even one armor soaked up
+    let from = if me.health < before || due != 0.0 || had_hurts { me.hurt_from.take() } else { None };
     if settings.survival && settings.knockback && me.health < before && me.riding.is_none() && me.seat.is_none() && !me.flying && !settings.spectator {
-        let back = Vec3::new(me.yaw.sin(), 0.0, me.yaw.cos());
-        me.vel.x += back.x * KNOCKBACK;
-        me.vel.z += back.z * KNOCKBACK;
-        if me.on_ground {
-            me.vel.y = me.vel.y.max(2.0);
+        if let Some(back) = knock_away(me.pos, from) {
+            me.vel.x += back.x * KNOCKBACK;
+            me.vel.z += back.z * KNOCKBACK;
+            if me.on_ground {
+                me.vel.y = me.vel.y.max(2.0);
+            }
         }
     }
     if me.riding.is_some() {
@@ -1554,4 +1562,18 @@ pub fn report_pockets(
         actions.0.push((net.my_id, crate::game::Action::Held(hand.1)));
         *held = Some(hand);
     }
+}
+
+/// Whether a body standing at `pos` is swimming: the water is up to its chest.
+pub fn swimming_at(w: &Voxels, pos: Vec3) -> bool {
+    blocks::is_water(w.at((pos + Vec3::Y * 1.1).floor().as_ivec3()))
+}
+
+/// Which way a blow from `from` pushes someone standing at `pos`: level,
+/// straight away from it. None when nothing hit them (a fall, fire,
+/// hunger) or the blow came from right on top of them.
+pub fn knock_away(pos: Vec3, from: Option<Vec3>) -> Option<Vec3> {
+    let d = pos - from?;
+    let d = Vec3::new(d.x, 0.0, d.z);
+    (d.length() > 0.01).then(|| d.normalize())
 }
