@@ -633,6 +633,7 @@ impl Multi {
                 players: 0,
                 max: c.as_ref().map(|c| c.max_players).unwrap_or(0),
                 mode: c.as_ref().map(|c| mode_word(c.mode).to_string()).unwrap_or_default(),
+                danger: c.as_ref().map(|c| c.danger.as_str().to_string()).unwrap_or_default(),
                 all_ages: c.as_ref().map(|c| c.all_ages).unwrap_or(false),
                 order: w.order,
                 colour: w.colour.clone(),
@@ -769,6 +770,9 @@ pub struct Portal {
     pub max: usize,
     /// "survival", "creative" or "choose".
     pub mode: String,
+    /// "peaceful", "gentle", "normal" or "hard", "" when not known.
+    #[serde(default)]
+    pub danger: String,
     pub all_ages: bool,
     pub order: i32,
     pub colour: String,

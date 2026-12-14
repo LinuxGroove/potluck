@@ -164,6 +164,7 @@ pub fn travel(
                 here: p.id == here || matches!(&p.to, Dest::Local(id) if *id == here),
                 lobby: p.lobby,
                 plaza: p.plaza,
+                danger: p.danger.clone(),
             })
             .collect();
         let mut sh = scripts.shared.lock().unwrap();

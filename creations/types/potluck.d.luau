@@ -447,9 +447,10 @@ export type Power = {
 -- the server made itself), and `send` takes a player there, checked by the
 -- host as the Worlds menu is (false if there's no such player). Empty and
 -- nil on a world that's alone.
-export type PortalWorld = { id: string, name: string, about: string, state: string, players: number, max: number, mode: string, all_ages: boolean, color: string, here: boolean, lobby: boolean, plaza: boolean }
+export type PortalWorld = { id: string, name: string, about: string, state: string, players: number, max: number, mode: string, danger: string, all_ages: boolean, color: string, here: boolean, lobby: boolean, plaza: boolean }
 export type Portals = {
 	list: () -> { PortalWorld },
 	send: (player: number, id: string) -> boolean,
+	sign: (at: vector, lines: { string }) -> boolean,
 	here: () -> string?,
 }

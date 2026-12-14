@@ -11,7 +11,7 @@
 local world = require("@potluck/world@0.39")
 local ui = require("@potluck/ui@0.1")
 local store = require("@potluck/store@0.1")
-local portals = require("@potluck/portals@0.1")
+local portals = require("@potluck/portals@0.2")
 
 local MIDDLE_X = 192 -- the Green's middle
 local ROW_Z = 206 -- the first row of arches, north of the Green
@@ -31,7 +31,7 @@ local LIGHTS: { [string]: string } = {
 }
 
 type Arch = { id: string, x: number, y: number, z: number }
-type Portal = { id: string, name: string, state: string, players: number, max: number, mode: string, here: boolean, lobby: boolean, plaza: boolean }
+type Portal = { id: string, name: string, state: string, players: number, max: number, mode: string, about: string, danger: string, all_ages: boolean, here: boolean, lobby: boolean, plaza: boolean }
 
 -- the arches as built, kept so a reload or a changed list takes them down first
 local built: { Arch } = store.get("arches") or {}
@@ -89,8 +89,30 @@ local function light_of(state: string): string
 	return LIGHTS[state] or "Red wool"
 end
 
+local MODES: { [string]: string } = { survival = "Survival", creative = "Creative", choose = "Survival or not" }
+local DANGERS: { [string]: string } = { peaceful = "Peaceful", gentle = "Gentle", normal = "Normal danger", hard = "Hard" }
+
+-- What the sign over an arch says.
+local function sign_of(p: Portal): { string }
+	return {
+		p.name,
+		MODES[p.mode] or "",
+		DANGERS[p.danger] or "",
+		if p.all_ages then "All ages" else "13 and up",
+	}
+end
+
+-- The sign hangs on the front of the right pillar, at eye height, facing
+-- those who walk up.
+local function sign_at(a: Arch): vector
+	return vector.create(a.x + 2, a.y + 1, a.z + 1)
+end
+
 local function take_down()
 	for _, a in built do
+		if world.block(sign_at(a)) == "Sign" then
+			world.set_block(sign_at(a), "Air")
+		end
 		shape(a, function(at, block)
 			if world.block(at) == block then
 				world.set_block(at, "Air")
@@ -133,9 +155,23 @@ local function by_id(list: { Portal }): { [string]: Portal }
 	return m
 end
 
-local function words(p: Portal): string
-	local state = if p.state == "open" then "open" elseif p.state == "full" then "full" elseif p.state == "asleep" then "asleep, wakes as you go" else p.state
-	return string.sub(`{p.name}: {p.players} of {p.max} playing, {state}`, 1, 60)
+-- What walking up shows: the kind of world, then who's there.
+local function words(p: Portal): (string, string)
+	local state = if p.state == "asleep" then "asleep, wakes as you go" else p.state
+	local kind = {}
+	if MODES[p.mode] then
+		table.insert(kind, MODES[p.mode])
+	end
+	if DANGERS[p.danger] then
+		table.insert(kind, DANGERS[p.danger])
+	end
+	table.insert(kind, if p.all_ages then "all ages" else "13 and up")
+	local first = `{p.name}: {table.concat(kind, ", ")}`
+	local second = `{p.players} of {p.max} playing, {state}`
+	if p.about ~= "" then
+		second = `{p.about} ({second})`
+	end
+	return string.sub(first, 1, 60), string.sub(second, 1, 60)
 end
 
 -- The plaza follows the server's list of worlds.
@@ -161,6 +197,7 @@ local function tend()
 			if world.block(at) ~= light then
 				world.set_block(at, light)
 			end
+			portals.sign(sign_at(a), sign_of(p))
 		end
 	end
 end
@@ -185,10 +222,11 @@ local function watch()
 		end
 		local p = if near then m[near.id] else nil
 		if near and p then
-			local line = words(p)
-			if showing[player.id] ~= line then
+			local line, more = words(p)
+			if showing[player.id] ~= line .. more then
 				ui.show(player, "arch", line, { at = "bottom" })
-				showing[player.id] = line
+				ui.show(player, "arch_more", more, { at = "bottom" })
+				showing[player.id] = line .. more
 			end
 			local inside = math.abs(pos.x - (near.x + 0.5)) < 1.5 and math.abs(pos.z - (near.z + 0.5)) < 0.6 and pos.y >= near.y - 0.5 and pos.y < near.y + 3
 			if inside and now - (last_went[player.id] or -AGAIN) >= AGAIN then
@@ -197,6 +235,7 @@ local function watch()
 			end
 		elseif showing[player.id] then
 			ui.hide(player, "arch")
+			ui.hide(player, "arch_more")
 			showing[player.id] = nil
 		end
 	end

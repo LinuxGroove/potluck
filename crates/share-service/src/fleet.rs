@@ -470,6 +470,8 @@ impl Fleet {
                     "id": r.get::<_, String>(0), "name": r.get::<_, String>(1), "about": s("about"),
                     "to": { "remote": address }, "address": address, "state": state,
                     "players": r.get::<_, i32>(4).max(0), "max": r.get::<_, i32>(5).max(0), "mode": r.get::<_, String>(6),
+                    // a node's own default when its settings don't say
+                    "danger": if s("danger").is_empty() { "gentle".to_string() } else { s("danger") },
                     "all_ages": r.get::<_, bool>(7), "order": t_.get("order").and_then(|v| v.as_integer()).unwrap_or(0),
                     "colour": s("color"), "hidden": t_.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false), "lobby": false, // spelling-ok: Portal's field
                     "trust": "", "group": s("group"), "protocol": r.get::<_, i32>(10).max(0),

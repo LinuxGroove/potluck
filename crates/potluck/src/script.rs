@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 47), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 47), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 2)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -556,6 +556,7 @@ pub struct PortalInfo {
     pub players: usize,
     pub max: usize,
     pub mode: String,
+    pub danger: String,
     pub all_ages: bool,
     pub colour: String,
     /// The world this creation runs in.
@@ -1137,6 +1138,8 @@ pub struct Vm {
     world: Table,
     base: Table,
     game: Table,
+    /// `@potluck/portals`, for what's bound to a tick (`sign`).
+    portals: Table,
     shared: Arc<Mutex<GameShared>>,
     waiting: Arc<Mutex<Waiting>>,
     /// Its actions, from potluck.toml.
@@ -1894,7 +1897,7 @@ impl Vm {
         let own = crate::sound::Own::of(&creation.id, &creation.manifest.sounds)?;
         let state = Arc::new(Mutex::new(LoadState { saved: saved.clone(), ..default() }));
         let waiting = Arc::new(Mutex::new(Waiting { sound_budget: SOUNDS_A_SECOND, note_budget: NOTES_A_SECOND, strike_budget: crate::sky::STRIKES_AT_ONCE, ..default() }));
-        let setup = || -> mlua::Result<(Table, Table, Table, Table)> {
+        let setup = || -> mlua::Result<(Table, Table, Table, Table, Table)> {
             let world = lua.create_table()?;
             let game = lua.create_table()?;
             let base = lua.create_table()?;
@@ -3333,6 +3336,7 @@ impl Vm {
             // portals 0.1: the worlds this server's portals lead to, and sending
             // a player through one (the host checks it as it checks the menu's)
             let portals = lua.create_table()?;
+            let kept_portals = portals.clone();
             {
                 let sh = shared.clone();
                 portals.set(
@@ -3348,6 +3352,7 @@ impl Vm {
                             t.set("players", p.players)?;
                             t.set("max", p.max)?;
                             t.set("mode", p.mode.clone())?;
+                            t.set("danger", p.danger.clone())?;
                             t.set("all_ages", p.all_ages)?;
                             t.set("color", p.colour.clone())?;
                             t.set("here", p.here)?;
@@ -3375,6 +3380,7 @@ impl Vm {
                         Ok(true)
                     })?,
                 )?;
+                let sh = shared.clone();
                 let sh = shared.clone();
                 portals.set("here", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().portal_list.iter().find(|p| p.here).map(|p| p.id.clone())))?)?;
             }
@@ -3431,14 +3437,15 @@ impl Vm {
                 }
             })?;
             lock_down(&lua)?;
-            Ok((world, base, game, test_harness))
+            Ok((world, base, game, test_harness, kept_portals))
         };
-        let (world, base, game, test_harness) = setup().map_err(|e| e.to_string())?;
+        let (world, base, game, test_harness, portals) = setup().map_err(|e| e.to_string())?;
         let main = creation.manifest.main.clone();
         let src = creation.files.get(&main).ok_or_else(|| format!("{} has no {main}", creation.manifest.name))?;
         let mut vm = Vm {
             lua,
             world,
+            portals,
             base,
             game,
             shared,
@@ -3507,6 +3514,7 @@ impl Vm {
         let world = self.world.clone();
         let base = self.base.clone();
         let game = self.game.clone();
+        let portals = self.portals.clone();
         let shared = self.shared.clone();
         let kind_tables = self.kind_tables.clone();
         let waiting = self.waiting.clone();
@@ -3514,6 +3522,35 @@ impl Vm {
             let c = &ctx;
             let id_of = |t: &Table| -> mlua::Result<u64> { t.raw_get::<Option<u64>>("id")?.ok_or_else(|| bad("call this with a colon: self:walk_to(...)")) };
             // ---- world ----
+            {
+                // portals 0.2: what a sign says, so an arch can name its world
+                let sh = shared.clone();
+                portals.set(
+                    "sign",
+                    s.create_function(move |_, (at, lines): (Value, Vec<String>)| {
+                        let at = vec_of(&at).ok_or_else(|| bad("portals.sign needs a position"))?.floor().as_ivec3();
+                        let mut ctx = c.borrow_mut();
+                        // only a server of several worlds
+                        if sh.lock().unwrap().portal_list.is_empty() {
+                            return Ok(false);
+                        }
+                        // empty space with a wall behind (to the north) gets a
+                        // sign hung on it, facing south
+                        if ctx.voxels.at(at) == blocks::AIR && blocks::is_opaque(ctx.voxels.at(at - IVec3::Z)) {
+                            ctx.voxels.set(at, blocks::WALL_SIGN);
+                        }
+                        if !crate::holders::is_sign(ctx.voxels.at(at)) {
+                            return Ok(false);
+                        }
+                        let lines = lines.iter().take(crate::holders::LINES).map(|l| l.chars().filter(|c| !c.is_control()).take(crate::holders::LINE_LEN).collect()).collect();
+                        let note = crate::holders::Note { lines, things: vec![] };
+                        if ctx.voxels.notes.get(&at) != Some(&note) {
+                            ctx.voxels.set_note(at, note);
+                        }
+                        Ok(true)
+                    })?,
+                )?;
+            }
             world.set("block", s.create_function(move |_, p: Value| {
                 let p = vec_of(&p).ok_or_else(|| bad("world.block needs a position"))?;
                 Ok(blocks::block(c.borrow().voxels.at(p.floor().as_ivec3())).name)
