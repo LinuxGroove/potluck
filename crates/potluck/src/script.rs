@@ -462,6 +462,7 @@ pub struct GameShared {
     pub loot_out: Vec<LootDrop>,
     /// Trees to topple (world 0.42): where they turn, the way they fall,
     /// their logs by where they stood and what they are, and the hurt.
+    pub fallen: std::collections::VecDeque<IVec3>,
     pub trunks_out: Vec<(Vec3, Vec3, Vec<(IVec3, blocks::BlockId)>, f32)>,
     /// How many shots each creation has in the air.
     pub shots_flying: HashMap<String, usize>,
@@ -3397,23 +3398,47 @@ impl Vm {
                     let at = vec_of(&at).ok_or_else(|| bad("world.fell needs the stump's position"))?.floor().as_ivec3();
                     let side = vec_of(&side).ok_or_else(|| bad("world.fell needs the way it falls"))?;
                     let mut ctx = c.borrow_mut();
+                    let mut shared = sh.lock().unwrap();
+                    // a log that already fell and lies there is just a log
+                    if let Some(i) = shared.fallen.iter().position(|p| *p == at) {
+                        shared.fallen.remove(i);
+                        return Ok(false);
+                    }
                     let mut cells = vec![];
                     for v in logs.sequence_values::<Value>().take(crate::trunk::MOST) {
                         let p = vec_of(&v?).ok_or_else(|| bad("world.fell's logs are positions"))?.floor().as_ivec3();
                         let id = ctx.voxels.at(p);
-                        if blocks::is_log(id) && (p - at).abs().max_element() <= 24 {
+                        if blocks::is_log(id) && (p - at).abs().max_element() <= 24 && !shared.fallen.contains(&p) {
                             cells.push((p, id));
                         }
                     }
                     if cells.is_empty() {
                         return Ok(false);
                     }
+                    // the leaves joined to the logs come down with them
+                    let mut seen: std::collections::HashSet<IVec3> = cells.iter().map(|(p, _)| *p).collect();
+                    let mut queue: std::collections::VecDeque<(IVec3, u8)> = cells.iter().map(|(p, _)| (*p, 0)).collect();
+                    while let Some((p, d)) = queue.pop_front() {
+                        if d >= 6 || cells.len() >= crate::trunk::MOST_CELLS {
+                            continue;
+                        }
+                        for n in [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z] {
+                            let q = p + n;
+                            if (q - at).abs().max_element() > 24 || !seen.insert(q) {
+                                continue;
+                            }
+                            let id = ctx.voxels.at(q);
+                            if blocks::is_leaves(id) && cells.len() < crate::trunk::MOST_CELLS {
+                                cells.push((q, id));
+                                queue.push_back((q, d + 1));
+                            }
+                        }
+                    }
                     for (p, _) in &cells {
                         ctx.voxels.place(*p, blocks::AIR);
                     }
                     let pivot = at.as_vec3() + Vec3::splat(0.5);
                     let cells = cells.into_iter().map(|(p, id)| (p - at, id)).collect();
-                    let mut shared = sh.lock().unwrap();
                     if shared.trunks_out.len() >= crate::trunk::MOST_TRUNKS {
                         return Ok(false);
                     }
@@ -4244,6 +4269,18 @@ impl Scripts {
     }
 
     /// What's for the ground now.
+    /// Remember where felled logs came to lie, so breaking one doesn't fell
+    /// it again (the last few thousand).
+    pub fn mark_fallen(&mut self, at: &[IVec3]) {
+        let mut sh = self.shared.lock().unwrap();
+        for p in at {
+            sh.fallen.push_back(*p);
+        }
+        while sh.fallen.len() > 4000 {
+            sh.fallen.pop_front();
+        }
+    }
+
     pub fn take_trunks(&mut self) -> Vec<(Vec3, Vec3, Vec<(IVec3, blocks::BlockId)>, f32)> {
         std::mem::take(&mut self.shared.lock().unwrap().trunks_out)
     }

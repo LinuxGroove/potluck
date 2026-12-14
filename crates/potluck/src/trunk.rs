@@ -16,6 +16,8 @@ use crate::world::Voxels;
 
 /// The most logs one tree brings down.
 pub const MOST: usize = 120;
+/// The most blocks (logs and leaves) one tree brings down.
+pub const MOST_CELLS: usize = 420;
 /// How many trunks fall at once.
 pub const MOST_TRUNKS: usize = 16;
 
@@ -137,6 +139,10 @@ impl Trunk {
         let mut order: Vec<&(IVec3, BlockId)> = self.cells.iter().collect();
         order.sort_by(|a, b| a.0.as_vec3().length().total_cmp(&b.0.as_vec3().length()));
         for (rel, id) in order {
+            // leaves come down with the tree and don't lie: they're gone
+            if blocks::is_leaves(*id) {
+                continue;
+            }
             let mut at = (self.pivot + q * rel.as_vec3()).floor().as_ivec3();
             let mut n = 0;
             while free(at, &put) && n < 12 && !blocks::is_solid(voxels.at(at - IVec3::Y)) {
@@ -184,7 +190,7 @@ impl Trunks {
             return false;
         }
         self.next = self.next.wrapping_add(1);
-        let t = Trunk::new(self.next, pivot, dir, cells.into_iter().take(MOST).collect(), hurt);
+        let t = Trunk::new(self.next, pivot, dir, cells.into_iter().take(MOST_CELLS).collect(), hurt);
         self.news.push(News::Fell(t.clone()));
         self.list.push(t);
         true
@@ -219,6 +225,7 @@ impl Trunks {
             let (put, left) = t.settle(voxels);
             for (at, id) in put {
                 voxels.place(at, id);
+                out.lying.push(at);
             }
             for id in left {
                 out.loose.push((id, t.centre(IVec3::ZERO)));
@@ -246,6 +253,8 @@ pub struct Landed {
     pub hurt: Vec<(u32, f32)>,
     /// Logs with nowhere to lie, and where to drop them.
     pub loose: Vec<(BlockId, Vec3)>,
+    /// Where logs came to lie.
+    pub lying: Vec<IVec3>,
 }
 
 #[derive(Component)]

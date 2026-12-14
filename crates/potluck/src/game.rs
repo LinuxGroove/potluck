@@ -782,6 +782,7 @@ pub fn host_step(
     for (pid, amount) in landed.hurt {
         scripts.hurt_player(pid, amount);
     }
+    scripts.mark_fallen(&landed.lying);
     for (id, at) in landed.loose {
         shots.loot.put(id as crate::items::Thing, 1, at + Vec3::Y * 0.5, Vec3::ZERO, crate::loot::BROKEN_WAIT);
     }
@@ -1761,6 +1762,12 @@ pub fn do_acts(
                 focus.go(Screen::FirstLink);
             }
             Act::AskName => {
+                // a name saved from the computer's user name (older versions) is swapped for a pet name
+                let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default();
+                if settings.name.is_empty() || settings.name.eq_ignore_ascii_case(&user) || settings.name == "builder" {
+                    settings.name = crate::settings::petname(&crate::settings::random_hex(6));
+                    settings.save();
+                }
                 focus.status.clear();
                 focus.fields.insert("name".into(), settings.name.clone());
                 focus.go(Screen::FirstName);

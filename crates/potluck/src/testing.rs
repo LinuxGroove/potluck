@@ -536,6 +536,7 @@ impl Harness {
             for (pid, amount) in landed.hurt {
                 self.scripts.hurt_player(pid, amount);
             }
+            self.scripts.mark_fallen(&landed.lying);
             let _ = self.scripts.pocket_changes();
             for (pid, points, _) in self.scripts.absorb_changes() {
                 let a = self.absorb.entry(pid).or_insert(0.0);

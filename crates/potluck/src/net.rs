@@ -2625,7 +2625,7 @@ pub fn client_net(
                 Msg::LooseGone(id) => shots.loot.gone(id),
                 Msg::Trunk { id, pivot, dir, cells } => {
                     let (pivot, dir) = (Vec3::from_array(pivot), Vec3::from_array(dir));
-                    if pivot.is_finite() && dir.is_finite() && !cells.is_empty() && cells.len() <= crate::trunk::MOST {
+                    if pivot.is_finite() && dir.is_finite() && !cells.is_empty() && cells.len() <= crate::trunk::MOST_CELLS {
                         let cells = cells.into_iter().map(|(c, b)| (IVec3::from_array(c), b)).collect();
                         shots.trunks.add(crate::trunk::Trunk::new(id, pivot, dir, cells, 0.0));
                     }
