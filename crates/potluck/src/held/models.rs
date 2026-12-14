@@ -420,7 +420,24 @@ pub fn of_made(name: &str, picture: &Picture) -> Option<Model> {
             return None;
         })
     })?;
-    Some(shape(from_picture(picture)))
+    let mut model = shape(from_picture(picture));
+    if words.first().is_some_and(|w| w == "broken") {
+        snap_off(&mut model);
+    }
+    Some(model)
+}
+
+/// A worn out tool ("Broken ...") is its tool with the ends snapped off: the
+/// two boxes furthest from the hand go.
+fn snap_off(model: &mut Model) {
+    // up the handle, and twice as much out to either side of it
+    let out = |b: &Bit| b.at.y + 2.0 * b.at.z.abs();
+    for _ in 0..2 {
+        let far = (0..model.bits.len()).max_by(|&a, &b| out(&model.bits[a]).total_cmp(&out(&model.bits[b])));
+        if let Some(i) = far.filter(|_| model.bits.len() > 2) {
+            model.bits.remove(i);
+        }
+    }
 }
 
 fn brightness(c: u32) -> u32 {
@@ -508,6 +525,16 @@ pub fn mesh(bits: &[Bit], finish: Finish) -> Option<Mesh> {
 mod tests {
     use super::*;
     use crate::items::{ITEMS, SHIELD};
+
+    #[test]
+    fn a_broken_tool_is_its_tool_with_the_ends_snapped_off() {
+        let picture = Picture { size: 1, rgba: vec![[126, 107, 80, 255]], glow: vec![false] };
+        let whole = of_made("Wooden pickaxe", &picture).expect("a pickaxe");
+        let broken = of_made("Broken wooden pickaxe", &picture).expect("still a pickaxe");
+        assert_eq!(broken.bits.len(), whole.bits.len() - 2);
+        let reach = |m: &Model| m.bits.iter().map(|b| b.at.z.abs()).fold(0.0, f32::max);
+        assert!(reach(&broken) < reach(&whole) * 0.6, "both points are gone ({} {})", reach(&broken), reach(&whole));
+    }
 
     #[test]
     fn every_tool_and_weapon_has_a_model_that_fits_the_hand() {

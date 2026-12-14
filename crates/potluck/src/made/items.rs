@@ -338,7 +338,9 @@ pub fn adopt(entries: &[Entry]) {
 pub fn tool(t: Thing) -> Option<(&'static str, Picture)> {
     let s = slots();
     let x = s.get(t.checked_sub(FIRST_MADE_ITEM)? as usize)?.as_ref()?;
-    matches!(x.def.kind, "tool" | "weapon").then(|| (items::made_item(t).map_or("", |i| i.name), x.def.picture.clone()))
+    let name = items::made_item(t).map_or("", |i| i.name);
+    // a worn out tool ("Broken ...") is held as what it was
+    (matches!(x.def.kind, "tool" | "weapon") || name.starts_with("Broken ")).then(|| (name, x.def.picture.clone()))
 }
 
 /// A made item's table for creations (`world.item`): what was written, with
