@@ -31,7 +31,7 @@ local MOST = 48
 -- one sheep's body at scale `k`: a lumpy fleece (or a clipped one), a big
 -- friendly head with a pink muzzle and bright eyes, sturdy legs
 local DARK = "#3b3430"
-local function sheep(k: number, fleecy: boolean): { any }
+local function sheep(k: number, fleecy: boolean, young: boolean?): { any }
 	local function part(name: string, size: { number }, at: { number }, color: string, kind: string?): any
 		local p: any = { name, size = { size[1] * k, size[2] * k, size[3] * k }, at = { at[1] * k, at[2] * k, at[3] * k }, color = color }
 		if kind == "head" then
@@ -43,6 +43,26 @@ local function sheep(k: number, fleecy: boolean): { any }
 	end
 	local b: { any } = {}
 	local hy, hz = 1.05, -0.8
+	if young then
+		-- a lamb: a small round fluff of cream wool on long thin legs, with
+		-- a head too big for it and pink ears, not a small woolly
+		local cream = "#fbf4e4"
+		table.insert(b, part("fleece", { 0.8, 0.7, 0.95 }, { 0, 1.02, 0.05 }, cream))
+		table.insert(b, part("fleece_top", { 0.6, 0.18, 0.7 }, { 0, 1.4, 0.05 }, cream))
+		table.insert(b, part("tail", { 0.2, 0.2, 0.14 }, { 0, 1.15, 0.58 }, cream))
+		hy, hz = 1.2, -0.62
+		table.insert(b, part("head", { 0.72, 0.68, 0.66 }, { 0, hy, hz }, "#6a5b52", "head"))
+		table.insert(b, part("muzzle", { 0.3, 0.2, 0.08 }, { 0, hy - 0.12, hz - 0.36 }, "#f1c4bb", "head"))
+		for _, side in { -1, 1 } do
+			local n = if side < 0 then "left" else "right"
+			table.insert(b, part("ear_" .. n, { 0.34, 0.1, 0.16 }, { side * 0.5, hy + 0.06, hz + 0.04 }, "#e9b0a7", "head"))
+			table.insert(b, part("eye_" .. n, { 0.18, 0.18, 0.04 }, { side * 0.2, hy + 0.1, hz - 0.34 }, "#f4f1e8", "head"))
+			table.insert(b, part("pupil_" .. n, { 0.1, 0.12, 0.04 }, { side * 0.2, hy + 0.09, hz - 0.36 }, "#15110f", "head"))
+			table.insert(b, part("leg_front_" .. n, { 0.14, 0.7, 0.14 }, { side * 0.26, 0.35, -0.3 }, "#6a5b52", "leg"))
+			table.insert(b, part("leg_back_" .. n, { 0.14, 0.7, 0.14 }, { side * 0.26, 0.35, 0.4 }, "#6a5b52", "leg"))
+		end
+		return b
+	end
 	if fleecy then
 		table.insert(b, part("fleece", { 1.0, 0.8, 1.3 }, { 0, 0.85, 0.05 }, knobs.wool))
 		table.insert(b, part("fleece_shoulders", { 1.1, 0.5, 0.5 }, { 0, 0.95, -0.32 }, knobs.wool))
@@ -113,7 +133,7 @@ local Lamb = world.creature {
 		chatter = { "Meh!", "Baa?" },
 		sound = "bleat",
 	},
-	body = sheep(0.55, true),
+	body = sheep(0.55, true, true),
 }
 
 -- ---- lambs: two fed woollies have one ----
