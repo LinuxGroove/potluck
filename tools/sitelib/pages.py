@@ -407,6 +407,24 @@ class Pages:
             ])
         return self.table(["Ore", "Found between", "Needs", "Breaks into", "XP"], rows, nums=(4,))
 
+    def slot_goals(self, page):
+        goals = self.cat.get("goals", [])
+        groups = []
+        for g in goals:
+            if g["group"] not in groups:
+                groups.append(g["group"])
+        titles = {g["key"]: g["title"] for g in goals}
+        out = []
+        for grp in groups:
+            rows = []
+            for g in goals:
+                if g["group"] != grp:
+                    continue
+                after = titles.get(g["after"], "") if g["after"] else ""
+                rows.append([esc(g["title"]), esc(g["text"]), esc(after), str(g["xp"] or "")])
+            out.append(f"<h3>{esc(grp)} <small>({len(rows)})</small></h3>" + self.table(["Goal", "What to do", "After", "XP"], rows, nums=(3,)))
+        return "\n".join(out)
+
     def slot_foods(self, page):
         foods = seq(self.c("hunger", "FOODS") or {}) or []
         made = [{"name": i["name"], "fills": i["table"]["food"]} for i in self.cat["items"] if (i.get("table") or {}).get("food")]

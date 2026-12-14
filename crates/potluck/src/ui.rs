@@ -1163,13 +1163,16 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             let all = crate::goals::all();
             let groups = crate::goals::groups(&all);
             let done = all.iter().filter(|l| focus.goals_done.contains(&l.key)).count();
-            let mut v = vec![note(format!("{done} of {} done", all.len()))];
+            let mut v = vec![note(format!("{done} of {} done. Left and right change the category.", all.len()))];
             if all.is_empty() {
                 v.push(note("No goals here yet. Creations can list their own."));
             }
             let g = focus.goals_group.min(groups.len().saturating_sub(1));
             if groups.len() > 1 {
-                v.push(Item { label: "Goals".into(), kind: Kind::Choice { act: Act::GoalsGroup(1), value: groups[g].clone(), colour: None } });
+                v.push(Item { label: "Goals".into(), kind: Kind::Choice { act: Act::GoalsGroup(1), value: {
+                    let (d, t) = crate::goals::progress(&all, &groups[g], &focus.goals_done);
+                    format!("{}  {d}/{t}", groups[g])
+                }, colour: None } });
             }
             for l in all.iter().filter(|l| groups.get(g).is_some_and(|n| *n == l.goal.group)) {
                 let is_done = focus.goals_done.contains(&l.key);
@@ -1183,7 +1186,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                         v.push(note(text));
                     }
                 } else {
-                    let before = crate::goals::find(&format!("{}/{}", l.key.split('/').next().unwrap_or(""), l.goal.after)).map(|b| b.goal.title).unwrap_or_default();
+                    let before = crate::goals::find(&crate::goals::after_key(l)).map(|b| b.goal.title).unwrap_or_default();
                     v.push(button("Locked", Act::GoalInfo));
                     v.push(note(format!("Do \"{before}\" first.")));
                 }
@@ -2914,6 +2917,7 @@ pub fn menu_owns(focus: Res<Focus>, mut c: ResMut<Controls>) {
     c.place_pressed = false;
     c.break_pressed = false;
     c.map = false;
+    c.goals = false;
     c.mark = false;
     c.minimap = false;
     c.chat = false;

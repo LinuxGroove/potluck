@@ -124,7 +124,25 @@ pub fn groups(list: &[Listed]) -> Vec<String> {
 /// Whether a goal is open to a player who has done `done`: it needs nothing,
 /// or what it comes after is done.
 pub fn open(l: &Listed, done: &std::collections::BTreeSet<String>) -> bool {
-    l.goal.after.is_empty() || done.contains(&key(l.key.split('/').next().unwrap_or(""), &l.goal.after))
+    l.goal.after.is_empty() || done.contains(&after_key(l))
+}
+
+/// The full key of the goal this one comes after: `after` is an id in the
+/// same creation, or (world 0.36) another creation's goal as `creation/id`,
+/// so a creation can hang its goals on the base goals' chains.
+pub fn after_key(l: &Listed) -> String {
+    if l.goal.after.contains('/') {
+        l.goal.after.clone()
+    } else {
+        key(l.key.split('/').next().unwrap_or(""), &l.goal.after)
+    }
+}
+
+/// How many goals of a group are done, and how many there are.
+pub fn progress(list: &[Listed], group: &str, done: &std::collections::BTreeSet<String>) -> (usize, usize) {
+    let all = list.iter().filter(|l| l.goal.group == group);
+    let total = all.clone().count();
+    (all.filter(|l| done.contains(&l.key)).count(), total)
 }
 
 #[cfg(test)]
@@ -145,6 +163,8 @@ mod tests {
         done.insert("goals-test/a".to_string());
         assert!(open(&list[1], &done));
         assert_eq!(find("goals-test/b").unwrap().goal.after, "a");
+        let (d, t) = progress(&list, "G", &done);
+        assert_eq!((d, t), (1, 2));
         forget("goals-test");
         assert!(find("goals-test/b").is_none());
     }

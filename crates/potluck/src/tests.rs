@@ -11597,11 +11597,13 @@ fn base_goals_name_things_that_exist() {
             }
         }
     }
-    let src = std::fs::read_to_string(root.join("goals/goals.luau")).unwrap();
+    // goals for things another thread is adding end their line with "-- later"
+    let src: String = std::fs::read_to_string(root.join("goals/goals.luau")).unwrap().lines().filter(|l| !l.contains("-- later")).collect::<Vec<_>>().join("\n");
     let mut checked = 0;
+    let mut missing: Vec<String> = vec![];
     // names in { ... } after used, broke, placed, any, and the BREWS list
     let mut lists = vec![];
-    for key in ["used = {", "broke = {", "placed = {", "any = {", "local BREWS = {"] {
+    for key in ["used = {", "broke = {", "placed = {", "any = {", "local BREWS = {", "local DOORS = {", "local BEDS = {", "local LIGHTS = {", "local GENERATORS = {", "local CONSUMERS = {", "local CROPS = {", "local RIPE = {", "scene = {"] {
         let mut rest = src.as_str();
         while let Some(i) = rest.find(key) {
             let after = &rest[i + key.len()..];
@@ -11616,10 +11618,41 @@ fn base_goals_name_things_that_exist() {
                 continue;
             }
             checked += 1;
-            assert!(crate::items::by_name(name).is_some() || made.contains(name), "a goal looks for {name}, which nothing makes");
+            if crate::items::by_name(name).is_none() && !made.contains(name) {
+                missing.push(name.to_string());
+            }
         }
     }
-    assert!(checked > 60, "checked {checked} names");
+    assert!(missing.is_empty(), "goals look for things nothing makes: {missing:?}");
+    assert!(checked > 150, "checked {checked} names");
+}
+
+/// Every goal's parent is a goal of the base list, and following parents
+/// always ends: no goal waits on itself.
+#[test]
+fn base_goals_chain_up_without_loops() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../creations");
+    let src = std::fs::read_to_string(root.join("goals/goals.luau")).unwrap();
+    let mut after: std::collections::BTreeMap<String, String> = Default::default();
+    let mut groups = std::collections::BTreeSet::new();
+    for line in src.lines().filter(|l| l.trim_start().starts_with("{ id = \"")) {
+        let get = |k: &str| line.split(&format!("{k} = \"")).nth(1).and_then(|r| r.split('"').next()).map(String::from);
+        let id = get("id").unwrap();
+        after.insert(id, get("after").unwrap_or_default());
+        groups.insert(line.split("group = ").nth(1).unwrap().split(',').next().unwrap().to_string());
+    }
+    assert!(after.len() > 100 && after.len() <= crate::goals::MAX_GOALS, "{} goals", after.len());
+    assert!(groups.len() >= 10, "categories: {groups:?}");
+    for (id, parent) in &after {
+        let mut at = parent.clone();
+        let mut steps = 0;
+        while !at.is_empty() {
+            assert!(after.contains_key(&at), "{id} comes after {at}, which isn't a goal");
+            at = after[&at].clone();
+            steps += 1;
+            assert!(steps < 40, "{id} is in a loop");
+        }
+    }
 }
 
 #[test]

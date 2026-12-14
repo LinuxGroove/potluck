@@ -284,6 +284,10 @@ pub fn interact(
         acts.0.push(Act::OpenBlocks);
         return;
     }
+    if c.goals {
+        acts.0.push(Act::OpenGoals);
+        return;
+    }
     let eye = me.eye();
     let dir = me.forward();
     let block_t = me.target.map(|h| (h.block.as_vec3() + Vec3::splat(0.5) - eye).length() - 0.5).unwrap_or(f32::MAX);

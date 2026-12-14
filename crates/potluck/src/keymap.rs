@@ -33,6 +33,7 @@ pub const ACTIONS: &[GameAction] = &[
     GameAction { id: "inside", name: "Look inside", defaults: &["L", "Tab"] },
     GameAction { id: "drop", name: "Throw one away", defaults: &["Q"] },
     GameAction { id: "map", name: "Map", defaults: &["M"] },
+    GameAction { id: "goals", name: "Goals", defaults: &["J"] },
     GameAction { id: "mark", name: "Mark a waypoint", defaults: &["B"] },
     GameAction { id: "minimap", name: "Minimap zoom", defaults: &["N"] },
     GameAction { id: "chat", name: "Chat", defaults: &["T", "Enter"] },
