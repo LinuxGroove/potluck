@@ -14,7 +14,7 @@ use crate::time::{SystemTime, UNIX_EPOCH};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::items;
+use crate::items::{self, Slots};
 use crate::creations::{Creation, Library, Origin, Payload};
 use crate::creatures::Herd;
 use crate::hosting::Boards;
@@ -207,6 +207,11 @@ impl Stood {
         me.yaw = if self.yaw.is_finite() { self.yaw } else { 0.0 };
         me.pitch = if self.pitch.is_finite() { self.pitch.clamp(-1.55, 1.55) } else { 0.0 };
         me.slot = self.slot.min(8);
+        // nothing carried over from the world before; a save with no pockets
+        // listed (a world from the market) begins with the starting kit
+        me.cursor = None;
+        me.fetching = None;
+        me.pockets = if self.pockets.is_empty() { Slots::starting(crate::blocks::STARTER_HOTBAR) } else { Slots::default() };
         for (i, slot) in me.pockets.0.iter_mut().enumerate() {
             match self.pockets.get(i).and_then(|n| items::by_name(n)) {
                 Some(t) => {
@@ -784,7 +789,14 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
     me.spawn = worldcfg::biome_of(&kept.start_biome).ok().flatten().and_then(|b| worldcfg::find_start(kept.seed, b));
     match &loaded.stood {
         Some(s) => s.put(me, voxels),
-        None => me.respawn(voxels, None),
+        None => {
+            // a new world starts with the starting kit, never the last world's pockets
+            me.respawn(voxels, None);
+            me.pockets = Slots::starting(crate::blocks::STARTER_HOTBAR);
+            me.slot = 0;
+            me.cursor = None;
+            me.fetching = None;
+        }
     }
 }
 

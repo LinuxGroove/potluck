@@ -318,6 +318,71 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
 }
 
 #[test]
+fn a_new_world_starts_with_its_own_pockets_not_the_last_worlds() {
+    use crate::ui::{Act, Acts, Focus, WorldInfo};
+    use crate::worlds::{self, Current};
+    home();
+    let mut app = App::new();
+    app.insert_resource(Library::load())
+        .insert_resource(Scripts::default())
+        .insert_resource(Herd::default())
+        .insert_resource(crate::net::Net::default())
+        .insert_resource(crate::ui::Toasts::default())
+        .insert_resource(crate::settings::Settings::default())
+        .insert_resource(crate::player::Me::default())
+        .insert_resource(world())
+        .insert_resource(WorldInfo::default())
+        .insert_resource(Focus::default())
+        .insert_resource(crate::render::Clock::default())
+        .init_resource::<Acts>()
+        .init_resource::<Current>()
+        .init_resource::<crate::share::ShareJobs>()
+        .add_systems(Update, worlds::acts);
+    let act = |app: &mut App, a: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(a);
+        app.update();
+        app.world_mut().resource_mut::<Acts>().0.clear();
+    };
+    act(&mut app, Act::NewWorld(false));
+    act(&mut app, Act::MakeWorld(false));
+    let first = app.world().resource::<Current>().id.clone().expect("playing");
+    let planks = crate::blocks::by_name("Planks").unwrap();
+    {
+        let mut me = app.world_mut().resource_mut::<crate::player::Me>();
+        me.pockets.0[2] = crate::items::Slot { thing: planks.into(), count: 17 };
+        me.pockets.0[30] = crate::items::Slot { thing: crate::items::STONE_AXE, count: 1 };
+        me.cursor = Some((planks.into(), 5));
+        me.slot = 2;
+    }
+    // leaving keeps the player's body as the game does, and a second world is made
+    act(&mut app, Act::Leave);
+    act(&mut app, Act::NewWorld(false));
+    act(&mut app, Act::MakeWorld(false));
+    let second = app.world().resource::<Current>().id.clone().expect("playing");
+    assert_ne!(first, second);
+    {
+        let me = app.world().resource::<crate::player::Me>();
+        assert_eq!(me.pockets, crate::items::Slots::starting(crate::blocks::STARTER_HOTBAR), "the starting kit, nothing from the first world");
+        assert!(me.cursor.is_none() && me.slot == 0);
+    }
+    // and each world keeps its own when they're played again
+    act(&mut app, Act::Leave);
+    act(&mut app, Act::PlayWorld(first.clone(), false));
+    {
+        let me = app.world().resource::<crate::player::Me>();
+        assert_eq!(me.pockets.0[2].count, 17);
+        assert_eq!(me.pockets.0[30].thing, crate::items::STONE_AXE);
+    }
+    act(&mut app, Act::Leave);
+    act(&mut app, Act::PlayWorld(second.clone(), false));
+    assert_eq!(app.world().resource::<crate::player::Me>().pockets.0[30].count, 0, "the second world never got the axe");
+    act(&mut app, Act::Leave);
+    for id in [first, second] {
+        worlds::forget(&id).unwrap();
+    }
+}
+
+#[test]
 fn a_worlds_settings_file_says_what_the_world_is() {
     use crate::worldcfg::{self, WorldConfig};
     // every setting is written, and reads back the same
