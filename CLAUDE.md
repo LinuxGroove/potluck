@@ -37,6 +37,7 @@ Run the tests before every commit. Set `POTLUCK_HOME` to a scratch folder for ru
 | `src/world.rs`, `blocks.rs`, `noise.rs` | The world in columns (`Voxels`), the 384 x 384 island from a seed, the Green, blocks (block models are `Cuboid`s), the save format (`encode`/`decode`: changed columns only) |
 | `src/world/column.rs`, `wild.rs`, `stream.rs` | A 32 x 256 x 32 column in eight sections, the endless lands past the island (heights, climate, biomes, trees), and making columns round players on other threads |
 | `src/world/places.rs` | The camp, the terraced farm and the sandstone villa the gallery's views look at |
+| `src/cube_icon.rs` | Little isometric pictures of blocks for slots (hotbar, backpack, chests, Blocks sheet): `bake` draws a block's boxes from its own tiles with a shade down each side, a thin outline and a soft shadow, once at start (`BlockAtlas.cubes`, `thing_icon`) or when a creation's block arrives (`made::draw`); plants, water, thin sheets, gates and banners stay flat tiles. The hotbar's chosen slot lifts 2 px and grows 8% in one step (`HotbarIcon`), never eased |
 | `src/mesh.rs`, `textures.rs`, `render.rs` | 32³ chunk meshing in three layers, the generated block atlas (glowing tiles kept apart), sky, sun, lanterns, the lighting tiers (`Tier`: Low, Medium, High, Ultra) |
 | `src/player.rs`, `input.rs` | Walking, flying, building, survival; controls read once a frame into `Controls` |
 | `src/script.rs` | Luau VMs (one per creation, sandboxed, memory and time limits), the API, knobs, events, hot reload keeping creatures' state |

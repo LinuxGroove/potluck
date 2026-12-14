@@ -647,6 +647,51 @@ fn grass_grows_tufts_that_sway_and_hangs_over_edges() {
 }
 
 #[test]
+fn slots_show_blocks_as_little_cubes_and_leave_the_rest_flat() {
+    let mut images = Assets::<Image>::default();
+    let atlas = crate::textures::build(&mut images);
+    let thing = |name: &str| crate::items::by_name(name).unwrap_or_else(|| panic!("no {name}"));
+    let size = crate::cube_icon::SIZE as u32;
+    for name in ["Grass", "Planks", "Oak log", "Glass"] {
+        let h = atlas.thing_icon(thing(name)).unwrap_or_else(|| panic!("an icon for {name}"));
+        assert!(atlas.cubes.values().any(|c| *c == h), "{name} is a cube");
+        assert_eq!(images.get(&h).unwrap().width(), size);
+    }
+    // stairs and slabs get their own shapes, not the full block's picture
+    for name in ["Oak stairs", "Oak slab"] {
+        if let Some(t) = crate::items::by_name(name) {
+            assert!(atlas.cubes.contains_key(crate::blocks::block(crate::items::block(t).unwrap()).name), "{name} has a cube");
+        }
+    }
+    assert!(atlas.thing_icon(thing("Oak stairs")) != atlas.thing_icon(thing("Planks")), "stairs don't look like planks");
+    // plants and tools stay flat tiles
+    for name in ["Tall grass", "Wooden pickaxe"] {
+        if let Some(t) = crate::items::by_name(name) {
+            let h = atlas.thing_icon(t).unwrap();
+            assert!(!atlas.cubes.values().any(|c| *c == h), "{name} stays flat");
+        }
+    }
+    // every game block that draws as a cube has a cube made, and it isn't empty
+    let mut cubes = 0;
+    for id in crate::blocks::game_ids() {
+        if let Some(h) = atlas.cubes.get(crate::blocks::block(id).name) {
+            cubes += 1;
+            let px = images.get(h).unwrap().data.as_ref().unwrap();
+            assert!(px.chunks(4).any(|p| p[3] > 0), "{} has pixels", crate::blocks::block(id).name);
+        }
+    }
+    assert!(cubes > 100, "{cubes} cubes");
+    // POTLUCK_DUMP_ICONS=<dir> writes each cube as raw RGBA (96 x 96) to look at
+    if let Ok(dir) = std::env::var("POTLUCK_DUMP_ICONS") {
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, h) in &atlas.cubes {
+            let file = name.to_lowercase().replace(' ', "_");
+            std::fs::write(format!("{dir}/{file}.rgba"), images.get(h).unwrap().data.as_ref().unwrap()).unwrap();
+        }
+    }
+}
+
+#[test]
 fn far_chunks_keep_fewer_tufts_and_keep_still() {
     use crate::mesh::Detail;
     let mut images = Assets::<Image>::default();

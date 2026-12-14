@@ -2867,6 +2867,12 @@ pub enum MenuPrompt {
 pub struct Hud;
 #[derive(Component)]
 pub struct HotbarSlot(usize);
+
+/// The picture inside a hotbar slot: a block's little cube or an item's
+/// flat tile. The chosen slot's lifts a little, as one step with no ease, so
+/// nothing sways.
+#[derive(Component)]
+pub struct HotbarIcon(usize);
 #[derive(Component)]
 pub struct HotbarCount(usize);
 
@@ -3038,12 +3044,12 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 for i in 0..9 {
                     bar.spawn((
                         HotbarSlot(i),
-                        ImageNode::default(),
                         Node { width: px(56), height: px(56), border: UiRect::all(px(3)), border_radius: BorderRadius::all(px(10)), padding: UiRect::all(px(6)), justify_content: JustifyContent::FlexEnd, align_items: AlignItems::FlexEnd, ..default() },
                         BorderColor::all(Color::srgba(0.0, 0.0, 0.0, 0.5)),
                         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.35)),
                     ))
                     .with_children(|s| {
+                        s.spawn((HotbarIcon(i), ImageNode::default(), UiTransform::IDENTITY, Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }));
                         s.spawn((HotbarCount(i), Text::new(""), TextFont { font: ui.clone().into(), font_size: FontSize::Px(14.0), ..default() }, TextColor(INK)));
                         s.spawn((
                             HotbarWear(i),
@@ -3133,8 +3139,8 @@ pub fn update_effects(
         n.display = if chip.0 < effects.len() { Display::Flex } else { Display::None };
     }
     for (i, mut img) in &mut icons {
-        let tile = effects.get(i.0).and_then(|e| e.1).and_then(crate::items::by_name).map(crate::items::icon);
-        img.image = tile.and_then(|t| atlas.icons.get(t).cloned()).unwrap_or_default();
+        let thing = effects.get(i.0).and_then(|e| e.1).and_then(crate::items::by_name);
+        img.image = thing.and_then(|t| atlas.thing_icon(t)).unwrap_or_default();
     }
     for (t, mut text) in &mut texts {
         let line = effects.get(t.0).map(|e| e.0).unwrap_or("");
@@ -3170,7 +3176,7 @@ pub fn update_hud(
     time: Res<Time>,
     mut toasts: ResMut<Toasts>,
     mut hud: Query<&mut Visibility, (With<Hud>, Without<LabelText>, Without<Prompt>)>,
-    mut slots: Query<(&HotbarSlot, &mut ImageNode, &mut BorderColor)>,
+    mut slots: ParamSet<(Query<(&HotbarSlot, &mut BorderColor)>, Query<(&HotbarIcon, &mut ImageNode, &mut UiTransform)>)>,
     mut texts: ParamSet<(
         Query<(&HotbarCount, &mut Text)>,
         Query<(&mut Text, &mut Visibility, Has<LookText>), With<Prompt>>,
@@ -3198,12 +3204,16 @@ pub fn update_hud(
     for mut v in &mut hud {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }
-    for (s, mut img, mut border) in &mut slots {
+    for (s, mut border) in &mut slots.p0() {
+        *border = BorderColor::all(if s.0 == me.slot { Color::srgb(1.0, 1.0, 1.0) } else { Color::srgba(0.0, 0.0, 0.0, 0.5) });
+    }
+    for (s, mut img, mut lift) in &mut slots.p1() {
         let slot = me.pockets.0[s.0];
         let empty = settings.survival && slot.empty() || slot.thing == 0;
-        img.image = if empty { Handle::default() } else { atlas.icons.get(crate::items::icon(slot.thing)).cloned().unwrap_or_default() };
+        img.image = if empty { Handle::default() } else { atlas.thing_icon(slot.thing).unwrap_or_default() };
         img.color = if empty { Color::NONE } else { Color::WHITE };
-        *border = BorderColor::all(if s.0 == me.slot { Color::srgb(1.0, 1.0, 1.0) } else { Color::srgba(0.0, 0.0, 0.0, 0.5) });
+        let chosen = s.0 == me.slot;
+        *lift = if chosen { UiTransform { translation: Val2::px(0.0, -2.0), scale: Vec2::splat(1.08), ..UiTransform::IDENTITY } } else { UiTransform::IDENTITY };
     }
     for (s, mut t) in &mut texts.p0() {
         let n = me.pockets.0[s.0].count;

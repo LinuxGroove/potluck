@@ -519,7 +519,7 @@ pub fn draw_menu(
     let skip = skip + gone;
     let running: Vec<&String> = if focus.screen == Screen::Library { lib.running.iter().collect() } else { vec![] };
     // made blocks' pictures arrive after their tiles
-    let pictures = photos.version + atlas.as_ref().map_or(0, |a| a.icons.len() as u64);
+    let pictures = photos.version + atlas.as_ref().map_or(0, |a| (a.icons.len() + a.cubes.len()) as u64);
     let sig = format!("{:?}|{title}|{items:?}|{}|{}|{:?}|{first}|{end}|{s}|{}|{}|{pages:?}|{running:?}|{pictures}|{}|{:?}|{:?}|{}|{}|{}", focus.screen, focus.sel, focus.scroll, side, ctx.pad, info.in_world, grid.cols, (focus.cursor, &focus.drag), focus.guide, focus.guide_page, focus.near_table, crate::recipes::generation());
     if sig == focus.sig {
         return;
@@ -1213,7 +1213,7 @@ fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, 
 /// The Blocks sheet: pages across the top, every block as its picture, and
 /// the chosen one's name and what it is beside them.
 fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library, grid: &Grid, tiles: &[usize], atlas: Option<&BlockAtlas>) {
-    let icon = |t: crate::items::Thing| atlas.and_then(|a| a.icons.get(crate::items::icon(t)).cloned());
+    let icon = |t: crate::items::Thing| atlas.and_then(|a| a.thing_icon(t));
     sh.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, column_gap: ctx.u(20.0), flex_shrink: 0.0, ..default() }).with_children(|top| {
         top.spawn((Text::new(m.title.clone()), ctx.heading(36.0), TextColor(INK), ctx.shadow(3.0, 0.28)));
         if let Some((pages, on)) = m.pages {
@@ -1322,7 +1322,7 @@ fn self_grid(f: &crate::recipes::Found) -> bool {
 
 fn guide_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, grid: &Grid, tiles: &[usize], atlas: Option<&BlockAtlas>) {
     use crate::ui::GUIDE_RECIPES;
-    let icon = |t: crate::items::Thing| atlas.and_then(|a| a.icons.get(crate::items::icon(t)).cloned());
+    let icon = |t: crate::items::Thing| atlas.and_then(|a| a.thing_icon(t));
     let by_name = |n: &str| crate::items::by_name(n);
     sh.spawn(Node { align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|top| {
         top.spawn((Text::new(m.title.clone()), ctx.heading(36.0), TextColor(INK), ctx.shadow(3.0, 0.28)));
@@ -1491,7 +1491,7 @@ fn guide_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus
 /// marked in amber until it's put down.
 fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atlas: Option<&BlockAtlas>) {
     use crate::items::{self, HOTBAR, POCKETS};
-    let icon = |t: items::Thing| atlas.and_then(|a| a.icons.get(items::icon(t)).cloned());
+    let icon = |t: items::Thing| atlas.and_then(|a| a.thing_icon(t));
     let dragged: Vec<crate::ui::Spot> = focus.drag.as_ref().map(|d| d.spots.clone()).unwrap_or_default();
     // what's laid in the crafting grid isn't shown as still in the slots
     let shown = focus.shown();
@@ -1730,7 +1730,7 @@ pub fn cursor_stack(
         *drawn = want;
         if let Some((t, n, _)) = want {
             let ctx = Ctx { s, fonts: fonts.clone(), qr: None, pad: controls.pad, logo_aspect: 4.0 };
-            let img = atlas.as_ref().and_then(|a| a.icons.get(crate::items::icon(t)).cloned());
+            let img = atlas.as_ref().and_then(|a| a.thing_icon(t));
             commands
                 .spawn((
                     CursorStack,
@@ -1765,7 +1765,7 @@ pub fn cursor_stack(
 /// amber until it's put somewhere.
 fn chest(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atlas: Option<&BlockAtlas>) {
     use crate::items::{self, HOTBAR, POCKETS};
-    let icon = |name: &str| atlas.and_then(|a| items::by_name(name).and_then(|t| a.icons.get(items::icon(t)).cloned()));
+    let icon = |name: &str| atlas.and_then(|a| items::by_name(name).and_then(|t| a.thing_icon(t)));
     let dragged: Vec<crate::ui::Spot> = focus.drag.as_ref().map(|d| d.spots.clone()).unwrap_or_default();
     let Some(panel) = &focus.panel else { return };
     // a square: the picture, and how many when there's more than one
