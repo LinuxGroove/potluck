@@ -201,7 +201,7 @@ One snap, `potluck-server`, on every VPS: `snap set potluck-server fleet.token=.
 
 ### Capacity guide
 
-Rule of thumb from the measurements in `docs/hosting.md`: a 4 vCPU, 16 GB VPS carries about 2,500 players in 50 worlds after the network work (about 100 to 150 today, in worlds of 50). The supervisor reports memory and tick time so the registry can stop placing on a node near 70% CPU or 80% memory.
+Rule of thumb from the measurements in `docs/hosting.md`: a 6 vCPU, 12 GB VPS with 2 Gbit/s unmetered (OVH's VPS-3) carries about 1,500 to 2,000 players online today, in 30 to 40 worlds of 50: memory (about 1 MB a player, 75 MB a world) and CPU (10 to 20% of a core for a full world) leave room, and bandwidth (11 to 21 Mbit/s for a full world) is what fills first. The network work in `docs/hosting.md` raises that several times. Disk is not a limit: a world's save is under a megabyte to tens of megabytes. The supervisor reports memory and tick time so the registry can stop placing on a node near 70% CPU or 80% memory.
 
 ## 7. Rules per world, kids, ops
 
@@ -341,7 +341,150 @@ M0 to M3 is a usable multi-world server with an automatic lobby; M4 and M5 give 
 - **Moderation across worlds** (a ban, a report) must follow a player across local worlds (done by the supervisor) and be shared between servers only through the market.
 - **Moving the market's list**: `status_url` refuses paths, so listed worlds need their own names, or the list must learn a `world` field; M4 touches `servers.rs`.
 
-## 16. Decisions and open questions
+## 16. Our first deployment: two VPSs
+
+Two OVH VPS-3s (6 vCores, 12 GB, 100 GB NVMe, 2 Gbit/s unmetered each), bought 2026-12-14. **pot1** runs the market, the Lobby and one world; **pot2** runs more worlds. Together they hold about 3,000 to 4,000 players online, roughly 100,000 players a month.
+
+### Hostnames (linuxgroove.com)
+
+`play.linuxgroove.com` is already the shared game server (Nakama), so Potluck lives under `potluck.linuxgroove.com`. Each world gets its own name, so it can move to another machine with a DNS change and a console move, and players never type a port.
+
+| Name | Points at | What | Ports |
+|---|---|---|---|
+| `pot1.linuxgroove.com` | pot1 | The machine itself (SSH, the console's node name) | 22 |
+| `pot2.linuxgroove.com` | pot2 | The machine itself | 22 |
+| `market.potluck.linuxgroove.com` | pot1 | The market: website, API, console at `/fleet`, sign-in links | 443 (80 for certificates) |
+| `market.potluck.linuxgroove.com:8443` | pot1 | The relay for worlds shared from home (iroh-relay, Caddy's certificate) | TCP 8443, UDP 7842 |
+| `lobby.potluck.linuxgroove.com` | pot1 | **The official address**: the Lobby. The market hands it out at `/api/official`, so it's what "Play on the official server" joins | 443 |
+| `meadow.potluck.linuxgroove.com` | pot1 | World 1 (an example name: survival, all ages) | 443 |
+| `creative.potluck.linuxgroove.com` | pot2 | A creative world | 443 |
+| `wilds.potluck.linuxgroove.com` | pot2 | A survival world on Hard, 13 and up | 443 |
+| `<name>.potluck.linuxgroove.com` | pot2 | More worlds as they're added | 443 |
+
+The world names are placeholders: pick your own, one DNS name each. Use A records (and AAAA if the VPSs have IPv6) with a 300 second TTL, so a moved world's name follows it quickly. The relay gets a name of its own (`relay.potluck.linuxgroove.com`) only when it moves to its own machine.
+
+### pot1: the market, the Lobby and one world
+
+- **`potluck-market` snap**: the market, Forgejo, PostgreSQL (a service in the snap, localhost only), Caddy and the relay. Caddy is the only thing on 443 and serves every name on this machine: the market's own and the worlds' (its `proxy.worlds` setting).
+- **`potluck-server` snap** as a supervisor of two worlds: the Lobby (auto-made, port 47126) and Meadow (47127). Its own Caddy stays off, because the market's already has 443.
+- About 3 GB of the 12 GB in use at first: Forgejo and PostgreSQL about 2 GB, the Lobby 0.2 GB, a full world under 0.5 GB.
+
+```sh
+sudo snap install potluck-market
+sudo snap set potluck-market domain=market.potluck.linuxgroove.com email=<you> \
+  relay.mode=here \
+  proxy.worlds="lobby.potluck.linuxgroove.com=47126 meadow.potluck.linuxgroove.com=47127" \
+  official.address=wss://lobby.potluck.linuxgroove.com official.name=Lobby \
+  store=s3 s3.endpoint=<bucket endpoint> s3.bucket=potluck-store s3.key=<key> s3.secret=<secret>
+sudo snap install potluck-server
+```
+
+`/var/snap/potluck-server/common/server.toml` on pot1:
+
+```toml
+name = "Potluck"
+address = "wss://lobby.potluck.linuxgroove.com"
+port = 47126
+list = true
+all_ages = true          # the Lobby: everyone may come in
+
+[lobby]
+mode = "auto"
+name = "Lobby"
+
+[[world]]
+id = "meadow"
+name = "Meadow"
+address = "wss://meadow.potluck.linuxgroove.com"
+mode = "survival"
+all_ages = true
+max_players = 50
+
+[fleet]
+market = "https://market.potluck.linuxgroove.com"
+token = "<from the console: Add a node>"
+node = "pot1"
+region = "ca-east"       # wherever OVH put it
+```
+
+### pot2: more worlds
+
+- **`potluck-server` snap** as a supervisor of several worlds, with **its own Caddy** on 443 (`domain` set to its first world, `proxy.worlds` for the rest).
+- Room for 15 to 20 busy worlds; worlds nobody's in sleep after 10 minutes, so it can list more than that.
+- No Lobby of its own: its worlds' "Back to the Lobby" goes to pot1's Lobby, and the fleet puts pot2's worlds on the Lobby's portals.
+
+```sh
+sudo snap install potluck-server
+sudo snap set potluck-server domain=creative.potluck.linuxgroove.com email=<you> \
+  proxy.worlds="wilds.potluck.linuxgroove.com=47127"
+```
+
+`/var/snap/potluck-server/common/server.toml` on pot2:
+
+```toml
+name = "Potluck"
+address = "wss://creative.potluck.linuxgroove.com"
+port = 47126
+list = true
+
+[lobby]
+mode = "remote"          # back to pot1's Lobby
+address = "wss://lobby.potluck.linuxgroove.com"
+
+[[world]]
+id = "creative"
+name = "Creative"
+mode = "creative"
+all_ages = true
+
+[[world]]
+id = "wilds"
+name = "The Wilds"
+address = "wss://wilds.potluck.linuxgroove.com"
+mode = "survival"
+danger = "hard"
+all_ages = false
+
+[fleet]
+market = "https://market.potluck.linuxgroove.com"
+token = "<from the console: Add a node>"
+node = "pot2"
+region = "ca-east"
+```
+
+Adding a world later means three things: a DNS name, a `[[world]]` (or the console's Add a world, which places it on the emptier node), and a `proxy.worlds` entry.
+
+### Firewall
+
+| | Open to the internet | Kept local |
+|---|---|---|
+| pot1 | TCP 22, 80, 443, 8443; UDP 7842 | 47126 to 47199 (worlds, reached by Caddy), 47180 to 47183 (market, Forgejo, relay's captive port, metrics), 5432 (PostgreSQL) |
+| pot2 | TCP 22, 80, 443 | 47126 to 47199 |
+
+pot2 talks to the market over HTTPS (heartbeats every 15 s, backups every 5 minutes), so no private network between the two is needed.
+
+### Storage and backups
+
+- The 100 GB disks are not a limit: saves are under a megabyte to tens of megabytes a world, and a few GB in all with the OS and snaps.
+- World backups (every 5 minutes and on stop) and the market's files go to **S3-style object storage**, not pot1's disk: OVH Object Storage in another region, or Backblaze B2. A few dollars a month at this size.
+- Retention: keep every snapshot from the last day, then hourly for a week, then daily for 30 days. Files are kept by hash, so an unchanged world costs nothing to back up again.
+- PostgreSQL dumps nightly to the same bucket, with 30 days kept.
+- OVH's own VPS snapshot or backup option as a last resort for the whole machine.
+
+### What to prepare now
+
+1. Install **Ubuntu 24.04 LTS** on both. Set the hostnames to `pot1` and `pot2`, add SSH keys, turn off password logins and turn on `unattended-upgrades`.
+2. Add a **2 GB swap file** to each. It's a cushion, not for regular use.
+3. Set up **ufw** with the table above.
+4. Create the **DNS records**: pot1, pot2, market, lobby and one name per world you want at launch.
+5. Create an **object storage bucket** (`potluck-store`) in a region away from the VPSs, with a key that can only reach that bucket.
+6. Choose an **email** for Let's Encrypt.
+7. Check that the **`potluck-market` and `potluck-server` snap names** are registered in the Snap Store under LinuxGroove.
+8. Pick the **launch worlds**: a name, mode, danger, and whether each is for all ages.
+
+Once M0 to M7 are merged, I'll give you the exact `snap set` lines and both server.toml files with your names filled in, and walk through adding each node in the console. Nothing gets deployed without your go-ahead.
+
+## 17. Decisions and open questions
 
 ### Decided (Ken, 2026-12-14)
 
