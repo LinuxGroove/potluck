@@ -200,6 +200,8 @@ impl Node {
         };
         let body = serde_json::json!({
             "node": self.node, "region": self.region, "version": crate::share::version(), "protocol": crate::net::PROTOCOL,
+            // which build of the snap this is, when it runs from one
+            "revision": std::env::var("SNAP_REVISION").unwrap_or_default(),
             "key": self.public_key, "address": self.address, "capacity": capacity_with(self.paths), "worlds": worlds, "done": done,
         });
         let v = self.post("/api/fleet/heartbeat", &body)?;

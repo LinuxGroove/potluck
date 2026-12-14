@@ -411,6 +411,8 @@ struct NodeRow {
     region: String,
     address: String,
     version: String,
+    protocol: i32,
+    revision: String,
     seen: i64,
     capacity: Value,
 }
@@ -429,10 +431,10 @@ async fn nodes_and_worlds(f: &Fleet) -> Result<(Vec<NodeRow>, Vec<WorldRow>), Fa
     let t = now();
     let c = f.pool.get().await?;
     let nodes = c
-        .query("SELECT name, region, address, version, last_seen, capacity FROM fleet_nodes WHERE NOT retired ORDER BY name", &[])
+        .query("SELECT name, region, address, version, last_seen, capacity, protocol, revision FROM fleet_nodes WHERE NOT retired ORDER BY name", &[])
         .await?
         .iter()
-        .map(|r| NodeRow { name: r.get(0), region: r.get(1), address: r.get(2), version: r.get(3), seen: r.get(4), capacity: r.get(5) })
+        .map(|r| NodeRow { name: r.get(0), region: r.get(1), address: r.get(2), version: r.get(3), seen: r.get(4), capacity: r.get(5), protocol: r.get(6), revision: r.get(7) })
         .collect();
     let worlds = c
         .query("SELECT id, node, name, state, players, max_players, status, seen FROM fleet_worlds WHERE NOT removed ORDER BY node, id", &[])
@@ -465,7 +467,7 @@ fn diagram(nodes: &[NodeRow], worlds: &[WorldRow], t: i64) -> Markup {
                 line x1=(mx) y1="50" x2=(x + 90.0) y2="90" stroke=(if up { "#2a7" } else { "#b3261e" }) stroke-dasharray=(if up { "" } else { "4 4" }) {}
                 rect x=(x) y="90" width="180" height=(40.0 + mine.len() as f64 * 30.0) rx="10" fill="#fff8" stroke=(if up { "#2a7" } else { "#b3261e" }) {}
                 text x=(x + 10.0) y="110" font-size="13" font-weight="bold" { (nd.name) @if !up { " (down)" } }
-                text x=(x + 10.0) y="124" font-size="10" fill="#666" { (format!("load {:.1}, {} MB free", nd.capacity["load"].as_f64().unwrap_or(0.0), nd.capacity["free_mb"].as_u64().unwrap_or(0))) }
+                text x=(x + 10.0) y="124" font-size="10" fill="#666" { (format!("load {:.1}, {} MB free", nd.capacity["load"].as_f64().unwrap_or(0.0), nd.capacity["free_mb"].as_u64().unwrap_or(0))) @if !nd.revision.is_empty() { ", rev " (nd.revision) } }
                 @for (j, w) in mine.iter().enumerate() {
                     @let y = 134.0 + j as f64 * 30.0;
                     a href={ "/fleet/w/" (w.id) } {
@@ -555,13 +557,15 @@ async fn overview_body(s: &Staff) -> Result<Markup, Fail> {
             }
             h2 { "Nodes" }
             table {
-                tr { th { "Node" } th { "Region" } th { "Address" } th { "Version" } th { "Machine" } th { "Last heard" } }
+                tr { th { "Node" } th { "Region" } th { "Address" } th { "Version" } th { "Protocol" } th { "Snap revision" } th { "Machine" } th { "Last heard" } }
                 @for n in &nodes {
                     tr {
                         td { (n.name) }
                         td { (n.region) }
                         td { (n.address) }
-                        td { (n.version) }
+                        td { (or_unknown(&n.version)) }
+                        td { @if n.protocol > 0 { (n.protocol) } @else { "unknown" } }
+                        td { (or_unknown(&n.revision)) }
                         td { (format!("{} cores, load {:.1}, {} of {} MB free", n.capacity["cpus"].as_u64().unwrap_or(0), n.capacity["load"].as_f64().unwrap_or(0.0), n.capacity["free_mb"].as_u64().unwrap_or(0), n.capacity["memory_mb"].as_u64().unwrap_or(0))) }
                         td { @if n.seen == 0 { "never" } @else { (crate::web::ago(n.seen)) } }
                     }
@@ -649,6 +653,10 @@ async fn overview_body(s: &Staff) -> Result<Markup, Fail> {
     })
 }
 
+fn or_unknown(s: &str) -> &str {
+    if s.is_empty() { "unknown" } else { s }
+}
+
 fn maintenance_form(world: &str) -> Markup {
     html! {
         form.act method="post" action="/fleet/plan" {
@@ -693,6 +701,7 @@ async fn world_body(s: &Staff, id: &str) -> Result<Option<Markup>, Fail> {
     let state = state_of(&r.get::<_, String>(3), r.get(8), t);
     let nodes: Vec<String> = c.query("SELECT name FROM fleet_nodes WHERE NOT retired AND name <> $1 ORDER BY name", &[&node]).await?.iter().map(|r| r.get(0)).collect();
     let backups = c.query("SELECT created, bytes, jsonb_array_length(files) FROM fleet_backups WHERE world = $1 ORDER BY created DESC LIMIT 30", &[&id]).await?;
+    let runs = c.query_opt("SELECT version, protocol, revision FROM fleet_nodes WHERE name = $1", &[&node]).await?.map(|r| (r.get::<_, String>(0), r.get::<_, i32>(1), r.get::<_, String>(2)));
     let moving = c.query_opt("SELECT to_node, released, give_id FROM fleet_moves WHERE world = $1 AND give_id IS NULL", &[&id]).await?;
     drop(c);
     let day = t - 86400;
@@ -709,6 +718,9 @@ async fn world_body(s: &Staff, id: &str) -> Result<Option<Markup>, Fail> {
             p { a href="/fleet" { "Fleet" } }
             h1 { (name) }
             p { span class={ "st-" (state) } { (state) } " on " (node) ", " (address) ", " (r.get::<_, String>(9)) @if r.get::<_, bool>(10) { ", all ages" } }
+            @if let Some((version, protocol, revision)) = &runs {
+                p.note { "potluck-server " (or_unknown(version)) ", protocol " (protocol) @if !revision.is_empty() { ", snap revision " (revision) } }
+            }
             @if let Some(m) = &moving {
                 p.note { "Moving to " (m.get::<_, String>(0)) ": " @if m.get::<_, Option<i64>>(1).is_some() { "saved and stopped, waiting for its backup" } @else { "waiting for it to save and stop" } }
             }

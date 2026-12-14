@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS metrics_day (LIKE metrics_minute INCLUDING ALL);
 CREATE TABLE IF NOT EXISTS players_all (hash TEXT PRIMARY KEY, first_seen BIGINT NOT NULL, last_seen BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS players_day (day BIGINT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (day, hash));
 CREATE TABLE IF NOT EXISTS fleet_staff (handle TEXT PRIMARY KEY, role TEXT NOT NULL, added BIGINT NOT NULL);
+ALTER TABLE fleet_nodes ADD COLUMN IF NOT EXISTS revision TEXT NOT NULL DEFAULT '';
 ALTER TABLE fleet_staff ADD COLUMN IF NOT EXISTS label TEXT NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS fleet_sessions (hash TEXT PRIMARY KEY, who TEXT NOT NULL, label TEXT NOT NULL, expires BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS fleet_audit (id BIGSERIAL PRIMARY KEY, at BIGINT NOT NULL, staff TEXT NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
@@ -332,8 +333,8 @@ impl Fleet {
         let t = now();
         let c = self.pool.get().await?;
         c.execute(
-            "UPDATE fleet_nodes SET region = $2, key = $3, address = $4, version = $5, protocol = $6, capacity = $7, last_seen = $8 WHERE name = $1",
-            &[&node, &b.region, &b.key, &b.address, &b.version, &(b.protocol as i32), &b.capacity, &t],
+            "UPDATE fleet_nodes SET region = $2, key = $3, address = $4, version = $5, protocol = $6, capacity = $7, last_seen = $8, revision = $9 WHERE name = $1",
+            &[&node, &b.region, &b.key, &b.address, &b.version, &(b.protocol as i32), &b.capacity, &t, &b.revision],
         )
         .await?;
         for d in &b.done {
@@ -686,6 +687,8 @@ pub struct Beat {
     pub region: String,
     pub version: String,
     pub protocol: u32,
+    /// The node's snap revision, "" when it isn't run from a snap.
+    pub revision: String,
     pub key: String,
     pub address: String,
     pub capacity: Value,
@@ -929,6 +932,7 @@ mod tests {
     fn beat(worlds: &[(&str, &str, i64)], done: Vec<Done>) -> Beat {
         Beat {
             key: "k".into(),
+            revision: "122".into(),
             worlds: worlds
                 .iter()
                 .map(|(id, state, players)| BeatWorld {
