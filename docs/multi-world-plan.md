@@ -306,7 +306,7 @@ The data splits cleanly, and the answer isn't one database for all of it:
 | Sessions, tickets, caches, nonces | Short lived, hot | In memory with a short expiry (a shared cache like Valkey only when there are several market processes) |
 | Per-world game state (store.json, boards) | Small JSON, owned by one world | The world's own files, backed up as above |
 
-Recommendation: **PostgreSQL for the market from the start of fleet work (M6), not later.** The registry adds write-heavy rows with leases (`INSERT ... ON CONFLICT`, `SELECT ... FOR UPDATE SKIP LOCKED`), which SQLite handles poorly through one mutex-guarded connection, and the hosting plan already needs Postgres for two market copies. Postgres on a snap works: the market snap would take a connection string (`db.url`) and, for a one-VPS start, SQLite stays the default so a small market needs nothing extra. Do the move behind a trait in `db.rs` with both backends and run the tests on both (the existing market tests, plus a lease-contention test), then copy tables once. Nothing needs a document, time-series or key-value database: the one that fits "fleet state over time" is Prometheus-style scraping of `/metrics` plus the Postgres tables; I wouldn't add a third system.
+Recommendation: **PostgreSQL for the market from the start of fleet work (M6), not later.** The registry adds write-heavy rows with leases (`INSERT ... ON CONFLICT`, `SELECT ... FOR UPDATE SKIP LOCKED`), which SQLite handles poorly through one mutex-guarded connection, and the hosting plan already needs Postgres for two market copies. Postgres on a snap works: the market snap would take a connection string (`db.url`) and, for a one-VPS start, SQLite stays the default so a small market needs nothing extra. Do the move behind a trait in `db.rs` with both backends and run the tests on both (the existing market tests, plus a lease-contention test), then start PostgreSQL empty (Ken, 2026-12-14: no production data to migrate). Nothing needs a document, time-series or key-value database: the one that fits "fleet state over time" is Prometheus-style scraping of `/metrics` plus the Postgres tables; I wouldn't add a third system.
 
 Deployment (snaps only): a VPS can run PostgreSQL as an apt package or a snap-delivered service (the market's own snap can bundle it as a service as it does Forgejo) for the small case, and a managed Postgres or CloudNativePG later; the hosting guide's Kubernetes section already assumes this.
 
@@ -356,8 +356,7 @@ M0 to M3 is a usable multi-world server with an automatic lobby; M4 and M5 give 
 9. **PostgreSQL from the start of fleet work** (M6a); SQLite stays the default only for a small stand-alone market.
 10. **Console requirements** (section 12): trend metrics with history, broadcast messages and scheduled maintenance notices, ops commands sent into a world, and a confirmation for anything that could interrupt play.
 
-### Still open
-
-- **Order of work.** Recommended: M0 to M3 (local supervisor, transfers, auto lobby) first, then M4 (remote portals) so the lobby on the market's VPS can send players to a second VPS, then M5 (portal API), then M6a to M6e. Say if you want remote portals before the auto lobby.
-- **Metrics retention** (section 12): proposed per-minute samples for 14 days, hourly for 2 years, daily forever. Agree?
-- **Unique players.** All-time and per-day unique counts need a stable id per player. Proposed: a salted hash of the market account (never names or handles in the metrics tables, and younger players in totals only). Agree?
+11. **Order of work**: M0 through M7 in one go.
+12. **Metrics retention**: per-minute samples 14 days, hourly 2 years, daily forever.
+13. **Unique players** are counted by a salted hash of the market account.
+14. **Clean slate**: nothing is in production, so existing market and server data is not migrated to the new stack (no SQLite-to-PostgreSQL copy, no old world saves carried over).
