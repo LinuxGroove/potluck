@@ -35,6 +35,7 @@ pub fn parts(piece: &Piece) -> Vec<Part> {
                 head: piece.slot.on_head(),
                 glow: false,
                 light: 0.0,
+                flame: false,
                 paint: Some(Box::new(Painted { file: format!("{PREFIX}{id}"), texture: 0, faces: layer.faces, tint: [1.0; 3], stamp: 0 })),
             };
             if piece.slot.mirrored() {

@@ -15,6 +15,7 @@ local knobs = tweak {
 	lay = { 4, min = 0.5, max = 20, label = "Minutes between a hen's eggs", order = 2 },
 	eggs = { 12, min = 1, max = 32, label = "Most eggs lying about", order = 3 },
 	feather = { 2, min = 0.2, max = 10, label = "Minutes between a hen's feathers", order = 4 },
+	bops = { 3, min = 1, max = 12, label = "Bops to butcher a hen the flock raised", order = 8 },
 	grow = { 5, min = 0.5, max = 30, label = "Minutes for a chick to grow up", order = 5 },
 	rest = { 5, min = 0.5, max = 30, label = "Minutes before a hen makes another chick", order = 6 },
 	color = { "#b0673a", label = "Feather color", order = 7 },
@@ -273,8 +274,33 @@ function Hen:used(player)
 	end
 end
 
-function Hen:hit(player)
+-- What a hand or a sword bops for, as the boars have it.
+local SWORDS: { [string]: number } = {
+	["Wooden sword"] = 2,
+	["Stone sword"] = 3,
+	["Copper sword"] = 3,
+	["Iron sword"] = 4,
+	["Moonsilver sword"] = 5,
+}
+
+-- A hen the flock raised (bred from chicks) can be butchered: bop it enough
+-- and it leaves raw chicken and a feather. The Green's own hens never are,
+-- since the game brings them straight back.
+function Hen:hit(player, shot)
 	self:say("BAWK!")
+	if not self.bred or world.pockets(player) == nil then
+		return
+	end
+	local held = world.held(player)
+	local power = if shot then shot.power else (if held and SWORDS[held] then SWORDS[held] else 1) * world.might(player)
+	self.bopped = (self.bopped or 0) + power
+	if self.bopped >= knobs.bops then
+		world.give(player, "Raw chicken", math.floor(world.random(1, 2.999)))
+		world.give(player, FEATHER, 1)
+		world.reward(player, 3)
+		seen[self.id] = nil
+		self:remove()
+	end
 end
 
 function Chick:spawned()

@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 46), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 47), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -360,7 +360,24 @@ pub struct Outbox {
     pub sends: Vec<(u32, String, String)>,
     /// Shots creations set off (`world.shoot`), to fly from the next tick.
     pub shots: Vec<Shot>,
+    /// Blows creations struck (`world.strike`), landed on the next tick.
+    pub strikes: Vec<Strike>,
 }
+
+/// A blow from `world.strike` (world 0.45): who struck, for which creation,
+/// where, how far it reaches and how hard it hits.
+#[derive(Clone, Debug)]
+pub struct Strike {
+    pub player: u32,
+    pub creation: String,
+    pub at: Vec3,
+    pub radius: f32,
+    pub power: f32,
+}
+
+/// The most creatures one blow can reach, and blows a creation can strike a tick.
+pub const MAX_STRUCK: usize = 12;
+pub const MAX_STRIKES: usize = 8;
 
 /// A shot in the air (`world.shoot`, `self:throw`): how it flies, who shot
 /// it, which creation, and how hard it hits.
@@ -1717,7 +1734,8 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
             if !(0.0..=1.0).contains(&light) {
                 return Err(bad(format!("{name}'s {pname} has light = {light}: a part's light is 0 to 1, 1 as bright as a lantern")));
             }
-            let glow = part.get::<Option<bool>>("glow")?.unwrap_or(false) || light > 0.0;
+            let flame = part.get::<Option<bool>>("flame")?.unwrap_or(false);
+            let glow = part.get::<Option<bool>>("glow")?.unwrap_or(false) || light > 0.0 || flame;
             let paint = match part.get::<Option<Table>>("texture")? {
                 Some(t) => Some(Box::new(painted(&t, color)?)),
                 None => None,
@@ -1732,6 +1750,7 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
                 head: part.get::<Option<bool>>("head")?.unwrap_or(false),
                 glow,
                 light,
+                flame,
             });
             if parts.len() >= crate::model::MAX_PARTS {
                 break;
@@ -3601,6 +3620,23 @@ impl Vm {
                 let pos = from + Vec3::Y * 1.5 + aim * 0.4;
                 launch(&mut ctx, &sh, &w, &opts, pos, aim, pid, None, landed).map(Some)
             })?)?;
+            // world 0.45: a blow at a place for a player, which hits every creature
+            // of another creation within reach as that player's own hit would
+            // (a power for a shot: handlers see it as `shot.power`)
+            world.set("strike", s.create_function(move |_, (player, at, radius, power): (Value, Value, f32, f32)| {
+                let pid = pid_of(&player)?;
+                let at = vec_of(&at).filter(|a| a.is_finite()).ok_or_else(|| bad("world.strike needs a position"))?;
+                let mut ctx = c.borrow_mut();
+                if ctx.players.iter().all(|p| p.id != pid) {
+                    return Ok(false);
+                }
+                let creation = ctx.creation.to_string();
+                if ctx.out.strikes.iter().filter(|k| k.creation == creation).count() >= MAX_STRIKES {
+                    return Ok(false);
+                }
+                ctx.out.strikes.push(Strike { player: pid, creation, at, radius: radius.clamp(0.1, 12.0), power: power.clamp(0.0, 20.0) });
+                Ok(true)
+            })?)?;
             world.set("say", s.create_function(move |_, text: String| {
                 c.borrow_mut().out.toasts.push(text.chars().take(120).collect());
                 Ok(())
@@ -3936,6 +3972,7 @@ impl Vm {
     pub(crate) fn fill(&self, t: &Table, b: &Body, players: &[PlayerInfo]) -> mlua::Result<()> {
         t.raw_set("position", vector(b.pos))?;
         t.raw_set("kind", b.kind.as_str())?;
+        t.raw_set("facing", vector(Quat::from_rotation_y(b.yaw) * Vec3::NEG_Z))?;
         let rider = match b.rider.and_then(|r| players.iter().find(|p| p.id == r)) {
             Some(p) => Value::Table(player_table(&self.lua, p)?),
             None => Value::Nil,
@@ -4865,6 +4902,28 @@ impl Scripts {
     /// `step` seconds, and those that came down are told about.
     fn fly_shots(&mut self, voxels: &mut Voxels, herd: &mut Herd, players: &[PlayerInfo], time: f64, step: f32) {
         let pvp = self.world_rules().pvp;
+        // blows creations struck last tick land on the creatures of other
+        // creations round them, as the striking player's own hit
+        for k in std::mem::take(&mut self.out.strikes) {
+            let Some(p) = players.iter().find(|p| p.id == k.player).cloned() else { continue };
+            let hit: Vec<u64> = herd
+                .bodies
+                .values()
+                .filter(|b| b.creation != k.creation && b.rider != Some(k.player) && (b.pos + Vec3::Y * b.half.y * 0.5).distance(k.at) <= k.radius + b.half.x)
+                .map(|b| b.id)
+                .take(MAX_STRUCK)
+                .collect();
+            for id in hit {
+                let shot = Shot {
+                    fly: crate::shots::Flying { id: 0, look: 0, pos: k.at, vel: Vec3::ZERO, drop: 0.0, age: 0.0, stuck: false },
+                    creation: k.creation.clone(),
+                    shooter: k.player,
+                    by: None,
+                    power: k.power,
+                };
+                self.event_with(voxels, herd, id, "hit", &p, Some(&shot));
+            }
+        }
         for s in std::mem::take(&mut self.out.shots) {
             self.shot_news.push(ShotNews::Flew(s.fly.clone()));
             self.shots.push(s);

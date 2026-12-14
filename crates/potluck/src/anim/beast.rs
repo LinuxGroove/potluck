@@ -677,7 +677,7 @@ mod tests {
     use super::*;
 
     fn part(name: &str, size: [f32; 3], at: [f32; 3], leg: bool, head: bool) -> Part {
-        Part { name: name.into(), size: size.into(), at: at.into(), color: [1.0; 3], leg, head, glow: false, light: 0.0, paint: None }
+        Part { name: name.into(), size: size.into(), at: at.into(), color: [1.0; 3], leg, head, glow: false, light: 0.0, flame: false, paint: None }
     }
 
     /// A plain animal: four legs, a body, a head and a tail.

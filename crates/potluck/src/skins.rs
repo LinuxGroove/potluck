@@ -740,6 +740,7 @@ impl Dress {
             head: false,
             glow: false,
             light: 0.0,
+            flame: false,
             paint: None,
         });
     }

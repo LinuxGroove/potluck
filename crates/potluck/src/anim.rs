@@ -648,7 +648,7 @@ mod tests {
                 assert_eq!(moved, shin, "{} {:?}", p.name, r.rig.joints[i]);
             }
         }
-        let quad = |name: &str, x: f32| Part { name: name.into(), size: Vec3::splat(0.2), at: Vec3::new(x, 0.3, 0.0), color: [1.0; 3], leg: true, head: false, glow: false, light: 0.0, paint: None };
+        let quad = |name: &str, x: f32| Part { name: name.into(), size: Vec3::splat(0.2), at: Vec3::new(x, 0.3, 0.0), color: [1.0; 3], leg: true, head: false, glow: false, light: 0.0, flame: false, paint: None };
         assert!(Rig::rigged(&[quad("leg a", -0.2), quad("leg b", 0.2)]).is_none(), "legs alone are no humanoid");
     }
 

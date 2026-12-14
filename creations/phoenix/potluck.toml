@@ -1,0 +1,173 @@
+name = "Phoenix"
+by = "Potluck"
+kind = "creature"
+about = "The Phoenix: one in the world, a huge bird of red, orange, yellow and black with fire in its tail feathers, on its back and on its head, about 15 blocks from beak to tail. It rises over the island once, with a word to everyone, and flies high and calm until someone hits it; then it dive bombs, claws and breathes fire. Bring it fish or chicken (99 fish or 150 chicken, raw or cooked) to tame it, make it a Phoenix saddle at a workbench (evensteel, planks, leather and silk) and ride it: hold Rise or Lower to climb and sink, Claw to strike with beak and claws, Fire to breathe fire, Dive to dive bomb, each with its own cooldown. Beaten, it falls as ash and rises again between 10 and 100 days later."
+main = "main.luau"
+test = "test.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.47"
+tweak = "0.1"
+sound = "0.2"
+store = "0.1"
+input = "0.1"
+ui = "0.2"
+
+[actions.rise]
+name = "Rise"
+pad = "A"
+keys = "Space"
+
+[actions.lower]
+name = "Lower"
+pad = "LB"
+keys = "C"
+
+[actions.claw]
+name = "Claw"
+pad = "X"
+keys = "F"
+
+[actions.fire]
+name = "Fire"
+pad = "Y"
+keys = "R"
+
+[actions.dive]
+name = "Dive"
+pad = "RB"
+keys = "E"
+
+# the Phoenix's cry: a long, clear, rising scream over a low shimmer
+[sounds.cry]
+caption = "The Phoenix cries"
+wave = "saw"
+pitch = [1000, 2400]
+length = 1.6
+attack = 0.05
+decay = 1.0
+highpass = 400
+wobble = [9, 120]
+
+[[sounds.cry.layers]]
+wave = "sine"
+pitch = [180, 140]
+length = 1.5
+attack = 0.1
+decay = 1.0
+gain = 0.35
+
+# fire breath: a roar of noise
+[sounds.breath]
+caption = "The Phoenix breathes fire"
+wave = "noise"
+pitch = [900, 400]
+length = 1.0
+attack = 0.08
+decay = 0.7
+pulse = [17, 0.4]
+highpass = 120
+
+# claws and beak: a hard swish and a clack
+[sounds.claw]
+caption = "Claws strike"
+wave = "noise"
+pitch = [2600, 900]
+length = 0.28
+attack = 0.003
+decay = 0.12
+highpass = 500
+
+# a dive bomb's whistle and thud
+[sounds.dive]
+caption = "The Phoenix dives"
+wave = "saw"
+pitch = [2200, 500]
+length = 1.0
+attack = 0.02
+decay = 0.8
+
+# ash settling
+[sounds.ash]
+caption = "Ash falls"
+wave = "noise"
+pitch = 700
+length = 1.2
+attack = 0.02
+decay = 0.9
+lowpass = 900
+
+# the saddle: made at a workbench from the best metal, wood, leather and silk
+[items.phoenix_saddle]
+name = "Phoenix saddle"
+stack = 1
+recipe = { "Evensteel ingot" = 3, Planks = 4, Leather = 4, Silk = 3 }
+colors = { k = "#2a1c12", b = "#6a3a1c", l = "#8a5a2c", e = "#6a6a9a", g = "#f0c878", r = "#a02818" }
+picture = """
+................
+................
+................
+.......kk.......
+......kllk......
+....kkkllkkk....
+...kllllllllk...
+..kllbbllbbllk..
+..kbbbbbbbbbbk..
+..kegekkkkegek..
+..kkrrkkkkrrkk..
+...kr.k..k.rk...
+...k........k...
+................
+................
+................
+"""
+
+# what's left of one: ash, which feeds a good many fires
+[items.phoenix_ash]
+name = "Phoenix ash"
+colors = { a = "#8a8680", b = "#5a5652", c = "#b0aca4", o = "#e8702a" }
+picture = """
+................
+................
+................
+................
+................
+.......cc.......
+......caac......
+.....caaaac.....
+....cabaaabc....
+...caaabaaaac...
+..cabaaaaabaac..
+..cabbabaoabbc..
+...cccccccccc...
+................
+................
+................
+"""
+
+# the first one's feather: a relic, for the Curator
+[items.phoenix_feather]
+name = "Phoenix feather"
+stack = 1
+relic = "A tail feather as long as an arm, red at the quill and gold at the tip, still warm. It was lying in the ash where the Phoenix fell, and it doesn't burn."
+colors = { r = "#c82a18", o = "#ee7a1c", y = "#ffc830", k = "#2a1c12" }
+picture = """
+.............yy.
+............yoy.
+...........yoo..
+..........yooy..
+.........yoor...
+........yoorr...
+.......yoorr....
+......yoorr.....
+.....yoorr......
+....yoorr.......
+...yorrr........
+..ykrr..........
+.kkr............
+kk..............
+................
+................
+"""

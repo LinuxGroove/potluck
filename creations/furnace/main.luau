@@ -68,6 +68,8 @@ local COOKS: { Recipe } = {
 	{ from = "Mackerel", n = 1, gives = "Cooked fish", count = 1 },
 	{ from = "Flounder", n = 1, gives = "Cooked fish", count = 1 },
 	{ from = "Eel", n = 1, gives = "Cooked fish", count = 1 },
+	-- the Hens' raw chicken
+	{ from = "Raw chicken", n = 1, gives = "Cooked chicken", count = 1 },
 }
 
 -- XP for each one taken out of a furnace or campfire (world.reward), and

@@ -181,7 +181,7 @@ pub fn cases() -> Vec<Case> {
                 f.status = "That code isn't one, or it has run out: make a new one on your other device.".into();
             },
         },
-        Case { long: false, name: "creations' buttons", set: |w| go(w, Screen::Controls) },
+        Case { long: true, name: "creations' buttons", set: |w| go(w, Screen::Controls) },
         Case { long: true, name: "keys and mouse", set: |w| go(w, Screen::Keys) },
         Case {
             long: false,

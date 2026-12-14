@@ -224,6 +224,7 @@ pub fn decal(tag: &str, depth: f32) -> Option<Part> {
         head: false,
         glow: false,
         light: 0.0,
+        flame: false,
         paint: Some(Box::new(Painted { file: format!("{PREFIX}{tag}"), texture: 0, faces: [None, None, Some([0.0, 0.0, 1.0, 1.0]), None, None, None], tint: [1.0; 3], stamp: 0 })),
     })
 }

@@ -20,6 +20,8 @@ export type Part = {
 	glow: boolean?,
 	-- 0.27: how much it lights what's around it, 0 to 1 (1 a lantern's light); it glows too
 	light: number?,
+	-- 0.47: burns: drawn flickering, taller and shorter and out of step with other flames; it glows too
+	flame: boolean?,
 	-- 0.11: where its picture is in one of the creation's Blockbench models (world.model fills it in)
 	texture: { file: string, index: number?, color: string?, stamp: number?, faces: { [string]: { number } }? }?,
 }
@@ -66,6 +68,8 @@ export type Creature = {
 	id: number,
 	kind: string,
 	position: vector,
+	-- (0.47) a unit vector the way it faces
+	facing: vector,
 	rider: Player?,
 	walk_to: (self: Creature, pos: Position, speed: number?) -> (),
 	wander: (self: Creature, speed: number?) -> (),
@@ -162,6 +166,8 @@ export type World = {
 	-- "legs", "feet" or "arm"); nil for nothing
 	wear: (player: Player | number, slot: string, thing: string?) -> boolean,
 	-- 0.19
+	-- 0.47: a blow at a place for a player: hits every creature of another creation within `radius` as that player's own hit would, `power` read as a shot's. False if it couldn't be struck (no such player, too many blows)
+	strike: (player: Player | number, at: Position, radius: number, power: number) -> boolean,
 	shoot: (player: Player | number, opts: ShotOptions, landed: ((at: vector, block: string?, creature: number?, player: Player?) -> ())?) -> number?,
 	aims: (item: string, on: boolean?) -> (),
 	-- 0.21

@@ -1,0 +1,24 @@
+name = "Griffin"
+by = "Potluck"
+kind = "creature"
+about = "A griffin: an eagle's head, wings and forelegs on a lion's body. They nest on the mountain tops, badlands and savanna crags, glide over them by day, and land on high ground to preen. They're proud and shy: come within a few blocks and one takes off and keeps away, and a bop sends it off for good. They give nothing."
+main = "main.luau"
+test = "test.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.25"
+tweak = "0.1"
+sound = "0.2"
+
+# a griffin's cry: a high hawk's scream that falls away
+[sounds.cry]
+caption = "A griffin cries"
+wave = "saw"
+pitch = [2600, 1500]
+length = 0.9
+attack = 0.03
+decay = 0.6
+highpass = 900
+wobble = [14, 80]

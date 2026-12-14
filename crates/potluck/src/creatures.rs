@@ -24,6 +24,10 @@ pub struct Part {
     /// much as a lantern.
     #[serde(default, skip_serializing_if = "unlit")]
     pub light: f32,
+    /// Burns (world 0.45): drawn flickering, taller and shorter and out of step
+    /// with its neighbours, as fire does. It glows too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flame: bool,
     /// Its picture from a Blockbench model (world 0.11), drawn in place of
     /// its colour and skin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1091,8 +1095,11 @@ pub fn draw(
     time: Res<Time>,
     held_clip: Option<Res<crate::anim::StillClip>>,
     mut bounce: Option<ResMut<Bounce>>,
+    settings: Option<Res<crate::settings::Settings>>,
 ) {
     let dt = time.delta_secs();
+    let now = time.elapsed_secs_wrapped();
+    let still = settings.is_some_and(|s| s.reduce_flashing);
     let mut looks = Looks { meshes: &mut meshes, mats: &mut mats, images: &mut images, cache: &mut cache, rt: rt.is_some_and(|r| r.0), lib: Some(&lib) };
     let mut seen = std::collections::HashSet::new();
     for (e, mut v, mut t, children, mut walker, mut critter) in &mut views {
@@ -1140,6 +1147,11 @@ pub fn draw(
         if let Some(ch) = children {
             for c in ch.iter() {
                 if let Ok((pv, mut pt)) = parts.get_mut(c) {
+                    // a flame starts each frame from where it stands, so its flicker never builds up
+                    if let Some(p) = b.parts.get(pv.index).filter(|p| p.flame) {
+                        pt.translation = p.at;
+                        pt.scale = Vec3::ONE;
+                    }
                     match (&walk, walker, &pose_of, critter) {
                         (Some(pose), Some(w), ..) => {
                             let Some(p) = w.parts.get(pv.index) else { continue };
@@ -1158,6 +1170,9 @@ pub fn draw(
                             let Some(p) = b.parts.get(pv.index) else { continue };
                             pose(p, pv.index, b.phase, &mut pt)
                         }
+                    }
+                    if let Some(p) = b.parts.get(pv.index).filter(|p| p.flame) {
+                        flicker(p, pv.index, now, still, &mut pt);
                     }
                 }
             }
@@ -1293,6 +1308,18 @@ pub fn shown_at(was: Vec3, now: Vec3, dt: f32) -> Vec3 {
         at.y = was.y + (CLIMB_SHOWN * dt).min(rise);
     }
     at
+}
+
+/// A flame part (world 0.45): taller and shorter, thinner when taller, and out
+/// of step with the parts beside it, which is how each one's place in the body
+/// (`i`) sets its beat. It never moves its base, and with Reduce flashing it
+/// holds still.
+fn flicker(p: &Part, i: usize, now: f32, still: bool, t: &mut Transform) {
+    let f = if still { 1.0 } else { 1.0 + 0.26 * (now * 11.0 + i as f32 * 2.3).sin() + 0.16 * (now * 17.3 + i as f32 * 4.1).sin() };
+    let sway = if still { 0.0 } else { 0.05 * (now * 6.0 + i as f32 * 1.3).sin() };
+    t.scale = Vec3::new(t.scale.x * (1.0 - 0.3 * (f - 1.0)), t.scale.y * f, t.scale.z * (1.0 - 0.3 * (f - 1.0)));
+    t.translation.y += (f - 1.0) * p.size.y / 2.0;
+    t.translation.x += sway;
 }
 
 fn pose(p: &Part, i: usize, phase: f32, t: &mut Transform) {

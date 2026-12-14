@@ -1,0 +1,44 @@
+name = "Songbirds"
+by = "Potluck"
+kind = "creature"
+about = "Small bright birds that flit from tree to tree by day and sing: azure larks in the meadows and woods, ember finches in warm and dry lands, moss warblers in the marshes and rainforest. They perch on treetops and fence posts, startle when you come close and fly off when you bop one. They give nothing: they're for company."
+main = "main.luau"
+test = "test.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.25"
+tweak = "0.1"
+sound = "0.2"
+
+# a lark's song: a rising run of whistles
+[sounds.lark]
+caption = "A lark sings"
+wave = "sine"
+notes = [1500, 1800, 2200, 1900, 2400]
+each = 0.1
+length = 0.5
+attack = 0.01
+decay = 0.07
+wobble = [28, 40]
+
+# a finch's chirrup: short and dry
+[sounds.finch]
+caption = "A finch chirps"
+wave = "triangle"
+notes = [2600, 2200, 2600]
+each = 0.07
+length = 0.25
+attack = 0.005
+decay = 0.05
+
+# a warbler's trill
+[sounds.warbler]
+caption = "A warbler trills"
+wave = "sine"
+pitch = [2000, 2600]
+length = 0.7
+attack = 0.02
+decay = 0.3
+wobble = [36, 120]
