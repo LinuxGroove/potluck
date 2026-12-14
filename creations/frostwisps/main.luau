@@ -273,7 +273,7 @@ function Wisp:tick(dt: number)
 	self:walk_to(p.position, 4.5)
 	if flat(self.position, p.position) < 1.1 and math.abs(self.position.y - head) < 1.4 then
 		self.dart_in = 3.2 * d.pace * world.random(0.8, 1.3)
-		if knobs.touch > 0 and world.hurt(p, knobs.touch * d.hurt) then
+		if knobs.touch > 0 and world.hurt(p, knobs.touch * d.hurt, { from = self.position }) then
 			sound.play("chill", { at = self, volume = 0.8 })
 			chill(p, knobs.chill * d.hurt)
 		end

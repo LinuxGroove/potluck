@@ -134,8 +134,8 @@ function Puffcap:spawned()
 	self.think = 0
 end
 
-local function sting(_at: vector, _block: string?, _creature: number?, player)
-	if player and knobs.sting > 0 and world.hurt(player, knobs.sting * danger().hurt) then
+local function sting(at: vector, _block: string?, _creature: number?, player)
+	if player and knobs.sting > 0 and world.hurt(player, knobs.sting * danger().hurt, { from = at }) then
 		sound.play_for(player, "cough", { caption = "Spores make you cough" })
 	end
 end
@@ -216,7 +216,7 @@ function Puffcap:hit(player, shot)
 	self.bopped = (self.bopped or 0) + bop
 	-- bopped by hand, it puffs in your face
 	if not shot and knobs.sting > 0 then
-		world.hurt(player, math.max(0.5, knobs.sting * 0.5 * danger().hurt))
+		world.hurt(player, math.max(0.5, knobs.sting * 0.5 * danger().hurt), { from = self.position })
 		sound.play_for(player, "cough", { caption = "Spores make you cough" })
 	end
 	if self.bopped < knobs.bops then

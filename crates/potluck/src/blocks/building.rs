@@ -97,6 +97,11 @@ pub fn banner_id(color: usize, q: u8) -> BlockId {
     FIRST_BANNER + color as BlockId * 4 + q as BlockId % 4
 }
 
+/// Whether a block is a ladder (of any of its four turns).
+pub fn is_ladder(id: BlockId) -> bool {
+    (LADDER..LADDER + 4).contains(&id)
+}
+
 /// Whether a block is climbed rather than walked through: ladders and vines.
 pub fn is_climbable(id: BlockId) -> bool {
     id == VINES || (LADDER..LADDER + 4).contains(&id)

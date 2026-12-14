@@ -62,7 +62,7 @@ world.on("player_hit", function(attacker, victim)
 		return
 	end
 	local power = hits(world.held(attacker)) * world.might(attacker) * knobs.power
-	if world.hurt(victim, power) then
+	if world.hurt(victim, power, { from = attacker.position }) then
 		safe_until[victim.id] = now + knobs.grace
 		sound.play("thud", { at = victim.position + vector.create(0, 1, 0), volume = 0.8 })
 	end

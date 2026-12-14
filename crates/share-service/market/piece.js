@@ -8,7 +8,7 @@
   try { piece = JSON.parse(data.textContent); } catch (e) { return; }
   var S = 14; // css px to a sixteenth of a block
   var LETTERS = "0123456789abcdefghijklmnopqrstuv";
-  var ANCHOR = { hair: 24.98, hat: 24.98, glasses: 24.98, back: 14.96, neck: 20.4 }[piece.slot] || 0;
+  var ANCHOR = { hair: 24.98, hat: 24.98, glasses: 24.98, back: 14.96, neck: 20.4, torso: 14.96, arms: 15.52, legs: 4.8, feet: 1.44 }[piece.slot] || 0;
   var palette = piece.palette.map(function (h) { return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; });
   var scene = document.createElement("div");
   scene.className = "pscene";

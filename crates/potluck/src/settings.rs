@@ -60,6 +60,9 @@ pub struct Settings {
     pub parent_pin: String,
     /// Creations' actions moved to other buttons, by `creation/action`.
     pub bindings: std::collections::BTreeMap<String, Binding>,
+    /// The game's own controls moved to other keys or mouse buttons, by
+    /// action id (`keymap::ACTIONS`).
+    pub keys: std::collections::BTreeMap<String, String>,
     /// How loud everything is, 0 to 1.
     pub volume: f32,
     /// How loud the music is, 0 to 1, of the sound volume.
@@ -69,6 +72,10 @@ pub struct Settings {
     /// Keeps moving pictures (fire, lit furnaces) still; weather's lightning
     /// will heed it too.
     pub reduce_flashing: bool,
+    /// The screen's edges go red for a moment when you're hurt.
+    pub hurt_flash: bool,
+    /// A hurt pushes you back a little.
+    pub knockback: bool,
     /// How health and hunger show: "icons" (hearts and drumsticks),
     /// "numbers" (20/20) or "bars".
     pub vitals: String,
@@ -156,10 +163,13 @@ impl Default for Settings {
             servers: true,
             parent_pin: String::new(),
             bindings: Default::default(),
+            keys: Default::default(),
             volume: 0.8,
             music: 0.5,
             subtitles: false,
             reduce_flashing: false,
+            hurt_flash: true,
+            knockback: true,
             vitals: "icons".into(),
             vitals_shake: true,
             fullscreen: true,
@@ -184,10 +194,47 @@ impl Default for Settings {
     }
 }
 
+/// A name for a new player: two describing words and an animal, picked at
+/// random (`petname`), never the computer's user name.
 fn default_name() -> String {
-    let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default();
-    let user: String = user.chars().filter(|c| c.is_alphanumeric() || *c == '_').take(16).collect();
-    if user.is_empty() || user == "root" { "builder".into() } else { user }
+    petname(&random_hex(6))
+}
+
+const PET_ADJECTIVES: [&str; 48] = [
+    "Brave", "Bright", "Calm", "Clever", "Cozy", "Curious", "Dapper", "Eager", "Fancy", "Fluffy", "Friendly", "Gentle", "Giddy", "Glad", "Golden", "Happy", "Humble", "Jolly", "Kind", "Lively", "Lucky", "Merry", "Mighty", "Mossy",
+    "Nimble", "Noble", "Peppy", "Plucky", "Polite", "Proud", "Quick", "Quiet", "Rosy", "Silly", "Sleepy", "Snappy", "Snug", "Sunny", "Swift", "Tidy", "Toasty", "Tiny", "Warm", "Whistling", "Wild", "Wise", "Witty", "Zesty",
+];
+const PET_ANIMALS: [&str; 40] = [
+    "Badger", "Beaver", "Bunny", "Capybara", "Cricket", "Crow", "Duckling", "Falcon", "Ferret", "Finch", "Fox", "Frog", "Gecko", "Goat", "Heron", "Hedgehog", "Kitten", "Koala", "Lamb", "Llama", "Magpie", "Marmot", "Mole", "Moth", "Newt", "Otter", "Owl", "Panda",
+    "Penguin", "Pony", "Puffin", "Quail", "Robin", "Seal", "Sparrow", "Squirrel", "Tortoise", "Turtle", "Vole", "Wombat",
+];
+
+/// A friendly name made from `seed` (any text): the same seed, the same name.
+/// Adjective, adjective, animal, as in Dustin Kirkland's petname, with the
+/// words run together and 20 letters at most.
+pub fn petname(seed: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in seed.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    let mut next = |n: usize| {
+        h ^= h >> 29;
+        h = h.wrapping_mul(0xbf58476d1ce4e5b9);
+        h ^= h >> 32;
+        (h % n as u64) as usize
+    };
+    let a = PET_ADJECTIVES[next(PET_ADJECTIVES.len())];
+    let mut b = PET_ADJECTIVES[next(PET_ADJECTIVES.len())];
+    if b == a {
+        b = PET_ADJECTIVES[(PET_ADJECTIVES.iter().position(|w| *w == a).unwrap_or(0) + 1) % PET_ADJECTIVES.len()];
+    }
+    let animal = PET_ANIMALS[next(PET_ANIMALS.len())];
+    let full = format!("{a}{b}{animal}");
+    if full.chars().count() <= 20 {
+        full
+    } else {
+        format!("{a}{animal}")
+    }
 }
 
 /// Where Potluck keeps settings, creations and worlds.

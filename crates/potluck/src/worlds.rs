@@ -24,14 +24,15 @@ use crate::script::{Scripts, Store};
 use crate::settings::{self, Settings};
 use crate::ui::{Act, Acts, Focus, Screen, Toasts, WorldInfo};
 use crate::world::Voxels;
+use crate::worldcfg::{self, WorldConfig};
 
 /// Seconds between saves while playing.
 pub const SAVE_EVERY: f32 = 120.0;
 /// The longest name a world can have.
-const LONGEST_NAME: usize = 32;
+const LONGEST_NAME: usize = worldcfg::LONGEST_NAME;
 
 /// A kept world, as the list shows it.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Kept {
     /// Its folder's name.
     #[serde(skip)]
@@ -64,6 +65,58 @@ pub struct Kept {
     /// The creations it came with, by market code, fetched once it's here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wants: Vec<Want>,
+    /// The mode new players begin in (true for survival), when the world
+    /// says; they may change it unless `mode` keeps them in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_mode: Option<bool>,
+    /// Ops have their commands (and the host in their own world).
+    #[serde(default = "yes")]
+    pub cheats: bool,
+    /// The day goes by; off, the sun stays at `time_start`.
+    #[serde(default = "yes")]
+    pub daylight: bool,
+    /// A time to begin at (`worldcfg::TIMES`, or a tick count); empty for the world's own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub time_start: String,
+    /// Where new players begin (`worldcfg::BIOMES`); empty for the Green.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub start_biome: String,
+    /// Creations of the player's own that run here from the start, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enable: Vec<String>,
+    /// Creations that never run here, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disable: Vec<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            seed: 0,
+            created: 0,
+            played: 0,
+            danger: Default::default(),
+            rules: Default::default(),
+            mode: None,
+            game: false,
+            shared: None,
+            from: None,
+            wants: vec![],
+            start_mode: None,
+            cheats: true,
+            daylight: true,
+            time_start: String::new(),
+            start_biome: String::new(),
+            enable: vec![],
+            disable: vec![],
+        }
+    }
 }
 
 /// A creation a shared world brings along, by its market code.
@@ -93,6 +146,16 @@ pub struct Plan {
     pub start: Option<[f32; 3]>,
     pub rules: crate::script::WorldRules,
     pub creations: Vec<Want>,
+    /// Cheats, the day and where players begin, when the world says (a
+    /// world shared before they existed has the usual).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cheats: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daylight: Option<bool>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub time_start: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub start_biome: String,
 }
 
 /// Blocks are packed into files of at most this many letters.
@@ -238,7 +301,8 @@ pub fn list() -> Vec<Kept> {
         if dir(&id).is_none() {
             continue;
         }
-        if let Some(mut k) = read_json::<Kept>(&entry.path().join("meta.json")) {
+        // what its world.toml says, or the last the game wrote when that's broken
+        if let Some(mut k) = read_kept(&entry.path()).ok().or_else(|| read_json::<Kept>(&entry.path().join("meta.json"))) {
             k.id = id;
             out.push(k);
         }
@@ -247,50 +311,105 @@ pub fn list() -> Vec<Kept> {
     out
 }
 
-/// Makes a new world's folder, named "World 1", "World 2" and so on, from
-/// a seed of its own.
-pub fn make(seed: Option<u32>) -> Result<Kept, String> {
+/// The name the next new world gets: "World 1", "World 2" and so on.
+pub fn next_name() -> String {
     let have = list();
     let n = (1..).find(|n| !have.iter().any(|k| k.name == format!("World {n}")) && dir(&format!("world-{n}")).is_some_and(|d| !d.exists())).unwrap_or(1);
-    let seed = seed.unwrap_or_else(|| {
+    format!("World {n}")
+}
+
+/// Makes a new world's folder from a seed of its own, or the one given,
+/// with the usual settings.
+pub fn make(seed: Option<u32>) -> Result<Kept, String> {
+    create(&WorldConfig { seed: seed.map(|s| s.to_string()).unwrap_or_default(), ..Default::default() })
+}
+
+/// Makes a new world's folder with these settings, and writes its
+/// `world.toml`. No name makes it "World 1", "World 2" and so on, and no
+/// seed one of its own.
+pub fn create(cfg: &WorldConfig) -> Result<Kept, String> {
+    let mut cfg = cfg.clone();
+    if cfg.name.trim().is_empty() {
+        cfg.name = next_name();
+    }
+    cfg.check()?;
+    let n = (1..).find(|n| dir(&format!("world-{n}")).is_some_and(|d| !d.exists())).unwrap_or(1);
+    let seed = worldcfg::seed_of(&cfg.seed).unwrap_or_else(|| {
         let t = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         (t as u32) ^ ((t >> 32) as u32).rotate_left(7) ^ std::process::id()
     });
-    let kept = Kept { id: format!("world-{n}"), name: format!("World {n}"), seed, created: now(), played: now(), ..Default::default() };
+    cfg.seed = seed.to_string();
+    let mut kept = Kept { id: format!("world-{n}"), created: now(), played: now(), ..Default::default() };
+    kept.take(&cfg);
     let d = dir(&kept.id).ok_or("a world needs a plain name")?;
     std::fs::create_dir_all(&d).map_err(|e| format!("couldn't make {}: {e}", d.display()))?;
-    write(&d.join("meta.json"), serde_json::to_string_pretty(&kept).unwrap_or_default().as_bytes())?;
+    write_meta(&d, &kept)?;
     Ok(kept)
+}
+
+/// A kept world's `world.toml`.
+pub fn config_path(id: &str) -> Option<PathBuf> {
+    dir(id).map(|d| d.join(worldcfg::FILE))
+}
+
+/// A kept world as its folder says: meta.json with `world.toml` laid over
+/// it, so a settings file someone edited is what counts. A seed can't be
+/// changed once blocks are saved.
+fn read_kept(d: &Path) -> Result<Kept, String> {
+    let mut k: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    match std::fs::read_to_string(d.join(worldcfg::FILE)) {
+        Ok(text) => {
+            let cfg = WorldConfig::parse(&text)?;
+            let seed = worldcfg::seed_of(&cfg.seed);
+            if seed.is_some_and(|s| s != k.seed) && d.join("world.potluck").exists() {
+                return Err(format!("{}: seed: this world has been played, so its seed can't change (it's {})", worldcfg::FILE, k.seed));
+            }
+            k.take(&cfg);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("couldn't read {}: {e}", d.join(worldcfg::FILE).display())),
+    }
+    Ok(k)
+}
+
+/// Reads a world's `world.toml` again into its settings (after someone
+/// edited it), saying what's wrong with it if something is.
+pub fn reread(id: &str) -> Result<Kept, String> {
+    let d = dir(id).ok_or("no such world")?;
+    let mut k = read_kept(&d)?;
+    write_meta(&d, &k)?;
+    k.id = id.to_string();
+    Ok(k)
 }
 
 /// Renames a world (what the list shows; its folder stays).
 pub fn rename(id: &str, name: &str) -> Result<(), String> {
-    let d = dir(id).ok_or("no such world")?;
-    let mut k: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
     let name: String = name.trim().chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect();
     if name.is_empty() {
         return Err("a world needs a name".into());
     }
-    k.name = name;
-    write(&d.join("meta.json"), serde_json::to_string_pretty(&k).unwrap_or_default().as_bytes())
+    change(id, |k| k.name = name).map(|_| ())
 }
 
 /// Sets how dangerous a world is, and says what it is now.
 pub fn set_danger(id: &str, danger: crate::script::Danger) -> Result<(), String> {
-    let d = dir(id).ok_or("no such world")?;
-    let mut k: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
-    k.danger = danger;
-    write(&d.join("meta.json"), serde_json::to_string_pretty(&k).unwrap_or_default().as_bytes())
+    change(id, |k| k.danger = danger).map(|_| ())
 }
 
 /// Turns one of a world's rules round (`world.rule`'s names), and says
 /// what they are now.
 pub fn flip_rule(id: &str, rule: &str) -> Result<crate::script::WorldRules, String> {
-    let d = dir(id).ok_or("no such world")?;
-    let mut k: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
-    k.rules.flip(rule);
-    write(&d.join("meta.json"), serde_json::to_string_pretty(&k).unwrap_or_default().as_bytes())?;
-    Ok(k.rules)
+    change(id, |k| k.rules.flip(rule)).map(|k| k.rules)
+}
+
+/// Turns one of a world's other settings round, by the name the Change page
+/// gives it: "cheats" or "daylight".
+pub fn flip_setting(id: &str, what: &str) -> Result<Kept, String> {
+    change(id, |k| match what {
+        "cheats" => k.cheats = !k.cheats,
+        "daylight" => k.daylight = !k.daylight,
+        _ => {}
+    })
 }
 
 /// Deletes a world for good.
@@ -335,14 +454,23 @@ pub fn save(id: &str, voxels: &Voxels, lib: &Library, scripts: &Scripts, me: &Me
     write(&d.join("meta.json"), serde_json::to_string_pretty(&kept).unwrap_or_default().as_bytes())
 }
 
+/// Writes a world's settings: meta.json, and `world.toml` beside it when
+/// they differ from what it says (so a file someone is editing keeps its
+/// own comments until a setting really changes).
 fn write_meta(d: &Path, kept: &Kept) -> Result<(), String> {
-    write(&d.join("meta.json"), serde_json::to_string_pretty(kept).unwrap_or_default().as_bytes())
+    write(&d.join("meta.json"), serde_json::to_string_pretty(kept).unwrap_or_default().as_bytes())?;
+    let cfg = kept.config();
+    let same = std::fs::read_to_string(d.join(worldcfg::FILE)).ok().and_then(|t| WorldConfig::parse(&t).ok()).is_some_and(|c| c == cfg);
+    if !same {
+        write(&d.join(worldcfg::FILE), cfg.render().as_bytes())?;
+    }
+    Ok(())
 }
 
-/// Changes a kept world's meta.json.
+/// Changes a kept world's settings, as its folder has them now.
 fn change(id: &str, f: impl FnOnce(&mut Kept)) -> Result<Kept, String> {
     let d = dir(id).ok_or("no such world")?;
-    let mut k: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    let mut k = read_kept(&d)?;
     f(&mut k);
     write_meta(&d, &k)?;
     k.id = id.to_string();
@@ -431,6 +559,10 @@ pub fn package(id: &str, lib: &Library, game: bool, by: &str) -> Result<Payload,
         start: stood.map(|s| s.pos),
         rules: kept.rules,
         creations: wants,
+        cheats: Some(kept.cheats).filter(|c| !c),
+        daylight: Some(kept.daylight).filter(|d| !d),
+        time_start: kept.time_start.clone(),
+        start_biome: kept.start_biome.clone(),
     };
     let manifest = crate::creations::Manifest {
         name: kept.name.clone(),
@@ -505,6 +637,15 @@ pub fn unpack(p: &Payload, code: &str) -> Result<Kept, String> {
     kept.name = (1..).map(|n| if n == 1 { name.clone() } else { format!("{name} {n}") }).find(|n| !have.iter().any(|k| k.name == *n)).unwrap_or(name);
     kept.danger = plan.danger;
     kept.rules = plan.rules;
+    kept.cheats = plan.cheats.unwrap_or(true);
+    kept.daylight = plan.daylight.unwrap_or(true);
+    // only what the settings file would accept: a shared world is someone else's words
+    if worldcfg::clock_of(&plan.time_start).is_some() {
+        kept.time_start = plan.time_start.clone();
+    }
+    if worldcfg::biome_of(&plan.start_biome).is_ok() && plan.start_biome != "green" {
+        kept.start_biome = plan.start_biome.clone();
+    }
     kept.mode = match plan.mode.as_str() {
         "survival" => Some(true),
         "creative" => Some(false),
@@ -549,8 +690,12 @@ pub fn fetched(id: &str, p: &Payload) -> Result<(), String> {
 /// Reads a kept world's folder.
 pub fn load(id: &str) -> Result<Loaded, String> {
     let d = dir(id).ok_or("no such world")?;
-    let mut kept: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    let mut kept = read_kept(&d)?;
     kept.id = id.to_string();
+    // what world.toml said is the world's settings from now on
+    if read_json::<Kept>(&d.join("meta.json")).is_some_and(|raw| Kept { id: id.to_string(), ..raw } != kept) {
+        write_meta(&d, &kept)?;
+    }
     let voxels = match std::fs::read(d.join("world.potluck")) {
         Ok(bytes) => Some(crate::made::read_world(&bytes).ok_or_else(|| format!("{} is damaged", kept.name))?),
         Err(_) => None,
@@ -584,26 +729,43 @@ fn guest(net: &Net) -> bool {
 }
 
 /// Plays a kept world: its island, what creations kept, its creations and
-/// the player as they were.
+/// the player as they were (or, a new world, where its settings start them).
 #[allow(clippy::too_many_arguments)]
-fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts, me: &mut Me, voxels: &mut Voxels) {
-    *voxels = loaded.voxels.unwrap_or_else(|| crate::world::generate(loaded.kept.seed));
+fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts, me: &mut Me, voxels: &mut Voxels, clock: &mut crate::render::Clock, settings: &mut Settings) {
+    let kept = &loaded.kept;
+    let fresh = loaded.stood.is_none();
+    *voxels = loaded.voxels.unwrap_or_else(|| crate::world::generate(kept.seed));
     herd.bodies.clear();
     {
         let mut sh = scripts.shared.lock().unwrap();
         sh.store = loaded.store;
         sh.boards = loaded.boards;
-        sh.danger = loaded.kept.danger;
-        sh.rules = loaded.kept.rules;
+        sh.danger = kept.danger;
+        sh.rules = kept.rules;
     }
-    net.world_mode = loaded.kept.mode;
-    crate::game::start_world(lib, scripts, herd, net, toasts);
+    net.world_mode = kept.mode;
+    net.cheats = kept.cheats;
+    // the day: going by, or held where the world says
+    clock.running = kept.daylight;
+    if let Some(t) = worldcfg::clock_of(&kept.time_start).filter(|_| fresh || !kept.daylight) {
+        clock.time = t;
+        scripts.set_day(t);
+    }
+    // a new player begins in the mode the world says, and may change it unless it keeps them there
+    if let Some(survival) = kept.start_mode.filter(|_| fresh) {
+        settings.survival = survival;
+        settings.spectator = false;
+    }
+    crate::game::start_world_without(lib, scripts, herd, net, toasts, &kept.disable);
     for r in loaded.ran {
         if r.mine {
-            if lib.list.get(&r.id).is_some_and(|c| c.origin == Origin::Mine) {
+            if !kept.disable.contains(&r.id) && lib.list.get(&r.id).is_some_and(|c| c.origin == Origin::Mine) {
                 crate::game::bring(&r.id, lib, scripts, herd, net, toasts);
             }
         } else if let Some(p) = r.payload {
+            if kept.disable.contains(&p.id) {
+                continue;
+            }
             let by = p.manifest.by.clone();
             if let Ok(c) = Creation::from_payload(p, Origin::Friend(by)) {
                 let id = lib.add(c);
@@ -611,7 +773,15 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
             }
         }
     }
+    // the player's own creations the settings start with
+    for id in &kept.enable {
+        if !lib.running.contains(id) && !kept.disable.contains(id) && lib.list.get(id).is_some_and(|c| c.origin == Origin::Mine) {
+            crate::game::bring(id, lib, scripts, herd, net, toasts);
+        }
+    }
     me.bed = None;
+    // where it starts players, when it's not the hill
+    me.spawn = worldcfg::biome_of(&kept.start_biome).ok().flatten().and_then(|b| worldcfg::find_start(kept.seed, b));
     match &loaded.stood {
         Some(s) => s.put(me, voxels),
         None => me.respawn(voxels, None),
@@ -629,12 +799,13 @@ pub fn acts(
     mut herd: ResMut<Herd>,
     mut net: ResMut<Net>,
     mut toasts: ResMut<Toasts>,
-    settings: Res<Settings>,
+    mut settings: ResMut<Settings>,
     mut me: ResMut<Me>,
     mut voxels: ResMut<Voxels>,
     mut info: ResMut<WorldInfo>,
     mut current: ResMut<Current>,
     shares: Res<crate::share::ShareJobs>,
+    mut clock: ResMut<crate::render::Clock>,
 ) {
     let mut rest = vec![];
     // a new world is played in this same frame: its act goes to the front
@@ -646,9 +817,108 @@ pub fn acts(
                 focus.status.clear();
                 focus.go(Screen::Worlds(host));
             }
-            Act::NewWorld(host) => match make(None) {
-                Ok(k) => queue.push_front(Act::PlayWorld(k.id, host)),
-                Err(e) => focus.status = format!("Couldn't make a world: {e}"),
+            Act::NewWorld(host) => {
+                focus.new_world = WorldConfig { name: next_name(), ..Default::default() };
+                focus.draft_id = None;
+                focus.new_page = 0;
+                focus.fields.remove("nw_name");
+                focus.fields.remove("nw_seed");
+                focus.status.clear();
+                focus.go(Screen::NewWorld(host));
+            }
+            Act::NewOpt(key, way) => {
+                pull_draft(&mut focus);
+                set_option(&mut focus.new_world, &key, way);
+                focus.status.clear();
+                // a settings file that's been written follows the screen
+                if let Some(id) = focus.draft_id.clone() {
+                    if let Err(e) = update_draft(&id, &focus.new_world) {
+                        focus.status = e;
+                    }
+                }
+            }
+            Act::NewWorldFile => {
+                pull_draft(&mut focus);
+                let made = match focus.draft_id.clone() {
+                    Some(id) => update_draft(&id, &focus.new_world).map(|_| id),
+                    None => check_draft(&focus.new_world, &lib).and_then(|_| create(&focus.new_world)).map(|k| {
+                        focus.new_world.seed = k.seed.to_string();
+                        k.id
+                    }),
+                };
+                match made {
+                    Ok(id) => {
+                        focus.draft_id = Some(id.clone());
+                        if let Some(path) = config_path(&id) {
+                            crate::creations::open_folder(&path);
+                            focus.status = format!("Written to {}. Edit it, save it, then press Read it again.", path.display());
+                        }
+                    }
+                    Err(e) => focus.status = e,
+                }
+            }
+            Act::NewWorldReload => {
+                if let Some(id) = focus.draft_id.clone() {
+                    match reread(&id).and_then(|k| check_draft(&k.config(), &lib).map(|_| k)) {
+                        Ok(k) => {
+                            focus.new_world = k.config();
+                            focus.fields.remove("nw_name");
+                            focus.fields.remove("nw_seed");
+                            focus.status = "Read it again.".into();
+                        }
+                        Err(e) => focus.status = e,
+                    }
+                }
+            }
+            Act::MakeWorld(host) => {
+                pull_draft(&mut focus);
+                let made = match focus.draft_id.clone() {
+                    // a settings file that was written is what the world is made from
+                    Some(id) => reread(&id).and_then(|k| check_draft(&k.config(), &lib).map(|_| k)),
+                    None => check_draft(&focus.new_world, &lib).and_then(|_| create(&focus.new_world)),
+                };
+                match made {
+                    Ok(k) => {
+                        focus.draft_id = None;
+                        queue.push_front(Act::PlayWorld(k.id, host));
+                    }
+                    Err(e) => focus.status = e,
+                }
+            }
+            Act::NewWorldCancel(host) => {
+                if let Some(id) = focus.draft_id.take() {
+                    let _ = forget(&id);
+                }
+                focus.worlds = list();
+                focus.status.clear();
+                focus.go(Screen::Worlds(host));
+            }
+            Act::WorldSetting(id, what) => match flip_setting(&id, &what) {
+                Ok(k) => {
+                    // the open world changes straight away
+                    if current.id.as_deref() == Some(id.as_str()) {
+                        net.cheats = k.cheats;
+                        clock.running = k.daylight;
+                    }
+                    focus.worlds = list();
+                }
+                Err(e) => focus.status = e,
+            },
+            Act::EditWorldFile(id) => match reread(&id) {
+                Ok(_) => {
+                    if let Some(path) = config_path(&id) {
+                        crate::creations::open_folder(&path);
+                        focus.status = format!("Opened {}. Save it, then Read it again, or just play.", path.display());
+                    }
+                }
+                Err(e) => focus.status = e,
+            },
+            Act::ReloadWorldFile(id) => match reread(&id) {
+                Ok(_) => {
+                    focus.worlds = list();
+                    focus.status = if current.id.as_deref() == Some(id.as_str()) { "Read it. The world takes it the next time it's played.".into() } else { "Read it again.".into() };
+                }
+                Err(e) => focus.status = e,
             },
             Act::PlayWorld(id, host) => match load(&id) {
                 Ok(loaded) => {
@@ -663,7 +933,7 @@ pub fn acts(
                     if current.fetch(&id, &shares, &settings) > 0 {
                         toasts.push("Fetching this world's creations from the market");
                     }
-                    enter(loaded, &mut lib, &mut scripts, &mut herd, &mut net, &mut toasts, &mut me, &mut voxels);
+                    enter(loaded, &mut lib, &mut scripts, &mut herd, &mut net, &mut toasts, &mut me, &mut voxels, &mut clock, &mut settings);
                     current.id = Some(id.clone());
                     current.since = 0.0;
                     // played now, so it's first in the list
@@ -773,6 +1043,9 @@ pub fn acts(
             }
             Act::Leave | Act::Quit => {
                 net.world_mode = None;
+                net.cheats = true;
+                clock.running = true;
+                me.spawn = None;
                 if let Some(id) = current.id.take() {
                     if info.in_world && !guest(&net) {
                         if let Err(e) = save(&id, &voxels, &lib, &scripts, &me) {
@@ -786,6 +1059,91 @@ pub fn acts(
         }
     }
     acts.0 = rest;
+}
+
+/// Takes what was typed on the new-world screen into the settings.
+fn pull_draft(focus: &mut Focus) {
+    if let Some(n) = focus.fields.get("nw_name") {
+        focus.new_world.name = n.clone();
+    }
+    if let Some(n) = focus.fields.get("nw_seed") {
+        focus.new_world.seed = n.clone();
+    }
+}
+
+/// The word after (or before) this one in a list, round.
+fn round<'a>(list: &[&'a str], now: &str, way: i8) -> &'a str {
+    let at = list.iter().position(|w| *w == now).unwrap_or(0) as i32;
+    list[(at + way.signum() as i32).rem_euclid(list.len() as i32) as usize]
+}
+
+/// Turns one setting of the world being made, by its key on the screen.
+fn set_option(d: &mut WorldConfig, key: &str, way: i8) {
+    match key {
+        "mode" => {
+            d.game.mode = round(worldcfg::MODES, &d.game.mode, way).into();
+            if d.game.mode == "player" {
+                d.game.locked = false;
+            }
+        }
+        "locked" => {
+            d.game.locked = !d.game.locked;
+            // keeping everyone in a mode needs one
+            if d.game.locked && d.game.mode == "player" {
+                d.game.mode = "survival".into();
+            }
+        }
+        "difficulty" => {
+            let names: Vec<&str> = crate::script::Danger::ALL.iter().map(|d| d.as_str()).collect();
+            d.game.difficulty = round(&names, &d.game.difficulty, way).into();
+        }
+        "cheats" => d.game.cheats = !d.game.cheats,
+        "keep_inventory" => d.game.keep_inventory = !d.game.keep_inventory,
+        "fire_spreads" => d.rules.fire_spreads = !d.rules.fire_spreads,
+        "mob_griefing" => d.rules.mob_griefing = !d.rules.mob_griefing,
+        "pvp" => d.rules.pvp = !d.rules.pvp,
+        "guests_bring" => d.rules.guests_bring = !d.rules.guests_bring,
+        "cycle" => d.time.cycle = !d.time.cycle,
+        "time" => {
+            let times: Vec<&str> = worldcfg::TIMES.iter().map(|t| t.0).collect();
+            d.time.start = round(&times, &d.time.start, way).into();
+        }
+        "biome" => {
+            let places: Vec<&str> = worldcfg::BIOMES.iter().map(|b| b.0).collect();
+            d.start.biome = round(&places, &d.start.biome, way).into();
+        }
+        k => {
+            if let Some(id) = k.strip_prefix("creation:") {
+                if let Some(at) = d.creations.enable.iter().position(|c| c == id) {
+                    d.creations.enable.remove(at);
+                } else {
+                    d.creations.enable.push(id.to_string());
+                    d.creations.disable.retain(|c| c != id);
+                }
+            }
+        }
+    }
+}
+
+/// Checks a world's settings, and that the creations they name are here.
+fn check_draft(cfg: &WorldConfig, lib: &Library) -> Result<(), String> {
+    cfg.check()?;
+    let own: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Mine).map(|c| c.id.clone()).collect();
+    let all: Vec<String> = lib.list.keys().cloned().collect();
+    cfg.check_creations(&own, &all)
+}
+
+/// Puts the screen's settings in a world made for them (its settings file
+/// follows).
+fn update_draft(id: &str, cfg: &WorldConfig) -> Result<(), String> {
+    let d = dir(id).ok_or("no such world")?;
+    cfg.check()?;
+    let mut k: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    // the seed is the one made when the file was
+    let seed = k.seed;
+    k.take(cfg);
+    k.seed = seed;
+    write_meta(&d, &k)
 }
 
 /// Saves the kept world every `SAVE_EVERY` seconds, and when the pause

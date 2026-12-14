@@ -15,7 +15,10 @@
 
 mod building;
 pub use building::*;
+mod hitbox;
+pub use hitbox::*;
 
+use bevy::math::{IVec3, Vec3};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 pub type BlockId = u16;
@@ -1359,19 +1362,35 @@ pub fn is_water(id: BlockId) -> bool {
 pub enum Collide {
     None,
     Full,
-    Boxes(&'static [Cuboid]),
+    /// Its model's boxes (`collide_boxes`).
+    Boxes,
+}
+
+/// Whether a block can be sat on: a stool, a chair or a bench, whatever
+/// made it.
+pub fn is_seat(id: BlockId) -> bool {
+    let n = block(id).name.to_lowercase();
+    ["stool", "chair", "bench"].iter().any(|w| n.contains(w))
+}
+
+/// Where a body's feet are when it sits on the seat block at `at`: over the
+/// middle, low enough that its eyes are where a seated person's are.
+pub fn seat_spot(at: IVec3) -> Vec3 {
+    at.as_vec3() + Vec3::new(0.5, -0.3, 0.5)
 }
 
 pub fn collide(id: BlockId) -> Collide {
     // a door or trapdoor, open or shut, is its leaf; a bed is its boxes
     if hinged(id).is_some() || bed(id).is_some() {
-        return Collide::Boxes(block(id).model);
+        return Collide::Boxes;
     }
     if !is_solid(id) {
         return Collide::None;
     }
     match form(id) {
-        Some((_, Form::Stairs(_) | Form::Slab | Form::TopSlab)) => Collide::Boxes(block(id).model),
+        Some((_, Form::Stairs(_) | Form::Slab | Form::TopSlab)) => Collide::Boxes,
+        // a table, a fence or a pane stops bodies by what's there
+        _ if block(id).shape == Shape::Model && !block(id).model.is_empty() => Collide::Boxes,
         _ => Collide::Full,
     }
 }

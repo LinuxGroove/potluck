@@ -77,6 +77,9 @@ pub enum Command {
     Ai(String),
     /// Home: to the player's own Hearthstone (the Hearths creation).
     Home,
+    /// Find: what the chests, crates and barrels near the player hold (the
+    /// Storage creation).
+    Find,
 }
 
 /// One coordinate of `/tp`: a block, or blocks on from where you are (`~`).
@@ -161,6 +164,7 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
             }
         }
         "home" => Ok(Command::Home),
+        "find" => Ok(Command::Find),
         "give" if args.is_empty() => Err(GIVE.into()),
         "give" => Ok(Command::Give(args.into())),
         "fly" => {
@@ -200,6 +204,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("/gamemode survival  or  creative", "switch, as in Settings"),
     ("/gamemode spectator", "float and watch; survival or creative ends it"),
     ("/fly  or  /fly on|off", "fly, or land; creative, or when an op says"),
+    ("/find", "look in the chests near you for something, and put things away"),
     ("/home", "back to your Hearthstone, after a short wait"),
 ];
 
@@ -231,11 +236,39 @@ pub struct Here<'a> {
     pub kept: Option<bool>,
     /// This player may fly (`Net::may_fly`).
     pub fly: bool,
+    /// The world has cheats (`Net::cheats_here`): off, the commands that
+    /// change the game for you aren't there.
+    pub cheats: bool,
     /// Seconds since the game started.
     pub now: f64,
 }
 
+impl Here<'_> {
+    /// Answers a command in the chat box, as a line only this player sees.
+    fn say(&mut self, words: impl Into<String>) {
+        let words = words.into();
+        self.chat.note("Game", &words, self.now);
+    }
+}
+
 /// What the world keeping someone in a mode says.
+/// The game mode's name, for the settings.
+pub fn mode_name(s: &crate::settings::Settings) -> &'static str {
+    if s.spectator {
+        "Spectator"
+    } else if s.survival {
+        "Survival"
+    } else {
+        "Creative"
+    }
+}
+
+/// Whether a command changes the game itself (the mode, where you are, the
+/// time, what you have): what a world with cheats off leaves out.
+pub fn is_cheat(cmd: &Command) -> bool {
+    matches!(cmd, Command::Mode { .. } | Command::ModeOf { .. } | Command::Spectate | Command::Tp(..) | Command::TpTo(_) | Command::Give(_) | Command::Time(_) | Command::Weather(_) | Command::Season(_) | Command::Ai(_) | Command::Op(_) | Command::Deop(_))
+}
+
 pub fn kept_line(survival: bool) -> &'static str {
     if survival {
         "This world keeps you in survival."
@@ -246,11 +279,14 @@ pub fn kept_line(survival: bool) -> &'static str {
 
 /// Runs a command typed on this game: what it can do itself, and what it
 /// asks the host for (through chat, as a line would go).
-pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
+pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
     let cmd = match cmd {
         Ok(c) => c,
-        Err(why) => return h.toasts.push(why),
+        Err(why) => return h.say(why),
     };
+    if !h.cheats && is_cheat(&cmd) {
+        return h.say("Cheats are off in this world.");
+    }
     match cmd {
         Command::Help => {
             let ops = if h.op { OPS } else { &[] };
@@ -258,32 +294,32 @@ pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
                 h.chat.note(how, what, h.now);
             }
         }
-        Command::Spectate if h.kept.is_some() && !h.op => h.toasts.push(kept_line(h.settings.survival)),
+        Command::Spectate if h.kept.is_some() && !h.op => h.say(kept_line(h.settings.survival)),
         Command::Spectate => {
             h.settings.spectator = true;
-            h.toasts.push("Spectator: you float and watch. /gamemode creative or survival ends it.");
+            h.say("Spectator: you float and watch. /gamemode creative or survival ends it.");
         }
         Command::Mode { survival } if h.settings.spectator => {
             h.settings.spectator = false;
             h.settings.survival = survival;
             h.settings.save();
-            h.toasts.push(if survival { "Survival: health, and blocks that run out." } else { "Creative: build with everything." });
+            h.say(if survival { "Survival: health, and blocks that run out." } else { "Creative: build with everything." });
         }
-        Command::Mode { survival } if survival == h.settings.survival => h.toasts.push(if survival { "You're in survival already." } else { "You're in creative already." }),
+        Command::Mode { survival } if survival == h.settings.survival => h.say(if survival { "You're in survival already." } else { "You're in creative already." }),
         // kept in a mode: only ops change it, through the host
-        Command::Mode { .. } if h.kept.is_some() && !h.op => h.toasts.push(kept_line(h.settings.survival)),
+        Command::Mode { .. } if h.kept.is_some() && !h.op => h.say(kept_line(h.settings.survival)),
         Command::Mode { .. } if h.kept.is_some() => h.chat.out.push(Say { text: text.into(), place: None }),
         Command::Mode { survival } => {
             h.settings.survival = survival;
             h.settings.save();
-            h.toasts.push(if survival { "Survival: health, and blocks that run out." } else { "Creative: build with everything." });
+            h.say(if survival { "Survival: health, and blocks that run out." } else { "Creative: build with everything." });
         }
         Command::Tp(x, y, z) => {
             let p = h.me.pos;
             let to = Vec3::new(x.of(p.x), y.map_or(p.y, |y| y.of(p.y)), z.of(p.z));
             let edge = (crate::world::BORDER - 2) as f32;
             if to.x.abs() > edge || to.z.abs() > edge {
-                return h.toasts.push("That's past the edge of the world.");
+                return h.say("That's past the edge of the world.");
             }
             let name = match y {
                 Some(_) => format!("{}, {}, {}", to.x.floor(), to.y.floor(), to.z.floor()),
@@ -292,7 +328,7 @@ pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
             match may_go(&Goal::Spot, h.trips.0, h.trips.1, h.me.riding.is_some(), h.travel.rest) {
                 // with a height, there if it's clear; without, on the ground
                 Ok(wait) => h.travel.start(h.me, to, y.is_some(), &name, wait),
-                Err(why) => h.toasts.push(why),
+                Err(why) => h.say(why),
             }
         }
         // an op may be sending someone else: the host says, and `found` checks
@@ -306,15 +342,15 @@ pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
                 h.chat.asked = true;
                 h.chat.out.push(Say { text: text.into(), place: None });
             }
-            Err(why) => h.toasts.push(why),
+            Err(why) => h.say(why),
         },
-        Command::Time(_) | Command::Weather(_) | Command::Season(_) if !h.op => h.toasts.push("Only ops can do that here."),
+        Command::Time(_) | Command::Weather(_) | Command::Season(_) if !h.op => h.say("Only ops can do that here."),
         Command::Time(_) | Command::Weather(_) | Command::Season(_) => h.chat.out.push(Say { text: text.into(), place: None }),
-        Command::Ai(_) if !h.op => h.toasts.push("Only ops can do that here."),
+        Command::Ai(_) if !h.op => h.say("Only ops can do that here."),
         Command::Ai(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // the host hands it to the Hearths creation, which knows where home is
-        Command::Home => h.chat.out.push(Say { text: text.into(), place: None }),
-        Command::Give(_) if !h.op => h.toasts.push("Only ops can do that here."),
+        Command::Home | Command::Find => h.chat.out.push(Say { text: text.into(), place: None }),
+        Command::Give(_) if !h.op => h.say("Only ops can do that here."),
         Command::Give(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // someone else's flying is an op's to say (naming yourself is /fly)
         Command::Fly { name, on } if !name.is_empty() && !name.eq_ignore_ascii_case(h.settings.name.trim()) => {
@@ -322,21 +358,21 @@ pub fn local(cmd: Result<Command, String>, text: &str, h: Here) {
                 h.chat.out.push(Say { text: text.into(), place: None });
             } else {
                 let _ = on;
-                h.toasts.push("Only ops can change someone else's flying. /fly alone is yours.");
+                h.say("Only ops can change someone else's flying. /fly alone is yours.");
             }
         }
         Command::Fly { on, .. } if h.settings.spectator => {
             let _ = on;
-            h.toasts.push("Spectators already float. /gamemode creative or survival ends it.");
+            h.say("Spectators already float. /gamemode creative or survival ends it.");
         }
-        Command::Fly { .. } if !h.fly => h.toasts.push(if h.settings.survival { "Flying is off in survival. An op can allow it: /fly NAME on." } else { "An op turned off your flying." }),
+        Command::Fly { .. } if !h.fly => h.say(if h.settings.survival { "Flying is off in survival. An op can allow it: /fly NAME on." } else { "An op turned off your flying." }),
         Command::Fly { on, .. } => {
             let on = on.unwrap_or(!h.me.flying);
             h.me.flying = on;
             if on {
                 h.me.vel.y = 0.0;
             }
-            h.toasts.push(if on { "Flying: Jump rises, Crouch sinks." } else { "Walking." });
+            h.say(if on { "Flying: Jump rises, Crouch sinks." } else { "Walking." });
         }
         Command::Msg(_) | Command::Reply(_) | Command::ModeOf { .. } | Command::Op(_) | Command::Deop(_) => h.chat.out.push(Say { text: text.into(), place: None }),
     }
@@ -414,6 +450,8 @@ pub enum Answer {
     AiControl { who: u32, how: &'static str },
     /// A player asked to go home: creations hear `command` "home".
     Home { who: u32 },
+    /// A player asked to search the containers near them: `command` "find".
+    Find { who: u32 },
 }
 
 /// What `/time` asks for, in fractions of a day (the clock's own).
@@ -685,6 +723,10 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             chat.slow(who.id, now)?;
             Ok(vec![Answer::Home { who: who.id }])
         }
+        Command::Find => {
+            chat.slow(who.id, now)?;
+            Ok(vec![Answer::Find { who: who.id }])
+        }
         Command::Time(rest) => {
             ops_only()?;
             Ok(vec![Answer::Time { who: who.id, how: time_how(&rest)? }])
@@ -747,7 +789,7 @@ pub struct Words<'a> {
 }
 
 const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /tp NAME OTHER sends one. /ai pause, /ai resume and /ai stop hold, free or send away the AI players.";
-const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/home", "/msg", "/r", "/tp"];
+const COMMANDS: &[&str] = &["/find", "/fly", "/gamemode", "/help", "/home", "/msg", "/r", "/tp"];
 const OP_COMMANDS: &[&str] = &["/ai", "/deop", "/give", "/op", "/season", "/time", "/weather"];
 const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];
 

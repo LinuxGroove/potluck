@@ -31,6 +31,8 @@ const REACH: f32 = 6.0;
 const SWIM_UP: f32 = 3.6;
 const SWIM: f32 = 3.0;
 const SWIM_FAST: f32 = 4.6;
+/// How fast someone not swimming sinks.
+const SINK: f32 = 1.2;
 const WATER_GRIP: f32 = 5.0;
 /// Where a floating player's feet rest under the surface, so the eyes are
 /// just above it.
@@ -51,11 +53,21 @@ pub const STRIDE: usize = 6;
 const LEAP_STEP: f32 = 0.28;
 const STRIDE_STEP: f32 = 0.3;
 const SLOW_FALL: f32 = 4.0;
+/// Food at or under this (of 20) is too little to sprint on.
+pub const WINDED_AT: f32 = 6.0;
+/// What a block of ground covered costs in effort (`world.effort`) walking
+/// and sprinting: running tires about seven times as fast.
+const WALK_EFFORT: f32 = 0.02;
+const SPRINT_EFFORT: f32 = 0.14;
+
 /// How often a block knocks while it gives in survival, and how often
 /// holding Break breaks the next in creative: each is a swing of what's in
 /// hand (`held::Swing`).
 pub const KNOCK: f32 = 0.25;
 pub const BREAK_EVERY: f32 = 0.22;
+/// The least time between one blow at a creature or a player and the
+/// next (breaking blocks has none).
+pub const HIT_WAIT: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Hit {
@@ -102,8 +114,12 @@ pub struct Me {
     last_jump: f64,
     pub breaking: Option<(IVec3, f32)>,
     repeat: f32,
+    /// Seconds before the next blow at a creature or a player may land.
+    pub hit_wait: f32,
     /// The creature being ridden.
     pub riding: Option<u64>,
+    /// The stool or chair block being sat on (on this game only).
+    pub seat: Option<IVec3>,
     /// Where the camera is: F5 (the right stick) cycles it, as Minecraft does.
     pub view: View,
     pub target: Option<Hit>,
@@ -121,6 +137,8 @@ pub struct Me {
     pub focus: Option<String>,
     /// The creation whose actions were live last frame, and those held.
     pub pressing: (Option<String>, Vec<String>),
+    /// Actions held that work without being live (`always`), by creation.
+    pub pressing_always: Vec<(String, String)>,
     /// What the live creation's buttons do, for the HUD.
     pub live_prompt: Option<String>,
     /// Lines creations show on this screen (`ui.show`), by (creation, id).
@@ -135,9 +153,20 @@ pub struct Me {
     /// How many lots of changes to the pockets creations have made here
     /// (`world.give`, `world.take`), for the host to know a report is new.
     pub pockets_seen: u32,
+    /// What the player holds on the cursor over the backpack or a chest
+    /// (a thing and how many). It's out of `pockets` while it's held, but
+    /// still counts as theirs: pocket reports wait until it's put down, and
+    /// what the host takes from them comes out of it as well.
+    pub cursor: Option<(Thing, u32)>,
+    /// What the player is waiting for to arrive in their pockets, so it lands
+    /// on the cursor instead: (thing, how many).
+    pub fetching: Option<(Thing, u32)>,
     /// Hurts (less than 0) and heals creations sent, for `walk` to apply
     /// in survival.
     pub health_due: f32,
+    /// Where the latest hurt came from (`world.hurt`'s `from`), which
+    /// `walk` pushes you away from; none for falls, fire and hunger.
+    pub hurt_from: Option<Vec3>,
     /// Hurts creations sent that stop at some health (`world.hurt`'s
     /// `down_to`): (how much, the least it leaves), for `walk`.
     pub hurts: Vec<(f32, f32)>,
@@ -158,6 +187,8 @@ pub struct Me {
     regen: f32,
     /// Seconds since the last hurt, for the HUD's flash.
     pub hurt: f32,
+    /// How red the screen's edges are from a hurt, 1 down to 0 (`hitfx`).
+    pub vignette: f32,
     /// Strikes this player made since the last frame, for the red flash:
     /// (middle, size, yaw).
     pub strikes: Vec<crate::hitfx::Strike>,
@@ -183,6 +214,9 @@ pub struct Me {
     pub air: f32,
     /// The foot of the bed this player last lay in, where they wake.
     pub bed: Option<IVec3>,
+    /// Where this world starts players when it isn't the hill: the column
+    /// (x, z) its starting biome is nearest.
+    pub spawn: Option<(f32, f32)>,
     /// Morning came while everyone slept: the screen fades up from dark.
     pub woke: bool,
     /// Where a creation sent this player (`world.send`), and what it called
@@ -221,7 +255,9 @@ impl Default for Me {
             last_jump: -10.0,
             breaking: None,
             repeat: 0.0,
+            hit_wait: 0.0,
             riding: None,
+            seat: None,
             view: View::First,
             target: None,
             water: None,
@@ -230,13 +266,17 @@ impl Default for Me {
             aim_arch: None,
             focus: None,
             pressing: (None, vec![]),
+            pressing_always: vec![],
             live_prompt: None,
             pieces: Default::default(),
             panel: None,
             captions: vec![],
             notes: vec![],
             pockets_seen: 0,
+            cursor: None,
+            fetching: None,
             health_due: 0.0,
+            hurt_from: None,
             hurts: vec![],
             healing: 1.0,
             rules: Default::default(),
@@ -245,6 +285,7 @@ impl Default for Me {
             stride: 0.0,
             regen: 0.0,
             hurt: 9.0,
+            vignette: 0.0,
             strikes: vec![],
             fell_at: None,
             fell: None,
@@ -256,6 +297,7 @@ impl Default for Me {
             perks: [0.0; crate::script::PERKS.len()],
             air: BREATH,
             bed: None,
+            spawn: None,
             woke: false,
             sent: None,
             swung: None,
@@ -292,7 +334,10 @@ impl Me {
         self.pos = match at {
             Some(p) => p,
             None => {
-                let p = Vec3::new(START.x + 0.5, 0.0, START.z + 0.5);
+                let p = match self.spawn {
+                    Some((x, z)) => Vec3::new(x, 0.0, z),
+                    None => Vec3::new(START.x + 0.5, 0.0, START.z + 0.5),
+                };
                 let top = w.top(p.x.floor() as i32, p.z.floor() as i32);
                 Vec3::new(p.x, top as f32 + 1.01, p.z)
             }
@@ -335,13 +380,46 @@ impl Me {
     pub fn change_pockets(&mut self, changes: &[(Thing, i32)]) {
         for &(t, d) in changes {
             if d > 0 {
-                self.pockets.give(t, (d as u32).min(crate::script::MAX_GIVE));
+                let mut n = (d as u32).min(crate::script::MAX_GIVE);
+                // what's been asked for goes to the cursor
+                if let Some((want, left)) = self.fetching.filter(|f| f.0 == t) {
+                    let room = match self.cursor {
+                        None => items::stack(t),
+                        Some((c, k)) if c == t => items::stack(t).saturating_sub(k),
+                        Some(_) => 0,
+                    };
+                    let k = n.min(left).min(room);
+                    if k > 0 {
+                        self.cursor = Some((t, self.cursor.map_or(0, |c| c.1) + k));
+                        n -= k;
+                    }
+                    self.fetching = (k > 0 && left > k).then_some((want, left - k));
+                }
+                self.pockets.give(t, n);
             } else if d < 0 {
-                let n = d.unsigned_abs().min(self.pockets.count(t));
-                self.pockets.take(t, n);
+                let mut n = d.unsigned_abs();
+                let k = n.min(self.pockets.count(t));
+                self.pockets.take(t, k);
+                n -= k;
+                // what's on the cursor is still theirs to lose
+                if let (Some((c, held)), true) = (self.cursor, n > 0) {
+                    if c == t {
+                        let k = n.min(held);
+                        self.cursor = (held > k).then_some((c, held - k));
+                    }
+                }
             }
         }
         self.pockets.refill(self.slot);
+    }
+
+    /// Puts what's on the cursor back in the pockets, as far as it fits;
+    /// what doesn't is the number returned.
+    pub fn put_cursor_away(&mut self) -> u32 {
+        self.fetching = None;
+        let Some((t, n)) = self.cursor.take() else { return 0 };
+        let k = self.pockets.give(t, n);
+        n - k
     }
 
     /// Swings what's in hand: a blow (digging, chopping, striking) or a
@@ -370,19 +448,33 @@ impl Me {
         }
     }
 
-    /// Throws away one of what's in hand, or all of it, and says what
-    /// happened. Nothing lies on the ground yet, so it's gone.
-    pub fn throw_away(&mut self, all: bool, survival: bool) -> String {
+    /// Tosses one of what's in hand, or all of it: says what happened and
+    /// which slot to toss. The host takes it out of their pockets and puts
+    /// it on the ground in front of them.
+    pub fn throw_away(&self, all: bool, survival: bool) -> (String, Option<u8>) {
         let slot = self.slot.min(HOTBAR - 1);
         let s = self.pockets.0[slot];
         if !survival {
-            "In creative you have everything, so there's nothing to throw away".to_string()
+            (
+                "In creative you have everything, so there's nothing to throw away".to_string(),
+                None,
+            )
         } else if s.empty() {
-            "Nothing in hand to throw away".to_string()
+            ("Nothing in hand to throw away".to_string(), None)
         } else {
             let n = if all { s.count } else { 1 };
-            self.pockets.0[slot].count -= n;
-            format!("Threw away {}{}", if n > 1 { format!("{n} ") } else { String::new() }, crate::items::name(s.thing))
+            (
+                format!(
+                    "Tossed {}{}",
+                    if n > 1 {
+                        format!("{n} ")
+                    } else {
+                        String::new()
+                    },
+                    crate::items::name(s.thing)
+                ),
+                Some(slot as u8),
+            )
         }
     }
 
@@ -414,6 +506,7 @@ impl Me {
         }
         self.health -= amount - soaked;
         self.hurt = 0.0;
+        self.vignette = 1.0;
     }
 
     /// Absorption from a creation: at least `points` for `seconds` (0 takes
@@ -475,11 +568,14 @@ fn swim(vel: &mut Vec3, me: &Me, w: &Voxels, wish: Vec3, up: bool, down: bool, d
         let look = me.forward();
         target = (Vec3::new(look.x, 0.0, look.z).normalize_or_zero() * me.pitch.cos() * along) * speed;
         me.pitch.sin() * along * speed
-    } else {
-        // float: up to the surface, easing in (critically damped with the
-        // grip below) so there's no bounce
+    } else if along > 0.1 {
+        // swimming along: stay up at the surface, easing in (critically
+        // damped with the grip below) so there's no bounce
         let rest = surface(w, me.pos) - FLOAT;
         ((rest - me.pos.y) * WATER_GRIP / 4.0).clamp(-1.5, 3.0)
+    } else {
+        // treading water takes swimming up: let go and you sink, gently
+        -SINK
     };
     vel.x += (target.x - vel.x) * grip;
     vel.z += (target.z - vel.z) * grip;
@@ -518,10 +614,14 @@ fn solids(w: &Voxels, min: Vec3, size: Vec3, mut f: impl FnMut(Vec3, Vec3) -> bo
     let max = min + size;
     let a = min.floor().as_ivec3();
     let b = (max - Vec3::splat(1e-4)).floor().as_ivec3();
-    for y in a.y..=b.y {
+    // one cell lower too: a fence stands taller than its own cell
+    for y in a.y - 1..=b.y {
         for z in a.z..=b.z {
             for x in a.x..=b.x {
                 let at = Vec3::new(x as f32, y as f32, z as f32);
+                if y < a.y && (y < MIN_Y || !w.loaded(x, z) || !matches!(blocks::collide(w.get(x, y, z)), blocks::Collide::Boxes)) {
+                    continue;
+                }
                 // bedrock's floor, and land that isn't made yet
                 if y < MIN_Y || !w.loaded(x, z) {
                     if f(at, at + Vec3::ONE) {
@@ -536,10 +636,10 @@ fn solids(w: &Voxels, min: Vec3, size: Vec3, mut f: impl FnMut(Vec3, Vec3) -> bo
                             return;
                         }
                     }
-                    blocks::Collide::Boxes(boxes) => {
-                        for c in boxes {
-                            let lo = at + Vec3::new(c.from[0] as f32, c.from[1] as f32, c.from[2] as f32) / 16.0;
-                            let hi = at + Vec3::new(c.to[0] as f32, c.to[1] as f32, c.to[2] as f32) / 16.0;
+                    blocks::Collide::Boxes => {
+                        let id = w.get(x, y, z);
+                        for (l, h) in blocks::collide_boxes(id, |d| w.at(IVec3::new(x, y, z) + IVec3::from(blocks::SIDES[d]))) {
+                            let (lo, hi) = (at + l, at + h);
                             if lo.cmplt(max).all() && hi.cmpgt(min).all() && f(lo, hi) {
                                 return;
                             }
@@ -550,6 +650,9 @@ fn solids(w: &Voxels, min: Vec3, size: Vec3, mut f: impl FnMut(Vec3, Vec3) -> bo
         }
     }
 }
+
+/// How hard a hurt pushes you back (blocks a second; a step or less).
+pub const KNOCKBACK: f32 = 4.0;
 
 /// Moves a body of the given half width and height by `d`, one axis at a
 /// time, stopping at blocks. Returns which axes hit something.
@@ -608,6 +711,45 @@ pub fn water_ahead(w: &Voxels, from: Vec3, dir: Vec3, reach: f32) -> Option<IVec
     ray(w, from, dir, reach, |id| id != AIR).filter(|h| h.id == WATER).map(|h| h.block)
 }
 
+/// Where a ray first meets any of a block's boxes (in sixteenths of the
+/// block at `p`): the side it comes in by, if it does within `reach`.
+fn ray_boxes(from: Vec3, dir: Vec3, p: IVec3, boxes: &[blocks::Cuboid], reach: f32) -> Option<IVec3> {
+    let base = p.as_vec3();
+    let mut best: Option<(f32, IVec3)> = None;
+    for b in boxes {
+        let lo = base + Vec3::new(b.from[0] as f32, b.from[1] as f32, b.from[2] as f32) / 16.0;
+        let hi = base + Vec3::new(b.to[0] as f32, b.to[1] as f32, b.to[2] as f32) / 16.0;
+        let (mut near, mut far, mut side) = (0.0f32, reach, IVec3::ZERO);
+        let mut ok = true;
+        for axis in 0..3 {
+            let (o, d, l, h) = (from[axis], dir[axis], lo[axis], hi[axis]);
+            if d.abs() < 1e-9 {
+                if o < l || o > h {
+                    ok = false;
+                    break;
+                }
+                continue;
+            }
+            let (t0, t1) = ((l - o) / d, (h - o) / d);
+            let (t_in, t_out) = if t0 < t1 { (t0, t1) } else { (t1, t0) };
+            if t_in > near {
+                near = t_in;
+                side = IVec3::ZERO;
+                side[axis] = if d > 0.0 { -1 } else { 1 };
+            }
+            far = far.min(t_out);
+            if near > far {
+                ok = false;
+                break;
+            }
+        }
+        if ok && best.is_none_or(|(t, _)| near < t) {
+            best = Some((near, side));
+        }
+    }
+    best.map(|(_, n)| n)
+}
+
 /// Walks a ray to the first block `stop` says.
 fn ray(w: &Voxels, from: Vec3, dir: Vec3, reach: f32, stop: impl Fn(BlockId) -> bool) -> Option<Hit> {
     let mut p = from.floor().as_ivec3();
@@ -622,7 +764,18 @@ fn ray(w: &Voxels, from: Vec3, dir: Vec3, reach: f32, stop: impl Fn(BlockId) -> 
     while t <= reach {
         let id = w.at(p);
         if stop(id) {
-            return Some(Hit { block: p, normal, id });
+            // only the part of the cell that's there can be aimed at
+            match blocks::shape(id) {
+                Shape::Cross | Shape::Model => {
+                    let boxes = blocks::select_boxes(id, |d| w.at(p + IVec3::from(blocks::SIDES[d])));
+                    let local = from - p.as_vec3();
+                    let best = boxes.into_iter().filter_map(|b| blocks::ray_box(b, local, dir, reach)).min_by(|a, b| a.0.total_cmp(&b.0));
+                    if let Some((_, n)) = best {
+                        return Some(Hit { block: p, normal: if n == IVec3::ZERO { normal } else { n }, id });
+                    }
+                }
+                _ => return Some(Hit { block: p, normal, id }),
+            }
         }
         if t_max.x < t_max.y && t_max.x < t_max.z {
             p.x += step.x;
@@ -704,21 +857,50 @@ pub fn walk(
     }
     // what creations did to your health, in survival
     let due = std::mem::take(&mut me.health_due);
+    let before = me.health;
     if settings.survival && due < 0.0 {
         me.hurt(-due);
     } else if settings.survival && due > 0.0 {
         me.health = (me.health + due).min(MAX_HEALTH);
     }
+    let had_hurts = !me.hurts.is_empty();
     for (n, down_to) in std::mem::take(&mut me.hurts) {
         if settings.survival && me.health > down_to {
             let n = n.min(me.health - down_to);
             me.hurt(n);
         }
     }
+    // a blow pushes you back a little, short and low (Settings, Knockback)
+    // the source goes with the hurt it came for, even one armor soaked up
+    let from = if me.health < before || due != 0.0 || had_hurts { me.hurt_from.take() } else { None };
+    if settings.survival && settings.knockback && me.health < before && me.riding.is_none() && me.seat.is_none() && !me.flying && !settings.spectator {
+        if let Some(back) = knock_away(me.pos, from) {
+            me.vel.x += back.x * KNOCKBACK;
+            me.vel.z += back.z * KNOCKBACK;
+            if me.on_ground {
+                me.vel.y = me.vel.y.max(2.0);
+            }
+        }
+    }
     if me.riding.is_some() {
         me.vel = Vec3::ZERO;
         me.fall_from = me.pos.y;
         return;
+    }
+    // sitting: still, a little lower, until a move, a jump or crouching, or
+    // the seat going
+    if let Some(seat) = me.seat {
+        let gone = !blocks::is_seat(voxels.at(seat));
+        if gone || c.jump_pressed || c.crouch || (focus.playing() && c.mv.length() > 0.3) {
+            me.seat = None;
+            me.pos = seat.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+            me.vel = Vec3::ZERO;
+        } else {
+            me.pos = blocks::seat_spot(seat);
+            me.vel = Vec3::ZERO;
+            me.fall_from = me.pos.y;
+            return;
+        }
     }
     let playing = focus.playing();
     let mv = if playing { c.mv } else { Vec2::ZERO };
@@ -738,6 +920,10 @@ pub fn walk(
         me.flying = false;
     }
     if mv.y <= 0.1 {
+        me.sprint = false;
+    }
+    // too hungry to run
+    if settings.survival && crate::vitals::food_of(&me).is_some_and(|(food, _)| food <= WINDED_AT) {
         me.sprint = false;
     }
     if playing && c.jump_pressed {
@@ -875,7 +1061,9 @@ pub fn walk(
     if settings.survival && playing && !me.flying && !settings.spectator {
         let went = Vec2::new(pos.x - me.pos.x, pos.z - me.pos.z).length().min(1.0);
         if me.sprint && me.on_ground {
-            me.effort += went * 0.1;
+            me.effort += went * SPRINT_EFFORT;
+        } else if me.on_ground {
+            me.effort += went * WALK_EFFORT;
         } else if me.in_water {
             me.effort += went * 0.01;
         }
@@ -895,7 +1083,10 @@ pub fn walk(
         if me.stride > if me.sprint { 2.4 } else { 1.9 } {
             me.stride = 0.0;
             if let Some(n) = under.step() {
-                heard.game(n, pos, if playing && c.crouch { 0.12 } else { 0.3 }, wobble);
+                // grass is quiet underfoot: the plants' soft brush, not the thud of earth
+                let grassy = crate::blocks::block(voxels.at((pos - Vec3::Y * 0.1).floor().as_ivec3())).name.to_lowercase().contains("grass");
+                let (n, loud) = if grassy { ("step_plant", 0.7) } else { (n, 1.0) };
+                heard.game(n, pos, loud * if playing && c.crouch { 0.12 } else { 0.3 }, wobble);
             }
         }
     }
@@ -974,17 +1165,33 @@ pub fn build(
     herd: Res<crate::creatures::Herd>,
     mut heard: ResMut<crate::sound::Heard>,
     mut toasts: ResMut<crate::ui::Toasts>,
+    mut actions: ResMut<crate::game::Actions>,
+    net: Res<crate::net::Net>,
 ) {
     let dt = time.delta_secs();
     let dir = me.forward();
     me.target = raycast(&voxels, me.eye(), dir, REACH);
     me.water = water_ahead(&voxels, me.eye(), dir, REACH);
-    if !focus.playing() || me.riding.is_some() || settings.spectator {
+    if !focus.playing() || settings.spectator {
         me.breaking = None;
         return;
     }
+    // riding, you still choose what's in hand and place blocks; digging and
+    // striking wait until you get off
+    let riding = me.riding.is_some();
     if c.drop {
-        toasts.push(me.throw_away(c.sprint, settings.survival));
+        let (said, toss) = me.throw_away(c.sprint, settings.survival);
+        toasts.push(said);
+        if let Some(slot) = toss {
+            actions.0.push((
+                net.my_id,
+                crate::game::Action::Toss {
+                    slot,
+                    all: c.sprint,
+                    dir: me.forward().to_array(),
+                },
+            ));
+        }
     }
     if c.hotbar_step != 0 {
         me.slot = (me.slot as i32 + c.hotbar_step).rem_euclid(HOTBAR as i32) as usize;
@@ -1000,14 +1207,33 @@ pub fn build(
         }
         return;
     };
-    if me.aim_body.is_some() || me.aim_player.is_some() {
+    if !riding && (me.aim_body.is_some() || me.aim_player.is_some()) {
         me.breaking = None;
         return;
     }
     // breaking
     let centre = hit.block.as_vec3() + Vec3::splat(0.5);
     let stuff = crate::sound::material(hit.id);
-    if c.break_held {
+    if riding {
+        me.breaking = None;
+    } else if c.break_held && hit.normal.y == 1 && hit.id == blocks::GRASS && !crate::mesh::is_bare(&voxels, hit.block) && voxels.at(hit.block + IVec3::Y) == AIR && crate::mesh::tuft_here(hit.block.x, hit.block.y, hit.block.z) {
+        // the grass and snow lying on top break at once, and the block under
+        // them takes another go; the tuft now and then gives a seed
+        let mut note = voxels.notes.get(&hit.block).cloned().unwrap_or_default();
+        note.things.push("bare".to_string());
+        voxels.set_note(hit.block, note);
+        voxels.dirty.insert(IVec3::new(hit.block.x.div_euclid(32), hit.block.y.div_euclid(32), hit.block.z.div_euclid(32)));
+        me.breaking = None;
+        me.swing(Swing::Strike);
+        heard.game("rustle", centre, 0.4, 1.0);
+        if crate::noise::hash2(hit.block.x ^ (time.elapsed_secs() * 1000.0) as i32, hit.block.z, 5) < 0.2 {
+            if let Some(seeds) = items::by_name("Seeds") {
+                if settings.survival {
+                    me.pockets.give(seeds, 1);
+                }
+            }
+        }
+    } else if c.break_held {
         let hardness = blocks::block(hit.id).hardness;
         if hardness < 0.0 {
             // it won't give, but the swings show it's being tried
@@ -1026,7 +1252,7 @@ pub fn build(
             }
         } else if settings.survival {
             // a tool in hand digs its kind of block faster
-            let step = dt * me.dig_speed(hit.id) / hardness.max(0.05);
+            let step = dt * me.dig_speed(hit.id) / (hardness.max(0.05) * items::DIG_SCALE);
             let progress = match me.breaking {
                 Some((b, p)) if b == hit.block => p + step,
                 _ => step,
@@ -1042,13 +1268,7 @@ pub fn build(
             }
             if progress >= 1.0 {
                 put(&mut voxels, &mut me, hit.block, AIR);
-                // what it gives: itself, or what creations say
-                let roll = crate::noise::hash2(hit.block.x ^ hit.block.y.wrapping_mul(7919), hit.block.z, (time.elapsed_secs() * 1000.0) as i32);
-                if let Some((t, n)) = me.rules.gives(hit.id, roll) {
-                    if me.pockets.give(t, n) < n {
-                        toasts.push("Your pockets are full");
-                    }
-                }
+                // what it gives lies where it was, for the host to put there
                 me.breaking = None;
                 if settings.survival {
                     me.effort += 0.005;
@@ -1127,13 +1347,21 @@ pub fn build(
             toasts.push(if blocks::bed(id).is_some() { "No room for the bed's head there" } else { "No room for the door there" });
             return;
         }
+        let mut raise: Option<f32> = None;
         if blocks::is_solid(id) {
             let pmin = Vec3::new(me.pos.x - HALF_W, me.pos.y, me.pos.z - HALF_W);
             let psize = Vec3::new(HALF_W * 2.0, HEIGHT, HALF_W * 2.0);
             for min in std::iter::once(at).chain(other).map(|c| c.as_vec3()) {
                 let overlap = |amin: Vec3, asize: Vec3| (amin.cmplt(min + Vec3::ONE) & (amin + asize).cmpgt(min)).all();
                 if overlap(pmin, psize) {
-                    return;
+                    // jumping up and placing under your feet (a pillar): the block
+                    // lifts you the last little bit, as it does in other sandboxes
+                    let lift = min.y + 1.0 - pmin.y;
+                    if me.vel.y > 0.0 && lift > 0.0 && lift <= 0.35 && !me.flying {
+                        raise = Some(min.y + 1.0);
+                    } else {
+                        return;
+                    }
                 }
                 for b in herd.bodies.values() {
                     if overlap(b.pos - Vec3::new(b.half.x, 0.0, b.half.z), b.half * Vec3::new(2.0, 1.0, 2.0)) {
@@ -1147,6 +1375,9 @@ pub fn build(
             return;
         }
         if put(&mut voxels, &mut me, at, id) {
+            if let Some(y) = raise {
+                me.pos.y = y;
+            }
             if crate::holders::is_sign(id) {
                 me.write = Some(at);
             }
@@ -1166,7 +1397,11 @@ pub fn build(
 /// notes each cell it changed, for the host to tell creations. Says
 /// whether anything changed.
 fn put(voxels: &mut Voxels, me: &mut Me, at: IVec3, id: BlockId) -> bool {
-    let done = voxels.place(at, id);
+    let mut done = voxels.place(at, id);
+    // tunnelling into water lets it in
+    if id == AIR {
+        done.extend(voxels.flood_after_break(at));
+    }
     for &(p, was, now) in &done {
         me.note_built(p, was, now);
     }
@@ -1215,7 +1450,7 @@ pub fn place_camera(
             Projection::Perspective(p) => p.aspect_ratio,
             _ => 16.0 / 9.0,
         };
-        *t = crate::skins::mirror_camera(me.pos, way, far, aspect);
+        *t = crate::skins::mirror_camera(me.pos, way, far, aspect, mirror.zoom);
         return;
     }
     let eye = me.eye() - Vec3::Y * me.step_lag;
@@ -1307,7 +1542,9 @@ pub fn report_pockets(
         me.pockets_seen = 0;
     }
     let now = (lib.world, settings.survival, if settings.survival { me.pockets.filled() } else { vec![] }, me.pockets_seen);
-    if last.as_ref() != Some(&now) {
+    // what's on the cursor is out of the pockets, but not gone: the host's
+    // copy waits until it's put down
+    if me.cursor.is_none() && last.as_ref() != Some(&now) {
         actions.0.push((net.my_id, crate::game::Action::Pockets { survival: now.1, slots: now.2.clone(), seen: now.3 }));
         *last = Some(now);
     }
@@ -1325,4 +1562,18 @@ pub fn report_pockets(
         actions.0.push((net.my_id, crate::game::Action::Held(hand.1)));
         *held = Some(hand);
     }
+}
+
+/// Whether a body standing at `pos` is swimming: the water is up to its chest.
+pub fn swimming_at(w: &Voxels, pos: Vec3) -> bool {
+    blocks::is_water(w.at((pos + Vec3::Y * 1.1).floor().as_ivec3()))
+}
+
+/// Which way a blow from `from` pushes someone standing at `pos`: level,
+/// straight away from it. None when nothing hit them (a fall, fire,
+/// hunger) or the blow came from right on top of them.
+pub fn knock_away(pos: Vec3, from: Option<Vec3>) -> Option<Vec3> {
+    let d = pos - from?;
+    let d = Vec3::new(d.x, 0.0, d.z);
+    (d.length() > 0.01).then(|| d.normalize())
 }

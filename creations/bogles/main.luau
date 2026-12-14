@@ -248,7 +248,7 @@ function Bogle:tick(dt: number)
 		self:face(p.position)
 		if self.hit_in <= 0 then
 			self.hit_in = HIT_EVERY
-			if knobs.hits > 0 and world.hurt(p, knobs.hits * d.hurt) then
+			if knobs.hits > 0 and world.hurt(p, knobs.hits * d.hurt, { from = self.position }) then
 				sound.play("thud", { at = self, volume = 0.8, pitch = 0.6, caption = "A bogle swings" })
 			end
 		end

@@ -280,6 +280,8 @@ struct Harness {
     /// The last thing the creation sent each player's client half on each
     /// topic since the case began (`test.sent`, test 0.3).
     sent: BTreeMap<u32, BTreeMap<String, (serde_json::Value, u32)>>,
+    /// Trees falling (`world.fell`), as the host would fall them.
+    trunks: crate::trunk::Trunks,
 }
 
 /// Why a case stops early.
@@ -290,7 +292,7 @@ enum Stop {
 
 impl Harness {
     fn new(creation: &Creation, voxels: Voxels, src: &str) -> Result<Harness, String> {
-        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new() };
+        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default() };
         h.scripts.start(creation, &mut h.herd).map_err(|e| format!("it didn't start: {e}"))?;
         let Harness { scripts, voxels, herd, id, .. } = &mut h;
         let vm = scripts.vms.get_mut(id.as_str()).ok_or("it didn't start")?;
@@ -475,6 +477,17 @@ impl Harness {
             t.set("title", panel.title)?;
             t.set("text", panel.text)?;
             t.set("choices", panel.choices)?;
+            t.set("slots", panel.slots)?;
+            t.set("find", panel.find)?;
+            let things = lua.create_table()?;
+            for (i, (name, count)) in panel.things.iter().enumerate() {
+                let one = lua.create_table()?;
+                one.set("name", name.as_str())?;
+                one.set("count", *count)?;
+                one.set("where", panel.places.get(i).cloned().unwrap_or_default())?;
+                things.push(one)?;
+            }
+            t.set("things", things)?;
             a.set(pid, t)?;
         }
         h.set("asked", a)?;
@@ -511,7 +524,21 @@ impl Harness {
             creatures::doors(&mut self.herd, &mut self.voxels, &people, STEP);
             self.scripts.tick(&mut self.voxels, &mut self.herd, STEP);
             creatures::separate(&mut self.herd, &self.voxels, &people);
-            // what play would send to players' games, done here
+            // what play would send to players' games, done here; and what
+            // lay on the ground is picked up at once
+            for d in self.scripts.take_loot() {
+                self.scripts.give_to(d.player, d.thing, d.count);
+            }
+            for (pivot, dir, cells, hurt) in self.scripts.take_trunks() {
+                self.trunks.fell(pivot, dir, cells, hurt);
+            }
+            let walkers: Vec<(u32, Vec3)> = self.scripts.players.iter().map(|p| (p.id, p.pos)).collect();
+            let landed = self.trunks.step_host(&mut self.voxels, &walkers, STEP);
+            self.trunks.news.clear();
+            for (pid, amount) in landed.hurt {
+                self.scripts.hurt_player(pid, amount);
+            }
+            self.scripts.mark_fallen(&landed.lying);
             let _ = self.scripts.pocket_changes();
             for (pid, points, _) in self.scripts.absorb_changes() {
                 let a = self.absorb.entry(pid).or_insert(0.0);

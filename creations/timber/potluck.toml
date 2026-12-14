@@ -1,0 +1,11 @@
+name = "Timber"
+by = "Potluck"
+kind = "mod"
+about = "Chop through a tree's trunk and the logs above it come down together as one trunk, toppling a way nobody picked. Watch it fall, then break it up on the ground for logs. Anyone standing where they land is hurt, so watch where you cut."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.43"
+tweak = "0.1"

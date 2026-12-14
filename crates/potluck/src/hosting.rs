@@ -122,6 +122,11 @@ pub struct ServerConfig {
     pub mob_griefing: bool,
     /// Whether players can hurt each other.
     pub pvp: bool,
+    /// Whether players keep what they carry when they fall, on any danger.
+    pub keep_inventory: bool,
+    /// Whether ops have their commands (`/time`, `/give`, `/tp NAME OTHER`
+    /// and the rest). Off, nobody does, so the world plays as it is.
+    pub cheats: bool,
     /// Holds the time of day still: day, noon, night, midnight, sunrise,
     /// sunset or a tick count (6000 is noon). Empty: the day goes by.
     pub time: String,
@@ -188,6 +193,8 @@ impl Default for ServerConfig {
             time: String::new(),
             weather: String::new(),
             pvp: false,
+            keep_inventory: false,
+            cheats: true,
             ai: AiConfig::default(),
         }
     }
@@ -196,7 +203,7 @@ impl Default for ServerConfig {
 impl ServerConfig {
     /// The world's rules, as `world.rule` gives them.
     pub fn world_rules(&self) -> crate::script::WorldRules {
-        crate::script::WorldRules { fire_spreads: self.fire_spreads, mob_griefing: self.mob_griefing, pvp: self.pvp, guests_bring: self.bring != Bring::Nobody }
+        crate::script::WorldRules { fire_spreads: self.fire_spreads, mob_griefing: self.mob_griefing, pvp: self.pvp, guests_bring: self.bring != Bring::Nobody, keep_inventory: self.keep_inventory }
     }
 
     /// The time of day `time` holds, as the clock has it.

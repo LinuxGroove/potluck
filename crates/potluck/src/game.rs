@@ -14,7 +14,8 @@ use crate::script::{KnobValue, PlayerInfo, Scripts};
 use crate::settings::Settings;
 use crate::share::{Done, ShareJobs, Who};
 use crate::hosting::{Join, Rules};
-use crate::ui::{Act, Acts, Focus, Labels, Screen, SharedWorld, Toasts, WorldInfo};
+use crate::items;
+use crate::ui::{Act, Acts, Focus, Labels, Screen, SharedWorld, Spot, Toasts, WorldInfo};
 use crate::world::Voxels;
 use crate::KnobEdits;
 
@@ -37,8 +38,9 @@ pub enum Action {
     Pockets { survival: bool, slots: Vec<(u8, crate::items::Thing, u32)>, seen: u32 },
     /// Interact on a block, for creations' `block_used`.
     UseBlock([i32; 3]),
-    /// Put the tag in hand on a wall: the block, and which side (`tagpass::FACES`).
-    PlaceTag { at: [i32; 3], face: u8 },
+    /// Put the tag in hand on a wall, or take one off: the aimed block, which side
+    /// (`tagpass::face_of`) and the picture's size in blocks (PROTOCOL 65).
+    PlaceTag { at: [i32; 3], face: u8, w: u8, h: u8 },
     /// Writing on a sign (`holders`): its lines, top first.
     Write { at: [i32; 3], lines: Vec<String> },
     /// What this player has in hand now (`world.held`); 0 for nothing.
@@ -54,12 +56,22 @@ pub enum Action {
     Effort(f32),
     /// Hit another player, by their id (creations' `player_hit`).
     HitPlayer(u32),
-    /// Make things by hand, from the backpack: creations hear `block_used`
-    /// on a table at the player's feet, where there's no block at all.
-    HandCraft,
+    /// Toss what's in a hotbar slot (one, or all of it) the way they look:
+    /// it lies on the ground in front of them (PROTOCOL 66).
+    Toss {
+        slot: u8,
+        all: bool,
+        dir: [f32; 3],
+    },
     /// Make a recipe from the item guide at a table: the creation and
     /// station that keep it, and its place there.
     UseRecipe { creation: String, station: String, index: u16 },
+    /// Take what the crafting grid makes: `size` is 2 (the backpack's grid) or
+    /// 3 (a table's), `cells` are the squares in use (square, name, how many),
+    /// `pick` which of the recipes that fit it, and `times` how many times over.
+    CraftGrid { size: u8, cells: Vec<(u8, String, u32)>, pick: u8, times: u8 },
+    /// Search the containers near the player (creations hear `command` "find").
+    Find,
 }
 
 /// How far from a player a table counts as theirs to craft at.
@@ -138,7 +150,11 @@ pub struct HerdRng(pub Rng);
 /// Who's lying in bed, on the host, and where they lay down: once everyone
 /// in the world is, at night, it's morning. Walking off gets them up.
 #[derive(Resource, Default)]
-pub struct Beds(pub std::collections::HashMap<u32, Vec3>, pub std::collections::HashSet<u32>);
+pub struct Beds(
+    pub std::collections::HashMap<u32, Vec3>,
+    pub std::collections::HashSet<u32>,
+    pub std::collections::HashSet<u32>,
+);
 
 /// The time of day everyone wakes at (just after sunrise).
 pub const MORNING: f32 = 0.26;
@@ -163,7 +179,9 @@ pub fn interact(
     settings: Res<Settings>,
     voxels: Res<Voxels>,
     mut toasts: ResMut<Toasts>,
+    time: Res<Time>,
 ) {
+    me.hit_wait = (me.hit_wait - time.delta_secs()).max(0.0);
     // a sign just put down opens to write on
     if let Some(at) = me.write.take() {
         open_sign(&mut focus, &voxels, &settings, &mut toasts, at);
@@ -186,6 +204,20 @@ pub fn interact(
             actions.0.push((net.my_id, Action::Press { creation: live.clone().unwrap_or_default(), action: a.clone(), down: true }));
         }
     }
+    // buttons that work with nothing live (the vein miner's)
+    let always = if focus.playing() { c.always.clone() } else { vec![] };
+    let was_always = std::mem::take(&mut me.pressing_always);
+    for (cr, a) in &was_always {
+        if !always.iter().any(|(c2, a2)| c2 == cr && a2 == a) {
+            actions.0.push((net.my_id, Action::Press { creation: cr.clone(), action: a.clone(), down: false }));
+        }
+    }
+    for (cr, a) in &always {
+        if !was_always.iter().any(|(c2, a2)| c2 == cr && a2 == a) {
+            actions.0.push((net.my_id, Action::Press { creation: cr.clone(), action: a.clone(), down: true }));
+        }
+    }
+    me.pressing_always = always;
     me.live_prompt = live.as_ref().and_then(|id| lib.list.get(id)).map(|cr| {
         let what: Vec<String> = cr
             .manifest
@@ -202,10 +234,23 @@ pub fn interact(
     me.pressing = (live, now);
     // a creation's question: it opens once nothing else is on the screen,
     // and goes when the creation takes it back
-    if focus.screen == Screen::Panel {
+    if matches!(focus.screen, Screen::Panel | Screen::Chest | Screen::Find) {
         match &me.panel {
-            Some(p) if focus.panel.as_ref().map(|q| q.ask) != Some(p.ask) => focus.panel = Some(p.clone()),
+            Some(p) if focus.panel.as_ref().map(|q| q.ask) != Some(p.ask) => {
+                focus.panel = Some(p.clone());
+                focus.chest_grace = 0;
+                // a container gets the backpack beside it
+                let now = if p.find { Screen::Find } else if p.slots > 0 { Screen::Chest } else { Screen::Panel };
+                if focus.screen != now {
+                    focus.go(now);
+                }
+                if p.slots > 0 {
+                    focus.pockets = me.pockets;
+                }
+            }
             Some(_) => {}
+            // between one answer and the next question, a chest stays up
+            None if matches!(focus.screen, Screen::Chest | Screen::Find) && focus.chest_grace > 0 => focus.chest_grace -= 1,
             None => {
                 focus.panel = None;
                 focus.go(Screen::Playing);
@@ -214,7 +259,14 @@ pub fn interact(
     } else if focus.playing() {
         if let Some(p) = &me.panel {
             focus.panel = Some(p.clone());
-            focus.go(Screen::Panel);
+            if p.find {
+                focus.go(Screen::Find);
+            } else if p.slots > 0 {
+                focus.pockets = me.pockets;
+                focus.go(Screen::Chest);
+            } else {
+                focus.go(Screen::Panel);
+            }
         }
     }
     if !focus.playing() {
@@ -289,14 +341,15 @@ pub fn interact(
     }
     if let Some(id) = me.aim_player {
         // creations hear it; the world's rules say whether it hurts
-        if c.break_pressed {
+        if c.break_pressed && me.hit_wait <= 0.0 {
+            me.hit_wait = crate::player::HIT_WAIT;
             me.swing(crate::held::Swing::Strike);
             actions.0.push((pid, Action::HitPlayer(id)));
             if settings.survival {
                 me.effort += 0.1;
             }
             if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id) {
-                me.strikes.push((p.pos + Vec3::Y * 0.95, Vec3::new(0.8, 1.9, 0.8), 0.0));
+                me.strikes.push((p.pos + Vec3::Y * 0.95, Vec3::new(0.8, 1.9, 0.8), 0.0, None));
             }
         }
     } else if let Some(id) = me.aim_body {
@@ -304,7 +357,8 @@ pub fn interact(
             me.swing(crate::held::Swing::Use);
             actions.0.push((pid, Action::Use(id)));
         }
-        if c.break_pressed {
+        if c.break_pressed && me.hit_wait <= 0.0 {
+            me.hit_wait = crate::player::HIT_WAIT;
             me.swing(crate::held::Swing::Strike);
             actions.0.push((pid, Action::Hit(id)));
             if settings.survival {
@@ -312,7 +366,7 @@ pub fn interact(
             }
             if let Some(b) = herd.bodies.get(&id) {
                 let (lo, hi) = b.hit_box();
-                me.strikes.push((b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0), hi - lo, b.yaw));
+                me.strikes.push((b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0), hi - lo, b.yaw, Some(id)));
             }
         }
         if c.look_inside {
@@ -330,13 +384,28 @@ pub fn interact(
         // a tag in hand goes on the wall it's aimed at
         me.swing(crate::held::Swing::Use);
         if let Some(face) = crate::tagpass::face_of(hit.normal) {
-            actions.0.push((pid, Action::PlaceTag { at: hit.block.to_array(), face }));
+            let own = net.own_tag_of(pid);
+            let size = crate::tagpass::picture(&own).map(|p| (p.width, p.height)).unwrap_or((3, 2));
+            let covered = crate::tagpass::covering_on(&voxels, hit.block, Some(face)).is_some();
+            if covered || crate::tagpass::fit(&voxels, hit.block, face, size.0, size.1).is_some() {
+                actions.0.push((pid, Action::PlaceTag { at: hit.block.to_array(), face, w: size.0 as u8, h: size.1 as u8 }));
+            } else {
+                toasts.push("Not enough flat wall for your tag");
+            }
         }
+    } else if let Some(hit) = me.target.filter(|h| c.interact && crate::blocks::is_seat(h.id)) {
+        // a stool or chair: sit on it
+        me.seat = Some(hit.block);
+        me.vel = Vec3::ZERO;
     } else if let Some(hit) = me.target.filter(|h| c.interact || c.place_pressed && !c.crouch && crate::blocks::use_verb(crate::blocks::block(h.id).name).is_some()) {
         // a block: creations may answer it (a table to craft at, say), and a
         // sign opens to write on
         me.swing(crate::held::Swing::Use);
         actions.0.push((pid, Action::UseBlock(hit.block.to_array())));
+        // a table is a grid to lay things out on, in survival
+        if settings.survival && crate::recipes::grid_block(crate::blocks::block(hit.id).name) {
+            acts.0.push(Act::OpenTable);
+        }
         if crate::holders::is_sign(hit.id) {
             open_sign(&mut focus, &voxels, &settings, &mut toasts, hit.block);
         }
@@ -417,6 +486,22 @@ pub fn host_step(
     if let Some(me) = me.as_mut() {
         for (at, old, new) in std::mem::take(&mut me.built) {
             scripts.player_block(my_id, at, old, new);
+            // what a block gives lies where it was
+            if old != crate::blocks::AIR
+                && !crate::blocks::is_water(old)
+                && scripts.in_survival(my_id)
+            {
+                scripts.broke(
+                    my_id,
+                    old,
+                    at,
+                    crate::noise::hash2(
+                        at.x ^ at.y.wrapping_mul(7919),
+                        at.z,
+                        (time.elapsed_secs() * 1000.0) as i32,
+                    ),
+                );
+            }
             crate::holders::give_back(&mut voxels, &mut scripts, my_id, at);
         }
     }
@@ -452,7 +537,12 @@ pub fn host_step(
                     scripts.event(&mut voxels, &mut herd, id, "used", &player);
                 }
             }
-            Action::Hit(id) => scripts.event(&mut voxels, &mut herd, id, "hit", &player),
+            Action::Hit(id) => {
+                if let Some(b) = herd.bodies.get_mut(&id) {
+                    b.knock(player.pos);
+                }
+                scripts.event(&mut voxels, &mut herd, id, "hit", &player)
+            }
             Action::Dismount => {
                 for b in herd.bodies.values_mut() {
                     if b.rider == Some(pid) {
@@ -467,7 +557,7 @@ pub fn host_step(
             Action::Press { creation, action, down } => {
                 // only while it's live for them: riding its creature, or it has their controls
                 let live = herd.bodies.values().any(|b| b.creation == creation && b.rider == Some(pid)) || scripts.focus_of(pid).as_deref() == Some(creation.as_str());
-                if live || !down {
+                if live || !down || scripts.is_always(&creation, &action) {
                     scripts.press(pid, &creation, &action, down);
                 }
             }
@@ -505,9 +595,43 @@ pub fn host_step(
                     scripts.use_recipe(pid, &creation, &station, index as usize, player.pos);
                 }
             }
-            Action::HandCraft => {
-                let at = player.pos.floor().as_ivec3();
-                scripts.use_block(pid, at, crate::blocks::TABLE);
+            Action::CraftGrid { size, cells, pick, times } => {
+                // the table's grid only at a table; the backpack's anywhere
+                let size = if size == 2 { 2 } else { 3 };
+                if size == 3 && !table_near(&voxels, player.pos) {
+                    continue;
+                }
+                let mut grid: crate::recipes::Cells = Default::default();
+                for (i, name, n) in cells.into_iter().take(9) {
+                    if let Some(sq) = grid.get_mut(i as usize) {
+                        *sq = Some((name.chars().take(60).collect(), n));
+                    }
+                }
+                let found = crate::recipes::matches(size, &grid);
+                if let Some(m) = found.get(pick as usize).or(found.first()) {
+                    scripts.craft_grid(pid, &m.creation, &m.station, m.index, m.used.clone(), (times as u32).clamp(1, m.times.max(1)));
+                }
+            }
+            Action::Find => {
+                if pid == my_id || press_allowed(&mut presses, pid, now) {
+                    scripts.command(pid, "find");
+                }
+            }
+            Action::Toss { slot, all, dir } => {
+                let dir = Vec3::from_array(dir);
+                if dir.is_finite() && (pid == my_id || press_allowed(&mut presses, pid, now)) {
+                    if let Some((thing, n)) = scripts.toss_from(pid, slot as usize, all) {
+                        let dir = dir.normalize_or_zero();
+                        let at = player.pos + Vec3::Y * 1.3 + dir * 0.4;
+                        shots.loot.put(
+                            thing,
+                            n,
+                            at,
+                            dir * 4.5 + Vec3::Y * 1.5,
+                            crate::loot::TOSS_WAIT,
+                        );
+                    }
+                }
             }
             Action::UseBlock(at) if { let b = voxels.at(IVec3::from_array(at)); crate::blocks::hinged(b).is_some() || crate::blocks::gate(b).is_some() || crate::blocks::bed(b).is_some() } => {
                 let at = IVec3::from_array(at);
@@ -552,27 +676,31 @@ pub fn host_step(
                     crate::holders::write(&mut voxels, at, lines);
                 }
             }
-            Action::PlaceTag { at, face } => {
+            Action::PlaceTag { at, face, w, h } => {
                 let at = IVec3::from_array(at);
                 let centre = at.as_vec3() + Vec3::splat(0.5);
                 // the tag in their hand, and a tag the market signed for them
                 let tag = net.own_tag_of(pid);
-                if centre.distance(player.pos) > USE_REACH || scripts.held_by(pid) != crate::items::by_name("Tag").unwrap_or(0) || voxels.at(at) == 0 {
+                if face > 3 || centre.distance(player.pos) > USE_REACH || scripts.held_by(pid) != crate::items::by_name("Tag").unwrap_or(0) || voxels.at(at) == 0 {
                     continue;
                 }
-                let mine = tag.starts_with("own:");
-                match voxels.notes.get(&at).and_then(crate::tagpass::wall_tag) {
+                match crate::tagpass::covering_on(&voxels, at, Some(face)) {
                     // a tag already there comes off if it's theirs, or they run the world
-                    Some((_, _, by)) => {
-                        if by == player.name || net.op_of(pid) {
-                            voxels.set_note(at, Default::default());
+                    Some(t) => {
+                        if t.by == player.name || net.op_of(pid) {
+                            voxels.set_note(t.at, Default::default());
                             heard.game("place", centre, 0.4, 1.3);
                         }
                     }
-                    None if mine => {
-                        let n = crate::tagpass::wall_note(&tag, face, &player.name);
-                        voxels.set_note(at, n);
-                        heard.game("place", centre, 0.5, 1.0);
+                    None if tag.starts_with("own:") => {
+                        // the picture's size, when this game knows it
+                        let (w, h) = crate::tagpass::picture(&tag).map_or((w as i32, h as i32), |p| (p.width, p.height));
+                        if let Some(anchor) = crate::tagpass::fit(&voxels, at, face, w, h) {
+                            voxels.set_note(anchor, crate::tagpass::wall_note(&tag, face, &player.name, w, h));
+                            heard.game("place", centre, 0.5, 1.0);
+                        } else if me.is_none() || pid != my_id {
+                            net.send_to(pid, crate::net::Msg::Toast("Not enough flat wall for your tag".into()));
+                        }
                     }
                     None => {}
                 }
@@ -615,6 +743,10 @@ pub fn host_step(
     }
     // what holders broken by anything but a player held is gone with them
     voxels.dropped.clear();
+    // tags whose wall was broken come off with it
+    for at in crate::tagpass::stale(&voxels) {
+        voxels.set_note(at, Default::default());
+    }
     // in bed: once everyone in the world is, at night, it's morning
     beds.0.retain(|pid, at| players.iter().any(|p| p.id == *pid && p.pos.distance(*at) < 1.0));
     if !night(clock.time) {
@@ -660,6 +792,53 @@ pub fn host_step(
             net.send_ui(pid, change);
         }
     }
+    // what lies on the ground: new things, falling, being picked up
+    shots.loot.hosted = true;
+    for d in scripts.take_loot() {
+        shots.loot.put(d.thing, d.count, d.at, d.vel, d.wait);
+    }
+    shots.loot.step(&voxels, dt);
+    let walkers: Vec<(u32, Vec3)> = players.iter().map(|p| (p.id, p.pos)).collect();
+    // trees falling: new ones, who they fall on, and where they come to rest
+    shots.trunks.hosted = true;
+    for (pivot, dir, cells, hurt) in scripts.take_trunks() {
+        shots.trunks.fell(pivot, dir, cells, hurt);
+    }
+    let landed = shots.trunks.step_host(&mut voxels, &walkers, dt);
+    for (pid, amount) in landed.hurt {
+        scripts.hurt_player(pid, amount);
+    }
+    scripts.mark_fallen(&landed.lying);
+    for (id, at) in landed.loose {
+        shots.loot.put(id as crate::items::Thing, 1, at + Vec3::Y * 0.5, Vec3::ZERO, crate::loot::BROKEN_WAIT);
+    }
+    let falling = std::mem::take(&mut shots.trunks.news);
+    if !falling.is_empty() {
+        net.broadcast_trunks(falling);
+    }
+    for at in shots.loot.pick_up(&walkers, |pid, t, n| {
+        if scripts.in_survival(pid) {
+            scripts.give_to(pid, t, n)
+        } else {
+            0
+        }
+    }) {
+        heard.game("place", at, 0.3, 1.7);
+    }
+    let fresh: Vec<u32> = players
+        .iter()
+        .filter(|p| p.id != my_id && !beds.2.contains(&p.id))
+        .map(|p| p.id)
+        .collect();
+    for id in fresh {
+        net.send_loot_to(id, &shots.loot.list);
+        beds.2.insert(id);
+    }
+    beds.2.retain(|id| players.iter().any(|p| p.id == *id));
+    let news = std::mem::take(&mut shots.loot.news);
+    if !news.is_empty() {
+        net.broadcast_loot(news);
+    }
     // blocks creations gave players or took from them
     for (pid, seq, changes) in scripts.pocket_changes() {
         if pid == my_id && me.is_some() {
@@ -668,6 +847,14 @@ pub fn host_step(
             me.pockets_seen = seq;
         } else {
             net.send_pockets(pid, seq, changes);
+        }
+    }
+    // where the blows came from, ahead of the hurts themselves
+    for (pid, from) in scripts.hurt_sources() {
+        if pid == my_id && me.is_some() {
+            me.as_mut().unwrap().hurt_from = Some(from);
+        } else {
+            net.send_hurt_from(pid, from);
         }
     }
     // creations that hurt or healed players
@@ -969,9 +1156,25 @@ pub fn do_acts(
             shares.tag_pass(&Who::of(&settings));
         }
     }
+    // what's on the cursor goes back in the pockets when no screen of squares is open
+    if !matches!(focus.screen, Screen::Backpack | Screen::Chest | Screen::Find) {
+        if me.cursor.is_some() || me.fetching.is_some() {
+            if me.put_cursor_away() > 0 {
+                toasts.push("No room to put away what you were holding");
+            }
+        }
+        focus.drag = None;
+    }
+    if focus.cursor != me.cursor {
+        focus.cursor = me.cursor;
+    }
     // the backpack shows what's carried now (a creation may give or take while it's open)
-    if focus.screen == Screen::Backpack && focus.pockets != me.pockets {
+    if matches!(focus.screen, Screen::Backpack | Screen::Chest | Screen::Find) && focus.pockets != me.pockets {
         focus.pockets = me.pockets;
+    }
+    // what's laid in the grid is no more than what's carried
+    if focus.screen == Screen::Backpack && focus.craft_size > 0 {
+        focus.trim_grid();
     }
     // the goals show what's done now
     if focus.screen == Screen::Goals {
@@ -1013,7 +1216,18 @@ pub fn do_acts(
         match act {
             Act::Resume => focus.go(Screen::Playing),
             Act::ThrowAway => {
-                toasts.push(me.throw_away(false, settings.survival));
+                let (said, toss) = me.throw_away(false, settings.survival);
+                toasts.push(said);
+                if let Some(slot) = toss {
+                    actions.0.push((
+                        net.my_id,
+                        Action::Toss {
+                            slot,
+                            all: false,
+                            dir: me.forward().to_array(),
+                        },
+                    ));
+                }
                 focus.go(Screen::Playing);
             }
             Act::HitBoxes => {
@@ -1022,6 +1236,15 @@ pub fn do_acts(
                     toasts.push(if b.0 { "Hit boxes shown".to_string() } else { "Hit boxes hidden".to_string() });
                 }
                 focus.go(Screen::Playing);
+            }
+            Act::CycleMode | Act::Spectate if !net.cheats_here() => toasts.push("Cheats are off in this world."),
+            Act::CycleMode => {
+                // creative, then survival, then spectator
+                let (survival, spectator) = if settings.spectator { (false, false) } else if settings.survival { (true, true) } else { (true, false) };
+                settings.survival = survival;
+                settings.spectator = spectator;
+                settings.save();
+                toasts.push(format!("Game mode: {}", crate::commands::mode_name(&settings)));
             }
             Act::Spectate => {
                 settings.spectator = !settings.spectator;
@@ -1259,25 +1482,112 @@ pub fn do_acts(
             Act::OpenBlocks if settings.survival => {
                 // in survival, the backpack: on the slot in hand
                 focus.pockets = me.pockets;
-                focus.moving = None;
                 focus.go(Screen::Backpack);
+                // with a grid to make things on, when something here says how
+                focus.craft_size = if crate::recipes::has_grid() { 2 } else { 0 };
                 let (_, items) = crate::ui::menu_items(&focus, &lib, &scripts, &settings, &info);
                 focus.sel = items.iter().position(|i| i.kind == crate::ui::Kind::Slot(me.slot)).unwrap_or(0);
             }
-            Act::Slot(i, half) => match focus.moving {
-                // what to move, or half of it
-                None => {
-                    if !me.pockets.0.get(i).is_none_or(|s| s.empty()) {
-                        focus.moving = Some((i, half));
+            Act::Slot(i, one) => {
+                if me.cursor.is_some() {
+                    put_down(&mut me, &mut focus, Spot::Slot(i), one);
+                } else {
+                    pick_up(&mut me, &mut focus, Spot::Slot(i), one);
+                }
+                focus.pockets = me.pockets;
+            }
+            Act::OpenTable => {
+                focus.pockets = me.pockets;
+                focus.go(Screen::Backpack);
+                focus.craft_size = 3;
+                focus.sel = 0;
+            }
+            Act::Cell(k, one) if focus.craft_size > 0 => {
+                if me.cursor.is_some() {
+                    put_down(&mut me, &mut focus, Spot::Cell(k), one);
+                } else {
+                    pick_up(&mut me, &mut focus, Spot::Cell(k), one);
+                }
+                focus.pockets = me.pockets;
+            }
+            Act::Spread(spots) => {
+                spread(&mut me, &mut focus, &spots);
+                focus.pockets = me.pockets;
+            }
+            Act::PutAway => {
+                if me.put_cursor_away() > 0 {
+                    toasts.push("No room to put it away");
+                }
+                focus.pockets = me.pockets;
+            }
+            Act::ToGrid(i) if focus.craft_size > 0 => {
+                let s = focus.shown().0[i];
+                let size = focus.craft_size as usize;
+                if !s.empty() {
+                    let most = crate::items::stack(s.thing).max(1);
+                    let squares: Vec<usize> = (0..size * size).map(|k| focus.cell_of(k)).collect();
+                    let at = squares.iter().copied().find(|&c| focus.cells[c].1 > 0 && focus.cells[c].0 == s.thing && focus.cells[c].1 < most).or_else(|| squares.iter().copied().find(|&c| focus.cells[c].1 == 0));
+                    if let Some(c) = at {
+                        let held = if focus.cells[c].1 > 0 { focus.cells[c].1 } else { 0 };
+                        focus.cells[c] = (s.thing, held + s.count.min(most - held));
+                        focus.grid_pick = 0;
                     }
                 }
-                // where it goes
-                Some((from, half)) => {
-                    me.pockets.shift(from, i, half);
-                    focus.moving = None;
-                    focus.pockets = me.pockets;
+            }
+            Act::ClearGrid => {
+                focus.cells = [(0, 0); 9];
+                focus.grid_pick = 0;
+            }
+            Act::ResultNext => {
+                let n = focus.grid_matches().len().max(1);
+                focus.grid_pick = (focus.grid_pick + 1) % n;
+            }
+            Act::Result(all) if focus.craft_size > 0 => {
+                let found = focus.grid_matches();
+                if !found.is_empty() {
+                    let pick = focus.grid_pick % found.len();
+                    let m = &found[pick];
+                    let times = if all { m.times.min(crate::script::MAX_GRID_TIMES) } else { 1 };
+                    if !all {
+                        // one made, held on the cursor to put where it's wanted
+                        let Some(t) = crate::items::by_name(&m.row.give) else { continue };
+                        let held = match me.cursor {
+                            None => 0,
+                            Some((c, k)) if c == t => k,
+                            Some(_) => {
+                                toasts.push("Put down what you're holding first");
+                                continue;
+                            }
+                        };
+                        let coming = match me.fetching {
+                            None => 0,
+                            Some((f, k)) if f == t => k,
+                            Some(_) => continue,
+                        };
+                        if held + coming + m.row.n > crate::items::stack(t) {
+                            toasts.push("There's no room on the cursor for more");
+                            continue;
+                        }
+                        me.fetching = Some((t, coming + m.row.n));
+                    }
+                    let cells: Vec<(u8, String, u32)> = focus.cells.iter().enumerate().filter(|(_, c)| c.1 > 0).map(|(i, c)| (i as u8, crate::items::name(c.0).to_string(), c.1)).collect();
+                    actions.0.push((net.my_id, Action::CraftGrid { size: focus.craft_size, cells, pick: pick as u8, times: times as u8 }));
+                    // what it took leaves the squares at once, the pockets when the host says
+                    for (name, k) in &m.used {
+                        let Some(t) = crate::items::by_name(name) else { continue };
+                        let mut left = k * times;
+                        for c in focus.cells.iter_mut().filter(|c| c.0 == t && c.1 > 0) {
+                            let take = left.min(c.1);
+                            c.1 -= take;
+                            left -= take;
+                            if c.1 == 0 {
+                                *c = (0, 0);
+                            }
+                        }
+                    }
+                    focus.grid_pick = 0;
                 }
-            },
+            }
             Act::OpenGuide => {
                 focus.guide_page = 0;
                 focus.near_table = table_near(&voxels, me.pos);
@@ -1299,13 +1609,108 @@ pub fn do_acts(
                     actions.0.push((net.my_id, Action::UseRecipe { creation, station, index: index as u16 }));
                 }
             }
-            Act::HandCraft => {
-                actions.0.push((net.my_id, Action::HandCraft));
-                focus.go(Screen::Playing);
+            Act::StashTake(i, half) | Act::StashQuick(i, half) => {
+                let to_cursor = matches!(act, Act::StashTake(..));
+                if let Some(p) = focus.panel.clone() {
+                    if let Some((name, count)) = p.things.get(i) {
+                        let thing = crate::items::by_name(name);
+                        let most = thing.map(crate::items::stack).unwrap_or(1).max(1) as u32;
+                        let mut n = (*count).min(most);
+                        n = if half { n.div_ceil(2) } else { n };
+                        if to_cursor {
+                            // it lands on the cursor, if that's empty or holds the same
+                            let Some(t) = thing else { continue };
+                            let held = match me.cursor {
+                                None => 0,
+                                Some((c, k)) if c == t => k,
+                                Some(_) => {
+                                    toasts.push("Put down what you're holding first");
+                                    continue;
+                                }
+                            };
+                            let coming = match me.fetching {
+                                None => 0,
+                                Some((f, k)) if f == t => k,
+                                Some(_) => continue,
+                            };
+                            n = n.min(most.saturating_sub(held + coming));
+                            if n > 0 {
+                                me.fetching = Some((t, coming + n));
+                            }
+                        }
+                        if n > 0 {
+                            actions.0.push((net.my_id, Action::Answer { ask: p.ask, choice: Some(crate::script::take_choice(i, n)) }));
+                            focus.chest_grace = 90;
+                        }
+                    }
+                }
+            }
+            Act::OpenFind => {
+                // the host looks in the containers near the player and asks
+                me.put_cursor_away();
+                focus.panel = None;
+                focus.chest_grace = 120;
+                focus.fields.insert("find".into(), String::new());
+                focus.go(Screen::Find);
+                actions.0.push((net.my_id, Action::Find));
+            }
+            Act::FoundTake(i) => {
+                if let Some(p) = focus.panel.clone() {
+                    if let Some((name, count)) = p.things.get(i) {
+                        let most = crate::items::by_name(name).map(crate::items::stack).unwrap_or(1).max(1);
+                        actions.0.push((net.my_id, Action::Answer { ask: p.ask, choice: Some(crate::script::take_choice(i, (*count).min(most))) }));
+                        focus.chest_grace = 90;
+                    }
+                }
+            }
+            Act::FoundPut(j) => {
+                if let Some(p) = focus.panel.clone() {
+                    let have = p.choices.get(j).and_then(|n| crate::items::by_name(n)).map_or(0, |t| me.pockets.count(t));
+                    if have > 0 {
+                        actions.0.push((net.my_id, Action::Answer { ask: p.ask, choice: Some(crate::script::put_choice(j, have)) }));
+                        focus.chest_grace = 90;
+                    }
+                }
+            }
+            Act::FoundAll => {
+                if let Some(p) = focus.panel.clone() {
+                    actions.0.push((net.my_id, Action::Answer { ask: p.ask, choice: Some(crate::script::FIND_ALL) }));
+                    focus.chest_grace = 90;
+                }
+            }
+            Act::StashDrop(one) => {
+                if let (Some(p), Some((t, n))) = (focus.panel.clone(), me.cursor) {
+                    match p.choices.iter().position(|c| *c == crate::items::name(t)) {
+                        Some(j) => {
+                            // back to the pockets, which the host takes it from
+                            let k = if one { 1 } else { n };
+                            if me.put_cursor_away() > 0 {
+                                toasts.push("No room to put it away");
+                            }
+                            actions.0.push((net.my_id, Action::Answer { ask: p.ask, choice: Some(crate::script::put_choice(j, k)) }));
+                            focus.chest_grace = 90;
+                            focus.pockets = me.pockets;
+                        }
+                        None => toasts.push("That can't go in just now"),
+                    }
+                }
+            }
+            Act::StashPut(slot, half) => {
+                let s = me.pockets.0.get(slot).copied().filter(|s| !s.empty());
+                if let (Some(p), Some(s)) = (focus.panel.clone(), s) {
+                    let name = crate::items::name(s.thing);
+                    match p.choices.iter().position(|c| *c == name) {
+                        Some(j) => {
+                            let n = if half { (s.count as u32).div_ceil(2) } else { s.count as u32 };
+                            actions.0.push((net.my_id, Action::Answer { ask: p.ask, choice: Some(crate::script::put_choice(j, n)) }));
+                            focus.chest_grace = 90;
+                        }
+                        None => toasts.push("That can't go in just now"),
+                    }
+                }
             }
             Act::Tidy => {
                 me.pockets.tidy();
-                focus.moving = None;
                 focus.pockets = me.pockets;
             }
             Act::OpenBlocks => {
@@ -1328,8 +1733,18 @@ pub fn do_acts(
                     match me.pockets.0[..crate::items::HOTBAR].iter().position(|s| s.thing == t) {
                         Some(i) => me.slot = i,
                         None => {
-                            let s = me.slot;
-                            me.pockets.0[s].thing = t;
+                            // survival's stacks are the same pockets: pick a slot that
+                            // holds nothing there, never one that does
+                            let free = |me: &Me, i: usize| me.pockets.0[i].count == 0 || me.pockets.0[i].thing == t;
+                            let me = &mut *me;
+                            let pick = if free(&*me, me.slot) { Some(me.slot) } else { (0..crate::items::HOTBAR).find(|&i| free(&*me, i)) };
+                            match pick {
+                                Some(i) => {
+                                    me.pockets.0[i].thing = t;
+                                    me.slot = i;
+                                }
+                                None => toasts.push("The hotbar is full of items from survival".to_string()),
+                            }
                         }
                     }
                 }
@@ -1452,6 +1867,7 @@ pub fn do_acts(
                 focus.first_run = true;
                 let (year, month) = today();
                 focus.birth = [month - 1, year];
+                focus.fields.remove("birthyear");
                 if settings.age_asked {
                     acts.0.push(Act::AskLink);
                 } else {
@@ -1463,12 +1879,23 @@ pub fn do_acts(
                 focus.status.clear();
                 focus.go(Screen::FirstLink);
             }
+            Act::AskName => {
+                // a name saved from the computer's user name (older versions) is swapped for a pet name
+                let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default();
+                if settings.name.is_empty() || settings.name.eq_ignore_ascii_case(&user) || settings.name == "builder" {
+                    settings.name = crate::settings::petname(&crate::settings::random_hex(6));
+                    settings.save();
+                }
+                focus.status.clear();
+                focus.fields.insert("name".into(), settings.name.clone());
+                focus.go(Screen::FirstName);
+            }
             Act::Birth(field, by) => {
                 let (this_year, _) = today();
                 let by = by as i32;
+                focus.fields.remove("birthyear");
                 match field {
                     0 => focus.birth[0] = (focus.birth[0] + by).rem_euclid(12),
-                    1 => focus.birth[1] += by * 10,
                     _ => focus.birth[1] += by,
                 }
                 focus.birth[1] = focus.birth[1].clamp(this_year - 100, this_year);
@@ -1483,6 +1910,10 @@ pub fn do_acts(
             }
             Act::OpenLook | Act::FirstLook => {
                 if act == Act::FirstLook {
+                    if settings.name.trim().is_empty() {
+                        settings.name = crate::settings::petname(&crate::settings::random_hex(6));
+                        settings.save();
+                    }
                     focus.first_look = true;
                 }
                 focus.go(Screen::Look);
@@ -1518,6 +1949,11 @@ pub fn do_acts(
             }
             Act::Make(field, by) => {
                 let f = field as usize;
+                if f >= crate::skins::FIELDS.len() {
+                    // lashes, blush and freckles are each their own choice
+                    focus.maker.toggle_face(f - crate::skins::FIELDS.len());
+                    return;
+                }
                 // A on a picked color picks again; moving onto Custom starts picking
                 if focus.maker.is_custom(f) && by > 0 {
                     focus.start_picking(f);
@@ -1804,6 +2240,23 @@ pub fn do_acts(
                 focus.go(Screen::Controls);
             }
             Act::Rebind(creation, action) => focus.rebinding = Some((creation, action)),
+            Act::OpenKeys => {
+                focus.rebinding_key = None;
+                focus.go(Screen::Keys);
+            }
+            Act::RebindKey(id) => {
+                focus.rebinding_key = Some(id);
+                focus.key_wait = 2;
+            }
+            Act::ResetKeys => {
+                settings.keys.clear();
+                crate::keymap::install(&settings.keys);
+                settings.save();
+            }
+            Act::SaveSettings => {
+                settings.save();
+                toasts.push("Saved");
+            }
             Act::ResetControls => {
                 settings.bindings.clear();
                 settings.save();
@@ -1850,7 +2303,7 @@ pub fn do_acts(
                         me.panel = None;
                     }
                 }
-                if focus.screen == Screen::Panel {
+                if matches!(focus.screen, Screen::Panel | Screen::Chest | Screen::Find) {
                     focus.go(Screen::Playing);
                 }
             }
@@ -1902,6 +2355,10 @@ pub fn do_acts(
             _ => {}
         }
     }
+    // the screens of squares see what's on the cursor at once
+    if focus.cursor != me.cursor {
+        focus.cursor = me.cursor;
+    }
     acts.0.extend(later);
 }
 
@@ -1932,7 +2389,7 @@ fn adopt_skin(settings: &mut Settings, skin: Option<crate::skins::SkinId>) -> bo
 }
 
 /// This year and month (1 to 12), by the clock, in UTC.
-fn today() -> (i32, i32) {
+pub fn today() -> (i32, i32) {
     let days = crate::time::SystemTime::now().duration_since(crate::time::UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0) as i64;
     // days since 1970 to a civil date
     let z = days + 719468;
@@ -2001,6 +2458,11 @@ pub fn world_beat(net: &Net, settings: &Settings, voxels: &Voxels, key: &str, ne
 
 /// The creations a fresh world starts with: the base game's.
 pub fn start_world(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts) {
+    start_world_without(lib, scripts, herd, net, toasts, &[]);
+}
+
+/// Starts a world's creations, but not the ones its settings turned off.
+pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts, disabled: &[String]) {
     lib.running.clear();
     lib.world += 1;
     scripts.vms.clear();
@@ -2025,7 +2487,7 @@ pub fn start_world(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, ne
         sh.sky_changed = true;
         sh.strikes.clear();
     }
-    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base).map(|c| c.id.clone()).collect();
+    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base && !disabled.contains(&c.id)).map(|c| c.id.clone()).collect();
     for id in base {
         bring(&id, lib, scripts, herd, net, toasts);
     }
@@ -2341,5 +2803,141 @@ pub fn picked(focus: &mut crate::ui::Focus) {
     if focus.picking.is_some() {
         let [h, s, v] = focus.pick;
         focus.pick_set(crate::skins::hsv_to_rgb(h, s, v));
+    }
+}
+
+/// Picks up what's in a slot of the pockets, or a square of the crafting
+/// grid, onto the cursor (half of it, with `half`). What the grid holds
+/// stays out of reach in the slots.
+pub fn pick_up(me: &mut Me, focus: &mut Focus, spot: Spot, half: bool) {
+    focus.pockets = me.pockets;
+    let (thing, have) = match spot {
+        Spot::Slot(i) => {
+            let s = focus.shown().0[i];
+            (s.thing, s.count)
+        }
+        Spot::Cell(k) => focus.cells[focus.cell_of(k)],
+    };
+    if have == 0 || me.cursor.is_some() {
+        return;
+    }
+    let k = if half { have.div_ceil(2) } else { have };
+    match spot {
+        Spot::Slot(i) => me.pockets.0[i].count -= k,
+        Spot::Cell(c) => {
+            let idx = focus.cell_of(c);
+            focus.cells[idx].1 -= k;
+            if focus.cells[idx].1 == 0 {
+                focus.cells[idx] = (0, 0);
+            }
+            focus.grid_pick = 0;
+            me.pockets.take(thing, k);
+        }
+    }
+    me.cursor = Some((thing, k));
+}
+
+/// How many more of `t` a square takes: what fits on top of what's there, or
+/// none when it holds something else.
+fn room_at(me: &Me, focus: &Focus, spot: Spot, t: items::Thing) -> u32 {
+    let (thing, have) = match spot {
+        Spot::Slot(i) => (me.pockets.0[i].thing, me.pockets.0[i].count),
+        Spot::Cell(k) => focus.cells[focus.cell_of(k)],
+    };
+    if have == 0 {
+        items::stack(t)
+    } else if thing == t {
+        items::stack(t).saturating_sub(have)
+    } else {
+        0
+    }
+}
+
+/// Puts `k` of what's on the cursor into a square that has room for it.
+fn lay_in(me: &mut Me, focus: &mut Focus, spot: Spot, k: u32) {
+    let Some((t, n)) = me.cursor else { return };
+    let k = k.min(n).min(room_at(me, focus, spot, t));
+    if k == 0 {
+        return;
+    }
+    match spot {
+        Spot::Slot(i) => {
+            let s = &mut me.pockets.0[i];
+            *s = if s.empty() { items::Slot { thing: t, count: k } } else { items::Slot { thing: t, count: s.count + k } };
+        }
+        Spot::Cell(c) => {
+            // the grid's squares only reserve what's in the pockets
+            let k = me.pockets.give(t, k);
+            let idx = focus.cell_of(c);
+            let have = if focus.cells[idx].1 > 0 { focus.cells[idx].1 } else { 0 };
+            focus.cells[idx] = (t, have + k);
+            focus.grid_pick = 0;
+            me.cursor = (n > k).then_some((t, n - k));
+            return;
+        }
+    }
+    me.cursor = (n > k).then_some((t, n - k));
+}
+
+/// Puts down what's on the cursor on a square: all of it, or one; onto the
+/// same thing as far as it stacks, or, with all of it, swapped with
+/// something else.
+pub fn put_down(me: &mut Me, focus: &mut Focus, spot: Spot, one: bool) {
+    focus.pockets = me.pockets;
+    let Some((t, n)) = me.cursor else { return };
+    if room_at(me, focus, spot, t) > 0 {
+        lay_in(me, focus, spot, if one { 1 } else { n });
+        return;
+    }
+    if one {
+        return;
+    }
+    // something else is there: they trade places
+    match spot {
+        Spot::Slot(i) => {
+            let real = me.pockets.0[i];
+            // some of it is laid in the grid: leave it be
+            if real.empty() || focus.shown().0[i].count != real.count {
+                return;
+            }
+            me.pockets.0[i] = items::Slot { thing: t, count: n };
+            me.cursor = Some((real.thing, real.count));
+        }
+        Spot::Cell(k) => {
+            let idx = focus.cell_of(k);
+            let (old, had) = focus.cells[idx];
+            focus.cells[idx] = (0, 0);
+            me.cursor = None;
+            me.pockets.give(t, n);
+            focus.cells[idx] = (t, n);
+            me.pockets.take(old, had);
+            me.cursor = Some((old, had));
+            focus.grid_pick = 0;
+        }
+    }
+}
+
+/// Shares what's on the cursor evenly among the squares that were dragged
+/// across, as far as each takes it; what's left stays on the cursor.
+pub fn spread(me: &mut Me, focus: &mut Focus, spots: &[Spot]) {
+    focus.pockets = me.pockets;
+    let Some((t, _)) = me.cursor else { return };
+    let spots: Vec<Spot> = spots.iter().copied().filter(|&s| room_at(me, focus, s, t) > 0).collect();
+    if spots.is_empty() {
+        return;
+    }
+    // one at a time round the squares, so the shares come out even
+    let mut full = vec![false; spots.len()];
+    while me.cursor.is_some() && full.iter().any(|f| !f) {
+        for (j, &s) in spots.iter().enumerate() {
+            if me.cursor.is_none() {
+                break;
+            }
+            if full[j] || room_at(me, focus, s, t) == 0 {
+                full[j] = true;
+                continue;
+            }
+            lay_in(me, focus, s, 1);
+        }
     }
 }

@@ -125,7 +125,7 @@ class Pages:
         for kind in seq(self.c("workbench", "KINDS") or {}) or []:
             g = (f"Workbench: {kind.lower()}", "workbench", "", [])
             for r in seq(recipes.get(kind, {})) or []:
-                add(g, r["give"], r.get("n", 1), r.get("want", {}))
+                add(g, r["give"], r.get("n", 1), r.get("want", {}), self.pattern(r))
             # made items with a recipe go in their kind's list
             made_kinds = self.c("workbench", "MADE_KINDS") or {}
             for it in self.cat["items"]:
@@ -711,13 +711,38 @@ class Pages:
         body = f'<section class="band"><div class="wrap">{head}<div class="grid" id="creature-grid">{"".join(cards)}</div></div></section>'
         self.site.write(P, "Creatures", "Every creature in Potluck, drawn from its creation's own body.", body, "field-guide")
 
+    def pattern(self, r):
+        """A recipe's layout: rows of thing names (None for an empty square), or text for any layout."""
+        shape, key = seq(r.get("shape")) or [], r.get("key") or {}
+        if not shape:
+            return "Any layout"
+        return [[(key.get(ch) if ch.strip() and ch != "." else None) for ch in row] for row in shape]
+
+    def pattern_html(self, P, pat):
+        """The layout as a little grid of icons, like the game's crafting grid."""
+        if isinstance(pat, str):
+            return esc(pat)
+        w = max(len(row) for row in pat)
+        cells = []
+        for row in pat:
+            for k in range(w):
+                name = row[k] if k < len(row) else None
+                t = self.site.things.get(re.sub(r"[\s_-]+", "", name.lower())) if name else None
+                if name and t and t[2]:
+                    cells.append(f'<span class="sq" title="{esc(t[3])}"><img src="{self.site.rel(P, t[2])}" alt="{esc(t[3])}" loading="lazy"></span>')
+                elif name:
+                    cells.append(f'<span class="sq" title="{esc(name)}">{esc(name[:2])}</span>')
+                else:
+                    cells.append('<span class="sq"></span>')
+        return f'<span class="mini" style="--cols:{w}">{"".join(cells)}</span>'
+
     def recipes_page(self):
         P = "field-guide/recipes.html"
         sections, rail = [], []
         for title, cid, intro, rows in self.recipe_groups:
             hid = slug(title)
             rail.append((f"#{hid}", esc(title)))
-            trs = [[self.site.thing(P, g, n), self.site.wants(P, w), esc(note)] for g, n, w, note in rows]
+            trs = [[self.site.thing(P, g, n), self.site.wants(P, w), self.pattern_html(P, note) if isinstance(note, (list, str)) and (isinstance(note, list) or note == "Any layout") else esc(note)] for g, n, w, note in rows]
             has_note = any(r[2] for r in trs)
             table = self.table(["Makes", "Takes"] + (["Note"] if has_note else []), [r if has_note else r[:2] for r in trs])
             sections.append(f'<h2 id="{hid}">{esc(title)}</h2><p class="muted">From {self.creation_link(P, cid)}. {esc(intro)}</p>{table}')

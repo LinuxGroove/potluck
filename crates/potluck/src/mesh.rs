@@ -765,6 +765,19 @@ pub fn water_tint(depth: f32) -> [f32; 4] {
     [c.x, c.y, c.z, 0.38 + 0.57 * t]
 }
 
+/// Whether the cover on a grass block (its tuft, and the snow on it) has been
+/// cleared: a note on the block says so, and goes when the block does.
+pub fn is_bare(w: &Voxels, p: IVec3) -> bool {
+    w.notes.get(&p).is_some_and(|n| n.things.iter().any(|t| t == "bare"))
+}
+
+/// Whether grass at a place may grow a tuft, at the most it ever does (what
+/// can be cleared by hand).
+pub fn tuft_here(x: i32, y: i32, z: i32) -> bool {
+    let lush = fbm(x as f32 / 26.0, z as f32 / 26.0, 311, 3);
+    hash2(x.wrapping_add(y.wrapping_mul(7919)), z, 81) <= 0.3 + 0.7 * smooth(0.28, 0.6, lush)
+}
+
 /// Grass over a grass block: a lip hanging over each open side, so terraces
 /// don't show a line of dirt, and a tuft on most tops, tinted lush or dry by
 /// where it grows.
@@ -790,7 +803,7 @@ fn ground_cover(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32
         m.quad_tinted([(tl + down).into(), (tr + down).into(), tr.into(), tl.into()], up, lip, [rgba(tint * 0.72), rgba(tint * 0.72), rgba(tint), rgba(tint)], false);
     }
     let keep = if cover.off.lod { 1.0 } else { detail.tufts() };
-    if above != AIR || cover.density <= 0.0 || keep <= 0.0 || cover.off.tufts {
+    if above != AIR || cover.density <= 0.0 || keep <= 0.0 || cover.off.tufts || is_bare(w, IVec3::new(x, y, z)) {
         return;
     }
     for pass in 0..2 {
@@ -1054,7 +1067,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
             })
             .collect()
     });
-    let snowy_top = |x: i32, y: i32, z: i32| snow.as_ref().is_some_and(|s| s[((z - o.z) * CHUNK + (x - o.x)) as usize] == y + 1);
+    let snowy_top = |x: i32, y: i32, z: i32| snow.as_ref().is_some_and(|s| s[((z - o.z) * CHUNK + (x - o.x)) as usize] == y + 1) && !is_bare(w, IVec3::new(x, y, z));
     let opaque = |x: i32, y: i32, z: i32| blocks::is_opaque(w.get(x, y, z));
     for y in o.y..o.y + CHUNK {
         for z in o.z..o.z + CHUNK {

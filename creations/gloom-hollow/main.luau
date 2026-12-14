@@ -465,7 +465,7 @@ function Woken:tick(dt: number)
 			self.away_in = math.min(self.away_in, 3)
 			self:hop(0.5)
 			local hurt = knobs.nip * (DANGER[world.danger()] or 0.5)
-			if hurt > 0 and world.hurt(p, hurt) then
+			if hurt > 0 and world.hurt(p, hurt, { from = self.position }) then
 				sound.play("grumble", { at = self, volume = 0.7, pitch = 1.9, caption = "A gloomling nips" })
 			end
 		end

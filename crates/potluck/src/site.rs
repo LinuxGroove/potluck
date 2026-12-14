@@ -50,7 +50,7 @@ fn keeping_constants(c: &Creation) -> Creation {
         if !names.is_empty() {
             let fields: Vec<String> = names.iter().map(|n| format!("{n} = {n}")).collect();
             let keep = format!(
-                "\ndo\n\tlocal __store = require(\"@potluck/store\")\n\tlocal __all = {{ {} }}\n\tif not pcall(__store.set, \"{KEPT}\", __all) then\n\t\tfor __k, __v in __all do\n\t\t\tpcall(__store.set, \"{KEPT}_\" .. __k, __v)\n\t\tend\n\tend\nend\n",
+                "\ndo\n\tlocal __store = require(\"@potluck/store\")\n\tlocal __all = {{ {} }}\n\tif not pcall(__store.set, \"{KEPT}\", __all) then\n\t\tfor __k, __v in __all do\n\t\t\tif not pcall(__store.set, \"{KEPT}_\" .. __k, __v) and type(__v) == \"table\" then\n\t\t\t\tfor __s, __w in __v do\n\t\t\t\t\tpcall(__store.set, \"{KEPT}_\" .. __k .. \"__\" .. tostring(__s), __w)\n\t\t\t\tend\n\t\t\tend\n\t\tend\n\tend\nend\n",
                 fields.join(", ")
             );
             c.files.insert(main, code + &keep);
@@ -100,9 +100,12 @@ fn write_the_website_catalogue_when_asked() {
     let mut voxels = world();
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
+    // a creation's constants (the Workbench's recipes) are more than its store holds
+    crate::script::raise_store_quota(64 << 20);
     for c in &base {
         scripts.start(&keeping_constants(c), &mut herd).unwrap_or_else(|e| panic!("{} doesn't start: {e}", c.manifest.name));
     }
+    crate::script::raise_store_quota(crate::script::STORE_QUOTA);
     run(&mut scripts, &mut voxels, &mut herd, 2.0);
 
     let shared = scripts.shared.lock().unwrap();
@@ -213,6 +216,13 @@ fn write_the_website_catalogue_when_asked() {
             for name in c.files.get(&c.manifest.main).map(|code| constants(code)).unwrap_or_default() {
                 if let Some(v) = shared.store.get(&c.id, &format!("{KEPT}_{name}")) {
                     kept.insert(name, v.clone());
+                } else if let Some(mine) = shared.store.data.get(&c.id) {
+                    // too big for one key: kept a part at a time
+                    let part = format!("{KEPT}_{name}__");
+                    let parts: serde_json::Map<String, Value> = mine.iter().filter_map(|(k, v)| k.strip_prefix(&part).map(|k| (k.to_string(), v.clone()))).collect();
+                    if !parts.is_empty() {
+                        kept.insert(name, Value::Object(parts));
+                    }
                 }
             }
         }

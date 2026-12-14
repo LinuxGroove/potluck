@@ -58,6 +58,10 @@ const SIT_KNEE: f32 = 1.25;
 const SIT_ARM: f32 = 0.5;
 const SIT_FORE: f32 = 0.5;
 const SIT_HIGH: f32 = 0.12;
+/// How far a swimmer pitches forward when stretched out (radians), and how
+/// far the hips drop so the body floats at the surface.
+const SWIM_LEAN: f32 = 1.4;
+const SWIM_SINK: f32 = 0.25;
 
 #[derive(Deserialize)]
 struct RawClip {
@@ -372,6 +376,39 @@ impl Rig {
             pose.rot[FORE_L + s] = Quat::from_rotation_x(SIT_ARM + SIT_FORE);
         }
         pose.root = Vec3::new(0.0, -(self.hip.y - SIT_HIGH), 0.0);
+        pose
+    }
+
+    /// Swimming: `lean` (0 treading water upright, 1 stretched out
+    /// face down) and `phase` (a stroke is one turn of 2 pi). Out flat the
+    /// arms reach over the head in turn, as a crawl does, and the legs
+    /// flutter; upright the arms scull out to the sides and the legs
+    /// pedal slowly. The body turns about the hips, so the head, arms and
+    /// legs all go with the tilt.
+    pub fn swim(&self, phase: f32, lean: f32) -> Pose {
+        let lean = lean.clamp(0.0, 1.0);
+        let tilt = Quat::from_rotation_x(-SWIM_LEAN * lean);
+        let mut pose = Pose::REST;
+        pose.rot[SPINE] = tilt;
+        // the head lifts back toward the way it's going
+        pose.rot[HEAD] = tilt * Quat::from_rotation_x(SWIM_LEAN * 0.55 * lean);
+        for s in 0..2 {
+            // left and right a half stroke apart
+            let p = phase + s as f32 * std::f32::consts::PI;
+            let (sin, cos) = p.sin_cos();
+            // out flat: an arm goes from hanging back (0.3) to reaching over the head (2.9)
+            let crawl = 1.6 + 1.3 * sin;
+            // upright: sculling out and in, a little forward
+            let scull = Quat::from_rotation_z((if s == 0 { 1.0 } else { -1.0 }) * (0.7 + 0.3 * cos)) * Quat::from_rotation_x(0.5);
+            let arm = scull.slerp(Quat::from_rotation_x(crawl), lean);
+            pose.rot[ARM_L + s] = tilt * arm;
+            pose.rot[FORE_L + s] = tilt * arm * Quat::from_rotation_x(0.5 * (1.0 + cos) * (0.3 + 0.7 * lean) + 0.2);
+            // legs: a flutter kick out flat, a slow pedal upright
+            let kick = 0.35 * (2.0 * p).sin() * lean + (0.7 * sin + 0.5) * (1.0 - lean) * 0.6;
+            pose.rot[LEG_L + s] = tilt * Quat::from_rotation_x(kick);
+            pose.rot[SHIN_L + s] = tilt * Quat::from_rotation_x(kick - 0.3 - 0.35 * (1.0 - sin) * (1.0 - lean));
+        }
+        pose.root = Vec3::new(0.0, -SWIM_SINK * lean, 0.0);
         pose
     }
 

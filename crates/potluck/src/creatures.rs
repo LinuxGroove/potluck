@@ -95,6 +95,8 @@ pub struct Body {
     /// Points it goes through in turn (`creature:follow`, world 0.23), with
     /// no gravity, as a cart on rails.
     pub path: VecDeque<Vec3>,
+    /// A blow's push along the ground, easing off in a moment (`knock`).
+    pub shove: Vec2,
     /// The speed it was told to go along its path, and the speed it's
     /// going, which eases toward it.
     pub path_speed: f32,
@@ -215,6 +217,28 @@ pub struct Herd {
     pub last: HashMap<u64, Vec3>,
 }
 
+/// How hard a blow pushes a creature along the ground, and the little lift.
+pub const KNOCK: f32 = 5.0;
+
+impl Body {
+    /// Pushes this creature away from `from` (where the blow came from) a
+    /// little: short and low, never on a rider's mount or one on a path.
+    pub fn knock(&mut self, from: Vec3) {
+        if self.rider.is_some() || !self.path.is_empty() {
+            return;
+        }
+        let away = Vec2::new(self.pos.x - from.x, self.pos.z - from.z).normalize_or_zero();
+        if away == Vec2::ZERO {
+            return;
+        }
+        let scale = (1.0 / self.half.max_element().max(0.5)).clamp(0.4, 1.0);
+        self.shove = away * KNOCK * scale;
+        if self.on_ground && !self.flies && !self.swims {
+            self.vel.y = self.vel.y.max(2.2);
+        }
+    }
+}
+
 impl Herd {
     pub fn spawn(&mut self, creation: &str, k: &KindDef, at: Vec3) -> u64 {
         self.next += 1;
@@ -247,6 +271,7 @@ impl Herd {
             rev: 0,
             phase: 0.0,
             path: VecDeque::new(),
+            shove: Vec2::ZERO,
             path_speed: 0.0,
             along: 0.0,
             steer: true,
@@ -750,6 +775,15 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             // ridden, it keeps to the top of the water so its rider can breathe
             let over = b.pos + Vec3::Y * (b.half.y + 0.4);
             want.y = if crate::blocks::is_water(voxels.at(over.floor().as_ivec3())) { 1.2 } else { 0.0 };
+        }
+        // a blow's push: added to where it wants to go, then it fades
+        if b.shove != Vec2::ZERO {
+            want.x += b.shove.x;
+            want.z += b.shove.y;
+            b.shove *= (1.0 - 7.0 * dt).max(0.0);
+            if b.shove.length() < 0.15 {
+                b.shove = Vec2::ZERO;
+            }
         }
         // a flier in the air drifts: it gathers speed and slows down gently
         let grip = if b.on_ground { 8.0 } else if b.flies { FLIER_GRIP } else if swimming { SWIM_GRIP } else { 2.0 };
@@ -1496,6 +1530,13 @@ pub struct Person {
     swing: crate::held::Swinging,
     /// Sitting on a mount: the seated pose, not walking in the air.
     seated: bool,
+    /// In the water: swimming, not walking on it.
+    swimming: bool,
+    /// How far into the swimming pose it is (eased 0 to 1), how stretched
+    /// out it is, and where in its stroke.
+    swim_w: f32,
+    swim_lean: f32,
+    stroke: f32,
 }
 
 /// Where arms swing from (their shoulders) and legs (their hips).
@@ -1508,7 +1549,7 @@ impl Person {
             Some(r) => (r.parts, Some(r.rig), r.origins),
             None => (raw, None, vec![]),
         };
-        Self { parts, rig, origins, anim: Default::default(), dressed: false, last: None, look: look.key.to_string(), swing: Default::default(), seated: false }
+        Self { parts, rig, origins, anim: Default::default(), dressed: false, last: None, look: look.key.to_string(), swing: Default::default(), seated: false, swimming: false, swim_w: 0.0, swim_lean: 0.0, stroke: 0.0 }
     }
 
     /// Puts on another look: `people` dresses the body again (and `worn`
@@ -1529,6 +1570,12 @@ impl Person {
         if self.seated != on {
             self.seated = on;
         }
+    }
+
+    /// Swims (or gets out): the body stretches out as it moves through the
+    /// water and treads it when still.
+    pub fn swim(&mut self, on: bool) {
+        self.swimming = on;
     }
 
     /// Swings the right arm, and what's in its hand.
@@ -1639,6 +1686,18 @@ pub fn people(
         let pose = held_clip.as_ref().and_then(|c| c.pose()).unwrap_or(pose);
         let Some(rig) = p.rig.clone() else { continue };
         let pose = if p.seated { rig.seated() } else { pose };
+        // in the water: strokes keep time with how fast they go, the body
+        // easing out flat as they pick up speed and upright as they stop
+        let wanted = if p.swimming && !p.seated { 1.0 } else { 0.0 };
+        p.swim_w += (wanted - p.swim_w) * (dt * 5.0).min(1.0);
+        let pose = if p.swim_w > 0.002 {
+            let lean_to = (speed / 1.2).clamp(0.0, 1.0);
+            p.swim_lean += (lean_to - p.swim_lean) * (dt * 3.0).min(1.0);
+            p.stroke = (p.stroke + dt * (2.2 + speed * 1.6)) % std::f32::consts::TAU;
+            pose.mix(&rig.swim(p.stroke, p.swim_lean), p.swim_w.min(1.0))
+        } else {
+            pose
+        };
         for c in children.iter() {
             let Ok((v, mut lt)) = limbs.get_mut(c) else { continue };
             let Some(q) = p.parts.get(v.index) else { continue };

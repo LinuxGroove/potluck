@@ -16,9 +16,9 @@
 -- dispenser or chute over it into the one under it, until power reaches
 -- it.
 
-local world = require("@potluck/world@0.29")
+local world = require("@potluck/world@0.39")
 local tweak = require("@potluck/tweak")
-local ui = require("@potluck/ui@0.1")
+local ui = require("@potluck/ui@0.6")
 local sound = require("@potluck/sound@0.1")
 local store = require("@potluck/store@0.1")
 
@@ -127,23 +127,6 @@ local function filled(): number
 	return n
 end
 
--- "12 Planks, 4 Stone and 1 Lantern"
-local function holds(box: Box): string
-	local parts = {}
-	for _, name in names(box) do
-		table.insert(parts, box[name] .. " " .. name)
-	end
-	if #parts == 0 then
-		return "nothing"
-	end
-	local last = table.remove(parts)
-	return if #parts == 0 then last else table.concat(parts, ", ") .. " and " .. last
-end
-
-local function cut(text: string): string
-	return if #text <= 30 then text else string.sub(text, 1, 29) .. "…"
-end
-
 local open
 
 -- How many kinds of thing a block holds, and how many of each (nil for
@@ -172,7 +155,7 @@ local function takes(at: vector, block: string, thing: string): number
 end
 
 -- Puts what's in their hand in, or says why not.
-local function put_in(player, at: vector, block: string, thing: string): string
+local function put_in(player, at: vector, block: string, thing: string, most: number?): string
 	local k = slot(at)
 	local box = boxes[k] or {}
 	local kinds = room(block, at)
@@ -185,7 +168,7 @@ local function put_in(player, at: vector, block: string, thing: string): string
 	if takes(at, block, thing) <= 0 then
 		return "It's full."
 	end
-	local n = math.min(world.has(player, thing), takes(at, block, thing))
+	local n = math.min(world.has(player, thing), takes(at, block, thing), most or LOAD)
 	if n <= 0 or not world.take(player, thing, n) then
 		return "You've no " .. thing .. " to put in."
 	end
@@ -197,13 +180,13 @@ local function put_in(player, at: vector, block: string, thing: string): string
 end
 
 -- Takes one kind of thing out, as much as their hotbar has room for.
-local function take_out(player, at: vector, thing: string): string
+local function take_out(player, at: vector, thing: string, most: number?): string
 	local k = slot(at)
 	local box = boxes[k]
 	if box == nil or box[thing] == nil then
 		return "There's no " .. thing .. " in it now."
 	end
-	local given = world.give(player, thing, math.min(box[thing], LOAD))
+	local given = world.give(player, thing, math.min(box[thing], most or LOAD, LOAD))
 	if given == 0 then
 		return "Your hotbar is full. Make some room first."
 	end
@@ -230,35 +213,34 @@ function open(player, at: vector, block: string, said: string?)
 		return
 	end
 	local box = boxes[slot(at)] or {}
-	local choices: { string } = {}
-	local does: { () -> string } = {}
-	local hand = world.held(player)
-	if hand and world.has(player, hand) > 0 then
-		table.insert(choices, cut("Put in your " .. hand))
-		table.insert(does, function()
-			return put_in(player, at, block, hand)
-		end)
-	end
+	-- squares of what's inside, and the names of what they could put in: the
+	-- game draws both with the backpack beside, and answers with a number
+	-- that says which, how many and which way (ui 0.5)
+	local things: { { name: string, count: number } } = {}
 	for _, name in names(box) do
-		if #choices >= 8 then
-			break
+		table.insert(things, { name = name, count = box[name] })
+	end
+	local carried: { string } = {}
+	for name in world.pockets(player) or {} do
+		table.insert(carried, name)
+	end
+	table.sort(carried)
+	local kinds = room(block, at)
+	ui.ask(player, { title = title, text = said or "", slots = kinds, things = things, choices = carried }, function(who, choice)
+		if not choice then
+			return
 		end
-		table.insert(choices, cut("Take out " .. name))
-		table.insert(does, function()
-			return take_out(player, at, name)
-		end)
-	end
-	local text = (if said then said .. "\n\n" else "")
-		.. (if next(box) then "It holds " .. holds(box) .. "." else "It's empty. Use it while you hold something to put that in.")
-	if #choices == 0 then
-		ui.ask(player, { title = title, text = text, choices = { "OK" } }, function() end)
-		return
-	end
-	ui.ask(player, { title = title, text = text, choices = choices }, function(who, choice)
-		local act = choice and does[choice]
-		if act then
-			-- ask again, so moving several things is quick
-			open(who, at, block, act())
+		local c = choice - 1
+		local which, index, n = c // 10000, (c % 10000) // 100, c % 100
+		local result: string?
+		if which == 1 and things[index + 1] then
+			result = take_out(who, at, things[index + 1].name, n)
+		elseif which == 2 and carried[index + 1] then
+			result = put_in(who, at, block, carried[index + 1], n)
+		end
+		-- ask again with what's there now, so moving several things is quick
+		if result then
+			open(who, at, block, result)
 		end
 	end)
 end
@@ -555,5 +537,145 @@ world.on("recipe_fetch", function(player, wants: { [string]: number }, at: vecto
 	if moved then
 		save()
 		sound.play("click", { at = at, caption = "Something's taken out" })
+	end
+end)
+
+-- ---- finding things (ui 0.6) ----
+-- `/find`, or Find in chests on the backpack, lists what the chests, crates
+-- and barrels near the player hold and where each is, to take out, and puts
+-- away what they carry where it's already kept. Only the player's own
+-- pockets are touched: never another player's.
+local FIND_REACH = 16
+local CONTAINERS: { [string]: boolean } = { Chest = true, Crate = true, Barrel = true }
+
+type Found = { key: string, at: vector, block: string, away: number }
+
+-- the containers with something in them near `from`, nearest first
+local function nearby(from: vector): { Found }
+	local list: { Found } = {}
+	for k in boxes do
+		local x, y, z = string.match(k, "^(-?%d+),(-?%d+),(-?%d+)$")
+		if x and y and z then
+			local at = vector.create(tonumber(x) :: number, tonumber(y) :: number, tonumber(z) :: number)
+			local away = math.max(math.abs(at.x - from.x), math.abs(at.y - from.y), math.abs(at.z - from.z))
+			if away <= FIND_REACH then
+				local block = world.block(at)
+				if CONTAINERS[block] then
+					table.insert(list, { key = k, at = at, block = block, away = away })
+				end
+			end
+		end
+	end
+	table.sort(list, function(a: Found, b: Found)
+		if a.away ~= b.away then
+			return a.away < b.away
+		end
+		return a.key < b.key
+	end)
+	return list
+end
+
+-- where a container is from the player, in words: "Chest, 5 blocks east, 2 up"
+local function words(f: Found, from: vector): string
+	local dx, dy, dz = math.floor(f.at.x - from.x + 0.5), math.floor(f.at.y - from.y + 0.5), math.floor(f.at.z - from.z + 0.5)
+	local parts: { string } = {}
+	local function add(n: number, plus: string, minus: string)
+		if n ~= 0 then
+			table.insert(parts, math.abs(n) .. " " .. (if n > 0 then plus else minus))
+		end
+	end
+	add(dx, "east", "west")
+	add(dz, "south", "north")
+	add(dy, "up", "down")
+	local kind = if f.block == "Chest" and partner(f.at) then "Double chest" else f.block
+	if #parts == 0 then
+		return kind .. ", right here"
+	end
+	return kind .. ", " .. table.concat(parts, ", ")
+end
+
+-- Puts up to `most` of `thing` from their pockets into the containers near
+-- them that keep it already (or, with `any`, any with room), and says how many.
+local function put_away(player, found: { Found }, thing: string, most: number, any: boolean): number
+	local moved = 0
+	for _, pass in { true, false } do
+		if pass == false and not any then
+			break
+		end
+		for _, f in found do
+			local box = boxes[slot(f.at)]
+			local keeps = box ~= nil and box[thing] ~= nil
+			if keeps == pass then
+				while moved < most and world.has(player, thing) > 0 and takes(f.at, f.block, thing) > 0 do
+					local before = world.has(player, thing)
+					put_in(player, f.at, f.block, thing, math.min(most - moved, 99))
+					local n = before - world.has(player, thing)
+					if n <= 0 then
+						break
+					end
+					moved += n
+				end
+			end
+		end
+	end
+	return moved
+end
+
+local find
+
+function find(player, said: string?)
+	if world.pockets(player) == nil then
+		ui.ask(player, { title = "Find", text = "In creative you've every block already. In survival, this looks in the chests, crates and barrels near you.", choices = { "OK" } }, function() end)
+		return
+	end
+	local from: vector = player.position
+	local list = nearby(from)
+	local rows: { { name: string, count: number, where: string } } = {}
+	local owners: { { at: vector, block: string, thing: string } } = {}
+	for _, f in list do
+		for _, name in names(boxes[slot(f.at)] or {}) do
+			if #rows < 96 then
+				table.insert(rows, { name = name, count = (boxes[slot(f.at)] :: Box)[name], where = words(f, from) })
+				table.insert(owners, { at = f.at, block = f.block, thing = name })
+			end
+		end
+	end
+	local carried: { string } = {}
+	for name in world.pockets(player) or {} do
+		table.insert(carried, name)
+	end
+	table.sort(carried)
+	ui.ask(player, { title = "Find", text = said or "", find = true, things = rows, choices = carried }, function(who, choice)
+		if not choice then
+			return
+		end
+		local c = choice - 1
+		local result: string?
+		if c == 30000 then
+			local total = 0
+			for _, name in carried do
+				total += put_away(who, nearby(who.position), name, world.has(who, name), false)
+			end
+			result = if total > 0 then "Put away " .. total .. " things where they're kept." else "Nothing you carry has a place near you."
+		else
+			local which, index, n = c // 10000, (c % 10000) // 100, c % 100
+			if which == 1 and owners[index + 1] then
+				local o = owners[index + 1]
+				result = take_out(who, o.at, o.thing, if n > 0 then n else nil)
+			elseif which == 2 and carried[index + 1] then
+				local name = carried[index + 1]
+				local moved = put_away(who, nearby(who.position), name, if n > 0 then n else world.has(who, name), true)
+				result = if moved > 0 then "Put away " .. moved .. " " .. name .. "." else "No room for " .. name .. " near you."
+			end
+		end
+		if result then
+			find(who, result)
+		end
+	end)
+end
+
+world.on("command", function(player, name: string)
+	if name == "find" then
+		find(player)
 	end
 end)

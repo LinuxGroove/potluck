@@ -33,8 +33,8 @@ use crate::world::Voxels;
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
-pub const MAX_WORN: usize = 5;
-pub const PROTOCOL: u32 = 64;
+pub const MAX_WORN: usize = 9;
+pub const PROTOCOL: u32 = 75;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -136,6 +136,8 @@ pub enum Msg {
     AiStatus(String),
     /// A player wears another skin now (to the host).
     Skin(SkinId),
+    /// A player without a market pass changed their name (to the host).
+    Rename(String),
     /// A player wears these pieces now (to the host, PROTOCOL 61): ids, at
     /// most `MAX_WORN`, whose files follow as `PieceFile`s.
     Wear(Vec<String>),
@@ -220,6 +222,8 @@ pub enum Msg {
     Pockets { seq: u32, changes: Vec<(crate::items::Thing, i32)> },
     /// A creation hurt (less than 0) or healed (more) you.
     Health(f32),
+    /// Where the next blow came from, so you're pushed away from it.
+    HurtFrom([f32; 3]),
     /// How fast you heal by yourself now (1 as usual, 0 not at all).
     Healing(f32),
     /// Absorption a creation gave you (`world.absorb`): at least this many
@@ -248,6 +252,25 @@ pub enum Msg {
     Shot { id: u32, look: u8, at: [f32; 3], vel: [f32; 3], drop: f32 },
     /// A shot came down.
     ShotGone(u32),
+    /// Something lies on the ground (`loot`, PROTOCOL 66): its id, what it
+    /// is, how many, where and how fast it's moving. Every game lets it
+    /// fall the same way.
+    Loose {
+        id: u32,
+        thing: crate::items::Thing,
+        count: u32,
+        at: [f32; 3],
+        vel: [f32; 3],
+    },
+    /// How many are left in a lot on the ground.
+    LooseCount(u32, u32),
+    /// A lot on the ground was picked up or went.
+    LooseGone(u32),
+    /// A tree began to fall (`trunk`): its id, where it turns, the way it
+    /// falls and its logs, each by where it stood from the pivot and what it is.
+    Trunk { id: u32, pivot: [f32; 3], dir: [f32; 3], cells: Vec<([i32; 3], u16)> },
+    /// A tree came to rest: its logs are blocks now.
+    TrunkDown(u32),
     /// What a player asks to say in chat (to the host).
     Say(crate::chat::Say),
     /// Lines of chat, as the host keeps them (from the host).
@@ -499,6 +522,8 @@ pub struct ClientNet {
     p2p: bool,
     /// The skin the host was last told this player wears.
     told: Option<SkinId>,
+    /// The name the host was last told.
+    told_name: String,
     /// The pieces the host was last told this player wears.
     told_pieces: Vec<String>,
     /// The pass and choice the host was last told.
@@ -530,15 +555,21 @@ pub struct Net {
     /// told to the host the same way.
     pub tag_pass: String,
     pub tag_choice: String,
+    /// This player's name now (`Settings::name`), told to a host that changed it.
+    pub name: String,
     /// The mode the kept world being played keeps everyone in (true for
     /// survival), when it says: a game shared on the market, say. Guests
     /// follow the host's own mode, so it holds for them too.
     pub world_mode: Option<bool>,
+    /// Whether this world has cheats: ops (the host's own player among them)
+    /// have their commands. Off in a world that says so (`cheats = false`
+    /// in a world's world.toml or a server's server.toml).
+    pub cheats: bool,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, cheats: true }
     }
 }
 
@@ -593,6 +624,7 @@ impl ClientNet {
             link: None,
             p2p: false,
             told: None,
+            told_name: String::new(),
             told_pieces: vec![],
             told_tag: Default::default(),
         }
@@ -721,6 +753,7 @@ impl Net {
         let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young, skin: self.skin.clone(), ai: None }));
         let mut c = ClientNet::new(rx, out, &format!("p2p:{code}"), shown);
         c.told = self.skin.clone();
+        c.told_name = name.to_string();
         c.p2p = true;
         self.role = Role::Client(c);
         Ok(())
@@ -742,6 +775,7 @@ impl Net {
         let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone(), ai: None }));
         let mut c = ClientNet::new(rx, out, addr, addr);
         c.told = self.skin.clone();
+        c.told_name = name.to_string();
         self.role = Role::Client(c);
         Ok(())
     }
@@ -851,6 +885,27 @@ impl Net {
             crate::script::ShotNews::Flew(f) => Msg::Shot { id: f.id, look: f.look, at: f.pos.to_array(), vel: f.vel.to_array(), drop: f.drop },
             crate::script::ShotNews::Gone(id) => Msg::ShotGone(*id),
         });
+    }
+    /// What happened on the ground, for every game.
+    pub fn broadcast_loot(&mut self, news: Vec<crate::loot::News>) {
+        for n in news {
+            self.pending.push(loot_msg(n));
+        }
+    }
+    /// Everything on the ground, for a game that has just come.
+    pub fn send_loot_to(&mut self, pid: u32, list: &[crate::loot::Loose]) {
+        for l in list {
+            self.send_to(pid, loot_msg(crate::loot::News::Added(l.clone())));
+        }
+    }
+    /// Trees that began to fall or came down, for every game.
+    pub fn broadcast_trunks(&mut self, news: Vec<crate::trunk::News>) {
+        for n in news {
+            self.pending.push(match n {
+                crate::trunk::News::Fell(t) => Msg::Trunk { id: t.id, pivot: t.pivot.to_array(), dir: t.dir.to_array(), cells: t.cells.iter().map(|(c, b)| (c.to_array(), *b)).collect() },
+                crate::trunk::News::Down(id) => Msg::TrunkDown(id),
+            });
+        }
     }
     pub fn send_creation(&self, c: &Creation) {
         self.send_host(&Msg::Creation(c.payload()));
@@ -1217,6 +1272,12 @@ pub fn host_net(
                                 refused.push((x, y, z, old));
                                 continue;
                             }
+                            // a tag on a wall keeps the blocks it sits on whole until
+                            // the one who put it there takes it off (ops may break it)
+                            if old != b && !crate::tagpass::may_change(&voxels, p, &net.name_of(id).unwrap_or_default(), net.op_of(id)) {
+                                refused.push((x, y, z, old));
+                                continue;
+                            }
                             // an AI player takes down only the land's own blocks nobody
                             // put there, and its own work: never what people built
                             if !net.ai_may_change(id, p, old, b) {
@@ -1238,10 +1299,26 @@ pub fn host_net(
                                 block_sound(&mut heard, p, old, b);
                             }
                             if voxels.set(p, b) {
+                                // a break under or beside water lets it in
+                                if b == crate::blocks::AIR {
+                                    voxels.flood_after_break(p);
+                                }
                                 net.note_built(id, p, b);
                                 scripts.player_block(id, p, old, b);
-                                if survival && old != crate::blocks::AIR && !crate::blocks::is_water(old) {
-                                    scripts.earn(id, old);
+                                if survival
+                                    && old != crate::blocks::AIR
+                                    && !crate::blocks::is_water(old)
+                                {
+                                    scripts.broke(
+                                        id,
+                                        old,
+                                        p,
+                                        crate::noise::hash2(
+                                            p.x ^ p.y.wrapping_mul(7919),
+                                            p.z,
+                                            (time.elapsed_secs() * 1000.0) as i32,
+                                        ),
+                                    );
                                 } else if old != crate::blocks::AIR {
                                     eprintln!("potluck: player {id} broke {} with no credit (survival {survival})", crate::blocks::block(old).name);
                                 }
@@ -1287,6 +1364,19 @@ pub fn host_net(
                     if let Role::Host(h) = &mut net.role {
                         if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
                             p.skin = skin.cleaned(p.young);
+                        }
+                    }
+                }
+                Msg::Rename(new) => {
+                    // only a name nobody vouches for can change; the market's names stay
+                    let hosts = net.name.clone();
+                    if let Role::Host(h) = &mut net.role {
+                        let new = tidy_name(&new);
+                        let taken = h.players.iter().any(|(pid, p)| *pid != id && p.name.eq_ignore_ascii_case(&new)) || hosts.eq_ignore_ascii_case(&new);
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed && p.handle.is_none() && !p.ai) {
+                            if !new.is_empty() && !taken && !crate::ai::is_labeled(&new) {
+                                p.name = new;
+                            }
                         }
                     }
                 }
@@ -1528,6 +1618,15 @@ impl Net {
     }
 
     /// A sound for one player to hear.
+    /// Where a hurt came from, ahead of the health message that follows.
+    pub fn send_hurt_from(&self, pid: u32, from: Vec3) {
+        if let Role::Host(h) = &self.role {
+            if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
+                let _ = o.send(frame_msg(&Msg::HurtFrom(from.to_array())));
+            }
+        }
+    }
+
     pub fn send_pockets(&self, pid: u32, seq: u32, changes: Vec<(crate::items::Thing, i32)>) {
         if let Role::Host(h) = &self.role {
             if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
@@ -1810,7 +1909,16 @@ impl Net {
     pub fn op(&self) -> bool {
         match &self.role {
             Role::Client(c) => c.op,
-            _ => true,
+            _ => self.cheats,
+        }
+    }
+
+    /// Whether the host's own cheats apply to this game's player: always in
+    /// someone else's world (the host's commands decide what they may do).
+    pub fn cheats_here(&self) -> bool {
+        match &self.role {
+            Role::Client(_) => true,
+            _ => self.cheats,
         }
     }
 
@@ -1839,8 +1947,8 @@ impl Net {
     /// always is.
     pub fn op_of(&self, pid: u32) -> bool {
         match &self.role {
-            Role::Host(h) => pid == self.my_id || h.players.get(&pid).is_some_and(|p| p.op),
-            Role::Solo => pid == self.my_id,
+            Role::Host(h) => self.cheats && (pid == self.my_id || h.players.get(&pid).is_some_and(|p| p.op)),
+            Role::Solo => self.cheats && pid == self.my_id,
             Role::Client(_) => false,
         }
     }
@@ -1987,7 +2095,8 @@ impl Net {
         }
         let Some(takes) = scripts.dig_seconds(pid, old) else { return false };
         let (ahead, then) = &mut p.dig;
-        *ahead = (*ahead + (now - *then) as f32 * DIG_SLACK).min(DIG_AHEAD);
+        // (a block that takes longer than the usual credit to break still can be, by waiting for it)
+        *ahead = (*ahead + (now - *then) as f32 * DIG_SLACK).min(DIG_AHEAD.max(takes));
         *then = now;
         if *ahead < takes {
             return false;
@@ -2524,6 +2633,28 @@ pub fn client_net(
                     }
                 }
                 Msg::ShotGone(id) => shots.gone(id),
+                Msg::Loose {
+                    id,
+                    thing,
+                    count,
+                    at,
+                    vel,
+                } => {
+                    let (pos, vel) = (Vec3::from_array(at), Vec3::from_array(vel));
+                    if pos.is_finite() && vel.is_finite() && count > 0 {
+                        shots.loot.add(crate::loot::Loose::fresh(id, thing, count, pos, vel, 0.0));
+                    }
+                }
+                Msg::LooseCount(id, n) => shots.loot.set_count(id, n),
+                Msg::LooseGone(id) => shots.loot.gone(id),
+                Msg::Trunk { id, pivot, dir, cells } => {
+                    let (pivot, dir) = (Vec3::from_array(pivot), Vec3::from_array(dir));
+                    if pivot.is_finite() && dir.is_finite() && !cells.is_empty() && cells.len() <= crate::trunk::MOST_CELLS {
+                        let cells = cells.into_iter().map(|(c, b)| (IVec3::from_array(c), b)).collect();
+                        shots.trunks.add(crate::trunk::Trunk::new(id, pivot, dir, cells, 0.0));
+                    }
+                }
+                Msg::TrunkDown(id) => shots.trunks.gone(id),
                 Msg::Sky(sky) => weather.take(sky),
                 Msg::Strike(at) => crate::sky::strike(&mut weather, &mut thunder, Vec3::from_array(at), Some(me.pos)),
                 Msg::Net(n) => me.notes.push(n),
@@ -2538,9 +2669,12 @@ pub fn client_net(
                 }
                 Msg::Carry { seq, slots } => {
                     me.pockets = crate::items::Slots::from_filled(&slots);
+                    me.cursor = None;
+                    me.fetching = None;
                     me.pockets_seen = seq;
                 }
                 Msg::Health(change) if change.is_finite() => me.health_due += change.clamp(-MAX_HEALTH, MAX_HEALTH),
+                Msg::HurtFrom(at) if at.iter().all(|v| v.is_finite()) => me.hurt_from = Some(Vec3::from_array(at)),
                 Msg::Healing(rate) if rate.is_finite() => me.healing = rate.clamp(0.0, crate::script::MAX_HEALING as f32),
                 Msg::Absorb(points, seconds) if points.is_finite() && seconds.is_finite() => me.absorbing(points, seconds),
                 Msg::Xp(xp) => me.xp = Some(xp),
@@ -2620,6 +2754,14 @@ pub fn client_net(
             }
         }
     }
+    // a new name, told to the host
+    if tick && matches!(&net.role, Role::Client(c) if c.welcomed && !net.name.is_empty() && c.told_name != net.name) {
+        let name = net.name.clone();
+        net.send_host(&Msg::Rename(name.clone()));
+        if let Role::Client(c) = &mut net.role {
+            c.told_name = name;
+        }
+    }
     // and the tag on its back, with the pass that backs it
     let tag = (net.tag_pass.clone(), net.tag_choice.clone());
     if tick && matches!(&net.role, Role::Client(c) if c.welcomed && c.told_tag != tag) {
@@ -2636,6 +2778,11 @@ pub fn client_net(
         };
         info.line = format!("In {}  ·  {} here{way}", c.host_name, c.roster.len().max(c.players.len() + 1));
     }
+}
+
+/// A body with nothing in it, for tests.
+pub fn blank_body_for_tests() -> Body {
+    blank_body(0)
 }
 
 fn blank_body(id: u64) -> Body {
@@ -2667,6 +2814,7 @@ fn blank_body(id: u64) -> Body {
         phase: 0.0,
         born: String::new(),
         path: Default::default(),
+        shove: Vec2::ZERO,
         path_speed: 0.0,
         along: 0.0,
         steer: true,
@@ -2709,6 +2857,7 @@ pub fn draw_players(
     net: Res<Net>,
     settings: Res<Settings>,
     mut views: Query<(Entity, &mut PlayerView, &mut Transform, &mut crate::held::Holds, &mut crate::worn::Wears, &mut crate::creatures::Person)>,
+    voxels: Res<Voxels>,
     herd: Res<crate::creatures::Herd>,
     bounce: Option<Res<crate::creatures::Bounce>>,
 ) {
@@ -2721,6 +2870,7 @@ pub fn draw_players(
                 // on a mount they sit, rising and falling with its stride
                 let mount = herd.bodies.values().find(|b| b.rider == Some(p.id));
                 person.sit(mount.is_some());
+                person.swim(mount.is_none() && crate::player::swimming_at(&voxels, p.pos));
                 let lift = mount.and_then(|b| bounce.as_ref().and_then(|x| x.0.get(&b.id))).copied().unwrap_or(0.0);
                 t.translation = t.translation.lerp(p.pos + Vec3::Y * lift, 0.4);
                 t.rotation = Quat::from_rotation_y(p.yaw);
@@ -2758,6 +2908,7 @@ pub fn draw_me(
     net: Res<Net>,
     settings: Res<Settings>,
     focus: Res<Focus>,
+    voxels: Res<Voxels>,
     mirror: Res<crate::skins::Mirror>,
     mut view: Query<(&mut Transform, &mut Visibility, &mut crate::worn::Wears, &mut crate::creatures::Person), With<MyView>>,
     mut swings: Local<u8>,
@@ -2777,6 +2928,7 @@ pub fn draw_me(
     // on a mount you sit, rising and falling with its stride (your view doesn't)
     let lift = me.riding.filter(|_| !mirror_on).and_then(|id| bounce.as_ref().and_then(|x| x.0.get(&id))).copied().unwrap_or(0.0);
     person.sit(me.riding.is_some() && !mirror_on);
+    person.swim(!mirror_on && me.riding.is_none() && me.seat.is_none() && !me.flying && crate::player::swimming_at(&voxels, me.pos));
     t.translation = me.pos + Vec3::Y * lift;
     t.rotation = Quat::from_rotation_y(if mirror_on { mirror.way + mirror.turn } else { me.yaw });
     // seen from behind, your arm swings as the view's thing does
@@ -2845,4 +2997,24 @@ pub(crate) fn remote_for_test(id: u32) -> Remote {
 #[cfg(test)]
 pub(crate) fn look_of_player_for_test(p: &Remote, young: bool) -> crate::skins::Look {
     look_of_player(p, young)
+}
+
+/// A name as a player may carry it: letters, digits, `_` and spaces, at most 20.
+pub fn tidy_name(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ').take(20).collect::<String>().trim().to_string()
+}
+
+/// What the ground's news is as a message.
+fn loot_msg(n: crate::loot::News) -> Msg {
+    match n {
+        crate::loot::News::Added(l) => Msg::Loose {
+            id: l.id,
+            thing: l.thing,
+            count: l.count,
+            at: l.pos.to_array(),
+            vel: l.vel.to_array(),
+        },
+        crate::loot::News::Count(id, n) => Msg::LooseCount(id, n),
+        crate::loot::News::Gone(id) => Msg::LooseGone(id),
+    }
 }

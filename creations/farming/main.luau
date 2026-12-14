@@ -1,7 +1,7 @@
 --!strict
--- Farming. In survival, Interact on grass or dirt to dig it into farmland;
--- with a hoe in hand (world.held) it digs a square at once, wider the
--- better the hoe (HOES below). Put a crop on farmland and it's planted:
+-- Farming. Interact on grass or dirt with a hoe in hand (world.held) to
+-- dig it into farmland; a better hoe digs a wider square at once
+-- (HOES below). Put a crop on farmland and it's planted:
 -- wheat, carrots, potatoes, beans, a pumpkin or a melon, sugar cane,
 -- cocoa, rice or beets (CROPS below), or use seeds
 -- on it for wheat. Each starts as a shoot and ripens after a few minutes
@@ -31,7 +31,7 @@ local sky = require("@potluck/sky@0.1")
 local knobs = tweak {
 	minutes = { 4, min = 1, max = 20, label = "Minutes to ripen", order = 1 },
 	harvest = { 2, min = 0, max = 4, label = "Extra from a ripe crop", order = 2 },
-	till = { true, label = "Interact on grass digs farmland", order = 3 },
+	till = { true, label = "A hoe digs farmland", order = 3 },
 	watering = { 1, min = 0, max = 4, label = "Minutes a watering saves", order = 4 },
 	fills = { 16, min = 1, max = 64, label = "Waterings in a full can", order = 5 },
 	wild = { 0.3, min = 0, max = 1, label = "How often wild crops come up", order = 6 },
@@ -64,6 +64,9 @@ local CROPS: { [string]: Kind } = {
 local SOWN: { [string]: string } = { Seeds = "Wheat" }
 -- what a ripe crop gives besides itself: wheat gives seeds to sow again
 local ALSO: { [string]: string } = { Wheat = "Seeds" }
+-- what a ripe crop gives in place of its block, where that's an item that
+-- can't be planted: wheat gives grain, ground into flour for bread
+local YIELD: { [string]: string } = { Wheat = "Grain" }
 -- what comes up in the wild, each as likely as its count here
 local WILD = { "Potatoes", "Beans", "Pumpkin", "Berry bush", "Berry bush", "Carrots", "Melon", "Beets", "Sugar cane" }
 local BUSH, BARE = "Berry bush", "Bare berry bush"
@@ -79,11 +82,8 @@ local UP = vector.create(0, 1, 0)
 
 -- how far each hoe digs farmland around the block you use it on, each way:
 -- a copper hoe 3 by 3, iron 5 by 5 and moonsilver 7 by 7
-local HOES: { [string]: number } = { ["Copper hoe"] = 1, ["Iron hoe"] = 2, ["Moonsilver hoe"] = 3 }
+local HOES: { [string]: number } = { ["Wooden hoe"] = 0, ["Stone hoe"] = 0, ["Copper hoe"] = 1, ["Iron hoe"] = 2, ["Moonsilver hoe"] = 3 }
 
--- what doesn't dig farmland when it's in hand: what carries water and
--- the rod (the water creation's)
-local NOT_FOR_DIGGING: { [string]: boolean } = { Bucket = true, ["Water bucket"] = true, ["Watering can"] = true, ["Fishing rod"] = true }
 local CAN, SICKLE = "Watering can", "Sickle"
 
 local function key(at: vector): string
@@ -232,10 +232,11 @@ world.on("block_used", function(player, at: vector, block: string)
 		tell(player, "Its berries haven't grown back yet.")
 		return
 	end
-	if world.pockets(player) == nil then
+	local held = world.held(player)
+	local survival = world.pockets(player) ~= nil
+	if not survival and not (held and SOWN[held]) then
 		return
 	end
-	local held = world.held(player)
 	if held == CAN then
 		water(player, at, block)
 		return
@@ -244,15 +245,18 @@ world.on("block_used", function(player, at: vector, block: string)
 	if sown then
 		-- seeds go in farmland, or in the farmland under a crop's spot
 		local soil = if block == SOIL then at else at - UP
-		if world.block(soil) == SOIL and world.block(soil + UP) == "Air" and count < MOST and world.take(player, held :: string, 1) then
+		if world.block(soil) ~= SOIL then
+			tell(player, "Seeds go in farmland. Dig the ground with a hoe first.")
+		elseif world.block(soil + UP) == "Air" and count < MOST and (not survival or world.take(player, held :: string, 1)) then
 			plant(soil + UP, sown)
 		end
 		return
 	end
-	if not knobs.till or (held and NOT_FOR_DIGGING[held]) or not till(at) then
+	-- it takes a hoe in hand
+	if not knobs.till or not held or not HOES[held] or not till(at) then
 		return
 	end
-	local reach = held and HOES[held] or 0
+	local reach = HOES[held]
 	for dx = -reach, reach do
 		for dz = -reach, reach do
 			if dx ~= 0 or dz ~= 0 then
@@ -304,6 +308,12 @@ world.on("block_broken", function(player, at: vector, block: string)
 		return
 	end
 	local c = crops[k]
+	if not c and YIELD[block] and survival then
+		-- a ripe crop nobody here planted (a village's field, one that grew
+		-- before this creation knew it): it still gives its harvest, as its
+		-- own block gives nothing
+		c = { crop = block, left = 0, wet = false, ripe = true }
+	end
 	if not c then
 		return
 	end
@@ -312,11 +322,14 @@ world.on("block_broken", function(player, at: vector, block: string)
 	if c.ripe and block == c.crop then
 		-- a little XP for each ripe crop (world.reward)
 		local reaped = 1
-		if knobs.harvest > 0 then
-			world.give(player, c.crop, knobs.harvest)
+		-- (a crop that yields something else gives nothing of its own block)
+		local extra = knobs.harvest + (if YIELD[c.crop] then 1 else 0)
+		if extra > 0 then
+			world.give(player, YIELD[c.crop] or c.crop, extra)
 		end
 		if ALSO[c.crop] then
-			world.give(player, ALSO[c.crop], 1)
+			-- seeds to sow again, sometimes a second lot
+			world.give(player, ALSO[c.crop], if world.random() < 0.5 then 2 else 1)
 		end
 		-- a sickle reaps the ripe ones around it too
 		if world.held(player) == SICKLE then
@@ -325,7 +338,7 @@ world.on("block_broken", function(player, at: vector, block: string)
 				if o.ripe and world.block(n.at) == o.crop then
 					forget(n.k)
 					world.set_block(n.at, "Air")
-					world.give(player, o.crop, 1 + knobs.harvest)
+					world.give(player, YIELD[o.crop] or o.crop, 1 + knobs.harvest)
 					if ALSO[o.crop] then
 						world.give(player, ALSO[o.crop], 1)
 					end
@@ -347,6 +360,9 @@ for _, kind in CROPS do
 	world.drops(kind.shoot, { gives = false })
 end
 world.drops(BUSH, { gives = BARE })
+for crop in YIELD do
+	world.drops(crop, { gives = false })
+end
 
 -- whether there's anything over `at` but leaves: a roof keeps the rain
 -- off, and a greenhouse the winter

@@ -11,6 +11,7 @@ pub mod blocks;
 pub mod bridge;
 pub mod chat;
 pub mod clipboard;
+pub mod cube_icon;
 pub mod commands;
 pub mod hitfx;
 #[cfg(not(target_arch = "wasm32"))]
@@ -26,11 +27,14 @@ pub mod game;
 pub mod green;
 pub mod halves;
 pub mod held;
+pub mod loot;
+pub mod trunk;
 pub mod holders;
 pub mod hosting;
 pub mod input;
 pub mod items;
 pub mod keyboard;
+pub mod keymap;
 pub mod made;
 pub mod map;
 pub mod memory;
@@ -72,6 +76,7 @@ pub mod vitals;
 pub mod waypoints;
 pub mod world;
 pub mod worlds;
+pub mod worldcfg;
 pub mod worn;
 
 use bevy::prelude::*;
@@ -132,7 +137,7 @@ pub fn sim(app: &mut App, seed: u32) {
         // and type checking the player's own creations as they're made
         app.add_systems(Update, check::keep_checking);
         // and arrows, stones and spears in the air
-        app.add_systems(Update, shots::draw.after(Sim));
+        app.add_systems(Update, (shots::draw, loot::draw, trunk::draw).after(Sim));
         // and the light of creatures that give it (world 0.27)
         app.add_systems(Update, creatures::lights.after(Sim));
         // and the worlds the player keeps, saved as they play

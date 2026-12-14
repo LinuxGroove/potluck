@@ -5,8 +5,12 @@
 -- ores need a pickaxe of their level or better (the mining creation says
 -- which). Wood is level 1, stone 2, copper 3, iron 4 and moonsilver 5.
 -- Every block a tool breaks wears it a little (a hoe, every patch it
--- tills), a bar beside your health shows how much it has left, and a worn
--- out tool breaks.
+-- tills), a bar on the tool in your hotbar shows how much it has left, and
+-- a worn out tool breaks: it stays in your pockets as a broken one that digs
+-- like a fist, and an anvil mends it for what it was made of.
+-- Hold the vein miner's button (Vein miner in Controls) while you break a
+-- block with the right tool, and up to 99 touching blocks of the same kind
+-- break with it, each wearing the tool as one block does, and tiring you.
 -- Shears cut leaves and plants fast (and get more wool from a Woolly), a
 -- sickle cuts plants (and harvests a square of ripe crops for the farming
 -- creation), and a hammer breaks stone three by three, leaving ores for a
@@ -20,10 +24,11 @@
 -- for Gloomlings, who say what a sword does to them, and hoes till for the
 -- farming creation.
 
-local world = require("@potluck/world@0.29")
+local world = require("@potluck/world@0.44")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
+local input = require("@potluck/input")
 
 local knobs = tweak {
 	faster = { 1, min = 0.5, max = 3, label = "How much faster tools dig", order = 1 },
@@ -33,6 +38,9 @@ local knobs = tweak {
 	mend = { 1, min = 1, max = 3, label = "What mending takes", order = 5 },
 	mend_xp = { 20, min = 0, max = 100, label = "XP to mend a worn out tool (0 for none)", order = 7 },
 	hammer = { true, label = "A hammer breaks three by three", order = 6 },
+	vein = { true, label = "Vein miner (hold its button while you dig)", order = 8 },
+	vein_most = { 99, min = 1, max = 99, label = "Most blocks a vein miner breaks at once", order = 9 },
+	vein_tire = { 0.15, min = 0, max = 1, label = "How much of a point of effort each vein block costs", order = 10 },
 }
 
 type Tool = { digs: string, speed: number, level: number, uses: number, made: string }
@@ -49,19 +57,16 @@ local KINDS: { [string]: string } = { pickaxe = "hard", axe = "wood", shovel = "
 
 -- each material: its name in a tool's, what mends it, speed, level and uses
 local MATERIALS = {
-	{ name = "Wooden", made = "Planks", speed = 2.5, level = 1, uses = 60 },
-	{ name = "Stone", made = "Cobblestone", speed = 4, level = 2, uses = 130 },
+	{ name = "Wooden", made = "Planks", speed = 2, level = 1, uses = 60 },
+	{ name = "Stone", made = "Stone", speed = 3.5, level = 2, uses = 130 },
 	{ name = "Copper", made = "Copper ingot", speed = 5, level = 3, uses = 200 },
-	{ name = "Iron", made = "Iron ingot", speed = 6.5, level = 4, uses = 320 },
-	{ name = "Moonsilver", made = "Moonsilver ingot", speed = 8.5, level = 5, uses = 640 },
+	{ name = "Iron", made = "Iron ingot", speed = 7, level = 4, uses = 320 },
+	{ name = "Moonsilver", made = "Moonsilver ingot", speed = 10, level = 5, uses = 640 },
 }
 
 for _, m in MATERIALS do
 	for kind, digs in KINDS do
-		-- there are no wooden or stone hoes: a hand tills a block as well
-		if kind ~= "hoe" or m.level >= 3 then
-			TOOLS[m.name .. " " .. kind] = { digs = digs, speed = m.speed, level = m.level, uses = m.uses, made = m.made }
-		end
+		TOOLS[m.name .. " " .. kind] = { digs = digs, speed = m.speed, level = m.level, uses = m.uses, made = m.made }
 	end
 end
 
@@ -105,23 +110,28 @@ local function uses(t: Tool): number
 	return math.max(1, math.floor(t.uses * knobs.last))
 end
 
+-- A tool that wore out stays as "Broken ...", which digs like a fist.
+local function broken_name(tool: string): string
+	return "Broken " .. (string.gsub(string.lower(tool), "moonsilver", "moon"))
+end
+
 -- how many blocks each player's tools have broken, by tool
 local worn: { [number]: { [string]: number } } = {}
 
 -- One more use of what's in a survival player's hand, if it's a tool:
 -- it breaks when it's worn out.
-local function wear(player)
+local function wear(player): boolean
 	if not knobs.wear or world.pockets(player) == nil then
-		return
+		return false
 	end
 	local held = world.held(player)
 	local t = held and TOOLS[held]
 	if not held or not t then
-		return
+		return false
 	end
 	-- a Sturdy one wears half as fast
 	if table.find(world.charms(player, held), "Sturdy") and world.random() < 0.5 then
-		return
+		return false
 	end
 	local mine = worn[player.id] or {}
 	worn[player.id] = mine
@@ -133,13 +143,17 @@ local function wear(player)
 			if world.has(player, held) == 0 then
 				world.charm(player, held, {})
 			end
-			ui.show(player, "broke", "Your " .. string.lower(held) .. " broke.", { at = "bottom" })
+			-- what's left is a broken one, to mend at an anvil
+			world.give(player, broken_name(held), 1, { pockets = true })
+			ui.show(player, "broke", "Your " .. string.lower(held) .. " broke. An anvil mends it.", { at = "bottom" })
 			world.after(3, function()
 				ui.hide(player, "broke")
 			end)
 			sound.play_for(player, "crack", { pitch = 1.3, caption = "A tool breaks" })
+			return true
 		end
 	end
+	return false
 end
 
 -- A hammer's blow: the eight blocks around the one it broke, across the
@@ -165,6 +179,38 @@ local function blow(player, at: vector)
 	end
 end
 
+-- The vein miner: the blocks that touch a broken one and are the same kind,
+-- up to the most the knob says, nearest first.
+local function vein(at: vector, block: string, most: number): { vector }
+	local found: { vector } = {}
+	local seen: { [string]: boolean } = { [tostring(at)] = true }
+	local queue: { vector } = { at }
+	local head = 1
+	while head <= #queue and #found < most do
+		local here = queue[head]
+		head += 1
+		for dx = -1, 1 do
+			for dy = -1, 1 do
+				for dz = -1, 1 do
+					if #found >= most then
+						return found
+					end
+					local q = here + vector.create(dx, dy, dz)
+					local key = tostring(q)
+					if not seen[key] then
+						seen[key] = true
+						if world.block(q) == block then
+							table.insert(found, q)
+							table.insert(queue, q)
+						end
+					end
+				end
+			end
+		end
+	end
+	return found
+end
+
 world.on("block_broken", function(player, at: vector, block: string)
 	-- a hoe wears as it tills, not as it breaks things
 	local held = world.held(player)
@@ -173,6 +219,25 @@ world.on("block_broken", function(player, at: vector, block: string)
 	end
 	if held == "Hammer" and knobs.hammer and HAMMERED[block] and world.pockets(player) ~= nil then
 		blow(player, at)
+	end
+	local t = held and TOOLS[held]
+	-- the right tool, and the button held: the whole vein goes with it
+	if knobs.vein and t and world.pockets(player) ~= nil and input.held("vein", player) and t.digs == world.kind(block) and t.digs ~= "plant" then
+		local count = 0
+		for _, q in vein(at, block, math.floor(knobs.vein_most) - 1) do
+			-- each one wears the tool as one block does; a tool that breaks stops it
+			if world.break_block(player, q) then
+				count += 1
+				world.exert(player, knobs.vein_tire)
+				if wear(player) then
+					ui.show(player, "vein_says", "Your tool broke: the vein miner stopped.", { at = "bottom" })
+					world.after(3, function()
+						ui.hide(player, "vein_says")
+					end)
+					return
+				end
+			end
+		end
 	end
 	wear(player)
 end)
@@ -186,37 +251,43 @@ world.on("block_used", function(player, at: vector, block: string)
 	end
 end)
 
--- who's been told what the bar means
-local told: { [number]: boolean } = {}
+-- which tools' wear bars each player has shown, so one that's gone is taken away
+local shown: { [number]: { [string]: boolean } } = {}
 
--- the wear bar, while a tool is in hand
+-- the wear bar of every tool they carry, which the game draws on the tool's
+-- hotbar slot ("wear:" and the tool's name)
 world.every(0.5, function()
 	for _, p in world.players() do
-		local held = world.held(p)
-		local t = held and TOOLS[held]
-		if knobs.wear and held and t and world.pockets(p) ~= nil then
-			local used = (worn[p.id] or {})[held] or 0
-			-- in twentieths, so it isn't sent for every block
-			local left = math.ceil((1 - used / uses(t)) * 20) / 20
-			ui.meter(p, "wear", left, { color = knobs.color })
-			if not told[p.id] then
-				told[p.id] = true
-				ui.show(p, "wear_says", "The new bar is your tool's wear. It breaks when empty.", { at = "left" })
-				world.after(6, function()
-					ui.hide(p, "wear_says")
-				end)
+		local mine = shown[p.id] or {}
+		shown[p.id] = mine
+		local carried = if knobs.wear then world.pockets(p) else nil
+		local now: { [string]: boolean } = {}
+		if carried then
+			for name in carried do
+				local t = TOOLS[name]
+				if t then
+					local used = (worn[p.id] or {})[name] or 0
+					-- in twentieths, so it isn't sent for every block
+					local left = math.ceil((1 - used / uses(t)) * 20) / 20
+					ui.meter(p, "wear:" .. name, left, { color = knobs.color })
+					now[name] = true
+				end
 			end
-		else
-			ui.meter(p, "wear", nil)
 		end
+		for name in mine do
+			if not now[name] then
+				ui.meter(p, "wear:" .. name, nil)
+			end
+		end
+		shown[p.id] = now
 	end
 end)
 
 -- The anvil.
 
--- "3 Iron ingot and 2 Planks"
+-- "3 Iron ingot and 2 Sticks"
 local function needs(metal: string, r: Recipe): string
-	return r.metal .. " " .. metal .. " ingot" .. (if r.planks > 0 then " and " .. r.planks .. " Planks" else "")
+	return r.metal .. " " .. metal .. " ingot" .. (if r.planks > 0 then " and " .. r.planks .. " Sticks" else "")
 end
 
 local function title(s: string): string
@@ -224,6 +295,23 @@ local function title(s: string): string
 end
 
 local anvil
+
+-- What mending a broken tool takes: what it's made of, and sticks for the handle.
+local REPAIR_METAL = { pickaxe = 3, axe = 3, shovel = 1, hoe = 2 }
+local function repair_cost(tool: string): (number, number)
+	local kind = string.match(tool, "(%a+)$") or ""
+	local metal = REPAIR_METAL[kind]
+	if metal then
+		return metal, 2
+	end
+	return 2, 0
+end
+
+-- a broken tool's name to the tool it was
+local BROKEN: { [string]: string } = {}
+for name in TOOLS do
+	BROKEN[broken_name(name)] = name
+end
 
 -- The tools or armor of one metal: pick one to make.
 local function make(player, at: vector, metal: string, kind: string, said: string?)
@@ -246,19 +334,19 @@ local function make(player, at: vector, metal: string, kind: string, said: strin
 			return
 		end
 		local ingot = metal .. " ingot"
-		if world.has(who, ingot) < r.metal or world.has(who, "Planks") < r.planks then
+		if world.has(who, ingot) < r.metal or world.has(who, "Stick") < r.planks then
 			make(who, at, metal, kind, "You'll need " .. needs(metal, r) .. " for that.")
 			return
 		end
 		local tool = metal .. " " .. r.tool
 		world.take(who, ingot, r.metal)
 		if r.planks > 0 then
-			world.take(who, "Planks", r.planks)
+			world.take(who, "Stick", r.planks)
 		end
 		if world.give(who, tool, 1) == 0 then
 			world.give(who, ingot, r.metal)
 			if r.planks > 0 then
-				world.give(who, "Planks", r.planks)
+				world.give(who, "Stick", r.planks)
 			end
 			make(who, at, metal, kind, "Your pockets are full. Make some room first.")
 			return
@@ -329,6 +417,33 @@ function anvil(player, at: vector, said: string?)
 	local t = held and TOOLS[held]
 	local choices = {}
 	local text = if said then said .. "\n\n" else ""
+	-- a broken tool in hand is mended with what it was made of
+	local was = held and BROKEN[held]
+	if was then
+		local metal, planks = repair_cost(was)
+		local made = TOOLS[was].made
+		local lines = metal .. " " .. made .. (if planks > 0 then " and " .. planks .. " Planks" else "")
+		ui.ask(player, { title = "Anvil", text = text .. "Your " .. string.lower(held) .. " needs " .. lines .. " to mend.", choices = { "Mend it", "Back" } }, function(who, choice)
+			if choice ~= 1 or world.held(who) ~= held then
+				return
+			end
+			if world.has(who, made) < metal or world.has(who, "Planks") < planks then
+				anvil(who, at, "You'll need " .. lines .. " for that.")
+				return
+			end
+			world.take(who, made, metal)
+			if planks > 0 then
+				world.take(who, "Planks", planks)
+			end
+			if world.take(who, held, 1) then
+				world.give(who, was, 1)
+				;(worn[who.id] or {})[was] = 0
+				sound.play("clink", { at = at })
+				anvil(who, at, "Mended your " .. string.lower(was) .. ".")
+			end
+		end)
+		return
+	end
 	-- with XP to mend with, a second way to mend
 	local by_xp = false
 	if held and t then
@@ -379,7 +494,7 @@ end)
 
 world.on("player_left", function(p)
 	worn[p.id] = nil
-	told[p.id] = nil
+	shown[p.id] = nil
 end)
 
 -- Told to the item guide: what the anvil makes (world.recipes).
@@ -390,7 +505,7 @@ do
 			for _, m in ANVIL_MAKES[kind] do
 				local want = { [metal .. " ingot"] = m.metal }
 				if m.planks > 0 then
-					want.Planks = m.planks
+					want.Stick = m.planks
 				end
 				table.insert(book, { give = metal .. " " .. m.tool, n = 1, want = want })
 			end

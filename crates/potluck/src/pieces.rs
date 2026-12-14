@@ -26,20 +26,38 @@ pub fn parts(piece: &Piece) -> Vec<Part> {
             let (min, size) = if is_over { over_box(b.min, b.size) } else { (b.min, b.size) };
             let size3 = Vec3::new(size[0] as f32, size[1] as f32, size[2] as f32) * SIXTEENTH;
             let mid = Vec3::new(min[0] as f32, min[1] as f32, min[2] as f32) * SIXTEENTH + size3 / 2.0;
-            parts.push(Part {
+            let part = Part {
                 name: format!("{} piece", piece.slot.key()),
                 size: size3,
                 at: anchor + mid,
                 color: [1.0; 3],
-                leg: false,
+                leg: piece.slot.mirrored(),
                 head: piece.slot.on_head(),
                 glow: false,
                 light: 0.0,
                 paint: Some(Box::new(Painted { file: format!("{PREFIX}{id}"), texture: 0, faces: layer.faces, tint: [1.0; 3], stamp: 0 })),
-            });
+            };
+            if piece.slot.mirrored() {
+                parts.push(mirror(&part));
+            }
+            parts.push(part);
         }
     }
     parts
+}
+
+/// The same part on the body's other side: across the middle, with its
+/// picture turned the way a mirror turns it (east and west trade, and every
+/// face is read from the other edge).
+fn mirror(p: &Part) -> Part {
+    let mut m = p.clone();
+    m.at.x = -m.at.x;
+    if let Some(paint) = m.paint.as_mut() {
+        let flip = |r: Option<[f32; 4]>| r.map(|[u0, v0, u1, v1]| [u1, v0, u0, v1]);
+        let f = paint.faces;
+        paint.faces = [flip(f[1]), flip(f[0]), flip(f[2]), flip(f[3]), flip(f[4]), flip(f[5])];
+    }
+    m
 }
 
 // ---------- the pictures the game keeps ----------

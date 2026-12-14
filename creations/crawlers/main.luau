@@ -229,7 +229,7 @@ function Crawler:tick(dt: number)
 		self:face(p.position)
 		if self.nip_in <= 0 then
 			self.nip_in = NIP_EVERY
-			if knobs.bite > 0 and world.hurt(p, knobs.bite * d.hurt) then
+			if knobs.bite > 0 and world.hurt(p, knobs.bite * d.hurt, { from = self.position }) then
 				sound.play("hiss", { at = self, volume = 0.7 })
 			end
 		end

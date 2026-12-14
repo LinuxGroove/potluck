@@ -58,7 +58,7 @@ local SMELTS: { Recipe } = {
 local COOKS: { Recipe } = {
 	{ from = "Carrots", n = 1, gives = "Roasted carrots", count = 1 },
 	{ from = "Raw fish", n = 1, gives = "Cooked fish", count = 1 },
-	{ from = "Wheat", n = 3, gives = "Bread", count = 1 },
+	{ from = "Flour", n = 3, gives = "Bread", count = 1 },
 	{ from = "Potatoes", n = 1, gives = "Baked potato", count = 1 },
 	{ from = "Egg", n = 1, gives = "Fried egg", count = 1 },
 	{ from = "Raw meat", n = 1, gives = "Cooked meat", count = 1 },
@@ -312,12 +312,12 @@ local NEAR = { vector.create(0, -1, 0), vector.create(1, 0, 0), vector.create(-1
 -- Farming, and a dish shows only when all it takes is in the world.
 type Dish = { want: { [string]: number }, give: string, n: number, back: string?, card: string? }
 local DISHES: { Dish } = {
-	{ want = { Pumpkin = 1, Egg = 1, Wheat = 2 }, give = "Pumpkin pie", n = 2 },
-	{ want = { Berries = 4, Egg = 1, Wheat = 2 }, give = "Berry pie", n = 2 },
+	{ want = { Pumpkin = 1, Egg = 1, Grain = 2 }, give = "Pumpkin pie", n = 2 },
+	{ want = { Berries = 4, Egg = 1, Grain = 2 }, give = "Berry pie", n = 2 },
 	{ want = { Beans = 2, Potatoes = 1, Carrots = 1 }, give = "Bean stew", n = 2 },
 	{ want = { ["Raw fish"] = 1, Potatoes = 1, ["Milk bucket"] = 1 }, give = "Fish stew", n = 2, back = "Bucket" },
-	{ want = { Wheat = 2, ["Milk bucket"] = 1 }, give = "Porridge", n = 2, back = "Bucket" },
-	{ want = { Wheat = 3, Egg = 1, Honey = 1, ["Milk bucket"] = 1 }, give = "Honey cake", n = 2, back = "Bucket" },
+	{ want = { Grain = 2, ["Milk bucket"] = 1 }, give = "Porridge", n = 2, back = "Bucket" },
+	{ want = { Grain = 3, Egg = 1, Honey = 1, ["Milk bucket"] = 1 }, give = "Honey cake", n = 2, back = "Bucket" },
 }
 
 -- Dishes other creations' items say a pot cooks: `cook` is what it takes,
@@ -351,7 +351,7 @@ local function hot(at: vector): boolean
 	return false
 end
 
--- what a dish takes: "1 Egg and 1 Pumpkin and 2 Wheat"
+-- what a dish takes: "1 Egg and 1 Pumpkin and 2 Grain"
 local function takes(d: Dish): string
 	local parts = {}
 	for name, n in d.want do
@@ -361,7 +361,7 @@ local function takes(d: Dish): string
 	return table.concat(parts, " and ")
 end
 
--- what a dish takes, shorter, for the list: "Egg, Pumpkin, 2 Wheat"
+-- what a dish takes, shorter, for the list: "Egg, Pumpkin, 2 Grain"
 local function short(d: Dish): string
 	local parts = {}
 	for name, n in d.want do

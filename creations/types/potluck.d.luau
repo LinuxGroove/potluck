@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.2, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.8, @potluck/sky 0.1, @potluck/power 0.1
+-- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.6, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.13, @potluck/sky 0.1, @potluck/power 0.1
 
 export type Position = vector | { number }
 
@@ -120,18 +120,18 @@ export type World = {
 		& ((event: "player_hit", fn: (attacker: Player, victim: Player) -> ()) -> ()) -- 0.28
 		& ((event: "command", fn: (player: Player, name: string) -> ()) -> ()) -- 0.39
 		& ((event: "recipe_fetch", fn: (player: Player, wants: { [string]: number }, at: vector) -> ()) -> ())
-		& ((event: "recipe_craft", fn: (player: Player, station: string, index: number) -> ()) -> ()), -- 0.29
+		& ((event: "recipe_craft", fn: (player: Player, station: string, index: number, used: { [string]: number }?) -> ()) -> ()), -- 0.29, `used` 0.42
 	-- 0.3
 	pockets: (player: Player | number) -> { [string]: number }?,
 	has: (player: Player | number, block: string) -> number,
 	take: (player: Player | number, block: string, n: number?) -> boolean,
-	give: (player: Player | number, block: string, n: number?) -> number,
+	give: (player: Player | number, block: string, n: number?, options: { pockets: boolean? }?) -> number,
 	-- 0.4
 	daytime: () -> number,
 	-- 0.33: with a position in the Long Dusk, its standing sun's light there
 	daylight: (pos: Position?) -> number,
 	find_light: (pos: Position, radius: number) -> vector?,
-	hurt: (player: Player | number, amount: number, opts: { down_to: number?, guarded: boolean? }?) -> boolean,
+	hurt: (player: Player | number, amount: number, opts: { down_to: number?, guarded: boolean?, from: Position? }?) -> boolean,
 	heal: (player: Player | number, amount: number) -> boolean,
 	-- 0.6
 	healing: (player: Player | number, rate: number) -> boolean,
@@ -145,6 +145,12 @@ export type World = {
 	may_travel: (player: Player | number) -> boolean,
 	-- 0.38: how much they've exerted since you last asked: sprinting, jumping and fighting
 	effort: (player: Player | number) -> number,
+	-- 0.41: wear a player out as work of their own would (counts toward what `effort` says); at most a few points at once
+	-- 0.41: breaks a block as the player would: it turns to air and gives what `world.drops` says to a survival player's pockets; false for air, water and blocks that never break
+	break_block: (player: Player | number, at: Position) -> boolean,
+	exert: (player: Player | number, amount: number) -> (),
+	-- 0.43: fells a tree: the logs (positions of log blocks) leave the world and fall together as one trunk the way `side` points, then lie as logs where they land; whoever it falls on is hurt `hurt` once. False if nothing fell
+	fell: (at: Position, side: Position, logs: { Position }, hurt: number?) -> boolean,
 	-- 0.8
 	held: (player: Player | number) -> string?,
 	kind: (block: string) -> "soft" | "hard" | "wood" | "plant" | "glass" | "water" | "air",
@@ -160,8 +166,9 @@ export type World = {
 	aims: (item: string, on: boolean?) -> (),
 	-- 0.21
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
-	rule: (name: "fire_spreads" | "mob_griefing" | "pvp") -> boolean, -- 0.28: what the world allows
-	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string? } }) -> (), -- 0.29: for the item guide
+	rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory") -> boolean, -- 0.28: what the world allows (keep_inventory: 0.45)
+	-- 0.29: for the item guide. 0.42: a recipe may have a `shape` (rows of up to 3 letters, a space for an empty square, with a `key` from letters to names), `cut` (takes exactly the named blocks, not any planks) and `hand` (fits the backpack's 2 by 2); a station's `block` makes it a crafting grid opened by using that block
+	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string?, shape: { string }?, key: { [string]: string }?, cut: boolean?, hand: boolean? } }, options: { block: string? }?) -> (),
 	-- 0.36: goals for the Goals screen: list them, then hand them out
 	goals: (list: { { id: string, title: string, text: string?, group: string?, after: string?, xp: number? } }) -> (),
 	achieve: (player: Player, id: string) -> boolean,
@@ -245,6 +252,14 @@ export type Question = {
 	title: string?,
 	text: string?,
 	choices: { string }?,
+	-- 0.5: a container: `slots` squares holding `things`, with the player's backpack beside
+	-- it; `choices` are the names of what they could put in, and the answer is a number
+	-- (10000 + square * 100 + n takes n out of a square, 20000 + choice * 100 + n puts n in)
+	slots: number?,
+	things: { { name: string, count: number, where: string? } }?,
+	-- 0.6: a search: `things` are what was found with `where` ("Chest, 5 blocks east"), `choices` what they carry;
+	-- answers are a container's, and 30000 puts away everything that has a home
+	find: boolean?,
 }
 
 export type UI = {
@@ -320,7 +335,7 @@ export type Test = {
 	hold: (player: Player, block: string?) -> (),
 	from_half: (player: Player, topic: string, value: Stored?) -> (), -- 0.3
 	danger: (level: "peaceful" | "gentle" | "normal" | "hard") -> (), -- 0.7: the world's, for this case
-	rule: (name: "fire_spreads" | "mob_griefing" | "pvp", on: boolean) -> (), -- 0.9: the world's, for this case
+	rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory", on: boolean) -> (), -- 0.9: the world's, for this case
 	daytime: (time: number) -> (), -- 0.8: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset; it stays there
 	-- 0.11: a player types a command creations answer ("home"), heard as `command`
 	command: (player: Player, name: string) -> (),
@@ -336,7 +351,7 @@ export type Test = {
 	creature: (id: number | Creature) -> Creature?,
 	health: (player: Player | number) -> number?,
 	shown: (player: Player | number, id: string) -> string?,
-	asked: (player: Player | number) -> { title: string, text: string, choices: { string } }?,
+	asked: (player: Player | number) -> { title: string, text: string, choices: { string }, slots: number, things: { { name: string, count: number } } }?, -- 0.12: a container's slots and things
 	-- 0.2
 	heard: (name: string) -> number,
 	-- 0.3: the last value sent to that player's client half on a topic, and how many times

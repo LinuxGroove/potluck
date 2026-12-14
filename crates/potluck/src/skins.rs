@@ -140,7 +140,8 @@ impl Look {
     /// A person's parts in this look, feet at the origin, facing -z; legs,
     /// arms and everything on them are marked `leg`, to swing.
     pub fn parts(&self) -> Vec<Part> {
-        let mut parts = self.made.parts();
+        // a torso piece stands where the built-in top was
+        let mut parts = if self.pieces.iter().any(|p| p.slot == crate::pieces::Slot::Torso) { self.made.bare_parts() } else { self.made.parts() };
         if self.pieces.iter().any(|p| p.slot == crate::pieces::Slot::Hair) {
             parts.retain(|p| !matches!(p.name.as_str(), "hair" | "petal" | "tie cloth"));
         }
@@ -377,6 +378,11 @@ const FACES: &[&str] = &["Plain", "Lashes", "Blush", "Lashes and blush", "Freckl
 const TOPS: &[&str] = &["Jacket and scarf", "Overalls", "Blouse", "Striped top", "Sweater", "Hoodie"];
 const FEET: &[&str] = &["Shoes", "Boots", "Rain boots"];
 
+/// The page of a row the maker doesn't list.
+pub const HIDDEN: usize = usize::MAX;
+/// The face's touches the maker shows as rows of their own, each on or off.
+pub const FACE_ROWS: [&str; 3] = ["Lashes", "Blush", "Freckles"];
+
 /// The look maker's rows, in the order a made look's code spells them.
 /// Lists only grow at their ends and new rows go after the old ones, so a
 /// look made once draws the same in every later game; a code from a newer
@@ -388,7 +394,8 @@ pub static FIELDS: [Field; 13] = [
     Field { label: "Hair color", page: 0, options: Options::Colours(HAIR_COLOURS) },
     Field { label: "Beard", page: 0, options: Options::Styles(BEARDS) },
     Field { label: "Eyes", page: 0, options: Options::Colours(EYE_COLOURS) },
-    Field { label: "Face", page: 0, options: Options::Styles(FACES) },
+    // the three touches are chosen apart in the maker (`FACE_ROWS`), so this row isn't on a page
+    Field { label: "Face", page: HIDDEN, options: Options::Styles(FACES) },
     Field { label: "Top", page: 1, options: Options::Styles(TOPS) },
     Field { label: "Top color", page: 1, options: Options::Colours(CLOTH) },
     Field { label: "Trim", page: 1, options: Options::Colours(CLOTH) },
@@ -488,6 +495,18 @@ impl Made {
         (hex.is_empty() && custom == (0..FIELDS.len()).any(|f| m.is_custom(f))).then_some(m)
     }
 
+    /// Turns one of the face's touches (0 lashes, 1 blush, 2 freckles) on or
+    /// off, leaving the others as they are. The face row spells them all, one
+    /// bit each, so codes stay the same.
+    pub fn toggle_face(&mut self, bit: usize) {
+        self.0[FACE] ^= 1 << bit.min(2);
+    }
+
+    /// Whether a touch of the face (0 lashes, 1 blush, 2 freckles) is on.
+    pub fn face_on(&self, bit: usize) -> bool {
+        self.get(FACE) >> bit.min(2) & 1 == 1
+    }
+
     /// The choice on a row, as its index.
     pub fn get(&self, field: usize) -> usize {
         self.0[field] as usize
@@ -545,6 +564,16 @@ impl Made {
 
     /// A person's parts in this look (`Look::parts`).
     pub fn parts(&self) -> Vec<Part> {
+        self.build(false)
+    }
+
+    /// The parts with the top taken off, bare chest and arms in the skin's
+    /// color, for a torso piece to stand in its place.
+    pub fn bare_parts(&self) -> Vec<Part> {
+        self.build(true)
+    }
+
+    fn build(&self, bare: bool) -> Vec<Part> {
         let skin = self.colour(SKIN);
         let hair = self.colour(HAIR_COLOUR);
         let top = self.colour(TOP_COLOUR);
@@ -574,7 +603,18 @@ impl Made {
         }
         hair_style(&mut d, style, hair, skin);
         beard_style(&mut d, beard, hair, skin);
-        dress_top(&mut d, top_kind, &c, trim);
+        if bare {
+            d.parts.retain(|p| p.name != "belt");
+            for p in d.parts.iter_mut() {
+                match p.name.as_str() {
+                    "shirt cloth" => (p.name, p.color) = ("bare chest".into(), skin),
+                    "sleeve cloth" => (p.name, p.color) = ("bare arm".into(), skin),
+                    _ => {}
+                }
+            }
+        } else {
+            dress_top(&mut d, top_kind, &c, trim);
+        }
         shoes(&mut d, self.get(SHOES), c.shoes);
         chunky(&mut d.parts);
         d.parts
@@ -995,6 +1035,8 @@ pub struct Mirror {
     /// and how far.
     pub way: f32,
     pub far: f32,
+    /// How far the wheel has zoomed in (1 is the whole body).
+    pub zoom: f32,
     /// The look under the picker's cursor, or the one being made.
     pub preview: Option<Look>,
 }
@@ -1014,7 +1056,7 @@ const ACROSS: f32 = 0.42;
 
 impl Default for Mirror {
     fn default() -> Self {
-        Self { turn: THREE_QUARTERS, want: THREE_QUARTERS, way: 0.0, far: 0.0, preview: None }
+        Self { turn: THREE_QUARTERS, want: THREE_QUARTERS, way: 0.0, far: 0.0, zoom: 1.0, preview: None }
     }
 }
 
@@ -1058,14 +1100,30 @@ pub fn mirror_fov(far: f32) -> f32 {
     (2.0 * (SHOWN / (2.0 * far.max(0.1))).atan()).to_degrees().clamp(FOV, 80.0)
 }
 
+/// How far the wheel can zoom in and out.
+pub const ZOOM: (f32, f32) = (0.8, 2.6);
+
+/// `mirror_fov` narrowed by the wheel's zoom.
+pub fn mirror_fov_zoomed(far: f32, zoom: f32) -> f32 {
+    mirror_fov(far) / zoom.clamp(ZOOM.0, ZOOM.1)
+}
+
+/// Whether a pointer is over the picture of the body, right of the menu,
+/// where dragging turns it and the wheel zooms.
+pub fn over_body(cursor: Vec2, window: Vec2) -> bool {
+    cursor.x > 640.0 * window.y / 720.0
+}
+
 /// The camera looking at a body standing at `feet` from `way`, `far` off,
 /// with the body a little right of the middle of a picture `aspect` wide.
-pub fn mirror_camera(feet: Vec3, way: f32, far: f32, aspect: f32) -> Transform {
+pub fn mirror_camera(feet: Vec3, way: f32, far: f32, aspect: f32, zoom: f32) -> Transform {
     let dir = Vec3::new(-way.sin(), 0.0, -way.cos());
     let at = feet + dir * far + Vec3::Y * 1.2;
-    let look = Transform::from_translation(at).looking_at(feet + Vec3::Y * 1.0, Vec3::Y);
+    // zooming in closes on the face
+    let aim = 1.0 + 0.5 * ((zoom - 1.0) / 1.5).clamp(0.0, 1.0);
+    let look = Transform::from_translation(at).looking_at(feet + Vec3::Y * aim, Vec3::Y);
     // turned left until the body stands ACROSS of the way to the right edge
-    let half_across = (mirror_fov(far).to_radians() / 2.0).tan() * aspect.max(0.5);
+    let half_across = (mirror_fov_zoomed(far, zoom).to_radians() / 2.0).tan() * aspect.max(0.5);
     // further right on squarer screens, where the menu takes more of the width
     let across = (ACROSS * 1.78 / aspect.max(0.5)).clamp(ACROSS, 0.6);
     let off = (across * half_across).atan();
@@ -1088,11 +1146,15 @@ pub fn mirror(
     info: Res<crate::ui::WorldInfo>,
     time: Res<Time>,
     clicks: Query<(&Interaction, &crate::ui::MenuPrompt), Changed<Interaction>>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    motion: Res<bevy::input::mouse::AccumulatedMouseMotion>,
+    mut dragging: Local<bool>,
     mut mirror: ResMut<Mirror>,
 ) {
     use crate::ui::{Act, Kind, Screen};
     if !focus.screen.mirror() {
-        if mirror.want != THREE_QUARTERS || mirror.preview.is_some() {
+        if mirror.want != THREE_QUARTERS || mirror.preview.is_some() || mirror.zoom != 1.0 {
             *mirror = Mirror::default();
         }
         return;
@@ -1113,9 +1175,28 @@ pub fn mirror(
     let dt = time.delta_secs();
     let step = std::f32::consts::FRAC_PI_4;
     let clicked = clicks.iter().any(|(i, p)| *i == Interaction::Pressed && *p == crate::ui::MenuPrompt::Turn);
-    let keys = if maker { (c.interact && focus.picking.is_none()) as i32 } else { c.right as i32 - c.left as i32 };
+    // F (or X on a pad) turns the body wherever you are; left and right do too
+    // where they don't change a row
+    let sides = if maker { 0 } else { c.right as i32 - c.left as i32 };
+    let keys = sides + (c.interact && focus.picking.is_none()) as i32;
     let slide = if focus.painting_piece().is_some() { 0.0 } else { c.slide };
     mirror.want += (keys + clicked as i32) as f32 * step + slide * dt * 2.5;
+    // dragging across the picture with the mouse turns it by hand; the wheel zooms
+    let over = windows.single().ok().and_then(|w| w.cursor_position().map(|p| over_body(p, w.size()))).unwrap_or(false);
+    let painting = focus.painting_piece().is_some();
+    if mouse.just_pressed(MouseButton::Left) {
+        *dragging = over && focus.picking.is_none() && !painting;
+    }
+    if !mouse.pressed(MouseButton::Left) {
+        *dragging = false;
+    }
+    if *dragging {
+        mirror.want -= motion.delta.x * 0.012;
+        mirror.turn = mirror.want;
+    }
+    if over && c.wheel != 0 && focus.picking.is_none() && !painting {
+        mirror.zoom = (mirror.zoom * (1.0 - 0.12 * c.wheel as f32)).clamp(ZOOM.0, ZOOM.1);
+    }
     let k = (dt * 6.0).min(1.0);
     mirror.turn += (mirror.want - mirror.turn) * k;
 }
@@ -1137,6 +1218,9 @@ pub fn keep(settings: Res<crate::settings::Settings>, mut net: ResMut<crate::net
     let now = Some(settings.skin_id());
     if net.skin != now {
         net.skin = now;
+    }
+    if net.name != settings.name {
+        net.name = settings.name.clone();
     }
     if net.pieces != settings.pieces {
         net.pieces = settings.pieces.clone();
@@ -1199,7 +1283,7 @@ pub fn mirror_lens(focus: Res<crate::ui::Focus>, mirror: Res<Mirror>, mut cam: Q
     }
     if let Ok(mut proj) = cam.single_mut() {
         if let Projection::Perspective(p) = &mut *proj {
-            p.fov = mirror_fov(mirror.far).to_radians();
+            p.fov = mirror_fov_zoomed(mirror.far, mirror.zoom).to_radians();
         }
     }
 }

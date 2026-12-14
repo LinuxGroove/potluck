@@ -20,6 +20,7 @@ pub const SIZES: &[(u32, u32)] = &[
     (1366, 768),
     (1440, 900),
     (1920, 1080),
+    (1600, 900),
     (1920, 1200),
     (1920, 1017),
     (2560, 1440),
@@ -164,6 +165,14 @@ pub fn cases() -> Vec<Case> {
         },
         Case {
             long: false,
+            name: "first run: your name",
+            set: |w| {
+                go(w, Screen::FirstName);
+                focus(w).first_run = true;
+            },
+        },
+        Case {
+            long: false,
             name: "first run: type the code",
             set: |w| {
                 go(w, Screen::Devices);
@@ -173,6 +182,15 @@ pub fn cases() -> Vec<Case> {
             },
         },
         Case { long: false, name: "creations' buttons", set: |w| go(w, Screen::Controls) },
+        Case { long: true, name: "keys and mouse", set: |w| go(w, Screen::Keys) },
+        Case {
+            long: false,
+            name: "choosing a key",
+            set: |w| {
+                go(w, Screen::Keys);
+                focus(w).rebinding_key = Some("jump".into());
+            },
+        },
         Case { long: false, name: "your look", set: |w| go(w, Screen::Look) },
         Case {
             long: false,
@@ -312,6 +330,95 @@ pub fn cases() -> Vec<Case> {
         },
         Case {
             long: false,
+            name: "a world's rules and settings file",
+            set: |w| {
+                focus(w).worlds = kept(3);
+                go(w, Screen::Forget("w0".into()));
+                focus(w).change_page = 1;
+            },
+        },
+        Case {
+            long: false,
+            name: "a world's settings file page",
+            set: |w| {
+                focus(w).worlds = kept(3);
+                go(w, Screen::Forget("w0".into()));
+                focus(w).change_page = 2;
+                focus(w).status = "world.toml, line 14: pvp: invalid type: string \"maybe\", expected a boolean".into();
+            },
+        },
+        Case { long: false, name: "a new world", set: |w| { go(w, Screen::NewWorld(false)) } },
+        Case { long: false, name: "a new world to host", set: |w| { go(w, Screen::NewWorld(true)) } },
+        Case {
+            long: false,
+            name: "a new world, rules",
+            set: |w| {
+                go(w, Screen::NewWorld(false));
+                focus(w).new_page = 1;
+            },
+        },
+        Case {
+            long: false,
+            name: "a new world, day and start",
+            set: |w| {
+                go(w, Screen::NewWorld(false));
+                let mut f = focus(w);
+                f.new_page = 2;
+                f.new_world.start.biome = "flower-fields".into();
+                f.new_world.time.start = "midnight".into();
+            },
+        },
+        Case {
+            long: false,
+            name: "a new world, no creations of yours",
+            set: |w| {
+                go(w, Screen::NewWorld(false));
+                focus(w).new_page = 3;
+            },
+        },
+        Case {
+            long: false,
+            name: "a new world, a creation of yours",
+            set: |w| {
+                mine(w);
+                go(w, Screen::NewWorld(false));
+                let mut f = focus(w);
+                f.new_page = 3;
+                f.new_world.creations.disable = vec!["fire".into(), "hunger".into()];
+            },
+        },
+        Case {
+            long: true,
+            name: "a new world, many creations of yours",
+            set: |w| {
+                mine(w);
+                {
+                    let mut lib = w.resource_mut::<Library>();
+                    let base = lib.list.get("my-mossback").cloned().unwrap();
+                    for i in 0..10 {
+                        let mut c = base.clone();
+                        c.id = format!("my-mossback-{i}");
+                        c.manifest.name = format!("Another creation of mine, number {i}");
+                        lib.list.insert(c.id.clone(), c);
+                    }
+                }
+                go(w, Screen::NewWorld(false));
+                focus(w).new_page = 3;
+            },
+        },
+        Case {
+            long: false,
+            name: "a new world, its settings file",
+            set: |w| {
+                go(w, Screen::NewWorld(false));
+                let mut f = focus(w);
+                f.new_page = 4;
+                f.draft_id = Some("world-3".into());
+                f.status = "world.toml, line 7: game.difficulty: \"brutal\" isn't a difficulty (peaceful, gentle, normal, hard)".into();
+            },
+        },
+        Case {
+            long: false,
             name: "share a world on the market",
             set: |w| {
                 focus(w).worlds = kept(3);
@@ -401,7 +508,58 @@ pub fn cases() -> Vec<Case> {
                     title: "Ride me?".into(),
                     text: "I'll take you up the hill, but you'll have to hold on.".into(),
                     choices: vec!["Climb on".into(), "Feed it first".into(), "Not now".into()],
+                    things: vec![],
+                    slots: 0,
+                    find: false,
+                    places: vec![],
                 });
+            },
+        },
+        Case {
+            long: true,
+            name: "the workbench by hand",
+            set: |w| {
+                go(w, Screen::Panel);
+                let lacks: Vec<String> = (1..=7).map(|i| format!("Wooden pickaxe {i}: you'll need {i} Planks and 2 Sticks more.")).collect();
+                focus(w).panel = Some(crate::script::Panel {
+                    creation: "workbench".into(),
+                    ask: 2,
+                    title: "By hand: Ready now (1 of 2)".into(),
+                    text: format!("What would you like to make? The first 2 you can make now.\n\nStill needed:\n{}", lacks.join("\n")),
+                    choices: ["Planks (4)", "Table", "Stool", "Torch (4)", "Chest", "Ladder (3)", "Fence (3)", "More"].iter().map(|c| c.to_string()).collect(),
+                    things: vec![],
+                    slots: 0,
+                    find: false,
+                    places: vec![],
+                });
+            },
+        },
+        Case {
+            long: true,
+            name: "a double chest",
+            set: |w| {
+                let things: Vec<(String, u32)> = ["Planks", "Stone", "Dirt"].iter().map(|n| (n.to_string(), 40)).collect();
+                focus(w).panel = Some(crate::script::Panel { creation: "storage".into(), ask: 3, title: "Double chest".into(), text: String::new(), choices: vec!["Planks".into()], things, slots: 24, find: false, places: vec![] });
+                go(w, Screen::Chest);
+            },
+        },
+        Case {
+            long: true,
+            name: "a search of the chests nearby",
+            set: |w| {
+                let things: Vec<(String, u32)> = (0..40).map(|i| (if i % 2 == 0 { "Planks" } else { "Cobblestone" }.to_string(), 30 + i)).collect();
+                let places: Vec<String> = (0..40).map(|i| format!("Chest, {} blocks east, 2 up", i + 1)).collect();
+                let choices: Vec<String> = ["Planks", "Stone", "Dirt", "Coal"].iter().map(|c| c.to_string()).collect();
+                focus(w).panel = Some(crate::script::Panel { creation: "storage".into(), ask: 4, title: "Find".into(), text: String::new(), choices, things, slots: 0, find: true, places });
+                go(w, Screen::Find);
+            },
+        },
+        Case {
+            long: false,
+            name: "a search with nothing near",
+            set: |w| {
+                focus(w).panel = Some(crate::script::Panel { creation: "storage".into(), ask: 5, title: "Find".into(), text: String::new(), choices: vec![], things: vec![], slots: 0, find: true, places: vec![] });
+                go(w, Screen::Find);
             },
         },
         Case { long: false, name: "creations", set: |w| { jam(w); go(w, Screen::Library) } },
@@ -410,7 +568,7 @@ pub fn cases() -> Vec<Case> {
             long: false,
             name: "item guide",
             set: |w| {
-                let row = |give: &str, want: &[(&str, u32)]| crate::recipes::Row { give: give.into(), n: 4, want: want.iter().map(|(n, k)| (n.to_string(), *k)).collect(), note: String::new() };
+                let row = |give: &str, want: &[(&str, u32)]| crate::recipes::Row { give: give.into(), n: 4, want: want.iter().map(|(n, k)| (n.to_string(), *k)).collect(), ..Default::default() };
                 crate::recipes::set("fits", "Table", vec![row("Planks", &[("Oak log", 1)]), row("Planks", &[("Birch log", 1)]), row("Planks", &[("Oak log", 1), ("Stone", 2), ("Sand", 3)])]);
                 go(w, Screen::Guide);
                 let mut f = focus(w);
@@ -430,6 +588,38 @@ pub fn cases() -> Vec<Case> {
                     }
                 }
                 focus(w).pockets = p;
+            },
+        },
+        Case {
+            long: false,
+            name: "backpack with a crafting grid",
+            set: |w| {
+                go(w, Screen::Backpack);
+                let mut p = crate::items::Slots::default();
+                for name in ["Planks", "Stone pickaxe", "Cobblestone", "Oak log", "Lantern", "Coal"] {
+                    if let Some(t) = crate::items::by_name(name) {
+                        p.give(t, 12);
+                    }
+                }
+                let mut f = focus(w);
+                f.pockets = p;
+                f.craft_size = 2;
+            },
+        },
+        Case {
+            long: false,
+            name: "workbench grid",
+            set: |w| {
+                go(w, Screen::Backpack);
+                let mut p = crate::items::Slots::default();
+                for name in ["Planks", "Stone pickaxe", "Cobblestone", "Oak log", "Lantern", "Coal"] {
+                    if let Some(t) = crate::items::by_name(name) {
+                        p.give(t, 12);
+                    }
+                }
+                let mut f = focus(w);
+                f.pockets = p;
+                f.craft_size = 3;
             },
         },
         // more than a screen's worth: these scroll, and still fit

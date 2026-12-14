@@ -52,9 +52,30 @@ local function save()
 end
 
 -- Says the weather now, coming in over `over` seconds.
+local COLD = { snowfield = true, mountain = true, pinewood = true }
+local shown_kind = ""
+
 local function show(over: number)
-	sky.set_weather(spell.kind, { strength = spell.strength, wind = vector.create(spell.wind[1], 0, spell.wind[2]), over = over })
+	-- where the first player stands is cold: rain falls as snow there
+	local kind = spell.kind
+	local first = world.players()[1]
+	if first and kind == "rain" and COLD[world.biome(first.position)] then
+		kind = "snow"
+	end
+	shown_kind = kind
+	sky.set_weather(kind, { strength = spell.strength, wind = vector.create(spell.wind[1], 0, spell.wind[2]), over = over })
 end
+
+-- rain turns to snow when the first player walks into the cold, and back
+world.every(5, function()
+	if spell and spell.kind == "rain" then
+		local first = world.players()[1]
+		local want = if first and COLD[world.biome(first.position)] then "snow" else "rain"
+		if want ~= shown_kind then
+			show(8)
+		end
+	end
+end)
 
 -- A new spell for the season, a few minutes long.
 local function next_spell()

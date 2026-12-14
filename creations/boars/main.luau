@@ -1,8 +1,9 @@
 --!strict
 -- Bramble Boars: bristly wild boars that root about in the woods by day,
--- near players on the surface, where there are trees. Come too close in
--- survival and one snorts, stamps, and charges; it hits once and goes back
--- to rooting for a while. Bop one and it charges whoever did. They're
+-- near players on the surface, where there are trees. They leave you be
+-- until one is bopped: then it is angry for a while (ANGER below) and
+-- snorts, stamps and charges whoever bopped it, again and again, resting a
+-- moment between charges, until it calms down. They're
 -- tough: bop one enough (a sword or a shot bops harder) and it leaves
 -- leather, bristles and raw meat in the pockets of whoever beat it. The
 -- world's danger (world.danger, world 0.21) says how hard they hit and how
@@ -14,7 +15,7 @@ local sound = require("@potluck/sound@0.2")
 
 local knobs = tweak {
 	how_many = { 2, min = 0, max = 6, label = "How many root about near you in the woods (0 for none)", order = 1 },
-	charge = { 5, min = 0, max = 10, label = "How close you can come before one charges (0 never)", order = 2 },
+	charge = { 12, min = 0, max = 20, label = "How far off an angry one sees you (0 never charges)", order = 2 },
 	hits = { 3, min = 0, max = 10, label = "How hard a charge hits", order = 3 },
 	bops = { 8, min = 2, max = 20, label = "Bops to beat one by hand", order = 4 },
 	bristles = { "#4a3226", label = "Bristle color", order = 5 },
@@ -99,6 +100,7 @@ local Boar = world.creature {
 local MOST = 24 -- at once, however many players are out
 local NEAR, FAR = 14, 26 -- how far from a player they turn up
 local LONELY = 56 -- they wander off with nobody this close
+local ANGER = 20 -- seconds a bopped boar stays angry
 local STAMP = 0.8 -- seconds between the snort and the charge
 local CHARGING = 3 -- seconds a charge lasts, at most
 local GREEN = 34 -- never this near the Green
@@ -153,6 +155,12 @@ function Boar:tick(dt: number)
 		return
 	end
 	self.rest = math.max(0, (self.rest or 0) - dt)
+	if (self.anger or 0) > 0 then
+		self.anger -= dt
+		if self.anger <= 0 then
+			self.anger, self.grudge = nil, nil
+		end
+	end
 	-- running off after a bop on Peaceful
 	if (self.back_off or 0) > 0 then
 		self.back_off -= dt
@@ -178,16 +186,16 @@ function Boar:tick(dt: number)
 		local p = survivor(self.target)
 		if not p or self.charging <= 0 then
 			self.charging, self.target = nil, nil
-			self.rest = d.rest
+			self.rest = if (self.anger or 0) > 0 then math.min(d.rest, 3) else d.rest
 			self:wander(1.2)
 			return
 		end
 		self:walk_to(p.position, 5.5)
 		if self:distance_to(p.position) < 1.5 then
 			self.charging, self.target = nil, nil
-			self.rest = d.rest
+			self.rest = if (self.anger or 0) > 0 then math.min(d.rest, 3) else d.rest
 			self:hop(0.4)
-			if knobs.hits > 0 and world.hurt(p, knobs.hits * d.hurt) then
+			if knobs.hits > 0 and world.hurt(p, knobs.hits * d.hurt, { from = self.position }) then
 				sound.play("grunt", { at = self, volume = 0.9, pitch = 0.8, caption = "A boar hits you" })
 			end
 			-- and off it goes
@@ -205,9 +213,10 @@ function Boar:tick(dt: number)
 		gone(self)
 		return
 	end
-	if d.hurt > 0 and knobs.charge > 0 and self.rest <= 0 then
-		local p = nearest(self.position, knobs.charge)
-		if p and math.abs(p.position.y - self.position.y) < 3 then
+	-- only an angry one charges, and only the one it's angry with
+	if d.hurt > 0 and knobs.charge > 0 and self.rest <= 0 and (self.anger or 0) > 0 then
+		local p = survivor(self.grudge)
+		if p and self:distance_to(p.position) < knobs.charge and math.abs(p.position.y - self.position.y) < 3 then
 			self.target = p.id
 			self.stamp = STAMP
 			sound.play("snort", { at = self, volume = 0.8 })
@@ -236,7 +245,10 @@ function Boar:hit(player, shot)
 	self:hop(0.4)
 	local d = danger()
 	if d.hurt > 0 and world.pockets(player) ~= nil then
-		-- it goes for whoever bopped it, straight away
+		-- it's angry with whoever bopped it for a good while, and goes
+		-- for them straight away
+		self.grudge = player.id
+		self.anger = ANGER
 		self.target = player.id
 		self.stamp = STAMP * 0.5
 	else

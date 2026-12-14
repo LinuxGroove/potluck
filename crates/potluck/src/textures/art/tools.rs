@@ -287,23 +287,35 @@ fn gear(name: &'static str, g: Gear) -> Tex {
                 }
             }
             Gear::Sickle => {
-                // a hooked blade curving round from the top of a short handle
-                let (cu, cv, r) = (-3.0, -11.0, 11.0);
+                // a crescent blade sweeping out from the handle's top and
+                // curling back, a bright cutting edge on its inside, an
+                // iron-look collar, a wrapped grip and a pommel
+                let copper = |depth: f32, edge: f32| head(Made::Copper, x, y, depth, edge, s);
+                if (-6.2..=-3.6).contains(&u) && v.abs() <= 2.9 {
+                    return copper(0.5, 0.6);
+                }
+                if u > -3.6 && u <= 1.5 && v.abs() <= 1.5 {
+                    return copper(0.7, 0.0);
+                }
+                let (cu, cv, r_in, wmax, a0, a1) = (-1.0f32, -15.0f32, 12.0f32, 5.6f32, 92.0f32, -112.0f32);
                 let d = ((u - cu).powi(2) + (v - cv).powi(2)).sqrt();
                 let ang = (v - cv).atan2(u - cu).to_degrees();
-                // from the handle's top (90) round through the front (0) to the hook
-                let along = if ang > 90.0 { -1.0 } else if ang >= -150.0 { (90.0 - ang) / 240.0 } else { -1.0 };
-                if along >= 0.0 {
-                    let half = 0.6 + 2.6 * (1.0 - along);
-                    if (d - r).abs() <= half {
-                        let inner = ((r - d) / half).clamp(-1.0, 1.0);
-                        return metal(x, y, 1.0 - inner.abs(), smooth(0.0, 1.0, inner));
+                let along = (a0 - ang) / (a0 - a1);
+                if (0.0..=1.0).contains(&along) {
+                    let w = wmax * (1.0 - along.powf(1.7)).powf(0.8) * (0.7 + 0.3 * smooth(0.0, 0.3, along));
+                    if w > 0.3 && d >= r_in && d <= r_in + w {
+                        let k = (d - r_in) / w.max(0.1);
+                        let edge = (1.0 - smooth(0.0, 0.28, k)) * (smooth(0.0, 0.12, along) * 0.5 + 0.5);
+                        return copper((0.95 - 0.75 * k) * 0.8, edge * 1.4);
                     }
                 }
-                if (u + 4.5).abs() <= 1.4 && v.abs() <= 2.6 {
-                    return px(2, 0.5 + 0.3 * (u * 3.0).sin(), 0.7, 0.9);
+                if (-29.5..=-26.5).contains(&u) && v.abs() <= 3.0 {
+                    return rod(v, 3.0, 0, grain);
                 }
-                if v.abs() <= 2.2 && (-26.0..=-3.0).contains(&u) {
+                if u > -26.5 && u < -6.2 && v.abs() <= 2.2 {
+                    if (-22.0..=-10.0).contains(&u) && ((u + 22.0) * 1.25).sin() > 0.25 {
+                        return px(2, 0.45 + 0.25 * (1.0 - v.abs() / 2.2), 0.8, 0.9);
+                    }
                     return rod(v, 2.2, 0, grain);
                 }
             }
@@ -429,8 +441,7 @@ fn gear(name: &'static str, g: Gear) -> Tex {
     a.finish(1.5, 0.5)
 }
 
-/// Every icon: what it's called, the tool and what it's made of. There
-/// are no wooden or stone hoes (a hand tills one block as well).
+/// Every icon: what it's called, the tool and what it's made of.
 const ICONS: &[(&str, Tool, Made)] = &[
     ("pickaxe_wood", Tool::Pickaxe, Made::Wood),
     ("axe_wood", Tool::Axe, Made::Wood),
@@ -444,6 +455,8 @@ const ICONS: &[(&str, Tool, Made)] = &[
     ("axe_copper", Tool::Axe, Made::Copper),
     ("shovel_copper", Tool::Shovel, Made::Copper),
     ("sword_copper", Tool::Sword, Made::Copper),
+    ("hoe_wood", Tool::Hoe, Made::Wood),
+    ("hoe_stone", Tool::Hoe, Made::Stone),
     ("hoe_copper", Tool::Hoe, Made::Copper),
     ("pickaxe_iron", Tool::Pickaxe, Made::Iron),
     ("axe_iron", Tool::Axe, Made::Iron),

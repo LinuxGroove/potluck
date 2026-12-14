@@ -230,7 +230,7 @@ function Rockjaw:tick(dt: number)
 		self:stop()
 		if self.bite_in <= 0 then
 			self.bite_in = BITE_EVERY
-			if knobs.bite > 0 and world.hurt(p, knobs.bite * d.hurt) then
+			if knobs.bite > 0 and world.hurt(p, knobs.bite * d.hurt, { from = self.position }) then
 				sound.play("chomp", { at = self, volume = 0.9 })
 			end
 		end

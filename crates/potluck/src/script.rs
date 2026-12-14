@@ -21,7 +21,10 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 40), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 4), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 11), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 46), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1)];
+
+/// The most times one click of the grid's result makes it (a stack).
+pub const MAX_GRID_TIMES: u32 = 64;
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
@@ -102,23 +105,27 @@ pub struct WorldRules {
     /// world, which then run for everyone, and tweak the ones running. Off
     /// unless the host turns it on; the host and ops always may. Not one of `world.rule`'s: it's the game's, not creations'.
     pub guests_bring: bool,
+    /// Players keep what they carry when they fall, on any danger (world
+    /// 0.43). Off, the danger decides, as it always has (Lost packs).
+    pub keep_inventory: bool,
 }
 
 impl Default for WorldRules {
     fn default() -> Self {
-        Self { fire_spreads: true, mob_griefing: true, pvp: false, guests_bring: false }
+        Self { fire_spreads: true, mob_griefing: true, pvp: false, guests_bring: false, keep_inventory: false }
     }
 }
 
 impl WorldRules {
     /// Every rule's name, as `world.rule` takes them.
-    pub const NAMES: [&'static str; 3] = ["fire_spreads", "mob_griefing", "pvp"];
+    pub const NAMES: [&'static str; 4] = ["fire_spreads", "mob_griefing", "pvp", "keep_inventory"];
 
     pub fn get(&self, name: &str) -> Option<bool> {
         match name {
             "fire_spreads" => Some(self.fire_spreads),
             "mob_griefing" => Some(self.mob_griefing),
             "pvp" => Some(self.pvp),
+            "keep_inventory" => Some(self.keep_inventory),
             _ => None,
         }
     }
@@ -130,6 +137,7 @@ impl WorldRules {
             "mob_griefing" => self.mob_griefing = !self.mob_griefing,
             "pvp" => self.pvp = !self.pvp,
             "guests_bring" => self.guests_bring = !self.guests_bring,
+            "keep_inventory" => self.keep_inventory = !self.keep_inventory,
             _ => {}
         }
     }
@@ -187,6 +195,13 @@ pub const BLOCK_EVENTS_A_TICK: usize = 64;
 const BLOCK_EVENTS_WAITING: usize = 512;
 /// What one creation may keep with `@potluck/store`, counted as JSON.
 pub const STORE_QUOTA: usize = 64 << 10;
+/// What a store may hold: `STORE_QUOTA`, until the website's catalogue builder
+/// raises it so a creation's constants fit (`raise_store_quota`).
+static QUOTA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(STORE_QUOTA);
+
+pub fn raise_store_quota(to: usize) {
+    QUOTA.store(to, std::sync::atomic::Ordering::Relaxed);
+}
 /// Pieces (different ids) one creation may show at once with `@potluck/ui`.
 pub const MAX_PIECES: usize = 8;
 /// Where a piece can go: top right, top left, or above the hotbar.
@@ -220,6 +235,8 @@ pub const MAX_EFFORT_KEPT: f32 = 100.0;
 pub const MAX_ABSORB_SECONDS: f64 = 600.0;
 /// Choices a panel can offer.
 pub const MAX_CHOICES: usize = 8;
+/// Squares a container's panel can have, and kinds of thing a player can put in.
+pub const MAX_SLOTS: usize = 54;
 /// The most `world.haste` or `world.might` changes a player by, either way.
 pub const MAX_KNACK: f64 = 4.0;
 /// The most XP one `world.reward` gives.
@@ -408,6 +425,9 @@ pub struct GameShared {
     /// Hurts (less than 0) and heals creations gave players since the host
     /// last looked, and the least health each hurt leaves (0 for none).
     pub health: Vec<(u32, f32, f32)>,
+    /// Where each hurt came from this tick (`world.hurt`'s `from`), the
+    /// last said for each player, so their game can push them away from it.
+    pub hurt_from: Vec<(u32, Vec3)>,
     /// How fast each creation lets each player heal by themselves
     /// (`world.healing`), where it isn't 1: (player, creation).
     pub healing: BTreeMap<(u32, String), f32>,
@@ -441,6 +461,17 @@ pub struct GameShared {
     pub drops_changed: bool,
     /// The last shot's id (`world.shoot`).
     pub shots_made: u32,
+    /// The player and block whose `block_broken` a creation is hearing now:
+    /// what `world.give` gives that player meanwhile lands on the ground
+    /// there (`loot`) rather than in their pockets.
+    pub dropping: Option<(u32, IVec3)>,
+    /// Things for the ground, for the host to put down: who they're for,
+    /// what, how many and where.
+    pub loot_out: Vec<LootDrop>,
+    /// Trees to topple (world 0.42): where they turn, the way they fall,
+    /// their logs by where they stood and what they are, and the hurt.
+    pub fallen: std::collections::VecDeque<IVec3>,
+    pub trunks_out: Vec<(Vec3, Vec3, Vec<(IVec3, blocks::BlockId)>, f32)>,
     /// How many shots each creation has in the air.
     pub shots_flying: HashMap<String, usize>,
     /// Things held that are always aimed (`world.aims`): Interact with one
@@ -563,6 +594,17 @@ impl Pockets {
     }
 }
 
+/// Something to lie on the ground, from a broken block or a toss.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LootDrop {
+    pub player: u32,
+    pub thing: Thing,
+    pub count: u32,
+    pub at: Vec3,
+    pub vel: Vec3,
+    pub wait: f32,
+}
+
 /// Something a player can carry, by name, for give, take and holding.
 pub(crate) fn carried_thing(name: &str) -> mlua::Result<Thing> {
     let t = items::by_name(name).ok_or_else(|| bad(format!("there's nothing called \"{name}\" to carry")))?;
@@ -631,6 +673,41 @@ pub struct Panel {
     pub title: String,
     pub text: String,
     pub choices: Vec<String>,
+    /// A container's contents as squares (what, how many), with `slots` of
+    /// them (ui 0.5). With slots, the player's backpack shows beside it and
+    /// `choices` are what they could put in, by name; answers are
+    /// `take_choice` and `put_choice`.
+    #[serde(default)]
+    pub things: Vec<(String, u32)>,
+    #[serde(default)]
+    pub slots: u32,
+    /// A search over what containers near the player hold (ui 0.6): `things`
+    /// are what was found (one per container and kind), `places` says where
+    /// each is, and `choices` are what the player carries. Answers are a
+    /// container's (`take_choice`, `put_choice`), and `FIND_ALL` puts away
+    /// everything that has a home.
+    #[serde(default)]
+    pub find: bool,
+    #[serde(default)]
+    pub places: Vec<String>,
+}
+
+/// How many finds a search panel lists.
+pub const MAX_FIND: usize = 96;
+
+/// The answer to a search panel for putting away everything that already has
+/// a place in a container near the player (ui 0.6).
+pub const FIND_ALL: u32 = 30_000;
+
+/// The answer to a container's panel for taking `n` of the thing in its
+/// square `i` out (ui 0.5).
+pub fn take_choice(i: usize, n: u32) -> u32 {
+    10_000 + i as u32 * 100 + n.min(99)
+}
+
+/// The answer for putting `n` of the thing at `j` in `choices` in.
+pub fn put_choice(j: usize, n: u32) -> u32 {
+    20_000 + j as u32 * 100 + n.min(99)
 }
 
 /// What a player's screen should change, for the host to tell them.
@@ -855,7 +932,8 @@ impl Store {
         let used = self.used(creation);
         let old = self.get(creation, key).map(|v| entry_size(key, v)).unwrap_or(0);
         let new = value.as_ref().map(|v| entry_size(key, v)).unwrap_or(0);
-        if new > old && used - old + new > STORE_QUOTA {
+        let quota = QUOTA.load(std::sync::atomic::Ordering::Relaxed);
+        if new > old && used - old + new > quota {
             return Err(format!("this creation's store is full ({} KB): forget something with store.set(key, nil) first", STORE_QUOTA >> 10));
         }
         let keys = self.data.entry(creation.to_string()).or_default();
@@ -1074,7 +1152,9 @@ pub struct Scripts {
     /// come to the player, and the recipe's own creation `recipe_craft` on
     /// the tick after. (player, creation, station, index, where they stand)
     fetch_events: Vec<(u32, String, String, usize, Vec3)>,
-    craft_events: Vec<(u32, String, String, usize)>,
+    craft_events: Vec<(u32, String, String, usize, Vec<(String, u32)>)>,
+    /// Makings from the crafting grid, waiting for the next tick's `recipe_craft`.
+    grid_crafts: Vec<(u32, String, String, usize, Vec<(String, u32)>)>,
     /// Lightning that struck since the host last looked, for every game.
     strikes_out: Vec<Vec3>,
     /// Where each creature is with its kind's behaviours.
@@ -1858,15 +1938,38 @@ impl Vm {
                 let sh = shared.clone();
                 world.set(
                     "give",
-                    lua.create_function(move |_, (player, name, n): (Value, String, Option<f64>)| {
+                    lua.create_function(
+                        move |_, (player, name, n, opts): (Value, String, Option<f64>, Option<mlua::Table>)| {
                         let pid = pid_of(&player)?;
                         let (t, n) = (carried_thing(&name)?, how_many(n)?);
-                        Ok(match sh.lock().unwrap().pockets.get_mut(&pid) {
+                            // world 0.43: `{ pockets = true }` skips the ground
+                            let to_pockets = opts.and_then(|o| o.get::<Option<bool>>("pockets").ok().flatten()).unwrap_or(false);
+                            let mut sh = sh.lock().unwrap();
+                            // what a block gives, while its player's `block_broken`
+                            // is heard, lands where it was
+                            if let Some((who, at)) = sh.dropping.filter(|(who, _)| *who == pid && !to_pockets) {
+                                if sh.pockets.get(&pid).is_some_and(|p| p.survival)
+                                    && sh.loot_out.len() < 256
+                                {
+                                    let at = at.as_vec3() + Vec3::splat(0.5);
+                                    sh.loot_out.push(LootDrop {
+                                        player: who,
+                                        thing: t,
+                                        count: n,
+                                        at,
+                                        vel: Vec3::ZERO,
+                                        wait: crate::loot::BROKEN_WAIT,
+                                    });
+                                    return Ok(n);
+                                }
+                            }
+                            Ok(match sh.pockets.get_mut(&pid) {
                             Some(p) if !p.survival => n,
                             Some(p) => p.give(t, n),
                             None => 0,
                         })
-                    })?,
+                        },
+                    )?,
                 )?;
             }
             // world 0.4: the time of day, and hurting and healing players
@@ -1904,10 +2007,15 @@ impl Vm {
                 let me = creation.id.clone();
                 world.set(
                     "recipes",
-                    lua.create_function(move |_, (station, rows): (String, Table)| {
+                    lua.create_function(move |_, (station, rows, opts): (String, Table, Option<Table>)| {
                         if station.is_empty() || station.chars().count() > 24 {
                             return Err(bad("a station's name is 1 to 24 letters, like \"Table\""));
                         }
+                        // world 0.42: a station with a `block` is a crafting grid opened by using that block
+                        let block: String = match &opts {
+                            Some(o) => o.get::<Option<String>>("block")?.unwrap_or_default().chars().take(40).collect(),
+                            None => String::new(),
+                        };
                         let mut out = vec![];
                         for r in rows.sequence_values::<Table>() {
                             let r = r.map_err(|_| bad("world.recipes takes a list of recipes, like { give = \"Planks\", n = 4, want = { [\"Oak log\"] = 1 } }"))?;
@@ -1926,15 +2034,70 @@ impl Vm {
                                     want.push((name, k as u32));
                                 }
                             }
+                            // world 0.42: a shape is rows of letters (a space is an empty square) and a key from letters to names
+                            let mut shape: Vec<Vec<String>> = vec![];
+                            if let Some(lines) = r.get::<Option<Table>>("shape")? {
+                                let key: Table = r.get::<Option<Table>>("key")?.ok_or_else(|| bad("a recipe with a shape needs a key from its letters to names, like key = { P = \"Planks\" }"))?;
+                                for line in lines.sequence_values::<String>() {
+                                    let line = line.map_err(|_| bad("a recipe's shape is a list of rows, like { \"PP\", \"PP\" }"))?;
+                                    let mut row = vec![];
+                                    for ch in line.chars() {
+                                        if ch == ' ' || ch == '.' {
+                                            row.push(String::new());
+                                        } else {
+                                            let name: String = key.get::<Option<String>>(ch.to_string())?.ok_or_else(|| bad(format!("a recipe's shape uses {ch}, which its key doesn't name")))?;
+                                            row.push(name);
+                                        }
+                                    }
+                                    shape.push(row);
+                                }
+                                if shape.is_empty() || shape.len() > 3 || shape.iter().any(|r| r.len() > 3) {
+                                    return Err(bad("a recipe's shape is at most 3 rows of 3 squares"));
+                                }
+                                // a square grid of squares, trimmed of empty edges
+                                let w = shape.iter().map(|r| r.len()).max().unwrap_or(0);
+                                for r in shape.iter_mut() {
+                                    r.resize(w, String::new());
+                                }
+                                while shape.first().is_some_and(|r| r.iter().all(|c| c.is_empty())) {
+                                    shape.remove(0);
+                                }
+                                while shape.last().is_some_and(|r| r.iter().all(|c| c.is_empty())) {
+                                    shape.pop();
+                                }
+                                while !shape.is_empty() && shape.iter().all(|r| r.first().is_some_and(|c| c.is_empty())) {
+                                    shape.iter_mut().for_each(|r| {
+                                        r.remove(0);
+                                    });
+                                }
+                                while !shape.is_empty() && shape.iter().all(|r| r.last().is_some_and(|c| c.is_empty())) {
+                                    shape.iter_mut().for_each(|r| {
+                                        r.pop();
+                                    });
+                                }
+                                if shape.is_empty() {
+                                    return Err(bad("a recipe's shape has to have something in it"));
+                                }
+                                // what it takes is what's in the shape
+                                want = vec![];
+                                for name in shape.iter().flatten().filter(|c| !c.is_empty()) {
+                                    match want.iter_mut().find(|(k, _): &&mut (String, u32)| k == name) {
+                                        Some(e) => e.1 += 1,
+                                        None => want.push((name.clone(), 1)),
+                                    }
+                                }
+                            }
                             want.sort();
                             want.truncate(crate::recipes::MAX_WANT);
                             let note: String = r.get::<Option<String>>("note")?.unwrap_or_default().chars().take(60).collect();
-                            out.push(crate::recipes::Row { give, n: n as u32, want, note });
+                            let exact = r.get::<Option<bool>>("cut")?.unwrap_or(false);
+                            let hand = r.get::<Option<bool>>("hand")?.unwrap_or(false);
+                            out.push(crate::recipes::Row { give, n: n as u32, want, note, shape, exact, hand });
                             if out.len() >= crate::recipes::MAX_ROWS {
                                 break;
                             }
                         }
-                        crate::recipes::set(&me, &station, out);
+                        crate::recipes::set_at(&me, &station, out, &block);
                         Ok(())
                     })?,
                 )?;
@@ -2020,9 +2183,14 @@ impl Vm {
                             let n = health_amount(n)?;
                             // world 0.7: a hurt that stops at some health;
                             // 0.18: one armor doesn't keep off
-                            let (down_to, guarded) = match opts {
-                                Some(o) if sign < 0.0 => (down_to(o.get::<Option<f64>>("down_to")?)?, o.get::<Option<bool>>("guarded")?.unwrap_or(true)),
-                                _ => (0.0, true),
+                            let (down_to, guarded, from) = match opts {
+                                Some(o) if sign < 0.0 => (
+                                    down_to(o.get::<Option<f64>>("down_to")?)?,
+                                    o.get::<Option<bool>>("guarded")?.unwrap_or(true),
+                                    // world 0.45: where the blow came from
+                                    o.get::<Option<Value>>("from")?.and_then(|v| vec_of(&v)).filter(|v| v.is_finite()),
+                                ),
+                                _ => (0.0, true, None),
                             };
                             let mut sh = sh.lock().unwrap();
                             // only survival players have health to lose
@@ -2033,6 +2201,10 @@ impl Vm {
                             let share = if sign < 0.0 && guarded { sh.guard.iter().filter(|(k, _)| k.0 == pid).map(|(_, g)| *g).product::<f32>() } else { 1.0 };
                             if n > 0.0 && sh.health.len() < 1024 {
                                 sh.health.push((pid, sign * n * share, down_to));
+                                if let Some(from) = from {
+                                    sh.hurt_from.retain(|h| h.0 != pid);
+                                    sh.hurt_from.push((pid, from));
+                                }
                             }
                             Ok(true)
                         })?,
@@ -2134,6 +2306,20 @@ impl Vm {
                     lua.create_function(move |_, player: Value| {
                         let pid = pid_of(&player)?;
                         Ok(sh.lock().unwrap().effort.remove(&pid).unwrap_or(0.0) as f64)
+                    })?,
+                )?;
+                // world 0.41: a creation's own work wears a player out too (a vein miner's)
+                let sh = shared.clone();
+                world.set(
+                    "exert",
+                    lua.create_function(move |_, (player, n): (Value, f64)| {
+                        let pid = pid_of(&player)?;
+                        if n.is_finite() && n > 0.0 {
+                            let mut sh = sh.lock().unwrap();
+                            let e = sh.effort.entry(pid).or_default();
+                            *e = (*e + (n as f32).min(MAX_EFFORT_AT_ONCE)).min(MAX_EFFORT_KEPT);
+                        }
+                        Ok(())
                     })?,
                 )?;
             }
@@ -2649,10 +2835,47 @@ impl Vm {
                                 }
                             }
                         }
-                        if choices.len() > MAX_CHOICES {
+                        // a container (ui 0.5): squares of things, and what could go in
+                        let slots = spec.get::<Option<u32>>("slots")?.unwrap_or(0) as usize;
+                        let mut things: Vec<(String, u32)> = vec![];
+                        let mut places: Vec<String> = vec![];
+                        // a search (ui 0.6): what was found and where
+                        let find = spec.get::<Option<bool>>("find")?.unwrap_or(false);
+                        if find {
+                            if let Some(list) = spec.get::<Option<Table>>("things")? {
+                                for t in list.sequence_values::<Table>() {
+                                    let t = t?;
+                                    let name: String = t.get("name")?;
+                                    let count: u32 = t.get("count")?;
+                                    let at: Option<String> = t.get("where")?;
+                                    if things.len() < MAX_FIND && count > 0 {
+                                        things.push((name.chars().take(40).collect(), count));
+                                        places.push(line(at.unwrap_or_default(), 60));
+                                    }
+                                }
+                            }
+                            choices.truncate(MAX_SLOTS);
+                        } else if slots > 0 {
+                            if slots > MAX_SLOTS {
+                                return Err(bad(format!("a container's panel has at most {MAX_SLOTS} squares")));
+                            }
+                            if let Some(list) = spec.get::<Option<Table>>("things")? {
+                                for t in list.sequence_values::<Table>() {
+                                    let t = t?;
+                                    let name: String = t.get("name")?;
+                                    let count: u32 = t.get("count")?;
+                                    if things.len() < slots && count > 0 {
+                                        things.push((name.chars().take(40).collect(), count));
+                                    }
+                                }
+                            }
+                        } else if choices.len() > MAX_CHOICES {
                             return Err(bad(format!("a panel has at most {MAX_CHOICES} choices")));
                         }
-                        if choices.is_empty() {
+                        if slots > 0 && choices.len() > MAX_SLOTS {
+                            choices.truncate(MAX_SLOTS);
+                        }
+                        if choices.is_empty() && slots == 0 && !find {
                             choices.push("OK".into());
                         }
                         let mut sh = sh.lock().unwrap();
@@ -2677,7 +2900,7 @@ impl Vm {
                         if quiet || q.len() >= MAX_PANELS {
                             w.answers.push((ask, pid, None));
                         } else {
-                            q.push_back(Panel { creation: me.clone(), ask, title, text, choices });
+                            q.push_back(Panel { creation: me.clone(), ask, title, text, choices, things, slots: if find { 0 } else { slots as u32 }, find, places });
                             if q.len() == 1 {
                                 ui.panels_changed.insert(pid);
                             }
@@ -3219,6 +3442,94 @@ impl Vm {
                 // a door or a bed is put down whole (and comes away whole)
                 Ok(!ctx.voxels.place(p, blocks::turned(id, q)).is_empty())
             })?)?;
+            // world 0.43: fells a tree: its logs leave the world and fall
+            // together as one thing, landing as logs where they lie
+            {
+                let sh = shared.clone();
+                world.set("fell", s.create_function(move |_, (at, side, logs, hurt): (Value, Value, Table, Option<f32>)| {
+                    let at = vec_of(&at).ok_or_else(|| bad("world.fell needs the stump's position"))?.floor().as_ivec3();
+                    let side = vec_of(&side).ok_or_else(|| bad("world.fell needs the way it falls"))?;
+                    let mut ctx = c.borrow_mut();
+                    let mut shared = sh.lock().unwrap();
+                    // a log that already fell and lies there is just a log
+                    if let Some(i) = shared.fallen.iter().position(|p| *p == at) {
+                        shared.fallen.remove(i);
+                        return Ok(false);
+                    }
+                    let mut cells = vec![];
+                    for v in logs.sequence_values::<Value>().take(crate::trunk::MOST) {
+                        let p = vec_of(&v?).ok_or_else(|| bad("world.fell's logs are positions"))?.floor().as_ivec3();
+                        let id = ctx.voxels.at(p);
+                        if blocks::is_log(id) && (p - at).abs().max_element() <= 24 && !shared.fallen.contains(&p) {
+                            cells.push((p, id));
+                        }
+                    }
+                    if cells.is_empty() {
+                        return Ok(false);
+                    }
+                    // the leaves joined to the logs come down with them
+                    let mut seen: std::collections::HashSet<IVec3> = cells.iter().map(|(p, _)| *p).collect();
+                    let mut queue: std::collections::VecDeque<(IVec3, u8)> = cells.iter().map(|(p, _)| (*p, 0)).collect();
+                    while let Some((p, d)) = queue.pop_front() {
+                        if d >= 6 || cells.len() >= crate::trunk::MOST_CELLS {
+                            continue;
+                        }
+                        for n in [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z] {
+                            let q = p + n;
+                            if (q - at).abs().max_element() > 24 || !seen.insert(q) {
+                                continue;
+                            }
+                            let id = ctx.voxels.at(q);
+                            if blocks::is_leaves(id) && cells.len() < crate::trunk::MOST_CELLS {
+                                cells.push((q, id));
+                                queue.push_back((q, d + 1));
+                            }
+                        }
+                    }
+                    for (p, _) in &cells {
+                        ctx.voxels.place(*p, blocks::AIR);
+                    }
+                    let pivot = at.as_vec3() + Vec3::splat(0.5);
+                    let cells = cells.into_iter().map(|(p, id)| (p - at, id)).collect();
+                    if shared.trunks_out.len() >= crate::trunk::MOST_TRUNKS {
+                        return Ok(false);
+                    }
+                    shared.trunks_out.push((pivot, Vec3::new(side.x, 0.0, side.z), cells, hurt.unwrap_or(0.0).clamp(0.0, MAX_HURT as f32)));
+                    Ok(true)
+                })?)?;
+            }
+            // world 0.41: breaks a block as a player would: what it gives goes
+            // to their pockets by what `world.drops` said (a vein miner's)
+            {
+                let sh = shared.clone();
+                world.set("break_block", s.create_function(move |_, (player, p): (Value, Value)| {
+                    let pid = pid_of(&player)?;
+                    let p = vec_of(&p).ok_or_else(|| bad("world.break_block needs a position"))?.floor().as_ivec3();
+                    let mut ctx = c.borrow_mut();
+                    let here = ctx.voxels.at(p);
+                    if here == blocks::AIR || here == blocks::WATER || blocks::is_water(here) || blocks::block(here).hardness < 0.0 {
+                        return Ok(false);
+                    }
+                    let roll = ctx.rng.next();
+                    let mut shared = sh.lock().unwrap();
+                    // the last one said counts, as in `drops()`
+                    let mut said: BTreeMap<blocks::BlockId, (u64, items::Drop)> = BTreeMap::new();
+                    for ((b, _), &(n, d)) in &shared.drops {
+                        if said.get(b).is_none_or(|e| e.0 < n) {
+                            said.insert(*b, (n, d));
+                        }
+                    }
+                    let rules = items::Rules { digging: Default::default(), drops: said.into_iter().map(|(b, (_, d))| (b, d)).collect() };
+                    let gives = rules.gives(here, roll);
+                    if let (Some((t, n)), Some(pockets)) = (gives, shared.pockets.get_mut(&pid)) {
+                        if pockets.survival {
+                            pockets.give(t, n);
+                        }
+                    }
+                    drop(shared);
+                    Ok(!ctx.voxels.place(p, blocks::AIR).is_empty())
+                })?)?;
+            }
             world.set("is_open", s.create_function(move |_, p: Value| {
                 let p = vec_of(&p).ok_or_else(|| bad("world.is_open needs a position"))?;
                 Ok(blocks::hinged(c.borrow().voxels.at(p.floor().as_ivec3())).map(|(_, h)| h.open()))
@@ -3807,6 +4118,11 @@ impl Scripts {
         }
     }
 
+    /// Whether a creation's action works with nothing live (`always`).
+    pub fn is_always(&self, creation: &str, action: &str) -> bool {
+        self.vms.get(creation).and_then(|vm| vm.actions.get(action)).is_some_and(|a| a.always)
+    }
+
     /// The creation that has a player's controls, if one does.
     pub fn focus_of(&self, player: u32) -> Option<String> {
         self.shared.lock().unwrap().input.focus.get(&player).cloned()
@@ -3833,7 +4149,8 @@ impl Scripts {
             if i == 0 {
                 ui.panels_changed.insert(player);
             }
-            let choice = choice.filter(|c| (*c as usize) < p.choices.len());
+            // a container's answers are numbers of their own (`take_choice`, `put_choice`)
+            let choice = choice.filter(|c| if p.find { *c >= 10_000 && *c < 40_000 } else if p.slots > 0 { *c >= 10_000 && *c < 30_000 } else { (*c as usize) < p.choices.len() });
             if choice.is_none() {
                 // closed: leave them be for a while
                 ui.quiet.insert((player, p.creation.clone()), ui.time + QUIET);
@@ -3988,16 +4305,65 @@ impl Scripts {
         true
     }
 
-    /// A guest in survival broke a block (the host let them): their game may
-    /// add what it can give.
-    pub fn earn(&mut self, player: u32, block: blocks::BlockId) {
+    /// A player in survival broke a block (the host let them): what it
+    /// gives lies where it was, for them to pick up. `roll` is 0 to 1.
+    pub fn broke(&mut self, player: u32, block: blocks::BlockId, at: IVec3, roll: f32) {
         let rules = self.rules();
-        if let Some((t, n)) = rules.gives(block, 0.999) {
+        if let Some((t, n)) = rules.gives(block, roll) {
+            let at = at.as_vec3() + Vec3::splat(0.5);
             let mut sh = self.shared.lock().unwrap();
-            *sh.pockets.entry(player).or_default().earned.entry(t).or_default() += n;
-        } else {
-            eprintln!("potluck: breaking {} gives player {player} nothing", blocks::block(block).name);
+            if sh.loot_out.len() < 256 {
+                sh.loot_out.push(LootDrop {
+                    player,
+                    thing: t,
+                    count: n,
+                    at,
+                    vel: Vec3::ZERO,
+                    wait: crate::loot::BROKEN_WAIT,
+                });
+            }
         }
+    }
+
+    /// What's for the ground now.
+    /// Remember where felled logs came to lie, so breaking one doesn't fell
+    /// it again (the last few thousand).
+    pub fn mark_fallen(&mut self, at: &[IVec3]) {
+        let mut sh = self.shared.lock().unwrap();
+        for p in at {
+            sh.fallen.push_back(*p);
+        }
+        while sh.fallen.len() > 4000 {
+            sh.fallen.pop_front();
+        }
+    }
+
+    pub fn take_trunks(&mut self) -> Vec<(Vec3, Vec3, Vec<(IVec3, blocks::BlockId)>, f32)> {
+        std::mem::take(&mut self.shared.lock().unwrap().trunks_out)
+    }
+
+    /// Hurts a player as a falling log would, with no guard to take any off.
+    pub fn hurt_player(&mut self, pid: u32, amount: f32) {
+        if amount > 0.0 {
+            self.shared.lock().unwrap().health.push((pid, -amount, 0.0));
+        }
+    }
+
+    pub fn take_loot(&mut self) -> Vec<LootDrop> {
+        std::mem::take(&mut self.shared.lock().unwrap().loot_out)
+    }
+
+    /// A player tossed what's in a hotbar slot (one, or the whole lot): it
+    /// comes out of their pockets here, and what it was says so.
+    pub fn toss_from(&mut self, player: u32, slot: usize, all: bool) -> Option<(Thing, u32)> {
+        let mut sh = self.shared.lock().unwrap();
+        let p = sh.pockets.get_mut(&player).filter(|p| p.survival)?;
+        let s = *p.slots.0.get(slot.min(items::HOTBAR - 1))?;
+        if s.empty() {
+            return None;
+        }
+        let n = if all { s.count } else { 1 };
+        p.take(s.thing, n).then_some((s.thing, n))
     }
 
     /// What a guest coming into survival carries here: what the host kept
@@ -4110,6 +4476,19 @@ impl Scripts {
         }
     }
 
+    /// A player laid things out in the crafting grid and took what they
+    /// make (world 0.42), `times` over: the recipe's creation hears
+    /// `recipe_craft(player, station, index, used)` once for each, on the next
+    /// tick, with what each making takes from what's really in the squares.
+    pub fn craft_grid(&mut self, player: u32, creation: &str, station: &str, index: usize, used: Vec<(String, u32)>, times: u32) {
+        for _ in 0..times.min(MAX_GRID_TIMES) {
+            if self.grid_crafts.len() >= MAX_GRID_TIMES as usize * 2 {
+                break;
+            }
+            self.grid_crafts.push((player, creation.to_string(), station.to_string(), index, used.clone()));
+        }
+    }
+
     /// What the world allows, for `world.rule`.
     pub fn set_rules(&mut self, r: WorldRules) {
         self.shared.lock().unwrap().rules = r;
@@ -4219,7 +4598,7 @@ impl Scripts {
             let sh = self.shared.lock().unwrap();
             sh.haste.iter().filter(|(k, _)| k.0 == player).map(|(_, r)| *r).product::<f32>().clamp(1.0 / MAX_KNACK as f32, MAX_KNACK as f32)
         };
-        Some(hardness.max(0.05) / (rules.speed(held, block) * haste).max(0.01))
+        Some(hardness.max(0.05) * crate::items::DIG_SCALE / (rules.speed(held, block) * haste).max(0.01))
     }
 
     /// Whether the host counts a player as in survival (their pockets' mode).
@@ -4385,6 +4764,11 @@ impl Scripts {
     /// it's called).
     pub fn send_changes(&mut self) -> Vec<(u32, Vec3, String)> {
         std::mem::take(&mut self.shared.lock().unwrap().sends)
+    }
+
+    /// Where this tick's hurts came from, for each player they have one for.
+    pub fn hurt_sources(&mut self) -> Vec<(u32, Vec3)> {
+        std::mem::take(&mut self.shared.lock().unwrap().hurt_from)
     }
 
     /// How creations hurt or healed players: (player, the change to their
@@ -4599,6 +4983,7 @@ impl Scripts {
         let joined: Vec<PlayerInfo> = players.iter().filter(|p| !self.seen.iter().any(|q| q.id == p.id)).cloned().collect();
         let left: Vec<PlayerInfo> = self.seen.iter().filter(|q| !players.iter().any(|p| p.id == q.id)).cloned().collect();
         self.seen = players.clone();
+        let drop_shared = self.shared.clone();
         let n = self.block_events.len().min(BLOCK_EVENTS_A_TICK);
         let block_events: Vec<_> = self.block_events.drain(..n).collect();
         // and what they used their hands on nothing with
@@ -4613,8 +4998,10 @@ impl Scripts {
         let command_events = std::mem::take(&mut self.command_events);
         // recipes: the fetch now, the craft a tick after it
         let craft_events = std::mem::take(&mut self.craft_events);
+        let grid_crafts = std::mem::take(&mut self.grid_crafts);
         let fetch_events = std::mem::take(&mut self.fetch_events);
-        self.craft_events = fetch_events.iter().map(|(p, c, s, i, _)| (*p, c.clone(), s.clone(), *i)).collect();
+        self.craft_events = fetch_events.iter().map(|(p, c, s, i, _)| (*p, c.clone(), s.clone(), *i, vec![])).collect();
+        self.craft_events.extend(grid_crafts);
         // and where lightning struck, since the last tick
         let struck = std::mem::take(&mut self.shared.lock().unwrap().strikes);
         self.strikes_out.extend(struck.iter().copied());
@@ -4738,9 +5125,19 @@ impl Scripts {
                     let on = waiting.lock().unwrap().on.clone();
                     for (pid, event, at, b) in &block_events {
                         let Some(p) = players.iter().find(|p| p.id == *pid) else { continue };
-                        for (_, f) in on.iter().filter(|(e, _)| e == event) {
-                            f.call::<()>((player_table(lua, p)?, vector(at.as_vec3() + Vec3::splat(0.5)), blocks::block(*b).name))?;
+                        // what a break gives lies where the block was
+                        if *event == "block_broken" {
+                            drop_shared.lock().unwrap().dropping = Some((*pid, *at));
                         }
+                        let mut done = Ok(());
+                        for (_, f) in on.iter().filter(|(e, _)| e == event) {
+                            done = f.call::<()>((player_table(lua, p)?, vector(at.as_vec3() + Vec3::splat(0.5)), blocks::block(*b).name));
+                            if done.is_err() {
+                                break;
+                            }
+                        }
+                        drop_shared.lock().unwrap().dropping = None;
+                        done?;
                     }
                 }
                 // what players used on nothing: what's in hand (nil for
@@ -4800,10 +5197,15 @@ impl Scripts {
                 }
                 if !craft_events.is_empty() {
                     let on = waiting.lock().unwrap().on.clone();
-                    for (pid, _creation, station, index) in craft_events.iter().filter(|e| e.1 == *id) {
+                    for (pid, _creation, station, index, used) in craft_events.iter().filter(|e| e.1 == *id) {
                         let Some(p) = players.iter().find(|p| p.id == *pid) else { continue };
                         for (_, f) in on.iter().filter(|(e, _)| e == "recipe_craft") {
-                            f.call::<()>((player_table(lua, p)?, station.as_str(), *index + 1))?;
+                            // world 0.42: made from the grid, what was laid out is what's taken
+                            let took = lua.create_table()?;
+                            for (name, n) in used {
+                                took.set(name.as_str(), *n)?;
+                            }
+                            f.call::<()>((player_table(lua, p)?, station.as_str(), *index + 1, if used.is_empty() { None } else { Some(took) }))?;
                         }
                     }
                 }

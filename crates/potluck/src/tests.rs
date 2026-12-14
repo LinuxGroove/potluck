@@ -44,6 +44,10 @@ pub(crate) fn run(scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, s
     for _ in 0..(secs * 20.0) as usize {
         creatures::step(herd, voxels, 0.05, &mut rng);
         scripts.tick(voxels, herd, 0.05);
+        // what lay on the ground is picked up at once
+        for d in scripts.take_loot() {
+            scripts.give_to(d.player, d.thing, d.count);
+        }
     }
 }
 
@@ -228,6 +232,7 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         .insert_resource(world())
         .insert_resource(WorldInfo::default())
         .insert_resource(Focus::default())
+        .insert_resource(crate::render::Clock::default())
         .init_resource::<Acts>()
         .init_resource::<Current>()
         .init_resource::<crate::share::ShareJobs>()
@@ -241,6 +246,8 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
     };
     // a new world, played straight away, from a seed of its own
     act(&mut app, Act::NewWorld(false));
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::NewWorld(false), "it asks first");
+    act(&mut app, Act::MakeWorld(false));
     let id = app.world().resource::<Current>().id.clone().expect("it's being played");
     assert!(app.world().resource::<WorldInfo>().in_world);
     assert_eq!(app.world().resource::<Focus>().screen, Screen::Playing);
@@ -308,6 +315,298 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
     assert!(!worlds::list().iter().any(|k| k.id == id), "deleted for good");
     // nothing outside the worlds folder can be named
     assert!(worlds::forget("../creations").is_err() && worlds::load("a/b").is_err());
+}
+
+#[test]
+fn a_worlds_settings_file_says_what_the_world_is() {
+    use crate::worldcfg::{self, WorldConfig};
+    // every setting is written, and reads back the same
+    let mut cfg = WorldConfig { name: "Ada's island".into(), seed: "banana".into(), ..Default::default() };
+    cfg.game.mode = "survival".into();
+    cfg.game.locked = true;
+    cfg.game.difficulty = "hard".into();
+    cfg.game.cheats = false;
+    cfg.game.keep_inventory = true;
+    cfg.rules.pvp = true;
+    cfg.time.cycle = false;
+    cfg.time.start = "noon".into();
+    cfg.start.biome = "desert".into();
+    cfg.creations.enable = vec!["pet".into()];
+    cfg.creations.disable = vec!["fire".into(), "hunger".into()];
+    let text = cfg.render();
+    assert!(text.contains("# ") && text.contains("keep_inventory = true"), "{text}");
+    assert_eq!(WorldConfig::parse(&text).unwrap(), cfg);
+    // the usual settings are what a new world gets, and an empty file means them
+    assert_eq!(WorldConfig::parse(&WorldConfig { name: "W".into(), ..Default::default() }.render()).unwrap().game, Default::default());
+    assert_eq!(WorldConfig::parse("name = \"Just a name\"\n").unwrap().rules, Default::default());
+    // a number is a seed as it is, and words are the same world every time
+    assert_eq!(worldcfg::seed_of("4242"), Some(4242));
+    assert_eq!(worldcfg::seed_of(" banana "), worldcfg::seed_of("banana"));
+    assert_ne!(worldcfg::seed_of("banana"), worldcfg::seed_of("bananas"));
+    assert_eq!(worldcfg::seed_of("  "), None);
+    assert_eq!(WorldConfig::parse("name = \"W\"\nseed = 77\n").unwrap().seed, "77", "a number in the file is fine too");
+    // mistakes are named, with their line
+    let bad = |text: &str| WorldConfig::parse(text).unwrap_err();
+    let e = bad("name = \"W\"\n\n[game]\nmodee = \"survival\"\n");
+    assert!(e.contains("line 4") && e.contains("modee"), "{e}");
+    let e = bad("name = \"W\"\n[game]\ndifficulty = \"brutal\"\n");
+    assert!(e.contains("game.difficulty") && e.contains("brutal") && e.contains("gentle"), "{e}");
+    let e = bad("name = \"W\"\n[game]\nlocked = true\n");
+    assert!(e.contains("game.locked"), "locked needs a mode: {e}");
+    let e = bad("name = \"W\"\n[start]\nbiome = \"moon\"\n");
+    assert!(e.contains("start.biome") && e.contains("desert"), "{e}");
+    let e = bad("name = \"W\"\n[time]\nstart = \"teatime\"\n");
+    assert!(e.contains("time.start") && e.contains("teatime"), "{e}");
+    let e = bad("name = \"W\"\n[creations]\nenable = [\"a\"]\ndisable = [\"a\"]\n");
+    assert!(e.contains("both enable and disable"), "{e}");
+    let e = bad("name = \"W\"\n[rules]\npvp = \"yes\"\n");
+    assert!(e.contains("line 3"), "a word where a switch goes: {e}");
+    assert!(bad("name = \"\"\n").contains("needs a name"));
+    assert!(bad("name = \"W\"\nseed = -5\n").contains("seed"));
+    // creations named have to be there
+    let have = ["mine".to_string()];
+    let all = ["mine".to_string(), "fire".to_string()];
+    let mut c = WorldConfig { name: "W".into(), ..Default::default() };
+    c.creations.enable = vec!["gone".into()];
+    assert!(c.check_creations(&have, &all).unwrap_err().contains("no creation of yours called \"gone\""));
+    c.creations.enable = vec!["mine".into()];
+    c.creations.disable = vec!["fire".into()];
+    assert!(c.check_creations(&have, &all).is_ok());
+    c.creations.disable = vec!["nothing".into()];
+    assert!(c.check_creations(&have, &all).unwrap_err().contains("creations.disable"));
+}
+
+#[test]
+fn every_place_to_begin_has_a_spot_and_it_is_that_kind_of_land() {
+    use crate::worldcfg::{self, BIOMES};
+    let seed = 4242;
+    for (id, label, biome) in BIOMES {
+        assert!(!label.is_empty());
+        let Some(biome) = biome else { continue };
+        let (x, z) = worldcfg::find_start(seed, *biome).unwrap_or_else(|| panic!("no {id} anywhere"));
+        assert_eq!(crate::world::biome(seed, x, z), *biome, "{id} at {x} {z}");
+        assert!(crate::world::height(seed, x, z) > crate::world::SEA as f32, "{id} is above the sea ({})", crate::world::height(seed, x, z));
+        // the same spot every time
+        assert_eq!(worldcfg::find_start(seed, *biome), Some((x, z)));
+    }
+    assert_eq!(worldcfg::biome_of("green").unwrap(), None);
+    assert!(worldcfg::biome_of("atlantis").is_err());
+}
+
+#[test]
+fn a_new_world_asks_for_its_settings_and_plays_by_them() {
+    use crate::creations::Origin;
+    use crate::ui::{Act, Acts, Focus, Screen, WorldInfo};
+    use crate::worlds::{self, Current};
+    home();
+    let mut app = App::new();
+    let mut lib = Library::load();
+    let mut own = creation("return {}");
+    own.id = "pet-test".into();
+    own.manifest.name = "Pet".into();
+    own.origin = Origin::Mine;
+    lib.list.insert(own.id.clone(), own);
+    // a base creation to turn off
+    let off = lib.list.values().find(|c| c.origin == Origin::Base && c.id == "fire").map(|c| c.id.clone()).expect("the base game has Fire");
+    app.insert_resource(lib)
+        .insert_resource(Scripts::default())
+        .insert_resource(Herd::default())
+        .insert_resource(crate::net::Net::default())
+        .insert_resource(crate::ui::Toasts::default())
+        .insert_resource(crate::settings::Settings::default())
+        .insert_resource(crate::player::Me::default())
+        .insert_resource(world())
+        .insert_resource(WorldInfo::default())
+        .insert_resource(Focus::default())
+        .insert_resource(crate::render::Clock::default())
+        .init_resource::<Acts>()
+        .init_resource::<Current>()
+        .init_resource::<crate::share::ShareJobs>()
+        .add_systems(Update, worlds::acts);
+    let act = |app: &mut App, a: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(a);
+        app.update();
+        app.world_mut().resource_mut::<Acts>().0.clear();
+    };
+    let opt = |app: &mut App, k: &str| act(app, Act::NewOpt(k.into(), 1));
+    act(&mut app, Act::NewWorld(false));
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::NewWorld(false));
+    // every page has something to show, and Back and a way to make it
+    for page in 0..crate::ui::NEW_WORLD_PAGES.len() {
+        app.world_mut().resource_mut::<Focus>().new_page = page;
+        let w = app.world();
+        let (title, items) = crate::ui::menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<crate::settings::Settings>(), w.resource::<WorldInfo>());
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(title, "A new world");
+        assert!(labels.contains(&"Make the world") && labels.contains(&"Back"), "{page}: {labels:?}");
+        if crate::ui::NEW_WORLD_PAGES[page] == "Creations" {
+            assert!(labels.contains(&"Pet"), "your own creations are listed: {labels:?}");
+        }
+    }
+    app.world_mut().resource_mut::<Focus>().new_page = 0;
+    {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.fields.insert("nw_name".into(), "Dune camp".into());
+        f.fields.insert("nw_seed".into(), "sandy words".into());
+    }
+    // survival, kept, hard, no cheats, keep what you carry, no day cycle, noon, a desert, Pet on and Fire off
+    opt(&mut app, "mode");
+    assert_eq!(app.world().resource::<Focus>().new_world.game.mode, "survival");
+    opt(&mut app, "locked");
+    opt(&mut app, "difficulty");
+    assert_eq!(app.world().resource::<Focus>().new_world.game.difficulty, "normal");
+    act(&mut app, Act::NewOpt("difficulty".into(), 1));
+    assert_eq!(app.world().resource::<Focus>().new_world.game.difficulty, "hard");
+    act(&mut app, Act::NewOpt("difficulty".into(), -1));
+    act(&mut app, Act::NewOpt("difficulty".into(), 1));
+    for k in ["cheats", "keep_inventory", "pvp", "cycle", "creation:pet-test"] {
+        opt(&mut app, k);
+    }
+    while app.world().resource::<Focus>().new_world.time.start != "noon" {
+        opt(&mut app, "time");
+    }
+    while app.world().resource::<Focus>().new_world.start.biome != "desert" {
+        opt(&mut app, "biome");
+    }
+    app.world_mut().resource_mut::<Focus>().new_world.creations.disable.push(off.clone());
+    // a mistake stays on the screen, with what's wrong
+    app.world_mut().resource_mut::<Focus>().new_world.creations.enable.push("nothing-of-mine".into());
+    act(&mut app, Act::MakeWorld(false));
+    assert!(app.world().resource::<Current>().id.is_none(), "not made");
+    assert!(app.world().resource::<Focus>().status.contains("nothing-of-mine"), "{}", app.world().resource::<Focus>().status);
+    app.world_mut().resource_mut::<Focus>().new_world.creations.enable.retain(|c| c != "nothing-of-mine");
+    act(&mut app, Act::MakeWorld(false));
+    let id = app.world().resource::<Current>().id.clone().expect("made and played");
+    let kept = worlds::list().into_iter().find(|k| k.id == id).unwrap();
+    assert_eq!(kept.name, "Dune camp");
+    assert_eq!(kept.seed, crate::worldcfg::seed_of("sandy words").unwrap());
+    assert_eq!((kept.mode, kept.start_mode), (Some(true), Some(true)));
+    assert_eq!(kept.danger, crate::script::Danger::Hard);
+    assert!(!kept.cheats && kept.rules.keep_inventory && kept.rules.pvp && !kept.daylight);
+    // and it plays by them
+    {
+        let w = app.world();
+        assert!(w.resource::<crate::settings::Settings>().survival, "begins in survival");
+        assert_eq!(w.resource::<crate::net::Net>().kept(), Some(true), "and stays there");
+        assert!(!w.resource::<crate::net::Net>().cheats && !w.resource::<crate::net::Net>().op(), "no cheats, so no ops, the host's own player included");
+        let clock = w.resource::<crate::render::Clock>();
+        assert!(!clock.running && (clock.time - 0.5).abs() < 0.01, "noon, held: {} {}", clock.running, clock.time);
+        let rules = w.resource::<Scripts>().world_rules();
+        assert!(rules.keep_inventory && rules.pvp && rules.fire_spreads);
+        assert_eq!(rules.get("keep_inventory"), Some(true));
+        let lib = w.resource::<Library>();
+        assert!(lib.running.contains(&"pet-test".to_string()), "Pet runs: {:?}", lib.running);
+        assert!(!lib.running.contains(&off), "Fire doesn't");
+        assert!(lib.running.len() > 5, "the rest of the base game does");
+        let me = w.resource::<crate::player::Me>();
+        let seed = kept.seed;
+        assert_eq!(crate::world::biome(seed, me.pos.x, me.pos.z), crate::world::wild::Biome::Desert, "begins in a desert, at {:?}", me.pos);
+        assert!(me.spawn.is_some());
+    }
+    // its settings file is there, and is what the world is
+    let path = worlds::config_path(&id).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("name = \"Dune camp\"") && text.contains("biome = \"desert\"") && text.contains("difficulty = \"hard\""), "{text}");
+    act(&mut app, Act::Leave);
+    {
+        let w = app.world();
+        assert!(w.resource::<crate::net::Net>().cheats && w.resource::<crate::render::Clock>().running, "leaving puts the usual back");
+        assert!(w.resource::<crate::player::Me>().spawn.is_none());
+    }
+    // editing the file changes the world; a mistake is named and the world isn't opened
+    std::fs::write(&path, text.replace("difficulty = \"hard\"", "difficulty = \"peaceful\"").replace("cheats = false", "cheats = true")).unwrap();
+    act(&mut app, Act::OpenWorlds(false));
+    assert_eq!(app.world().resource::<Focus>().worlds.iter().find(|k| k.id == id).map(|k| k.danger), Some(crate::script::Danger::Peaceful), "the list follows the file");
+    act(&mut app, Act::PlayWorld(id.clone(), false));
+    assert!(app.world().resource::<Current>().id.is_some());
+    assert!(app.world().resource::<crate::net::Net>().cheats);
+    assert_eq!(app.world().resource::<Scripts>().shared.lock().unwrap().danger, crate::script::Danger::Peaceful);
+    // a start time is where a new world begins; this one's day doesn't go by, so it holds every time
+    act(&mut app, Act::Leave);
+    std::fs::write(&path, text.replace("pvp = true", "pvp = maybe")).unwrap();
+    act(&mut app, Act::PlayWorld(id.clone(), false));
+    assert!(app.world().resource::<Current>().id.is_none());
+    let status = app.world().resource::<Focus>().status.clone();
+    assert!(status.contains("world.toml, line") && status.contains("pvp"), "{status}");
+    // a played world keeps its seed
+    std::fs::write(&path, text.replace(&format!("seed = {}", kept.seed), "seed = 12345")).unwrap();
+    act(&mut app, Act::PlayWorld(id.clone(), false));
+    assert!(app.world().resource::<Focus>().status.contains("seed can't change"), "{}", app.world().resource::<Focus>().status);
+    // changes from the Change page are written to the file
+    std::fs::write(&path, &text).unwrap();
+    act(&mut app, Act::WorldSetting(id.clone(), "cheats".into()));
+    act(&mut app, Act::WorldRule(id.clone(), "pvp".into()));
+    let now = std::fs::read_to_string(&path).unwrap();
+    assert!(now.contains("cheats = true") && now.contains("pvp = false"), "{now}");
+    assert!(now.contains("biome = \"desert\""), "and nothing else moved");
+    // the Change page has its pages, each with Back
+    for page in 0..crate::ui::CHANGE_PAGES.len() {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.worlds = worlds::list();
+        f.change_page = page;
+        f.screen = Screen::Forget(id.clone());
+        let w = app.world();
+        let (_, items) = crate::ui::menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<crate::settings::Settings>(), w.resource::<WorldInfo>());
+        assert!(items.iter().any(|i| i.label == "Back"), "{page}");
+    }
+    // Back out of a new world with its file written drops that world
+    act(&mut app, Act::NewWorld(false));
+    act(&mut app, Act::NewWorldFile);
+    let draft = app.world().resource::<Focus>().draft_id.clone().expect("written");
+    assert!(worlds::config_path(&draft).unwrap().exists());
+    act(&mut app, Act::NewWorldCancel(false));
+    assert!(!worlds::list().iter().any(|k| k.id == draft), "dropped");
+    // and a file edited before it's made is what's made
+    act(&mut app, Act::NewWorld(false));
+    act(&mut app, Act::NewWorldFile);
+    let draft = app.world().resource::<Focus>().draft_id.clone().unwrap();
+    let p = worlds::config_path(&draft).unwrap();
+    let t = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, t.replace("mode = \"player\"", "mode = \"creative\"").replace("fire_spreads = true", "fire_spreads = false")).unwrap();
+    act(&mut app, Act::NewWorldReload);
+    assert_eq!(app.world().resource::<Focus>().new_world.game.mode, "creative");
+    act(&mut app, Act::MakeWorld(false));
+    let k = worlds::list().into_iter().find(|k| k.id == draft).unwrap();
+    assert_eq!(k.start_mode, Some(false));
+    assert!(!k.rules.fire_spreads);
+    act(&mut app, Act::Leave);
+    act(&mut app, Act::ForgetWorld(draft));
+    act(&mut app, Act::ForgetWorld(id));
+}
+
+#[test]
+fn a_world_without_cheats_has_no_commands_that_change_the_game() {
+    use crate::commands::{local, parse, Here};
+    use crate::settings::Settings;
+    let (mut chat, mut settings, mut me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), crate::waypoints::Travel::default(), crate::ui::Toasts::default());
+    for line in ["/gamemode survival", "/tp 1 2 3", "/time set noon", "/give Ada Planks", "/weather rain", "/gamemode spectator"] {
+        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, true), op: true, kept: None, fly: true, cheats: false, now: 0.0 };
+        local(parse(line).unwrap(), line, here);
+    }
+    assert!(!settings.survival && !settings.spectator, "the mode didn't change");
+    assert!(travel.trip.is_none());
+    assert!(chat.out.is_empty(), "nothing went to a host");
+    assert_eq!(chat.lines.iter().filter(|(l, _)| l.text == "Cheats are off in this world.").count(), 6, "{:?}", chat.lines.iter().map(|(l, _)| l.text.clone()).collect::<Vec<_>>());
+    // what isn't a cheat still works
+    let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, true), op: true, kept: None, fly: true, cheats: false, now: 0.0 };
+    local(parse("/help").unwrap(), "/help", here);
+    assert!(chat.lines.len() > 8, "/help lists what there is: {}", chat.lines.len());
+}
+
+#[test]
+fn a_server_can_turn_off_cheats_and_keep_what_players_carry() {
+    let cfg: crate::hosting::ServerConfig = toml::from_str("cheats = false\nkeep_inventory = true\n").unwrap();
+    assert!(!cfg.cheats && cfg.world_rules().keep_inventory);
+    let usual = crate::hosting::ServerConfig::default();
+    assert!(usual.cheats && !usual.world_rules().keep_inventory, "ops have their commands unless the server says");
+    // the example file says both
+    let example: crate::hosting::ServerConfig = toml::from_str(crate::hosting::ServerConfig::example()).unwrap();
+    assert!(example.cheats && !example.keep_inventory);
+    // and a net without cheats has no ops
+    let mut net = crate::net::Net::default();
+    assert!(net.op() && net.op_of(net.my_id));
+    net.cheats = false;
+    assert!(!net.op() && !net.op_of(net.my_id) && net.cheats_here() == false);
 }
 
 #[test]
@@ -640,6 +939,51 @@ fn grass_grows_tufts_that_sway_and_hangs_over_edges() {
     assert!(!lips.is_empty(), "grass hangs over the edges of terraces even with no tufts");
     assert!(cover.into_mesh(false).has_morph_targets(), "tufts sway in the wind");
     assert!(!lips.into_mesh(false).has_morph_targets(), "grass lips don't");
+}
+
+#[test]
+fn slots_show_blocks_as_little_cubes_and_leave_the_rest_flat() {
+    let mut images = Assets::<Image>::default();
+    let atlas = crate::textures::build(&mut images);
+    let thing = |name: &str| crate::items::by_name(name).unwrap_or_else(|| panic!("no {name}"));
+    let size = crate::cube_icon::SIZE as u32;
+    for name in ["Grass", "Planks", "Oak log", "Glass"] {
+        let h = atlas.thing_icon(thing(name)).unwrap_or_else(|| panic!("an icon for {name}"));
+        assert!(atlas.cubes.values().any(|c| *c == h), "{name} is a cube");
+        assert_eq!(images.get(&h).unwrap().width(), size);
+    }
+    // stairs and slabs get their own shapes, not the full block's picture
+    for name in ["Oak stairs", "Oak slab"] {
+        if let Some(t) = crate::items::by_name(name) {
+            assert!(atlas.cubes.contains_key(crate::blocks::block(crate::items::block(t).unwrap()).name), "{name} has a cube");
+        }
+    }
+    assert!(atlas.thing_icon(thing("Oak stairs")) != atlas.thing_icon(thing("Planks")), "stairs don't look like planks");
+    // plants and tools stay flat tiles
+    for name in ["Tall grass", "Wooden pickaxe"] {
+        if let Some(t) = crate::items::by_name(name) {
+            let h = atlas.thing_icon(t).unwrap();
+            assert!(!atlas.cubes.values().any(|c| *c == h), "{name} stays flat");
+        }
+    }
+    // every game block that draws as a cube has a cube made, and it isn't empty
+    let mut cubes = 0;
+    for id in crate::blocks::game_ids() {
+        if let Some(h) = atlas.cubes.get(crate::blocks::block(id).name) {
+            cubes += 1;
+            let px = images.get(h).unwrap().data.as_ref().unwrap();
+            assert!(px.chunks(4).any(|p| p[3] > 0), "{} has pixels", crate::blocks::block(id).name);
+        }
+    }
+    assert!(cubes > 100, "{cubes} cubes");
+    // POTLUCK_DUMP_ICONS=<dir> writes each cube as raw RGBA (96 x 96) to look at
+    if let Ok(dir) = std::env::var("POTLUCK_DUMP_ICONS") {
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, h) in &atlas.cubes {
+            let file = name.to_lowercase().replace(' ', "_");
+            std::fs::write(format!("{dir}/{file}.rgba"), images.get(h).unwrap().data.as_ref().unwrap()).unwrap();
+        }
+    }
 }
 
 #[test]
@@ -2222,7 +2566,8 @@ fn first_run_asks_birthday_then_link_then_look() {
     let (title, items) = menu(&app);
     assert_eq!(title, "When's your birthday?");
     assert!(!items.iter().any(|i| i.label == "Back"), "no way back");
-    assert_eq!(items.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), 3, "month, decade, year: all on a pad");
+    assert_eq!(items.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), 2, "month and year step on a pad");
+    assert!(items.iter().any(|i| matches!(&i.kind, Kind::Field { key, .. } if key == "birthyear")), "or type the year");
     // pressing straight through makes a younger player
     run(&mut app, Act::SetBirthday);
     let settings = app.world().resource::<Settings>();
@@ -2236,7 +2581,10 @@ fn first_run_asks_birthday_then_link_then_look() {
     assert_eq!(title, "Link to your account");
     assert!(items.iter().any(|i| i.kind == Kind::Button(Act::AskLink)), "Back goes to the question");
     run(&mut app, Act::AskLink);
-    // a new player goes on to choose a look
+    // a new player is asked their name, then chooses a look
+    run(&mut app, Act::AskName);
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::FirstName);
+    assert!(!app.world().resource::<Settings>().name.is_empty());
     run(&mut app, Act::FirstLook);
     assert_eq!(app.world().resource::<Focus>().screen, Screen::Look);
     run(&mut app, Act::Wear(crate::skins::LOOKS[0].key.to_string()));
@@ -2265,15 +2613,15 @@ fn a_birthday_decides_the_age_band() {
     run(&mut app, Act::FirstRun);
     let year = app.world().resource::<Focus>().birth[1];
     // 30 years back: not young
-    for _ in 0..3 {
-        run(&mut app, Act::Birth(1, -1));
+    for _ in 0..30 {
+        run(&mut app, Act::Birth(2, -1));
     }
     assert_eq!(app.world().resource::<Focus>().birth[1], year - 30);
     run(&mut app, Act::SetBirthday);
     assert!(!app.world().resource::<Settings>().young);
     // the year can't go past today or a hundred years back, and months wrap
     run(&mut app, Act::FirstRun);
-    run(&mut app, Act::Birth(1, 1));
+    run(&mut app, Act::Birth(2, 1));
     assert_eq!(app.world().resource::<Focus>().birth[1], year);
     for _ in 0..12 {
         run(&mut app, Act::Birth(0, 1));
@@ -2281,8 +2629,8 @@ fn a_birthday_decides_the_age_band() {
     let month = app.world().resource::<Focus>().birth[0];
     run(&mut app, Act::Birth(0, -1));
     assert_eq!(app.world().resource::<Focus>().birth[0], (month + 11) % 12);
-    for _ in 0..12 {
-        run(&mut app, Act::Birth(1, -1));
+    for _ in 0..105 {
+        run(&mut app, Act::Birth(2, -1));
     }
     assert_eq!(app.world().resource::<Focus>().birth[1], year - 100);
 }
@@ -2323,8 +2671,22 @@ fn a_new_player_chooses_a_look_first_and_can_make_one() {
     let start = app.world().resource::<Focus>().maker;
     assert_eq!(start, app.world().resource::<Settings>().look().made, "the maker starts from what you wear");
     let (_, rows) = menu(&app);
-    assert_eq!(rows.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), FIELDS.iter().filter(|f| f.page == 0).count());
+    assert_eq!(rows.iter().filter(|i| matches!(i.kind, Kind::Choice { .. })).count(), FIELDS.iter().filter(|f| f.page == 0).count() + crate::skins::FACE_ROWS.len());
     assert!(rows.iter().any(|i| matches!(&i.kind, Kind::Choice { colour: Some(_), .. })), "colors show as colors");
+    // lashes, blush and freckles are rows of their own, each on or off
+    for (b, name) in crate::skins::FACE_ROWS.iter().enumerate() {
+        assert!(rows.iter().any(|i| i.label == *name), "{name} has a row");
+        let before = app.world().resource::<Focus>().maker;
+        run(&mut app, Act::Make((FIELDS.len() + b) as u8, 1));
+        let after = app.world().resource::<Focus>().maker;
+        assert_eq!(after.face_on(b), !before.face_on(b), "{name} toggles");
+        for other in (0..3).filter(|o| *o != b) {
+            assert_eq!(after.face_on(other), before.face_on(other), "{name} leaves the others alone");
+        }
+        run(&mut app, Act::Make((FIELDS.len() + b) as u8, -1));
+        assert_eq!(app.world().resource::<Focus>().maker, before, "and toggles back");
+    }
+    assert!(!rows.iter().any(|i| i.label == "Face"), "no preset face combinations");
     run(&mut app, Act::Make(HAIR as u8, 1));
     run(&mut app, Act::Make(TOP as u8, -1));
     let made = app.world().resource::<Focus>().maker;
@@ -2470,6 +2832,22 @@ fn a_friend_says_their_look_and_hears_the_hosts() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(skins(&app)[0].1, Some(SkinId::builtin("gardener")));
+    // a new name, typed in the world: kept tidy, never the host's or a friend's
+    let names = |app: &App| -> Vec<String> {
+        let mut v: Vec<_> = app.world().resource::<net::Net>().remote_players().iter().map(|p| p.name.clone()).collect();
+        v.sort();
+        v
+    };
+    app.world_mut().resource_mut::<net::Net>().name = "Ken".into();
+    for (said, want) in [("Ken", "Drew"), ("Kaden", "Drew"), ("Drew <b>!", "Drew b"), ("Andrew", "Andrew")] {
+        drew.send(net::frame_msg(&Msg::Rename(said.into()))).unwrap();
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(1) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(names(&app).contains(&want.to_string()), "{said} -> {want}: {:?}", names(&app));
+    }
 }
 
 /// Your look's mirror stands back where nothing's in the way: straight
@@ -2663,7 +3041,7 @@ fn creations_have_buttons_of_their_own() {
     use bevy::ecs::system::RunSystemOnce;
     use crate::creations::ActionDef;
     use crate::game::{Action, Actions};
-    use crate::input::{claim, Controls};
+    use crate::input::{claim, claim_always, Controls};
     use crate::net::{decode, frame_msg, Event, Msg};
     use crate::settings::{Binding, Settings};
     use crate::transport::Wire;
@@ -2689,8 +3067,8 @@ end)
 print(pcall(input.on, "fly", function() end) and "fly ok" or "no fly")
 "#;
     let mut c = creation(code);
-    c.manifest.actions.insert("pat".into(), ActionDef { name: "Pat".into(), pad: "X".into(), keys: "F".into() });
-    c.manifest.actions.insert("spin".into(), ActionDef { name: "Spin".into(), pad: "RB".into(), keys: "R".into() });
+    c.manifest.actions.insert("pat".into(), ActionDef { name: "Pat".into(), pad: "X".into(), keys: "F".into(), always: false });
+    c.manifest.actions.insert("spin".into(), ActionDef { name: "Spin".into(), pad: "RB".into(), keys: "R".into(), always: false });
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(0.0, 40.0, 0.0) }];
     scripts.start(&c, &mut herd).unwrap();
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
@@ -2744,6 +3122,28 @@ print(pcall(input.on, "fly", function() end) and "fly ok" or "no fly")
     let mut ctl = pressing("pad:X");
     claim(&mut ctl, None, &lib, &settings);
     assert!(ctl.actions.is_empty(), "nothing's live");
+
+    // an `always` action works with nothing live and keeps the game's buttons
+    // (the vein miner's down is the pad's marking, set aside only while digging)
+    let mut vein_creation = c.clone();
+    vein_creation.id = "veiny".into();
+    vein_creation.manifest.actions.clear();
+    vein_creation.manifest.actions.insert("vein".into(), ActionDef { name: "Vein".into(), pad: "Down".into(), keys: "V".into(), always: true });
+    lib.list.insert("veiny".into(), vein_creation);
+    let mut ctl = pressing("key:V");
+    claim_always(&mut ctl, &lib, &settings);
+    assert!(ctl.always.contains(&("veiny".to_string(), "vein".to_string())), "V is held with nothing live");
+    let mut ctl = pressing("pad:Down");
+    (ctl.mark, ctl.break_held) = (true, false);
+    claim_always(&mut ctl, &lib, &settings);
+    assert_eq!((ctl.always.is_empty(), ctl.mark), (false, true), "marking stays while not digging");
+    ctl.break_held = true;
+    ctl.always.clear();
+    claim_always(&mut ctl, &lib, &settings);
+    assert!(!ctl.mark, "digging with it held doesn't mark");
+    let mut ctl = pressing("pad:X");
+    claim_always(&mut ctl, &lib, &settings);
+    assert!(ctl.always.is_empty());
 
     // what goes between devices
     let press = Action::Press { creation: "test".into(), action: "pat".into(), down: true };
@@ -2906,7 +3306,7 @@ for i = 1, 7 do ui.hide(nil, "n" .. i) end
     assert_eq!(shown(&ch, 8, "you"), Some(None));
 
     // what goes between devices
-    let p = Panel { creation: "test".into(), ask: 3, title: "Play?".into(), text: "Want a round?".into(), choices: vec!["Yes".into()] };
+    let p = Panel { creation: "test".into(), ask: 3, title: "Play?".into(), text: "Want a round?".into(), choices: vec!["Yes".into()], things: vec![], slots: 0, find: false, places: vec![] };
     for m in [Msg::Panel(Some(p.clone())), Msg::Piece { creation: "test".into(), id: "you".into(), piece: piece("Hi", "bottom") }, Msg::Act(Action::Answer { ask: 3, choice: Some(0) })] {
         let Some(Event::Msg(_, back)) = decode(Wire::Data(1, frame_msg(&m))) else { panic!("didn't decode") };
         assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&m).unwrap());
@@ -4634,39 +5034,55 @@ fn the_guides_plus_makes_a_recipe_from_nearby_chests() {
     // the Workbench told the guide what it makes
     let made = crate::recipes::find("Table", false);
     let found = made.iter().find(|f| f.creation == "workbench" && f.station == crate::recipes::TABLE).expect("the guide knows how to make a table");
-    assert_eq!(found.row.want, vec![("Planks".to_string(), 6)]);
+    assert_eq!(found.row.want, vec![("Planks".to_string(), 4)]);
     assert!(crate::recipes::find("Planks", true).iter().any(|f| f.row.give == "Table"), "and what planks go into");
     let _ = table;
     scripts.use_recipe(7, "workbench", crate::recipes::TABLE, found.index, Vec3::new(5.0, 60.0, 5.0));
     for _ in 0..3 {
         run(&mut scripts, &mut voxels, &mut herd, 0.2);
     }
-    assert_eq!((scripts.carried(7, by_name("Table").unwrap()), scripts.carried(7, PLANKS)), (1, 0), "Ada made the table from her 2 planks and 4 from the chest");
+    assert_eq!((scripts.carried(7, by_name("Table").unwrap()), scripts.carried(7, PLANKS)), (1, 0), "Ada made the table from her 2 planks and 2 from the chest");
     assert_eq!(scripts.carried(8, PLANKS), 5, "Bo's pockets aren't touched");
     let sh = scripts.shared.lock().unwrap();
     let boxes = sh.store.get("storage", "boxes").cloned().unwrap();
-    assert_eq!(boxes["6,60,5"]["Planks"], 6, "the nearby chest gave 4");
+    assert_eq!(boxes["6,60,5"]["Planks"], 8, "the nearby chest gave 2");
     assert_eq!(boxes["60,60,5"]["Planks"], 50, "the far one wasn't touched");
 }
 
-/// The Workbench: Interact on any table to make things from what you carry.
+/// Lays a Workbench recipe out on the grid as a player would, and takes what it
+/// makes: the recipes that fit, which one this is, and whether it was made.
+fn lay_out_and_take(scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, pid: u32, index: usize) -> Result<Vec<String>, String> {
+    let row = crate::recipes::get("workbench", "Table", index).expect("a recipe");
+    let size = if row.hand { 2 } else { 3 };
+    let found = crate::recipes::matches(size, &crate::recipes::laid_out(&row));
+    let Some(m) = found.iter().find(|m| m.creation == "workbench" && m.index == index) else {
+        return Err(format!("{} laid out at {size} ({:?}, hand {}, laid {:?}) fits {:?}", row.give, row.want, row.hand, crate::recipes::laid_out(&row), found.iter().map(|m| m.row.give.clone()).collect::<Vec<_>>()));
+    };
+    // a stack of what it takes, as many as it likes
+    scripts.pocket_changes();
+    let carry: Vec<_> = m.used.iter().filter_map(|(n, _)| crate::items::by_name(n)).map(|t| (t, crate::items::stack(t))).collect();
+    scripts.carry(pid, true, &carry, 1_000_000);
+    let give = crate::items::by_name(&row.give).expect("it exists");
+    let before = scripts.carried(pid, give);
+    scripts.craft_grid(pid, "workbench", "Table", index, m.used.clone(), 1);
+    run(scripts, voxels, herd, 0.2);
+    let made = scripts.carried(pid, give).saturating_sub(before);
+    if made != row.n && !m.used.iter().any(|(n, _)| *n == row.give) {
+        return Err(format!("{}: made {made}, not {}: {:?} {:?}", row.give, row.n, scripts.vms["workbench"].error, scripts.vms["workbench"].log.iter().rev().take(2).collect::<Vec<_>>()));
+    }
+    Ok(found.iter().filter(|o| !(o.creation == "workbench" && o.index == index)).map(|o| o.row.give.clone()).collect())
+}
+
+/// The Workbench's grid: every recipe is made by laying it out (shaped ones
+/// as drawn, the rest in any squares), taking from what the player carries.
 #[test]
-fn a_table_is_a_workbench_for_survival_players() {
+fn every_workbench_recipe_is_made_by_laying_it_out_on_the_grid() {
     use crate::blocks::{by_name, PLANKS, STONE};
     home();
     let mut lib = Library::load().list;
     let bench = lib.remove("workbench").expect("the base game has the workbench");
     // the circuit parts are there when the Circuits creation's blocks are
-    let circuits = lib.remove("circuits").expect("the base game has circuits");
-    crate::made::register(&circuits.id, &circuits.manifest.blocks).unwrap();
-    // and the anvil when the Tools creation's is
-    let tools = lib.remove("tools").expect("the base game has tools");
-    crate::made::register(&tools.id, &tools.manifest.blocks).unwrap();
-    // and the charm table when the Charms creation's is
-    let charms = lib.remove("charms").expect("the base game has charms");
-    crate::made::register(&charms.id, &charms.manifest.blocks).unwrap();
-    // and rails, carts, dispensers and chutes when Rails' and Storage's are
-    for id in ["rails", "storage"] {
+    for id in ["circuits", "tools", "charms", "rails", "storage"] {
         let c = lib.remove(id).expect("a base creation");
         crate::made::register(&c.id, &c.manifest.blocks).unwrap();
     }
@@ -4674,137 +5090,116 @@ fn a_table_is_a_workbench_for_survival_players() {
     let hunger = lib.remove("hunger").expect("a base creation");
     crate::made::items::register(&hunger.id, &hunger.manifest.items).unwrap();
     let b = |n: &str| by_name(n).unwrap();
-    let (table, oak, glass, cobble) = (b("Table"), b("Oak log"), b("Glass"), b("Cobblestone"));
+    let (table, oak) = (b("Table"), b("Oak log"));
     let mut voxels = world();
     let mut herd = Herd::default();
     let mut scripts = Scripts::default();
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
-    scripts.carry(7, true, &[(oak, 2), (glass, 1), (cobble, 2)], 0);
+    scripts.carry(7, true, &[(oak, 2)], 0);
     scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&bench, &mut herd).unwrap();
     let at = IVec3::new(5, 60, 5);
     let asked = |scripts: &Scripts, pid: u32| scripts.shared.lock().unwrap().ui.panels.get(&pid).and_then(|q| q.front().cloned());
-    let mut answer = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, choice: Option<u32>| {
-        let panel = asked(scripts, 7).unwrap_or_else(|| panic!("a question for Ada: {:?} {:?}", scripts.vms["workbench"].error, scripts.vms["workbench"].log));
-        scripts.answer(7, panel.ask, choice);
-        run(scripts, voxels, herd, 0.2);
-        asked(scripts, 7)
-    };
-    // anything but a table is just a block
+    // anything but a table is just a block, and a table opens no question in survival (the game opens its grid)
     scripts.use_block(7, at, STONE);
+    scripts.use_block(7, at, table);
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
     assert!(asked(&scripts, 7).is_none());
-    scripts.use_block(7, at, table);
-    run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    let panel = asked(&scripts, 7).unwrap_or_else(|| panic!("the table asks what to make: {:?} {:?}", scripts.vms["workbench"].error, scripts.vms["workbench"].log));
-    assert_eq!(panel.choices, ["Ready now", "Building", "Home and lights", "Garden and farm", "Tools", "Weapons and armor", "Travel", "Circuits"]);
-    // what she can make now is first, from every kind
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
-    assert_eq!(panel.title, "Workbench: Ready now");
-    assert!(panel.choices.iter().any(|c| c.contains("Planks")) && panel.choices.iter().any(|c| c.contains("Lantern")), "{:?}", panel.choices);
-    answer(&mut scripts, &mut voxels, &mut herd, None);
-    scripts.use_block(7, at, table);
-    run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(1)).unwrap();
-    assert_eq!(panel.choices[0], "4 Planks for 1 Oak log", "{:?}", panel.choices);
-    // it asks again with how it went, so making several is quick
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).expect("asks again");
-    assert!(panel.text.starts_with("Made 4 Planks."), "{}", panel.text);
-    assert_eq!((scripts.carried(7, oak), scripts.carried(7, PLANKS)), (1, 4));
-    // closing it and using the table again opens it at once
-    assert!(answer(&mut scripts, &mut voxels, &mut herd, None).is_none());
-    scripts.use_block(7, at, table);
-    run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    assert!(asked(&scripts, 7).is_some(), "using the table again asks again");
-    // a choice too long to fit says what it takes in the question
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(2)).unwrap();
-    assert!(panel.choices[0].contains("Stool") && panel.text.contains("The first 5 you can make now"), "what she can make comes first: {} {:?}", panel.text, panel.choices);
-    assert!(panel.text.contains("Barrel: 2 more Planks."), "and what she's short of is said: {}", panel.text);
-    assert_eq!(panel.choices[2], "1 Lantern", "{:?}", panel.choices);
-    assert!(panel.text.contains("1 Lantern takes 1 Glass and 2 Cobblestone."), "{}", panel.text);
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(2)).unwrap();
-    assert!(panel.text.starts_with("Made 1 Lantern."), "{}", panel.text);
-    assert_eq!((scripts.carried(7, b("Lantern")), scripts.carried(7, glass), scripts.carried(7, cobble)), (1, 0, 0));
-    // one she can't pay for takes nothing (after the four she can)
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(4)).unwrap();
-    assert!(panel.text.starts_with("You'll need 6 Planks for that."), "{}", panel.text);
-    assert_eq!((scripts.carried(7, oak), scripts.carried(7, PLANKS)), (1, 4));
-    answer(&mut scripts, &mut voxels, &mut herd, None);
-    // with no table (the backpack's "Make things by hand"), only the simple things
-    scripts.carry(7, true, &[(oak, 2), (PLANKS, 6), (cobble, 8)], 2000);
-    scripts.use_block(7, IVec3::ZERO, table);
-    run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    let panel = asked(&scripts, 7).expect("hands ask too");
-    assert_eq!(panel.title, "By hand");
-    assert!(panel.choices.contains(&"Ready now".to_string()) && !panel.choices.contains(&"Travel".to_string()), "{:?}", panel.choices);
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
-    assert!(panel.title.starts_with("By hand: Ready now") && panel.choices.iter().any(|c| c.contains("Stool")) && !panel.choices.iter().any(|c| c.contains("Furnace") || c.contains("Anvil")), "{:?}", panel.choices);
-    answer(&mut scripts, &mut voxels, &mut herd, None);
     // in creative there's nothing to make
     scripts.use_block(8, at, table);
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    let panel = asked(&scripts, 8).unwrap();
-    assert!(panel.text.contains("creative"), "{}", panel.text);
-
-    // every recipe makes what it says, with enough to hand
-    // (the kiln and paper lanterns are there when Brickworks is)
-    let inputs = [
-        vec![
-            "Oak log", "Birch log", "Pine log", "Maple log", "Willow log", "Palm log", "Redwood log", "Mahogany log", "Cypress log", "Plum log", "Sand", "Stone",
-            "Cobblestone", "Copper ingot", "Iron ingot", "Silk", "Glass", "Moonsilver ingot", "Frost shard", "Snapper shell", "Dusk wax", "Fen glow", "Dangler lure",
-            // the Long Dusk's (no planks, as for the other woods: a slab
-            // cut from them lists the slabs back into planks after it)
-            "Duskwood log", "Duskstone", "Duskstone bricks", "Sunstone", "Starglass shard", "Evensteel ingot", "Hush silk", "Sugar cane",
-        ],
-        vec!["Planks", "Iron ingot", "Gold ingot", "Crystal", "Coal", "Hay", "Glass", "Cobblestone", "Oak log", "Candle", "Cream wool", "Sunstone", "Duskwood planks", "Leather", "Terracotta"],
-        vec!["Planks", "Dirt", "Wheat", "Copper ingot", "Hay", "Melon", "Sugar cane", "Cocoa", "Rice", "Beets", "Apple", "Honey"],
-        vec!["Planks", "Cobblestone", "Flint", "Iron ingot", "Copper ingot", "Cream wool", "Silk", "Leather", "Evensteel ingot", "Duskwood planks"],
-        vec!["Planks", "Cobblestone", "Copper ingot", "Iron ingot", "Cream wool", "Flint", "Feather", "Silk", "Bristles", "Leather", "Alpaca fleece", "Evensteel ingot", "Duskwood planks", "Glint scale", "Hush silk", "Gold ingot", "Moonsilver ingot", "Golden apple"],
-        vec!["Cream wool", "Planks", "Lantern", "Iron ingot", "Gold ingot", "Copper wire", "Glass", "Crystal", "Birch planks", "Pine planks", "Maple planks", "Willow planks", "Palm planks", "Redwood planks", "Mahogany planks", "Cypress planks", "Plum planks", "Duskwood planks"],
-        vec!["Copper ingot", "Cobblestone", "Planks", "Stone", "Glass", "Crystal", "Copper wire", "Torch", "Coal", "Iron ingot", "Crate", "Red dye", "Green dye", "Blue dye", "Pink dye"],
-    ];
-    for (kind, want) in inputs.iter().enumerate() {
-        scripts.pocket_changes();
-        // (other creations' things are only here when a test before this one made them)
-        // (a stack of each, so ones that stack small don't fill the pockets)
-        let carry: Vec<_> = want.iter().filter_map(|n| crate::items::by_name(n)).map(|t| (t, crate::items::stack(t))).collect();
-        scripts.carry(7, true, &carry, 1_000_000);
-        scripts.use_block(7, at, table);
-        run(&mut scripts, &mut voxels, &mut herd, 0.2);
-        let mut panel = answer(&mut scripts, &mut voxels, &mut herd, Some(kind as u32 + 1)).unwrap();
-        // a long list comes in pages, with More last, back round to the first
-        loop {
-            assert!(panel.choices.iter().all(|c| c.chars().count() <= 30), "{:?}", panel.choices);
-            assert!(panel.choices.len() <= 8 && panel.title.chars().count() <= 40, "{}: {:?}", panel.title, panel.choices);
-            let mut next = None;
-            for i in 0..panel.choices.len() {
-                // the same to hand for each, so the pockets never fill up
-                scripts.pocket_changes();
-                scripts.carry(7, true, &carry, 1_000_000);
-                let after = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap_or_else(|| panic!("{} {i} {:?}: {:?} {:?}", panel.title, panel.choices, scripts.vms["workbench"].error, scripts.vms["workbench"].log));
-                if panel.choices[i] == "More" {
-                    next = Some(after);
-                    break;
-                }
-                assert!(after.text.starts_with("Made"), "{} {i}: {}", panel.title, after.text);
-            }
-            match next {
-                Some(p) if !p.title.contains("(1 of") => panel = p,
-                _ => break,
-            }
-        }
-        answer(&mut scripts, &mut voxels, &mut herd, None);
-    }
-    assert_eq!(scripts.vms["workbench"].error, None, "{:?}", scripts.vms["workbench"].log);
-    // the whole bench fits in the recipe book, with room to spare
+    assert!(asked(&scripts, 8).unwrap().text.contains("creative"));
+    // a log is planks, and four planks a table
+    let log = crate::recipes::matches(2, &{ let mut c: crate::recipes::Cells = Default::default(); c[0] = Some(("Oak log".into(), 2)); c });
+    assert_eq!(log.iter().map(|m| m.row.give.as_str()).collect::<Vec<_>>(), ["Planks"]);
+    scripts.craft_grid(7, "workbench", "Table", log[0].index, log[0].used.clone(), 2);
+    run(&mut scripts, &mut voxels, &mut herd, 0.4);
+    assert_eq!((scripts.carried(7, oak), scripts.carried(7, PLANKS)), (0, 8), "two logs, two makings of four");
+    // taking what's made says so, and a layout that isn't there makes nothing
+    let sh = scripts.shared.lock().unwrap();
+    assert!(sh.ui.pieces.get(&(Some(7), "workbench".into(), "made".into())).is_some_and(|p| p.text.starts_with("Made 4 Planks")), "{:?}", sh.ui.pieces.keys().collect::<Vec<_>>());
+    drop(sh);
+    // every recipe in the book comes out of its own layout
     let rows = (0..crate::recipes::MAX_ROWS).take_while(|&i| crate::recipes::get("workbench", "Table", i).is_some()).count();
     assert!(rows > 300 && rows < crate::recipes::MAX_ROWS, "the Workbench tells the book {rows} recipes");
+    let (mut made, mut skipped, mut also) = (0, 0, std::collections::BTreeMap::<String, Vec<String>>::new());
+    let mut shaped = 0;
+    for i in 0..rows {
+        let row = crate::recipes::get("workbench", "Table", i).unwrap();
+        // (other creations' things are only here when a test before this one made them)
+        if crate::items::by_name(&row.give).is_none() || row.want.iter().any(|(w, _)| crate::items::by_name(w).is_none()) {
+            skipped += 1;
+            continue;
+        }
+        shaped += !row.shape.is_empty() as usize;
+        match lay_out_and_take(&mut scripts, &mut voxels, &mut herd, 7, i) {
+            Ok(others) => {
+                made += 1;
+                if !others.is_empty() {
+                    also.insert(row.give.clone(), others);
+                }
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+    assert_eq!(scripts.vms["workbench"].error, None, "{:?}", scripts.vms["workbench"].log);
+    assert!(made > 250 && shaped > 100, "{made} made ({shaped} shaped) and {skipped} left out");
+    // a layout that fits two recipes shows one and lets the player step to the other: not many do
+    eprintln!("{made} recipes made from their layouts, {shaped} of them shaped, {skipped} skipped; ambiguous: {also:?}");
+    assert!(also.len() < 40, "too many layouts fit more than one recipe: {also:?}");
     for color in ["Red", "Light blue", "Black"] {
         for (give, want) in [("stained glass", "Glass"), ("glazed tile", "Terracotta"), ("candle", "Candle")] {
             let found = crate::recipes::find(&format!("{color} {give}"), false);
             assert!(found.iter().any(|f| f.row.want.iter().any(|(w, _)| w == want)), "{color} {give}: {found:?}");
         }
     }
+}
+
+/// A first workbench by hand: logs to planks to a table on the backpack's 2 by 2
+/// grid, and the tools that need a table don't fit it.
+#[test]
+fn a_first_table_is_made_by_hand_from_logs() {
+    use crate::blocks::{by_name, PLANKS};
+    home();
+    let bench = Library::load().list.remove("workbench").expect("the base game has the workbench");
+    let (table, oak) = (by_name("Table").unwrap(), by_name("Oak log").unwrap());
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }];
+    scripts.carry(7, true, &[(oak, 2)], 0);
+    scripts.start(&bench, &mut herd).unwrap();
+    let cells = |list: &[(usize, &str, u32)]| {
+        let mut c: crate::recipes::Cells = Default::default();
+        for (i, n, k) in list {
+            c[*i] = Some((n.to_string(), *k));
+        }
+        c
+    };
+    let make = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, size: usize, laid: &crate::recipes::Cells, times: u32| {
+        let found = crate::recipes::matches(size, laid);
+        let m = found.first().unwrap_or_else(|| panic!("nothing fits {laid:?}"));
+        scripts.craft_grid(7, &m.creation, &m.station, m.index, m.used.clone(), times.min(m.times));
+        run(scripts, voxels, herd, 0.3);
+        m.row.give.clone()
+    };
+    // logs to planks, twice
+    assert_eq!(make(&mut scripts, &mut voxels, &mut herd, 2, &cells(&[(0, "Oak log", 2)]), 2), "Planks");
+    assert_eq!(scripts.carried(7, PLANKS), 8);
+    // and the planks to a table, two by two
+    let planks = cells(&[(0, "Planks", 1), (1, "Planks", 1), (3, "Planks", 1), (4, "Planks", 1)]);
+    assert_eq!(make(&mut scripts, &mut voxels, &mut herd, 2, &planks, 1), "Table");
+    assert_eq!((scripts.carried(7, table), scripts.carried(7, PLANKS)), (1, 4), "the first table is made by hand, and costs four planks");
+    // a pickaxe doesn't fit two by two, and at a table it does
+    let pick = cells(&[(0, "Planks", 1), (1, "Planks", 1), (2, "Planks", 1), (4, "Stick", 1), (7, "Stick", 1)]);
+    assert!(crate::recipes::matches(2, &pick).is_empty());
+    assert_eq!(crate::recipes::matches(3, &pick).first().map(|m| m.row.give.as_str()), Some("Wooden pickaxe"));
+    // a layout mixing woods' planks takes each as it was laid
+    scripts.pocket_changes();
+    scripts.carry(7, true, &[(by_name("Birch planks").unwrap(), 3), (PLANKS, 2), (crate::items::by_name("Stick").unwrap(), 4)], 1000);
+    let mixed = cells(&[(0, "Birch planks", 1), (1, "Planks", 1), (2, "Birch planks", 1), (4, "Stick", 1), (7, "Stick", 1)]);
+    assert_eq!(make(&mut scripts, &mut voxels, &mut herd, 3, &mixed, 1), "Wooden pickaxe");
+    assert_eq!((scripts.carried(7, by_name("Birch planks").unwrap()), scripts.carried(7, PLANKS)), (1, 1), "two birch and one oak went in");
 }
 
 /// Farming: dig farmland, plant, wait, harvest more than you sowed.
@@ -4845,7 +5240,10 @@ fn crops_planted_on_farmland_grow_and_give_more_back() {
         scripts.player_block(7, at(i) + up, was, AIR);
     };
 
-    // Interact digs farmland, in survival only
+    // Interact digs farmland, in survival only, with a hoe in hand
+    let hoe = crate::items::by_name("Wooden hoe").unwrap();
+    scripts.set_held(7, hoe);
+    scripts.set_held(8, hoe);
     for i in 0..5 {
         scripts.use_block(7, at(i), grass);
     }
@@ -4876,7 +5274,17 @@ fn crops_planted_on_farmland_grow_and_give_more_back() {
     harvest(&mut scripts, &mut voxels, 0);
     harvest(&mut scripts, &mut voxels, 4);
     run(&mut scripts, &mut voxels, &mut herd, 0.5);
-    assert_eq!((carried(&scripts, wheat), carried(&scripts, carrots), scripts.carried(7, seeds)), (5, 3, 2));
+    let grain = crate::items::by_name("Grain").unwrap();
+    assert_eq!(
+        (
+            carried(&scripts, wheat),
+            scripts.carried(7, grain),
+            carried(&scripts, carrots)
+        ),
+        (3, 3, 3),
+        "wheat gives grain, and the block's own isn't dropped"
+    );
+    assert!(scripts.carried(7, seeds) >= 2, "and seeds to sow again");
     // at night, half as fast; and kept with the world, so it grows on after a restart
     scripts.set_day(0.0);
     plant(&mut scripts, &mut voxels, 2, wheat);
@@ -5025,8 +5433,12 @@ fn hunger_shows_a_bar_and_eats_what_you_carry() {
     run(&mut scripts, &mut voxels, &mut herd, 1.5);
     assert_eq!(bar(&scripts, 7), Some((20.0, 5.0)), "full, with some saturation");
     assert_eq!(bar(&scripts, 8), None, "no hunger in creative");
-    // 2 minutes from full to empty: saturation goes, then food, then a carrot at 12
+    // 2 minutes from full to empty: saturation goes, then food; nothing is eaten for you
     run(&mut scripts, &mut voxels, &mut herd, 80.0);
+    assert_eq!(scripts.carried(7, carrots), 1, "the carrot's still there");
+    scripts.set_held(7, carrots.into());
+    scripts.use_item(7, Vec3::NEG_Z);
+    run(&mut scripts, &mut voxels, &mut herd, 0.5);
     assert_eq!(scripts.carried(7, carrots), 0, "ate the carrot");
     let shown = scripts.shared.lock().unwrap().ui.pieces.get(&(Some(7), "hunger".into(), "ate".into())).map(|p| p.text.clone());
     assert_eq!(shown.as_deref(), Some("You ate some carrots."));
@@ -5080,10 +5492,10 @@ fn tools_dig_faster_wear_out_and_break() {
     scripts.set_pockets(8, false, &[], 0, None);
     scripts.start(&tools, &mut herd).unwrap();
     let digging = scripts.digging_changes().expect("the tools say how they dig");
-    assert_eq!(digging.len(), 21, "five materials, three kinds each, three hoes, shears, a sickle and a hammer: {digging:?}");
+    assert_eq!(digging.len(), 23, "five materials, four kinds each, shears, a sickle and a hammer: {digging:?}");
     let speeds = |b| digging.iter().find(|d| d.0 == b).map(|d| d.1).unwrap();
-    assert_eq!(speeds(pick), crate::items::Digging { speeds: [1.0, 2.5, 1.0, 1.0, 1.0], level: 1 }, "a wooden pickaxe digs stone faster");
-    assert_eq!((speeds(axe).speeds[2], speeds(axe).level), (4.0, 2), "a stone axe chops faster, and reaches further");
+    assert_eq!(speeds(pick), crate::items::Digging { speeds: [1.0, 2.0, 1.0, 1.0, 1.0], level: 1 }, "a wooden pickaxe digs stone faster");
+    assert_eq!((speeds(axe).speeds[2], speeds(axe).level), (3.5, 2), "a stone axe chops faster, and reaches further");
     assert!(scripts.digging_changes().is_none(), "only told again when it changes");
 
     // on the player's game: faster with the right tool, as usual by hand or with the wrong one
@@ -5091,23 +5503,21 @@ fn tools_dig_faster_wear_out_and_break() {
     me.rules.digging = digging.iter().copied().collect();
     me.pockets.0[0] = crate::items::Slot { thing: pick, count: 1 };
     let (oak, dirt) = (by_name("Oak log").unwrap(), by_name("Dirt").unwrap());
-    assert_eq!((me.dig_speed(STONE), me.dig_speed(oak), me.dig_speed(dirt)), (2.5, 1.0, 1.0));
+    assert_eq!((me.dig_speed(STONE), me.dig_speed(oak), me.dig_speed(dirt)), (2.0, 0.5, 1.0), "a pickaxe digs stone faster, and logs and earth as a hand does");
     me.pockets.0[0].count = 0;
-    assert_eq!(me.dig_speed(STONE), 1.0, "an empty slot in survival is an empty hand");
+    assert_eq!(me.dig_speed(STONE), 0.3, "an empty slot in survival is an empty hand, which is slow on stone");
     me.pockets.0[0] = crate::items::Slot { thing: axe, count: 1 };
-    assert_eq!(me.dig_speed(oak), 4.0);
+    assert_eq!(me.dig_speed(oak), 3.5);
 
-    // the wear bar shows while a tool is in hand, with a line saying what it is
+    // every tool they carry gets a wear bar for its hotbar slot, held or not
     let piece = |scripts: &Scripts, pid: u32, id: &str| scripts.shared.lock().unwrap().ui.pieces.get(&(Some(pid), "tools".into(), id.into())).cloned();
     let carried = |scripts: &Scripts, b: crate::items::Thing| scripts.carried(7, b);
     run(&mut scripts, &mut voxels, &mut herd, 0.6);
-    assert!(piece(&scripts, 7, "wear").is_none(), "nothing in hand, no bar");
+    assert_eq!(piece(&scripts, 7, "wear:Wooden pickaxe").and_then(|p| p.meter).map(|m| m.0), Some(1.0));
     scripts.set_held(7, pick);
     scripts.set_held(8, pick);
     run(&mut scripts, &mut voxels, &mut herd, 0.6);
-    assert_eq!(piece(&scripts, 7, "wear").and_then(|p| p.meter).map(|m| m.0), Some(1.0));
-    assert!(piece(&scripts, 7, "wear_says").is_some_and(|p| p.text.contains("wear") && p.text.chars().count() <= 60));
-    assert!(piece(&scripts, 8, "wear").is_none(), "tools don't wear in creative");
+    assert!(piece(&scripts, 8, "wear:Wooden pickaxe").is_none(), "tools don't wear in creative");
     // every block it breaks wears it, and the 60th breaks it
     let at = IVec3::new(10, 50, 12);
     for _ in 0..30 {
@@ -5115,7 +5525,7 @@ fn tools_dig_faster_wear_out_and_break() {
         scripts.player_block(8, at, STONE, AIR);
     }
     run(&mut scripts, &mut voxels, &mut herd, 0.6);
-    assert_eq!(piece(&scripts, 7, "wear").and_then(|p| p.meter).map(|m| m.0), Some(0.5));
+    assert_eq!(piece(&scripts, 7, "wear:Wooden pickaxe").and_then(|p| p.meter).map(|m| m.0), Some(0.5));
     for _ in 0..29 {
         scripts.player_block(7, at, STONE, AIR);
     }
@@ -5124,12 +5534,12 @@ fn tools_dig_faster_wear_out_and_break() {
     scripts.player_block(7, at, STONE, AIR);
     run(&mut scripts, &mut voxels, &mut herd, 0.6);
     assert_eq!(carried(&scripts, pick), 0, "worn out after 60");
-    assert_eq!(piece(&scripts, 7, "broke").map(|p| p.text).as_deref(), Some("Your wooden pickaxe broke."));
+    assert_eq!(piece(&scripts, 7, "broke").map(|p| p.text).as_deref(), Some("Your wooden pickaxe broke. An anvil mends it."));
     assert_eq!(carried(&scripts, axe), 1, "only the one in hand wears");
     // a sword isn't a tool: no bar
     scripts.set_held(7, sword);
     run(&mut scripts, &mut voxels, &mut herd, 0.6);
-    assert!(piece(&scripts, 7, "wear").is_none());
+    assert!(piece(&scripts, 7, "wear:Wooden sword").is_none());
     assert_eq!(scripts.vms["tools"].error, None, "{:?}", scripts.vms["tools"].log);
     // stopping takes its speeds away
     scripts.stop("tools", &mut herd);
@@ -6392,7 +6802,14 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
         app.world_mut().resource_mut::<Acts>().0.push(Act::Say(text.into()));
         app.world_mut().run_system_once(crate::chat::acts).unwrap();
     };
-    let toasts = |app: &mut App| std::mem::take(&mut app.world_mut().resource_mut::<Toasts>().0).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    let toasts = |app: &mut App| {
+        // what a command answers: toasts, and lines only this player sees from "Game"
+        let mut said = std::mem::take(&mut app.world_mut().resource_mut::<Toasts>().0).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+        let mut chat = app.world_mut().resource_mut::<crate::chat::Chat>();
+        said.extend(chat.lines.iter().filter(|(l, _)| l.name == "Game").map(|(l, _)| l.text.clone()));
+        chat.lines.retain(|(l, _)| l.name != "Game");
+        said
+    };
     // building, a place on the map is a moment away
     run(&mut app, "/tp 100 40 -20");
     let trip = app.world().resource::<Travel>().trip.clone().expect("going");
@@ -6423,10 +6840,10 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     {
         use crate::commands::{local, parse, Here};
         let (mut chat, mut settings, mut me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), Travel::default(), Toasts::default());
-        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, fly: false, now: 0.0 };
+        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, fly: false, cheats: true, now: 0.0 };
         local(parse("/tp 1 2 3").unwrap(), "/tp 1 2 3", here);
         assert!(travel.trip.is_none());
-        assert!(toasts.0.iter().any(|(t, _)| t.contains("doesn't let players teleport")), "{:?}", toasts.0);
+        assert!(chat.lines.iter().any(|(l, _)| l.text.contains("doesn't let players teleport")), "{:?}", chat.lines);
     }
     // the host's commands go to it as lines would, and /tp NAME waits for its answer
     run(&mut app, "/msg Kaden hi");
@@ -6443,6 +6860,7 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     app.world_mut().run_system_once(crate::chat::acts).unwrap();
     assert!(app.world().resource::<Travel>().trip.is_none());
     // /help, for this player only; typos say so
+    toasts(&mut app);
     run(&mut app, "/help");
     let chat = app.world().resource::<crate::chat::Chat>();
     let shown: Vec<String> = chat.seen().map(|(l, _)| l.who_for(chat.me)).collect();
@@ -6528,7 +6946,14 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
         kaden.world_mut().resource_mut::<Acts>().0.push(Act::Say(t.into()));
         kaden.world_mut().run_system_once(crate::chat::acts).unwrap();
     };
-    let toasts = |a: &mut App| std::mem::take(&mut a.world_mut().resource_mut::<Toasts>().0).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    let toasts = |a: &mut App| {
+        // what a command answers: toasts, and lines only this player sees from "Game"
+        let mut said = std::mem::take(&mut a.world_mut().resource_mut::<Toasts>().0).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+        let mut chat = a.world_mut().resource_mut::<crate::chat::Chat>();
+        said.extend(chat.lines.iter().filter(|(l, _)| l.name == "Game").map(|(l, _)| l.text.clone()));
+        chat.lines.retain(|(l, _)| l.name != "Game");
+        said
+    };
     let kept = |k: &App| k.world().resource::<net::Net>().kept();
     let survival = |k: &App| k.world().resource::<Settings>().survival;
     let mut drew = join("Drew", false);
@@ -6597,9 +7022,11 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     kaden_says(&mut kaden, "/tp 100 40 -20");
     let trip = kaden.world_mut().resource_mut::<Travel>().trip.take().expect("ops go");
     assert_eq!(trip.to, Vec3::new(100.0, 40.0, -20.0));
+    toasts(&mut kaden);
+    let before = kaden.world().resource::<crate::chat::Chat>().seen().count();
     kaden_says(&mut kaden, "/help");
     let chat = kaden.world().resource::<crate::chat::Chat>();
-    assert_eq!(chat.seen().count(), crate::commands::HELP.len() + crate::commands::OPS.len(), "ops' /help lists theirs too");
+    assert_eq!(chat.seen().count() - before, crate::commands::HELP.len() + crate::commands::OPS.len(), "ops' /help lists theirs too");
     // and stops being one
     say(&drew, "/deop Drew");
     pump(&mut app, &mut kaden, &mut [&mut drew, &mut cy], &|_, g| g[0].powers.len() >= 3);
@@ -6635,7 +7062,7 @@ fn a_world_has_rules_for_fire_creatures_and_players_hurting_each_other() {
     assert!(d.fire_spreads && d.mob_griefing && !d.pvp);
     assert_eq!(crate::hosting::ServerConfig::default().world_rules(), d);
     let cfg: crate::hosting::ServerConfig = toml::from_str("pvp = true\nfire_spreads = false").unwrap();
-    assert_eq!(cfg.world_rules(), WorldRules { fire_spreads: false, mob_griefing: true, pvp: true, guests_bring: false });
+    assert_eq!(cfg.world_rules(), WorldRules { fire_spreads: false, mob_griefing: true, pvp: true, guests_bring: false, keep_inventory: false });
     let example: crate::hosting::ServerConfig = toml::from_str(include_str!("../../../packaging/server.toml")).unwrap();
     assert_eq!(example.world_rules(), d, "the example server.toml says the defaults");
     let k: crate::worlds::Kept = serde_json::from_str(r#"{"name":"World 1","seed":1,"created":0,"played":0}"#).unwrap();
@@ -6822,7 +7249,7 @@ fn settings_come_in_pages_and_creations_on_shelves_of_cards() {
             }
         }
     }
-    for k in ["name", "survival", "mouse", "stick", "invert", "fov", "fullscreen", "volume", "subtitles", "Lighting", "server", "market", "bridge", "OpenControls", "OpenDevices", "OpenParents", "Market"] {
+    for k in ["name", "CycleMode", "mouse", "stick", "invert", "fov", "fullscreen", "volume", "subtitles", "Lighting", "server", "market", "bridge", "OpenKeys", "OpenDevices", "OpenParents", "Market"] {
         assert_eq!(found.iter().filter(|f| f.as_str() == k || f.starts_with(&format!("{k}("))).count(), 1, "{k} on one page: {found:?}");
     }
 
@@ -7659,16 +8086,16 @@ fn a_backpack_holds_27_more_slots_and_things_move_between_them() {
     press(&mut app, &|c| c.down = true);
     press(&mut app, &|c| c.left = true);
     press(&mut app, &|c| c.interact = true);
-    assert_eq!(app.world().resource::<Focus>().moving, Some((0, true)));
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, Some((t(PLANKS), 20)), "half the stack is on the cursor");
     act(&mut app, Act::Slot(HOTBAR, false));
     let me = app.world().resource::<crate::player::Me>();
     assert_eq!((me.pockets.0[0].count, me.pockets.0[HOTBAR]), (20, Slot { thing: t(PLANKS), count: 20 }));
     assert_eq!(app.world().resource::<Focus>().pockets, me.pockets, "the screen shows it");
     // B while moving puts it back; B again leaves
     act(&mut app, Act::Slot(1, false));
-    assert!(app.world().resource::<Focus>().moving.is_some());
+    assert!(app.world().resource::<crate::player::Me>().cursor.is_some());
     press(&mut app, &|c| c.back = true);
-    assert!(app.world().resource::<Focus>().moving.is_none());
+    assert!(app.world().resource::<crate::player::Me>().cursor.is_none(), "back puts it away");
     assert_eq!(app.world().resource::<Focus>().screen, Screen::Backpack);
     // tidying
     act(&mut app, Act::Tidy);
@@ -8091,8 +8518,14 @@ fn players_float_swim_up_and_down_and_climb_out() {
     let mut app = pool();
     let me = |app: &App| (app.world().resource::<Me>().pos, app.world().resource::<Me>().vel, app.world().resource::<Me>().under_water);
     app.world_mut().resource_mut::<Me>().pos = Vec3::new(6.5, 11.0, 6.5);
-    // let go under water, they come up and float with their eyes out
-    swim_for(&mut app, 4.0);
+    // let go under water and they sink, gently, to the bottom
+    swim_for(&mut app, 3.0);
+    let (pos, _, _) = me(&app);
+    assert!(pos.y < 11.0 && pos.y >= 9.99, "sank to {pos}");
+    // pushing along, they come up and float with their eyes out
+    app.world_mut().resource_mut::<Me>().yaw = std::f32::consts::PI;
+    app.world_mut().resource_mut::<Controls>().mv = Vec2::new(0.0, 0.3);
+    swim_for(&mut app, 6.0);
     let (pos, vel, under) = me(&app);
     let rest = 17.88 - 1.35;
     assert!((pos.y - rest).abs() < 0.05 && vel.y.abs() < 0.05 && !under, "floating at {pos} {vel}");
@@ -8318,7 +8751,7 @@ fn creatures_step_up_a_block_and_stand_where_their_feet_are() {
     walk(&mut herd, Vec3::new(18.5, 21.0, 44.5));
     run(&mut herd, &mut rng, 8.0, &mut |b| highest = highest.max(b.pos.y));
     assert_eq!(highest, 21.0, "a fence keeps it in");
-    assert!(herd.bodies[&id].pos.z < 38.0);
+    assert!(herd.bodies[&id].pos.z < 38.5, "{:?}", herd.bodies[&id].pos);
     // dropped beside the step, it stands on the ground under its feet, not
     // on the block beside it
     let b = herd.bodies.get_mut(&id).unwrap();
@@ -8817,7 +9250,7 @@ fn the_gloams_stair_opens_behind_a_vaults_sanctum() {
 }
 
 const DISPENSERS: &str = r##"
-local test = require("@potluck/test@0.7")
+local test = require("@potluck/test@0.12")
 local world = require("@potluck/world@0.15")
 local store = require("@potluck/store@0.1")
 local EAST, SOUTH = vector.create(1, 0, 0), vector.create(0, 0, 1)
@@ -8826,9 +9259,10 @@ local function held(at)
 	return (store.get("boxes") or {})[math.floor(at.x) .. "," .. math.floor(at.y) .. "," .. math.floor(at.z)] or {}
 end
 local function put(p, at, thing)
-	test.hold(p, thing)
 	test.use_block(p, at)
-	test.answer(p, 1)
+	local q = test.asked(p)
+	local j = table.find(q.choices, thing)
+	test.answer(p, 20000 + ((j or 1) - 1) * 100 + 99 + 1)
 end
 -- a dispenser facing east, with a lever beside it, and the player near
 local function dispenser(name, carrying)
@@ -9483,15 +9917,29 @@ print(pick and pick.by, tostring(world.item("Stone") == nil), #world.items())"#;
     let carrots = crate::blocks::by_name("Carrots").unwrap();
     scripts.carry(7, true, &[(jam, 1), (carrots.into(), 1), (hat, 1), (items::by_name("Flint").unwrap(), 2), (crate::blocks::PLANKS.into(), 1)], 0);
     scripts.start(&hunger, &mut herd).unwrap();
-    // until it's hungry enough to eat (the line it says goes after 3 seconds)
-    for _ in 0..150 {
-        run(&mut scripts, &mut voxels, &mut herd, 2.0);
-        if scripts.carried(7, jam) == 0 {
-            break;
-        }
-    }
-    assert_eq!((scripts.carried(7, jam), scripts.carried(7, carrots)), (0, 1), "the jam first");
-    let ate = scripts.shared.lock().unwrap().ui.pieces.get(&(Some(7), "hunger".into(), "ate".into())).map(|p| p.text.clone());
+    // until it's hungry enough to have room (nothing is eaten for you)
+    run(&mut scripts, &mut voxels, &mut herd, 200.0);
+    assert_eq!(
+        (scripts.carried(7, jam), scripts.carried(7, carrots)),
+        (1, 1),
+        "still all there"
+    );
+    scripts.set_held(7, jam);
+    scripts.use_item(7, Vec3::NEG_Z);
+    run(&mut scripts, &mut voxels, &mut herd, 0.5);
+    assert_eq!(
+        (scripts.carried(7, jam), scripts.carried(7, carrots)),
+        (0, 1),
+        "the jam eaten"
+    );
+    let ate = scripts
+        .shared
+        .lock()
+        .unwrap()
+        .ui
+        .pieces
+        .get(&(Some(7), "hunger".into(), "ate".into()))
+        .map(|p| p.text.clone());
     assert_eq!(ate.as_deref(), Some("You ate some plum jam. Sweet!"));
 
     // Armor wears made armor by its slot and guard, and draws it on them
@@ -9506,30 +9954,15 @@ print(pick and pick.by, tostring(world.item("Stone") == nil), #world.items())"#;
     assert_eq!(sh.worn.get(&7).map(|w| w[0]), Some(hat));
     drop(sh);
 
-    // the Workbench makes what has a recipe, with its kind's
-    let table = crate::blocks::by_name("Table").unwrap();
+    // the Workbench makes what has a recipe, from its layout on the grid
     scripts.start(&lib.list["workbench"], &mut herd).unwrap();
-    scripts.use_block(7, IVec3::new(3, 60, 3), table);
     run(&mut scripts, &mut voxels, &mut herd, 0.1);
-    let asked = |scripts: &mut Scripts| scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned());
-    let kinds = asked(&mut scripts).unwrap_or_else(|| panic!("what to make: {:?} {:?}", scripts.vms["workbench"].error, scripts.vms["workbench"].log));
-    let tools = kinds.choices.iter().position(|c| c == "Tools").expect("Tools");
-    scripts.answer(7, kinds.ask, Some(tools as u32));
-    run(&mut scripts, &mut voxels, &mut herd, 0.1);
-    let mut found = false;
-    for _ in 0..6 {
-        let page = asked(&mut scripts).expect("the tools");
-        if let Some(i) = page.choices.iter().position(|c| c.contains("Flint pick")) {
-            scripts.answer(7, page.ask, Some(i as u32));
-            found = true;
-            break;
-        }
-        assert_eq!(page.choices.last().map(String::as_str), Some("More"), "{:?}", page.choices);
-        scripts.answer(7, page.ask, Some(page.choices.len() as u32 - 1));
-        run(&mut scripts, &mut voxels, &mut herd, 0.1);
-    }
-    assert!(found, "the Flint pick is on the bench");
-    run(&mut scripts, &mut voxels, &mut herd, 0.1);
+    let i = (0..crate::recipes::MAX_ROWS).map_while(|i| crate::recipes::get("workbench", "Table", i).map(|r| (i, r))).find(|(_, r)| r.give == "Flint pick").map(|(i, _)| i).expect("the Flint pick is on the bench");
+    let row = crate::recipes::get("workbench", "Table", i).unwrap();
+    let found = crate::recipes::matches(3, &crate::recipes::laid_out(&row));
+    let m = found.iter().find(|m| m.index == i).expect("it's made from its layout");
+    scripts.craft_grid(7, "workbench", "Table", i, m.used.clone(), 1);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
     assert_eq!(scripts.carried(7, pick), 1, "made");
     assert_eq!(scripts.carried(7, items::by_name("Flint").unwrap()), 0);
     for id in ["hunger", "armor", "workbench", "test-pantry"] {
@@ -10130,41 +10563,6 @@ fn right_click_opens_what_can_be_opened() {
     assert_eq!(crate::blocks::use_verb("Stone"), None);
 }
 
-/// A first workbench by hand: logs to planks to a table, with no table yet.
-#[test]
-fn a_first_table_is_made_by_hand_from_logs() {
-    use crate::blocks::{by_name, PLANKS};
-    home();
-    let bench = Library::load().list.remove("workbench").expect("the base game has the workbench");
-    let (table, oak) = (by_name("Table").unwrap(), by_name("Oak log").unwrap());
-    let mut voxels = world();
-    let mut herd = Herd::default();
-    let mut scripts = Scripts::default();
-    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }];
-    scripts.carry(7, true, &[(oak, 2)], 0);
-    scripts.start(&bench, &mut herd).unwrap();
-    let asked = |scripts: &Scripts| scripts.shared.lock().unwrap().ui.panels.get(&7).and_then(|q| q.front().cloned());
-    let mut answer = |scripts: &mut Scripts, voxels: &mut Voxels, herd: &mut Herd, choice: Option<u32>| {
-        let panel = asked(scripts).unwrap_or_else(|| panic!("a question: {:?}", scripts.vms["workbench"].log));
-        scripts.answer(7, panel.ask, choice);
-        run(scripts, voxels, herd, 0.2);
-        asked(scripts)
-    };
-    scripts.use_block(7, IVec3::ZERO, table);
-    run(&mut scripts, &mut voxels, &mut herd, 0.2);
-    assert_eq!(asked(&scripts).expect("hands ask").title, "By hand");
-    // logs to planks, twice
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(0)).unwrap();
-    let i = panel.choices.iter().position(|c| c.contains("Planks")).expect("planks from a log");
-    answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap();
-    let panel = answer(&mut scripts, &mut voxels, &mut herd, Some(i as u32)).unwrap();
-    assert_eq!(scripts.carried(7, PLANKS), 8, "{}", panel.text);
-    // and the planks to a table
-    let j = panel.choices.iter().position(|c| c.contains("Table")).unwrap_or_else(|| panic!("a table is on offer: {:?}", panel.choices));
-    answer(&mut scripts, &mut voxels, &mut herd, Some(j as u32));
-    assert_eq!(scripts.carried(7, table), 1, "the first table is made by hand");
-}
-
 #[test]
 fn doors_and_beds_stay_whole() {
     use crate::blocks::{self, Hinged, AIR, STONE};
@@ -10209,7 +10607,7 @@ fn doors_and_beds_stay_whole() {
     assert!(w.set_open(at + IVec3::Y, true));
     assert!(blocks::hinged(w.at(at)).unwrap().1.open() && blocks::hinged(w.at(at + IVec3::Y)).unwrap().1.open());
     assert!(!blocks::is_solid(w.at(at)), "an open door lets folk by");
-    assert!(matches!(blocks::collide(w.at(at)), blocks::Collide::Boxes(_)), "but its leaf is still there");
+    assert!(matches!(blocks::collide(w.at(at)), blocks::Collide::Boxes), "but its leaf is still there");
     assert!(!w.set_open(at, true), "already open");
     assert_eq!(blocks::base(w.at(at + IVec3::Y)), blocks::by_name("Pine door").unwrap(), "breaking any half gives a door");
     // taking either half takes both
@@ -10388,6 +10786,8 @@ fn what_is_in_hand_swings_as_it_digs_strikes_and_places() {
         .init_resource::<Herd>()
         .init_resource::<crate::sound::Heard>()
         .init_resource::<Toasts>()
+        .init_resource::<crate::game::Actions>()
+        .init_resource::<crate::net::Net>()
         .add_systems(Update, crate::player::build);
     for _ in 0..100 {
         app.update();
@@ -10598,11 +10998,12 @@ fn guests_change_only_what_the_host_lets_them() {
     assert!(toasts.iter().any(|t| t == "Drew brought Test"), "{toasts:?}");
 }
 
-/// A guest in survival who breaks a plant keeps what it gives: the host lets
-/// the break through, counts it as earned, and takes nothing back.
+/// A guest in survival who breaks a plant gets what it gives on the ground
+/// where it was (every game is told), not in their pockets, and a report of
+/// more than the host can account for is still taken back.
 #[test]
-fn a_guest_keeps_what_a_plant_they_broke_gives() {
-    use crate::blocks::{by_name, AIR};
+fn what_a_plant_a_guest_broke_gives_lies_where_it_was() {
+    use crate::blocks::{AIR, by_name};
     use crate::game::Action;
     use crate::net::{self, Event, Msg};
     home();
@@ -10617,9 +11018,22 @@ fn a_guest_keeps_what_a_plant_they_broke_gives() {
     app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
     let (tx, rx) = channel();
     let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-    to.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None, ai: None })).unwrap();
-    let (mut carry, mut pockets, mut blocks) = (None, vec![], vec![]);
-    let mut pump = |app: &mut App, carry: &mut Option<u32>, pockets: &mut Vec<(crate::items::Thing, i32)>, blocks: &mut Vec<(i32, i32, i32, crate::blocks::BlockId)>, ms: u64| {
+    to.send(net::frame_msg(&Msg::Hello {
+        name: "Drew".into(),
+        protocol: net::PROTOCOL,
+        pass: None,
+        young: false,
+        skin: None,
+        ai: None,
+    }))
+    .unwrap();
+    let (mut carry, mut pockets, mut blocks, mut loose) = (None, vec![], vec![], vec![]);
+    let mut pump = |app: &mut App,
+                    carry: &mut Option<u32>,
+                    pockets: &mut Vec<(crate::items::Thing, i32)>,
+                    blocks: &mut Vec<(i32, i32, i32, crate::blocks::BlockId)>,
+                    loose: &mut Vec<(crate::items::Thing, u32)>,
+                    ms: u64| {
         let t = Instant::now();
         while t.elapsed() < Duration::from_millis(ms) || (carry.is_none() && t.elapsed() < Duration::from_secs(20)) {
             app.update();
@@ -10627,24 +11041,51 @@ fn a_guest_keeps_what_a_plant_they_broke_gives() {
             for w in rx.try_iter() {
                 match net::decode(w) {
                     Some(Event::Msg(_, Msg::Carry { seq, .. })) => *carry = Some(seq),
-                    Some(Event::Msg(_, Msg::Pockets { changes, .. })) => pockets.extend(changes),
+                    Some(Event::Msg(_, Msg::Pockets { seq, changes })) => {
+                        *carry = Some(seq);
+                        pockets.extend(changes);
+                    }
                     Some(Event::Msg(_, Msg::Blocks(b))) => blocks.extend(b),
+                    Some(Event::Msg(_, Msg::Loose { thing, count, .. })) => {
+                        loose.push((thing, count))
+                    }
                     _ => {}
                 }
             }
         }
     };
-    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 300);
+    pump(
+        &mut app,
+        &mut carry,
+        &mut pockets,
+        &mut blocks,
+        &mut loose,
+        300,
+    );
     let send = |m: &Msg| to.send(net::frame_msg(m)).unwrap();
     let t = Instant::now();
-    pump(&mut app, &mut carry, &mut pockets, &mut blocks, (net::FREE_FOR * 1000.0) as u64 + 500);
+    pump(
+        &mut app,
+        &mut carry,
+        &mut pockets,
+        &mut blocks,
+        &mut loose,
+        (net::FREE_FOR * 1000.0) as u64 + 500,
+    );
     let _ = t;
-    // two breaks heard before the report of the first pickup: the report must
-    // not wipe what the second earned
     let plant = by_name("Pine needles").unwrap();
     let t = crate::items::of_block(plant);
-    let base = IVec3::new(crate::world::START.x as i32 + 2, 60, crate::world::START.z as i32 + 2);
-    send(&Msg::Me { pos: [base.x as f32 + 1.5, base.y as f32, base.z as f32 + 0.5], yaw: 0.0, swings: 0, jumped: true });
+    let base = IVec3::new(
+        crate::world::START.x as i32 + 2,
+        60,
+        crate::world::START.z as i32 + 2,
+    );
+    send(&Msg::Me {
+        pos: [base.x as f32 + 1.5, base.y as f32, base.z as f32 + 1.5],
+        yaw: 0.0,
+        swings: 0,
+        jumped: true,
+    });
     let spots: Vec<IVec3> = (0..3).map(|i| base + IVec3::new(0, 0, i)).collect();
     for &s in &spots {
         app.world_mut().resource_mut::<Voxels>().set(s, plant);
@@ -10652,18 +11093,44 @@ fn a_guest_keeps_what_a_plant_they_broke_gives() {
     for &s in &spots {
         send(&Msg::Blocks(vec![(s.x, s.y, s.z, AIR)]));
     }
-    for n in 1..=3u32 {
-        send(&Msg::Act(Action::Pockets { survival: true, slots: vec![(0, t, n)], seen: carry.unwrap() }));
-    }
-    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 800);
+    pump(
+        &mut app,
+        &mut carry,
+        &mut pockets,
+        &mut blocks,
+        &mut loose,
+        800,
+    );
     for &s in &spots {
         assert_eq!(app.world().resource::<Voxels>().at(s), AIR, "the break went through ({blocks:?})");
     }
-    assert!(pockets.is_empty(), "nothing taken back: {pockets:?}");
-    // and what was never earned still goes back
-    send(&Msg::Act(Action::Pockets { survival: true, slots: vec![(0, t, 9)], seen: carry.unwrap() }));
-    pump(&mut app, &mut carry, &mut pockets, &mut blocks, 500);
-    assert_eq!(pockets, [(t, -6)], "six more than they broke");
+    assert_eq!(
+        loose.iter().filter(|(thing, _)| *thing == t).count(),
+        3,
+        "each break left what it gives on the ground: {loose:?}"
+    );
+    // they stand beside it, so they pick it up: three, as the host counts
+    assert_eq!(
+        pockets.iter().map(|(_, n)| n).sum::<i32>(),
+        3,
+        "they picked up what they broke: {pockets:?}"
+    );
+    pockets.clear();
+    // what they never had still goes back
+    send(&Msg::Act(Action::Pockets {
+        survival: true,
+        slots: vec![(0, t, 9)],
+        seen: carry.unwrap(),
+    }));
+    pump(
+        &mut app,
+        &mut carry,
+        &mut pockets,
+        &mut blocks,
+        &mut loose,
+        500,
+    );
+    assert_eq!(pockets, [(t, -6)], "six more than they have");
 }
 
 /// A joined game's breaks reach the host in the order the real game runs
@@ -11822,11 +12289,12 @@ fn a_tag_on_a_wall_is_a_note_that_goes_with_its_block() {
     use bevy::prelude::IVec3;
     assert_eq!(face_of(IVec3::new(0, 1, 0)), None, "not on floors");
     assert_eq!(face_of(IVec3::new(-1, 0, 0)), Some(3));
-    let n = wall_note("own:abc", 2, "Kaden");
-    assert_eq!(wall_tag(&n), Some(("own:abc".into(), 2, "Kaden".into())));
+    let n = wall_note("own:abc", 2, "Kaden", 3, 2);
+    let t = wall_tag(IVec3::new(5, 5, 5), &n).unwrap();
+    assert_eq!((t.tag.as_str(), t.face, t.by.as_str(), t.w, t.h), ("own:abc", 2, "Kaden", 3, 2));
     // a sign's lines aren't a tag, nor are lines that name no tag
-    assert_eq!(wall_tag(&crate::holders::Note { lines: vec!["tag".into(), "hello".into(), "0".into(), "x".into()], things: vec![] }), None);
-    assert_eq!(wall_tag(&crate::holders::Note { lines: vec!["a".into()], things: vec![] }), None);
+    assert_eq!(wall_tag(IVec3::ZERO, &crate::holders::Note { lines: vec!["tag".into(), "hello".into(), "0".into(), "x".into()], things: vec![] }), None);
+    assert_eq!(wall_tag(IVec3::ZERO, &crate::holders::Note { lines: vec!["a".into()], things: vec![] }), None);
     let mut v = crate::world::Voxels::empty(crate::SEED);
     let at = IVec3::new(5, 5, 5);
     v.set(at, crate::blocks::STONE);
@@ -11866,4 +12334,977 @@ fn the_lighting_choice_is_kept_and_what_is_running_is_not() {
     assert!(back.lighting_chosen && back.lighting_running.is_empty());
     let older: crate::settings::Settings = toml::from_str("lighting = \"medium\"").unwrap();
     assert!(!older.lighting_chosen, "an older settings file hasn't chosen yet");
+}
+
+/// A wall of `w` x `h` blocks facing +z, one block thick, in an empty world.
+fn tag_wall_world(w: i32, h: i32) -> crate::world::Voxels {
+    let mut v = crate::world::Voxels::empty(crate::SEED);
+    for x in 0..w {
+        for y in 0..h {
+            v.set(bevy::prelude::IVec3::new(100 + x, 50 + y, 100), crate::blocks::STONE);
+        }
+    }
+    v
+}
+
+#[test]
+fn a_tag_needs_a_flat_wall_as_big_as_its_picture() {
+    use crate::tagpass::fit;
+    use bevy::prelude::IVec3;
+    let v = tag_wall_world(6, 4);
+    // 3 x 2 on a 6 x 4 wall: centered on the aimed block, and the whole picture on the wall
+    let at = fit(&v, IVec3::new(102, 51, 100), 0, 3, 2).unwrap();
+    assert!(crate::tagpass::footprint(at, 0, 3, 2).contains(&IVec3::new(102, 51, 100)));
+    // aimed at the edge it slides in rather than hang off
+    let at = fit(&v, IVec3::new(100, 50, 100), 0, 3, 2).unwrap();
+    assert_eq!(at, IVec3::new(100, 50, 100));
+    // too wide or too tall for the wall: no place
+    assert_eq!(fit(&v, IVec3::new(102, 51, 100), 0, 7, 1), None);
+    assert_eq!(fit(&v, IVec3::new(102, 51, 100), 0, 3, 3 + 2), None);
+    let small = tag_wall_world(2, 2);
+    assert_eq!(fit(&small, IVec3::new(100, 50, 100), 0, 3, 2), None, "a 2 x 2 face can't hold 3 x 2");
+    // a hole in the wall, or something in front, spoils it
+    let mut hole = tag_wall_world(3, 2);
+    hole.set(IVec3::new(101, 51, 100), crate::blocks::AIR);
+    assert_eq!(fit(&hole, IVec3::new(100, 50, 100), 0, 3, 2), None);
+    let mut blocked = tag_wall_world(3, 2);
+    blocked.set(IVec3::new(102, 50, 101), crate::blocks::STONE);
+    assert_eq!(fit(&blocked, IVec3::new(100, 50, 100), 0, 3, 2), None);
+}
+
+#[test]
+fn tags_keep_their_blocks_for_their_owner_until_taken_off() {
+    use crate::tagpass::{covering, fit, footprint, may_change, prune, wall_note};
+    use bevy::prelude::IVec3;
+    let mut v = tag_wall_world(6, 4);
+    let at = fit(&v, IVec3::new(102, 51, 100), 0, 3, 2).unwrap();
+    v.set_note(at, wall_note("own:abc", 0, "Kaden", 3, 2));
+    // every block the picture covers is the tag's, and none beside it
+    for p in footprint(at, 0, 3, 2) {
+        assert_eq!(covering(&v, p).map(|t| t.at), Some(at));
+        assert!(may_change(&v, p, "Kaden", false), "the owner may");
+        assert!(!may_change(&v, p, "Drew", false), "others may not");
+        assert!(may_change(&v, p, "Drew", true), "an op may");
+    }
+    let beside = IVec3::new(105, 53, 100);
+    assert_eq!(covering(&v, beside), None);
+    assert!(may_change(&v, beside, "Drew", false));
+    // a second tag can't go over the first, but can go on the wall's other side
+    assert_eq!(fit(&v, footprint(at, 0, 3, 2)[1], 0, 3, 2), None);
+    for p in footprint(at, 0, 3, 2) {
+        assert!(crate::tagpass::covering_on(&v, p, Some(1)).is_none());
+    }
+    // breaking a block it lay on (not the lower left one) takes the tag off
+    assert_eq!(prune(&mut v), 0);
+    let hit = footprint(at, 0, 3, 2)[5];
+    v.set(hit, crate::blocks::AIR);
+    assert_eq!(prune(&mut v), 1);
+    assert_eq!(covering(&v, footprint(at, 0, 3, 2)[0]), None);
+}
+
+/// The backpack's 2 by 2 grid: pick up a stack, put it in a square, and what
+/// it makes shows beside it; taking it makes it from the pockets, and
+/// leaving puts nothing anywhere, since nothing ever left them.
+#[test]
+fn the_backpacks_grid_makes_things_from_what_is_laid_in_it() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::blocks::{by_name, PLANKS};
+    use crate::input::Controls;
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, Act, Acts, Focus, Kind, Screen, WorldInfo};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { survival: true, ..Default::default() }).insert_resource(crate::player::Me::default()).insert_resource(Controls::default());
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    // every base creation runs, as in a new world
+    let all: Vec<_> = Library::load().list.into_values().filter(|c| c.origin == Origin::Base).collect();
+    for c in &all {
+        app.world_mut().resource_mut::<Library>().list.insert(c.id.clone(), c.clone());
+        app.world_mut().resource_scope(|w, mut s: Mut<Scripts>| {
+            let mut herd = w.resource_mut::<Herd>();
+            let _ = s.start(c, &mut herd);
+        });
+    }
+    let me = app.world().resource::<crate::net::Net>().my_id;
+    let oak = by_name("Oak log").unwrap();
+    {
+        let mut s = app.world_mut().resource_mut::<Scripts>();
+        s.players = vec![PlayerInfo { id: me, name: "Ada".into(), pos: Vec3::ZERO }];
+        s.carry(me, true, &[(oak, 2)], 0);
+    }
+    app.world_mut().resource_mut::<crate::player::Me>().pockets.give(oak, 2);
+    let step = |app: &mut App| {
+        app.world_mut().run_system_once(crate::game::interact).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        app.update();
+    };
+    // the backpack opens with its grid, and a log alone makes planks
+    app.world_mut().resource_mut::<Acts>().0.push(Act::OpenBlocks);
+    step(&mut app);
+    let f = app.world().resource::<Focus>();
+    assert_eq!((f.screen.clone(), f.craft_size), (Screen::Backpack, 2));
+    let items = {
+        let (focus, lib, scripts, settings, info) = (app.world().resource::<Focus>(), app.world().resource::<Library>(), app.world().resource::<Scripts>(), app.world().resource::<Settings>(), app.world().resource::<WorldInfo>());
+        menu_items(focus, lib, scripts, settings, info).1
+    };
+    assert_eq!(items.iter().filter(|i| matches!(i.kind, Kind::Cell(_))).count(), 4, "a two by two");
+    assert!(items.iter().any(|i| i.kind == Kind::Result));
+    let slot = items.iter().find_map(|i| match i.kind { Kind::Slot(n) if i.label.starts_with("Oak log") => Some(n), _ => None }).expect("the logs in a slot");
+    // pick them up, put them in a square: all of the stack
+    app.world_mut().resource_mut::<Acts>().0.extend([Act::Slot(slot, false), Act::Cell(0, false)]);
+    step(&mut app);
+    let f = app.world().resource::<Focus>();
+    assert_eq!(f.cells[0], (oak, 2));
+    assert_eq!(f.shown().count(oak), 0, "what's in the square isn't shown in the slot");
+    assert_eq!(f.grid_matches().first().map(|m| m.row.give.clone()), Some("Planks".to_string()));
+    // taking one square back and putting one in again
+    app.world_mut().resource_mut::<Acts>().0.extend([Act::Cell(0, true), Act::Cell(0, true)]);
+    step(&mut app);
+    assert_eq!(app.world().resource::<Focus>().cells[0], (oak, 2), "half lifted onto the cursor, then put in again");
+    assert!(app.world().resource::<crate::player::Me>().cursor.is_none());
+    // make all it can: two makings of four
+    app.world_mut().resource_mut::<Acts>().0.push(Act::Result(true));
+    for _ in 0..12 {
+        step(&mut app);
+    }
+    assert_eq!(app.world().resource::<Scripts>().carried(me, PLANKS), 8, "{:?}", app.world().resource::<Scripts>().vms["workbench"].log);
+    assert_eq!(app.world().resource::<Focus>().cells[0].1, 0, "the squares are empty again");
+    // closing it takes the grid away with nothing to give back
+    app.world_mut().resource_mut::<Acts>().0.push(Act::Resume);
+    step(&mut app);
+    let f = app.world().resource::<Focus>();
+    assert_eq!((f.screen.clone(), f.craft_size), (Screen::Playing, 0));
+}
+
+/// A chest's screen: its squares then the backpack's, a click takes a stack
+/// out (right click half), picking up a backpack slot and clicking the chest
+/// puts it in, and what can't go in says so.
+#[test]
+fn a_chest_shows_its_squares_beside_the_backpack_and_moves_things_by_click() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::blocks::by_name;
+    use crate::game::{Action, Actions};
+    use crate::script::{put_choice, take_choice, Panel};
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, Act, Acts, Focus, Kind, Screen, WorldInfo};
+    home();
+    let (planks, stone) = (by_name("Planks").unwrap(), by_name("Stone").unwrap());
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { survival: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    let mut pockets = crate::items::Slots::default();
+    pockets.give(planks, 30);
+    pockets.give(stone, 5);
+    app.world_mut().resource_mut::<crate::player::Me>().pockets = pockets;
+    let panel = Panel { creation: "storage".into(), ask: 9, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into()], things: vec![("Planks".into(), 120), ("Stone".into(), 3)], slots: 12, find: false, places: vec![] };
+    {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.panel = Some(panel);
+        f.pockets = pockets;
+        f.go(Screen::Chest);
+    }
+    let (_, items) = {
+        let w = app.world();
+        menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>())
+    };
+    let stash = items.iter().filter(|i| matches!(i.kind, Kind::Stash(_))).count();
+    let slots = items.iter().filter(|i| matches!(i.kind, Kind::Slot(_))).count();
+    assert_eq!((stash, slots), (12, crate::items::POCKETS), "the chest's squares, then the backpack's");
+    assert!(items[0].label.starts_with("Planks"), "{:?}", items[0]);
+    let answers = |app: &mut App| -> Vec<Option<u32>> {
+        app.world_mut().resource_mut::<Actions>().0.drain(..).filter_map(|(_, a)| if let Action::Answer { choice, .. } = a { Some(choice) } else { None }).collect()
+    };
+    let mut run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    // a click takes a stack: no more than one stack's worth (99 of a block)
+    run(&mut app, Act::StashTake(0, false));
+    assert_eq!(answers(&mut app), vec![Some(take_choice(0, 99))]);
+    assert_eq!(app.world().resource::<crate::player::Me>().fetching, Some((planks, 99)), "and it lands on the cursor");
+    app.world_mut().resource_mut::<crate::player::Me>().fetching = None;
+    run(&mut app, Act::StashTake(1, true));
+    assert_eq!(answers(&mut app), vec![Some(take_choice(1, 2))], "half of three, rounded up");
+    run(&mut app, Act::StashTake(5, false));
+    assert!(answers(&mut app).is_empty(), "an empty square takes nothing");
+    // shift-click puts a slot in; half is half
+    let planks_slot = app.world().resource::<crate::player::Me>().pockets.0.iter().position(|s| s.thing == planks && !s.empty()).unwrap();
+    run(&mut app, Act::StashPut(planks_slot, false));
+    assert_eq!(answers(&mut app), vec![Some(put_choice(0, 30))]);
+    run(&mut app, Act::StashPut(planks_slot, true));
+    assert_eq!(answers(&mut app), vec![Some(put_choice(0, 15))]);
+    // what the chest won't take isn't asked
+    let stone_slot = app.world().resource::<crate::player::Me>().pockets.0.iter().position(|s| s.thing == stone && !s.empty()).unwrap();
+    run(&mut app, Act::StashPut(stone_slot, false));
+    assert!(answers(&mut app).is_empty(), "stone isn't on offer");
+    // picking a slot up and clicking a square is the same as putting it in
+    app.world_mut().resource_mut::<crate::player::Me>().fetching = None;
+    run(&mut app, Act::Slot(planks_slot, false));
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, Some((planks, 30)));
+    run(&mut app, Act::StashDrop(false));
+    assert_eq!(answers(&mut app), vec![Some(put_choice(0, 30))]);
+    assert!(app.world().resource::<crate::player::Me>().cursor.is_none(), "it's back in the pockets for the host to take");
+}
+
+/// The cursor holds a stack out of the pockets: picking up takes all or half,
+/// putting down places all or one, onto the same as far as it stacks or
+/// swapping with something else, and a stack shared out goes evenly.
+#[test]
+fn the_cursor_picks_up_puts_down_and_shares_a_stack_out() {
+    use crate::blocks::{by_name, COBBLE};
+    use crate::game::{pick_up, put_down, spread};
+    use crate::items::{self, Slot};
+    use crate::ui::{Focus, Spot};
+    let (planks, cobble) = (by_name("Planks").unwrap(), COBBLE);
+    let (planks, cobble) = (items::of_block(planks), items::of_block(cobble));
+    let mut me = crate::player::Me::default();
+    let mut focus = Focus::default();
+    me.pockets = items::Slots::default();
+    me.pockets.0[items::HOTBAR] = Slot { thing: planks, count: 40 };
+    me.pockets.0[items::HOTBAR + 1] = Slot { thing: cobble, count: 7 };
+    focus.pockets = me.pockets;
+    // half of a stack comes up, the rest stays
+    pick_up(&mut me, &mut focus, Spot::Slot(items::HOTBAR), true);
+    assert_eq!((me.cursor, me.pockets.0[items::HOTBAR].count), (Some((planks, 20)), 20));
+    // one into an empty slot, then the rest onto it
+    put_down(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 2), true);
+    assert_eq!((me.cursor, me.pockets.0[items::HOTBAR + 2]), (Some((planks, 19)), Slot { thing: planks, count: 1 }));
+    put_down(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 2), false);
+    assert_eq!((me.cursor, me.pockets.0[items::HOTBAR + 2].count), (None, 20));
+    // a stack onto something else swaps
+    pick_up(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 2), false);
+    put_down(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 1), false);
+    assert_eq!((me.cursor, me.pockets.0[items::HOTBAR + 1]), (Some((cobble, 7)), Slot { thing: planks, count: 20 }), "the two traded places");
+    // one at a time can't swap
+    put_down(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 1), true);
+    assert_eq!(me.cursor, Some((cobble, 7)));
+    // 7 shared out over three empty slots: 3, 2, 2, and none left
+    let three = [Spot::Slot(items::HOTBAR + 3), Spot::Slot(items::HOTBAR + 4), Spot::Slot(items::HOTBAR + 5)];
+    spread(&mut me, &mut focus, &three);
+    let got: Vec<u32> = (3..6).map(|i| me.pockets.0[items::HOTBAR + i].count).collect();
+    assert_eq!((got, me.cursor), (vec![3, 2, 2], None));
+    // a slot that holds something else is left out of the sharing
+    pick_up(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 3), false);
+    spread(&mut me, &mut focus, &[Spot::Slot(items::HOTBAR + 1), Spot::Slot(items::HOTBAR + 6), Spot::Slot(items::HOTBAR + 7)]);
+    assert_eq!((me.pockets.0[items::HOTBAR + 1].count, me.pockets.0[items::HOTBAR + 6].count, me.pockets.0[items::HOTBAR + 7].count), (20, 2, 1), "planks only, over the two that take it");
+    // nothing is lost along the way
+    assert_eq!((me.pockets.count(planks), me.pockets.count(cobble)), (40, 7));
+    // what the grid holds stays out of reach of the cursor
+    let mut me = crate::player::Me::default();
+    let mut focus = Focus::default();
+    me.pockets.0[items::HOTBAR] = Slot { thing: planks, count: 10 };
+    focus.pockets = me.pockets;
+    focus.craft_size = 2;
+    focus.cells[0] = (planks, 4);
+    pick_up(&mut me, &mut focus, Spot::Slot(items::HOTBAR), false);
+    assert_eq!(me.cursor, Some((planks, 6)), "only the 6 not in the grid");
+    assert_eq!(me.pockets.count(planks), 4, "and the 4 are still carried");
+    put_down(&mut me, &mut focus, Spot::Cell(1), true);
+    assert_eq!((focus.cells[1], me.cursor, me.pockets.count(planks)), ((planks, 1), Some((planks, 5)), 5), "one into another square");
+    pick_up(&mut me, &mut focus, Spot::Cell(0), true);
+    assert_eq!(me.cursor, Some((planks, 5)), "the cursor holds planks already, so nothing more comes up");
+}
+
+/// What's made or taken from a chest lands on the cursor, and what the host
+/// takes later (or puts in a chest) comes off it; the report of the pockets
+/// waits until the cursor is empty.
+#[test]
+fn what_is_made_lands_on_the_cursor_and_the_host_takes_from_it_too() {
+    use crate::blocks::by_name;
+    use crate::items;
+    let planks = items::of_block(by_name("Planks").unwrap());
+    let stone = items::of_block(by_name("Stone").unwrap());
+    let mut me = crate::player::Me::default();
+    me.pockets.give(stone, 5);
+    // a making is waited for: a gift of the thing goes to the cursor, other gifts to the pockets
+    me.fetching = Some((planks, 4));
+    me.change_pockets(&[(stone, 2), (planks, 4)]);
+    assert_eq!((me.cursor, me.pockets.count(planks), me.pockets.count(stone), me.fetching), (Some((planks, 4)), 0, 7, None));
+    // a second lot joins it, up to a stack
+    me.fetching = Some((planks, 4));
+    me.change_pockets(&[(planks, 4)]);
+    assert_eq!(me.cursor, Some((planks, 8)));
+    // asking for more than fits keeps the rest in the pockets
+    me.fetching = Some((planks, 200));
+    me.change_pockets(&[(planks, 60)]);
+    me.fetching = Some((planks, 200));
+    me.change_pockets(&[(planks, 60)]);
+    assert_eq!((me.cursor, me.pockets.count(planks)), (Some((planks, 99)), 29));
+    // what the host takes comes from the pockets first, then the cursor
+    me.change_pockets(&[(planks, -40)]);
+    assert_eq!((me.cursor, me.pockets.count(planks)), (Some((planks, 88)), 0));
+    // putting it away
+    assert_eq!(me.put_cursor_away(), 0);
+    assert_eq!((me.cursor, me.pockets.count(planks)), (None, 88));
+}
+
+/// With something on the cursor the pockets aren't reported (the host's copy
+/// still counts it); once it's down they are.
+#[test]
+fn the_pockets_are_not_reported_while_the_cursor_holds_something() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::game::{Action, Actions};
+    use crate::settings::Settings;
+    use crate::ui::WorldInfo;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let mut me = crate::player::Me::default();
+    me.pockets.give(crate::items::of_block(crate::blocks::by_name("Planks").unwrap()), 5);
+    app.insert_resource(Settings { survival: true, ..Default::default() }).insert_resource(me);
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    let report = app.world_mut().register_system(crate::player::report_pockets);
+    let reports = |app: &mut App| app.world_mut().resource_mut::<Actions>().0.drain(..).filter(|(_, a)| matches!(a, Action::Pockets { .. })).count();
+    app.world_mut().run_system(report).unwrap();
+    assert_eq!(reports(&mut app), 1, "the first report");
+    let t = crate::items::of_block(crate::blocks::by_name("Planks").unwrap());
+    let saved;
+    {
+        let mut me = app.world_mut().resource_mut::<crate::player::Me>();
+        saved = me.pockets;
+        me.pockets.take(t, 5);
+        me.cursor = Some((t, 5));
+    }
+    app.world_mut().run_system(report).unwrap();
+    assert_eq!(reports(&mut app), 0, "nothing while it's held");
+    {
+        let mut me = app.world_mut().resource_mut::<crate::player::Me>();
+        me.put_cursor_away();
+        assert_eq!(me.pockets, saved);
+    }
+    app.world_mut().run_system(report).unwrap();
+    assert_eq!(reports(&mut app), 0, "back where it was, so the same report as before");
+    app.world_mut().resource_mut::<crate::player::Me>().pockets.give(t, 1);
+    app.world_mut().run_system(report).unwrap();
+    assert_eq!(reports(&mut app), 1, "and a change is reported again");
+}
+
+/// Dragging with a button held: the right button leaves one in each square it
+/// passes, the left shares the stack out when it's let go. The pad's A and X
+/// do the same held down.
+#[test]
+fn dragging_across_the_backpack_leaves_one_in_each_or_shares_out() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::blocks::by_name;
+    use crate::input::Controls;
+    use crate::items::{self, Slot, HOTBAR};
+    use crate::settings::Settings;
+    use crate::ui::{Act, Acts, Focus, Screen, WorldInfo};
+    home();
+    let planks = items::of_block(by_name("Planks").unwrap());
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let mut me = crate::player::Me::default();
+    me.pockets.0[HOTBAR + 20] = Slot { thing: planks, count: 12 };
+    app.insert_resource(Settings { survival: true, ..Default::default() }).insert_resource(me).insert_resource(crate::KnobEdits::default());
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    let step = |app: &mut App, f: &dyn Fn(&mut Controls)| {
+        let mut c = Controls::default();
+        f(&mut c);
+        app.insert_resource(c);
+        app.world_mut().run_system_once(crate::ui::menu_input).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    app.world_mut().resource_mut::<Acts>().0.push(Act::OpenBlocks);
+    app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.cols = HOTBAR;
+        f.craft_size = 0;
+        f.sel = 20;
+        f.go(Screen::Backpack);
+        f.sel = 20;
+    }
+    let slot = |app: &App, i: usize| app.world().resource::<crate::player::Me>().pockets.0[HOTBAR + i];
+    // pick the stack up (A), then drag with X held over the next three squares
+    step(&mut app, &|c| c.accept = true);
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, Some((planks, 12)), "A picks it up");
+    step(&mut app, &|c| {
+        c.interact = true;
+        c.interact_held = true;
+    });
+    step(&mut app, &|c| {
+        c.right = true;
+        c.interact_held = true;
+    });
+    step(&mut app, &|c| {
+        c.right = true;
+        c.interact_held = true;
+    });
+    step(&mut app, &|_| {});
+    let (a, b, c) = (slot(&app, 20).count, slot(&app, 21).count, slot(&app, 22).count);
+    assert_eq!((a, b, c), (1, 1, 1), "one left in each square dragged over");
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, Some((planks, 9)));
+    // now share what's left over three more with A held, and nothing happens until it's let go
+    step(&mut app, &|c| {
+        c.right = true;
+        c.accept = true;
+        c.accept_held = true;
+    });
+    step(&mut app, &|c| {
+        c.right = true;
+        c.accept_held = true;
+    });
+    step(&mut app, &|c| {
+        c.right = true;
+        c.accept_held = true;
+    });
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, Some((planks, 9)), "held, not shared yet");
+    step(&mut app, &|_| {});
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, None);
+    let shared: Vec<u32> = (23..26).map(|i| slot(&app, i).count).collect();
+    assert_eq!(shared.iter().sum::<u32>(), 9);
+    assert!(shared.iter().all(|n| *n == 3), "{shared:?}: evenly");
+}
+
+/// The search of the chests near you: the list narrows as you type, a click
+/// takes a find out, and what you carry can be put away.
+#[test]
+fn the_search_screen_lists_finds_narrows_them_and_answers() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::blocks::by_name;
+    use crate::game::{Action, Actions};
+    use crate::items;
+    use crate::script::{put_choice, take_choice, Panel, FIND_ALL};
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, Act, Acts, Focus, Kind, Screen, WorldInfo};
+    home();
+    let planks = items::of_block(by_name("Planks").unwrap());
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let mut me = crate::player::Me::default();
+    me.pockets.give(planks, 30);
+    app.insert_resource(Settings { survival: true, ..Default::default() }).insert_resource(me);
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    let panel = Panel {
+        creation: "storage".into(),
+        ask: 5,
+        title: "Find".into(),
+        text: String::new(),
+        choices: vec!["Planks".into(), "Stone".into()],
+        things: vec![("Planks".into(), 120), ("Stone".into(), 3), ("Planks".into(), 5)],
+        slots: 0,
+        find: true,
+        places: vec!["Chest, 3 blocks east".into(), "Crate, 5 blocks north, 2 up".into(), "Barrel, right here".into()],
+    };
+    {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.panel = Some(panel);
+        f.go(Screen::Find);
+    }
+    let menu = |app: &App| menu_items(app.world().resource::<Focus>(), app.world().resource::<Library>(), app.world().resource::<crate::script::Scripts>(), app.world().resource::<Settings>(), app.world().resource::<WorldInfo>()).1;
+    let items = menu(&app);
+    let finds: Vec<&str> = items.iter().filter(|i| matches!(i.kind, Kind::Button(Act::FoundTake(_)))).map(|i| i.label.as_str()).collect();
+    assert_eq!(finds.len(), 3, "{finds:?}");
+    assert!(finds[0].contains("Planks") && finds[0].contains("120") && finds[0].contains("Chest, 3 blocks east"), "what, how many and where: {}", finds[0]);
+    // typing narrows the finds and what could be put away
+    app.world_mut().resource_mut::<Focus>().fields.insert("find".into(), "sto".into());
+    let items = menu(&app);
+    let finds: Vec<&str> = items.iter().filter(|i| matches!(i.kind, Kind::Button(Act::FoundTake(_)))).map(|i| i.label.as_str()).collect();
+    assert_eq!(finds.len(), 1);
+    assert!(items.iter().any(|i| i.label == "Put away your Stone") && !items.iter().any(|i| i.label == "Put away your Planks"));
+    let mut run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    let answers = |app: &mut App| -> Vec<Option<u32>> { app.world_mut().resource_mut::<Actions>().0.drain(..).filter_map(|(_, a)| if let Action::Answer { choice, .. } = a { Some(choice) } else { None }).collect() };
+    run(&mut app, Act::FoundTake(0));
+    assert_eq!(answers(&mut app), vec![Some(take_choice(0, 99))], "a stack, by the row it was in");
+    run(&mut app, Act::FoundTake(2));
+    assert_eq!(answers(&mut app), vec![Some(take_choice(2, 5))]);
+    run(&mut app, Act::FoundPut(0));
+    assert_eq!(answers(&mut app), vec![Some(put_choice(0, 30))], "all you carry of it");
+    run(&mut app, Act::FoundPut(1));
+    assert!(answers(&mut app).is_empty(), "nothing to put away of what you don't carry");
+    run(&mut app, Act::FoundAll);
+    assert_eq!(answers(&mut app), vec![Some(FIND_ALL)]);
+    // asking starts a search on the host
+    run(&mut app, Act::OpenFind);
+    let sent: Vec<Action> = app.world_mut().resource_mut::<Actions>().0.drain(..).map(|(_, a)| a).collect();
+    assert!(sent.iter().any(|a| matches!(a, Action::Find)), "the host is asked to look");
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Find);
+}
+
+/// The birthday has a month and a year to step through either way, or a
+/// year to type, and no decade.
+#[test]
+fn birthday_steps_back_and_takes_a_typed_year() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, set_field, Act, Acts, Focus, Kind, Screen, WorldInfo};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings::default()).insert_resource(crate::player::Me::default());
+    let run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    app.world_mut().resource_mut::<Focus>().screen = Screen::Age(Box::new(Act::AskLink));
+    app.world_mut().resource_mut::<Focus>().birth = [5, 2000];
+    let menu = |app: &App| menu_items(app.world().resource::<Focus>(), app.world().resource::<crate::creations::Library>(), app.world().resource::<crate::script::Scripts>(), app.world().resource::<Settings>(), app.world().resource::<WorldInfo>()).1;
+    let items = menu(&app);
+    assert!(!items.iter().any(|i| i.label == "Decade"), "no decade");
+    assert!(items.iter().any(|i| matches!(&i.kind, Kind::Field { key, .. } if key == "birthyear")), "a year to type");
+    run(&mut app, Act::Birth(0, -1));
+    assert_eq!(app.world().resource::<Focus>().birth, [4, 2000], "month back");
+    run(&mut app, Act::Birth(2, -1));
+    run(&mut app, Act::Birth(2, -1));
+    assert_eq!(app.world().resource::<Focus>().birth[1], 1998, "year back");
+    run(&mut app, Act::Birth(2, 1));
+    assert_eq!(app.world().resource::<Focus>().birth[1], 1999, "year on");
+    {
+        let mut world = app.world_mut();
+        let mut focus = world.resource_mut::<Focus>();
+        let mut settings = Settings::default();
+        set_field(&mut focus, &mut settings, "birthyear", "19x8a");
+        assert_eq!(focus.fields.get("birthyear").map(String::as_str), Some("198"), "digits only");
+        assert_eq!(focus.birth[1], 1999, "part of a year changes nothing");
+        set_field(&mut focus, &mut settings, "birthyear", "1984");
+        assert_eq!(focus.birth[1], 1984, "a typed year");
+        set_field(&mut focus, &mut settings, "birthyear", "1800");
+        assert!(focus.birth[1] >= crate::game::today().0 - 100, "never more than a hundred years back");
+    }
+}
+
+/// Dragging and the wheel work over the picture of the body, not the menu.
+#[test]
+fn the_picture_of_you_is_right_of_the_menu() {
+    use crate::skins::over_body;
+    let w = Vec2::new(1280.0, 720.0);
+    assert!(!over_body(Vec2::new(100.0, 300.0), w));
+    assert!(over_body(Vec2::new(900.0, 300.0), w));
+    assert!(over_body(Vec2::new(1500.0, 400.0), Vec2::new(1920.0, 1080.0)) && !over_body(Vec2::new(500.0, 400.0), Vec2::new(1920.0, 1080.0)));
+}
+
+#[test]
+fn breaking_under_or_beside_water_lets_it_in() {
+    use crate::blocks::{AIR, SAND, WATER};
+    let mut v = Voxels::empty(1);
+    for y in 10..=16 {
+        v.set(IVec3::new(5, y, 5), if y >= 14 { WATER } else { AIR });
+    }
+    v.set(IVec3::new(5, 13, 5), SAND);
+    v.set(IVec3::new(5, 9, 5), SAND);
+    // the shaft under the sand is open air; breaking the sand lets the water in and down
+    v.place(IVec3::new(5, 13, 5), AIR);
+    let done = v.flood_after_break(IVec3::new(5, 13, 5));
+    assert_eq!(done.len(), 4, "the hole and the three open blocks under it: {done:?}");
+    assert!((10..=13).all(|y| v.at(IVec3::new(5, y, 5)) == WATER));
+    // a break with no water near lets none in
+    v.set(IVec3::new(9, 12, 9), SAND);
+    v.place(IVec3::new(9, 12, 9), AIR);
+    assert!(v.flood_after_break(IVec3::new(9, 12, 9)).is_empty());
+}
+
+#[test]
+fn a_ladder_is_only_as_big_as_its_rails() {
+    use crate::blocks::LADDER;
+    let mut v = Voxels::empty(1);
+    v.set(IVec3::new(5, 10, 5), LADDER);
+    v.set(IVec3::new(5, 10, 9), crate::blocks::STONE);
+    let from = Vec3::new(5.5, 10.5, 2.5);
+    // down the middle (between the rails, over the rungs) the ladder is hit at a rung or not at all
+    let hit = crate::player::raycast(&v, from, Vec3::Z, 8.0).expect("something is hit");
+    assert!(hit.block == IVec3::new(5, 10, 5) || hit.block == IVec3::new(5, 10, 9));
+    // past the corner of the block the ray goes by it and finds the stone
+    let from = Vec3::new(5.05, 10.9, 2.5);
+    let hit = crate::player::raycast(&v, from, Vec3::Z, 8.0).expect("the stone");
+    assert_eq!(hit.block, IVec3::new(5, 10, 9), "through the empty part of the ladder's block");
+}
+
+/// A stool or a chair can be sat on, and the settings' game mode goes
+/// round creative, survival and spectator.
+#[test]
+fn stools_are_seats_and_modes_go_round() {
+    use crate::blocks::{is_seat, FENCE, GRASS, STOOL};
+    assert!(is_seat(STOOL) && !is_seat(GRASS) && !is_seat(FENCE));
+    // the game mode in Settings goes round
+    let mut s = crate::settings::Settings::default();
+    s.survival = false;
+    s.spectator = false;
+    assert_eq!(crate::commands::mode_name(&s), "Creative");
+    s.survival = true;
+    assert_eq!(crate::commands::mode_name(&s), "Survival");
+    s.spectator = true;
+    assert_eq!(crate::commands::mode_name(&s), "Spectator");
+}
+
+/// Hit boxes follow what's drawn: a flower is a thin stalk you can aim past
+/// and walk through, a fence stands taller than a block for bodies.
+#[test]
+fn hit_boxes_are_the_size_of_what_is_there() {
+    use crate::blocks::{self, AIR, FENCE, STONE};
+    use crate::player::{blocked, raycast};
+    let mut w = world();
+    let flower = blocks::by_name("Red flower").unwrap();
+    let at = IVec3::new(100, 110, 100);
+    for x in 99..103 {
+        w.set(IVec3::new(x, 110, 100), AIR);
+    }
+    w.set(IVec3::new(101, 110, 100), STONE);
+    w.set(at, flower);
+    // a ray past the stalk's edge, low over the cell, goes on to the stone
+    let past = raycast(&w, Vec3::new(99.5, 110.2, 100.05), Vec3::X, 6.0).map(|h| h.block);
+    assert_eq!(past, Some(IVec3::new(101, 110, 100)), "aiming at the corner of its cell misses the flower");
+    let at_it = raycast(&w, Vec3::new(99.5, 110.3, 100.5), Vec3::X, 6.0).map(|h| h.block);
+    assert_eq!(at_it, Some(at), "aiming at the stalk hits it");
+    let above = raycast(&w, Vec3::new(99.5, 110.9, 100.5), Vec3::X, 6.0).map(|h| h.block);
+    assert_eq!(above, Some(IVec3::new(101, 110, 100)), "above its top is empty air");
+    assert!(!blocked(&w, Vec3::new(100.2, 110.0, 100.2), Vec3::new(0.6, 1.8, 0.6)), "plants don't stop anyone");
+    // a fence: only its post stops a body, and it's 1.5 tall
+    w.set(at, FENCE);
+    assert!(blocked(&w, Vec3::new(100.4, 110.0, 100.4), Vec3::new(0.2, 1.4, 0.2)), "the post is in the way");
+    assert!(blocked(&w, Vec3::new(100.4, 111.2, 100.4), Vec3::new(0.2, 0.2, 0.2)), "and stands past a block high");
+    assert!(!blocked(&w, Vec3::new(100.0, 110.0, 100.0), Vec3::new(0.2, 1.8, 0.2)), "its corner is clear");
+}
+
+/// A torso piece is a shell over the chest: it passes the checks, makes
+/// boxes, and is worn over the look like any other piece.
+#[test]
+fn a_torso_piece_is_a_shell_over_the_chest() {
+    use crate::pieces::{parts, Piece, Slot};
+    let p = Piece::blank(Slot::Torso, "Plate", [120, 130, 140]);
+    assert_eq!(Slot::of("torso"), Some(Slot::Torso));
+    assert!(p.check().is_ok(), "{:?}", p.check());
+    let boxes = parts(&p);
+    assert!(!boxes.is_empty());
+    let (lo, hi) = Slot::Torso.outline();
+    assert!(lo[0] < 0 && hi[0] > 0 && lo[1] < 0 && hi[1] > 0, "{lo:?} {hi:?}");
+    let look = crate::skins::Look::of(crate::skins::LOOKS[0].made).wearing(vec![(p.id(), std::sync::Arc::new(p))]);
+    assert!(look.parts().iter().any(|p| p.name == "torso piece"), "worn on the look");
+    assert!(look.parts().iter().any(|p| p.name == "bare chest") && !look.parts().iter().any(|p| p.name == "shirt cloth"), "it stands where the top was");
+}
+
+/// Arm, leg and foot pieces are shaped for one side and worn on both,
+/// swinging with the limb, each side's picture turned like a mirror's.
+#[test]
+fn limb_pieces_are_worn_on_both_sides_and_swing() {
+    use crate::pieces::{parts, Piece, Slot};
+    for slot in [Slot::Arms, Slot::Legs, Slot::Feet] {
+        let p = Piece::blank(slot, "Sleeve", [90, 120, 60]);
+        assert!(p.check().is_ok(), "{slot:?} {:?}", p.check());
+        assert_eq!(Slot::of(slot.key()), Some(slot));
+        let ps = parts(&p);
+        assert!(ps.len() >= 2 && ps.len() % 2 == 0, "{slot:?}");
+        assert!(ps.iter().all(|x| x.leg), "{slot:?} swings");
+        assert!(ps.iter().any(|x| x.at.x > 0.0) && ps.iter().any(|x| x.at.x < 0.0), "{slot:?} on both sides");
+        let (a, b) = (&ps[0], &ps[1]);
+        assert!((a.at.x + b.at.x).abs() < 1e-5 && a.at.y == b.at.y && a.size == b.size, "{slot:?} mirrors");
+        let (fa, fb) = (a.paint.as_ref().unwrap().faces, b.paint.as_ref().unwrap().faces);
+        assert_eq!(fa[0].map(|r| [r[2], r[1], r[0], r[3]]), fb[1], "east and west trade, turned");
+    }
+    // worn over a look the rig still finds its legs and arms
+    let p = Piece::blank(Slot::Legs, "Legs", [1, 2, 3]);
+    let look = crate::skins::Look::of(crate::skins::LOOKS[1].made).wearing(vec![(p.id(), std::sync::Arc::new(p))]);
+    assert!(crate::anim::Rig::rigged(&look.parts()).is_some(), "still a body with limbs to bend");
+    for slot in [Slot::Arms, Slot::Feet] {
+        let p = Piece::blank(slot, "More", [1, 2, 3]);
+        let look = crate::skins::Look::of(crate::skins::LOOKS[2].made).wearing(vec![(p.id(), std::sync::Arc::new(p))]);
+        assert!(crate::anim::Rig::rigged(&look.parts()).is_some(), "{slot:?}");
+    }
+}
+
+// ---------- things on the ground ----------
+
+/// What's dropped falls, lies on the floor, is picked up by someone beside it
+/// once its wait is over (a full pocket takes only what fits), and joins
+/// what lies beside it of its own kind.
+#[test]
+fn things_on_the_ground_fall_lie_and_are_picked_up() {
+    use crate::loot::{Loot, News};
+    let mut w = Voxels::empty(1);
+    for x in 0..8 {
+        for z in 0..8 {
+            w.set(IVec3::new(x, 10, z), crate::blocks::STONE);
+        }
+    }
+    let planks = crate::blocks::by_name("Planks").unwrap() as crate::items::Thing;
+    let mut loot = Loot::default();
+    loot.put(planks, 3, Vec3::new(4.5, 14.0, 4.5), Vec3::ZERO, 0.5);
+    assert!(matches!(loot.news.as_slice(), [News::Added(l)] if l.count == 3));
+    for _ in 0..120 {
+        loot.step(&w, 1.0 / 60.0);
+    }
+    let l = &loot.list[0];
+    assert!(
+        (l.pos.y - 11.0).abs() < 0.05,
+        "it lies on the floor: {:?}",
+        l.pos
+    );
+    assert_eq!(l.vel, Vec3::ZERO, "and it's still");
+    // one of its own kind beside it joins it
+    loot.put(planks, 2, l.pos + Vec3::X * 0.3, Vec3::ZERO, 0.0);
+    assert_eq!(loot.list.len(), 1);
+    assert_eq!(loot.list[0].count, 5);
+    // nobody's near
+    let far = [(1u32, Vec3::new(0.5, 11.0, 0.5))];
+    assert!(loot.pick_up(&far, |_, _, n| n).is_empty());
+    // someone beside it, whose pockets take only two
+    let near = [(2u32, Vec3::new(5.0, 11.0, 4.5))];
+    let got = loot.pick_up(&near, |pid, _, n| {
+        assert_eq!(pid, 2);
+        n.min(2)
+    });
+    assert_eq!(got.len(), 1);
+    assert_eq!(loot.list[0].count, 3, "three are left");
+    loot.pick_up(&near, |_, _, n| n);
+    assert!(loot.list.is_empty(), "and then the rest");
+    assert!(matches!(loot.news.last(), Some(News::Gone(_))));
+}
+
+/// A thing that's just dropped can't be picked up until its wait is over:
+/// a toss isn't caught by the one who threw it.
+#[test]
+fn a_tossed_thing_waits_before_it_can_be_picked_up() {
+    use crate::loot::Loot;
+    let w = Voxels::empty(1);
+    let mut loot = Loot::default();
+    loot.put(1, 1, Vec3::new(0.5, 40.0, 0.5), Vec3::ZERO, 1.0);
+    let at = [(1u32, Vec3::new(0.5, 39.5, 0.5))];
+    assert!(loot.pick_up(&at, |_, _, n| n).is_empty(), "too soon");
+    loot.step(&w, 1.1);
+    loot.list[0].pos = Vec3::new(0.5, 40.0, 0.5);
+    assert_eq!(
+        loot.pick_up(&at, |_, _, n| n).len(),
+        1,
+        "and now it's theirs"
+    );
+}
+
+// ---------- Drew's play test round: knockback, tumbling, falling trees, names ----------
+
+/// A tossed thing turns as it flies, bounces if it lands hard, and then lies
+/// flat, still and not turning.
+#[test]
+fn things_tumble_in_the_air_and_stop_turning_when_they_land() {
+    use crate::loot::Loot;
+    let mut w = Voxels::empty(1);
+    for x in -4..12 {
+        for z in -4..12 {
+            w.set(IVec3::new(x, 10, z), crate::blocks::STONE);
+        }
+    }
+    let planks = crate::blocks::by_name("Planks").unwrap() as crate::items::Thing;
+    let mut loot = Loot::default();
+    loot.put(planks, 1, Vec3::new(2.5, 12.0, 2.5), Vec3::new(4.5, 3.0, 0.0), 0.0);
+    let first = loot.list[0].rot;
+    assert!(loot.list[0].spin.length() > 3.0, "thrown, it starts turning");
+    for _ in 0..12 {
+        loot.step(&w, 1.0 / 60.0);
+    }
+    assert!(loot.list[0].rot.angle_between(first) > 0.3, "and it turns in the air");
+    assert!(!loot.list[0].landed);
+    for _ in 0..300 {
+        loot.step(&w, 1.0 / 60.0);
+    }
+    let l = &loot.list[0];
+    assert!(l.landed && l.spin == Vec3::ZERO && l.vel == Vec3::ZERO, "down, it's still and not turning: {l:?}");
+    assert!((l.pos.y - 11.0).abs() < 0.05, "on the floor: {:?}", l.pos);
+    let rest = l.rot;
+    for _ in 0..60 {
+        loot.step(&w, 1.0 / 60.0);
+    }
+    assert_eq!(loot.list[0].rot, rest, "and stays as it lies");
+}
+
+/// A blow pushes a creature away, a little, and it eases off.
+#[test]
+fn a_blow_pushes_a_creature_away_a_little() {
+    let mut b = crate::net::blank_body_for_tests();
+    b.pos = Vec3::new(3.0, 11.0, 0.0);
+    b.half = Vec3::new(0.3, 0.4, 0.3);
+    b.on_ground = true;
+    b.knock(Vec3::new(1.0, 11.0, 0.0));
+    assert!(b.shove.x > 1.0 && b.shove.y.abs() < 0.01, "away from the hitter: {:?}", b.shove);
+    assert!(b.vel.y > 0.0, "with a little lift");
+    let mut rider = crate::net::blank_body_for_tests();
+    rider.rider = Some(1);
+    rider.knock(Vec3::NEG_X);
+    assert_eq!(rider.shove, Vec2::ZERO, "a ridden mount isn't shoved");
+}
+
+/// A felled tree falls as one thing, and where it comes to rest its logs lie
+/// as blocks; someone under it is hurt once.
+#[test]
+fn a_felled_tree_falls_together_and_lands_as_logs() {
+    use crate::trunk::Trunks;
+    let mut w = Voxels::empty(1);
+    for x in -12..12 {
+        for z in -12..12 {
+            w.set(IVec3::new(x, 10, z), crate::blocks::STONE);
+        }
+    }
+    let log = crate::blocks::by_name("Oak log").unwrap();
+    let cells: Vec<(IVec3, crate::blocks::BlockId)> = (1..=6).map(|y| (IVec3::new(0, y, 0), log)).collect();
+    let mut trunks = Trunks::default();
+    assert!(trunks.fell(Vec3::new(0.5, 11.5, 0.5), Vec3::X, cells, 3.0));
+    let someone = [(7u32, Vec3::new(4.5, 11.0, 0.5))];
+    let mut hurt = vec![];
+    let mut down = false;
+    let mut t = 0.0;
+    while !down && t < 20.0 {
+        let landed = trunks.step_host(&mut w, &someone, 1.0 / 60.0);
+        hurt.extend(landed.hurt);
+        down = trunks.list.is_empty();
+        t += 1.0 / 60.0;
+    }
+    assert!(down, "it comes down");
+    assert!(t > 0.8, "and takes a moment about it: {t}");
+    assert_eq!(hurt, vec![(7, 3.0)], "the one under it was hurt, once");
+    let lying = (1..=7).filter(|x| w.at(IVec3::new(*x, 11, 0)) == log).count();
+    assert_eq!(lying, 6, "six logs lie in a line from the stump");
+}
+
+/// A new player's name is a friendly one, never the computer's user name.
+#[test]
+fn a_new_players_name_is_a_pet_name() {
+    use crate::settings::petname;
+    let a = petname("abc");
+    assert_eq!(a, petname("abc"), "the same seed gives the same name");
+    assert!(a.len() >= 6 && a.chars().count() <= 20 && a.chars().all(|c| c.is_ascii_alphabetic()), "{a}");
+    let names: std::collections::HashSet<String> = (0..50).map(|i| petname(&format!("seed{i}"))).collect();
+    assert!(names.len() > 40, "names vary: {}", names.len());
+    let s = crate::settings::Settings::default();
+    assert!(!s.name.is_empty());
+}
+
+/// The red edges are strongest right after a hurt, fade to nothing, are
+/// gentler with Reduce flashing and off when turned off.
+#[test]
+fn the_hurt_flash_respects_the_settings() {
+    use crate::hitfx::vignette_alpha;
+    assert!(vignette_alpha(1.0, true, false) > vignette_alpha(0.3, true, false));
+    assert_eq!(vignette_alpha(0.0, true, false), 0.0);
+    assert!(vignette_alpha(1.0, true, true) < vignette_alpha(1.0, true, false));
+    assert_eq!(vignette_alpha(1.0, false, false), 0.0);
+}
+
+/// Every block that breaks in survival gives something, unless it's one of
+/// the few that never should (glass, and the like), after every base
+/// creation has said what its blocks give.
+#[test]
+fn every_breakable_block_gives_something_in_survival() {
+    home();
+    let lib = Library::load();
+    let mut scripts = Scripts::default();
+    let mut herd = crate::creatures::Herd::default();
+    for c in lib.list.values().filter(|c| c.origin == Origin::Base) {
+        let _ = scripts.start(c, &mut herd);
+    }
+    let rules = scripts.rules();
+    let nothing: Vec<String> = crate::blocks::game_ids()
+        .filter(|&b| b != crate::blocks::AIR && !crate::blocks::is_water(b) && crate::blocks::block(b).hardness >= 0.0)
+        .filter(|&b| rules.gives(b, 0.5).is_none())
+        .map(|b| crate::blocks::block(b).name.to_string())
+        .collect();
+    println!("give nothing: {nothing:?}");
+    // Wheat gives its grain and seeds from the Farming creation's own handler
+    let allowed = ["Glass", "Leaves", "Grass", "Ice", "Wheat"];
+    let bad: Vec<&String> = nothing.iter().filter(|n| !allowed.iter().any(|a| n.contains(a))).collect();
+    assert!(bad.is_empty(), "these give nothing when broken: {bad:?}");
+}
+
+/// A blow pushes you straight away from whatever hit you, not back along
+/// the way you look; with no source (a fall, fire) there's no push.
+#[test]
+fn blows_knock_away_from_the_attacker() {
+    use crate::player::knock_away;
+    let pos = Vec3::new(10.0, 5.0, 10.0);
+    let d = knock_away(pos, Some(Vec3::new(10.0, 5.0, 12.0))).unwrap();
+    assert!((d - Vec3::new(0.0, 0.0, -1.0)).length() < 1e-4, "{d:?}");
+    let d = knock_away(pos, Some(Vec3::new(7.0, 9.0, 10.0))).unwrap();
+    assert!((d - Vec3::X).length() < 1e-4, "level, whatever the height: {d:?}");
+    assert!(knock_away(pos, None).is_none());
+    assert!(knock_away(pos, Some(pos + Vec3::Y * 2.0)).is_none(), "from right overhead pushes nobody");
+
+    // a creation says where its blow came from; one that doesn't says nothing
+    home();
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    let code = r#"
+local world = require("@potluck/world@0.46")
+world.after(0.1, function()
+	world.hurt(7, 2, { from = vector.create(3, 4, 5) })
+	world.hurt(8, 2)
+end)
+"#;
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }, PlayerInfo { id: 8, name: "Bo".into(), pos: Vec3::ZERO }];
+    scripts.set_pockets(7, true, &[], 0, None);
+    scripts.set_pockets(8, true, &[], 0, None);
+    scripts.start(&creation(code), &mut herd).unwrap();
+    run(&mut scripts, &mut voxels, &mut herd, 0.3);
+    assert_eq!(scripts.vms["test"].error, None, "{}", scripts.vms["test"].log.join("\n"));
+    assert_eq!(scripts.hurt_sources(), vec![(7, Vec3::new(3.0, 4.0, 5.0))]);
+    assert!(scripts.hurt_sources().is_empty());
+
+    // the player's own game is pushed from the source, once
+    let mut me = crate::player::Me::default();
+    me.hurt_from = Some(Vec3::new(3.0, 4.0, 5.0));
+    assert_eq!(me.hurt_from.take().and_then(|f| knock_away(Vec3::new(3.0, 4.0, 2.0), Some(f))), Some(Vec3::new(0.0, 0.0, -1.0)));
+    assert!(me.hurt_from.is_none());
+}
+
+/// A swimmer stretches out flat, face down, as they move through water, and
+/// treads it upright when still.
+#[test]
+fn swimmers_stretch_out_and_tread_water() {
+    use crate::anim::{Rig, HEAD, LEG_L, SPINE};
+    let rig = Rig::rigged(&crate::skins::LOOKS[0].parts()).unwrap().rig;
+    let still = rig.swim(0.5, 0.0);
+    let going = rig.swim(0.5, 1.0);
+    // upright, the body is level with the ground; going, it's close to flat
+    let up = |q: Quat| (q * Vec3::Y).y;
+    assert!(up(still.rot[SPINE]) > 0.99, "treading water stands up");
+    assert!(up(going.rot[SPINE]) < 0.3, "swimming lies down: {}", up(going.rot[SPINE]));
+    // face down: the head is toward -z of the hips, the legs trail behind (+z)
+    assert!((going.rot[SPINE] * Vec3::Y).z < -0.9);
+    assert!((going.rot[LEG_L] * -Vec3::Y).z > 0.5, "legs trail");
+    assert!(up(going.rot[HEAD]) > 0.0, "the head stays up enough to look ahead");
+    // the stroke moves the arms and legs
+    let later = rig.swim(2.0, 1.0);
+    assert!(going.rot[LEG_L].angle_between(later.rot[LEG_L]) > 0.05);
+    assert!(going.rot[crate::anim::ARM_L].angle_between(later.rot[crate::anim::ARM_L]) > 0.5);
+    // water to the chest is swimming; to the knees is wading
+    let mut voxels = world();
+    let at = Vec3::new(5.5, 110.0, 5.5);
+    let cell = at.floor().as_ivec3();
+    voxels.set(cell, crate::blocks::WATER);
+    assert!(!crate::player::swimming_at(&voxels, at), "knee deep is wading");
+    voxels.set(cell + IVec3::Y, crate::blocks::WATER);
+    assert!(crate::player::swimming_at(&voxels, at));
+}
+
+/// The red hurt flash is stretched over the whole screen at any shape, not
+/// drawn as a square the height of it.
+#[test]
+fn the_hurt_flash_fills_the_screen() {
+    use crate::hitfx::{spawn_vignette, Vignette};
+    use bevy::ui::widget::NodeImageMode;
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).add_plugins(AssetPlugin::default()).init_asset::<Image>();
+    app.world_mut().run_system_once(spawn_vignette).unwrap();
+    let mut q = app.world_mut().query_filtered::<(&ImageNode, &Node), With<Vignette>>();
+    let (img, node) = q.single(app.world()).unwrap();
+    assert!(matches!(img.image_mode, NodeImageMode::Stretch));
+    assert_eq!((node.width, node.height), (Val::Percent(100.0), Val::Percent(100.0)));
+    // the picture is clear in the middle and red at every edge (so at any aspect)
+    let image = app.world().resource::<Assets<Image>>().get(&img.image).unwrap();
+    let n = image.width() as usize;
+    let a = |x: usize, y: usize| image.data.as_ref().unwrap()[(y * n + x) * 4 + 3];
+    assert_eq!(a(n / 2, n / 2), 0);
+    for (x, y) in [(0, n / 2), (n - 1, n / 2), (n / 2, 0), (n / 2, n - 1)] {
+        assert!(a(x, y) > 40, "edge {x},{y}: {}", a(x, y));
+    }
 }

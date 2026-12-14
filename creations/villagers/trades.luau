@@ -96,7 +96,7 @@ local JOBS: { [string]: Job } = {
 		station = { "Furnace", "Brazier" },
 		inside = { "Barrel", "Hay", "Table", "Crate" },
 		trades = {
-			sell(1, "Wheat", 12),
+			sell(1, "Grain", 12),
 			buy(1, 1, "Bread", 3),
 			sell(1, "Berries", 10),
 			buy(2, 1, "Pumpkin pie", 1),

@@ -74,6 +74,9 @@ pub struct BlockAtlas {
     tiles: HashMap<&'static str, u16>,
     /// Each tile's colour at full size, for item icons in the UI.
     pub icons: HashMap<&'static str, Handle<Image>>,
+    /// Blocks drawn as little cubes (or their boxes) by block name, for slots
+    /// (`cube_icon`); what isn't here shows its flat `icons` tile.
+    pub cubes: HashMap<&'static str, Handle<Image>>,
     /// Which of each tile's pixels show, at most `OUTLINE` px square: what a
     /// thing in hand is cut out of (`held`).
     pub outlines: HashMap<&'static str, Outline>,
@@ -135,6 +138,18 @@ pub struct TileWrite {
 impl BlockAtlas {
     pub fn tile(&self, name: &str) -> u16 {
         *self.tiles.get(name).unwrap_or(&0)
+    }
+
+    /// The picture of a thing in a slot: a block's cube where it has one,
+    /// else its flat tile.
+    pub fn thing_icon(&self, t: crate::items::Thing) -> Option<Handle<Image>> {
+        if let Some(b) = crate::items::block(t) {
+            let cube = |id| self.cubes.get(crate::blocks::block(id).name);
+            if let Some(h) = cube(b).or_else(|| cube(crate::blocks::base(b))) {
+                return Some(h.clone());
+            }
+        }
+        self.icons.get(crate::items::icon(t)).cloned()
     }
 
     /// Whether a tile of this name was drawn.
@@ -1154,6 +1169,20 @@ fn atlas_image(tiles: &[Vec<[f32; 4]>], full: usize, srgb: bool, label: &'static
     image
 }
 
+/// A cube icon (`cube_icon::bake`'s pixels) as an image.
+pub fn cube_image(px: &[[u8; 4]]) -> Image {
+    let n = crate::cube_icon::SIZE as u32;
+    let mut image = Image::new(
+        Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        px.iter().flatten().copied().collect(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.texture_descriptor.label = Some("block cube icon");
+    image
+}
+
 fn icon_image(rgba: &[[f32; 4]], full: usize) -> Image {
     let mut data = Vec::with_capacity(full * full * 4);
     for p in rgba {
@@ -1316,6 +1345,21 @@ pub fn build(images: &mut Assets<Image>) -> BlockAtlas {
             outlines.insert(drawn[*i].0, Outline::of(&maps[*i].color, full));
         }
     }
+    let mut cubes = HashMap::new();
+    {
+        let by_name: HashMap<&str, &Vec<[f32; 4]>> = drawn.iter().zip(&maps).map(|((name, _), m)| (*name, &m.color)).collect();
+        let tile = |name: &str| by_name.get(name).map(|c| crate::cube_icon::Tile { px: &c[..], n: full });
+        for id in crate::blocks::game_ids() {
+            let b = crate::blocks::block(id);
+            if cubes.contains_key(b.name) {
+                continue;
+            }
+            let pieces = crate::cube_icon::pieces_of(b, &tile);
+            if !pieces.is_empty() {
+                cubes.insert(b.name, images.add(cube_image(&crate::cube_icon::bake(&pieces))));
+            }
+        }
+    }
     BlockAtlas {
         color: images.add(atlas_image(&colors, full, true, "block color atlas")),
         normal: images.add(atlas_image(&normals, full, false, "block normal atlas")),
@@ -1324,6 +1368,7 @@ pub fn build(images: &mut Assets<Image>) -> BlockAtlas {
         sky: images.add(sky_image()),
         tiles,
         icons,
+        cubes,
         outlines,
         full,
         next,

@@ -405,6 +405,26 @@ impl Voxels {
         done
     }
 
+    /// Water beside or over a block that was just broken flows into the
+    /// hole, and pours down whatever open space is under it (up to
+    /// `FLOOD_DROP` blocks). Gives every cell it filled, as `place` does.
+    pub fn flood_after_break(&mut self, p: IVec3) -> Vec<(IVec3, BlockId, BlockId)> {
+        const FLOOD_DROP: i32 = 40;
+        let mut done = vec![];
+        if self.at(p) != AIR || ![IVec3::Y, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z].iter().any(|d| blocks::is_water(self.at(p + *d))) {
+            return done;
+        }
+        let mut at = p;
+        for _ in 0..FLOOD_DROP {
+            if self.at(at) != AIR || !self.set(at, WATER) {
+                break;
+            }
+            done.push((at, AIR, WATER));
+            at -= IVec3::Y;
+        }
+        done
+    }
+
     /// Opens or shuts the door or trapdoor at `p` (both halves of a door).
     /// Says whether it changed.
     pub fn set_open(&mut self, p: IVec3, open: bool) -> bool {

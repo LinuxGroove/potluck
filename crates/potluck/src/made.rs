@@ -851,6 +851,16 @@ pub fn draw(
                     full = true;
                 }
             }
+            // a little cube (or its boxes) of it for the hotbar and the other slots
+            if x.def.quarter == 0 {
+                let pics: Vec<Vec<[f32; 4]>> = x.def.same.iter().map(|&j| x.def.faces[j].rgba.iter().map(|p| p.map(|v| v as f32)).collect()).collect();
+                let tile = |name: &str| x.tiles.iter().position(|t| *t == name).map(|i| crate::cube_icon::Tile { px: &pics[i][..], n: x.def.faces[x.def.same[i]].size });
+                let b = crate::blocks::block(x.entry.id);
+                let pieces = crate::cube_icon::pieces_of(b, &tile);
+                if !pieces.is_empty() {
+                    atlas.cubes.insert(b.name, images.add(crate::textures::cube_image(&crate::cube_icon::bake(&pieces))));
+                }
+            }
         }
     }
     if full {

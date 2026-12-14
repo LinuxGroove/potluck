@@ -891,7 +891,7 @@ end
 local function shard(self, p, d)
 	self:throw({ at = p.position + v(0, 1.2, 0), look = "stone", speed = 14, drop = 0.3, power = 3 }, function(_at, _block, _creature, player)
 		if player and world.pockets(player) ~= nil then
-			world.hurt(player, 3 * d.hurt)
+			world.hurt(player, 3 * d.hurt, { from = self.position })
 		end
 	end)
 end
@@ -995,7 +995,7 @@ local function slam(self, h: Hollow, d)
 	sound.play("slam", { at = self, volume = 1 })
 	for _, p in fighters(h) do
 		if within(p.position, self.position, MARK) and knobs.hits > 0 then
-			world.hurt(p, knobs.hits * 1.6 * d.hurt * STAGES[self.stage].hurt * (if self.phase == 3 then 1.25 else 1))
+			world.hurt(p, knobs.hits * 1.6 * d.hurt * STAGES[self.stage].hurt * (if self.phase == 3 then 1.25 else 1), { from = self.position })
 		end
 	end
 	self.slam_in = if self.phase == 3 then 4.5 else 7
@@ -1041,7 +1041,7 @@ local function rockfall(self, h: Hollow, target)
 		end
 		for _, q in fighters(mine) do
 			if within(q.position, mid, 2.4) and knobs.hits > 0 then
-				world.hurt(q, knobs.hits * 1.0 * d.hurt)
+				world.hurt(q, knobs.hits * 1.0 * d.hurt, { from = self.position })
 			end
 		end
 		rubble[i] = rubble[i] or {}
@@ -1186,7 +1186,7 @@ function Gloam:tick(dt: number)
 			toll_rings(self.position)
 			for _, q in fighters(h) do
 				if within(q.position, self.position, MARK) and knobs.hits > 0 then
-					world.hurt(q, knobs.hits * 1.2 * d.hurt * st.hurt)
+					world.hurt(q, knobs.hits * 1.2 * d.hurt * st.hurt, { from = self.position })
 				end
 			end
 			-- the last toll calls a shade out of the wall
@@ -1227,7 +1227,7 @@ function Gloam:tick(dt: number)
 			sound.play("slam", { at = self, volume = 1 })
 			for _, q in fighters(h) do
 				if flat(q.position, self.position) < 3.2 and knobs.hits > 0 then
-					world.hurt(q, knobs.hits * 1.8 * d.hurt * st.hurt)
+					world.hurt(q, knobs.hits * 1.8 * d.hurt * st.hurt, { from = self.position })
 				end
 			end
 			self.cracked = 2
@@ -1252,7 +1252,7 @@ function Gloam:tick(dt: number)
 			if not chain_cut[i] and flat(p.position, self.position) <= 12 then
 				local dir = vector.create(p.position.x - self.position.x, 0, p.position.z - self.position.z)
 				world.send(p, self.position + vector.normalize(dir) * 3.8, "the Warden's grip")
-				world.hurt(p, 1.5 * knobs.hits * d.hurt * st.hurt)
+				world.hurt(p, 1.5 * knobs.hits * d.hurt * st.hurt, { from = self.position })
 				sound.play("slam", { at = self, volume = 1 })
 				-- and its fists come down
 				self.slam_in = math.min(self.slam_in, 1.2)
@@ -1317,7 +1317,7 @@ function Gloam:tick(dt: number)
 				reform(self, "stand")
 				sound.play("whisper", { at = self, volume = 1, pitch = 0.8 })
 				if not short and dist < 5 and knobs.hits > 0 then
-					world.hurt(p, knobs.hits * d.hurt * st.hurt)
+					world.hurt(p, knobs.hits * d.hurt * st.hurt, { from = self.position })
 				elseif short then
 					tell(p, "The light stops it short.")
 				end
@@ -1371,7 +1371,7 @@ function Gloam:tick(dt: number)
 			self.swipe_in = if self.phase == 3 then 1.1 else 1.6
 			sound.play("swipe", { at = self, volume = 1 })
 			if knobs.hits > 0 and math.abs(p.position.y - self.position.y) < 3 then
-				world.hurt(p, knobs.hits * d.hurt * st.hurt * (if self.phase == 3 then 1.25 else 1))
+				world.hurt(p, knobs.hits * d.hurt * st.hurt * (if self.phase == 3 then 1.25 else 1), { from = self.position })
 			end
 		end
 	else
@@ -1704,7 +1704,7 @@ function Shade:tick(dt: number)
 		if self.nip_in <= 0 then
 			self.nip_in = 1.5
 			sound.play("whisper", { at = self, volume = 1, pitch = 1.3 })
-			world.hurt(p, 2 * danger().hurt)
+			world.hurt(p, 2 * danger().hurt, { from = self.position })
 		end
 	else
 		self:walk_to(v(p.position.x, self.position.y, p.position.z), 2.4 * danger().speed)

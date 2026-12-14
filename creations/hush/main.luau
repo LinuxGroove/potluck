@@ -538,7 +538,7 @@ local function pulse(self, c: Court, d)
 	sound.play("frost", { at = self, volume = 1 })
 	for _, p in fighters(c) do
 		if not warm(p) then
-			world.hurt(p, knobs.cold * d.hurt * (if self.phase == 3 then 1.25 else 1))
+			world.hurt(p, knobs.cold * d.hurt * (if self.phase == 3 then 1.25 else 1), { from = self.position })
 		end
 	end
 end
@@ -636,7 +636,7 @@ function Hush:tick(dt: number)
 		for _, q in fighters(c) do
 			if not self.struck[q.id] and flat(q.position, self.position) < 2.8 and math.abs(q.position.y - self.position.y) < 3 then
 				self.struck[q.id] = true
-				world.hurt(q, knobs.hits * 1.8 * d.hurt)
+				world.hurt(q, knobs.hits * 1.8 * d.hurt, { from = self.position })
 			end
 		end
 		if self.timer <= 0 or flat(self.position, self.lock) < 1 then
@@ -683,7 +683,7 @@ function Hush:tick(dt: number)
 			self.swipe_in = if self.phase == 3 then 1.1 else 1.6
 			sound.play("gore", { at = self, volume = 1 })
 			if knobs.hits > 0 and math.abs(p.position.y - self.position.y) < 3 then
-				world.hurt(p, knobs.hits * d.hurt * (if self.phase == 3 then 1.25 else 1))
+				world.hurt(p, knobs.hits * d.hurt * (if self.phase == 3 then 1.25 else 1), { from = self.position })
 			end
 		end
 	else

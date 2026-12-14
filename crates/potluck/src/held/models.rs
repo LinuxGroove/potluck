@@ -188,14 +188,34 @@ fn hammer(c: Colors) -> Model {
     Model { hold: Hold::Tool, bits: b.0 }
 }
 
+/// A sickle's crescent: boxes along a ring segment round (`cu`, `cv`) in
+/// the icon's pixels (u up the handle, v across it), so the model and the
+/// icon are the same shape.
 fn sickle(c: Colors) -> Model {
+    const K: f32 = 0.0125;
+    let to_model = |u: f32, v: f32| ((u + 18.0) * K, v * K);
+    let (cu, cv, r_in, wmax, a0, a1) = (-1.0f32, -15.0f32, 12.0f32, 5.6f32, 92.0f32, -112.0f32);
     let mut b = Bits::default();
-    b.matte([0.0, 0.02, 0.0], [0.055, 0.24, 0.055], c.handle);
-    b.binding(0.15);
-    // a hook curving up, forward and back down
-    let points = [(0.16, 0.0), (0.30, 0.04), (0.43, -0.02), (0.48, -0.15), (0.43, -0.27), (0.33, -0.31)];
-    for (i, w) in points.windows(2).enumerate() {
-        b.rod(w[0], w[1], 0.032, 0.085 - 0.012 * i as f32, c.head, c.finish);
+    b.add([0.0, 0.02, 0.0], [0.052, 0.28, 0.052], c.handle, Finish::Matte);
+    for y in [-0.06, -0.02, 0.02, 0.06, 0.10] {
+        b.matte([0.0, y, 0.0], [0.064, 0.022, 0.064], BINDING);
+    }
+    b.matte([0.0, -0.14, 0.0], [0.07, 0.045, 0.07], c.handle);
+    b.add([0.0, 0.17, 0.0], [0.07, 0.06, 0.07], c.shade, c.finish);
+    b.add([0.0, 0.22, 0.0], [0.03, 0.09, 0.04], c.shade, c.finish);
+    // the blade, wide at its base and tapering to the point
+    let steps = 14;
+    let at = |i: usize| {
+        let t = i as f32 / steps as f32;
+        let ang = (a0 + (a1 - a0) * t).to_radians();
+        let w = wmax * (1.0 - t.powf(1.7)).powf(0.9) * (0.7 + 0.3 * (t / 0.3).min(1.0));
+        let w = w.max(0.6);
+        let r = r_in + w / 2.0;
+        (to_model(cu + r * ang.cos(), cv + r * ang.sin()), w * K * 1.25)
+    };
+    for i in 0..steps {
+        let ((p, wa), (q, wb)) = (at(i), at(i + 1));
+        b.rod(p, q, 0.03 * (1.15 - 0.4 * i as f32 / steps as f32), (wa + wb) / 2.0 * 1.05, c.head, c.finish);
     }
     Model { hold: Hold::Blade, bits: b.0 }
 }
@@ -508,7 +528,7 @@ mod tests {
             let verts: usize = [Finish::Matte, Finish::Metal].iter().filter_map(|f| mesh(&m.bits, *f)).map(|m| m.count_vertices()).sum();
             assert_eq!(verts, m.bits.len() * 24);
         }
-        assert_eq!(n, 23 + gear.len());
+        assert_eq!(n, 25 + gear.len());
         assert!(of_icon(crate::items::icon(SHIELD)).is_some());
     }
 

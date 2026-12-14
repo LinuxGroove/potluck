@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
+use bevy::ui::{ComputedNode, UiGlobalTransform};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::blocks;
@@ -38,6 +39,8 @@ pub const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", 
 pub enum Screen {
     Title,
     Playing,
+    /// First run: picking a name.
+    FirstName,
     Pause,
     Inside(String),
     Tweak(String),
@@ -65,6 +68,8 @@ pub enum Screen {
     Parents,
     /// Creations' actions, and the buttons they're on.
     Controls,
+    /// The game's own controls, and the keys and mouse buttons they're on.
+    Keys,
     /// A creation's question (`ui.ask`), with its choices.
     Panel,
     /// The whole map, with its list on the right (`map`).
@@ -93,10 +98,18 @@ pub enum Screen {
     Worlds(bool),
     /// One kept world: rename it or delete it.
     Forget(String),
+    /// Setting up a new world (or, when true, one to host): its seed, mode,
+    /// rules, day, start, creations and settings file.
+    NewWorld(bool),
     /// Sharing a kept world on the market, as a world or a game.
     PublishWorld(String),
     /// What the player carries: the backpack and the hotbar (survival).
     Backpack,
+    /// A chest, crate or barrel (a creation's container panel): its squares, with the backpack beside them.
+    Chest,
+    /// A search over what the containers near the player hold (a creation's
+    /// panel with `find`): what's where, to take, and what to put away.
+    Find,
     /// The item guide: every block and item to look up, what makes each and
     /// what it makes (`recipes`), with a table's + to make one.
     Guide,
@@ -127,12 +140,30 @@ pub enum Act {
     HitBoxes,
     /// Pause menu: float and watch, or stop.
     Spectate,
+    CycleMode,
     /// Into the world as it is (the title's own, which isn't kept): `--play`.
     PlayAlone,
     /// The kept worlds, to play alone or (true) to host for friends.
     OpenWorlds(bool),
-    /// A new kept world, played (or hosted) straight away.
+    /// The new-world screen, with the usual settings, to change before it's made.
     NewWorld(bool),
+    /// One setting of the world being set up, turned on, off or round (the
+    /// number is which way: -1 back, 1 on).
+    NewOpt(String, i8),
+    /// Makes the world being set up, and plays it (or hosts it).
+    MakeWorld(bool),
+    /// Writes the world being set up as a settings file and opens it in an editor.
+    NewWorldFile,
+    /// Reads the settings file again after it was edited.
+    NewWorldReload,
+    /// Leaves the new-world screen, dropping the settings file if one was made.
+    NewWorldCancel(bool),
+    /// A kept world's setting turned round ("cheats" or "daylight").
+    WorldSetting(String, String),
+    /// Opens a kept world's settings file in an editor.
+    EditWorldFile(String),
+    /// Reads a kept world's settings file again.
+    ReloadWorldFile(String),
     PlayWorld(String, bool),
     /// A kept world's own page: rename it, delete it.
     OpenForget(String),
@@ -210,6 +241,14 @@ pub enum Act {
     /// Put a creation shared to Everyone in the jam running now.
     EnterJam(String),
     OpenControls,
+    /// The game's own keys and mouse buttons.
+    OpenKeys,
+    /// Wait for the next key or mouse button for one of the game's controls.
+    RebindKey(String),
+    /// Every control of the game's back on its own key.
+    ResetKeys,
+    /// Save what's changed on Picture and sound.
+    SaveSettings,
     /// Wait for the next button or key for a creation's action.
     Rebind(String, String),
     /// Every creation's actions back on the buttons it chose.
@@ -258,8 +297,37 @@ pub enum Act {
     SharePlace,
     /// Every block to choose from (creative); in survival, the backpack.
     OpenBlocks,
-    /// Make things by hand, from the backpack (survival).
-    HandCraft,
+    /// A square of the crafting grid: with something on the cursor, put it in
+    /// (all of it, or one); with nothing, pick up what's in it (all, or half).
+    Cell(usize, bool),
+    /// Drop what's on the cursor evenly over the squares it was dragged past.
+    Spread(Vec<Spot>),
+    /// Move a backpack slot's whole stack into the crafting grid.
+    ToGrid(usize),
+    /// Take what the grid makes, once or as many times as it can.
+    Result(bool),
+    /// The next recipe that fits what's in the grid.
+    ResultNext,
+    /// Take everything back out of the grid.
+    ClearGrid,
+    /// Open a crafting table's grid, from the world.
+    OpenTable,
+    /// A container's square: take its stack (or half) out, onto the cursor.
+    StashTake(usize, bool),
+    /// The same, straight into the pockets (shift).
+    StashQuick(usize, bool),
+    /// What's on the cursor (all of it, or one) into the container.
+    StashDrop(bool),
+    /// A backpack slot's stack (or half): put it in the container at once.
+    StashPut(usize, bool),
+    /// Search the containers near you (from the backpack).
+    OpenFind,
+    /// A find in the search: take a stack of it out, into the pockets.
+    FoundTake(usize),
+    /// Put away all you carry of one thing (an index into what you carry).
+    FoundPut(usize),
+    /// Put away everything that already has a home in a container near you.
+    FoundAll,
     /// The item guide, from Blocks or the backpack.
     OpenGuide,
     /// A thing in the item guide: its recipes (false), or those that use it (true).
@@ -296,11 +364,13 @@ pub enum Act {
     ParentOk(String),
     /// An act a parent said yes to, done now.
     Approved(Box<Act>),
-    /// On the backpack: choose a slot to move, or where the chosen one
-    /// goes (true for half of it).
+    /// On the backpack: pick up what's in a slot (true for half of it), or,
+    /// with something on the cursor, put it there (true for one of it).
     Slot(usize, bool),
     /// Put the backpack in order.
     Tidy,
+    /// Put what's on the cursor back in the pockets.
+    PutAway,
     /// Your look: the game's own four, to choose from.
     OpenLook,
     /// Wear a built-in look, by its key or code.
@@ -308,6 +378,8 @@ pub enum Act {
     /// Your look, asked the first time the game starts: no way back, and
     /// choosing goes on to the title.
     FirstLook,
+    /// First run: the name prompt, after linking and before a look.
+    AskName,
     /// The first time the game starts: birthday, then linking to an
     /// account, then a look.
     FirstRun,
@@ -315,7 +387,7 @@ pub enum Act {
     SyncSkin,
     /// The step after the birthday: link to an account you already have?
     AskLink,
-    /// Move the birthday's month (0), decade (1) or year (2) on or back.
+    /// Move the birthday's month (0) or year (2) on or back.
     Birth(u8, i8),
     /// The birthday is set: works out which age band it makes.
     SetBirthday,
@@ -376,6 +448,22 @@ pub enum Act {
     PaintDone,
 }
 
+/// A square things can be put down on: a slot of the pockets, or a square
+/// of the crafting grid (row by row).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+    Slot(usize),
+    Cell(usize),
+}
+
+/// Something dragged across the squares with a button held: the right
+/// button (one in each square) or the left (shared out on letting go).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drag {
+    pub right: bool,
+    pub spots: Vec<Spot>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Button(Act),
@@ -403,6 +491,13 @@ pub enum Kind {
     /// A slot of the pockets on the backpack (`items::POCKETS`): A moves
     /// what's in it, X half of it.
     Slot(usize),
+    /// A square of an open container (a chest): A takes what's in it.
+    Stash(usize),
+    /// A square of the crafting grid (from 0, row by row): A puts what's
+    /// being moved in it, or takes back what's in it.
+    Cell(usize),
+    /// What the crafting grid makes: A takes it, X takes all it can.
+    Result,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -455,6 +550,13 @@ pub struct Focus {
     pub servers: Vec<crate::share::Listed>,
     /// The kept worlds, as the Worlds screen lists them.
     pub worlds: Vec<crate::worlds::Kept>,
+    /// The new world being set up (`Screen::NewWorld`), its settings file's
+    /// folder once one's been made, and the page open.
+    pub new_world: crate::worldcfg::WorldConfig,
+    pub draft_id: Option<String>,
+    pub new_page: usize,
+    /// The page open on a kept world's own screen (`CHANGE_PAGES`).
+    pub change_page: usize,
     /// What the player carries, as the backpack shows it (`game::pockets`
     /// copies it in while it's open).
     pub pockets: crate::items::Slots,
@@ -462,14 +564,31 @@ pub struct Focus {
     /// (`game` copies them in while it's open), and the group it's on.
     pub goals_done: std::collections::BTreeSet<String>,
     pub goals_group: usize,
-    /// The slot being moved on the backpack, and whether only half of it.
-    pub moving: Option<(usize, bool)>,
+    /// What's on the cursor (`Me.cursor`, copied in while a screen of squares
+    /// is open), and what's being dragged across the squares with it.
+    pub cursor: Option<(crate::items::Thing, u32)>,
+    pub drag: Option<Drag>,
+    /// The crafting grid on the backpack: 0 when there is none, 2 for the
+    /// one in the backpack, 3 at a table.
+    pub craft_size: u8,
+    /// Its squares, 3 by 3 row by row (a 2 by 2 uses the top left): a thing
+    /// and how many. What's in them stays in the pockets until something is
+    /// made, and is only left out of what the backpack shows.
+    pub cells: [(crate::items::Thing, u32); 9],
+    /// Which of the recipes that fit the grid it shows.
+    pub grid_pick: usize,
     /// Who this device plays as on the market, once asked.
     pub account: Option<crate::share::Account>,
     /// The jam running now, once the market's said.
     pub jam: Option<crate::share::JamNow>,
     /// A creation's action waiting for its new button: (creation, action).
     pub rebinding: Option<(String, String)>,
+    /// One of the game's controls waiting for its new key (a keymap id).
+    pub rebinding_key: Option<String>,
+    /// Frames a chest stays up with no panel while the host asks again.
+    pub chest_grace: u32,
+    /// Frames to let pass before taking the key, so the click that began it isn't it.
+    pub key_wait: u8,
     /// A code for another device to type, on the Devices screen.
     pub link_code: Option<String>,
     /// Parent settings are unlocked until the screen is left.
@@ -587,13 +706,24 @@ impl Default for Focus {
             link: None,
             servers: vec![],
             worlds: vec![],
+            new_world: Default::default(),
+            draft_id: None,
+            new_page: 0,
+            change_page: 0,
             pockets: Default::default(),
             goals_done: Default::default(),
             goals_group: 0,
-            moving: None,
+            cursor: None,
+            drag: None,
+            craft_size: 0,
+            cells: [(0, 0); 9],
+            grid_pick: 0,
             account: None,
             jam: None,
             rebinding: None,
+            rebinding_key: None,
+            chest_grace: 0,
+            key_wait: 0,
             link_code: None,
             parents_open: false,
             pin_misses: vec![],
@@ -690,12 +820,84 @@ impl Focus {
         self.screen == Screen::Playing
     }
     pub fn go(&mut self, s: Screen) {
+        // leaving the backpack takes the grid's things back (they never left)
+        if self.screen == Screen::Backpack && s != Screen::Backpack {
+            self.shut_grid();
+        }
         self.screen = s;
         self.sel = 0;
         self.scroll = 0;
         // a new screen starts at its top
         self.first = 0;
     }
+    /// Puts the crafting grid away.
+    pub fn shut_grid(&mut self) {
+        self.craft_size = 0;
+        self.cells = [(0, 0); 9];
+        self.grid_pick = 0;
+    }
+
+    /// The square of `cells` for the grid's `k`th, row by row.
+    pub fn cell_of(&self, k: usize) -> usize {
+        let size = self.craft_size.max(2) as usize;
+        (k / size) * 3 + k % size
+    }
+
+    /// How many of a thing the grid's squares hold.
+    pub fn reserved(&self, t: crate::items::Thing) -> u32 {
+        self.cells.iter().filter(|c| c.1 > 0 && c.0 == t).map(|c| c.1).sum()
+    }
+
+    /// The pockets as the backpack shows them: what's in the grid's squares
+    /// left out, from the last slots first.
+    pub fn shown(&self) -> crate::items::Slots {
+        let mut s = self.pockets;
+        for t in self.cells.iter().filter(|c| c.1 > 0).map(|c| c.0).collect::<std::collections::BTreeSet<_>>() {
+            let mut left = self.reserved(t);
+            for slot in s.0.iter_mut().rev().filter(|x| x.thing == t && !x.empty()) {
+                let k = left.min(slot.count);
+                slot.count -= k;
+                left -= k;
+            }
+        }
+        s
+    }
+
+    /// Lets go of what the grid holds more of than is carried now.
+    pub fn trim_grid(&mut self) {
+        for i in 0..9 {
+            let (t, n) = self.cells[i];
+            if n == 0 {
+                continue;
+            }
+            let others: u32 = self.cells.iter().enumerate().filter(|(j, c)| *j != i && c.0 == t && c.1 > 0).map(|(_, c)| c.1).sum();
+            let room = self.pockets.count(t).saturating_sub(others);
+            self.cells[i].1 = n.min(room);
+            if self.cells[i].1 == 0 {
+                self.cells[i] = (0, 0);
+            }
+        }
+    }
+
+    /// The grid's squares by name, for finding what they make.
+    pub fn grid_cells(&self) -> crate::recipes::Cells {
+        let mut out: crate::recipes::Cells = Default::default();
+        for (i, c) in self.cells.iter().enumerate() {
+            if c.1 > 0 {
+                out[i] = Some((crate::items::name(c.0).to_string(), c.1));
+            }
+        }
+        out
+    }
+
+    /// The recipes the grid's squares make now.
+    pub fn grid_matches(&self) -> Vec<crate::recipes::Matched> {
+        if self.craft_size == 0 {
+            return vec![];
+        }
+        crate::recipes::matches(self.craft_size as usize, &self.grid_cells())
+    }
+
     /// The page open on a screen with pages, to change.
     fn page_mut(&mut self) -> Option<&mut usize> {
         match self.screen {
@@ -704,6 +906,8 @@ impl Focus {
             Screen::Blocks => Some(&mut self.blocks_page),
             Screen::Maker => Some(&mut self.maker_page),
             Screen::Parents if self.parents_open => Some(&mut self.parents_page),
+            Screen::NewWorld(_) => Some(&mut self.new_page),
+            Screen::Forget(ref id) if !id.is_empty() => Some(&mut self.change_page),
             _ => None,
         }
     }
@@ -713,6 +917,20 @@ impl Focus {
 pub const SETTINGS_PAGES: &[&str] = &["You", "Controls", "Picture and sound", "Online", "Family"];
 /// Parent settings' pages, once the PIN's typed.
 pub const PARENT_PAGES: &[&str] = &["What they can do", "The PIN"];
+/// What a danger means, in a line.
+fn danger_note(d: crate::script::Danger) -> &'static str {
+    match d {
+        crate::script::Danger::Peaceful => "No creatures come after you in survival.",
+        crate::script::Danger::Gentle => "Creatures that come after you are few and nip gently. Fall and you keep what you carry.",
+        crate::script::Danger::Normal => "More creatures, and they bite harder. Fall and what you carry is left where you fell.",
+        crate::script::Danger::Hard => "Many creatures, and they bite hard. Fall and what you carry is left where you fell.",
+    }
+}
+
+/// The new-world screen's pages.
+pub const NEW_WORLD_PAGES: &[&str] = &["World", "Rules", "Day and start", "Creations", "Settings file"];
+/// A kept world's own screen's pages.
+pub const CHANGE_PAGES: &[&str] = &["World", "Rules", "Settings file"];
 
 /// The shelves of the Creations sheet: what's in this world only in one.
 pub fn shelves(in_world: bool) -> &'static [&'static str] {
@@ -860,6 +1078,8 @@ pub fn pages(focus: &Focus, info: &WorldInfo) -> Option<(&'static [&'static str]
         Screen::Blocks => Some((BLOCK_PAGES, focus.blocks_page.min(BLOCK_PAGES.len() - 1))),
         Screen::Maker => Some((crate::skins::MAKER_PAGES, focus.maker_page.min(crate::skins::MAKER_PAGES.len() - 1))),
         Screen::Parents if focus.parents_open => Some((PARENT_PAGES, focus.parents_page.min(PARENT_PAGES.len() - 1))),
+        Screen::NewWorld(_) => Some((NEW_WORLD_PAGES, focus.new_page.min(NEW_WORLD_PAGES.len() - 1))),
+        Screen::Forget(ref id) if !id.is_empty() => Some((CHANGE_PAGES, focus.change_page.min(CHANGE_PAGES.len() - 1))),
         _ => None,
     }
 }
@@ -1225,8 +1445,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             let mut v = vec![
                 note(if focus.first_run { "When's your birthday? It sets what you can do online. It isn't kept, and a parent can change it later in Settings, Parent settings." } else { "When's your birthday? Younger players share with friends, by code, and play on servers open to all ages. It isn't kept; a parent can change it later in Settings, Parent settings." }),
                 Item { label: "Month".into(), kind: Kind::Choice { act: Act::Birth(0, 1), value: MONTHS[month.clamp(0, 11) as usize].into(), colour: None } },
-                Item { label: "Decade".into(), kind: Kind::Choice { act: Act::Birth(1, 1), value: format!("{}s", year / 10 * 10), colour: None } },
                 Item { label: "Year".into(), kind: Kind::Choice { act: Act::Birth(2, 1), value: year.to_string(), colour: None } },
+                field("Or type the year", "birthyear", focus.fields.get("birthyear").cloned().unwrap_or_default()),
                 button("That's my birthday", Act::SetBirthday),
             ];
             if !focus.first_run {
@@ -1239,7 +1459,15 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             vec![
                 note("If you already have an account on another device, link this one to it. Your name and your look come along, so there's nothing to set up again."),
                 button("Link to my account", Act::OpenDevices),
-                button("No, I'm new here", Act::FirstLook),
+                button("No, I'm new here", Act::AskName),
+            ],
+        ),
+        Screen::FirstName => (
+            "What should we call you?".into(),
+            vec![
+                note("This is the name other players see. We picked one for you; keep it or type your own. You can change it later in Settings."),
+                Item { label: "Your name".into(), kind: Kind::Field { key: "name".into(), value: focus.fields.get("name").cloned().unwrap_or_else(|| settings.name.clone()) } },
+                button("That's my name", Act::FirstLook),
             ],
         ),
         Screen::Parents => {
@@ -1372,30 +1600,111 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         }
         Screen::Forget(id) => {
             let Some(k) = focus.worlds.iter().find(|k| k.id == *id) else { return ("Gone".into(), vec![button("Back", Act::OpenWorlds(false))]) };
-            let name = focus.fields.get("world_name").cloned().unwrap_or_else(|| k.name.clone());
-            let mut v = vec![field("Name", "world_name", name), button("Rename it", Act::RenameWorld(id.clone()))];
-            v.push(button(format!("Danger: {}", k.danger.label()), Act::WorldDanger(id.clone())));
-            v.push(note(match k.danger {
-                crate::script::Danger::Peaceful => "No creatures come after you in survival.",
-                crate::script::Danger::Gentle => "Creatures that come after you are few and nip gently. Fall and you keep what you carry.",
-                crate::script::Danger::Normal => "More creatures, and they bite harder. Fall and what you carry is left where you fell.",
-                crate::script::Danger::Hard => "Many creatures, and they bite hard. Fall and what you carry is left where you fell.",
-            }));
             let on = |b: bool| if b { "On" } else { "Off" };
-            v.push(button(format!("Fire spreads: {}", on(k.rules.fire_spreads)), Act::WorldRule(id.clone(), "fire_spreads".into())));
-            v.push(button(format!("Creatures start fires: {}", on(k.rules.mob_griefing)), Act::WorldRule(id.clone(), "mob_griefing".into())));
-            v.push(button(format!("Players can hurt each other: {}", on(k.rules.pvp)), Act::WorldRule(id.clone(), "pvp".into())));
-            v.push(button(format!("Collaborative mode: {}", on(k.rules.guests_bring)), Act::WorldRule(id.clone(), "guests_bring".into())));
-            v.push(note("Collaborative mode lets everyone who joins bring their own creations and tweak the ones running."));
-            if settings.sharing {
-                v.push(button("Share it on the market", Act::OpenPublish(id.clone())));
+            let mut v = vec![];
+            match CHANGE_PAGES[focus.change_page.min(CHANGE_PAGES.len() - 1)] {
+                "World" => {
+                    let name = focus.fields.get("world_name").cloned().unwrap_or_else(|| k.name.clone());
+                    v.push(field("Name", "world_name", name));
+                    v.push(button("Rename it", Act::RenameWorld(id.clone())));
+                    v.push(button(format!("Danger: {}", k.danger.label()), Act::WorldDanger(id.clone())));
+                    v.push(note(danger_note(k.danger)));
+                    if settings.sharing {
+                        v.push(button("Share it on the market", Act::OpenPublish(id.clone())));
+                    }
+                    v.push(button(format!("Delete {} for good", k.name), Act::ForgetWorld(id.clone())));
+                }
+                "Rules" => {
+                    v.push(button(format!("Fire spreads: {}", on(k.rules.fire_spreads)), Act::WorldRule(id.clone(), "fire_spreads".into())));
+                    v.push(button(format!("Creatures start fires: {}", on(k.rules.mob_griefing)), Act::WorldRule(id.clone(), "mob_griefing".into())));
+                    v.push(button(format!("Players can hurt each other: {}", on(k.rules.pvp)), Act::WorldRule(id.clone(), "pvp".into())));
+                    v.push(button(format!("Keep what you carry: {}", on(k.rules.keep_inventory)), Act::WorldRule(id.clone(), "keep_inventory".into())));
+                    v.push(button(format!("Cheats: {}", on(k.cheats)), Act::WorldSetting(id.clone(), "cheats".into())));
+                    v.push(button(format!("Collaborative mode: {}", on(k.rules.guests_bring)), Act::WorldRule(id.clone(), "guests_bring".into())));
+                    v.push(note("Collaborative mode lets everyone who joins bring their own creations and tweak the ones running."));
+                    v.push(button(format!("Mode kept: {}", crate::worlds::mode_label(k.mode)), Act::WorldMode(id.clone())));
+                }
+                _ => {
+                    v.push(button(format!("The day goes by: {}", on(k.daylight)), Act::WorldSetting(id.clone(), "daylight".into())));
+                    v.push(note("Every setting of this world is in one text file, with what each does. Change it with any editor, then read it back here, or just play: the game reads it when the world opens."));
+                    v.push(button("Open the settings file", Act::EditWorldFile(id.clone())));
+                    v.push(button("Read it again", Act::ReloadWorldFile(id.clone())));
+                    if let Some(p) = crate::worlds::config_path(id) {
+                        v.push(note(p.display().to_string()));
+                    }
+                }
             }
-            v.push(button(format!("Delete {} for good", k.name), Act::ForgetWorld(id.clone())));
             if !focus.status.is_empty() {
                 v.push(note(focus.status.clone()));
             }
             v.push(button("Back", Act::OpenWorlds(false)));
             (k.name.clone(), v)
+        }
+        Screen::NewWorld(host) => {
+            let host = *host;
+            let d = &focus.new_world;
+            let on = |b: bool| if b { "On" } else { "Off" };
+            let row = |label: &str, key: &str, value: String| Item { label: label.into(), kind: Kind::Choice { act: Act::NewOpt(key.into(), 1), value, colour: None } };
+            let mut v = vec![];
+            match NEW_WORLD_PAGES[focus.new_page.min(NEW_WORLD_PAGES.len() - 1)] {
+                "World" => {
+                    v.push(field("Name", "nw_name", focus.fields.get("nw_name").cloned().unwrap_or_else(|| d.name.clone())));
+                    v.push(field("Seed", "nw_seed", focus.fields.get("nw_seed").cloned().unwrap_or_else(|| d.seed.clone())));
+                    v.push(note("A seed is a number or any words: the same one makes the same land. Leave it empty for one of its own."));
+                    let mode = match d.game.mode.as_str() {
+                        "survival" => "Survival",
+                        "creative" => "Creative",
+                        _ => "Each player's own",
+                    };
+                    v.push(row("Game mode", "mode", mode.into()));
+                    v.push(row("Keep everyone in it", "locked", on(d.game.locked).into()));
+                    v.push(row("Danger", "difficulty", crate::worldcfg::danger_of(&d.game.difficulty).unwrap_or_default().label().into()));
+                }
+                "Rules" => {
+                    v.push(row("Cheats", "cheats", on(d.game.cheats).into()));
+                    v.push(row("Keep what you carry", "keep_inventory", on(d.game.keep_inventory).into()));
+                    v.push(row("Fire spreads", "fire_spreads", on(d.rules.fire_spreads).into()));
+                    v.push(row("Creatures start fires", "mob_griefing", on(d.rules.mob_griefing).into()));
+                    v.push(row("Players can hurt each other", "pvp", on(d.rules.pvp).into()));
+                    v.push(row("Collaborative mode", "guests_bring", on(d.rules.guests_bring).into()));
+                    v.push(note("Cheats are commands like /gamemode, /tp, /time and /give. Collaborative mode lets friends who join bring their own creations."));
+                }
+                "Day and start" => {
+                    v.push(row("The day goes by", "cycle", on(d.time.cycle).into()));
+                    v.push(row("Start at", "time", crate::worldcfg::time_label(&d.time.start)));
+                    v.push(row("Begin in", "biome", crate::worldcfg::biome_label(&d.start.biome).into()));
+                    v.push(note("Begin in puts new players at the nearest land of that kind. With no day cycle, the sun stays where Start at puts it."));
+                }
+                "Creations" => {
+                    let mut own: Vec<&crate::creations::Creation> = lib.list.values().filter(|c| c.origin == crate::creations::Origin::Mine).collect();
+                    own.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
+                    if own.is_empty() {
+                        v.push(note("You haven't made any creations of your own yet. The base game's run in every world."));
+                    } else {
+                        v.push(note("Which of your creations run in this world from the start."));
+                        for c in own {
+                            v.push(row(&c.manifest.name, &format!("creation:{}", c.id), on(d.creations.enable.contains(&c.id)).into()));
+                        }
+                    }
+                    if !d.creations.disable.is_empty() {
+                        v.push(note(format!("Turned off here: {}", d.creations.disable.join(", "))));
+                    }
+                }
+                _ => {
+                    v.push(note("Every setting is also a text file, with what each does. Write it, edit it in any editor, read it back, and the world starts with what it says."));
+                    v.push(button("Write it and open it", Act::NewWorldFile));
+                    if let Some(p) = focus.draft_id.as_deref().and_then(crate::worlds::config_path) {
+                        v.push(button("Read it again", Act::NewWorldReload));
+                        v.push(note(p.display().to_string()));
+                    }
+                }
+            }
+            v.push(button(if host { "Make it and host it" } else { "Make the world" }, Act::MakeWorld(host)));
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
+            v.push(button("Back", Act::NewWorldCancel(host)));
+            ((if host { "A new world to host" } else { "A new world" }).into(), v)
         }
         Screen::PublishWorld(id) => {
             let Some(k) = focus.worlds.iter().find(|k| k.id == *id) else { return ("Gone".into(), vec![button("Back", Act::OpenWorlds(false))]) };
@@ -1467,20 +1776,88 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         }
         Screen::Backpack => {
             use crate::items::{HOTBAR, POCKETS};
-            // the backpack's rows, then the hotbar, as they're drawn
+            // the backpack's rows, then the hotbar, as they're drawn, less what's laid in the grid
+            let shown = focus.shown();
             let order = (HOTBAR..POCKETS).chain(0..HOTBAR);
-            let mut v: Vec<Item> = order
-                .map(|i| {
-                    let s = focus.pockets.0[i];
-                    let label = if s.empty() { String::new() } else { format!("{} \u{00d7}{}", crate::items::name(s.thing), s.count) };
-                    Item { label, kind: Kind::Slot(i) }
-                })
-                .collect();
-            if info.in_world && settings.survival {
-                v.push(button("Make things by hand", Act::HandCraft));
+            let size = focus.craft_size as usize;
+            let mut v: Vec<Item> = vec![];
+            let matches = if size > 0 { focus.grid_matches() } else { vec![] };
+            if size > 0 {
+                for k in 0..size * size {
+                    let (t, n) = focus.cells[focus.cell_of(k)];
+                    let label = if n == 0 { String::new() } else { format!("{} \u{00d7}{}", crate::items::name(t), n) };
+                    v.push(Item { label, kind: Kind::Cell(k) });
+                }
+                let label = match matches.get(focus.grid_pick % matches.len().max(1)) {
+                    Some(m) => format!("{} \u{00d7}{}", m.row.give, m.row.n),
+                    None => String::new(),
+                };
+                v.push(Item { label, kind: Kind::Result });
+            }
+            v.extend(order.map(|i| {
+                let s = shown.0[i];
+                let label = if s.empty() { String::new() } else { format!("{} \u{00d7}{}", crate::items::name(s.thing), s.count) };
+                Item { label, kind: Kind::Slot(i) }
+            }));
+            if matches.len() > 1 {
+                v.push(button("Other recipe", Act::ResultNext));
+            }
+            if size > 0 && focus.cells.iter().any(|c| c.1 > 0) {
+                v.push(button("Clear the grid", Act::ClearGrid));
             }
             v.push(button("Tidy the backpack", Act::Tidy));
-            ("Backpack".into(), v)
+            v.push(button("Find in chests", Act::OpenFind));
+            (if size == 3 { "Workbench".into() } else { "Backpack".into() }, v)
+        }
+        Screen::Chest => {
+            use crate::items::{HOTBAR, POCKETS};
+            let Some(p) = &focus.panel else { return (String::new(), vec![button("Close", Act::Answer(None))]) };
+            let mut v: Vec<Item> = (0..p.slots as usize)
+                .map(|i| {
+                    let label = match p.things.get(i) {
+                        Some((name, n)) => format!("{name} \u{00d7}{n}"),
+                        None => String::new(),
+                    };
+                    Item { label, kind: Kind::Stash(i) }
+                })
+                .collect();
+            v.extend((HOTBAR..POCKETS).chain(0..HOTBAR).map(|i| {
+                let s = focus.pockets.0[i];
+                let label = if s.empty() { String::new() } else { format!("{} \u{00d7}{}", crate::items::name(s.thing), s.count) };
+                Item { label, kind: Kind::Slot(i) }
+            }));
+            v.push(button("Close", Act::Answer(None)));
+            (p.title.clone(), v)
+        }
+        Screen::Find => {
+            let Some(p) = &focus.panel else { return ("Find".into(), vec![note("Looking in the containers near you..."), button("Back", Act::Answer(None))]) };
+            let typed = focus.fields.get("find").cloned().unwrap_or_default();
+            let want = typed.trim().to_lowercase();
+            let hit = |name: &str| want.is_empty() || name.to_lowercase().contains(&want);
+            let mut v = vec![field("Search", "find", typed)];
+            if !p.text.is_empty() {
+                v.push(note(p.text.clone()));
+            }
+            let found: Vec<Item> = p
+                .things
+                .iter()
+                .enumerate()
+                .filter(|(_, (name, _))| hit(name))
+                .map(|(i, (name, n))| {
+                    let at = p.places.get(i).filter(|a| !a.is_empty()).map(|a| format!("   \u{b7}   {a}")).unwrap_or_default();
+                    button(format!("{name} \u{00d7}{n}{at}"), Act::FoundTake(i))
+                })
+                .collect();
+            if found.is_empty() {
+                v.push(note(if p.things.is_empty() { "No chests, crates or barrels with anything in them are near you." } else { "Nothing like that in the containers near you." }));
+            }
+            v.extend(found);
+            for (j, name) in p.choices.iter().enumerate().filter(|(_, n)| hit(n)) {
+                v.push(button(format!("Put away your {name}"), Act::FoundPut(j)));
+            }
+            v.push(button("Put away everything that has a home", Act::FoundAll));
+            v.push(button("Back", Act::Answer(None)));
+            (p.title.clone(), v)
         }
         Screen::Guide => {
             let typed = focus.fields.get("guide").cloned().unwrap_or_default();
@@ -1509,15 +1886,35 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             ("Blocks".into(), v)
         }
+        Screen::Keys => {
+            let mut v = vec![];
+            if let Some(id) = &focus.rebinding_key {
+                let name = crate::keymap::action(id).map(|a| a.name).unwrap_or("");
+                v.push(Item { label: format!("Press a key or a mouse button for {name}"), kind: Kind::Big });
+                v.push(note("Whatever else was on it takes this one's key. Esc leaves it as it was."));
+                return ("Keys and mouse".into(), v);
+            }
+            v.push(note("Choose a control to give it another key or mouse button. Changes are saved as you make them."));
+            for a in crate::keymap::ACTIONS {
+                let on = crate::keymap::names(&settings.keys, a.id).join(" / ");
+                v.push(button(format!("{}   {}", a.name, on), Act::RebindKey(a.id.to_string())));
+            }
+            if !settings.keys.is_empty() {
+                v.push(button("Put them all back", Act::ResetKeys));
+            }
+            v.push(button("Ride and mini game buttons", Act::OpenControls));
+            v.push(button("Back", Act::OpenSettings));
+            ("Keys and mouse".into(), v)
+        }
         Screen::Controls => {
             let mut v = vec![];
             if let Some((cid, aid)) = &focus.rebinding {
                 let name = lib.list.get(cid).and_then(|c| c.manifest.actions.get(aid)).map(|a| a.name.clone()).unwrap_or_default();
                 v.push(Item { label: format!("Press a button or a key for {name}"), kind: Kind::Big });
                 v.push(note("A pad button moves it on the pad, a key on the keyboard. B or Esc leaves it as it was."));
-                return ("Creations' buttons".into(), v);
+                return ("Ride and mini game buttons".into(), v);
             }
-            v.push(note("What creations' buttons do while you ride their creatures, or while a mini game has your controls. Choose one to move it."));
+            v.push(note("Some creatures and mini games add buttons of their own while you ride or play them, like a burner or a gallop. Choose one to move it to another pad button or key."));
             // what's in this world first, then the rest
             let mut list: Vec<&crate::creations::Creation> = lib.list.values().filter(|c| !c.manifest.actions.is_empty()).collect();
             list.sort_by_key(|c| (!lib.running.contains(&c.id), c.manifest.name.clone()));
@@ -1534,8 +1931,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             if !settings.bindings.is_empty() {
                 v.push(button("Put them all back", Act::ResetControls));
             }
-            v.push(button("Back", Act::OpenSettings));
-            ("Creations' buttons".into(), v)
+            v.push(button("Back", Act::OpenKeys));
+            ("Ride and mini game buttons".into(), v)
         }
         Screen::Panel => {
             let Some(p) = &focus.panel else { return (String::new(), vec![button("Close", Act::Answer(None))]) };
@@ -1804,6 +2201,14 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     })
                     .collect()
             };
+            if MAKER_PAGES[page] == "Body and face" {
+                // each touch of the face on its own
+                let at = v.iter().position(|i| i.label == "Eyes").map_or(v.len(), |p| p + 1);
+                for (b, name) in crate::skins::FACE_ROWS.iter().enumerate().rev() {
+                    let on = if made.face_on(b) { "On" } else { "Off" };
+                    v.insert(at, Item { label: (*name).into(), kind: Kind::Choice { act: Act::Make((FIELDS.len() + b) as u8, 1), value: on.into(), colour: None } });
+                }
+            }
             if MAKER_PAGES[page] == "Clothes" {
                 let allowed = crate::tagpass::choices(&settings.tag_pass);
                 if !allowed.is_empty() {
@@ -1821,8 +2226,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 "You" => vec![
                     Item { label: "Your name".into(), kind: Kind::Field { key: "name".into(), value: field_of("name", &settings.name) } },
                     button(format!("Your look: {}", settings.look().name), Act::OpenLook),
-                    Item { label: "Survival".into(), kind: Kind::Toggle { key: "survival".into(), value: settings.survival } },
-                    note("Health, and blocks that run out. Off, you build with everything."),
+                    Item { label: "Game mode".into(), kind: Kind::Choice { act: Act::CycleMode, value: crate::commands::mode_name(&settings).into(), colour: None } },
+                    note("Survival has health and blocks that run out. Creative builds with everything. Spectator floats and watches."),
                     Item { label: "Health and hunger".into(), kind: Kind::Choice { act: Act::Vitals, value: crate::vitals::style_name(&settings.vitals).into(), colour: None } },
                     Item { label: "Shake when low".into(), kind: Kind::Toggle { key: "vitals_shake".into(), value: settings.vitals_shake } },
                     button("Your profile on the market", Act::Market("/me/profile".into(), "Your profile".into())),
@@ -1832,12 +2237,14 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 "Controls" => vec![
                     Item { label: "Mouse speed".into(), kind: Kind::Slider { key: "mouse".into(), value: settings.mouse_sensitivity as f64, min: 0.2, max: 3.0 } },
                     Item { label: "Stick speed".into(), kind: Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } },
-                    Item { label: "Look up and down the other way".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
-                    Item { label: "Hold Ctrl to sprint (off: Ctrl switches it on and off)".into(), kind: Kind::Toggle { key: "sprint_hold".into(), value: settings.sprint_hold } },
-                    button(if settings.spectator { "Stop spectating" } else { "Spectate (float and watch)" }, Act::Spectate),
+                    Item { label: "Inverted Y-Axis".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
+                    Item { label: "Toggle Sprint".into(), kind: Kind::Toggle { key: "sprint_toggle".into(), value: !settings.sprint_hold } },
+                    note("On, Ctrl switches sprinting on and off. Off, hold Ctrl to sprint."),
                     button("Throw away one of what's in hand", Act::ThrowAway),
                     button("Show or hide hit boxes", Act::HitBoxes),
-                    button("Creations' buttons", Act::OpenControls),
+                    button("Keys and mouse", Act::OpenKeys),
+                    Item { label: "Red edges when hurt".into(), kind: Kind::Toggle { key: "hurt_flash".into(), value: settings.hurt_flash } },
+                    Item { label: "Pushed back when hurt".into(), kind: Kind::Toggle { key: "knockback".into(), value: settings.knockback } },
                 ],
                 "Picture and sound" => vec![
                     Item { label: "Lighting".into(), kind: Kind::Choice { act: Act::Lighting, value: cap(&settings.lighting), colour: None } },
@@ -1853,6 +2260,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     Item { label: "Subtitles for sounds".into(), kind: Kind::Toggle { key: "subtitles".into(), value: settings.subtitles } },
                     Item { label: "Reduce flashing".into(), kind: Kind::Toggle { key: "reduce_flashing".into(), value: settings.reduce_flashing } },
                     note("Fire and other moving blocks keep still."),
+                    button("Save", Act::SaveSettings),
                 ],
                 "Online" => vec![
                     Item { label: "Game server".into(), kind: Kind::Field { key: "server".into(), value: field_of("server", &settings.server) } },
@@ -1967,6 +2375,7 @@ pub fn menu_input(
     mut acts: ResMut<Acts>,
     mut lib_mut: ResMut<crate::KnobEdits>,
     buttons: Query<(&Interaction, &MenuButton), Changed<Interaction>>,
+    choice_boxes: Query<(&ComputedNode, &UiGlobalTransform), With<ChoiceBox>>,
     clicks: Query<(&Interaction, Option<&MenuTab>, Option<&MenuPrompt>), (Changed<Interaction>, Or<(With<MenuTab>, With<MenuPrompt>)>)>,
     time: Res<Time>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -1980,6 +2389,20 @@ pub fn menu_input(
     *last_cursor = cursor;
     // the color picker has the keys while it's open (`ui::draw::picker::input`)
     if focus.playing() || focus.keyboard.is_some() || (focus.screen == Screen::Maker && focus.picking.is_some()) {
+        return;
+    }
+    // the next key or mouse button for one of the game's own controls
+    if let Some(id) = focus.rebinding_key.clone() {
+        if focus.key_wait > 0 {
+            focus.key_wait -= 1;
+        } else if c.back || c.raw.iter().any(|k| k == "Esc") {
+            focus.rebinding_key = None;
+        } else if let Some(k) = c.raw.first() {
+            crate::keymap::assign(&mut settings.keys, &id, k);
+            crate::keymap::install(&settings.keys);
+            settings.save();
+            focus.rebinding_key = None;
+        }
         return;
     }
     // the next button or key for a creation's action
@@ -2049,12 +2472,21 @@ pub fn menu_input(
     let mut pos = selectable.iter().position(|&i| i == focus.sel).unwrap_or(0);
     // mouse
     let mut clicked = false;
+    let mut click_back = false;
     for (int, b) in &buttons {
         match int {
             Interaction::Pressed => {
                 if let Some(p) = selectable.iter().position(|&i| i == b.0) {
                     pos = p;
                     clicked = true;
+                    click_back = cursor.is_some_and(|cur| {
+                        let scale = windows.single().map(|w| w.scale_factor()).unwrap_or(1.0);
+                        let at = cur * scale;
+                        choice_boxes.iter().any(|(n, t)| {
+                            let r = Rect::from_center_size(t.translation, n.size());
+                            r.contains(at) && at.x < t.translation.x
+                        })
+                    });
                 }
             }
             Interaction::Hovered if moved => {
@@ -2077,7 +2509,12 @@ pub fn menu_input(
     }
     // small buttons side by side: left and right go along them too
     let chip = matches!(items.get(focus.sel).map(|i| &i.kind), Some(Kind::Chip(_)));
-    if matches!(items.get(selectable[pos]).map(|i| &i.kind), Some(Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_))) {
+    if focus.screen == Screen::Backpack && focus.craft_size > 0 {
+        // the crafting grid, its result and the pockets: on to the nearest in the way pressed
+        let coords = craft_coords(&items, focus.craft_size as usize);
+        let to = craft_step(&coords, &selectable, selectable[pos], c.down as i32 - c.up as i32, c.right as i32 - c.left as i32);
+        pos = selectable.iter().position(|&i| i == to).unwrap_or(pos);
+    } else if matches!(items.get(selectable[pos]).map(|i| &i.kind), Some(Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_) | Kind::Stash(_))) {
         // cards in rows: left and right along a row, up and down a row at a time
         let cols = focus.cols.max(1) as i32;
         let last = selectable.len() as i32 - 1;
@@ -2086,7 +2523,9 @@ pub fn menu_input(
         p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32 + wheel) * cols;
         pos = if c.down && p > last && (pos as i32) / cols < last / cols { last } else { p.clamp(0, last) } as usize;
     } else {
-        if c.wheel != 0 && !matches!(focus.screen, Screen::Inside(_) | Screen::Guide) {
+        // over the picture of yourself the wheel zooms, not the list
+        let on_body = focus.screen.mirror() && cursor.zip(windows.single().ok()).is_some_and(|(p, w)| crate::skins::over_body(p, w.size()));
+        if c.wheel != 0 && !on_body && !matches!(focus.screen, Screen::Inside(_) | Screen::Guide) {
             // the wheel scrolls a list without wrapping round
             pos = (pos as i32 + c.wheel).clamp(0, selectable.len() as i32 - 1) as usize;
         }
@@ -2104,9 +2543,44 @@ pub fn menu_input(
     }
     let item = items[focus.sel].clone();
     let step = (c.right as i32 - c.left as i32) as f64;
+    // a click on a choice's left half steps back
+    let step = if click_back && step == 0.0 { -1.0 } else { step };
     let accept = c.accept || clicked || prompt == Some(MenuPrompt::Accept);
     // in the item guide a right click on a thing asks what uses it
-    let interact = c.interact || prompt == Some(MenuPrompt::Interact) || (c.place_pressed && focus.screen == Screen::Guide);
+    let interact = c.interact || prompt == Some(MenuPrompt::Interact) || (c.place_pressed && matches!(focus.screen, Screen::Guide | Screen::Chest | Screen::Backpack));
+    // a drag across squares goes on while its button is held, wherever the
+    // pointer is, and a left one shares out what's held when it lets go
+    if let Some(d) = focus.drag.clone() {
+        let held = if d.right { c.place_held || c.interact_held } else { c.break_held || c.accept_held };
+        let over = match &item.kind {
+            Kind::Slot(i) => Some(Spot::Slot(*i)),
+            Kind::Cell(k) => Some(Spot::Cell(*k)),
+            _ => None,
+        };
+        if held && focus.cursor.is_some() {
+            if let Some(s) = over.filter(|s| !d.spots.contains(s)) {
+                if d.right {
+                    acts.0.push(match s {
+                        Spot::Slot(i) => Act::Slot(i, true),
+                        Spot::Cell(k) => Act::Cell(k, true),
+                    });
+                }
+                if let Some(d) = focus.drag.as_mut() {
+                    d.spots.push(s);
+                }
+            }
+        } else {
+            match d.spots.as_slice() {
+                _ if d.right => {}
+                [one] => acts.0.push(match one {
+                    Spot::Slot(i) => Act::Slot(*i, false),
+                    Spot::Cell(k) => Act::Cell(*k, false),
+                }),
+                many => acts.0.push(Act::Spread(many.to_vec())),
+            }
+            focus.drag = None;
+        }
+    }
     match &item.kind {
         Kind::Button(act) | Kind::Chip(act) => {
             if accept {
@@ -2142,10 +2616,53 @@ pub fn menu_input(
                 acts.0.push(Act::Hold(*id));
             }
         }
-        Kind::Slot(i) => {
+        // squares of the pockets, the grid and a container: pick things up on
+        // the cursor, and put them down singly or dragged across several
+        Kind::Slot(_) | Kind::Cell(_) | Kind::Stash(_) => {
+            let spot = match &item.kind {
+                Kind::Slot(i) => Some(Spot::Slot(*i)),
+                Kind::Cell(k) => Some(Spot::Cell(*k)),
+                _ => None,
+            };
+            let act_at = |one: bool| match spot {
+                Some(Spot::Slot(i)) => Act::Slot(i, one),
+                Some(Spot::Cell(k)) => Act::Cell(k, one),
+                None => Act::StashDrop(one),
+            };
+            let holding = focus.cursor.is_some();
+            if focus.drag.is_some() {
+                // handled above
+            } else if (accept || interact) && holding {
+                heard.click();
+                let one = interact && !accept;
+                match spot {
+                    // a container takes it as one thing, whole or one of it
+                    None => acts.0.push(Act::StashDrop(one)),
+                    Some(s) => {
+                        if one {
+                            acts.0.push(act_at(true));
+                        }
+                        focus.drag = Some(Drag { right: one, spots: vec![s] });
+                    }
+                }
+            } else if accept || interact {
+                heard.click();
+                let half = interact && !accept;
+                acts.0.push(match &item.kind {
+                    // shift moves a whole stack at once: to the grid, or to the container
+                    Kind::Slot(i) if c.crouch && focus.screen == Screen::Chest => Act::StashPut(*i, half),
+                    Kind::Slot(i) if c.crouch && focus.craft_size > 0 && accept => Act::ToGrid(*i),
+                    Kind::Stash(i) if c.crouch => Act::StashQuick(*i, half),
+                    Kind::Stash(i) => Act::StashTake(*i, half),
+                    _ => act_at(half),
+                });
+            }
+        }
+        Kind::Result => {
+            // A makes one and holds it; shift, or X, makes all it can into the pockets
             if accept || interact {
                 heard.click();
-                acts.0.push(Act::Slot(*i, interact && !accept));
+                acts.0.push(Act::Result(c.crouch || (interact && !accept)));
             }
         }
         Kind::Choice { act, .. } => {
@@ -2161,6 +2678,7 @@ pub fn menu_input(
                     Act::BoxSize(a, _) => Act::BoxSize(*a, if step < 0.0 { -1 } else { 1 }),
                     Act::GoalsGroup(_) => Act::GoalsGroup(if step < 0.0 { -1 } else { 1 }),
                     Act::Birth(f, _) => Act::Birth(*f, if step < 0.0 { -1 } else { 1 }),
+                    Act::NewOpt(k, _) => Act::NewOpt(k.clone(), if step < 0.0 { -1 } else { 1 }),
                     a => a.clone(),
                 });
             }
@@ -2243,7 +2761,7 @@ pub fn menu_input(
         _ => {}
     }
     // the key that opened Blocks closes it
-    let shut = matches!(focus.screen, Screen::Blocks | Screen::Backpack | Screen::Guide) && c.blocks && !matches!(item.kind, Kind::Field { .. });
+    let shut = matches!(focus.screen, Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Chest) && c.blocks && !matches!(item.kind, Kind::Field { .. });
     if (c.back || shut || prompt == Some(MenuPrompt::Back)) && !matches!(item.kind, Kind::Field { .. } if c.backspace) {
         let back = match &focus.screen {
             Screen::Title => None,
@@ -2252,24 +2770,24 @@ pub fn menu_input(
             // the first time, a look is chosen before anything else
             Screen::Look if focus.first_look => None,
             // birthday, then linking, then a look: no skipping ahead or back
-            Screen::Age(_) | Screen::FirstLink if focus.first_run => None,
+            Screen::Age(_) | Screen::FirstLink | Screen::FirstName if focus.first_run => None,
             Screen::Devices if focus.first_run => Some(Act::AskLink),
-            Screen::Devices | Screen::Parents | Screen::Controls | Screen::Look => Some(Act::OpenSettings),
+            Screen::Controls => Some(Act::OpenKeys),
+            Screen::Devices | Screen::Parents | Screen::Keys | Screen::Look => Some(Act::OpenSettings),
             Screen::Maker if focus.picking.is_some() => Some(Act::PickCancel),
             Screen::Maker if focus.painting_piece().is_some() && focus.shaping => Some(Act::Shape),
             Screen::Maker if focus.painting_piece().is_some() => Some(Act::PaintDone),
             Screen::Maker => Some(Act::OpenLook),
             Screen::Invite => Some(Act::OpenShareWorld),
+            Screen::NewWorld(host) => Some(Act::NewWorldCancel(*host)),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::Panel => Some(Act::Answer(None)),
+            // putting back what's on the cursor, then away
+            Screen::Chest | Screen::Backpack if focus.cursor.is_some() && !shut => Some(Act::PutAway),
+            Screen::Chest | Screen::Find => Some(Act::Answer(None)),
             Screen::Map | Screen::Chat | Screen::Blocks | Screen::Sign(_) => Some(Act::Resume),
             Screen::Guide if shut => Some(Act::Resume),
             Screen::Guide => Some(Act::OpenBlocks),
-            // putting back what was being moved, then away
-            Screen::Backpack if focus.moving.is_some() && !shut => {
-                focus.moving = None;
-                None
-            }
             Screen::Backpack => Some(Act::Resume),
             Screen::Waypoint(_) | Screen::Shared(_) => Some(Act::OpenMap),
             _ => Some(Act::Back),
@@ -2278,6 +2796,50 @@ pub fn menu_input(
             acts.0.push(a);
         }
     }
+}
+
+/// Where each item sits on a backpack with a crafting grid, as (row, column):
+/// the grid's squares on the left, what it makes beside them, then the
+/// backpack's three rows, the hotbar and the buttons.
+pub fn craft_coords(items: &[Item], size: usize) -> Vec<Option<(i32, i32)>> {
+    let mut slot = 0;
+    let mut button = 0;
+    items
+        .iter()
+        .map(|it| match it.kind {
+            Kind::Cell(k) => Some(((k / size) as i32, (k % size) as i32)),
+            Kind::Result => Some(((size as i32 - 1) / 2, size as i32 + 1)),
+            Kind::Slot(_) => {
+                slot += 1;
+                let j = slot - 1;
+                Some(if j < 27 { (3 + j / 9, j % 9) } else { (6, j - 27) })
+            }
+            Kind::Button(_) => {
+                button += 1;
+                Some((7, button - 1))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The item to go to from `cur` when pressing up or down (`dr`) or left or
+/// right (`dc`): the nearest one that way, the same row or column first.
+pub fn craft_step(coords: &[Option<(i32, i32)>], selectable: &[usize], cur: usize, dr: i32, dc: i32) -> usize {
+    let Some(Some((r, c))) = coords.get(cur).copied() else { return cur };
+    let mut best: Option<((i32, i32), usize)> = None;
+    for &n in selectable {
+        let Some(Some((r2, c2))) = coords.get(n).copied() else { continue };
+        let ahead = if dr != 0 { (r2 - r) * dr > 0 } else if dc != 0 { (c2 - c) * dc > 0 } else { false };
+        if !ahead {
+            continue;
+        }
+        let score = if dr != 0 { ((r2 - r).abs(), (c2 - c).abs()) } else { ((c2 - c).abs(), (r2 - r).abs()) };
+        if best.is_none_or(|(b, _)| score < b) {
+            best = Some((score, n));
+        }
+    }
+    best.map(|(_, n)| n).unwrap_or(cur)
 }
 
 /// Where the wheel puts the item guide's selection: a row of `cols` squares
@@ -2292,7 +2854,23 @@ pub fn guide_wheel(pos: usize, first: usize, tiles: usize, cols: usize, wheel: i
 pub fn set_field(focus: &mut Focus, settings: &mut Settings, key: &str, v: &str) {
     focus.fields.insert(key.to_string(), v.to_string());
     match key {
-        "name" => settings.name = v.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ').take(20).collect(),
+        "name" => {
+            // the name in the game follows at once, here and next time
+            let name: String = v.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ').take(20).collect();
+            if name != settings.name {
+                settings.name = name;
+                settings.save();
+            }
+        }
+        "birthyear" => {
+            // digits only; a whole year in range sets the birthday's year
+            let digits: String = v.chars().filter(|c| c.is_ascii_digit()).take(4).collect();
+            if let (4, Ok(y)) = (digits.len(), digits.parse::<i32>()) {
+                let (this_year, _) = crate::game::today();
+                focus.birth[1] = y.clamp(this_year - 100, this_year);
+            }
+            focus.fields.insert(key.to_string(), digits);
+        }
         "server" => settings.server = v.to_string(),
         "market" => settings.market = v.to_string(),
         "piece_name" => {
@@ -2356,12 +2934,14 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("stick", KnobValue::Number(n)) => settings.stick_sensitivity = n as f32,
         ("fov", KnobValue::Number(n)) => settings.fov = n.round() as f32,
         ("invert", KnobValue::Toggle(b)) => settings.invert_y = b,
-        ("sprint_hold", KnobValue::Toggle(b)) => settings.sprint_hold = b,
+        ("sprint_toggle", KnobValue::Toggle(b)) => settings.sprint_hold = !b,
         ("survival", KnobValue::Toggle(b)) => settings.survival = b,
         ("volume", KnobValue::Number(n)) => settings.volume = n.clamp(0.0, 1.0) as f32,
         ("music", KnobValue::Number(n)) => settings.music = n.clamp(0.0, 1.0) as f32,
         ("subtitles", KnobValue::Toggle(b)) => settings.subtitles = b,
         ("reduce_flashing", KnobValue::Toggle(b)) => settings.reduce_flashing = b,
+        ("hurt_flash", KnobValue::Toggle(b)) => settings.hurt_flash = b,
+        ("knockback", KnobValue::Toggle(b)) => settings.knockback = b,
         ("vitals_shake", KnobValue::Toggle(b)) => settings.vitals_shake = b,
         ("fullscreen", KnobValue::Toggle(b)) => settings.fullscreen = b,
         ("bridge", KnobValue::Toggle(b)) => settings.dev_bridge = b,
@@ -2397,6 +2977,11 @@ pub struct MenuRoot;
 #[derive(Component)]
 pub struct MenuButton(pub usize);
 
+/// The value part of a choice row (its arrows and what it's set to): a click
+/// on its left half steps back, on its right half steps on.
+#[derive(Component)]
+pub struct ChoiceBox;
+
 /// One of a screen's pages, to click.
 #[derive(Component)]
 pub struct MenuTab(pub usize);
@@ -2418,8 +3003,19 @@ pub enum MenuPrompt {
 pub struct Hud;
 #[derive(Component)]
 pub struct HotbarSlot(usize);
+
+/// The picture inside a hotbar slot: a block's little cube or an item's
+/// flat tile. The chosen slot's lifts a little, as one step with no ease, so
+/// nothing sways.
+#[derive(Component)]
+pub struct HotbarIcon(usize);
 #[derive(Component)]
 pub struct HotbarCount(usize);
+
+/// The wear bar along the bottom of a tool's hotbar slot (the Tools
+/// creation's `wear:` meters, one for each tool it carries).
+#[derive(Component)]
+pub struct HotbarWear(usize);
 #[derive(Component)]
 pub struct Prompt;
 /// The prompt near the top: what you're looking at (the one above the
@@ -2499,7 +3095,8 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
             // share code shows while Look inside is open
             h.spawn((
                 ToastBox,
-                Node { position_type: PositionType::Absolute, top: px(40), width: percent(100), padding: UiRect::horizontal(percent(15)), justify_content: JustifyContent::Center, ..default() },
+                // under the name of what you look at (top 74), so neither covers the other
+                Node { position_type: PositionType::Absolute, top: px(116), width: percent(100), padding: UiRect::horizontal(percent(15)), justify_content: JustifyContent::Center, ..default() },
                 GlobalZIndex(30),
                 Pickable::IGNORE,
                 Visibility::Visible,
@@ -2583,13 +3180,18 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 for i in 0..9 {
                     bar.spawn((
                         HotbarSlot(i),
-                        ImageNode::default(),
                         Node { width: px(56), height: px(56), border: UiRect::all(px(3)), border_radius: BorderRadius::all(px(10)), padding: UiRect::all(px(6)), justify_content: JustifyContent::FlexEnd, align_items: AlignItems::FlexEnd, ..default() },
                         BorderColor::all(Color::srgba(0.0, 0.0, 0.0, 0.5)),
                         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.35)),
                     ))
                     .with_children(|s| {
+                        s.spawn((HotbarIcon(i), ImageNode::default(), UiTransform::IDENTITY, Node { position_type: PositionType::Absolute, left: px(3), top: px(3), width: px(44), height: px(44), ..default() }));
                         s.spawn((HotbarCount(i), Text::new(""), TextFont { font: ui.clone().into(), font_size: FontSize::Px(14.0), ..default() }, TextColor(INK)));
+                        s.spawn((
+                            HotbarWear(i),
+                            Node { position_type: PositionType::Absolute, left: px(6), bottom: px(3), width: px(0), height: px(4), border_radius: BorderRadius::all(px(2)), display: Display::None, ..default() },
+                            BackgroundColor(Color::WHITE),
+                        ));
                     });
                 }
             });
@@ -2673,8 +3275,8 @@ pub fn update_effects(
         n.display = if chip.0 < effects.len() { Display::Flex } else { Display::None };
     }
     for (i, mut img) in &mut icons {
-        let tile = effects.get(i.0).and_then(|e| e.1).and_then(crate::items::by_name).map(crate::items::icon);
-        img.image = tile.and_then(|t| atlas.icons.get(t).cloned()).unwrap_or_default();
+        let thing = effects.get(i.0).and_then(|e| e.1).and_then(crate::items::by_name);
+        img.image = thing.and_then(|t| atlas.thing_icon(t)).unwrap_or_default();
     }
     for (t, mut text) in &mut texts {
         let line = effects.get(t.0).map(|e| e.0).unwrap_or("");
@@ -2710,7 +3312,7 @@ pub fn update_hud(
     time: Res<Time>,
     mut toasts: ResMut<Toasts>,
     mut hud: Query<&mut Visibility, (With<Hud>, Without<LabelText>, Without<Prompt>)>,
-    mut slots: Query<(&HotbarSlot, &mut ImageNode, &mut BorderColor)>,
+    mut slots: ParamSet<(Query<(&HotbarSlot, &mut BorderColor)>, Query<(&HotbarIcon, &mut ImageNode, &mut UiTransform)>)>,
     mut texts: ParamSet<(
         Query<(&HotbarCount, &mut Text)>,
         Query<(&mut Text, &mut Visibility, Has<LookText>), With<Prompt>>,
@@ -2728,6 +3330,7 @@ pub fn update_hud(
         Query<(&MeterFill, &mut Node, &mut BackgroundColor), Without<LabelText>>,
         Query<&mut Node, (With<XpTrack>, Without<LabelText>)>,
         Query<&mut Node, (With<XpFill>, Without<LabelText>)>,
+        Query<(&HotbarWear, &mut Node, &mut BackgroundColor), Without<LabelText>>,
     )>,
     cam: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
 ) {
@@ -2737,18 +3340,38 @@ pub fn update_hud(
     for mut v in &mut hud {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }
-    for (s, mut img, mut border) in &mut slots {
+    for (s, mut border) in &mut slots.p0() {
+        *border = BorderColor::all(if s.0 == me.slot { Color::srgb(1.0, 1.0, 1.0) } else { Color::srgba(0.0, 0.0, 0.0, 0.5) });
+    }
+    for (s, mut img, mut lift) in &mut slots.p1() {
         let slot = me.pockets.0[s.0];
         let empty = settings.survival && slot.empty() || slot.thing == 0;
-        img.image = if empty { Handle::default() } else { atlas.icons.get(crate::items::icon(slot.thing)).cloned().unwrap_or_default() };
+        img.image = if empty { Handle::default() } else { atlas.thing_icon(slot.thing).unwrap_or_default() };
         img.color = if empty { Color::NONE } else { Color::WHITE };
-        *border = BorderColor::all(if s.0 == me.slot { Color::srgb(1.0, 1.0, 1.0) } else { Color::srgba(0.0, 0.0, 0.0, 0.5) });
+        let chosen = s.0 == me.slot;
+        *lift = if chosen { UiTransform { translation: Val2::px(0.0, -2.0), scale: Vec2::splat(1.08), ..UiTransform::IDENTITY } } else { UiTransform::IDENTITY };
     }
     for (s, mut t) in &mut texts.p0() {
         let n = me.pockets.0[s.0].count;
         // one of a thing that only comes one to a slot (a tool) needs no number
         let one = n == 1 && crate::items::stack(me.pockets.0[s.0].thing) == 1;
         t.0 = if settings.survival && n > 0 && !one { n.to_string() } else { String::new() };
+    }
+    // each tool's wear, along the bottom of its slot
+    for (w, mut n, mut bg) in &mut bars.p6() {
+        let slot = me.pockets.0[w.0];
+        let name = crate::items::name(slot.thing);
+        let wear = (!slot.empty() && settings.survival).then(|| me.pieces.get(&("tools".to_string(), format!("wear:{name}")))).flatten().and_then(|p| p.meter);
+        match wear {
+            Some((v, c)) => {
+                n.display = Display::Flex;
+                n.width = px(44.0 * v.clamp(0.0, 1.0));
+                // green, then amber, then red as it runs out
+                bg.0 = if v > 0.5 { Color::srgb(0.45, 0.85, 0.4) } else if v > 0.2 { Color::srgb(0.95, 0.75, 0.25) } else { Color::srgb(0.9, 0.3, 0.25) };
+                let _ = c;
+            }
+            None => n.display = Display::None,
+        }
     }
     // what pressing would do
     let pad = c.pad;
@@ -2775,8 +3398,12 @@ pub fn update_hud(
         if let Some(verb) = blocks::use_verb(b.name) {
             prompt = if pad { format!("{}\n{} {verb}", b.name, glyph(pad, "interact")) } else { format!("{}\n{} or {} {verb}", b.name, glyph(pad, "interact"), glyph(pad, "place")) };
         }
+        if let Some(line) = me.rules.best_tool_line(hit.id).filter(|_| b.hardness > 0.0) {
+            prompt = format!("{prompt}\n{line}");
+        }
         if let Some((_, p)) = me.breaking {
-            prompt = format!("{}  {:.0}%", b.name, p * 100.0);
+            // the cracks on the block show how far; the name stays
+            let _ = p;
         }
     }
     if focus.screen != Screen::Playing {
@@ -2823,7 +3450,7 @@ pub fn update_hud(
         bg.0 = if settings.survival { RED.mix(&INK, flash) } else { Color::NONE };
     }
     // creations' meters share the row with it (health only in survival)
-    let mut meters: Vec<(f32, [u8; 3])> = me.pieces.values().filter(|p| p.at == crate::script::METER).filter_map(|p| p.meter).take(crate::script::MAX_METERS).collect();
+    let mut meters: Vec<(f32, [u8; 3])> = me.pieces.iter().filter(|(k, p)| p.at == crate::script::METER && !k.1.starts_with("wear:")).filter_map(|(_, p)| p.meter).take(crate::script::MAX_METERS).collect();
     // the plain bars style shows hunger as one of them too
     if settings.survival && settings.vitals == "bars" {
         if let Some((food, _)) = crate::vitals::food_of(&me) {
@@ -2905,14 +3532,29 @@ pub fn cursor(
     }
 }
 
+/// Tabbing out while playing opens the pause menu, so the mouse is free
+/// when the player comes back. Chat and every other screen stay as they are.
+pub fn pause_on_blur(mut focus: ResMut<Focus>, windows: Query<&Window, With<PrimaryWindow>>, mut was: Local<bool>) {
+    let Ok(window) = windows.single() else { return };
+    let lost = *was && !window.focused;
+    *was = window.focused;
+    if lost && focus.playing() {
+        focus.go(Screen::Pause);
+    }
+}
+
 /// A white outline round the block in the crosshair.
-pub fn outline(me: Res<Me>, focus: Res<Focus>, mut gizmos: Gizmos) {
+pub fn outline(me: Res<Me>, focus: Res<Focus>, voxels: Res<crate::world::Voxels>, boxes: Res<crate::hitfx::HitBoxes>, mut gizmos: Gizmos) {
     if !focus.playing() || me.aim_body.is_some() || me.aim_player.is_some() {
         return;
     }
     if let Some(hit) = me.target {
-        let c = hit.block.as_vec3() + Vec3::splat(0.5);
-        gizmos.cube(Transform::from_translation(c).with_scale(Vec3::splat(1.004)), Color::srgba(1.0, 1.0, 1.0, 0.6));
+        // round what's there, not the whole cell; with hit boxes shown (F4) in their color
+        let color = if boxes.0 { Color::srgb(1.0, 0.85, 0.2) } else { Color::srgba(1.0, 1.0, 1.0, 0.6) };
+        for (lo, hi) in crate::blocks::select_boxes(hit.id, |d| voxels.at(hit.block + IVec3::from(crate::blocks::SIDES[d]))) {
+            let (lo, hi) = (lo - Vec3::splat(0.002), hi + Vec3::splat(0.002));
+            gizmos.cube(Transform::from_translation(hit.block.as_vec3() + (lo + hi) / 2.0).with_scale(hi - lo), color);
+        }
     }
 }
 

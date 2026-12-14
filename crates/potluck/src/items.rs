@@ -239,6 +239,14 @@ pub static ITEMS: &[Item] = &[
     stuff("Pink dye", "dye_pink"),
     // a player's own tag, to put on a wall (the host checks it is theirs)
     tool("Tag", "banner_red"),
+    // the first hoes: tilling takes one in hand
+    tool("Wooden hoe", "hoe_wood"),
+    tool("Stone hoe", "hoe_stone"),
+    // handles for tools (workbench), and what ripe wheat gives: grain,
+    // ground into flour for bread
+    stuff("Stick", "stick"),
+    stuff("Grain", "grain"),
+    stuff("Flour", "flour"),
 ];
 
 /// A block as a thing to carry.
@@ -551,10 +559,25 @@ pub struct Rules {
     pub drops: std::collections::HashMap<BlockId, Drop>,
 }
 
+/// How many times longer than a block's hardness (its seconds by hand,
+/// before `HAND`) breaking it takes in survival, so a tool's speed is
+/// something to work for.
+pub const DIG_SCALE: f32 = 2.5;
+
+/// How fast a bare hand (or a tool that doesn't suit the block) digs each
+/// kind of block (`DIG_KINDS`: soft, hard, wood, plant, glass): stone and
+/// logs are slow going without a pickaxe or an axe.
+pub const HAND: [f32; 5] = [1.0, 0.3, 0.5, 1.0, 1.0];
+
 impl Rules {
-    /// How much faster than by hand `held` breaks a block.
+    /// How much faster than a hand on soft ground `held` breaks a block
+    /// (a tool that doesn't dig that kind of block faster digs it as a hand).
     pub fn speed(&self, held: Thing, b: BlockId) -> f32 {
-        crate::sound::material(b).dig().and_then(|k| self.digging.get(&held).map(|d| d.speeds[k])).unwrap_or(1.0)
+        let Some(k) = crate::sound::material(b).dig() else { return 1.0 };
+        match self.digging.get(&held).map(|d| d.speeds[k]) {
+            Some(s) if s > 1.0 => s,
+            _ => HAND[k],
+        }
     }
 
     /// How hard a block `held` reaches: its level, if it digs that kind of
@@ -562,6 +585,21 @@ impl Rules {
     pub fn level(&self, held: Thing, b: BlockId) -> u8 {
         let Some(k) = crate::sound::material(b).dig() else { return 0 };
         self.digging.get(&held).filter(|d| d.speeds[k] > 1.0).map(|d| d.level).unwrap_or(0)
+    }
+
+    /// What the block's own kind is best dug with, and the level that takes
+    /// (for the line over the crosshair): "Best tool: pickaxe, level 2".
+    pub fn best_tool_line(&self, b: BlockId) -> Option<String> {
+        let kind = crate::sound::material(b).dig()?;
+        let tool = match crate::sound::DIG_KINDS[kind] {
+            "hard" => "pickaxe",
+            "wood" => "axe",
+            "soft" => "shovel",
+            "plant" => "shears or hoe",
+            _ => return None,
+        };
+        let need = self.needs(b);
+        Some(if need > 1 { format!("Best tool: {tool}, level {need} or better") } else { format!("Best tool: {tool}") })
     }
 
     /// The level a block needs before it breaks.

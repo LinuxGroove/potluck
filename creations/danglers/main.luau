@@ -220,7 +220,7 @@ function Dangler:tick(dt: number)
 		if not self.bit then
 			self.bit = true
 			if flat(self.position, p.position) < 1.6 and math.abs(self.position.y - head) < 2 and knobs.bite > 0 then
-				if world.hurt(p, knobs.bite * d.hurt) then
+				if world.hurt(p, knobs.bite * d.hurt, { from = self.position }) then
 					sound.play("nip", { at = self, volume = 0.9 })
 				end
 			end

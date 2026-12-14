@@ -256,6 +256,8 @@ fn main() {
         .init_resource::<input::Controls>()
         .init_resource::<player::Me>()
         .init_resource::<hitfx::HitBoxes>()
+        .init_resource::<hitfx::Hurt>()
+        .init_resource::<hitfx::Reds>()
         .init_resource::<mesh::ChunkEntities>()
         .init_resource::<mesh::cull::Culling>()
         .init_resource::<render::Eye>()
@@ -274,7 +276,7 @@ fn main() {
         .init_resource::<map::MapView>()
         .init_resource::<map::ScreenSize>()
         .init_resource::<map::MapImage>()
-        .add_systems(Startup, ((ui::fonts, setup, ui::spawn_hud, ui::spawn_effects, vitals::spawn, map::spawn_hud, map::spawn_map, chat::spawn_feed, waypoints::spawn_fade).chain(), render::motes::setup, render::fall::setup))
+        .add_systems(Startup, ((ui::fonts, setup, ui::spawn_hud, ui::spawn_effects, vitals::spawn, map::spawn_hud, map::spawn_map, chat::spawn_feed, waypoints::spawn_fade, hitfx::spawn_vignette).chain(), render::motes::setup, render::fall::setup))
         .add_systems(PreUpdate, input::triggers_from_axes.before(bevy::input::InputSystems))
         .add_systems(PostStartup, map::palette)
         .add_systems(
@@ -294,6 +296,7 @@ fn main() {
                     map::fill,
                     chat::fill,
                     ui::draw_menu,
+                    ui::draw::cursor_stack,
                     ui::draw::picker::draw,
                     photos::take,
                     game::title_view,
@@ -312,7 +315,7 @@ fn main() {
             (
                 (net::client_net, net::lan_list, game::riding, creatures::ride, player::place_camera).chain(),
                 (focus_mesh, view_distance, mesh::show, mesh::seasons, mesh::remesh, mesh::cull::cull, render::far::follow, mesh::wind).chain(),
-                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, render::rainbow::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, creatures::hide_for_mirror, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), holders::draw, game::labels, ui::update_hud, ui::update_effects, vitals::update, ui::cursor, ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
+                ((render::sky, skins::mirror_lens, render::cave_air, render::murk::follow, render::wet).chain(), render::clouds::drift, render::dome::follow, render::stars::turn, render::rainbow::follow, (render::lanterns, held::hand_light, skins::mirror_light, render::flicker).chain(), render::motes::motes, creatures::draw, creatures::hide_for_mirror, (net::draw_players, net::draw_me, creatures::people, held::mine, held::hands, worn::wear).chain(), holders::draw, game::labels, ui::update_hud, ui::update_effects, vitals::update, (ui::cursor, ui::pause_on_blur, hitfx::tint_hurt, hitfx::cracks, hitfx::vignette), ui::outline, hitfx::toggle_boxes, hitfx::draw_boxes, hitfx::flashes),
                 (map::refresh, map::draw_hud, map::make_room, map::draw_map, chat::draw_feed, keyboard::draw, tagpass::draw_walls),
             )
                 .chain()
@@ -787,11 +790,14 @@ fn shot(
                 "share" => ui::Screen::ShareWorld,
                 "friends" => ui::Screen::Friends,
                 "worlds" => ui::Screen::Worlds(false),
-                "backpack" => ui::Screen::Backpack,
+                "backpack" | "workbench" => ui::Screen::Backpack,
+                "chest" => ui::Screen::Chest,
                 "goals" => ui::Screen::Goals,
                 "guide" => {
                     // on what makes planks, with a table beside you
-                    focus.guide = items::by_name("Planks").map(|t| (t, false));
+                    // (POTLUCK_GUIDE=<thing>: on what makes that instead)
+                    let thing = std::env::var("POTLUCK_GUIDE").unwrap_or_else(|_| "Planks".into());
+                    focus.guide = items::by_name(&thing).map(|t| (t, false));
                     focus.near_table = true;
                     ui::Screen::Guide
                 }
@@ -862,7 +868,7 @@ fn shot(
                 // what the market would send: a sign-in link for the phone
                 focus.link = Some(("https://potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
             }
-            if sc == "backpack" {
+            if sc == "backpack" || sc == "workbench" || sc == "chest" {
                 // a survival player's pockets, partly full, the second slot in hand
                 use potluck::items::{self, Slots};
                 let mut p = Slots::default();
@@ -877,13 +883,40 @@ fn shot(
                 // on the slot in hand: the backpack's 27 come first
                 focus.sel = items::POCKETS - items::HOTBAR + 1;
             }
+            if sc == "backpack" || sc == "workbench" {
+                // survival's grid, the backpack's 2x2 or a table's 3x3,
+                // with something laid out on it
+                use potluck::items;
+                settings.survival = true;
+                focus.craft_size = if sc == "backpack" { 2 } else { 3 };
+                let laid: &[(usize, &str)] = if sc == "backpack" { &[(0, "Planks"), (1, "Planks"), (3, "Planks"), (4, "Planks")] } else { &[(0, "Stone"), (1, "Stone"), (2, "Stone"), (4, "Stick"), (7, "Stick")] };
+                for (name, n) in [("Stick", 8), ("Stone", 12)] {
+                    if let Some(t) = items::by_name(name) {
+                        me.pockets.give(t, n);
+                    }
+                }
+                focus.pockets = me.pockets;
+                for &(cell, name) in laid {
+                    if let Some(t) = items::by_name(name) {
+                        focus.cells[cell] = (t, 1);
+                    }
+                }
+                // on the result
+                focus.sel = (focus.craft_size * focus.craft_size) as usize;
+            }
             if sc == "worlds" {
                 // the worlds kept in POTLUCK_HOME
                 focus.worlds = potluck::worlds::list();
             }
+            if sc == "chest" {
+                let things = [("Planks", 120), ("Stone", 37), ("Lantern", 4), ("Coal", 17), ("Wheat", 12)].iter().map(|(n, c)| (n.to_string(), *c)).collect();
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into(), "Coal".into()], things, slots: 12, find: false, places: vec![] });
+                focus.panel = me.panel.clone();
+                focus.sel = 3;
+            }
             if sc == "question" {
                 // as a creation asks: through Me, which keeps it open
-                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()] });
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()], things: vec![], slots: 0, find: false, places: vec![] });
                 focus.panel = me.panel.clone();
             }
             if sc == "share" {

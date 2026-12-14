@@ -19,7 +19,7 @@ local knobs = tweak {
 	regrow = { 4, min = 0.5, max = 20, label = "Minutes for its fleece to grow back", order = 4 },
 }
 
-local FOOD = "Wheat"
+local FOOD = "Grain"
 local FLEECE = "Alpaca fleece"
 local EYE, PUPIL = "#f4f2e8", "#141414"
 

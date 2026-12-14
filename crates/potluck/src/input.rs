@@ -100,6 +100,11 @@ pub struct Controls {
     pub break_held: bool,
     pub break_pressed: bool,
     pub place_pressed: bool,
+    /// Place (the right button) held, and A and X on a pad, for dragging
+    /// things across the backpack.
+    pub place_held: bool,
+    pub accept_held: bool,
+    pub interact_held: bool,
     pub hotbar_step: i32,
     pub hotbar_slot: Option<usize>,
     pub interact: bool,
@@ -148,9 +153,14 @@ pub struct Controls {
     /// `pad:X`, `key:F`.
     pub held: Vec<String>,
     pub just: Vec<String>,
+    /// Every key and mouse button that went down this frame, by name, for
+    /// choosing a new one for a control.
+    pub raw: Vec<String>,
     /// The creation whose actions are live, and its actions held now.
     pub live: Option<String>,
     pub actions: Vec<String>,
+    /// Held actions that need nothing live (`always`), as (creation, action).
+    pub always: Vec<(String, String)>,
 }
 
 pub fn read(
@@ -178,26 +188,33 @@ pub fn read(
     c.stick_latch = latch;
 
     // keyboard and mouse
-    let k = |code| keys.pressed(code);
     let kp = |code| keys.just_pressed(code);
     let mut mv = Vec2::ZERO;
-    if k(KeyCode::KeyW) { mv.y += 1.0 }
-    if k(KeyCode::KeyS) { mv.y -= 1.0 }
-    if k(KeyCode::KeyD) { mv.x += 1.0 }
-    if k(KeyCode::KeyA) { mv.x -= 1.0 }
+    if settings.is_changed() {
+        crate::keymap::install(&settings.keys);
+    }
+    let held_key = |id: &str| crate::keymap::down(id, &keys, &mouse, false);
+    let just_key = |id: &str| crate::keymap::down(id, &keys, &mouse, true);
+    if held_key("forward") { mv.y += 1.0 }
+    if held_key("backward") { mv.y -= 1.0 }
+    if held_key("right") { mv.x += 1.0 }
+    if held_key("left") { mv.x -= 1.0 }
     let sens = 0.0022 * settings.mouse_sensitivity;
     let mut look = motion.delta * sens;
     if settings.invert_y {
         look.y = -look.y;
     }
-    c.jump = k(KeyCode::Space);
-    c.jump_pressed = kp(KeyCode::Space);
-    c.crouch = k(KeyCode::ShiftLeft) || k(KeyCode::ShiftRight);
-    c.sprint_pressed = kp(KeyCode::ControlLeft);
-    c.sprint = k(KeyCode::ControlLeft);
-    c.break_held = mouse.pressed(MouseButton::Left);
-    c.break_pressed = mouse.just_pressed(MouseButton::Left);
-    c.place_pressed = mouse.just_pressed(MouseButton::Right);
+    c.jump = held_key("jump");
+    c.jump_pressed = just_key("jump");
+    c.crouch = held_key("crouch");
+    c.sprint_pressed = just_key("sprint");
+    c.sprint = held_key("sprint");
+    c.break_held = held_key("break");
+    c.break_pressed = just_key("break");
+    c.place_pressed = just_key("place");
+    c.place_held = held_key("place");
+    c.accept_held = keys.pressed(KeyCode::Enter) || keys.pressed(KeyCode::NumpadEnter);
+    c.interact_held = held_key("interact");
     c.wheel = if scroll.delta.y > 0.0 { -1 } else if scroll.delta.y < 0.0 { 1 } else { 0 };
     if scroll.delta.y > 0.0 { c.hotbar_step -= 1 }
     if scroll.delta.y < 0.0 { c.hotbar_step += 1 }
@@ -207,19 +224,19 @@ pub fn read(
             c.hotbar_slot = Some(i);
         }
     }
-    c.interact = kp(KeyCode::KeyF) || kp(KeyCode::KeyE);
-    c.look_inside = kp(KeyCode::KeyL) || kp(KeyCode::Tab);
-    c.blocks = kp(KeyCode::KeyI);
-    c.pick = mouse.just_pressed(MouseButton::Middle);
+    c.interact = just_key("interact");
+    c.look_inside = just_key("inside");
+    c.blocks = just_key("blocks");
+    c.pick = just_key("pick");
     c.pause = kp(KeyCode::Escape);
-    c.share = kp(KeyCode::KeyP);
-    c.drop = kp(KeyCode::KeyQ);
-    c.camera = kp(KeyCode::F5);
-    c.map = kp(KeyCode::KeyM);
-    c.goals = kp(KeyCode::KeyJ);
-    c.mark = kp(KeyCode::KeyB);
-    c.minimap = kp(KeyCode::KeyN);
-    c.chat = kp(KeyCode::KeyT) || kp(KeyCode::Enter) || kp(KeyCode::NumpadEnter);
+    c.share = just_key("share");
+    c.drop = just_key("drop");
+    c.camera = just_key("camera");
+    c.map = just_key("map");
+    c.goals = just_key("goals");
+    c.mark = just_key("mark");
+    c.minimap = just_key("minimap");
+    c.chat = just_key("chat") || kp(KeyCode::NumpadEnter);
     c.slash = kp(KeyCode::Slash) || kp(KeyCode::NumpadDivide);
     c.up = kp(KeyCode::ArrowUp);
     c.down = kp(KeyCode::ArrowDown);
@@ -234,6 +251,7 @@ pub fn read(
     if keys.get_just_pressed().next().is_some() || mouse.get_just_pressed().next().is_some() || motion.delta.length() > 2.0 {
         c.pad = false;
     }
+    c.raw = crate::keymap::just_pressed(&keys, &mouse);
     for (name, code) in KEYS {
         if keys.pressed(*code) {
             c.held.push(format!("key:{name}"));
@@ -290,6 +308,9 @@ pub fn read(
         c.break_held |= p(GamepadButton::RightTrigger2);
         c.break_pressed |= jp(GamepadButton::RightTrigger2);
         c.place_pressed |= jp(GamepadButton::LeftTrigger2);
+        c.place_held |= p(GamepadButton::LeftTrigger2);
+        c.accept_held |= p(GamepadButton::South);
+        c.interact_held |= p(GamepadButton::West);
         if jp(GamepadButton::LeftTrigger) { c.hotbar_step -= 1; c.page -= 1 }
         if jp(GamepadButton::RightTrigger) { c.hotbar_step += 1; c.page += 1 }
         c.interact |= jp(GamepadButton::West);
@@ -352,6 +373,7 @@ pub fn read(
     c.look = look;
     if focus.playing() {
         claim(&mut c, live_creation(&me, &herd), &lib, &settings);
+        claim_always(&mut c, &lib, &settings);
     }
 }
 
@@ -388,8 +410,36 @@ pub fn claim(c: &mut Controls, live: Option<String>, lib: &Library, settings: &S
     c.live = Some(creation.id.clone());
 }
 
+/// Held actions of any creation that asks for them always (`always`): the
+/// vein miner's button works while digging, with nothing live. The game's own
+/// use of the D-pad's down (marking) is set aside only while a block is broken.
+pub fn claim_always(c: &mut Controls, lib: &Library, settings: &Settings) {
+    for creation in lib.list.values() {
+        for (id, a) in creation.manifest.actions.iter().filter(|(_, a)| a.always) {
+            if c.live.as_deref() == Some(creation.id.as_str()) {
+                continue;
+            }
+            let (pad, key) = settings.binding(&creation.id, id, a);
+            let mine = [(!pad.is_empty()).then(|| format!("pad:{pad}")), (!key.is_empty()).then(|| format!("key:{key}"))];
+            if mine.iter().flatten().any(|b| c.held.contains(b)) {
+                c.always.push((creation.id.clone(), id.clone()));
+                if c.break_held && mine.iter().flatten().any(|b| b == "pad:Down" || b == "key:B") {
+                    c.mark = false;
+                }
+            }
+        }
+    }
+}
+
 /// The name of a button for prompts, on the device last used.
 pub fn glyph(pad: bool, action: &str) -> &'static str {
+    if !pad {
+        // the key or button the player gave it, if they did
+        let id = if action == "inside" { "inside" } else { action };
+        if let Some(l) = crate::keymap::label(id) {
+            return l;
+        }
+    }
     match (pad, action) {
         (true, "break") => "RT",
         (true, "place") => "LT",
