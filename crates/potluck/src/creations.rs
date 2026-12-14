@@ -635,7 +635,8 @@ impl Library {
 
 /// Opens a web page in the system's browser.
 pub fn open_link(url: &str) {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    // tests press the buttons too, and nothing should open on the desktop
+    if cfg!(test) || !(url.starts_with("https://") || url.starts_with("http://")) {
         return;
     }
     let (cmd, args): (&str, Vec<&str>) = if cfg!(target_os = "windows") {
@@ -650,6 +651,9 @@ pub fn open_link(url: &str) {
 
 /// Opens a folder in the system's file manager.
 pub fn open_folder(dir: &Path) {
+    if cfg!(test) {
+        return;
+    }
     let cmd = if cfg!(target_os = "windows") {
         "explorer"
     } else if cfg!(target_os = "macos") {
