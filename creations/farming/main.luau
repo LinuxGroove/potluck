@@ -308,6 +308,12 @@ world.on("block_broken", function(player, at: vector, block: string)
 		return
 	end
 	local c = crops[k]
+	if not c and YIELD[block] and survival then
+		-- a ripe crop nobody here planted (a village's field, one that grew
+		-- before this creation knew it): it still gives its harvest, as its
+		-- own block gives nothing
+		c = { crop = block, left = 0, wet = false, ripe = true }
+	end
 	if not c then
 		return
 	end

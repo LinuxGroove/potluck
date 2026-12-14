@@ -125,7 +125,7 @@ export type World = {
 	pockets: (player: Player | number) -> { [string]: number }?,
 	has: (player: Player | number, block: string) -> number,
 	take: (player: Player | number, block: string, n: number?) -> boolean,
-	give: (player: Player | number, block: string, n: number?) -> number,
+	give: (player: Player | number, block: string, n: number?, options: { pockets: boolean? }?) -> number,
 	-- 0.4
 	daytime: () -> number,
 	-- 0.33: with a position in the Long Dusk, its standing sun's light there

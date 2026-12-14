@@ -2852,7 +2852,8 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
             // share code shows while Look inside is open
             h.spawn((
                 ToastBox,
-                Node { position_type: PositionType::Absolute, top: px(40), width: percent(100), padding: UiRect::horizontal(percent(15)), justify_content: JustifyContent::Center, ..default() },
+                // under the name of what you look at (top 74), so neither covers the other
+                Node { position_type: PositionType::Absolute, top: px(116), width: percent(100), padding: UiRect::horizontal(percent(15)), justify_content: JustifyContent::Center, ..default() },
                 GlobalZIndex(30),
                 Pickable::IGNORE,
                 Visibility::Visible,

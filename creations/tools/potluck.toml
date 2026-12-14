@@ -596,3 +596,4 @@ picture = """
 name = "Vein miner"
 pad = "Down"
 keys = "V"
+always = true

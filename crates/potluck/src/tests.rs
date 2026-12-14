@@ -2701,7 +2701,7 @@ fn creations_have_buttons_of_their_own() {
     use bevy::ecs::system::RunSystemOnce;
     use crate::creations::ActionDef;
     use crate::game::{Action, Actions};
-    use crate::input::{claim, Controls};
+    use crate::input::{claim, claim_always, Controls};
     use crate::net::{decode, frame_msg, Event, Msg};
     use crate::settings::{Binding, Settings};
     use crate::transport::Wire;
@@ -2727,8 +2727,8 @@ end)
 print(pcall(input.on, "fly", function() end) and "fly ok" or "no fly")
 "#;
     let mut c = creation(code);
-    c.manifest.actions.insert("pat".into(), ActionDef { name: "Pat".into(), pad: "X".into(), keys: "F".into() });
-    c.manifest.actions.insert("spin".into(), ActionDef { name: "Spin".into(), pad: "RB".into(), keys: "R".into() });
+    c.manifest.actions.insert("pat".into(), ActionDef { name: "Pat".into(), pad: "X".into(), keys: "F".into(), always: false });
+    c.manifest.actions.insert("spin".into(), ActionDef { name: "Spin".into(), pad: "RB".into(), keys: "R".into(), always: false });
     scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::new(0.0, 40.0, 0.0) }];
     scripts.start(&c, &mut herd).unwrap();
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
@@ -2782,6 +2782,28 @@ print(pcall(input.on, "fly", function() end) and "fly ok" or "no fly")
     let mut ctl = pressing("pad:X");
     claim(&mut ctl, None, &lib, &settings);
     assert!(ctl.actions.is_empty(), "nothing's live");
+
+    // an `always` action works with nothing live and keeps the game's buttons
+    // (the vein miner's down is the pad's marking, set aside only while digging)
+    let mut vein_creation = c.clone();
+    vein_creation.id = "veiny".into();
+    vein_creation.manifest.actions.clear();
+    vein_creation.manifest.actions.insert("vein".into(), ActionDef { name: "Vein".into(), pad: "Down".into(), keys: "V".into(), always: true });
+    lib.list.insert("veiny".into(), vein_creation);
+    let mut ctl = pressing("key:V");
+    claim_always(&mut ctl, &lib, &settings);
+    assert_eq!(ctl.always, vec![("veiny".to_string(), "vein".to_string())], "V is held with nothing live");
+    let mut ctl = pressing("pad:Down");
+    (ctl.mark, ctl.break_held) = (true, false);
+    claim_always(&mut ctl, &lib, &settings);
+    assert_eq!((ctl.always.len(), ctl.mark), (1, true), "marking stays while not digging");
+    ctl.break_held = true;
+    ctl.always.clear();
+    claim_always(&mut ctl, &lib, &settings);
+    assert!(!ctl.mark, "digging with it held doesn't mark");
+    let mut ctl = pressing("pad:X");
+    claim_always(&mut ctl, &lib, &settings);
+    assert!(ctl.always.is_empty());
 
     // what goes between devices
     let press = Action::Press { creation: "test".into(), action: "pat".into(), down: true };
@@ -12505,4 +12527,28 @@ fn the_hurt_flash_respects_the_settings() {
     assert_eq!(vignette_alpha(0.0, true, false), 0.0);
     assert!(vignette_alpha(1.0, true, true) < vignette_alpha(1.0, true, false));
     assert_eq!(vignette_alpha(1.0, false, false), 0.0);
+
+/// Every block that breaks in survival gives something, unless it's one of
+/// the few that never should (glass, and the like), after every base
+/// creation has said what its blocks give.
+#[test]
+fn every_breakable_block_gives_something_in_survival() {
+    home();
+    let lib = Library::load();
+    let mut scripts = Scripts::default();
+    let mut herd = crate::creatures::Herd::default();
+    for c in lib.list.values().filter(|c| c.origin == Origin::Base) {
+        let _ = scripts.start(c, &mut herd);
+    }
+    let rules = scripts.rules();
+    let nothing: Vec<String> = crate::blocks::game_ids()
+        .filter(|&b| b != crate::blocks::AIR && !crate::blocks::is_water(b) && crate::blocks::block(b).hardness >= 0.0)
+        .filter(|&b| rules.gives(b, 0.5).is_none())
+        .map(|b| crate::blocks::block(b).name.to_string())
+        .collect();
+    println!("give nothing: {nothing:?}");
+    // Wheat gives its grain and seeds from the Farming creation's own handler
+    let allowed = ["Glass", "Leaves", "Grass", "Ice", "Wheat"];
+    let bad: Vec<&String> = nothing.iter().filter(|n| !allowed.iter().any(|a| n.contains(a))).collect();
+    assert!(bad.is_empty(), "these give nothing when broken: {bad:?}");
 }

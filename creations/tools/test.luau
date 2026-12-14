@@ -146,6 +146,36 @@ test.case("a tool that breaks takes its charms with it", function()
 	dig_stone(p, 60)
 	test.same(world.has(p, "Wooden pickaxe"), 0, "broke")
 	test.same(#world.charms(p, "Wooden pickaxe"), 0, "no charms left on it")
+	test.same(world.has(p, "Broken wooden pickaxe"), 1, "a broken one stays in the pockets (not on the ground)")
+end)
+
+test.case("the vein miner's button takes the whole vein with the right tool", function()
+	local p = test.player("Ada", { survival = true, carrying = { ["Wooden pickaxe"] = 1 } })
+	test.hold(p, "Wooden pickaxe")
+	local x, z = p.position.x - 2, p.position.z
+	local base = vector.create(x, world.top(x, z) + 1, z)
+	for i = 0, 5 do
+		world.set_block(base + vector.create(0, i, 0), "Stone")
+	end
+	test.press(p, "vein")
+	test.dig(p, base)
+	test.release(p, "vein")
+	for i = 0, 5 do
+		test.same(world.block(base + vector.create(0, i, 0)), "Air", "stone " .. i .. " went with it")
+	end
+	test.check(world.has(p, "Stone") >= 6, "all six in the pockets")
+end)
+
+test.case("without the button only the one block breaks", function()
+	local p = test.player("Ada", { survival = true, carrying = { ["Wooden pickaxe"] = 1 } })
+	test.hold(p, "Wooden pickaxe")
+	local x, z = p.position.x - 2, p.position.z
+	local base = vector.create(x, world.top(x, z) + 1, z)
+	for i = 0, 2 do
+		world.set_block(base + vector.create(0, i, 0), "Stone")
+	end
+	test.dig(p, base)
+	test.same(world.block(base + vector.create(0, 1, 0)), "Stone", "the next one stays")
 end)
 
 test.case("a hoe wears as it tills, not as it breaks things", function()

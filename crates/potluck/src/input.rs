@@ -152,6 +152,8 @@ pub struct Controls {
     /// The creation whose actions are live, and its actions held now.
     pub live: Option<String>,
     pub actions: Vec<String>,
+    /// Held actions that need nothing live (`always`), as (creation, action).
+    pub always: Vec<(String, String)>,
 }
 
 pub fn read(
@@ -357,6 +359,7 @@ pub fn read(
     c.look = look;
     if focus.playing() {
         claim(&mut c, live_creation(&me, &herd), &lib, &settings);
+        claim_always(&mut c, &lib, &settings);
     }
 }
 
@@ -390,6 +393,27 @@ pub fn claim(c: &mut Controls, live: Option<String>, lib: &Library, settings: &S
         }
     }
     c.live = Some(creation.id.clone());
+}
+
+/// Held actions of any creation that asks for them always (`always`): the
+/// vein miner's button works while digging, with nothing live. The game's own
+/// use of the D-pad's down (marking) is set aside only while a block is broken.
+pub fn claim_always(c: &mut Controls, lib: &Library, settings: &Settings) {
+    for creation in lib.list.values() {
+        for (id, a) in creation.manifest.actions.iter().filter(|(_, a)| a.always) {
+            if c.live.as_deref() == Some(creation.id.as_str()) {
+                continue;
+            }
+            let (pad, key) = settings.binding(&creation.id, id, a);
+            let mine = [(!pad.is_empty()).then(|| format!("pad:{pad}")), (!key.is_empty()).then(|| format!("key:{key}"))];
+            if mine.iter().flatten().any(|b| c.held.contains(b)) {
+                c.always.push((creation.id.clone(), id.clone()));
+                if c.break_held && mine.iter().flatten().any(|b| b == "pad:Down" || b == "key:B") {
+                    c.mark = false;
+                }
+            }
+        }
+    }
 }
 
 /// The name of a button for prompts, on the device last used.

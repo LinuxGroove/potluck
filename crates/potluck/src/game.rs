@@ -201,6 +201,20 @@ pub fn interact(
             actions.0.push((net.my_id, Action::Press { creation: live.clone().unwrap_or_default(), action: a.clone(), down: true }));
         }
     }
+    // buttons that work with nothing live (the vein miner's)
+    let always = if focus.playing() { c.always.clone() } else { vec![] };
+    let was_always = std::mem::take(&mut me.pressing_always);
+    for (cr, a) in &was_always {
+        if !always.iter().any(|(c2, a2)| c2 == cr && a2 == a) {
+            actions.0.push((net.my_id, Action::Press { creation: cr.clone(), action: a.clone(), down: false }));
+        }
+    }
+    for (cr, a) in &always {
+        if !was_always.iter().any(|(c2, a2)| c2 == cr && a2 == a) {
+            actions.0.push((net.my_id, Action::Press { creation: cr.clone(), action: a.clone(), down: true }));
+        }
+    }
+    me.pressing_always = always;
     me.live_prompt = live.as_ref().and_then(|id| lib.list.get(id)).map(|cr| {
         let what: Vec<String> = cr
             .manifest
@@ -536,7 +550,7 @@ pub fn host_step(
             Action::Press { creation, action, down } => {
                 // only while it's live for them: riding its creature, or it has their controls
                 let live = herd.bodies.values().any(|b| b.creation == creation && b.rider == Some(pid)) || scripts.focus_of(pid).as_deref() == Some(creation.as_str());
-                if live || !down {
+                if live || !down || scripts.is_always(&creation, &action) {
                     scripts.press(pid, &creation, &action, down);
                 }
             }

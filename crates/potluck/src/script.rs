@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 43), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 5), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 12), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 44), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 5), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 12), ("sky", 0, 2), ("power", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -1915,13 +1915,15 @@ impl Vm {
                 world.set(
                     "give",
                     lua.create_function(
-                        move |_, (player, name, n): (Value, String, Option<f64>)| {
+                        move |_, (player, name, n, opts): (Value, String, Option<f64>, Option<mlua::Table>)| {
                         let pid = pid_of(&player)?;
                         let (t, n) = (carried_thing(&name)?, how_many(n)?);
+                            // world 0.43: `{ pockets = true }` skips the ground
+                            let to_pockets = opts.and_then(|o| o.get::<Option<bool>>("pockets").ok().flatten()).unwrap_or(false);
                             let mut sh = sh.lock().unwrap();
                             // what a block gives, while its player's `block_broken`
                             // is heard, lands where it was
-                            if let Some((who, at)) = sh.dropping.filter(|(who, _)| *who == pid) {
+                            if let Some((who, at)) = sh.dropping.filter(|(who, _)| *who == pid && !to_pockets) {
                                 if sh.pockets.get(&pid).is_some_and(|p| p.survival)
                                     && sh.loot_out.len() < 256
                                 {
@@ -4064,6 +4066,11 @@ impl Scripts {
         } else if sh.input.held.insert(key) && !vm.paused {
             vm.waiting.lock().unwrap().presses.push((player, action.to_string()));
         }
+    }
+
+    /// Whether a creation's action works with nothing live (`always`).
+    pub fn is_always(&self, creation: &str, action: &str) -> bool {
+        self.vms.get(creation).and_then(|vm| vm.actions.get(action)).is_some_and(|a| a.always)
     }
 
     /// The creation that has a player's controls, if one does.

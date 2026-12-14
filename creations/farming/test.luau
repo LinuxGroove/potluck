@@ -248,3 +248,13 @@ test.case("a ripe wheat crop gives grain and seeds as it's broken, not a block t
 	test.check(world.has(p, "Grain") >= 1, "grain")
 	test.check(world.has(p, "Seeds") >= 1, "seeds")
 end)
+
+test.case("wheat nobody planted here (a village's field) still gives grain and seeds", function()
+	local p = test.player("Ada", { survival = true })
+	local mid = patch()
+	world.set_block(mid, "Farmland")
+	world.set_block(mid + UP, "Wheat")
+	test.dig(p, mid + UP)
+	test.check(world.has(p, "Grain") >= 1, "grain")
+	test.check(world.has(p, "Seeds") >= 1, "seeds")
+end)

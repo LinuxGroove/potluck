@@ -137,6 +137,8 @@ pub struct Me {
     pub focus: Option<String>,
     /// The creation whose actions were live last frame, and those held.
     pub pressing: (Option<String>, Vec<String>),
+    /// Actions held that work without being live (`always`), by creation.
+    pub pressing_always: Vec<(String, String)>,
     /// What the live creation's buttons do, for the HUD.
     pub live_prompt: Option<String>,
     /// Lines creations show on this screen (`ui.show`), by (creation, id).
@@ -250,6 +252,7 @@ impl Default for Me {
             aim_arch: None,
             focus: None,
             pressing: (None, vec![]),
+            pressing_always: vec![],
             live_prompt: None,
             pieces: Default::default(),
             panel: None,

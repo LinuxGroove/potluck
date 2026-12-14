@@ -252,7 +252,7 @@ world.every(1, function()
 			if now - (told[p.id] or -1000) > 120 then
 				told[p.id] = now
 				local says = if knobs.hurts
-					then "You're starving. Hold some food and use it to eat: bread, carrots, berries, apples."
+					then "You're starving. Hold food and use it to eat."
 					else "You're hungry, so you won't heal. Hold some food and use it to eat."
 				ui.show(p, "hungry", says, { at = "left" })
 				world.after(8, function()

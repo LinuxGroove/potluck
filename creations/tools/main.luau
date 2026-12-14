@@ -24,7 +24,7 @@
 -- for Gloomlings, who say what a sword does to them, and hoes till for the
 -- farming creation.
 
-local world = require("@potluck/world@0.41")
+local world = require("@potluck/world@0.44")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.2")
 local sound = require("@potluck/sound@0.2")
@@ -144,7 +144,7 @@ local function wear(player): boolean
 				world.charm(player, held, {})
 			end
 			-- what's left is a broken one, to mend at an anvil
-			world.give(player, broken_name(held), 1)
+			world.give(player, broken_name(held), 1, { pockets = true })
 			ui.show(player, "broke", "Your " .. string.lower(held) .. " broke. An anvil mends it.", { at = "bottom" })
 			world.after(3, function()
 				ui.hide(player, "broke")

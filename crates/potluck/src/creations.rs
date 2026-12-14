@@ -90,6 +90,11 @@ pub struct ActionDef {
     pub pad: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub keys: String,
+    /// Works in any world the creation runs in, with no riding and no
+    /// controls taken (the vein miner's button): it never sets the game's own
+    /// buttons aside, except the pad's D-pad down while a block is being broken.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always: bool,
 }
 
 /// The market's name for what a creation was remixed from: a code and its
