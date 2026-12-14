@@ -20,7 +20,7 @@ Standing rules this plan keeps: snaps only, never Docker; every feature works on
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | How do several worlds run? | **One supervisor process starts one worker process per world**, all from the same `potluck-server` binary and snap. Not several apps in one process. |
-| 2 | Lobby | A lobby is **a world like any other** with a small role: "lobby" worlds can't be built in, run peaceful, and know the portal list. Off by default; on when a server has two or more worlds. |
+| 2 | Lobby | **One lobby to start, run by its own `potluck-server` snap instance (on the market's VPS, but not in the market process).** A lobby is **a world like any other** with a small role: "lobby" worlds can't be built in, run peaceful, and know the portal list. Off by default; on when a server has two or more worlds. |
 | 3 | Moving a player | **Redirect with a signed ticket** (an extension of `Msg::Go`), not a full proxy. Optional front-door proxy later for one-port or IP-hiding setups. |
 | 4 | Remote worlds | A portal's destination is `local:<id>`, `remote:<address>`, or `group:<name>` (several worlds of one kind, placed by the registry). Remote needs a pass from the market, or a ticket from a trusted peer for servers with no market. |
 | 5 | Player state | **Separate by default** (inventory per world). Worlds may opt into an **inventory group** on one supervisor; carrying things across servers is a later, signed, opt-in step. |
@@ -262,6 +262,36 @@ A web console on the market (behind the moderator and owner login the market alr
 - **A matching in-game page** for home operators: the same worlds, counts and health in a menu screen, controller friendly, so the web console isn't the only way to see a fleet.
 - **Safety**: every action is an authenticated API call, written to an audit log (who, what, when), and anything that could lose data (delete, force-take a lease) asks twice and needs an owner, not just a moderator.
 
+### Metrics and trends
+
+- **What is collected.** Each supervisor sends a sample per world every 30 s with its heartbeat: players, max, tick time (average and worst), memory, CPU, bytes in and out, joins and leaves, portal transfers in and out (so the lobby's funnel is visible), and creatures and creations running. The market writes them to PostgreSQL and rolls them up: **per-minute samples kept 14 days, hourly 2 years, daily forever** (proposed).
+- **Views.** Per world, per node, per group and for the whole fleet: players now, today, peak today and this week; a line graph over a chosen range (hour, day, week, month, all time); **busy times** as an hour-by-weekday heatmap in the staff's time zone; trend arrows against last week; tick time and memory over time with the limits drawn in; the lobby's flow (how many players go through each portal and how many come back). An **all-time players** view shows unique players per day, week and month, new versus returning.
+- **Privacy.** Uniques use a salted hash of the market account, never names or handles in the metrics tables, and younger players count in totals only (no per-player rows).
+- **Alerts.** A world over its tick budget, a node with a late heartbeat, a full world with a waiting group, or a sudden drop in players shows as a banner in the console; no alert ever acts on its own.
+- **Charts** are plain SVG with the numbers in a table beside them, for people who can't read the colours.
+- **`/metrics`**: the same series are exported for Prometheus or Grafana if staff prefer them.
+
+### Broadcasts and maintenance
+
+- **Broadcast message.** Staff pick a scope (one world, a node, a group or everything), type the text, and send it now or at a set time. Players see it as a banner and in chat (a server line; younger players see it as a quick line, so it needs no chat access), repeated at chosen intervals. The text goes through the chat word filter.
+- **Maintenance notices.** "Server will be down for maintenance from X to Y" is a scheduled notice with countdown announcements (30, 10, 5 and 1 minutes before, editable) that the game shows as a banner and the lobby shows on the portal ("maintenance at 21:00"). **Maintenance mode** stops new joins and portals into a world and lets players in it finish. At the start time the console can, if chosen, save and stop or move the worlds. Times are shown in the viewer's time zone and stored in UTC.
+- **Staff can cancel or edit** a scheduled notice until it starts; every change is logged.
+
+### Sending commands into a world
+
+- **A console identity**, not a pretend player: the console sends a command to a world's worker through the supervisor as `console` with op rights for that world. It uses the same command set as ops in the game (`/time`, `/weather`, `/give`, `/tp NAME OTHER`, `/gamemode`, `/op`, `/ai` and so on) with an autocomplete list, and shows the world's reply. Every command is logged with the staff member, the world, the command and the result.
+- **Rules still apply.** A world with `cheats = false` refuses cheat commands from the console as it does from ops; the console's admin actions (stop, save, kick, broadcast, maintenance) aren't cheats and still work.
+- **Roles.** *Viewer* (graphs, read only), *moderator* (broadcasts, kicks, logs), *operator* (commands, stop, sleep, restart, maintenance), *owner* (migrate, drain, delete, nodes, roles), mapped to the market's moderator and owner accounts.
+
+### Confirmations for anything that can interrupt play
+
+- **Which actions.** Stop, restart or sleep a world with players in it, migrate a world, drain or remove a node, force a lease, delete or restore a world, kick everyone, start maintenance mode, and any console command that affects every player (`/stop`, mass `/gamemode`, mass `/tp`, `/kill`, `/clear`).
+- **The prompt.** A dialog naming the exact world and node, how many players are in it right now, what happens to them, and whether there is a way back. For stop, migrate, delete and remove, **the world's name is typed to confirm**. The confirm button is never the first focus, and B on a pad cancels. Players get a countdown notice first unless the action is an emergency stop, which asks again.
+- **Enforced by the API, not only the page.** Each such request has two steps: a *preview* that returns the impact and a short-lived confirmation id, then the action with that id. A direct API call, a script or a double click can't skip it, and an id works once, for that action and target only.
+- **Rails.** One disruptive action per world at a time, a cool-down between them, a visible **Cancel** while a stop is counting down or a migration is running (until the lease changes hands), and everything in the audit log. Deleting data and taking over a lease need an owner, not only an operator.
+- **Quiet otherwise.** Viewing, graphs, broadcasts and commands that affect one player never ask, so the prompt keeps its meaning.
+
+
 ## 13. Databases
 
 The data splits cleanly, and the answer isn't one database for all of it:
@@ -292,11 +322,13 @@ Deployment (snaps only): a VPS can run PostgreSQL as an apt package or a snap-de
 | M5 | **Portal API for creations** (`@potluck/portals@0.1`) and the Portal block; the two example lobby creations; `lobby.mode = "creation"` and `"world"`; docs/api.md and checks.rs updates. | M | Admin-designed lobbies. |
 | M6a | **Fleet registry**: `/api/fleet`, node heartbeat, health, `group:` placement, start/stop on request, official fleet kind, metrics. Market moves to PostgreSQL behind a `db.rs` trait first (section 13). | L | Scales public servers; builds on `docs/hosting.md`'s `/api/play`. |
 | M6b | **World backup and migration**: manifests, hash sync to the object store, leases, restore, warm standby (section 11). | L | The lease is the risky part. |
-| M6c | **Admin console**: fleet view, add a node, move a world, other actions, audit log; then the diagram (section 12). | L | List and actions first; the diagram last so it can't block the rest. |
+| M6c | **Admin console, part 1**: fleet view, add a node, move a world, other actions, roles, audit log, and the **confirmation flow** (preview, then confirm, typed names). | L | Confirmation is built with the first action, not added later. |
+| M6d | **Console metrics and messages**: sample collection and rollups in PostgreSQL, graphs, busy-times heatmap, all-time players, alerts, `/metrics`; broadcasts, scheduled maintenance notices and maintenance mode; commands into a world. | L | Collection can start in M6a so history exists when the graphs do. |
+| M6e | **The diagram**: nodes, worlds, lobby and portals, live; drag a world onto a node to start a (confirmed) migration. | M | Last, so it can't block the rest. |
 | M7 | **Per-world limits and inventory groups**: creation caps, tick budget, RLIMIT/nice, memory restarts; shared pockets inside a supervisor. | M | Can interleave earlier. |
-| M8 | **Optional front-door proxy** (`expose = "proxy"`), then carry across servers (signed, opt-in on both ends). | M | Last; both are the risky ones. |
+| M8 | **Carry across servers** (signed, opt-in on both ends). The proxy front door is dropped (decision 4) unless a need appears. | M | Last; it is the risky one. |
 
-M0 to M3 is a usable multi-world server with an automatic lobby; M4 and M5 give the full ask; M6a to M6c are the scaling story (registry, backup and migration, console).
+M0 to M3 is a usable multi-world server with an automatic lobby; M4 and M5 give the full ask; M6a to M6e are the scaling story (registry, backup and migration, console, metrics, diagram).
 
 ## 15. Risks
 
@@ -309,15 +341,23 @@ M0 to M3 is a usable multi-world server with an automatic lobby; M4 and M5 give 
 - **Moderation across worlds** (a ban, a report) must follow a player across local worlds (done by the supervisor) and be shared between servers only through the market.
 - **Moving the market's list**: `status_url` refuses paths, so listed worlds need their own names, or the list must learn a `world` field; M4 touches `servers.rs`.
 
-## 16. Questions for Ken
+## 16. Decisions and open questions
 
-1. **Worker processes (recommended) vs one process for all worlds.** OK to go with a supervisor and one process per world, even though it costs about 75 MB a running world?
-2. **Default carry.** Separate inventory per world as the default (recommended), with sharing only as an opt-in group on one server. Is that right for the official servers, or do you want a shared survival inventory across the official worlds from the start?
-3. **Where does the lobby live for our official servers?** One lobby on the market's machine (cheap, a single front door), or one per region?
-4. **Redirect only, or build the proxy front door too?** The recommendation is redirect first and proxy only when a one-port or IP-hiding case shows up (M8). Say if you want the proxy earlier.
-5. **Who may list fleet nodes?** Only us (official fleet), or any operator with a market token (the second is also how self-hosters join a shared lobby)? The second needs moderation and age marks to be trustworthy.
-6. **Kids and remote worlds.** Younger players only go to worlds marked all-ages by us or by the market's list (recommended, strict), or may an operator vouch for their own servers' all-ages?
-7. **Naming.** "Lobby" and "portal" in the game's words, or something more Potluck (the Green and its arches already exist; the lobby could simply be "the Green" on a multi-world server)?
-8. **Order.** M0 to M3 first (local lobby), or do you want remote portals (M4) before the auto lobby so the first demo is the VPS split?
-9. **Backups.** Default sync interval 5 minutes plus on stop (recommended)? And may any operator back worlds up to our store (with a quota), or only official fleets at first?
-10. **PostgreSQL timing.** Move the market to PostgreSQL at the start of fleet work (recommended), or keep SQLite until a second market copy forces it?
+### Decided (Ken, 2026-12-14)
+
+1. **Worker processes**: a supervisor and one process per world.
+2. **Inventory is separate per world** by default; shared groups are an opt-in.
+3. **One lobby to start.** It runs on the same VPS as the market but is **its own `potluck-server` snap instance, not part of the market process** and not tied to the market's availability. Nothing in the market runs a lobby.
+4. **Redirect only.** The proxy front door is dropped from the plan unless a need appears later.
+5. **Only we list fleet nodes** (an official fleet). Operator-run fleets, and backups of other operators' worlds to our store, are out of scope for now.
+6. **Younger players only go to worlds marked all ages**, by us or the market's list; an operator can't vouch for their own.
+7. **Naming: "Lobby"** (and "portal") in the game's words.
+8. **Backups**: a sync every 5 minutes plus on stop.
+9. **PostgreSQL from the start of fleet work** (M6a); SQLite stays the default only for a small stand-alone market.
+10. **Console requirements** (section 12): trend metrics with history, broadcast messages and scheduled maintenance notices, ops commands sent into a world, and a confirmation for anything that could interrupt play.
+
+### Still open
+
+- **Order of work.** Recommended: M0 to M3 (local supervisor, transfers, auto lobby) first, then M4 (remote portals) so the lobby on the market's VPS can send players to a second VPS, then M5 (portal API), then M6a to M6e. Say if you want remote portals before the auto lobby.
+- **Metrics retention** (section 12): proposed per-minute samples for 14 days, hourly for 2 years, daily forever. Agree?
+- **Unique players.** All-time and per-day unique counts need a stable id per player. Proposed: a salted hash of the market account (never names or handles in the metrics tables, and younger players in totals only). Agree?
