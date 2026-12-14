@@ -260,20 +260,23 @@ pub fn console_link(app_db: &crate::sql::Connection, cfg: &crate::config::Config
 }
 
 const STYLE: &str = r#"
+.fleet{--ink:#1b1b1f;--muted:#4a4a55;--panel:#ffffffcc;--edge:#00000033;--axis:#55555f;--line:#0b6b45;--cell:#0b6b45;--ok:#16794a;--warn:#8a5200;--bad:#b3261e;--idle:#555;--maint:#5a3fb0}
+@media (prefers-color-scheme:dark){.fleet{--ink:#f4f2fb;--muted:#cfcae6;--panel:#241f45;--edge:#6d669c;--axis:#a9a3cc;--line:#5df0a8;--cell:#5df0a8;--ok:#6ee7a6;--warn:#ffc15a;--bad:#ff8a80;--idle:#c4bfdc;--maint:#c3b2ff}}
 .fleet h1{margin-bottom:.2em} .fleet h2{margin-top:1.6em}
 .fleet .tiles{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
-.fleet .tile{background:#fff3;border:1px solid #0002;border-radius:10px;padding:10px 14px;min-width:120px}
+.fleet .tile{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:10px 14px;min-width:120px}
 .fleet .tile b{display:block;font-size:1.6em}
 .fleet table{border-collapse:collapse;width:100%;margin:8px 0}
-.fleet td,.fleet th{padding:4px 8px;border-bottom:1px solid #0001;text-align:left;vertical-align:top}
-.fleet .st-open{color:#16794a}.fleet .st-full{color:#a86400}.fleet .st-down,.fleet .st-mismatch{color:#b3261e}
-.fleet .st-asleep,.fleet .st-unknown{color:#666}.fleet .st-maintenance,.fleet .st-waking{color:#6b4fbb}
+.fleet td,.fleet th{padding:4px 8px;border-bottom:1px solid var(--edge);text-align:left;vertical-align:top}
+.fleet .st-open{color:var(--ok)}.fleet .st-full{color:var(--warn)}.fleet .st-down,.fleet .st-mismatch{color:var(--bad)}
+.fleet .st-asleep,.fleet .st-unknown{color:var(--idle)}.fleet .st-maintenance,.fleet .st-waking{color:var(--maint)}
 .fleet form.act{display:inline-flex;gap:6px;align-items:center;margin:4px 8px 4px 0;flex-wrap:wrap}
 .fleet form.act input[type=text]{min-width:16em}
 .fleet .plan{border:2px solid #b3261e;border-radius:12px;padding:16px;max-width:42em}
-.fleet .chart{max-width:100%;height:auto;background:#fff6;border-radius:8px}
-.fleet .heat rect{stroke:#fff;stroke-width:1}
-.fleet .note{color:#555;font-size:.92em}
+.fleet .chart{max-width:100%;height:auto;background:var(--panel);border:1px solid var(--edge);border-radius:8px}
+.fleet .ax{stroke:var(--axis);stroke-width:1.5}.fleet .tx{fill:var(--ink)}.fleet .tm{fill:var(--muted)}.fleet .ln{fill:none;stroke:var(--line);stroke-width:3;stroke-linejoin:round}.fleet .cell{fill:var(--cell)}
+.fleet .heat rect{stroke:var(--panel);stroke-width:1}
+.fleet .note{color:var(--muted);font-size:.92em}
 .fleet .token{font-family:monospace;font-size:1.1em;background:#fff;padding:8px;border-radius:6px;word-break:break-all}
 .fleet table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .fleet svg.chart{display:block;width:100%;max-width:720px}
@@ -351,7 +354,7 @@ fn state_of(state: &str, seen: i64, t: i64) -> String {
 
 /// A line of values over time, as an SVG.
 fn chart(points: &[(i64, f64)], from: i64, to: i64, title: &str) -> Markup {
-    let (w, h, pad) = (640.0, 150.0, 28.0);
+    let (w, h, pad) = (640.0, 180.0, 36.0);
     let top = points.iter().map(|p| p.1).fold(0.0f64, f64::max).max(1.0) * 1.1;
     let x = |t: i64| pad + (t - from) as f64 / (to - from).max(1) as f64 * (w - pad * 2.0);
     let y = |v: f64| h - pad - v / top * (h - pad * 2.0);
@@ -360,16 +363,16 @@ fn chart(points: &[(i64, f64)], from: i64, to: i64, title: &str) -> Markup {
     html! {
         figure {
             svg.chart viewBox={ "0 0 " (w) " " (h) } width=(w) height=(h) role="img" aria-label=(title) {
-                line x1=(pad) y1=(h - pad) x2=(w - pad) y2=(h - pad) stroke="#0003" {}
-                line x1=(pad) y1=(pad) x2=(pad) y2=(h - pad) stroke="#0003" {}
+                line x1=(pad) y1=(h - pad) x2=(w - pad) y2=(h - pad) class="ax" {}
+                line x1=(pad) y1=(pad) x2=(pad) y2=(h - pad) class="ax" {}
                 @if points.is_empty() {
-                    text x=(w / 2.0) y=(h / 2.0) text-anchor="middle" fill="#666" font-size="13" { "Nothing yet" }
+                    text x=(w / 2.0) y=(h / 2.0) text-anchor="middle" class="tm" font-size="18" { "Nothing yet" }
                 } @else {
-                    polyline points=(line) fill="none" stroke="#2a7" stroke-width="2" {}
+                    polyline.ln points=(line) {}
                 }
-                text x=(pad) y=(pad - 8.0) font-size="12" fill="#333" { (title) ", highest " (format!("{peak:.1}")) }
-                text x=(pad) y=(h - 8.0) font-size="11" fill="#666" { (utc(from)) }
-                text x=(w - pad) y=(h - 8.0) font-size="11" fill="#666" text-anchor="end" { (utc(to)) }
+                text x=(pad) y=(pad - 12.0) font-size="18" class="tx" { (title) ", highest " (format!("{peak:.1}")) }
+                text x=(pad) y=(h - 8.0) font-size="16" class="tm" { (utc(from)) }
+                text x=(w - pad) y=(h - 8.0) font-size="16" class="tm" text-anchor="end" { (utc(to)) }
             }
         }
     }
@@ -383,16 +386,16 @@ fn heatmap(cells: &[(i32, i32, f64)]) -> Markup {
     html! {
         svg.chart.heat viewBox="0 0 640 190" width="640" height="190" role="img" aria-label="Busy times" {
             @for (d, name) in days.iter().enumerate() {
-                text x="4" y=(24 + d * 22 + 15) font-size="12" fill="#333" { (name) }
+                text x="4" y=(24 + d * 22 + 15) font-size="14" class="tx" { (name) }
                 @for hr in 0..24 {
                     @let v = get(d as i32, hr);
-                    rect x=(40 + hr * 24) y=(24 + d * 22) width="24" height="22" fill="#2a7" fill-opacity=(format!("{:.2}", 0.05 + 0.95 * v / top)) {
+                    rect x=(40 + hr * 24) y=(24 + d * 22) width="24" height="22" class="cell" fill-opacity=(format!("{:.2}", 0.08 + 0.92 * v / top)) {
                         title { (name) " " (format!("{hr:02}:00")) ": " (format!("{v:.1}")) " players on average" }
                     }
                 }
             }
             @for hr in (0..24).step_by(3) {
-                text x=(40 + hr * 24 + 2) y="16" font-size="11" fill="#666" { (format!("{hr:02}")) }
+                text x=(40 + hr * 24 + 2) y="16" font-size="13" class="tm" { (format!("{hr:02}")) }
             }
         }
     }
