@@ -734,7 +734,3 @@ world.every(5, function()
 		save()
 	end
 end)
-
--- ---- for tests and tooling ----
-
-return { state = function() return st end, kinds = KINDS }
