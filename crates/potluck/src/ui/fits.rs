@@ -835,3 +835,19 @@ fn every_menu_fits_on_the_screen() {
     }
     assert!(bad.is_empty(), "{} menus don't fit", bad.len());
 }
+
+#[test]
+fn page_tabs_stay_on_one_line() {
+    crate::tests::home();
+    let cases = cases();
+    for &size in SIZES {
+        let mut a = app(size);
+        for case in cases.iter().filter(|c| c.name.starts_with("look maker")) {
+            draw(&mut a, case, false);
+            let w = a.world_mut();
+            let tabs: Vec<f32> = w.query_filtered::<&Children, With<MenuTab>>().iter(w).map(|c| c[0]).collect::<Vec<_>>().into_iter().map(|e| w.get::<ComputedNode>(e).unwrap().size().y).collect();
+            let least = tabs.iter().copied().fold(f32::MAX, f32::min);
+            assert!(!tabs.is_empty() && tabs.iter().all(|h| *h < least * 1.5), "{} at {size:?}: a page name breaks over lines {tabs:?}", case.name);
+        }
+    }
+}
