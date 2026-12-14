@@ -185,6 +185,8 @@ pub struct Ctx<'a> {
     pub still: Option<String>,
     /// Blocks to put down after this frame's step.
     pub puts: Vec<(IVec3, blocks::BlockId)>,
+    /// A film's events that need what a step can't change itself.
+    pub extra: Vec<serde_json::Value>,
 }
 
 type Run = Box<dyn FnMut(&mut Ctx) -> bool + Send + Sync>;
@@ -297,10 +299,83 @@ pub fn add(app: &mut App, dir: PathBuf, size: UVec2, cast: bool, film: Option<(S
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1.0 / fps())))
         .insert_resource(Demo { steps: match &film { Some((_, plan)) => film_script(plan), None if cast => cast_script(), None => script() }, at: 0, since: 0.0, frames: 0, shot: 0, rec: Arc::new(Mutex::new(rec)), dir, stills: 0, started: false, ended: 0.0, wall: std::time::Instant::now() })
         .add_systems(PostStartup, spawn_caption)
-        .add_systems(Update, (drive.after(crate::input::read).before(ui::menu_input), toasts_below_caption, watch_crowd, film_cast));
+        .add_systems(Update, (drive.after(crate::input::read).before(ui::menu_input), toasts_below_caption, watch_crowd, film_cast))
+        .init_resource::<Hands>()
+        .add_systems(PreUpdate, hands.after(bevy::input::InputSystems));
     if cast {
         app.init_resource::<Cast>().add_systems(Update, cast_drive);
     }
+}
+
+/// A film's "hw" events: real keys, mouse buttons, movement, the wheel, the
+/// cursor and the window's focus, so the game's own input code does the rest.
+#[derive(Resource, Default)]
+struct Hands {
+    /// (seconds left, the event, whether it has started)
+    live: Vec<(f32, serde_json::Value, bool)>,
+}
+
+fn key_of(name: &str) -> Option<KeyCode> {
+    Some(match name {
+        "W" => KeyCode::KeyW,
+        "A" => KeyCode::KeyA,
+        "S" => KeyCode::KeyS,
+        "D" => KeyCode::KeyD,
+        "E" => KeyCode::KeyE,
+        "F" => KeyCode::KeyF,
+        "Q" => KeyCode::KeyQ,
+        "V" => KeyCode::KeyV,
+        "F4" => KeyCode::F4,
+        "F5" => KeyCode::F5,
+        "Space" => KeyCode::Space,
+        "Shift" => KeyCode::ShiftLeft,
+        "Ctrl" => KeyCode::ControlLeft,
+        _ => return None,
+    })
+}
+
+fn hands(
+    time: Res<Time>,
+    mut h: ResMut<Hands>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut motion: ResMut<bevy::input::mouse::AccumulatedMouseMotion>,
+    mut wheel: ResMut<bevy::input::mouse::AccumulatedMouseScroll>,
+    mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
+) {
+    let dt = time.delta_secs();
+    for (left, e, started) in &mut h.live {
+        let first = !*started;
+        *started = true;
+        *left -= dt;
+        let over = *left <= 0.0;
+        for k in e["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str()).filter_map(key_of) {
+            if over { keys.release(k) } else { keys.press(k) }
+        }
+        for b in e["mouse"].as_array().into_iter().flatten().filter_map(|k| k.as_str()) {
+            let b = if b == "Right" { MouseButton::Right } else { MouseButton::Left };
+            if over { mouse.release(b) } else { mouse.press(b) }
+        }
+        if let Some(v) = e["move"].as_array() {
+            motion.delta = Vec2::new(v[0].as_f64().unwrap_or(0.0) as f32, v[1].as_f64().unwrap_or(0.0) as f32) * dt;
+        }
+        if first {
+            if let Some(n) = e["wheel"].as_f64() {
+                wheel.delta.y = n as f32;
+            }
+        }
+        if let Ok(mut w) = windows.single_mut() {
+            if let Some(v) = e["cursor"].as_array() {
+                // as a share of the window
+                let (sx, sy) = (w.width(), w.height());
+                w.set_cursor_position(Some(Vec2::new(v[0].as_f64().unwrap_or(0.5) as f32 * sx, v[1].as_f64().unwrap_or(0.5) as f32 * sy)));
+            }
+            if let Some(f) = e["focus"].as_bool() {
+                w.focused = f;
+            }
+        }
+    }
+    h.live.retain(|l| l.0 > 0.0);
 }
 
 /// Messages show under the caption rather than behind it.
@@ -336,14 +411,15 @@ fn drive(
     mut focus: ResMut<Focus>,
     mut acts: ResMut<Acts>,
     mut clock: ResMut<Clock>,
-    world: (Res<Herd>, Res<Library>, Res<Scripts>, Res<Settings>, Res<WorldInfo>, ResMut<Voxels>),
+    world: (ResMut<Herd>, Res<Library>, Res<Scripts>, ResMut<Settings>, Res<WorldInfo>, ResMut<Voxels>),
     ready: (Res<Drawn>, Option<Res<Cast>>),
     mut caption: Query<(&mut Text, &mut Visibility), With<Caption>>,
     mut mem: Local<Mem>,
     off: Option<Res<crate::render::Offscreen>>,
     mut exit: MessageWriter<AppExit>,
+    mut hw: ResMut<Hands>,
 ) {
-    let (herd, lib, scripts, settings, info, mut voxels) = world;
+    let (mut herd, lib, scripts, mut settings, info, mut voxels) = world;
     let dt = time.delta_secs();
     // wait for the world to be drawn before the first frame, and for the
     // walk cast to take its places
@@ -390,12 +466,31 @@ fn drive(
         frame,
         still: None,
         puts: Vec::new(),
+        extra: Vec::new(),
     };
     let s = &mut demo.steps[at];
     let done = (s.run)(&mut ctx) || since >= s.secs;
     let cap = s.caption;
     let still = ctx.still.take();
     let puts = std::mem::take(&mut ctx.puts);
+    let extra = std::mem::take(&mut ctx.extra);
+    for e in extra {
+        if e["hw"].is_object() {
+            hw.live.push((e["hw"]["for"].as_f64().unwrap_or(0.05) as f32, e["hw"].clone(), false));
+        }
+        if let Some(n) = e["name"].as_str() {
+            settings.name = n.to_string();
+        }
+        if let (Some(creation), Some(kind)) = (e["spawn"]["creation"].as_str(), e["spawn"]["kind"].as_str()) {
+            let at = |i: usize| e["spawn"]["at"][i].as_f64().unwrap_or(0.0) as f32;
+            if let Some(def) = scripts.vms.get(creation).and_then(|vm| vm.kinds.iter().find(|k| k.name == kind)) {
+                let id = herd.spawn(creation, def, Vec3::new(at(0), at(1), at(2)));
+                info!("Film: spawned {kind} as {id}");
+            } else {
+                info!("Film: no kind {kind} in {creation}");
+            }
+        }
+    }
     for (p, b) in puts {
         if voxels.has(world::key_of(p.x, p.z)) && voxels.at(p) != b {
             voxels.set(p, b);
@@ -939,6 +1034,13 @@ fn film_script(plan: &str) -> Vec<Step> {
     let warm_secs = json["warm"].as_f64().unwrap_or(8.0) as f32;
     let mut next = 0usize;
     let mut ground = 0i32;
+    // "free": true: after warming up the camera is let go, and the player
+    // walks, falls and swims as in play
+    let free = json["free"].as_bool().unwrap_or(false);
+    // "drive" events that still hold: (until when, what)
+    let mut held: Vec<(f32, serde_json::Value)> = Vec::new();
+    let mut placed_at = -1.0f32;
+    let mut said = -1.0f32;
     // the ground height under a free camera, followed slowly so treetops don't bob it
     let mut smooth: Option<f32> = None;
     let first = cam.first().cloned();
@@ -971,7 +1073,7 @@ fn film_script(plan: &str) -> Vec<Step> {
     vec![warm, step("", secs, move |x| {
         if x.frame == 0 {
             next = events.iter().position(|e| num(e, "t") >= 0.0).unwrap_or(events.len());
-            x.me.flying = true;
+            x.me.flying = !free;
             if let Some((ox, oz)) = origin {
                 ground = x.voxels.top(ox, oz) + 1;
             }
@@ -994,7 +1096,7 @@ fn film_script(plan: &str) -> Vec<Step> {
             x.me.yaw = (-d.x).atan2(-d.z);
             x.me.pitch = (d.y / d.length().max(0.01)).asin();
             x.me.flying = true;
-        } else if !cam.is_empty() {
+        } else if !cam.is_empty() && !free {
             let i = cam.iter().rposition(|k| k.0 <= t).unwrap_or(0);
             let j = (i + 1).min(cam.len() - 1);
             let dt = (cam[j].0 - cam[i].0).max(0.001);
@@ -1118,6 +1220,32 @@ fn film_script(plan: &str) -> Vec<Step> {
                 x.me.slot = 0;
                 x.me.pockets.0[0] = crate::items::Slot { thing: crate::items::by_name(h).unwrap_or(0), count: 1 };
             }
+            if let Some(g) = e["give"].as_array() {
+                let slot = g.get(2).and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                match g[0].as_str().and_then(crate::items::by_name) {
+                    Some(t) => x.me.pockets.0[slot] = crate::items::Slot { thing: t, count: g.get(1).and_then(|v| v.as_u64()).unwrap_or(1) as _ },
+                    None => info!("Film: no thing called {}", g[0]),
+                }
+            }
+            if e["drive"].is_object() {
+                let d = e["drive"].clone();
+                held.push((t + d["for"].as_f64().unwrap_or(0.1) as f32, d));
+            }
+            if let Some(n) = e["sel"].as_u64() {
+                x.focus.sel = n as usize;
+            }
+            if let Some(v) = e["aim"].as_array() {
+                let g = |i: usize| v[i].as_f64().unwrap_or(0.0) as f32;
+                let d = Vec3::new(g(0), g(1), g(2)) - x.me.eye();
+                x.me.yaw = (-d.x).atan2(-d.z);
+                x.me.pitch = (d.y / d.length().max(0.01)).asin();
+            }
+            if let Some(w) = e["type"].as_str() {
+                x.c.typed.push_str(w);
+            }
+            if e["name"].is_string() || e["spawn"].is_object() || e["hw"].is_object() {
+                x.extra.push(e.clone());
+            }
             if let Some(s) = e["slot"].as_u64() {
                 x.c.hotbar_slot = Some(s as usize);
             }
@@ -1131,6 +1259,14 @@ fn film_script(plan: &str) -> Vec<Step> {
                     x.c.break_held = true;
                 }
                 Some("interact") => x.c.interact = true,
+                Some("drop") => x.c.drop = true,
+                Some("hitboxes") => x.acts.0.push(ui::Act::HitBoxes),
+                Some("accept") => x.c.accept = true,
+                Some("back") => x.c.back = true,
+                Some("up") => x.c.up = true,
+                Some("down") => x.c.down = true,
+                Some("left") => x.c.left = true,
+                Some("right") => x.c.right = true,
                 Some("inside") => x.c.look_inside = true,
                 _ => {}
             }
@@ -1150,9 +1286,86 @@ fn film_script(plan: &str) -> Vec<Step> {
                     "backpack" => Screen::Backpack,
                     "goals" => Screen::Goals,
                     "maker" => Screen::Maker,
+                    "look" => Screen::Look,
+                    "birthday" => Screen::Age(Box::new(ui::Act::Resume)),
+                    // the backpack as the key opens it, with its crafting grid
+                    "bag" => {
+                        x.acts.0.push(ui::Act::OpenBlocks);
+                        Screen::Playing
+                    }
+                    "keys" => {
+                        x.acts.0.push(ui::Act::OpenKeys);
+                        Screen::Settings
+                    }
                     _ => Screen::Playing,
                 });
             }
+        }
+        held.retain(|h| h.0 > t);
+        for (_, d) in &held {
+            if d["break"].as_bool().unwrap_or(false) {
+                x.c.break_held = true;
+            }
+            if let Some(mv) = d["mv"].as_array() {
+                x.c.mv = Vec2::new(mv[0].as_f64().unwrap_or(0.0) as f32, mv[1].as_f64().unwrap_or(0.0) as f32);
+            }
+            if d["jump"].as_bool().unwrap_or(false) {
+                x.c.jump = true;
+            }
+            if d["sprint"].as_bool().unwrap_or(false) {
+                x.c.sprint = true;
+                if !x.me.sprint {
+                    x.c.sprint_pressed = true;
+                }
+            }
+            if d["crouch"].as_bool().unwrap_or(false) {
+                x.c.crouch = true;
+            }
+            // attack again and again, this many seconds apart
+            if let Some(every) = d["attack_every"].as_f64() {
+                if t - said >= every as f32 {
+                    said = t;
+                    x.c.break_pressed = true;
+                    x.c.break_held = true;
+                }
+            }
+            if let Some(every) = d["place_every"].as_f64() {
+                if t - placed_at >= every as f32 {
+                    placed_at = t;
+                    x.c.place_pressed = true;
+                }
+            }
+            // a creation's button held (a key's name, "V")
+            if let Some(k) = d["key"].as_str() {
+                x.c.held.push(format!("key:{k}"));
+            }
+            // getting tired: hunger wears down fast
+            if let Some(e) = d["tire"].as_f64() {
+                x.me.effort += e as f32 * x.dt;
+            }
+            // a block put back whenever it's gone
+            if let Some(v) = d["refill"].as_array() {
+                let n = |i: usize| v[i].as_f64().unwrap_or(0.0) as i32;
+                let p = IVec3::new(n(0), n(1), n(2));
+                if x.voxels.at(p) == blocks::AIR {
+                    if let Some(b) = v[3].as_str().and_then(blocks::by_name) {
+                        x.puts.push((p, b));
+                    }
+                }
+            }
+            // eyes on the nearest creature
+            if let Some(dist) = d["watch"].as_f64() {
+                let me = x.me.pos;
+                if let Some(b) = x.herd.bodies.values().filter(|b| b.pos.distance(me) < dist as f32).min_by(|a, b| a.pos.distance(me).total_cmp(&b.pos.distance(me))) {
+                    let (lo, hi) = b.hit_box();
+                    let d = b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0) - x.me.eye();
+                    x.me.yaw = (-d.x).atan2(-d.z);
+                    x.me.pitch = (d.y / d.length().max(0.01)).asin();
+                }
+            }
+        }
+        if t.fract() < x.dt {
+            info!("Film: {t:.0} s: at {:.1}, target {:?}, creature {:?}, hand {:?}, food {:?}", x.me.pos, x.me.target.map(|h| (h.block, blocks::block(h.id).name)), x.me.aim_body, crate::items::name(x.me.pockets.0[x.me.slot].thing), crate::vitals::food_of(x.me));
         }
         false
     })]
