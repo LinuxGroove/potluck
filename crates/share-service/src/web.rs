@@ -108,6 +108,9 @@ pub fn routes() -> Router<Shared> {
 
 pub(crate) struct Page {
     pub(crate) me: Option<Account>,
+    /// A page of the fleet's console, which may be served where the market's
+    /// own pages aren't: it has a header of its own.
+    pub(crate) console: bool,
 }
 
 fn session(h: &HeaderMap) -> Option<String> {
@@ -117,7 +120,7 @@ fn session(h: &HeaderMap) -> Option<String> {
 
 pub(crate) fn page(app: &App, h: &HeaderMap) -> Page {
     let me = session(h).as_deref().and_then(|s| app.web_account(s));
-    Page { me }
+    Page { me, console: false }
 }
 
 /// A form post must come from the market's own pages.
@@ -147,6 +150,16 @@ pub(crate) fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) ->
                     script src="/static/market.js" defer {}
                 }
                 body {
+                    @if p.console {
+                        header.top {
+                            a.logo href="/fleet" aria-label="The fleet's console" { img src="/static/potluck.webp" alt="Potluck" width="114" height="44"; }
+                            nav.top {
+                                a href="/fleet" { "Fleet" }
+                                a href="/fleet/audit" { "Who did what" }
+                                a href=(app.cfg.public_url) { "Market" }
+                            }
+                        }
+                    } @else {
                     header.top {
                         a.logo href="/" aria-label="Potluck market" { img src="/static/potluck.webp" alt="Potluck" width="114" height="44"; }
                         form.search action="/" method="get" role="search" {
@@ -169,6 +182,7 @@ pub(crate) fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) ->
                                 None => { a.btn href="/signin" { "Sign in" } }
                             }
                         }
+                    }
                     }
                     main { (body) }
                     footer {
@@ -198,7 +212,7 @@ pub fn copy_btn(value: &str, what: &str) -> Markup {
 
 pub(crate) fn error_page(app: &App, p: &Page, status: u16, message: &str) -> Response {
     let s = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    (s, layout(app, p, "Not here", "", html! { div.empty { h1 { "Not here" } p { (message) } p { a.btn href="/" { "Back to Explore" } } } })).into_response()
+    (s, layout(app, p, "Not here", "", html! { div.empty { h1 { "Not here" } p { (message) } p { @if p.console { a.btn href="/fleet" { "Back to the fleet" } } @else { a.btn href="/" { "Back to Explore" } } } } })).into_response()
 }
 
 fn fail_page(app: &App, p: &Page, f: Fail) -> Response {

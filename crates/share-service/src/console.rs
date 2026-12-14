@@ -27,7 +27,12 @@ use crate::api::Shared;
 use crate::db::{now, Account};
 use crate::fleet::{self, Fleet, Role, DOWN_AFTER};
 use crate::market::{App, Fail};
-use crate::web::{error_page, layout, page, same_site, Page};
+use crate::web::{error_page, layout, same_site, Page};
+
+/// `web::page`, with the console's header in place of the market's.
+fn page(app: &App, h: &HeaderMap) -> Page {
+    Page { console: true, ..crate::web::page(app, h) }
+}
 
 pub fn routes() -> Router<Shared> {
     Router::new()
