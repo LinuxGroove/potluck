@@ -349,7 +349,9 @@ impl Multi {
         match self.lobby.mode {
             LobbyMode::Off => None,
             LobbyMode::World => Some(self.lobby.world.clone()),
-            LobbyMode::Auto if self.worlds.iter().filter(|w| !w.is_remote()).count() + self.worlds.iter().filter(|w| w.is_remote()).count() < 2 => None,
+            // One world alone needs no Lobby, unless it's in a fleet, whose
+            // other nodes' worlds join its portals.
+            LobbyMode::Auto if self.worlds.len() < 2 && self.fleet.token.trim().is_empty() => None,
             LobbyMode::Auto | LobbyMode::Creation | LobbyMode::Remote => Some(LOBBY.into()),
         }
     }
@@ -1206,6 +1208,18 @@ max_players = 20
         assert_eq!(m.address_of(&c, "lobby"), "wss://lobby.example.org");
         assert_eq!(m.address_of(&c, "meadow"), "wss://meadow.example.org");
         assert_eq!(m.address_of(&c, "wilds"), "wss://lobby.example.org:47128");
+    }
+
+    #[test]
+    fn one_world_in_a_fleet_still_has_a_lobby() {
+        let one = "port = 47126\n[[world]]\nid = \"meadow\"\n";
+        assert_eq!(ServerConfig::parse(one).unwrap().multi.lobby_id(), None);
+        let fleet = format!("{one}\n[fleet]\ntoken = \"abc\"\nnode = \"pot1\"\n");
+        let c = ServerConfig::parse(&fleet).unwrap();
+        c.check().unwrap();
+        assert!(c.multi.made_lobby());
+        let ids: Vec<String> = c.multi.local().iter().map(|w| w.id.clone()).collect();
+        assert_eq!(ids, ["lobby", "meadow"]);
     }
 
     #[test]

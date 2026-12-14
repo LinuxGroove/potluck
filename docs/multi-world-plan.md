@@ -379,7 +379,7 @@ sudo snap set potluck-market domain=market.potluck.linuxgroove.com email=<you> \
 sudo snap install potluck-server
 ```
 
-`/var/snap/potluck-server/common/server.toml` on pot1:
+`/var/snap/potluck-server/common/world/server.toml` on pot1:
 
 ```toml
 name = "Potluck"
@@ -389,13 +389,15 @@ list = true
 all_ages = true          # the Lobby: everyone may come in
 
 [lobby]
-mode = "auto"
+mode = "auto"            # with one world here, the [fleet] block is what makes the Lobby
 name = "Lobby"
 
 [[world]]
 id = "meadow"
 name = "Meadow"
 address = "wss://meadow.potluck.linuxgroove.com"
+port = 47127             # Caddy's proxy.worlds sends meadow here
+sleep_after = 0          # always on, so its address always answers
 mode = "survival"
 all_ages = true
 max_players = 50
@@ -419,7 +421,7 @@ sudo snap set potluck-server domain=creative.potluck.linuxgroove.com email=<you>
   proxy.worlds="wilds.potluck.linuxgroove.com=47127"
 ```
 
-`/var/snap/potluck-server/common/server.toml` on pot2:
+`/var/snap/potluck-server/common/world/server.toml` on pot2:
 
 ```toml
 name = "Potluck"
@@ -434,6 +436,7 @@ address = "wss://lobby.potluck.linuxgroove.com"
 [[world]]
 id = "creative"
 name = "Creative"
+sleep_after = 0
 mode = "creative"
 all_ages = true
 
@@ -441,6 +444,8 @@ all_ages = true
 id = "wilds"
 name = "The Wilds"
 address = "wss://wilds.potluck.linuxgroove.com"
+port = 47127             # proxy.worlds' wilds entry
+sleep_after = 0
 mode = "survival"
 danger = "hard"
 all_ages = false

@@ -56,7 +56,9 @@ esac
 
 console_listen="$(cfg console.listen)"
 if [ -n "$console_listen" ]; then
-  [[ "$console_listen" =~ ^[0-9A-Fa-f.:\[\]]+:[0-9]+$ ]] && port_ok "${console_listen##*:}" ||
+  # "]" first in the brackets: a backslash doesn't escape it there.
+  listen_re='^[]0-9A-Fa-f.:[]+:[0-9]+$'
+  [[ "$console_listen" =~ $listen_re ]] && port_ok "${console_listen##*:}" ||
     fail "console.listen is an address and port, like 127.0.0.1:47184 (behind tailscale serve) or your Tailscale address"
 fi
 console_url="$(cfg console.url)"
