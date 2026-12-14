@@ -233,7 +233,7 @@ pub(super) async fn new_page(State(app): State<Shared>, h: HeaderMap) -> Respons
                         }
                     }
                 }
-                label.field { span { "Id (lowercase letters, digits and dashes; it can't be changed)" } input type="text" name="id" maxlength="32" pattern="[a-z0-9-]+" autocapitalize="none" required; }
+                label.field { span { "Id (lowercase letters, digits and dashes; it can't be changed)" } input type="text" name="id" maxlength="32" pattern="[a-z0-9\\-]+" autocapitalize="none" required; }
                 (fields(&start))
                 label.field { span { "Seed (empty: the usual island)" } input type="number" name="seed" min="0" max="999999999"; }
                 button.btn type="submit" { "Make the world…" }
