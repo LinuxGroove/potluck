@@ -114,6 +114,8 @@ pub struct Controls {
     /// The map (M, View), a waypoint where you are (B, D-pad down), the
     /// minimap's zoom (N, D-pad right) and chat (T or Enter, D-pad up).
     pub map: bool,
+    /// The Goals screen (J).
+    pub goals: bool,
     pub mark: bool,
     pub minimap: bool,
     pub chat: bool,
@@ -214,6 +216,7 @@ pub fn read(
     c.drop = kp(KeyCode::KeyQ);
     c.camera = kp(KeyCode::F5);
     c.map = kp(KeyCode::KeyM);
+    c.goals = kp(KeyCode::KeyJ);
     c.mark = kp(KeyCode::KeyB);
     c.minimap = kp(KeyCode::KeyN);
     c.chat = kp(KeyCode::KeyT) || kp(KeyCode::Enter) || kp(KeyCode::NumpadEnter);
@@ -378,6 +381,7 @@ pub fn claim(c: &mut Controls, live: Option<String>, lib: &Library, settings: &S
             "pad:Down" | "key:B" => c.mark = false,
             "pad:Right" | "key:N" => c.minimap = false,
             "key:M" => c.map = false,
+            "key:J" => c.goals = false,
             _ => {}
         }
     }
@@ -412,6 +416,7 @@ pub fn glyph(pad: bool, action: &str) -> &'static str {
         (false, "share") => "P",
         (false, "pause") => "Esc",
         (false, "map") => "M",
+        (false, "goals") => "J",
         (false, "chat") => "T",
         (false, "mark") => "B",
         (false, "camera") => "F5",

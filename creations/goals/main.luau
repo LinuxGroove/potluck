@@ -7,6 +7,7 @@
 -- screen shows as locked.
 
 local world = require("@potluck/world@0.36")
+local store = require("@potluck/store")
 local data = require("./goals")
 
 type Goal = data.Goal
@@ -35,12 +36,27 @@ local function among(list: { string }?, name: string): boolean
 	return false
 end
 
+-- how many of a goal's blocks each player has handled, kept with the world
+local tally: { [string]: { [string]: number } } = (store.get("tally") :: any) or {}
+local tally_dirty = false
+
 -- the goals that are done by what a player does to a block
 local function heard(player: any, block: string, field: string)
 	for _, g in goals do
 		local names = (g :: any)[field] :: { string }?
-		if names and among(names, block) then
-			world.achieve(player, g.id)
+		if names and among(names, block) and not world.achieved(player, g.id) then
+			if g.times then
+				local mine = tally[player.name] or {}
+				tally[player.name] = mine
+				local n = (mine[g.id] or 0) + 1
+				mine[g.id] = n
+				tally_dirty = true
+				if n >= g.times then
+					world.achieve(player, g.id)
+				end
+			else
+				world.achieve(player, g.id)
+			end
 		end
 	end
 end
@@ -83,6 +99,63 @@ local function carries(g: Goal, pockets: { [string]: number }): boolean
 	return false
 end
 
+-- whether a block is something a person could be walled in by
+local function solid(at: vector): boolean
+	local b = world.block(at)
+	return b ~= "Air" and b ~= "Water"
+end
+
+-- whether a player stands in a room: a roof over them and a wall on every
+-- side within a few blocks, at head height
+local function indoors(at: vector): boolean
+	local head = vector.create(math.floor(at.x), math.floor(at.y) + 1, math.floor(at.z))
+	local roofed = false
+	for up = 1, 6 do
+		if solid(head + vector.create(0, up, 0)) then
+			roofed = true
+			break
+		end
+	end
+	if not roofed then
+		return false
+	end
+	for _, dir in { vector.create(1, 0, 0), vector.create(-1, 0, 0), vector.create(0, 0, 1), vector.create(0, 0, -1) } do
+		local wall = false
+		for out = 1, 7 do
+			if solid(head + dir * out) then
+				wall = true
+				break
+			end
+		end
+		if not wall then
+			return false
+		end
+	end
+	return true
+end
+
+-- whether one of each list of blocks is within 12 of a player
+local function scene(g: Goal, at: vector): boolean
+	if g.indoors and not indoors(at) then
+		return false
+	end
+	for _, names in g.scene :: { { string } } do
+		local found = false
+		for _, name in names do
+			-- a block that isn't in this world (Power left out) is just not found
+			local ok, there = pcall(world.find_block, at, 12, name)
+			if ok and there then
+				found = true
+				break
+			end
+		end
+		if not found then
+			return false
+		end
+	end
+	return true
+end
+
 -- whether where a player is, or how far they've come, meets a goal
 local function here(g: Goal, player: any, level: number): boolean
 	local at: vector = player.position
@@ -95,6 +168,9 @@ local function here(g: Goal, player: any, level: number): boolean
 	if g.level and level >= g.level then
 		return true
 	end
+	if g.scene and scene(g, at) then
+		return true
+	end
 	if g.place and world.place(at) == g.place then
 		return true
 	end
@@ -104,7 +180,12 @@ local function here(g: Goal, player: any, level: number): boolean
 	return false
 end
 
+local rounds = 0
+
 local function look()
+	rounds += 1
+	-- looking round for a house or a grid costs more: every third time
+	local scenes = rounds % 3 == 0
 	for _, player in world.players() do
 		local pockets = world.pockets(player)
 		local _, level = world.xp(player)
@@ -113,8 +194,10 @@ local function look()
 				local done = false
 				if g.any or g.relic then
 					done = pockets ~= nil and carries(g, pockets)
-				else
-					done = (g.below or g.above or g.level or g.place or g.biome) ~= nil and here(g, player, level)
+				elseif g.scene and not scenes then
+					done = false
+				elseif g.scene or g.below or g.above or g.level or g.place or g.biome then
+					done = here(g, player, level)
 				end
 				if done then
 					world.achieve(player, g.id)
@@ -125,3 +208,11 @@ local function look()
 end
 
 world.every(2, look)
+
+-- the tallies are saved now and then, not at every block
+world.every(10, function()
+	if tally_dirty then
+		tally_dirty = false
+		store.set("tally", tally :: any)
+	end
+end)

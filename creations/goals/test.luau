@@ -55,3 +55,41 @@ test.case("a survival player gets the goal's XP once", function()
 	world.achieve(p, "level5")
 	test.same(world.xp(p), after, "not twice")
 end)
+
+test.case("a goal that counts needs all of them", function()
+	local p = test.player("Fay")
+	local at = vector.create(p.position.x + 3, world.top(p.position.x + 3, p.position.z) + 1, p.position.z)
+	for i = 1, 3 do
+		test.place(p, at + vector.create(0, 0, i), "Chest")
+	end
+	test.wait(0.5)
+	test.check(not world.achieved(p, "storeroom"), "three chests aren't four")
+	test.place(p, at + vector.create(0, 0, 4), "Chest")
+	test.wait(0.5)
+	test.check(world.achieved(p, "storeroom"), "the fourth")
+end)
+
+test.case("a house is walls, a roof, a door, a bed and a light round you", function()
+	local p = test.player("Gus")
+	local x, z = math.floor(p.position.x) + 6, math.floor(p.position.z)
+	local y = world.top(x, z) + 1
+	-- a 5 x 5 room, three high, with a roof
+	for dx = -2, 2 do
+		for dz = -2, 2 do
+			test.place(p, vector.create(x + dx, y + 3, z + dz), "Stone")
+			if math.abs(dx) == 2 or math.abs(dz) == 2 then
+				for dy = 0, 2 do
+					test.place(p, vector.create(x + dx, y + dy, z + dz), "Stone")
+				end
+			end
+		end
+	end
+	test.move(p, vector.create(x, y, z))
+	test.wait(7)
+	test.check(not world.achieved(p, "house"), "a bare room isn't a house")
+	test.place(p, vector.create(x + 1, y, z + 1), "Red bed")
+	test.place(p, vector.create(x - 1, y, z + 1), "Torch")
+	test.place(p, vector.create(x + 2, y + 1, z), "Oak door")
+	test.wait(7)
+	test.check(world.achieved(p, "house"), "now it is")
+end)

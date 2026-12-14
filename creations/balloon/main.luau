@@ -8,7 +8,7 @@
 -- world (store), so a server's are still there after a restart. Its client
 -- half (client.luau) shows riders how high they are and what's below.
 
-local world = require("@potluck/world@0.9")
+local world = require("@potluck/world@0.36")
 local tweak = require("@potluck/tweak")
 local input = require("@potluck/input@0.1")
 local ui = require("@potluck/ui@0.1")
@@ -218,10 +218,23 @@ net.on("hello", function(player)
 	end
 end)
 
+-- two goals on the Travel list, hung on the base goals' chain
+world.goals({
+	{ id = "aboard", group = "Travel", title = "Climb aboard", text = "Get into a filled balloon basket.", after = "goals/balloon_placed", xp = 10 },
+	{ id = "flight", group = "Travel", title = "Up, up and away", text = "Fly a balloon 30 blocks above the ground.", after = "aboard", xp = 40 },
+})
+
 local function fly(self, dt: number)
 	where[self.id] = self.position
 	tell_rider(self)
 	local r = self.rider
+	if r then
+		world.achieve(r, "aboard")
+		local at = self.position
+		if at.y - world.top(at.x, at.z) >= 30 then
+			world.achieve(r, "flight")
+		end
+	end
 	local burning = r ~= nil and input.held("burner", r)
 	if burning then
 		self:climb(knobs.rise)

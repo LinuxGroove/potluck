@@ -235,6 +235,13 @@ fn write_the_website_catalogue_when_asked() {
         "digging": digging,
         "creatures": creatures,
         "creations": creations,
+        "goals": crate::goals::all()
+            .into_iter()
+            .map(|l| {
+                let after = crate::goals::after_key(&l);
+                json!({ "key": l.key, "title": l.goal.title, "text": l.goal.text, "group": l.goal.group, "after": if l.goal.after.is_empty() { String::new() } else { after }, "xp": l.goal.xp })
+            })
+            .collect::<Vec<_>>(),
         "dig_kinds": crate::sound::DIG_KINDS,
         "pockets": { "hotbar": items::HOTBAR, "all": items::POCKETS, "stack": items::BLOCK_STACK, "max_level": items::MAX_LEVEL },
         "first": { "made_block": FIRST_MADE, "item": FIRST_ITEM, "made_item": FIRST_MADE_ITEM },
