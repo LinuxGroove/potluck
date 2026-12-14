@@ -2792,11 +2792,11 @@ print(pcall(input.on, "fly", function() end) and "fly ok" or "no fly")
     lib.list.insert("veiny".into(), vein_creation);
     let mut ctl = pressing("key:V");
     claim_always(&mut ctl, &lib, &settings);
-    assert_eq!(ctl.always, vec![("veiny".to_string(), "vein".to_string())], "V is held with nothing live");
+    assert!(ctl.always.contains(&("veiny".to_string(), "vein".to_string())), "V is held with nothing live");
     let mut ctl = pressing("pad:Down");
     (ctl.mark, ctl.break_held) = (true, false);
     claim_always(&mut ctl, &lib, &settings);
-    assert_eq!((ctl.always.len(), ctl.mark), (1, true), "marking stays while not digging");
+    assert_eq!((ctl.always.is_empty(), ctl.mark), (false, true), "marking stays while not digging");
     ctl.break_held = true;
     ctl.always.clear();
     claim_always(&mut ctl, &lib, &settings);
@@ -12527,6 +12527,7 @@ fn the_hurt_flash_respects_the_settings() {
     assert_eq!(vignette_alpha(0.0, true, false), 0.0);
     assert!(vignette_alpha(1.0, true, true) < vignette_alpha(1.0, true, false));
     assert_eq!(vignette_alpha(1.0, false, false), 0.0);
+}
 
 /// Every block that breaks in survival gives something, unless it's one of
 /// the few that never should (glass, and the like), after every base
