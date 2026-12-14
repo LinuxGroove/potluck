@@ -78,7 +78,8 @@ apps:
     restart-condition: on-failure
     restart-delay: 5s
     stop-timeout: 60s
-    plugs: [network]
+    # binding even a Unix socket needs network-bind in a strict snap
+    plugs: [network, network-bind]
 
   market:
     command: bin/launch-market
