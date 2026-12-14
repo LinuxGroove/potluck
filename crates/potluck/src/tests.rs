@@ -2966,7 +2966,7 @@ for i = 1, 7 do ui.hide(nil, "n" .. i) end
     assert_eq!(shown(&ch, 8, "you"), Some(None));
 
     // what goes between devices
-    let p = Panel { creation: "test".into(), ask: 3, title: "Play?".into(), text: "Want a round?".into(), choices: vec!["Yes".into()], things: vec![], slots: 0 };
+    let p = Panel { creation: "test".into(), ask: 3, title: "Play?".into(), text: "Want a round?".into(), choices: vec!["Yes".into()], things: vec![], slots: 0, find: false, places: vec![] };
     for m in [Msg::Panel(Some(p.clone())), Msg::Piece { creation: "test".into(), id: "you".into(), piece: piece("Hi", "bottom") }, Msg::Act(Action::Answer { ask: 3, choice: Some(0) })] {
         let Some(Event::Msg(_, back)) = decode(Wire::Data(1, frame_msg(&m))) else { panic!("didn't decode") };
         assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&m).unwrap());
@@ -7746,16 +7746,16 @@ fn a_backpack_holds_27_more_slots_and_things_move_between_them() {
     press(&mut app, &|c| c.down = true);
     press(&mut app, &|c| c.left = true);
     press(&mut app, &|c| c.interact = true);
-    assert_eq!(app.world().resource::<Focus>().moving, Some((0, true)));
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, Some((t(PLANKS), 20)), "half the stack is on the cursor");
     act(&mut app, Act::Slot(HOTBAR, false));
     let me = app.world().resource::<crate::player::Me>();
     assert_eq!((me.pockets.0[0].count, me.pockets.0[HOTBAR]), (20, Slot { thing: t(PLANKS), count: 20 }));
     assert_eq!(app.world().resource::<Focus>().pockets, me.pockets, "the screen shows it");
     // B while moving puts it back; B again leaves
     act(&mut app, Act::Slot(1, false));
-    assert!(app.world().resource::<Focus>().moving.is_some());
+    assert!(app.world().resource::<crate::player::Me>().cursor.is_some());
     press(&mut app, &|c| c.back = true);
-    assert!(app.world().resource::<Focus>().moving.is_none());
+    assert!(app.world().resource::<crate::player::Me>().cursor.is_none(), "back puts it away");
     assert_eq!(app.world().resource::<Focus>().screen, Screen::Backpack);
     // tidying
     act(&mut app, Act::Tidy);
@@ -12088,9 +12088,10 @@ fn the_backpacks_grid_makes_things_from_what_is_laid_in_it() {
     assert_eq!(f.shown().count(oak), 0, "what's in the square isn't shown in the slot");
     assert_eq!(f.grid_matches().first().map(|m| m.row.give.clone()), Some("Planks".to_string()));
     // taking one square back and putting one in again
-    app.world_mut().resource_mut::<Acts>().0.extend([Act::Cell(0, true), Act::Slot(slot, false), Act::Cell(0, true)]);
+    app.world_mut().resource_mut::<Acts>().0.extend([Act::Cell(0, true), Act::Cell(0, true)]);
     step(&mut app);
-    assert_eq!(app.world().resource::<Focus>().cells[0], (oak, 2), "one back, one in again");
+    assert_eq!(app.world().resource::<Focus>().cells[0], (oak, 2), "half lifted onto the cursor, then put in again");
+    assert!(app.world().resource::<crate::player::Me>().cursor.is_none());
     // make all it can: two makings of four
     app.world_mut().resource_mut::<Acts>().0.push(Act::Result(true));
     for _ in 0..12 {
@@ -12127,7 +12128,7 @@ fn a_chest_shows_its_squares_beside_the_backpack_and_moves_things_by_click() {
     pockets.give(planks, 30);
     pockets.give(stone, 5);
     app.world_mut().resource_mut::<crate::player::Me>().pockets = pockets;
-    let panel = Panel { creation: "storage".into(), ask: 9, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into()], things: vec![("Planks".into(), 120), ("Stone".into(), 3)], slots: 12 };
+    let panel = Panel { creation: "storage".into(), ask: 9, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into()], things: vec![("Planks".into(), 120), ("Stone".into(), 3)], slots: 12, find: false, places: vec![] };
     {
         let mut f = app.world_mut().resource_mut::<Focus>();
         f.panel = Some(panel);
@@ -12152,6 +12153,8 @@ fn a_chest_shows_its_squares_beside_the_backpack_and_moves_things_by_click() {
     // a click takes a stack: no more than one stack's worth (99 of a block)
     run(&mut app, Act::StashTake(0, false));
     assert_eq!(answers(&mut app), vec![Some(take_choice(0, 99))]);
+    assert_eq!(app.world().resource::<crate::player::Me>().fetching, Some((planks, 99)), "and it lands on the cursor");
+    app.world_mut().resource_mut::<crate::player::Me>().fetching = None;
     run(&mut app, Act::StashTake(1, true));
     assert_eq!(answers(&mut app), vec![Some(take_choice(1, 2))], "half of three, rounded up");
     run(&mut app, Act::StashTake(5, false));
@@ -12167,10 +12170,294 @@ fn a_chest_shows_its_squares_beside_the_backpack_and_moves_things_by_click() {
     run(&mut app, Act::StashPut(stone_slot, false));
     assert!(answers(&mut app).is_empty(), "stone isn't on offer");
     // picking a slot up and clicking a square is the same as putting it in
+    app.world_mut().resource_mut::<crate::player::Me>().fetching = None;
     run(&mut app, Act::Slot(planks_slot, false));
-    assert!(app.world().resource::<Focus>().moving.is_some());
-    run(&mut app, Act::StashPut(planks_slot, false));
-    assert!(app.world().resource::<Focus>().moving.is_none() && answers(&mut app).len() == 1);
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, Some((planks, 30)));
+    run(&mut app, Act::StashDrop(false));
+    assert_eq!(answers(&mut app), vec![Some(put_choice(0, 30))]);
+    assert!(app.world().resource::<crate::player::Me>().cursor.is_none(), "it's back in the pockets for the host to take");
+}
+
+/// The cursor holds a stack out of the pockets: picking up takes all or half,
+/// putting down places all or one, onto the same as far as it stacks or
+/// swapping with something else, and a stack shared out goes evenly.
+#[test]
+fn the_cursor_picks_up_puts_down_and_shares_a_stack_out() {
+    use crate::blocks::{by_name, COBBLE};
+    use crate::game::{pick_up, put_down, spread};
+    use crate::items::{self, Slot};
+    use crate::ui::{Focus, Spot};
+    let (planks, cobble) = (by_name("Planks").unwrap(), COBBLE);
+    let (planks, cobble) = (items::of_block(planks), items::of_block(cobble));
+    let mut me = crate::player::Me::default();
+    let mut focus = Focus::default();
+    me.pockets = items::Slots::default();
+    me.pockets.0[items::HOTBAR] = Slot { thing: planks, count: 40 };
+    me.pockets.0[items::HOTBAR + 1] = Slot { thing: cobble, count: 7 };
+    focus.pockets = me.pockets;
+    // half of a stack comes up, the rest stays
+    pick_up(&mut me, &mut focus, Spot::Slot(items::HOTBAR), true);
+    assert_eq!((me.cursor, me.pockets.0[items::HOTBAR].count), (Some((planks, 20)), 20));
+    // one into an empty slot, then the rest onto it
+    put_down(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 2), true);
+    assert_eq!((me.cursor, me.pockets.0[items::HOTBAR + 2]), (Some((planks, 19)), Slot { thing: planks, count: 1 }));
+    put_down(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 2), false);
+    assert_eq!((me.cursor, me.pockets.0[items::HOTBAR + 2].count), (None, 20));
+    // a stack onto something else swaps
+    pick_up(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 2), false);
+    put_down(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 1), false);
+    assert_eq!((me.cursor, me.pockets.0[items::HOTBAR + 1]), (Some((cobble, 7)), Slot { thing: planks, count: 20 }), "the two traded places");
+    // one at a time can't swap
+    put_down(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 1), true);
+    assert_eq!(me.cursor, Some((cobble, 7)));
+    // 7 shared out over three empty slots: 3, 2, 2, and none left
+    let three = [Spot::Slot(items::HOTBAR + 3), Spot::Slot(items::HOTBAR + 4), Spot::Slot(items::HOTBAR + 5)];
+    spread(&mut me, &mut focus, &three);
+    let got: Vec<u32> = (3..6).map(|i| me.pockets.0[items::HOTBAR + i].count).collect();
+    assert_eq!((got, me.cursor), (vec![3, 2, 2], None));
+    // a slot that holds something else is left out of the sharing
+    pick_up(&mut me, &mut focus, Spot::Slot(items::HOTBAR + 3), false);
+    spread(&mut me, &mut focus, &[Spot::Slot(items::HOTBAR + 1), Spot::Slot(items::HOTBAR + 6), Spot::Slot(items::HOTBAR + 7)]);
+    assert_eq!((me.pockets.0[items::HOTBAR + 1].count, me.pockets.0[items::HOTBAR + 6].count, me.pockets.0[items::HOTBAR + 7].count), (20, 2, 1), "planks only, over the two that take it");
+    // nothing is lost along the way
+    assert_eq!((me.pockets.count(planks), me.pockets.count(cobble)), (40, 7));
+    // what the grid holds stays out of reach of the cursor
+    let mut me = crate::player::Me::default();
+    let mut focus = Focus::default();
+    me.pockets.0[items::HOTBAR] = Slot { thing: planks, count: 10 };
+    focus.pockets = me.pockets;
+    focus.craft_size = 2;
+    focus.cells[0] = (planks, 4);
+    pick_up(&mut me, &mut focus, Spot::Slot(items::HOTBAR), false);
+    assert_eq!(me.cursor, Some((planks, 6)), "only the 6 not in the grid");
+    assert_eq!(me.pockets.count(planks), 4, "and the 4 are still carried");
+    put_down(&mut me, &mut focus, Spot::Cell(1), true);
+    assert_eq!((focus.cells[1], me.cursor, me.pockets.count(planks)), ((planks, 1), Some((planks, 5)), 5), "one into another square");
+    pick_up(&mut me, &mut focus, Spot::Cell(0), true);
+    assert_eq!(me.cursor, Some((planks, 5)), "the cursor holds planks already, so nothing more comes up");
+}
+
+/// What's made or taken from a chest lands on the cursor, and what the host
+/// takes later (or puts in a chest) comes off it; the report of the pockets
+/// waits until the cursor is empty.
+#[test]
+fn what_is_made_lands_on_the_cursor_and_the_host_takes_from_it_too() {
+    use crate::blocks::by_name;
+    use crate::items;
+    let planks = items::of_block(by_name("Planks").unwrap());
+    let stone = items::of_block(by_name("Stone").unwrap());
+    let mut me = crate::player::Me::default();
+    me.pockets.give(stone, 5);
+    // a making is waited for: a gift of the thing goes to the cursor, other gifts to the pockets
+    me.fetching = Some((planks, 4));
+    me.change_pockets(&[(stone, 2), (planks, 4)]);
+    assert_eq!((me.cursor, me.pockets.count(planks), me.pockets.count(stone), me.fetching), (Some((planks, 4)), 0, 7, None));
+    // a second lot joins it, up to a stack
+    me.fetching = Some((planks, 4));
+    me.change_pockets(&[(planks, 4)]);
+    assert_eq!(me.cursor, Some((planks, 8)));
+    // asking for more than fits keeps the rest in the pockets
+    me.fetching = Some((planks, 200));
+    me.change_pockets(&[(planks, 60)]);
+    me.fetching = Some((planks, 200));
+    me.change_pockets(&[(planks, 60)]);
+    assert_eq!((me.cursor, me.pockets.count(planks)), (Some((planks, 99)), 29));
+    // what the host takes comes from the pockets first, then the cursor
+    me.change_pockets(&[(planks, -40)]);
+    assert_eq!((me.cursor, me.pockets.count(planks)), (Some((planks, 88)), 0));
+    // putting it away
+    assert_eq!(me.put_cursor_away(), 0);
+    assert_eq!((me.cursor, me.pockets.count(planks)), (None, 88));
+}
+
+/// With something on the cursor the pockets aren't reported (the host's copy
+/// still counts it); once it's down they are.
+#[test]
+fn the_pockets_are_not_reported_while_the_cursor_holds_something() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::game::{Action, Actions};
+    use crate::settings::Settings;
+    use crate::ui::WorldInfo;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let mut me = crate::player::Me::default();
+    me.pockets.give(crate::items::of_block(crate::blocks::by_name("Planks").unwrap()), 5);
+    app.insert_resource(Settings { survival: true, ..Default::default() }).insert_resource(me);
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    let report = app.world_mut().register_system(crate::player::report_pockets);
+    let reports = |app: &mut App| app.world_mut().resource_mut::<Actions>().0.drain(..).filter(|(_, a)| matches!(a, Action::Pockets { .. })).count();
+    app.world_mut().run_system(report).unwrap();
+    assert_eq!(reports(&mut app), 1, "the first report");
+    let t = crate::items::of_block(crate::blocks::by_name("Planks").unwrap());
+    let saved;
+    {
+        let mut me = app.world_mut().resource_mut::<crate::player::Me>();
+        saved = me.pockets;
+        me.pockets.take(t, 5);
+        me.cursor = Some((t, 5));
+    }
+    app.world_mut().run_system(report).unwrap();
+    assert_eq!(reports(&mut app), 0, "nothing while it's held");
+    {
+        let mut me = app.world_mut().resource_mut::<crate::player::Me>();
+        me.put_cursor_away();
+        assert_eq!(me.pockets, saved);
+    }
+    app.world_mut().run_system(report).unwrap();
+    assert_eq!(reports(&mut app), 0, "back where it was, so the same report as before");
+    app.world_mut().resource_mut::<crate::player::Me>().pockets.give(t, 1);
+    app.world_mut().run_system(report).unwrap();
+    assert_eq!(reports(&mut app), 1, "and a change is reported again");
+}
+
+/// Dragging with a button held: the right button leaves one in each square it
+/// passes, the left shares the stack out when it's let go. The pad's A and X
+/// do the same held down.
+#[test]
+fn dragging_across_the_backpack_leaves_one_in_each_or_shares_out() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::blocks::by_name;
+    use crate::input::Controls;
+    use crate::items::{self, Slot, HOTBAR};
+    use crate::settings::Settings;
+    use crate::ui::{Act, Acts, Focus, Screen, WorldInfo};
+    home();
+    let planks = items::of_block(by_name("Planks").unwrap());
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let mut me = crate::player::Me::default();
+    me.pockets.0[HOTBAR + 20] = Slot { thing: planks, count: 12 };
+    app.insert_resource(Settings { survival: true, ..Default::default() }).insert_resource(me).insert_resource(crate::KnobEdits::default());
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    let step = |app: &mut App, f: &dyn Fn(&mut Controls)| {
+        let mut c = Controls::default();
+        f(&mut c);
+        app.insert_resource(c);
+        app.world_mut().run_system_once(crate::ui::menu_input).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    app.world_mut().resource_mut::<Acts>().0.push(Act::OpenBlocks);
+    app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.cols = HOTBAR;
+        f.craft_size = 0;
+        f.sel = 20;
+        f.go(Screen::Backpack);
+        f.sel = 20;
+    }
+    let slot = |app: &App, i: usize| app.world().resource::<crate::player::Me>().pockets.0[HOTBAR + i];
+    // pick the stack up (A), then drag with X held over the next three squares
+    step(&mut app, &|c| c.accept = true);
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, Some((planks, 12)), "A picks it up");
+    step(&mut app, &|c| {
+        c.interact = true;
+        c.interact_held = true;
+    });
+    step(&mut app, &|c| {
+        c.right = true;
+        c.interact_held = true;
+    });
+    step(&mut app, &|c| {
+        c.right = true;
+        c.interact_held = true;
+    });
+    step(&mut app, &|_| {});
+    let (a, b, c) = (slot(&app, 20).count, slot(&app, 21).count, slot(&app, 22).count);
+    assert_eq!((a, b, c), (1, 1, 1), "one left in each square dragged over");
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, Some((planks, 9)));
+    // now share what's left over three more with A held, and nothing happens until it's let go
+    step(&mut app, &|c| {
+        c.right = true;
+        c.accept = true;
+        c.accept_held = true;
+    });
+    step(&mut app, &|c| {
+        c.right = true;
+        c.accept_held = true;
+    });
+    step(&mut app, &|c| {
+        c.right = true;
+        c.accept_held = true;
+    });
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, Some((planks, 9)), "held, not shared yet");
+    step(&mut app, &|_| {});
+    assert_eq!(app.world().resource::<crate::player::Me>().cursor, None);
+    let shared: Vec<u32> = (23..26).map(|i| slot(&app, i).count).collect();
+    assert_eq!(shared.iter().sum::<u32>(), 9);
+    assert!(shared.iter().all(|n| *n == 3), "{shared:?}: evenly");
+}
+
+/// The search of the chests near you: the list narrows as you type, a click
+/// takes a find out, and what you carry can be put away.
+#[test]
+fn the_search_screen_lists_finds_narrows_them_and_answers() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::blocks::by_name;
+    use crate::game::{Action, Actions};
+    use crate::items;
+    use crate::script::{put_choice, take_choice, Panel, FIND_ALL};
+    use crate::settings::Settings;
+    use crate::ui::{menu_items, Act, Acts, Focus, Kind, Screen, WorldInfo};
+    home();
+    let planks = items::of_block(by_name("Planks").unwrap());
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    let mut me = crate::player::Me::default();
+    me.pockets.give(planks, 30);
+    app.insert_resource(Settings { survival: true, ..Default::default() }).insert_resource(me);
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    let panel = Panel {
+        creation: "storage".into(),
+        ask: 5,
+        title: "Find".into(),
+        text: String::new(),
+        choices: vec!["Planks".into(), "Stone".into()],
+        things: vec![("Planks".into(), 120), ("Stone".into(), 3), ("Planks".into(), 5)],
+        slots: 0,
+        find: true,
+        places: vec!["Chest, 3 blocks east".into(), "Crate, 5 blocks north, 2 up".into(), "Barrel, right here".into()],
+    };
+    {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.panel = Some(panel);
+        f.go(Screen::Find);
+    }
+    let menu = |app: &App| menu_items(app.world().resource::<Focus>(), app.world().resource::<Library>(), app.world().resource::<crate::script::Scripts>(), app.world().resource::<Settings>(), app.world().resource::<WorldInfo>()).1;
+    let items = menu(&app);
+    let finds: Vec<&str> = items.iter().filter(|i| matches!(i.kind, Kind::Button(Act::FoundTake(_)))).map(|i| i.label.as_str()).collect();
+    assert_eq!(finds.len(), 3, "{finds:?}");
+    assert!(finds[0].contains("Planks") && finds[0].contains("120") && finds[0].contains("Chest, 3 blocks east"), "what, how many and where: {}", finds[0]);
+    // typing narrows the finds and what could be put away
+    app.world_mut().resource_mut::<Focus>().fields.insert("find".into(), "sto".into());
+    let items = menu(&app);
+    let finds: Vec<&str> = items.iter().filter(|i| matches!(i.kind, Kind::Button(Act::FoundTake(_)))).map(|i| i.label.as_str()).collect();
+    assert_eq!(finds.len(), 1);
+    assert!(items.iter().any(|i| i.label == "Put away your Stone") && !items.iter().any(|i| i.label == "Put away your Planks"));
+    let mut run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    let answers = |app: &mut App| -> Vec<Option<u32>> { app.world_mut().resource_mut::<Actions>().0.drain(..).filter_map(|(_, a)| if let Action::Answer { choice, .. } = a { Some(choice) } else { None }).collect() };
+    run(&mut app, Act::FoundTake(0));
+    assert_eq!(answers(&mut app), vec![Some(take_choice(0, 99))], "a stack, by the row it was in");
+    run(&mut app, Act::FoundTake(2));
+    assert_eq!(answers(&mut app), vec![Some(take_choice(2, 5))]);
+    run(&mut app, Act::FoundPut(0));
+    assert_eq!(answers(&mut app), vec![Some(put_choice(0, 30))], "all you carry of it");
+    run(&mut app, Act::FoundPut(1));
+    assert!(answers(&mut app).is_empty(), "nothing to put away of what you don't carry");
+    run(&mut app, Act::FoundAll);
+    assert_eq!(answers(&mut app), vec![Some(FIND_ALL)]);
+    // asking starts a search on the host
+    run(&mut app, Act::OpenFind);
+    let sent: Vec<Action> = app.world_mut().resource_mut::<Actions>().0.drain(..).map(|(_, a)| a).collect();
+    assert!(sent.iter().any(|a| matches!(a, Action::Find)), "the host is asked to look");
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::Find);
 }
 
 /// The birthday has a month and a year to step through either way, or a

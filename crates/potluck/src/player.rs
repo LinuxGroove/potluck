@@ -153,6 +153,14 @@ pub struct Me {
     /// How many lots of changes to the pockets creations have made here
     /// (`world.give`, `world.take`), for the host to know a report is new.
     pub pockets_seen: u32,
+    /// What the player holds on the cursor over the backpack or a chest
+    /// (a thing and how many). It's out of `pockets` while it's held, but
+    /// still counts as theirs: pocket reports wait until it's put down, and
+    /// what the host takes from them comes out of it as well.
+    pub cursor: Option<(Thing, u32)>,
+    /// What the player is waiting for to arrive in their pockets, so it lands
+    /// on the cursor instead: (thing, how many).
+    pub fetching: Option<(Thing, u32)>,
     /// Hurts (less than 0) and heals creations sent, for `walk` to apply
     /// in survival.
     pub health_due: f32,
@@ -259,6 +267,8 @@ impl Default for Me {
             captions: vec![],
             notes: vec![],
             pockets_seen: 0,
+            cursor: None,
+            fetching: None,
             health_due: 0.0,
             hurts: vec![],
             healing: 1.0,
@@ -359,13 +369,46 @@ impl Me {
     pub fn change_pockets(&mut self, changes: &[(Thing, i32)]) {
         for &(t, d) in changes {
             if d > 0 {
-                self.pockets.give(t, (d as u32).min(crate::script::MAX_GIVE));
+                let mut n = (d as u32).min(crate::script::MAX_GIVE);
+                // what's been asked for goes to the cursor
+                if let Some((want, left)) = self.fetching.filter(|f| f.0 == t) {
+                    let room = match self.cursor {
+                        None => items::stack(t),
+                        Some((c, k)) if c == t => items::stack(t).saturating_sub(k),
+                        Some(_) => 0,
+                    };
+                    let k = n.min(left).min(room);
+                    if k > 0 {
+                        self.cursor = Some((t, self.cursor.map_or(0, |c| c.1) + k));
+                        n -= k;
+                    }
+                    self.fetching = (k > 0 && left > k).then_some((want, left - k));
+                }
+                self.pockets.give(t, n);
             } else if d < 0 {
-                let n = d.unsigned_abs().min(self.pockets.count(t));
-                self.pockets.take(t, n);
+                let mut n = d.unsigned_abs();
+                let k = n.min(self.pockets.count(t));
+                self.pockets.take(t, k);
+                n -= k;
+                // what's on the cursor is still theirs to lose
+                if let (Some((c, held)), true) = (self.cursor, n > 0) {
+                    if c == t {
+                        let k = n.min(held);
+                        self.cursor = (held > k).then_some((c, held - k));
+                    }
+                }
             }
         }
         self.pockets.refill(self.slot);
+    }
+
+    /// Puts what's on the cursor back in the pockets, as far as it fits;
+    /// what doesn't is the number returned.
+    pub fn put_cursor_away(&mut self) -> u32 {
+        self.fetching = None;
+        let Some((t, n)) = self.cursor.take() else { return 0 };
+        let k = self.pockets.give(t, n);
+        n - k
     }
 
     /// Swings what's in hand: a blow (digging, chopping, striking) or a
@@ -1484,7 +1527,9 @@ pub fn report_pockets(
         me.pockets_seen = 0;
     }
     let now = (lib.world, settings.survival, if settings.survival { me.pockets.filled() } else { vec![] }, me.pockets_seen);
-    if last.as_ref() != Some(&now) {
+    // what's on the cursor is out of the pockets, but not gone: the host's
+    // copy waits until it's put down
+    if me.cursor.is_none() && last.as_ref() != Some(&now) {
         actions.0.push((net.my_id, crate::game::Action::Pockets { survival: now.1, slots: now.2.clone(), seen: now.3 }));
         *last = Some(now);
     }

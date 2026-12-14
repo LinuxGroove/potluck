@@ -104,6 +104,9 @@ pub enum Screen {
     Backpack,
     /// A chest, crate or barrel (a creation's container panel): its squares, with the backpack beside them.
     Chest,
+    /// A search over what the containers near the player hold (a creation's
+    /// panel with `find`): what's where, to take, and what to put away.
+    Find,
     /// The item guide: every block and item to look up, what makes each and
     /// what it makes (`recipes`), with a table's + to make one.
     Guide,
@@ -274,9 +277,11 @@ pub enum Act {
     SharePlace,
     /// Every block to choose from (creative); in survival, the backpack.
     OpenBlocks,
-    /// A square of the crafting grid: put the thing being moved in it (all
-    /// of it, or one), or take back what's in it (all, or one).
+    /// A square of the crafting grid: with something on the cursor, put it in
+    /// (all of it, or one); with nothing, pick up what's in it (all, or half).
     Cell(usize, bool),
+    /// Drop what's on the cursor evenly over the squares it was dragged past.
+    Spread(Vec<Spot>),
     /// Move a backpack slot's whole stack into the crafting grid.
     ToGrid(usize),
     /// Take what the grid makes, once or as many times as it can.
@@ -287,10 +292,22 @@ pub enum Act {
     ClearGrid,
     /// Open a crafting table's grid, from the world.
     OpenTable,
-    /// A container's square: take its stack (or half) out.
+    /// A container's square: take its stack (or half) out, onto the cursor.
     StashTake(usize, bool),
-    /// A backpack slot's stack (or half): put it in the container.
+    /// The same, straight into the pockets (shift).
+    StashQuick(usize, bool),
+    /// What's on the cursor (all of it, or one) into the container.
+    StashDrop(bool),
+    /// A backpack slot's stack (or half): put it in the container at once.
     StashPut(usize, bool),
+    /// Search the containers near you (from the backpack).
+    OpenFind,
+    /// A find in the search: take a stack of it out, into the pockets.
+    FoundTake(usize),
+    /// Put away all you carry of one thing (an index into what you carry).
+    FoundPut(usize),
+    /// Put away everything that already has a home in a container near you.
+    FoundAll,
     /// The item guide, from Blocks or the backpack.
     OpenGuide,
     /// A thing in the item guide: its recipes (false), or those that use it (true).
@@ -327,11 +344,13 @@ pub enum Act {
     ParentOk(String),
     /// An act a parent said yes to, done now.
     Approved(Box<Act>),
-    /// On the backpack: choose a slot to move, or where the chosen one
-    /// goes (true for half of it).
+    /// On the backpack: pick up what's in a slot (true for half of it), or,
+    /// with something on the cursor, put it there (true for one of it).
     Slot(usize, bool),
     /// Put the backpack in order.
     Tidy,
+    /// Put what's on the cursor back in the pockets.
+    PutAway,
     /// Your look: the game's own four, to choose from.
     OpenLook,
     /// Wear a built-in look, by its key or code.
@@ -407,6 +426,22 @@ pub enum Act {
     WearPiece,
     /// Leave the painter (the piece is saved).
     PaintDone,
+}
+
+/// A square things can be put down on: a slot of the pockets, or a square
+/// of the crafting grid (row by row).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+    Slot(usize),
+    Cell(usize),
+}
+
+/// Something dragged across the squares with a button held: the right
+/// button (one in each square) or the left (shared out on letting go).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drag {
+    pub right: bool,
+    pub spots: Vec<Spot>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -502,8 +537,10 @@ pub struct Focus {
     /// (`game` copies them in while it's open), and the group it's on.
     pub goals_done: std::collections::BTreeSet<String>,
     pub goals_group: usize,
-    /// The slot being moved on the backpack, and whether only half of it.
-    pub moving: Option<(usize, bool)>,
+    /// What's on the cursor (`Me.cursor`, copied in while a screen of squares
+    /// is open), and what's being dragged across the squares with it.
+    pub cursor: Option<(crate::items::Thing, u32)>,
+    pub drag: Option<Drag>,
     /// The crafting grid on the backpack: 0 when there is none, 2 for the
     /// one in the backpack, 3 at a table.
     pub craft_size: u8,
@@ -645,7 +682,8 @@ impl Default for Focus {
             pockets: Default::default(),
             goals_done: Default::default(),
             goals_group: 0,
-            moving: None,
+            cursor: None,
+            drag: None,
             craft_size: 0,
             cells: [(0, 0); 9],
             grid_pick: 0,
@@ -766,7 +804,6 @@ impl Focus {
         self.craft_size = 0;
         self.cells = [(0, 0); 9];
         self.grid_pick = 0;
-        self.moving = None;
     }
 
     /// The square of `cells` for the grid's `k`th, row by row.
@@ -1636,6 +1673,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(button("Clear the grid", Act::ClearGrid));
             }
             v.push(button("Tidy the backpack", Act::Tidy));
+            v.push(button("Find in chests", Act::OpenFind));
             (if size == 3 { "Workbench".into() } else { "Backpack".into() }, v)
         }
         Screen::Chest => {
@@ -1656,6 +1694,36 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 Item { label, kind: Kind::Slot(i) }
             }));
             v.push(button("Close", Act::Answer(None)));
+            (p.title.clone(), v)
+        }
+        Screen::Find => {
+            let Some(p) = &focus.panel else { return ("Find".into(), vec![note("Looking in the containers near you..."), button("Back", Act::Answer(None))]) };
+            let typed = focus.fields.get("find").cloned().unwrap_or_default();
+            let want = typed.trim().to_lowercase();
+            let hit = |name: &str| want.is_empty() || name.to_lowercase().contains(&want);
+            let mut v = vec![field("Search", "find", typed)];
+            if !p.text.is_empty() {
+                v.push(note(p.text.clone()));
+            }
+            let found: Vec<Item> = p
+                .things
+                .iter()
+                .enumerate()
+                .filter(|(_, (name, _))| hit(name))
+                .map(|(i, (name, n))| {
+                    let at = p.places.get(i).filter(|a| !a.is_empty()).map(|a| format!("   \u{b7}   {a}")).unwrap_or_default();
+                    button(format!("{name} \u{00d7}{n}{at}"), Act::FoundTake(i))
+                })
+                .collect();
+            if found.is_empty() {
+                v.push(note(if p.things.is_empty() { "No chests, crates or barrels with anything in them are near you." } else { "Nothing like that in the containers near you." }));
+            }
+            v.extend(found);
+            for (j, name) in p.choices.iter().enumerate().filter(|(_, n)| hit(n)) {
+                v.push(button(format!("Put away your {name}"), Act::FoundPut(j)));
+            }
+            v.push(button("Put away everything that has a home", Act::FoundAll));
+            v.push(button("Back", Act::Answer(None)));
             (p.title.clone(), v)
         }
         Screen::Guide => {
@@ -2346,7 +2414,40 @@ pub fn menu_input(
     let step = if click_back && step == 0.0 { -1.0 } else { step };
     let accept = c.accept || clicked || prompt == Some(MenuPrompt::Accept);
     // in the item guide a right click on a thing asks what uses it
-    let interact = c.interact || prompt == Some(MenuPrompt::Interact) || (c.place_pressed && (matches!(focus.screen, Screen::Guide | Screen::Chest) || focus.screen == Screen::Backpack && focus.craft_size > 0));
+    let interact = c.interact || prompt == Some(MenuPrompt::Interact) || (c.place_pressed && matches!(focus.screen, Screen::Guide | Screen::Chest | Screen::Backpack));
+    // a drag across squares goes on while its button is held, wherever the
+    // pointer is, and a left one shares out what's held when it lets go
+    if let Some(d) = focus.drag.clone() {
+        let held = if d.right { c.place_held || c.interact_held } else { c.break_held || c.accept_held };
+        let over = match &item.kind {
+            Kind::Slot(i) => Some(Spot::Slot(*i)),
+            Kind::Cell(k) => Some(Spot::Cell(*k)),
+            _ => None,
+        };
+        if held && focus.cursor.is_some() {
+            if let Some(s) = over.filter(|s| !d.spots.contains(s)) {
+                if d.right {
+                    acts.0.push(match s {
+                        Spot::Slot(i) => Act::Slot(i, true),
+                        Spot::Cell(k) => Act::Cell(k, true),
+                    });
+                }
+                if let Some(d) = focus.drag.as_mut() {
+                    d.spots.push(s);
+                }
+            }
+        } else {
+            match d.spots.as_slice() {
+                _ if d.right => {}
+                [one] => acts.0.push(match one {
+                    Spot::Slot(i) => Act::Slot(*i, false),
+                    Spot::Cell(k) => Act::Cell(*k, false),
+                }),
+                many => acts.0.push(Act::Spread(many.to_vec())),
+            }
+            focus.drag = None;
+        }
+    }
     match &item.kind {
         Kind::Button(act) | Kind::Chip(act) => {
             if accept {
@@ -2382,45 +2483,53 @@ pub fn menu_input(
                 acts.0.push(Act::Hold(*id));
             }
         }
-        Kind::Slot(i) if focus.screen == Screen::Chest => {
-            // shift (or crouch) puts it in at once; otherwise it's picked up, then put somewhere
-            if accept || interact {
+        // squares of the pockets, the grid and a container: pick things up on
+        // the cursor, and put them down singly or dragged across several
+        Kind::Slot(_) | Kind::Cell(_) | Kind::Stash(_) => {
+            let spot = match &item.kind {
+                Kind::Slot(i) => Some(Spot::Slot(*i)),
+                Kind::Cell(k) => Some(Spot::Cell(*k)),
+                _ => None,
+            };
+            let act_at = |one: bool| match spot {
+                Some(Spot::Slot(i)) => Act::Slot(i, one),
+                Some(Spot::Cell(k)) => Act::Cell(k, one),
+                None => Act::StashDrop(one),
+            };
+            let holding = focus.cursor.is_some();
+            if focus.drag.is_some() {
+                // handled above
+            } else if (accept || interact) && holding {
                 heard.click();
-                acts.0.push(if c.crouch { Act::StashPut(*i, interact && !accept) } else { Act::Slot(*i, interact && !accept) });
-            }
-        }
-        Kind::Stash(i) => {
-            if accept || interact {
+                let one = interact && !accept;
+                match spot {
+                    // a container takes it as one thing, whole or one of it
+                    None => acts.0.push(Act::StashDrop(one)),
+                    Some(s) => {
+                        if one {
+                            acts.0.push(act_at(true));
+                        }
+                        focus.drag = Some(Drag { right: one, spots: vec![s] });
+                    }
+                }
+            } else if accept || interact {
                 heard.click();
-                acts.0.push(match focus.moving {
-                    // what was picked up goes in
-                    Some((from, half)) => Act::StashPut(from, half),
-                    None => Act::StashTake(*i, interact && !accept),
+                let half = interact && !accept;
+                acts.0.push(match &item.kind {
+                    // shift moves a whole stack at once: to the grid, or to the container
+                    Kind::Slot(i) if c.crouch && focus.screen == Screen::Chest => Act::StashPut(*i, half),
+                    Kind::Slot(i) if c.crouch && focus.craft_size > 0 && accept => Act::ToGrid(*i),
+                    Kind::Stash(i) if c.crouch => Act::StashQuick(*i, half),
+                    Kind::Stash(i) => Act::StashTake(*i, half),
+                    _ => act_at(half),
                 });
             }
         }
-        Kind::Cell(k) => {
-            if accept || interact {
-                heard.click();
-                acts.0.push(Act::Cell(*k, interact && !accept));
-            }
-        }
         Kind::Result => {
-            // A makes one; shift, or X, makes all it can
+            // A makes one and holds it; shift, or X, makes all it can into the pockets
             if accept || interact {
                 heard.click();
                 acts.0.push(Act::Result(c.crouch || (interact && !accept)));
-            }
-        }
-        Kind::Slot(i) if focus.screen == Screen::Backpack && focus.craft_size > 0 && c.crouch && accept => {
-            // shift sends the whole stack to the grid
-            heard.click();
-            acts.0.push(Act::ToGrid(*i));
-        }
-        Kind::Slot(i) => {
-            if accept || interact {
-                heard.click();
-                acts.0.push(Act::Slot(*i, interact && !accept));
             }
         }
         Kind::Choice { act, .. } => {
@@ -2538,20 +2647,12 @@ pub fn menu_input(
             Screen::Invite => Some(Act::OpenShareWorld),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::Panel => Some(Act::Answer(None)),
-            // putting back what was picked up, then away
-            Screen::Chest if focus.moving.is_some() => {
-                focus.moving = None;
-                None
-            }
-            Screen::Chest => Some(Act::Answer(None)),
+            // putting back what's on the cursor, then away
+            Screen::Chest | Screen::Backpack if focus.cursor.is_some() && !shut => Some(Act::PutAway),
+            Screen::Chest | Screen::Find => Some(Act::Answer(None)),
             Screen::Map | Screen::Chat | Screen::Blocks | Screen::Sign(_) => Some(Act::Resume),
             Screen::Guide if shut => Some(Act::Resume),
             Screen::Guide => Some(Act::OpenBlocks),
-            // putting back what was being moved, then away
-            Screen::Backpack if focus.moving.is_some() && !shut => {
-                focus.moving = None;
-                None
-            }
             Screen::Backpack => Some(Act::Resume),
             Screen::Waypoint(_) | Screen::Shared(_) => Some(Act::OpenMap),
             _ => Some(Act::Back),

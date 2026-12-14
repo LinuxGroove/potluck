@@ -2645,6 +2645,8 @@ pub fn client_net(
                 }
                 Msg::Carry { seq, slots } => {
                     me.pockets = crate::items::Slots::from_filled(&slots);
+                    me.cursor = None;
+                    me.fetching = None;
                     me.pockets_seen = seq;
                 }
                 Msg::Health(change) if change.is_finite() => me.health_due += change.clamp(-MAX_HEALTH, MAX_HEALTH),

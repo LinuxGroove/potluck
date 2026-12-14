@@ -1,7 +1,7 @@
 --!strict
 -- Storage's own tests: `potluck-server --test=storage`.
 
-local test = require("@potluck/test@0.12")
+local test = require("@potluck/test@0.13")
 local world = require("@potluck/world@0.15")
 local store = require("@potluck/store@0.1")
 
@@ -191,4 +191,48 @@ test.case("two chests side by side are one double chest", function()
 	test.use_block(p, a)
 	q = test.asked(p)
 	test.same(q.title, "Chest", "alone again")
+end)
+
+test.case("find lists what near chests hold and where, takes some out and puts things away", function()
+	local p, at = crate({ Planks = 10, Stone = 3 })
+	test.use_block(p, at)
+	put_in(p, "Planks")
+	put_in(p, "Stone", 2)
+	test.command(p, "find")
+	local q = test.asked(p)
+	test.check(q ~= nil and q.find == true, "a search")
+	test.same(#q.things, 2, "planks and stone")
+	test.same(q.things[1].name, "Planks")
+	test.same(q.things[1].count, 10)
+	test.check(string.find(q.things[1].where, "Crate", 1, true) ~= nil and string.find(q.things[1].where, "east", 1, true) ~= nil, "says where: " .. q.things[1].where)
+	-- take some of the planks out
+	test.answer(p, 10000 + 0 * 100 + 6 + 1)
+	test.same(world.has(p, "Planks"), 6, "six planks came out")
+	test.same(held(at).Planks, 4, "four are left in the crate")
+	-- put all of what they carry away: stone has a home, and so do the planks
+	q = test.asked(p)
+	test.check(q ~= nil and q.find == true, "asked again with what's there now")
+	test.answer(p, 30000 + 1)
+	test.same(world.has(p, "Planks"), 0, "the planks went home")
+	test.same(held(at).Planks, 10, "all ten are back")
+	test.same(world.has(p, "Stone"), 0, "and the stone")
+	test.same(held(at).Stone, 3)
+end)
+
+test.case("find puts one kind away into a near crate with room, and says when nothing is near", function()
+	local p, at = crate({ Planks = 5, Coal = 4 })
+	test.command(p, "find")
+	local q = test.asked(p)
+	test.check(q ~= nil and q.find == true, "a search")
+	test.same(#q.things, 0, "nothing is kept near yet")
+	-- a crate that already holds something takes another kind
+	test.use_block(p, at)
+	put_in(p, "Planks")
+	test.command(p, "find")
+	q = test.asked(p)
+	local c = table.find(q.choices, "Coal") :: number
+	test.answer(p, 20000 + (c - 1) * 100 + 0 + 1)
+	test.same(world.has(p, "Coal"), 0, "the coal went into the crate")
+	test.same(held(at).Coal, 4)
+	test.same(held(at).Planks, 5)
 end)

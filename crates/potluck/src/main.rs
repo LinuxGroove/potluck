@@ -296,6 +296,7 @@ fn main() {
                     map::fill,
                     chat::fill,
                     ui::draw_menu,
+                    ui::draw::cursor_stack,
                     ui::draw::picker::draw,
                     photos::take,
                     game::title_view,
@@ -909,13 +910,13 @@ fn shot(
             }
             if sc == "chest" {
                 let things = [("Planks", 120), ("Stone", 37), ("Lantern", 4), ("Coal", 17), ("Wheat", 12)].iter().map(|(n, c)| (n.to_string(), *c)).collect();
-                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into(), "Coal".into()], things, slots: 12 });
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Chest".into(), text: String::new(), choices: vec!["Planks".into(), "Coal".into()], things, slots: 12, find: false, places: vec![] });
                 focus.panel = me.panel.clone();
                 focus.sel = 3;
             }
             if sc == "question" {
                 // as a creation asks: through Me, which keeps it open
-                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()], things: vec![], slots: 0 });
+                me.panel = Some(potluck::script::Panel { creation: id.clone(), ask: 1, title: "Ride me?".into(), text: "I'll take you up the hill, but you'll have to hold on.".into(), choices: vec!["Climb on".into(), "Not now".into()], things: vec![], slots: 0, find: false, places: vec![] });
                 focus.panel = me.panel.clone();
             }
             if sc == "share" {

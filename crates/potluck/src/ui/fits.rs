@@ -421,6 +421,8 @@ pub fn cases() -> Vec<Case> {
                     choices: vec!["Climb on".into(), "Feed it first".into(), "Not now".into()],
                     things: vec![],
                     slots: 0,
+                    find: false,
+                    places: vec![],
                 });
             },
         },
@@ -438,6 +440,8 @@ pub fn cases() -> Vec<Case> {
                     choices: ["Planks (4)", "Table", "Stool", "Torch (4)", "Chest", "Ladder (3)", "Fence (3)", "More"].iter().map(|c| c.to_string()).collect(),
                     things: vec![],
                     slots: 0,
+                    find: false,
+                    places: vec![],
                 });
             },
         },
@@ -446,8 +450,27 @@ pub fn cases() -> Vec<Case> {
             name: "a double chest",
             set: |w| {
                 let things: Vec<(String, u32)> = ["Planks", "Stone", "Dirt"].iter().map(|n| (n.to_string(), 40)).collect();
-                focus(w).panel = Some(crate::script::Panel { creation: "storage".into(), ask: 3, title: "Double chest".into(), text: String::new(), choices: vec!["Planks".into()], things, slots: 24 });
+                focus(w).panel = Some(crate::script::Panel { creation: "storage".into(), ask: 3, title: "Double chest".into(), text: String::new(), choices: vec!["Planks".into()], things, slots: 24, find: false, places: vec![] });
                 go(w, Screen::Chest);
+            },
+        },
+        Case {
+            long: true,
+            name: "a search of the chests nearby",
+            set: |w| {
+                let things: Vec<(String, u32)> = (0..40).map(|i| (if i % 2 == 0 { "Planks" } else { "Cobblestone" }.to_string(), 30 + i)).collect();
+                let places: Vec<String> = (0..40).map(|i| format!("Chest, {} blocks east, 2 up", i + 1)).collect();
+                let choices: Vec<String> = ["Planks", "Stone", "Dirt", "Coal"].iter().map(|c| c.to_string()).collect();
+                focus(w).panel = Some(crate::script::Panel { creation: "storage".into(), ask: 4, title: "Find".into(), text: String::new(), choices, things, slots: 0, find: true, places });
+                go(w, Screen::Find);
+            },
+        },
+        Case {
+            long: false,
+            name: "a search with nothing near",
+            set: |w| {
+                focus(w).panel = Some(crate::script::Panel { creation: "storage".into(), ask: 5, title: "Find".into(), text: String::new(), choices: vec![], things: vec![], slots: 0, find: true, places: vec![] });
+                go(w, Screen::Find);
             },
         },
         Case { long: false, name: "creations", set: |w| { jam(w); go(w, Screen::Library) } },

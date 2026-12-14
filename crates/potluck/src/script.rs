@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 44), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 5), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 12), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 44), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -673,7 +673,23 @@ pub struct Panel {
     pub things: Vec<(String, u32)>,
     #[serde(default)]
     pub slots: u32,
+    /// A search over what containers near the player hold (ui 0.6): `things`
+    /// are what was found (one per container and kind), `places` says where
+    /// each is, and `choices` are what the player carries. Answers are a
+    /// container's (`take_choice`, `put_choice`), and `FIND_ALL` puts away
+    /// everything that has a home.
+    #[serde(default)]
+    pub find: bool,
+    #[serde(default)]
+    pub places: Vec<String>,
 }
+
+/// How many finds a search panel lists.
+pub const MAX_FIND: usize = 96;
+
+/// The answer to a search panel for putting away everything that already has
+/// a place in a container near the player (ui 0.6).
+pub const FIND_ALL: u32 = 30_000;
 
 /// The answer to a container's panel for taking `n` of the thing in its
 /// square `i` out (ui 0.5).
@@ -2805,7 +2821,24 @@ impl Vm {
                         // a container (ui 0.5): squares of things, and what could go in
                         let slots = spec.get::<Option<u32>>("slots")?.unwrap_or(0) as usize;
                         let mut things: Vec<(String, u32)> = vec![];
-                        if slots > 0 {
+                        let mut places: Vec<String> = vec![];
+                        // a search (ui 0.6): what was found and where
+                        let find = spec.get::<Option<bool>>("find")?.unwrap_or(false);
+                        if find {
+                            if let Some(list) = spec.get::<Option<Table>>("things")? {
+                                for t in list.sequence_values::<Table>() {
+                                    let t = t?;
+                                    let name: String = t.get("name")?;
+                                    let count: u32 = t.get("count")?;
+                                    let at: Option<String> = t.get("where")?;
+                                    if things.len() < MAX_FIND && count > 0 {
+                                        things.push((name.chars().take(40).collect(), count));
+                                        places.push(line(at.unwrap_or_default(), 60));
+                                    }
+                                }
+                            }
+                            choices.truncate(MAX_SLOTS);
+                        } else if slots > 0 {
                             if slots > MAX_SLOTS {
                                 return Err(bad(format!("a container's panel has at most {MAX_SLOTS} squares")));
                             }
@@ -2825,7 +2858,7 @@ impl Vm {
                         if slots > 0 && choices.len() > MAX_SLOTS {
                             choices.truncate(MAX_SLOTS);
                         }
-                        if choices.is_empty() && slots == 0 {
+                        if choices.is_empty() && slots == 0 && !find {
                             choices.push("OK".into());
                         }
                         let mut sh = sh.lock().unwrap();
@@ -2850,7 +2883,7 @@ impl Vm {
                         if quiet || q.len() >= MAX_PANELS {
                             w.answers.push((ask, pid, None));
                         } else {
-                            q.push_back(Panel { creation: me.clone(), ask, title, text, choices, things, slots: slots as u32 });
+                            q.push_back(Panel { creation: me.clone(), ask, title, text, choices, things, slots: if find { 0 } else { slots as u32 }, find, places });
                             if q.len() == 1 {
                                 ui.panels_changed.insert(pid);
                             }
@@ -4100,7 +4133,7 @@ impl Scripts {
                 ui.panels_changed.insert(player);
             }
             // a container's answers are numbers of their own (`take_choice`, `put_choice`)
-            let choice = choice.filter(|c| if p.slots > 0 { *c >= 10_000 && *c < 30_000 } else { (*c as usize) < p.choices.len() });
+            let choice = choice.filter(|c| if p.find { *c >= 10_000 && *c < 40_000 } else if p.slots > 0 { *c >= 10_000 && *c < 30_000 } else { (*c as usize) < p.choices.len() });
             if choice.is_none() {
                 // closed: leave them be for a while
                 ui.quiet.insert((player, p.creation.clone()), ui.time + QUIET);

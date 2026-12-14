@@ -77,6 +77,9 @@ pub enum Command {
     Ai(String),
     /// Home: to the player's own Hearthstone (the Hearths creation).
     Home,
+    /// Find: what the chests, crates and barrels near the player hold (the
+    /// Storage creation).
+    Find,
 }
 
 /// One coordinate of `/tp`: a block, or blocks on from where you are (`~`).
@@ -161,6 +164,7 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
             }
         }
         "home" => Ok(Command::Home),
+        "find" => Ok(Command::Find),
         "give" if args.is_empty() => Err(GIVE.into()),
         "give" => Ok(Command::Give(args.into())),
         "fly" => {
@@ -200,6 +204,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("/gamemode survival  or  creative", "switch, as in Settings"),
     ("/gamemode spectator", "float and watch; survival or creative ends it"),
     ("/fly  or  /fly on|off", "fly, or land; creative, or when an op says"),
+    ("/find", "look in the chests near you for something, and put things away"),
     ("/home", "back to your Hearthstone, after a short wait"),
 ];
 
@@ -332,7 +337,7 @@ pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
         Command::Ai(_) if !h.op => h.say("Only ops can do that here."),
         Command::Ai(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // the host hands it to the Hearths creation, which knows where home is
-        Command::Home => h.chat.out.push(Say { text: text.into(), place: None }),
+        Command::Home | Command::Find => h.chat.out.push(Say { text: text.into(), place: None }),
         Command::Give(_) if !h.op => h.say("Only ops can do that here."),
         Command::Give(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // someone else's flying is an op's to say (naming yourself is /fly)
@@ -433,6 +438,8 @@ pub enum Answer {
     AiControl { who: u32, how: &'static str },
     /// A player asked to go home: creations hear `command` "home".
     Home { who: u32 },
+    /// A player asked to search the containers near them: `command` "find".
+    Find { who: u32 },
 }
 
 /// What `/time` asks for, in fractions of a day (the clock's own).
@@ -704,6 +711,10 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             chat.slow(who.id, now)?;
             Ok(vec![Answer::Home { who: who.id }])
         }
+        Command::Find => {
+            chat.slow(who.id, now)?;
+            Ok(vec![Answer::Find { who: who.id }])
+        }
         Command::Time(rest) => {
             ops_only()?;
             Ok(vec![Answer::Time { who: who.id, how: time_how(&rest)? }])
@@ -766,7 +777,7 @@ pub struct Words<'a> {
 }
 
 const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /tp NAME OTHER sends one. /ai pause, /ai resume and /ai stop hold, free or send away the AI players.";
-const COMMANDS: &[&str] = &["/fly", "/gamemode", "/help", "/home", "/msg", "/r", "/tp"];
+const COMMANDS: &[&str] = &["/find", "/fly", "/gamemode", "/help", "/home", "/msg", "/r", "/tp"];
 const OP_COMMANDS: &[&str] = &["/ai", "/deop", "/give", "/op", "/season", "/time", "/weather"];
 const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];
 

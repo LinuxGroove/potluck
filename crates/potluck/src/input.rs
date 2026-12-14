@@ -100,6 +100,11 @@ pub struct Controls {
     pub break_held: bool,
     pub break_pressed: bool,
     pub place_pressed: bool,
+    /// Place (the right button) held, and A and X on a pad, for dragging
+    /// things across the backpack.
+    pub place_held: bool,
+    pub accept_held: bool,
+    pub interact_held: bool,
     pub hotbar_step: i32,
     pub hotbar_slot: Option<usize>,
     pub interact: bool,
@@ -205,6 +210,9 @@ pub fn read(
     c.break_held = held_key("break");
     c.break_pressed = just_key("break");
     c.place_pressed = just_key("place");
+    c.place_held = held_key("place");
+    c.accept_held = keys.pressed(KeyCode::Enter) || keys.pressed(KeyCode::NumpadEnter);
+    c.interact_held = held_key("interact");
     c.wheel = if scroll.delta.y > 0.0 { -1 } else if scroll.delta.y < 0.0 { 1 } else { 0 };
     if scroll.delta.y > 0.0 { c.hotbar_step -= 1 }
     if scroll.delta.y < 0.0 { c.hotbar_step += 1 }
@@ -297,6 +305,9 @@ pub fn read(
         c.break_held |= p(GamepadButton::RightTrigger2);
         c.break_pressed |= jp(GamepadButton::RightTrigger2);
         c.place_pressed |= jp(GamepadButton::LeftTrigger2);
+        c.place_held |= p(GamepadButton::LeftTrigger2);
+        c.accept_held |= p(GamepadButton::South);
+        c.interact_held |= p(GamepadButton::West);
         if jp(GamepadButton::LeftTrigger) { c.hotbar_step -= 1; c.page -= 1 }
         if jp(GamepadButton::RightTrigger) { c.hotbar_step += 1; c.page += 1 }
         c.interact |= jp(GamepadButton::West);

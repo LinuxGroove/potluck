@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.5, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.12, @potluck/sky 0.1, @potluck/power 0.1
+-- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.6, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.13, @potluck/sky 0.1, @potluck/power 0.1
 
 export type Position = vector | { number }
 
@@ -256,7 +256,10 @@ export type Question = {
 	-- it; `choices` are the names of what they could put in, and the answer is a number
 	-- (10000 + square * 100 + n takes n out of a square, 20000 + choice * 100 + n puts n in)
 	slots: number?,
-	things: { { name: string, count: number } }?,
+	things: { { name: string, count: number, where: string? } }?,
+	-- 0.6: a search: `things` are what was found with `where` ("Chest, 5 blocks east"), `choices` what they carry;
+	-- answers are a container's, and 30000 puts away everything that has a home
+	find: boolean?,
 }
 
 export type UI = {

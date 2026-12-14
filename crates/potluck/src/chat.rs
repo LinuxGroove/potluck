@@ -640,6 +640,7 @@ pub fn run(
                         }
                     }
                     Answer::Home { who } => scripts.command(who, "home"),
+                    Answer::Find { who } => scripts.command(who, "find"),
                     Answer::Tell { who, text } if owner == Some(who) => toasts.push(text),
                     Answer::Tell { who, text } => net.tell(who, &text),
                 }

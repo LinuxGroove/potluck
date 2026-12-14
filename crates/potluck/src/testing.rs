@@ -478,11 +478,13 @@ impl Harness {
             t.set("text", panel.text)?;
             t.set("choices", panel.choices)?;
             t.set("slots", panel.slots)?;
+            t.set("find", panel.find)?;
             let things = lua.create_table()?;
-            for (name, count) in &panel.things {
+            for (i, (name, count)) in panel.things.iter().enumerate() {
                 let one = lua.create_table()?;
                 one.set("name", name.as_str())?;
                 one.set("count", *count)?;
+                one.set("where", panel.places.get(i).cloned().unwrap_or_default())?;
                 things.push(one)?;
             }
             t.set("things", things)?;

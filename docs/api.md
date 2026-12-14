@@ -30,10 +30,10 @@ store = "0.1"
 | `@potluck/sky` | 0.2 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
 | `@potluck/power` | 0.1 | Loads on the Power creation's grids: a creation says a block somewhere wants watts (lights go last), and how many it was given a moment ago |
 | `@potluck/input` | 0.1 | Actions of its own, on pad buttons and keys players can move, while a player rides its creature or it has their controls |
-| `@potluck/ui` | 0.5 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, and questions with choices, or a container's squares with the backpack beside |
+| `@potluck/ui` | 0.6 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, and questions with choices, or a container's squares with the backpack beside |
 | `@potluck/sound` | 0.2 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
-| `@potluck/test` | 0.12 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
+| `@potluck/test` | 0.13 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
 
 Every module planned for the API is here, and client halves read the world as well as hear their creation.
 
@@ -204,6 +204,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 
 ### `@potluck/ui`
 
+- **0.6**: `ui.ask` can show a search: `find = true`, with `things` as `{ name, count, where }` (what was found, and where in words), and `choices` the names of what the player could put away. The player can narrow it by typing. The answers are a container's (`10000 + row * 100 + n` takes `n` out of a row, from 0; `20000 + choice * 100 + n` puts `n` of that choice away, 0 for all), and `30000` puts away everything that already has a home. At most 96 rows. Storage's `/find` is the example.
 - **0.5**: `ui.ask` can show a container: `slots` squares holding `things` (`{ name, count }`), with the player's backpack beside them, like a chest in Minecraft. Clicking a square takes a stack out, a right click or X half, Shift-click moves at once, and clicking a backpack slot then a square puts it in. `choices` are then the names of what could go in, and the answer is a number: `10000 + square * 100 + n` takes `n` out of a square (from 0), `20000 + choice * 100 + n` puts `n` of that choice in (the callback's choice is one more, as always). At most 54 squares.
 - **0.4**: `ui.food(player, food, saturation?)`, the hunger bar beside the hotbar: ten drumsticks of two points each, with a yellow ring round those saturation covers (0 to 20 each, nil takes it away). Health shows as ten hearts to its left (gold ones above for `world.absorb`); players can pick hearts and drumsticks, numbers or bars, and turn the shake when low off.
 - **0.3**: `ui.effect(player, id, icon?, text?)`, a chip in the bottom-left column with an item's picture and up to two short lines (a name and a timer). A client half has it too.
@@ -236,6 +237,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 - **0.10**: `test.exert(player, amount)` (effort for `world.effort`), `test.absorbed(player)` and `test.food(player)` (food and saturation of the hunger bar). `test.regen(true)` makes test players heal by themselves at the rate `world.healing` says (off otherwise), and `world.health` reads their health, and `world.health` reads their health.
 - **0.11**: `test.command(player, name)`, a player typing a command creations answer (`"home"`), heard as `command`.
 - **0.12**: `test.asked` also gives a container's `slots` and `things` (ui 0.5).
+- **0.13**: `test.asked` also gives a search's `find` and each thing's `where` (ui 0.6).
 
 ### `@potluck/power` 0.1
 
