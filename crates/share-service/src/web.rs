@@ -1596,9 +1596,18 @@ async fn servers_page(State(app): State<Shared>, h: HeaderMap) -> Response {
         Err(e) => return fail_page(&app, &p, e),
     };
     let moderator = p.me.as_ref().is_some_and(|m| m.moderator);
+    let official = match app.fleet.get() {
+        Some(f) => f.official_worlds().await.unwrap_or_else(|e| {
+            eprintln!("potluck-share: the official servers: {}", e.message);
+            vec![]
+        }),
+        None => vec![],
+    };
     let body = html! {
         h1 { "Servers" }
+        (official_list(&app, &official))
         p.sub { "Worlds that are always on. In Potluck, open Join a friend's world, then Servers on the market, or type an address." }
+        @if !official.is_empty() { h2 { "Run by others" } }
         @if list.is_empty() {
             div.empty { "No servers are listed right now." }
         } @else {
@@ -1623,6 +1632,42 @@ async fn servers_page(State(app): State<Shared>, h: HeaderMap) -> Response {
         p.sub { "Running a server of your own? " a href="/me/servers" { "Add it to the list" } "." }
     };
     layout(&app, &p, "Servers", "", body).into_response()
+}
+
+/// The market's own fleet, above the servers others list.
+fn official_list(app: &App, worlds: &[serde_json::Value]) -> Markup {
+    let text = |w: &serde_json::Value, k: &str| w[k].as_str().unwrap_or("").to_string();
+    let lobby = app.cfg.official.trim();
+    html! {
+        @if !worlds.is_empty() {
+            h2 { "Official" }
+            p.sub { "In Potluck, choose Play on the official server: it opens the Lobby, with a way into each of these." }
+            ul.rows.servers {
+                @if !lobby.is_empty() && !worlds.iter().any(|w| w["id"] == "lobby") {
+                    li { b { (app.cfg.official_name) } span.mono { (lobby) (copy_btn(lobby, "server address")) } }
+                }
+                @for w in worlds {
+                    @let address = text(w, "address");
+                    li {
+                        b { (text(w, "name")) }
+                        @match text(w, "state").as_str() {
+                            "open" => span { (w["players"].as_i64().unwrap_or(0)) " of " (w["max"].as_i64().unwrap_or(0)) " playing" },
+                            "asleep" => span { "asleep, wakes when someone goes" },
+                            state => span { (state) },
+                        }
+                        span.mono { (address) (copy_btn(&address, "server address")) }
+                        @if !text(w, "about").is_empty() { span.sub { (text(w, "about")) } }
+                        // the Lobby is only a place to choose from
+                        @if w["id"] != "lobby" {
+                            @if !text(w, "mode").is_empty() { span.tag { (text(w, "mode")) } }
+                            span.tag { (text(w, "danger")) }
+                        }
+                        @if w["all_ages"] == true { span.tag.ok { "all ages" } } @else { span.tag { "13 and up" } }
+                    }
+                }
+            }
+        }
+    }
 }
 
 async fn my_servers(State(app): State<Shared>, h: HeaderMap) -> Response {

@@ -442,15 +442,28 @@ impl Fleet {
     /// Every world of the fleet as a portal (`crate::portals::Portal` in
     /// the game), leaving out `except`'s own and the Lobby.
     pub async fn portals(&self, except: Option<&str>) -> R<Vec<Value>> {
+        self.worlds_as_portals(except, false).await
+    }
+
+    /// Every world of the fleet that players may be shown, the Lobby too
+    /// when it's one of them: the market's Servers page.
+    pub async fn official_worlds(&self) -> R<Vec<Value>> {
+        let mut v = self.worlds_as_portals(None, true).await?;
+        v.retain(|w| w["hidden"] != true);
+        v.sort_by_key(|w| w["id"] != "lobby");
+        Ok(v)
+    }
+
+    async fn worlds_as_portals(&self, except: Option<&str>, lobby: bool) -> R<Vec<Value>> {
         let t = now();
         let c = self.pool.get().await?;
         let rows = c
             .query(
                 "SELECT w.id, w.name, w.state, w.address, w.players, w.max_players, w.mode, w.all_ages, w.tbl, w.seen, n.protocol, n.last_seen
                  FROM fleet_worlds w JOIN fleet_nodes n ON n.name = w.node
-                 WHERE NOT w.removed AND NOT n.retired AND ($1::TEXT IS NULL OR w.node <> $1) AND w.id <> 'lobby' AND w.address <> ''
+                 WHERE NOT w.removed AND NOT n.retired AND ($1::TEXT IS NULL OR w.node <> $1) AND ($2 OR w.id <> 'lobby') AND w.address <> ''
                  ORDER BY w.id",
-                &[&except],
+                &[&except, &lobby],
             )
             .await?;
         Ok(rows
@@ -1028,6 +1041,7 @@ mod tests {
         assert!(f.world_id_used("sky").await.unwrap());
         // no portal until the node says where it is
         assert!(f.portals(None).await.unwrap().is_empty());
+        assert!(f.official_worlds().await.unwrap().is_empty());
         let a = f.heartbeat("pot2", &beat(&[], vec![])).await.unwrap();
         assert_eq!(a["leases"], json!(["sky"]), "the node may run it");
         assert_eq!(a["actions"][0]["kind"], "create");
