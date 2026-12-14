@@ -37,6 +37,9 @@ for pair in $(cfg proxy.worlds); do
   fi
 done
 [ -z "$(cfg proxy.worlds)" ] || [ -n "$domain" ] || fail "proxy.worlds needs domain set: the worlds go through the market's Caddy"
+for at in $(cfg proxy.bind); do
+  [[ "$at" =~ ^[0-9A-Fa-f.:]+$ ]] || fail "proxy.bind is a list of this machine's addresses, like \"203.0.113.5 2001:db8::5\""
+done
 email_domain="$(cfg email-domain)"
 if [ -n "$email_domain" ] && ! host_ok "$email_domain"; then
   fail "email-domain must be a host name"

@@ -21,6 +21,12 @@ caddyfile="$SNAP_DATA/caddy/Caddyfile"
   fi
   echo "	# Let's Encrypt only, so the relay knows where the certificate is"
   echo "	cert_issuer acme"
+  # Only these addresses, when something else on this machine (tailscale
+  # serve, say) has 443 on another one.
+  bind="$(cfg proxy.bind)"
+  if [ -n "$bind" ]; then
+    echo "	default_bind $bind"
+  fi
   named_worlds_options
   echo "}"
   echo ""

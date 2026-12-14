@@ -486,6 +486,12 @@ sudo potluck-market.admin console-allow kenvandine admin
 
 If GitHub is ever down, `sudo potluck-market.admin console-link <market handle>` prints a one-time link (10 minutes) for a market account on the staff list (`fleet-staff <handle> admin`). The node API (`/api/fleet/...`, heartbeats and backups from pot2) stays on the public market, with each node's own token. `metrics.token` turns on `/metrics` for Prometheus.
 
+`tailscale serve` takes port 443 on the machine's Tailscale address, and the market's proxy asks for 443 on every address, so whichever starts second fails. On pot1, tell the proxy to use only the public addresses:
+
+```sh
+sudo snap set potluck-market proxy.bind="203.0.113.5 2001:db8::5"
+```
+
 ### Firewall
 
 | | Open to the internet | Kept local |
