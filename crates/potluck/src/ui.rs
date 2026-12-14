@@ -98,6 +98,9 @@ pub enum Screen {
     Worlds(bool),
     /// One kept world: rename it or delete it.
     Forget(String),
+    /// Setting up a new world (or, when true, one to host): its seed, mode,
+    /// rules, day, start, creations and settings file.
+    NewWorld(bool),
     /// Sharing a kept world on the market, as a world or a game.
     PublishWorld(String),
     /// What the player carries: the backpack and the hotbar (survival).
@@ -142,8 +145,25 @@ pub enum Act {
     PlayAlone,
     /// The kept worlds, to play alone or (true) to host for friends.
     OpenWorlds(bool),
-    /// A new kept world, played (or hosted) straight away.
+    /// The new-world screen, with the usual settings, to change before it's made.
     NewWorld(bool),
+    /// One setting of the world being set up, turned on, off or round (the
+    /// number is which way: -1 back, 1 on).
+    NewOpt(String, i8),
+    /// Makes the world being set up, and plays it (or hosts it).
+    MakeWorld(bool),
+    /// Writes the world being set up as a settings file and opens it in an editor.
+    NewWorldFile,
+    /// Reads the settings file again after it was edited.
+    NewWorldReload,
+    /// Leaves the new-world screen, dropping the settings file if one was made.
+    NewWorldCancel(bool),
+    /// A kept world's setting turned round ("cheats" or "daylight").
+    WorldSetting(String, String),
+    /// Opens a kept world's settings file in an editor.
+    EditWorldFile(String),
+    /// Reads a kept world's settings file again.
+    ReloadWorldFile(String),
     PlayWorld(String, bool),
     /// A kept world's own page: rename it, delete it.
     OpenForget(String),
@@ -530,6 +550,13 @@ pub struct Focus {
     pub servers: Vec<crate::share::Listed>,
     /// The kept worlds, as the Worlds screen lists them.
     pub worlds: Vec<crate::worlds::Kept>,
+    /// The new world being set up (`Screen::NewWorld`), its settings file's
+    /// folder once one's been made, and the page open.
+    pub new_world: crate::worldcfg::WorldConfig,
+    pub draft_id: Option<String>,
+    pub new_page: usize,
+    /// The page open on a kept world's own screen (`CHANGE_PAGES`).
+    pub change_page: usize,
     /// What the player carries, as the backpack shows it (`game::pockets`
     /// copies it in while it's open).
     pub pockets: crate::items::Slots,
@@ -679,6 +706,10 @@ impl Default for Focus {
             link: None,
             servers: vec![],
             worlds: vec![],
+            new_world: Default::default(),
+            draft_id: None,
+            new_page: 0,
+            change_page: 0,
             pockets: Default::default(),
             goals_done: Default::default(),
             goals_group: 0,
@@ -875,6 +906,8 @@ impl Focus {
             Screen::Blocks => Some(&mut self.blocks_page),
             Screen::Maker => Some(&mut self.maker_page),
             Screen::Parents if self.parents_open => Some(&mut self.parents_page),
+            Screen::NewWorld(_) => Some(&mut self.new_page),
+            Screen::Forget(ref id) if !id.is_empty() => Some(&mut self.change_page),
             _ => None,
         }
     }
@@ -884,6 +917,20 @@ impl Focus {
 pub const SETTINGS_PAGES: &[&str] = &["You", "Controls", "Picture and sound", "Online", "Family"];
 /// Parent settings' pages, once the PIN's typed.
 pub const PARENT_PAGES: &[&str] = &["What they can do", "The PIN"];
+/// What a danger means, in a line.
+fn danger_note(d: crate::script::Danger) -> &'static str {
+    match d {
+        crate::script::Danger::Peaceful => "No creatures come after you in survival.",
+        crate::script::Danger::Gentle => "Creatures that come after you are few and nip gently. Fall and you keep what you carry.",
+        crate::script::Danger::Normal => "More creatures, and they bite harder. Fall and what you carry is left where you fell.",
+        crate::script::Danger::Hard => "Many creatures, and they bite hard. Fall and what you carry is left where you fell.",
+    }
+}
+
+/// The new-world screen's pages.
+pub const NEW_WORLD_PAGES: &[&str] = &["World", "Rules", "Day and start", "Creations", "Settings file"];
+/// A kept world's own screen's pages.
+pub const CHANGE_PAGES: &[&str] = &["World", "Rules", "Settings file"];
 
 /// The shelves of the Creations sheet: what's in this world only in one.
 pub fn shelves(in_world: bool) -> &'static [&'static str] {
@@ -1031,6 +1078,8 @@ pub fn pages(focus: &Focus, info: &WorldInfo) -> Option<(&'static [&'static str]
         Screen::Blocks => Some((BLOCK_PAGES, focus.blocks_page.min(BLOCK_PAGES.len() - 1))),
         Screen::Maker => Some((crate::skins::MAKER_PAGES, focus.maker_page.min(crate::skins::MAKER_PAGES.len() - 1))),
         Screen::Parents if focus.parents_open => Some((PARENT_PAGES, focus.parents_page.min(PARENT_PAGES.len() - 1))),
+        Screen::NewWorld(_) => Some((NEW_WORLD_PAGES, focus.new_page.min(NEW_WORLD_PAGES.len() - 1))),
+        Screen::Forget(ref id) if !id.is_empty() => Some((CHANGE_PAGES, focus.change_page.min(CHANGE_PAGES.len() - 1))),
         _ => None,
     }
 }
@@ -1548,30 +1597,111 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         }
         Screen::Forget(id) => {
             let Some(k) = focus.worlds.iter().find(|k| k.id == *id) else { return ("Gone".into(), vec![button("Back", Act::OpenWorlds(false))]) };
-            let name = focus.fields.get("world_name").cloned().unwrap_or_else(|| k.name.clone());
-            let mut v = vec![field("Name", "world_name", name), button("Rename it", Act::RenameWorld(id.clone()))];
-            v.push(button(format!("Danger: {}", k.danger.label()), Act::WorldDanger(id.clone())));
-            v.push(note(match k.danger {
-                crate::script::Danger::Peaceful => "No creatures come after you in survival.",
-                crate::script::Danger::Gentle => "Creatures that come after you are few and nip gently. Fall and you keep what you carry.",
-                crate::script::Danger::Normal => "More creatures, and they bite harder. Fall and what you carry is left where you fell.",
-                crate::script::Danger::Hard => "Many creatures, and they bite hard. Fall and what you carry is left where you fell.",
-            }));
             let on = |b: bool| if b { "On" } else { "Off" };
-            v.push(button(format!("Fire spreads: {}", on(k.rules.fire_spreads)), Act::WorldRule(id.clone(), "fire_spreads".into())));
-            v.push(button(format!("Creatures start fires: {}", on(k.rules.mob_griefing)), Act::WorldRule(id.clone(), "mob_griefing".into())));
-            v.push(button(format!("Players can hurt each other: {}", on(k.rules.pvp)), Act::WorldRule(id.clone(), "pvp".into())));
-            v.push(button(format!("Collaborative mode: {}", on(k.rules.guests_bring)), Act::WorldRule(id.clone(), "guests_bring".into())));
-            v.push(note("Collaborative mode lets everyone who joins bring their own creations and tweak the ones running."));
-            if settings.sharing {
-                v.push(button("Share it on the market", Act::OpenPublish(id.clone())));
+            let mut v = vec![];
+            match CHANGE_PAGES[focus.change_page.min(CHANGE_PAGES.len() - 1)] {
+                "World" => {
+                    let name = focus.fields.get("world_name").cloned().unwrap_or_else(|| k.name.clone());
+                    v.push(field("Name", "world_name", name));
+                    v.push(button("Rename it", Act::RenameWorld(id.clone())));
+                    v.push(button(format!("Danger: {}", k.danger.label()), Act::WorldDanger(id.clone())));
+                    v.push(note(danger_note(k.danger)));
+                    if settings.sharing {
+                        v.push(button("Share it on the market", Act::OpenPublish(id.clone())));
+                    }
+                    v.push(button(format!("Delete {} for good", k.name), Act::ForgetWorld(id.clone())));
+                }
+                "Rules" => {
+                    v.push(button(format!("Fire spreads: {}", on(k.rules.fire_spreads)), Act::WorldRule(id.clone(), "fire_spreads".into())));
+                    v.push(button(format!("Creatures start fires: {}", on(k.rules.mob_griefing)), Act::WorldRule(id.clone(), "mob_griefing".into())));
+                    v.push(button(format!("Players can hurt each other: {}", on(k.rules.pvp)), Act::WorldRule(id.clone(), "pvp".into())));
+                    v.push(button(format!("Keep what you carry: {}", on(k.rules.keep_inventory)), Act::WorldRule(id.clone(), "keep_inventory".into())));
+                    v.push(button(format!("Cheats: {}", on(k.cheats)), Act::WorldSetting(id.clone(), "cheats".into())));
+                    v.push(button(format!("Collaborative mode: {}", on(k.rules.guests_bring)), Act::WorldRule(id.clone(), "guests_bring".into())));
+                    v.push(note("Collaborative mode lets everyone who joins bring their own creations and tweak the ones running."));
+                    v.push(button(format!("Mode kept: {}", crate::worlds::mode_label(k.mode)), Act::WorldMode(id.clone())));
+                }
+                _ => {
+                    v.push(button(format!("The day goes by: {}", on(k.daylight)), Act::WorldSetting(id.clone(), "daylight".into())));
+                    v.push(note("Every setting of this world is in one text file, with what each does. Change it with any editor, then read it back here, or just play: the game reads it when the world opens."));
+                    v.push(button("Open the settings file", Act::EditWorldFile(id.clone())));
+                    v.push(button("Read it again", Act::ReloadWorldFile(id.clone())));
+                    if let Some(p) = crate::worlds::config_path(id) {
+                        v.push(note(p.display().to_string()));
+                    }
+                }
             }
-            v.push(button(format!("Delete {} for good", k.name), Act::ForgetWorld(id.clone())));
             if !focus.status.is_empty() {
                 v.push(note(focus.status.clone()));
             }
             v.push(button("Back", Act::OpenWorlds(false)));
             (k.name.clone(), v)
+        }
+        Screen::NewWorld(host) => {
+            let host = *host;
+            let d = &focus.new_world;
+            let on = |b: bool| if b { "On" } else { "Off" };
+            let row = |label: &str, key: &str, value: String| Item { label: label.into(), kind: Kind::Choice { act: Act::NewOpt(key.into(), 1), value, colour: None } };
+            let mut v = vec![];
+            match NEW_WORLD_PAGES[focus.new_page.min(NEW_WORLD_PAGES.len() - 1)] {
+                "World" => {
+                    v.push(field("Name", "nw_name", focus.fields.get("nw_name").cloned().unwrap_or_else(|| d.name.clone())));
+                    v.push(field("Seed", "nw_seed", focus.fields.get("nw_seed").cloned().unwrap_or_else(|| d.seed.clone())));
+                    v.push(note("A seed is a number or any words: the same one makes the same land. Leave it empty for one of its own."));
+                    let mode = match d.game.mode.as_str() {
+                        "survival" => "Survival",
+                        "creative" => "Creative",
+                        _ => "Each player's own",
+                    };
+                    v.push(row("Game mode", "mode", mode.into()));
+                    v.push(row("Keep everyone in it", "locked", on(d.game.locked).into()));
+                    v.push(row("Danger", "difficulty", crate::worldcfg::danger_of(&d.game.difficulty).unwrap_or_default().label().into()));
+                }
+                "Rules" => {
+                    v.push(row("Cheats", "cheats", on(d.game.cheats).into()));
+                    v.push(row("Keep what you carry", "keep_inventory", on(d.game.keep_inventory).into()));
+                    v.push(row("Fire spreads", "fire_spreads", on(d.rules.fire_spreads).into()));
+                    v.push(row("Creatures start fires", "mob_griefing", on(d.rules.mob_griefing).into()));
+                    v.push(row("Players can hurt each other", "pvp", on(d.rules.pvp).into()));
+                    v.push(row("Collaborative mode", "guests_bring", on(d.rules.guests_bring).into()));
+                    v.push(note("Cheats are commands like /gamemode, /tp, /time and /give. Collaborative mode lets friends who join bring their own creations."));
+                }
+                "Day and start" => {
+                    v.push(row("The day goes by", "cycle", on(d.time.cycle).into()));
+                    v.push(row("Start at", "time", crate::worldcfg::time_label(&d.time.start)));
+                    v.push(row("Begin in", "biome", crate::worldcfg::biome_label(&d.start.biome).into()));
+                    v.push(note("Begin in puts new players at the nearest land of that kind. With no day cycle, the sun stays where Start at puts it."));
+                }
+                "Creations" => {
+                    let mut own: Vec<&crate::creations::Creation> = lib.list.values().filter(|c| c.origin == crate::creations::Origin::Mine).collect();
+                    own.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
+                    if own.is_empty() {
+                        v.push(note("You haven't made any creations of your own yet. The base game's run in every world."));
+                    } else {
+                        v.push(note("Which of your creations run in this world from the start."));
+                        for c in own {
+                            v.push(row(&c.manifest.name, &format!("creation:{}", c.id), on(d.creations.enable.contains(&c.id)).into()));
+                        }
+                    }
+                    if !d.creations.disable.is_empty() {
+                        v.push(note(format!("Turned off here: {}", d.creations.disable.join(", "))));
+                    }
+                }
+                _ => {
+                    v.push(note("Every setting is also a text file, with what each does. Write it, edit it in any editor, read it back, and the world starts with what it says."));
+                    v.push(button("Write it and open it", Act::NewWorldFile));
+                    if let Some(p) = focus.draft_id.as_deref().and_then(crate::worlds::config_path) {
+                        v.push(button("Read it again", Act::NewWorldReload));
+                        v.push(note(p.display().to_string()));
+                    }
+                }
+            }
+            v.push(button(if host { "Make it and host it" } else { "Make the world" }, Act::MakeWorld(host)));
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
+            v.push(button("Back", Act::NewWorldCancel(host)));
+            ((if host { "A new world to host" } else { "A new world" }).into(), v)
         }
         Screen::PublishWorld(id) => {
             let Some(k) = focus.worlds.iter().find(|k| k.id == *id) else { return ("Gone".into(), vec![button("Back", Act::OpenWorlds(false))]) };
@@ -2545,6 +2675,7 @@ pub fn menu_input(
                     Act::BoxSize(a, _) => Act::BoxSize(*a, if step < 0.0 { -1 } else { 1 }),
                     Act::GoalsGroup(_) => Act::GoalsGroup(if step < 0.0 { -1 } else { 1 }),
                     Act::Birth(f, _) => Act::Birth(*f, if step < 0.0 { -1 } else { 1 }),
+                    Act::NewOpt(k, _) => Act::NewOpt(k.clone(), if step < 0.0 { -1 } else { 1 }),
                     a => a.clone(),
                 });
             }
@@ -2645,6 +2776,7 @@ pub fn menu_input(
             Screen::Maker if focus.painting_piece().is_some() => Some(Act::PaintDone),
             Screen::Maker => Some(Act::OpenLook),
             Screen::Invite => Some(Act::OpenShareWorld),
+            Screen::NewWorld(host) => Some(Act::NewWorldCancel(*host)),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::Panel => Some(Act::Answer(None)),
             // putting back what's on the cursor, then away

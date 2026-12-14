@@ -931,7 +931,7 @@ pub fn acts(
                 if let Some(cmd) = crate::commands::parse(&text) {
                     // alone, there's nobody to be an op among
                     let op = net.op() && !matches!(net.role, crate::net::Role::Solo);
-                    let here = crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips, op, kept: net.kept(), fly, now: time.elapsed_secs_f64() };
+                    let here = crate::commands::Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips, op, kept: net.kept(), fly, cheats: net.cheats_here(), now: time.elapsed_secs_f64() };
                     crate::commands::local(cmd, &text, here);
                 } else if !text.is_empty() {
                     chat.out.push(Say { text, place: None });

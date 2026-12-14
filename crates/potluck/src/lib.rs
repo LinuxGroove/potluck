@@ -76,6 +76,7 @@ pub mod vitals;
 pub mod waypoints;
 pub mod world;
 pub mod worlds;
+pub mod worldcfg;
 pub mod worn;
 
 use bevy::prelude::*;

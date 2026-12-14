@@ -512,7 +512,7 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.44"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.6"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.13"), ("sky", "0.2"), ("power", "0.1")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.45"), ("tweak", "0.1"), ("game", "0.1"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.6"), ("sound", "0.2"), ("net", "0.2"), ("test", "0.13"), ("sky", "0.2"), ("power", "0.1")];
 pub const KINDS: &[&str] = &["creature", "block", "tool", "game", "mod", "world", "thing"];
 pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 

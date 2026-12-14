@@ -232,6 +232,7 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         .insert_resource(world())
         .insert_resource(WorldInfo::default())
         .insert_resource(Focus::default())
+        .insert_resource(crate::render::Clock::default())
         .init_resource::<Acts>()
         .init_resource::<Current>()
         .init_resource::<crate::share::ShareJobs>()
@@ -245,6 +246,8 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
     };
     // a new world, played straight away, from a seed of its own
     act(&mut app, Act::NewWorld(false));
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::NewWorld(false), "it asks first");
+    act(&mut app, Act::MakeWorld(false));
     let id = app.world().resource::<Current>().id.clone().expect("it's being played");
     assert!(app.world().resource::<WorldInfo>().in_world);
     assert_eq!(app.world().resource::<Focus>().screen, Screen::Playing);
@@ -312,6 +315,298 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
     assert!(!worlds::list().iter().any(|k| k.id == id), "deleted for good");
     // nothing outside the worlds folder can be named
     assert!(worlds::forget("../creations").is_err() && worlds::load("a/b").is_err());
+}
+
+#[test]
+fn a_worlds_settings_file_says_what_the_world_is() {
+    use crate::worldcfg::{self, WorldConfig};
+    // every setting is written, and reads back the same
+    let mut cfg = WorldConfig { name: "Ada's island".into(), seed: "banana".into(), ..Default::default() };
+    cfg.game.mode = "survival".into();
+    cfg.game.locked = true;
+    cfg.game.difficulty = "hard".into();
+    cfg.game.cheats = false;
+    cfg.game.keep_inventory = true;
+    cfg.rules.pvp = true;
+    cfg.time.cycle = false;
+    cfg.time.start = "noon".into();
+    cfg.start.biome = "desert".into();
+    cfg.creations.enable = vec!["pet".into()];
+    cfg.creations.disable = vec!["fire".into(), "hunger".into()];
+    let text = cfg.render();
+    assert!(text.contains("# ") && text.contains("keep_inventory = true"), "{text}");
+    assert_eq!(WorldConfig::parse(&text).unwrap(), cfg);
+    // the usual settings are what a new world gets, and an empty file means them
+    assert_eq!(WorldConfig::parse(&WorldConfig { name: "W".into(), ..Default::default() }.render()).unwrap().game, Default::default());
+    assert_eq!(WorldConfig::parse("name = \"Just a name\"\n").unwrap().rules, Default::default());
+    // a number is a seed as it is, and words are the same world every time
+    assert_eq!(worldcfg::seed_of("4242"), Some(4242));
+    assert_eq!(worldcfg::seed_of(" banana "), worldcfg::seed_of("banana"));
+    assert_ne!(worldcfg::seed_of("banana"), worldcfg::seed_of("bananas"));
+    assert_eq!(worldcfg::seed_of("  "), None);
+    assert_eq!(WorldConfig::parse("name = \"W\"\nseed = 77\n").unwrap().seed, "77", "a number in the file is fine too");
+    // mistakes are named, with their line
+    let bad = |text: &str| WorldConfig::parse(text).unwrap_err();
+    let e = bad("name = \"W\"\n\n[game]\nmodee = \"survival\"\n");
+    assert!(e.contains("line 4") && e.contains("modee"), "{e}");
+    let e = bad("name = \"W\"\n[game]\ndifficulty = \"brutal\"\n");
+    assert!(e.contains("game.difficulty") && e.contains("brutal") && e.contains("gentle"), "{e}");
+    let e = bad("name = \"W\"\n[game]\nlocked = true\n");
+    assert!(e.contains("game.locked"), "locked needs a mode: {e}");
+    let e = bad("name = \"W\"\n[start]\nbiome = \"moon\"\n");
+    assert!(e.contains("start.biome") && e.contains("desert"), "{e}");
+    let e = bad("name = \"W\"\n[time]\nstart = \"teatime\"\n");
+    assert!(e.contains("time.start") && e.contains("teatime"), "{e}");
+    let e = bad("name = \"W\"\n[creations]\nenable = [\"a\"]\ndisable = [\"a\"]\n");
+    assert!(e.contains("both enable and disable"), "{e}");
+    let e = bad("name = \"W\"\n[rules]\npvp = \"yes\"\n");
+    assert!(e.contains("line 3"), "a word where a switch goes: {e}");
+    assert!(bad("name = \"\"\n").contains("needs a name"));
+    assert!(bad("name = \"W\"\nseed = -5\n").contains("seed"));
+    // creations named have to be there
+    let have = ["mine".to_string()];
+    let all = ["mine".to_string(), "fire".to_string()];
+    let mut c = WorldConfig { name: "W".into(), ..Default::default() };
+    c.creations.enable = vec!["gone".into()];
+    assert!(c.check_creations(&have, &all).unwrap_err().contains("no creation of yours called \"gone\""));
+    c.creations.enable = vec!["mine".into()];
+    c.creations.disable = vec!["fire".into()];
+    assert!(c.check_creations(&have, &all).is_ok());
+    c.creations.disable = vec!["nothing".into()];
+    assert!(c.check_creations(&have, &all).unwrap_err().contains("creations.disable"));
+}
+
+#[test]
+fn every_place_to_begin_has_a_spot_and_it_is_that_kind_of_land() {
+    use crate::worldcfg::{self, BIOMES};
+    let seed = 4242;
+    for (id, label, biome) in BIOMES {
+        assert!(!label.is_empty());
+        let Some(biome) = biome else { continue };
+        let (x, z) = worldcfg::find_start(seed, *biome).unwrap_or_else(|| panic!("no {id} anywhere"));
+        assert_eq!(crate::world::biome(seed, x, z), *biome, "{id} at {x} {z}");
+        assert!(crate::world::height(seed, x, z) > crate::world::SEA as f32, "{id} is above the sea ({})", crate::world::height(seed, x, z));
+        // the same spot every time
+        assert_eq!(worldcfg::find_start(seed, *biome), Some((x, z)));
+    }
+    assert_eq!(worldcfg::biome_of("green").unwrap(), None);
+    assert!(worldcfg::biome_of("atlantis").is_err());
+}
+
+#[test]
+fn a_new_world_asks_for_its_settings_and_plays_by_them() {
+    use crate::creations::Origin;
+    use crate::ui::{Act, Acts, Focus, Screen, WorldInfo};
+    use crate::worlds::{self, Current};
+    home();
+    let mut app = App::new();
+    let mut lib = Library::load();
+    let mut own = creation("return {}");
+    own.id = "pet-test".into();
+    own.manifest.name = "Pet".into();
+    own.origin = Origin::Mine;
+    lib.list.insert(own.id.clone(), own);
+    // a base creation to turn off
+    let off = lib.list.values().find(|c| c.origin == Origin::Base && c.id == "fire").map(|c| c.id.clone()).expect("the base game has Fire");
+    app.insert_resource(lib)
+        .insert_resource(Scripts::default())
+        .insert_resource(Herd::default())
+        .insert_resource(crate::net::Net::default())
+        .insert_resource(crate::ui::Toasts::default())
+        .insert_resource(crate::settings::Settings::default())
+        .insert_resource(crate::player::Me::default())
+        .insert_resource(world())
+        .insert_resource(WorldInfo::default())
+        .insert_resource(Focus::default())
+        .insert_resource(crate::render::Clock::default())
+        .init_resource::<Acts>()
+        .init_resource::<Current>()
+        .init_resource::<crate::share::ShareJobs>()
+        .add_systems(Update, worlds::acts);
+    let act = |app: &mut App, a: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(a);
+        app.update();
+        app.world_mut().resource_mut::<Acts>().0.clear();
+    };
+    let opt = |app: &mut App, k: &str| act(app, Act::NewOpt(k.into(), 1));
+    act(&mut app, Act::NewWorld(false));
+    assert_eq!(app.world().resource::<Focus>().screen, Screen::NewWorld(false));
+    // every page has something to show, and Back and a way to make it
+    for page in 0..crate::ui::NEW_WORLD_PAGES.len() {
+        app.world_mut().resource_mut::<Focus>().new_page = page;
+        let w = app.world();
+        let (title, items) = crate::ui::menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<crate::settings::Settings>(), w.resource::<WorldInfo>());
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(title, "A new world");
+        assert!(labels.contains(&"Make the world") && labels.contains(&"Back"), "{page}: {labels:?}");
+        if crate::ui::NEW_WORLD_PAGES[page] == "Creations" {
+            assert!(labels.contains(&"Pet"), "your own creations are listed: {labels:?}");
+        }
+    }
+    app.world_mut().resource_mut::<Focus>().new_page = 0;
+    {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.fields.insert("nw_name".into(), "Dune camp".into());
+        f.fields.insert("nw_seed".into(), "sandy words".into());
+    }
+    // survival, kept, hard, no cheats, keep what you carry, no day cycle, noon, a desert, Pet on and Fire off
+    opt(&mut app, "mode");
+    assert_eq!(app.world().resource::<Focus>().new_world.game.mode, "survival");
+    opt(&mut app, "locked");
+    opt(&mut app, "difficulty");
+    assert_eq!(app.world().resource::<Focus>().new_world.game.difficulty, "normal");
+    act(&mut app, Act::NewOpt("difficulty".into(), 1));
+    assert_eq!(app.world().resource::<Focus>().new_world.game.difficulty, "hard");
+    act(&mut app, Act::NewOpt("difficulty".into(), -1));
+    act(&mut app, Act::NewOpt("difficulty".into(), 1));
+    for k in ["cheats", "keep_inventory", "pvp", "cycle", "creation:pet-test"] {
+        opt(&mut app, k);
+    }
+    while app.world().resource::<Focus>().new_world.time.start != "noon" {
+        opt(&mut app, "time");
+    }
+    while app.world().resource::<Focus>().new_world.start.biome != "desert" {
+        opt(&mut app, "biome");
+    }
+    app.world_mut().resource_mut::<Focus>().new_world.creations.disable.push(off.clone());
+    // a mistake stays on the screen, with what's wrong
+    app.world_mut().resource_mut::<Focus>().new_world.creations.enable.push("nothing-of-mine".into());
+    act(&mut app, Act::MakeWorld(false));
+    assert!(app.world().resource::<Current>().id.is_none(), "not made");
+    assert!(app.world().resource::<Focus>().status.contains("nothing-of-mine"), "{}", app.world().resource::<Focus>().status);
+    app.world_mut().resource_mut::<Focus>().new_world.creations.enable.retain(|c| c != "nothing-of-mine");
+    act(&mut app, Act::MakeWorld(false));
+    let id = app.world().resource::<Current>().id.clone().expect("made and played");
+    let kept = worlds::list().into_iter().find(|k| k.id == id).unwrap();
+    assert_eq!(kept.name, "Dune camp");
+    assert_eq!(kept.seed, crate::worldcfg::seed_of("sandy words").unwrap());
+    assert_eq!((kept.mode, kept.start_mode), (Some(true), Some(true)));
+    assert_eq!(kept.danger, crate::script::Danger::Hard);
+    assert!(!kept.cheats && kept.rules.keep_inventory && kept.rules.pvp && !kept.daylight);
+    // and it plays by them
+    {
+        let w = app.world();
+        assert!(w.resource::<crate::settings::Settings>().survival, "begins in survival");
+        assert_eq!(w.resource::<crate::net::Net>().kept(), Some(true), "and stays there");
+        assert!(!w.resource::<crate::net::Net>().cheats && !w.resource::<crate::net::Net>().op(), "no cheats, so no ops, the host's own player included");
+        let clock = w.resource::<crate::render::Clock>();
+        assert!(!clock.running && (clock.time - 0.5).abs() < 0.01, "noon, held: {} {}", clock.running, clock.time);
+        let rules = w.resource::<Scripts>().world_rules();
+        assert!(rules.keep_inventory && rules.pvp && rules.fire_spreads);
+        assert_eq!(rules.get("keep_inventory"), Some(true));
+        let lib = w.resource::<Library>();
+        assert!(lib.running.contains(&"pet-test".to_string()), "Pet runs: {:?}", lib.running);
+        assert!(!lib.running.contains(&off), "Fire doesn't");
+        assert!(lib.running.len() > 5, "the rest of the base game does");
+        let me = w.resource::<crate::player::Me>();
+        let seed = kept.seed;
+        assert_eq!(crate::world::biome(seed, me.pos.x, me.pos.z), crate::world::wild::Biome::Desert, "begins in a desert, at {:?}", me.pos);
+        assert!(me.spawn.is_some());
+    }
+    // its settings file is there, and is what the world is
+    let path = worlds::config_path(&id).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("name = \"Dune camp\"") && text.contains("biome = \"desert\"") && text.contains("difficulty = \"hard\""), "{text}");
+    act(&mut app, Act::Leave);
+    {
+        let w = app.world();
+        assert!(w.resource::<crate::net::Net>().cheats && w.resource::<crate::render::Clock>().running, "leaving puts the usual back");
+        assert!(w.resource::<crate::player::Me>().spawn.is_none());
+    }
+    // editing the file changes the world; a mistake is named and the world isn't opened
+    std::fs::write(&path, text.replace("difficulty = \"hard\"", "difficulty = \"peaceful\"").replace("cheats = false", "cheats = true")).unwrap();
+    act(&mut app, Act::OpenWorlds(false));
+    assert_eq!(app.world().resource::<Focus>().worlds.iter().find(|k| k.id == id).map(|k| k.danger), Some(crate::script::Danger::Peaceful), "the list follows the file");
+    act(&mut app, Act::PlayWorld(id.clone(), false));
+    assert!(app.world().resource::<Current>().id.is_some());
+    assert!(app.world().resource::<crate::net::Net>().cheats);
+    assert_eq!(app.world().resource::<Scripts>().shared.lock().unwrap().danger, crate::script::Danger::Peaceful);
+    // a start time is where a new world begins; this one's day doesn't go by, so it holds every time
+    act(&mut app, Act::Leave);
+    std::fs::write(&path, text.replace("pvp = true", "pvp = maybe")).unwrap();
+    act(&mut app, Act::PlayWorld(id.clone(), false));
+    assert!(app.world().resource::<Current>().id.is_none());
+    let status = app.world().resource::<Focus>().status.clone();
+    assert!(status.contains("world.toml, line") && status.contains("pvp"), "{status}");
+    // a played world keeps its seed
+    std::fs::write(&path, text.replace(&format!("seed = {}", kept.seed), "seed = 12345")).unwrap();
+    act(&mut app, Act::PlayWorld(id.clone(), false));
+    assert!(app.world().resource::<Focus>().status.contains("seed can't change"), "{}", app.world().resource::<Focus>().status);
+    // changes from the Change page are written to the file
+    std::fs::write(&path, &text).unwrap();
+    act(&mut app, Act::WorldSetting(id.clone(), "cheats".into()));
+    act(&mut app, Act::WorldRule(id.clone(), "pvp".into()));
+    let now = std::fs::read_to_string(&path).unwrap();
+    assert!(now.contains("cheats = true") && now.contains("pvp = false"), "{now}");
+    assert!(now.contains("biome = \"desert\""), "and nothing else moved");
+    // the Change page has its pages, each with Back
+    for page in 0..crate::ui::CHANGE_PAGES.len() {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.worlds = worlds::list();
+        f.change_page = page;
+        f.screen = Screen::Forget(id.clone());
+        let w = app.world();
+        let (_, items) = crate::ui::menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<crate::settings::Settings>(), w.resource::<WorldInfo>());
+        assert!(items.iter().any(|i| i.label == "Back"), "{page}");
+    }
+    // Back out of a new world with its file written drops that world
+    act(&mut app, Act::NewWorld(false));
+    act(&mut app, Act::NewWorldFile);
+    let draft = app.world().resource::<Focus>().draft_id.clone().expect("written");
+    assert!(worlds::config_path(&draft).unwrap().exists());
+    act(&mut app, Act::NewWorldCancel(false));
+    assert!(!worlds::list().iter().any(|k| k.id == draft), "dropped");
+    // and a file edited before it's made is what's made
+    act(&mut app, Act::NewWorld(false));
+    act(&mut app, Act::NewWorldFile);
+    let draft = app.world().resource::<Focus>().draft_id.clone().unwrap();
+    let p = worlds::config_path(&draft).unwrap();
+    let t = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, t.replace("mode = \"player\"", "mode = \"creative\"").replace("fire_spreads = true", "fire_spreads = false")).unwrap();
+    act(&mut app, Act::NewWorldReload);
+    assert_eq!(app.world().resource::<Focus>().new_world.game.mode, "creative");
+    act(&mut app, Act::MakeWorld(false));
+    let k = worlds::list().into_iter().find(|k| k.id == draft).unwrap();
+    assert_eq!(k.start_mode, Some(false));
+    assert!(!k.rules.fire_spreads);
+    act(&mut app, Act::Leave);
+    act(&mut app, Act::ForgetWorld(draft));
+    act(&mut app, Act::ForgetWorld(id));
+}
+
+#[test]
+fn a_world_without_cheats_has_no_commands_that_change_the_game() {
+    use crate::commands::{local, parse, Here};
+    use crate::settings::Settings;
+    let (mut chat, mut settings, mut me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), crate::waypoints::Travel::default(), crate::ui::Toasts::default());
+    for line in ["/gamemode survival", "/tp 1 2 3", "/time set noon", "/give Ada Planks", "/weather rain", "/gamemode spectator"] {
+        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, true), op: true, kept: None, fly: true, cheats: false, now: 0.0 };
+        local(parse(line).unwrap(), line, here);
+    }
+    assert!(!settings.survival && !settings.spectator, "the mode didn't change");
+    assert!(travel.trip.is_none());
+    assert!(chat.out.is_empty(), "nothing went to a host");
+    assert_eq!(chat.lines.iter().filter(|(l, _)| l.text == "Cheats are off in this world.").count(), 6, "{:?}", chat.lines.iter().map(|(l, _)| l.text.clone()).collect::<Vec<_>>());
+    // what isn't a cheat still works
+    let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, true), op: true, kept: None, fly: true, cheats: false, now: 0.0 };
+    local(parse("/help").unwrap(), "/help", here);
+    assert!(chat.lines.len() > 8, "/help lists what there is: {}", chat.lines.len());
+}
+
+#[test]
+fn a_server_can_turn_off_cheats_and_keep_what_players_carry() {
+    let cfg: crate::hosting::ServerConfig = toml::from_str("cheats = false\nkeep_inventory = true\n").unwrap();
+    assert!(!cfg.cheats && cfg.world_rules().keep_inventory);
+    let usual = crate::hosting::ServerConfig::default();
+    assert!(usual.cheats && !usual.world_rules().keep_inventory, "ops have their commands unless the server says");
+    // the example file says both
+    let example: crate::hosting::ServerConfig = toml::from_str(crate::hosting::ServerConfig::example()).unwrap();
+    assert!(example.cheats && !example.keep_inventory);
+    // and a net without cheats has no ops
+    let mut net = crate::net::Net::default();
+    assert!(net.op() && net.op_of(net.my_id));
+    net.cheats = false;
+    assert!(!net.op() && !net.op_of(net.my_id) && net.cheats_here() == false);
 }
 
 #[test]
@@ -6545,7 +6840,7 @@ fn slash_commands_switch_modes_and_go_places_on_your_own_game() {
     {
         use crate::commands::{local, parse, Here};
         let (mut chat, mut settings, mut me, mut travel, mut toasts) = (crate::chat::Chat::default(), Settings::default(), crate::player::Me::default(), Travel::default(), Toasts::default());
-        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, fly: false, now: 0.0 };
+        let here = Here { chat: &mut chat, settings: &mut settings, me: &mut me, travel: &mut travel, toasts: &mut toasts, trips: (false, false), op: false, kept: None, fly: false, cheats: true, now: 0.0 };
         local(parse("/tp 1 2 3").unwrap(), "/tp 1 2 3", here);
         assert!(travel.trip.is_none());
         assert!(chat.lines.iter().any(|(l, _)| l.text.contains("doesn't let players teleport")), "{:?}", chat.lines);
@@ -6767,7 +7062,7 @@ fn a_world_has_rules_for_fire_creatures_and_players_hurting_each_other() {
     assert!(d.fire_spreads && d.mob_griefing && !d.pvp);
     assert_eq!(crate::hosting::ServerConfig::default().world_rules(), d);
     let cfg: crate::hosting::ServerConfig = toml::from_str("pvp = true\nfire_spreads = false").unwrap();
-    assert_eq!(cfg.world_rules(), WorldRules { fire_spreads: false, mob_griefing: true, pvp: true, guests_bring: false });
+    assert_eq!(cfg.world_rules(), WorldRules { fire_spreads: false, mob_griefing: true, pvp: true, guests_bring: false, keep_inventory: false });
     let example: crate::hosting::ServerConfig = toml::from_str(include_str!("../../../packaging/server.toml")).unwrap();
     assert_eq!(example.world_rules(), d, "the example server.toml says the defaults");
     let k: crate::worlds::Kept = serde_json::from_str(r#"{"name":"World 1","seed":1,"created":0,"played":0}"#).unwrap();

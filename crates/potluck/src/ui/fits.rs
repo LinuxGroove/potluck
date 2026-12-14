@@ -330,6 +330,95 @@ pub fn cases() -> Vec<Case> {
         },
         Case {
             long: false,
+            name: "a world's rules and settings file",
+            set: |w| {
+                focus(w).worlds = kept(3);
+                go(w, Screen::Forget("w0".into()));
+                focus(w).change_page = 1;
+            },
+        },
+        Case {
+            long: false,
+            name: "a world's settings file page",
+            set: |w| {
+                focus(w).worlds = kept(3);
+                go(w, Screen::Forget("w0".into()));
+                focus(w).change_page = 2;
+                focus(w).status = "world.toml, line 14: pvp: invalid type: string \"maybe\", expected a boolean".into();
+            },
+        },
+        Case { long: false, name: "a new world", set: |w| { go(w, Screen::NewWorld(false)) } },
+        Case { long: false, name: "a new world to host", set: |w| { go(w, Screen::NewWorld(true)) } },
+        Case {
+            long: false,
+            name: "a new world, rules",
+            set: |w| {
+                go(w, Screen::NewWorld(false));
+                focus(w).new_page = 1;
+            },
+        },
+        Case {
+            long: false,
+            name: "a new world, day and start",
+            set: |w| {
+                go(w, Screen::NewWorld(false));
+                let mut f = focus(w);
+                f.new_page = 2;
+                f.new_world.start.biome = "flower-fields".into();
+                f.new_world.time.start = "midnight".into();
+            },
+        },
+        Case {
+            long: false,
+            name: "a new world, no creations of yours",
+            set: |w| {
+                go(w, Screen::NewWorld(false));
+                focus(w).new_page = 3;
+            },
+        },
+        Case {
+            long: false,
+            name: "a new world, a creation of yours",
+            set: |w| {
+                mine(w);
+                go(w, Screen::NewWorld(false));
+                let mut f = focus(w);
+                f.new_page = 3;
+                f.new_world.creations.disable = vec!["fire".into(), "hunger".into()];
+            },
+        },
+        Case {
+            long: true,
+            name: "a new world, many creations of yours",
+            set: |w| {
+                mine(w);
+                {
+                    let mut lib = w.resource_mut::<Library>();
+                    let base = lib.list.get("my-mossback").cloned().unwrap();
+                    for i in 0..10 {
+                        let mut c = base.clone();
+                        c.id = format!("my-mossback-{i}");
+                        c.manifest.name = format!("Another creation of mine, number {i}");
+                        lib.list.insert(c.id.clone(), c);
+                    }
+                }
+                go(w, Screen::NewWorld(false));
+                focus(w).new_page = 3;
+            },
+        },
+        Case {
+            long: false,
+            name: "a new world, its settings file",
+            set: |w| {
+                go(w, Screen::NewWorld(false));
+                let mut f = focus(w);
+                f.new_page = 4;
+                f.draft_id = Some("world-3".into());
+                f.status = "world.toml, line 7: game.difficulty: \"brutal\" isn't a difficulty (peaceful, gentle, normal, hard)".into();
+            },
+        },
+        Case {
+            long: false,
             name: "share a world on the market",
             set: |w| {
                 focus(w).worlds = kept(3);

@@ -166,7 +166,7 @@ export type World = {
 	aims: (item: string, on: boolean?) -> (),
 	-- 0.21
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
-	rule: (name: "fire_spreads" | "mob_griefing" | "pvp") -> boolean, -- 0.28: what the world allows
+	rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory") -> boolean, -- 0.28: what the world allows (keep_inventory: 0.45)
 	-- 0.29: for the item guide. 0.42: a recipe may have a `shape` (rows of up to 3 letters, a space for an empty square, with a `key` from letters to names), `cut` (takes exactly the named blocks, not any planks) and `hand` (fits the backpack's 2 by 2); a station's `block` makes it a crafting grid opened by using that block
 	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string?, shape: { string }?, key: { [string]: string }?, cut: boolean?, hand: boolean? } }, options: { block: string? }?) -> (),
 	-- 0.36: goals for the Goals screen: list them, then hand them out
@@ -335,7 +335,7 @@ export type Test = {
 	hold: (player: Player, block: string?) -> (),
 	from_half: (player: Player, topic: string, value: Stored?) -> (), -- 0.3
 	danger: (level: "peaceful" | "gentle" | "normal" | "hard") -> (), -- 0.7: the world's, for this case
-	rule: (name: "fire_spreads" | "mob_griefing" | "pvp", on: boolean) -> (), -- 0.9: the world's, for this case
+	rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory", on: boolean) -> (), -- 0.9: the world's, for this case
 	daytime: (time: number) -> (), -- 0.8: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset; it stays there
 	-- 0.11: a player types a command creations answer ("home"), heard as `command`
 	command: (player: Player, name: string) -> (),

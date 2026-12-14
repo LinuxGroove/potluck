@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 44), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 45), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -105,23 +105,27 @@ pub struct WorldRules {
     /// world, which then run for everyone, and tweak the ones running. Off
     /// unless the host turns it on; the host and ops always may. Not one of `world.rule`'s: it's the game's, not creations'.
     pub guests_bring: bool,
+    /// Players keep what they carry when they fall, on any danger (world
+    /// 0.43). Off, the danger decides, as it always has (Lost packs).
+    pub keep_inventory: bool,
 }
 
 impl Default for WorldRules {
     fn default() -> Self {
-        Self { fire_spreads: true, mob_griefing: true, pvp: false, guests_bring: false }
+        Self { fire_spreads: true, mob_griefing: true, pvp: false, guests_bring: false, keep_inventory: false }
     }
 }
 
 impl WorldRules {
     /// Every rule's name, as `world.rule` takes them.
-    pub const NAMES: [&'static str; 3] = ["fire_spreads", "mob_griefing", "pvp"];
+    pub const NAMES: [&'static str; 4] = ["fire_spreads", "mob_griefing", "pvp", "keep_inventory"];
 
     pub fn get(&self, name: &str) -> Option<bool> {
         match name {
             "fire_spreads" => Some(self.fire_spreads),
             "mob_griefing" => Some(self.mob_griefing),
             "pvp" => Some(self.pvp),
+            "keep_inventory" => Some(self.keep_inventory),
             _ => None,
         }
     }
@@ -133,6 +137,7 @@ impl WorldRules {
             "mob_griefing" => self.mob_griefing = !self.mob_griefing,
             "pvp" => self.pvp = !self.pvp,
             "guests_bring" => self.guests_bring = !self.guests_bring,
+            "keep_inventory" => self.keep_inventory = !self.keep_inventory,
             _ => {}
         }
     }

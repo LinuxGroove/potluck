@@ -559,11 +559,15 @@ pub struct Net {
     /// survival), when it says: a game shared on the market, say. Guests
     /// follow the host's own mode, so it holds for them too.
     pub world_mode: Option<bool>,
+    /// Whether this world has cheats: ops (the host's own player among them)
+    /// have their commands. Off in a world that says so (`cheats = false`
+    /// in a world's world.toml or a server's server.toml).
+    pub cheats: bool,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, cheats: true }
     }
 }
 
@@ -1894,7 +1898,16 @@ impl Net {
     pub fn op(&self) -> bool {
         match &self.role {
             Role::Client(c) => c.op,
-            _ => true,
+            _ => self.cheats,
+        }
+    }
+
+    /// Whether the host's own cheats apply to this game's player: always in
+    /// someone else's world (the host's commands decide what they may do).
+    pub fn cheats_here(&self) -> bool {
+        match &self.role {
+            Role::Client(_) => true,
+            _ => self.cheats,
         }
     }
 
@@ -1923,8 +1936,8 @@ impl Net {
     /// always is.
     pub fn op_of(&self, pid: u32) -> bool {
         match &self.role {
-            Role::Host(h) => pid == self.my_id || h.players.get(&pid).is_some_and(|p| p.op),
-            Role::Solo => pid == self.my_id,
+            Role::Host(h) => self.cheats && (pid == self.my_id || h.players.get(&pid).is_some_and(|p| p.op)),
+            Role::Solo => self.cheats && pid == self.my_id,
             Role::Client(_) => false,
         }
     }

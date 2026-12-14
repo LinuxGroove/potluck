@@ -6,7 +6,7 @@
 -- On Peaceful and Gentle worlds you keep what you carry. What's in each
 -- pack is kept with the world (store), by where it lies.
 
-local world = require("@potluck/world@0.21")
+local world = require("@potluck/world@0.45")
 local tweak = require("@potluck/tweak")
 local store = require("@potluck/store")
 local ui = require("@potluck/ui@0.2")
@@ -34,6 +34,10 @@ local function save()
 end
 
 local function drops_here(): boolean
+	-- a world that keeps what you carry (world 0.45) keeps it on any danger
+	if world.rule("keep_inventory") then
+		return false
+	end
 	local d = world.danger()
 	return knobs.on and (d == "normal" or d == "hard" or (d == "gentle" and knobs.gentle))
 end

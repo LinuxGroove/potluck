@@ -75,6 +75,11 @@ mob_griefing = true
 # Players can hurt each other, by hand, with swords and with what they
 # shoot. Off, they still bump into each other but nobody is hurt.
 pvp = false
+# Players keep what they carry when they fall, whatever the danger.
+keep_inventory = false
+# Ops can use their commands (/time, /weather, /give, /tp NAME OTHER and so
+# on). Off, nobody can, ops included, and the world plays as it is.
+cheats = true
 # Hold the time of day still (day, noon, night, midnight, sunrise, sunset
 # or a tick count, 6000 is noon) and the weather (clear, cloudy, rain,
 # thunder, snow or fog), for filming or a world that's always bright.

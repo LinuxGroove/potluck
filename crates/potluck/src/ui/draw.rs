@@ -302,7 +302,7 @@ fn prompts(screen: &Screen, item: Option<&Item>, info: &WorldInfo, moving: bool)
     }
     match screen {
         Screen::Title => return v,
-        Screen::Settings | Screen::Library | Screen::Blocks => v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages")),
+        Screen::Settings | Screen::Library | Screen::Blocks | Screen::NewWorld(_) | Screen::Forget(_) => v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages")),
         Screen::Tweak(_) => v.push((MenuPrompt::Accept, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn")),
         Screen::Look => v.push((MenuPrompt::Turn, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn around")),
         Screen::Maker => {
@@ -385,7 +385,7 @@ pub fn draw_menu(
     let width = match (look, &focus.screen) {
         (Look::Map, _) => crate::map::PANEL - 20.0,
         (Look::Chat, _) => crate::chat::WIDTH,
-        (_, Screen::Settings) => 1020.0 * s,
+        (_, Screen::Settings | Screen::NewWorld(_) | Screen::Forget(_)) => 1020.0 * s,
         (Look::Sheet, Screen::Inside(_)) => 470.0 * s,
         (Look::Sheet, _) => 700.0 * s,
         // the look maker stays clear of the mirror on the right
@@ -403,7 +403,7 @@ pub fn draw_menu(
     // the list's own width, for wrapping (the map and chat are drawn unscaled)
     let unscaled = look == Look::Map || look == Look::Chat;
     let list_w = match focus.screen {
-        Screen::Settings => width - 340.0 * s,
+        Screen::Settings | Screen::NewWorld(_) | Screen::Forget(_) => width - 340.0 * s,
         _ => width,
     } / if unscaled { 1.0 } else { s };
     // what fits: cards (or blocks) by rows, anything else by height

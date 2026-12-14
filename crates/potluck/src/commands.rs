@@ -236,6 +236,9 @@ pub struct Here<'a> {
     pub kept: Option<bool>,
     /// This player may fly (`Net::may_fly`).
     pub fly: bool,
+    /// The world has cheats (`Net::cheats_here`): off, the commands that
+    /// change the game for you aren't there.
+    pub cheats: bool,
     /// Seconds since the game started.
     pub now: f64,
 }
@@ -260,6 +263,12 @@ pub fn mode_name(s: &crate::settings::Settings) -> &'static str {
     }
 }
 
+/// Whether a command changes the game itself (the mode, where you are, the
+/// time, what you have): what a world with cheats off leaves out.
+pub fn is_cheat(cmd: &Command) -> bool {
+    matches!(cmd, Command::Mode { .. } | Command::ModeOf { .. } | Command::Spectate | Command::Tp(..) | Command::TpTo(_) | Command::Give(_) | Command::Time(_) | Command::Weather(_) | Command::Season(_) | Command::Ai(_) | Command::Op(_) | Command::Deop(_))
+}
+
 pub fn kept_line(survival: bool) -> &'static str {
     if survival {
         "This world keeps you in survival."
@@ -275,6 +284,9 @@ pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
         Ok(c) => c,
         Err(why) => return h.say(why),
     };
+    if !h.cheats && is_cheat(&cmd) {
+        return h.say("Cheats are off in this world.");
+    }
     match cmd {
         Command::Help => {
             let ops = if h.op { OPS } else { &[] };

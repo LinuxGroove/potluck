@@ -1225,6 +1225,7 @@ pub fn do_acts(
                 }
                 focus.go(Screen::Playing);
             }
+            Act::CycleMode | Act::Spectate if !net.cheats_here() => toasts.push("Cheats are off in this world."),
             Act::CycleMode => {
                 // creative, then survival, then spectator
                 let (survival, spectator) = if settings.spectator { (false, false) } else if settings.survival { (true, true) } else { (true, false) };
@@ -2445,6 +2446,11 @@ pub fn world_beat(net: &Net, settings: &Settings, voxels: &Voxels, key: &str, ne
 
 /// The creations a fresh world starts with: the base game's.
 pub fn start_world(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts) {
+    start_world_without(lib, scripts, herd, net, toasts, &[]);
+}
+
+/// Starts a world's creations, but not the ones its settings turned off.
+pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts, disabled: &[String]) {
     lib.running.clear();
     lib.world += 1;
     scripts.vms.clear();
@@ -2469,7 +2475,7 @@ pub fn start_world(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, ne
         sh.sky_changed = true;
         sh.strikes.clear();
     }
-    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base).map(|c| c.id.clone()).collect();
+    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base && !disabled.contains(&c.id)).map(|c| c.id.clone()).collect();
     for id in base {
         bring(&id, lib, scripts, herd, net, toasts);
     }

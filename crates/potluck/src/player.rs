@@ -211,6 +211,9 @@ pub struct Me {
     pub air: f32,
     /// The foot of the bed this player last lay in, where they wake.
     pub bed: Option<IVec3>,
+    /// Where this world starts players when it isn't the hill: the column
+    /// (x, z) its starting biome is nearest.
+    pub spawn: Option<(f32, f32)>,
     /// Morning came while everyone slept: the screen fades up from dark.
     pub woke: bool,
     /// Where a creation sent this player (`world.send`), and what it called
@@ -290,6 +293,7 @@ impl Default for Me {
             perks: [0.0; crate::script::PERKS.len()],
             air: BREATH,
             bed: None,
+            spawn: None,
             woke: false,
             sent: None,
             swung: None,
@@ -326,7 +330,10 @@ impl Me {
         self.pos = match at {
             Some(p) => p,
             None => {
-                let p = Vec3::new(START.x + 0.5, 0.0, START.z + 0.5);
+                let p = match self.spawn {
+                    Some((x, z)) => Vec3::new(x, 0.0, z),
+                    None => Vec3::new(START.x + 0.5, 0.0, START.z + 0.5),
+                };
                 let top = w.top(p.x.floor() as i32, p.z.floor() as i32);
                 Vec3::new(p.x, top as f32 + 1.01, p.z)
             }
