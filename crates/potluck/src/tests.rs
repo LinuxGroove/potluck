@@ -67,6 +67,23 @@ fn the_world_is_the_same_every_time_and_survives_saving() {
 }
 
 #[test]
+fn the_plaza_lobby_is_a_paved_ring_in_the_sea() {
+    let seed = world::PLAZA_SEED;
+    let w = world::generate(seed);
+    let (sx, sz) = (world::START.x as i32, world::START.z as i32);
+    assert_eq!(w.top(sx, sz), world::GREEN_Y, "players start on the plaza");
+    assert_eq!(w.get(sx, world::GREEN_Y, sz), crate::blocks::SMOOTH_STONE);
+    // the Lobby creation's arches stand on it
+    assert_eq!(w.top(192, 206), world::GREEN_Y);
+    assert_eq!(w.top(192, 182), world::GREEN_Y);
+    // the island's corners and the wild past it are open sea
+    assert!(w.top(10, 10) < world::SEA && w.get(10, world::SEA, 10) == crate::blocks::WATER);
+    let far = world::column(seed, IVec2::new(40, 40));
+    assert_eq!(far.get(5, world::SEA, 5), crate::blocks::WATER, "the sea goes on past the island");
+    assert!(world::height(seed, 2000.0, -900.0) < world::SEA as f32);
+}
+
+#[test]
 fn mossbacks_spawn_wander_and_buck_their_riders() {
     let mut voxels = world();
     let mut herd = Herd::default();

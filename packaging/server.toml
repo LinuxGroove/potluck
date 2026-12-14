@@ -145,7 +145,8 @@ all_ages = false
 # [lobby]
 # mode = "auto"          # auto, off, world (one of yours, by id), creation (a market code), remote
 # name = "Lobby"
-# back = true            # a Back to the Lobby button in every world
+# land = "plaza"         # auto's Lobby: a small plaza in the sea, or "island" for a whole island
+# return = true          # a Back to the Lobby button in every world
 # default = true         # players who name no world land in the Lobby
 #
 # [[world]]

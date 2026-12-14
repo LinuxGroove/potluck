@@ -163,8 +163,13 @@ fn start(
     mut herd: ResMut<creatures::Herd>,
     mut net: ResMut<net::Net>,
     mut toasts: ResMut<ui::Toasts>,
+    only: Option<Res<game::OnlyBase>>,
 ) {
-    game::start_world(&mut lib, &mut scripts, &mut herd, &mut net, &mut toasts);
+    let off: Vec<String> = match only {
+        Some(only) => lib.list.values().filter(|c| c.origin == creations::Origin::Base && !only.0.contains(&c.id)).map(|c| c.id.clone()).collect(),
+        None => vec![],
+    };
+    game::start_world_without(&mut lib, &mut scripts, &mut herd, &mut net, &mut toasts, &off);
 }
 
 #[cfg(test)]

@@ -2477,6 +2477,11 @@ pub fn world_beat(net: &Net, settings: &Settings, voxels: &Voxels, key: &str, ne
 }
 
 /// The creations a fresh world starts with: the base game's.
+/// When present, the only base creations a world starts with (a plaza
+/// Lobby runs the Lobby creation and nothing else).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct OnlyBase(pub Vec<String>);
+
 pub fn start_world(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts) {
     start_world_without(lib, scripts, herd, net, toasts, &[]);
 }

@@ -373,9 +373,24 @@ fn main() {
         app.insert_resource(world::generate_with(cfg.seed, Some(k)));
         info!("Ores are kept to this server (ores.key); players see only those in view");
     }
+    // a plaza Lobby runs its arches and nothing else, and a Lobby saved as
+    // an island before is set aside, not loaded over the plaza
+    let plaza = world::is_plaza(cfg.seed);
+    if plaza {
+        app.insert_resource(potluck::game::OnlyBase(vec!["lobby".into()]));
+    }
     // a world kept from before
     if let Ok(bytes) = std::fs::read(world_file()) {
         match potluck::underground::with_ores(ores.or(Some(0)), || made::read_world(&bytes)) {
+            Some(v) if plaza && v.seed != cfg.seed => {
+                let dir = settings::data_dir();
+                for f in ["world.potluck", "store.json", "boards.json", "world-creations.json"] {
+                    if dir.join(f).exists() {
+                        let _ = std::fs::rename(dir.join(f), dir.join(format!("island-{f}")));
+                    }
+                }
+                info!("The Lobby is a plaza now; its island is kept beside it as island-world.potluck");
+            }
             Some(v) => {
                 info!("Loaded the world from {}", world_file().display());
                 app.insert_resource(v);

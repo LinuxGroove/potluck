@@ -61,11 +61,14 @@ pub struct LobbyConfig {
     pub default: bool,
     /// With mode = "remote": the Lobby's address.
     pub address: String,
+    /// With mode = "auto": "plaza" (a small plaza in the sea, with only the
+    /// Lobby creation running) or "island" (a whole island like any world's).
+    pub land: String,
 }
 
 impl Default for LobbyConfig {
     fn default() -> Self {
-        LobbyConfig { mode: LobbyMode::Auto, world: String::new(), creation: String::new(), name: "Lobby".into(), back: true, default: true, address: String::new() }
+        LobbyConfig { mode: LobbyMode::Auto, world: String::new(), creation: String::new(), name: "Lobby".into(), back: true, default: true, address: String::new(), land: "plaza".into() }
     }
 }
 
@@ -375,6 +378,11 @@ impl Multi {
         matches!(self.lobby.mode, LobbyMode::Auto | LobbyMode::Creation) && self.lobby_id().is_some() && !self.worlds.iter().any(|w| w.id == LOBBY)
     }
 
+    /// Whether the Lobby this server makes is the small plaza in the sea.
+    pub fn plaza_lobby(&self) -> bool {
+        self.made_lobby() && self.lobby.mode == LobbyMode::Auto && self.lobby.land.trim() != "island"
+    }
+
     /// Every world a worker runs here, the Lobby first when it's made.
     pub fn local(&self) -> Vec<WorldEntry> {
         let mut v = vec![];
@@ -399,6 +407,9 @@ impl Multi {
 
     /// Problems worth stopping for.
     pub fn check(&self, base: &ServerConfig) -> Result<(), String> {
+        if !matches!(self.lobby.land.trim(), "plaza" | "island") {
+            return Err("[lobby] land is \"plaza\" or \"island\"".into());
+        }
         let mut ids = std::collections::BTreeSet::new();
         let mut folders = std::collections::BTreeSet::new();
         for w in &self.worlds {
@@ -517,6 +528,9 @@ impl Multi {
         }
         if !w.table.contains_key("seed") && !self.base.contains_key("seed") {
             c.seed = base.seed;
+        }
+        if self.plaza_lobby() && id == LOBBY && !w.table.contains_key("seed") {
+            c.seed = crate::world::PLAZA_SEED;
         }
         Ok(c)
     }
@@ -1282,6 +1296,18 @@ max_players = 20
         assert!(c.multi.made_lobby());
         let ids: Vec<String> = c.multi.local().iter().map(|w| w.id.clone()).collect();
         assert_eq!(ids, ["lobby", "meadow"]);
+    }
+
+    #[test]
+    fn the_made_lobby_is_a_plaza_unless_it_asks_for_the_island() {
+        let c = ServerConfig::parse(TWO).unwrap();
+        assert!(c.multi.plaza_lobby());
+        assert_eq!(c.multi.config_for(&c, "lobby").unwrap().seed, crate::world::PLAZA_SEED);
+        assert_ne!(c.multi.config_for(&c, "meadow").unwrap().seed, crate::world::PLAZA_SEED);
+        let island = ServerConfig::parse(&format!("{TWO}\n[lobby]\nland = \"island\"\n")).unwrap();
+        assert!(!island.multi.plaza_lobby());
+        assert_ne!(island.multi.config_for(&island, "lobby").unwrap().seed, crate::world::PLAZA_SEED);
+        assert!(ServerConfig::parse(&format!("{TWO}\n[lobby]\nland = \"moon\"\n")).and_then(|c| c.check()).is_err());
     }
 
     #[test]
