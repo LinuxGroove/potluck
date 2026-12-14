@@ -11,10 +11,11 @@ data="$PG_ROOT/$PG_MAJOR"
 
 if [ ! -s "$data/PG_VERSION" ]; then
   log "Making the market's database in $data"
-  as_daemon rm -rf "$data.new"
+  # whatever a start cut short left behind
+  as_daemon rm -rf "$data.new" "$data"
   as_daemon "$bin/initdb" -D "$data.new" -U postgres --auth=trust --encoding=UTF8 --locale=C.UTF-8 >&2
   as_daemon "$bin/postgres" --single -D "$data.new" -c dynamic_shared_memory_type=mmap postgres >/dev/null <<<"CREATE DATABASE market;"
-  as_daemon mv "$data.new" "$data"
+  as_daemon mv -T "$data.new" "$data"
 fi
 # An older major's cluster beside it isn't upgraded here; see docs/hosting.md.
 
