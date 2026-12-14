@@ -3181,7 +3181,7 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.35)),
                     ))
                     .with_children(|s| {
-                        s.spawn((HotbarIcon(i), ImageNode::default(), UiTransform::IDENTITY, Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }));
+                        s.spawn((HotbarIcon(i), ImageNode::default(), UiTransform::IDENTITY, Node { position_type: PositionType::Absolute, left: px(3), top: px(3), width: px(44), height: px(44), ..default() }));
                         s.spawn((HotbarCount(i), Text::new(""), TextFont { font: ui.clone().into(), font_size: FontSize::Px(14.0), ..default() }, TextColor(INK)));
                         s.spawn((
                             HotbarWear(i),
