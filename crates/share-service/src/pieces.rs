@@ -6,7 +6,7 @@
 //! the check or a moderator marked all ages.
 
 use potluck_pieces::{id_of, Piece, Slot};
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::sql::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::db::{self, now, Account};
@@ -20,27 +20,27 @@ CREATE TABLE IF NOT EXISTS pieces (
     name TEXT NOT NULL,
     tags TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL,
-    all_ages INTEGER NOT NULL DEFAULT 0,
-    hidden INTEGER NOT NULL DEFAULT 0,
-    stars INTEGER NOT NULL DEFAULT 0,
+    all_ages BIGINT NOT NULL DEFAULT 0,
+    hidden BIGINT NOT NULL DEFAULT 0,
+    stars BIGINT NOT NULL DEFAULT 0,
     why TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL
+    created BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS pieces_slot ON pieces(slot, status);
 CREATE TABLE IF NOT EXISTS piece_stars (
     user_id TEXT NOT NULL,
     piece TEXT NOT NULL REFERENCES pieces(id),
-    created INTEGER NOT NULL,
+    created BIGINT NOT NULL,
     PRIMARY KEY (user_id, piece)
 );
 CREATE TABLE IF NOT EXISTS piece_reports (
-    id INTEGER PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     piece TEXT NOT NULL REFERENCES pieces(id),
     reporter TEXT NOT NULL,
     reason TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL,
-    open INTEGER NOT NULL DEFAULT 1
+    created BIGINT NOT NULL,
+    open BIGINT NOT NULL DEFAULT 1
 );
 "#;
 
@@ -99,7 +99,7 @@ pub struct Listed {
 const COLS: &str = "p.id, p.slot, p.name, p.tags, COALESCE(a.handle, ''), p.stars, p.status, p.all_ages, p.why, p.created, p.hidden, p.owner";
 const FROM: &str = "FROM pieces p LEFT JOIN accounts a ON a.user_id = p.owner";
 
-fn row(r: &rusqlite::Row) -> rusqlite::Result<(Listed, bool, String)> {
+fn row(r: &crate::sql::Row) -> crate::sql::Result<(Listed, bool, String)> {
     let tags: String = r.get(3)?;
     Ok((
         Listed {
@@ -211,7 +211,7 @@ pub fn star(db: &Connection, me: &Account, id: &str, on: bool) -> R<i64> {
         return fail(404, "no piece has that id");
     }
     if on {
-        db.execute("INSERT OR IGNORE INTO piece_stars (user_id, piece, created) VALUES (?1, ?2, ?3)", params![me.user_id, id, now()])?;
+        db.execute("INSERT INTO piece_stars (user_id, piece, created) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![me.user_id, id, now()])?;
     } else {
         db.execute("DELETE FROM piece_stars WHERE user_id = ?1 AND piece = ?2", params![me.user_id, id])?;
     }
@@ -353,8 +353,8 @@ mod tests {
     use super::*;
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        c.execute_batch("CREATE TABLE accounts (user_id TEXT PRIMARY KEY, handle TEXT); CREATE TABLE log (at INTEGER, actor TEXT, action TEXT, target TEXT, note TEXT);").unwrap();
+        let c = Connection::open(&crate::testpg::database()).unwrap();
+        c.execute_batch("CREATE TABLE accounts (user_id TEXT PRIMARY KEY, handle TEXT); CREATE TABLE log (at BIGINT, actor TEXT, action TEXT, target TEXT, note TEXT);").unwrap();
         c.execute_batch(SCHEMA).unwrap();
         c
     }

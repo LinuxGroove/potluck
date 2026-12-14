@@ -11,7 +11,7 @@
 //! do it from the command line, which is how the first admins are named.
 //! A person who leaves a group loses what the group carried at once.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::sql::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::db::{self, now, Account};
@@ -21,7 +21,7 @@ pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS groups (
     slug TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    created INTEGER NOT NULL
+    created BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS group_members (
     grp TEXT NOT NULL REFERENCES groups(slug),
@@ -29,12 +29,12 @@ CREATE TABLE IF NOT EXISTS group_members (
     -- 'member' or 'admin'
     role TEXT NOT NULL,
     added_by TEXT NOT NULL,
-    added INTEGER NOT NULL,
+    added BIGINT NOT NULL,
     PRIMARY KEY (grp, account)
 );
 CREATE INDEX IF NOT EXISTS group_members_by_account ON group_members(account);
 CREATE TABLE IF NOT EXISTS rights (
-    id INTEGER PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     -- 'account' or 'group'
     holder_kind TEXT NOT NULL,
     holder TEXT NOT NULL,
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS rights (
     -- what it is for: a tag id for own_tag, empty otherwise
     what TEXT NOT NULL DEFAULT '',
     granted_by TEXT NOT NULL,
-    created INTEGER NOT NULL,
+    created BIGINT NOT NULL,
     UNIQUE (holder_kind, holder, kind, what)
 );
 "#;
@@ -55,9 +55,9 @@ pub const HOUSE_TAGS: &str = "house_tags";
 
 /// Makes the groups the market always has: the LinuxGroove team, which
 /// carries the house tags. Called every time the index opens.
-pub fn seed(db: &Connection) -> rusqlite::Result<()> {
-    db.execute("INSERT OR IGNORE INTO groups (slug, name, created) VALUES (?1, 'LinuxGroove', ?2)", params![LINUXGROOVE, now()])?;
-    db.execute("INSERT OR IGNORE INTO rights (holder_kind, holder, kind, what, granted_by, created) VALUES ('group', ?1, ?2, '', 'market', ?3)", params![LINUXGROOVE, HOUSE_TAGS, now()])?;
+pub fn seed(db: &Connection) -> crate::sql::Result<()> {
+    db.execute("INSERT INTO groups (slug, name, created) VALUES (?1, 'LinuxGroove', ?2) ON CONFLICT DO NOTHING", params![LINUXGROOVE, now()])?;
+    db.execute("INSERT INTO rights (holder_kind, holder, kind, what, granted_by, created) VALUES ('group', ?1, ?2, '', 'market', ?3) ON CONFLICT DO NOTHING", params![LINUXGROOVE, HOUSE_TAGS, now()])?;
     Ok(())
 }
 
@@ -89,11 +89,11 @@ pub struct GroupPage {
     pub rights: Vec<String>,
 }
 
-pub fn is_admin(db: &Connection, group: &str, user: &str) -> rusqlite::Result<bool> {
+pub fn is_admin(db: &Connection, group: &str, user: &str) -> crate::sql::Result<bool> {
     db.prepare_cached("SELECT 1 FROM group_members WHERE grp = ?1 AND account = ?2 AND role = 'admin'")?.exists(params![group, user])
 }
 
-fn group_exists(db: &Connection, group: &str) -> rusqlite::Result<bool> {
+fn group_exists(db: &Connection, group: &str) -> crate::sql::Result<bool> {
     db.prepare_cached("SELECT 1 FROM groups WHERE slug = ?1")?.exists([group])
 }
 
@@ -239,7 +239,7 @@ pub mod tests {
         cfg.data = dir.clone();
         cfg.store.kind = "folder".into();
         let http = reqwest::Client::new();
-        let conn = db::open(&dir.join("market.db")).unwrap();
+        let conn = db::open(&crate::testpg::database()).unwrap();
         let st = store::Store::new(&cfg, http.clone()).unwrap();
         let git = forgejo::Forgejo::new(&cfg.forgejo, http.clone());
         let ids = identity::Identity::new(&cfg.nakama, true, http.clone());

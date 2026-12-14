@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use ed25519_dalek::SigningKey;
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::sql::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::avatar::Avatar;
@@ -29,6 +29,8 @@ pub struct App {
     /// One change to git at a time: shares, remixes and merges are rare next
     /// to reads, and this keeps versions numbered in order.
     pub writing: tokio::sync::Mutex<()>,
+    /// The fleet's registry, when `postgres` is set (`fleet::Fleet::open`).
+    pub fleet: std::sync::OnceLock<std::sync::Arc<crate::fleet::Fleet>>,
 }
 
 #[derive(Debug)]
@@ -43,8 +45,8 @@ pub fn fail<T>(status: u16, message: impl Into<String>) -> R<T> {
     Err(Fail { status, message: message.into() })
 }
 
-impl From<rusqlite::Error> for Fail {
-    fn from(e: rusqlite::Error) -> Fail {
+impl From<crate::sql::Error> for Fail {
+    fn from(e: crate::sql::Error) -> Fail {
         eprintln!("database: {e}");
         Fail { status: 500, message: "the market's index had a problem".into() }
     }
@@ -140,7 +142,7 @@ pub const POTLUCK: &str = "potluck";
 
 impl App {
     pub fn new(cfg: Config, conn: Connection, git: Forgejo, store: Store, ids: Identity, key: SigningKey, words: Words) -> App {
-        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()) }
+        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new() }
     }
 
     /// The index, for a moment: never held across an await.
@@ -149,7 +151,10 @@ impl App {
     pub fn open(cfg: Config, words: Words) -> Result<App, String> {
         let http = reqwest::Client::builder().user_agent(concat!("potluck-share/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&cfg.data).map_err(|e| format!("couldn't make {}: {e}", cfg.data.display()))?;
-        let conn = db::open(&cfg.data.join("market.db")).map_err(|e| format!("the index: {e}"))?;
+        if cfg.postgres.is_empty() {
+            return Err("the market keeps its index in PostgreSQL: set postgres = ... in the config (or POSTGRES_URL)".into());
+        }
+        let conn = db::open(&cfg.postgres).map_err(|e| format!("the index (PostgreSQL): {e}"))?;
         let store = Store::new(&cfg, http.clone())?;
         let key = codes::signing_key(&cfg.data).map_err(|e| format!("the signing key: {e}"))?;
         let git = Forgejo::new(&cfg.forgejo, http.clone());
@@ -187,7 +192,7 @@ impl App {
         let mut a = db::ensure_account(&db, &id, &name)?;
         if let Some(y) = young.filter(|y| *y != a.young) {
             // a younger player's profile has no line about them
-            db.execute("UPDATE accounts SET young = ?2, about = CASE WHEN ?2 THEN '' ELSE about END WHERE user_id = ?1", params![id, y])?;
+            db.execute("UPDATE accounts SET young = ?2, about = CASE WHEN ?2::BIGINT <> 0 THEN '' ELSE about END WHERE user_id = ?1", params![id, y])?;
             a.young = y;
             if y {
                 a.about.clear();
@@ -365,7 +370,7 @@ impl App {
             db.execute("DELETE FROM includes WHERE world = ?1", [c.id])?;
             for w in checks::world_plan(&files).map(|p| p.creations).unwrap_or_default().iter().take(64) {
                 if let Some(inc) = db::creation_by_code(&db, &codes::clean(&w.code))? {
-                    db.execute("INSERT OR IGNORE INTO includes (world, creation) VALUES (?1, ?2)", params![c.id, inc.id])?;
+                    db.execute("INSERT INTO includes (world, creation) VALUES (?1, ?2) ON CONFLICT DO NOTHING", params![c.id, inc.id])?;
                 }
             }
         }
@@ -503,7 +508,7 @@ impl App {
         let db = self.db();
         let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
         let changed = if on {
-            db.execute("INSERT OR IGNORE INTO stars (user_id, creation, created) VALUES (?1, ?2, ?3)", params![me.user_id, c.id, now()])?
+            db.execute("INSERT INTO stars (user_id, creation, created) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![me.user_id, c.id, now()])?
         } else {
             db.execute("DELETE FROM stars WHERE user_id = ?1 AND creation = ?2", params![me.user_id, c.id])?
         };
@@ -591,11 +596,11 @@ impl App {
             None => {
                 let id: i64 = {
                     let db = self.db();
-                    db.execute(
-                        "INSERT INTO suggestions (creation, from_creation, from_version, pull, by_user, title, body, state, created) VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, 'opening', ?7)",
+                    db.query_row(
+                        "INSERT INTO suggestions (creation, from_creation, from_version, pull, by_user, title, body, state, created) VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, 'opening', ?7) RETURNING id",
                         params![parent.id, remix.id, remix.latest, me.user_id, title, body, now()],
-                    )?;
-                    db.last_insert_rowid()
+                        |r| r.get(0),
+                    )?
                 };
                 let branch = format!("suggestion-{id}");
                 let opened = async {
@@ -739,7 +744,7 @@ impl App {
         line.reverse();
         let root = line[0].clone();
         let mut tree = Vec::new();
-        fn walk(db: &Connection, node: &Creation, depth: usize, out: &mut Vec<(Creation, usize)>) -> rusqlite::Result<()> {
+        fn walk(db: &Connection, node: &Creation, depth: usize, out: &mut Vec<(Creation, usize)>) -> crate::sql::Result<()> {
             out.push((node.clone(), depth));
             if out.len() > 300 || depth > 30 {
                 return Ok(());
@@ -815,7 +820,7 @@ impl App {
             None => return fail(404, "that's not in the queue"),
         };
         let Some(c) = db::creation(&db, creation)? else { return fail(404, "gone") };
-        let close_all = |what: &str| -> rusqlite::Result<()> {
+        let close_all = |what: &str| -> crate::sql::Result<()> {
             db.execute("UPDATE queue SET open = 0, decided_by = ?2, decision = ?3, decided_at = ?4 WHERE creation = ?1 AND open = 1", params![creation, moderator.user_id, what, now()])?;
             Ok(())
         };
@@ -855,7 +860,7 @@ impl App {
                     if path == "AGENTS.md" || path.starts_with("types/") || path == "potluck.toml" {
                         continue;
                     }
-                    db.execute("INSERT OR IGNORE INTO banned_files (sha256, created, note) VALUES (?1, ?2, ?3)", params![sha, now(), format!("{} {path}", c.code)])?;
+                    db.execute("INSERT INTO banned_files (sha256, created, note) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![sha, now(), format!("{} {path}", c.code)])?;
                 }
                 db.execute("UPDATE reports SET open = 0 WHERE creation = ?1", [creation])?;
                 close_all("remove")?;
@@ -890,7 +895,7 @@ impl App {
             _ => return fail(400, "that isn't something a moderator can change"),
         };
         let db = self.db();
-        let n = db.execute(&format!("UPDATE accounts SET {column} = ?2 WHERE handle = ?1 COLLATE NOCASE"), params![handle, on])?;
+        let n = db.execute(&format!("UPDATE accounts SET {column} = ?2 WHERE lower(handle) = lower(?1)"), params![handle, on])?;
         if n == 0 {
             return fail(404, "there's no maker with that name");
         }
@@ -903,7 +908,7 @@ impl App {
         let mut out = Vec::new();
         for _ in 0..n.min(50) {
             let code = codes::new_code();
-            db.execute("INSERT OR IGNORE INTO invites (code, made_by, created) VALUES (?1, ?2, ?3)", params![code, by, now()])?;
+            db.execute("INSERT INTO invites (code, made_by, created) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![code, by, now()])?;
             out.push(code);
         }
         Ok(out)
@@ -1011,7 +1016,7 @@ pub struct Suggestion {
     pub created: i64,
 }
 
-fn suggestion_row(r: &rusqlite::Row) -> rusqlite::Result<Suggestion> {
+fn suggestion_row(r: &crate::sql::Row) -> crate::sql::Result<Suggestion> {
     Ok(Suggestion {
         id: r.get(0)?,
         creation: r.get(1)?,
@@ -1069,7 +1074,7 @@ fn count_play(db: &Connection, c: &Creation, who: Option<&Account>, anon: &str) 
     }
     let who_key = who.map(|w| w.user_id.clone()).unwrap_or_else(|| format!("anon:{anon}"));
     let day = now() / 86400;
-    let added = db.execute("INSERT OR IGNORE INTO plays (creation, who, day) VALUES (?1, ?2, ?3)", params![c.id, who_key, day])?;
+    let added = db.execute("INSERT INTO plays (creation, who, day) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![c.id, who_key, day])?;
     if added > 0 {
         db.execute("UPDATE creations SET plays = plays + 1 WHERE id = ?1", [c.id])?;
     }

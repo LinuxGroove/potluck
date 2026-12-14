@@ -72,6 +72,9 @@ pub enum Action {
     CraftGrid { size: u8, cells: Vec<(u8, String, u32)>, pick: u8, times: u8 },
     /// Search the containers near the player (creations hear `command` "find").
     Find,
+    /// Through a portal of a server of many worlds, by its id ("lobby" for
+    /// the Lobby): the host sends them on (`travel`, PROTOCOL 77).
+    Portal(String),
 }
 
 /// How far from a player a table counts as theirs to craft at.
@@ -615,6 +618,11 @@ pub fn host_step(
             Action::Find => {
                 if pid == my_id || press_allowed(&mut presses, pid, now) {
                     scripts.command(pid, "find");
+                }
+            }
+            Action::Portal(to) => {
+                if pid != my_id && press_allowed(&mut presses, pid, now) {
+                    net.portal_asks.push((pid, to.chars().take(64).collect()));
                 }
             }
             Action::Toss { slot, all, dir } => {
@@ -1311,6 +1319,18 @@ pub fn do_acts(
                     }
                     Err(e) => toasts.push(format!("Couldn't open the world to friends: {e}")),
                 }
+            }
+            Act::PlayOfficial => {
+                focus.status = "Finding the official server...".into();
+                shares.official(&Who::of(&settings));
+            }
+            Act::OpenPortals => {
+                focus.status.clear();
+                focus.go(Screen::Portals);
+            }
+            Act::Portal(to) => {
+                actions.0.push((net.my_id, Action::Portal(to)));
+                focus.go(Screen::Playing);
             }
             Act::OpenServers => {
                 focus.servers.clear();
@@ -2407,7 +2427,7 @@ pub fn today() -> (i32, i32) {
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::PlayOfficial | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends
     )
 }
 
@@ -2597,6 +2617,11 @@ pub fn share_results(
                 Ok(()) => focus.status = format!("Joining {address}..."),
                 Err(e) => focus.status = format!("Couldn't join {address}: {e}"),
             },
+            Done::Official(None) => focus.status = "This market has no official server right now.".into(),
+            Done::Official(Some((address, name))) => {
+                focus.status = format!("Joining {name}...");
+                shares.pass(&Who::of(&settings), &address);
+            }
             Done::Servers(list) => {
                 focus.status = if list.is_empty() { "No servers are listed on the market right now.".into() } else { String::new() };
                 focus.servers = list;

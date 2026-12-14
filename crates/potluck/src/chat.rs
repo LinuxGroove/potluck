@@ -289,7 +289,16 @@ pub struct Chat {
     pub op: bool,
     /// The next number for a line only this game shows (`note`).
     local: u64,
+    /// Commands from a server's staff (the fleet console), run as an op
+    /// would: (number, line); and what each said back.
+    pub console: Vec<(u64, String)>,
+    pub console_replies: Vec<(u64, String)>,
+    /// Lines from a server's staff for everyone here.
+    pub broadcasts: Vec<String>,
 }
+
+/// The console's number as a speaker: never a player's.
+pub const CONSOLE: u32 = u32::MAX - 7;
 
 impl Default for Chat {
     fn default() -> Self {
@@ -312,6 +321,9 @@ impl Default for Chat {
             names: vec![],
             op: false,
             local: 1 << 62,
+            console: vec![],
+            console_replies: vec![],
+            broadcasts: vec![],
         }
     }
 }
@@ -504,12 +516,22 @@ pub fn run(
             let mine = std::mem::take(&mut chat.out);
             let mut says: Vec<(u32, Say)> = if me.is_some() && !muted { mine.into_iter().map(|s| (net.my_id, s)).collect() } else { vec![] };
             says.extend(net.take_says());
-            let owner = me.as_ref().map(|_| net.my_id);
+            // the console speaks as the server's own player would, one line a frame
+            let console = if me.is_none() && !chat.console.is_empty() { Some(chat.console.remove(0)) } else { None };
+            if let Some((_, line)) = &console {
+                let text = if line.trim_start().starts_with('/') { line.clone() } else { format!("/{}", line.trim()) };
+                says.push((CONSOLE, Say { text, place: None }));
+            }
+            let toasts_before = toasts.0.len();
+            let owner = me.as_ref().map(|_| net.my_id).or(console.as_ref().map(|_| CONSOLE));
             // everyone here, for commands that name someone
             let here: Vec<crate::commands::Player> = if says.iter().any(|(_, s)| s.text.trim_start().starts_with('/')) {
                 let mut all: Vec<_> = net.remote_players().iter().map(|p| crate::commands::Player { id: p.id, name: p.name.clone(), young: p.young, pos: p.pos, op: net.op_of(p.id), ai: p.ai.then(|| p.ai_goal.clone()) }).collect();
                 if let Some(me) = &me {
                     all.push(crate::commands::Player { id: net.my_id, name: name.chars().take(20).collect(), young, pos: me.pos, op: true, ai: None });
+                }
+                if console.is_some() {
+                    all.push(crate::commands::Player { id: CONSOLE, name: "Console".into(), young: false, pos: Vec3::ZERO, op: true, ai: None });
                 }
                 all
             } else {
@@ -520,7 +542,7 @@ pub fn run(
             let mut answers = vec![];
             for (pid, say) in says {
                 let own = owner == Some(pid);
-                let (who, is_young) = if own { (name.clone(), young) } else { (net.name_of(pid).unwrap_or_default(), net.young_of(pid)) };
+                let (who, is_young) = if pid == CONSOLE { ("Console".to_string(), false) } else if own { (name.clone(), young) } else { (net.name_of(pid).unwrap_or_default(), net.young_of(pid)) };
                 let who = Speaker { id: pid, name: &who, young: is_young };
                 let said = if say.text.trim_start().starts_with('/') {
                     let kept = |id: u32| net.kept_of(id);
@@ -641,6 +663,25 @@ pub fn run(
                     }
                     Answer::Home { who } => scripts.command(who, "home"),
                     Answer::Find { who } => scripts.command(who, "find"),
+                    Answer::Portal { who, to } => net.portal_asks.push((who, to)),
+                    Answer::Worlds { who } => {
+                        let text = match net.rules().and_then(|r| r.link.clone()) {
+                            Some(link) => {
+                                let (list, ..) = link.views(net.young_of(who), net.op_of(who));
+                                let words: Vec<String> = list.iter().map(|v| {
+                                    let how = if v.here { "you're here".to_string() } else if v.state.word().is_empty() { format!("{} playing", v.players) } else { format!("{} playing, {}", v.players, v.state.word()) };
+                                    format!("{} ({how})", v.name)
+                                }).collect();
+                                if words.is_empty() { "This server has no other worlds.".into() } else { format!("Worlds: {}. /world NAME goes there.", words.join(", ")) }
+                            }
+                            None => "This server has one world.".into(),
+                        };
+                        if owner == Some(who) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(who, &text);
+                        }
+                    }
                     Answer::Tell { who, text } if owner == Some(who) => toasts.push(text),
                     Answer::Tell { who, text } => net.tell(who, &text),
                 }
@@ -657,6 +698,21 @@ pub fn run(
             for line in std::mem::take(&mut chat.inbox) {
                 let line = chat.bridged(line);
                 lines.push(line);
+            }
+            // from the server's staff: a line in chat and a word over the world
+            for text in std::mem::take(&mut chat.broadcasts) {
+                let text: String = tidy(&text).chars().take(200).collect();
+                if text.is_empty() {
+                    continue;
+                }
+                net.broadcast_toast(&text);
+                lines.push(Line { id: chat.take_id(), name: "Server".into(), from: Source::World, text, place: None, young: false, to: None, at: crate::hosting::now() });
+            }
+            // what the console's command said back
+            if let Some((n, _)) = console {
+                let from = toasts_before.min(toasts.0.len());
+                let said: Vec<String> = toasts.0.drain(from..).map(|(t, _)| t).collect();
+                chat.console_replies.push((n, if said.is_empty() { "Done.".into() } else { said.join("\n") }));
             }
             for line in lines {
                 net.send_chat(&line);

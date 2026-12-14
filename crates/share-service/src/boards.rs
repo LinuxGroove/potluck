@@ -82,7 +82,7 @@ mod tests {
     use crate::checks::Words;
     use crate::config::Config;
     use crate::{codes, forgejo, identity, store};
-    use rusqlite::params;
+    use crate::sql::params;
 
     fn app() -> (App, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("potluck-boards-{}", codes::new_code()));
@@ -91,7 +91,7 @@ mod tests {
         cfg.data = dir.clone();
         cfg.store.kind = "folder".into();
         let http = reqwest::Client::new();
-        let conn = db::open(&dir.join("market.db")).unwrap();
+        let conn = db::open(&crate::testpg::database()).unwrap();
         let st = store::Store::new(&cfg, http.clone()).unwrap();
         let git = forgejo::Forgejo::new(&cfg.forgejo, http.clone());
         let ids = identity::Identity::new(&cfg.nakama, true, http.clone());
@@ -102,12 +102,12 @@ mod tests {
     /// A listed creation of a kind, straight into the index.
     fn add(app: &App, code: &str, kind: &str, stars: i64) -> i64 {
         let db = app.db();
-        db.execute(
-            "INSERT INTO creations (code, owner, slug, name, kind, about, licence, visibility, listing, latest, stars, created, updated) VALUES (?1, 'ada', ?1, ?1, ?2, '', 'CC0-1.0', 'everyone', 'listed', 1, ?3, 0, 0)",
+        db.query_row(
+            "INSERT INTO creations (code, owner, slug, name, kind, about, licence, visibility, listing, latest, stars, created, updated) VALUES (?1, 'ada', ?1, ?1, ?2, '', 'CC0-1.0', 'everyone', 'listed', 1, ?3, 0, 0) RETURNING id",
             params![code, kind, stars],
+            |r| r.get(0),
         )
-        .unwrap();
-        db.last_insert_rowid()
+        .unwrap()
     }
 
     #[test]

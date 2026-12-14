@@ -6,7 +6,7 @@
 //! theirs. A moderator can take a tag back at once, and a ban does too.
 
 use base64::Engine;
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::sql::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::codes;
@@ -20,14 +20,14 @@ CREATE TABLE IF NOT EXISTS tags (
     -- one tag per account, ever
     owner TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
-    width INTEGER NOT NULL,
-    height INTEGER NOT NULL,
+    width BIGINT NOT NULL,
+    height BIGINT NOT NULL,
     sha256 TEXT NOT NULL,
     -- 'waiting', 'listed', 'rejected' or 'removed'
     status TEXT NOT NULL,
     why TEXT NOT NULL DEFAULT '',
     decided_by TEXT,
-    created INTEGER NOT NULL
+    created BIGINT NOT NULL
 );
 "#;
 
@@ -85,7 +85,7 @@ fn tag_id(sha: &str) -> String {
 const COLS: &str = "t.id, COALESCE(a.handle, ''), t.name, t.width, t.height, t.sha256, t.status, t.why, t.created";
 const FROM: &str = "FROM tags t LEFT JOIN accounts a ON a.user_id = t.owner";
 
-fn request_row(r: &rusqlite::Row) -> rusqlite::Result<Request> {
+fn request_row(r: &crate::sql::Row) -> crate::sql::Result<Request> {
     Ok(Request { id: r.get(0)?, by: r.get(1)?, name: r.get(2)?, width: r.get(3)?, height: r.get(4)?, status: r.get(6)?, why: r.get(7)?, created: r.get(8)? })
 }
 

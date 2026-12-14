@@ -755,6 +755,8 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                     young: false,
                     skin: Some(potluck::skins::pick(s.persona.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))).clone().skin()),
                     ai: Some(ai::AiHello { persona: s.persona.to_string(), nonce: s.my_nonce.clone(), version: env!("CARGO_PKG_VERSION").to_string() }),
+                    world: String::new(),
+                    ticket: None,
                 };
                 let _ = out.send(net::frame_msg(&hello));
                 s.out = Some(out);

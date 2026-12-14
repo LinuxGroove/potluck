@@ -23,6 +23,12 @@ pub fn is_hash(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
+/// Where a file of an area lives: `files` are creations' (public through
+/// a CDN), `backups` are worlds' saves (never public).
+fn key_in(area: &str, sha: &str) -> String {
+    format!("{area}/{}/{}", &sha[..2], sha)
+}
+
 impl Store {
     pub fn new(c: &config::Config, http: reqwest::Client) -> Result<Store, String> {
         match c.store.kind.as_str() {
@@ -96,6 +102,60 @@ impl Store {
                 Ok(Some(r.bytes().await.map_err(|e| e.to_string())?.to_vec()))
             }
         }
+    }
+
+    /// Worlds' backups: kept beside creations' files but never public.
+    pub async fn put_backup(&self, sha: &str, bytes: &[u8]) -> Result<(), String> {
+        match self {
+            Store::Folder(dir) => Store::Folder(Self::area_dir(dir, "backups")).put(sha, bytes).await,
+            Store::S3 { bucket, creds, http, .. } => {
+                let put = bucket.put_object(Some(creds), &key_in("backups", sha)).sign(Duration::from_secs(300));
+                let r = http.put(put.as_str()).body(bytes.to_vec()).send().await.map_err(|e| format!("the store: {e}"))?;
+                if !r.status().is_success() {
+                    return Err(format!("the store said {}", r.status()));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    pub async fn get_backup(&self, sha: &str) -> Result<Option<Vec<u8>>, String> {
+        match self {
+            Store::Folder(dir) => Store::Folder(Self::area_dir(dir, "backups")).get(sha).await,
+            Store::S3 { bucket, creds, http, .. } => {
+                let get = bucket.get_object(Some(creds), &key_in("backups", sha)).sign(Duration::from_secs(300));
+                let r = http.get(get.as_str()).send().await.map_err(|e| format!("the store: {e}"))?;
+                if r.status() == reqwest::StatusCode::NOT_FOUND {
+                    return Ok(None);
+                }
+                if !r.status().is_success() {
+                    return Err(format!("the store said {}", r.status()));
+                }
+                Ok(Some(r.bytes().await.map_err(|e| e.to_string())?.to_vec()))
+            }
+        }
+    }
+
+    /// A backup file no backup names any more.
+    pub async fn delete_backup(&self, sha: &str) -> Result<(), String> {
+        match self {
+            Store::Folder(dir) => match tokio::fs::remove_file(Self::area_dir(dir, "backups").join(&sha[..2]).join(sha)).await {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+                _ => Ok(()),
+            },
+            Store::S3 { bucket, creds, http, .. } => {
+                let del = bucket.delete_object(Some(creds), &key_in("backups", sha)).sign(Duration::from_secs(60));
+                let r = http.delete(del.as_str()).send().await.map_err(|e| format!("the store: {e}"))?;
+                if !r.status().is_success() && r.status() != reqwest::StatusCode::NOT_FOUND {
+                    return Err(format!("the store said {}", r.status()));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn area_dir(files: &std::path::Path, area: &str) -> PathBuf {
+        files.parent().map(|p| p.join(area)).unwrap_or_else(|| PathBuf::from(area))
     }
 
     /// Where a browser or game can fetch the file straight from a CDN, if the

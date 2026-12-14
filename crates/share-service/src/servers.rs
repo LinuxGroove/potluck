@@ -4,7 +4,7 @@
 
 use std::sync::OnceLock;
 
-use rusqlite::{params, OptionalExtension};
+use crate::sql::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -22,35 +22,35 @@ const MAX_SERVERS: i64 = 5;
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS servers (
-    id INTEGER PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     owner TEXT NOT NULL REFERENCES accounts(user_id),
     -- the token's hash: the token itself is shown once
     token_hash TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     about TEXT NOT NULL DEFAULT '',
     address TEXT NOT NULL DEFAULT '',
-    players INTEGER NOT NULL DEFAULT 0,
-    max_players INTEGER NOT NULL DEFAULT 0,
+    players BIGINT NOT NULL DEFAULT 0,
+    max_players BIGINT NOT NULL DEFAULT 0,
     join_rule TEXT NOT NULL DEFAULT 'anyone',
     creations TEXT NOT NULL DEFAULT '[]',
     version TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL,
-    last_seen INTEGER NOT NULL DEFAULT 0,
+    created BIGINT NOT NULL,
+    last_seen BIGINT NOT NULL DEFAULT 0,
     -- when the market last reached its status page, and whether it answered
-    probed INTEGER NOT NULL DEFAULT 0,
-    reachable INTEGER NOT NULL DEFAULT 0,
+    probed BIGINT NOT NULL DEFAULT 0,
+    reachable BIGINT NOT NULL DEFAULT 0,
     -- a moderator took it off the list
-    hidden INTEGER NOT NULL DEFAULT 0
+    hidden BIGINT NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS scores (
-    server INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    server BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
     creation TEXT NOT NULL,
     board TEXT NOT NULL,
-    lower INTEGER NOT NULL DEFAULT 0,
+    lower BIGINT NOT NULL DEFAULT 0,
     who TEXT NOT NULL,
     handle TEXT,
-    value REAL NOT NULL,
-    at INTEGER NOT NULL,
+    value DOUBLE PRECISION NOT NULL,
+    at BIGINT NOT NULL,
     PRIMARY KEY (server, creation, board, who)
 );
 "#;
@@ -88,7 +88,7 @@ pub struct Server {
     pub all_ages: bool,
 }
 
-fn server_row(r: &rusqlite::Row) -> rusqlite::Result<Server> {
+fn server_row(r: &crate::sql::Row) -> crate::sql::Result<Server> {
     let creations: String = r.get(7)?;
     Ok(Server {
         id: r.get(0)?,
@@ -248,8 +248,7 @@ impl App {
             return fail(400, "you have as many servers as the market lists for one maker");
         }
         let token = codes::token();
-        db.execute("INSERT INTO servers (owner, token_hash, name, created) VALUES (?1, ?2, ?3, ?4)", params![me.user_id, codes::sha256_hex(token.as_bytes()), name, now()])?;
-        let id = db.last_insert_rowid();
+        let id: i64 = db.query_row("INSERT INTO servers (owner, token_hash, name, created) VALUES (?1, ?2, ?3, ?4) RETURNING id", params![me.user_id, codes::sha256_hex(token.as_bytes()), name, now()], |r| r.get(0))?;
         db::log(&db, &me.user_id, "server", &id.to_string(), &name);
         Ok((id, token))
     }
@@ -316,10 +315,10 @@ impl App {
         let day = now() / 86400;
         for code in hb.creations.iter().take(24).filter_map(|c| c["code"].as_str()) {
             if let Some(c) = crate::db::creation_by_code(&db, &codes::clean(code))? {
-                db.execute("INSERT OR IGNORE INTO hosted (creation, who, day) VALUES (?1, ?2, ?3)", params![c.id, format!("server:{id}"), day])?;
+                db.execute("INSERT INTO hosted (creation, who, day) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![c.id, format!("server:{id}"), day])?;
             }
         }
-        let listed: bool = db.query_row("SELECT reachable AND NOT hidden FROM servers WHERE id = ?1", [id], |r| r.get(0))?;
+        let listed: bool = db.query_row("SELECT reachable <> 0 AND hidden = 0 FROM servers WHERE id = ?1", [id], |r| r.get(0))?;
         Ok(json!({
             "listed": listed,
             "message": if listed { "listed on the market" } else { "not listed: the market couldn't reach this server's status page at its address" },

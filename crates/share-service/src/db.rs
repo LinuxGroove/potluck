@@ -1,10 +1,8 @@
-//! The market's own index in SQLite: accounts, creations and their versions,
+//! The market's own index in PostgreSQL: accounts, creations and their versions,
 //! stars, plays, reports, the review queue and suggested changes. Git history
 //! lives in Forgejo and files in the store; this is what's searched and shown.
 
-use std::path::Path;
-
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use crate::sql::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
 pub fn now() -> i64 {
@@ -12,44 +10,42 @@ pub fn now() -> i64 {
 }
 
 const SCHEMA: &str = r#"
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS accounts (
     user_id TEXT PRIMARY KEY,
     handle TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
-    created INTEGER NOT NULL,
-    beta INTEGER NOT NULL DEFAULT 0,
-    moderator INTEGER NOT NULL DEFAULT 0,
-    trusted INTEGER NOT NULL DEFAULT 0,
-    banned INTEGER NOT NULL DEFAULT 0,
+    created BIGINT NOT NULL,
+    beta BIGINT NOT NULL DEFAULT 0,
+    moderator BIGINT NOT NULL DEFAULT 0,
+    trusted BIGINT NOT NULL DEFAULT 0,
+    banned BIGINT NOT NULL DEFAULT 0,
     -- the profile, edited on the web: a line about them and their block head
     about TEXT NOT NULL DEFAULT '',
     avatar TEXT NOT NULL DEFAULT '',
     -- once a name is set on the web, the game's name no longer changes it
-    named_on_web INTEGER NOT NULL DEFAULT 0
+    named_on_web BIGINT NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS web_sessions (
     token TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES accounts(user_id),
-    expires INTEGER NOT NULL
+    expires BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tickets (
     ticket TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
-    expires INTEGER NOT NULL,
+    expires BIGINT NOT NULL,
     -- the market page the link opens once it has signed the browser in
     next TEXT NOT NULL DEFAULT '/me'
 );
 CREATE TABLE IF NOT EXISTS invites (
     code TEXT PRIMARY KEY,
     made_by TEXT NOT NULL,
-    created INTEGER NOT NULL,
+    created BIGINT NOT NULL,
     used_by TEXT,
-    used_at INTEGER
+    used_at BIGINT
 );
 CREATE TABLE IF NOT EXISTS creations (
-    id INTEGER PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,
     owner TEXT NOT NULL REFERENCES accounts(user_id),
     slug TEXT NOT NULL,
@@ -63,125 +59,136 @@ CREATE TABLE IF NOT EXISTS creations (
     listing TEXT NOT NULL,
     -- where a hidden creation goes back to when a moderator clears it
     hidden_from TEXT,
-    parent INTEGER REFERENCES creations(id),
-    parent_version INTEGER,
+    parent BIGINT REFERENCES creations(id),
+    parent_version BIGINT,
     base TEXT UNIQUE,
-    latest INTEGER NOT NULL DEFAULT 0,
-    stars INTEGER NOT NULL DEFAULT 0,
-    plays INTEGER NOT NULL DEFAULT 0,
-    remixes INTEGER NOT NULL DEFAULT 0,
-    created INTEGER NOT NULL,
-    updated INTEGER NOT NULL,
+    latest BIGINT NOT NULL DEFAULT 0,
+    stars BIGINT NOT NULL DEFAULT 0,
+    plays BIGINT NOT NULL DEFAULT 0,
+    remixes BIGINT NOT NULL DEFAULT 0,
+    created BIGINT NOT NULL,
+    updated BIGINT NOT NULL,
     UNIQUE (owner, slug)
 );
 CREATE TABLE IF NOT EXISTS versions (
-    creation INTEGER NOT NULL REFERENCES creations(id),
-    n INTEGER NOT NULL,
+    creation BIGINT NOT NULL REFERENCES creations(id),
+    n BIGINT NOT NULL,
     git_commit TEXT NOT NULL,
     manifest TEXT NOT NULL,
     signature TEXT NOT NULL,
-    size INTEGER NOT NULL,
+    size BIGINT NOT NULL,
     checks TEXT NOT NULL,
     -- 'ok', 'waiting' (a person looks before it's listed) or 'held' (failed a check)
     state TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL,
+    created BIGINT NOT NULL,
     PRIMARY KEY (creation, n)
 );
 CREATE TABLE IF NOT EXISTS files (
-    creation INTEGER NOT NULL,
-    n INTEGER NOT NULL,
+    creation BIGINT NOT NULL,
+    n BIGINT NOT NULL,
     path TEXT NOT NULL,
     sha256 TEXT NOT NULL,
-    size INTEGER NOT NULL,
+    size BIGINT NOT NULL,
     PRIMARY KEY (creation, n, path)
 );
 CREATE INDEX IF NOT EXISTS files_by_hash ON files(sha256);
 CREATE TABLE IF NOT EXISTS stars (
     user_id TEXT NOT NULL,
-    creation INTEGER NOT NULL,
-    created INTEGER NOT NULL,
+    creation BIGINT NOT NULL,
+    created BIGINT NOT NULL,
     PRIMARY KEY (user_id, creation)
 );
 CREATE TABLE IF NOT EXISTS plays (
-    creation INTEGER NOT NULL,
+    creation BIGINT NOT NULL,
     who TEXT NOT NULL,
-    day INTEGER NOT NULL,
+    day BIGINT NOT NULL,
     PRIMARY KEY (creation, who, day)
 );
 CREATE INDEX IF NOT EXISTS plays_by_day ON plays(day);
 -- the creations a shared world or game runs (its newest version)
 CREATE TABLE IF NOT EXISTS includes (
-    world INTEGER NOT NULL,
-    creation INTEGER NOT NULL,
+    world BIGINT NOT NULL,
+    creation BIGINT NOT NULL,
     PRIMARY KEY (world, creation)
 );
 CREATE INDEX IF NOT EXISTS includes_by_creation ON includes(creation);
 -- days a creation ran on a listed server (who is the server)
 CREATE TABLE IF NOT EXISTS hosted (
-    creation INTEGER NOT NULL,
+    creation BIGINT NOT NULL,
     who TEXT NOT NULL,
-    day INTEGER NOT NULL,
+    day BIGINT NOT NULL,
     PRIMARY KEY (creation, who, day)
 );
 CREATE INDEX IF NOT EXISTS hosted_by_day ON hosted(day);
 CREATE TABLE IF NOT EXISTS reports (
-    id INTEGER PRIMARY KEY,
-    creation INTEGER NOT NULL,
-    version INTEGER NOT NULL,
+    id BIGSERIAL PRIMARY KEY,
+    creation BIGINT NOT NULL,
+    version BIGINT NOT NULL,
     reporter TEXT NOT NULL,
     reason TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL,
-    open INTEGER NOT NULL DEFAULT 1,
+    created BIGINT NOT NULL,
+    open BIGINT NOT NULL DEFAULT 1,
     UNIQUE (creation, reporter)
 );
 CREATE TABLE IF NOT EXISTS queue (
-    id INTEGER PRIMARY KEY,
-    creation INTEGER NOT NULL,
-    version INTEGER NOT NULL,
+    id BIGSERIAL PRIMARY KEY,
+    creation BIGINT NOT NULL,
+    version BIGINT NOT NULL,
     -- 'new_maker', 'update', 'reports' or 'checks'
     why TEXT NOT NULL,
     detail TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL,
-    open INTEGER NOT NULL DEFAULT 1,
+    created BIGINT NOT NULL,
+    open BIGINT NOT NULL DEFAULT 1,
     decided_by TEXT,
     decision TEXT,
-    decided_at INTEGER
+    decided_at BIGINT
 );
 CREATE TABLE IF NOT EXISTS suggestions (
-    id INTEGER PRIMARY KEY,
-    creation INTEGER NOT NULL,
-    from_creation INTEGER NOT NULL,
-    from_version INTEGER NOT NULL,
-    pull INTEGER NOT NULL,
+    id BIGSERIAL PRIMARY KEY,
+    creation BIGINT NOT NULL,
+    from_creation BIGINT NOT NULL,
+    from_version BIGINT NOT NULL,
+    pull BIGINT NOT NULL,
     by_user TEXT NOT NULL,
     title TEXT NOT NULL,
     body TEXT NOT NULL DEFAULT '',
     -- 'open', 'merged' or 'closed'
     state TEXT NOT NULL,
-    merged_version INTEGER,
-    created INTEGER NOT NULL
+    merged_version BIGINT,
+    created BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS banned_files (
     sha256 TEXT PRIMARY KEY,
-    created INTEGER NOT NULL,
+    created BIGINT NOT NULL,
     note TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS log (
-    id INTEGER PRIMARY KEY,
-    at INTEGER NOT NULL,
+    id BIGSERIAL PRIMARY KEY,
+    at BIGINT NOT NULL,
     actor TEXT NOT NULL,
     action TEXT NOT NULL,
     target TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT ''
 );
-CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(code UNINDEXED, name, about, maker, text, tokenize = 'unicode61');
+CREATE TABLE IF NOT EXISTS search (
+    code TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    about TEXT NOT NULL DEFAULT '',
+    maker TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL DEFAULT '',
+    doc tsvector GENERATED ALWAYS AS (
+        setweight(to_tsvector('simple', name), 'A') || setweight(to_tsvector('simple', maker), 'B')
+        || setweight(to_tsvector('simple', about), 'B') || setweight(to_tsvector('simple', text), 'C')) STORED
+);
+CREATE INDEX IF NOT EXISTS search_doc ON search USING GIN (doc);
 "#;
 
-pub fn open(path: &Path) -> rusqlite::Result<Connection> {
-    let conn = Connection::open(path)?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+/// Connects to the market's PostgreSQL (`postgres` in the config) and makes
+/// any tables it hasn't got.
+pub fn open(conn: &str) -> crate::sql::Result<Connection> {
+    let conn = Connection::open(conn)?;
     conn.execute_batch(SCHEMA)?;
     conn.execute_batch(crate::servers::SCHEMA)?;
     conn.execute_batch(crate::devices::SCHEMA)?;
@@ -200,11 +207,11 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 /// them gets them on its next start.
 const ADDED: &[(&str, &str, &str)] = &[
     // a player under 13, as their game says: they share by code only
-    ("accounts", "young", "INTEGER NOT NULL DEFAULT 0"),
+    ("accounts", "young", "BIGINT NOT NULL DEFAULT 0"),
     // a moderator checked this version for all ages
-    ("versions", "all_ages", "INTEGER NOT NULL DEFAULT 0"),
+    ("versions", "all_ages", "BIGINT NOT NULL DEFAULT 0"),
     // the server says it's for all ages
-    ("servers", "all_ages", "INTEGER NOT NULL DEFAULT 0"),
+    ("servers", "all_ages", "BIGINT NOT NULL DEFAULT 0"),
     // what a linked device calls itself and its system (no addresses, ever)
     ("devices", "host", "TEXT NOT NULL DEFAULT ''"),
     ("devices", "os", "TEXT NOT NULL DEFAULT ''"),
@@ -213,12 +220,9 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("accounts", "skin", "TEXT NOT NULL DEFAULT ''"),
 ];
 
-fn add_columns(conn: &Connection) -> rusqlite::Result<()> {
+fn add_columns(conn: &Connection) -> crate::sql::Result<()> {
     for (table, column, def) in ADDED {
-        let has = conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?.exists([column])?;
-        if !has {
-            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {def}"))?;
-        }
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {def}"))?;
     }
     Ok(())
 }
@@ -239,7 +243,7 @@ pub struct Account {
     pub young: bool,
 }
 
-fn account_row(r: &Row) -> rusqlite::Result<Account> {
+fn account_row(r: &Row) -> crate::sql::Result<Account> {
     Ok(Account {
         user_id: r.get(0)?,
         handle: r.get(1)?,
@@ -258,18 +262,18 @@ fn account_row(r: &Row) -> rusqlite::Result<Account> {
 
 const ACCOUNT: &str = "SELECT user_id, handle, name, created, beta, moderator, trusted, banned, about, avatar, named_on_web, young FROM accounts";
 
-pub fn account(db: &Connection, user_id: &str) -> rusqlite::Result<Option<Account>> {
+pub fn account(db: &Connection, user_id: &str) -> crate::sql::Result<Option<Account>> {
     db.query_row(&format!("{ACCOUNT} WHERE user_id = ?1"), [user_id], account_row).optional()
 }
 
 /// The look an account wears: its source and id, or none yet.
-pub fn skin(db: &Connection, user_id: &str) -> rusqlite::Result<Option<(String, String)>> {
+pub fn skin(db: &Connection, user_id: &str) -> crate::sql::Result<Option<(String, String)>> {
     let s: String = db.query_row("SELECT skin FROM accounts WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?.unwrap_or_default();
     Ok(s.split_once(':').map(|(a, b)| (a.to_string(), b.to_string())))
 }
 
-pub fn account_by_handle(db: &Connection, handle: &str) -> rusqlite::Result<Option<Account>> {
-    db.query_row(&format!("{ACCOUNT} WHERE handle = ?1 COLLATE NOCASE"), [handle], account_row).optional()
+pub fn account_by_handle(db: &Connection, handle: &str) -> crate::sql::Result<Option<Account>> {
+    db.query_row(&format!("{ACCOUNT} WHERE lower(handle) = lower(?1)"), [handle], account_row).optional()
 }
 
 /// Names Forgejo or the market keep for themselves.
@@ -279,7 +283,7 @@ const RESERVED: &[&str] = &[
 
 /// A handle for a new account from the name a player chose in game: letters,
 /// digits, dashes and underscores, unique, never one of the reserved names.
-pub fn free_handle(db: &Connection, name: &str) -> rusqlite::Result<String> {
+pub fn free_handle(db: &Connection, name: &str) -> crate::sql::Result<String> {
     let mut base: String = name.chars().filter_map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { Some(c.to_ascii_lowercase()) } else if c == ' ' || c == '.' { Some('-') } else { None }).collect();
     base = base.trim_matches(|c| c == '-' || c == '_').chars().take(24).collect();
     if base.len() < 2 {
@@ -294,7 +298,7 @@ pub fn free_handle(db: &Connection, name: &str) -> rusqlite::Result<String> {
     Ok(handle)
 }
 
-pub fn ensure_account(db: &Connection, user_id: &str, name: &str) -> rusqlite::Result<Account> {
+pub fn ensure_account(db: &Connection, user_id: &str, name: &str) -> crate::sql::Result<Account> {
     if let Some(mut a) = account(db, user_id)? {
         let clean: String = name.trim().chars().take(32).collect();
         if !clean.is_empty() && clean != a.name && !a.named_on_web {
@@ -348,7 +352,7 @@ impl Creation {
 
 pub const CREATION: &str = "SELECT c.id, c.code, c.owner, a.handle, a.name, c.slug, c.name, c.kind, c.about, c.licence, c.visibility, c.listing, c.parent, c.parent_version, c.base, c.latest, c.stars, c.plays, c.remixes, c.created, c.updated, COALESCE((SELECT v.all_ages FROM versions v WHERE v.creation = c.id AND v.n = c.latest), 0) FROM creations c JOIN accounts a ON a.user_id = c.owner";
 
-pub fn creation_row(r: &Row) -> rusqlite::Result<Creation> {
+pub fn creation_row(r: &Row) -> crate::sql::Result<Creation> {
     Ok(Creation {
         id: r.get(0)?,
         code: r.get(1)?,
@@ -375,19 +379,19 @@ pub fn creation_row(r: &Row) -> rusqlite::Result<Creation> {
     })
 }
 
-pub fn creation(db: &Connection, id: i64) -> rusqlite::Result<Option<Creation>> {
+pub fn creation(db: &Connection, id: i64) -> crate::sql::Result<Option<Creation>> {
     db.query_row(&format!("{CREATION} WHERE c.id = ?1"), [id], creation_row).optional()
 }
 
-pub fn creation_by_code(db: &Connection, code: &str) -> rusqlite::Result<Option<Creation>> {
+pub fn creation_by_code(db: &Connection, code: &str) -> crate::sql::Result<Option<Creation>> {
     db.query_row(&format!("{CREATION} WHERE c.code = ?1"), [code], creation_row).optional()
 }
 
-pub fn creation_by_base(db: &Connection, base: &str) -> rusqlite::Result<Option<Creation>> {
+pub fn creation_by_base(db: &Connection, base: &str) -> crate::sql::Result<Option<Creation>> {
     db.query_row(&format!("{CREATION} WHERE c.base = ?1"), [base], creation_row).optional()
 }
 
-pub fn creations_where(db: &Connection, clause: &str, args: &[&dyn rusqlite::ToSql]) -> rusqlite::Result<Vec<Creation>> {
+pub fn creations_where(db: &Connection, clause: &str, args: &[&dyn crate::sql::ToValue]) -> crate::sql::Result<Vec<Creation>> {
     let mut st = db.prepare(&format!("{CREATION} {clause}"))?;
     let rows = st.query_map(args, creation_row)?;
     rows.collect()
@@ -407,7 +411,7 @@ pub struct Version {
     pub created: i64,
 }
 
-fn version_row(r: &Row) -> rusqlite::Result<Version> {
+fn version_row(r: &Row) -> crate::sql::Result<Version> {
     Ok(Version {
         creation: r.get(0)?,
         n: r.get(1)?,
@@ -424,22 +428,22 @@ fn version_row(r: &Row) -> rusqlite::Result<Version> {
 
 const VERSION: &str = "SELECT creation, n, git_commit, manifest, signature, size, checks, state, note, created FROM versions";
 
-pub fn version(db: &Connection, creation: i64, n: i64) -> rusqlite::Result<Option<Version>> {
+pub fn version(db: &Connection, creation: i64, n: i64) -> crate::sql::Result<Option<Version>> {
     db.query_row(&format!("{VERSION} WHERE creation = ?1 AND n = ?2"), params![creation, n], version_row).optional()
 }
 
-pub fn versions(db: &Connection, creation: i64) -> rusqlite::Result<Vec<Version>> {
+pub fn versions(db: &Connection, creation: i64) -> crate::sql::Result<Vec<Version>> {
     let mut st = db.prepare(&format!("{VERSION} WHERE creation = ?1 ORDER BY n DESC"))?;
     let rows = st.query_map([creation], version_row)?;
     rows.collect()
 }
 
 /// The newest version others may load: anything that passed its checks.
-pub fn loadable(db: &Connection, creation: i64) -> rusqlite::Result<Option<Version>> {
+pub fn loadable(db: &Connection, creation: i64) -> crate::sql::Result<Option<Version>> {
     db.query_row(&format!("{VERSION} WHERE creation = ?1 AND state != 'held' ORDER BY n DESC LIMIT 1"), [creation], version_row).optional()
 }
 
-pub fn files(db: &Connection, creation: i64, n: i64) -> rusqlite::Result<Vec<(String, String, i64)>> {
+pub fn files(db: &Connection, creation: i64, n: i64) -> crate::sql::Result<Vec<(String, String, i64)>> {
     let mut st = db.prepare("SELECT path, sha256, size FROM files WHERE creation = ?1 AND n = ?2 ORDER BY path")?;
     let rows = st.query_map(params![creation, n], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     rows.collect()
@@ -450,7 +454,7 @@ pub fn log(db: &Connection, actor: &str, action: &str, target: &str, note: &str)
 }
 
 /// Puts a creation in front of moderators, once per open reason.
-pub fn enqueue(db: &Connection, creation: i64, version: i64, why: &str, detail: &str) -> rusqlite::Result<()> {
+pub fn enqueue(db: &Connection, creation: i64, version: i64, why: &str, detail: &str) -> crate::sql::Result<()> {
     let open: Option<i64> = db
         .query_row("SELECT id FROM queue WHERE creation = ?1 AND why = ?2 AND open = 1", params![creation, why], |r| r.get(0))
         .optional()?;
@@ -470,7 +474,7 @@ pub fn is_banned_file(db: &Connection, sha256: &str) -> bool {
 }
 
 /// Keeps the search index's row for a creation in step.
-pub fn index_search(db: &Connection, c: &Creation, text: &str) -> rusqlite::Result<()> {
+pub fn index_search(db: &Connection, c: &Creation, text: &str) -> crate::sql::Result<()> {
     db.execute("DELETE FROM search WHERE code = ?1", [&c.code])?;
     if c.listing == "listed" {
         db.execute("INSERT INTO search (code, name, about, maker, text) VALUES (?1, ?2, ?3, ?4, ?5)", params![c.code, c.name, c.about, format!("{} {}", c.maker, c.handle), text])?;
@@ -478,12 +482,146 @@ pub fn index_search(db: &Connection, c: &Creation, text: &str) -> rusqlite::Resu
     Ok(())
 }
 
-/// Turns what someone typed into an FTS5 query: each word as a prefix.
+/// Turns what someone typed into a tsquery: every word, each as a prefix.
 pub fn search_query(q: &str) -> String {
     q.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .take(8)
-        .map(|w| format!("\"{}\"*", w.to_lowercase()))
+        .map(|w| format!("{}:*", w.to_lowercase()))
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" & ")
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every query written out whole in the market's code, prepared against
+    /// a fresh index: PostgreSQL parses and plans each one, so a word it
+    /// doesn't know, a column that isn't there or a type that doesn't fit
+    /// fails here rather than on a page. Queries put together with
+    /// `format!` are checked with their `{...}` parts filled in plainly.
+    #[test]
+    fn every_query_prepares() {
+        const SOURCES: &[(&str, &str)] = &[
+            ("api.rs", include_str!("api.rs")),
+            ("boards.rs", include_str!("boards.rs")),
+            ("db.rs", include_str!("db.rs")),
+            ("devices.rs", include_str!("devices.rs")),
+            ("friends.rs", include_str!("friends.rs")),
+            ("groups.rs", include_str!("groups.rs")),
+            ("jams.rs", include_str!("jams.rs")),
+            ("market.rs", include_str!("market.rs")),
+            ("pieces.rs", include_str!("pieces.rs")),
+            ("servers.rs", include_str!("servers.rs")),
+            ("tags.rs", include_str!("tags.rs")),
+            ("web.rs", include_str!("web.rs")),
+            ("worlds.rs", include_str!("worlds.rs")),
+            ("main.rs", include_str!("main.rs")),
+        ];
+        let db = super::open(&crate::testpg::database()).unwrap();
+        let mut bad = vec![];
+        let mut n = 0;
+        for (file, src) in SOURCES {
+            for q in literals(src) {
+                let head = q.trim_start().split_whitespace().next().unwrap_or("").to_uppercase();
+                if !matches!(head.as_str(), "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "WITH") {
+                    continue;
+                }
+                if q.split_whitespace().count() < 3 {
+                    continue;
+                }
+                let sql = fill(&q);
+                if sql.is_none() {
+                    continue;
+                }
+                n += 1;
+                if let Err(e) = db.check(&sql.unwrap()) {
+                    bad.push(format!("{file}: {e}\n    {q}"));
+                }
+            }
+        }
+        assert!(n > 150, "found only {n} queries");
+        assert!(bad.is_empty(), "{} of {n} queries don't prepare:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// `{name}` parts of a format string, filled with something plain.
+    fn fill(q: &str) -> Option<String> {
+        if !q.contains('{') {
+            return Some(q.to_string());
+        }
+        if q.contains("{table}") {
+            return None;
+        }
+        let mut out = q.replace("sc.value {order}", "sc.value DESC");
+        for (from, to) in [
+            ("{ACCOUNT}", super::ACCOUNT),
+            ("{CREATION}", super::CREATION),
+            ("{ages}", ""),
+            ("{order}", "c.created DESC"),
+            ("{clause}", "WHERE 1 = 1"),
+            ("{col}", "moderator = 1"),
+            ("{column}", "moderator"),
+            ("{table}", "accounts"),
+            ("{where_}", ""),
+            ("{limit}", "10"),
+        ] {
+            out = out.replace(from, to);
+        }
+        (!out.contains('{')).then_some(out)
+    }
+
+    /// The string literals in Rust source, plain and raw, with `\"` and
+    /// line-continuation escapes undone.
+    fn literals(src: &str) -> Vec<String> {
+        let b = src.as_bytes();
+        let mut out = vec![];
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'/' && b.get(i + 1) == Some(&b'/') {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if b[i] == b'\'' && b.get(i + 2) == Some(&b'\'') {
+                i += 3;
+                continue;
+            }
+            if b[i] == b'r' && b.get(i + 1) == Some(&b'#') && b.get(i + 2) == Some(&b'"') {
+                let start = i + 3;
+                let end = src[start..].find("\"#").map(|e| start + e).unwrap_or(b.len());
+                out.push(src[start..end].to_string());
+                i = end + 2;
+                continue;
+            }
+            if b[i] == b'"' {
+                let mut s = String::new();
+                let mut j = i + 1;
+                while j < b.len() && b[j] != b'"' {
+                    if b[j] == b'\\' && j + 1 < b.len() {
+                        match b[j + 1] {
+                            b'n' => s.push('\n'),
+                            b'\n' => {
+                                j += 2;
+                                while j < b.len() && (b[j] == b' ' || b[j] == b'\n') {
+                                    j += 1;
+                                }
+                                continue;
+                            }
+                            c => s.push(c as char),
+                        }
+                        j += 2;
+                        continue;
+                    }
+                    let ch = src[j..].chars().next().unwrap();
+                    s.push(ch);
+                    j += ch.len_utf8();
+                }
+                out.push(s);
+                i = j + 1;
+                continue;
+            }
+            i += 1;
+        }
+        out
+    }
 }

@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 47), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 47), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -537,6 +537,32 @@ pub struct GameShared {
     /// Players creations sent somewhere since the host last looked
     /// (`world.send`): (player, where, what the place is called).
     pub sends: Vec<(u32, Vec3, String)>,
+    /// The worlds this server's portals lead to, as `@potluck/portals` reads
+    /// them (filled by `travel.rs` on a server of several worlds; empty
+    /// elsewhere), and players creations sent through one since the host
+    /// last looked.
+    pub portal_list: Vec<PortalInfo>,
+    pub portal_sends: Vec<(u32, String)>,
+}
+
+/// A world a portal leads to, for creations (`portals.list`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PortalInfo {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+    /// open, full, asleep, waking, down, maintenance, mismatch or unknown
+    pub state: String,
+    pub players: usize,
+    pub max: usize,
+    pub mode: String,
+    pub all_ages: bool,
+    pub colour: String,
+    /// The world this creation runs in.
+    pub here: bool,
+    /// The Lobby, and whether the server made it itself (`[lobby] mode = "auto"`).
+    pub lobby: bool,
+    pub plaza: bool,
 }
 
 /// Where a player can be seen wearing something (`world.wear`): a cap or
@@ -3304,6 +3330,54 @@ impl Vm {
                     })?,
                 )?;
             }
+            // portals 0.1: the worlds this server's portals lead to, and sending
+            // a player through one (the host checks it as it checks the menu's)
+            let portals = lua.create_table()?;
+            {
+                let sh = shared.clone();
+                portals.set(
+                    "list",
+                    lua.create_function(move |lua, ()| {
+                        let out = lua.create_table()?;
+                        for (i, p) in sh.lock().unwrap().portal_list.iter().enumerate() {
+                            let t = lua.create_table()?;
+                            t.set("id", p.id.clone())?;
+                            t.set("name", p.name.clone())?;
+                            t.set("about", p.about.clone())?;
+                            t.set("state", p.state.clone())?;
+                            t.set("players", p.players)?;
+                            t.set("max", p.max)?;
+                            t.set("mode", p.mode.clone())?;
+                            t.set("all_ages", p.all_ages)?;
+                            t.set("color", p.colour.clone())?;
+                            t.set("here", p.here)?;
+                            t.set("lobby", p.lobby)?;
+                            t.set("plaza", p.plaza)?;
+                            out.set(i + 1, t)?;
+                        }
+                        Ok(out)
+                    })?,
+                )?;
+                let sh = shared.clone();
+                portals.set(
+                    "send",
+                    lua.create_function(move |_, (player, id): (u32, String)| {
+                        let mut s = sh.lock().unwrap();
+                        if !s.names.contains_key(&player) {
+                            return Ok(false);
+                        }
+                        if !s.portal_list.iter().any(|p| p.id == id) {
+                            return Err(bad(format!("portals.send: there's no world {id:?} (portals.list() says which there are)")));
+                        }
+                        if s.portal_sends.len() < 256 {
+                            s.portal_sends.push((player, id.chars().take(64).collect()));
+                        }
+                        Ok(true)
+                    })?,
+                )?;
+                let sh = shared.clone();
+                portals.set("here", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().portal_list.iter().find(|p| p.here).map(|p| p.id.clone())))?)?;
+            }
             // tweak { key = { value, min =, max =, label = } }
             let tweak = {
                 let st = state.clone();
@@ -3341,6 +3415,7 @@ impl Vm {
                         "test" => Value::Table(t2.clone()),
                         "sky" => Value::Table(sky.clone()),
                         "power" => Value::Table(power.clone()),
+                        "portals" => Value::Table(portals.clone()),
                         _ => Value::Table(tweak_mod.clone()),
                     });
                 }

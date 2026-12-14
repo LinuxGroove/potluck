@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 76;
+pub const PROTOCOL: u32 = 77;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -127,6 +127,12 @@ pub enum Msg {
         /// server's key (`ai`): the host answers with `AiChallenge`.
         #[serde(default)]
         ai: Option<crate::ai::AiHello>,
+        /// The world of a server of many worlds they're going to, and the
+        /// ticket their last world gave them (PROTOCOL 77, `portals`).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        world: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ticket: Option<String>,
     },
     /// The host's nonce for an AI player's proof (to the AI player).
     AiChallenge(String),
@@ -197,7 +203,20 @@ pub enum Msg {
     /// The host's count of your health ran out: you went down.
     Down,
     /// Off to another server, with what the creation said about it.
-    Go { address: String, note: String },
+    Go {
+        address: String,
+        note: String,
+        /// Through a portal (PROTOCOL 77): the world there, and a ticket
+        /// that says who they are. An address starting with `:` is a port
+        /// on the same host.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        world: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ticket: Option<String>,
+    },
+    /// The worlds this world's portals go to, as this player sees them, and
+    /// whether this is the Lobby and has a way back to it (PROTOCOL 77).
+    Portals { list: Vec<crate::portals::View>, lobby: bool, back: bool },
     Looks(Vec<Look>),
     Act(Action),
     Thrown([f32; 3]),
@@ -514,6 +533,9 @@ pub struct ClientNet {
     kept: Option<bool>,
     /// Whether an op lets this player fly (`Msg::Fly`).
     fly: Option<bool>,
+    /// On a server of many worlds: the portals as the host last said, and
+    /// whether this is the Lobby and has a way back to it.
+    portals: Option<(Vec<crate::portals::View>, bool, bool)>,
     /// What to call the world in messages: its address, or its name when it
     /// was shared from home.
     shown: String,
@@ -565,11 +587,16 @@ pub struct Net {
     /// have their commands. Off in a world that says so (`cheats = false`
     /// in a world's world.toml or a server's server.toml).
     pub cheats: bool,
+    /// The world and ticket the next join asks for (a portal's `Msg::Go`).
+    pub going: Option<(String, Option<String>)>,
+    /// Players asking to go through a portal, by its id or name (the
+    /// pause menu, `/world`, creations' `portals.send`), for `travel`.
+    pub portal_asks: Vec<(u32, String)>,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, cheats: true }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, cheats: true, going: None, portal_asks: vec![] }
     }
 }
 
@@ -620,6 +647,7 @@ impl ClientNet {
             op: false,
             kept: None,
             fly: None,
+            portals: None,
             shown: shown.to_string(),
             link: None,
             p2p: false,
@@ -747,10 +775,11 @@ impl Net {
     /// Joins a world shared from home, by what the market said of it.
     #[allow(clippy::too_many_arguments)]
     pub fn join_p2p(&mut self, code: &str, shown: &str, host_key: &str, addrs: &[String], secret: crate::p2p::SecretKey, relay: Option<crate::p2p::Relay>, through_relay: bool, name: &str, pass: String, young: bool) -> Result<(), String> {
+        let going: (String, Option<String>) = Default::default();
         self.leave();
         let (tx, rx) = channel();
         let out = crate::p2p::dial(secret, relay, through_relay, host_key, addrs, tx)?;
-        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young, skin: self.skin.clone(), ai: None }));
+        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone() }));
         let mut c = ClientNet::new(rx, out, &format!("p2p:{code}"), shown);
         c.told = self.skin.clone();
         c.told_name = name.to_string();
@@ -769,10 +798,11 @@ impl Net {
     }
 
     pub fn join(&mut self, addr: &str, name: &str, pass: Option<String>, young: bool) -> Result<(), String> {
+        let going = self.going.take().unwrap_or_default();
         self.leave();
         let (tx, rx) = channel();
         let out = transport::connect(addr, PORT, tx)?;
-        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone(), ai: None }));
+        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone() }));
         let mut c = ClientNet::new(rx, out, addr, addr);
         c.told = self.skin.clone();
         c.told_name = name.to_string();
@@ -784,7 +814,7 @@ impl Net {
     pub fn send_away(&self, pid: u32, address: &str, note: &str) {
         if let Role::Host(h) = &self.role {
             if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
-                let _ = o.send(frame_msg(&Msg::Go { address: address.to_string(), note: note.to_string() }));
+                let _ = o.send(frame_msg(&Msg::Go { address: address.to_string(), note: note.to_string(), world: String::new(), ticket: None }));
             }
         }
     }
@@ -1007,6 +1037,7 @@ pub fn host_net(
 ) {
     let pending = std::mem::take(&mut net.pending);
     info.joined = matches!(net.role, Role::Client(_));
+    info.portals = net.portals().cloned();
     if !info.joined {
         // alone or hosting, what you wear is what creations say
         net.worn = scripts.worn(net.my_id);
@@ -1132,7 +1163,7 @@ pub fn host_net(
                     p.ai_ok = true;
                     events.push_front(Event::Msg(id, hello));
                 }
-                Msg::Hello { name, protocol, pass, young, skin, ai } => {
+                Msg::Hello { name, protocol, pass, young, skin, ai, world, ticket } => {
                     let Role::Host(h) = &mut net.role else { continue };
                     let here = h.players.values().filter(|p| p.welcomed).count() + usize::from(me.is_some());
                     let ais_here = h.players.values().filter(|p| p.welcomed && p.ai).count();
@@ -1155,7 +1186,7 @@ pub fn host_net(
                             } else {
                                 let nonce = crate::ai::random_hex(16);
                                 let _ = out.send(frame_msg(&Msg::AiChallenge(nonce.clone())));
-                                p.ai_wait = Some((nonce, ai_now, Msg::Hello { name, protocol, pass, young, skin, ai }));
+                                p.ai_wait = Some((nonce, ai_now, Msg::Hello { name, protocol, pass, young, skin, ai, world, ticket }));
                             }
                             continue;
                         }
@@ -1184,7 +1215,12 @@ pub fn host_net(
                     } else {
                         match &peer {
                             Some(peer) => rules.admit_peer(pass.as_deref(), here, peer),
-                            None => rules.admit(&name, pass.as_deref(), here).map(|(shown, handle)| (shown, handle, young)),
+                            // through a portal: the ticket says who they are
+                            None => match (&ticket, &rules.link) {
+                                // a ticket this world can't take still leaves the market's pass
+                                (Some(t), Some(link)) => rules.admit_ticket(link, t, here).or_else(|e| if pass.as_deref().is_some_and(|p| !p.is_empty()) { rules.admit(&name, pass.as_deref(), here).map(|(shown, handle)| (shown, handle, young)) } else { Err(e) }),
+                                _ => rules.admit(&name, pass.as_deref(), here).map(|(shown, handle)| (shown, handle, young)),
+                            },
                         }
                     };
                     let (shown, handle, young) = match admitted {
@@ -1194,6 +1230,33 @@ pub fn host_net(
                             continue;
                         }
                     };
+                    // asking for another world of this server: off there at once
+                    // when it's open, or in here while it wakes
+                    let mut ask_after = None;
+                    if let (false, None, Some(link)) = (is_ai, &peer, &rules.link) {
+                        if ticket.is_some() {
+                            link.state.lock().unwrap().came += 1;
+                        }
+                        if !world.is_empty() && world != link.here() {
+                            match link.find(&world) {
+                                Some(to) if to.state == crate::portals::State::Open => {
+                                    let op = rules.is_op(handle.as_deref(), &shown);
+                                    match crate::travel::go_msg(link, &to, &shown, handle.as_deref(), young, op) {
+                                        Ok(go) => {
+                                            let _ = out.send(frame_msg(&go));
+                                            continue;
+                                        }
+                                        Err(why) => {
+                                            let _ = out.send(frame_msg(&Msg::Refused(why)));
+                                            continue;
+                                        }
+                                    }
+                                }
+                                Some(_) => ask_after = Some(world.clone()),
+                                None => {}
+                            }
+                        }
+                    }
                     p.ai = is_ai;
                     // nobody else may carry the label, and an AI player is never an op
                     p.op = !is_ai && rules.is_op(handle.as_deref(), &shown);
@@ -1202,6 +1265,9 @@ pub fn host_net(
                     p.handle = handle;
                     p.young = young;
                     p.skin = skin.and_then(|s| s.cleaned(young));
+                    if let Some(link) = &rules.link {
+                        crate::travel::bring_pockets(link, &p.name, &scripts);
+                    }
                     // where they'll appear, until they say where they are
                     p.pos = Vec3::new(crate::world::START.x, 0.0, crate::world::START.z);
                     // the world, then everything in it
@@ -1253,6 +1319,9 @@ pub fn host_net(
                     h.sent.0 += sent;
                     h.since_roster = 9.0;
                     toasts.push(format!("{} joined", p.name));
+                    if let Some(w) = ask_after {
+                        net.portal_asks.push((id, w));
+                    }
                 }
                 Msg::Blocks(list) => {
                     let build = net.rules().map(|r| r.build).unwrap_or(true);
@@ -1431,6 +1500,25 @@ pub fn host_net(
                     }
                     match Creation::from_payload(p, Origin::Friend(who.clone())) {
                         Ok(c) => {
+                            // a world of a server of several may cap what guests bring
+                            // (creations_max, bring_max_per_player); a new version
+                            // of one already here doesn't count again
+                            let (max, per) = net.rules().and_then(|r| r.link.as_ref()).map(|l| {
+                                let s = l.state.lock().unwrap();
+                                (s.creations_max, s.bring_max_per_player)
+                            }).unwrap_or((0, 0));
+                            if !lib.list.contains_key(&c.id) {
+                                let brought = lib.list.values().filter(|x| matches!(x.origin, Origin::Friend(_))).count();
+                                let theirs = lib.list.values().filter(|x| matches!(&x.origin, Origin::Friend(n) if *n == who)).count();
+                                if max > 0 && brought >= max {
+                                    net.tell(id, &format!("This world runs {max} brought creations at most, and has them."));
+                                    continue;
+                                }
+                                if per > 0 && theirs >= per {
+                                    net.tell(id, &format!("Each player may bring {per} creations here, and you have."));
+                                    continue;
+                                }
+                            }
                             let name = c.manifest.name.clone();
                             let cid = lib.add(c);
                             crate::game::bring(&cid, &mut lib, &mut scripts, &mut herd, &mut net, &mut toasts);
@@ -2210,6 +2298,15 @@ impl Net {
         }
     }
 
+    /// The worlds this world's portals go to, if it's one of a server of
+    /// many: the list, whether this is the Lobby, and whether there's a way back.
+    pub fn portals(&self) -> Option<&(Vec<crate::portals::View>, bool, bool)> {
+        match &self.role {
+            Role::Client(c) => c.portals.as_ref().filter(|p| !p.0.is_empty()),
+            _ => None,
+        }
+    }
+
     pub fn tell(&self, pid: u32, text: &str) {
         if let Role::Host(h) = &self.role {
             if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
@@ -2568,19 +2665,27 @@ pub fn client_net(
                         (c.op, c.kept) = (op, kept);
                     }
                 }
+                Msg::Portals { list, lobby, back } => {
+                    if let Role::Client(c) = &mut net.role {
+                        c.portals = Some((list, lobby, back));
+                    }
+                }
                 Msg::Fly { allowed } => {
                     if let Role::Client(c) = &mut net.role {
                         c.fly = allowed;
                     }
                 }
-                Msg::Go { address, note } => {
+                Msg::Go { address, note, world, ticket } => {
                     if !note.is_empty() {
                         toasts.push(note);
                     }
+                    let mut address = address;
                     if let Role::Client(c) = &mut net.role {
                         // leaving on purpose isn't losing the connection
                         c.welcomed = false;
+                        address = crate::portals::resolve(&c.addr, &address);
                     }
+                    net.going = (!world.is_empty() || ticket.is_some()).then_some((world, ticket));
                     acts.0.push(crate::ui::Act::JoinAddress(address));
                     return;
                 }

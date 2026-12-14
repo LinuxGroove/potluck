@@ -80,6 +80,12 @@ pub enum Command {
     /// Find: what the chests, crates and barrels near the player hold (the
     /// Storage creation).
     Find,
+    /// On a server of many worlds: back to the Lobby, the worlds there, one
+    /// of them by name, or (ops) send someone to one: "NAME WORLD".
+    Lobby,
+    Worlds,
+    World(String),
+    Send(String),
 }
 
 /// One coordinate of `/tp`: a block, or blocks on from where you are (`~`).
@@ -165,6 +171,12 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
         }
         "home" => Ok(Command::Home),
         "find" => Ok(Command::Find),
+        "lobby" | "hub" => Ok(Command::Lobby),
+        "worlds" => Ok(Command::Worlds),
+        "world" | "server" if args.is_empty() => Err("/world NAME: off to that world. /worlds lists them.".into()),
+        "world" | "server" => Ok(Command::World(args.into())),
+        "send" if args.is_empty() => Err("/send NAME WORLD: sends them through that world's portal.".into()),
+        "send" => Ok(Command::Send(args.into())),
         "give" if args.is_empty() => Err(GIVE.into()),
         "give" => Ok(Command::Give(args.into())),
         "fly" => {
@@ -206,6 +218,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("/fly  or  /fly on|off", "fly, or land; creative, or when an op says"),
     ("/find", "look in the chests near you for something, and put things away"),
     ("/home", "back to your Hearthstone, after a short wait"),
+    ("/lobby, /worlds  or  /world NAME", "on a server of many worlds: the Lobby, the list, or off to one"),
 ];
 
 /// What ops can do too, for their `/help`.
@@ -215,6 +228,7 @@ pub const OPS: &[(&str, &str)] = &[
     ("/op NAME  or  /deop NAME", "makes them an op, or not"),
     ("/give NAME ITEM [N]", "puts N of an item in their pockets"),
     ("/fly NAME [on|off]", "lets them fly, or not"),
+    ("/send NAME WORLD", "sends them through that world's portal"),
     ("/time set day|noon|night|midnight|N", "sets the time of day; add N, or query"),
     ("/weather clear|rain|thunder [TIME]", "sets the weather; also snow, fog, cloudy"),
     ("/season set spring|summer|autumn|winter", "sets the season; auto goes by the days again"),
@@ -349,7 +363,9 @@ pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
         Command::Ai(_) if !h.op => h.say("Only ops can do that here."),
         Command::Ai(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // the host hands it to the Hearths creation, which knows where home is
-        Command::Home | Command::Find => h.chat.out.push(Say { text: text.into(), place: None }),
+        Command::Home | Command::Find | Command::Lobby | Command::Worlds | Command::World(_) => h.chat.out.push(Say { text: text.into(), place: None }),
+        Command::Send(_) if !h.op => h.say("Only ops can do that here."),
+        Command::Send(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         Command::Give(_) if !h.op => h.say("Only ops can do that here."),
         Command::Give(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // someone else's flying is an op's to say (naming yourself is /fly)
@@ -452,6 +468,10 @@ pub enum Answer {
     Home { who: u32 },
     /// A player asked to search the containers near them: `command` "find".
     Find { who: u32 },
+    /// Someone goes through a portal, by its id or name (`travel`).
+    Portal { who: u32, to: String },
+    /// A player asked which worlds there are.
+    Worlds { who: u32 },
 }
 
 /// What `/time` asks for, in fractions of a day (the clock's own).
@@ -726,6 +746,23 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
         Command::Find => {
             chat.slow(who.id, now)?;
             Ok(vec![Answer::Find { who: who.id }])
+        }
+        Command::Lobby => {
+            chat.slow(who.id, now)?;
+            Ok(vec![Answer::Portal { who: who.id, to: crate::portals::LOBBY.into() }])
+        }
+        Command::World(to) => {
+            chat.slow(who.id, now)?;
+            Ok(vec![Answer::Portal { who: who.id, to }])
+        }
+        Command::Worlds => Ok(vec![Answer::Worlds { who: who.id }]),
+        Command::Send(rest) => {
+            ops_only()?;
+            let (them, to) = named(here, &rest)?;
+            if to.trim().is_empty() {
+                return Err("/send NAME WORLD: sends them through that world's portal.".into());
+            }
+            Ok(vec![Answer::Portal { who: them.id, to: to.trim().into() }, Answer::Tell { who: who.id, text: format!("Sending {} to {}.", them.name, to.trim()) }])
         }
         Command::Time(rest) => {
             ops_only()?;

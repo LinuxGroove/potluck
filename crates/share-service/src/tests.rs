@@ -49,7 +49,7 @@ async fn start() -> Option<Market> {
     cfg.forgejo.email_domain = "test.invalid".into();
     cfg.store.kind = "folder".into();
     let http = reqwest::Client::new();
-    let conn = db::open(&dir.join("market.db")).unwrap();
+    let conn = db::open(&crate::testpg::database()).unwrap();
     let st = store::Store::new(&cfg, http.clone()).unwrap();
     let git = forgejo::Forgejo::new(&cfg.forgejo, http.clone());
     let ids = identity::Identity::new(&cfg.nakama, true, http.clone());
@@ -557,7 +557,7 @@ async fn jams_and_the_green() {
     let (_, green) = m.call(None, "GET", "/api/green", None).await;
     assert!(green["arches"].as_array().unwrap().iter().any(|a| a["code"] == code.as_str() && a["why"].as_str().unwrap().contains("this week's jam")), "{green}");
     let week = 8 * crate::jams::DAY;
-    m.app.db().execute("UPDATE jams SET starts = starts - ?1, ends = ends - ?1 WHERE slug = ?2", rusqlite::params![week, slug]).unwrap();
+    m.app.db().execute("UPDATE jams SET starts = starts - ?1, ends = ends - ?1 WHERE slug = ?2", crate::sql::params![week, slug]).unwrap();
     m.app.db().execute("UPDATE stars SET created = created - ?1", [week]).unwrap();
     let (status, _) = m.call(Some(&bo), "POST", &format!("/api/jams/{slug}/enter"), Some(json!({ "code": code }))).await;
     assert_eq!(status, 409, "that jam is over");

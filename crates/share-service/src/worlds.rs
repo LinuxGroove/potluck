@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use rusqlite::{params, OptionalExtension};
+use crate::sql::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -45,22 +45,22 @@ CREATE TABLE IF NOT EXISTS worlds (
     -- the host's iroh key and the addresses it can be reached on, while shared
     key TEXT NOT NULL DEFAULT '',
     addrs TEXT NOT NULL DEFAULT '[]',
-    players INTEGER NOT NULL DEFAULT 0,
-    max_players INTEGER NOT NULL DEFAULT 0,
-    beat INTEGER NOT NULL DEFAULT 0,
-    created INTEGER NOT NULL,
+    players BIGINT NOT NULL DEFAULT 0,
+    max_players BIGINT NOT NULL DEFAULT 0,
+    beat BIGINT NOT NULL DEFAULT 0,
+    created BIGINT NOT NULL,
     UNIQUE (owner, slot)
 );
 CREATE TABLE IF NOT EXISTS world_invites (
     world TEXT NOT NULL REFERENCES worlds(code) ON DELETE CASCADE,
     friend TEXT NOT NULL REFERENCES accounts(user_id),
-    sent INTEGER NOT NULL,
+    sent BIGINT NOT NULL,
     PRIMARY KEY (world, friend)
 );
 -- keys the relay may carry, until when
 CREATE TABLE IF NOT EXISTS relay_keys (
     key TEXT PRIMARY KEY,
-    until INTEGER NOT NULL
+    until BIGINT NOT NULL
 );
 "#;
 
@@ -144,8 +144,8 @@ pub fn pretty(code: &str) -> String {
     if code.len() == LENGTH { format!("{}-{}", &code[..3], &code[3..]) } else { code.to_string() }
 }
 
-fn allow_relay(db: &rusqlite::Connection, key: &str, until: i64) -> rusqlite::Result<()> {
-    db.execute("INSERT INTO relay_keys (key, until) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET until = max(until, excluded.until)", params![key, until])?;
+fn allow_relay(db: &crate::sql::Connection, key: &str, until: i64) -> crate::sql::Result<()> {
+    db.execute("INSERT INTO relay_keys (key, until) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET until = GREATEST(relay_keys.until, EXCLUDED.until)", params![key, until])?;
     Ok(())
 }
 
@@ -161,7 +161,7 @@ struct Row {
     beat: i64,
 }
 
-fn world(db: &rusqlite::Connection, code: &str) -> rusqlite::Result<Option<Row>> {
+fn world(db: &crate::sql::Connection, code: &str) -> crate::sql::Result<Option<Row>> {
     db.query_row("SELECT code, owner, name, who, key, addrs, players, max_players, beat FROM worlds WHERE code = ?1", [code], |r| {
         Ok(Row { code: r.get(0)?, owner: r.get(1)?, name: r.get(2)?, who: r.get(3)?, key: r.get(4)?, addrs: r.get(5)?, players: r.get(6)?, max_players: r.get(7)?, beat: r.get(8)? })
     })
@@ -251,7 +251,7 @@ impl App {
 
     /// Whether a player may come into a world: Ok, or why not, in words
     /// for them. The host is checked as much as the world.
-    fn may_join(&self, db: &rusqlite::Connection, me: &Account, w: &Row) -> R<()> {
+    fn may_join(&self, db: &crate::sql::Connection, me: &Account, w: &Row) -> R<()> {
         if w.owner == me.user_id {
             return fail(409, "that's your own world");
         }

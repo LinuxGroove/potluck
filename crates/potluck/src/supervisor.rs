@@ -1,0 +1,829 @@
+//! The supervisor: a `potluck-server` whose server.toml lists worlds runs
+//! one worker process per world (the same binary, `--worker=<id>`), starts
+//! them, wakes and puts them to sleep, restarts one that falls over, keeps
+//! every world's portals up to date, checks remote worlds, and, as a node
+//! of the official fleet, talks to the market's registry (`fleet.rs`).
+//!
+//! Workers talk to it over a Unix socket in the data folder, a JSON line at
+//! a time (`portals::Up` and `portals::Down`). Nothing here runs a world:
+//! a supervisor that stops leaves its workers to save and stop too.
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crate::hosting::ServerConfig;
+use crate::portals::{Down, Link, LinkState, Portal, Signer, State, Up, WorldEntry, WorldStatus};
+
+/// The control socket's name in the data folder.
+pub const SOCKET: &str = "control.sock";
+/// Restarts allowed in `RESTART_WINDOW` before a world is left down.
+const RESTARTS: usize = 5;
+const RESTART_WINDOW: Duration = Duration::from_secs(600);
+/// How long a world gets to save and stop before it's killed.
+const STOP_GRACE: Duration = Duration::from_secs(25);
+/// A world that hasn't said how it is for this long is treated as down.
+const QUIET: Duration = Duration::from_secs(30);
+
+/// Where many worlds keep what's theirs together: the shared signing key,
+/// the inventory groups, the socket.
+pub fn groups_dir(data: &Path) -> PathBuf {
+    data.join("groups")
+}
+
+struct Worker {
+    entry: WorldEntry,
+    cfg: ServerConfig,
+    child: Option<Child>,
+    out: Option<Sender<Down>>,
+    status: Option<WorldStatus>,
+    heard: Instant,
+    state: State,
+    empty_since: Option<Instant>,
+    restarts: Vec<Instant>,
+    stopping: Option<Instant>,
+    /// Kept running: the Lobby and the front world never sleep.
+    always: bool,
+    /// Asked to stay asleep (the console, or a world leased elsewhere).
+    held: bool,
+    maintenance: Option<(i64, String)>,
+    /// Asked to restart: started again once it has stopped.
+    again: bool,
+}
+
+/// What the supervisor tells the fleet thread, and hears back.
+#[derive(Default)]
+pub struct Shared {
+    pub worlds: BTreeMap<String, (State, Option<WorldStatus>, ServerConfig)>,
+    /// From the fleet: actions to do.
+    pub actions: Vec<crate::fleet::Action>,
+    /// Results of actions and console commands, for the fleet.
+    pub done: Vec<(u64, bool, String)>,
+    /// Worlds the fleet says this node may run, and worlds it has to let go.
+    pub leased: Option<Vec<String>>,
+    /// Portals for worlds on other nodes of the fleet.
+    pub fleet_portals: Vec<Portal>,
+    /// Other nodes' keys, whose tickets every world here takes.
+    pub fleet_keys: Vec<String>,
+    /// Worlds the console gave this node (kept in fleet-worlds.toml).
+    pub given: Vec<WorldEntry>,
+    /// Worlds saved since the fleet last backed up.
+    pub saved: Vec<String>,
+    /// Each world's [[world]] table as TOML, to hand it to another node.
+    pub tables: BTreeMap<String, String>,
+    /// Each local world's folder, for backups.
+    pub folders: BTreeMap<String, PathBuf>,
+}
+
+pub struct Supervisor {
+    pub base: ServerConfig,
+    config: PathBuf,
+    data: PathBuf,
+    exe: PathBuf,
+    workers: BTreeMap<String, Worker>,
+    portals: Vec<Portal>,
+    /// Remote worlds' last word: (state, players, max, protocol, all ages).
+    remote: Arc<Mutex<BTreeMap<String, (State, usize, usize, u32)>>>,
+    up_tx: Sender<(String, Up)>,
+    up_rx: Receiver<(String, Up)>,
+    links: Arc<Mutex<BTreeMap<String, Sender<Down>>>>,
+    signer: Signer,
+    pub shared: Arc<Mutex<Shared>>,
+    next_command: u64,
+    /// When each player was first seen in each world, to keep one world a player.
+    seen: BTreeMap<(String, String), Instant>,
+}
+
+/// The arguments a worker is started with.
+pub fn worker_args(id: &str, config: &Path, data: &Path, folder: &str) -> Vec<String> {
+    vec![
+        format!("--worker={id}"),
+        format!("--config={}", config.display()),
+        format!("--data={}", data.join(folder).display()),
+        format!("--control={}", data.join(SOCKET).display()),
+        format!("--fleet-key={}", data.join("fleet.key").display()),
+        format!("--groups={}", groups_dir(data).display()),
+    ]
+}
+
+impl Supervisor {
+    pub fn new(base: ServerConfig, config: PathBuf, data: PathBuf, exe: PathBuf) -> std::io::Result<Supervisor> {
+        let signer = Signer::load_or_make(&data)?;
+        let (up_tx, up_rx) = channel();
+        let mut s = Supervisor {
+            base,
+            config,
+            data,
+            exe,
+            workers: BTreeMap::new(),
+            portals: vec![],
+            remote: Arc::new(Mutex::new(BTreeMap::new())),
+            up_tx,
+            up_rx,
+            links: Arc::new(Mutex::new(BTreeMap::new())),
+            signer,
+            shared: Arc::new(Mutex::new(Shared::default())),
+            next_command: 1,
+            seen: BTreeMap::new(),
+        };
+        s.shared.lock().unwrap().given = crate::fleet::given_worlds(&s.data);
+        s.plan();
+        Ok(s)
+    }
+
+    pub fn public_key(&self) -> String {
+        self.signer.public()
+    }
+
+    /// The worlds this server runs: server.toml's, then any the fleet gave it.
+    fn multi(&self) -> crate::portals::Multi {
+        let mut m = self.base.multi.clone();
+        for w in &self.shared.lock().unwrap().given {
+            if !m.worlds.iter().any(|x| x.id == w.id) {
+                m.worlds.push(w.clone());
+            }
+        }
+        m
+    }
+
+    /// Lines up a worker for every local world (without starting them).
+    fn plan(&mut self) {
+        let m = self.multi();
+        let front = m.front();
+        let lobby = m.lobby_id();
+        for w in m.local() {
+            if self.workers.contains_key(&w.id) {
+                continue;
+            }
+            let mut cfg = match m.config_for(&self.base, &w.id) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("potluck-server: {e}");
+                    continue;
+                }
+            };
+            if Some(w.id.clone()) == lobby && m.lobby.mode == crate::portals::LobbyMode::Creation && !m.lobby.creation.is_empty() {
+                cfg.creations.push(m.lobby.creation.clone());
+            }
+            let always = Some(w.id.clone()) == front || Some(w.id.clone()) == lobby || w.sleep_after == 0;
+            self.workers.insert(w.id.clone(), Worker {
+                entry: w,
+                cfg,
+                child: None,
+                out: None,
+                status: None,
+                heard: Instant::now(),
+                state: State::Asleep,
+                empty_since: None,
+                restarts: vec![],
+                stopping: None,
+                always,
+                held: false,
+                maintenance: None,
+                again: false,
+            });
+        }
+        self.portals = m.portal_list(&self.base);
+    }
+
+    /// Starts listening for workers and starts the worlds that are always on.
+    #[cfg(unix)]
+    pub fn open(&mut self) -> std::io::Result<()> {
+        let path = self.data.join(SOCKET);
+        // one supervisor a folder: a socket that answers belongs to another
+        if std::os::unix::net::UnixStream::connect(&path).is_ok() {
+            return Err(std::io::Error::other(format!("another potluck-server is already running in {}", self.data.display())));
+        }
+        let _ = std::fs::remove_file(&path);
+        let listener = std::os::unix::net::UnixListener::bind(&path)?;
+        let tx = self.up_tx.clone();
+        let links = self.links.clone();
+        std::thread::spawn(move || {
+            for conn in listener.incoming().flatten() {
+                let tx = tx.clone();
+                let links = links.clone();
+                std::thread::spawn(move || serve_worker(conn, tx, links));
+            }
+        });
+        let ids: Vec<String> = self.workers.iter().filter(|(_, w)| w.always).map(|(id, _)| id.clone()).collect();
+        for id in ids {
+            self.start(&id);
+        }
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    pub fn open(&mut self) -> std::io::Result<()> {
+        Err(std::io::Error::other("many worlds on one server need Linux"))
+    }
+
+    fn start(&mut self, id: &str) {
+        if let Some(leased) = self.shared.lock().unwrap().leased.clone() {
+            if !leased.iter().any(|l| l == id) {
+                if let Some(w) = self.workers.get_mut(id) {
+                    w.held = true;
+                }
+                eprintln!("potluck-server: {id} runs on another node of the fleet; not starting it here");
+                return;
+            }
+        }
+        let Some(w) = self.workers.get_mut(id) else { return };
+        if w.child.is_some() || w.held {
+            return;
+        }
+        let folder = self.data.join(w.entry.folder());
+        let _ = std::fs::create_dir_all(&folder);
+        let mut cmd = Command::new(&self.exe);
+        cmd.args(worker_args(id, &self.config, &self.data, &w.entry.folder()));
+        match cmd.spawn() {
+            Ok(mut child) => {
+                limit(&mut child, w.entry.memory_mb);
+                eprintln!("potluck-server: started {} ({}) on port {}", w.cfg.name, id, w.cfg.port);
+                w.child = Some(child);
+                w.state = State::Waking;
+                w.heard = Instant::now();
+                w.empty_since = None;
+                w.stopping = None;
+            }
+            Err(e) => {
+                eprintln!("potluck-server: couldn't start {id}: {e}");
+                w.state = State::Down;
+            }
+        }
+    }
+
+    fn stop(&mut self, id: &str) {
+        let Some(w) = self.workers.get_mut(id) else { return };
+        if w.child.is_none() || w.stopping.is_some() {
+            return;
+        }
+        w.stopping = Some(Instant::now());
+        match &w.out {
+            Some(o) => {
+                let _ = o.send(Down::Stop);
+            }
+            None => {
+                if let Some(c) = &w.child {
+                    term(c.id());
+                }
+            }
+        }
+    }
+
+    /// Stops every world (saving each) and waits for them.
+    pub fn stop_all(&mut self) {
+        let ids: Vec<String> = self.workers.keys().cloned().collect();
+        for id in &ids {
+            self.stop(id);
+        }
+        let until = Instant::now() + STOP_GRACE;
+        while Instant::now() < until && self.workers.values().any(|w| w.child.is_some()) {
+            for w in self.workers.values_mut() {
+                if let Some(c) = &mut w.child {
+                    if c.try_wait().ok().flatten().is_some() {
+                        w.child = None;
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        for w in self.workers.values_mut() {
+            if let Some(mut c) = w.child.take() {
+                eprintln!("potluck-server: {} didn't stop in time", w.entry.id);
+                let _ = c.kill();
+                let _ = c.wait();
+            }
+        }
+        let _ = std::fs::remove_file(self.data.join(SOCKET));
+    }
+
+    /// One turn: what workers said, who stopped, who sleeps, the portals.
+    pub fn step(&mut self) {
+        while let Ok((id, up)) = self.up_rx.try_recv() {
+            self.hear(&id, up);
+        }
+        let links = self.links.lock().unwrap().clone();
+        let now = Instant::now();
+        let mut restart = vec![];
+        let mut to_stop = vec![];
+        for (id, w) in self.workers.iter_mut() {
+            if w.out.is_none() {
+                if let Some(o) = links.get(id) {
+                    w.out = Some(o.clone());
+                    if let Some(m) = &w.maintenance {
+                        let _ = o.send(Down::Maintenance { until: m.0, note: m.1.clone() });
+                    }
+                }
+            }
+            if let Some(c) = &mut w.child {
+                if let Ok(Some(code)) = c.try_wait() {
+                    w.child = None;
+                    w.out = None;
+                    self.links.lock().unwrap().remove(id);
+                    w.status = None;
+                    let meant = w.stopping.take().is_some();
+                    if meant || (code.success() && !w.always) {
+                        w.state = State::Asleep;
+                        self.shared.lock().unwrap().saved.push(id.clone());
+                        if std::mem::take(&mut w.again) {
+                            restart.push(id.clone());
+                        }
+                    } else {
+                        eprintln!("potluck-server: {id} stopped unexpectedly ({code})");
+                        w.restarts.retain(|t| now.duration_since(*t) < RESTART_WINDOW);
+                        if w.restarts.len() < RESTARTS {
+                            w.restarts.push(now);
+                            w.state = State::Waking;
+                            restart.push(id.clone());
+                        } else {
+                            eprintln!("potluck-server: {id} keeps falling over; leaving it down until the server restarts");
+                            w.state = State::Down;
+                        }
+                    }
+                    continue;
+                }
+                if w.state != State::Waking && now.duration_since(w.heard) > QUIET {
+                    w.state = State::Down;
+                }
+                if let Some(t) = w.stopping {
+                    if now.duration_since(t) > STOP_GRACE {
+                        eprintln!("potluck-server: {id} didn't stop in time");
+                        let _ = c.kill();
+                    }
+                }
+                // nobody here for long enough: it saves and sleeps
+                let players = w.status.as_ref().map(|s| s.players).unwrap_or(0);
+                if players == 0 && !w.always && w.entry.sleep_after > 0 && w.status.is_some() {
+                    let since = *w.empty_since.get_or_insert(now);
+                    if now.duration_since(since) > Duration::from_secs(w.entry.sleep_after as u64) && w.stopping.is_none() {
+                        eprintln!("potluck-server: {id} has been empty for a while; it sleeps");
+                        to_stop.push(id.clone());
+                    }
+                } else {
+                    w.empty_since = None;
+                }
+            }
+        }
+        for id in to_stop {
+            self.stop(&id);
+        }
+        for id in restart {
+            self.start(&id);
+        }
+        self.one_world_each(now);
+        self.fleet_actions();
+        self.publish();
+    }
+
+    fn hear(&mut self, id: &str, up: Up) {
+        match up {
+            Up::Hello { .. } => {
+                if let Some(w) = self.workers.get_mut(id) {
+                    w.heard = Instant::now();
+                }
+            }
+            Up::Status(st) => {
+                if let Some(w) = self.workers.get_mut(id) {
+                    w.heard = Instant::now();
+                    w.state = if st.players >= st.max.max(1) { State::Full } else { State::Open };
+                    w.status = Some(st);
+                }
+            }
+            Up::Wake(to) => {
+                let to = self.portals.iter().find(|p| p.id == to).and_then(|p| match &p.to {
+                    crate::portals::Dest::Local(w) => Some(w.clone()),
+                    _ => None,
+                }).unwrap_or(to);
+                if self.workers.get(&to).is_some_and(|w| w.child.is_none()) {
+                    if let Some(w) = self.workers.get_mut(&to) {
+                        w.held = false;
+                    }
+                    self.start(&to);
+                }
+            }
+            Up::Reply { id: n, text } => self.shared.lock().unwrap().done.push((n, true, text)),
+            Up::Saved => self.shared.lock().unwrap().saved.push(id.to_string()),
+        }
+    }
+
+    /// A player is in one world of a server at a time: if they turn up in
+    /// a second one for more than a few seconds, the first lets them go.
+    fn one_world_each(&mut self, now: Instant) {
+        let mut wheres: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (id, w) in &self.workers {
+            if let Some(st) = &w.status {
+                for n in &st.names {
+                    wheres.entry(n.to_lowercase()).or_default().push(id.clone());
+                    self.seen.entry((id.clone(), n.to_lowercase())).or_insert(now);
+                }
+            }
+        }
+        self.seen.retain(|(w, n), _| wheres.get(n).is_some_and(|ws| ws.contains(w)));
+        for (name, ws) in wheres.iter().filter(|(_, ws)| ws.len() > 1) {
+            // the oldest is where they were; they've gone on
+            let mut by_age: Vec<(Instant, &String)> = ws.iter().map(|w| (self.seen[&(w.clone(), name.clone())], w)).collect();
+            by_age.sort();
+            let (_, newest) = by_age.last().cloned().unwrap();
+            if now.duration_since(self.seen[&(newest.clone(), name.clone())]) < Duration::from_secs(10) {
+                continue;
+            }
+            for (_, w) in &by_age[..by_age.len() - 1] {
+                if let Some(o) = self.workers.get(*w).and_then(|w| w.out.as_ref()) {
+                    let _ = o.send(Down::Kick { name: name.clone(), why: "You're playing in another world of this server now.".into() });
+                }
+            }
+        }
+    }
+
+    /// What the fleet asked for.
+    fn fleet_actions(&mut self) {
+        use crate::fleet::ActionKind as K;
+        let actions = std::mem::take(&mut self.shared.lock().unwrap().actions);
+        for a in actions {
+            let ok = |s: &mut Self, text: String| s.shared.lock().unwrap().done.push((a.id, true, text));
+            let world = a.world.clone();
+            match a.kind {
+                K::Broadcast => {
+                    for (id, w) in &self.workers {
+                        if world.is_empty() || world == *id || w.entry.group == world {
+                            if let Some(o) = &w.out {
+                                let _ = o.send(Down::Broadcast(a.text.clone()));
+                            }
+                        }
+                    }
+                    ok(self, "sent".into());
+                }
+                K::Command => {
+                    let n = self.next_command;
+                    self.next_command += 1;
+                    match self.workers.get(&world).and_then(|w| w.out.clone()) {
+                        Some(o) => {
+                            let _ = o.send(Down::Command { id: a.id.max(n), line: a.text.clone() });
+                        }
+                        None => self.shared.lock().unwrap().done.push((a.id, false, format!("{world} isn't running"))),
+                    }
+                }
+                K::Stop | K::Sleep => {
+                    if let Some(w) = self.workers.get_mut(&world) {
+                        w.held = a.kind == K::Stop;
+                    }
+                    self.stop(&world);
+                    ok(self, "stopping".into());
+                }
+                K::Start | K::Wake => {
+                    if let Some(w) = self.workers.get_mut(&world) {
+                        w.held = false;
+                    }
+                    self.start(&world);
+                    ok(self, "starting".into());
+                }
+                K::Restart => {
+                    if let Some(w) = self.workers.get_mut(&world) {
+                        // started again once it has stopped
+                        w.again = w.child.is_some();
+                        w.held = false;
+                    }
+                    if self.workers.get(&world).is_some_and(|w| w.child.is_none()) {
+                        self.start(&world);
+                    }
+                    self.stop(&world);
+                    ok(self, "restarting".into());
+                }
+                K::Maintenance => {
+                    for (id, w) in self.workers.iter_mut() {
+                        if world.is_empty() || world == *id {
+                            w.maintenance = if a.until > 0 { Some((a.until, a.text.clone())) } else { None };
+                            if let Some(o) = &w.out {
+                                let _ = o.send(Down::Maintenance { until: a.until, note: a.text.clone() });
+                            }
+                        }
+                    }
+                    ok(self, if a.until > 0 { "closed for maintenance".into() } else { "open again".into() });
+                }
+                K::Kick => {
+                    for w in self.workers.values() {
+                        if world.is_empty() || w.entry.id == world {
+                            if let Some(o) = &w.out {
+                                let _ = o.send(Down::Kick { name: a.text.clone(), why: "Sent away by the server's staff.".into() });
+                            }
+                        }
+                    }
+                    ok(self, "sent away".into());
+                }
+                K::Give => {
+                    // a world moving here: its settings are kept, its save comes down
+                    match crate::fleet::accept_world(&self.data, &a) {
+                        Ok(entry) => {
+                            {
+                                let mut sh = self.shared.lock().unwrap();
+                                sh.given.retain(|w| w.id != entry.id);
+                                sh.given.push(entry.clone());
+                                if let Some(l) = &mut sh.leased {
+                                    if !l.contains(&entry.id) {
+                                        l.push(entry.id.clone());
+                                    }
+                                }
+                                crate::fleet::keep_given(&self.data, &sh.given);
+                            }
+                            self.workers.remove(&entry.id);
+                            self.plan();
+                            self.start(&entry.id);
+                            ok(self, format!("{} runs here now", entry.id));
+                        }
+                        Err(e) => self.shared.lock().unwrap().done.push((a.id, false, e)),
+                    }
+                }
+                K::Release => {
+                    // a world moving away: save, stop, and let the fleet back it up
+                    if let Some(w) = self.workers.get_mut(&world) {
+                        w.held = true;
+                    }
+                    self.stop(&world);
+                    {
+                        let mut sh = self.shared.lock().unwrap();
+                        sh.given.retain(|w| w.id != world);
+                        crate::fleet::keep_given(&self.data, &sh.given);
+                    }
+                    ok(self, "stopping to move".into());
+                }
+            }
+        }
+    }
+
+    /// Every world hears how the others are doing.
+    fn publish(&mut self) {
+        let remote = self.remote.lock().unwrap().clone();
+        let fleet = self.shared.lock().unwrap().fleet_portals.clone();
+        let mut list = self.multi().portal_list(&self.base);
+        for p in list.iter_mut() {
+            match &p.to {
+                crate::portals::Dest::Local(id) => {
+                    if let Some(w) = self.workers.get(id) {
+                        p.state = if w.maintenance.is_some() { State::Maintenance } else { w.state };
+                        p.players = w.status.as_ref().map(|s| s.players).unwrap_or(0);
+                        if let Some(st) = &w.status {
+                            p.max = st.max;
+                        }
+                    }
+                }
+                crate::portals::Dest::Remote(_) => {
+                    if let Some((st, players, max, protocol)) = remote.get(&p.id) {
+                        p.state = *st;
+                        p.players = *players;
+                        p.max = *max;
+                        p.protocol = *protocol;
+                        if *protocol != 0 && *protocol != crate::net::PROTOCOL {
+                            p.state = State::Mismatch;
+                        }
+                    }
+                }
+                crate::portals::Dest::Group(_) => {}
+            }
+        }
+        // worlds on other nodes of the fleet
+        for f in fleet {
+            if !list.iter().any(|p| p.id == f.id) {
+                list.push(f);
+            }
+        }
+        // a group is open when any of its worlds is
+        let snapshot = list.clone();
+        for p in list.iter_mut() {
+            if let crate::portals::Dest::Group(g) = &p.to {
+                let members: Vec<&Portal> = snapshot.iter().filter(|q| &q.group == g && !matches!(q.to, crate::portals::Dest::Group(_))).collect();
+                p.players = members.iter().map(|q| q.players).sum();
+                p.max = members.iter().map(|q| q.max).sum();
+                p.state = if members.iter().any(|q| q.state == State::Open) {
+                    State::Open
+                } else if members.iter().any(|q| q.state == State::Asleep) {
+                    State::Asleep
+                } else if members.is_empty() {
+                    State::Down
+                } else {
+                    State::Full
+                };
+                p.all_ages = !members.is_empty() && members.iter().all(|q| q.all_ages);
+            }
+        }
+        {
+            let mut sh = self.shared.lock().unwrap();
+            sh.worlds = self.workers.iter().map(|(id, w)| (id.clone(), (if w.maintenance.is_some() { State::Maintenance } else { w.state }, w.status.clone(), w.cfg.clone()))).collect();
+            sh.tables = self.workers.iter().map(|(id, w)| (id.clone(), toml::to_string(&w.entry.raw).unwrap_or_default())).collect();
+            sh.folders = self.workers.iter().map(|(id, w)| (id.clone(), self.data.join(w.entry.folder()))).collect();
+        }
+        if list != self.portals {
+            self.portals = list;
+            for w in self.workers.values() {
+                if let Some(o) = &w.out {
+                    let _ = o.send(Down::Portals(self.portals.clone()));
+                }
+            }
+        }
+    }
+
+    /// Checks remote worlds' status pages every half minute, off this thread.
+    pub fn watch_remote(&self, stop: Arc<AtomicBool>) {
+        let list: Vec<(String, String)> = self.multi().worlds.iter().filter(|w| w.is_remote()).map(|w| (w.id.clone(), w.remote.clone())).chain(self.base.multi.portals.iter().filter_map(|p| match crate::portals::Dest::parse(&p.to) {
+            Ok(crate::portals::Dest::Remote(a)) => Some((p.id.clone(), a)),
+            _ => None,
+        })).chain(self.base.multi.remote_lobby().map(|a| (crate::portals::LOBBY.to_string(), a))).collect();
+        if list.is_empty() {
+            return;
+        }
+        let remote = self.remote.clone();
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                for (id, addr) in &list {
+                    let st = probe(addr);
+                    remote.lock().unwrap().insert(id.clone(), st);
+                }
+                for _ in 0..30 {
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
+        });
+    }
+
+    /// The portals as they stand (for tests and the status page).
+    pub fn portals(&self) -> &[Portal] {
+        &self.portals
+    }
+
+    pub fn state_of(&self, id: &str) -> Option<State> {
+        self.workers.get(id).map(|w| w.state)
+    }
+
+    /// Runs until `stop` is set, then stops every world.
+    pub fn run(&mut self, stop: Arc<AtomicBool>) {
+        self.watch_remote(stop.clone());
+        while !stop.load(Ordering::SeqCst) {
+            self.step();
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        eprintln!("potluck-server: stopping every world");
+        self.stop_all();
+    }
+}
+
+/// A remote world's status page, read: state, players, max and protocol.
+pub fn probe(address: &str) -> (State, usize, usize, u32) {
+    let Some(url) = status_url(address) else { return (State::Down, 0, 0, 0) };
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().into();
+    let Ok(mut r) = agent.get(&url).call() else { return (State::Down, 0, 0, 0) };
+    let Ok(v) = r.body_mut().read_to_string().ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).ok_or(()) else { return (State::Down, 0, 0, 0) };
+    let players = v["players"].as_array().map(|a| a.len()).unwrap_or(0);
+    let max = v["max_players"].as_u64().unwrap_or(0) as usize;
+    let protocol = v["protocol"].as_u64().unwrap_or(0) as u32;
+    let state = if protocol != 0 && protocol != crate::net::PROTOCOL {
+        State::Mismatch
+    } else if max > 0 && players >= max {
+        State::Full
+    } else {
+        State::Open
+    };
+    (state, players, max, protocol)
+}
+
+/// wss://host → https://host/status.json; a bare host:port → http.
+pub fn status_url(address: &str) -> Option<String> {
+    let a = address.trim().trim_end_matches('/');
+    let (scheme, rest) = if let Some(r) = a.strip_prefix("wss://").or_else(|| a.strip_prefix("https://")) {
+        ("https", r)
+    } else if let Some(r) = a.strip_prefix("ws://").or_else(|| a.strip_prefix("http://")) {
+        ("http", r)
+    } else {
+        ("http", a)
+    };
+    let host = rest.split('/').next().unwrap_or("");
+    if host.is_empty() {
+        return None;
+    }
+    let host = if scheme == "http" && !host.contains(':') { format!("{host}:{}", crate::net::PORT) } else { host.to_string() };
+    Some(format!("{scheme}://{host}/status.json"))
+}
+
+#[cfg(unix)]
+fn serve_worker(conn: std::os::unix::net::UnixStream, tx: Sender<(String, Up)>, links: Arc<Mutex<BTreeMap<String, Sender<Down>>>>) {
+    let Ok(writer) = conn.try_clone() else { return };
+    let mut lines = BufReader::new(conn).lines();
+    // the first line says which world this is
+    let Some(Ok(first)) = lines.next() else { return };
+    let Ok(Up::Hello { world, pid }) = serde_json::from_str::<Up>(&first) else { return };
+    let (dtx, drx) = channel::<Down>();
+    links.lock().unwrap().insert(world.clone(), dtx);
+    let _ = tx.send((world.clone(), Up::Hello { world: world.clone(), pid }));
+    std::thread::spawn(move || {
+        let mut w = writer;
+        for d in drx {
+            let mut line = serde_json::to_string(&d).unwrap_or_default();
+            line.push('\n');
+            if w.write_all(line.as_bytes()).is_err() {
+                return;
+            }
+        }
+    });
+    for line in lines.map_while(Result::ok) {
+        if let Ok(up) = serde_json::from_str::<Up>(&line) {
+            if tx.send((world.clone(), up)).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// Keeps a worker inside its memory: the kernel refuses it more than its
+/// share of address space (twice its budget, as Rust and the GPU-less
+/// renderer reserve far more than they use), and it runs a little nicer
+/// than the supervisor so a busy world can't starve the rest.
+#[cfg(unix)]
+fn limit(child: &mut Child, memory_mb: u64) {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        let pid = child.id() as libc::pid_t;
+        if memory_mb > 0 {
+            let bytes = memory_mb.saturating_mul(2 * 1024 * 1024) as libc::rlim_t;
+            let lim = libc::rlimit { rlim_cur: bytes, rlim_max: bytes };
+            libc::prlimit(pid, libc::RLIMIT_AS, &lim, std::ptr::null_mut());
+        }
+        libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, 2);
+    }
+    let _ = (child, memory_mb);
+}
+
+#[cfg(not(unix))]
+fn limit(_child: &mut Child, _memory_mb: u64) {}
+
+#[cfg(unix)]
+fn term(pid: u32) {
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+    }
+}
+
+#[cfg(not(unix))]
+fn term(_pid: u32) {}
+
+/// A worker's side of the control socket: what the supervisor says lands
+/// in the world's `Link`, and what the world queues in it goes up.
+#[cfg(unix)]
+pub fn connect(path: &Path, link: &Link) -> std::io::Result<()> {
+    let conn = std::os::unix::net::UnixStream::connect(path)?;
+    let mut w = conn.try_clone()?;
+    let here = link.state.lock().unwrap().here.clone();
+    let mut hello = serde_json::to_string(&Up::Hello { world: here, pid: std::process::id() }).unwrap_or_default();
+    hello.push('\n');
+    w.write_all(hello.as_bytes())?;
+    let state = link.state.clone();
+    std::thread::spawn(move || {
+        for line in BufReader::new(conn).lines().map_while(Result::ok) {
+            let Ok(d) = serde_json::from_str::<Down>(&line) else { continue };
+            hear_down(&state, d);
+        }
+        // the supervisor went away: this world saves and stops too
+        state.lock().unwrap().stop = true;
+    });
+    let state = link.state.clone();
+    std::thread::spawn(move || loop {
+        let out = std::mem::take(&mut state.lock().unwrap().outbox);
+        for up in out {
+            let mut line = serde_json::to_string(&up).unwrap_or_default();
+            line.push('\n');
+            if w.write_all(line.as_bytes()).is_err() {
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    });
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn connect(_path: &Path, _link: &Link) -> std::io::Result<()> {
+    Err(std::io::Error::other("many worlds on one server need Linux"))
+}
+
+/// What the supervisor said, kept for the world to act on.
+pub fn hear_down(state: &Mutex<LinkState>, d: Down) {
+    let mut s = state.lock().unwrap();
+    match d {
+        Down::Portals(list) => {
+            s.portals = list;
+            s.changed = true;
+        }
+        Down::Stop => s.stop = true,
+        Down::Broadcast(text) => s.broadcasts.push(text),
+        Down::Command { id, line } => s.commands.push((id, line)),
+        Down::Kick { name, why } => s.kicks.push((name, why)),
+        Down::Maintenance { until, note } => {
+            s.maintenance = if until > 0 { Some((until, note)) } else { None };
+        }
+    }
+}

@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::sql::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::codes;
@@ -28,13 +28,13 @@ const SEEN_EVERY: i64 = 3600;
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS devices (
-    id INTEGER PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     -- the game server's id for a device that plays as an account it didn't start
     device TEXT NOT NULL UNIQUE,
     account TEXT NOT NULL REFERENCES accounts(user_id),
     label TEXT NOT NULL DEFAULT '',
-    linked INTEGER NOT NULL,
-    seen INTEGER NOT NULL,
+    linked BIGINT NOT NULL,
+    seen BIGINT NOT NULL,
     host TEXT NOT NULL DEFAULT '',
     os TEXT NOT NULL DEFAULT ''
 );
@@ -42,18 +42,18 @@ CREATE INDEX IF NOT EXISTS devices_account ON devices(account);
 CREATE TABLE IF NOT EXISTS link_codes (
     hash TEXT PRIMARY KEY,
     account TEXT NOT NULL REFERENCES accounts(user_id),
-    expires INTEGER NOT NULL
+    expires BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS recovery (
     account TEXT PRIMARY KEY REFERENCES accounts(user_id),
     hash TEXT NOT NULL UNIQUE,
-    created INTEGER NOT NULL
+    created BIGINT NOT NULL
 );
 -- codes that worked, so the next try can say so instead of "not a code"
 CREATE TABLE IF NOT EXISTS spent_codes (
     hash TEXT PRIMARY KEY,
-    recovery INTEGER NOT NULL,
-    at INTEGER NOT NULL
+    recovery BIGINT NOT NULL,
+    at BIGINT NOT NULL
 );
 "#;
 
@@ -93,7 +93,7 @@ pub struct SkinRef {
 }
 
 /// The account a device plays as: the one it was linked to, or its own.
-pub fn account_of(db: &Connection, device: &str) -> rusqlite::Result<String> {
+pub fn account_of(db: &Connection, device: &str) -> crate::sql::Result<String> {
     let row: Option<(String, i64)> = db.query_row("SELECT account, seen FROM devices WHERE device = ?1", [device], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     match row {
         Some((account, seen)) => {
@@ -155,8 +155,8 @@ pub fn admin_link(db: &Connection, handle: &str, device: &str) -> R<()> {
     Ok(())
 }
 
-fn by_handle(db: &Connection, handle: &str) -> rusqlite::Result<Option<Account>> {
-    let id: Option<String> = db.query_row("SELECT user_id FROM accounts WHERE handle = ?1 COLLATE NOCASE", [handle.trim_start_matches('@')], |r| r.get(0)).optional()?;
+fn by_handle(db: &Connection, handle: &str) -> crate::sql::Result<Option<Account>> {
+    let id: Option<String> = db.query_row("SELECT user_id FROM accounts WHERE lower(handle) = lower(?1)", [handle.trim_start_matches('@')], |r| r.get(0)).optional()?;
     match id {
         Some(id) => db::account(db, &id),
         None => Ok(None),
@@ -271,7 +271,7 @@ impl App {
                 }
                 // its stars and the beta come along; then the empty account goes
                 tx.execute("UPDATE creations SET stars = stars - 1 WHERE id IN (SELECT creation FROM stars WHERE user_id = ?1) AND id IN (SELECT creation FROM stars WHERE user_id = ?2)", params![device, account])?;
-                tx.execute("INSERT OR IGNORE INTO stars (user_id, creation, created) SELECT ?2, creation, created FROM stars WHERE user_id = ?1", params![device, account])?;
+                tx.execute("INSERT INTO stars (user_id, creation, created) SELECT ?2, creation, created FROM stars WHERE user_id = ?1 ON CONFLICT DO NOTHING", params![device, account])?;
                 tx.execute("DELETE FROM stars WHERE user_id = ?1", [device])?;
                 if own.beta {
                     tx.execute("UPDATE accounts SET beta = 1 WHERE user_id = ?1", [&account])?;
@@ -292,7 +292,7 @@ impl App {
         // A recovery code stays good until a new one replaces it, so losing
         // every device again never leaves an account with no way back in.
         if !recovery {
-            tx.execute("INSERT OR REPLACE INTO spent_codes (hash, recovery, at) VALUES (?1, 0, ?2)", params![hash(&code), now()])?;
+            tx.execute("INSERT INTO spent_codes (hash, recovery, at) VALUES (?1, 0, ?2) ON CONFLICT (hash) DO UPDATE SET recovery = EXCLUDED.recovery, at = EXCLUDED.at", params![hash(&code), now()])?;
             tx.execute("DELETE FROM link_codes WHERE hash = ?1", [hash(&code)])?;
         }
         let a = db::account(&tx, &account)?.ok_or(Fail { status: 404, message: "that account has gone".into() })?;
@@ -359,7 +359,7 @@ mod tests {
     fn an_account_keeps_its_look_for_linked_devices() {
         let dir = std::env::temp_dir().join(format!("potluck-skin-test-{}", codes::new_code()));
         std::fs::create_dir_all(&dir).unwrap();
-        let conn = db::open(&dir.join("market.db")).unwrap();
+        let conn = db::open(&crate::testpg::database()).unwrap();
         conn.execute("INSERT INTO accounts (user_id, handle, name, created) VALUES ('a', 'ann', 'Ann', 0)", []).unwrap();
         assert_eq!(db::skin(&conn, "a").unwrap(), None, "no look kept yet");
         conn.execute("UPDATE accounts SET skin = 'builtin:m1-0103' WHERE user_id = 'a'", []).unwrap();

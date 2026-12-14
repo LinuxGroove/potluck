@@ -10,7 +10,6 @@ description = "Potluck's share service and web market: creations in git, files b
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs", "process"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls", "query"] }
-rusqlite = { version = "0.43", features = ["bundled"] }
 maud = "0.27"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -28,6 +27,10 @@ mlua = { version = "0.12.3", features = ["luau", "vendored", "send"] }
 futures-util = "0.3"
 potluck-pieces = { path = "../pieces" }
 image = { version = "0.25", default-features = false, features = ["png"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
+deadpool-postgres = "0.14"
+postgres = { version = "0.19", features = ["with-serde_json-1"] }
+bytes = "1"
 
 [[bin]]
 name = "potluck-share"

@@ -105,7 +105,7 @@ A lobby is a small world with three properties: nobody can build or break (`buil
 A **portal** is a destination plus how to show it:
 
 ```
-id, name, about, icon/colour, to = "local:<id>" | "remote:<address>" | "group:<name>",
+id, name, about, icon/color, to = "local:<id>" | "remote:<address>" | "group:<name>",
 carry = "none" | "group",  note = "text players see on leaving"
 ```
 
@@ -113,7 +113,7 @@ The supervisor turns each `[[world]]` into a portal automatically; admins can ad
 
 ### Level 1: generated lobby (default)
 
-When `lobby.mode = "auto"` the supervisor builds a plaza from the server's seed the first time and keeps it: the Green's arches (reusing `portal_xs()`), one arch per portal in a ring, with its name in a banner (`holders`' sign drawing), a counter of players over the arch, and a colour for the state (open, full, asleep, locked, version mismatch). More than eight portals make a second ring or hall (portals sorted by `order`, then name). A noticeboard shows the server's name and `about`. Walking into an arch, or Interact on it, asks "Go to Arena? 12 playing, creative, 13 and up" with Go and Stay (A and B on a pad). It is deterministic from the config, so changing `[[world]]` and restarting redraws it; admins who build on top mark their own regions `keep_out`.
+When `lobby.mode = "auto"` the supervisor builds a plaza from the server's seed the first time and keeps it: the Green's arches (reusing `portal_xs()`), one arch per portal in a ring, with its name in a banner (`holders`' sign drawing), a counter of players over the arch, and a color for the state (open, full, asleep, locked, version mismatch). More than eight portals make a second ring or hall (portals sorted by `order`, then name). A noticeboard shows the server's name and `about`. Walking into an arch, or Interact on it, asks "Go to Arena? 12 playing, creative, 13 and up" with Go and Stay (A and B on a pad). It is deterministic from the config, so changing `[[world]]` and restarting redraws it; admins who build on top mark their own regions `keep_out`.
 
 ### Level 2: an admin's lobby as a creation
 
@@ -206,7 +206,7 @@ Rule of thumb from the measurements in `docs/hosting.md`: a 6 vCPU, 12 GB VPS wi
 ## 7. Rules per world, kids, ops
 
 - **Rules** (mode, danger, pvp, fire, mob_griefing, keep_inventory, cheats, build, teleport, chat, screens, bring, join, allow, ban, creations) are per world, with server-wide defaults, because the same settings already exist as one set in `ServerConfig` and `WorldConfig`.
-- **Kids**: `all_ages` is per world. A younger player sees, in the lobby and the list, only worlds that are all-ages (others are hidden, not greyed, so the lobby doesn't advertise them), and the supervisor refuses `Action::Portal` into one (and tickets carry `young`, signed). A lobby creation is checked for all ages like any creation a younger player's game runs; if it isn't, younger players are held to the generated lobby. Remote destinations count as all ages only if the registry or the market's list says so, or the operator marks the peer (`all_ages = true` on its `[[portal]]`). Chat across worlds stays closed for younger players. The parental settings (sharing, friends) don't change.
+- **Kids**: `all_ages` is per world. A younger player sees, in the lobby and the list, only worlds that are all-ages (others are hidden, not grayed, so the lobby doesn't advertise them), and the supervisor refuses `Action::Portal` into one (and tickets carry `young`, signed). A lobby creation is checked for all ages like any creation a younger player's game runs; if it isn't, younger players are held to the generated lobby. Remote destinations count as all ages only if the registry or the market's list says so, or the operator marks the peer (`all_ages = true` on its `[[portal]]`). Chat across worlds stays closed for younger players. The parental settings (sharing, friends) don't change.
 - **Ops**: `ops` is server-wide by handle, with `[[world]] ops = [...]` extra ops for one world (a world's own builder or moderator). Ops stay ops across local worlds (the supervisor passes the handle), and get `/world NAME` (go anywhere), `/send NAME WORLD`, `/worlds` and `/lobby`; ordinary players get `/lobby` and `/worlds`. A world's `cheats = false` takes ops' commands away *in that world* (as `Net.cheats` does now) but not their ability to leave it. Ops on a remote server aren't ops here unless that server's own file says so (trust is not transitive).
 - **Bans and allow lists** apply server-wide first, then per world; a ban on a world only keeps the player out of it, a server ban removes them from every world and the lobby.
 - **Limits and fairness**: `max_players` is per world with a server-wide cap; when a world is full the portal says so and offers the next world of its group, if any. A player can be in one world at a time on a server (the supervisor closes the older connection).
@@ -225,7 +225,7 @@ The worker is a process, so ordinary tools apply, within what a strict snap allo
 
 - Every portal is reachable by pad: walking into an arch isn't required, Interact (A) on it opens the card; **Worlds** in the pause menu lists the same destinations, with the cursor on the player's current world and a tooltip row for details.
 - The portal card, Worlds list, the "Go to..." confirmation, the failure screen (Try again, Back) and the admin-facing portal picker (the Portal block's Tweak row) are normal menu screens: focus order, A/B, on-screen keyboard for typing a remote address, and a case each in `ui/fits.rs` at the thirteen sizes.
-- Nothing needs reading small text: counts and states are also colours and words, not colour alone (for the age and version states).
+- Nothing needs reading small text: counts and states are also colors and words, not color alone (for the age and version states).
 - The lobby's own camera and comfort are as everywhere: no shake, the transfer is a fade (like the trip fade, `waypoints`), never a cut with motion.
 
 ## 10. Tests
@@ -254,11 +254,11 @@ The market already keeps files by SHA-256 in a folder or S3 (`store.rs`), so wor
 
 A web console on the market (behind the moderator and owner login the market already has) for people who run a fleet. It reads the registry and the manifests; it adds no new data of its own.
 
-- **Fleet view**: every node (region, version, protocol, CPU and memory, heartbeat age), its worlds (players, max, tick time, state, mode, age mark), the market and Forgejo, with health colours and the reason (stale heartbeat, version mismatch, over capacity).
+- **Fleet view**: every node (region, version, protocol, CPU and memory, heartbeat age), its worlds (players, max, tick time, state, mode, age mark), the market and Forgejo, with health colors and the reason (stale heartbeat, version mismatch, over capacity).
 - **Add a node**: the page makes a one-time token and shows two commands: `sudo snap install potluck-server` and `sudo snap set potluck-server fleet.token=<token> fleet.region=<region>`. The node appears when its first heartbeat arrives and becomes a resource others can be placed on; revoking the token removes it.
 - **Move a world**: choose a world, choose a node, and watch the steps (save, upload, lease handed over, download, start, portals flipped) with a Cancel until the lease changes hands. Several worlds can be queued. It refuses a node with no room or a different `PROTOCOL`.
 - **Other actions**: start, stop, sleep or wake a world; drain a node (no new worlds, finish moving the old); change a world's limits; roll a node's key; read recent logs and the backup history with a restore point.
-- **The diagram**: an interactive SVG made from the registry and the portal lists: nodes as boxes containing their worlds, the lobby as a hub, and arrows for portals (local, remote, `group:`) with live counts. Clicking a world opens its actions; dragging a world onto a node starts a migration (with the same confirmation). Colour is never the only signal (state words and icons too).
+- **The diagram**: an interactive SVG made from the registry and the portal lists: nodes as boxes containing their worlds, the lobby as a hub, and arrows for portals (local, remote, `group:`) with live counts. Clicking a world opens its actions; dragging a world onto a node starts a migration (with the same confirmation). Color is never the only signal (state words and icons too).
 - **A matching in-game page** for home operators: the same worlds, counts and health in a menu screen, controller friendly, so the web console isn't the only way to see a fleet.
 - **Safety**: every action is an authenticated API call, written to an audit log (who, what, when), and anything that could lose data (delete, force-take a lease) asks twice and needs an owner, not just a moderator.
 
@@ -268,7 +268,7 @@ A web console on the market (behind the moderator and owner login the market alr
 - **Views.** Per world, per node, per group and for the whole fleet: players now, today, peak today and this week; a line graph over a chosen range (hour, day, week, month, all time); **busy times** as an hour-by-weekday heatmap in the staff's time zone; trend arrows against last week; tick time and memory over time with the limits drawn in; the lobby's flow (how many players go through each portal and how many come back). An **all-time players** view shows unique players per day, week and month, new versus returning.
 - **Privacy.** Uniques use a salted hash of the market account, never names or handles in the metrics tables, and younger players count in totals only (no per-player rows).
 - **Alerts.** A world over its tick budget, a node with a late heartbeat, a full world with a waiting group, or a sudden drop in players shows as a banner in the console; no alert ever acts on its own.
-- **Charts** are plain SVG with the numbers in a table beside them, for people who can't read the colours.
+- **Charts** are plain SVG with the numbers in a table beside them, for people who can't read the colors.
 - **`/metrics`**: the same series are exported for Prometheus or Grafana if staff prefer them.
 
 ### Broadcasts and maintenance
@@ -314,7 +314,7 @@ Deployment (snaps only): a VPS can run PostgreSQL as an apt package or a snap-de
 
 | # | What | Size | Notes |
 |---|---|---|---|
-| M0 | **Config and `--check`**: `[[world]]`, `[lobby]`, per-world overrides, validation, docs; no behaviour change for one-world files. | S | Cheap, de-risks the shape. |
+| M0 | **Config and `--check`**: `[[world]]`, `[lobby]`, per-world overrides, validation, docs; no behavior change for one-world files. | S | Cheap, de-risks the shape. |
 | M1 | **Supervisor and workers** on one machine: spawn, control socket, one public port, status page lists worlds, sleep and wake, save on stop. Players join a named world (`?world=`). No lobby yet. | L | The core; risk is process management inside a snap (children of one binary: allowed). |
 | M2 | **Transfer**: `Msg::Go` with `world` and `ticket`, `Action::Portal`, `/lobby`, `/worlds`, **Back to lobby** and **Worlds** menu screens, per-world pockets and state, failure screen. PROTOCOL bump. | M | Local only; first thing players feel. |
 | M3 | **Auto lobby**: the generated plaza with arches and live counts; kids filter; example world setup in `packaging/server.toml`. | M | Makes the whole thing demo-able. |
@@ -365,7 +365,7 @@ The world names are placeholders: pick your own, one DNS name each. Use A record
 
 ### pot1: the market, the Lobby and one world
 
-- **`potluck-market` snap**: the market, Forgejo, PostgreSQL (a service in the snap, localhost only), Caddy and the relay. Caddy is the only thing on 443 and serves every name on this machine: the market's own and the worlds' (its `proxy.worlds` setting).
+- **`potluck-market` snap**: the market, Forgejo, PostgreSQL (a service in the snap, its cluster in `/var/snap/potluck-market/common/postgres`, reached only by a Unix socket there, no TCP port), Caddy and the relay. Caddy is the only thing on 443 and serves every name on this machine: the market's own and the worlds' (its `proxy.worlds` setting).
 - **`potluck-server` snap** as a supervisor of two worlds: the Lobby (auto-made, port 47126) and Meadow (47127). Its own Caddy stays off, because the market's already has 443.
 - About 3 GB of the 12 GB in use at first: Forgejo and PostgreSQL about 2 GB, the Lobby 0.2 GB, a full world under 0.5 GB.
 
@@ -454,11 +454,30 @@ region = "ca-east"
 
 Adding a world later means three things: a DNS name, a `[[world]]` (or the console's Add a world, which places it on the emptier node), and a `proxy.worlds` entry.
 
+### The fleet's console, on your tailnet only
+
+The console isn't on the public market at all. It listens on 127.0.0.1 on pot1, and `tailscale serve` gives it HTTPS on pot1's tailnet name, so only devices on your tailnet reach it. You sign in with GitHub, and only GitHub accounts on its staff list get in (kept by GitHub's numeric id, so a renamed or re-registered login doesn't). Turn on two-factor for every GitHub account you add.
+
+1. Make a **GitHub OAuth app** (GitHub, Settings, Developer settings, OAuth Apps, New): homepage `https://pot1.<tailnet>.ts.net`, callback `https://pot1.<tailnet>.ts.net/fleet/github/callback`. Keep its Client ID and a new client secret.
+2. On pot1:
+
+```sh
+sudo snap set potluck-market console.listen=127.0.0.1:47184 \
+  console.url=https://pot1.<tailnet>.ts.net \
+  github.client-id=<Client ID> github.client-secret=<secret>
+sudo tailscale serve --bg 47184
+sudo potluck-market.admin console-allow kenvandine admin
+```
+
+3. Open `https://pot1.<tailnet>.ts.net` and press Sign in with GitHub. Add other staff from the console's Staff box as `github:<login>` with Viewer, Operator or Admin.
+
+If GitHub is ever down, `sudo potluck-market.admin console-link <market handle>` prints a one-time link (10 minutes) for a market account on the staff list (`fleet-staff <handle> admin`). The node API (`/api/fleet/...`, heartbeats and backups from pot2) stays on the public market, with each node's own token. `metrics.token` turns on `/metrics` for Prometheus.
+
 ### Firewall
 
 | | Open to the internet | Kept local |
 |---|---|---|
-| pot1 | TCP 22, 80, 443, 8443; UDP 7842 | 47126 to 47199 (worlds, reached by Caddy), 47180 to 47183 (market, Forgejo, relay's captive port, metrics), 5432 (PostgreSQL) |
+| pot1 | TCP 22, 80, 443, 8443; UDP 7842 | 47126 to 47199 (worlds, reached by Caddy), 47180 to 47184 (market, Forgejo, relay's captive port, metrics, the console on 127.0.0.1); PostgreSQL has no port, only a socket |
 | pot2 | TCP 22, 80, 443 | 47126 to 47199 |
 
 pot2 talks to the market over HTTPS (heartbeats every 15 s, backups every 5 minutes), so no private network between the two is needed.
@@ -468,7 +487,7 @@ pot2 talks to the market over HTTPS (heartbeats every 15 s, backups every 5 minu
 - The 100 GB disks are not a limit: saves are under a megabyte to tens of megabytes a world, and a few GB in all with the OS and snaps.
 - World backups (every 5 minutes and on stop) and the market's files go to **S3-style object storage**, not pot1's disk: OVH Object Storage in another region, or Backblaze B2. A few dollars a month at this size.
 - Retention: keep every snapshot from the last day, then hourly for a week, then daily for 30 days. Files are kept by hash, so an unchanged world costs nothing to back up again.
-- PostgreSQL dumps nightly to the same bucket, with 30 days kept.
+- PostgreSQL dumps nightly: a root cron line `sudo potluck-market.admin db-dump` writes one to `/var/snap/potluck-market/common/dumps/` and keeps the newest 30; copy that folder to the bucket with the same cron (rclone or restic).
 - OVH's own VPS snapshot or backup option as a last resort for the whole machine.
 
 ### What to prepare now
@@ -496,10 +515,12 @@ Once M0 to M7 are merged, I'll give you the exact `snap set` lines and both serv
 6. **Younger players only go to worlds marked all ages**, by us or the market's list; an operator can't vouch for their own.
 7. **Naming: "Lobby"** (and "portal") in the game's words.
 8. **Backups**: a sync every 5 minutes plus on stop.
-9. **PostgreSQL from the start of fleet work** (M6a); SQLite stays the default only for a small stand-alone market.
+9. **The whole market moves to PostgreSQL** in this build, not only the fleet's tables; SQLite is gone. PostgreSQL runs as a service of the market's snap, its cluster in `$SNAP_COMMON` (Ken: data in `$SNAP_COMMON` wherever it can be, `$SNAP_DATA` only for what must be versioned).
 10. **Console requirements** (section 12): trend metrics with history, broadcast messages and scheduled maintenance notices, ops commands sent into a world, and a confirmation for anything that could interrupt play.
 
 11. **Order of work**: M0 through M7 in one go.
 12. **Metrics retention**: per-minute samples 14 days, hourly 2 years, daily forever.
 13. **Unique players** are counted by a salted hash of the market account.
 14. **Clean slate**: nothing is in production, so existing market and server data is not migrated to the new stack (no SQLite-to-PostgreSQL copy, no old world saves carried over).
+15. **The console is on the tailnet**: its own listener on 127.0.0.1 behind `tailscale serve`, signing in with GitHub for accounts on its staff list (section 16), a one-time link as the fallback.
+16. **The console fits phones and desktops.**

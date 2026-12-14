@@ -135,6 +135,10 @@ pub struct ServerConfig {
     pub weather: String,
     /// AI players (docs/ai-players-plan.md): off unless `players` is more than 0.
     pub ai: AiConfig,
+    /// Many worlds: `[[world]]`, `[lobby]`, `[[portal]]`, `peers` and
+    /// `[fleet]` (portals.rs), taken out before the rest is read.
+    #[serde(skip)]
+    pub multi: crate::portals::Multi,
 }
 
 /// The `[ai]` table of server.toml.
@@ -196,6 +200,7 @@ impl Default for ServerConfig {
             keep_inventory: false,
             cheats: true,
             ai: AiConfig::default(),
+            multi: crate::portals::Multi::default(),
         }
     }
 }
@@ -224,10 +229,19 @@ impl ServerConfig {
 
     pub fn read(path: &Path) -> Result<ServerConfig, String> {
         match std::fs::read_to_string(path) {
-            Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {}", path.display(), e.message())),
+            Ok(text) => ServerConfig::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ServerConfig::default()),
             Err(e) => Err(format!("couldn't read {}: {e}", path.display())),
         }
+    }
+
+    /// A server.toml's text: the server's own settings, and its worlds.
+    pub fn parse(text: &str) -> Result<ServerConfig, String> {
+        let mut t: toml::Table = toml::from_str(text).map_err(|e| e.message().to_string())?;
+        let multi = crate::portals::Multi::take(&mut t)?;
+        let mut c: ServerConfig = toml::Value::Table(t).try_into().map_err(|e: toml::de::Error| e.message().to_string())?;
+        c.multi = multi;
+        Ok(c)
     }
 
     /// Problems worth stopping for, in words an operator can act on.
@@ -261,6 +275,9 @@ impl ServerConfig {
                 return Err(format!("{c} isn't a creation code"));
             }
         }
+        if self.multi.many() {
+            self.multi.check(self)?;
+        }
         Ok(())
     }
 
@@ -286,6 +303,7 @@ impl ServerConfig {
             ai_chat: self.ai.chat,
             ai_all_ages: self.ai.all_ages,
             ai_key: None,
+            link: None,
         }
     }
 
@@ -336,11 +354,14 @@ pub struct Rules {
     pub ai_all_ages: bool,
     /// The key an AI player proves it holds (`ai::proof`); none: no AI.
     pub ai_key: Option<String>,
+    /// A world among others on one server (portals.rs): the portals, tickets
+    /// and the supervisor's word.
+    pub link: Option<crate::portals::Link>,
 }
 
 impl Default for Rules {
     fn default() -> Self {
-        Rules { max_players: 16, join: Join::Anyone, allow: vec![], ban: vec![], ops: vec![], mode: Mode::Survival, bring: Bring::Nobody, build: true, address: String::new(), links: BTreeMap::new(), market_key: None, listed: false, all_ages: false, teleport: true, chat: true, screens: true, ai_players: 0, ai_chat: true, ai_all_ages: false, ai_key: None }
+        Rules { max_players: 16, join: Join::Anyone, allow: vec![], ban: vec![], ops: vec![], mode: Mode::Survival, bring: Bring::Nobody, build: true, address: String::new(), links: BTreeMap::new(), market_key: None, listed: false, all_ages: false, teleport: true, chat: true, screens: true, ai_players: 0, ai_chat: true, ai_all_ages: false, ai_key: None, link: None }
     }
 }
 
@@ -419,6 +440,7 @@ impl Rules {
     /// Whether someone may come in, and as whom: (name, handle). `players`
     /// is how many are here already.
     pub fn admit(&self, name: &str, pass: Option<&str>, players: usize) -> Result<(String, Option<String>), String> {
+        self.open_now()?;
         if players >= self.max_players {
             return Err(format!("This world is full ({} players).", self.max_players));
         }
@@ -462,6 +484,53 @@ impl Rules {
             None => name.chars().take(20).collect(),
         };
         Ok((shown, handle))
+    }
+
+    /// Closed for maintenance (a world of many, by its server's staff).
+    pub fn open_now(&self) -> Result<(), String> {
+        let Some(link) = &self.link else { return Ok(()) };
+        let Some((until, note)) = link.state.lock().unwrap().maintenance.clone() else { return Ok(()) };
+        let when = if until > 0 { format!(" until {} UTC", crate::portals::clock_utc(until)) } else { String::new() };
+        let note = if note.is_empty() { String::new() } else { format!(" {note}") };
+        Err(format!("This world is closed for maintenance{when}.{note}"))
+    }
+
+    /// Whether someone coming through a portal of a server this one trusts
+    /// may come in: the ticket says who they are, in place of the market's
+    /// pass (which is for an address, not a world). Returns (name, handle, young).
+    pub fn admit_ticket(&self, link: &crate::portals::Link, ticket: &str, players: usize) -> Result<(String, Option<String>, bool), String> {
+        self.open_now()?;
+        if players >= self.max_players {
+            return Err(format!("This world is full ({} players).", self.max_players));
+        }
+        let t = {
+            let mut s = link.state.lock().unwrap();
+            let (trusted, me) = (s.trusted.clone(), s.me.clone());
+            crate::portals::open_ticket(ticket, &trusted, &me, &mut s.seen)
+        }
+        .map_err(|e| format!("Couldn't come through the portal: {e}."))?;
+        if crate::ai::is_labeled(&t.name) {
+            return Err("Only AI players may end a name with (AI).".into());
+        }
+        if t.young && !self.all_ages {
+            return Err("That world isn't for all ages.".into());
+        }
+        let handle = t.handle.as_ref().map(|h| h.to_lowercase());
+        if let Some(h) = &handle {
+            if self.ban.contains(h) {
+                return Err("You can't join this world.".into());
+            }
+        }
+        match self.join {
+            Join::Anyone => {}
+            Join::SignedIn if handle.is_none() => return Err("This world is for players signed in to the market. Check Settings, then join again.".into()),
+            Join::SignedIn => {}
+            Join::List => match &handle {
+                Some(h) if self.allow.contains(h) => {}
+                _ => return Err("This world only lets in the players on its list.".into()),
+            },
+        }
+        Ok((t.name.chars().take(20).collect(), handle, t.young))
     }
 
     /// Whether someone who came peer to peer, from a world shared from

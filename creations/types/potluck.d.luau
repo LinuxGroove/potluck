@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.6, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.13, @potluck/sky 0.1, @potluck/power 0.1
+-- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.6, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.13, @potluck/sky 0.1, @potluck/power 0.1, @potluck/portals 0.1
 
 export type Position = vector | { number }
 
@@ -439,4 +439,17 @@ export type Power = {
 	got: (at: Position) -> number,
 	loads: () -> { { at: vector, watts: number, class: number, by: string } },
 	deliver: (at: Position, watts: number) -> (),
+}
+
+-- @potluck/portals 0.1: the worlds a server of several worlds leads to.
+-- `list` is them as they stand (state is open, full, asleep, waking, down,
+-- maintenance, mismatch or unknown; `here` is this world; `plaza` is a Lobby
+-- the server made itself), and `send` takes a player there, checked by the
+-- host as the Worlds menu is (false if there's no such player). Empty and
+-- nil on a world that's alone.
+export type PortalWorld = { id: string, name: string, about: string, state: string, players: number, max: number, mode: string, all_ages: boolean, color: string, here: boolean, lobby: boolean, plaza: boolean }
+export type Portals = {
+	list: () -> { PortalWorld },
+	send: (player: number, id: string) -> boolean,
+	here: () -> string?,
 }

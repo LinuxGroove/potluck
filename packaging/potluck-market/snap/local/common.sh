@@ -4,6 +4,8 @@
 #   $SNAP/bin                      potluck-share, forgejo, caddy, iroh-relay and these scripts
 #   $SNAP/share/words.txt          words names may not use ($SNAP_COMMON/words.txt wins)
 #   $SNAP_COMMON/market            the market's index, signing key and files (snap_daemon)
+#   $SNAP_COMMON/postgres/18       PostgreSQL's cluster: the market's index and the fleet (snap_daemon)
+#   $SNAP_COMMON/postgres/run      its socket, the only way in (snap_daemon only)
 #   $SNAP_COMMON/forgejo           Forgejo: a git repository per creation, its database (snap_daemon)
 #   $SNAP_COMMON/secrets           Forgejo's token and secrets (root only)
 #   $SNAP_COMMON/caddy             certificates Caddy fetched for `domain`
@@ -20,6 +22,10 @@ FORGEJO="$SNAP_COMMON/forgejo"
 SECRETS="$SNAP_COMMON/secrets"
 FORGEJO_INI="$FORGEJO/custom/conf/app.ini"
 SHARE_TOML="$SNAP_DATA/market/share.toml"
+PG_MAJOR=18
+PG_ROOT="$SNAP_COMMON/postgres"
+PG_RUN="$PG_ROOT/run"
+PG_CONN="host=$PG_RUN user=postgres dbname=market"
 
 # Ports only this machine uses, next to the market's.
 MARKET_PORT=47180
@@ -169,6 +175,22 @@ relay_url() {
       fi
       ;;
   esac
+}
+
+# PostgreSQL's programs in the snap.
+pg_bin() {
+  local d="$SNAP/usr/lib/postgresql/$PG_MAJOR/bin"
+  [ -x "$d/postgres" ] && echo "$d"
+}
+
+# Waits up to $1 seconds for PostgreSQL's socket.
+wait_for_postgres() {
+  local secs="$1" i
+  for ((i = 0; i < secs; i++)); do
+    [ -S "$PG_RUN/.s.PGSQL.5432" ] && return 0
+    sleep 1
+  done
+  return 1
 }
 
 # Forgejo's command line, as snap_daemon, on the snap's own Forgejo.

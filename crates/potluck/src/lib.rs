@@ -48,6 +48,12 @@ pub mod p2p;
 #[cfg(target_arch = "wasm32")]
 #[path = "p2p_web.rs"]
 pub mod p2p;
+pub mod portals;
+pub mod travel;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod supervisor;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fleet;
 pub mod goals;
 pub mod recipes;
 pub mod photos;

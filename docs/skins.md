@@ -43,7 +43,7 @@ A made look's id is a code that spells its choices, `m1-` and one letter or digi
 
 **Younger players** never upload. Their games show built-in looks and looks marked all ages only, and draw every other look as that player's fallback. The host already drops a younger player's own non-built-in skin.
 
-**Hosting.** The market keeps each look as one row in SQLite and the file in its store by hash (`store.rs`, folder or S3), and signs a small manifest for it (owner, hash, state, all ages) with the key it signs creations with. Looks don't need Forgejo: there's no history or code to keep. A game fetches a look's file and manifest by its hash, checks both, and keeps it in `looks/` in its data folder.
+**Hosting.** The market keeps each look as one row in PostgreSQL and the file in its store by hash (`store.rs`, folder or S3), and signs a small manifest for it (owner, hash, state, all ages) with the key it signs creations with. Looks don't need Forgejo: there's no history or code to keep. A game fetches a look's file and manifest by its hash, checks both, and keeps it in `looks/` in its data folder.
 
 **Getting it to other players.** The id travels as it does now. Each game fetches looks from the market itself. Where it can't (a LAN with no internet), the host can pass on files it holds with the market's signature, once per look per player and at most 64 KB each, so nobody can pass unchecked pictures around a LAN. Worlds shared from home and the relay carry the same messages, so they need nothing more.
 

@@ -69,6 +69,8 @@ pub enum Done {
     Pass { address: String, pass: Option<String> },
     /// The market's server list.
     Servers(Vec<Listed>),
+    /// The official server's address and name, as the market says, if it has one.
+    Official(Option<(String, String)>),
     /// Who this device plays as on the market.
     Account(Account),
     /// A code for another device to type, to play as this account too.
@@ -966,6 +968,20 @@ impl ShareJobs {
     pub fn servers(&self, who: &Who) {
         self.run(who, |c| match c.market.call("GET", "/api/servers", None, "", None) {
             Ok(v) => Done::Servers(serde_json::from_value(v["servers"].clone()).unwrap_or_default()),
+            Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    /// Where the market's own official server is (its Lobby): asked of
+    /// whichever market this game talks to, so a game pointed at another
+    /// market plays on that market's server.
+    pub fn official(&self, who: &Who) {
+        self.run(who, |c| match c.market.call("GET", "/api/official", None, "", None) {
+            Ok(v) => {
+                let address = v["address"].as_str().unwrap_or("").trim().to_string();
+                let name = v["name"].as_str().unwrap_or("").trim().to_string();
+                Done::Official((!address.is_empty()).then(|| (address.clone(), if name.is_empty() { address } else { name })))
+            }
             Err(e) => Done::Failed(e.text()),
         });
     }

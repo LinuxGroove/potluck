@@ -62,6 +62,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/pieces/{id}/report", post(piece_report))
         .route("/api/pieces/{id}/decide", post(piece_decide))
         .route("/api/servers", get(servers))
+        .route("/api/official", get(official))
         .route("/api/servers/heartbeat", post(heartbeat))
         .route("/api/servers/boards", post(boards_post))
         .route("/api/c/{code}/boards", get(boards))
@@ -169,7 +170,7 @@ async fn mine(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
     let mut out = Vec::new();
     for c in list {
         let open: i64 = db.query_row("SELECT COUNT(*) FROM suggestions WHERE creation = ?1 AND state = 'open'", [c.id], |r| r.get(0))?;
-        let state: String = db.query_row("SELECT state FROM versions WHERE creation = ?1 AND n = ?2", rusqlite::params![c.id, c.latest], |r| r.get(0)).unwrap_or_default();
+        let state: String = db.query_row("SELECT state FROM versions WHERE creation = ?1 AND n = ?2", crate::sql::params![c.id, c.latest], |r| r.get(0)).unwrap_or_default();
         out.push(json!({
             "code": c.code, "name": c.name, "version": c.latest, "listing": c.listing, "state": state,
             "suggestions": open, "stars": c.stars, "plays": c.plays, "remixes": c.remixes, "url": app.url(&c),
@@ -380,6 +381,11 @@ async fn pass(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) 
     let a = who(&app, &h).await?;
     let server = serde_json::from_slice::<PassReq>(&body).unwrap_or_default().server;
     Ok(Json(json!({ "pass": app.pass(&a, &server)?, "expires_in": crate::servers::PASS_SECONDS })))
+}
+
+/// Where this market's own official server is, for the game's title.
+async fn official(State(app): State<Shared>) -> Json<Value> {
+    Json(json!({ "address": app.cfg.official, "name": app.cfg.official_name }))
 }
 
 async fn servers(State(app): State<Shared>) -> R<Json<Value>> {

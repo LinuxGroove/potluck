@@ -7,7 +7,7 @@ What it takes to run Potluck online: one world for friends, the market, and worl
 | Piece | What it does | Where it lives | How it grows |
 |---|---|---|---|
 | **World server** (`potluck-server`) | One world: its blocks, creatures and running creations, and the players in it. Host-authoritative over WebSocket (`net.rs`), 30 ticks a second, snapshots 20 times a second. | `crates/potluck/src/server.rs`, the `potluck-server` snap (`packaging/potluck-server`) | One process per world. More worlds, more processes: they share nothing but the market. |
-| **The market** (`potluck-share`, Forgejo, a file store) | Shares, versions, remixes, suggestions, jams, the server list and passes, boards, the web pages. Creations' files by SHA-256. | `crates/share-service`, the `potluck-market` snap (`packaging/potluck-market`) | One service in front of SQLite, Forgejo and a folder or S3 bucket. Read-heavy; files go to a CDN. |
+| **The market** (`potluck-share`, Forgejo, a file store) | Shares, versions, remixes, suggestions, jams, the server list and passes, boards, the web pages. Creations' files by SHA-256. | `crates/share-service`, the `potluck-market` snap (`packaging/potluck-market`) | One service in front of PostgreSQL, Forgejo and a folder or S3 bucket. Read-heavy; files go to a CDN. |
 | **The relay** (`iroh-relay`) | Worlds shared from home: introduces two players' games so they can reach each other through home routers (hole punching), and carries the connections that can't. The market says which keys may use it. | a service in the `potluck-market` snap, `crates/potluck/src/p2p.rs` | Bandwidth only for the connections it carries: its own machine when it's busy, then more relays in more places. |
 | **The game server** (Nakama) | Device sign-in for the market, the older share codes, the launch ping. Shared by every LinuxGroove game. | `LinuxGroove/game-server` (its `docs/operations.md`) | Already running at `play.linuxgroove.com`; Potluck adds a sign-in per session. |
 
@@ -189,7 +189,7 @@ What to keep, all in `/var/snap/potluck-market/common/`:
 | Where | What | How |
 |---|---|---|
 | `market/signing.key` | The key every creation's signature is made with. Release builds of the game carry its public half (`POTLUCK_MARKET_KEY`), so **losing it breaks every share for every player until a new game release**. Keep two copies off the machine. | copy once |
-| `market/market.db` | Accounts, creations, versions, stars, plays, servers, jams, friends, shared worlds | `sqlite3 market.db ".backup /backups/market.db"` every hour (WAL, so don't copy the file while it runs) |
+| `postgres/` | PostgreSQL: accounts, creations, versions, stars, plays, servers, jams, friends, shared worlds, and the fleet's registry and metrics | `sudo potluck-market.admin db-dump` from a nightly cron (writes `dumps/`, keeps 30); never copy the cluster folder while it runs |
 | `market/files/` (or the bucket) | Every creation's files by hash, written once | `restic` or the bucket's own replication |
 | `forgejo/` | One git repository per creation, and Forgejo's own SQLite | nightly: `sudo snap stop potluck-market.forgejo`, restic the folder, `sudo snap start potluck-market.forgejo` (the market waits for it) |
 | `secrets/` | Forgejo's secrets and the market's token for it | with `forgejo/`: they go together |
@@ -232,7 +232,7 @@ Everything below is written for the first path; where the second differs it says
 | Piece | Scales by | Why |
 |---|---|---|
 | World server | More worlds, never more copies of one world | A world is one process holding its blocks and creatures; players are tied to it. Autoscaling means starting and stopping *worlds* to follow demand, not adding replicas. |
-| Market (`potluck-share`) | **Needs code**: more copies behind a load balancer | Today it's one SQLite connection behind a mutex, and one global git write lock. One replica is the right number until it moves to PostgreSQL (see "Other code changes"). |
+| Market (`potluck-share`) | **Needs code**: more copies behind a load balancer | It's on PostgreSQL now, but through one connection behind a mutex and one global git write lock, so one replica is still the right number. |
 | Forgejo | Up and out of the way, not out | Give it its own pod with a volume (or PostgreSQL and shared storage); it isn't the part that gets busy. |
 | Relay (`iroh-relay`) | More copies, each with its own address | Stateless; each game picks a relay by URL, so run one per region on its own hostname. |
 | Game server (Nakama) | Per game-server's own plan | Not Potluck's to scale here. |
@@ -240,9 +240,9 @@ Everything below is written for the first path; where the second differs it says
 ### Stage A: one cluster, the market as it is
 
 1. **Build the cluster.** Three small nodes (2 vCPUs, 4 GB) for the control plane and the market, in the region of the current VPS. On each: `sudo snap install k8s --classic`, then `sudo k8s bootstrap` on the first and `sudo k8s join-cluster <token>` on the others (`k8s get-join-token`). Add an ingress (the snap's `k8s enable ingress`, or Caddy as below), a load balancer address and cert-manager for Let's Encrypt.
-2. **Move the market first, as one replica.** A StatefulSet with one pod holding `potluck-share`, Forgejo and the relay's config, `/var/snap/potluck-market/common/` mapped to a volume (what to keep is the table in "The market"; `signing.key` most of all). `replicas: 1`, `strategy: Recreate`, because two copies on one SQLite file corrupt it. Restore by stopping the snap on the VPS, copying `common/` to the volume (`rsync`), and starting the pod; then move the DNS name. Keep the VPS for a week as the way back.
-3. **Backups don't change.** A CronJob runs `sqlite3 market.db ".backup"` and `restic` to the same bucket; Forgejo is stopped for the copy as today, or run on PostgreSQL once it can.
-4. **Move the files to S3** (`store = "s3"`, with the CDN) before this step if you haven't: pods then keep nothing but the SQLite file and Forgejo's repositories.
+2. **Move the market first, as one replica.** A StatefulSet with one pod holding `potluck-share`, Forgejo and the relay's config, `/var/snap/potluck-market/common/` mapped to a volume (what to keep is the table in "The market"; `signing.key` most of all). `replicas: 1`, `strategy: Recreate`, because the git write lock lives in the process. Restore by stopping the snap on the VPS, copying `common/` to the volume (`rsync`), and starting the pod; then move the DNS name. Keep the VPS for a week as the way back.
+3. **Backups don't change.** A CronJob runs `pg_dump` and `restic` to the same bucket; Forgejo is stopped for the copy as today, or run on PostgreSQL once it can.
+4. **Move the files to S3** (`store = "s3"`, with the CDN) before this step if you haven't: pods then keep nothing but Forgejo's repositories (PostgreSQL can be CloudNativePG).
 
 ### Stage B: worlds that autoscale
 
@@ -264,7 +264,7 @@ A world is a StatefulSet of one, or better an Agones `GameServer` (Agones is a K
 
 The market scales out like any web service once its state is out of the process. Until the first three steps are done it must stay at one replica; after them, autoscaling is ordinary.
 
-1. **PostgreSQL.** Move `db.rs` from SQLite to a connection pool on PostgreSQL (CloudNativePG runs it in the cluster, with a primary, two replicas and backups to the bucket; PgBouncer in front keeps many market pods from using up connections). **Needs code.** The migration is a one-time copy of the tables. The 100,000-creation measurements in "The market" say reads are cheap; the single connection and its mutex are what stop it.
+1. **PostgreSQL (done for one connection).** The market runs on PostgreSQL (`sql.rs`, one connection on a thread of its own); move it to a pool (CloudNativePG runs it in the cluster, with a primary, two replicas and backups to the bucket; PgBouncer in front keeps many market pods from using up connections). **Needs code** for the pool. The 100,000-creation measurements in "The market" say reads are cheap; the single connection and its mutex are what stop it.
 2. **Per-creation git locks** in place of the global write lock, so copies commit to different repositories at once. **Needs code.**
 3. **Shared caches.** Cache `/api/green` for a minute and keep the identity cache (a session's check with the game server, 300 s) in Redis or Valkey, or every new copy asks the game server for every session again. **Needs code.**
 4. **Forgejo behind it.** Run Forgejo on PostgreSQL with its repositories on a shared volume (ReadWriteMany, or the object storage Forgejo supports) and scale it separately: one to three pods, and `potluck-share` talks to it through its service name. Most traffic never reaches it (loads come from `/f/{sha}` through the CDN), so it grows slowly.
@@ -354,7 +354,7 @@ The aim is far more players per server than Minecraft manages. Memory and CPU pe
 
 **The market**
 
-- SQLite has one connection behind a mutex (`market.rs`), so every request waits for the one before. A small pool of read connections (WAL allows it) first; PostgreSQL when it needs two machines.
+- The market has one PostgreSQL connection behind a mutex (`market.rs`, `sql.rs`), so every request waits for the one before. A pool (deadpool-postgres, which the fleet already uses) is the next step.
 - Git writes take one lock for the whole market (`writing` in `market.rs`); a lock per creation lets shares of different creations go at once.
 - `/api/green` sorts every listed creation on each call (`jams.rs`); cache it for a minute (twice: for all players and for younger ones). Every game asks on entering a world and every half hour.
 - Prune `plays` (keep the counter on `creations`, drop rows older than the trending window) and expired `web_sessions` and `tickets`.

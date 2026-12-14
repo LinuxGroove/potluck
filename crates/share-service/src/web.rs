@@ -12,7 +12,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use maud::{html, Markup, PreEscaped, DOCTYPE};
-use rusqlite::{params, OptionalExtension};
+use crate::sql::{params, OptionalExtension};
 use serde::Deserialize;
 
 use crate::api::Shared;
@@ -31,11 +31,24 @@ const ICON: &[u8] = include_bytes!("../market/icon-32.png");
 const BUNGEE: &[u8] = include_bytes!("../market/Bungee-Regular.woff2");
 const BARLOW_MEDIUM: &[u8] = include_bytes!("../market/Barlow-Medium.woff2");
 const BARLOW_SEMIBOLD: &[u8] = include_bytes!("../market/Barlow-SemiBold.woff2");
-const COOKIE: &str = "potluck";
+pub(crate) const COOKIE: &str = "potluck";
 
 /// A file the pages carry with them, cached for a day.
 fn asset(kind: &'static str, bytes: &'static [u8]) -> axum::routing::MethodRouter<Shared> {
     get(move || async move { ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "public, max-age=86400")], bytes) })
+}
+
+/// What the console's own listener needs from the market's pages: the
+/// stylesheet, script, fonts and pictures.
+pub fn assets() -> Router<Shared> {
+    Router::new()
+        .route("/static/market.css", get(|| async { ([(header::CONTENT_TYPE, "text/css"), (header::CACHE_CONTROL, "public, max-age=3600")], CSS) }))
+        .route("/static/market.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript"), (header::CACHE_CONTROL, "public, max-age=3600")], JS) }))
+        .route("/static/potluck.webp", asset("image/webp", LOGO))
+        .route("/static/icon.png", asset("image/png", ICON))
+        .route("/static/Bungee-Regular.woff2", asset("font/woff2", BUNGEE))
+        .route("/static/Barlow-Medium.woff2", asset("font/woff2", BARLOW_MEDIUM))
+        .route("/static/Barlow-SemiBold.woff2", asset("font/woff2", BARLOW_SEMIBOLD))
 }
 
 pub fn routes() -> Router<Shared> {
@@ -93,8 +106,8 @@ pub fn routes() -> Router<Shared> {
 
 // ---------- pieces ----------
 
-struct Page {
-    me: Option<Account>,
+pub(crate) struct Page {
+    pub(crate) me: Option<Account>,
 }
 
 fn session(h: &HeaderMap) -> Option<String> {
@@ -102,16 +115,16 @@ fn session(h: &HeaderMap) -> Option<String> {
     cookies.split(';').find_map(|c| c.trim().strip_prefix(&format!("{COOKIE}="))).map(|s| s.to_string())
 }
 
-fn page(app: &App, h: &HeaderMap) -> Page {
+pub(crate) fn page(app: &App, h: &HeaderMap) -> Page {
     let me = session(h).as_deref().and_then(|s| app.web_account(s));
     Page { me }
 }
 
 /// A form post must come from the market's own pages.
-fn same_site(app: &App, h: &HeaderMap) -> Result<(), Response> {
-    let want = app.cfg.public_url.as_str();
+pub(crate) fn same_site(app: &App, h: &HeaderMap) -> Result<(), Response> {
     let from = h.get(header::ORIGIN).or_else(|| h.get(header::REFERER)).and_then(|v| v.to_str().ok()).unwrap_or("");
-    if from == want || from.starts_with(&format!("{want}/")) {
+    let ours = |want: &str| from == want || from.starts_with(&format!("{want}/"));
+    if ours(&app.cfg.public_url) || app.cfg.console_origin().is_some_and(|c| ours(&c)) {
         Ok(())
     } else {
         Err((StatusCode::FORBIDDEN, "that form didn't come from the market").into_response())
@@ -119,7 +132,7 @@ fn same_site(app: &App, h: &HeaderMap) -> Result<(), Response> {
 }
 
 
-fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) -> Html<String> {
+pub(crate) fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) -> Html<String> {
     Html(
         html! {
             (DOCTYPE)
@@ -183,7 +196,7 @@ pub fn copy_btn(value: &str, what: &str) -> Markup {
     }
 }
 
-fn error_page(app: &App, p: &Page, status: u16, message: &str) -> Response {
+pub(crate) fn error_page(app: &App, p: &Page, status: u16, message: &str) -> Response {
     let s = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     (s, layout(app, p, "Not here", "", html! { div.empty { h1 { "Not here" } p { (message) } p { a.btn href="/" { "Back to Explore" } } } })).into_response()
 }
@@ -275,13 +288,13 @@ async fn explore(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Explor
         let order = match q.sort.as_str() {
             "new" => "c.created DESC",
             "remixed" => "c.remixes DESC, c.stars DESC",
-            _ => "(c.stars * 3 + c.plays + c.remixes * 5 + 1) * 1.0 / ((strftime('%s','now') - c.updated) / 86400.0 + 2) DESC",
+            _ => "(c.stars * 3 + c.plays + c.remixes * 5 + 1) * 1.0 / ((extract(epoch FROM now()) - c.updated) / 86400.0 + 2) DESC",
         };
         let kind = if crate::checks::KINDS.contains(&q.kind.as_str()) { q.kind.clone() } else { String::new() };
         let fts = db::search_query(&q.q);
         let ages = if q.ages == "all" { "AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.n = c.latest AND v.all_ages = 1)" } else { "" };
         let r = if !fts.is_empty() {
-            db::creations_where(&db, &format!("JOIN search s ON s.code = c.code WHERE c.listing = 'listed' AND search MATCH ?1 AND (?2 = '' OR c.kind = ?2) {ages} ORDER BY rank LIMIT 60"), &[&fts, &kind])
+            db::creations_where(&db, &format!("JOIN search s ON s.code = c.code WHERE c.listing = 'listed' AND s.doc @@ to_tsquery('simple', ?1) AND (?2 = '' OR c.kind = ?2) {ages} ORDER BY ts_rank(s.doc, to_tsquery('simple', ?1)) DESC LIMIT 60"), &[&fts, &kind])
         } else {
             db::creations_where(&db, &format!("WHERE c.listing = 'listed' AND (?1 = '' OR c.kind = ?1) {ages} ORDER BY {order} LIMIT 60"), &[&kind])
         };

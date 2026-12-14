@@ -19,6 +19,10 @@ if [ ! -s "$token_file" ]; then
     --token-name "market-$(date +%s)" --scopes all --raw >"$token_file.new" && mv "$token_file.new" "$token_file")
 fi
 
+if ! wait_for_postgres 120; then
+  fail "PostgreSQL isn't up yet; trying again shortly"
+fi
+
 # Your own word list in $SNAP_COMMON wins over the one in the snap.
 words="$SNAP_COMMON/words.txt"
 [ -f "$words" ] || words="$SNAP/share/words.txt"
@@ -42,6 +46,12 @@ email_domain="$(cfg email-domain)"
   echo "hide_after_reports = $(cfg hide-after-reports 5)"
   echo "words = $(toml_str "$words")"
   echo "relay = $(toml_str "$(relay_url)")"
+  echo "official = $(toml_str "$(cfg official.address)")"
+  echo "official_name = $(toml_str "$(cfg official.name Lobby)")"
+  echo "postgres = $(toml_str "$PG_CONN")"
+  echo "console_listen = $(toml_str "$(cfg console.listen)")"
+  echo "console_url = $(toml_str "$(cfg console.url)")"
+  echo "github_client_id = $(toml_str "$(cfg github.client-id)")"
   echo ""
   echo "[forgejo]"
   echo "url = $(toml_str "http://127.0.0.1:$FORGEJO_PORT")"
@@ -66,6 +76,9 @@ if [ "$(cfg relay.mode here)" != off ]; then
   RELAY_TOKEN="$(cfg relay.token)"
 fi
 S3_ACCESS_KEY_ID="$(cfg s3.key)"
+METRICS_TOKEN="$(cfg metrics.token)"
+GITHUB_CLIENT_SECRET="$(cfg github.client-secret)"
+export METRICS_TOKEN GITHUB_CLIENT_SECRET
 S3_SECRET_ACCESS_KEY="$(cfg s3.secret)"
 export FORGEJO_TOKEN RELAY_TOKEN S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY
 

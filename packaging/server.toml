@@ -129,3 +129,41 @@ all_ages = false
 # players = 0        # the most AI players here at once
 # chat = true        # may they chat at all
 # all_ages = false   # may they join a world that's for all ages (kid-safe rules)
+
+# Several worlds on one server (docs/multi-world-plan.md): with any
+# [[world]], this server runs a supervisor and one process per world on the
+# one port above. Each [[world]] takes any setting above as its own (mode,
+# danger, all_ages, max_players...); what it doesn't say it takes from here.
+# With two or more, a Lobby is made too ([lobby] mode = "auto"): a plaza
+# with an arch for each world that players walk through.
+#
+# [lobby]
+# mode = "auto"          # auto, off, world (one of yours, by id), creation (a market code), remote
+# name = "Lobby"
+# back = true            # a Back to the Lobby button in every world
+# default = true         # players who name no world land in the Lobby
+#
+# [[world]]
+# id = "meadow"
+# name = "Meadow"
+# address = "wss://meadow.example.org"   # its own name, so it can move to another machine
+# mode = "survival"
+# all_ages = true
+# sleep_after = "20m"    # save and stop this long after the last player leaves (0: always on)
+# memory = "1024M"       # restarts it past this
+# tick_budget_ms = 20    # ops are told when it runs slower than this a while
+# creations_max = 12     # creations guests may bring here in all
+# bring_max_per_player = 2
+# inventory_group = ""   # worlds with the same group share what players carry
+#
+# [[world]]
+# id = "wilds"
+# remote = "wss://wilds.example.org"     # a world on another server
+# trust = "market"
+#
+# A fleet node reports to the market (an official fleet only): the block
+# `potluck-market.admin fleet-node NAME` prints.
+# [fleet]
+# market = "https://market.example.org"
+# node = "pot2"
+# token = ""

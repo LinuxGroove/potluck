@@ -37,6 +37,8 @@ struct Opts {
     market_key: Option<String>,
     /// Creations the server always runs, fetched from the market.
     pinned: Vec<Payload>,
+    /// One world of a server of many: how it reaches the others.
+    link: Option<potluck::portals::Link>,
 }
 
 #[derive(Resource, Default)]
@@ -168,8 +170,47 @@ fn ores_key() -> u32 {
     k
 }
 
+fn config_path(args: &[String]) -> PathBuf {
+    arg(args, "config", "POTLUCK_CONFIG").map(PathBuf::from).unwrap_or_else(|| settings::data_dir().join("server.toml"))
+}
+
+/// A worker's argument (set only by the supervisor, never from the environment).
+fn worker_arg(args: &[String], key: &str) -> Option<String> {
+    args.iter().find_map(|a| a.strip_prefix(&format!("--{key}=")).map(|s| s.to_string()))
+}
+
+/// One world's worker: what it knows of the others, from the shared
+/// settings, the server's key and the folder for inventory groups.
+fn worker_link(base: &ServerConfig, id: &str, args: &[String]) -> potluck::portals::Link {
+    use potluck::portals::{Link, LinkState, Signer};
+    let signer = worker_arg(args, "fleet-key").and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| Signer::from_secret(&t));
+    let m = &base.multi;
+    let entry = m.local().into_iter().find(|w| w.id == id);
+    let mut trusted: Vec<String> = signer.iter().map(|s| s.public()).collect();
+    trusted.extend(m.peers.iter().cloned());
+    let mut me = vec![id.to_string(), m.address_of(base, id)];
+    if m.front().as_deref() == Some(id) && !base.address.is_empty() {
+        me.push(base.address.clone());
+    }
+    let state = LinkState {
+        here: id.to_string(),
+        lobby: m.lobby_id(),
+        back: m.lobby.back,
+        portals: m.portal_list(base),
+        trusted,
+        me,
+        tick_budget_ms: entry.as_ref().map(|e| e.tick_budget_ms).unwrap_or(0.0),
+        creations_max: entry.as_ref().map(|e| e.creations_max).unwrap_or(0),
+        bring_max_per_player: entry.as_ref().map(|e| e.bring_max_per_player).unwrap_or(0),
+        inventory_group: entry.as_ref().map(|e| e.inventory_group.clone()).unwrap_or_default(),
+        groups_dir: worker_arg(args, "groups").map(PathBuf::from),
+        ..Default::default()
+    };
+    Link { state: std::sync::Arc::new(std::sync::Mutex::new(state)), signer }
+}
+
 fn settings_from(args: &[String]) -> Result<ServerConfig, String> {
-    let path = arg(args, "config", "POTLUCK_CONFIG").map(PathBuf::from).unwrap_or_else(|| settings::data_dir().join("server.toml"));
+    let path = config_path(args);
     if !path.exists() && arg(args, "config", "POTLUCK_CONFIG").is_none() {
         // somewhere to start: every setting, commented
         let _ = std::fs::write(&path, ServerConfig::example());
@@ -240,13 +281,63 @@ fn main() {
             std::process::exit(2);
         }
     };
+    // save before going on Ctrl-C, SIGTERM or SIGHUP
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let stop = stop.clone();
+        if let Err(e) = ctrlc::set_handler(move || {
+            STOP.store(true, Ordering::SeqCst);
+            stop.store(true, Ordering::SeqCst);
+        }) {
+            eprintln!("Can't catch stop signals ({e}); the world saves every minute");
+        }
+    }
+    // one world of many, started by its supervisor
+    let worker = worker_arg(&args, "worker");
+    let (cfg, link) = match &worker {
+        Some(id) => {
+            let mut base = cfg;
+            // worlds the fleet gave this node are kept beside the settings
+            if let Some(root) = worker_arg(&args, "control").map(PathBuf::from).and_then(|c| c.parent().map(|p| p.to_path_buf())) {
+                for w in potluck::fleet::given_worlds(&root) {
+                    if !base.multi.worlds.iter().any(|x| x.id == w.id) {
+                        base.multi.worlds.push(w);
+                    }
+                }
+            }
+            let link = worker_link(&base, id, &args);
+            match base.multi.config_for(&base, id) {
+                Ok(c) => (c, Some(link)),
+                Err(e) => {
+                    eprintln!("potluck-server: {e}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        None => (cfg, None),
+    };
+    if worker.is_none() && cfg.multi.many() {
+        if args.iter().any(|a| a == "--check") {
+            println!("The settings are fine: {} worlds on this server.", cfg.multi.local().len());
+            for (id, port) in cfg.multi.ports(&cfg) {
+                let c = cfg.multi.config_for(&cfg, &id).map(|c| c.name).unwrap_or_default();
+                println!("  {id}: {c}, port {port}, {}", cfg.multi.address_of(&cfg, &id));
+            }
+            for w in cfg.multi.worlds.iter().filter(|w| w.is_remote()) {
+                println!("  {}: on another server, {}", w.id, w.remote);
+            }
+            return;
+        }
+        run_supervisor(cfg, config_path(&args), stop);
+        return;
+    }
     if args.iter().any(|a| a == "--check") {
         println!("The settings are fine: {} on port {}, up to {} players, {} pinned creations.", cfg.name, cfg.port, cfg.max_players, cfg.creations.len());
         return;
     }
     // the market: its key checks passes, and pinned creations come from it
-    let link = share::MarketLink::new(&cfg.market, &cfg.market_token);
-    let market_key = match link.key() {
+    let market = share::MarketLink::new(&cfg.market, &cfg.market_token);
+    let market_key = match market.key() {
         Ok(k) => Some(k),
         Err(e) => {
             eprintln!("potluck-server: couldn't reach the market at {} ({e}); players come in without passes", cfg.market);
@@ -259,7 +350,7 @@ fn main() {
             Some((code, v)) => (code, v.parse().ok()),
             None => (c.as_str(), None),
         };
-        match link.load(code, version) {
+        match market.load(code, version) {
             // an all-ages server runs only what the market checked for every age
             Ok(p) if cfg.all_ages && !p.all_ages => eprintln!("potluck-server: leaves out {} ({c}): this server is for all ages, and the market hasn't checked it for every age", p.manifest.name),
             Ok(p) => {
@@ -269,9 +360,12 @@ fn main() {
             Err(e) => eprintln!("potluck-server: couldn't load {c}: {e}"),
         }
     }
-    // save before going on Ctrl-C, SIGTERM or SIGHUP
-    if let Err(e) = ctrlc::set_handler(|| STOP.store(true, Ordering::SeqCst)) {
-        eprintln!("Can't catch stop signals ({e}); the world saves every minute");
+    // the supervisor hears how this world is, and tells it of the others
+    if let (Some(link), Some(control)) = (&link, worker_arg(&args, "control")) {
+        if let Err(e) = potluck::supervisor::connect(std::path::Path::new(&control), link) {
+            eprintln!("potluck-server: couldn't reach the supervisor at {control} ({e})");
+            std::process::exit(2);
+        }
     }
 
     let mut app = App::new();
@@ -325,9 +419,13 @@ fn main() {
             info!("Chat hides the words in {}", settings::data_dir().join("chat_words.txt").display());
         }
     }
-    let listing = cfg.list.then(|| (cfg.clone(), Arc::new(link)));
+    // a world of many lists itself only through its supervisor's front world
+    let listing = (cfg.list && worker.as_ref().is_none_or(|id| cfg.multi.front().as_deref() == Some(id.as_str()) || !cfg.multi.many())).then(|| (cfg.clone(), Arc::new(market)));
+    if let Some(l) = &link {
+        app.insert_resource(travel::Travel::new(l.clone(), cfg.max_players)).add_systems(Update, travel::travel.after(Sim));
+    }
     app.insert_resource(s)
-        .insert_resource(Opts { cfg, market_key, pinned })
+        .insert_resource(Opts { cfg, market_key, pinned, link })
         .init_resource::<Saving>()
         .add_systems(Startup, (open, bring_saved, bring_pinned).chain().after(start_marker))
         .add_systems(Update, (clock, log_toasts, autosave).after(Sim));
@@ -348,6 +446,7 @@ fn open(opts: Res<Opts>, mut net: ResMut<net::Net>, mut exit: MessageWriter<AppE
     };
     let mut rules = c.rules();
     rules.market_key = opts.market_key.clone();
+    rules.link = opts.link.clone();
     if c.ai.players > 0 {
         match crate::ai::load_or_make_key(&settings::data_dir()) {
             Ok(k) => {
@@ -486,9 +585,9 @@ fn log_toasts(mut toasts: ResMut<ui::Toasts>) {
 /// Set by Ctrl-C, or by systemd (or snapd) stopping the service.
 static STOP: AtomicBool = AtomicBool::new(false);
 
-fn autosave(time: Res<Time>, mut saving: ResMut<Saving>, voxels: Res<world::Voxels>, lib: Res<Library>, scripts: Res<script::Scripts>, mut exit: MessageWriter<AppExit>) {
+fn autosave(time: Res<Time>, mut saving: ResMut<Saving>, voxels: Res<world::Voxels>, lib: Res<Library>, scripts: Res<script::Scripts>, travel: Option<Res<travel::Travel>>, mut exit: MessageWriter<AppExit>) {
     saving.since += time.delta_secs();
-    let stopping = STOP.load(Ordering::SeqCst);
+    let stopping = STOP.load(Ordering::SeqCst) || travel.as_ref().is_some_and(|t| t.stopping());
     if saving.since < SAVE_EVERY && !stopping {
         return;
     }
@@ -498,6 +597,10 @@ fn autosave(time: Res<Time>, mut saving: ResMut<Saving>, voxels: Res<world::Voxe
         let mut shared = scripts.shared.lock().unwrap();
         shared.boards.save(&boards_file());
         shared.store.save(&store_file());
+    }
+    // the fleet backs up what was saved
+    if let Some(t) = &travel {
+        t.link.state.lock().unwrap().outbox.push(potluck::portals::Up::Saved);
     }
     if stopping {
         info!("Saved the world; stopping");
@@ -514,4 +617,27 @@ fn save(voxels: &world::Voxels, lib: &Library) {
     // pinned creations come from the market again at the next start
     let brought: Vec<Payload> = lib.running.iter().filter_map(|id| lib.list.get(id)).filter(|c| !matches!(c.origin, Origin::Base | Origin::Code(_))).map(|c| c.payload()).collect();
     let _ = std::fs::write(creations_file(), serde_json::to_string(&brought).unwrap_or_default());
+}
+
+/// A server of many worlds: no world here, only the workers that run them.
+fn run_supervisor(cfg: ServerConfig, config: PathBuf, stop: Arc<AtomicBool>) {
+    let data = settings::data_dir();
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("potluck-server"));
+    let mut sup = match potluck::supervisor::Supervisor::new(cfg.clone(), config, data.clone(), exe) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("potluck-server: couldn't make the server's key in {} ({e})", data.display());
+            std::process::exit(2);
+        }
+    };
+    if let Err(e) = sup.open() {
+        eprintln!("potluck-server: couldn't start the worlds ({e})");
+        std::process::exit(2);
+    }
+    eprintln!("potluck-server: {} worlds; key {}", cfg.multi.local().len(), sup.public_key());
+    if let Some(node) = potluck::fleet::Node::new(&cfg, &data, sup.public_key()) {
+        let (shared, stop) = (sup.shared.clone(), stop.clone());
+        std::thread::spawn(move || node.run(shared, stop));
+    }
+    sup.run(stop);
 }

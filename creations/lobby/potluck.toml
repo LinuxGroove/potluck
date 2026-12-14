@@ -1,0 +1,13 @@
+name = "Lobby"
+by = "Potluck"
+kind = "mod"
+about = "The plaza of a server's own Lobby: an arch for each of its worlds, lit by how it's doing, with its name and players when you walk up. Walk through an arch to go there."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.39"
+ui = "0.1"
+store = "0.1"
+portals = "0.1"

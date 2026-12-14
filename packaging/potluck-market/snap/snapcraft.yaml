@@ -27,12 +27,20 @@ description: |
       sudo potluck-market.admin invite 20
       sudo potluck-market.admin group add linuxgroove <handle> admin
 
+  The market keeps its index in PostgreSQL, a service of this snap with
+  its data in /var/snap/potluck-market/common/postgres.
+
   Settings: domain, email (for Let's Encrypt), nakama (the game server
   players sign in to), invite-only (true), hide-after-reports (5),
   email-domain (makers' git addresses), store (folder or s3, with
   s3.endpoint, s3.bucket, s3.region, s3.public-url, s3.key and s3.secret),
   proxy.worlds (other names Caddy serves for worlds on this machine, as
-  name=port pairs), and for the relay relay.mode (here, elsewhere or off),
+  name=port pairs), official.address and official.name (the server the
+  game's "Play on the official server" joins), console.listen and
+  console.url (the fleet's console on an address of its own, such as
+  127.0.0.1:47184 behind tailscale serve), github.client-id and
+  github.client-secret (signing in to the console with GitHub),
+  metrics.token (Prometheus), and for the relay relay.mode (here, elsewhere or off),
   relay.port (8443), relay.rate (KB a second each game may send through it,
   192), relay.url and relay.token.
 
@@ -63,10 +71,19 @@ apps:
     stop-timeout: 30s
     plugs: [network, network-bind]
 
+  # The market's index and the fleet's registry, on a socket only.
+  postgres:
+    command: bin/launch-postgres
+    daemon: simple
+    restart-condition: on-failure
+    restart-delay: 5s
+    stop-timeout: 60s
+    plugs: [network]
+
   market:
     command: bin/launch-market
     daemon: simple
-    after: [forgejo]
+    after: [forgejo, postgres]
     restart-condition: on-failure
     restart-delay: 5s
     stop-timeout: 30s
@@ -147,6 +164,18 @@ parts:
     override-build: |
       export CGO_ENABLED=0 GOTOOLCHAIN=auto GOBIN="$CRAFT_PART_INSTALL/bin"
       go install -trimpath -ldflags "-s -w" github.com/caddyserver/caddy/v2/cmd/caddy@v2.11.7
+
+  # PostgreSQL from the base's own release (Ubuntu 26.04 ships 18).
+  postgres:
+    plugin: nil
+    stage-packages: [postgresql-18]
+    prime:
+      - -usr/share/man
+      - -usr/share/locale
+      - -usr/share/doc/postgresql-doc*
+      - -usr/lib/postgresql/*/lib/bitcode
+      - -etc/init.d
+      - -lib/systemd
 
   # git for Forgejo and the market (remixes copy history with it), setpriv
   # to drop to snap_daemon, curl for waiting on services and info.

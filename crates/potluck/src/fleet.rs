@@ -1,0 +1,334 @@
+//! A server as one node of the official fleet (docs/multi-world-plan.md,
+//! sections 6, 11 and 12): a heartbeat to the market's registry every few
+//! seconds with how each world is doing, the console's actions coming back
+//! (broadcasts, commands, stops, maintenance, moving worlds), backups of
+//! every world's folder to the market's store, and worlds handed over.
+//!
+//! The market decides which node may run which world (a lease); a node
+//! never starts a world the registry gave to another.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use crate::portals::{Portal, State, WorldEntry};
+use crate::supervisor::Shared;
+
+/// Seconds between heartbeats.
+pub const BEAT: u64 = 15;
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ActionKind {
+    Broadcast,
+    Command,
+    Stop,
+    Start,
+    Sleep,
+    Wake,
+    Restart,
+    Maintenance,
+    Kick,
+    /// A world moves to this node: its settings and save.
+    Give,
+    /// A world moves away from this node: save, stop, back it up.
+    Release,
+}
+
+/// Something the console asked a node to do.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Action {
+    pub id: u64,
+    pub kind: ActionKind,
+    /// The world (or group, for a broadcast); empty for every world.
+    #[serde(default)]
+    pub world: String,
+    /// A message, a command line, or a player's name.
+    #[serde(default)]
+    pub text: String,
+    /// Maintenance until (unix seconds; 0 opens again).
+    #[serde(default)]
+    pub until: i64,
+    /// For Give: the world's [[world]] table, as TOML.
+    #[serde(default)]
+    pub table: String,
+}
+
+/// A file of a world's save, by hash.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct FileRef {
+    pub name: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// Worlds the console gave this node, kept between starts.
+pub fn given_worlds(data: &Path) -> Vec<WorldEntry> {
+    let Ok(text) = std::fs::read_to_string(data.join("fleet-worlds.toml")) else { return vec![] };
+    let Ok(mut t) = toml::from_str::<toml::Table>(&text) else { return vec![] };
+    crate::portals::Multi::take(&mut t).map(|m| m.worlds).unwrap_or_default()
+}
+
+pub fn keep_given(data: &Path, worlds: &[WorldEntry]) {
+    let list: Vec<toml::Value> = worlds.iter().map(|w| toml::Value::Table(w.raw.clone())).collect();
+    let mut t = toml::Table::new();
+    t.insert("world".into(), toml::Value::Array(list));
+    let text = format!("# Worlds the fleet's console moved to this node. Edit server.toml, not this.\n{}", toml::to_string(&t).unwrap_or_default());
+    let _ = std::fs::write(data.join("fleet-worlds.toml"), text);
+}
+
+/// A world handed to this node: its table (the save came down already).
+pub fn accept_world(_data: &Path, a: &Action) -> Result<WorldEntry, String> {
+    let t: toml::Table = toml::from_str(&a.table).map_err(|e| format!("the world's settings didn't read: {}", e.message()))?;
+    let w = WorldEntry::from_table(t)?;
+    if w.id != a.world {
+        return Err(format!("the settings are for {}, not {}", w.id, a.world));
+    }
+    if w.is_remote() {
+        return Err("a remote world can't move".into());
+    }
+    Ok(w)
+}
+
+/// The files of a world's folder worth keeping (not the socket, not
+/// half-written ones), with their hashes.
+pub fn files_of(folder: &Path) -> Vec<(FileRef, PathBuf)> {
+    let mut v = vec![];
+    let Ok(dir) = std::fs::read_dir(folder) else { return v };
+    for e in dir.flatten() {
+        let path = e.path();
+        let Ok(meta) = e.metadata() else { continue };
+        let name = e.file_name().to_string_lossy().to_string();
+        if !meta.is_file() || name.ends_with(".tmp") || name.ends_with(".sock") || name == "fleet.key" {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else { continue };
+        v.push((FileRef { name, sha256: crate::share::sha256_hex(&bytes), size: meta.len() }, path));
+    }
+    v.sort_by(|a, b| a.0.name.cmp(&b.0.name));
+    v
+}
+
+/// Talks to the registry for a node.
+pub struct Node {
+    market: String,
+    token: String,
+    node: String,
+    region: String,
+    public_key: String,
+    data: PathBuf,
+    address: String,
+    sync: Duration,
+    backups: bool,
+    agent: ureq::Agent,
+}
+
+impl Node {
+    pub fn new(cfg: &crate::hosting::ServerConfig, data: &Path, public_key: String) -> Option<Node> {
+        let f = &cfg.multi.fleet;
+        if f.token.trim().is_empty() {
+            return None;
+        }
+        let market = if f.market.is_empty() { cfg.market.clone() } else { f.market.clone() };
+        let node = if f.node.is_empty() { std::fs::read_to_string("/etc/hostname").map(|h| h.trim().to_string()).unwrap_or_else(|_| "node".into()) } else { f.node.clone() };
+        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).http_status_as_error(false).build().into();
+        Some(Node {
+            market: market.trim_end_matches('/').to_string(),
+            token: f.token.trim().to_string(),
+            node,
+            region: f.region.clone(),
+            public_key,
+            data: data.to_path_buf(),
+            address: cfg.address.clone(),
+            sync: Duration::from_secs(f.sync_minutes.max(1) as u64 * 60),
+            backups: f.backups,
+            agent,
+        })
+    }
+
+    fn auth(&self) -> String {
+        format!("Fleet {}", self.token)
+    }
+
+    fn post(&self, path: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let mut r = self.agent.post(&format!("{}{path}", self.market)).header("Authorization", &self.auth()).header("Content-Type", "application/json").send(serde_json::to_string(body).unwrap_or_default()).map_err(|e| e.to_string())?;
+        let status = r.status().as_u16();
+        let v: serde_json::Value = r.body_mut().read_to_string().ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or(()).unwrap_or(serde_json::Value::Null);
+        if status >= 400 {
+            return Err(v["error"].as_str().map(|s| s.to_string()).unwrap_or_else(|| format!("the market answered {status}")));
+        }
+        Ok(v)
+    }
+
+    fn get_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        let mut r = self.agent.get(&format!("{}{path}", self.market)).header("Authorization", &self.auth()).call().map_err(|e| e.to_string())?;
+        if r.status().as_u16() >= 400 {
+            return Err(format!("the market answered {}", r.status()));
+        }
+        r.body_mut().with_config().limit(512 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
+    }
+
+    /// One heartbeat: how the node and its worlds are, and what's been done;
+    /// back come actions, leases, the fleet's other worlds and keys.
+    pub fn beat(&self, shared: &Mutex<Shared>) -> Result<(), String> {
+        let (worlds, done) = {
+            let mut sh = shared.lock().unwrap();
+            let worlds: Vec<serde_json::Value> = sh
+                .worlds
+                .iter()
+                .map(|(id, (state, st, cfg))| {
+                    serde_json::json!({
+                        "id": id, "name": cfg.name, "state": state, "address": cfg.address, "max": cfg.max_players,
+                        "all_ages": cfg.all_ages, "mode": crate::portals::mode_word(cfg.mode), "status": st,
+                        "table": sh.tables.get(id).cloned().unwrap_or_default(),
+                    })
+                })
+                .collect();
+            let done: Vec<serde_json::Value> = std::mem::take(&mut sh.done).into_iter().map(|(id, ok, text)| serde_json::json!({ "id": id, "ok": ok, "text": text })).collect();
+            (worlds, done)
+        };
+        let body = serde_json::json!({
+            "node": self.node, "region": self.region, "version": crate::share::version(), "protocol": crate::net::PROTOCOL,
+            "key": self.public_key, "address": self.address, "capacity": capacity(), "worlds": worlds, "done": done,
+        });
+        let v = self.post("/api/fleet/heartbeat", &body)?;
+        let actions: Vec<Action> = serde_json::from_value(v["actions"].clone()).unwrap_or_default();
+        let leases: Option<Vec<String>> = serde_json::from_value(v["leases"].clone()).ok();
+        let portals: Vec<Portal> = serde_json::from_value(v["portals"].clone()).unwrap_or_default();
+        let keys: Vec<String> = serde_json::from_value(v["keys"].clone()).unwrap_or_default();
+        let mut ready = vec![];
+        for a in actions {
+            if a.kind == ActionKind::Give {
+                // the save comes down before the world starts
+                match self.restore(&a) {
+                    Ok(()) => ready.push(a),
+                    Err(e) => shared.lock().unwrap().done.push((a.id, false, format!("couldn't fetch the save: {e}"))),
+                }
+            } else {
+                ready.push(a);
+            }
+        }
+        let mut sh = shared.lock().unwrap();
+        sh.actions.extend(ready);
+        if leases.is_some() {
+            sh.leased = leases;
+        }
+        sh.fleet_portals = portals;
+        sh.fleet_keys = keys;
+        Ok(())
+    }
+
+    /// The newest backup of a world, into its folder here.
+    pub fn restore(&self, a: &Action) -> Result<(), String> {
+        let t: toml::Table = toml::from_str(&a.table).map_err(|e| e.message().to_string())?;
+        let w = WorldEntry::from_table(t)?;
+        let bytes = self.get_bytes(&format!("/api/fleet/manifest/{}", a.world))?;
+        let m: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let files: Vec<FileRef> = serde_json::from_value(m["files"].clone()).unwrap_or_default();
+        let folder = self.data.join(w.folder());
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        for f in files {
+            if f.name.contains('/') || f.name.contains("..") {
+                continue;
+            }
+            let b = self.get_bytes(&format!("/api/fleet/files/{}", f.sha256))?;
+            if crate::share::sha256_hex(&b) != f.sha256 {
+                return Err(format!("{} came down damaged", f.name));
+            }
+            let tmp = folder.join(format!("{}.tmp", f.name));
+            std::fs::write(&tmp, &b).map_err(|e| e.to_string())?;
+            std::fs::rename(&tmp, folder.join(&f.name)).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Backs one world's folder up: files the store hasn't got, then the
+    /// manifest that names them all.
+    pub fn back_up(&self, id: &str, folder: &Path) -> Result<usize, String> {
+        let files = files_of(folder);
+        let shas: Vec<&str> = files.iter().map(|(f, _)| f.sha256.as_str()).collect();
+        let v = self.post("/api/fleet/files/missing", &serde_json::json!({ "sha256": shas }))?;
+        let missing: Vec<String> = serde_json::from_value(v["missing"].clone()).unwrap_or_default();
+        let mut sent = 0;
+        for (f, path) in &files {
+            if !missing.contains(&f.sha256) {
+                continue;
+            }
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            let r = self.agent.put(&format!("{}/api/fleet/files/{}", self.market, f.sha256)).header("Authorization", &self.auth()).send(&bytes[..]).map_err(|e| e.to_string())?;
+            if r.status().as_u16() >= 400 {
+                return Err(format!("the store refused {} ({})", f.name, r.status()));
+            }
+            sent += 1;
+        }
+        let list: Vec<&FileRef> = files.iter().map(|(f, _)| f).collect();
+        self.post("/api/fleet/manifest", &serde_json::json!({ "world": id, "files": list }))?;
+        Ok(sent)
+    }
+
+    /// Runs the heartbeat and the backups until `stop`.
+    pub fn run(self, shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>) {
+        std::thread::spawn(move || {
+            let mut last_backup: BTreeMap<String, Instant> = BTreeMap::new();
+            let mut failing = false;
+            while !stop.load(Ordering::SeqCst) {
+                match self.beat(&shared) {
+                    Ok(()) => {
+                        if failing {
+                            eprintln!("potluck-server: the fleet's registry answers again");
+                        }
+                        failing = false;
+                    }
+                    Err(e) => {
+                        if !failing {
+                            eprintln!("potluck-server: the fleet's registry didn't answer ({e}); worlds keep running");
+                        }
+                        failing = true;
+                    }
+                }
+                if self.backups && !failing {
+                    let saved: Vec<String> = std::mem::take(&mut shared.lock().unwrap().saved);
+                    let folders = shared.lock().unwrap().folders.clone();
+                    for (id, folder) in &folders {
+                        let due = last_backup.get(id).map(|t| t.elapsed() >= self.sync).unwrap_or(true);
+                        if due || saved.contains(id) {
+                            match self.back_up(id, folder) {
+                                Ok(_) => {
+                                    last_backup.insert(id.clone(), Instant::now());
+                                }
+                                Err(e) => eprintln!("potluck-server: couldn't back {id} up ({e})"),
+                            }
+                        }
+                    }
+                }
+                for _ in 0..BEAT {
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
+        });
+    }
+}
+
+/// What this machine has: cores, memory, and how busy it is.
+pub fn capacity() -> serde_json::Value {
+    let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let load = std::fs::read_to_string("/proc/loadavg").ok().and_then(|t| t.split_whitespace().next().and_then(|l| l.parse::<f32>().ok())).unwrap_or(0.0);
+    let mem = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let kb = |key: &str| mem.lines().find(|l| l.starts_with(key)).and_then(|l| l.split_whitespace().nth(1)).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+    serde_json::json!({ "cpus": cpus, "load": load, "memory_mb": kb("MemTotal:") / 1024, "free_mb": kb("MemAvailable:") / 1024 })
+}
+
+/// How a world's state reads in the console.
+pub fn state_word(s: State) -> &'static str {
+    match s {
+        State::Unknown => "unknown",
+        s => s.word(),
+    }
+}

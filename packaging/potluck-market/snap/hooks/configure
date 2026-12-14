@@ -54,6 +54,25 @@ case "$(cfg store folder)" in
   *) fail "store must be folder or s3" ;;
 esac
 
+console_listen="$(cfg console.listen)"
+if [ -n "$console_listen" ]; then
+  [[ "$console_listen" =~ ^[0-9A-Fa-f.:\[\]]+:[0-9]+$ ]] && port_ok "${console_listen##*:}" ||
+    fail "console.listen is an address and port, like 127.0.0.1:47184 (behind tailscale serve) or your Tailscale address"
+fi
+console_url="$(cfg console.url)"
+if [ -n "$console_url" ]; then
+  url_ok "$console_url" || fail "console.url must be the console's http:// or https:// address, like https://pot1.your-tailnet.ts.net"
+  [ -n "$console_listen" ] || fail "console.url needs console.listen: the console's own listener"
+fi
+if [ -n "$(cfg github.client-id)" ]; then
+  [ -n "$(cfg github.client-secret)" ] || fail "github.client-id needs github.client-secret too"
+  [[ "$(cfg github.client-id)" =~ ^[A-Za-z0-9._-]+$ ]] || fail "github.client-id is the OAuth app's Client ID"
+fi
+metrics_token="$(cfg metrics.token)"
+if [ -n "$metrics_token" ] && [ "${#metrics_token}" -lt 16 ]; then
+  fail "metrics.token must be 16 characters or more"
+fi
+
 relay_port="$(cfg relay.port 8443)"
 port_ok "$relay_port" || fail "relay.port must be a port number (got '$relay_port')"
 case "$relay_port" in
@@ -114,6 +133,6 @@ restart_if_changed() {
   fi
   echo "$sum" >"$applied/$name"
 }
-restart_if_changed market domain url nakama invite-only hide-after-reports email-domain store s3 relay
+restart_if_changed market domain url nakama invite-only hide-after-reports email-domain store s3 relay official console github metrics
 restart_if_changed proxy domain email proxy relay.mode relay.cert
 restart_if_changed relay domain url relay

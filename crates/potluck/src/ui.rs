@@ -47,6 +47,8 @@ pub enum Screen {
     Share(String),
     Join,
     Servers,
+    /// On a server of many worlds: its worlds, through their portals.
+    Portals,
     Code,
     Library,
     Settings,
@@ -184,6 +186,11 @@ pub enum Act {
     Host,
     JoinAddress(String),
     OpenJoin,
+    /// The official server, at the address the market gives.
+    PlayOfficial,
+    /// Through a portal of a server of many worlds, by its id.
+    Portal(String),
+    OpenPortals,
     OpenServers,
     OpenCode,
     LoadCode(String),
@@ -1136,6 +1143,9 @@ pub struct WorldInfo {
     pub in_world: bool,
     /// In someone else's world, rather than one this game runs.
     pub joined: bool,
+    /// One of a server of many worlds: its portals as this player sees them,
+    /// whether this is the Lobby, and whether there's a way back to it.
+    pub portals: Option<(Vec<crate::portals::View>, bool, bool)>,
 }
 
 // ---------- the menus' contents ----------
@@ -1147,9 +1157,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             vec![
                 note("A block world where everything is made by someone you know."),
                 button("Play alone", Act::OpenWorlds(false)),
+                button("Play on the official server", Act::PlayOfficial),
                 button("Host a world for friends", Act::OpenWorlds(true)),
                 button("Join a friend's world", Act::OpenJoin),
-                button("Friends", Act::OpenFriends),
                 button("Load a creation from a code", Act::OpenCode),
                 button("Creations", Act::OpenLibrary),
                 button("The market", Act::Market("/".into(), "The market".into())),
@@ -1220,6 +1230,12 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         }
         Screen::Pause => {
             let mut v = vec![note(info.line.clone()), button("Back to the world", Act::Resume), button("Map", Act::OpenMap)];
+            if let Some((_, lobby, back)) = &info.portals {
+                if *back && !*lobby {
+                    v.push(button("Back to the Lobby", Act::Portal(crate::portals::LOBBY.into())));
+                }
+                v.push(button("Worlds", Act::OpenPortals));
+            }
             if settings.chat {
                 v.push(button("Chat", Act::OpenChat));
             }
@@ -1531,6 +1547,46 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Join that address", Act::JoinAddress(focus.fields.get("address").cloned().unwrap_or_default())));
             v.push(button("Back", Act::Back));
             ("Join a friend".into(), v)
+        }
+        Screen::Portals => {
+            let mut v = vec![];
+            match &info.portals {
+                Some((list, _, _)) if !list.is_empty() => {
+                    for p in list {
+                        let mut label = p.name.clone();
+                        if p.here {
+                            label.push_str("  ·  you're here");
+                        } else {
+                            if p.max > 0 {
+                                label.push_str(&format!("  ·  {} of {}", p.players, p.max));
+                            }
+                            if !p.state.word().is_empty() && p.state != crate::portals::State::Open {
+                                label.push_str(&format!(", {}", p.state.word()));
+                            }
+                        }
+                        v.push(button(label, if p.here { Act::Resume } else { Act::Portal(p.id.clone()) }));
+                        let mut about = p.about.clone();
+                        if !p.mode.is_empty() && p.mode != "choose" {
+                            if !about.is_empty() {
+                                about.push_str("  ·  ");
+                            }
+                            about.push_str(&format!("{}{}", p.mode[..1].to_uppercase(), &p.mode[1..]));
+                        }
+                        if !p.why_not.is_empty() && !p.here {
+                            if !about.is_empty() {
+                                about.push_str("  ·  ");
+                            }
+                            about.push_str(&p.why_not);
+                        }
+                        if !about.is_empty() {
+                            v.push(note(about));
+                        }
+                    }
+                }
+                _ => v.push(note("This world has no portals to other worlds.")),
+            }
+            v.push(button("Back", Act::Back));
+            ("Worlds".into(), v)
         }
         Screen::Servers => {
             let mut v = vec![];

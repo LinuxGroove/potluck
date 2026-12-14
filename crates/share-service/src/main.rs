@@ -19,6 +19,10 @@ const HELP: &str = "potluck-share: Potluck's share service and web market
   potluck-share [--config FILE] group add GROUP NAME [admin]    put a maker in a group (admins add the rest)
   potluck-share [--config FILE] group remove GROUP NAME
   potluck-share [--config FILE] tag list|approve ID|reject ID [WHY]|remove ID [WHY]   players' own tags
+  potluck-share [--config FILE] fleet-staff NAME viewer|operator|admin|remove   who may use the fleet's console
+  potluck-share [--config FILE] console-allow GITHUB_LOGIN viewer|operator|admin|remove   a GitHub account on the console's staff (signs in with GitHub)
+  potluck-share [--config FILE] console-link NAME  a one-time link that signs a maker in on the console's own address
+  potluck-share [--config FILE] fleet-node NAME    add a node to the fleet and print its token (once)
   potluck-share check FOLDER                    run the market's checks on a creation's folder
 
 The config file is TOML (see deploy/market/share.toml); FORGEJO_TOKEN,
@@ -54,7 +58,7 @@ fn main() {
         eprintln!("potluck-share: couldn't make {}: {e}", cfg.data.display());
         std::process::exit(2);
     }
-    let conn = match db::open(&cfg.data.join("market.db")) {
+    let conn = match db::open(&cfg.postgres) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("potluck-share: the index: {e}");
@@ -68,7 +72,7 @@ fn main() {
                 std::process::exit(2);
             };
             let col = if args[0] == "moderator" { "moderator = 1, beta = 1" } else { "trusted = 1" };
-            match conn.execute(&format!("UPDATE accounts SET {col} WHERE handle = ?1 COLLATE NOCASE"), [handle.trim_start_matches('@')]) {
+            match conn.execute(&format!("UPDATE accounts SET {col} WHERE lower(handle) = lower(?1)"), [handle.trim_start_matches('@')]) {
                 Ok(1) => println!("done: @{handle}"),
                 _ => {
                     eprintln!("there's no maker @{handle} yet: they appear once they've shared or opened the market from the game");
@@ -98,11 +102,25 @@ fn main() {
             drop(conn);
             std::process::exit(group_command(&cfg, &args[1..]));
         }
+        Some("console-link") => {
+            match potluck_share::console::console_link(&conn, &cfg, args.get(1).map(|s| s.as_str()).unwrap_or("")) {
+                Ok(link) => println!("{link}\n(works once, for 10 minutes)"),
+                Err(e) => {
+                    eprintln!("potluck-share: {e}");
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
+        Some("fleet-staff") | Some("fleet-node") | Some("console-allow") => {
+            drop(conn);
+            std::process::exit(fleet_command(&cfg, &args));
+        }
         Some("invite") => {
             let n: usize = args.get(1).and_then(|n| n.parse().ok()).unwrap_or(1);
             for _ in 0..n.min(200) {
                 let code = codes::new_code();
-                let _ = conn.execute("INSERT INTO invites (code, made_by, created) VALUES (?1, 'cli', ?2)", rusqlite::params![code, db::now()]);
+                let _ = conn.execute("INSERT INTO invites (code, made_by, created) VALUES (?1, 'cli', ?2)", potluck_share::sql::params![code, db::now()]);
                 println!("{}", codes::pretty(&code));
             }
             return;
@@ -148,6 +166,21 @@ async fn serve(cfg: config::Config) {
         }
     };
 
+    if !app.cfg.postgres.is_empty() {
+        match potluck_share::fleet::Fleet::open(&app.cfg.postgres, &app.cfg.data).await {
+            Ok(f) => {
+                let f = Arc::new(f);
+                let _ = app.fleet.set(f.clone());
+                potluck_share::fleet::chores(app.clone(), f);
+                println!("potluck-share: the fleet's registry is on (console at /fleet)");
+            }
+            Err(e) => {
+                eprintln!("potluck-share: the fleet: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
+
     // The base game's creations go up as soon as Forgejo answers.
     let seeding = app.clone();
     tokio::spawn(async move {
@@ -166,6 +199,33 @@ async fn serve(cfg: config::Config) {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         }
     });
+
+    // the console on an address of its own (a tailnet), waiting for it to come up
+    if !app.cfg.console_listen.is_empty() {
+        let at = app.cfg.console_listen.clone();
+        let console = potluck_share::console_router(app.clone());
+        tokio::spawn(async move {
+            let mut said = false;
+            loop {
+                match tokio::net::TcpListener::bind(&at).await {
+                    Ok(l) => {
+                        println!("potluck-share: the fleet's console listens on {at}");
+                        if let Err(e) = axum::serve(l, console).await {
+                            eprintln!("potluck-share: the console: {e}");
+                        }
+                        return;
+                    }
+                    Err(e) => {
+                        if !said {
+                            eprintln!("potluck-share: the console can't listen on {at} yet ({e}); trying every 5 seconds");
+                            said = true;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    }
+                }
+            }
+        });
+    }
 
     let router = potluck_share::router(app);
     let listener = match tokio::net::TcpListener::bind(&listen).await {
@@ -187,6 +247,82 @@ async fn serve(cfg: config::Config) {
     if let Err(e) = axum::serve(listener, router).with_graceful_shutdown(stop).await {
         eprintln!("potluck-share: {e}");
     }
+}
+
+/// `fleet-staff` and `fleet-node`: the fleet's staff and nodes, from the
+/// machine the market runs on (the first admin has to come from here).
+fn fleet_command(cfg: &config::Config, args: &[String]) -> i32 {
+    if cfg.postgres.is_empty() {
+        eprintln!("potluck-share: the fleet needs postgres = ... in the config (or POSTGRES_URL)");
+        return 2;
+    }
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a tokio runtime");
+    rt.block_on(async {
+        let f = match potluck_share::fleet::Fleet::open(&cfg.postgres, &cfg.data).await {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("potluck-share: {e}");
+                return 2;
+            }
+        };
+        let name = args.get(1).map(|s| s.as_str()).unwrap_or("");
+        if name.is_empty() {
+            eprintln!("which one? give a name");
+            return 2;
+        }
+        if args[0] == "fleet-node" {
+            return match f.add_node(name).await {
+                Ok(t) => {
+                    println!("[fleet]\nmarket = \"{}\"\nnode = \"{name}\"\ntoken = \"{t}\"", cfg.public_url);
+                    0
+                }
+                Err(e) => {
+                    eprintln!("potluck-share: {}", e.message);
+                    1
+                }
+            };
+        }
+        let word = args.get(2).map(|s| s.as_str()).unwrap_or("");
+        let role = potluck_share::fleet::Role::read(word);
+        if role.is_none() && word != "remove" {
+            eprintln!("say viewer, operator, admin or remove");
+            return 2;
+        }
+        if args[0] == "console-allow" {
+            let (id, login) = match potluck_share::console::github_id(potluck_share::console::http(), name).await {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("potluck-share: {e}");
+                    return 1;
+                }
+            };
+            return match f.set_github(id, &login, role).await {
+                Ok(()) => {
+                    let _ = f.audit("cli", "staff", &format!("github @{login} ({id}) {word}")).await;
+                    println!("done: GitHub @{login} (id {id}) is {}", if word == "remove" { "not staff" } else { word });
+                    if cfg.github_client_id.is_empty() {
+                        println!("(GitHub sign-in is off until github_client_id and its secret are set)");
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("potluck-share: {}", e.message);
+                    1
+                }
+            };
+        }
+        match f.set_staff(name, role).await {
+            Ok(()) => {
+                let _ = f.audit("cli", "staff", &format!("{name} {word}")).await;
+                println!("done: @{} is {}", name.trim_start_matches('@'), if word == "remove" { "not staff" } else { word });
+                0
+            }
+            Err(e) => {
+                eprintln!("potluck-share: {}", e.message);
+                1
+            }
+        }
+    })
 }
 
 /// `potluck-share check FOLDER`: the market's checks on a creation, so a

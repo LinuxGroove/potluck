@@ -7,8 +7,10 @@ pub mod boards;
 pub mod checks;
 pub mod codes;
 pub mod config;
+pub mod console;
 pub mod db;
 pub mod devices;
+pub mod fleet;
 pub mod forgejo;
 pub mod friends;
 pub mod groups;
@@ -18,8 +20,10 @@ pub mod jams;
 pub mod market;
 pub mod pieces;
 pub mod servers;
+pub mod sql;
 pub mod store;
 pub mod tags;
+pub mod testpg;
 pub mod web;
 pub mod worlds;
 
@@ -27,8 +31,24 @@ pub mod worlds;
 mod tests;
 
 /// Every route: the game's API, files by hash, and the web pages.
+/// With `console_listen` set the console isn't among them: it has a
+/// listener of its own (`console_router`).
 pub fn router(app: std::sync::Arc<market::App>) -> axum::Router {
-    api::routes().merge(web::routes()).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024)).with_state(app)
+    let mut r = api::routes().merge(fleet::routes());
+    if app.cfg.console_listen.is_empty() {
+        r = r.merge(console::routes()).merge(console::signin_routes());
+    }
+    r.merge(web::routes()).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024)).with_state(app)
+}
+
+/// The fleet's console alone, for its own listener (a Tailscale address).
+pub fn console_router(app: std::sync::Arc<market::App>) -> axum::Router {
+    console::routes()
+        .merge(console::signin_routes())
+        .merge(web::assets())
+        .route("/", axum::routing::get(|| async { axum::response::Redirect::to("/fleet") }))
+        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
+        .with_state(app)
 }
 
 /// Serves the market on a listener until the process stops (the game's

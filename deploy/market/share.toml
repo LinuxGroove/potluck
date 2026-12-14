@@ -11,6 +11,9 @@
 listen = "127.0.0.1:47180"
 public_url = "http://localhost:47180"
 data = "build/market-data"
+# the index and the fleet's registry, in PostgreSQL (or POSTGRES_URL): any
+# database your user may create tables in, here on the local socket
+postgres = "host=/var/run/postgresql dbname=potluck"
 # the game server players sign in to: a local one (see game-server's docs)
 nakama = "http://127.0.0.1:7350"
 # sharing to Everyone takes an invite while the market is new

@@ -702,6 +702,12 @@ sky.set_rainbow(vector.create(120, 66, 40), { facing = 1.2, strength = 1 })   --
 
 Loads on the Power creation's grids. `power.consume(at, watts, class?)` says the block at `at` wants `watts` while it works (class 1 lights, 2 farm, 3 machines, 4 heavy; the higher goes without first). `power.got(at)` is how many watts it was given a moment ago. `power.release(at)` takes it away. A load is on a grid when it touches Power cable or another powered part.
 
+### `@potluck/portals` 0.1
+
+- `portals.list()` is the worlds a server of several worlds leads to, as they stand: each `{ id, name, about, state, players, max, mode, all_ages, color, here, lobby, plaza }`. `state` is `"open"`, `"full"`, `"asleep"` (it wakes when someone goes), `"waking"`, `"down"`, `"maintenance"`, `"mismatch"` (another version of Potluck) or `"unknown"`; `here` is the world this creation runs in, `lobby` the Lobby, and `plaza` a Lobby the server made itself. It's empty on a world that's alone.
+- `portals.send(player, id)` takes a player (by id) to that world, checked by the host as the Worlds menu is: younger players only to worlds for all ages, nobody into a full or closed world but ops, an asleep world woken first. It's false when there's no such player, and an error for a world that isn't in the list. `portals.here()` is this world's id, or nil.
+- The base Lobby creation is the example: on a Lobby the server makes itself it builds an arch for each world north of the Green, lights it by the world's state, shows its name and players to whoever walks up, and sends whoever walks through.
+
 ### `@potluck/game` 0.1
 
 For mini games: boards and other servers.

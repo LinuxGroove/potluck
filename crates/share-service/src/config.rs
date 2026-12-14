@@ -39,6 +39,30 @@ pub struct Config {
     /// The token iroh-relay sends with its access checks
     /// (`/api/relay/allow`), or `RELAY_TOKEN`. Empty: nobody may ask.
     pub relay_token: String,
+    /// The official server players reach from the game's title (its Lobby):
+    /// an address like `wss://lobby.potluck.linuxgroove.com`, and its name.
+    /// Empty: this market has none.
+    pub official: String,
+    pub official_name: String,
+    /// The market's index and the fleet's registry (PostgreSQL), as a
+    /// connection string like `host=/var/snap/potluck-market/common/postgres
+    /// user=market dbname=market`, or `POSTGRES_URL`. Needed to run.
+    pub postgres: String,
+    /// The token Prometheus sends for `/metrics` (`Authorization: Bearer`),
+    /// or `METRICS_TOKEN`. Empty: `/metrics` answers nobody.
+    pub metrics_token: String,
+    /// Where the fleet's console listens instead of the public address, such
+    /// as a Tailscale address (`100.64.1.2:47184`). Set, the public market
+    /// doesn't serve `/fleet` at all. Or `CONSOLE_LISTEN`.
+    pub console_listen: String,
+    /// The console's address as a browser reaches it, when it isn't
+    /// `http://<console_listen>` (`tailscale serve` in front, say).
+    pub console_url: String,
+    /// A GitHub OAuth app for signing in to the console with GitHub (its
+    /// callback is `<console address>/fleet/github/callback`), and its
+    /// secret or `GITHUB_CLIENT_SECRET`. Empty: GitHub sign-in is off.
+    pub github_client_id: String,
+    pub github_client_secret: String,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -84,6 +108,14 @@ impl Default for Config {
             private_servers: false,
             relay: String::new(),
             relay_token: String::new(),
+            official: String::new(),
+            official_name: "Lobby".into(),
+            postgres: String::new(),
+            metrics_token: String::new(),
+            console_listen: String::new(),
+            console_url: String::new(),
+            github_client_id: String::new(),
+            github_client_secret: String::new(),
         }
     }
 }
@@ -101,6 +133,14 @@ impl Default for Store {
 }
 
 impl Config {
+    /// The console's own address, when it has a listener of its own.
+    pub fn console_origin(&self) -> Option<String> {
+        if self.console_listen.is_empty() {
+            return None;
+        }
+        Some(if self.console_url.is_empty() { format!("http://{}", self.console_listen) } else { self.console_url.trim_end_matches('/').to_string() })
+    }
+
     pub fn load(path: Option<&str>) -> Result<Config, String> {
         let path = path.map(|s| s.to_string()).or_else(|| std::env::var("POTLUCK_SHARE_CONFIG").ok());
         let mut c: Config = match &path {
@@ -125,6 +165,18 @@ impl Config {
         }
         if let Some(v) = env("POTLUCK_SHARE_DATA") {
             c.data = PathBuf::from(v);
+        }
+        if let Some(v) = env("POSTGRES_URL") {
+            c.postgres = v;
+        }
+        if let Some(v) = env("CONSOLE_LISTEN") {
+            c.console_listen = v;
+        }
+        if let Some(v) = env("GITHUB_CLIENT_SECRET") {
+            c.github_client_secret = v;
+        }
+        if let Some(v) = env("METRICS_TOKEN") {
+            c.metrics_token = v;
         }
         if let Some(v) = env("RELAY_TOKEN") {
             c.relay_token = v;

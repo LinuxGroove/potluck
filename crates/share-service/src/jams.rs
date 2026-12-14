@@ -4,7 +4,7 @@
 //! favourites, and they go on the arches of every new world's Green for a
 //! month.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::sql::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::codes;
@@ -13,19 +13,19 @@ use crate::market::{fail, slug, App, R};
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS jams (
-    id INTEGER PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     slug TEXT NOT NULL UNIQUE,
     theme TEXT NOT NULL,
     about TEXT NOT NULL DEFAULT '',
-    starts INTEGER NOT NULL,
-    ends INTEGER NOT NULL,
+    starts BIGINT NOT NULL,
+    ends BIGINT NOT NULL,
     made_by TEXT NOT NULL,
-    created INTEGER NOT NULL
+    created BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS jam_entries (
-    jam INTEGER NOT NULL REFERENCES jams(id),
-    creation INTEGER NOT NULL REFERENCES creations(id),
-    entered INTEGER NOT NULL,
+    jam BIGINT NOT NULL REFERENCES jams(id),
+    creation BIGINT NOT NULL REFERENCES creations(id),
+    entered BIGINT NOT NULL,
     PRIMARY KEY (jam, creation)
 );
 CREATE INDEX IF NOT EXISTS jam_entries_creation ON jam_entries(creation);
@@ -76,18 +76,18 @@ pub struct Arch {
 
 const COLS: &str = "id, slug, theme, about, starts, ends";
 
-fn jam_row(r: &rusqlite::Row) -> rusqlite::Result<Jam> {
+fn jam_row(r: &crate::sql::Row) -> crate::sql::Result<Jam> {
     Ok(Jam { id: r.get(0)?, slug: r.get(1)?, theme: r.get(2)?, about: r.get(3)?, starts: r.get(4)?, ends: r.get(5)? })
 }
 
-fn jams_where(db: &Connection, clause: &str, args: &[&dyn rusqlite::ToSql]) -> rusqlite::Result<Vec<Jam>> {
+fn jams_where(db: &Connection, clause: &str, args: &[&dyn crate::sql::ToValue]) -> crate::sql::Result<Vec<Jam>> {
     let mut st = db.prepare(&format!("SELECT {COLS} FROM jams {clause}"))?;
     let rows = st.query_map(args, jam_row)?;
     rows.collect()
 }
 
 /// A jam's listed entries, most stars while it ran first.
-fn entries(db: &Connection, jam: &Jam) -> rusqlite::Result<Vec<Entry>> {
+fn entries(db: &Connection, jam: &Jam) -> crate::sql::Result<Vec<Entry>> {
     let stars = "(SELECT COUNT(*) FROM stars s WHERE s.creation = c.id AND s.created >= ?2 AND s.created < ?3)";
     let list = db::creations_where(
         db,
@@ -131,11 +131,11 @@ impl App {
             s = format!("{base}-{n}");
             n += 1;
         }
-        db.execute(
-            "INSERT INTO jams (slug, theme, about, starts, ends, made_by, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        let id: i64 = db.query_row(
+            "INSERT INTO jams (slug, theme, about, starts, ends, made_by, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
             params![s, theme, about, starts, ends, moderator.user_id, now()],
+            |r| r.get(0),
         )?;
-        let id = db.last_insert_rowid();
         db::log(&db, &moderator.user_id, "jam", &s, &theme);
         Ok(Jam { id, slug: s, theme, about, starts, ends })
     }
@@ -259,7 +259,7 @@ impl App {
         if arches.len() < FAVOURITES {
             let trending = db::creations_where(
                 &self.db(),
-                "WHERE c.listing = 'listed' AND c.base IS NULL ORDER BY (c.stars * 3 + c.plays + c.remixes * 5 + 1) * 1.0 / ((strftime('%s','now') - c.updated) / 86400.0 + 2) DESC LIMIT 40",
+                "WHERE c.listing = 'listed' AND c.base IS NULL ORDER BY (c.stars * 3 + c.plays + c.remixes * 5 + 1) * 1.0 / ((extract(epoch FROM now()) - c.updated) / 86400.0 + 2) DESC LIMIT 40",
                 &[],
             )?;
             for c in trending {

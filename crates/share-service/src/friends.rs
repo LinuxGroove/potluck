@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::sql::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::codes;
@@ -29,27 +29,27 @@ pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS friend_codes (
     account TEXT PRIMARY KEY REFERENCES accounts(user_id),
     code TEXT NOT NULL UNIQUE,
-    created INTEGER NOT NULL
+    created BIGINT NOT NULL
 );
 -- both ways round: (a, b) and (b, a)
 CREATE TABLE IF NOT EXISTS friends (
     a TEXT NOT NULL REFERENCES accounts(user_id),
     b TEXT NOT NULL REFERENCES accounts(user_id),
-    since INTEGER NOT NULL,
+    since BIGINT NOT NULL,
     PRIMARY KEY (a, b)
 );
 CREATE TABLE IF NOT EXISTS friend_requests (
-    id INTEGER PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     sender TEXT NOT NULL REFERENCES accounts(user_id),
     receiver TEXT NOT NULL REFERENCES accounts(user_id),
-    created INTEGER NOT NULL,
+    created BIGINT NOT NULL,
     UNIQUE (sender, receiver)
 );
 CREATE INDEX IF NOT EXISTS friend_requests_receiver ON friend_requests(receiver);
 CREATE TABLE IF NOT EXISTS blocks (
     account TEXT NOT NULL REFERENCES accounts(user_id),
     blocked TEXT NOT NULL REFERENCES accounts(user_id),
-    created INTEGER NOT NULL,
+    created BIGINT NOT NULL,
     PRIMARY KEY (account, blocked)
 );
 "#;
@@ -95,12 +95,12 @@ pub struct Added {
     pub friends: bool,
 }
 
-pub fn are_friends(db: &Connection, a: &str, b: &str) -> rusqlite::Result<bool> {
+pub fn are_friends(db: &Connection, a: &str, b: &str) -> crate::sql::Result<bool> {
     db.prepare_cached("SELECT 1 FROM friends WHERE a = ?1 AND b = ?2")?.exists(params![a, b])
 }
 
 /// Either has blocked the other.
-pub fn blocked_between(db: &Connection, a: &str, b: &str) -> rusqlite::Result<bool> {
+pub fn blocked_between(db: &Connection, a: &str, b: &str) -> crate::sql::Result<bool> {
     db.prepare_cached("SELECT 1 FROM blocks WHERE (account = ?1 AND blocked = ?2) OR (account = ?2 AND blocked = ?1)")?.exists(params![a, b])
 }
 
@@ -120,7 +120,7 @@ fn missed(who: &str) {
     tries().lock().unwrap().entry(who.to_string()).or_insert((0, now())).0 += 1;
 }
 
-fn people(db: &Connection, sql: &str, me: &str) -> rusqlite::Result<Vec<Person>> {
+fn people(db: &Connection, sql: &str, me: &str) -> crate::sql::Result<Vec<Person>> {
     let mut st = db.prepare(sql)?;
     let list = st.query_map([me], |r| Ok(Person { handle: r.get(0)?, name: r.get(1)?, since: r.get(2)? }))?.collect();
     list
@@ -203,7 +203,7 @@ impl App {
             if waiting >= MAX_WAITING {
                 return fail(409, "you have a lot of requests waiting for an answer already");
             }
-            tx.execute("INSERT OR IGNORE INTO friend_requests (sender, receiver, created) VALUES (?1, ?2, ?3)", params![me.user_id, them, now()])?;
+            tx.execute("INSERT INTO friend_requests (sender, receiver, created) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![me.user_id, them, now()])?;
             false
         };
         db::log(&tx, &me.user_id, if friends { "friends" } else { "friend_request" }, &other.handle, "");
@@ -255,7 +255,7 @@ impl App {
         tx.execute("DELETE FROM friends WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)", params![me.user_id, other.user_id])?;
         tx.execute("DELETE FROM friend_requests WHERE (sender = ?1 AND receiver = ?2) OR (sender = ?2 AND receiver = ?1)", params![me.user_id, other.user_id])?;
         tx.execute("DELETE FROM world_invites WHERE (friend = ?2 AND world IN (SELECT code FROM worlds WHERE owner = ?1)) OR (friend = ?1 AND world IN (SELECT code FROM worlds WHERE owner = ?2))", params![me.user_id, other.user_id])?;
-        tx.execute("INSERT OR IGNORE INTO blocks (account, blocked, created) VALUES (?1, ?2, ?3)", params![me.user_id, other.user_id, now()])?;
+        tx.execute("INSERT INTO blocks (account, blocked, created) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![me.user_id, other.user_id, now()])?;
         db::log(&tx, &me.user_id, "block", &other.handle, "");
         tx.commit()?;
         Ok(())
@@ -277,7 +277,7 @@ fn befriend(db: &Connection, a: &str, b: &str) -> R<()> {
         }
     }
     let t = now();
-    db.execute("INSERT OR IGNORE INTO friends (a, b, since) VALUES (?1, ?2, ?3), (?2, ?1, ?3)", params![a, b, t])?;
+    db.execute("INSERT INTO friends (a, b, since) VALUES (?1, ?2, ?3), (?2, ?1, ?3) ON CONFLICT DO NOTHING", params![a, b, t])?;
     db.execute("DELETE FROM friend_requests WHERE (sender = ?1 AND receiver = ?2) OR (sender = ?2 AND receiver = ?1)", params![a, b])?;
     Ok(())
 }
