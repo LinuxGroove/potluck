@@ -457,7 +457,15 @@ node = "pot2"
 region = "ca-east"
 ```
 
-Adding a world later means three things: a DNS name, a `[[world]]` (or the console's Add a world, which places it on the emptier node), and a `proxy.worlds` entry.
+### Adding worlds later
+
+An admin makes one in the console (**New world** on the fleet page): pick the node, give it an id and a name, and set its rules. Nothing else is needed. With no address of its own the world is reached at the node's name and a port, `wss://lobby.potluck.linuxgroove.com/w/47130`, which the node's proxy passes on, so there's no DNS record to add and no `proxy.worlds` entry. Players get there through the Lobby's portals.
+
+This needs `world_paths = true` at the top of each node's `server.toml`. The node gives the world a free port from 47130 to 47179 and keeps it in `fleet-worlds.toml` beside `server.toml`. A world on a node without the Lobby is always on, as nothing on the other node can wake it.
+
+A world can have a DNS name of its own instead (optional, on New world and on Settings). Point the name at the node's machine and type it in; that's all. The server of worlds keeps the list of names (on 127.0.0.1:47125), the node's Caddy asks it before fetching a certificate for a name it doesn't otherwise serve, and passes the name's connections to it. Clearing the field puts the world back on the node's name. A world with its own name is always on, unless its settings say when it sleeps.
+
+Each world's **Settings** page changes its name, mode, danger, who may join and the rest. For those settings the console's word goes over `server.toml`'s; one left at "Server's own" follows `server.toml`. Saving restarts the world if it's running, after a confirmation that says how many players are there. The Lobby the server makes has no settings of its own.
 
 ### The fleet's console, on your tailnet only
 

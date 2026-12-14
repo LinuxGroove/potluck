@@ -209,3 +209,36 @@ wait_for() {
   done
   return 1
 }
+
+# A world's name in the Caddyfile: NAME goes to the world on PORT, and
+# NAME/w/N to the world on port N, for worlds with no name of their own
+# (world_paths in server.toml). N is only ever one of the ports worlds take.
+world_site() {
+  echo "$1 {"
+  echo "	@world path_regexp world ^/w/(471(2[6-9]|[3-7][0-9]))(/.*)?\$"
+  echo "	handle @world {"
+  echo "		uri strip_prefix /w/{re.world.1}"
+  echo "		reverse_proxy 127.0.0.1:{re.world.1}"
+  echo "	}"
+  echo "	handle {"
+  echo "		reverse_proxy 127.0.0.1:$2"
+  echo "	}"
+  echo "}"
+}
+
+# Any other name is a world given one of its own from the console: the
+# server of worlds (names.rs, port 47125) says which names it has, so a
+# certificate is only ever fetched for those, and passes the connection on.
+named_worlds_options() {
+  echo "	on_demand_tls {"
+  echo "		ask http://127.0.0.1:47125/ask"
+  echo "	}"
+}
+named_worlds_site() {
+  echo "https:// {"
+  echo "	tls {"
+  echo "		on_demand"
+  echo "	}"
+  echo "	reverse_proxy 127.0.0.1:47125"
+  echo "}"
+}

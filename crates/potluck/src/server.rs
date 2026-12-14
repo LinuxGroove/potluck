@@ -299,11 +299,7 @@ fn main() {
             let mut base = cfg;
             // worlds the fleet gave this node are kept beside the settings
             if let Some(root) = worker_arg(&args, "control").map(PathBuf::from).and_then(|c| c.parent().map(|p| p.to_path_buf())) {
-                for w in potluck::fleet::given_worlds(&root) {
-                    if !base.multi.worlds.iter().any(|x| x.id == w.id) {
-                        base.multi.worlds.push(w);
-                    }
-                }
+                base.multi.take_given(&potluck::fleet::given_worlds(&root));
             }
             let link = worker_link(&base, id, &args);
             match base.multi.config_for(&base, id) {

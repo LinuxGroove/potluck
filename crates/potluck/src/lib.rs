@@ -53,6 +53,8 @@ pub mod travel;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod supervisor;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod names;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod fleet;
 pub mod goals;
 pub mod recipes;

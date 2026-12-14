@@ -35,6 +35,10 @@ pub enum ActionKind {
     Kick,
     /// A world moves to this node: its settings and save.
     Give,
+    /// A new world for this node, from its settings.
+    Create,
+    /// New settings for a world here.
+    Configure,
     /// A world moves away from this node: save, stop, back it up.
     Release,
 }
@@ -77,7 +81,7 @@ pub fn keep_given(data: &Path, worlds: &[WorldEntry]) {
     let list: Vec<toml::Value> = worlds.iter().map(|w| toml::Value::Table(w.raw.clone())).collect();
     let mut t = toml::Table::new();
     t.insert("world".into(), toml::Value::Array(list));
-    let text = format!("# Worlds the fleet's console moved to this node. Edit server.toml, not this.\n{}", toml::to_string(&t).unwrap_or_default());
+    let text = format!("# Worlds and settings set in the fleet's console, over server.toml's. Change them there.\n{}", toml::to_string(&t).unwrap_or_default());
     let _ = std::fs::write(data.join("fleet-worlds.toml"), text);
 }
 
@@ -124,6 +128,8 @@ pub struct Node {
     address: String,
     sync: Duration,
     backups: bool,
+    /// Whether worlds here can be reached on the node's own name, by path.
+    paths: bool,
     agent: ureq::Agent,
 }
 
@@ -146,6 +152,7 @@ impl Node {
             address: cfg.address.clone(),
             sync: Duration::from_secs(f.sync_minutes.max(1) as u64 * 60),
             backups: f.backups,
+            paths: cfg.multi.world_paths && !cfg.address.is_empty(),
             agent,
         })
     }
@@ -193,7 +200,7 @@ impl Node {
         };
         let body = serde_json::json!({
             "node": self.node, "region": self.region, "version": crate::share::version(), "protocol": crate::net::PROTOCOL,
-            "key": self.public_key, "address": self.address, "capacity": capacity(), "worlds": worlds, "done": done,
+            "key": self.public_key, "address": self.address, "capacity": capacity_with(self.paths), "worlds": worlds, "done": done,
         });
         let v = self.post("/api/fleet/heartbeat", &body)?;
         let actions: Vec<Action> = serde_json::from_value(v["actions"].clone()).unwrap_or_default();
@@ -314,6 +321,13 @@ impl Node {
             }
         });
     }
+}
+
+/// What this machine has, and whether its worlds can be reached by path.
+fn capacity_with(paths: bool) -> serde_json::Value {
+    let mut c = capacity();
+    c["paths"] = paths.into();
+    c
 }
 
 /// What this machine has: cores, memory, and how busy it is.

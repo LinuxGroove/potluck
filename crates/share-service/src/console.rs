@@ -10,6 +10,8 @@
 //! moving or forgetting one) makes it happen. A page can't skip that step,
 //! because the server does it, not the page.
 
+mod worlds;
+
 use std::sync::Arc;
 
 use axum::extract::{Form, Path, State};
@@ -31,6 +33,8 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/fleet", get(overview))
         .route("/fleet/w/{id}", get(world_page))
+        .route("/fleet/w/{id}/settings", get(worlds::settings_page).post(worlds::save_settings))
+        .route("/fleet/new", get(worlds::new_page).post(worlds::new_world))
         .route("/fleet/plan", post(plan))
         .route("/fleet/confirm", post(confirm))
         .route("/fleet/nodes", post(add_node))
@@ -269,6 +273,10 @@ const STYLE: &str = r#"
 .fleet table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .fleet svg.chart{display:block;width:100%;max-width:720px}
 .fleet button,.fleet select,.fleet input{min-height:36px;font-size:1em}
+.fleet form.sheet{max-width:52em}
+.fleet .field{display:flex;flex-direction:column;gap:4px;margin:10px 0}
+.fleet .field input,.fleet .field select{width:100%;box-sizing:border-box}
+.fleet .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(15em,1fr));gap:0 16px;align-items:end}
 @media (max-width:640px){
  .fleet .tile{min-width:0;flex:1 1 40%}
  .fleet form.act{display:flex;width:100%}
@@ -531,6 +539,7 @@ async fn overview_body(s: &Staff) -> Result<Markup, Fail> {
             p.note { "Average players by day and hour over the last 8 weeks, in UTC." }
             (heatmap(&heat))
             h2 { "Worlds" }
+            @if s.role == Role::Admin { p { a.btn href="/fleet/new" { "New world" } } }
             table {
                 tr { th { "World" } th { "Node" } th { "State" } th { "Players" } th { "Tick" } th { "Memory" } }
                 @for w in &worlds {
@@ -745,6 +754,7 @@ async fn world_body(s: &Staff, id: &str) -> Result<Option<Markup>, Fail> {
                 }
             }
             @if admin {
+                @if id != "lobby" { p { a.btn href={ "/fleet/w/" (id) "/settings" } { "Settings" } } }
                 form.act method="post" action="/fleet/plan" {
                     input type="hidden" name="world" value=(id);
                     button.btn type="submit" name="what" value="stop" { "Stop…" }
@@ -782,12 +792,15 @@ pub struct Plan {
     pub id: i64,
     pub starts_in: i64,
     pub minutes: i64,
+    /// For a new world or new settings: its `[[world]]` table. Only the
+    /// forms in `console/worlds.rs` fill it, after checking it.
+    pub settings: String,
 }
 
 impl Plan {
     fn needs(&self) -> Role {
         match self.what.as_str() {
-            "stop" | "move" | "forget" | "retire" => Role::Admin,
+            "stop" | "move" | "forget" | "retire" | "create" | "configure" => Role::Admin,
             _ => Role::Operator,
         }
     }
@@ -831,6 +844,9 @@ async fn describe(f: &Fleet, p: &Plan) -> Result<String, Fail> {
         "wake" => format!("Starts {name}."),
         "stop" => format!("Saves and stops {name}, and keeps it stopped until someone starts it. {who}"),
         "move" => format!("Saves and stops {name} on its node, backs it up, then starts it on {}. Players there are sent away and it's closed for a few minutes. {who}", p.to),
+        "create" => format!("Makes the world {} on node {} and starts it.", p.world, p.to),
+        "configure" if p.text.is_empty() => format!("Saves {name}'s settings. Nothing changes, but it restarts if it's running. {who}"),
+        "configure" => format!("Changes {name}: {}. If it's running it restarts, and everyone there drops out for a moment. {who}", p.text),
         "forget" => format!("Takes {name} off the fleet's list; its backups stay for 30 days. A node that still runs it registers it again."),
         "retire" => format!("Retires node {}: its token stops working and its worlds go off the list.", p.world),
         _ => "Does nothing.".to_string(),
@@ -851,15 +867,24 @@ async fn plan(State(app): State<Shared>, h: HeaderMap, Form(p): Form<Plan>) -> R
     if matches!(p.what.as_str(), "broadcast" | "command" | "kick") && p.text.trim().is_empty() {
         return error_page(&app, &s.page, 400, "Say what first.");
     }
+    // these two come from their own forms, which check them
+    if matches!(p.what.as_str(), "create" | "configure") {
+        return error_page(&app, &s.page, 400, "Use the world's own form for that.");
+    }
     if !p.interrupts() {
         return match execute(&s.fleet, &p, &s.name).await {
             Ok(_) => Redirect::to(if p.world.is_empty() { "/fleet".to_string() } else { format!("/fleet/w/{}", p.world) }.as_str()).into_response(),
             Err(e) => oops(&app, &s.page, e),
         };
     }
+    ask(&app, &s, p).await
+}
+
+/// Keeps a plan and shows what it will do, for a yes.
+async fn ask(app: &App, s: &Staff, p: Plan) -> Response {
     let words = match describe(&s.fleet, &p).await {
         Ok(w) => w,
-        Err(e) => return oops(&app, &s.page, e),
+        Err(e) => return oops(app, &s.page, e),
     };
     let token = fleet::new_token(16);
     let saved = async {
@@ -869,11 +894,11 @@ async fn plan(State(app): State<Shared>, h: HeaderMap, Form(p): Form<Plan>) -> R
     }
     .await;
     if let Err(e) = saved {
-        return oops(&app, &s.page, e);
+        return oops(app, &s.page, e);
     }
     let back = if p.what == "retire" || p.world.is_empty() { "/fleet".to_string() } else { format!("/fleet/w/{}", p.world) };
     layout(
-        &app,
+        app,
         &s.page,
         "Are you sure?",
         "",
@@ -983,6 +1008,8 @@ pub async fn execute(f: &Fleet, p: &Plan, by: &str) -> Result<(), Fail> {
             f.queue(kind, w, "", 0, "", by).await?;
         }
         "move" => f.start_move(w, &p.to, by).await?,
+        "create" => f.create_world(&p.to, w, &p.settings, by).await?,
+        "configure" => drop(f.queue("configure", w, "", 0, &p.settings, by).await?),
         "forget" => {
             let c = f.pool.get().await?;
             c.execute("UPDATE fleet_worlds SET removed = true WHERE id = $1", &[&w]).await?;

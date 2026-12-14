@@ -198,6 +198,9 @@ pub struct Multi {
     pub portals: Vec<PortalEntry>,
     /// Other servers' public keys whose tickets this one accepts.
     pub peers: Vec<String>,
+    /// Worlds with no address of their own are reached on the server's own
+    /// name, at `<address>/w/<port>`, which a web proxy passes to the world.
+    pub world_paths: bool,
     pub fleet: FleetConfig,
 }
 
@@ -331,6 +334,9 @@ impl Multi {
         }
         if let Some(v) = t.remove("peers") {
             m.peers = v.try_into().map_err(|e: toml::de::Error| format!("peers: {}", e.message()))?;
+        }
+        if let Some(v) = t.remove("world_paths") {
+            m.world_paths = v.as_bool().ok_or("world_paths should be true or false")?;
         }
         if let Some(v) = t.remove("fleet") {
             m.fleet = v.try_into().map_err(|e: toml::de::Error| format!("[fleet]: {}", e.message()))?;
@@ -564,6 +570,11 @@ impl Multi {
         if let Some(w) = self.local().iter().find(|w| w.id == id) {
             if let Some(toml::Value::String(a)) = w.table.get("address") {
                 return a.clone();
+            }
+        }
+        if self.world_paths && !base.address.is_empty() && Some(id.to_string()) != self.front() {
+            if let Some((_, port)) = self.ports(base).into_iter().find(|(i, _)| i == id) {
+                return path_address(&base.address, port);
             }
         }
         let secure = base.address.starts_with("wss://") || base.address.starts_with("https://");
@@ -1110,6 +1121,57 @@ impl Link {
 pub fn clock_utc(t: i64) -> String {
     let secs = t.rem_euclid(86_400);
     format!("{:02}:{:02}", secs / 3600, secs % 3600 / 60)
+}
+
+/// The ports worlds made from the fleet's console take, which the snaps'
+/// proxies pass `/w/<port>` to (with the ports before them that server.toml's
+/// worlds count up from).
+pub const MADE_PORTS: std::ops::RangeInclusive<u16> = 47130..=47179;
+
+/// A world on a server's own name, by its port: `wss://host/w/47130`.
+pub fn path_address(base: &str, port: u16) -> String {
+    let (scheme, rest) = base.split_once("://").map_or(("", base), |(s, r)| (s, r));
+    let host = rest.split('/').next().unwrap_or("");
+    let scheme = if scheme.is_empty() { "wss" } else { scheme };
+    format!("{scheme}://{host}/w/{port}")
+}
+
+/// The settings of a world the fleet's console may set: for these its word
+/// is the whole of it (one left out is the server's own), over server.toml's.
+pub const CONSOLE_KEYS: &[&str] = &[
+    "name", "about", "mode", "danger", "max_players", "all_ages", "join", "allow", "ops", "ban", "bring", "build", "pvp",
+    "keep_inventory", "cheats", "fire_spreads", "mob_griefing", "teleport", "chat", "screens", "time", "weather",
+    "creations", "seed", "sleep_after", "address",
+];
+
+impl Multi {
+    /// Adds what the console keeps for this server (`fleet-worlds.toml`):
+    /// worlds of its own, and new settings for worlds already listed, whose
+    /// id, port, address and folder stay as they were.
+    pub fn take_given(&mut self, given: &[WorldEntry]) {
+        for g in given {
+            let Some(at) = self.worlds.iter().position(|w| w.id == g.id) else {
+                self.worlds.push(g.clone());
+                continue;
+            };
+            if self.worlds[at].is_remote() {
+                continue;
+            }
+            let mut t = self.worlds[at].raw.clone();
+            for k in CONSOLE_KEYS {
+                t.remove(*k);
+            }
+            for (k, v) in &g.raw {
+                if CONSOLE_KEYS.contains(&k.as_str()) {
+                    t.insert(k.clone(), v.clone());
+                }
+            }
+            match WorldEntry::from_table(t) {
+                Ok(w) => self.worlds[at] = w,
+                Err(e) => eprintln!("potluck-server: the console's settings for {} didn't read: {e}", g.id),
+            }
+        }
+    }
 }
 
 /// Where a `Msg::Go` sends a player, from the address they're at now: an

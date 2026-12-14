@@ -94,9 +94,16 @@ pub struct Supervisor {
     links: Arc<Mutex<BTreeMap<String, Sender<Down>>>>,
     signer: Signer,
     pub shared: Arc<Mutex<Shared>>,
+    /// Worlds with DNS names of their own, for the proxy (`names.rs`).
+    names: crate::names::Names,
     next_command: u64,
     /// When each player was first seen in each world, to keep one world a player.
     seen: BTreeMap<(String, String), Instant>,
+}
+
+/// Whether a world has an address of its own.
+fn only_address(m: &crate::portals::Multi, id: &str) -> bool {
+    m.worlds.iter().any(|w| w.id == id && w.table.contains_key("address"))
 }
 
 /// The arguments a worker is started with.
@@ -128,6 +135,7 @@ impl Supervisor {
             links: Arc::new(Mutex::new(BTreeMap::new())),
             signer,
             shared: Arc::new(Mutex::new(Shared::default())),
+            names: Default::default(),
             next_command: 1,
             seen: BTreeMap::new(),
         };
@@ -143,11 +151,7 @@ impl Supervisor {
     /// The worlds this server runs: server.toml's, then any the fleet gave it.
     fn multi(&self) -> crate::portals::Multi {
         let mut m = self.base.multi.clone();
-        for w in &self.shared.lock().unwrap().given {
-            if !m.worlds.iter().any(|x| x.id == w.id) {
-                m.worlds.push(w.clone());
-            }
-        }
+        m.take_given(&self.shared.lock().unwrap().given);
         m
     }
 
@@ -210,6 +214,11 @@ impl Supervisor {
                 std::thread::spawn(move || serve_worker(conn, tx, links));
             }
         });
+        match std::net::TcpListener::bind(("127.0.0.1", crate::names::PORT)) {
+            Ok(l) => crate::names::serve(l, self.names.clone()),
+            Err(e) => eprintln!("potluck-server: port {} is busy ({e}); worlds with names of their own need proxy.worlds entries", crate::names::PORT),
+        }
+        self.name_worlds();
         let ids: Vec<String> = self.workers.iter().filter(|(_, w)| w.always).map(|(id, _)| id.clone()).collect();
         for id in ids {
             self.start(&id);
@@ -515,9 +524,17 @@ impl Supervisor {
                     }
                     ok(self, "sent away".into());
                 }
+                K::Create => match self.create(&a) {
+                    Ok(address) => ok(self, format!("{world} is open at {address}")),
+                    Err(e) => self.shared.lock().unwrap().done.push((a.id, false, e)),
+                },
+                K::Configure => match self.configure(&a) {
+                    Ok(text) => ok(self, text),
+                    Err(e) => self.shared.lock().unwrap().done.push((a.id, false, e)),
+                },
                 K::Give => {
                     // a world moving here: its settings are kept, its save comes down
-                    match crate::fleet::accept_world(&self.data, &a) {
+                    match crate::fleet::accept_world(&self.data, &a).and_then(|e| self.settle(e)) {
                         Ok(entry) => {
                             {
                                 let mut sh = self.shared.lock().unwrap();
@@ -553,6 +570,144 @@ impl Supervisor {
                 }
             }
         }
+    }
+
+    /// Gives a world coming to this server a port of its own that's free
+    /// here, and keeps one players travel to from another server always on,
+    /// as nothing over there can wake it.
+    fn settle(&self, entry: WorldEntry) -> Result<WorldEntry, String> {
+        let mut m = self.multi();
+        m.worlds.retain(|w| w.id != entry.id);
+        let taken: Vec<u16> = m.ports(&self.base).into_iter().map(|(_, p)| p).chain([self.base.port]).collect();
+        let mut t = entry.raw.clone();
+        let port = t.get("port").and_then(|p| p.as_integer()).map(|p| p as u16);
+        if !port.is_some_and(|p| crate::portals::MADE_PORTS.contains(&p) && !taken.contains(&p)) {
+            let free = crate::portals::MADE_PORTS.clone().find(|p| !taken.contains(p)).ok_or("this server has no port left for another world")?;
+            t.insert("port".into(), (free as i64).into());
+        }
+        if m.lobby.mode == crate::portals::LobbyMode::Remote {
+            t.insert("sleep_after".into(), 0i64.into());
+        } else if t.contains_key("address") {
+            // players can go straight to its name, which wouldn't wake it
+            t.entry("sleep_after").or_insert(0i64.into());
+        }
+        WorldEntry::from_table(t)
+    }
+
+    /// Whether the server's settings still hold with this world in them.
+    fn check_with(&self, entry: &WorldEntry) -> Result<ServerConfig, String> {
+        let mut m = self.multi();
+        m.worlds.retain(|w| w.id != entry.id);
+        m.worlds.push(entry.clone());
+        m.check(&self.base)?;
+        // a name the world has already is left be: a server's first world
+        // may well go by the server's own
+        let had = self.multi().worlds.iter().find(|w| w.id == entry.id).and_then(|w| w.table.get("address").cloned());
+        if let Some(a) = entry.table.get("address").filter(|a| had.as_ref() != Some(*a)).and_then(|a| a.as_str()) {
+            let name = crate::names::host_of(a);
+            let another = m.local().iter().any(|w| w.id != entry.id && w.table.get("address").and_then(|a| a.as_str()).is_some_and(|a| crate::names::host_of(a) == name));
+            if another || name == crate::names::host_of(&self.base.address) {
+                return Err(format!("{name} is the server's or another world's name already"));
+            }
+        }
+        m.config_for(&self.base, &entry.id)
+    }
+
+    fn keep(&self, entry: &WorldEntry) {
+        let mut sh = self.shared.lock().unwrap();
+        sh.given.retain(|w| w.id != entry.id);
+        sh.given.push(entry.clone());
+        if let Some(l) = &mut sh.leased {
+            if !l.contains(&entry.id) {
+                l.push(entry.id.clone());
+            }
+        }
+        crate::fleet::keep_given(&self.data, &sh.given);
+    }
+
+    /// A new world, made from the console. Returns its address.
+    fn create(&mut self, a: &crate::fleet::Action) -> Result<String, String> {
+        let entry = crate::fleet::accept_world(&self.data, a)?;
+        if self.multi().local().iter().chain(self.multi().worlds.iter()).any(|w| w.id == entry.id) {
+            return Err(format!("this server has a world called {} already", entry.id));
+        }
+        let entry = self.settle(entry)?;
+        let own = entry.table.contains_key("address");
+        if !own && (!self.base.multi.world_paths || self.base.address.is_empty()) {
+            return Err("this server can't reach a world without a name of its own: set address and world_paths = true in its server.toml".into());
+        }
+        self.check_with(&entry)?;
+        self.keep(&entry);
+        self.plan();
+        self.name_worlds();
+        self.start(&entry.id);
+        Ok(self.multi().address_of(&self.base, &entry.id))
+    }
+
+    /// New settings for a world here, from the console: kept, and the world
+    /// restarted with them if it's running.
+    fn configure(&mut self, a: &crate::fleet::Action) -> Result<String, String> {
+        let new = crate::fleet::accept_world(&self.data, a)?;
+        let m = self.multi();
+        let Some(old) = m.local().into_iter().find(|w| w.id == new.id) else { return Err(format!("{} isn't a world here", new.id)) };
+        if m.made_lobby() && new.id == crate::portals::LOBBY {
+            return Err("the Lobby the server makes has no settings of its own to change".into());
+        }
+        // what the console may set comes from it, the rest stays
+        let mut only = crate::portals::Multi { worlds: vec![old], ..Default::default() };
+        only.take_given(std::slice::from_ref(&new));
+        let mut entry = only.worlds.remove(0);
+        if m.lobby.mode == crate::portals::LobbyMode::Remote {
+            let mut t = entry.raw.clone();
+            t.insert("sleep_after".into(), 0i64.into());
+            entry = WorldEntry::from_table(t)?;
+        }
+        // taking a world's name away leaves it the server's own, by path
+        let had = only_address(&m, &entry.id);
+        if had && !entry.table.contains_key("address") && m.front() != Some(entry.id.clone()) && !self.base.multi.world_paths {
+            return Err("without a name of its own it would need world_paths = true in this server's server.toml".into());
+        }
+        let cfg = self.check_with(&entry)?;
+        self.keep(&entry);
+        self.name_worlds();
+        self.portals = self.multi().portal_list(&self.base);
+        let front = m.front() == Some(entry.id.clone()) || m.lobby_id() == Some(entry.id.clone());
+        let Some(w) = self.workers.get_mut(&entry.id) else { return Ok("saved".into()) };
+        w.always = front || entry.sleep_after == 0;
+        w.cfg = cfg;
+        w.entry = entry;
+        let running = w.child.is_some();
+        if running {
+            // started again with the new settings once it has stopped
+            w.again = true;
+        }
+        let id = w.entry.id.clone();
+        if running {
+            self.stop(&id);
+            Ok("saved; restarting with the new settings".into())
+        } else if w.always && !w.held {
+            self.start(&id);
+            Ok("saved; starting".into())
+        } else {
+            Ok("saved; it starts with them next time".into())
+        }
+    }
+
+    /// Which name is which world, for worlds given one of their own.
+    fn name_worlds(&self) {
+        let m = self.multi();
+        let ports = m.ports(&self.base);
+        let own = crate::names::host_of(&self.base.address);
+        let list: std::collections::BTreeMap<String, u16> = m
+            .local()
+            .iter()
+            .filter_map(|w| {
+                let host = crate::names::host_of(w.table.get("address")?.as_str()?);
+                let port = ports.iter().find(|(i, _)| *i == w.id)?.1;
+                (!host.is_empty() && host != own).then_some((host, port))
+            })
+            .collect();
+        *self.names.lock().unwrap() = list;
     }
 
     /// Every world hears how the others are doing.
@@ -702,12 +857,12 @@ pub fn status_url(address: &str) -> Option<String> {
     } else {
         ("http", a)
     };
-    let host = rest.split('/').next().unwrap_or("");
+    let (host, path) = rest.split_once('/').map_or((rest, String::new()), |(h, p)| (h, format!("/{p}")));
     if host.is_empty() {
         return None;
     }
     let host = if scheme == "http" && !host.contains(':') { format!("{host}:{}", crate::net::PORT) } else { host.to_string() };
-    Some(format!("{scheme}://{host}/status.json"))
+    Some(format!("{scheme}://{host}{path}/status.json"))
 }
 
 #[cfg(unix)]
@@ -825,5 +980,100 @@ pub fn hear_down(state: &Mutex<LinkState>, d: Down) {
         Down::Maintenance { until, note } => {
             s.maintenance = if until > 0 { Some((until, note)) } else { None };
         }
+    }
+}
+
+#[cfg(test)]
+mod console_tests {
+    use super::*;
+    use crate::fleet::{Action, ActionKind};
+
+    const POT2: &str = "address = \"wss://creative.example.org\"\nport = 47126\nworld_paths = true\n\
+        [lobby]\nmode = \"remote\"\naddress = \"wss://lobby.example.org\"\n\
+        [[world]]\nid = \"creative\"\nname = \"Creative\"\nport = 47126\nchat = false\nmode = \"creative\"\n";
+
+    fn action(kind: ActionKind, table: &str) -> Action {
+        let t: toml::Table = toml::from_str(table).unwrap();
+        Action { id: 1, kind, world: t["id"].as_str().unwrap().into(), text: String::new(), until: 0, table: table.into() }
+    }
+
+    fn server(text: &str) -> (Supervisor, PathBuf) {
+        let data = std::env::temp_dir().join(format!("potluck-console-{}", crate::share::sha256_hex(format!("{:?}{text}", Instant::now()).as_bytes())[..12].to_string()));
+        std::fs::create_dir_all(&data).unwrap();
+        let base = ServerConfig::parse(text).unwrap();
+        // a program that isn't there: worlds are planned, never run
+        (Supervisor::new(base, data.join("server.toml"), data.clone(), data.join("no-such-program")).unwrap(), data)
+    }
+
+    #[test]
+    fn the_console_makes_a_world_reached_by_path() {
+        let (mut s, data) = server(POT2);
+        let a = action(ActionKind::Create, "id = \"sky\"\nname = \"Sky\"\nmode = \"survival\"\n");
+        assert_eq!(s.create(&a).unwrap(), "wss://creative.example.org/w/47130");
+        assert_eq!(s.create(&action(ActionKind::Create, "id = \"two\"\nname = \"Two\"\n")).unwrap(), "wss://creative.example.org/w/47131");
+        assert!(s.create(&a).unwrap_err().contains("already"));
+        assert!(s.create(&action(ActionKind::Create, "id = \"bad\"\ndanger = \"deadly\"\n")).is_err());
+        // kept for the next start, always on as its Lobby is elsewhere
+        let kept = crate::fleet::given_worlds(&data);
+        assert_eq!(kept.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["sky", "two"]);
+        assert_eq!(kept[0].sleep_after, 0);
+        let mut again = ServerConfig::parse(POT2).unwrap().multi;
+        again.take_given(&kept);
+        assert_eq!(again.address_of(&ServerConfig::parse(POT2).unwrap(), "sky"), "wss://creative.example.org/w/47130");
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn a_world_needs_an_address_where_there_are_no_paths() {
+        let (mut s, data) = server("port = 47126\n[[world]]\nid = \"a\"\n");
+        assert!(s.create(&action(ActionKind::Create, "id = \"sky\"\n")).unwrap_err().contains("world_paths"));
+        assert!(s.create(&action(ActionKind::Create, "id = \"sky\"\naddress = \"wss://sky.example.org\"\n")).is_ok());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn the_consoles_settings_go_over_server_toml() {
+        let (mut s, data) = server(POT2);
+        // chat was off in server.toml: left out by the console, it's the server's own again
+        s.configure(&action(ActionKind::Configure, "id = \"creative\"\nname = \"Workshop\"\nmode = \"survival\"\nport = 1\n")).unwrap();
+        let c = &s.workers["creative"].cfg;
+        assert_eq!((c.name.as_str(), c.chat, c.mode, c.port), ("Workshop", true, crate::hosting::Mode::Survival, 47126));
+        assert!(s.configure(&action(ActionKind::Configure, "id = \"nowhere\"\n")).is_err());
+        assert!(s.configure(&action(ActionKind::Configure, "id = \"creative\"\nmax_players = 0\n")).is_err());
+        assert_eq!(s.workers["creative"].cfg.name, "Workshop", "a bad change changes nothing");
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn a_dns_name_is_optional_and_the_proxy_hears_of_it() {
+        let (mut s, data) = server(POT2);
+        let a = action(ActionKind::Create, "id = \"sky\"\naddress = \"wss://sky.example.org\"\n");
+        assert_eq!(s.create(&a).unwrap(), "wss://sky.example.org");
+        assert_eq!(s.names.lock().unwrap().get("sky.example.org"), Some(&47130));
+        let taken = action(ActionKind::Create, "id = \"two\"\naddress = \"wss://SKY.example.org\"\n");
+        assert!(s.create(&taken).unwrap_err().contains("already"));
+        // left empty in the settings, it goes back to the server's name
+        s.configure(&action(ActionKind::Configure, "id = \"sky\"\nname = \"Sky\"\n")).unwrap();
+        assert!(s.names.lock().unwrap().is_empty());
+        assert_eq!(s.multi().address_of(&s.base, "sky"), "wss://creative.example.org/w/47130");
+        s.configure(&action(ActionKind::Configure, "id = \"sky\"\naddress = \"wss://isles.example.org\"\n")).unwrap();
+        assert_eq!(s.names.lock().unwrap().get("isles.example.org"), Some(&47130));
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn a_world_that_goes_by_the_servers_name_can_still_be_changed() {
+        let text = POT2.replace("name = \"Creative\"\n", "name = \"Creative\"\naddress = \"wss://creative.example.org\"\n");
+        let (mut s, data) = server(&text);
+        s.configure(&action(ActionKind::Configure, "id = \"creative\"\nname = \"Workshop\"\naddress = \"wss://creative.example.org\"\n")).unwrap();
+        assert_eq!(s.workers["creative"].cfg.name, "Workshop");
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn status_pages_keep_their_path() {
+        assert_eq!(status_url("wss://lobby.example.org/w/47130").unwrap(), "https://lobby.example.org/w/47130/status.json");
+        assert_eq!(status_url("wss://lobby.example.org/").unwrap(), "https://lobby.example.org/status.json");
+        assert_eq!(status_url("pot.local").unwrap(), "http://pot.local:47126/status.json");
     }
 }

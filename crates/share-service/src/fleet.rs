@@ -245,6 +245,30 @@ impl Fleet {
         Ok(ids)
     }
 
+    /// Whether any world, forgotten ones too, has had this id: its backups
+    /// and maybe its save are still about.
+    pub async fn world_id_used(&self, id: &str) -> R<bool> {
+        let c = self.pool.get().await?;
+        Ok(c.query_opt("SELECT 1 FROM fleet_worlds WHERE id = $1 UNION ALL SELECT 1 FROM fleet_backups WHERE world = $1 LIMIT 1", &[&id]).await?.is_some())
+    }
+
+    /// A new world for a node: it's in the registry at once, so the node
+    /// holds its lease, and the node is asked to make it.
+    pub async fn create_world(&self, node: &str, id: &str, tbl: &str, by: &str) -> R<()> {
+        if self.world_id_used(id).await? {
+            return fail(409, "a world has had that id already");
+        }
+        let name = toml::from_str::<toml::Table>(tbl).ok().and_then(|t| t.get("name").and_then(|n| n.as_str()).map(|s| s.to_string())).unwrap_or_else(|| id.to_string());
+        let c = self.pool.get().await?;
+        let n = c.execute("INSERT INTO fleet_worlds (id, node, name, state, tbl, seen) SELECT $1, name, $3, 'waking', $4, $5 FROM fleet_nodes WHERE name = $2 AND NOT retired", &[&id, &node, &name, &tbl, &now()]).await?;
+        if n == 0 {
+            return fail(404, "no such node");
+        }
+        drop(c);
+        self.queue("create", id, "", 0, tbl, by).await?;
+        Ok(())
+    }
+
     /// Starts moving a world to another node: the old node saves and stops
     /// it, backs it up, and then the new node is given it (`advance`).
     pub async fn start_move(&self, world: &str, to: &str, by: &str) -> R<()> {
@@ -314,9 +338,13 @@ impl Fleet {
         .await?;
         for d in &b.done {
             let id = d.id as i64;
-            let r = c.query_opt("UPDATE fleet_actions SET done = $3, ok = $4, answer = $5 WHERE id = $1 AND node = $2 RETURNING kind", &[&id, &node, &t, &d.ok, &d.text]).await?;
+            let r = c.query_opt("UPDATE fleet_actions SET done = $3, ok = $4, answer = $5 WHERE id = $1 AND node = $2 RETURNING kind, world", &[&id, &node, &t, &d.ok, &d.text]).await?;
             if let Some(r) = r {
                 let kind: String = r.get(0);
+                // a world the node couldn't make comes off the list again
+                if kind == "create" && !d.ok {
+                    c.execute("DELETE FROM fleet_worlds WHERE id = $1 AND node = $2 AND address = ''", &[&r.get::<_, String>(1), &node]).await?;
+                }
                 if kind == "release" && d.ok {
                     c.execute("UPDATE fleet_moves SET released = $2 WHERE release_id = $1", &[&id, &t]).await?;
                 }
@@ -419,7 +447,7 @@ impl Fleet {
             .query(
                 "SELECT w.id, w.name, w.state, w.address, w.players, w.max_players, w.mode, w.all_ages, w.tbl, w.seen, n.protocol, n.last_seen
                  FROM fleet_worlds w JOIN fleet_nodes n ON n.name = w.node
-                 WHERE NOT w.removed AND NOT n.retired AND ($1::TEXT IS NULL OR w.node <> $1) AND w.id <> 'lobby'
+                 WHERE NOT w.removed AND NOT n.retired AND ($1::TEXT IS NULL OR w.node <> $1) AND w.id <> 'lobby' AND w.address <> ''
                  ORDER BY w.id",
                 &[&except],
             )
@@ -981,5 +1009,26 @@ mod tests {
         assert!(kept.iter().all(|c| t - c <= 30 * 86400 + 86400));
         // a world's newest backup stays however old
         assert!(thin(&[(1, 0)], t).is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_world_made_in_the_console() {
+        let dir = std::env::temp_dir().join(format!("potluck-fleet-{}", new_token(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = Fleet::open(&crate::testpg::database(), &dir).await.unwrap();
+        f.add_node("pot2").await.unwrap();
+        assert_eq!(f.create_world("nowhere", "sky", "id = \"sky\"", "ada").await.unwrap_err().status, 404);
+        f.create_world("pot2", "sky", "id = \"sky\"\nname = \"Sky\"", "ada").await.unwrap();
+        assert!(f.world_id_used("sky").await.unwrap());
+        // no portal until the node says where it is
+        assert!(f.portals(None).await.unwrap().is_empty());
+        let a = f.heartbeat("pot2", &beat(&[], vec![])).await.unwrap();
+        assert_eq!(a["leases"], json!(["sky"]), "the node may run it");
+        assert_eq!(a["actions"][0]["kind"], "create");
+        assert!(a["actions"][0]["table"].as_str().unwrap().contains("Sky"));
+        // a world the node couldn't make comes off the list, and the id is free
+        let id = a["actions"][0]["id"].as_u64().unwrap();
+        f.heartbeat("pot2", &beat(&[], vec![Done { id, ok: false, text: "no port".into() }])).await.unwrap();
+        assert!(!f.world_id_used("sky").await.unwrap());
     }
 }

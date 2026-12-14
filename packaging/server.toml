@@ -130,6 +130,11 @@ all_ages = false
 # chat = true        # may they chat at all
 # all_ages = false   # may they join a world that's for all ages (kid-safe rules)
 
+# Worlds with no `address` of their own are reached on this server's name,
+# at <address>/w/<port>, so a new one needs no new DNS record. The snaps'
+# web proxies pass those paths on (ports 47126 to 47179).
+# world_paths = false
+#
 # Several worlds on one server (docs/multi-world-plan.md): with any
 # [[world]], this server runs a supervisor and one process per world on the
 # one port above. Each [[world]] takes any setting above as its own (mode,

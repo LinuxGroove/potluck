@@ -148,6 +148,8 @@ sudo snap set potluck-server_w2 name="Lantern Bay" port=47202 beacon=false
 
 On the market's machine, leave `domain` off the worlds (the market's Caddy has ports 80 and 443) and list them on the market's snap instead: `sudo snap set potluck-market proxy.worlds="w1.worlds.example.org=47201 w2.worlds.example.org=47202"`. Either way, give each world a name under one wildcard DNS record (`*.worlds.example.org` pointing at the machine), and Caddy fetches a certificate for each. Each world's `server.toml` still sets its `address` for the server list.
 
+A server of many worlds (`[[world]]`s) doesn't need a name for each: with `world_paths = true` in its `server.toml`, a world with no `address` is reached at `<the server's address>/w/<port>`, which both snaps' proxies pass on for ports 47126 to 47179.
+
 The game would also join a path (`wss://worlds.example.org/w/1` reaches the server, which ignores the path), but the market's server list only takes addresses without one (`status_url` in `servers.rs`), so names are the way to list several worlds on one machine until that changes.
 
 To keep one busy world from starving the rest, give its service limits with a systemd drop-in (a world's creations already have their own limits, 32 MB and 15 ms a tick each):
