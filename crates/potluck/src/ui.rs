@@ -2482,9 +2482,10 @@ pub fn menu_input(
                     click_back = cursor.is_some_and(|cur| {
                         let scale = windows.single().map(|w| w.scale_factor()).unwrap_or(1.0);
                         let at = cur * scale;
+                        // anywhere left of the value's middle (the label side too) steps back
                         choice_boxes.iter().any(|(n, t)| {
                             let r = Rect::from_center_size(t.translation, n.size());
-                            r.contains(at) && at.x < t.translation.x
+                            at.x < t.translation.x && (at.y >= r.min.y - 6.0 && at.y <= r.max.y + 6.0)
                         })
                     });
                 }
