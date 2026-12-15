@@ -39,7 +39,9 @@ P = [
  (None,       [('title', 0, 4.6)]),
  ('style',    [('52-players-closeup',2,2.5),('50-players-walk-run',2.5,2.3),('52-players-closeup',9,2.0),('50-players-walk-run',10.5,2.1),('50-players-walk-run',16,2.1)]),
  ('explore',  [('02-explore-blossom-grove',2,2.4),('03-explore-pine-snow',3,2.0),('07-explore-coast-reef',4,2.0),('04-explore-desert',5,2.0),('01-explore-meadow',5,2.0),('02-explore-blossom-grove',13,2.0),('09-weather-storm',5,1.8),('11-day-to-night-green',8,2.4),('10-weather-snow-winter',4,1.8)]),
+ ('fly',      [('60-fly-phoenix',6,2.6),('61-fly-griffin',6,2.2),('60-fly-phoenix',15,2.0)]),
  ('build',    [('08-build-cottage',1,2.4),('08-build-cottage',7,2.0),('08-build-cottage',13,2.0),('08-build-cottage',19,2.6)]),
+ ('craft',    [('64-craft-backpack-table',2.5,2.4),('64-craft-backpack-table',13,2.4),('64-craft-backpack-table',22,2.4)]),
  ('power',    [('14-contraption-lever-lamps',8,2.4),('40-power-generator-street',2,2.0),('40-power-generator-street',8,2.4),('40-power-generator-street',14,2.4)]),
  ('deep',     [('15-underground-vault-hall',3,2.2),('15-underground-vault-hall',11,1.8)]),
  ('warden',   [('41-boss-keepers',56.5,2.8),('41-boss-keepers',60,2.4)]),
@@ -56,7 +58,9 @@ P_SHORT = [
  (None,       [('title', 0, 2.6)]),
  ('style',    [('52-players-closeup',2,1.9),('50-players-walk-run',2.5,1.8),('50-players-walk-run',11,1.6)]),
  ('explore',  [('02-explore-blossom-grove',2,1.6),('07-explore-coast-reef',4,1.4),('11-day-to-night-green',8,1.8)]),
+ ('fly',      [('60-fly-phoenix',7,1.6)]),
  ('build',    [('08-build-cottage',5,1.8),('40-power-generator-street',8,2.0)]),
+ ('craft',    [('64-craft-backpack-table',13,1.8)]),
  ('deep',     [('15-underground-vault-hall',3,1.6)]),
  ('warden',   [('41-boss-keepers',56.5,1.8)]),
  ('sovereign',[('41-boss-keepers',125.5,1.8)]),
@@ -83,7 +87,7 @@ print('shots', len(shots), 'total %.1f' % total)
 VF = 'scale=1920:1080:flags=lanczos,fps=60,setsar=1,format=yuv420p'
 VF_CROP = f'scale=-2:{HT}:flags=lanczos,crop={W}:{HT},fps=60,setsar=1,format=yuv420p'
 VF_FIT = f'split[a][b];[a]scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT},boxblur=40:5[bg];[b]scale={W}:-2:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,fps=60,setsar=1,format=yuv420p'
-FIT = ('19-','20-','21-','22-','23-','24-','25-','26-','27-','28-','29-')
+FIT = ('64-','19-','20-','21-','22-','23-','24-','25-','26-','27-','28-','29-')
 enc = ['-c:v','libx264','-crf','17','-preset','fast','-pix_fmt','yuv420p','-an']
 parts = []
 for i, s in enumerate(shots):
