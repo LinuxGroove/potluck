@@ -360,7 +360,9 @@ pub fn interact(
             me.swing(crate::held::Swing::Use);
             actions.0.push((pid, Action::Use(id)));
         }
-        if c.break_pressed && me.hit_wait <= 0.0 {
+        // holding the button keeps hitting a creature, as it keeps digging
+        // a block (players take one press for each blow)
+        if (c.break_pressed || c.break_held) && me.hit_wait <= 0.0 {
             me.hit_wait = crate::player::HIT_WAIT;
             me.swing(crate::held::Swing::Strike);
             actions.0.push((pid, Action::Hit(id)));
@@ -1024,19 +1026,29 @@ pub fn riding(herd: Res<Herd>, net: Res<Net>, mut me: ResMut<Me>) {
     me.riding = now;
 }
 
-pub fn labels(herd: Res<Herd>, net: Res<Net>, green: Res<Green>, lib: Res<Library>, mut labels: ResMut<Labels>) {
+pub fn labels(herd: Res<Herd>, net: Res<Net>, green: Res<Green>, lib: Res<Library>, settings: Res<Settings>, me: Res<Me>, voxels: Res<crate::world::Voxels>, mut labels: ResMut<Labels>) {
     labels.0.clear();
+    // names and speech show only when asked for, and never through a wall
+    let seen = |p: Vec3| {
+        let eye = me.eye();
+        let d = p - eye;
+        let len = d.length();
+        len < 1.0 || crate::player::raycast(&voxels, eye, d / len, len).is_none()
+    };
     for (i, s) in green.arches(&lib).iter().enumerate() {
         if let Some(s) = s {
             labels.0.push((green::arch_at(i) + Vec3::Y * 5.6, green::describe(s, &lib).0));
         }
     }
     for b in herd.bodies.values() {
-        if let Some((text, _)) = &b.says {
+        if let Some((text, _)) = b.says.as_ref().filter(|_| settings.name_tags && seen(b.pos + Vec3::Y * (b.half.y + 0.7))) {
             labels.0.push((b.pos + Vec3::Y * (b.half.y + 0.7), text.clone()));
         }
     }
-    for p in net.remote_players() {
+    for p in net.remote_players().into_iter().filter(|_| settings.name_tags) {
+        if !seen(p.pos + Vec3::Y * 2.2) {
+            continue;
+        }
         labels.0.push((p.pos + Vec3::Y * 2.2, p.name.clone()));
     }
 }

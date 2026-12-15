@@ -19,6 +19,9 @@ pub const WALK_SPEED: f32 = WALK;
 pub const SPRINT_SPEED: f32 = SPRINT;
 const WALK: f32 = 4.3;
 const SPRINT: f32 = 7.8;
+/// The most speed hopping builds on top of a sprint, and what each hop adds.
+const HOP_MAX: f32 = 0.35;
+const HOP_ADD: f32 = 0.12;
 const SNEAK: f32 = 1.6;
 /// Up a ladder or vines while moving or jumping, and down them, slowly,
 /// with neither.
@@ -110,6 +113,9 @@ pub struct Me {
     /// Exertion since it was last reported to the host (`world.effort`):
     /// sprinting, jumping and fighting, for the hunger bar.
     pub effort: f32,
+    /// Speed built up by hopping while sprinting (0 to `HOP_MAX`): each jump
+    /// adds some, the ground and stopping spend it.
+    pub hop: f32,
     pub(crate) fall_from: f32,
     last_jump: f64,
     pub breaking: Option<(IVec3, f32)>,
@@ -242,6 +248,7 @@ impl Default for Me {
             flying: false,
             can_fly: true,
             sprint: false,
+            hop: 0.0,
             in_water: false,
             under_water: false,
             slot: 0,
@@ -980,10 +987,19 @@ pub fn walk(
         swim(&mut vel, &me, &voxels, wish, playing && c.jump, playing && c.crouch, dt);
     } else {
         let speed = if playing && c.crouch { SNEAK } else if me.sprint { SPRINT } else { WALK };
+        // hopping while sprinting builds momentum; walking or stopping loses it
+        if !me.sprint || me.in_water || climbing {
+            me.hop = 0.0;
+        } else if me.on_ground {
+            me.hop = (me.hop - dt * 0.15).max(0.0);
+        }
+        let speed = if me.sprint && me.hop > 0.0 { speed * (1.0 + me.hop) } else { speed };
+        // in the air a sprint jump is a little quicker than running
+        let speed = if me.sprint && !me.on_ground { speed * 1.1 } else { speed };
         let speed = if me.in_water { speed * 0.6 } else { speed };
         let speed = speed * (1.0 + STRIDE_STEP * me.perks[STRIDE].min(3.0));
         let target = wish * speed;
-        let grip = if me.on_ground { 14.0 } else { 3.0 };
+        let grip = if me.on_ground { 14.0 } else if me.sprint { 6.0 } else { 3.0 };
         vel.x += (target.x - vel.x) * (dt * grip).min(1.0);
         vel.z += (target.z - vel.z) * (dt * grip).min(1.0);
         if climbing {
@@ -1002,6 +1018,9 @@ pub fn walk(
             vel.y = vel.y.max(if me.perks[FEATHER] > 0.0 { -SLOW_FALL } else { -60.0 });
             if playing && c.jump && me.on_ground {
                 vel.y = JUMP * (1.0 + LEAP_STEP * me.perks[LEAP].min(3.0));
+                if me.sprint {
+                    me.hop = (me.hop + HOP_ADD).min(HOP_MAX);
+                }
                 if settings.survival {
                     me.effort += if me.sprint { 0.2 } else { 0.05 };
                 }

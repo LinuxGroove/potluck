@@ -74,6 +74,8 @@ pub struct Settings {
     pub reduce_flashing: bool,
     /// The screen's edges go red for a moment when you're hurt.
     pub hurt_flash: bool,
+    /// Names over players and words over creatures (never through walls).
+    pub name_tags: bool,
     /// A hurt pushes you back a little.
     pub knockback: bool,
     /// How health and hunger show: "icons" (hearts and drumsticks),
@@ -169,6 +171,7 @@ impl Default for Settings {
             subtitles: false,
             reduce_flashing: false,
             hurt_flash: true,
+            name_tags: false,
             knockback: true,
             vitals: "icons".into(),
             vitals_shake: true,
