@@ -93,6 +93,50 @@ pub fn reply(kind: Kind, name: &str, n: usize) -> Option<String> {
     }
 }
 
+/// A request for help, as far as plain words can tell (docs/ai-players-plan.md, 7.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskAsk {
+    /// Bring me this many logs.
+    Gather(u32),
+    /// Come along with me for a while.
+    Follow,
+    /// Never mind: stop helping.
+    Stop,
+    /// "Can you help me?" with nothing it can do named: say what it can.
+    Menu,
+}
+
+/// Most logs one request can ask for.
+pub const MAX_GATHER: u32 = 64;
+/// Logs when the player names no number.
+pub const DEFAULT_GATHER: u32 = 16;
+
+/// Reads a line as a request for help. Only used on ordinary talk (`Kind::Talk`)
+/// from players who can type; the catalog is small on purpose, and anything
+/// outside it goes to the model, which says it's still learning.
+pub fn parse_task(line: &str) -> Option<TaskAsk> {
+    let t = line.to_lowercase();
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    if has(&t, &["never mind", "nevermind", "that's enough", "thats enough", "you can go now", "you can go back", "stop helping", "stop that", "all done, thanks", "no more"]) {
+        return Some(TaskAsk::Stop);
+    }
+    if has(&t, &["follow me", "come with me", "come along", "stay with me", "walk with me"]) {
+        return Some(TaskAsk::Follow);
+    }
+    let wood = has(&t, &["wood", "logs", " log "]) || t.ends_with(" log");
+    if wood && has(&t, &["get", "gather", "collect", "bring", "chop", "fetch", "need", "help", "can you", "could you", "please"]) {
+        let n = t.split(|c: char| !c.is_ascii_digit()).find_map(|w| w.parse::<u32>().ok()).filter(|n| *n > 0).unwrap_or(DEFAULT_GATHER);
+        return Some(TaskAsk::Gather(n.min(MAX_GATHER)));
+    }
+    if has(&t, &["help me", "give me a hand", "lend a hand", "can you help", "could you help", "i need help", "i need a hand"]) {
+        return Some(TaskAsk::Menu);
+    }
+    None
+}
+
+/// What a seat can be asked to do, in a line.
+pub const MENU_LINE: &str = "Sure! I can bring you logs (say \"get me 20 logs\") or follow you (\"follow me\"). Say \"never mind\" to stop me.";
+
 /// What a seat knows about one person.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Person {
@@ -183,6 +227,18 @@ pub fn load_personas(dir: &Path) -> Vec<Persona> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asking_for_help_is_read_from_plain_words() {
+        assert_eq!(parse_task("mara, can you get me 20 logs please"), Some(TaskAsk::Gather(20)));
+        assert_eq!(parse_task("could you collect some wood for me"), Some(TaskAsk::Gather(DEFAULT_GATHER)));
+        assert_eq!(parse_task("bring me 5000 logs"), Some(TaskAsk::Gather(MAX_GATHER)));
+        assert_eq!(parse_task("follow me!"), Some(TaskAsk::Follow));
+        assert_eq!(parse_task("never mind, thanks"), Some(TaskAsk::Stop));
+        assert_eq!(parse_task("can you help me?"), Some(TaskAsk::Menu));
+        assert_eq!(parse_task("nice tree!"), None);
+        assert_eq!(parse_task("i love the wood here"), None);
+    }
 
     #[test]
     fn the_policy_table() {

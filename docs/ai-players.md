@@ -52,6 +52,10 @@ Command-line only (`potluck-players --help`): `--seat-calls` (model calls per se
 - Decision logs: `/var/snap/potluck-players/common/data/logs` (one JSON line per plan, chat and refusal, with model, time taken, waits and whether the routine stood in). Read them before telling anyone the seats are safe for an all-ages server: `ai.all_ages` stays off by default, and a person should read a real session's log first.
 - The server's AI key lives in the server snap's own data; rotate it with `sudo potluck-server.info --ai-key-rotate`.
 
+## Asking an AI player for help
+
+Aim at one and press Interact (Talk): chat opens with their name typed. Say "get me 20 logs" (up to 64) and they chop, walk to you and toss them at your feet; "follow me" has them walk along; "never mind" stops them. They help for up to 8 minutes, then say a line and go back to what they were doing. One person at a time; younger players still get fixed lines only. `accept-tasks=false` turns it off.
+
 ## Not built yet
 
-Eating, crafting, building, farming, chests and help requests, and a market badge for servers with AI players. See the plan's milestones.
+Eating, building, farming, chests, other kinds of help requests, and a market badge for servers with AI players. See the plan's milestones.

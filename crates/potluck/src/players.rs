@@ -29,7 +29,7 @@ use bevy::math::{IVec3, Vec3};
 use serde_json::{json, Value};
 
 use potluck::ai;
-use potluck::ai_talk::{self, Kind, Notes};
+use potluck::ai_talk::{self, Kind, Notes, TaskAsk};
 use potluck::blocks::{block, is_leaves, is_log, is_water, AIR};
 use potluck::chat::{Say, Source};
 use potluck::items::{self, Slots, Thing};
@@ -255,6 +255,8 @@ enum Goal {
     Chop,
     Visit,
     Rest,
+    /// Doing what someone asked: walking to them (the seat's `help_to`).
+    Help,
 }
 
 impl Goal {
@@ -264,6 +266,7 @@ impl Goal {
             Goal::Chop => "chop",
             Goal::Visit => "visit",
             Goal::Rest => "rest",
+            Goal::Help => "help",
         }
     }
     fn parse(s: &str) -> Option<Goal> {
@@ -276,8 +279,32 @@ impl Goal {
             Goal::Chop => "gathering wood",
             Goal::Visit => "going to see someone",
             Goal::Rest => "taking a break",
+            Goal::Help => "helping someone",
         }
     }
+}
+
+/// What someone asked a seat to do, until it's done, they say stop, or the time's up.
+struct Task {
+    ask: TaskAsk,
+    who: String,
+    /// seconds of helping left
+    left: f32,
+    /// logs carried when it began
+    base: u32,
+    /// bringing it over (gathering is done)
+    delivering: bool,
+    delivered: u32,
+    toss_wait: f32,
+    failed: bool,
+    saved: (Goal, String),
+}
+
+/// How long a seat helps, at most.
+const HELP_SECS: f32 = 480.0;
+
+fn log_count(p: &Slots) -> u32 {
+    p.carried().into_iter().filter(|(t, _)| items::name(*t).ends_with(" log")).map(|(_, n)| n).sum()
 }
 
 struct Seat {
@@ -329,6 +356,8 @@ struct Seat {
     crafted: Vec<String>,
     /// what this seat remembers about people, kept in the data folder
     notes: Notes,
+    task: Option<Task>,
+    help_to: Option<Vec3>,
 }
 
 impl Seat {
@@ -375,6 +404,8 @@ impl Seat {
             craft_at: 30.0,
             crafted: vec![],
             notes: Notes::default(),
+            task: None,
+            help_to: None,
         }
     }
 
@@ -404,6 +435,8 @@ impl Seat {
         self.pockets = Slots::default();
         self.seen = 0;
         self.reported.clear();
+        self.task = None;
+        self.help_to = None;
     }
 
     /// Where the feet go: the ground, never on a tree or in water.
@@ -539,7 +572,7 @@ fn clean_line(s: &str) -> String {
 fn chat_system(cfg: &Cfg, s: &Seat) -> String {
     let tasks = match cfg.accept.as_str() {
         "false" => "If someone asks you to do something for them, politely say you're busy with your own things.",
-        _ => "If someone asks you to do a job for them, say you'd like to but you're still learning, and you're busy for now. Never promise items.",
+        _ => "If someone asks you for something other than logs or following them, say you'd like to but you're still learning. Never promise items.",
     };
     format!(
         "You are {name}, {traits}. You are an AI player in Potluck, a friendly block sandbox game, and you say so if asked. \
@@ -908,6 +941,128 @@ fn main() {
     }
 }
 
+/// Takes up a request for help, or says why not; the line to say back.
+fn start_task(cfg: &Cfg, s: &mut Seat, who: &str, ask: TaskAsk) -> String {
+    if cfg.accept == "false" {
+        return "I'm doing my own thing today, sorry!".into();
+    }
+    if ask == TaskAsk::Menu {
+        return ai_talk::MENU_LINE.into();
+    }
+    if let Some(t) = &mut s.task {
+        if t.who != who {
+            return format!("I'm helping {} right now. Ask me again in a bit!", t.who);
+        }
+        if ask == TaskAsk::Stop {
+            t.left = 0.0;
+            return "Okay, no problem!".into();
+        }
+        return "I'm already on it!".into();
+    }
+    if ask == TaskAsk::Stop {
+        return "Okay! Just let me know if you want a hand.".into();
+    }
+    if !s.people.values().any(|(n, _)| n == who) {
+        return "I can't see you, come a bit closer!".into();
+    }
+    s.task = Some(Task { ask, who: who.to_string(), left: HELP_SECS, base: log_count(&s.pockets), delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) });
+    s.target = None;
+    match ask {
+        TaskAsk::Gather(n) => format!("Sure, I'll get {n} logs for you!"),
+        _ => "Sure, lead the way!".into(),
+    }
+}
+
+/// One tick of helping. False when it's over.
+fn task_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
+    let finish = |s: &mut Seat, t: &Task, line: Option<String>| {
+        s.goal = t.saved.0;
+        s.why = t.saved.1.clone();
+        s.help_to = None;
+        s.target = None;
+        s.breaking = None;
+        if let Some(line) = line {
+            s.outbox.push_back((1.0, line));
+        }
+    };
+    let Some(at) = s.people.values().find(|(n, _)| *n == t.who).map(|(_, at)| *at) else {
+        // they've gone: carry on with its own things, with no speech
+        log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "left"}));
+        finish(s, t, None);
+        return false;
+    };
+    t.left -= dt;
+    match t.ask {
+        TaskAsk::Follow => {
+            if t.left <= 0.0 {
+                log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "time"}));
+                finish(s, t, Some("Okay, I'll get back to my own things now. Have fun!".into()));
+                return false;
+            }
+            s.goal = Goal::Help;
+            s.help_to = (at.distance(s.pos) > 4.0).then_some(at);
+        }
+        TaskAsk::Gather(want) => {
+            if !t.delivering {
+                // the chopping gives up (to wander) when there are no trees in reach
+                let no_trees = s.goal == Goal::Wander && s.why == "no trees in reach";
+                s.goal = Goal::Chop;
+                let got = log_count(&s.pockets).saturating_sub(t.base);
+                if got >= want || t.left <= 0.0 {
+                    t.delivering = true;
+                } else if no_trees {
+                    t.failed = true;
+                    t.delivering = true;
+                }
+                if t.delivering {
+                    t.delivered = got.min(want);
+                    s.breaking = None;
+                    s.why = t.saved.1.clone();
+                }
+            }
+            if t.delivering {
+                s.goal = Goal::Help;
+                s.help_to = (at.distance(s.pos) > 3.0).then_some(at);
+                if s.help_to.is_none() {
+                    t.toss_wait -= dt;
+                    if t.toss_wait <= 0.0 {
+                        let slot = (0..items::HOTBAR).find(|&i| {
+                            let sl = s.pockets.0[i];
+                            !sl.empty() && items::name(sl.thing).ends_with(" log")
+                        });
+                        match slot {
+                            Some(i) => {
+                                let dir = (at - s.pos + Vec3::Y * 0.5).normalize_or_zero();
+                                s.yaw = (-dir.x).atan2(-dir.z);
+                                s.send(&Msg::Act(potluck::game::Action::Toss { slot: i as u8, all: true, dir: dir.to_array() }));
+                                t.toss_wait = 1.0;
+                            }
+                            None if t.toss_wait <= -0.5 => {
+                                let n = t.delivered;
+                                log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "done", "logs": n, "failed": t.failed}));
+                                let line = if n > 0 { format!("{}, here are {n} logs! I'll get back to my own things now.", t.who) } else { "I couldn't find any trees nearby, sorry! Back to my own things.".into() };
+                                finish(s, t, Some(line));
+                                return false;
+                            }
+                            None => {}
+                        }
+                    }
+                }
+                // it gave up on delivering if they never came near
+                if t.left < -180.0 {
+                    finish(s, t, Some("I couldn't catch up with you, sorry! I'll get back to my own things.".into()));
+                    return false;
+                }
+            }
+        }
+        _ => {
+            finish(s, t, None);
+            return false;
+        }
+    }
+    true
+}
+
 fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: &mut Rng, req_tx: &Sender<Req>) {
     let s = &mut seats[i];
     // joining
@@ -1102,6 +1257,14 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             s.notes.save(&notes_path(cfg, &s.world, s.persona));
             log(cfg, s.persona, json!({"kind": "forget", "who": name, "had_notes": had}));
         }
+        if !young && kind == Kind::Talk {
+            if let Some(ask) = ai_talk::parse_task(&text) {
+                let line = start_task(cfg, s, &name, ask);
+                log(cfg, s.persona, json!({"kind": "help", "who": name, "ask": format!("{ask:?}"), "said": line}));
+                s.outbox.push_back((1.5 + rng.next() * 1.5, line));
+                continue;
+            }
+        }
         if !young && kind != Kind::Talk {
             let line = ai_talk::reply(kind, &name, (rng.next() * 1000.0) as usize).unwrap_or_default();
             log(cfg, s.persona, json!({"kind": "chat", "to": name, "said": line, "vetted": true, "policy": format!("{kind:?}")}));
@@ -1137,9 +1300,16 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
         }
     }
 
+    // doing what someone asked
+    if let Some(mut t) = s.task.take() {
+        if task_tick(cfg, s, &mut t, dt) {
+            s.task = Some(t);
+        }
+    }
+
     // planning
     s.next_plan -= dt;
-    if s.next_plan <= 0.0 && !s.planning {
+    if s.next_plan <= 0.0 && !s.planning && s.task.is_none() {
         let trees = s.find_log().is_some();
         let humans: Vec<String> = s.people.values().filter(|(n, at)| !n.is_empty() && !ai::is_labeled(n) && at.distance(s.pos) < 40.0).map(|(n, _)| n.clone()).collect();
         if cfg.planner_url.is_some() {
@@ -1162,6 +1332,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     let mut moving_to: Option<Vec3> = None;
     match s.goal {
         Goal::Rest => {}
+        Goal::Help => moving_to = s.help_to,
         Goal::Wander => {
             if s.wait > 0.0 {
                 s.wait -= dt;
@@ -1295,7 +1466,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     // out of planks with logs in hand: lay a log on the backpack's grid now and then
     // (tools need a table's grid, which it doesn't walk to yet)
     s.craft_at -= dt;
-    if s.craft_at <= 0.0 {
+    if s.craft_at <= 0.0 && s.task.is_none() {
         s.craft_at = 45.0;
         let log = s.pockets.carried().into_iter().find(|(t, n)| *n >= 2 && items::name(*t).ends_with(" log")).map(|(t, _)| items::name(t).to_string());
         if let (true, Some(log)) = (craft_wants(&s.pockets, &s.crafted).iter().any(|w| w == "Planks"), log) {
@@ -1317,7 +1488,10 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     s.next_status -= dt;
     if s.next_status <= 0.0 {
         s.next_status = 10.0;
-        let line = format!("{}: {}", s.goal.line(), s.why);
+        let line = match &s.task {
+            Some(t) => format!("helping {}: {}", t.who, if matches!(t.ask, TaskAsk::Follow) { "walking with them" } else if t.delivering { "bringing logs" } else { "gathering logs for them" }),
+            None => format!("{}: {}", s.goal.line(), s.why),
+        };
         s.send(&Msg::AiStatus(line));
     }
     s.next_save -= dt;
