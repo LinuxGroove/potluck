@@ -398,6 +398,31 @@ pub fn read(
         claim(&mut c, live_creation(&me, &herd), &lib, &settings);
         claim_always(&mut c, &lib, &settings);
     }
+    // POTLUCK_PADLOG=1: what the right trigger does on its way to digging,
+    // one line each time any of it changes
+    if std::env::var_os("POTLUCK_PADLOG").is_some() {
+        for pad in &pads {
+            let rt = pad.get(GamepadButton::RightTrigger2);
+            let now = (
+                rt.map(|v| (v * 100.0) as i32),
+                pad.pressed(GamepadButton::RightTrigger2),
+                crate::keymap::pad_down("break", pad, false),
+                c.break_held,
+                c.break_pressed,
+                focus.playing(),
+            );
+            if padlog_last().replace(now) != Some(now) {
+                eprintln!("padlog rt={:?} pressed={} pad_down={} break_held={} break_pressed={} playing={}", rt, now.1, now.2, now.3, now.4, now.5);
+            }
+        }
+    }
+}
+
+type PadLog = (Option<i32>, bool, bool, bool, bool, bool);
+
+fn padlog_last() -> std::sync::MutexGuard<'static, Option<PadLog>> {
+    static LAST: std::sync::Mutex<Option<PadLog>> = std::sync::Mutex::new(None);
+    LAST.lock().unwrap()
 }
 
 /// A creation's actions while they're live: which are held, and the game's
