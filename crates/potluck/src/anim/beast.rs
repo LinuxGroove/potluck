@@ -117,6 +117,9 @@ pub struct Rig {
     pub swimmer: bool,
     /// Hangs in the air, bobbing (told by the creature's kind).
     pub flies: bool,
+    /// A bird that flies: its legs fold back under it in the air and stop
+    /// walking (set by the creature's kind, as `flies` is).
+    pub tucks: bool,
     /// How far the wings reach across, tip to tip (0 with none): bigger
     /// wings beat slower.
     pub span: f32,
@@ -316,7 +319,7 @@ impl Rig {
         let moves = soft || winds || flies || roles.iter().any(|r| !matches!(r, Role::Body));
         let bird = gait == Gait::Two && any(&["beak", "bill"]);
         let span = 2.0 * parts.iter().filter(|p| word(&p.name, &["wing", "wings"])).map(|p| p.at.x.abs() + p.size.x / 2.0).fold(0.0, f32::max);
-        moves.then(|| Rigged { rig: Rig { roles, limbs, gait, neck, bird, soft, winds, swimmer, flies, span }, parts: out })
+        moves.then(|| Rigged { rig: Rig { roles, limbs, gait, neck, bird, soft, winds, swimmer, flies, tucks: false, span }, parts: out })
     }
 
     /// Where part `i` (of the rigged parts) goes in `pose`, how it turns
@@ -494,12 +497,20 @@ pub struct Animator {
     pace: f32,
     wheel: f32,
     swim: f32,
+    /// How far off the ground it is (0 on it, 1 aloft), eased.
+    aloft: f32,
 }
 
 impl Animator {
     pub fn new(seed: u64) -> Animator {
         let u = (seed as f64 * 0.618_033_988_75).fract() as f32;
         Animator { time: u * 60.0, stride: u, ..Default::default() }
+    }
+
+    /// Says whether the body is off the ground, for fliers that tuck their
+    /// legs; it eases in and out over a moment.
+    pub fn set_aloft(&mut self, aloft: bool, dt: f32) {
+        self.aloft += (f32::from(aloft) - self.aloft) * (dt * 6.0).min(1.0);
     }
 
     /// Steps `dt` seconds for a body going `speed` blocks a second along
@@ -601,6 +612,12 @@ impl Animator {
                 } else if up == 0.0 {
                     sunk = (sunk.0 + l.length * (1.0 - leg.upper.cos()), sunk.1 + 1);
                 }
+            }
+            if rig.tucks && self.aloft > 0.0 {
+                // folded back under the tail, no stride in it
+                let k = self.aloft;
+                leg = LegPose { upper: leg.upper + (-0.95 - leg.upper) * k, lower: leg.lower + (-1.9 - leg.lower) * k, lift: leg.lift * (1.0 - k), sweep_up: 0.0 };
+                sunk = (sunk.0 * (1.0 - k), sunk.1);
             }
             p.legs.push(leg);
         }
@@ -704,6 +721,40 @@ mod tests {
             v.push(part(name, [0.12, 0.4, 0.12], [x, 0.2, z], true, false));
         }
         v
+    }
+
+    /// A bird: two legs, a body, a head with a beak, and wings.
+    fn bird() -> Vec<Part> {
+        vec![
+            part("body", [0.3, 0.3, 0.5], [0.0, 0.5, 0.0], false, false),
+            part("head", [0.2, 0.2, 0.2], [0.0, 0.7, -0.3], false, true),
+            part("beak", [0.05, 0.05, 0.1], [0.0, 0.7, -0.45], false, true),
+            part("wing_left", [0.3, 0.02, 0.3], [-0.3, 0.55, 0.0], false, false),
+            part("wing_right", [0.3, 0.02, 0.3], [0.3, 0.55, 0.0], false, false),
+            part("leg_left", [0.04, 0.35, 0.04], [-0.08, 0.17, 0.0], true, false),
+            part("leg_right", [0.04, 0.35, 0.04], [0.08, 0.17, 0.0], true, false),
+        ]
+    }
+
+    #[test]
+    fn a_flying_bird_tucks_its_legs_and_stops_walking() {
+        let mut r = Rig::new(&bird(), false).unwrap();
+        assert!(r.rig.bird && !r.rig.tucks, "tucking is told by the kind");
+        r.rig.tucks = true;
+        let mut a = Animator::new(1);
+        let mut walking = |a: &mut Animator, aloft: bool| {
+            for _ in 0..60 {
+                a.set_aloft(aloft, 1.0 / 30.0);
+                a.step(&r.rig, 1.0 / 30.0, 3.0, 0.0);
+            }
+            a.set_aloft(aloft, 1.0 / 30.0);
+            a.step(&r.rig, 1.0 / 30.0, 3.0, 0.0)
+        };
+        let ground = walking(&mut a, false);
+        assert!(ground.legs.iter().any(|l| l.upper.abs() > 0.1), "it walks on the ground");
+        let sky = walking(&mut a, true);
+        assert!(sky.legs.iter().all(|l| l.upper < -0.9 && l.lower < -1.8 && l.lift == 0.0), "legs folded back: {:?}", sky.legs);
+        assert!((sky.legs[0].upper - sky.legs[1].upper).abs() < 1e-3, "no stride between them");
     }
 
     #[test]
