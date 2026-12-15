@@ -288,7 +288,7 @@ pub fn pad_down(id: &str, pad: &Gamepad, just: bool) -> bool {
         return pad.just_pressed(b);
     }
     let trigger = matches!(b, GamepadButton::LeftTrigger2 | GamepadButton::RightTrigger2);
-    pad.pressed(b) || (trigger && pad.get(b).is_some_and(|v| v > TRIGGER_PULL))
+    pad.pressed(b) || (trigger && pad.get(b).is_some_and(|v| v.abs() > TRIGGER_PULL))
 }
 
 /// Every pad button that went down this frame, by name, for choosing a new one.
