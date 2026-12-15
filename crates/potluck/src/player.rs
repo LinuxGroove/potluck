@@ -139,6 +139,8 @@ pub struct Me {
     pub aim_body: Option<u64>,
     /// Another player in the crosshair, within reach.
     pub aim_player: Option<u32>,
+    /// The name of the AI player in the crosshair, for the Talk prompt.
+    pub aim_ai: Option<String>,
     /// The Green's arch in the crosshair, and what the HUD says about it.
     pub aim_arch: Option<(usize, String)>,
     /// The creation that has this player's controls (`input.focus`), as
@@ -274,6 +276,7 @@ impl Default for Me {
             water: None,
             aim_body: None,
             aim_player: None,
+            aim_ai: None,
             aim_arch: None,
             focus: None,
             pressing: (None, vec![]),

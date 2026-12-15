@@ -192,6 +192,7 @@ pub fn interact(
     }
     me.aim_body = None;
     me.aim_player = None;
+    me.aim_ai = None;
     me.aim_arch = None;
     // a creation's actions: tell the host what was pressed and let go
     let live = if focus.playing() { c.live.clone() } else { None };
@@ -301,6 +302,7 @@ pub fn interact(
     let other = net.remote_players().into_iter().filter_map(|p| ray_player(p.pos, eye, dir).map(|t| (p.id, t))).filter(|(_, t)| *t < 4.5 && *t < near).min_by(|a, b| a.1.total_cmp(&b.1));
     if let Some((id, _)) = other.filter(|_| riding.is_none()) {
         me.aim_player = Some(id);
+        me.aim_ai = net.remote_players().into_iter().find(|p| p.id == id && p.ai).map(|p| p.name.clone());
     } else if let Some((id, _)) = pick {
         me.aim_body = Some(id);
     } else if riding.is_none() {
@@ -343,6 +345,17 @@ pub fn interact(
         return;
     }
     if let Some(id) = me.aim_player {
+        // Interact on an AI player starts talking to it: chat opens with its name typed
+        if c.interact {
+            if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id && p.ai) {
+                let name = p.name.trim_end_matches(" (AI)").to_string();
+                crate::chat::open(&mut focus, &settings, &mut toasts);
+                if focus.screen == Screen::Chat {
+                    focus.fields.insert("say".into(), format!("{name}, "));
+                }
+                return;
+            }
+        }
         // creations hear it; the world's rules say whether it hurts
         if c.break_pressed && me.hit_wait <= 0.0 {
             me.hit_wait = crate::player::HIT_WAIT;
@@ -1040,7 +1053,7 @@ pub fn riding(herd: Res<Herd>, net: Res<Net>, mut me: ResMut<Me>) {
 
 pub fn labels(herd: Res<Herd>, net: Res<Net>, green: Res<Green>, lib: Res<Library>, settings: Res<Settings>, me: Res<Me>, voxels: Res<crate::world::Voxels>, mut labels: ResMut<Labels>) {
     labels.0.clear();
-    // names and speech show only when asked for, and never through a wall
+    // names and speech show when asked for or when aimed at, and never through a wall
     let seen = |p: Vec3| {
         let eye = me.eye();
         let d = p - eye;
@@ -1053,11 +1066,12 @@ pub fn labels(herd: Res<Herd>, net: Res<Net>, green: Res<Green>, lib: Res<Librar
         }
     }
     for b in herd.bodies.values() {
-        if let Some((text, _)) = b.says.as_ref().filter(|_| settings.name_tags && seen(b.pos + Vec3::Y * (b.half.y + 0.7))) {
+        if let Some((text, _)) = b.says.as_ref().filter(|_| (settings.name_tags || me.aim_body == Some(b.id)) && seen(b.pos + Vec3::Y * (b.half.y + 0.7))) {
             labels.0.push((b.pos + Vec3::Y * (b.half.y + 0.7), text.clone()));
         }
     }
-    for p in net.remote_players().into_iter().filter(|_| settings.name_tags) {
+    // looking right at someone shows their name even with names off
+    for p in net.remote_players().into_iter().filter(|p| settings.name_tags || me.aim_player == Some(p.id)) {
         if !seen(p.pos + Vec3::Y * 2.2) {
             continue;
         }

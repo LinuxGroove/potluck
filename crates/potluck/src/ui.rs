@@ -3504,6 +3504,8 @@ pub fn update_hud(
         let name = lib.list.get(&b.creation).map(|c| c.credit()).unwrap_or(b.kind.clone());
         let verb = if b.rideable && b.rider.is_none() { "Ride" } else { "Use" };
         prompt = format!("{name}\n{} {verb}   {} Look inside", glyph(pad, "interact"), glyph(pad, "inside"));
+    } else if let Some(name) = &me.aim_ai {
+        prompt = format!("{name}\n{} Talk", glyph(pad, "interact"));
     } else if let Some((_, text)) = &me.aim_arch {
         prompt = text.clone();
     } else if let Some(live) = &me.live_prompt {
