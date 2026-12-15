@@ -85,6 +85,9 @@ pub fn live_creation(me: &Me, herd: &Herd) -> Option<String> {
     me.riding.and_then(|id| herd.bodies.get(&id)).map(|b| b.creation.clone()).or_else(|| me.focus.clone())
 }
 
+/// How far a pad's trigger must be pulled (0 to 1) to count as held.
+const TRIGGER_PULL: f32 = 0.4;
+
 #[derive(Resource, Default)]
 pub struct Controls {
     /// x is right, y is forward, each -1..1.
@@ -305,10 +308,13 @@ pub fn read(
         c.crouch |= p(GamepadButton::East);
         c.sprint_pressed |= jp(GamepadButton::LeftThumb);
         c.sprint |= p(GamepadButton::LeftThumb);
-        c.break_held |= p(GamepadButton::RightTrigger2);
+        // a trigger counts as held by how far it's pulled too, so a pad whose
+        // trigger doesn't reach the button threshold still digs
+        let pulled = |b| pad.get(b).is_some_and(|v| v > TRIGGER_PULL);
+        c.break_held |= p(GamepadButton::RightTrigger2) || pulled(GamepadButton::RightTrigger2);
         c.break_pressed |= jp(GamepadButton::RightTrigger2);
         c.place_pressed |= jp(GamepadButton::LeftTrigger2);
-        c.place_held |= p(GamepadButton::LeftTrigger2);
+        c.place_held |= p(GamepadButton::LeftTrigger2) || pulled(GamepadButton::LeftTrigger2);
         c.accept_held |= p(GamepadButton::South);
         c.interact_held |= p(GamepadButton::West);
         if jp(GamepadButton::LeftTrigger) { c.hotbar_step -= 1; c.page -= 1 }
