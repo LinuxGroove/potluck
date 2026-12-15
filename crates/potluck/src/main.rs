@@ -429,6 +429,8 @@ fn main() {
         let exact = args.iter().any(|a| a == "--exact");
         // --face=90 turns the --person that many degrees from facing you
         let face: f32 = opt("face").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        // --dist=5 stands the --person that many blocks off (2.4 unless asked)
+        let dist: f32 = opt("dist").and_then(|v| v.parse().ok()).unwrap_or(2.4);
         // --clean leaves out the HUD, the map and what's in hand (a picture
         // of the world alone); --hand keeps what's in hand, and its light
         let clean = args.iter().any(|a| a == "--clean");
@@ -509,7 +511,7 @@ fn main() {
             Some("front") => player::View::Front,
             _ => player::View::First,
         };
-        app.insert_resource(Shot { eyes, path, after, at, exact, face, tod, screen, creature, person, hold, wear, lines, view: None, stepped: false, done: false, frames: 0 });
+        app.insert_resource(Shot { eyes, path, after, at, exact, face, dist, tod, screen, creature, person, hold, wear, lines, view: None, stepped: false, done: false, frames: 0 });
         app.add_systems(Update, shot.after(Sim));
         if std::env::var("POTLUCK_SHOT_STAGE").is_ok() {
             app.add_systems(Update, shot_stage.after(Sim));
@@ -556,6 +558,8 @@ struct Shot {
     /// `at`'s height as it is, even at 0 or below (caves).
     exact: bool,
     face: f32,
+    /// How far off a --person stands.
+    dist: f32,
     tod: Option<f32>,
     screen: Option<String>,
     /// Which creature to look in the face, counting by id, or the first of a creation's.
@@ -619,7 +623,7 @@ fn shot_view(herd: &creatures::Herd, voxels: &world::Voxels, id: u64, view: usiz
 }
 
 /// A dev aid for pictures of bodies that only a fight brings out:
-/// `POTLUCK_SHOT_STAGE="gloam:The Hollow Warden@x,z,yaw;..."` stands each
+/// `POTLUCK_SHOT_STAGE="gloam:The Hollow Warden@x,z,yaw[,lift];..."` stands each
 /// creature of that creation's kinds there, once the world is up, outside
 /// the creation's own code (no handlers, so it only stands and plays its
 /// clip). Its clip is `POTLUCK_SHOT_CLIP`'s name if one is set.
@@ -640,7 +644,8 @@ fn shot_stage(time: Res<Time>, scripts: Res<script::Scripts>, mut herd: ResMut<c
         if n.len() < 2 {
             continue;
         }
-        let y = voxels.top(n[0].floor() as i32, n[1].floor() as i32) as f32 + 1.0;
+        // a fourth number lifts it that far off the ground, for a flyer
+        let y = voxels.top(n[0].floor() as i32, n[1].floor() as i32) as f32 + 1.0 + n.get(3).copied().unwrap_or(0.0);
         let id = herd.spawn(creation, def, Vec3::new(n[0], y, n[1]));
         if let Some(b) = herd.bodies.get_mut(&id) {
             // a kind the creation has no handlers for: it stands, and its pictures are the creation's
@@ -764,7 +769,7 @@ fn shot(
     for (i, look) in people.into_iter().enumerate() {
         let fwd = Vec3::new(-me.yaw.sin(), 0.0, -me.yaw.cos());
         let right = Vec3::new(me.yaw.cos(), 0.0, -me.yaw.sin());
-        let mut at = me.pos + fwd * (2.4 + 0.8 * (n - 1.0)) + right * (i as f32 - (n - 1.0) / 2.0);
+        let mut at = me.pos + fwd * (s.dist + 0.8 * (n - 1.0)) + right * (i as f32 - (n - 1.0) / 2.0);
         at.y = voxels.top(at.x.floor() as i32, at.z.floor() as i32) as f32 + 1.0;
         commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(me.yaw + std::f32::consts::PI + s.face.to_radians())), Visibility::default(), creatures::Person::new(&look), held::Holds(s.hold.unwrap_or(0)), worn::Wears(s.wear.unwrap_or_default())));
     }
@@ -792,6 +797,7 @@ fn shot(
                 "worlds" => ui::Screen::Worlds(false),
                 "backpack" | "workbench" => ui::Screen::Backpack,
                 "chest" => ui::Screen::Chest,
+                "find" => ui::Screen::Find,
                 "goals" => ui::Screen::Goals,
                 "guide" => {
                     // on what makes planks, with a table beside you
@@ -802,6 +808,7 @@ fn shot(
                     ui::Screen::Guide
                 }
                 "look" | "first" => ui::Screen::Look,
+                "birthday" => ui::Screen::Age(Box::new(ui::Act::Resume)),
                 "maker" | "painter" => ui::Screen::Maker,
                 _ => ui::Screen::Playing,
             };
@@ -907,6 +914,16 @@ fn shot(
             if sc == "worlds" {
                 // the worlds kept in POTLUCK_HOME
                 focus.worlds = potluck::worlds::list();
+            }
+            if sc == "find" {
+                // the search of the chests nearby: what's in them, and where
+                let list = [("Planks", 120, 3), ("Stone", 64, 5), ("Lantern", 4, 5), ("Coal", 17, 9), ("Wheat", 12, 14), ("Oak log", 40, 3)];
+                let things = list.iter().map(|(n, c, _)| (n.to_string(), *c)).collect();
+                let places = list.iter().map(|(_, _, d)| format!("Chest, {d} blocks east, 1 up")).collect();
+                let choices = ["Planks", "Stone", "Lantern", "Coal"].iter().map(|c| c.to_string()).collect();
+                me.panel = Some(potluck::script::Panel { creation: "storage".into(), ask: 4, title: "Find".into(), text: String::new(), choices, things, slots: 0, find: true, places });
+                focus.panel = me.panel.clone();
+                focus.sel = 0;
             }
             if sc == "chest" {
                 let things = [("Planks", 120), ("Stone", 37), ("Lantern", 4), ("Coal", 17), ("Wheat", 12)].iter().map(|(n, c)| (n.to_string(), *c)).collect();

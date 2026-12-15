@@ -10,6 +10,11 @@
 # shot is <name>.png, its log <name>.log. tools/website.py turns them into the
 # JPEGs the site uses (site/img/shots/<name>-1600.jpg and -800.jpg).
 #
+# Two options are the script's own: --stage=creation:Kind@x,z,yaw[,lift];...
+# stands creatures there (POTLUCK_SHOT_STAGE, for flyers that wouldn't
+# turn up on their own), and --rise makes the Phoenix rise at once (its Tweak
+# knob "delay" at 0, in a home of its own).
+#
 # Every shot holds a lock (POTLUCK_SHOT_LOCK, /tmp/potluck-capture.lock by
 # default) while its game runs, so two runs on one machine take turns rather
 # than fighting over the graphics card: give other capture tools the same file.
@@ -51,8 +56,8 @@ cave-torch|high|--at=181.5,-95,282.5,-90,-46 --exact --time=0.5 --put=184,-95,28
 cave-moonsilver|high|--at=181.3,-100.3,328.1,-79,-42 --exact --time=0.5 --hold=Torch --clean --hand
 cave-gold|high|--at=193.5,-73,261.5,72,43 --exact --time=0.5 --hold=Torch --clean --hand
 cave-workings|high|--at=169.5,-6,299.5,-164,-9 --exact --time=0.5 --hold=Torch --clean --hand
-person-armor|ultra|--at=291,-2.2,328,90,-16 --time=0.74 --person=skipper --wear=Iron helmet,Iron coat,Iron leggings,Iron boots,Shield --hold=Torch --clean
-person-green|ultra|--at=186,0,293,-8,-8 --time=0.68 --person=gardener --hold=Stone pickaxe --lines
+person-armor|ultra|--at=291,-1.9,328,90,-4 --dist=5 --time=0.74 --person=skipper --wear=Iron helmet,Iron coat,Iron leggings,Iron boots,Shield --hold=Torch --clean
+person-green|ultra|--at=186,0,293,-8,-8 --dist=4.5 --time=0.68 --person=gardener --hold=Stone pickaxe --lines
 tiers-low|low|$green --time=0.71 --clean
 tiers-medium|medium|$green --time=0.71 --clean
 tiers-high|high|$green --time=0.71 --clean
@@ -74,6 +79,10 @@ creature-mole|ultra|--at=creature:mole --time=0.4 --after=17 --clean
 creature-goats|ultra|--at=creature:goats --time=0.4 --clean
 creature-hens|ultra|--at=creature:hens --time=0.4 --after=12 --clean
 creature-bees|ultra|--at=creature:bees --time=0.4 --clean
+creature-songbirds|ultra|--at=creature:songbirds --time=0.4 --after=10 --clean --stage=songbirds:Azure lark@190,283,30,2.2;songbirds:Ember finch@192,284,-40,3.0;songbirds:Moss warbler@188,284,70,1.8
+creature-hybrids|ultra|--at=creature:hybrids --time=0.78 --after=10 --clean --stage=hybrids:Batmare@193,284,20,3;hybrids:Owlpig@189,287,-30
+creature-griffin|ultra|--at=creature:griffin --time=0.45 --after=10 --clean --stage=griffin:Griffin@196,272,20,7
+creature-phoenix|ultra|--at=creature:phoenix --time=0.45 --after=20 --clean --rise
 screen-title|high|$green --time=0.71 --screen=title
 screen-inside|high|--at=creature:mossback --time=0.45 --screen=inside
 screen-tweak|high|--at=creature:mossback --time=0.45 --screen=tweak
@@ -82,6 +91,11 @@ screen-market|high|$green --time=0.5 --screen=market
 screen-share|high|$green --time=0.5 --screen=share
 screen-map|high|$green --time=0.5 --screen=map
 screen-backpack|high|$green --time=0.5 --screen=backpack
+screen-workbench|high|$green --time=0.5 --screen=workbench
+screen-find|high|$green --time=0.5 --screen=find
+screen-look|high|$green --time=0.5 --screen=look
+screen-maker|high|$green --time=0.5 --screen=maker
+screen-birthday|high|$green --time=0.5 --screen=birthday
 screen-blocks|high|$green --time=0.5 --screen=blocks
 screen-chat|high|$green --time=0.5 --screen=chat --lines
 screen-settings|high|$green --time=0.5 --screen=settings
@@ -91,9 +105,20 @@ screen-worlds|high|$green --time=0.5 --screen=worlds"
 : > "$out/fps.txt"
 echo "$shots" | while IFS='|' read -r name tier opts; do
     case "$name" in *"$only"*) ;; *) continue ;; esac
+    # --stage is a shot's last option, to the end of the line
+    stage=
+    case "$opts" in *--stage=*) stage=${opts#*--stage=}; opts=${opts%% --stage=*} ;; esac
     # in the world unless a shot says which screen
     case "$opts" in *--screen=*) ;; *) opts="$opts --screen=play" ;; esac
     log="$out/$name.log"
+    home="$out/home"
+    case "$opts" in *--rise*)
+        opts=$(echo "$opts" | sed 's/ --rise//')
+        home="$out/home-phoenix"
+        # the world the other shots made, so this one starts in it
+        [ -d "$home" ] || cp -r "$out/home" "$home"
+        echo '{"phoenix":{"delay":0}}' > "$home/tweaks.json" ;;
+    esac
     # one option a line, so --wear's spaces survive
     set -f
     old_ifs=$IFS
@@ -105,7 +130,7 @@ echo "$shots" | while IFS='|' read -r name tier opts; do
     set +f
     # 14 seconds unless a shot says (a fern may stand in front of a mole)
     case "$opts" in *--after=*) after= ;; *) after=--after=14 ;; esac
-    flock "$lock" "$bin" --shot="$out/$name.png" ${after:+"$after"} --size="$size" --lighting="$tier" --no-vsync "$@" > "$log" 2>&1 || true
+    POTLUCK_HOME="$home" POTLUCK_SHOT_STAGE="$stage" flock "$lock" "$bin" --shot="$out/$name.png" ${after:+"$after"} --size="$size" --lighting="$tier" --no-vsync "$@" > "$log" 2>&1 || true
     fps=$(grep -o '[0-9]* frames a second' "$log" | head -1)
     echo "$name $tier: ${fps:-no frame rate}" | tee -a "$out/fps.txt"
 done

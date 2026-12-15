@@ -2,6 +2,8 @@
 """Writes the scene plans (plans/NAME.json) for the film mode."""
 import json, math, os
 here = os.path.dirname(os.path.abspath(__file__))
+# plans go in plans/ beside this file, or next to it when it is run from there
+here = os.path.join(here, "plans") if os.path.isdir(os.path.join(here, "plans")) else here
 
 def save(name, plan):
     json.dump(plan, open(os.path.join(here, name + ".json"), "w"), indent=1)
@@ -186,4 +188,76 @@ save("40-power-generator-street", {
     "cam": [{"t": 0, "at": [-3, 9, 17], "yaw": -8, "pitch": -26}, {"t": 7, "at": [-6, 4, 9], "yaw": -14, "pitch": -20},
             {"t": 8.5, "at": [-4.5, 3.2, 3.0], "yaw": 21.8, "pitch": -39}, {"t": 11, "at": [-4.5, 3.2, 3.0], "yaw": 21.8, "pitch": -39},
             {"t": 15, "at": [3, 3.5, 8], "yaw": -5, "pitch": -16}, {"t": 20, "at": [11, 4, 9], "yaw": 25, "pitch": -14}],
+})
+
+# ---------- 60, 61: the flyers (spawned by the film at known places; "watch" with "of" keeps the camera on them) ----------
+def flyer(name, creation, kinds, cam_pts, secs, clock, drive_for=None, extra_events=None, warm=14):
+    """kinds: (Kind, x, z, height above the ground, [yaw]) to spawn at t 0.2; cam_pts as glide()."""
+    ev = []
+    for k in kinds:
+        ev.append({"t": 0.2, "spawn": {"creation": creation, "kind": k[0], "at": [k[1], 0, k[2]], "above": k[3]}})
+    ev.append({"t": 0.3, "drive": {"for": drive_for or secs, "watch": 140, "of": creation}})
+    ev += extra_events or []
+    n = len(cam_pts) - 1
+    cam = [{"t": round(secs * i / n, 3), "at": [p[0], -p[1], p[2]], "yaw": p[3], "pitch": p[4]} for i, p in enumerate(cam_pts)]
+    save(name, {"secs": secs, "warm": warm, "clock": [{"t": round(secs * i / (len(clock) - 1), 3), "v": v} for i, v in enumerate(clock)], "cam": cam, "events": ev})
+
+# the Phoenix over the Green, huge and slow, in the afternoon sun (the camera rides high, above the trees)
+flyer("60-fly-phoenix", "phoenix", [("Phoenix", 204, 268, 16)], [(176, 11, 306, -10, 12), (186, 13, 302, 0, 14), (198, 15, 298, 10, 16)], 24, [0.56, 0.60, 0.64])
+# a griffin over the mountains north of the Green
+flyer("61-fly-griffin", "griffin", [("Griffin", 190, 274, 8)], [(174, 8, 298, -12, 8), (184, 9, 294, -4, 10), (196, 10, 290, 6, 12)], 22, [0.44, 0.47, 0.50])
+# (songbirds and the hybrids were tried as clips too: the birds drop out of frame and the night is too dark at High, so they are stills only)
+
+# ---------- 64 crafting: the backpack's 2x2 grid makes a Table, the Table's 3x3 grid a Stone pickaxe ----------
+# menu squares in order: the grid's cells, the result, then the backpack's rows and the hotbar
+def craft():
+    ev = [{"t": -1, "cmd": "/gamemode survival"},
+          {"t": 0.1, "give": ["Planks", 20, 9]}, {"t": 0.1, "give": ["Stick", 12, 10]}, {"t": 0.1, "give": ["Stone", 30, 11]},
+          {"t": 0.5, "put": [3, 1, -2, "Grass"]}]
+    t = 1.2
+    ev.append({"t": t, "screen": "bag"}); t += 1.3
+    # lift the planks, lay one in each of the four squares
+    ev.append({"t": t, "sel": 5}); t += 0.4
+    ev.append({"t": t, "press": "accept"}); t += 0.7
+    for cell in range(4):
+        ev.append({"t": t, "sel": cell}); t += 0.35
+        ev.append({"t": t, "press": "interact"}); t += 0.6
+    # the rest of the planks go back, then the result: a Table, picked up and put in the hotbar
+    ev.append({"t": t, "sel": 5}); t += 0.4
+    ev.append({"t": t, "press": "accept"}); t += 0.8
+    ev.append({"t": t, "sel": 4}); t += 0.8
+    ev.append({"t": t, "press": "accept"}); t += 1.8
+    # into the first hotbar square, and the backpack closes
+    ev.append({"t": t, "sel": 32}); t += 0.5
+    ev.append({"t": t, "press": "accept"}); t += 0.9
+    ev.append({"t": t, "press": "back"}); t += 0.9
+    # the Table goes down, and its own 3x3 grid opens
+    ev.append({"t": t, "put": [1, 0, -2, "Table"]}); t += 1.0
+    ev.append({"t": t, "screen": "table"}); t += 1.3
+    # three Stone along the top, a Stick down the middle
+    ev.append({"t": t, "sel": 12}); t += 0.4
+    ev.append({"t": t, "press": "accept"}); t += 0.6
+    for cell in (0, 1, 2):
+        ev.append({"t": t, "sel": cell}); t += 0.3
+        ev.append({"t": t, "press": "interact"}); t += 0.5
+    ev.append({"t": t, "sel": 12}); t += 0.4
+    ev.append({"t": t, "press": "accept"}); t += 0.6
+    ev.append({"t": t, "sel": 11}); t += 0.4
+    ev.append({"t": t, "press": "accept"}); t += 0.6
+    for cell in (4, 7):
+        ev.append({"t": t, "sel": cell}); t += 0.3
+        ev.append({"t": t, "press": "interact"}); t += 0.5
+    ev.append({"t": t, "sel": 11}); t += 0.4
+    ev.append({"t": t, "press": "accept"}); t += 0.8
+    # the pickaxe is made, lifted, and kept in the second hotbar square
+    ev.append({"t": t, "sel": 9}); t += 1.0
+    ev.append({"t": t, "press": "accept"}); t += 1.8
+    ev.append({"t": t, "sel": 38}); t += 0.5
+    ev.append({"t": t, "press": "accept"}); t += 1.5
+    return ev, t
+ev, tc = craft()
+save("64-craft-backpack-table", {
+    "secs": round(tc + 1.0, 1), "warm": 10, "origin": [186, 293],
+    "clock": [{"t": 0, "v": 0.5}, {"t": round(tc + 1.0, 1), "v": 0.52}], "events": ev,
+    "cam": [{"t": 0, "at": [0, 3, 6], "yaw": -10, "pitch": -6}, {"t": round(tc + 1.0, 1), "at": [3, 4, 4], "yaw": -5, "pitch": -8}],
 })

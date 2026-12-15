@@ -484,7 +484,12 @@ fn drive(
         if let (Some(creation), Some(kind)) = (e["spawn"]["creation"].as_str(), e["spawn"]["kind"].as_str()) {
             let at = |i: usize| e["spawn"]["at"][i].as_f64().unwrap_or(0.0) as f32;
             if let Some(def) = scripts.vms.get(creation).and_then(|vm| vm.kinds.iter().find(|k| k.name == kind)) {
-                let id = herd.spawn(creation, def, Vec3::new(at(0), at(1), at(2)));
+                // "above": that far over the ground at x, z (a flyer), in place of a height
+                let y = match e["spawn"]["above"].as_f64() {
+                    Some(h) => voxels.top(at(0).floor() as i32, at(2).floor() as i32) as f32 + 1.0 + h as f32,
+                    None => at(1),
+                };
+                let id = herd.spawn(creation, def, Vec3::new(at(0), y, at(2)));
                 info!("Film: spawned {kind} as {id}");
             } else {
                 info!("Film: no kind {kind} in {creation}");
@@ -1293,6 +1298,11 @@ fn film_script(plan: &str) -> Vec<Step> {
                         x.acts.0.push(ui::Act::OpenBlocks);
                         Screen::Playing
                     }
+                    // a table's 3x3 grid, as using the table opens it
+                    "table" => {
+                        x.acts.0.push(ui::Act::OpenTable);
+                        Screen::Playing
+                    }
                     "keys" => {
                         x.acts.0.push(ui::Act::OpenKeys);
                         Screen::Settings
@@ -1353,10 +1363,11 @@ fn film_script(plan: &str) -> Vec<Step> {
                     }
                 }
             }
-            // eyes on the nearest creature
+            // eyes on the nearest creature ("of": the nearest of that creation's)
             if let Some(dist) = d["watch"].as_f64() {
                 let me = x.me.pos;
-                if let Some(b) = x.herd.bodies.values().filter(|b| b.pos.distance(me) < dist as f32).min_by(|a, b| a.pos.distance(me).total_cmp(&b.pos.distance(me))) {
+                let only = d["of"].as_str();
+                if let Some(b) = x.herd.bodies.values().filter(|b| b.pos.distance(me) < dist as f32 && only.is_none_or(|c| b.creation == c)).min_by(|a, b| a.pos.distance(me).total_cmp(&b.pos.distance(me))) {
                     let (lo, hi) = b.hit_box();
                     let d = b.pos + Quat::from_rotation_y(b.yaw) * ((lo + hi) / 2.0) - x.me.eye();
                     x.me.yaw = (-d.x).atan2(-d.z);
