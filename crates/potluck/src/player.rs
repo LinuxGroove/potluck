@@ -119,6 +119,9 @@ pub struct Me {
     pub(crate) fall_from: f32,
     last_jump: f64,
     pub breaking: Option<(IVec3, f32)>,
+    /// Seconds left before a let-go Break forgets how far the block got, so a
+    /// trigger that flickers at the edge doesn't start the block over.
+    pub break_grace: f32,
     repeat: f32,
     /// Seconds before the next blow at a creature or a player may land.
     pub hit_wait: f32,
@@ -261,6 +264,7 @@ impl Default for Me {
             fall_from: 0.0,
             last_jump: -10.0,
             breaking: None,
+            break_grace: 0.0,
             repeat: 0.0,
             hit_wait: 0.0,
             riding: None,
@@ -1165,6 +1169,9 @@ pub fn by_bed(w: &Voxels, foot: IVec3) -> Option<Vec3> {
 }
 
 /// What to tell a player whose hand can't break a block yet.
+/// How long a let-go Break keeps the block's progress, in seconds.
+const BREAK_GRACE: f32 = 0.35;
+
 pub fn needs(rules: &items::Rules, b: BlockId) -> String {
     let name = blocks::block(b).name;
     match rules.tool_for(b) {
@@ -1297,6 +1304,7 @@ pub fn build(
                 }
             } else {
                 me.breaking = Some((hit.block, progress));
+                me.break_grace = BREAK_GRACE;
             }
         } else if me.knock(dt, BREAK_EVERY) || c.break_pressed {
             if c.break_pressed {
@@ -1309,7 +1317,10 @@ pub fn build(
             }
         }
     } else {
-        me.breaking = None;
+        me.break_grace -= dt;
+        if me.break_grace <= 0.0 {
+            me.breaking = None;
+        }
         me.repeat = 0.0;
     }
     // placing (aimed at something usable, the click uses it instead; sneak to place)
