@@ -1140,6 +1140,7 @@ pub fn draw(
         let walker = walker.as_deref();
         // and any other creature moves by rule
         let pose_of = critter.as_deref_mut().map(|c| {
+            c.anim.set_aloft(b.flies && !b.on_ground, dt);
             let pose = c.anim.step(&c.rig, dt, flat, moved.y);
             match held_clip.as_ref() {
                 Some(h) => crate::anim::beast::Animator::still(&c.rig, &h.0, h.1, b.speed),
@@ -1383,7 +1384,11 @@ impl Critter {
         }
         // one ridden through the air holds still under its rider
         let hovers = b.flies && !b.rideable;
-        crate::anim::beast::Rig::new(&b.parts, hovers).map(|r| Critter { rig: r.rig, parts: r.parts, anim: crate::anim::beast::Animator::new(b.id) })
+        crate::anim::beast::Rig::new(&b.parts, hovers).map(|mut r| {
+            // a bird in flight folds its legs back
+            r.rig.tucks = b.flies && r.rig.bird;
+            Critter { rig: r.rig, parts: r.parts, anim: crate::anim::beast::Animator::new(b.id) }
+        })
     }
 }
 
