@@ -2913,25 +2913,26 @@ pub fn menu_input(
     }
 }
 
-/// Where each item sits on a backpack with a crafting grid, as (row, column):
-/// the grid's squares on the left, what it makes beside them, then the
-/// backpack's three rows, the hotbar and the buttons.
+/// Where each item sits on a backpack with a crafting grid, as (row, column),
+/// as it's drawn: the backpack's three rows and the hotbar on the left, the
+/// grid's squares and what it makes in the panel to their right, then the
+/// buttons below.
 pub fn craft_coords(items: &[Item], size: usize) -> Vec<Option<(i32, i32)>> {
     let mut slot = 0;
     let mut button = 0;
     items
         .iter()
         .map(|it| match it.kind {
-            Kind::Cell(k) => Some(((k / size) as i32, (k % size) as i32)),
-            Kind::Result => Some(((size as i32 - 1) / 2, size as i32 + 1)),
+            Kind::Cell(k) => Some(((k / size) as i32, 10 + (k % size) as i32)),
+            Kind::Result => Some(((size as i32 - 1) / 2, 10 + size as i32 + 1)),
             Kind::Slot(_) => {
                 slot += 1;
                 let j = slot - 1;
-                Some(if j < 27 { (3 + j / 9, j % 9) } else { (6, j - 27) })
+                Some(if j < 27 { (j / 9, j % 9) } else { (3, j - 27) })
             }
             Kind::Button(_) => {
                 button += 1;
-                Some((7, button - 1))
+                Some((4, button - 1))
             }
             _ => None,
         })
