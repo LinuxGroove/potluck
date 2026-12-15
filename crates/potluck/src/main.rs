@@ -138,6 +138,22 @@ fn main() {
         // SAFETY: nothing else is running yet to read the environment
         unsafe { std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1") };
     }
+    // Xbox Wireless Controller over Bluetooth on kernels that report it as
+    // version 0x0523 (the ubuntu-core gamepad kernel). SDL's database stops at
+    // 0x0522, so gilrs has no mapping, reads the right stick (ABS_Z/ABS_RZ) as
+    // two "Z" axes and the game turns those into triggers. Same layout as the
+    // 0x0522 entry, under the unknown version.
+    #[cfg(target_os = "linux")]
+    {
+        const XBOX_BT_0523: &str = "050000005e040000130b000023050000,Xbox Wireless Controller,a:b0,b:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b12,leftshoulder:b6,leftstick:b13,lefttrigger:a5,leftx:a0,lefty:a1,rightshoulder:b7,rightstick:b14,righttrigger:a4,rightx:a2,righty:a3,start:b11,x:b3,y:b4,platform:Linux,";
+        let mut cfg = std::env::var("SDL_GAMECONTROLLERCONFIG").unwrap_or_default();
+        if !cfg.is_empty() && !cfg.ends_with('\n') {
+            cfg.push('\n');
+        }
+        cfg.push_str(XBOX_BT_0523);
+        // SAFETY: nothing else is running yet to read the environment
+        unsafe { std::env::set_var("SDL_GAMECONTROLLERCONFIG", cfg) };
+    }
     let mut settings = settings::Settings::load();
     share::launch_ping(&settings.server);
     let args: Vec<String> = web_args();
