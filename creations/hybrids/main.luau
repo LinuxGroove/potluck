@@ -20,7 +20,7 @@ local EYE, PUPIL = "#f6f3e6", "#101010"
 
 -- ---- the batmare ----
 
-local BC, BD, BM, BH = "#3a2c48", "#241a30", "#8a3a9a", "#4a3a5a"
+local BC, BD, BM, BH = "#8a76b0", "#6a5890", "#c070d8", "#a08cc4"
 
 local Batmare = world.creature {
 	name = "Batmare",
@@ -55,10 +55,10 @@ local Batmare = world.creature {
 		-- wings: an arm bone, then three panels of membrane, flat
 		{ "wing_bone_left", size = { 1.6, 0.1, 0.12 }, at = { -1.15, 1.4, -0.05 }, color = BH },
 		{ "wing_bone_right", size = { 1.6, 0.1, 0.12 }, at = { 1.15, 1.4, -0.05 }, color = BH },
-		{ "wing_left", size = { 1.5, 0.03, 0.9 }, at = { -1.1, 1.38, 0.45 }, color = "#6a3a7a" },
-		{ "wing_right", size = { 1.5, 0.03, 0.9 }, at = { 1.1, 1.38, 0.45 }, color = "#6a3a7a" },
-		{ "wing_tip_left", size = { 0.9, 0.03, 0.7 }, at = { -2.15, 1.38, 0.55 }, color = "#4a2a5a" },
-		{ "wing_tip_right", size = { 0.9, 0.03, 0.7 }, at = { 2.15, 1.38, 0.55 }, color = "#4a2a5a" },
+		{ "wing_left", size = { 1.5, 0.03, 0.9 }, at = { -1.1, 1.38, 0.45 }, color = "#b888d8" },
+		{ "wing_right", size = { 1.5, 0.03, 0.9 }, at = { 1.1, 1.38, 0.45 }, color = "#b888d8" },
+		{ "wing_tip_left", size = { 0.9, 0.03, 0.7 }, at = { -2.15, 1.38, 0.55 }, color = "#9a70c0" },
+		{ "wing_tip_right", size = { 0.9, 0.03, 0.7 }, at = { 2.15, 1.38, 0.55 }, color = "#9a70c0" },
 		{ "eye_left", size = { 0.04, 0.11, 0.11 }, at = { -0.2, 1.88, -1.2 }, color = "#ffcf30", head = true, glow = true },
 		{ "eye_right", size = { 0.04, 0.11, 0.11 }, at = { 0.2, 1.88, -1.2 }, color = "#ffcf30", head = true, glow = true },
 		{ "pupil_left", size = { 0.045, 0.07, 0.07 }, at = { -0.2, 1.88, -1.21 }, color = PUPIL, head = true },
@@ -85,8 +85,8 @@ local Owlpig = world.creature {
 		{ "disc_right", size = { 0.34, 0.36, 0.03 }, at = { 0.17, 1.2, -0.935 }, color = PS, head = true },
 		{ "face_left", size = { 0.3, 0.32, 0.03 }, at = { -0.17, 1.2, -0.945 }, color = PF, head = true },
 		{ "face_right", size = { 0.3, 0.32, 0.03 }, at = { 0.17, 1.2, -0.945 }, color = PF, head = true },
-		{ "eye_left", size = { 0.18, 0.18, 0.04 }, at = { -0.17, 1.2, -0.975 }, color = "#ffcf30", head = true },
-		{ "eye_right", size = { 0.18, 0.18, 0.04 }, at = { 0.17, 1.2, -0.975 }, color = "#ffcf30", head = true },
+		{ "eye_left", size = { 0.18, 0.18, 0.04 }, at = { -0.17, 1.2, -0.975 }, color = "#ffcf30", head = true, glow = true },
+		{ "eye_right", size = { 0.18, 0.18, 0.04 }, at = { 0.17, 1.2, -0.975 }, color = "#ffcf30", head = true, glow = true },
 		{ "pupil_left", size = { 0.09, 0.09, 0.04 }, at = { -0.17, 1.2, -0.99 }, color = PUPIL, head = true },
 		{ "pupil_right", size = { 0.09, 0.09, 0.04 }, at = { 0.17, 1.2, -0.99 }, color = PUPIL, head = true },
 		{ "snout", size = { 0.28, 0.2, 0.18 }, at = { 0, 1.0, -0.99 }, color = "#ec9aa0", head = true },
