@@ -104,7 +104,7 @@ async fn console_signin(State(app): State<Shared>, h: HeaderMap, Path(ticket): P
     let p = page(&app, &h);
     match app.use_ticket(&ticket) {
         Ok((session, _)) => {
-            let cookie = format!("{}={session}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{}", crate::web::COOKIE, 7 * 86400, secure(&app));
+            let cookie = format!("{}={session}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{}", crate::web::COOKIE, 7 * 86400, secure(&app));
             ([(axum::http::header::SET_COOKIE, cookie)], Redirect::to("/fleet")).into_response()
         }
         Err(e) => oops(&app, &p, e),
@@ -171,7 +171,8 @@ async fn github_back(State(app): State<Shared>, h: HeaderMap, axum::extract::Que
     let mut r = Redirect::to("/fleet").into_response();
     let hs = r.headers_mut();
     for c in [
-        format!("{FLEET_COOKIE}={token}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{sec}", fleet::SESSION_SECONDS),
+        // Lax, not Strict: this redirect to /fleet continues a navigation that began on github.com, and a Strict cookie is not sent then (the page would bounce back to sign-in). Posts are still checked by `same_site`.
+        format!("{FLEET_COOKIE}={token}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{sec}", fleet::SESSION_SECONDS),
         format!("{STATE_COOKIE}=; Path=/fleet/github; Max-Age=0; HttpOnly; SameSite=Lax{sec}"),
     ] {
         if let Ok(v) = axum::http::HeaderValue::from_str(&c) {
@@ -240,7 +241,7 @@ async fn signout(State(app): State<Shared>, h: HeaderMap) -> Response {
     if let (Some(t), Ok(f)) = (cookie_of(&h, FLEET_COOKIE), fleet::fleet(&app)) {
         let _ = f.close_session(&t).await;
     }
-    let cookie = format!("{FLEET_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{}", secure(&app));
+    let cookie = format!("{FLEET_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{}", secure(&app));
     ([(axum::http::header::SET_COOKIE, cookie)], Redirect::to("/fleet/signin")).into_response()
 }
 
