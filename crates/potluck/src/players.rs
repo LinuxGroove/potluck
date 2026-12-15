@@ -72,6 +72,8 @@ const PERSONAS: [(&str, &str); 8] = [
 const WALK: f32 = 3.6;
 /// Stay this near the start: the island is made whole on every game.
 const ROAM: f32 = 70.0;
+/// How far from the start an explorer walks.
+const EXPLORE: f32 = 150.0;
 
 fn arg(args: &[String], key: &str) -> Option<String> {
     args.iter().find_map(|a| a.strip_prefix(&format!("--{key}=")).map(|s| s.to_string()))
@@ -255,6 +257,8 @@ enum Goal {
     Chop,
     Visit,
     Rest,
+    /// A long walk to somewhere new, further than it wanders.
+    Explore,
     /// Doing what someone asked: walking to them (the seat's `help_to`).
     Help,
 }
@@ -266,12 +270,13 @@ impl Goal {
             Goal::Chop => "chop",
             Goal::Visit => "visit",
             Goal::Rest => "rest",
+            Goal::Explore => "explore",
             Goal::Help => "help",
         }
     }
     fn parse(s: &str) -> Option<Goal> {
         let s = s.to_lowercase();
-        [Goal::Wander, Goal::Chop, Goal::Visit, Goal::Rest].into_iter().find(|g| s.contains(g.name()))
+        [Goal::Wander, Goal::Chop, Goal::Visit, Goal::Rest, Goal::Explore].into_iter().find(|g| s.contains(g.name()))
     }
     fn line(self) -> &'static str {
         match self {
@@ -279,6 +284,7 @@ impl Goal {
             Goal::Chop => "gathering wood",
             Goal::Visit => "going to see someone",
             Goal::Rest => "taking a break",
+            Goal::Explore => "exploring",
             Goal::Help => "helping someone",
         }
     }
@@ -358,6 +364,8 @@ struct Seat {
     notes: Notes,
     task: Option<Task>,
     help_to: Option<Vec3>,
+    /// places reached on this long walk
+    explored: u32,
 }
 
 impl Seat {
@@ -406,6 +414,7 @@ impl Seat {
             notes: Notes::default(),
             task: None,
             help_to: None,
+            explored: 0,
         }
     }
 
@@ -588,8 +597,8 @@ fn chat_system(cfg: &Cfg, s: &Seat) -> String {
 fn plan_system(s: &Seat) -> String {
     format!(
         "You are {}, {}, an AI player in a block sandbox game. Pick what to do next. Answer with JSON only: \
-         {{\"goal\":\"chop|wander|visit|rest\",\"why\":\"one short sentence\"}}. \
-         chop: gather wood from nearby trees. wander: look around the land. visit: walk over to another player to say hi. rest: stand and take a break.",
+         {{\"goal\":\"chop|wander|visit|rest|explore\",\"why\":\"one short sentence\"}}. \
+         chop: gather wood from nearby trees. wander: look around the land nearby. explore: walk a long way to somewhere new. visit: walk over to another player to say hi. rest: stand and take a break.",
         s.persona, s.traits
     )
 }
@@ -889,7 +898,7 @@ fn main() {
                     let (goal, why, fallback) = match r.text.as_ref().ok().and_then(|t| extract_goal(t)) {
                         Some((g, w)) => (g, w, false),
                         None => {
-                            let g = [Goal::Chop, Goal::Wander, Goal::Chop, Goal::Rest][(rng.next() * 4.0) as usize % 4];
+                            let g = [Goal::Chop, Goal::Explore, Goal::Chop, Goal::Wander, Goal::Rest][(rng.next() * 5.0) as usize % 5];
                             (g, "no word from the model, so I picked".to_string(), true)
                         }
                     };
@@ -1318,7 +1327,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             s.next_plan = 120.0;
         } else {
             // no model: pick something sensible
-            let g = if !humans.is_empty() && rng.next() < 0.3 { Goal::Visit } else if trees && rng.next() < 0.6 { Goal::Chop } else if rng.next() < 0.7 { Goal::Wander } else { Goal::Rest };
+            let g = if !humans.is_empty() && rng.next() < 0.3 { Goal::Visit } else if trees && rng.next() < 0.45 { Goal::Chop } else if rng.next() < 0.45 { Goal::Explore } else if rng.next() < 0.7 { Goal::Wander } else { Goal::Rest };
             log(cfg, s.persona, json!({"kind": "plan", "goal": g.name(), "why": "scripted", "fallback": true}));
             s.goal = g;
             s.why = "scripted".into();
@@ -1333,6 +1342,35 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     match s.goal {
         Goal::Rest => {}
         Goal::Help => moving_to = s.help_to,
+        Goal::Explore => {
+            let arrived = s.target.is_none_or(|t| t.distance(s.pos) < 3.0);
+            if arrived && s.target.is_some() {
+                // there: look about a while, then on to something else
+                s.wait = 4.0 + rng.next() * 8.0;
+                s.target = None;
+                s.explored += 1;
+                if s.explored >= 3 {
+                    s.explored = 0;
+                    s.goal = Goal::Wander;
+                    s.why = "back from a long walk".into();
+                }
+            }
+            if s.wait > 0.0 {
+                s.wait -= dt;
+            } else {
+                let at = match s.target {
+                    Some(t) => t,
+                    None => {
+                        let a = rng.next() * std::f32::consts::TAU;
+                        let r = 60.0 + rng.next() * 90.0;
+                        let t = Vec3::new((world::START.x + a.cos() * r).clamp(world::START.x - EXPLORE, world::START.x + EXPLORE), 0.0, (world::START.z + a.sin() * r).clamp(world::START.z - EXPLORE, world::START.z + EXPLORE));
+                        s.target = Some(t);
+                        t
+                    }
+                };
+                moving_to = Some(at);
+            }
+        }
         Goal::Wander => {
             if s.wait > 0.0 {
                 s.wait -= dt;
@@ -1434,11 +1472,12 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
         if flat.length() > 0.05 {
             let want = flat.normalize();
             let mut stepped = false;
+            let reach = if matches!(s.goal, Goal::Explore) { EXPLORE } else { ROAM } + 20.0;
             for turn in [0.0f32, 0.9, -0.9, 1.8, -1.8] {
                 let (sn, cs) = turn.sin_cos();
                 let d = Vec3::new(want.x * cs - want.z * sn, 0.0, want.x * sn + want.z * cs) * (WALK * dt).min(flat.length());
                 let (nx, nz) = (s.pos.x + d.x, s.pos.z + d.z);
-                if (nx - world::START.x).abs() > ROAM + 20.0 || (nz - world::START.z).abs() > ROAM + 20.0 {
+                if (nx - world::START.x).abs() > reach || (nz - world::START.z).abs() > reach {
                     continue;
                 }
                 let Some(g) = s.ground(nx, nz) else { continue };
