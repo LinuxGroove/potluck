@@ -4,12 +4,12 @@ name: Windows and macOS
 # ad-hoc signed app). Releases attach the zips; run it by hand to try a branch.
 # Linux players get snaps.
 #
-# Pushes to main are switched off while all development and testing is on
-# Linux (it was 35 to 45 minutes of runner time a push that nobody tested).
-# To build on every push again, put this back under `on:`:
-#   push:
-#     branches: [main]
+# Every push to main builds the Windows zip (macOS only on releases and by
+# hand, since it builds two targets), so there's always a fresh artifact.
+# Pull requests don't run it: it takes 35 to 45 minutes of runner time.
 on:
+  push:
+    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
@@ -19,6 +19,11 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+
+# a newer push to main replaces a build that's still running
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   build:
@@ -31,6 +36,8 @@ jobs:
             runner: windows-latest
           - os: macos
             runner: macos-latest
+    # pushes to main build Windows only
+    if: matrix.os == 'windows' || github.event_name != 'push'
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
