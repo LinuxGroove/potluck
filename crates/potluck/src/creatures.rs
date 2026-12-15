@@ -974,6 +974,8 @@ pub struct PartMaterials {
     pictures: HashMap<(String, String, u32, u32), Option<Handle<Image>>>,
     painted_mats: HashMap<(AssetId<Image>, [u16; 3], bool), Handle<StandardMaterial>>,
     painted_meshes: HashMap<([u16; 3], [[u16; 4]; 6]), Handle<Mesh>>,
+    /// The soft flame every flame part burns in (`flame_mesh`): one material, whose picture slides up.
+    flame: Option<Handle<StandardMaterial>>,
     /// People's rimmed materials, by the plain one they're made from.
     rims: HashMap<AssetId<StandardMaterial>, Handle<crate::render::RimMaterial>>,
 }
@@ -1101,6 +1103,10 @@ pub fn draw(
     let now = time.elapsed_secs_wrapped();
     let still = settings.is_some_and(|s| s.reduce_flashing);
     let mut looks = Looks { meshes: &mut meshes, mats: &mut mats, images: &mut images, cache: &mut cache, rt: rt.is_some_and(|r| r.0), lib: Some(&lib) };
+    // the flames' picture slides up (and holds still with Reduce flashing)
+    if let Some(mut m) = looks.cache.flame.as_ref().and_then(|h| looks.mats.get_mut(h)) {
+        m.uv_transform = bevy::math::Affine2::from_translation(Vec2::new(0.0, if still { 0.0 } else { now * 0.55 }));
+    }
     let mut seen = std::collections::HashSet::new();
     for (e, mut v, mut t, children, mut walker, mut critter) in &mut views {
         let Some(b) = herd.bodies.get(&v.id) else {
@@ -1315,8 +1321,8 @@ pub fn shown_at(was: Vec3, now: Vec3, dt: f32) -> Vec3 {
 /// (`i`) sets its beat. It never moves its base, and with Reduce flashing it
 /// holds still.
 fn flicker(p: &Part, i: usize, now: f32, still: bool, t: &mut Transform) {
-    let f = if still { 1.0 } else { 1.0 + 0.26 * (now * 11.0 + i as f32 * 2.3).sin() + 0.16 * (now * 17.3 + i as f32 * 4.1).sin() };
-    let sway = if still { 0.0 } else { 0.05 * (now * 6.0 + i as f32 * 1.3).sin() };
+    let f = if still { 1.0 } else { 1.0 + 0.12 * (now * 7.0 + i as f32 * 2.3).sin() + 0.07 * (now * 11.3 + i as f32 * 4.1).sin() };
+    let sway = if still { 0.0 } else { 0.04 * (now * 3.5 + i as f32 * 1.3).sin() };
     t.scale = Vec3::new(t.scale.x * (1.0 - 0.3 * (f - 1.0)), t.scale.y * f, t.scale.z * (1.0 - 0.3 * (f - 1.0)));
     t.translation.y += (f - 1.0) * p.size.y / 2.0;
     t.translation.x += sway;
@@ -1503,6 +1509,32 @@ impl Looks<'_> {
         Some((mesh, mat))
     }
 
+    /// A flame part's soft flame: crossed, tapering tongues in one animated
+    /// material that blends in its light (the part's box is left to the ray tracer
+    /// as the flame's light).
+    fn flame(&mut self, p: &Part, i: usize) -> (Handle<Mesh>, Handle<StandardMaterial>) {
+        let mesh = self.meshes.add(flame_mesh(p, i));
+        let images = &mut *self.images;
+        let mats = &mut *self.mats;
+        let mat = self
+            .cache
+            .flame
+            .get_or_insert_with(|| {
+                let tex = images.add(flame_picture());
+                mats.add(StandardMaterial {
+                    base_color: Color::WHITE,
+                    base_color_texture: Some(tex),
+                    unlit: true,
+                    alpha_mode: AlphaMode::Blend,
+                    double_sided: true,
+                    cull_mode: None,
+                    ..default()
+                })
+            })
+            .clone();
+        (mesh, mat)
+    }
+
     fn mesh(&mut self, p: &Part, skin: Skin) -> Handle<Mesh> {
         let key = (p.size.to_array().map(|v| (v * 256.0).round().clamp(1.0, 65535.0) as u16), skin);
         let rt = self.rt;
@@ -1519,20 +1551,136 @@ fn spawn_parts(commands: &mut Commands, e: Entity, b: &Body, drawn: &[Part], loo
             let mut t = Transform::from_translation(p.at);
             pose(p, i, b.phase, &mut t);
             if let Some((mesh, mat)) = looks.painted(&b.creation, p) {
-                return (mesh, mat, t, None);
+                return (mesh, mat, t, None, None);
             }
             let skin = Skin::of(&p.name);
-            (looks.mesh(p, skin), looks.material(p, skin), t, looks.glint(p))
+            // a flame is drawn as soft tongues; ray traced, its box stays as the light
+            if p.flame {
+                let (mesh, mat) = looks.flame(p, i);
+                let core = looks.rt.then(|| (looks.mesh(p, skin), looks.material(p, skin)));
+                return (mesh, mat, t, None, Some(core));
+            }
+            (looks.mesh(p, skin), looks.material(p, skin), t, looks.glint(p), None)
         })
         .collect();
     commands.entity(e).with_children(|c| {
-        for (i, (mesh, mat, t, glint)) in parts.into_iter().enumerate() {
+        for (i, (mesh, mat, t, glint, flame)) in parts.into_iter().enumerate() {
             let mut part = c.spawn((Mesh3d(mesh), MeshMaterial3d(mat), t, PartView { index: i }));
             if let Some((mesh, mat, t)) = glint {
                 part.with_child((Mesh3d(mesh), MeshMaterial3d(mat), t));
             }
+            if let Some(core) = flame {
+                part.insert((bevy::light::NotShadowCaster, crate::render::NotRaytraced));
+                if let Some((mesh, mat)) = core {
+                    crate::render::trace_only(&mut part, mesh, mat);
+                }
+            }
         }
     });
+}
+
+/// The flame's picture: tongues of noise that run up and slide upward as it
+/// repeats (`draw` moves it), its alpha the flame's body. The edges and the
+/// fade at the tip are the mesh's own.
+fn flame_picture() -> Image {
+    use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+    const W: usize = 64;
+    const H: usize = 128;
+    fn hash(x: i32, y: i32) -> f32 {
+        let mut h = (x as u32).wrapping_mul(374761393) ^ (y as u32).wrapping_mul(668265263);
+        h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+        ((h ^ (h >> 16)) & 0xffff) as f32 / 65535.0
+    }
+    // value noise that repeats every (px, py) cells
+    fn noise(x: f32, y: f32, px: i32, py: i32) -> f32 {
+        let (xi, yi) = (x.floor() as i32, y.floor() as i32);
+        let (fx, fy) = (x - xi as f32, y - yi as f32);
+        let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+        let v = |dx: i32, dy: i32| hash((xi + dx).rem_euclid(px), (yi + dy).rem_euclid(py));
+        let top = v(0, 0) + (v(1, 0) - v(0, 0)) * sx;
+        let bot = v(0, 1) + (v(1, 1) - v(0, 1)) * sx;
+        top + (bot - top) * sy
+    }
+    let mut data = Vec::with_capacity(W * H * 4);
+    for y in 0..H {
+        for x in 0..W {
+            let (u, v) = (x as f32 / W as f32, y as f32 / H as f32);
+            // tongues: tall, narrow cells, finer ones laid over
+            let n = 0.55 * noise(u * 4.0, v * 3.0, 4, 3) + 0.30 * noise(u * 8.0, v * 6.0 + 3.0, 8, 6) + 0.15 * noise(u * 16.0, v * 12.0 + 7.0, 16, 12);
+            let a = ((n - 0.18) / 0.40).clamp(0.0, 1.0);
+            let a = a * a * (3.0 - 2.0 * a);
+            let k = (0.7 + 0.5 * n).min(1.0);
+            data.extend_from_slice(&[(k * 255.0) as u8, (k * 255.0) as u8, (k * 255.0) as u8, (a * 255.0) as u8]);
+        }
+    }
+    let mut img = Image::new(
+        bevy::render::render_resource::Extent3d { width: W as u32, height: H as u32, depth_or_array_layers: 1 },
+        bevy::render::render_resource::TextureDimension::D2,
+        data,
+        bevy::render::render_resource::TextureFormat::Rgba8Unorm,
+        bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    );
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        ..default()
+    });
+    img
+}
+
+/// A flame part's mesh: three tapering planes crossed round the part's
+/// middle, tall as the part and a half over, wider at the foot, the part's
+/// colour brightening toward the base and reddening toward the tip, and
+/// clearer toward the tip and the edges, so the tongues have no hard sides.
+/// `i` sets where its picture starts, so neighbours burn out of step.
+fn flame_mesh(p: &Part, i: usize) -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    const ROWS: usize = 8;
+    let width = (p.size.x.max(p.size.z) * 2.8).max(0.35);
+    let height = p.size.y * 2.0;
+    let base = -p.size.y / 2.0;
+    let c = p.color;
+    let core = [c[0] + (1.0 - c[0]) * 0.55, c[1] + (0.97 - c[1]) * 0.55, c[2] + (0.7 - c[2]) * 0.55];
+    let tip = [c[0].max(0.9), c[1] * 0.35, c[2] * 0.1];
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    let (mut pos, mut norm, mut uv, mut col, mut idx) = (vec![], vec![], vec![], vec![], vec![]);
+    for plane in 0..3 {
+        let turn = Quat::from_rotation_y(plane as f32 * std::f32::consts::PI / 3.0);
+        let seed = (i * 3 + plane) as f32;
+        let u0 = (seed * 0.37).fract();
+        let v0 = (seed * 0.61).fract();
+        let first = pos.len() as u32;
+        for r in 0..=ROWS {
+            let h = r as f32 / ROWS as f32;
+            let half = width / 2.0 * (1.0 - 0.8 * h.powf(1.3));
+            // leaning a little off the vertical, a different way for each
+            let lean = (h * 2.4 + seed).sin() * 0.12 * width * h;
+            let rgb = if h < 0.3 { mix(core, c, h / 0.3) } else { mix(c, tip, (h - 0.3) / 0.7) };
+            let fade = if h < 0.2 { 1.0 } else { (1.0 - (h - 0.2) / 0.8).powf(1.2) };
+            for (k, edge) in [-1.0f32, 0.0, 1.0].into_iter().enumerate() {
+                pos.push((turn * Vec3::new(edge * half + lean, base + h * height, 0.0)).to_array());
+                norm.push((turn * Vec3::Z).to_array());
+                uv.push([u0 + 0.25 * (k as f32), v0 + (1.0 - h) * 0.8]);
+                let a = if k == 1 { fade } else { 0.0 };
+                col.push([rgb[0] * 1.25, rgb[1] * 1.15, rgb[2] * 1.1, a * 0.95]);
+            }
+        }
+        for r in 0..ROWS as u32 {
+            for k in 0..2u32 {
+                let a = first + r * 3 + k;
+                idx.extend_from_slice(&[a, a + 1, a + 4, a, a + 4, a + 3]);
+            }
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, norm)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_indices(Indices::U32(idx))
 }
 
 /// A player's body, for other players and for you seen from behind: `net`

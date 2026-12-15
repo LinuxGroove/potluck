@@ -263,14 +263,22 @@ impl Rig {
             }
             let role = if word(&p.name, &["wing", "wings"]) && side != 0.0 {
                 let s = p.size;
-                let kind = if s.y <= s.x && s.y <= s.z {
+                let kind = if p.flame || (s.y <= s.x && s.y <= s.z) {
                     Wing::Flat
                 } else if s.z <= s.x {
                     Wing::Fan
                 } else {
                     Wing::Folded
                 };
-                let root = if kind == Wing::Folded { Vec3::new(p.at.x - side * p.size.x / 2.0, top(p), p.at.z) } else { inner };
+                // a flame burning on a wing turns about the wing's own shoulder, not its own edge
+                let shoulder = parts.iter().filter(|q| !q.flame && word(&q.name, &["wing", "wings"]) && q.at.x * side > 0.0).map(|q| (q.at.x.abs() - q.size.x / 2.0).max(0.0)).fold(f32::MAX, f32::min);
+                let root = if kind == Wing::Folded {
+                    Vec3::new(p.at.x - side * p.size.x / 2.0, top(p), p.at.z)
+                } else if p.flame && shoulder < f32::MAX {
+                    Vec3::new(side * shoulder, p.at.y, p.at.z)
+                } else {
+                    inner
+                };
                 Role::Wing { right, kind, root }
             } else if (word(&p.name, &["flipper"]) || (p.leg && word(&p.name, &["fin"]))) && side != 0.0 {
                 Role::Fin { right, front: p.at.z < 0.1, root: inner }

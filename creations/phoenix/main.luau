@@ -88,19 +88,23 @@ local function body(ash: boolean, saddled: boolean): { any }
 		{ "tail_outer_left", size = { 0.35, 0.12, 4.2 }, at = { -1.0, 1.8, 5.2 }, color = c(K) },
 		{ "tail_outer_right", size = { 0.35, 0.12, 4.2 }, at = { 1.0, 1.8, 5.2 }, color = c(K) },
 		-- the wings: an arm, then five feathers laid back, flat
-		{ "wing_arm_left", size = { 4.0, 0.3, 0.7 }, at = { -2.9, 2.7, -0.9 }, color = c(R) },
-		{ "wing_arm_right", size = { 4.0, 0.3, 0.7 }, at = { 2.9, 2.7, -0.9 }, color = c(R) },
+		{ "wing_arm_left", size = { 4.0, 0.45, 0.9 }, at = { -2.9, 2.7, -0.9 }, color = c(R) },
+		{ "wing_arm_right", size = { 4.0, 0.45, 0.9 }, at = { 2.9, 2.7, -0.9 }, color = c(R) },
 	}
 	local cols = { R, R2, O, O, K }
 	for i = 0, 4 do
 		local len = 3.0 + i * 0.7
 		local z = 0.0 + i * 0.6
-		table.insert(b, { "wing_feather_" .. i .. "_left", size = { len, 0.14, 0.7 }, at = { -(0.9 + len / 2), 2.6, z }, color = c(cols[i + 1]) })
-		table.insert(b, { "wing_feather_" .. i .. "_right", size = { len, 0.14, 0.7 }, at = { 0.9 + len / 2, 2.6, z }, color = c(cols[i + 1]) })
+		table.insert(b, { "wing_feather_" .. i .. "_left", size = { len, 0.22, 0.8 }, at = { -(0.9 + len / 2), 2.6, z }, color = c(cols[i + 1]) })
+		table.insert(b, { "wing_feather_" .. i .. "_right", size = { len, 0.22, 0.8 }, at = { 0.9 + len / 2, 2.6, z }, color = c(cols[i + 1]) })
+		-- a shorter layer of feathers over the top, so a wing has some body
+		local clen = 2.2 + i * 0.4
+		table.insert(b, { "wing_covert_" .. i .. "_left", size = { clen, 0.2, 0.7 }, at = { -(0.9 + clen / 2), 2.78, z + 0.1 }, color = c(if i % 2 == 0 then R2 else O) })
+		table.insert(b, { "wing_covert_" .. i .. "_right", size = { clen, 0.2, 0.7 }, at = { 0.9 + clen / 2, 2.78, z + 0.1 }, color = c(if i % 2 == 0 then R2 else O) })
 	end
 	if not ash then
 		for i, f in FLAMES do
-			table.insert(b, { "flame_" .. i, size = { f[4], f[5], f[4] }, at = { f[1], f[2] + f[5] / 2, f[3] }, color = FLAME_COLORS[(i - 1) % 3 + 1], flame = true })
+			table.insert(b, { (if i >= 17 then "wing_flame_" else "flame_") .. i, size = { f[4], f[5], f[4] }, at = { f[1], f[2] + f[5] / 2, f[3] }, color = FLAME_COLORS[(i - 1) % 3 + 1], flame = true })
 		end
 	end
 	if saddled then
