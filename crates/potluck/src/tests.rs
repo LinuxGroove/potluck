@@ -13442,3 +13442,21 @@ fn a_kit_is_in_world_files_and_the_server_example() {
         assert!(crate::script::parse_kit_line(line).is_some(), "{line} is in the game");
     }
 }
+
+#[test]
+fn with_every_base_creation_running_a_bare_hand_still_breaks_dirt_and_logs() {
+    home();
+    let lib = Library::load();
+    let base: Vec<&Creation> = lib.list.values().filter(|c| c.origin == Origin::Base).collect();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    for c in &base {
+        scripts.start(c, &mut herd).unwrap_or_else(|e| panic!("{} doesn't start: {e}", c.manifest.name));
+    }
+    let rules = scripts.rules();
+    for name in ["Grass", "Dirt", "Sand", "Oak log", "Oak leaves", "Birch log"] {
+        let b = crate::blocks::by_name(name).unwrap_or_else(|| panic!("no block {name}"));
+        assert!(rules.can_break(0, b), "a bare hand breaks {name}: needs level {}, tool for it {:?}", rules.needs(b), rules.tool_for(b));
+        assert!(rules.speed(0, b) > 0.0, "{name} digs at {}", rules.speed(0, b));
+    }
+}
