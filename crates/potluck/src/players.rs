@@ -260,6 +260,8 @@ enum Goal {
     Rest,
     /// A long walk to somewhere new, further than it wanders.
     Explore,
+    /// Digging stone and ore it can reach with a pickaxe.
+    Mine,
     /// Doing what someone asked: walking to them (the seat's `help_to`).
     Help,
 }
@@ -272,12 +274,13 @@ impl Goal {
             Goal::Visit => "visit",
             Goal::Rest => "rest",
             Goal::Explore => "explore",
+            Goal::Mine => "mine",
             Goal::Help => "help",
         }
     }
     fn parse(s: &str) -> Option<Goal> {
         let s = s.to_lowercase();
-        [Goal::Wander, Goal::Chop, Goal::Visit, Goal::Rest, Goal::Explore].into_iter().find(|g| s.contains(g.name()))
+        [Goal::Wander, Goal::Chop, Goal::Visit, Goal::Rest, Goal::Explore, Goal::Mine].into_iter().find(|g| s.contains(g.name()))
     }
     fn line(self) -> &'static str {
         match self {
@@ -286,6 +289,7 @@ impl Goal {
             Goal::Visit => "going to see someone",
             Goal::Rest => "taking a break",
             Goal::Explore => "exploring",
+            Goal::Mine => "mining stone",
             Goal::Help => "helping someone",
         }
     }
@@ -365,6 +369,8 @@ struct Seat {
     breaking: Option<(IVec3, f32)>,
     skip: HashSet<IVec3>,
     chopped: u32,
+    /// stone and ore dug
+    mined: u32,
     people: BTreeMap<u32, (String, Vec3)>,
     chat: VecDeque<String>,
     outbox: VecDeque<(f32, String)>,
@@ -426,6 +432,7 @@ impl Seat {
             breaking: None,
             skip: HashSet::new(),
             chopped: 0,
+            mined: 0,
             people: BTreeMap::new(),
             chat: VecDeque::new(),
             outbox: VecDeque::new(),
@@ -551,6 +558,59 @@ impl Seat {
         best.map(|b| b.1)
     }
 
+    /// Whether it carries something that digs stone, and stone is near.
+    fn can_mine(&self) -> bool {
+        self.mine_tool() != 0 && self.find_stone().is_some()
+    }
+
+    fn mine_tool(&self) -> Thing {
+        best_tool(&self.pockets, &self.rules, potluck::blocks::STONE)
+    }
+
+    /// Stone or ore nearby that's the land's own, open to the air on a side, and breakable with what's carried.
+    fn find_stone(&self) -> Option<IVec3> {
+        let v = self.voxels.as_ref()?;
+        let tool = self.mine_tool();
+        let hard = potluck::sound::DIG_KINDS.iter().position(|k| *k == "hard");
+        let (cx, cz) = (self.pos.x.floor() as i32, self.pos.z.floor() as i32);
+        let mut best: Option<(f32, IVec3)> = None;
+        for dx in -20..=20 {
+            for dz in -20..=20 {
+                let (x, z) = (cx + dx, cz + dz);
+                if ((x as f32 - world::START.x).powi(2) + (z as f32 - world::START.z).powi(2)).sqrt() > EXPLORE {
+                    continue;
+                }
+                let g = v.top(x, z);
+                for y in (g - 10).max(-100)..=g {
+                    let p = IVec3::new(x, y, z);
+                    let b = v.at(p);
+                    if b == AIR || self.skip.contains(&p) || block(b).hardness <= 0.0 || potluck::sound::material(b).dig() != hard || !potluck::ai::natural_name(block(b).name) || !self.rules.can_break(tool, b) {
+                        continue;
+                    }
+                    let open = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::Z, IVec3::NEG_Z].iter().any(|d| v.at(p + *d) == AIR);
+                    if open {
+                        let d = (dx * dx + dz * dz) as f32 + (y - g).abs() as f32 * 2.0;
+                        if best.is_none_or(|b| d < b.0) {
+                            best = Some((d, p));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Seconds to break a block with the best thing it carries.
+    fn dig_time(&self, p: IVec3) -> f32 {
+        let Some(v) = self.voxels.as_ref() else { return 1.0 };
+        let b = v.at(p);
+        let base = block(b).hardness.max(0.2) * 1.25 + 0.3;
+        match potluck::sound::material(b).dig() {
+            Some(k) => base * items::HAND[k] / self.rules.speed(best_tool(&self.pockets, &self.rules, b), b).max(items::HAND[k]),
+            None => base,
+        }
+    }
+
     /// A tree's log nearby that's worth chopping: the lowest one of the
     /// nearest tree (a log with leaves above it, so never a built wall).
     fn find_log(&self) -> Option<IVec3> {
@@ -585,7 +645,11 @@ impl Seat {
 fn craft_wants(pockets: &Slots, crafted: &[String]) -> Option<&'static str> {
     let have = |word: &str| pockets.carried().iter().filter(|(t, _)| items::name(*t).to_lowercase().contains(word)).map(|(_, n)| *n).sum::<u32>();
     let wood = have("planks") + have(" log") * 4;
-    ["Wooden pickaxe", "Wooden axe", "Wooden shovel"].into_iter().find(|t| !crafted.iter().any(|c| c == t) && wood >= if crafted.is_empty() { 8 } else { 4 })
+    let stone = have("stone");
+    ["Wooden pickaxe", "Wooden axe", "Wooden shovel"]
+        .into_iter()
+        .find(|t| !crafted.iter().any(|c| c == t) && wood >= if crafted.is_empty() { 8 } else { 4 })
+        .or_else(|| ["Stone pickaxe", "Stone axe"].into_iter().find(|t| !crafted.iter().any(|c| c == t) && stone >= 3 && wood >= 2))
 }
 
 /// How many of a thing are carried, by name ("Planks" counts any wood's).
@@ -817,8 +881,8 @@ fn chat_system(cfg: &Cfg, s: &Seat) -> String {
 fn plan_system(s: &Seat) -> String {
     format!(
         "You are {}, {}, an AI player in a block sandbox game. Pick what to do next. Answer with JSON only: \
-         {{\"goal\":\"chop|wander|visit|rest|explore\",\"why\":\"one short sentence\"}}. \
-         chop: gather wood from nearby trees. wander: look around the land nearby. explore: walk a long way to somewhere new. visit: walk over to another player to say hi. rest: stand and take a break.",
+         {{\"goal\":\"chop|wander|visit|rest|explore|mine\",\"why\":\"one short sentence\"}}. \
+         chop: gather wood from nearby trees. wander: look around the land nearby. explore: walk a long way to somewhere new. mine: dig stone and ore (only with a pickaxe). visit: walk over to another player to say hi. rest: stand and take a break.",
         s.persona, s.traits
     )
 }
@@ -1670,7 +1734,8 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             s.next_plan = 120.0;
         } else {
             // no model: pick something sensible
-            let g = if !humans.is_empty() && rng.next() < 0.3 { Goal::Visit } else if trees && rng.next() < 0.45 { Goal::Chop } else if rng.next() < 0.45 { Goal::Explore } else if rng.next() < 0.7 { Goal::Wander } else { Goal::Rest };
+            let can_mine = s.can_mine();
+            let g = if !humans.is_empty() && rng.next() < 0.3 { Goal::Visit } else if can_mine && rng.next() < 0.5 { Goal::Mine } else if trees && rng.next() < 0.45 { Goal::Chop } else if rng.next() < 0.45 { Goal::Explore } else if rng.next() < 0.7 { Goal::Wander } else { Goal::Rest };
             log(cfg, s.persona, json!({"kind": "plan", "goal": g.name(), "why": "scripted", "fallback": true}));
             s.goal = g;
             s.why = "scripted".into();
@@ -1750,11 +1815,16 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                 None => s.goal = Goal::Wander,
             }
         }
-        Goal::Chop => {
-            // finish the log being broken
+        Goal::Chop | Goal::Mine => {
+            let mining = s.goal == Goal::Mine;
+            if mining && s.mine_tool() == 0 {
+                s.why = "no pickaxe".into();
+                s.goal = Goal::Wander;
+            }
+            // finish the log (or stone) being broken
             if let Some((p, left)) = s.breaking {
                 let left = left - dt;
-                let still = s.voxels.as_ref().is_some_and(|v| is_log(v.at(p)) || is_leaves(v.at(p)));
+                let still = s.voxels.as_ref().is_some_and(|v| if mining { v.at(p) != AIR } else { is_log(v.at(p)) || is_leaves(v.at(p)) });
                 if !still || s.pos.distance(p.as_vec3() + Vec3::splat(0.5)) > 7.5 {
                     s.breaking = None;
                 } else if left > 0.0 {
@@ -1775,7 +1845,10 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                         s.pockets.give(th, n);
                     }
                     s.send(&Msg::Blocks(vec![(p.x, p.y, p.z, AIR)]));
-                    if s.chopped % 5 == 0 {
+                    if mining {
+                        s.mined += 1;
+                    }
+                    if s.chopped % 5 == 0 && !mining {
                         log(cfg, s.persona, json!({"kind": "chopped", "total": s.chopped, "carrying": s.pockets.filled().len(), "items": s.pockets.filled().iter().map(|f| format!("{} x{}", items::name(f.1), f.2)).collect::<Vec<_>>()}));
                     }
                 }
@@ -1787,9 +1860,9 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                 s.yaw = (-(at.x - s.pos.x)).atan2(-(at.z - s.pos.z));
             } else {
                 s.leaves_left = 0;
-                match s.find_log() {
+                match if mining { s.find_stone() } else { s.find_log() } {
                     None => {
-                        s.why = "no trees in reach".into();
+                        s.why = if mining { "no stone in reach".into() } else { "no trees in reach".into() };
                         s.goal = Goal::Wander;
                     }
                     Some(p) => {
@@ -1798,8 +1871,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                         if flat.length() > 2.6 {
                             moving_to = Some(Vec3::new(at.x, 0.0, at.z));
                         } else if (at.y - (s.pos.y + 1.6)).abs() < 5.5 {
-                            let hard = block(s.voxels.as_ref().map(|v| v.at(p)).unwrap_or(AIR)).hardness.max(0.2);
-                            s.breaking = Some((p, hard * 1.25 + 0.3));
+                            s.breaking = Some((p, s.dig_time(p)));
                             s.yaw = (-flat.x).atan2(-flat.z);
                         } else {
                             s.skip.insert(p);

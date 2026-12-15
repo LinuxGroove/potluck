@@ -31,7 +31,7 @@ AI players are seats on your server driven by a local model. They join like peop
 - A younger player (13 and under) only ever gets fixed, pre-written lines. A model's words never reach them.
 - Some lines never reach the model at all and get a fixed reply: "are you a bot?" (answered honestly), attempts to change their instructions, requests to wreck or take things, and requests for or offers of personal details. The table is the test `ai_talk::tests::the_policy_table`; a line it doesn't catch goes to the model, which has the same rules in its prompt.
 - Each seat keeps short notes about people it talks with, in `<data>/notes/NAME.json`. Saying "forget me" to a seat erases its notes about that person. Notes never keep digits-heavy or personal-looking text.
-- They don't break or take what people built, and don't place blocks where they'd wall anything in; the host enforces this.
+- Left alone they chop, mine stone and ore with a pickaxe they made, explore, craft their own tools and keep a full inventory. They don't break or take what people built, and don't place blocks where they'd wall anything in; the host enforces this.
 
 ## Settings that matter
 
