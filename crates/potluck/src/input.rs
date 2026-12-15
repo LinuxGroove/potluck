@@ -559,6 +559,7 @@ pub fn triggers_from_axes(
     pads: Query<(Entity, &Gamepad)>,
     mut raw: MessageWriter<bevy::input::gamepad::RawGamepadEvent>,
     mut negative: Local<std::collections::HashSet<(Entity, bool)>>,
+    mut moved: Local<std::collections::HashSet<(Entity, bool)>>,
 ) {
     use bevy::input::gamepad::{GamepadAxis, RawGamepadButtonChangedEvent, RawGamepadEvent};
     for (entity, pad) in &pads {
@@ -569,6 +570,16 @@ pub fn triggers_from_axes(
             let Some(v) = pad.get_unclamped(axis) else { continue };
             if v < -0.05 {
                 negative.insert((entity, right));
+            }
+            // an axis that has never moved is one this pad doesn't use for its
+            // trigger (an Xbox pad sends the trigger as a button and Bevy
+            // still has the axis at 0): turning it into the button would set
+            // that to 0 every frame, so a trigger held still read as let go
+            if v.abs() > 0.05 {
+                moved.insert((entity, right));
+            }
+            if !moved.contains(&(entity, right)) {
+                continue;
             }
             // a trigger that rests at -1 runs -1 to 1; one at 0 runs 0 to 1
             let value = if negative.contains(&(entity, right)) { (v + 1.0) / 2.0 } else { v.max(0.0) };
