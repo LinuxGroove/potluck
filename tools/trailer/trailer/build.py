@@ -39,7 +39,7 @@ P = [
  (None,       [('title', 0, 4.6)]),
  ('style',    [('52-players-closeup',2,2.5),('50-players-walk-run',2.5,2.3),('52-players-closeup',9,2.0),('50-players-walk-run',10.5,2.1),('50-players-walk-run',16,2.1)]),
  ('explore',  [('02-explore-blossom-grove',2,2.4),('03-explore-pine-snow',3,2.0),('07-explore-coast-reef',4,2.0),('04-explore-desert',5,2.0),('01-explore-meadow',5,2.0),('02-explore-blossom-grove',13,2.0),('09-weather-storm',5,1.8),('11-day-to-night-green',8,2.4),('10-weather-snow-winter',4,1.8)]),
- ('fly',      [('60-fly-phoenix',6,2.6),('61-fly-griffin',6,2.2),('60-fly-phoenix',15,2.0)]),
+ ('fly',      [('60-fly-phoenix',6,2.6),('61-fly-griffin',15.5,2.2),('60-fly-phoenix',15,2.0)]),
  ('build',    [('08-build-cottage',1,2.4),('08-build-cottage',7,2.0),('08-build-cottage',13,2.0),('08-build-cottage',19,2.6)]),
  ('craft',    [('64-craft-backpack-table',2.5,2.4),('64-craft-backpack-table',13,2.4),('64-craft-backpack-table',22,2.4)]),
  ('power',    [('14-contraption-lever-lamps',8,2.4),('40-power-generator-street',2,2.0),('40-power-generator-street',8,2.4),('40-power-generator-street',14,2.4)]),
