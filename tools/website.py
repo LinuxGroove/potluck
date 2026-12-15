@@ -55,6 +55,10 @@ def bridge_tools():
     return [(n, t, d.replace('\\"', '"')) for n, t, d in found]
 
 
+# Creations whose bodies are things you ride in, not animals: the field guide lists them apart
+VEHICLES = {"balloon", "boats", "rails"}
+
+
 class Site:
     def __init__(self, data, out, config):
         self.data = data
@@ -103,6 +107,8 @@ class Site:
             if pictures.creature(c["parts"], img / "creatures" / f"{name}.png", seed=i):
                 c["picture"] = f"img/creatures/{name}.png"
             c["anchor"] = "creature-" + name
+            c["vehicle"] = c["creation"] in VEHICLES
+            c["page"] = "field-guide/vehicles.html" if c["vehicle"] else "field-guide/creatures.html"
         shutil.copy(tiles / "grass_side.png", self.out / "static" / "grass_side.png")
 
     def thing(self, page, name, count=None):

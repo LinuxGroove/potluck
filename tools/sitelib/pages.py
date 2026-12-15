@@ -233,7 +233,8 @@ class Pages:
         n = {
             "blocks": len([b for b in cat["blocks"] if b["shape"] != "air" and "Unknown" not in b["name"]]),
             "items": len(cat["items"]),
-            "creatures": len({c["creation"] + c["name"].split(" (")[0] for c in cat["creatures"]}),
+            "creatures": len({c["creation"] + c["name"].split(" (")[0] for c in cat["creatures"] if not c["vehicle"]}),
+            "vehicles": len({c["creation"] + c["name"].split(" (")[0] for c in cat["creatures"] if c["vehicle"]}),
             "creations": len(cat["creations"]),
             "recipes": sum(len(g[3]) for g in self.recipe_groups),
             "relics": len([i for i in cat["items"] if (i.get("table") or {}).get("relic")]),
@@ -331,11 +332,11 @@ class Pages:
     def slot_parade(self, page, limit="18"):
         seen, out = set(), []
         for cr in self.cat["creatures"]:
-            if cr["creation"] in seen or not cr.get("picture") or cr["creation"] == "balloon" and "empty" not in cr["name"]:
+            if cr["creation"] in seen or not cr.get("picture") or cr["vehicle"]:
                 continue
             seen.add(cr["creation"])
             name = cr["name"].split(" (")[0]
-            out.append(f'<a href="{self.site.rel(page, "field-guide/creatures.html")}#{cr["anchor"]}" title="{esc(name)}">{self.creature_pic(page, cr, 120)}<span>{esc(name)}</span></a>')
+            out.append(f'<a href="{self.site.rel(page, cr["page"])}#{cr["anchor"]}" title="{esc(name)}">{self.creature_pic(page, cr, 120)}<span>{esc(name)}</span></a>')
             if len(out) >= int(limit):
                 break
         return '<div class="parade">' + "".join(out) + "</div>"
@@ -508,6 +509,7 @@ class Pages:
             ("blocks.html", "Blocks", f'{self.slot_count(P, "blocks")} blocks: what breaks them, what they give, which creation made them.', "Grass"),
             ("items.html", "Things to carry", f'{self.slot_count(P, "items")} tools, weapons, armor, food, materials and relics, and where each comes from.', "Iron pickaxe"),
             ("creatures.html", "Creatures", f'{self.slot_count(P, "creatures")} creatures, drawn from the boxes their creations give them.', None),
+            ("vehicles.html", "Vehicles", f'{self.slot_count(P, "vehicles")} ways to get about: boats for every wood, the hot air balloon and rail carts.', None),
             ("recipes.html", "Recipes", f'{self.slot_count(P, "recipes")} recipes: the workbench, the anvil, the furnace, the cooking pot, the kiln and the villagers\' trades.', "Furnace"),
             ("creations/index.html", "Creations", f'All {self.slot_count(P, "creations")} creations of the base game, with every line of their code.', "Crate"),
         ]
@@ -531,6 +533,7 @@ class Pages:
         self.blocks_page()
         self.items_page()
         self.creatures_page()
+        self.creatures_page(True)
         self.recipes_page()
         self.creations_pages()
 
@@ -672,11 +675,13 @@ class Pages:
         body = f'<section class="band"><div class="wrap">{head}<div class="grid" id="item-grid">{"".join(cards)}</div></div></section>'
         self.site.write(P, "Things to carry", "Every tool, weapon, piece of armor, food, material and relic in Potluck, and where each comes from.", body, "field-guide")
 
-    def creatures_page(self):
-        P = "field-guide/creatures.html"
+    def creatures_page(self, vehicles=False):
+        P = "field-guide/vehicles.html" if vehicles else "field-guide/creatures.html"
         cards = []
         words = {"wander": "wanders", "follow_food": "follows food", "follow_when_used": "follows you when used", "flee_when_hit": "runs when hit", "hop_when_hit": "hops when hit", "chatter": "chatters"}
         for cr in self.cat["creatures"]:
+            if cr["vehicle"] != vehicles:
+                continue
             c = self.cr[cr["creation"]]
             pic = f'<div class="pic">{self.creature_pic(P, cr, 200)}</div>'
             dl = [("Creation", self.creation_link(P, cr["creation"])), ("Speed", number(round(cr["speed"], 2)))]
@@ -705,11 +710,11 @@ class Pages:
             if any(w in (c.get("about") or "").lower() for w in ("nip", "hurt", "charge", "sting", "hits hard", "bite", "snap", "spores")) and c["kind"] == "creature":
                 tags.append("wild")
             cards.append(f'<article class="card big" id="{cr["anchor"]}" data-tags="{" ".join(tags)}" data-search="{esc((cr["name"] + " " + c["name"]).lower())}">{pic}<h3>{esc(cr["name"])}</h3><p>{esc(first_sentence(c["about"]))}</p><dl>{dls}</dl></article>')
-        lead = ("Every creature is boxes and a little Luau. These pictures are drawn by this website straight from the boxes in each creation's code, "
+        lead = ("Boats, the balloon and rail carts are boxes and a little Luau too: you climb in and steer. These pictures are drawn by this website straight from the boxes in each creation's code." if vehicles else "Every creature is boxes and a little Luau. These pictures are drawn by this website straight from the boxes in each creation's code, "
                 "so a remix with a bigger shell would show a bigger shell.")
-        head = self.guide_head(P, "Field guide", "Creatures", lead, "creature-grid", [("ride", "You can ride"), ("flies", "Fly"), ("swims", "Swim"), ("wild", "Wild"), ("game", "Mini games")])
+        head = self.guide_head(P, "Field guide", "Vehicles" if vehicles else "Creatures", lead, "creature-grid", [("ride", "You can ride"), ("flies", "Fly"), ("swims", "Swim")] if vehicles else [("ride", "You can ride"), ("flies", "Fly"), ("swims", "Swim"), ("wild", "Wild"), ("game", "Mini games")])
         body = f'<section class="band"><div class="wrap">{head}<div class="grid" id="creature-grid">{"".join(cards)}</div></div></section>'
-        self.site.write(P, "Creatures", "Every creature in Potluck, drawn from its creation's own body.", body, "field-guide")
+        self.site.write(P, "Vehicles" if vehicles else "Creatures", "Every boat, balloon and cart in Potluck, drawn from its creation's own body." if vehicles else "Every creature in Potluck, drawn from its creation's own body.", body, "field-guide")
 
     def pattern(self, r):
         """A recipe's layout: rows of thing names (None for an empty square), or text for any layout."""
@@ -811,8 +816,8 @@ class Pages:
             parts.append('<h2 id="buttons">Buttons</h2><p>Players can move them in Settings, Creations\' buttons.</p>' + self.table(["Action", "Keys", "Pad"], rows))
             rail.append(("#buttons", "Buttons"))
         if crs:
-            tiles = "".join(f'<a class="tile" href="../creatures.html#{x["anchor"]}">{self.creature_pic(P, x, 64)}<div><h3>{esc(x["name"])}</h3><p>{plural(len(x["parts"]), "box", "boxes")}, speed {number(round(x["speed"], 2))}{", rideable" if x["rideable"] else ""}{", flies" if x["flies"] else ""}</p></div></a>' for x in crs)
-            parts.append(f'<h2 id="creatures">Creatures</h2><div class="tiles">{tiles}</div>')
+            tiles = "".join(f'<a class="tile" href="../{x["page"].split("/")[-1]}#{x["anchor"]}">{self.creature_pic(P, x, 64)}<div><h3>{esc(x["name"])}</h3><p>{plural(len(x["parts"]), "box", "boxes")}, speed {number(round(x["speed"], 2))}{", rideable" if x["rideable"] else ""}{", flies" if x["flies"] else ""}</p></div></a>' for x in crs)
+            parts.append(f'<h2 id="creatures">{"Vehicles" if all(x["vehicle"] for x in crs) else "Creatures"}</h2><div class="tiles">{tiles}</div>')
             rail.append(("#creatures", "Creatures"))
         made_b = [b for b in self.cat["blocks"] if b.get("made_by") == cid and not b["name"].endswith((">1", ">2", ">3"))]
         made_i = [i for i in self.cat["items"] if i.get("made_by") == cid]
