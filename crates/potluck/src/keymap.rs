@@ -167,6 +167,162 @@ fn set(keys: &mut BTreeMap<String, String>, id: &str, key: &str) {
     }
 }
 
+// ---------- pad buttons ----------
+
+use bevy::input::gamepad::{Gamepad, GamepadButton};
+
+/// The pad buttons a control can be given. The bumpers (the hotbar), Menu and
+/// the sticks' movement stay the game's.
+const PAD: &[(&str, GamepadButton)] = &[
+    ("A", GamepadButton::South),
+    ("B", GamepadButton::East),
+    ("X", GamepadButton::West),
+    ("Y", GamepadButton::North),
+    ("LT", GamepadButton::LeftTrigger2),
+    ("RT", GamepadButton::RightTrigger2),
+    ("Left stick click", GamepadButton::LeftThumb),
+    ("Right stick click", GamepadButton::RightThumb),
+    ("View", GamepadButton::Select),
+    ("D-pad up", GamepadButton::DPadUp),
+    ("D-pad down", GamepadButton::DPadDown),
+    ("D-pad left", GamepadButton::DPadLeft),
+    ("D-pad right", GamepadButton::DPadRight),
+];
+
+/// The controls that have a pad button, with the one they start on ("" for
+/// none), in the order the pad page lists them.
+pub const PAD_ACTIONS: &[(&str, &str)] = &[
+    ("break", "RT"),
+    ("place", "LT"),
+    ("jump", "A"),
+    ("crouch", "B"),
+    ("sprint", "Left stick click"),
+    ("interact", "X"),
+    ("blocks", "Y"),
+    ("inside", "Y"),
+    ("pick", ""),
+    ("drop", ""),
+    ("map", "View"),
+    ("goals", ""),
+    ("mark", "D-pad down"),
+    ("minimap", "D-pad right"),
+    ("chat", "D-pad up"),
+    ("share", "D-pad left"),
+    ("camera", "Right stick click"),
+];
+
+/// What a pad control has been moved to ("None" when its button went to another).
+static PAD_CUSTOM: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
+
+/// Whether a name is a pad button a control can be given.
+pub fn pad_allowed(name: &str) -> bool {
+    PAD.iter().any(|(n, _)| *n == name)
+}
+
+fn pad_default(id: &str) -> &'static str {
+    PAD_ACTIONS.iter().find(|(a, _)| *a == id).map(|(_, d)| *d).unwrap_or("")
+}
+
+/// Takes in the player's pad changes.
+pub fn install_pad(pads: &BTreeMap<String, String>) {
+    let clean = pads
+        .iter()
+        .filter(|(id, b)| PAD_ACTIONS.iter().any(|(a, _)| a == id) && (pad_allowed(b) || *b == "None"))
+        .map(|(a, b)| (a.clone(), b.clone()))
+        .collect();
+    if let Ok(mut c) = PAD_CUSTOM.write() {
+        *c = clean;
+    }
+}
+
+/// The pad button a control is on now: the player's, else its own. Empty when
+/// it has none.
+pub fn pad_name(pads: &BTreeMap<String, String>, id: &str) -> String {
+    match pads.get(id).filter(|b| pad_allowed(b) || *b == "None") {
+        Some(b) if b == "None" => String::new(),
+        Some(b) => b.clone(),
+        None => pad_default(id).to_string(),
+    }
+}
+
+/// The same from what `install_pad` took in, for prompts anywhere.
+pub fn pad_label(id: &str) -> Option<&'static str> {
+    PAD_ACTIONS.iter().find(|(a, _)| *a == id)?;
+    let want = {
+        let c = PAD_CUSTOM.read().ok()?;
+        match c.get(id) {
+            Some(b) if b == "None" => String::new(),
+            Some(b) => b.clone(),
+            None => pad_default(id).to_string(),
+        }
+    };
+    Some(PAD.iter().map(|(n, _)| *n).find(|n| *n == want).unwrap_or("none"))
+}
+
+/// The button a control is on, as the pad reports it.
+pub fn pad_button(id: &str) -> Option<GamepadButton> {
+    let name = pad_label(id)?;
+    PAD.iter().find(|(n, _)| *n == name).map(|(_, b)| *b)
+}
+
+/// The controls on a button a creation also asks for (by its name there).
+pub fn pad_actions_on(creation_button: &str) -> Vec<&'static str> {
+    let name = match creation_button {
+        "Up" => "D-pad up",
+        "Down" => "D-pad down",
+        "Left" => "D-pad left",
+        "Right" => "D-pad right",
+        b => b,
+    };
+    PAD_ACTIONS.iter().map(|(a, _)| *a).filter(|a| pad_label(a) == Some(name)).collect()
+}
+
+/// A trigger pulled this far counts as held, for pads that never reach the
+/// button's own threshold.
+pub const TRIGGER_PULL: f32 = 0.4;
+
+/// Whether a control's pad button is held (`just`: went down this frame).
+pub fn pad_down(id: &str, pad: &Gamepad, just: bool) -> bool {
+    let Some(b) = pad_button(id) else { return false };
+    if just {
+        return pad.just_pressed(b);
+    }
+    let trigger = matches!(b, GamepadButton::LeftTrigger2 | GamepadButton::RightTrigger2);
+    pad.pressed(b) || (trigger && pad.get(b).is_some_and(|v| v > TRIGGER_PULL))
+}
+
+/// Every pad button that went down this frame, by name, for choosing a new one.
+pub fn pad_just_pressed(pad: &Gamepad) -> Vec<String> {
+    PAD.iter().filter(|(_, b)| pad.just_pressed(*b)).map(|(n, _)| n.to_string()).collect()
+}
+
+/// Gives `button` to `id`. Whatever else was on it takes the one `id` had
+/// (blocks and Look inside share Y, which is a tap and a hold).
+pub fn assign_pad(pads: &mut BTreeMap<String, String>, id: &str, button: &str) {
+    if !PAD_ACTIONS.iter().any(|(a, _)| *a == id) || !pad_allowed(button) {
+        return;
+    }
+    let old = pad_name(pads, id);
+    let pair = |a: &str, b: &str| matches!((a, b), ("blocks", "inside") | ("inside", "blocks"));
+    let others: Vec<&'static str> = PAD_ACTIONS
+        .iter()
+        .map(|(a, _)| *a)
+        .filter(|a| *a != id && !pair(a, id) && pad_name(pads, a) == button)
+        .collect();
+    for other in others {
+        set_pad(pads, other, &old);
+    }
+    set_pad(pads, id, button);
+}
+
+fn set_pad(pads: &mut BTreeMap<String, String>, id: &str, button: &str) {
+    if pad_default(id) == button {
+        pads.remove(id);
+    } else {
+        pads.insert(id.to_string(), if button.is_empty() { "None".into() } else { button.to_string() });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,6 +354,32 @@ mod tests {
         assert_eq!(label("jump"), Some("F"));
         install(&BTreeMap::new());
         assert_eq!(label("jump"), Some("Space"));
+    }
+
+    #[test]
+    fn pad_buttons_move_and_swap() {
+        let mut pads = BTreeMap::new();
+        assert_eq!(pad_name(&pads, "break"), "RT");
+        // break onto RB-less X: interact takes RT, nothing shares a button
+        assign_pad(&mut pads, "break", "X");
+        assert_eq!(pad_name(&pads, "break"), "X");
+        assert_eq!(pad_name(&pads, "interact"), "RT");
+        // a button that isn't offered does nothing
+        assign_pad(&mut pads, "break", "Menu");
+        assert_eq!(pad_name(&pads, "break"), "X");
+        // a control with no button can be given one, and moving it away leaves none
+        assign_pad(&mut pads, "pick", "A");
+        assert_eq!(pad_name(&pads, "pick"), "A");
+        assert_eq!(pad_name(&pads, "jump"), "");
+        install_pad(&pads);
+        assert_eq!(pad_label("break"), Some("X"));
+        assert_eq!(pad_label("jump"), Some("none"));
+        // blocks and Look inside may stay together on Y
+        let mut y = BTreeMap::new();
+        assign_pad(&mut y, "blocks", "Y");
+        assert_eq!(pad_name(&y, "inside"), "Y");
+        install_pad(&BTreeMap::new());
+        assert_eq!(pad_label("break"), Some("RT"));
     }
 
     #[test]

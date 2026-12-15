@@ -184,6 +184,23 @@ pub fn cases() -> Vec<Case> {
         Case { long: true, name: "creations' buttons", set: |w| go(w, Screen::Controls) },
         Case { long: true, name: "keys and mouse", set: |w| go(w, Screen::Keys) },
         Case {
+            long: true,
+            name: "pad buttons",
+            set: |w| {
+                go(w, Screen::Keys);
+                focus(w).keys_pad = true;
+            },
+        },
+        Case {
+            long: false,
+            name: "choosing a pad button",
+            set: |w| {
+                go(w, Screen::Keys);
+                focus(w).keys_pad = true;
+                focus(w).rebinding_pad = Some("break".into());
+            },
+        },
+        Case {
             long: false,
             name: "choosing a key",
             set: |w| {

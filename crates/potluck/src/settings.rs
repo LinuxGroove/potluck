@@ -63,6 +63,9 @@ pub struct Settings {
     /// The game's own controls moved to other keys or mouse buttons, by
     /// action id (`keymap::ACTIONS`).
     pub keys: std::collections::BTreeMap<String, String>,
+    /// The game's own controls moved to other pad buttons, by action id
+    /// (`keymap::PAD_ACTIONS`).
+    pub pad_keys: std::collections::BTreeMap<String, String>,
     /// How loud everything is, 0 to 1.
     pub volume: f32,
     /// How loud the music is, 0 to 1, of the sound volume.
@@ -166,6 +169,7 @@ impl Default for Settings {
             parent_pin: String::new(),
             bindings: Default::default(),
             keys: Default::default(),
+            pad_keys: Default::default(),
             volume: 0.8,
             music: 0.5,
             subtitles: false,

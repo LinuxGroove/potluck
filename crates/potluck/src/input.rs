@@ -85,9 +85,6 @@ pub fn live_creation(me: &Me, herd: &Herd) -> Option<String> {
     me.riding.and_then(|id| herd.bodies.get(&id)).map(|b| b.creation.clone()).or_else(|| me.focus.clone())
 }
 
-/// How far a pad's trigger must be pulled (0 to 1) to count as held.
-const TRIGGER_PULL: f32 = 0.4;
-
 #[derive(Resource, Default)]
 pub struct Controls {
     /// x is right, y is forward, each -1..1.
@@ -159,6 +156,9 @@ pub struct Controls {
     /// Every key and mouse button that went down this frame, by name, for
     /// choosing a new one for a control.
     pub raw: Vec<String>,
+    /// Every pad button that went down this frame, by name, for choosing a
+    /// new one for a control.
+    pub raw_pad: Vec<String>,
     /// The creation whose actions are live, and its actions held now.
     pub live: Option<String>,
     pub actions: Vec<String>,
@@ -195,6 +195,7 @@ pub fn read(
     let mut mv = Vec2::ZERO;
     if settings.is_changed() {
         crate::keymap::install(&settings.keys);
+        crate::keymap::install_pad(&settings.pad_keys);
     }
     let held_key = |id: &str| crate::keymap::down(id, &keys, &mouse, false);
     let just_key = |id: &str| crate::keymap::down(id, &keys, &mouse, true);
@@ -303,42 +304,57 @@ pub fn read(
         }
         let p = |b| pad.pressed(b);
         let jp = |b| pad.just_pressed(b);
-        c.jump |= p(GamepadButton::South);
-        c.jump_pressed |= jp(GamepadButton::South);
-        c.crouch |= p(GamepadButton::East);
-        c.sprint_pressed |= jp(GamepadButton::LeftThumb);
-        c.sprint |= p(GamepadButton::LeftThumb);
-        // a trigger counts as held by how far it's pulled too, so a pad whose
-        // trigger doesn't reach the button threshold still digs
-        let pulled = |b| pad.get(b).is_some_and(|v| v > TRIGGER_PULL);
-        c.break_held |= p(GamepadButton::RightTrigger2) || pulled(GamepadButton::RightTrigger2);
-        c.break_pressed |= jp(GamepadButton::RightTrigger2);
-        c.place_pressed |= jp(GamepadButton::LeftTrigger2);
-        c.place_held |= p(GamepadButton::LeftTrigger2) || pulled(GamepadButton::LeftTrigger2);
+        // the game's own controls on the pad buttons the player chose
+        let held_pad = |id: &str| crate::keymap::pad_down(id, pad, false);
+        let just_pad = |id: &str| crate::keymap::pad_down(id, pad, true);
+        c.jump |= held_pad("jump");
+        c.jump_pressed |= just_pad("jump");
+        c.crouch |= held_pad("crouch");
+        c.sprint_pressed |= just_pad("sprint");
+        c.sprint |= held_pad("sprint");
+        // a trigger counts as held by how far it's pulled too (`pad_down`), so a
+        // pad whose trigger doesn't reach the button threshold still digs
+        c.break_held |= held_pad("break");
+        c.break_pressed |= just_pad("break");
+        c.place_pressed |= just_pad("place");
+        c.place_held |= held_pad("place");
         c.accept_held |= p(GamepadButton::South);
-        c.interact_held |= p(GamepadButton::West);
+        c.interact_held |= held_pad("interact");
         if jp(GamepadButton::LeftTrigger) { c.hotbar_step -= 1; c.page -= 1 }
         if jp(GamepadButton::RightTrigger) { c.hotbar_step += 1; c.page += 1 }
-        c.interact |= jp(GamepadButton::West);
+        c.interact |= just_pad("interact");
         c.pause |= jp(GamepadButton::Start);
-        c.camera |= jp(GamepadButton::RightThumb);
-        c.share |= jp(GamepadButton::DPadLeft);
-        c.map |= jp(GamepadButton::Select);
-        c.chat |= jp(GamepadButton::DPadUp);
-        c.mark |= jp(GamepadButton::DPadDown);
-        c.minimap |= jp(GamepadButton::DPadRight);
-        // Y: hold to look inside what you aim at
-        if p(GamepadButton::North) {
-            c.y_held += dt;
-            if c.y_held >= 0.35 && c.y_held - dt < 0.35 {
-                c.look_inside = true;
+        c.camera |= just_pad("camera");
+        c.share |= just_pad("share");
+        c.map |= just_pad("map");
+        c.chat |= just_pad("chat");
+        c.mark |= just_pad("mark");
+        c.minimap |= just_pad("minimap");
+        c.pick |= just_pad("pick");
+        c.drop |= just_pad("drop");
+        c.goals |= just_pad("goals");
+        // Look inside and the backpack: on one button, a tap opens the backpack
+        // (every block in creative) and a hold looks inside; on their own
+        // buttons each is a press
+        match (crate::keymap::pad_button("blocks"), crate::keymap::pad_button("inside")) {
+            (Some(b), Some(i)) if b == i => {
+                if p(b) {
+                    c.y_held += dt;
+                    if c.y_held >= 0.35 && c.y_held - dt < 0.35 {
+                        c.look_inside = true;
+                    }
+                } else {
+                    if c.y_held > 0.0 && c.y_held < 0.35 {
+                        c.blocks = true;
+                    }
+                    c.y_held = 0.0;
+                }
             }
-        } else {
-            if c.y_held > 0.0 && c.y_held < 0.35 {
-                // a tap: every block in creative, the backpack in survival
-                c.blocks = true;
+            (b, i) => {
+                c.y_held = 0.0;
+                c.blocks |= b.is_some_and(|b| jp(b));
+                c.look_inside |= i.is_some_and(|i| jp(i));
             }
-            c.y_held = 0.0;
         }
         // menus: the d-pad, or the left stick flicked (but on the map, where
         // the stick moves the map)
@@ -369,6 +385,7 @@ pub fn read(
                 c.just.push(format!("pad:{name}"));
             }
         }
+        c.raw_pad.extend(crate::keymap::pad_just_pressed(pad));
         c.accept |= jp(GamepadButton::South);
         c.back |= jp(GamepadButton::East);
         if pad.get_just_pressed().next().is_some() || ls != Vec2::ZERO || rs != Vec2::ZERO {
@@ -398,19 +415,43 @@ pub fn claim(c: &mut Controls, live: Option<String>, lib: &Library, settings: &S
     }
     for b in &claimed {
         match b.as_str() {
-            "pad:A" | "key:Space" => (c.jump, c.jump_pressed) = (false, false),
-            "pad:X" | "key:F" | "key:E" => c.interact = false,
-            "pad:Y" | "key:L" => c.look_inside = false,
+            "key:Space" => (c.jump, c.jump_pressed) = (false, false),
+            "key:F" | "key:E" => c.interact = false,
+            "key:L" => c.look_inside = false,
             "pad:LB" | "pad:RB" => c.hotbar_step = 0,
-            "pad:LT" => c.place_pressed = false,
-            "pad:RT" => (c.break_held, c.break_pressed) = (false, false),
-            "pad:Left" | "key:P" => c.share = false,
-            "pad:Up" | "key:T" => c.chat = false,
-            "pad:Down" | "key:B" => c.mark = false,
-            "pad:Right" | "key:N" => c.minimap = false,
+            "key:P" => c.share = false,
+            "key:T" => c.chat = false,
+            "key:B" => c.mark = false,
+            "key:N" => c.minimap = false,
             "key:M" => c.map = false,
             "key:J" => c.goals = false,
             _ => {}
+        }
+    }
+    // the game's own controls on a pad button a creation's action took
+    for b in &claimed {
+        let Some(name) = b.strip_prefix("pad:") else { continue };
+        for id in crate::keymap::pad_actions_on(name) {
+            match id {
+                "jump" => (c.jump, c.jump_pressed) = (false, false),
+                "interact" => c.interact = false,
+                "inside" => c.look_inside = false,
+                "blocks" => c.blocks = false,
+                "place" => (c.place_pressed, c.place_held) = (false, false),
+                "break" => (c.break_held, c.break_pressed) = (false, false),
+                "share" => c.share = false,
+                "chat" => c.chat = false,
+                "mark" => c.mark = false,
+                "minimap" => c.minimap = false,
+                "map" => c.map = false,
+                "goals" => c.goals = false,
+                "pick" => c.pick = false,
+                "drop" => c.drop = false,
+                "camera" => c.camera = false,
+                "crouch" => c.crouch = false,
+                "sprint" => (c.sprint, c.sprint_pressed) = (false, false),
+                _ => {}
+            }
         }
     }
     c.live = Some(creation.id.clone());
@@ -444,6 +485,11 @@ pub fn glyph(pad: bool, action: &str) -> &'static str {
         let id = if action == "inside" { "inside" } else { action };
         if let Some(l) = crate::keymap::label(id) {
             return l;
+        }
+    }
+    if pad {
+        if let Some(l) = crate::keymap::pad_label(action) {
+            return if action == "inside" && l == "Y" { "Hold Y" } else { l };
         }
     }
     match (pad, action) {

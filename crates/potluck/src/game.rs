@@ -2286,12 +2286,23 @@ pub fn do_acts(
             Act::Rebind(creation, action) => focus.rebinding = Some((creation, action)),
             Act::OpenKeys => {
                 focus.rebinding_key = None;
+                focus.rebinding_pad = None;
                 focus.go(Screen::Keys);
             }
             Act::RebindKey(id) => {
                 focus.rebinding_key = Some(id);
                 focus.key_wait = 2;
             }
+            Act::RebindPad(id) => {
+                focus.rebinding_pad = Some(id);
+                focus.key_wait = 2;
+            }
+            Act::ResetPad => {
+                settings.pad_keys.clear();
+                crate::keymap::install_pad(&settings.pad_keys);
+                settings.save();
+            }
+            Act::KeysDevice => focus.keys_pad = !focus.keys_pad,
             Act::ResetKeys => {
                 settings.keys.clear();
                 crate::keymap::install(&settings.keys);

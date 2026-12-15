@@ -252,6 +252,11 @@ pub enum Act {
     OpenKeys,
     /// Wait for the next key or mouse button for one of the game's controls.
     RebindKey(String),
+    /// The next pad button for one of the game's own controls.
+    RebindPad(String),
+    ResetPad,
+    /// Switches the controls page between pad buttons and keys and mouse.
+    KeysDevice,
     /// Every control of the game's back on its own key.
     ResetKeys,
     /// Save what's changed on Picture and sound.
@@ -592,6 +597,10 @@ pub struct Focus {
     pub rebinding: Option<(String, String)>,
     /// One of the game's controls waiting for its new key (a keymap id).
     pub rebinding_key: Option<String>,
+    /// A game control waiting for its next pad button.
+    pub rebinding_pad: Option<String>,
+    /// The controls page shows pad buttons (a pad was the last thing used).
+    pub keys_pad: bool,
     /// Frames a chest stays up with no panel while the host asks again.
     pub chest_grace: u32,
     /// Frames to let pass before taking the key, so the click that began it isn't it.
@@ -729,6 +738,8 @@ impl Default for Focus {
             jam: None,
             rebinding: None,
             rebinding_key: None,
+            rebinding_pad: None,
+            keys_pad: false,
             chest_grace: 0,
             key_wait: 0,
             link_code: None,
@@ -1154,6 +1165,7 @@ pub struct WorldInfo {
 // ---------- the menus' contents ----------
 
 pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Settings, info: &WorldInfo) -> (String, Vec<Item>) {
+    let settings_pad = focus.keys_pad;
     match &focus.screen {
         Screen::Title => (
             "Potluck".into(),
@@ -1948,6 +1960,28 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             ("Blocks".into(), v)
         }
+        Screen::Keys if focus.keys_pad => {
+            let mut v = vec![];
+            if let Some(id) = &focus.rebinding_pad {
+                let name = crate::keymap::action(id).map(|a| a.name).unwrap_or("");
+                v.push(Item { label: format!("Press a pad button for {name}"), kind: Kind::Big });
+                v.push(note("Whatever else was on it takes this one's button. Menu leaves it as it was."));
+                return ("Pad buttons".into(), v);
+            }
+            v.push(note("Choose a control to give it another pad button. Changes are saved as you make them."));
+            for (id, _) in crate::keymap::PAD_ACTIONS {
+                let name = crate::keymap::action(id).map(|a| a.name).unwrap_or(id);
+                let on = crate::keymap::pad_name(&settings.pad_keys, id);
+                v.push(button(format!("{}   {}", name, if on.is_empty() { "none" } else { &on }), Act::RebindPad(id.to_string())));
+            }
+            if !settings.pad_keys.is_empty() {
+                v.push(button("Put them all back", Act::ResetPad));
+            }
+            v.push(button("Ride and mini game buttons", Act::OpenControls));
+            v.push(button("Keys and mouse", Act::KeysDevice));
+            v.push(button("Back", Act::OpenSettings));
+            ("Pad buttons".into(), v)
+        }
         Screen::Keys => {
             let mut v = vec![];
             if let Some(id) = &focus.rebinding_key {
@@ -1965,6 +1999,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(button("Put them all back", Act::ResetKeys));
             }
             v.push(button("Ride and mini game buttons", Act::OpenControls));
+            v.push(button("Pad buttons", Act::KeysDevice));
             v.push(button("Back", Act::OpenSettings));
             ("Keys and mouse".into(), v)
         }
@@ -2297,12 +2332,12 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     button("Link a device", Act::OpenDevices),
                 ],
                 "Controls" => vec![
-                    Item { label: "Mouse speed".into(), kind: Kind::Slider { key: "mouse".into(), value: settings.mouse_sensitivity as f64, min: 0.2, max: 3.0 } },
-                    Item { label: "Stick speed".into(), kind: Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } },
+                    Item { label: if settings_pad { "Stick speed" } else { "Mouse speed" }.into(), kind: if settings_pad { Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } } else { Kind::Slider { key: "mouse".into(), value: settings.mouse_sensitivity as f64, min: 0.2, max: 3.0 } } },
+                    Item { label: if settings_pad { "Mouse speed" } else { "Stick speed" }.into(), kind: if settings_pad { Kind::Slider { key: "mouse".into(), value: settings.mouse_sensitivity as f64, min: 0.2, max: 3.0 } } else { Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } } },
                     Item { label: "Inverted Y-Axis".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
                     Item { label: "Toggle sprint (off: hold)".into(), kind: Kind::Toggle { key: "sprint_toggle".into(), value: !settings.sprint_hold } },
                     button("Throw away one of what's in hand", Act::ThrowAway),
-                    button("Keys and mouse", Act::OpenKeys),
+                    button(if settings_pad { "Pad buttons" } else { "Keys and mouse" }, Act::OpenKeys),
                     Item { label: "Red edges when hurt".into(), kind: Kind::Toggle { key: "hurt_flash".into(), value: settings.hurt_flash } },
                     Item { label: "Pushed back when hurt".into(), kind: Kind::Toggle { key: "knockback".into(), value: settings.knockback } },
                     Item { label: "Names over players and animals".into(), kind: Kind::Toggle { key: "name_tags".into(), value: settings.name_tags } },
@@ -2448,6 +2483,10 @@ pub fn menu_input(
     let cursor = windows.single().ok().and_then(|w| w.cursor_position());
     let moved = cursor.is_some() && cursor != *last_cursor;
     *last_cursor = cursor;
+    // the controls page follows whatever was used last
+    if focus.screen != Screen::Keys {
+        focus.keys_pad = c.pad;
+    }
     // the color picker has the keys while it's open (`ui::draw::picker::input`)
     if focus.playing() || focus.keyboard.is_some() || (focus.screen == Screen::Maker && focus.picking.is_some()) {
         return;
@@ -2463,6 +2502,20 @@ pub fn menu_input(
             crate::keymap::install(&settings.keys);
             settings.save();
             focus.rebinding_key = None;
+        }
+        return;
+    }
+    // the next pad button for one of the game's own controls (Menu leaves it)
+    if let Some(id) = focus.rebinding_pad.clone() {
+        if focus.key_wait > 0 {
+            focus.key_wait -= 1;
+        } else if c.pause || c.raw.iter().any(|k| k == "Esc") {
+            focus.rebinding_pad = None;
+        } else if let Some(b) = c.raw_pad.first() {
+            crate::keymap::assign_pad(&mut settings.pad_keys, &id, b);
+            crate::keymap::install_pad(&settings.pad_keys);
+            settings.save();
+            focus.rebinding_pad = None;
         }
         return;
     }
