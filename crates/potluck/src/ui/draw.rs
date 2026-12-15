@@ -1342,7 +1342,8 @@ fn guide_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus
         ))
         .with_children(|d| {
             let Some((thing, used)) = focus.guide else {
-                d.spawn((Text::new("Choose something on the right to see what makes it. X, F or a right click shows what it makes instead."), ctx.plain(14.0), TextColor(SOFT)));
+                let hint = if ctx.pad { "Choose something on the right to see what makes it. Press X to see what it makes instead." } else { "Choose something on the right to see what makes it. X, F or a right click shows what it makes instead." };
+                d.spawn((Text::new(hint), ctx.plain(14.0), TextColor(SOFT)));
                 return;
             };
             d.spawn((Text::new(if used { "USED IN" } else { "MADE BY" }), ctx.kicker(12.5, 1.4), TextColor(MINT)));
@@ -1688,12 +1689,14 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
                 }
                 None => {}
             }
-            let says = if size > 0 && on_grid {
-                "A lays a stack in a square, X one of it. A on the result takes it, X takes all."
-            } else if focus.cursor.is_some() {
-                "Click to put it down. Right click puts one down; drag with right click for one in each square, or with left click to share it out."
-            } else {
-                "Click to pick it up, right click for half. What's in the hotbar is what you can hold."
+            let says = match (ctx.pad, size > 0 && on_grid, focus.cursor.is_some()) {
+                (true, true, _) => "A lays a stack in a square, X one of it. A on the result takes it, X takes all.",
+                (true, false, true) => "A puts it all down, X puts one down. Hold A or X and move to put one in each square.",
+                (true, false, false) if size > 0 => "A picks up a stack, X half. Move up to a crafting square and press A to lay it there. A on the result makes it.",
+                (true, false, false) => "A picks up a stack, X half. What's in the hotbar is what you can hold.",
+                (false, true, _) => "Click to lay a stack in a square, right click for one of it. Click the result to take it; shift-click makes all.",
+                (false, false, true) => "Click to put it down. Right click puts one down; drag with right click for one in each square, or with left click to share it out.",
+                (false, false, false) => "Click to pick it up, right click for half. What's in the hotbar is what you can hold.",
             };
             d.spawn((Text::new(says), ctx.plain(13.0), TextColor(FAINT), Node { margin: UiRect::top(ctx.u(6.0)), ..default() }));
         });
@@ -1838,7 +1841,12 @@ fn chest(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atla
             _ => String::new(),
         };
         col.spawn((Text::new(says), ctx.round(15.0, 600), TextColor(INK), Node { margin: UiRect::top(ctx.u(4.0)), min_height: ctx.u(20.0), ..default() }));
-        let hint = if focus.cursor.is_some() { "Click a square in your backpack to put it down, or one in the chest to put it in." } else { "Click a stack to pick it up, right click for half. Shift-click moves it across at once." };
+        let hint = match (ctx.pad, focus.cursor.is_some()) {
+            (true, true) => "Choose a square in your backpack and press A to put it down, or one in the chest to put it in. X puts one.",
+            (true, false) => "A picks up a stack, X takes half. Hold a stack over the other side and press A to put it there.",
+            (false, true) => "Click a square in your backpack to put it down, or one in the chest to put it in.",
+            (false, false) => "Click a stack to pick it up, right click for half. Shift-click moves it across at once.",
+        };
         col.spawn((Text::new(if panel.text.is_empty() { hint.to_string() } else { format!("{}\n{hint}", panel.text) }), ctx.plain(12.0), TextColor(FAINT)));
     });
 }
