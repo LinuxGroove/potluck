@@ -220,6 +220,7 @@ pre.code.lines .ln { display: inline-block; width: 3ch; margin-right: 1.2ch; tex
 .filter button { font: 600 var(--step--1) var(--text); padding: 0.4rem 0.7rem; border-radius: 99px; border: 1px solid var(--line); background: var(--sheet); color: var(--muted); cursor: pointer; }
 .filter button[aria-pressed="true"] { background: var(--mint); color: var(--mint-ink); border-color: var(--mint); }
 .filter .found { color: var(--muted); font-size: var(--step--1); margin-left: auto; font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: 0.75rem; }
 .card { background: var(--sheet); border: 1px solid var(--line); border-radius: 5px; padding: 0.9rem; display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 0.4rem 0.9rem; align-content: start; scroll-margin-top: 5rem; }
 .card:target { border-color: var(--mint); box-shadow: 0 0 0 2px color-mix(in srgb, var(--mint) 35%, transparent); }
