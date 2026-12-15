@@ -34,6 +34,7 @@ use potluck::blocks::{block, is_leaves, is_log, is_water, AIR};
 use potluck::chat::{Say, Source};
 use potluck::items::{self, Slots, Thing};
 use potluck::net::{self, Event, Msg};
+use potluck::recipes;
 use potluck::noise::Rng;
 use potluck::transport::{self, Wire};
 use potluck::world::{self, Voxels};
@@ -299,11 +300,37 @@ struct Task {
     /// logs carried when it began
     base: u32,
     /// bringing it over (gathering is done)
+    /// what it brings over: logs, or the named thing it made
+    item: Option<String>,
+    /// how many of the item were asked for, and logs it's chopping toward when short
+    want: u32,
+    need_logs: u32,
     delivering: bool,
     delivered: u32,
     toss_wait: f32,
     failed: bool,
     saved: (Goal, String),
+}
+
+/// A run at the crafting grid: what to make next, and where it's up to.
+struct Bench {
+    /// (thing, how many more of it to have than at the start)
+    queue: Vec<(String, u32)>,
+    /// the count each queued thing must reach
+    target: Vec<u32>,
+    wait: f32,
+    tries: u32,
+    last_count: u32,
+    /// the goal to go back to when it's done
+    saved: (Goal, String),
+    /// a table it has put down for itself, so it doesn't litter
+    placed: bool,
+}
+
+enum BenchStatus {
+    Busy,
+    Done,
+    Stuck(String),
 }
 
 /// How long a seat helps, at most.
@@ -362,7 +389,12 @@ struct Seat {
     crafted: Vec<String>,
     /// what this seat remembers about people, kept in the data folder
     notes: Notes,
+    /// why the last run at the grid stopped, when it didn't finish
+    bench_note: String,
     task: Option<Task>,
+    bench: Option<Bench>,
+    /// what's in the hand, as the host last heard
+    held: Thing,
     help_to: Option<Vec3>,
     /// places reached on this long walk
     explored: u32,
@@ -412,7 +444,10 @@ impl Seat {
             craft_at: 30.0,
             crafted: vec![],
             notes: Notes::default(),
+            bench_note: String::new(),
             task: None,
+            bench: None,
+            held: 0,
             help_to: None,
             explored: 0,
         }
@@ -445,6 +480,8 @@ impl Seat {
         self.seen = 0;
         self.reported.clear();
         self.task = None;
+        self.bench = None;
+        self.held = 0;
         self.help_to = None;
     }
 
@@ -543,25 +580,208 @@ impl Seat {
     }
 }
 
-/// What the bench should make next, by what it carries and has made: the
-/// planks first, then a wooden pickaxe and axe.
-fn craft_wants(pockets: &Slots, crafted: &[String]) -> Vec<String> {
+/// The next tool worth making from what's carried, if any: a wooden pickaxe,
+/// then an axe, once there's wood enough for the table and the tool.
+fn craft_wants(pockets: &Slots, crafted: &[String]) -> Option<&'static str> {
     let have = |word: &str| pockets.carried().iter().filter(|(t, _)| items::name(*t).to_lowercase().contains(word)).map(|(_, n)| *n).sum::<u32>();
-    let made = |w: &str| crafted.iter().any(|c| c.eq_ignore_ascii_case(w));
+    let wood = have("planks") + have(" log") * 4;
+    ["Wooden pickaxe", "Wooden axe", "Wooden shovel"].into_iter().find(|t| !crafted.iter().any(|c| c == t) && wood >= if crafted.is_empty() { 8 } else { 4 })
+}
+
+/// How many of a thing are carried, by name ("Planks" counts any wood's).
+fn count_of(p: &Slots, name: &str) -> u32 {
+    p.carried().into_iter().filter(|(t, _)| { let n = items::name(*t); n == name || (name == "Planks" && n.ends_with(" planks")) }).map(|(_, n)| n).sum()
+}
+
+/// The thing in the pockets that digs a block best (0 for the bare hand).
+fn best_tool(p: &Slots, rules: &items::Rules, b: potluck::blocks::BlockId) -> Thing {
+    p.carried().into_iter().map(|(t, _)| t).filter(|t| rules.speed(*t, b) > 1.0).max_by(|a, c| rules.speed(*a, b).total_cmp(&rules.speed(*c, b))).unwrap_or(0)
+}
+
+impl Bench {
+    fn new(s: &Seat, queue: Vec<(String, u32)>) -> Bench {
+        let target = queue.iter().map(|(n, k)| count_of(&s.pockets, n) + k).collect();
+        Bench { queue, target, wait: 0.0, tries: 0, last_count: 0, saved: (s.goal, s.why.clone()), placed: false }
+    }
+}
+
+/// Puts the seat's goal back and stands the bench down.
+fn end_bench(s: &mut Seat, b: &Bench, _ok: bool) {
+    s.goal = b.saved.0;
+    s.why = b.saved.1.clone();
+    s.help_to = None;
+}
+
+/// The nearest table within `range` blocks, if one stands.
+fn table_near(s: &Seat, range: i32) -> Option<IVec3> {
+    let v = s.voxels.as_ref()?;
+    let c = IVec3::new(s.pos.x.floor() as i32, s.pos.y.floor() as i32, s.pos.z.floor() as i32);
+    let mut best: Option<(i32, IVec3)> = None;
+    for dx in -range..=range {
+        for dz in -range..=range {
+            for dy in -3..=3 {
+                let p = c + IVec3::new(dx, dy, dz);
+                if v.at(p) == potluck::blocks::TABLE {
+                    let d = dx * dx + dz * dz + dy * dy;
+                    if best.is_none_or(|b| d < b.0) {
+                        best = Some((d, p));
+                    }
+                }
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// Every table recipe that makes `name` ("Planks" is any wood's planks), as the book keeps them.
+fn candidates(name: &str) -> Vec<recipes::Found> {
     let mut out = vec![];
-    if have("planks") < 8 && have("log") >= 2 {
-        out.push("Planks".to_string());
-    }
-    if !made("Wooden pickaxe") && have("planks") >= 3 {
-        out.push("Wooden pickaxe".to_string());
-    }
-    if !made("Wooden axe") && have("planks") >= 3 {
-        out.push("Wooden axe".to_string());
+    for e in recipes::table().into_iter().filter(|e| e.station == recipes::TABLE) {
+        for (index, row) in e.rows.iter().enumerate() {
+            let hit = row.give == name || (name == "Planks" && row.give.ends_with(" planks"));
+            if hit && items::by_name(&row.give).is_some() && row.want.iter().all(|(w, _)| items::by_name(w).is_some()) {
+                out.push(recipes::Found { creation: e.creation.clone(), station: e.station.clone(), index, row: row.clone() });
+            }
+        }
     }
     out
 }
 
-// ---------------------------------------------------------------- the talk
+/// What to do next to have `need` more of `name`: a thing to make now and how many times over,
+/// or what's missing ("3 Oak log" when it's a count, else the name of what it can't get).
+fn next_craft(p: &Slots, name: &str, need: u32, depth: u32, seen: &mut Vec<String>) -> Result<(recipes::Found, u32), String> {
+    if depth > 5 || seen.iter().any(|n| n == name) {
+        return Err(name.to_string());
+    }
+    let mut first_err = None;
+    for found in candidates(name) {
+        let times = need.div_ceil(found.row.n.max(1)).clamp(1, 16);
+        let mut seen2 = seen.clone();
+        seen2.push(name.to_string());
+        let mut result = Ok((found.clone(), times));
+        for (w, k) in &found.row.want {
+            let have = count_of(p, w);
+            if have < k * times {
+                let lack = k * times - have;
+                result = next_craft(p, w, lack, depth + 1, &mut seen2).map_err(|m| if m == *w { format!("{lack} {w}") } else { m });
+                break;
+            }
+        }
+        match result {
+            Ok(x) => return Ok(x),
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    Err(first_err.unwrap_or_else(|| name.to_string()))
+}
+
+/// One tick at the crafting grid.
+fn bench_tick(s: &mut Seat, b: &mut Bench, dt: f32) -> BenchStatus {
+    b.wait -= dt;
+    if b.wait > 0.0 {
+        return BenchStatus::Busy;
+    }
+    let Some((name, _)) = b.queue.first().cloned() else { return BenchStatus::Done };
+    let target = b.target[0];
+    let have = count_of(&s.pockets, &name);
+    if have >= target {
+        b.queue.remove(0);
+        b.target.remove(0);
+        b.tries = 0;
+        return if b.queue.is_empty() { BenchStatus::Done } else { BenchStatus::Busy };
+    }
+    let mut seen = vec![];
+    let (found, times) = match next_craft(&s.pockets, &name, target - have, 0, &mut seen) {
+        Ok(x) => x,
+        Err(m) => return BenchStatus::Stuck(if m.chars().next().is_some_and(|c| c.is_ascii_digit()) { format!("I need {m}") } else { format!("I don't know how to get {m}") }),
+    };
+    // it went nowhere: stop rather than spin
+    let progress = have + count_of(&s.pockets, &found.row.give);
+    if progress <= b.last_count && b.tries > 0 {
+        b.tries += 1;
+    } else {
+        b.tries = 1;
+    }
+    b.last_count = progress;
+    if b.tries > 6 {
+        return BenchStatus::Stuck(format!("I couldn't make {name}"));
+    }
+    let size = if found.row.hand { 2 } else { 3 };
+    if size == 3 {
+        // the table: walk to one, or put one down
+        match table_near(s, 4) {
+            Some(_) => {
+                s.goal = Goal::Rest;
+                s.help_to = None;
+            }
+            None => match table_near(s, 24) {
+                Some(t) => {
+                    s.goal = Goal::Help;
+                    s.help_to = Some(t.as_vec3() + Vec3::splat(0.5));
+                    return BenchStatus::Busy;
+                }
+                None => {
+                    let table = items::by_name("Table").unwrap_or(0);
+                    if s.pockets.count(table) > 0 && !b.placed {
+                        if let Some(at) = free_spot(s) {
+                            s.pockets.take(table, 1);
+                            if let Some(v) = &mut s.voxels {
+                                v.apply(at, potluck::blocks::TABLE);
+                            }
+                            s.send(&Msg::Blocks(vec![(at.x, at.y, at.z, potluck::blocks::TABLE)]));
+                            b.placed = true;
+                            b.wait = 1.0;
+                        } else {
+                            return BenchStatus::Stuck("there's no room for a table here".into());
+                        }
+                    } else if b.placed {
+                        return BenchStatus::Stuck("the table wouldn't stay".into());
+                    } else {
+                        // make one first
+                        b.queue.insert(0, ("Table".into(), 1));
+                        b.target.insert(0, count_of(&s.pockets, "Table") + 1);
+                    }
+                    return BenchStatus::Busy;
+                }
+            },
+        }
+    } else {
+        s.goal = Goal::Rest;
+        s.help_to = None;
+    }
+    // lay the recipe out as a player would, times over
+    let mut cells = recipes::laid_out(&found.row);
+    let planks = s.pockets.carried().into_iter().filter(|(t, _)| items::name(*t).ends_with(" planks") || items::name(*t) == "Planks").max_by_key(|(_, n)| *n).map(|(t, _)| items::name(t).to_string());
+    for c in cells.iter_mut().flatten() {
+        if c.0 == "Planks" {
+            if let Some(p) = &planks {
+                c.0 = p.clone();
+            }
+        }
+        c.1 *= times;
+    }
+    let list: Vec<(u8, String, u32)> = cells.iter().enumerate().filter_map(|(i, c)| c.as_ref().map(|(n, k)| (i as u8, n.clone(), *k))).collect();
+    let pick = recipes::matches(size, &cells).iter().position(|m| m.creation == found.creation && m.station == found.station && m.index == found.index).unwrap_or(0);
+    s.send(&Msg::Act(potluck::game::Action::CraftGrid { size: size as u8, cells: list, pick: pick as u8, times: times as u8 }));
+    b.wait = 1.2;
+    BenchStatus::Busy
+}
+
+/// A free cell beside the seat to set a table on: air with air over it and ground under.
+fn free_spot(s: &Seat) -> Option<IVec3> {
+    let v = s.voxels.as_ref()?;
+    let c = IVec3::new(s.pos.x.floor() as i32, s.pos.y.floor() as i32, s.pos.z.floor() as i32);
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (2, 0), (0, 2), (-2, 0), (0, -2)] {
+        let p = c + IVec3::new(dx, 0, dz);
+        let under = v.at(p - IVec3::Y);
+        if v.at(p) == AIR && v.at(p + IVec3::Y) == AIR && under != AIR && !is_water(under) && !is_leaves(under) {
+            return Some(p);
+        }
+    }
+    None
+}
 
 fn notes_path(cfg: &Cfg, world: &str, persona: &str) -> PathBuf {
     cfg.data.join("notes").join(world).join(format!("{persona}.json"))
@@ -974,11 +1194,19 @@ fn start_task(cfg: &Cfg, s: &mut Seat, who: &str, ask: TaskAsk) -> String {
     if !s.people.values().any(|(n, _)| n == who) {
         return "I can't see you, come a bit closer!".into();
     }
-    s.task = Some(Task { ask, who: who.to_string(), left: HELP_SECS, base: log_count(&s.pockets), delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) });
+    s.task = Some(Task { ask, who: who.to_string(), left: HELP_SECS, base: log_count(&s.pockets), item: None, want: 0, need_logs: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) });
     s.target = None;
     match ask {
         TaskAsk::Gather(n) => format!("Sure, I'll get {n} logs for you!"),
         _ => "Sure, lead the way!".into(),
+    }
+}
+
+/// Whether a thing is what a task is bringing over.
+fn is_delivery(t: &Task, name: &str) -> bool {
+    match &t.item {
+        Some(item) => name == item || (item == "Planks" && name.ends_with(" planks")),
+        None => name.ends_with(" log"),
     }
 }
 
@@ -997,79 +1225,165 @@ fn task_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
     let Some(at) = s.people.values().find(|(n, _)| *n == t.who).map(|(_, at)| *at) else {
         // they've gone: carry on with its own things, with no speech
         log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "left"}));
+        if s.bench.is_some() {
+            s.bench = None;
+        }
         finish(s, t, None);
         return false;
     };
     t.left -= dt;
-    match t.ask {
-        TaskAsk::Follow => {
-            if t.left <= 0.0 {
-                log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "time"}));
-                finish(s, t, Some("Okay, I'll get back to my own things now. Have fun!".into()));
-                return false;
+    if t.left < -180.0 {
+        s.bench = None;
+        finish(s, t, Some("I couldn't catch up with you, sorry! I'll get back to my own things.".into()));
+        return false;
+    }
+    // the work
+    if !t.delivering {
+        match t.ask {
+            TaskAsk::Follow => {
+                if t.left <= 0.0 {
+                    log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "time"}));
+                    finish(s, t, Some("Okay, I'll get back to my own things now. Have fun!".into()));
+                    return false;
+                }
+                s.goal = Goal::Help;
+                s.help_to = (at.distance(s.pos) > 4.0).then_some(at);
+                return true;
             }
-            s.goal = Goal::Help;
-            s.help_to = (at.distance(s.pos) > 4.0).then_some(at);
-        }
-        TaskAsk::Gather(want) => {
-            if !t.delivering {
+            TaskAsk::Gather(want) if t.item.is_none() => {
                 // the chopping gives up (to wander) when there are no trees in reach
                 let no_trees = s.goal == Goal::Wander && s.why == "no trees in reach";
                 s.goal = Goal::Chop;
                 let got = log_count(&s.pockets).saturating_sub(t.base);
                 if got >= want || t.left <= 0.0 {
                     t.delivering = true;
+                    t.delivered = got.min(want);
                 } else if no_trees {
                     t.failed = true;
                     t.delivering = true;
-                }
-                if t.delivering {
-                    t.delivered = got.min(want);
-                    s.breaking = None;
-                    s.why = t.saved.1.clone();
+                    t.delivered = got;
                 }
             }
-            if t.delivering {
-                s.goal = Goal::Help;
-                s.help_to = (at.distance(s.pos) > 3.0).then_some(at);
-                if s.help_to.is_none() {
-                    t.toss_wait -= dt;
-                    if t.toss_wait <= 0.0 {
-                        let slot = (0..items::HOTBAR).find(|&i| {
-                            let sl = s.pockets.0[i];
-                            !sl.empty() && items::name(sl.thing).ends_with(" log")
-                        });
-                        match slot {
-                            Some(i) => {
-                                let dir = (at - s.pos + Vec3::Y * 0.5).normalize_or_zero();
-                                s.yaw = (-dir.x).atan2(-dir.z);
-                                s.send(&Msg::Act(potluck::game::Action::Toss { slot: i as u8, all: true, dir: dir.to_array() }));
-                                t.toss_wait = 1.0;
-                            }
-                            None if t.toss_wait <= -0.5 => {
-                                let n = t.delivered;
-                                log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "done", "logs": n, "failed": t.failed}));
-                                let line = if n > 0 { format!("{}, here are {n} logs! I'll get back to my own things now.", t.who) } else { "I couldn't find any trees nearby, sorry! Back to my own things.".into() };
-                                finish(s, t, Some(line));
-                                return false;
-                            }
-                            None => {}
-                        }
+            _ => {
+                // something to make: the bench does it, or says why not
+                if s.bench.is_none() && s.bench_note.starts_with("I need ") && s.bench_note.contains(" log") && t.left > 0.0 && !t.failed {
+                    // short of wood: chop some, then try again
+                    let missing = s.bench_note.trim_start_matches("I need ").split(' ').next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(4);
+                    if t.need_logs == 0 {
+                        t.need_logs = log_count(&s.pockets) + missing;
                     }
+                    let no_trees = s.goal == Goal::Wander && s.why == "no trees in reach";
+                    if log_count(&s.pockets) >= t.need_logs {
+                        t.need_logs = 0;
+                        s.bench_note.clear();
+                        if let Some(item) = t.item.clone() {
+                            s.bench = Some(Bench::new(s, vec![(item, t.want.max(1))]));
+                        }
+                    } else if no_trees {
+                        t.failed = true;
+                        s.bench_note = "There aren't any trees nearby".into();
+                    } else {
+                        s.goal = Goal::Chop;
+                    }
+                    return true;
                 }
-                // it gave up on delivering if they never came near
-                if t.left < -180.0 {
-                    finish(s, t, Some("I couldn't catch up with you, sorry! I'll get back to my own things.".into()));
-                    return false;
+                if s.bench.is_none() {
+                    t.delivering = true;
+                    if s.bench_note.is_empty() {
+                        t.delivered = count_of(&s.pockets, t.item.as_deref().unwrap_or("")).saturating_sub(t.base).max(1);
+                    } else {
+                        let line = format!("Sorry, I couldn't make that. {}.", s.bench_note);
+                        s.bench_note.clear();
+                        log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "stuck", "said": line}));
+                        finish(s, t, Some(line));
+                        return false;
+                    }
+                } else {
+                    return true;
                 }
             }
         }
-        _ => {
-            finish(s, t, None);
-            return false;
+        if t.delivering {
+            s.breaking = None;
+        } else {
+            return true;
         }
     }
-    true
+    // bringing it over
+    s.goal = Goal::Help;
+    s.help_to = (at.distance(s.pos) > 3.0).then_some(at);
+    if s.help_to.is_some() {
+        return true;
+    }
+    t.toss_wait -= dt;
+    if t.toss_wait > 0.0 {
+        return true;
+    }
+    let slot = (0..items::HOTBAR).find(|&i| {
+        let sl = s.pockets.0[i];
+        !sl.empty() && is_delivery(t, items::name(sl.thing))
+    });
+    match slot {
+        Some(i) => {
+            let dir = (at - s.pos + Vec3::Y * 0.5).normalize_or_zero();
+            s.yaw = (-dir.x).atan2(-dir.z);
+            s.send(&Msg::Act(potluck::game::Action::Toss { slot: i as u8, all: true, dir: dir.to_array() }));
+            t.toss_wait = 1.0;
+            true
+        }
+        None if t.toss_wait <= -0.5 => {
+            let n = t.delivered;
+            log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "done", "count": n, "failed": t.failed}));
+            let what = t.item.clone().map(|i| i.to_lowercase()).unwrap_or_else(|| "logs".into());
+            let line = if n > 0 { format!("{}, here are {n} {what}! I'll get back to my own things now.", t.who) } else { "I couldn't find any trees nearby, sorry! Back to my own things.".into() };
+            finish(s, t, Some(line));
+            false
+        }
+        None => true,
+    }
+}
+
+/// A request to make something, from plain words: the longest thing a recipe makes that the
+/// line names, with "make", "craft" or the like, and how many.
+fn craft_ask(line: &str) -> Option<(String, u32)> {
+    let t = line.to_lowercase();
+    if !["make", "craft", "get me", "bring me", "give me", "need a", "need an", "need some", "build me", "can you get"].iter().any(|w| t.contains(w)) {
+        return None;
+    }
+    let name = recipes::table().into_iter().filter(|e| e.station == recipes::TABLE).flat_map(|e| e.rows).map(|r| r.give).filter(|g| {
+        let g = g.to_lowercase();
+        t.contains(&g) || (g.ends_with('s') && t.contains(g.trim_end_matches('s')))
+    }).max_by_key(|g| g.len())?;
+    if items::by_name(&name).is_none() {
+        return None;
+    }
+    let n = t.split(|c: char| !c.is_ascii_digit()).find_map(|w| w.parse::<u32>().ok()).filter(|n| *n > 0).unwrap_or(1).min(32);
+    Some((name, n))
+}
+
+/// Takes up a request to make something; the line to say back.
+fn start_craft(cfg: &Cfg, s: &mut Seat, who: &str, name: String, n: u32) -> String {
+    if cfg.accept == "false" {
+        return "I'm doing my own thing today, sorry!".into();
+    }
+    if let Some(t) = &s.task {
+        return if t.who == who { "I'm already on it!".into() } else { format!("I'm helping {} right now. Ask me again in a bit!", t.who) };
+    }
+    if !s.people.values().any(|(p, _)| p == who) {
+        return "I can't see you, come a bit closer!".into();
+    }
+    let mut seen = vec![];
+    let have = count_of(&s.pockets, &name);
+    if let Err(m) = next_craft(&s.pockets, &name, n.saturating_sub(have).max(1), 0, &mut seen) {
+        // not everything is a recipe's, but the raw things (logs) can be gathered later
+        if !m.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            return format!("Sorry, I don't know how to make {}.", name.to_lowercase());
+        }
+    }
+    s.bench = Some(Bench::new(s, vec![(name.clone(), n)]));
+    s.bench_note.clear();
+    s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: HELP_SECS, base: have, item: Some(name.clone()), want: n, need_logs: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) });
+    format!("Sure, I'll make {n} {} for you!", name.to_lowercase())
 }
 
 fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: &mut Rng, req_tx: &Sender<Req>) {
@@ -1219,6 +1533,10 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                         log(cfg, s.persona, json!({"kind": "panel", "title": panel.title, "text": panel.text, "choices": panel.choices}));
                         sends.push(Msg::Act(potluck::game::Action::Answer { ask: panel.ask, choice: None }));
                     }
+                    Some(Event::Msg(_, Msg::Recipes(book))) => recipes::adopt(&book),
+                    Some(Event::Msg(_, Msg::Digging(list))) => {
+                        s.rules.digging = list.into_iter().collect();
+                    }
                     Some(Event::Msg(_, Msg::Drops(list))) => {
                         s.rules.drops = list.into_iter().collect();
                     }
@@ -1267,7 +1585,16 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             log(cfg, s.persona, json!({"kind": "forget", "who": name, "had_notes": had}));
         }
         if !young && kind == Kind::Talk {
-            if let Some(ask) = ai_talk::parse_task(&text) {
+            let ask = ai_talk::parse_task(&text).filter(|a| *a != TaskAsk::Menu);
+            if ask.is_none() {
+                if let Some((what, n)) = craft_ask(&text) {
+                    let line = start_craft(cfg, s, &name, what.clone(), n);
+                    log(cfg, s.persona, json!({"kind": "help", "who": name, "craft": what, "n": n, "said": line}));
+                    s.outbox.push_back((1.5 + rng.next() * 1.5, line));
+                    continue;
+                }
+            }
+            if let Some(ask) = ask.or_else(|| ai_talk::parse_task(&text)) {
                 let line = start_task(cfg, s, &name, ask);
                 log(cfg, s.persona, json!({"kind": "help", "who": name, "ask": format!("{ask:?}"), "said": line}));
                 s.outbox.push_back((1.5 + rng.next() * 1.5, line));
@@ -1306,6 +1633,22 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             let (_, text) = s.outbox.pop_front().unwrap();
             let line = clean_line(&text);
             s.send(&Msg::Say(Say { text: line, place: None }));
+        }
+    }
+
+    // at the crafting grid
+    if let Some(mut b) = s.bench.take() {
+        match bench_tick(s, &mut b, dt) {
+            BenchStatus::Busy => s.bench = Some(b),
+            BenchStatus::Done => {
+                log(cfg, s.persona, json!({"kind": "craft", "made": b.queue.iter().map(|q| q.0.clone()).collect::<Vec<_>>()}));
+                end_bench(s, &b, true);
+            }
+            BenchStatus::Stuck(why) => {
+                log(cfg, s.persona, json!({"kind": "craft", "stuck": why}));
+                s.bench_note = why;
+                end_bench(s, &b, false);
+            }
         }
     }
 
@@ -1502,15 +1845,23 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     } else if let Some(g) = s.ground(s.pos.x, s.pos.z) {
         s.pos.y = g;
     }
-    // out of planks with logs in hand: lay a log on the backpack's grid now and then
-    // (tools need a table's grid, which it doesn't walk to yet)
+    // now and then it makes itself tools from what it has gathered
     s.craft_at -= dt;
-    if s.craft_at <= 0.0 && s.task.is_none() {
+    if s.craft_at <= 0.0 && s.task.is_none() && s.bench.is_none() {
         s.craft_at = 45.0;
-        let log = s.pockets.carried().into_iter().find(|(t, n)| *n >= 2 && items::name(*t).ends_with(" log")).map(|(t, _)| items::name(t).to_string());
-        if let (true, Some(log)) = (craft_wants(&s.pockets, &s.crafted).iter().any(|w| w == "Planks"), log) {
-            s.send(&Msg::Act(potluck::game::Action::CraftGrid { size: 2, cells: vec![(0, log, 8)], pick: 0, times: 2 }));
+        if let Some(tool) = craft_wants(&s.pockets, &s.crafted) {
+            s.crafted.push(tool.to_string());
+            s.bench = Some(Bench::new(s, vec![(tool.to_string(), 1)]));
         }
+    }
+    // what's in the hand: the best tool for what it's breaking
+    let want_held = match (&s.voxels, s.breaking) {
+        (Some(v), Some((p, _))) => best_tool(&s.pockets, &s.rules, v.at(p)),
+        _ => 0,
+    };
+    if want_held != s.held {
+        s.held = want_held;
+        s.send(&Msg::Act(potluck::game::Action::Held(want_held)));
     }
     // what it carries, told to the host when it changes
     let filled = s.pockets.filled();
@@ -1564,6 +1915,33 @@ mod tests {
         let ids: Vec<String> = worlds_from(&v, &["arena".to_string()]).into_iter().map(|w| w.id).collect();
         assert_eq!(ids, ["meadow", "wilds"]);
         assert!(worlds_from(&json!({}), &[]).is_empty());
+    }
+
+    fn row(give: &str, n: u32, want: &[(&str, u32)], hand: bool) -> recipes::Row {
+        recipes::Row { give: give.into(), n, want: want.iter().map(|(w, k)| (w.to_string(), *k)).collect(), hand, ..Default::default() }
+    }
+
+    #[test]
+    fn a_seat_works_out_what_to_make_first() {
+        recipes::set("players-test", recipes::TABLE, vec![row("Planks", 4, &[("Oak log", 1)], true), row("Stick", 4, &[("Planks", 1)], true), row("Wooden pickaxe", 1, &[("Planks", 3), ("Stick", 2)], false)]);
+        let mut p = Slots::default();
+        p.give(items::by_name("Oak log").unwrap(), 2);
+        // logs first, then sticks, then the pickaxe
+        let (f, times) = next_craft(&p, "Wooden pickaxe", 1, 0, &mut vec![]).unwrap();
+        assert_eq!((f.row.give.as_str(), times), ("Planks", 1));
+        p.give(items::by_name("Planks").unwrap(), 4);
+        let (f, _) = next_craft(&p, "Wooden pickaxe", 1, 0, &mut vec![]).unwrap();
+        assert_eq!(f.row.give, "Stick");
+        p.give(items::by_name("Stick").unwrap(), 4);
+        let (f, _) = next_craft(&p, "Wooden pickaxe", 1, 0, &mut vec![]).unwrap();
+        assert_eq!(f.row.give, "Wooden pickaxe");
+        // with no wood at all, it says what's short
+        let none = Slots::default();
+        assert_eq!(next_craft(&none, "Wooden pickaxe", 1, 0, &mut vec![]).unwrap_err(), "1 Oak log");
+        assert_eq!(craft_ask("mara, can you make me 3 sticks please"), Some(("Stick".into(), 3)));
+        assert_eq!(craft_ask("make me a wooden pickaxe"), Some(("Wooden pickaxe".into(), 1)));
+        assert_eq!(craft_ask("nice sticks"), None);
+        recipes::forget("players-test");
     }
 
     #[test]
