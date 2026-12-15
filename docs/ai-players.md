@@ -54,7 +54,7 @@ Command-line only (`potluck-players --help`): `--seat-calls` (model calls per se
 
 ## Asking an AI player for help
 
-Aim at one and press Interact (Talk): chat opens with their name typed. Say "get me 20 logs" (up to 64) and they chop, walk to you and toss them at your feet; "follow me" has them walk along; "make me 4 sticks" or "make me a wooden pickaxe" has them craft any table recipe from what they carry (chopping logs first if they're short, putting down a table if there isn't one) and toss it to you; "never mind" stops them. They help for up to 8 minutes, then say a line and go back to what they were doing. One person at a time; younger players still get fixed lines only. `accept-tasks=false` turns it off.
+Aim at one and press Interact (Talk): chat opens with their name typed. Say "get me 20 logs" (up to 64) and they chop, walk to you and toss them at your feet; "follow me" has them walk along; "make me 4 sticks" or "make me a wooden pickaxe" has them craft any table recipe from what they carry (chopping logs first if they're short, putting down a table if there isn't one) and toss it to you; "smelt me 4 iron ingots", "cook me some fish" and "make me an iron pickaxe" make them use a furnace or an anvil (they set one down if there isn't one, burn logs or planks as fuel, and mine cobblestone if they're short); "never mind" stops them. They help for up to 8 minutes, then say a line and go back to what they were doing. One person at a time; younger players still get fixed lines only. `accept-tasks=false` turns it off.
 
 ## Not built yet
 

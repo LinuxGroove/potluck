@@ -308,7 +308,8 @@ struct Task {
     item: Option<String>,
     /// how many of the item were asked for, and logs it's chopping toward when short
     want: u32,
-    need_logs: u32,
+    need_name: String,
+    need_target: u32,
     delivering: bool,
     delivered: u32,
     toss_wait: f32,
@@ -329,6 +330,29 @@ struct Bench {
     saved: (Goal, String),
     /// a table it has put down for itself, so it doesn't litter
     placed: bool,
+    /// at a furnace or an anvil: where it is in the conversation with it
+    phase: StationPhase,
+    /// what it's asking the station for, and whether the choice has been made
+    ask: Option<recipes::Found>,
+    chosen: bool,
+    /// the anvil's top choices that led nowhere
+    tried: Vec<u32>,
+    last_top: Option<u32>,
+    /// why the station said no, when it did
+    refused: Option<String>,
+    /// seconds the smelting will take
+    cook_secs: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum StationPhase {
+    Idle,
+    /// used, and waiting for its question
+    Opening(f32),
+    /// loaded, waiting for it to work
+    Cooking(f32),
+    /// used again to take what's made
+    Collecting(f32),
 }
 
 enum BenchStatus {
@@ -665,7 +689,7 @@ fn best_tool(p: &Slots, rules: &items::Rules, b: potluck::blocks::BlockId) -> Th
 impl Bench {
     fn new(s: &Seat, queue: Vec<(String, u32)>) -> Bench {
         let target = queue.iter().map(|(n, k)| count_of(&s.pockets, n) + k).collect();
-        Bench { queue, target, wait: 0.0, tries: 0, last_count: 0, saved: (s.goal, s.why.clone()), placed: false }
+        Bench { queue, target, wait: 0.0, tries: 0, last_count: 0, saved: (s.goal, s.why.clone()), placed: false, phase: StationPhase::Idle, ask: None, chosen: false, tried: vec![], last_top: None, refused: None, cook_secs: 6.0 }
     }
 }
 
@@ -676,16 +700,17 @@ fn end_bench(s: &mut Seat, b: &Bench, _ok: bool) {
     s.help_to = None;
 }
 
-/// The nearest table within `range` blocks, if one stands.
-fn table_near(s: &Seat, range: i32) -> Option<IVec3> {
+/// The nearest of these blocks within `range` blocks, if one stands.
+fn block_near(s: &Seat, names: &[&str], range: i32) -> Option<IVec3> {
     let v = s.voxels.as_ref()?;
+    let ids: Vec<_> = names.iter().filter_map(|n| potluck::blocks::by_name(n)).collect();
     let c = IVec3::new(s.pos.x.floor() as i32, s.pos.y.floor() as i32, s.pos.z.floor() as i32);
     let mut best: Option<(i32, IVec3)> = None;
     for dx in -range..=range {
         for dz in -range..=range {
             for dy in -3..=3 {
                 let p = c + IVec3::new(dx, dy, dz);
-                if v.at(p) == potluck::blocks::TABLE {
+                if ids.contains(&v.at(p)) {
                     let d = dx * dx + dz * dz + dy * dy;
                     if best.is_none_or(|b| d < b.0) {
                         best = Some((d, p));
@@ -697,10 +722,159 @@ fn table_near(s: &Seat, range: i32) -> Option<IVec3> {
     best.map(|b| b.1)
 }
 
+/// A station's block within reach, or what to do about not having one: walk to one, put one
+/// down, or make one first.
+fn ensure_block(s: &mut Seat, b: &mut Bench, names: &[&str]) -> Result<IVec3, BenchStatus> {
+    if let Some(at) = block_near(s, names, 3) {
+        return Ok(at);
+    }
+    if let Some(t) = block_near(s, names, 24) {
+        s.goal = Goal::Help;
+        s.help_to = Some(t.as_vec3() + Vec3::splat(0.5));
+        return Err(BenchStatus::Busy);
+    }
+    let item = names[0];
+    let thing = items::by_name(item).unwrap_or(0);
+    let id = potluck::blocks::by_name(item).unwrap_or(AIR);
+    if s.pockets.count(thing) > 0 && !b.placed && id != AIR {
+        let Some(at) = free_spot(s) else { return Err(BenchStatus::Stuck("there's no room for it here".into())) };
+        s.pockets.take(thing, 1);
+        if let Some(v) = &mut s.voxels {
+            v.apply(at, id);
+        }
+        s.send(&Msg::Blocks(vec![(at.x, at.y, at.z, id)]));
+        b.placed = true;
+        b.wait = 1.0;
+    } else if b.placed {
+        return Err(BenchStatus::Stuck(format!("the {} wouldn't stay", item.to_lowercase())));
+    } else {
+        // make one first
+        b.queue.insert(0, (item.to_string(), 1));
+        b.target.insert(0, count_of(&s.pockets, item) + 1);
+    }
+    Err(BenchStatus::Busy)
+}
+
+/// Using a furnace or an anvil: open it, choose, wait, take what's made.
+fn station_tick(s: &mut Seat, b: &mut Bench, found: &recipes::Found, dt: f32) -> BenchStatus {
+    let at = match ensure_block(s, b, station_blocks(&found.station)) {
+        Ok(at) => at,
+        Err(st) => return st,
+    };
+    s.goal = Goal::Rest;
+    s.help_to = None;
+    let mid = at.as_vec3() + Vec3::splat(0.5);
+    s.yaw = (-(mid.x - s.pos.x)).atan2(-(mid.z - s.pos.z));
+    match b.phase {
+        StationPhase::Idle => {
+            let progress = count_of(&s.pockets, &found.row.give);
+            if progress <= b.last_count && b.tries > 0 {
+                b.tries += 1;
+            } else {
+                b.tries = 1;
+            }
+            b.last_count = progress;
+            if b.tries > 4 {
+                return BenchStatus::Stuck(b.refused.take().unwrap_or_else(|| format!("I couldn't make {}", found.row.give)));
+            }
+            let from = found.row.want.first().map(|w| w.0.clone()).unwrap_or_default();
+            let per = found.row.want.first().map(|w| w.1.max(1)).unwrap_or(1);
+            let lots = (count_of(&s.pockets, &from) / per).clamp(1, 16);
+            b.cook_secs = lots as f32 * 5.0 + 3.0;
+            b.ask = Some(found.clone());
+            b.chosen = false;
+            s.send(&Msg::Act(potluck::game::Action::UseBlock(at.to_array())));
+            b.phase = StationPhase::Opening(5.0);
+        }
+        StationPhase::Opening(t) => b.phase = if t - dt <= 0.0 { StationPhase::Idle } else { StationPhase::Opening(t - dt) },
+        StationPhase::Cooking(t) => {
+            if t - dt <= 0.0 {
+                s.send(&Msg::Act(potluck::game::Action::UseBlock(at.to_array())));
+                b.phase = StationPhase::Collecting(5.0);
+            } else {
+                b.phase = StationPhase::Cooking(t - dt);
+            }
+        }
+        StationPhase::Collecting(t) => b.phase = if t - dt <= 0.0 { StationPhase::Idle } else { StationPhase::Collecting(t - dt) },
+    }
+    BenchStatus::Busy
+}
+
+/// The answer to a furnace's or an anvil's question, as the bench is asking for something.
+fn panel_answer(b: &mut Bench, _title: &str, text: &str, choices: &[String]) -> Option<u32> {
+    let f = b.ask.clone()?;
+    let (station, row) = (f.station, f.row);
+    if matches!(b.phase, StationPhase::Collecting(_)) {
+        b.phase = StationPhase::Idle;
+        return None;
+    }
+    if b.chosen {
+        b.chosen = false;
+        if text.contains("need") || text.contains("full") || text.contains("busy") || text.contains("first") {
+            b.refused = Some(text.lines().next().unwrap_or("").trim_end_matches('.').to_string());
+        }
+        if station == "Anvil" {
+            b.phase = StationPhase::Idle;
+        }
+        return None;
+    }
+    if !matches!(b.phase, StationPhase::Opening(_)) {
+        return None;
+    }
+    match station.as_str() {
+        "Furnace" | "Cooking" => {
+            let from = row.want.first().map(|w| w.0.clone()).unwrap_or_default();
+            let verb = if station == "Furnace" { "Smelt" } else { "Cook" };
+            match choices.iter().position(|c| *c == format!("{verb} {from}")) {
+                Some(i) => {
+                    b.chosen = true;
+                    b.phase = StationPhase::Cooking(b.cook_secs);
+                    Some(i as u32)
+                }
+                None => {
+                    b.refused = Some(text.lines().next().unwrap_or("").trim_end_matches('.').to_string());
+                    b.phase = StationPhase::Idle;
+                    None
+                }
+            }
+        }
+        "Anvil" => {
+            let give = row.give.to_lowercase();
+            let metal = give.split_whitespace().next().unwrap_or("").to_string();
+            if _title.contains(':') {
+                // the list of one metal's tools or armor: the one asked for
+                match choices.iter().position(|c| { let c = c.to_lowercase(); c != "back" && give.ends_with(&format!(" {c}")) }) {
+                    Some(i) => {
+                        b.chosen = true;
+                        Some(i as u32)
+                    }
+                    None => {
+                        b.tried.extend(b.last_top);
+                        Some(choices.len().saturating_sub(1) as u32)
+                    }
+                }
+            } else {
+                match choices.iter().enumerate().position(|(i, c)| c.to_lowercase().starts_with("make") && c.to_lowercase().contains(&metal) && !b.tried.contains(&(i as u32))) {
+                    Some(i) => {
+                        b.last_top = Some(i as u32);
+                        Some(i as u32)
+                    }
+                    None => {
+                        b.refused = Some("the anvil can't make that".into());
+                        b.phase = StationPhase::Idle;
+                        None
+                    }
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Every table recipe that makes `name` ("Planks" is any wood's planks), as the book keeps them.
 fn candidates(name: &str) -> Vec<recipes::Found> {
     let mut out = vec![];
-    for e in recipes::table().into_iter().filter(|e| e.station == recipes::TABLE) {
+    for e in recipes::table().into_iter().filter(|e| !station_blocks(&e.station).is_empty()) {
         for (index, row) in e.rows.iter().enumerate() {
             let hit = row.give == name || (name == "Planks" && row.give.ends_with(" planks"));
             if hit && items::by_name(&row.give).is_some() && row.want.iter().all(|(w, _)| items::by_name(w).is_some()) {
@@ -708,7 +882,24 @@ fn candidates(name: &str) -> Vec<recipes::Found> {
             }
         }
     }
+    // the table's first: it's the one that needs no fuel
+    out.sort_by_key(|f| f.station != recipes::TABLE);
     out
+}
+
+/// The blocks that stand for a station a seat can use, the first being what it puts down.
+fn station_blocks(station: &str) -> &'static [&'static str] {
+    match station {
+        "Table" => &["Table"],
+        "Furnace" | "Cooking" => &["Furnace", "Lit furnace"],
+        "Anvil" => &["Anvil"],
+        _ => &[],
+    }
+}
+
+/// Fuel a furnace burns that's carried: coal, charcoal, logs or planks.
+fn fuel_count(p: &Slots) -> u32 {
+    p.carried().into_iter().filter(|(t, _)| { let n = items::name(*t); n == "Coal" || n == "Charcoal" || n.ends_with(" log") || n == "Planks" || n.ends_with(" planks") }).map(|(_, n)| n).sum()
 }
 
 /// What to do next to have `need` more of `name`: a thing to make now and how many times over,
@@ -723,6 +914,12 @@ fn next_craft(p: &Slots, name: &str, need: u32, depth: u32, seen: &mut Vec<Strin
         let mut seen2 = seen.clone();
         seen2.push(name.to_string());
         let mut result = Ok((found.clone(), times));
+        if matches!(found.station.as_str(), "Furnace" | "Cooking") && fuel_count(p) < 2 + times {
+            let log = p.carried().into_iter().map(|(t, _)| items::name(t)).find(|n| n.ends_with(" log")).unwrap_or("Oak log");
+            result = Err(format!("{} {log}", 2 + times - fuel_count(p)));
+            first_err.get_or_insert(result.clone().unwrap_err());
+            continue;
+        }
         for (w, k) in &found.row.want {
             let have = count_of(p, w);
             if have < k * times {
@@ -749,6 +946,12 @@ fn bench_tick(s: &mut Seat, b: &mut Bench, dt: f32) -> BenchStatus {
     }
     let Some((name, _)) = b.queue.first().cloned() else { return BenchStatus::Done };
     let target = b.target[0];
+    // in the middle of using a station, what it was loaded with is out of the pockets
+    if let (Some(f), false) = (b.ask.clone(), matches!(b.phase, StationPhase::Idle)) {
+        if count_of(&s.pockets, &name) < target {
+            return station_tick(s, b, &f, dt);
+        }
+    }
     let have = count_of(&s.pockets, &name);
     if have >= target {
         b.queue.remove(0);
@@ -761,6 +964,9 @@ fn bench_tick(s: &mut Seat, b: &mut Bench, dt: f32) -> BenchStatus {
         Ok(x) => x,
         Err(m) => return BenchStatus::Stuck(if m.chars().next().is_some_and(|c| c.is_ascii_digit()) { format!("I need {m}") } else { format!("I don't know how to get {m}") }),
     };
+    if found.station != recipes::TABLE {
+        return station_tick(s, b, &found, dt);
+    }
     // it went nowhere: stop rather than spin
     let progress = have + count_of(&s.pockets, &found.row.give);
     if progress <= b.last_count && b.tries > 0 {
@@ -775,42 +981,11 @@ fn bench_tick(s: &mut Seat, b: &mut Bench, dt: f32) -> BenchStatus {
     let size = if found.row.hand { 2 } else { 3 };
     if size == 3 {
         // the table: walk to one, or put one down
-        match table_near(s, 4) {
-            Some(_) => {
-                s.goal = Goal::Rest;
-                s.help_to = None;
-            }
-            None => match table_near(s, 24) {
-                Some(t) => {
-                    s.goal = Goal::Help;
-                    s.help_to = Some(t.as_vec3() + Vec3::splat(0.5));
-                    return BenchStatus::Busy;
-                }
-                None => {
-                    let table = items::by_name("Table").unwrap_or(0);
-                    if s.pockets.count(table) > 0 && !b.placed {
-                        if let Some(at) = free_spot(s) {
-                            s.pockets.take(table, 1);
-                            if let Some(v) = &mut s.voxels {
-                                v.apply(at, potluck::blocks::TABLE);
-                            }
-                            s.send(&Msg::Blocks(vec![(at.x, at.y, at.z, potluck::blocks::TABLE)]));
-                            b.placed = true;
-                            b.wait = 1.0;
-                        } else {
-                            return BenchStatus::Stuck("there's no room for a table here".into());
-                        }
-                    } else if b.placed {
-                        return BenchStatus::Stuck("the table wouldn't stay".into());
-                    } else {
-                        // make one first
-                        b.queue.insert(0, ("Table".into(), 1));
-                        b.target.insert(0, count_of(&s.pockets, "Table") + 1);
-                    }
-                    return BenchStatus::Busy;
-                }
-            },
+        if let Err(st) = ensure_block(s, b, &["Table"]) {
+            return st;
         }
+        s.goal = Goal::Rest;
+        s.help_to = None;
     } else {
         s.goal = Goal::Rest;
         s.help_to = None;
@@ -1258,7 +1433,7 @@ fn start_task(cfg: &Cfg, s: &mut Seat, who: &str, ask: TaskAsk) -> String {
     if !s.people.values().any(|(n, _)| n == who) {
         return "I can't see you, come a bit closer!".into();
     }
-    s.task = Some(Task { ask, who: who.to_string(), left: HELP_SECS, base: log_count(&s.pockets), item: None, want: 0, need_logs: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) });
+    s.task = Some(Task { ask, who: who.to_string(), left: HELP_SECS, base: log_count(&s.pockets), item: None, want: 0, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) });
     s.target = None;
     match ask {
         TaskAsk::Gather(n) => format!("Sure, I'll get {n} logs for you!"),
@@ -1330,26 +1505,30 @@ fn task_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
             }
             _ => {
                 // something to make: the bench does it, or says why not
-                if s.bench.is_none() && s.bench_note.starts_with("I need ") && s.bench_note.contains(" log") && t.left > 0.0 && !t.failed {
-                    // short of wood: chop some, then try again
-                    let missing = s.bench_note.trim_start_matches("I need ").split(' ').next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(4);
-                    if t.need_logs == 0 {
-                        t.need_logs = log_count(&s.pockets) + missing;
-                    }
-                    let no_trees = s.goal == Goal::Wander && s.why == "no trees in reach";
-                    if log_count(&s.pockets) >= t.need_logs {
-                        t.need_logs = 0;
-                        s.bench_note.clear();
-                        if let Some(item) = t.item.clone() {
-                            s.bench = Some(Bench::new(s, vec![(item, t.want.max(1))]));
+                let short = s.bench_note.strip_prefix("I need ").and_then(|r| r.split_once(' ')).and_then(|(n, what)| n.parse::<u32>().ok().map(|n| (n, what.to_string())));
+                if let Some((missing, what)) = short.filter(|(_, w)| w.ends_with(" log") || ["Cobblestone", "Stone", "Coal"].contains(&w.as_str())) {
+                    if s.bench.is_none() && t.left > 0.0 && !t.failed {
+                        // short of wood or stone: dig some, then try again
+                        if t.need_target == 0 {
+                            t.need_name = what.clone();
+                            t.need_target = count_of(&s.pockets, &what) + missing;
                         }
-                    } else if no_trees {
-                        t.failed = true;
-                        s.bench_note = "There aren't any trees nearby".into();
-                    } else {
-                        s.goal = Goal::Chop;
+                        let logs = what.ends_with(" log");
+                        let none = s.goal == Goal::Wander && (s.why == "no trees in reach" || s.why == "no stone in reach" || s.why == "no pickaxe");
+                        if count_of(&s.pockets, &t.need_name) >= t.need_target {
+                            t.need_target = 0;
+                            s.bench_note.clear();
+                            if let Some(item) = t.item.clone() {
+                                s.bench = Some(Bench::new(s, vec![(item, t.want.max(1))]));
+                            }
+                        } else if none {
+                            t.failed = true;
+                            s.bench_note = if logs { "There aren't any trees nearby".into() } else { format!("I can't dig any {} here", what.to_lowercase()) };
+                        } else {
+                            s.goal = if logs { Goal::Chop } else { Goal::Mine };
+                        }
+                        return true;
                     }
-                    return true;
                 }
                 if s.bench.is_none() {
                     t.delivering = true;
@@ -1411,10 +1590,10 @@ fn task_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
 /// line names, with "make", "craft" or the like, and how many.
 fn craft_ask(line: &str) -> Option<(String, u32)> {
     let t = line.to_lowercase();
-    if !["make", "craft", "get me", "bring me", "give me", "need a", "need an", "need some", "build me", "can you get"].iter().any(|w| t.contains(w)) {
+    if !["make", "craft", "smelt", "cook", "forge", "get me", "bring me", "give me", "need a", "need an", "need some", "build me", "can you get"].iter().any(|w| t.contains(w)) {
         return None;
     }
-    let name = recipes::table().into_iter().filter(|e| e.station == recipes::TABLE).flat_map(|e| e.rows).map(|r| r.give).filter(|g| {
+    let name = recipes::table().into_iter().filter(|e| !station_blocks(&e.station).is_empty()).flat_map(|e| e.rows).map(|r| r.give).filter(|g| {
         let g = g.to_lowercase();
         t.contains(&g) || (g.ends_with('s') && t.contains(g.trim_end_matches('s')))
     }).max_by_key(|g| g.len())?;
@@ -1446,7 +1625,7 @@ fn start_craft(cfg: &Cfg, s: &mut Seat, who: &str, name: String, n: u32) -> Stri
     }
     s.bench = Some(Bench::new(s, vec![(name.clone(), n)]));
     s.bench_note.clear();
-    s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: HELP_SECS, base: have, item: Some(name.clone()), want: n, need_logs: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) });
+    s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: HELP_SECS, base: have, item: Some(name.clone()), want: n, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) });
     format!("Sure, I'll make {n} {} for you!", name.to_lowercase())
 }
 
@@ -1595,7 +1774,9 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                     Some(Event::Msg(_, Msg::Panel(Some(panel)))) => {
                         // a creation's question: nobody here answers it, so it's closed
                         log(cfg, s.persona, json!({"kind": "panel", "title": panel.title, "text": panel.text, "choices": panel.choices}));
-                        sends.push(Msg::Act(potluck::game::Action::Answer { ask: panel.ask, choice: None }));
+                        // unless a furnace or an anvil is being asked for something
+                        let choice = s.bench.as_mut().and_then(|b| panel_answer(b, &panel.title, &panel.text, &panel.choices));
+                        sends.push(Msg::Act(potluck::game::Action::Answer { ask: panel.ask, choice }));
                     }
                     Some(Event::Msg(_, Msg::Recipes(book))) => recipes::adopt(&book),
                     Some(Event::Msg(_, Msg::Digging(list))) => {
@@ -2014,6 +2195,34 @@ mod tests {
         assert_eq!(craft_ask("make me a wooden pickaxe"), Some(("Wooden pickaxe".into(), 1)));
         assert_eq!(craft_ask("nice sticks"), None);
         recipes::forget("players-test");
+    }
+
+    #[test]
+    fn a_furnace_and_an_anvil_are_answered_by_name() {
+        let seat = Seat::new(0, "", "", "Mara", "a tester");
+        let mut b = Bench::new(&seat, vec![("Iron ingot".into(), 1)]);
+        let f = recipes::Found { creation: "furnace".into(), station: "Furnace".into(), index: 0, row: row("Iron ingot", 1, &[("Raw iron", 1)], false) };
+        b.ask = Some(f);
+        b.phase = StationPhase::Opening(5.0);
+        let choices: Vec<String> = ["Smelt Sand", "Smelt Raw iron"].iter().map(|c| c.to_string()).collect();
+        assert_eq!(panel_answer(&mut b, "Furnace", "What would you like to put in?", &choices), Some(1));
+        assert!(matches!(b.phase, StationPhase::Cooking(_)));
+        // its next question is only closed
+        assert_eq!(panel_answer(&mut b, "Furnace", "Smelting 1 Raw iron.", &["OK".to_string()]), None);
+        assert!(!b.chosen);
+
+        // the anvil: the right metal, then the tool, and back out of the wrong list
+        let mut b = Bench::new(&seat, vec![("Iron pickaxe".into(), 1)]);
+        b.ask = Some(recipes::Found { creation: "tools".into(), station: "Anvil".into(), index: 0, row: row("Iron pickaxe", 1, &[("Iron ingot", 3)], false) });
+        b.phase = StationPhase::Opening(5.0);
+        let top: Vec<String> = ["Make gold tools", "Make iron armor", "Make iron tools"].iter().map(|c| c.to_string()).collect();
+        assert_eq!(panel_answer(&mut b, "Anvil", "", &top), Some(1));
+        let wrong: Vec<String> = ["Helmet", "Back"].iter().map(|c| c.to_string()).collect();
+        assert_eq!(panel_answer(&mut b, "Anvil: iron armor", "", &wrong), Some(1));
+        assert_eq!(panel_answer(&mut b, "Anvil", "", &top), Some(2));
+        let tools: Vec<String> = ["Axe", "Pickaxe", "Back"].iter().map(|c| c.to_string()).collect();
+        assert_eq!(panel_answer(&mut b, "Anvil: iron tools", "", &tools), Some(1));
+        assert!(b.chosen);
     }
 
     #[test]
