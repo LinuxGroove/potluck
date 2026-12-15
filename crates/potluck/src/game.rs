@@ -849,6 +849,18 @@ pub fn host_step(
     if !news.is_empty() {
         net.broadcast_loot(news);
     }
+    // new survival players get the world's starting kit, once
+    for (pid, got) in scripts.give_new_kits() {
+        if got.is_empty() {
+            continue;
+        }
+        let line = format!("Your starting kit: {}.", got.join(", "));
+        if pid == my_id && me.is_some() {
+            toasts.push(line);
+        } else {
+            net.tell(pid, &line);
+        }
+    }
     // blocks creations gave players or took from them
     for (pid, seq, changes) in scripts.pocket_changes() {
         if pid == my_id && me.is_some() {
@@ -2354,6 +2366,7 @@ pub fn do_acts(
                     sh.store = Default::default();
                     sh.danger = Default::default();
                     sh.rules = Default::default();
+                    sh.kit.clear();
                 }
                 start_world(&mut lib, &mut scripts, &mut herd, &mut net, &mut toasts);
                 me.bed = None;

@@ -67,6 +67,8 @@ pub enum Command {
     Deop(String),
     /// What follows `/give`: a name, an item and how many (ops).
     Give(String),
+    /// The world's starting kit, for a name or yourself (ops).
+    Kit(String),
     /// Flying: your own (no name), or whether an op lets someone fly.
     Fly { name: String, on: Option<bool> },
     /// What follows `/time`, `/weather` and `/season` (ops).
@@ -117,6 +119,7 @@ impl Coord {
 }
 
 const TP: &str = "/tp X Y Z, /tp X Z or /tp NAME";
+const KIT: &str = "/kit [NAME]: gives NAME (or you) the world's starting kit again. Ops only.";
 const GIVE: &str = "/give NAME ITEM [QUANTITY]: puts them in NAME's pockets. Ops only.";
 const TIME: &str = "/time set day|noon|night|midnight|TICKS, /time add TICKS or /time query. Ops only.";
 const WEATHER: &str = "/weather clear|rain|thunder|snow|fog|cloudy [TIME]. Ops only.";
@@ -179,6 +182,7 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
         "send" => Ok(Command::Send(args.into())),
         "give" if args.is_empty() => Err(GIVE.into()),
         "give" => Ok(Command::Give(args.into())),
+        "kit" => Ok(Command::Kit(args.into())),
         "fly" => {
             let mut parts: Vec<&str> = args.split_whitespace().collect();
             let on = match parts.last().map(|w| w.to_lowercase()).as_deref() {
@@ -227,6 +231,7 @@ pub const OPS: &[(&str, &str)] = &[
     ("/gamemode MODE NAME", "keeps NAME in that mode"),
     ("/op NAME  or  /deop NAME", "makes them an op, or not"),
     ("/give NAME ITEM [N]", "puts N of an item in their pockets"),
+    ("/kit [NAME]", "gives them the world's starting kit"),
     ("/fly NAME [on|off]", "lets them fly, or not"),
     ("/send NAME WORLD", "sends them through that world's portal"),
     ("/time set day|noon|night|midnight|N", "sets the time of day; add N, or query"),
@@ -280,7 +285,7 @@ pub fn mode_name(s: &crate::settings::Settings) -> &'static str {
 /// Whether a command changes the game itself (the mode, where you are, the
 /// time, what you have): what a world with cheats off leaves out.
 pub fn is_cheat(cmd: &Command) -> bool {
-    matches!(cmd, Command::Mode { .. } | Command::ModeOf { .. } | Command::Spectate | Command::Tp(..) | Command::TpTo(_) | Command::Give(_) | Command::Time(_) | Command::Weather(_) | Command::Season(_) | Command::Ai(_) | Command::Op(_) | Command::Deop(_))
+    matches!(cmd, Command::Mode { .. } | Command::ModeOf { .. } | Command::Spectate | Command::Tp(..) | Command::TpTo(_) | Command::Give(_) | Command::Kit(_) | Command::Time(_) | Command::Weather(_) | Command::Season(_) | Command::Ai(_) | Command::Op(_) | Command::Deop(_))
 }
 
 pub fn kept_line(survival: bool) -> &'static str {
@@ -368,6 +373,8 @@ pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
         Command::Send(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         Command::Give(_) if !h.op => h.say("Only ops can do that here."),
         Command::Give(_) => h.chat.out.push(Say { text: text.into(), place: None }),
+        Command::Kit(_) if !h.op => h.say("Only ops can do that here."),
+        Command::Kit(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // someone else's flying is an op's to say (naming yourself is /fly)
         Command::Fly { name, on } if !name.is_empty() && !name.eq_ignore_ascii_case(h.settings.name.trim()) => {
             if h.op {
@@ -454,6 +461,8 @@ pub enum Answer {
     Tell { who: u32, text: String },
     /// Things for a player's pockets (the host's word on `/give`).
     Give { to: u32, thing: crate::items::Thing, n: u32, by: u32 },
+    /// The world's starting kit for a player (the host's word on `/kit`).
+    Kit { to: u32, by: u32 },
     /// Whether an op lets someone fly.
     Fly { who: u32, allowed: Option<bool> },
     /// An op sets, moves or asks the time of day.
@@ -719,6 +728,15 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             }
             Ok(vec![Answer::Give { to: them.id, thing, n, by: who.id }])
         }
+        Command::Kit(rest) => {
+            ops_only()?;
+            let them = if rest.trim().is_empty() {
+                here.iter().find(|p| p.id == who.id).ok_or_else(|| KIT.to_string())?
+            } else {
+                named(here, &rest).map_err(|e| format!("{e} {KIT}"))?.0
+            };
+            Ok(vec![Answer::Kit { to: them.id, by: who.id }])
+        }
         Command::Fly { name, on } if !name.is_empty() => {
             ops_only()?;
             let (them, _) = named(here, &name)?;
@@ -827,7 +845,7 @@ pub struct Words<'a> {
 
 const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /tp NAME OTHER sends one. /ai pause, /ai resume and /ai stop hold, free or send away the AI players.";
 const COMMANDS: &[&str] = &["/find", "/fly", "/gamemode", "/help", "/home", "/msg", "/r", "/tp"];
-const OP_COMMANDS: &[&str] = &["/ai", "/deop", "/give", "/op", "/season", "/time", "/weather"];
+const OP_COMMANDS: &[&str] = &["/ai", "/deop", "/give", "/kit", "/op", "/season", "/time", "/weather"];
 const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];
 
 /// What follows a player's name at the start of `rest`, when it starts with

@@ -5586,7 +5586,7 @@ fn tools_dig_faster_wear_out_and_break() {
     me.rules.digging = digging.iter().copied().collect();
     me.pockets.0[0] = crate::items::Slot { thing: pick, count: 1 };
     let (oak, dirt) = (by_name("Oak log").unwrap(), by_name("Dirt").unwrap());
-    assert_eq!((me.dig_speed(STONE), me.dig_speed(oak), me.dig_speed(dirt)), (2.0, 0.5, 1.0), "a pickaxe digs stone faster, and logs and earth as a hand does");
+    assert_eq!((me.dig_speed(STONE), me.dig_speed(oak), me.dig_speed(dirt)), (2.0, 0.8, 1.0), "a pickaxe digs stone faster, and logs and earth as a hand does");
     me.pockets.0[0].count = 0;
     assert_eq!(me.dig_speed(STONE), 0.3, "an empty slot in survival is an empty hand, which is slow on stone");
     me.pockets.0[0] = crate::items::Slot { thing: axe, count: 1 };
@@ -13391,5 +13391,54 @@ fn the_hurt_flash_fills_the_screen() {
     assert_eq!(a(n / 2, n / 2), 0);
     for (x, y) in [(0, n / 2), (n - 1, n / 2), (n / 2, 0), (n / 2, n - 1)] {
         assert!(a(x, y) > 40, "edge {x},{y}: {}", a(x, y));
+    }
+}
+
+#[test]
+fn bare_hands_break_dirt_and_logs_in_reasonable_time() {
+    let rules = crate::items::Rules::default();
+    for name in ["Dirt", "Grass", "Sand", "Oak log", "Oak leaves"] {
+        let b = crate::blocks::by_name(name).unwrap_or_else(|| panic!("no block {name}"));
+        assert!(rules.can_break(0, b), "a bare hand breaks {name}");
+        let secs = crate::blocks::block(b).hardness.max(0.05) * crate::items::DIG_SCALE / rules.speed(0, b);
+        assert!(secs <= 4.0, "{name} takes {secs:.1} s by hand");
+    }
+}
+
+#[test]
+fn a_starting_kit_goes_to_each_new_survival_player_once() {
+    let mut scripts = Scripts::default();
+    {
+        let mut sh = scripts.shared.lock().unwrap();
+        sh.kit = vec!["Wooden axe".into(), "Bread 4".into(), "No such thing".into()];
+        sh.names.insert(7, "Ada".into());
+        sh.names.insert(8, "Bo".into());
+    }
+    scripts.set_pockets(7, true, &[], 0, None);
+    scripts.set_pockets(8, false, &[], 0, None);
+    let given = scripts.give_new_kits();
+    assert_eq!(given.len(), 1, "only the survival player: {given:?}");
+    assert_eq!(given[0].0, 7);
+    assert_eq!(given[0].1, vec!["Wooden axe".to_string(), "4 Bread".to_string()]);
+    assert!(scripts.give_new_kits().is_empty(), "once only");
+    // the record goes with the world, so a second visit gets nothing either
+    assert!(scripts.shared.lock().unwrap().store.kitted.contains("ada"));
+    // an op's /kit gives it again
+    assert_eq!(scripts.give_kit(7).len(), 2);
+    // bo goes into survival later and gets theirs then
+    scripts.set_pockets(8, true, &[], 0, None);
+    assert_eq!(scripts.give_new_kits().len(), 1);
+}
+
+#[test]
+fn a_kit_is_in_world_files_and_the_server_example() {
+    let mut cfg = crate::worldcfg::WorldConfig::default();
+    cfg.name = "Kit world".into();
+    cfg.game.starting_kit = vec!["Wooden axe".into(), "Bread 4".into()];
+    let text = cfg.render();
+    let back = crate::worldcfg::WorldConfig::parse(&text).unwrap();
+    assert_eq!(back.game.starting_kit, cfg.game.starting_kit);
+    for line in crate::script::DEFAULT_KIT {
+        assert!(crate::script::parse_kit_line(line).is_some(), "{line} is in the game");
     }
 }

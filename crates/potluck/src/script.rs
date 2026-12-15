@@ -496,6 +496,8 @@ pub struct GameShared {
     pub aims: BTreeSet<(Thing, String)>,
     /// Each player here's name, for what's kept by name (XP, charms).
     pub names: HashMap<u32, String>,
+    /// What new players get once (the world's `starting_kit`).
+    pub kit: Vec<String>,
     /// How much faster each creation has each player dig (`world.haste`),
     /// where it isn't 1: (player, creation).
     pub haste: BTreeMap<(u32, String), f32>,
@@ -904,6 +906,9 @@ pub struct Store {
     /// the host keeps it, so guests bring nothing from elsewhere.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub carried: BTreeMap<String, Carried>,
+    /// Who has had the world's starting kit, by lowercase name.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub kitted: BTreeSet<String>,
     /// Bytes each creation uses, worked out when first needed.
     #[serde(skip)]
     used: HashMap<String, usize>,
@@ -4755,6 +4760,45 @@ impl Scripts {
         self.shared.lock().unwrap().pockets.get(&player).is_some_and(|p| p.survival)
     }
 
+    /// Gives a survival player what the world's starting kit says (an op's
+    /// `/kit`, or the first time they play here): the names of what went
+    /// in, empty when there's no kit or nothing fit.
+    pub fn give_kit(&mut self, player: u32) -> Vec<String> {
+        let kit = self.shared.lock().unwrap().kit.clone();
+        let mut got = vec![];
+        for line in kit {
+            let Some((thing, n)) = parse_kit_line(&line) else { continue };
+            let k = self.give_to(player, thing, n);
+            if k > 0 {
+                got.push(if k > 1 { format!("{k} {}", items::name(thing)) } else { items::name(thing).to_string() });
+            }
+        }
+        got
+    }
+
+    /// Gives the starting kit to each survival player here who hasn't had it
+    /// (by name, kept with the world): who got it and what.
+    pub fn give_new_kits(&mut self) -> Vec<(u32, Vec<String>)> {
+        let due: Vec<(u32, String)> = {
+            let sh = self.shared.lock().unwrap();
+            if sh.kit.is_empty() {
+                return vec![];
+            }
+            let mut v: Vec<(u32, String)> = sh.pockets.iter().filter(|(_, p)| p.survival).filter_map(|(id, _)| sh.names.get(id).map(|n| (*id, n.to_lowercase()))).filter(|(_, n)| !sh.store.kitted.contains(n)).collect();
+            v.sort();
+            v
+        };
+        let mut out = vec![];
+        for (id, name) in due {
+            let got = self.give_kit(id);
+            let mut sh = self.shared.lock().unwrap();
+            sh.store.kitted.insert(name);
+            sh.store.dirty = true;
+            out.push((id, got));
+        }
+        out
+    }
+
     /// Gives a survival player things, as `world.give` does (in creative
     /// nothing is counted): how many went in.
     pub fn give_to(&mut self, player: u32, t: Thing, n: u32) -> u32 {
@@ -5461,3 +5505,17 @@ impl Scripts {
         }
     }
 }
+
+/// What a kit line says: an item's name and how many ("Bread 4"; one when
+/// there's no count), None when there's no such item.
+pub fn parse_kit_line(line: &str) -> Option<(Thing, u32)> {
+    let line = line.trim();
+    let (name, n) = match line.rsplit_once(char::is_whitespace) {
+        Some((name, n)) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => (name.trim(), n.parse::<u32>().unwrap_or(1).clamp(1, 99)),
+        _ => (line, 1),
+    };
+    items::by_name(name).map(|t| (t, n))
+}
+
+/// A starting kit of basic wooden tools, for the settings' one-tap start.
+pub const DEFAULT_KIT: [&str; 6] = ["Wooden pickaxe", "Wooden axe", "Wooden shovel", "Wooden sword", "Torch 4", "Bread 4"];

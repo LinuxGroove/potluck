@@ -408,6 +408,7 @@ fn main() {
         shared.links = cfg.links.keys().cloned().collect();
         shared.danger = cfg.danger;
         shared.rules = cfg.world_rules();
+        shared.kit = cfg.kit.clone();
     }
     app.world_mut().resource_mut::<net::Net>().cheats = cfg.cheats;
     // a held time stands still, and held weather never runs out

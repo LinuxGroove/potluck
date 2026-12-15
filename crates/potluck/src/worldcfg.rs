@@ -85,11 +85,14 @@ pub struct GameSection {
     pub difficulty: String,
     pub cheats: bool,
     pub keep_inventory: bool,
+    /// What every new player gets once, the first time they join in survival:
+    /// item names with an optional count ("Wooden axe", "Bread 4"). Empty: nothing.
+    pub starting_kit: Vec<String>,
 }
 
 impl Default for GameSection {
     fn default() -> Self {
-        Self { mode: "player".into(), locked: false, difficulty: "gentle".into(), cheats: true, keep_inventory: false }
+        Self { mode: "player".into(), locked: false, difficulty: "gentle".into(), cheats: true, keep_inventory: false, starting_kit: vec![] }
     }
 }
 
@@ -355,7 +358,9 @@ impl WorldConfig {
         t.push_str("# Ops (and you, in your own world) can use /gamemode, /tp, /time, /weather,\n# /give and the other commands that change the game. Off, nobody can.\n");
         t.push_str(&format!("cheats = {}\n", self.game.cheats));
         t.push_str("# Players keep what they carry when they fall, whatever the difficulty.\n");
-        t.push_str(&format!("keep_inventory = {}\n\n", self.game.keep_inventory));
+        t.push_str(&format!("keep_inventory = {}\n", self.game.keep_inventory));
+        t.push_str("# Every new player gets these once, the first time they join in survival (an op's\n# /kit gives them again). Item names with an optional count; none, no kit.\n");
+        t.push_str(&format!("starting_kit = [{}]\n\n", self.game.starting_kit.iter().map(|k| q(k)).collect::<Vec<_>>().join(", ")));
         t.push_str("[rules]\n");
         t.push_str("# Fire spreads to what burns beside it.\n");
         t.push_str(&format!("fire_spreads = {}\n", self.rules.fire_spreads));
@@ -414,6 +419,7 @@ impl crate::worlds::Kept {
                 difficulty: self.danger.as_str().into(),
                 cheats: self.cheats,
                 keep_inventory: self.rules.keep_inventory,
+                starting_kit: self.kit.clone(),
             },
             rules: RuleSection { fire_spreads: self.rules.fire_spreads, mob_griefing: self.rules.mob_griefing, pvp: self.rules.pvp, guests_bring: self.rules.guests_bring },
             time: TimeSection { cycle: self.daylight, start: self.time_start.clone() },
@@ -434,6 +440,7 @@ impl crate::worlds::Kept {
         self.mode = if cfg.game.locked { mode } else { None };
         self.danger = danger_of(&cfg.game.difficulty).unwrap_or_default();
         self.cheats = cfg.game.cheats;
+        self.kit = cfg.game.starting_kit.clone();
         self.rules = cfg.world_rules();
         self.daylight = cfg.time.cycle;
         self.time_start = cfg.time.start.trim().to_string();
