@@ -1158,7 +1158,7 @@ pub fn path_address(base: &str, port: u16) -> String {
 /// is the whole of it (one left out is the server's own), over server.toml's.
 pub const CONSOLE_KEYS: &[&str] = &[
     "name", "about", "mode", "danger", "max_players", "all_ages", "join", "allow", "ops", "ban", "bring", "build", "pvp",
-    "keep_inventory", "cheats", "fire_spreads", "mob_griefing", "teleport", "chat", "screens", "time", "weather",
+    "keep_inventory", "kit", "cheats", "fire_spreads", "mob_griefing", "teleport", "chat", "screens", "time", "weather",
     "creations", "seed", "sleep_after", "address",
 ];
 

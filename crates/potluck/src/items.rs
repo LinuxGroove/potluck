@@ -567,7 +567,7 @@ pub const DIG_SCALE: f32 = 2.5;
 /// How fast a bare hand (or a tool that doesn't suit the block) digs each
 /// kind of block (`DIG_KINDS`: soft, hard, wood, plant, glass): stone and
 /// logs are slow going without a pickaxe or an axe.
-pub const HAND: [f32; 5] = [1.0, 0.3, 0.5, 1.0, 1.0];
+pub const HAND: [f32; 5] = [1.0, 0.3, 0.8, 1.0, 1.0];
 
 impl Rules {
     /// How much faster than a hand on soft ground `held` breaks a block

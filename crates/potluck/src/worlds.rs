@@ -72,6 +72,9 @@ pub struct Kept {
     /// Ops have their commands (and the host in their own world).
     #[serde(default = "yes")]
     pub cheats: bool,
+    /// What new players get once (`starting_kit` in world.toml).
+    #[serde(default)]
+    pub kit: Vec<String>,
     /// The day goes by; off, the sun stays at `time_start`.
     #[serde(default = "yes")]
     pub daylight: bool,
@@ -110,6 +113,7 @@ impl Default for Kept {
             wants: vec![],
             start_mode: None,
             cheats: true,
+            kit: vec![],
             daylight: true,
             time_start: String::new(),
             start_biome: String::new(),
@@ -412,6 +416,7 @@ pub fn flip_rule(id: &str, rule: &str) -> Result<crate::script::WorldRules, Stri
 pub fn flip_setting(id: &str, what: &str) -> Result<Kept, String> {
     change(id, |k| match what {
         "cheats" => k.cheats = !k.cheats,
+        "starting_kit" => k.kit = if k.kit.is_empty() { starter_kit() } else { vec![] },
         "daylight" => k.daylight = !k.daylight,
         _ => {}
     })
@@ -747,6 +752,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
         sh.boards = loaded.boards;
         sh.danger = kept.danger;
         sh.rules = kept.rules;
+        sh.kit = kept.kit.clone();
     }
     net.world_mode = kept.mode;
     net.cheats = kept.cheats;
@@ -1110,6 +1116,7 @@ fn set_option(d: &mut WorldConfig, key: &str, way: i8) {
             d.game.difficulty = round(&names, &d.game.difficulty, way).into();
         }
         "cheats" => d.game.cheats = !d.game.cheats,
+        "starting_kit" => d.game.starting_kit = if d.game.starting_kit.is_empty() { starter_kit() } else { vec![] },
         "keep_inventory" => d.game.keep_inventory = !d.game.keep_inventory,
         "fire_spreads" => d.rules.fire_spreads = !d.rules.fire_spreads,
         "mob_griefing" => d.rules.mob_griefing = !d.rules.mob_griefing,
@@ -1175,4 +1182,10 @@ pub fn autosave(time: Res<Time>, mut current: ResMut<Current>, focus: Res<Focus>
             warn!("{e}");
         }
     }
+}
+
+/// The kit the settings' switch turns on: basic wooden tools. A world's file
+/// can list anything else.
+fn starter_kit() -> Vec<String> {
+    crate::script::DEFAULT_KIT.iter().map(|s| s.to_string()).collect()
 }

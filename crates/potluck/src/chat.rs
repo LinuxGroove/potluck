@@ -571,6 +571,33 @@ pub fn run(
                         let _ = allowed;
                     }
                     Answer::Fly { who, allowed } => net.set_fly(who, allowed),
+                    Answer::Kit { to, by } => {
+                        let who = here.iter().find(|p| p.id == to).map(|p| p.name.clone()).unwrap_or_default();
+                        let survival = net.kept_of(to).unwrap_or_else(|| scripts.in_survival(to));
+                        let text = if !survival {
+                            format!("{who} is in creative: they have everything already.")
+                        } else {
+                            let got = scripts.give_kit(to);
+                            if got.is_empty() {
+                                format!("There's no kit to give {who}, or no room for it.")
+                            } else {
+                                if to != by {
+                                    let line = format!("Your starting kit: {}.", got.join(", "));
+                                    if owner == Some(to) {
+                                        toasts.push(line);
+                                    } else {
+                                        net.tell(to, &line);
+                                    }
+                                }
+                                format!("Gave {who} the kit: {}.", got.join(", "))
+                            }
+                        };
+                        if owner == Some(by) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(by, &text);
+                        }
+                    }
                     Answer::Give { to, thing, n, by } => {
                         let who = here.iter().find(|p| p.id == to).map(|p| p.name.clone()).unwrap_or_default();
                         let what = crate::items::name(thing);

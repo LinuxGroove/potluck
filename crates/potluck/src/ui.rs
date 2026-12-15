@@ -1669,6 +1669,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     v.push(button("Rename it", Act::RenameWorld(id.clone())));
                     v.push(button(format!("Danger: {}", k.danger.label()), Act::WorldDanger(id.clone())));
                     v.push(note(danger_note(k.danger)));
+                    v.push(button(format!("Starting kit for new players: {}", on(!k.kit.is_empty())), Act::WorldSetting(id.clone(), "starting_kit".into())));
                     if settings.sharing {
                         v.push(button("Share it on the market", Act::OpenPublish(id.clone())));
                     }
@@ -1719,6 +1720,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     v.push(row("Game mode", "mode", mode.into()));
                     v.push(row("Keep everyone in it", "locked", on(d.game.locked).into()));
                     v.push(row("Danger", "difficulty", crate::worldcfg::danger_of(&d.game.difficulty).unwrap_or_default().label().into()));
+                    v.push(row("Starting kit for new players", "starting_kit", on(!d.game.starting_kit.is_empty()).into()));
                 }
                 "Rules" => {
                     v.push(row("Cheats", "cheats", on(d.game.cheats).into()));

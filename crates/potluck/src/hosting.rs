@@ -124,6 +124,9 @@ pub struct ServerConfig {
     pub pvp: bool,
     /// Whether players keep what they carry when they fall, on any danger.
     pub keep_inventory: bool,
+    /// What every new player gets once, the first time they join in survival:
+    /// item names with an optional count ("Wooden axe", "Bread 4"). Empty: nothing.
+    pub kit: Vec<String>,
     /// Whether ops have their commands (`/time`, `/give`, `/tp NAME OTHER`
     /// and the rest). Off, nobody does, so the world plays as it is.
     pub cheats: bool,
@@ -198,6 +201,7 @@ impl Default for ServerConfig {
             weather: String::new(),
             pvp: false,
             keep_inventory: false,
+            kit: vec![],
             cheats: true,
             ai: AiConfig::default(),
             multi: crate::portals::Multi::default(),

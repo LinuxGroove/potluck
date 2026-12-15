@@ -77,6 +77,9 @@ mob_griefing = true
 pvp = false
 # Players keep what they carry when they fall, whatever the danger.
 keep_inventory = false
+# What every new player gets once, the first time they join in survival: item
+# names with an optional count. An op's /kit gives it again. Empty: no kit.
+kit = []
 # Ops can use their commands (/time, /weather, /give, /tp NAME OTHER and so
 # on). Off, nobody can, ops included, and the world plays as it is.
 cheats = true
