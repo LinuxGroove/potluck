@@ -347,6 +347,8 @@ fn main() {
     }
     // tags' pictures, lit with the block atlas's ambient curve
     app.add_systems(Startup, tags::setup.after(setup));
+    // the giant Potluck tag over the Lobby plaza (skytag.rs)
+    app.add_systems(Update, skytag::show.after(Sim));
     // the LinuxGroove splash, over everything while the game starts: not for
     // shots, recordings, straight into play or --nosplash
     if play && !args.iter().any(|a| a == "--play" || a == "--nosplash" || a.starts_with("--look")) {
