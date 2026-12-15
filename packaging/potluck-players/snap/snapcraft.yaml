@@ -29,6 +29,18 @@ description: |
   log-days. Run `potluck-players.status` to see what the seats are doing and
   whether the models are ready.
 
+  To follow a whole fleet instead (the market lists its worlds), point
+  `fleet` at its market and say how many seats each world gets:
+
+      sudo snap set potluck-players fleet=market.potluck.linuxgroove.com fleet-players=3 fleet-idle=10
+
+  Every world but the Lobby gets its own seats while a person is in it; they
+  leave fleet-idle minutes (default: idle-timeout) after the last person goes
+  and come back when one does. All the fleet's servers must hold the same AI
+  key (copy ai.key between their data folders) and allow AI players. Leave
+  server-address unset and only the fleet is followed; set it too and that
+  server gets `players` seats as well. fleet-skip lists world ids to leave out.
+
   The AI players leave a decision log, one file a day for each seat, in
   /var/snap/potluck-players/common/data/logs.
 license: AGPL-3.0-or-later

@@ -459,7 +459,7 @@ impl Fleet {
         let c = self.pool.get().await?;
         let rows = c
             .query(
-                "SELECT w.id, w.name, w.state, w.address, w.players, w.max_players, w.mode, w.all_ages, w.tbl, w.seen, n.protocol, n.last_seen
+                "SELECT w.id, w.name, w.state, w.address, w.players, w.max_players, w.mode, w.all_ages, w.tbl, w.seen, n.protocol, n.last_seen, COALESCE((w.status->>'humans')::INT, -1)
                  FROM fleet_worlds w JOIN fleet_nodes n ON n.name = w.node
                  WHERE NOT w.removed AND NOT n.retired AND ($1::TEXT IS NULL OR w.node <> $1) AND ($2 OR w.id <> 'lobby') AND w.address <> ''
                  ORDER BY w.id",
@@ -488,6 +488,8 @@ impl Fleet {
                     "all_ages": r.get::<_, bool>(7), "order": t_.get("order").and_then(|v| v.as_integer()).unwrap_or(0),
                     "colour": s("color"), "hidden": t_.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false), "lobby": false, // spelling-ok: Portal's field
                     "trust": "", "group": s("group"), "protocol": r.get::<_, i32>(10).max(0),
+                    // players who aren't AI players, -1 when the node hasn't said
+                    "humans": r.get::<_, i32>(12),
                 })
             })
             .collect())
@@ -749,7 +751,15 @@ pub fn routes() -> Router<Shared> {
         .route("/api/fleet/files/{sha}", put(put_file).get(get_file).layer(axum::extract::DefaultBodyLimit::max(MAX_FILE)))
         .route("/api/fleet/manifest", post(manifest))
         .route("/api/fleet/manifest/{world}", get(get_manifest))
+        .route("/api/fleet/worlds", get(public_worlds))
         .route("/metrics", get(metrics))
+}
+
+/// The fleet's worlds as the Servers page shows them, with how many people
+/// (not AI players) are in each: what `potluck-players --fleet` goes by.
+async fn public_worlds(State(app): State<Shared>) -> R<Json<Value>> {
+    let f = fleet(&app)?;
+    Ok(Json(json!({ "worlds": f.official_worlds().await? })))
 }
 
 pub fn fleet(app: &crate::market::App) -> R<Arc<Fleet>> {

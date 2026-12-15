@@ -39,6 +39,8 @@ struct Opts {
     pinned: Vec<Payload>,
     /// One world of a server of many: how it reaches the others.
     link: Option<potluck::portals::Link>,
+    /// A worker's node folder (the supervisor's), where the AI key is kept for every world.
+    node_dir: Option<PathBuf>,
 }
 
 #[derive(Resource, Default)]
@@ -431,13 +433,14 @@ fn main() {
             info!("Chat hides the words in {}", settings::data_dir().join("chat_words.txt").display());
         }
     }
+    let node_dir = worker.as_ref().and_then(|_| worker_arg(&args, "control")).map(PathBuf::from).and_then(|c| c.parent().map(|p| p.to_path_buf()));
     // a world of many lists itself only through its supervisor's front world
     let listing = (cfg.list && worker.as_ref().is_none_or(|id| cfg.multi.front().as_deref() == Some(id.as_str()) || !cfg.multi.many())).then(|| (cfg.clone(), Arc::new(market)));
     if let Some(l) = &link {
         app.insert_resource(travel::Travel::new(l.clone(), cfg.max_players)).add_systems(Update, travel::travel.after(Sim));
     }
     app.insert_resource(s)
-        .insert_resource(Opts { cfg, market_key, pinned, link })
+        .insert_resource(Opts { cfg, market_key, pinned, link, node_dir })
         .init_resource::<Saving>()
         .add_systems(Startup, (open, bring_saved, bring_pinned).chain().after(start_marker))
         .add_systems(Update, (clock, log_toasts, autosave).after(Sim));
@@ -460,10 +463,13 @@ fn open(opts: Res<Opts>, mut net: ResMut<net::Net>, mut exit: MessageWriter<AppE
     rules.market_key = opts.market_key.clone();
     rules.link = opts.link.clone();
     if c.ai.players > 0 {
-        match crate::ai::load_or_make_key(&settings::data_dir()) {
+        // a world's worker takes the node's key (in the supervisor's folder, above its own), so one
+        // key lets AI players into every world here, and into every node it's copied to
+        let keys = opts.node_dir.clone().unwrap_or_else(settings::data_dir);
+        match crate::ai::load_or_make_key(&keys) {
             Ok(k) => {
                 rules.ai_key = Some(k);
-                info!("AI players: up to {}. The key is in {}", c.ai.players, settings::data_dir().join("ai.key").display());
+                info!("AI players: up to {}. The key is in {}", c.ai.players, keys.join("ai.key").display());
             }
             Err(e) => error!("Couldn't make the AI key ({e}): no AI players can join"),
         }

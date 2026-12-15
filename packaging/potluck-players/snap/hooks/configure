@@ -8,6 +8,18 @@ for k in server-port lemonade-port; do
   v="$(cfg $k 1)"
   [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 65535 ] || fail "$k must be a port number (got '$v')"
 done
+fp="$(cfg fleet-players 2)"
+[[ "$fp" =~ ^[0-9]{1,2}$ ]] && [ "$fp" -ge 1 ] && [ "$fp" -le 8 ] || fail "fleet-players must be a number from 1 to 8 (got '$fp')"
+fidle="$(cfg fleet-idle 0)"
+[[ "$fidle" =~ ^[0-9]+$ ]] || fail "fleet-idle is a number of minutes (got '$fidle')"
+fleet="$(cfg fleet)"
+if [ -n "$fleet" ] && ! [[ "$fleet" =~ ^(https?://)?[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]*)*$ ]]; then
+  fail "fleet is the fleet's market address, like market.potluck.linuxgroove.com (got '$fleet')"
+fi
+skip="$(cfg fleet-skip)"
+if [ -n "$skip" ] && ! [[ "$skip" =~ ^[A-Za-z0-9_,-]+$ ]]; then
+  fail "fleet-skip is a comma-separated list of world ids"
+fi
 case "$(cfg server-tls false)" in true | false) ;; *) fail "server-tls must be true or false" ;; esac
 case "$(cfg accept-tasks friendly)" in true | false | friendly) ;; *) fail "accept-tasks must be true, false or friendly" ;; esac
 idle="$(cfg idle-timeout 30)"
@@ -50,5 +62,5 @@ restart_if_changed() {
   echo "$sum" >"$applied/$name"
 }
 restart_if_changed lemonade lemonade-port planner-model planner-helper-model
-restart_if_changed potluck-players players server-address server-port server-tls accept-tasks idle-timeout names log-days lemonade-port planner-model planner-helper-model
+restart_if_changed potluck-players players server-address server-port server-tls fleet fleet-players fleet-idle fleet-skip accept-tasks idle-timeout names log-days lemonade-port planner-model planner-helper-model
 [ ! -f "$SNAP_COMMON/server.key" ] || true

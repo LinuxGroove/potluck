@@ -12,7 +12,12 @@ get() {
   case "$body" in HTTP/*" 200 "*) printf '%s' "${body#*$'\r\n\r\n'}" ;; *) echo "${body%%$'\r'*}" >&2; return 1 ;; esac
 }
 key="$(cat "$SNAP_COMMON/lemonade.key" 2>/dev/null || true)"
-echo "Server: $(cfg server-address 127.0.0.1):$(cfg server-port 47126), seats: $(cfg players 2), key: $([ -s "$SNAP_COMMON/server.key" ] && echo set || echo MISSING)"
+fleet="$(cfg fleet)"
+address="$(cfg server-address)"
+if [ -z "$fleet" ] || [ -n "$address" ]; then
+  echo "Server: ${address:-127.0.0.1}:$(cfg server-port 47126), seats: $(cfg players 2), key: $([ -s "$SNAP_COMMON/server.key" ] && echo set || echo MISSING)"
+fi
+[ -z "$fleet" ] || echo "Fleet: $fleet, seats in each world: $(cfg fleet-players 2), stay after the last person: $(cfg fleet-idle "$(cfg idle-timeout 30)") minutes, key: $([ -s "$SNAP_COMMON/server.key" ] && echo set || echo MISSING)"
 if err="$(get /api/v1/health 2>&1 >/dev/null)"; then
   models="$(get /api/v1/models 2>/dev/null || true)"
   echo "Lemonade is up on port $port."

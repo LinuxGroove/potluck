@@ -11,6 +11,13 @@
 //!         [--players=2] [--planner-url=http://127.0.0.1:47195/api/v1]
 //!         [--planner-model=M] [--helper-model=M] [--idle-timeout=30]
 //!         [--accept-tasks=true|false|friendly] [--data=DIR]
+//!         [--fleet=https://market.example.org --fleet-players=3 [--fleet-idle=10]]
+//!
+//! With `--fleet`, the seats follow a whole fleet instead of one server: the
+//! market lists the fleet's worlds (`/api/fleet/worlds`), and each world but
+//! the Lobby gets its own `--fleet-players` seats while a person is in it,
+//! which leave `--fleet-idle` minutes after the last person has gone and come
+//! back when one does.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -32,8 +39,12 @@ use potluck::transport::{self, Wire};
 use potluck::world::{self, Voxels};
 
 const HELP: &str = "Options:
-  --address=ws://127.0.0.1:47126   the server
-  --players=2                      how many seats
+  --address=ws://127.0.0.1:47126   the server (with --fleet, only if you give it)
+  --players=2                      how many seats on that server
+  --fleet=URL                      the fleet's market (https://market.potluck.linuxgroove.com): seats in each of its worlds
+  --fleet-players=3                how many seats in each world of the fleet
+  --fleet-idle=MINUTES             how long a world's seats stay after its last person (default: --idle-timeout)
+  --fleet-skip=id,id               worlds of the fleet to leave alone (the Lobby always is)
   --key=plk_...  | --key-file=F    the server's AI key (or POTLUCK_AI_KEY)
   --planner-url=URL                Lemonade's API (http://127.0.0.1:47195/api/v1); none: scripted
   --planner-model=NAME             the model that plans
@@ -67,7 +78,13 @@ fn arg(args: &[String], key: &str) -> Option<String> {
 }
 
 struct Cfg {
-    address: String,
+    /// The one server named by --address; none when a fleet is followed and no address was given.
+    address: Option<String>,
+    /// The fleet's market, and the seats each of its worlds gets.
+    fleet: Option<String>,
+    fleet_players: usize,
+    fleet_idle: Duration,
+    fleet_skip: Vec<String>,
     key: String,
     planner_url: Option<String>,
     planner_model: String,
@@ -264,6 +281,9 @@ impl Goal {
 }
 
 struct Seat {
+    /// The fleet world this seat plays in ("" for the server named by --address), and where that is.
+    world: String,
+    addr: String,
     persona: &'static str,
     traits: &'static str,
     out: Option<Sender<Vec<u8>>>,
@@ -312,9 +332,11 @@ struct Seat {
 }
 
 impl Seat {
-    fn new(i: usize, persona: &'static str, traits: &'static str) -> Seat {
+    fn new(i: usize, world: &str, addr: &str, persona: &'static str, traits: &'static str) -> Seat {
         let s = world::START;
         Seat {
+            world: world.to_string(),
+            addr: addr.to_string(),
             persona,
             traits,
             out: None,
@@ -404,11 +426,12 @@ impl Seat {
     }
 
     fn state_path(&self, cfg: &Cfg) -> PathBuf {
-        cfg.data.join("seats").join(format!("{}.json", self.persona))
+        // a fleet world keeps its own place for each seat: the same persona is in several worlds at once
+        cfg.data.join("seats").join(&self.world).join(format!("{}.json", self.persona))
     }
 
     fn save(&self, cfg: &Cfg) {
-        let _ = std::fs::create_dir_all(cfg.data.join("seats"));
+        let _ = std::fs::create_dir_all(cfg.data.join("seats").join(&self.world));
         let v = json!({"pos": self.pos.to_array(), "goal": self.goal.name(), "why": self.why, "chopped": self.chopped});
         let _ = std::fs::write(self.state_path(cfg), v.to_string());
     }
@@ -498,8 +521,8 @@ fn craft_wants(pockets: &Slots, crafted: &[String]) -> Vec<String> {
 
 // ---------------------------------------------------------------- the talk
 
-fn notes_path(cfg: &Cfg, persona: &str) -> PathBuf {
-    cfg.data.join("notes").join(format!("{persona}.json"))
+fn notes_path(cfg: &Cfg, world: &str, persona: &str) -> PathBuf {
+    cfg.data.join("notes").join(world).join(format!("{persona}.json"))
 }
 
 /// What a player under 13 is ever answered with: fixed lines, never a model.
@@ -571,6 +594,117 @@ fn status_url(address: &str) -> String {
     }
 }
 
+/// The fleet's worlds endpoint on its market: `market.example.org`, `https://market.example.org/` and the like.
+fn fleet_url(base: &str) -> String {
+    let b = base.trim().trim_end_matches('/');
+    let b = b.strip_prefix("wss://").map(|r| format!("https://{r}")).or_else(|| b.strip_prefix("ws://").map(|r| format!("http://{r}"))).unwrap_or_else(|| b.to_string());
+    let b = if b.contains("://") { b } else { format!("https://{b}") };
+    format!("{b}/api/fleet/worlds")
+}
+
+/// A world of the fleet, as the market lists it.
+#[derive(Clone, Debug, PartialEq)]
+struct Found {
+    id: String,
+    name: String,
+    address: String,
+}
+
+/// The worlds in the market's answer that get seats: every one with an address except the Lobby and what `skip` names.
+fn worlds_from(v: &Value, skip: &[String]) -> Vec<Found> {
+    v["worlds"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|w| {
+                    let id = w["id"].as_str()?.to_string();
+                    let address = w["address"].as_str().filter(|s| !s.is_empty())?.to_string();
+                    if id == "lobby" || w["lobby"] == true || skip.contains(&id) {
+                        return None;
+                    }
+                    Some(Found { name: w["name"].as_str().unwrap_or(&id).to_string(), id, address })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// How many people (not AI players) a status page says are in.
+fn humans_in(v: &Value) -> usize {
+    v["humans"].as_u64().map(|n| n as usize).unwrap_or_else(|| v["players"].as_array().map(|a| a.iter().filter(|p| !p.as_str().is_some_and(ai::is_labeled)).count()).unwrap_or(0))
+}
+
+/// What the polling thread has found out.
+#[derive(Default)]
+struct Seen {
+    /// The fleet's worlds, once the market has answered.
+    worlds: Vec<Found>,
+    /// People in each address's world; none when its status page didn't answer.
+    humans: BTreeMap<String, Option<usize>>,
+}
+
+/// Asks the market for the fleet's worlds now and then, and every world's own status page every few seconds.
+fn poll(cfg: Arc<Cfg>, seen: Arc<Mutex<Seen>>) {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().into();
+    let get = |url: &str| -> Option<Value> { agent.get(url).call().ok().and_then(|mut r| r.body_mut().read_to_string().ok()).and_then(|t| serde_json::from_str(&t).ok()) };
+    let mut next_list = Instant::now();
+    let mut warned = false;
+    loop {
+        if let Some(f) = &cfg.fleet {
+            if Instant::now() >= next_list {
+                next_list = Instant::now() + Duration::from_secs(30);
+                match get(&fleet_url(f)) {
+                    Some(v) => {
+                        warned = false;
+                        seen.lock().unwrap().worlds = worlds_from(&v, &cfg.fleet_skip);
+                    }
+                    None if !warned => {
+                        warned = true;
+                        eprintln!("potluck-players: the fleet's market ({f}) isn't answering; keeping the worlds already known");
+                    }
+                    None => {}
+                }
+            }
+        }
+        let mut addrs: Vec<String> = cfg.address.iter().cloned().collect();
+        addrs.extend(seen.lock().unwrap().worlds.iter().map(|w| w.address.clone()));
+        for a in addrs {
+            let n = get(&status_url(&a)).map(|v| humans_in(&v));
+            seen.lock().unwrap().humans.insert(a, n);
+        }
+        std::thread::sleep(Duration::from_secs(8));
+    }
+}
+
+/// Seats that come and go together: the server named by --address, or one world of the fleet.
+struct Group {
+    /// The fleet world's id, "" for the --address server.
+    world: String,
+    name: String,
+    address: String,
+    idle: Duration,
+    /// Indexes into the seats.
+    seats: Vec<usize>,
+    last_human: Instant,
+    here: bool,
+    humans: Option<usize>,
+}
+
+impl Group {
+    fn new(world: &str, name: &str, address: &str, idle: Duration) -> Group {
+        Group { world: world.into(), name: name.into(), address: address.into(), idle, seats: vec![], last_human: Instant::now() - idle - Duration::from_secs(1), here: false, humans: None }
+    }
+
+    /// Whether this group's seats should be in: a person is, or was within the idle time.
+    fn wants(&mut self, humans: Option<usize>) -> bool {
+        self.humans = humans;
+        if humans.is_some_and(|n| n > 0) {
+            self.last_human = Instant::now();
+        }
+        humans.is_some_and(|n| n > 0) || self.last_human.elapsed() < self.idle
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -586,14 +720,22 @@ fn main() {
         std::process::exit(2);
     }
     let planner_url = arg(&args, "planner-url").filter(|s| !s.is_empty() && s != "none");
+    let idle = Duration::from_secs(arg(&args, "idle-timeout").and_then(|v| v.parse::<u64>().ok()).unwrap_or(30) * 60);
+    let fleet = arg(&args, "fleet").filter(|s| !s.trim().is_empty());
+    // the server named by --address; with a fleet it's left out unless asked for, and the default only stands when there's no fleet
+    let address = arg(&args, "address").filter(|s| !s.trim().is_empty()).or_else(|| fleet.is_none().then(|| format!("ws://127.0.0.1:{}", net::PORT)));
     let cfg = Arc::new(Cfg {
-        address: arg(&args, "address").unwrap_or_else(|| format!("ws://127.0.0.1:{}", net::PORT)),
+        address,
+        fleet_players: arg(&args, "fleet-players").and_then(|v| v.parse().ok()).unwrap_or(2),
+        fleet_idle: arg(&args, "fleet-idle").and_then(|v| v.parse::<u64>().ok()).map(|m| Duration::from_secs(m * 60)).unwrap_or(idle),
+        fleet_skip: arg(&args, "fleet-skip").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default(),
+        fleet,
         key,
         planner_model: arg(&args, "planner-model").unwrap_or_else(|| "gpt-oss-120b".into()),
         helper_model: arg(&args, "helper-model").unwrap_or_else(|| "Qwen3-30B-A3B-Instruct-2507".into()),
         lemonade_key: arg(&args, "lemonade-key").or_else(|| std::env::var("POTLUCK_LEMONADE_KEY").ok()).filter(|s| !s.is_empty()),
         planner_url,
-        idle: Duration::from_secs(arg(&args, "idle-timeout").and_then(|v| v.parse::<u64>().ok()).unwrap_or(30) * 60),
+        idle,
         accept: arg(&args, "accept-tasks").unwrap_or_else(|| "friendly".into()),
         data: PathBuf::from(arg(&args, "data").unwrap_or_else(|| "./potluck-players-data".into())),
         log_days: arg(&args, "log-days").and_then(|v| v.parse().ok()).unwrap_or(14),
@@ -609,25 +751,32 @@ fn main() {
             None => people.push((n, t)),
         }
     }
-    let count: usize = arg(&args, "players").and_then(|v| v.parse().ok()).unwrap_or(2).min(people.len());
     let chosen: Vec<String> = arg(&args, "names").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
-    let mut seats: Vec<Seat> = (0..count)
-        .map(|i| {
-            let (n, t) = people[i];
-            let name: &'static str = match chosen.get(i).and_then(|c| ai::persona_name(c).ok()) {
+    let _ = std::fs::create_dir_all(&cfg.data);
+    tidy_logs(&cfg);
+
+    let mut seats: Vec<Seat> = vec![];
+    let mut groups: Vec<Group> = vec![];
+    // seats for a group: the personas in order, the same ones in every world
+    let add_group = |seats: &mut Vec<Seat>, groups: &mut Vec<Group>, mut g: Group, count: usize| {
+        for k in 0..count.min(people.len()) {
+            let (n, t) = people[k];
+            let name: &'static str = match chosen.get(k).and_then(|c| ai::persona_name(c).ok()) {
                 Some(c) => Box::leak(c.into_boxed_str()),
                 None => n,
             };
-            let mut seat = Seat::new(i, name, t);
-            seat.notes = Notes::load(&notes_path(&cfg, name));
-            seat
-        })
-        .collect();
-    for s in seats.iter_mut() {
-        s.load(&cfg);
+            let mut seat = Seat::new(seats.len(), &g.world, &g.address, name, t);
+            seat.notes = Notes::load(&notes_path(&cfg, &g.world, name));
+            seat.load(&cfg);
+            g.seats.push(seats.len());
+            seats.push(seat);
+        }
+        groups.push(g);
+    };
+    if let Some(a) = &cfg.address {
+        let count: usize = arg(&args, "players").and_then(|v| v.parse().ok()).unwrap_or(2);
+        add_group(&mut seats, &mut groups, Group::new("", a, a, cfg.idle), count);
     }
-    let _ = std::fs::create_dir_all(&cfg.data);
-    tidy_logs(&cfg);
 
     // the model's worker
     let (req_tx, req_rx) = channel::<Req>();
@@ -636,27 +785,24 @@ fn main() {
         let c = cfg.clone();
         std::thread::spawn(move || brain(c, req_rx, resp_tx));
     }
-    // who's here: the server's status page, polled by a thread of its own
-    let humans: Arc<Mutex<Option<usize>>> = Arc::new(Mutex::new(None));
+    // who's here: the servers' status pages, and the fleet's list of worlds, polled by a thread of their own
+    let seen: Arc<Mutex<Seen>> = Arc::new(Mutex::new(Seen::default()));
     {
-        let (h, url) = (humans.clone(), status_url(&cfg.address));
-        std::thread::spawn(move || {
-            let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().into();
-            loop {
-                let v: Option<Value> = agent.get(&url).call().ok().and_then(|mut r| r.body_mut().read_to_string().ok()).and_then(|t| serde_json::from_str(&t).ok());
-                let n = v.map(|v| {
-                    v["humans"].as_u64().map(|n| n as usize).unwrap_or_else(|| v["players"].as_array().map(|a| a.iter().filter(|p| !p.as_str().is_some_and(ai::is_labeled)).count()).unwrap_or(0))
-                });
-                *h.lock().unwrap() = n;
-                std::thread::sleep(Duration::from_secs(8));
-            }
-        });
+        let (c, s) = (cfg.clone(), seen.clone());
+        std::thread::spawn(move || poll(c, s));
     }
 
-    eprintln!("potluck-players: {count} seats for {} ({}), model {}", cfg.address, if cfg.planner_url.is_some() { "with a model" } else { "scripted, no model" }, cfg.planner_model);
+    eprintln!(
+        "potluck-players: {} ({}), model {}",
+        match (&cfg.address, &cfg.fleet) {
+            (Some(a), Some(f)) => format!("{} seats for {a}, and {} in each world of the fleet at {f}", seats.len(), cfg.fleet_players),
+            (Some(a), None) => format!("{} seats for {a}", seats.len()),
+            (None, f) => format!("{} seats in each world of the fleet at {}", cfg.fleet_players, f.clone().unwrap_or_default()),
+        },
+        if cfg.planner_url.is_some() { "with a model" } else { "scripted, no model" },
+        cfg.planner_model
+    );
     let mut rng = Rng::new(now_secs() as u32 | 1);
-    let mut last_human = Instant::now() - cfg.idle - Duration::from_secs(1);
-    let mut here = false;
     let mut clock = 0.0f32;
     let mut was = Instant::now();
     let mut next_report = 0.0f32;
@@ -664,27 +810,45 @@ fn main() {
         let dt = was.elapsed().as_secs_f32().min(0.5);
         was = Instant::now();
         clock += dt;
-        // presence: seats come when a person is on, and go idle-timeout after the last leaves
-        let n = *humans.lock().unwrap();
-        if n.is_some_and(|n| n > 0) {
-            last_human = Instant::now();
+        // the fleet's worlds: a group for each new one, and where a known one is now
+        let (found, counts) = {
+            let sn = seen.lock().unwrap();
+            (sn.worlds.clone(), sn.humans.clone())
+        };
+        for w in &found {
+            match groups.iter_mut().find(|g| g.world == w.id) {
+                None => {
+                    eprintln!("potluck-players: the fleet has {} ({}): {} seats ready for when someone's in it", w.name, w.id, cfg.fleet_players.min(people.len()));
+                    add_group(&mut seats, &mut groups, Group::new(&w.id, &w.name, &w.address, cfg.fleet_idle), cfg.fleet_players);
+                }
+                Some(g) if g.address != w.address => {
+                    g.address = w.address.clone();
+                    for &i in &g.seats {
+                        seats[i].addr = w.address.clone();
+                    }
+                }
+                Some(_) => {}
+            }
         }
-        let want = n.is_some_and(|n| n > 0) || last_human.elapsed() < cfg.idle;
-        if want != here {
-            here = want;
-            eprintln!("potluck-players: {}", if here { "someone's on: seats joining" } else { "nobody's been on a while: seats leaving" });
-            for s in seats.iter_mut() {
-                log(&cfg, s.persona, json!({"kind": if here {"present"} else {"absent"}, "humans": n}));
-                if !here {
-                    s.save(&cfg);
-                    s.drop_connection();
+        // presence, world by world: seats come when a person is on, and go idle-timeout after the last leaves
+        for g in groups.iter_mut() {
+            let n = counts.get(&g.address).copied().flatten();
+            let want = g.wants(n);
+            if want != g.here {
+                g.here = want;
+                eprintln!("potluck-players: {}: {}", g.name, if want { "someone's on: seats joining" } else { "nobody's been on a while: seats leaving" });
+                for &i in &g.seats {
+                    let s = &mut seats[i];
+                    log(&cfg, s.persona, json!({"kind": if want {"present"} else {"absent"}, "humans": n, "world": g.world}));
+                    if !want {
+                        s.save(&cfg);
+                        s.drop_connection();
+                    }
                 }
             }
         }
         // answers from the model
         while let Ok(r) = resp_rx.try_recv() {
-            let humans_near: Vec<String> = vec![];
-            let _ = humans_near;
             let Some(s) = seats.get_mut(r.seat) else { continue };
             match r.kind {
                 "plan" => {
@@ -721,16 +885,24 @@ fn main() {
                 }
             }
         }
-        for i in 0..seats.len() {
-            if here {
-                step(&cfg, &mut seats, i, dt, clock, &mut rng, &req_tx);
+        for g in &groups {
+            if g.here {
+                for &i in &g.seats {
+                    step(&cfg, &mut seats, i, dt, clock, &mut rng, &req_tx);
+                }
             }
         }
         next_report -= dt;
         if next_report <= 0.0 {
             next_report = 5.0;
-            let list: Vec<Value> = seats.iter().map(|s| json!({"name": ai::shown(s.persona), "connected": s.welcomed, "pos": s.pos.to_array().map(|f| f.round()), "goal": s.goal.name(), "why": s.why, "chopped": s.chopped})).collect();
-            let _ = std::fs::write(cfg.data.join("status.json"), json!({"humans": n, "present": here, "seats": list, "model": cfg.planner_url.is_some()}).to_string());
+            let list: Vec<Value> = groups
+                .iter()
+                .map(|g| {
+                    let seats: Vec<Value> = g.seats.iter().map(|&i| &seats[i]).map(|s| json!({"name": ai::shown(s.persona), "connected": s.welcomed, "pos": s.pos.to_array().map(|f| f.round()), "goal": s.goal.name(), "why": s.why, "chopped": s.chopped})).collect();
+                    json!({"world": g.world, "name": g.name, "address": g.address, "humans": g.humans, "present": g.here, "seats": seats})
+                })
+                .collect();
+            let _ = std::fs::write(cfg.data.join("status.json"), json!({"fleet": cfg.fleet, "groups": list, "model": cfg.planner_url.is_some()}).to_string());
         }
         std::thread::sleep(Duration::from_millis(50).saturating_sub(was.elapsed()));
     }
@@ -745,7 +917,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             return;
         }
         let (tx, rx) = channel();
-        match transport::connect(&cfg.address, net::PORT, tx) {
+        match transport::connect(&s.addr, net::PORT, tx) {
             Ok(out) => {
                 s.my_nonce = ai::random_hex(16);
                 let hello = Msg::Hello {
@@ -927,7 +1099,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
         let kind = ai_talk::classify(&text);
         if kind == Kind::Forget {
             let had = s.notes.forget(&name);
-            s.notes.save(&notes_path(cfg, s.persona));
+            s.notes.save(&notes_path(cfg, &s.world, s.persona));
             log(cfg, s.persona, json!({"kind": "forget", "who": name, "had_notes": had}));
         }
         if !young && kind != Kind::Talk {
@@ -951,7 +1123,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
         }
         s.thinking = true;
         s.notes.met(&name);
-        s.notes.save(&notes_path(cfg, s.persona));
+        s.notes.save(&notes_path(cfg, &s.world, s.persona));
         let history = s.chat.iter().cloned().collect::<Vec<_>>().join("\n");
         let _ = req_tx.send(Req { seat: i, kind: "chat", model: cfg.helper_model.clone(), system: chat_system(cfg, s), user: format!("Recent chat:\n{history}\n\n{}Reply to {name}.", s.notes.about(&name).map(|a| format!("{a}\n")).unwrap_or_default()), max_tokens: 60, queued: Instant::now() });
     }
@@ -1152,5 +1324,51 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     if s.next_save <= 0.0 {
         s.next_save = 30.0;
         s.save(cfg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fleet_address_is_the_markets_worlds_list() {
+        assert_eq!(fleet_url("market.potluck.linuxgroove.com"), "https://market.potluck.linuxgroove.com/api/fleet/worlds");
+        assert_eq!(fleet_url("https://market.example.org/"), "https://market.example.org/api/fleet/worlds");
+        assert_eq!(fleet_url("http://127.0.0.1:8080"), "http://127.0.0.1:8080/api/fleet/worlds");
+    }
+
+    #[test]
+    fn every_world_but_the_lobby_and_the_skipped_gets_seats() {
+        let v = json!({"worlds": [
+            {"id": "lobby", "name": "Lobby", "address": "wss://lobby.example.org"},
+            {"id": "meadow", "name": "Meadow", "address": "wss://meadow.example.org", "humans": 2},
+            {"id": "wilds", "name": "Wilds", "address": "wss://lobby.example.org/w/47130"},
+            {"id": "arena", "name": "Arena", "address": "wss://arena.example.org"},
+            {"id": "plaza", "name": "Plaza", "address": "wss://plaza.example.org", "lobby": true},
+            {"id": "nowhere", "name": "No address", "address": ""}
+        ]});
+        let ids: Vec<String> = worlds_from(&v, &["arena".to_string()]).into_iter().map(|w| w.id).collect();
+        assert_eq!(ids, ["meadow", "wilds"]);
+        assert!(worlds_from(&json!({}), &[]).is_empty());
+    }
+
+    #[test]
+    fn people_are_counted_without_the_ai_players() {
+        assert_eq!(humans_in(&json!({"humans": 2, "players": ["a", "b", "c (AI)"]})), 2);
+        assert_eq!(humans_in(&json!({"players": ["Ada", "Mara (AI)"]})), 1);
+        assert_eq!(humans_in(&json!({})), 0);
+    }
+
+    #[test]
+    fn seats_come_with_a_person_and_stay_the_idle_time_after() {
+        let mut g = Group::new("meadow", "Meadow", "wss://x", Duration::from_millis(200));
+        assert!(!g.wants(Some(0)), "nobody has been on");
+        assert!(g.wants(Some(1)));
+        assert!(g.wants(Some(0)), "within the idle time");
+        assert!(g.wants(None), "an unanswered status page doesn't send them away at once");
+        std::thread::sleep(Duration::from_millis(250));
+        assert!(!g.wants(Some(0)), "idle time over");
+        assert!(g.wants(Some(2)), "and back when someone arrives");
     }
 }

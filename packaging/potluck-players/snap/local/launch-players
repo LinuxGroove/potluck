@@ -11,7 +11,6 @@ chmod 0640 "$SNAP_COMMON/server.key"
 scheme=ws
 [ "$(cfg server-tls false)" = true ] && scheme=wss
 args=(
-  --address="$scheme://$(cfg server-address 127.0.0.1):$(cfg server-port 47126)"
   --key-file="$SNAP_COMMON/server.key"
   --players="$(cfg players 2)"
   --planner-url="http://127.0.0.1:$(cfg lemonade-port 47195)/api/v1"
@@ -22,6 +21,17 @@ args=(
   --log-days="$(cfg log-days 14)"
   --data="$DATA"
 )
+# one server (server-address; the default when there's no fleet), a fleet of them (fleet), or both
+fleet="$(cfg fleet)"
+address="$(cfg server-address)"
+if [ -z "$fleet" ] || [ -n "$address" ]; then
+  args+=(--address="$scheme://${address:-127.0.0.1}:$(cfg server-port 47126)")
+fi
+if [ -n "$fleet" ]; then
+  args+=(--fleet="$fleet" --fleet-players="$(cfg fleet-players 2)")
+  [ -z "$(cfg fleet-idle)" ] || args+=(--fleet-idle="$(cfg fleet-idle)")
+  [ -z "$(cfg fleet-skip)" ] || args+=(--fleet-skip="$(cfg fleet-skip)")
+fi
 names="$(cfg names)"
 [ -z "$names" ] || args+=(--names="$names")
 export POTLUCK_LEMONADE_KEY="$(lemonade_key)"
