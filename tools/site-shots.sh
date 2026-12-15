@@ -99,6 +99,7 @@ screen-birthday|high|$green --time=0.5 --screen=birthday
 screen-blocks|high|$green --time=0.5 --screen=blocks
 screen-chat|high|$green --time=0.5 --screen=chat --lines
 screen-settings|high|$green --time=0.5 --screen=settings
+screen-controls|high|$green --time=0.5 --screen=settings:1
 screen-friends|high|$green --time=0.5 --screen=friends
 screen-worlds|high|$green --time=0.5 --screen=worlds"
 
