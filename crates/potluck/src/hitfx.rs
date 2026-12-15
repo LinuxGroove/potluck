@@ -102,7 +102,7 @@ pub fn flashes(
             continue;
         }
         let mesh = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-        let mat = mats.add(StandardMaterial { base_color: Color::srgba(1.0, 0.1, 0.05, alpha), unlit: true, alpha_mode: AlphaMode::Blend, ..default() });
+        let mat = mats.add(StandardMaterial { base_color: Color::srgba(1.0, 0.1, 0.05, alpha), unlit: true, alpha_mode: AlphaMode::Blend, depth_bias: 4.0, ..default() });
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)).with_scale(size * 1.04), Flash { age: 0.0 }));
     }
     for (e, mut f, m) in &mut live {
@@ -192,7 +192,7 @@ pub fn cracks(
                 );
                 let mut img = img;
                 img.sampler = bevy::image::ImageSampler::nearest();
-                mats.add(StandardMaterial { base_color_texture: Some(images.add(img)), unlit: true, alpha_mode: AlphaMode::Blend, ..default() })
+                mats.add(StandardMaterial { base_color_texture: Some(images.add(img)), unlit: true, alpha_mode: AlphaMode::Blend, depth_bias: 4.0, ..default() })
             })
             .collect();
         let e = commands.spawn((Crack, Mesh3d(meshes.add(Cuboid::new(1.0, 1.0, 1.0))), MeshMaterial3d(handles[0].clone()), Transform::default(), Visibility::Hidden)).id();
@@ -204,7 +204,7 @@ pub fn cracks(
         match me.breaking.filter(|(_, p)| *p > 0.0) {
             Some((at, p)) => {
                 t.translation = at.as_vec3() + Vec3::splat(0.5);
-                t.scale = Vec3::splat(1.004);
+                t.scale = Vec3::splat(1.01);
                 m.0 = handles[((p * CRACKS as f32) as usize).min(CRACKS - 1)].clone();
                 *v = Visibility::Inherited;
             }
@@ -215,9 +215,9 @@ pub fn cracks(
 
 /// One crack picture: dark lines across a 16 by 16 tile, more of them at
 /// each stage, as Minecraft's break stages are.
-fn crack_pixels(stage: usize) -> Vec<u8> {
+pub(crate) fn crack_pixels(stage: usize) -> Vec<u8> {
     let mut px = vec![0u8; 16 * 16 * 4];
-    let reach = (stage + 1) as f32 / CRACKS as f32;
+    let reach = 0.3 + 0.7 * stage as f32 / (CRACKS - 1) as f32;
     for y in 0..16i32 {
         for x in 0..16i32 {
             // the lines run from the middle, so the early ones are short
@@ -225,9 +225,9 @@ fn crack_pixels(stage: usize) -> Vec<u8> {
             let near = (dx * dx + dy * dy).sqrt() / 11.3;
             let on_line = (x + 2 * y).rem_euclid(7) == 0 || (2 * x - y).rem_euclid(9) == 0 || (x - 3 * y).rem_euclid(11) == 0;
             let h = ((x * 73856093) ^ (y * 19349663)).rem_euclid(97) as f32 / 97.0;
-            if on_line && near < reach * 1.1 && h < 0.35 + reach * 0.6 {
+            if on_line && near < reach * 1.1 && h < 0.55 + reach * 0.45 {
                 let i = ((y * 16 + x) * 4) as usize;
-                px[i..i + 4].copy_from_slice(&[18, 14, 12, (150.0 + reach * 90.0) as u8]);
+                px[i..i + 4].copy_from_slice(&[10, 8, 8, (200.0 + reach * 55.0) as u8]);
             }
         }
     }

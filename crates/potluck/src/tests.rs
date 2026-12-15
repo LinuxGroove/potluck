@@ -13460,3 +13460,12 @@ fn with_every_base_creation_running_a_bare_hand_still_breaks_dirt_and_logs() {
         assert!(rules.speed(0, b) > 0.0, "{name} digs at {}", rules.speed(0, b));
     }
 }
+
+#[test]
+fn the_first_crack_picture_already_shows() {
+    let px = crate::hitfx::crack_pixels(0);
+    let marks = px.chunks(4).filter(|p| p[3] > 0).count();
+    assert!(marks >= 8, "first stage has only {marks} marks");
+    let last = crate::hitfx::crack_pixels(9).chunks(4).filter(|p| p[3] > 0).count();
+    assert!(last > marks);
+}
