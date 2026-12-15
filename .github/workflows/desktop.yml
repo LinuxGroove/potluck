@@ -31,13 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows
-            runner: windows-latest
-          - os: macos
-            runner: macos-latest
-    # pushes to main build Windows only
-    if: matrix.os == 'windows' || github.event_name != 'push'
+        # pushes to main build Windows only
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"os":"windows","runner":"windows-latest"}]' || '[{"os":"windows","runner":"windows-latest"},{"os":"macos","runner":"macos-latest"}]') }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
