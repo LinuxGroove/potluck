@@ -1,9 +1,9 @@
 name = "Lobby"
 by = "Potluck"
 kind = "mod"
-about = "The plaza of a server's own Lobby: an arch for each of its worlds, lit by how it's doing, with its name and players when you walk up, under a giant POTLUCK tag in the sky. Walk through an arch to go there."
+about = "The plaza of a server's own Lobby: an arch for each of its worlds, lit by how it's doing, with its name and players when you walk up. Walk through an arch to go there."
 main = "main.luau"
-version = 2
+version = 1
 license = "CC-BY-4.0"
 
 [needs]

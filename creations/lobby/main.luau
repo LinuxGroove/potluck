@@ -22,25 +22,6 @@ local FLOOR = 23 -- the plaza's (and the Green's) paving
 local NEAR = 7 -- how close shows an arch's name
 local AGAIN = 4 -- seconds before the same player goes through again
 
--- The giant tag over the arches: POTLUCK in blocks, in the sky behind the
--- farthest row, facing the plaza's start, lit by a lantern under each letter.
-local TAG_Y = 46 -- its bottom row
-local TAG_SCALE = 3
-local TAG_BEHIND = 14 -- blocks past the farthest row of arches
-local TAG_FRONT = "Lime wool"
-local TAG_BACK = "Grass"
-local TAG_LAMP = "Lantern"
-local GLYPHS: { [string]: { string } } = {
-	P = { "11110", "10001", "10001", "11110", "10000", "10000", "10000" },
-	O = { "01110", "10001", "10001", "10001", "10001", "10001", "01110" },
-	T = { "11111", "00100", "00100", "00100", "00100", "00100", "00100" },
-	L = { "10000", "10000", "10000", "10000", "10000", "10000", "11111" },
-	U = { "10001", "10001", "10001", "10001", "10001", "10001", "01110" },
-	C = { "01110", "10001", "10000", "10000", "10000", "10001", "01110" },
-	K = { "10001", "10010", "10100", "11000", "10100", "10010", "10001" },
-}
-local TAG_WORD = "POTLUCK"
-
 local PILLAR = "Stone bricks"
 local PAD = "Smooth stone"
 local LIGHTS: { [string]: string } = {
@@ -214,95 +195,9 @@ local function words(p: Portal): (string, string)
 	return string.sub(first, 1, 60), string.sub(second, 1, 60)
 end
 
--- Every block of the tag as (x, y, z, block): letters two deep (grass behind,
--- lime in front, so the front faces the start at larger z), a lantern under
--- each letter's middle. Reads left to right for someone looking north (-z).
-local function tag_blocks(z: number): { { number | string } }
-	local out = {}
-	local letter_w = 5 * TAG_SCALE
-	local gap = TAG_SCALE
-	local total = #TAG_WORD * letter_w + (#TAG_WORD - 1) * gap
-	local x0 = MIDDLE_X - total // 2
-	for i = 1, #TAG_WORD do
-		local rows = GLYPHS[string.sub(TAG_WORD, i, i)]
-		local lx = x0 + (i - 1) * (letter_w + gap)
-		for r = 1, 7 do
-			for c = 1, 5 do
-				if string.sub(rows[r], c, c) == "1" then
-					for sy = 0, TAG_SCALE - 1 do
-						for sx = 0, TAG_SCALE - 1 do
-							local x = lx + (c - 1) * TAG_SCALE + sx
-							local y = TAG_Y + (7 - r) * TAG_SCALE + sy
-							table.insert(out, { x, y, z, TAG_BACK })
-							table.insert(out, { x, y, z + 1, TAG_FRONT })
-						end
-					end
-				end
-			end
-		end
-		table.insert(out, { lx + letter_w // 2, TAG_Y - 1, z + 1, TAG_LAMP })
-	end
-	return out
-end
-
-local tag_todo: { { number | string } } = {}
-local tag_state: { z: number?, done: boolean? } = store.get("tag") or {}
-
-local function tag_z(count: number): number
-	return ROW_Z - (math.max(1, math.ceil(count / PER_ROW)) - 1) * ROW_APART - TAG_BEHIND
-end
-
--- Puts the tag up (or takes it down) a few hundred blocks a tick.
-local function tag_tend(list: { Portal })
-	local z: number? = nil
-	if plaza_here(list) then
-		z = tag_z(#wanted(list))
-	end
-	if tag_state.z and tag_state.z ~= z then
-		-- the old one comes down first
-		if not tag_state.done and #tag_todo > 0 then
-			tag_todo = {}
-		end
-		for _, b in tag_blocks(tag_state.z) do
-			table.insert(tag_todo, { b[1], b[2], b[3], "Air" })
-		end
-		tag_state = { z = nil }
-		store.set("tag", tag_state)
-	end
-	if z and not tag_state.z then
-		tag_state = { z = z, done = false }
-		for _, b in tag_blocks(z) do
-			table.insert(tag_todo, b)
-		end
-		store.set("tag", tag_state)
-	elseif z and tag_state.done and #tag_todo == 0 then
-		-- a world reset keeps the store but not the sky: look for the first lantern
-		local total = #TAG_WORD * 5 * TAG_SCALE + (#TAG_WORD - 1) * TAG_SCALE
-		local lamp = vector.create(MIDDLE_X - total // 2 + (5 * TAG_SCALE) // 2, TAG_Y - 1, z + 1)
-		if world.block(lamp) ~= TAG_LAMP then
-			tag_state = { z = nil }
-		end
-	end
-end
-
-local function tag_build()
-	for _ = 1, 400 do
-		local b = table.remove(tag_todo)
-		if not b then
-			if tag_state.z and not tag_state.done then
-				tag_state.done = true
-				store.set("tag", tag_state)
-			end
-			return
-		end
-		world.set_block(vector.create(b[1] :: number, b[2] :: number, b[3] :: number), b[4] :: string)
-	end
-end
-
 -- The plaza follows the server's list of worlds.
 local function tend()
 	local list = portals.list() :: { Portal }
-	tag_tend(list)
 	if not plaza_here(list) then
 		if #built > 0 then
 			take_down()
@@ -374,4 +269,3 @@ end)
 
 world.every(2, tend)
 world.every(0.2, watch)
-world.every(0.1, tag_build)
