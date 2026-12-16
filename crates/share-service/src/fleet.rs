@@ -100,6 +100,10 @@ CREATE TABLE IF NOT EXISTS fleet_templates (
     created BIGINT NOT NULL,
     PRIMARY KEY (id, version)
 );
+CREATE TABLE IF NOT EXISTS fleet_template_shares (
+    id TEXT PRIMARY KEY,
+    code TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS fleet_files (
     sha TEXT PRIMARY KEY,
     size BIGINT NOT NULL,

@@ -48,6 +48,7 @@ pub fn routes() -> Router<Shared> {
         .route("/fleet/templates/save", post(templates::save))
         .route("/fleet/templates/import", post(templates::import))
         .route("/fleet/templates/{id}/export", get(templates::export))
+        .route("/fleet/templates/{id}/publish", get(templates::publish_page).post(templates::publish))
         .route("/fleet/plan", post(plan))
         .route("/fleet/confirm", post(confirm))
         .route("/fleet/nodes", post(add_node))

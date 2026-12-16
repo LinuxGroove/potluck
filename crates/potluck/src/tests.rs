@@ -780,6 +780,15 @@ fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
     worlds::apply_to_server(&mut xmas, &seasonal).unwrap();
     assert_eq!((xmas.season.as_str(), xmas.weather.as_str(), xmas.base.as_str()), ("winter", "snow", "none"));
     assert_eq!(xmas.base_allowed().map(|a| a.len()), Some(crate::creations::ENGINE_BASE.len()));
+    // what the console publishes for an official world (a seed, no blocks) loads the same way
+    let mut official = p.clone();
+    official.files.retain(|k, _| k == "potluck.toml");
+    official.files.insert("world.toml".into(), "seed = 1225\ndanger = \"peaceful\"\nmode = \"survival\"\nseason = \"winter\"\nweather = \"snow\"\nbase = \"none\"\ncreations = [{ code = \"ABCD2345\", version = 3 }]\n\n[rules]\nfire_spreads = true\nmob_griefing = false\npvp = false\nkeep_inventory = false\n".into());
+    official.manifest.kind = "world".into();
+    let mut xcfg = crate::hosting::ServerConfig::default();
+    let got = worlds::apply_to_server(&mut xcfg, &official).unwrap();
+    assert!(xcfg.seed == 1225 && xcfg.season == "winter" && !xcfg.mob_griefing && xcfg.danger == crate::script::Danger::Peaceful);
+    assert!(got.blocks.is_none() && got.wants.len() == 1 && got.wants[0].version == Some(3));
     plan_is_refused_when_wrong(&p);
     let got = worlds::unpack(&p, "WRLD2345").unwrap();
     assert!(got.game && got.mode == Some(false) && got.from.as_deref() == Some("WRLD2345"));
