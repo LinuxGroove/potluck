@@ -89,6 +89,9 @@ pub struct Supervisor {
     portals: Vec<Portal>,
     /// Remote worlds' last word: (state, players, max, protocol, all ages).
     remote: Arc<Mutex<BTreeMap<String, (State, usize, usize, u32)>>>,
+    /// Worlds elsewhere whose status pages are read, and whether anyone's
+    /// here to see the answer.
+    watched: Arc<Mutex<Watched>>,
     up_tx: Sender<(String, Up)>,
     up_rx: Receiver<(String, Up)>,
     links: Arc<Mutex<BTreeMap<String, Sender<Down>>>>,
@@ -130,6 +133,7 @@ impl Supervisor {
             workers: BTreeMap::new(),
             portals: vec![],
             remote: Arc::new(Mutex::new(BTreeMap::new())),
+            watched: Arc::new(Mutex::new(Watched::default())),
             up_tx,
             up_rx,
             links: Arc::new(Mutex::new(BTreeMap::new())),
@@ -740,11 +744,29 @@ impl Supervisor {
                 crate::portals::Dest::Group(_) => {}
             }
         }
-        // worlds on other nodes of the fleet
-        for f in fleet {
+        // worlds on other nodes of the fleet: the registry knows which there
+        // are (every heartbeat); their own status pages say who's in them now
+        let mut elsewhere: Vec<(String, String)> = list
+            .iter()
+            .filter_map(|p| match &p.to {
+                crate::portals::Dest::Remote(a) => Some((p.id.clone(), a.clone())),
+                _ => None,
+            })
+            .collect();
+        for mut f in fleet {
             if !list.iter().any(|p| p.id == f.id) {
+                if let crate::portals::Dest::Remote(a) = &f.to {
+                    elsewhere.push((f.id.clone(), a.clone()));
+                    if let Some(&seen) = remote.get(&f.id) {
+                        fresher(&mut f, seen);
+                    }
+                }
                 list.push(f);
             }
+        }
+        {
+            let busy = self.workers.values().any(|w| w.status.as_ref().is_some_and(|s| s.players > 0));
+            *self.watched.lock().unwrap() = Watched { worlds: elsewhere, busy };
         }
         // a group is open when any of its worlds is
         let snapshot = list.clone();
@@ -781,28 +803,25 @@ impl Supervisor {
         }
     }
 
-    /// Checks remote worlds' status pages every half minute, off this thread.
+    /// Reads the status pages of worlds elsewhere, off this thread: every
+    /// couple of seconds while anyone's here to see, every half minute
+    /// when nobody is.
     pub fn watch_remote(&self, stop: Arc<AtomicBool>) {
-        let list: Vec<(String, String)> = self.multi().worlds.iter().filter(|w| w.is_remote()).map(|w| (w.id.clone(), w.remote.clone())).chain(self.base.multi.portals.iter().filter_map(|p| match crate::portals::Dest::parse(&p.to) {
-            Ok(crate::portals::Dest::Remote(a)) => Some((p.id.clone(), a)),
-            _ => None,
-        })).chain(self.base.multi.remote_lobby().map(|a| (crate::portals::LOBBY.to_string(), a))).collect();
-        if list.is_empty() {
-            return;
-        }
-        let remote = self.remote.clone();
+        let (watched, remote) = (self.watched.clone(), self.remote.clone());
         std::thread::spawn(move || {
+            let mut last: Option<Instant> = None;
             while !stop.load(Ordering::SeqCst) {
-                for (id, addr) in &list {
-                    let st = probe(addr);
-                    remote.lock().unwrap().insert(id.clone(), st);
+                let Watched { worlds, busy } = watched.lock().unwrap().clone();
+                if !worlds.is_empty() && last.is_none_or(|t| t.elapsed() >= if busy { WATCH } else { WATCH_IDLE }) {
+                    last = Some(Instant::now());
+                    // all at once, so a world that doesn't answer holds up no other
+                    let seen: BTreeMap<String, (State, usize, usize, u32)> = std::thread::scope(|sc| {
+                        let asked: Vec<_> = worlds.iter().map(|(id, a)| (id, sc.spawn(move || probe(a)))).collect();
+                        asked.into_iter().filter_map(|(id, h)| Some((id.clone(), h.join().ok()?))).collect()
+                    });
+                    *remote.lock().unwrap() = seen;
                 }
-                for _ in 0..30 {
-                    if stop.load(Ordering::SeqCst) {
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_secs(1));
-                }
+                std::thread::sleep(Duration::from_millis(250));
             }
         });
     }
@@ -826,6 +845,28 @@ impl Supervisor {
         eprintln!("potluck-server: stopping every world");
         self.stop_all();
     }
+}
+
+/// How often worlds elsewhere are asked how they are, with players here
+/// and without.
+const WATCH: Duration = Duration::from_secs(2);
+const WATCH_IDLE: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Default)]
+struct Watched {
+    /// (portal id, address).
+    worlds: Vec<(String, String)>,
+    busy: bool,
+}
+
+/// A fleet world as the registry has it, brought up to date by what its
+/// status page said. No answer (asleep, or unreachable) leaves the
+/// registry's word, and maintenance stays maintenance.
+fn fresher(p: &mut Portal, (state, players, max, protocol): (State, usize, usize, u32)) {
+    if state == State::Down || p.state == State::Maintenance {
+        return;
+    }
+    (p.players, p.max, p.protocol, p.state) = (players, max, protocol, state);
 }
 
 /// A remote world's status page, read: state, players, max and protocol.
@@ -1067,6 +1108,52 @@ mod console_tests {
         let (mut s, data) = server(&text);
         s.configure(&action(ActionKind::Configure, "id = \"creative\"\nname = \"Workshop\"\naddress = \"wss://creative.example.org\"\n")).unwrap();
         assert_eq!(s.workers["creative"].cfg.name, "Workshop");
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    /// A world's status page that says what's in `players` when asked.
+    fn status_server(players: Arc<std::sync::atomic::AtomicUsize>) -> String {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("127.0.0.1:{}", l.local_addr().unwrap().port());
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let _ = c.read(&mut [0; 1024]);
+                let names: Vec<String> = (0..players.load(Ordering::SeqCst)).map(|i| format!("\"P{i}\"")).collect();
+                let body = format!("{{\"players\":[{}],\"max_players\":16,\"protocol\":{}}}", names.join(","), crate::net::PROTOCOL);
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn a_fleet_worlds_players_are_counted_between_heartbeats() {
+        let players = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let address = status_server(players.clone());
+        let (mut s, data) = server(POT2);
+        // as the registry last had it, which it says again only in 15 seconds
+        let there = Portal { id: "far".into(), name: "Far".into(), to: crate::portals::Dest::Remote(address), state: State::Open, max: 16, ..Default::default() };
+        s.shared.lock().unwrap().fleet_portals = vec![there];
+        // somebody's here to see it
+        s.publish();
+        s.watched.lock().unwrap().busy = true;
+        let stop = Arc::new(AtomicBool::new(false));
+        s.watch_remote(stop.clone());
+        for want in [1, 3, 0] {
+            players.store(want, Ordering::SeqCst);
+            let since = Instant::now();
+            loop {
+                s.publish();
+                s.watched.lock().unwrap().busy = true;
+                if s.portals().iter().find(|p| p.id == "far").unwrap().players == want {
+                    break;
+                }
+                assert!(since.elapsed() < Duration::from_secs(5), "still not {want}");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        stop.store(true, Ordering::SeqCst);
         let _ = std::fs::remove_dir_all(data);
     }
 

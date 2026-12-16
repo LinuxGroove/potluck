@@ -60,6 +60,8 @@ holo.remove("door")
 
 Add `holo = "0.1"` to `[needs]` in `potluck.toml`. The Lobby creation (`creations/lobby`) and Gates (`creations/gates`) are the examples.
 
+The player counts in the Lobby and the Worlds menu are live, two or three seconds behind at most. A server tells its own worlds as they change; worlds on its other servers it asks every two seconds while anyone's there to see (every half minute otherwise), at their `/status.json`.
+
 ## Screenshots
 
 `tools/portals-shots.sh` takes the pictures in `docs/screenshots/portals`.
