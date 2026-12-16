@@ -1383,6 +1383,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             } else {
                 "By code only: only people you give the code to can load it."
             }));
+            if lib.list.get(id).is_some_and(|c| c.cover_path().is_some()) {
+                v.push(note("Its cover picture goes with it."));
+            }
             v.push(note("Nothing is shared unless you say yes."));
             v.push(button(if *everyone { "Share to Everyone" } else { "Share by code" }, Act::AgentShare(true)));
             v.push(button("Not now", Act::AgentShare(false)));

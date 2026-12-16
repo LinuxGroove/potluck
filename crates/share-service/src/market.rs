@@ -432,12 +432,36 @@ impl App {
             return fail(413, "that creation is far too big");
         }
         let mut shared = self.publish(me, &c, files, req.note.as_deref().unwrap_or(""), None).await?;
+        if let Some(cover) = req.cover.as_deref().filter(|c| !c.is_empty()) {
+            if let Err(why) = self.set_cover(&c, cover).await {
+                shared.message = format!("{}. The cover picture wasn't used: {why}", shared.message);
+            }
+        }
         if young {
             shared.message = format!("{}. Younger players share by code, with friends", shared.message);
         } else if not_yet {
             shared.message = format!("{}. Sharing to Everyone is in a closed beta for now: an invite code lets you in", shared.message);
         }
         Ok(shared)
+    }
+
+    /// Keeps a picture for a creation's card: decoded (so it has to be a real
+    /// picture), shrunk to fit 960 by 540 and written again as a JPEG, which
+    /// drops everything else a file can carry.
+    async fn set_cover(&self, c: &Creation, b64: &str) -> Result<(), String> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| "it isn't a picture".to_string())?;
+        if bytes.len() > COVER_MOST {
+            return Err("it's too big (up to 4 MB)".into());
+        }
+        let jpeg = cover_jpeg(&bytes)?;
+        let sha = codes::sha256_hex(&jpeg);
+        if db::is_banned_file(&self.db(), &sha) {
+            return Err("that picture was taken down before".into());
+        }
+        self.store.put(&sha, &jpeg).await?;
+        self.db().execute("UPDATE creations SET cover = ?2 WHERE id = ?1", params![c.id, sha]).map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     /// Remix from the web: a copy of a version under the signed-in player,
@@ -867,6 +891,9 @@ impl App {
                     }
                     db.execute("INSERT INTO banned_files (sha256, created, note) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![sha, now(), format!("{} {path}", c.code)])?;
                 }
+                if !c.cover.is_empty() {
+                    db.execute("INSERT INTO banned_files (sha256, created, note) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![c.cover, now(), format!("{} cover", c.code)])?;
+                }
                 db.execute("UPDATE reports SET open = 0 WHERE creation = ?1", [creation])?;
                 close_all("remove")?;
             }
@@ -993,6 +1020,28 @@ impl App {
     }
 }
 
+/// The most a cover picture may weigh before it's shrunk.
+const COVER_MOST: usize = 4 * 1024 * 1024;
+
+/// A picture as a card's cover: a JPEG that fits 960 by 540.
+pub fn cover_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|_| "it isn't a picture".to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|_| "it isn't a PNG, JPEG or WebP picture".to_string())?;
+    if img.width() < 64 || img.height() < 64 {
+        return Err("it's too small (at least 64 pixels each way)".into());
+    }
+    let img = if img.width() > 960 || img.height() > 540 { img.thumbnail(960, 540) } else { img };
+    let mut out = Vec::new();
+    let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82);
+    img.to_rgb8().write_with_encoder(enc).map_err(|e| format!("couldn't keep it: {e}"))?;
+    Ok(out)
+}
+
 #[derive(Deserialize)]
 pub struct ShareReq {
     #[serde(default)]
@@ -1004,6 +1053,9 @@ pub struct ShareReq {
     pub note: Option<String>,
     #[serde(default)]
     pub from: Option<Parent>,
+    /// A picture for its card, as base64 of a PNG, JPEG or WebP.
+    #[serde(default)]
+    pub cover: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]

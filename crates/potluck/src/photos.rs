@@ -66,7 +66,7 @@ fn folder() -> PathBuf {
 }
 
 /// A file name safe for any creation's id.
-fn file(id: &str) -> PathBuf {
+pub(crate) fn file(id: &str) -> PathBuf {
     let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     folder().join(format!("{safe}.png"))
 }

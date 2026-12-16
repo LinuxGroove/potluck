@@ -1886,7 +1886,7 @@ pub fn do_acts(
                 } else if let Some(c) = lib.list.get(&id).filter(|c| c.editable()) {
                     focus.status = "Sharing...".into();
                     let code = lib.marks.get(&id).filter(|m| m.version > 0).map(|m| m.code.clone());
-                    shares.share(&Who::of(&settings), c.payload(), everyone, code, c.manifest.from.clone());
+                    shares.share_with_cover(&Who::of(&settings), c.payload(), everyone, code, c.manifest.from.clone(), c.cover());
                 }
             }
             Act::AgentShare(yes) => {
@@ -1910,7 +1910,7 @@ pub fn do_acts(
                 } else if let Some(c) = lib.list.get(&ask.id).filter(|c| c.editable()) {
                     focus.status = "Sharing...".into();
                     let code = lib.marks.get(&ask.id).filter(|m| m.version > 0).map(|m| m.code.clone());
-                    shares.share(&Who::of(&settings), c.payload(), ask.everyone && !settings.young, code, c.manifest.from.clone());
+                    shares.share_with_cover(&Who::of(&settings), c.payload(), ask.everyone && !settings.young, code, c.manifest.from.clone(), c.cover());
                     focus.agent_share = Some(crate::bridge::Publishing { sharing: true, ..ask });
                 } else {
                     let from = ask.from.clone();

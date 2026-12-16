@@ -463,7 +463,7 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
     (
         "publish",
         "Share a creation on the market",
-        "Shares one of the player's own creations on the market, as the signed-in player: by its code (only people who have it can load it) or to Everyone (listed once a moderator has looked at it). Sharing again makes the next version. The game asks the player first, with the creation's name and who can see it, and this answers when they choose (give them a minute): nothing is shared without their yes. Say what changed to the player yourself; run test and check first.",
+        "Shares one of the player's own creations on the market, as the signed-in player: by its code (only people who have it can load it) or to Everyone (listed once a moderator has looked at it). Sharing again makes the next version. The game asks the player first, with the creation's name and who can see it, and this answers when they choose (give them a minute): nothing is shared without their yes. A cover.png (or .jpg) in the creation's folder goes with it as the picture on its card (screenshot with cover saves one). Say what changed to the player yourself; run test and check first.",
         r#"{"type":"object","properties":{"creation":{"type":"string","description":"Its id: the folder's name"},"to":{"type":"string","enum":["code","everyone"],"description":"code (the default) or everyone"}},"required":["creation"]}"#,
     ),
     (
@@ -481,8 +481,8 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
     (
         "screenshot",
         "Take a screenshot",
-        "A picture of the game's screen as it is now, as PNG.",
-        r#"{"type":"object","properties":{"width":{"type":"integer","minimum":256,"maximum":1920,"description":"Scaled down to at most this wide (1024 unless asked)"}}}"#,
+        "A picture of the game's screen as it is now, as PNG. With cover set to one of the player's creations, it's also kept as cover.png in that creation's folder (replacing any there), the picture publish sends with it: frame the creation in the world first.",
+        r#"{"type":"object","properties":{"width":{"type":"integer","minimum":256,"maximum":1920,"description":"Scaled down to at most this wide (1024 unless asked)"},"cover":{"type":"string","description":"A creation's id: keep the picture as its cover"}}}"#,
     ),
 ];
 
@@ -895,10 +895,31 @@ fn serve(
             Call::Hello(who) => toasts.push(format!("{who} connected through the dev bridge")),
             Call::Tool { name, args, reply } if name == "screenshot" => {
                 let width = args.get("width").and_then(Value::as_u64).unwrap_or(1024).clamp(256, 1920) as u32;
+                // for a creation's cover: kept as cover.png in its folder, which a share sends with it
+                let cover = match args.get("cover").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    None => Ok(None),
+                    Some(id) => lib.list.get(id).filter(|c| c.editable()).and_then(|c| c.dir.clone()).map(|d| Some((id.to_string(), d.join("cover.png")))).ok_or_else(|| format!("\"{id}\" isn't one of the player's own creations with a folder (creations lists them)")),
+                };
+                let cover = match cover {
+                    Ok(c) => c,
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                        continue;
+                    }
+                };
                 let mut reply = Some(reply);
                 commands.spawn(crate::render::screenshot(off.as_deref())).observe(move |shot: On<ScreenshotCaptured>| {
                     if let Some(r) = reply.take() {
-                        let _ = r.send(png_of(&shot.image, width).map(|png| vec![Part::Png(png)]));
+                        let mut out = png_of(&shot.image, if cover.is_some() { width.min(960) } else { width }).map(|png| vec![Part::Png(png)]);
+                        if let (Ok(parts), Some((id, path))) = (&mut out, &cover) {
+                            if let Some(Part::Png(png)) = parts.first() {
+                                match std::fs::write(path, png) {
+                                    Ok(()) => parts.push(Part::Text(format!("Saved as {}: it's {id}'s cover picture when you publish it.", path.display()))),
+                                    Err(e) => out = Err(format!("couldn't save the cover: {e}")),
+                                }
+                            }
+                        }
+                        let _ = r.send(out);
                     }
                 });
             }
