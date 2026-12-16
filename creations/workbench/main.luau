@@ -83,7 +83,8 @@ local RECIPES: { [string]: { Recipe } } = {
 		-- puts charms on tools and weapons for XP (the Charms creation)
 		{ want = { ["Gold ingot"] = 2, Crystal = 1, Planks = 4 }, give = "Charm table", n = 1 },
 		{ want = { Coal = 1, Stick = 1 }, give = "Torch", n = 4 },
-		{ want = { Hay = 1 }, give = "Candle", n = 2 },
+		-- beeswax from honey
+		{ want = { Honey = 1 }, give = "Candle", n = 2 },
 		{ want = { Glass = 1, Cobblestone = 2 }, give = "Lantern", n = 1 },
 		{ want = { Cobblestone = 4, ["Oak log"] = 1 }, give = "Brazier", n = 1 },
 		{ want = { Candle = 1, ["Cream wool"] = 1 }, give = "Paper lantern", n = 2 },
@@ -97,7 +98,9 @@ local RECIPES: { [string]: { Recipe } } = {
 	},
 	["Garden and farm"] = {
 		{ want = { Dirt = 3 }, give = "Clay pot", n = 1 },
-		{ want = { Grain = 4 }, give = "Hay", n = 1 },
+		-- nine grain bind into a hay bale, and a bale threshes back to nine
+		{ want = { Grain = 9 }, give = "Hay", n = 1 },
+		{ want = { Hay = 1 }, give = "Grain", n = 9 },
 		-- ripe wheat gives grain: ground into flour, then bread
 		{ want = { Grain = 1 }, give = "Flour", n = 1 },
 		{ want = { Flour = 3 }, give = "Bread", n = 1 },
