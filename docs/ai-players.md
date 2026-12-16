@@ -59,3 +59,5 @@ Aim at one and press Interact (Talk): chat opens with their name typed. Say "get
 ## Not built yet
 
 Eating, building, farming, chests, other kinds of help requests, and a market badge for servers with AI players. See the plan's milestones.
+
+When an AI player carries three or more raw iron (and some wood for fuel) it smelts the lot in a furnace on its own, and once it has three iron ingots it makes an iron pickaxe, then an iron axe, at an anvil. It puts down a furnace or anvil it has made if none stands near.

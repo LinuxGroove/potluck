@@ -666,14 +666,27 @@ impl Seat {
 
 /// The next tool worth making from what's carried, if any: a wooden pickaxe,
 /// then an axe, once there's wood enough for the table and the tool.
-fn craft_wants(pockets: &Slots, crafted: &[String]) -> Option<&'static str> {
+fn craft_wants(pockets: &Slots, crafted: &[String]) -> Option<(&'static str, u32)> {
     let have = |word: &str| pockets.carried().iter().filter(|(t, _)| items::name(*t).to_lowercase().contains(word)).map(|(_, n)| *n).sum::<u32>();
     let wood = have("planks") + have(" log") * 4;
     let stone = have("stone");
+    let done = |t: &str| crafted.iter().any(|c| c == t);
+    let raw = count_of(pockets, "Raw iron");
+    let ingots = count_of(pockets, "Iron ingot");
+    // ore to ingots in a furnace, then iron tools at the anvil
+    if raw >= 3 && wood >= 2 {
+        return Some(("Iron ingot", raw.min(8)));
+    }
+    if ingots >= 3 {
+        if let Some(t) = ["Iron pickaxe", "Iron axe"].into_iter().find(|t| !done(t)) {
+            return Some((t, 1));
+        }
+    }
     ["Wooden pickaxe", "Wooden axe", "Wooden shovel"]
         .into_iter()
-        .find(|t| !crafted.iter().any(|c| c == t) && wood >= if crafted.is_empty() { 8 } else { 4 })
-        .or_else(|| ["Stone pickaxe", "Stone axe"].into_iter().find(|t| !crafted.iter().any(|c| c == t) && stone >= 3 && wood >= 2))
+        .find(|t| !done(t) && wood >= if crafted.is_empty() { 8 } else { 4 })
+        .or_else(|| ["Stone pickaxe", "Stone axe"].into_iter().find(|t| !done(t) && stone >= 3 && wood >= 2))
+        .map(|t| (t, 1))
 }
 
 /// How many of a thing are carried, by name ("Planks" counts any wood's).
@@ -2102,9 +2115,12 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     s.craft_at -= dt;
     if s.craft_at <= 0.0 && s.task.is_none() && s.bench.is_none() {
         s.craft_at = 45.0;
-        if let Some(tool) = craft_wants(&s.pockets, &s.crafted) {
-            s.crafted.push(tool.to_string());
-            s.bench = Some(Bench::new(s, vec![(tool.to_string(), 1)]));
+        if let Some((tool, n)) = craft_wants(&s.pockets, &s.crafted) {
+            // smelting can come round again with new ore; tools are made once
+            if tool != "Iron ingot" {
+                s.crafted.push(tool.to_string());
+            }
+            s.bench = Some(Bench::new(s, vec![(tool.to_string(), n)]));
         }
     }
     // what's in the hand: the best tool for what it's breaking
@@ -2195,6 +2211,19 @@ mod tests {
         assert_eq!(craft_ask("make me a wooden pickaxe"), Some(("Wooden pickaxe".into(), 1)));
         assert_eq!(craft_ask("nice sticks"), None);
         recipes::forget("players-test");
+    }
+
+    #[test]
+    fn a_seat_smelts_and_forges_by_itself() {
+        let mut p = Slots::default();
+        p.give(items::by_name("Raw iron").unwrap(), 4);
+        p.give(items::by_name("Planks").unwrap(), 4);
+        assert_eq!(craft_wants(&p, &[]), Some(("Iron ingot", 4)));
+        let mut q = Slots::default();
+        q.give(items::by_name("Iron ingot").unwrap(), 6);
+        assert_eq!(craft_wants(&q, &[]), Some(("Iron pickaxe", 1)));
+        assert_eq!(craft_wants(&q, &["Iron pickaxe".into()]), Some(("Iron axe", 1)));
+        assert_eq!(craft_wants(&q, &["Iron pickaxe".into(), "Iron axe".into()]), None);
     }
 
     #[test]
