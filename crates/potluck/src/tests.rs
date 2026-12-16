@@ -6352,7 +6352,7 @@ fn a_coding_helper_works_on_creations_through_the_dev_bridge() {
     let (_, body, _) = bridge_post(&open, &mut cx, "POST", "", &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }).to_string());
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     let names: Vec<&str> = v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["creations", "guide", "reload", "log", "run", "test", "check", "tweak", "look_around", "screenshot"]);
+    assert_eq!(names, ["creations", "guide", "reload", "log", "run", "test", "check", "publish", "tweak", "look_around", "screenshot"]);
     let (_, body, _) = bridge_post(&open, &mut cx, "POST", "", &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "fly" } }).to_string());
     assert!(body.contains("-32602"), "an unknown tool is a protocol error: {body}");
 

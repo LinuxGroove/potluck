@@ -1889,6 +1889,35 @@ pub fn do_acts(
                     shares.share(&Who::of(&settings), c.payload(), everyone, code, c.manifest.from.clone());
                 }
             }
+            Act::AgentShare(yes) => {
+                let Some(ask) = focus.agent_share.take() else {
+                    focus.go(Screen::Playing);
+                    continue;
+                };
+                let answered = |ask: crate::bridge::Publishing, r: Result<Vec<crate::bridge::Part>, String>| {
+                    let _ = ask.reply.send(r);
+                };
+                if !yes {
+                    let from = ask.from.clone();
+                    answered(ask, Err("The player said no, so nothing was shared. Ask them what they'd like changed.".into()));
+                    focus.go(from);
+                } else if ask.until < crate::time::Instant::now() {
+                    let from = ask.from.clone();
+                    focus.status.clear();
+                    toasts.push("That request ran out: ask your helper again");
+                    answered(ask, Err("The player took too long, so nothing was shared. Try again.".into()));
+                    focus.go(from);
+                } else if let Some(c) = lib.list.get(&ask.id).filter(|c| c.editable()) {
+                    focus.status = "Sharing...".into();
+                    let code = lib.marks.get(&ask.id).filter(|m| m.version > 0).map(|m| m.code.clone());
+                    shares.share(&Who::of(&settings), c.payload(), ask.everyone && !settings.young, code, c.manifest.from.clone());
+                    focus.agent_share = Some(crate::bridge::Publishing { sharing: true, ..ask });
+                } else {
+                    let from = ask.from.clone();
+                    answered(ask, Err("That creation isn't there any more.".into()));
+                    focus.go(from);
+                }
+            }
             Act::Suggest(_) if settings.young || !settings.sharing => {
                 toasts.push("Younger players share with friends, by code");
             }
@@ -2501,7 +2530,7 @@ pub fn today() -> (i32, i32) {
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::PlayOfficial | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::PlayOfficial | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends
     )
 }
 
@@ -2658,8 +2687,19 @@ pub fn share_results(
                 } else if let Some(c) = lib.list.get_mut(&id) {
                     c.code = Some(code.clone());
                 }
-                focus.status = message;
+                focus.status = message.clone();
                 toasts.push(format!("Shared as {}", crate::ui::pretty_code(&code)));
+                // a coding helper's request: tell it, and put the player back
+                if focus.agent_share.as_ref().is_some_and(|a| a.sharing && a.id == id) {
+                    if let Some(ask) = focus.agent_share.take() {
+                        let url = if version > 0 { format!(" {}/c/{code}", settings.market.trim_end_matches('/')) } else { String::new() };
+                        let who = if everyone { "to Everyone (a moderator looks at it before it's listed)" } else { "by code only" };
+                        let _ = ask.reply.send(Ok(vec![crate::bridge::Part::Text(format!(
+                            "Shared {who}: code {code}, version {version}.{url} {message}"
+                        ))]));
+                        focus.go(ask.from);
+                    }
+                }
             }
             Done::Loaded { code, version, payload } => match Creation::from_payload(payload, Origin::Code(code.clone())) {
                 Ok(mut c) => {
@@ -2875,6 +2915,10 @@ pub fn share_results(
                     toasts.push(format!("Couldn't fetch it: {e}"));
                 }
                 focus.status = format!("Sorry: {e}.");
+                if let Some(ask) = focus.agent_share.take_if(|a| a.sharing) {
+                    let _ = ask.reply.send(Err(format!("The market didn't take it: {e}")));
+                    focus.go(ask.from);
+                }
                 // the screen may not show the status line, so say it too
                 toasts.push(focus.status.clone());
             }

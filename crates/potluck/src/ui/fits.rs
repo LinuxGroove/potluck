@@ -475,6 +475,15 @@ pub fn cases() -> Vec<Case> {
         },
         Case {
             long: false,
+            name: "a helper asks to share",
+            set: |w| {
+                jam(w);
+                let id = mine(w);
+                go(w, Screen::AgentShare(id, true));
+            },
+        },
+        Case {
+            long: false,
             name: "share",
             set: |w| {
                 jam(w);
