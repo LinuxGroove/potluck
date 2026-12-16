@@ -43,7 +43,7 @@ async fn list(State(hub): State<Shared>, h: HeaderMap) -> axum::response::Respon
     if authed(&hub, &h) == Some(false) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    Json(hub.issues.iter().filter(|i| i["labelled"] != false).cloned().collect::<Vec<_>>()).into_response()
+    Json(hub.issues.iter().filter(|i| i["unlisted"] != true).cloned().collect::<Vec<_>>()).into_response()
 }
 
 async fn one(State(hub): State<Shared>, Path((_, _, n)): Path<(String, String, usize)>) -> axum::response::Response {
@@ -289,7 +289,7 @@ async fn play_testing_from_end_to_end() {
             hub.issues[i]["closed_at"] = json!("2099-01-01T00:00:00Z");
         }
         // lost its label and then deleted
-        hub.issues[4]["labelled"] = json!(false);
+        hub.issues[4]["unlisted"] = json!(true);
         hub.issues[4]["deleted"] = json!(true);
     }
     playtest::sync(&s.app, true).await;

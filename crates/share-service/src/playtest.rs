@@ -390,7 +390,7 @@ fn note_error(app: &App, status: u16, what: &str) {
 }
 
 /// The repository's play test issues, newest first.
-async fn labelled(app: &App, token: Option<&str>) -> Result<Vec<Issue>, u16> {
+async fn labeled(app: &App, token: Option<&str>) -> Result<Vec<Issue>, u16> {
     let mut all = vec![];
     for page in 1..=10 {
         let r = github(app, reqwest::Method::GET, &format!("issues?labels={LABEL}&state=all&per_page=100&page={page}"), token).send().await.map_err(|_| 0u16)?;
@@ -439,7 +439,7 @@ pub async fn sync(app: &App, force: bool) {
     }
     // the repository is public, so statuses go on updating after the token ends
     let token = if h.open { token(app) } else { None };
-    let issues = match labelled(app, token.as_deref()).await {
+    let issues = match labeled(app, token.as_deref()).await {
         Ok(i) => i,
         Err(s) => return note_error(app, s, "reading statuses"),
     };
@@ -523,7 +523,7 @@ pub async fn file_waiting(app: &App) {
         // Tried before: GitHub may have made it though the answer was lost.
         if r.attempts > 0 {
             if earlier.is_none() {
-                match labelled(app, Some(&token)).await {
+                match labeled(app, Some(&token)).await {
                     Ok(i) => earlier = Some(i),
                     Err(s) => return note_error(app, s, "looking for a filed report"),
                 }
