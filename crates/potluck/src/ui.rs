@@ -1405,7 +1405,11 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 Some((url, title)) => {
                     v.push(Item { label: url.clone(), kind: Kind::Qr });
                     v.push(note("Point a phone's camera at it to carry on there, signed in as you. It works once, in the next five minutes."));
-                    v.push(button("Open it on this screen", Act::OpenUrl(url.clone())));
+                    // played with a controller there's likely no browser (or
+                    // no way to use one), so the code to scan is all there is
+                    if !settings_pad {
+                        v.push(button("Open it on this screen", Act::OpenUrl(url.clone())));
+                    }
                     title.clone()
                 }
                 None => {
