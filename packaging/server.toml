@@ -90,6 +90,18 @@ cheats = true
 # time = "noon"
 # weather = "clear"
 
+# Hold the season (spring, summer, autumn or winter). Winter holds snow on
+# the land everywhere and bare trees, as for a Christmas world.
+# season = "winter"
+
+# Which of the base game's creations run, and so which creatures live
+# here. "all" is the usual; "none" keeps only the few a world needs;
+# "only" keeps those and the ids in base_only. With "all", base_off
+# leaves some out. Market creations in `creations` run either way.
+# base = "only"
+# base_only = ["workbench", "farming"]
+# base_off = ["boars"]
+
 # Tell the local network about this world.
 beacon = true
 

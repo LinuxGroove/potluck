@@ -136,6 +136,16 @@ pub struct ServerConfig {
     /// Holds the weather: clear, cloudy, rain, thunder, snow or fog.
     /// Empty: creations pick it, and ops' `/weather` can change it.
     pub weather: String,
+    /// Holds the season: spring, summer, autumn or winter. Empty: the days
+    /// go by. Held at winter, snow lies everywhere and the trees are bare.
+    pub season: String,
+    /// Which base creations run: "all" (the usual), "none" (only the few
+    /// the world needs to work) or "only" (those and `base_only`).
+    pub base: String,
+    /// With base = "only": the base creations that run, by id.
+    pub base_only: Vec<String>,
+    /// With base = "all": base creations to leave out, by id.
+    pub base_off: Vec<String>,
     /// AI players (docs/ai-players-plan.md): off unless `players` is more than 0.
     pub ai: AiConfig,
     /// Many worlds: `[[world]]`, `[lobby]`, `[[portal]]`, `peers` and
@@ -199,6 +209,10 @@ impl Default for ServerConfig {
             mob_griefing: true,
             time: String::new(),
             weather: String::new(),
+            season: String::new(),
+            base: "all".into(),
+            base_only: vec![],
+            base_off: vec![],
             pvp: false,
             keep_inventory: false,
             kit: vec![],
@@ -219,6 +233,24 @@ impl ServerConfig {
     pub fn held_time(&self) -> Option<f32> {
         match crate::commands::time_how(&format!("set {}", self.time.trim())) {
             Ok(crate::commands::TimeHow::Set(t)) if !self.time.trim().is_empty() => Some(t),
+            _ => None,
+        }
+    }
+
+    /// The season `season` holds.
+    pub fn held_season(&self) -> Option<crate::sky::Season> {
+        crate::sky::Season::named(self.season.trim())
+    }
+
+    /// The base creations that run here, when the settings limit them:
+    /// none means all of them.
+    pub fn base_allowed(&self) -> Option<Vec<String>> {
+        let all = crate::creations::base_ids();
+        let engine = || crate::creations::ENGINE_BASE.iter().map(|s| s.to_string());
+        match self.base.as_str() {
+            "none" => Some(engine().collect()),
+            "only" => Some(engine().chain(self.base_only.iter().cloned()).collect()),
+            _ if !self.base_off.is_empty() => Some(all.iter().filter(|id| !self.base_off.iter().any(|o| o == *id)).map(|s| s.to_string()).collect()),
             _ => None,
         }
     }
@@ -255,6 +287,18 @@ impl ServerConfig {
         }
         if !self.weather.trim().is_empty() && self.held_weather().is_none() {
             return Err(format!("weather = \"{}\" isn't weather: clear, cloudy, rain, thunder, snow or fog", self.weather));
+        }
+        if !self.season.trim().is_empty() && crate::sky::Season::named(self.season.trim()).is_none() {
+            return Err(format!("season = \"{}\" isn't a season: spring, summer, autumn or winter", self.season));
+        }
+        if !matches!(self.base.as_str(), "all" | "none" | "only") {
+            return Err(format!("base = \"{}\" isn't one of all, none or only", self.base));
+        }
+        let known = crate::creations::base_ids();
+        for id in self.base_only.iter().chain(&self.base_off) {
+            if !known.contains(&id.as_str()) {
+                return Err(format!("\"{id}\" isn't a base creation (base_only and base_off take ids such as \"farming\")"));
+            }
         }
         if self.max_players == 0 {
             return Err("max_players is 0, so nobody could join".into());
@@ -749,6 +793,15 @@ mod tests {
         assert!(ServerConfig::default().held_time().is_none() && ServerConfig::default().held_weather().is_none());
         assert!(toml::from_str::<ServerConfig>("time = \"soon\"").unwrap().check().is_err());
         assert!(toml::from_str::<ServerConfig>("weather = \"hail\"").unwrap().check().is_err());
+        let w = toml::from_str::<ServerConfig>("season = \"winter\"\nbase = \"only\"\nbase_only = [\"farming\"]").unwrap();
+        assert!(w.check().is_ok() && w.held_season() == Some(crate::sky::Season::Winter));
+        let allowed = w.base_allowed().unwrap();
+        assert!(allowed.contains(&"farming".to_string()) && !allowed.contains(&"boars".to_string()), "only the chosen base creations run");
+        assert!(ServerConfig::default().base_allowed().is_none());
+        assert!(toml::from_str::<ServerConfig>("season = \"monsoon\"").unwrap().check().is_err());
+        assert!(toml::from_str::<ServerConfig>("base = \"only\"\nbase_only = [\"nope\"]").unwrap().check().is_err());
+        let off = toml::from_str::<ServerConfig>("base_off = [\"boars\"]").unwrap().base_allowed().unwrap();
+        assert!(!off.contains(&"boars".to_string()) && off.contains(&"farming".to_string()));
         let r = toml::from_str::<ServerConfig>("ops = [\"@Ada\", \"bo\"]\nmode = \"survival\"").unwrap().rules();
         assert_eq!(r.ops, ["ada", "bo"]);
         assert!(r.is_op(Some("ada"), "") && r.is_op(Some("Bo"), "") && !r.is_op(Some("cy"), "cy") && !r.is_op(None, "ada"), "by handle, signed in");

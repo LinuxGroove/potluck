@@ -382,6 +382,13 @@ fn main() {
     if plaza {
         app.insert_resource(potluck::game::OnlyBase(vec!["lobby".into()]));
     }
+    // a world that limits its base creations runs only those
+    if !plaza {
+        if let Some(allowed) = cfg.base_allowed() {
+            info!("Runs {} of the base game's creations (base = {})", allowed.len(), cfg.base);
+            app.insert_resource(potluck::game::OnlyBase(allowed));
+        }
+    }
     // a world kept from before
     if let Ok(bytes) = std::fs::read(world_file()) {
         match potluck::underground::with_ores(ores.or(Some(0)), || made::read_world(&bytes)) {
@@ -420,6 +427,10 @@ fn main() {
         c.time = t;
         c.running = false;
         app.world_mut().resource_mut::<script::Scripts>().set_day(t);
+    }
+    if let Some(season) = cfg.held_season() {
+        app.world_mut().resource_mut::<sky::Weather>().fresh = true;
+        app.world_mut().resource_mut::<script::Scripts>().lock_season(Some(season));
     }
     if let Some((kind, strength)) = cfg.held_weather() {
         app.world_mut().resource_mut::<sky::Weather>().fresh = true;

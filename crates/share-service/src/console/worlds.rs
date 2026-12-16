@@ -25,7 +25,10 @@ const DANGERS: Choices = &[("peaceful", "Peaceful"), ("gentle", "Gentle"), ("nor
 const JOINS: Choices = &[("anyone", "Anyone"), ("signed-in", "Signed-in players"), ("list", "Only the handles below")];
 const BRINGS: Choices = &[("nobody", "Nobody but ops"), ("signed-in", "Signed-in players"), ("anyone", "Anyone")];
 
-const CHOICES: &[(&str, &str, Choices)] = &[("mode", "Mode", MODES), ("danger", "Danger", DANGERS), ("join", "Who may join", JOINS), ("bring", "Who may bring creations", BRINGS)];
+const SEASONS: Choices = &[("spring", "Spring"), ("summer", "Summer"), ("autumn", "Autumn"), ("winter", "Winter: snow everywhere")];
+const BASES: Choices = &[("all", "All of the base game's creations"), ("none", "None but the few a world needs"), ("only", "Only the ones listed below")];
+
+const CHOICES: &[(&str, &str, Choices)] = &[("season", "Hold the season", SEASONS), ("base", "Base game creations", BASES), ("mode", "Mode", MODES), ("danger", "Danger", DANGERS), ("join", "Who may join", JOINS), ("bring", "Who may bring creations", BRINGS)];
 
 /// Yes-or-no settings.
 const SWITCHES: &[(&str, &str)] = &[
@@ -47,6 +50,8 @@ const LISTS: &[(&str, &str, &str)] = &[
     ("allow", "May join, when it's only the handles listed", "ada, sam"),
     ("ban", "Banned handles", ""),
     ("creations", "Creations it always runs (market codes)", "ABCD2345"),
+    ("base_only", "Base creations that run, with Only (ids)", "farming, workbench"),
+    ("base_off", "Base creations left out, with All (ids)", "boars, phoenix"),
 ];
 
 /// "10m", "2h", "90s" or "0" (never).
