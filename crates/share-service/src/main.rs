@@ -181,6 +181,8 @@ async fn serve(cfg: config::Config) {
         }
     }
 
+    potluck_share::playtest::chores(app.clone());
+
     // The base game's creations go up as soon as Forgejo answers.
     let seeding = app.clone();
     tokio::spawn(async move {

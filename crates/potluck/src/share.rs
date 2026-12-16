@@ -78,6 +78,9 @@ pub enum Done {
     /// This device plays as another device's account now; `recovery` when
     /// a recovery code did it.
     Linked { name: String, handle: String, recovery: bool, young: bool, skin: Option<crate::skins::SkinId> },
+    /// A play tester's code tied this account to their play test page;
+    /// nothing on this device changed.
+    TesterLinked,
     /// This device left the account it was linked to.
     Unlinked,
     /// What the market offers the Green's arches, and the jam running now.
@@ -1012,6 +1015,7 @@ impl ShareJobs {
         // a hostname can hold a real name, so younger players send none
         let host = if who.young { String::new() } else { host_name() };
         self.run(who, move |c| match c.market("POST", "/api/link", Some(json!({ "code": code, "device": device_label(), "host": host, "os": system_name() }))) {
+            Ok(v) if v["tester"].as_bool().unwrap_or(false) => Done::TesterLinked,
             Ok(v) => Done::Linked {
                 name: v["name"].as_str().unwrap_or("").to_string(),
                 handle: v["handle"].as_str().unwrap_or("").to_string(),

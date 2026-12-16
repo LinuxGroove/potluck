@@ -83,6 +83,9 @@ pub struct Linked {
     pub young: bool,
     /// The look the account wears, so the device can wear it too.
     pub skin: Option<SkinRef>,
+    /// The code was a play tester's: nothing about the device changed, the
+    /// account is now the one on their play test page.
+    pub tester: bool,
 }
 
 /// A look as the market keeps it: where it comes from and its id.
@@ -127,6 +130,28 @@ fn tidy(s: &str) -> String {
     s.trim().chars().filter(|c| !c.is_control()).take(40).collect()
 }
 
+/// The code from a play tester's page, typed where link codes go: it ties
+/// the account this device plays as to that tester, for grown-ups only.
+fn link_tester(db: &Connection, device: &str, code: &str) -> R<Option<Linked>> {
+    let tester: Option<i64> = db
+        .query_row("SELECT id FROM playtesters WHERE code = ?1 AND code_expires >= ?2 AND revoked = 0", params![hash(code), now()], |r| r.get(0))
+        .optional()?;
+    let Some(tester) = tester else { return Ok(None) };
+    let account = account_of(db, device)?;
+    let Some(a) = db::account(db, &account)? else { return fail(409, "open the market from the game once (your profile), then type the code again") };
+    if a.young {
+        return fail(403, "play testing is for grown-ups, so this account can't be linked");
+    }
+    let taken: Option<i64> = db.query_row("SELECT id FROM playtesters WHERE account = ?1 AND id <> ?2", params![account, tester], |r| r.get(0)).optional()?;
+    if taken.is_some() {
+        return fail(409, "this account is already linked to another play test page");
+    }
+    db.execute("UPDATE playtesters SET account = ?2, code = '', code_expires = 0 WHERE id = ?1", params![tester, account])?;
+    db::log(db, &account, "linked_tester", &a.handle, "");
+    let skin = db::skin(db, &account)?.map(|(source, id)| SkinRef { source, id });
+    Ok(Some(Linked { handle: a.handle, name: a.name, recovery: false, young: false, skin, tester: true }))
+}
+
 /// From the market's own command line: a new recovery code for a maker,
 /// for when every one of their devices is gone and they have no code.
 pub fn admin_recovery(db: &Connection, handle: &str) -> R<String> {
@@ -163,7 +188,7 @@ fn by_handle(db: &Connection, handle: &str) -> crate::sql::Result<Option<Account
     }
 }
 
-fn hash(code: &str) -> String {
+pub(crate) fn hash(code: &str) -> String {
     codes::sha256_hex(code.as_bytes())
 }
 
@@ -240,6 +265,12 @@ impl App {
             _ => (None, false),
         };
         let Some(account) = account else {
+            if code.len() == codes::LENGTH {
+                if let Some(linked) = link_tester(&tx, device, &code)? {
+                    tx.commit()?;
+                    return Ok(linked);
+                }
+            }
             missed(device);
             let spent: Option<(bool, i64)> = tx.query_row("SELECT recovery, at FROM spent_codes WHERE hash = ?1", [hash(&code)], |r| Ok((r.get::<_, i64>(0)? != 0, r.get(1)?))).optional()?;
             return match spent {
@@ -282,6 +313,8 @@ impl App {
                 for table in ["link_codes", "recovery"] {
                     tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [device])?;
                 }
+                tx.execute("UPDATE playtesters SET account = ?2 WHERE account = ?1 AND NOT EXISTS (SELECT 1 FROM playtesters WHERE account = ?2)", params![device, account])?;
+                tx.execute("UPDATE playtesters SET account = '' WHERE account = ?1", [device])?;
                 tx.execute("DELETE FROM accounts WHERE user_id = ?1", [device])?;
             }
         }
@@ -299,7 +332,7 @@ impl App {
         db::log(&tx, &account, if recovery { "recovered" } else { "linked" }, &a.handle, &label);
         tx.commit()?;
         let skin = db::skin(&db, &account)?.map(|(source, id)| SkinRef { source, id });
-        Ok(Linked { handle: a.handle, name: a.name, recovery, young: a.young, skin })
+        Ok(Linked { handle: a.handle, name: a.name, recovery, young: a.young, skin, tester: false })
     }
 
     /// The look an account wears, as the game reads it.

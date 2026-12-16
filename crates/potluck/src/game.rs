@@ -2766,6 +2766,11 @@ pub fn share_results(
                     }
                 }
             }
+            Done::TesterLinked => {
+                focus.fields.remove("link");
+                focus.status = "Your play test page is linked. Reload it to see.".into();
+                toasts.push("Play test page linked".to_string());
+            }
             Done::Unlinked => {
                 focus.status = "Unlinked. This device starts an account of its own.".into();
                 focus.account = None;

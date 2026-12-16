@@ -19,6 +19,8 @@ pub mod identity;
 pub mod jams;
 pub mod market;
 pub mod pieces;
+pub mod playtest;
+pub mod playtest_web;
 pub mod servers;
 pub mod sql;
 pub mod store;
@@ -27,6 +29,8 @@ pub mod testpg;
 pub mod web;
 pub mod worlds;
 
+#[cfg(test)]
+mod playtest_tests;
 #[cfg(test)]
 mod tests;
 
@@ -38,7 +42,11 @@ pub fn router(app: std::sync::Arc<market::App>) -> axum::Router {
     if app.cfg.console_listen.is_empty() {
         r = r.merge(console::routes()).merge(console::signin_routes());
     }
-    r.merge(web::routes()).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024)).with_state(app)
+    r.merge(web::routes())
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        // apart from the rest: a screenshot is bigger than anything else sent
+        .merge(playtest_web::routes())
+        .with_state(app)
 }
 
 /// The fleet's console alone, for its own listener (a Tailscale address).

@@ -155,6 +155,7 @@ pub(crate) fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) ->
                             a.logo href="/fleet" aria-label="The fleet's console" { img src="/static/potluck.webp" alt="Potluck" width="114" height="44"; }
                             nav.top {
                                 a href="/fleet" { "Fleet" }
+                                a href="/fleet/testing" { "Testing" }
                                 a href="/fleet/audit" { "Who did what" }
                                 a href=(app.cfg.public_url) { "Market" }
                             }
@@ -1999,6 +2000,11 @@ struct BoardsQ {
 /// remixed and run the most.
 async fn boards_page(State(app): State<Shared>, h: HeaderMap, Query(q): Query<BoardsQ>) -> Response {
     let p = page(&app, &h);
+    // the early testers tab shows once play testing is set up
+    let testing = crate::playtest::token(&app).is_some();
+    if testing && q.g == "testers" {
+        return testers_board(&app, &p);
+    }
     let group = crate::boards::GROUPS.iter().find(|(k, _)| *k == q.g).map(|(k, _)| *k).unwrap_or("creations");
     let all_ages = q.ages == "all";
     let boards = match app.boards(group, all_ages) {
@@ -2013,6 +2019,7 @@ async fn boards_page(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Bo
             @for (k, label) in crate::boards::GROUPS {
                 a.chip.on[group == k] href=(href(k, all_ages)) { (label) }
             }
+            @if testing { a.chip href="/boards?g=testers" { "Early testers" } }
             a.chip.on[all_ages] href=(href(group, !all_ages)) { "Checked for all ages" }
         }
         div.boards {
@@ -2033,6 +2040,41 @@ async fn boards_page(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Bo
         }
     };
     layout(&app, &p, "Boards", "", body).into_response()
+}
+
+fn testers_board(app: &App, p: &Page) -> Response {
+    let places = match crate::playtest::leaderboard(app) {
+        Ok(l) => l,
+        Err(e) => return fail_page(app, p, e),
+    };
+    let body = html! {
+        h1 { "Boards" }
+        p.sub { "The play testers who help make Potluck better, by the reports they've sent that are open or fixed." }
+        div.chips {
+            @for (k, label) in crate::boards::GROUPS {
+                a.chip href={ "/boards?g=" (k) } { (label) }
+            }
+            a.chip.on href="/boards?g=testers" { "Early testers" }
+        }
+        div.boards {
+            div.box {
+                h4 { "Early testers" }
+                @if places.is_empty() {
+                    p.sub { "Nothing yet." }
+                } @else {
+                    ol.board {
+                        @for t in &places {
+                            li {
+                                @if let Some(handle) = &t.handle { a href={ "/@" (handle) } { b { (t.name) } } } @else { b { (t.name) } }
+                                " " span.score { (count(t.useful, "report")) ", " (t.fixed) " fixed" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+    layout(app, p, "Early testers", "", body).into_response()
 }
 
 async fn jams_page(State(app): State<Shared>, h: HeaderMap) -> Response {

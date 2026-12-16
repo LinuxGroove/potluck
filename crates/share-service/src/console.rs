@@ -10,6 +10,7 @@
 //! moving or forgetting one) makes it happen. A page can't skip that step,
 //! because the server does it, not the page.
 
+mod testing;
 mod worlds;
 
 use std::sync::Arc;
@@ -45,6 +46,12 @@ pub fn routes() -> Router<Shared> {
         .route("/fleet/nodes", post(add_node))
         .route("/fleet/staff", post(set_staff))
         .route("/fleet/audit", get(audit_page))
+        .route("/fleet/testing", get(testing::testing_page))
+        .route("/fleet/testing/add", post(testing::add))
+        .route("/fleet/testing/tester", post(testing::change_tester))
+        .route("/fleet/testing/token", post(testing::token))
+        .route("/fleet/testing/sync", post(testing::check_now))
+        .route("/fleet/testing/shot", post(testing::remove_shot))
 }
 
 /// Signing in to the console: with GitHub (`github_client_id`), for
@@ -285,6 +292,7 @@ const STYLE: &str = r#"
 .fleet form.sheet{max-width:52em}
 .fleet .field{display:flex;flex-direction:column;gap:4px;margin:10px 0}
 .fleet .field input,.fleet .field select{width:100%;box-sizing:border-box}
+.fleet input[type=password]{min-width:min(22em,100%);font:inherit;padding:4px 8px}
 .fleet .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(15em,1fr));gap:0 16px;align-items:end}
 @media (max-width:640px){
  .fleet .tile{min-width:0;flex:1 1 40%}
