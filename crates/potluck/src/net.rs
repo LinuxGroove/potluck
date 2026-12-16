@@ -1082,8 +1082,10 @@ pub fn host_net(
     // guests in survival carry what the host keeps for them here
     if let Role::Host(h) = &mut net.role {
         for p in h.players.values_mut().filter(|p| p.welcomed) {
-            let kept = p.kept == Some(true);
-            if kept && !p.carrying {
+            // worlds that keep them in survival, and ones that let them choose
+            // once they've carried something here
+            let kept = p.kept != Some(false);
+            if kept && !p.carrying && (p.kept == Some(true) || scripts.has_carried(&p.name)) {
                 let (seq, slots) = scripts.carry_for(p.id, &p.name);
                 if let Some(o) = &p.out {
                     let _ = o.send(frame_msg(&Msg::Carry { seq, slots }));
@@ -2544,6 +2546,15 @@ pub fn client_net(
                     voxels.ores = if ores { Some(0) } else { None };
                     clock.time = time;
                     herd.bodies.clear();
+                    // nothing lying or falling where we were comes along, and
+                    // from here this game only copies the host's: left as a
+                    // host's, dropped things and felled trees hung in the air
+                    *shots = Default::default();
+                    // nor does what we carried there: the host says what's
+                    // carried here (`Msg::Carry`)
+                    me.pockets = crate::items::Slots::starting(crate::blocks::STARTER_HOTBAR);
+                    me.cursor = None;
+                    me.fetching = None;
                     lib.running.clear();
                     lib.world += 1;
                     // the host's changes to what you carry count from nothing here

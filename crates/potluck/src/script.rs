@@ -4661,6 +4661,11 @@ impl Scripts {
         p.take(s.thing, n).then_some((s.thing, n))
     }
 
+    /// Whether the host keeps anything carried for this name.
+    pub fn has_carried(&self, name: &str) -> bool {
+        self.shared.lock().unwrap().store.carried.contains_key(name)
+    }
+
     /// What a guest coming into survival carries here: what the host kept
     /// for them by name, or nothing. The host's copy starts from it, and
     /// the count it's sent with makes their game drop older reports.

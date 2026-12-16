@@ -1210,7 +1210,7 @@ pub fn do_acts(
     mut green: ResMut<Green>,
     mut actions: ResMut<Actions>,
     mut exit: MessageWriter<AppExit>,
-    mut boxes: Option<ResMut<crate::hitfx::HitBoxes>>,
+    (mut boxes, mut shots): (Option<ResMut<crate::hitfx::HitBoxes>>, Option<ResMut<crate::shots::Shots>>),
 ) {
     // what the Green's arches can offer, asked for now and then while playing
     if info.in_world && green.asked.is_none_or(|t| t.elapsed().as_secs_f32() > green::ASK_EVERY) {
@@ -2397,6 +2397,12 @@ pub fn do_acts(
             }
             Act::Leave => {
                 me.focus = None;
+                if let Some(shots) = shots.as_mut() {
+                    **shots = Default::default();
+                }
+                me.pockets = crate::items::Slots::starting(crate::blocks::STARTER_HOTBAR);
+                me.cursor = None;
+                me.fetching = None;
                 me.pieces.clear();
                 me.panel = None;
                 net.leave();
