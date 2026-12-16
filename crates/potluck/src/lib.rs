@@ -30,6 +30,8 @@ pub mod held;
 pub mod loot;
 pub mod trunk;
 pub mod holders;
+pub mod holo;
+pub mod holo_text;
 pub mod hosting;
 pub mod input;
 pub mod items;

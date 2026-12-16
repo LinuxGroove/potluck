@@ -169,6 +169,12 @@ pub fn night(time: f32) -> bool {
 
 /// Aiming at creatures, getting on and off, and the pause button.
 #[allow(clippy::too_many_arguments)]
+/// Whether a world has the Green's four showcase arches (the Lobby's plaza
+/// doesn't, so their labels and look prompt stay away from it).
+pub fn shows_arches(seed: u32) -> bool {
+    !crate::world::is_plaza(seed)
+}
+
 pub fn interact(
     c: Res<Controls>,
     mut focus: ResMut<Focus>,
@@ -307,7 +313,7 @@ pub fn interact(
         me.aim_body = Some(id);
     } else if riding.is_none() {
         // one of the Green's arches
-        if let Some(i) = green::aimed(eye, dir, block_t) {
+        if let Some(i) = green::aimed(eye, dir, block_t).filter(|_| shows_arches(voxels.seed)) {
             let text = match &green.arches(&lib)[i] {
                 Some(s @ Shows::Here(_)) => format!("{}\n{} Look inside", green::describe(s, &lib).1, glyph(c.pad, "interact")),
                 Some(s @ Shows::Pick(_)) => format!("{}\n{} Bring it into this world", green::describe(s, &lib).1, glyph(c.pad, "interact")),
@@ -1060,7 +1066,9 @@ pub fn labels(herd: Res<Herd>, net: Res<Net>, green: Res<Green>, lib: Res<Librar
         let len = d.length();
         len < 1.0 || crate::player::raycast(&voxels, eye, d / len, len).is_none()
     };
-    for (i, s) in green.arches(&lib).iter().enumerate() {
+    // the Lobby's plaza has none of the Green's arches
+    let showcase = shows_arches(voxels.seed);
+    for (i, s) in green.arches(&lib).iter().enumerate().filter(|_| showcase) {
         if let Some(s) = s {
             labels.0.push((green::arch_at(i) + Vec3::Y * 5.6, green::describe(s, &lib).0));
         }

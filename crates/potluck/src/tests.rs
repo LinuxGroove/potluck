@@ -67,6 +67,12 @@ fn the_world_is_the_same_every_time_and_survives_saving() {
 }
 
 #[test]
+fn the_plaza_has_none_of_the_greens_arch_labels() {
+    assert!(!crate::game::shows_arches(world::PLAZA_SEED));
+    assert!(crate::game::shows_arches(1));
+}
+
+#[test]
 fn the_plaza_lobby_is_a_paved_ring_in_the_sea() {
     let seed = world::PLAZA_SEED;
     let w = world::generate(seed);

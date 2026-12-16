@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 77;
+pub const PROTOCOL: u32 = 78;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -162,6 +162,9 @@ pub enum Msg {
     /// What blocks that hold things hold now (`holders`), by place: None
     /// where a note went. The welcome's world carries them all.
     Notes(Vec<([i32; 3], Option<crate::holders::Note>)>),
+    /// Every gate and title in the world, whole, when any changed
+    /// (`holo`, PROTOCOL 78).
+    Holos(crate::holo::Holos),
     /// Every block creations made in this world (`made`), by id: in the
     /// welcome, and again when it changes.
     Made(Vec<crate::made::Entry>),
@@ -1601,6 +1604,10 @@ pub fn host_net(
     if let Some(notes) = note_news(&mut voxels) {
         net.broadcast(&Msg::Notes(notes));
     }
+    if voxels.holos_sent != voxels.holos_rev {
+        voxels.holos_sent = voxels.holos_rev;
+        net.broadcast(&Msg::Holos(voxels.holos.clone()));
+    }
     if net.since_send >= 0.05 {
         net.since_send = 0.0;
         // what everyone holds and wears, as their games and creations say
@@ -2592,6 +2599,10 @@ pub fn client_net(
                     for (p, n) in list {
                         voxels.set_note(IVec3::from_array(p), n.unwrap_or_default());
                     }
+                }
+                Msg::Holos(h) => {
+                    voxels.set_holos(h);
+                    voxels.holos_sent = voxels.holos_rev;
                 }
                 Msg::People { list, gone, wear } => {
                     let my = net.my_id;

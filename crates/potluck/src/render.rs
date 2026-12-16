@@ -19,6 +19,7 @@ pub mod clouds;
 pub mod dome;
 pub mod fall;
 pub mod far;
+pub mod holo;
 pub mod timings;
 pub mod motes;
 pub mod murk;

@@ -89,6 +89,10 @@ local RECIPES: { [string]: { Recipe } } = {
 		{ want = { Candle = 1, ["Cream wool"] = 1 }, give = "Paper lantern", n = 2 },
 		-- puts down your home (the Hearths creation)
 		{ want = { Cobblestone = 4, Coal = 2, ["Gold ingot"] = 1 }, give = "Hearthstone", n = 1 },
+		-- stones for gates you build and light (the Gates creation)
+		{ want = { ["Stone bricks"] = 4, Ember = 1 }, give = "Rift stone", n = 4 },
+		{ want = { ["Stone bricks"] = 4, Crystal = 1 }, give = "Glyph stone", n = 4 },
+		{ want = { ["Stone bricks"] = 4, ["Copper ingot"] = 1 }, give = "Voxel stone", n = 4 },
 		{ want = { Planks = 3, Coal = 1 }, give = "Campfire", n = 1 },
 	},
 	["Garden and farm"] = {

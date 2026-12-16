@@ -1,9 +1,12 @@
 --!strict
 -- Lobby: on a server of several worlds whose Lobby it made itself
--- ([lobby] mode = "auto"), this builds a plaza north of the Green with an
--- arch for each world. The stone over each arch is lit by how the world is
--- doing (green open, amber full, gray asleep, red down or closed); walking
--- up shows its name and players, and walking through sends you there. The
+-- ([lobby] mode = "auto"), this builds a plaza north of the Green with a
+-- rising Rift veil in a dark frame for each world, and its name sprayed over it as a
+-- graffiti title (the kind of world and who's playing on the little plaque
+-- under it). The gate and plaque are tinted by how the world is doing
+-- (green open, blue waking, gray asleep, orange full, red down or closed);
+-- walking up shows its name and players, and walking through sends you
+-- there. Other gate and title styles are in docs/portals.md. The
 -- server checks every trip as it checks the Worlds menu (ages, full worlds,
 -- maintenance), so an arch never takes anyone a menu wouldn't. Anywhere
 -- else this does nothing.
@@ -12,30 +15,42 @@ local world = require("@potluck/world@0.39")
 local ui = require("@potluck/ui@0.1")
 local store = require("@potluck/store@0.1")
 local portals = require("@potluck/portals@0.2")
+local holo = require("@potluck/holo@0.1")
 
 local MIDDLE_X = 192 -- the Green's middle
-local ROW_Z = 206 -- the first row of arches, north of the Green
-local APART = 8 -- between arches' middles
-local PER_ROW = 7
+local ROW_Z = 222 -- the first row of arches, north of the Green
+local APART = 14 -- between gates' middles (their names are wide)
+local PER_ROW = 5
 local ROW_APART = 12
 local FLOOR = 23 -- the plaza's (and the Green's) paving
-local NEAR = 7 -- how close shows an arch's name
+local NEAR = 9 -- how close shows a gate's name
 local AGAIN = 4 -- seconds before the same player goes through again
 
-local PILLAR = "Stone bricks"
 local PAD = "Smooth stone"
-local LIGHTS: { [string]: string } = {
-	open = "Lime wool",
-	waking = "Light blue wool",
-	asleep = "Gray wool",
-	full = "Orange wool",
+local OPEN_W = 3 -- the gate's opening, in blocks
+local FRAME = "Basalt bricks" -- its dark frame
+local OPEN_H = 5
+local TITLE_WIDTH = 7 -- a name's width in blocks from 20 blocks away
+-- how each state tints a gate and its plaque: { the light, the glow }
+local TINTS: { [string]: { string } } = {
+	open = { "#3ddc84", "#b8ffd8" },
+	waking = { "#4aa3ff", "#bfe0ff" },
+	asleep = { "#9aa0a6", "#dfe3e8" },
+	full = { "#ff9d2e", "#ffe0b0" },
 }
+local DOWN_TINT = { "#ff4d4d", "#ffc0c0" }
+
+-- blocks an older Lobby built: pillars, a lintel, a light and a sign
+local OLD_PILLAR = "Stone bricks"
+local OLD_LIGHTS = { "Lime wool", "Light blue wool", "Gray wool", "Orange wool", "Red wool" }
 
 type Arch = { id: string, x: number, y: number, z: number }
 type Portal = { id: string, name: string, state: string, players: number, max: number, mode: string, about: string, danger: string, all_ages: boolean, here: boolean, lobby: boolean, plaza: boolean }
 
 -- the arches as built, kept so a reload or a changed list takes them down first
 local built: { Arch } = store.get("arches") or {}
+-- 2: gates drawn by the game (1 was blocks, a light and a sign)
+local VERSION = 3
 local last_went: { [number]: number } = {}
 local showing: { [number]: string } = {}
 
@@ -71,57 +86,83 @@ local function same(a: { Arch }, b: { Portal }): boolean
 	return true
 end
 
--- Every block of an arch: two pillars, a lintel and the light, on a pad.
+-- The pad a gate stands on (the gate is drawn by the game).
 local function shape(a: Arch, put: (vector, string) -> ())
 	for dx = -2, 2 do
 		for dz = -1, 1 do
 			put(vector.create(a.x + dx, a.y - 1, a.z + dz), PAD)
 		end
 	end
-	for dy = 0, 3 do
-		put(vector.create(a.x - 2, a.y + dy, a.z), PILLAR)
-		put(vector.create(a.x + 2, a.y + dy, a.z), PILLAR)
+	-- the dark frame round the opening: two posts and a lintel
+	for dy = 0, OPEN_H do
+		put(vector.create(a.x - 2, a.y + dy, a.z), FRAME)
+		put(vector.create(a.x + 2, a.y + dy, a.z), FRAME)
 	end
-	for dx = -2, 2 do
-		put(vector.create(a.x + dx, a.y + 4, a.z), PILLAR)
+	for dx = -1, 1 do
+		put(vector.create(a.x + dx, a.y + OPEN_H, a.z), FRAME)
 	end
 end
 
-local function light_of(state: string): string
-	return LIGHTS[state] or "Red wool"
+local function tint_of(state: string): { string }
+	return TINTS[state] or DOWN_TINT
 end
 
 local MODES: { [string]: string } = { survival = "Survival", creative = "Creative", choose = "Survival or not" }
 local DANGERS: { [string]: string } = { peaceful = "Peaceful", gentle = "Gentle", normal = "Normal danger", hard = "Hard" }
 
--- What the sign over an arch says.
-local function sign_of(p: Portal): { string }
-	return {
-		p.name,
-		MODES[p.mode] or "",
-		DANGERS[p.danger] or "",
-		if p.all_ages then "All ages" else "13 and up",
-	}
+-- The short line on a gate's plaque: the kind of world and who's there.
+local function plaque_of(p: Portal): string
+	local kind = MODES[p.mode] or "World"
+	local line
+	if p.state == "asleep" then
+		line = `{kind} - asleep`
+	elseif p.state == "waking" then
+		line = `{kind} - waking up`
+	elseif p.state == "full" then
+		line = `{kind} - full`
+	elseif p.state == "open" then
+		line = `{kind} - {p.players} playing`
+	else
+		line = `{kind} - closed`
+	end
+	return string.sub(line, 1, 40)
 end
 
--- The sign hangs on the front of the right pillar, at eye height, facing
--- those who walk up.
+-- Where an older Lobby hung a sign on its arch (taken down now).
 local function sign_at(a: Arch): vector
 	return vector.create(a.x + 2, a.y + 1, a.z + 1)
 end
 
 local function take_down()
 	for _, a in built do
-		if world.block(sign_at(a)) == "Sign" then
+		holo.remove("gate:" .. a.id)
+		holo.remove("title:" .. a.id)
+		for dy = 0, OPEN_H do
+			for _, dx in { -2, -1, 0, 1, 2 } do
+				local at = vector.create(a.x + dx, a.y + dy, a.z)
+				if world.block(at) == FRAME then
+					world.set_block(at, "Air")
+				end
+			end
+		end
+		-- an older Lobby's arch, if one still stands
+		if world.block(sign_at(a)) == "Sign" or world.block(sign_at(a)) == "Wall sign" then
 			world.set_block(sign_at(a), "Air")
 		end
-		shape(a, function(at, block)
-			-- the pad is part of the floor, and stays
-			if at.y >= a.y and world.block(at) == block then
+		for dy = 0, 4 do
+			for _, dx in { -2, 2 } do
+				local at = vector.create(a.x + dx, a.y + dy, a.z)
+				if world.block(at) == OLD_PILLAR then
+					world.set_block(at, "Air")
+				end
+			end
+		end
+		for dx = -2, 2 do
+			local at = vector.create(a.x + dx, a.y + 4, a.z)
+			if world.block(at) == OLD_PILLAR or table.find(OLD_LIGHTS, world.block(at)) then
 				world.set_block(at, "Air")
 			end
-		end)
-		world.set_block(vector.create(a.x, a.y + 4, a.z), "Air")
+		end
 	end
 	built = {}
 	store.set("arches", built)
@@ -131,7 +172,7 @@ end
 local function mend(rows: number)
 	for row = 0, rows - 1 do
 		local z = ROW_Z - row * ROW_APART
-		for x = MIDDLE_X - 30, MIDDLE_X + 30 do
+		for x = MIDDLE_X - 44, MIDDLE_X + 44 do
 			for dz = -1, 1 do
 				for y = FLOOR - 3, FLOOR do
 					local at = vector.create(x, y, z + dz)
@@ -158,7 +199,7 @@ local function put_up(list: { Portal })
 		shape(a, function(at, block)
 			world.set_block(at, block)
 		end)
-		for dy = 0, 3 do
+		for dy = 0, OPEN_H - 1 do
 			for dx = -1, 1 do
 				world.set_block(vector.create(x + dx, y + dy, z), "Air")
 			end
@@ -205,20 +246,34 @@ local function tend()
 		return
 	end
 	local want = wanted(list)
-	if not same(built, want) then
+	if store.get("version") ~= VERSION or not same(built, want) then
 		take_down()
 		put_up(want)
+		store.set("version", VERSION)
 	end
 	local m = by_id(want)
 	for _, a in built do
 		local p = m[a.id]
 		if p then
-			local at = vector.create(a.x, a.y + 4, a.z)
-			local light = light_of(p.state)
-			if world.block(at) ~= light then
-				world.set_block(at, light)
-			end
-			portals.sign(sign_at(a), sign_of(p))
+			local tint = tint_of(p.state)
+			holo.gate("gate:" .. a.id, {
+				style = "rift",
+				at = vector.create(a.x + 0.5, a.y, a.z + 0.5),
+				facing = "south",
+				width = OPEN_W,
+				height = OPEN_H,
+				color = tint[1],
+				color2 = tint[2],
+				frame = false,
+			})
+			holo.title("title:" .. a.id, {
+				style = "graffiti",
+				text = string.upper(p.name),
+				line2 = plaque_of(p),
+				at = vector.create(a.x + 0.5, a.y + OPEN_H + 2.5, a.z + 0.5),
+				width = TITLE_WIDTH,
+				color = tint[1],
+			})
 		end
 	end
 end

@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 47), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 2)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 47), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 2), ("holo", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -1145,6 +1145,8 @@ pub struct Vm {
     game: Table,
     /// `@potluck/portals`, for what's bound to a tick (`sign`).
     portals: Table,
+    /// `@potluck/holo`, bound to a tick too.
+    holo: Table,
     shared: Arc<Mutex<GameShared>>,
     waiting: Arc<Mutex<Waiting>>,
     /// Its actions, from potluck.toml.
@@ -1902,7 +1904,7 @@ impl Vm {
         let own = crate::sound::Own::of(&creation.id, &creation.manifest.sounds)?;
         let state = Arc::new(Mutex::new(LoadState { saved: saved.clone(), ..default() }));
         let waiting = Arc::new(Mutex::new(Waiting { sound_budget: SOUNDS_A_SECOND, note_budget: NOTES_A_SECOND, strike_budget: crate::sky::STRIKES_AT_ONCE, ..default() }));
-        let setup = || -> mlua::Result<(Table, Table, Table, Table, Table)> {
+        let setup = || -> mlua::Result<(Table, Table, Table, Table, Table, Table)> {
             let world = lua.create_table()?;
             let game = lua.create_table()?;
             let base = lua.create_table()?;
@@ -3389,6 +3391,8 @@ impl Vm {
                 let sh = shared.clone();
                 portals.set("here", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().portal_list.iter().find(|p| p.here).map(|p| p.id.clone())))?)?;
             }
+            let holo = lua.create_table()?;
+            let kept_holo = holo.clone();
             // tweak { key = { value, min =, max =, label = } }
             let tweak = {
                 let st = state.clone();
@@ -3427,6 +3431,7 @@ impl Vm {
                         "sky" => Value::Table(sky.clone()),
                         "power" => Value::Table(power.clone()),
                         "portals" => Value::Table(portals.clone()),
+                        "holo" => Value::Table(holo.clone()),
                         _ => Value::Table(tweak_mod.clone()),
                     });
                 }
@@ -3442,15 +3447,16 @@ impl Vm {
                 }
             })?;
             lock_down(&lua)?;
-            Ok((world, base, game, test_harness, kept_portals))
+            Ok((world, base, game, test_harness, kept_portals, kept_holo))
         };
-        let (world, base, game, test_harness, portals) = setup().map_err(|e| e.to_string())?;
+        let (world, base, game, test_harness, portals, holo) = setup().map_err(|e| e.to_string())?;
         let main = creation.manifest.main.clone();
         let src = creation.files.get(&main).ok_or_else(|| format!("{} has no {main}", creation.manifest.name))?;
         let mut vm = Vm {
             lua,
             world,
             portals,
+            holo,
             base,
             game,
             shared,
@@ -3520,6 +3526,7 @@ impl Vm {
         let base = self.base.clone();
         let game = self.game.clone();
         let portals = self.portals.clone();
+        let holo = self.holo.clone();
         let shared = self.shared.clone();
         let kind_tables = self.kind_tables.clone();
         let waiting = self.waiting.clone();
@@ -3555,6 +3562,127 @@ impl Vm {
                         Ok(true)
                     })?,
                 )?;
+            }
+            // holo 0.1: gates and titles that hang in the world (`crate::holo`)
+            {
+                let creation = c.borrow().creation.to_string();
+                let key_of = move |key: &str| -> mlua::Result<String> {
+                    let key: String = key.chars().filter(|c| !c.is_control()).collect();
+                    if key.is_empty() {
+                        return Err(bad("holo needs a key: a short name of your own for this one"));
+                    }
+                    Ok(format!("{creation}/{key}").chars().take(crate::holo::KEY_LEN).collect())
+                };
+                let mine = {
+                    let creation = c.borrow().creation.to_string();
+                    move |k: &str| k.starts_with(&format!("{creation}/"))
+                };
+                let kf = key_of.clone();
+                holo.set("gate", s.create_function(move |_, (key, spec): (String, Table)| {
+                    let key = kf(&key)?;
+                    let at = vec_of(&spec.get::<Value>("at")?).ok_or_else(|| bad("holo.gate needs `at`, a position: the middle of the bottom of the opening"))?;
+                    let style = match spec.get::<Option<String>>("style")? {
+                        None => crate::holo::GateStyle::Glyph,
+                        Some(n) => crate::holo::GateStyle::by_name(&n).ok_or_else(|| bad("holo.gate's style is \"rift\", \"glyph\" or \"voxel\""))?,
+                    };
+                    let facing = match spec.get::<Option<String>>("facing")? {
+                        None => 2,
+                        Some(f) => blocks::QUARTERS.iter().position(|q| *q == f.as_str()).ok_or_else(|| bad(format!("holo.gate's facing is one of {}", blocks::QUARTERS.join(", "))))? as u8,
+                    };
+                    let colour = |name: &str| -> mlua::Result<Option<crate::holo::Rgb>> {
+                        match spec.get::<Option<String>>(name)? {
+                            None => Ok(None),
+                            Some(t) => crate::holo::parse_colour(&t).map(Some).ok_or_else(|| bad(format!("holo.gate's {name} is a color like \"#33ccff\""))),
+                        }
+                    };
+                    let (d1, d2) = crate::holo::colours_for(&key, style);
+                    let gate = crate::holo::Gate {
+                        at: at.to_array(),
+                        facing,
+                        style,
+                        w: spec.get::<Option<f32>>("width")?.unwrap_or(5.0).round().clamp(1.0, 255.0) as u8,
+                        h: spec.get::<Option<f32>>("height")?.unwrap_or(5.0).round().clamp(1.0, 255.0) as u8,
+                        c1: colour("color")?.unwrap_or(d1),
+                        c2: colour("color2")?.unwrap_or(d2),
+                        frame: spec.get::<Option<bool>>("frame")?.unwrap_or(style == crate::holo::GateStyle::Glyph),
+                    }
+                    .tidy();
+                    let mut ctx = c.borrow_mut();
+                    Ok(ctx.voxels.put_gate(key, gate))
+                })?)?;
+                let kf = key_of.clone();
+                holo.set("title", s.create_function(move |_, (key, spec): (String, Table)| {
+                    let key = kf(&key)?;
+                    let at = vec_of(&spec.get::<Value>("at")?).ok_or_else(|| bad("holo.title needs `at`, a position: the middle of the bottom of the title"))?;
+                    let style = match spec.get::<Option<String>>("style")? {
+                        None => crate::holo::TitleStyle::Glyph,
+                        Some(n) => crate::holo::TitleStyle::by_name(&n).ok_or_else(|| bad("holo.title's style is \"rift\", \"glyph\", \"voxel\" or \"graffiti\""))?,
+                    };
+                    let color = match spec.get::<Option<String>>("color")? {
+                        None => [120, 220, 255],
+                        Some(t) => crate::holo::parse_colour(&t).ok_or_else(|| bad("holo.title's color is a color like \"#33ccff\""))?,
+                    };
+                    let title = crate::holo::Title {
+                        at: at.to_array(),
+                        style,
+                        text: spec.get::<Option<String>>("text")?.unwrap_or_default(),
+                        line2: spec.get::<Option<String>>("line2")?.unwrap_or_default(),
+                        width: spec.get::<Option<f32>>("width")?.unwrap_or(9.0),
+                        color,
+                    }
+                    .tidy();
+                    let mut ctx = c.borrow_mut();
+                    Ok(ctx.voxels.put_title(key, title))
+                })?)?;
+                let kf = key_of.clone();
+                holo.set("remove", s.create_function(move |_, key: String| {
+                    let key = kf(&key)?;
+                    Ok(c.borrow_mut().voxels.remove_holo(&key))
+                })?)?;
+                let own = mine.clone();
+                holo.set("clear", s.create_function(move |_, ()| {
+                    let mut ctx = c.borrow_mut();
+                    let keys: Vec<String> = ctx.voxels.holos.gates.keys().chain(ctx.voxels.holos.titles.keys()).filter(|k| own(k)).cloned().collect();
+                    let mut n = 0;
+                    for k in keys {
+                        n += ctx.voxels.remove_holo(&k) as u32;
+                    }
+                    Ok(n)
+                })?)?;
+                let own = mine.clone();
+                holo.set("list", s.create_function(move |lua, ()| {
+                    let ctx = c.borrow();
+                    let out = lua.create_table()?;
+                    let mut i = 1;
+                    for (k, kind) in ctx.voxels.holos.gates.keys().map(|k| (k, "gate")).chain(ctx.voxels.holos.titles.keys().map(|k| (k, "title"))) {
+                        if own(k) {
+                            let t = lua.create_table()?;
+                            t.set("key", k.split_once('/').map_or(k.as_str(), |(_, k)| k))?;
+                            t.set("kind", kind)?;
+                            out.set(i, t)?;
+                            i += 1;
+                        }
+                    }
+                    Ok(out)
+                })?)?;
+                // what's written on the sign at a place, so a plaque can take its name from one
+                holo.set("sign", s.create_function(move |lua, (at, lines): (Value, Option<Vec<String>>)| {
+                    let at = vec_of(&at).ok_or_else(|| bad("holo.sign needs a position"))?.floor().as_ivec3();
+                    let mut ctx = c.borrow_mut();
+                    if !crate::holders::is_sign(ctx.voxels.at(at)) {
+                        return Ok(None);
+                    }
+                    // with lines, writes them first (a creation can word a sign)
+                    if let Some(lines) = lines {
+                        let lines = crate::holders::tidy(&lines);
+                        crate::holders::write(ctx.voxels, at, lines);
+                    }
+                    let t = lua.create_table()?;
+                    for (i, l) in ctx.voxels.notes.get(&at).map(|n| n.lines.clone()).unwrap_or_default().into_iter().enumerate() {
+                        t.set(i + 1, l)?;
+                    }
+                    Ok(Some(t))
+                })?)?;
             }
             world.set("block", s.create_function(move |_, p: Value| {
                 let p = vec_of(&p).ok_or_else(|| bad("world.block needs a position"))?;
