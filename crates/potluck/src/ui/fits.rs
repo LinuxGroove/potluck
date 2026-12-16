@@ -500,7 +500,7 @@ pub fn cases() -> Vec<Case> {
             name: "the market",
             set: |w| {
                 go(w, Screen::Link);
-                focus(w).link = Some(("https://potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
+                focus(w).link = Some(("https://market.potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
             },
         },
         Case { long: false, name: "share this world", set: |w| go(w, Screen::ShareWorld) },
@@ -511,7 +511,7 @@ pub fn cases() -> Vec<Case> {
                 go(w, Screen::ShareWorld);
                 focus(w).shared = Some(SharedWorld {
                     code: "K7FQ2M".into(),
-                    url: "https://potluck.linuxgroove.com/w/K7FQ2M".into(),
+                    url: "https://market.potluck.linuxgroove.com/w/K7FQ2M".into(),
                     who: "friends".into(),
                     name: "Ken's world".into(),
                     players: vec![("Drew".into(), false), ("Kaden".into(), true)],
@@ -686,7 +686,7 @@ pub fn cases() -> Vec<Case> {
                 go(w, Screen::ShareWorld);
                 focus(w).shared = Some(SharedWorld {
                     code: "K7FQ2M".into(),
-                    url: "https://potluck.linuxgroove.com/w/K7FQ2M".into(),
+                    url: "https://market.potluck.linuxgroove.com/w/K7FQ2M".into(),
                     who: "friends".into(),
                     players: (1..=9).map(|n| (format!("Friend {n}"), n % 2 == 0)).collect(),
                     ..default()

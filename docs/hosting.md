@@ -96,7 +96,7 @@ Any 64-bit Linux, amd64 or arm64 (every snap builds for both). The world needs n
 
 One VPS with 4 vCPUs, 8 GB and unmetered or 20 TB+ traffic (about $10 to $15 a month in October 2026 at OVHcloud's VPS range; check prices again before buying), next to the game server's existing VPS:
 
-- the `potluck-market` snap (Forgejo, `potluck-share`, Caddy and the relay) at `potluck.linuxgroove.com`, files in a folder to begin with;
+- the `potluck-market` snap (Forgejo, `potluck-share`, Caddy and the relay) at `market.potluck.linuxgroove.com`, files in a folder to begin with;
 - three or four official worlds as parallel installs of the `potluck-server` snap, served by the market's Caddy (`wss://w1.worlds.potluck.linuxgroove.com`, ...), each listed on the market and `join = "signed-in"`;
 - backups every hour to storage at another provider (restic to Backblaze B2 or similar): the worlds' folders, the market's `market.db` (with `.backup`), its `signing.key` and files, and Forgejo's dump.
 
@@ -167,11 +167,11 @@ sudo systemctl edit snap.potluck-server_w2.potluck-server.service
 
 The market is the `potluck-market` snap: `potluck-share` (the service and the web pages), Forgejo (a git repository for every creation, never public, on this machine only), Caddy (HTTPS from Let's Encrypt) and the relay, each a service of the snap. It needs the game server registered for Potluck first (game-server#11, share kind `creation`), since every signed-in request is checked against it.
 
-First run, on a machine with TCP 80, 443 and 8443 and UDP 7842 open and `potluck.linuxgroove.com` pointing at it:
+First run, on a machine with TCP 80, 443 and 8443 and UDP 7842 open and `market.potluck.linuxgroove.com` pointing at it:
 
 ```sh
 sudo snap install potluck-market
-sudo snap set potluck-market domain=potluck.linuxgroove.com email=<who Let's Encrypt writes to>
+sudo snap set potluck-market domain=market.potluck.linuxgroove.com email=<who Let's Encrypt writes to>
 sudo potluck-market.info
 ```
 
@@ -217,7 +217,7 @@ What testers write and attach is public, on GitHub and at `/playtest-shots/`; an
 
 ### The relay
 
-The relay runs in the market's snap, on the same machine: iroh-relay at the version the game uses, on HTTPS port 8443 (`relay.port`) with the certificate Caddy keeps for `domain` (read again every day, so renewals reach it), and UDP 7842, where games learn the address the internet sees them at, which is where hole punching starts. Caddy hands it port 80's `/generate_204`, where games check for a captive portal. Games get its address (`https://potluck.linuxgroove.com:8443`) from the market, and it asks the market (`/api/relay/allow`, with `relay.token`) before carrying a key. It's on as soon as `domain` is set; `relay.rate` is what each game may send through it (KB a second, 192), and `relay.mode=off` turns it off. Nothing on it needs keeping; the market's `relay_keys` rows run out by themselves.
+The relay runs in the market's snap, on the same machine: iroh-relay at the version the game uses, on HTTPS port 8443 (`relay.port`) with the certificate Caddy keeps for `domain` (read again every day, so renewals reach it), and UDP 7842, where games learn the address the internet sees them at, which is where hole punching starts. Caddy hands it port 80's `/generate_204`, where games check for a captive portal. Games get its address (`https://market.potluck.linuxgroove.com:8443`) from the market, and it asks the market (`/api/relay/allow`, with `relay.token`) before carrying a key. It's on as soon as `domain` is set; `relay.rate` is what each game may send through it (KB a second, 192), and `relay.mode=off` turns it off. Nothing on it needs keeping; the market's `relay_keys` rows run out by themselves.
 
 Port 8443 is blocked on some school and office networks where 443 isn't; friends there still connect directly when they can. When the relay's traffic outgrows the market's machine (watch `potluck-market.info`), it moves to a small VPS of its own: the same relay in a snap of its own there, taking ports 80 and 443 itself (iroh-relay's own Let's Encrypt) with `relay.potluck.linuxgroove.com` pointing at it, then
 
