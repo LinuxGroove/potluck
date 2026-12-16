@@ -6,7 +6,7 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 | File | What |
 |---|---|
-| `potluck.toml` | Its name, who made it, what kind of thing it is, which file to run (`main`), the API it needs (`[needs] world = "0.3"`, `game = "0.1"` for boards, `store = "0.1"` to keep things, `input = "0.1"` for buttons of its own, `ui = "0.1"` for lines on the screen and questions, `sound = "0.2"` for sounds (and `[sounds]` of its own), `net = "0.1"` for a client half), its `client` file if it has one, its `[actions]` if it has any, its `[blocks]` if it makes any (world 0.12), and its license. A remix also says what it's a remix of (`remix_of`, and `[from]` with the market's code and version): leave those as the game wrote them, so the market can show its family tree and send suggested changes back |
+| `potluck.toml` | Its name, who made it, what kind of thing it is, which file to run (`main`), the API it needs (`[needs] world = "0.3"`, `game = "0.1"` for boards, `store = "0.1"` to keep things, `input = "0.1"` for buttons of its own, `ui = "0.1"` for lines on the screen and questions, `sound = "0.3"` for sounds (and `[sounds]` of its own), `net = "0.1"` for a client half), its `client` file if it has one, its `[actions]` if it has any, its `[blocks]` if it makes any (world 0.12), and its license. A remix also says what it's a remix of (`remix_of`, and `[from]` with the market's code and version): leave those as the game wrote them, so the market can show its family tree and send suggested changes back |
 | `main.luau` | The code, in Luau (Lua 5.1 with types). `require("./other")` loads `other.luau` from this folder. It runs on the world's host, the only place the world changes |
 | `client.luau` | Only if it has a client half (`client = "client.luau"` in potluck.toml): code that runs on each player's own game, for what only they see. See `@potluck/net` |
 | `*.bbmodel` | Blockbench models, for creatures' bodies (`world.model`). Make them in Blockbench (any format; save the project, File > Save Model, with the texture kept inside it) |
@@ -592,13 +592,28 @@ for _, name in sound.names() do print(name) end
 
 #### Sounds of its own (0.2)
 
+For an animal's voice (new in 0.3; `[needs] sound = "0.3"`), don't reach for a plain tone, which sounds like an old video game. Use `wave = "voice"` (a throat) with `formants`, the mouth it sounds through; `breath` puts air in it and `rough` makes it growl or rasp; `formants_to` moves the mouth, as in a "moo" opening. `wave = "click"` is a run of clicks (`pitch` is clicks a second, from 1), for insects, crabs and grinding stone.
+
+```toml
+[sounds.cow]
+wave = "voice"
+pitch = [110, 135, 100]
+length = 1.2
+attack = 0.15
+decay = 0.8
+formants = [300, 700, 2300]    # up to 4 resonances in Hz
+formants_to = [500, 900, 2400] # where they've moved by the end
+breath = 0.2                   # 0 to 1
+rough = 0.3                    # 0 to 1
+```
+
 A creation makes its own sounds in `potluck.toml`, one table each, and plays them by name like the game's. Its own come first, so `[sounds.quack]` plays instead of the game's quack for this creation only.
 
 ```toml
 [sounds.moo]
 caption = "Moo"            # what subtitles say (left out: the name, "Moo")
-wave = "saw"               # sine, triangle, saw, square or noise
-pitch = [220, 160]         # Hz, sliding from the first to the second (or one number)
+wave = "saw"               # sine, triangle, saw, square, noise, or (0.3) voice or click
+pitch = [220, 160]         # Hz, sliding through each in turn, up to 8 (or one number)
 length = 0.9               # seconds, up to 3
 attack = 0.08              # seconds to full loudness
 decay = 0.35               # seconds for it to fade to a third (left out: a third of its length)

@@ -9,32 +9,52 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.33"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 # stone grinding on stone as one wakes
 [sounds.grind]
 caption = "Stone grinds"
+wave = "click"
+pitch = [55, 70, 42]
+length = 0.8
+attack = 0.08
+decay = 0.6
+formants = [260, 720, 1650]
+rough = 1.0
+
+[[sounds.grind.layers]]
 wave = "noise"
 pitch = 700
 length = 0.7
 attack = 0.05
 decay = 0.3
 pulse = [14, 0.7]
-lowpass = 1200
+lowpass = 1100
+gain = 0.5
 
 # a stony bite
 [sounds.chomp]
 caption = "A rockjaw bites"
-wave = "square"
-pitch = [180, 90]
-length = 0.14
-attack = 0.003
-decay = 0.06
-lowpass = 1400
+wave = "click"
+pitch = 25
+length = 0.08
+decay = 0.1
+formants = [420, 1200, 2600]
+
+[[sounds.chomp.layers]]
+wave = "voice"
+pitch = [95, 60]
+length = 0.2
+attack = 0.004
+decay = 0.09
+formants = [320, 800]
+rough = 0.8
+gain = 0.8
 
 [[sounds.chomp.layers]]
 wave = "noise"
 pitch = 1600
-length = 0.18
-gain = 0.6
-lowpass = 2400
+length = 0.16
+decay = 0.06
+lowpass = 2200
+gain = 0.45

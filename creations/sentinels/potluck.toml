@@ -10,18 +10,28 @@ license = "CC-BY-4.0"
 world = "0.33"
 tweak = "0.1"
 store = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 # stone grinding as it moves
 [sounds.grind]
 caption = "Stone grinds"
+wave = "click"
+pitch = [34, 46, 30]
+length = 0.7
+attack = 0.06
+decay = 0.5
+formants = [180, 480, 1100]
+rough = 1.0
+
+[[sounds.grind.layers]]
 wave = "noise"
 pitch = 380
 length = 0.6
 attack = 0.05
 decay = 0.25
 pulse = [14, 0.5]
-lowpass = 900
+lowpass = 800
+gain = 0.6
 
 # a slam: a deep thud and a crack
 [sounds.slam]
@@ -41,9 +51,21 @@ gain = 0.6
 # waking: a low hum that rises
 [sounds.wake]
 caption = "A sentinel wakes"
-wave = "triangle"
-pitch = [70, 140]
+wave = "voice"
+pitch = [48, 58, 82]
+length = 1.4
+attack = 0.35
+decay = 0.8
+formants = [260, 620, 1900]
+formants_to = [420, 820, 2100]
+rough = 0.55
+
+[[sounds.wake.layers]]
+wave = "click"
+pitch = [12, 30, 44]
 length = 1.2
 attack = 0.3
-decay = 0.5
-wobble = [4, 3]
+decay = 0.8
+formants = [300, 900]
+rough = 0.9
+gain = 0.5

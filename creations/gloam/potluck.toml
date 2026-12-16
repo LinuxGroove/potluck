@@ -11,7 +11,7 @@ world = "0.40"
 tweak = "0.1"
 store = "0.1"
 ui = "0.2"
-sound = "0.2"
+sound = "0.3"
 
 # The hollow's floor and walls: dark stone with violet veins no pickaxe cuts.
 [blocks.gloamstone]
@@ -306,20 +306,33 @@ gain = 0.5
 # the Gloam's roar
 [sounds.roar]
 caption = "The Gloam roars"
-wave = "saw"
-pitch = [80, 55]
+wave = "voice"
+pitch = [78, 112, 96, 58]
 length = 2.2
-attack = 0.2
-decay = 1.0
-wobble = [5, 6]
-lowpass = 600
+attack = 0.18
+decay = 1.3
+wobble = [6, 5]
+formants = [520, 920, 2400]
+formants_to = [340, 700, 2200]
+breath = 0.35
+rough = 0.8
+
+[[sounds.roar.layers]]
+wave = "voice"
+pitch = [55, 74, 66, 42]
+length = 2.0
+attack = 0.25
+decay = 1.1
+formants = [300, 800]
+rough = 0.9
+gain = 0.7
 
 [[sounds.roar.layers]]
 wave = "noise"
 pitch = 420
 length = 1.8
-gain = 0.6
-lowpass = 500
+lowpass = 600
+gain = 0.35
 
 # rearing up for a slam
 [sounds.rumble]
@@ -386,13 +399,14 @@ decay = 0.12
 [sounds.whisper]
 caption = "A shade whispers"
 wave = "noise"
-pitch = 3400
+pitch = [3400, 2600, 3800]
 length = 0.9
 attack = 0.3
 decay = 0.4
-pulse = [6, 0.6]
-highpass = 1200
-lowpass = 5000
+pulse = [6, 0.7]
+formants = [750, 1900, 2900]
+formants_to = [400, 1200, 2600]
+highpass = 300
 
 # the Gloam's breath as it sleeps
 [sounds.breath]

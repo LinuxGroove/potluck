@@ -9,16 +9,27 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.11"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 # a snuffle: three quick, soft puffs of breath
 [sounds.snuffle]
 caption = "A hedgehog snuffles"
 wave = "noise"
-pitch = [900, 600]
-length = 0.42
+pitch = [1600, 1100, 1500, 900]
+length = 0.55
 attack = 0.02
+decay = 0.4
+pulse = [8.5, 0.95]
+formants = [700, 1700, 2900]
+
+[[sounds.snuffle.layers]]
+wave = "voice"
+pitch = [190, 160, 200]
+length = 0.5
+attack = 0.03
 decay = 0.3
-pulse = [7, 0.9]
-lowpass = 1400
-highpass = 250
+pulse = [8.5, 0.95]
+formants = [500, 1300]
+breath = 0.4
+rough = 0.6
+gain = 0.3

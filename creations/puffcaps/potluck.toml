@@ -9,7 +9,7 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.33"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 [items.puffcap]
 name = "Puffcap"
@@ -78,9 +78,28 @@ lowpass = 1600
 [sounds.cough]
 caption = "You cough"
 wave = "noise"
-pitch = 600
-length = 0.3
-attack = 0.01
-decay = 0.08
-pulse = [8, 0.9]
-lowpass = 1400
+pitch = [2200, 700]
+length = 0.14
+attack = 0.006
+decay = 0.05
+formants = [600, 1450, 2500]
+
+[[sounds.cough.layers]]
+wave = "voice"
+pitch = [210, 140]
+length = 0.11
+attack = 0.006
+decay = 0.05
+formants = [600, 1300]
+rough = 0.6
+gain = 0.5
+
+[[sounds.cough.layers]]
+wave = "noise"
+pitch = [1800, 600]
+length = 0.18
+attack = 0.008
+decay = 0.07
+formants = [550, 1300, 2400]
+at = 0.19
+gain = 0.8

@@ -9,7 +9,7 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.33"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 ui = "0.2"
 
 # What a beaten fenlure leaves: a Moon bell takes one.
@@ -38,12 +38,15 @@ picture = """
 # a soft hum, like breath over a bottle
 [sounds.hum]
 caption = "A soft hum over the marsh"
-wave = "sine"
-pitch = [330, 350]
-length = 1.4
-attack = 0.4
-decay = 0.6
-wobble = [3, 6]
+wave = "voice"
+pitch = [215, 246, 226, 238]
+length = 1.5
+attack = 0.45
+decay = 0.9
+wobble = [4, 6]
+formants = [340, 880, 2400]
+formants_to = [420, 1100, 2500]
+breath = 0.3
 
 # the maw rising out of the bog
 [sounds.rise]
@@ -66,8 +69,18 @@ lowpass = 700
 [sounds.chomp]
 caption = "A fenlure bites"
 wave = "noise"
-pitch = 1600
-length = 0.18
+pitch = [2400, 900]
+length = 0.2
 attack = 0.003
 decay = 0.06
-lowpass = 2600
+formants = [500, 1500]
+
+[[sounds.chomp.layers]]
+wave = "voice"
+pitch = [130, 70]
+length = 0.18
+attack = 0.005
+decay = 0.09
+formants = [450, 1000]
+rough = 0.5
+gain = 0.9

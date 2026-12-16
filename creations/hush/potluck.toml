@@ -11,7 +11,7 @@ world = "0.33"
 tweak = "0.1"
 store = "0.1"
 ui = "0.2"
-sound = "0.2"
+sound = "0.3"
 
 # Where the Star chime rings: pale stone with a chime-shaped hollow.
 [blocks.still_altar]
@@ -144,18 +144,35 @@ lowpass = 700
 
 [sounds.roar]
 caption = "The Hush wakes"
-wave = "noise"
-pitch = [3200, 500]
-length = 2.0
-attack = 0.3
-decay = 0.9
-lowpass = 3000
+wave = "voice"
+pitch = [150, 430, 400, 130]
+length = 2.2
+attack = 0.25
+decay = 1.3
+wobble = [5, 7]
+formants = [550, 1150, 2500]
+formants_to = [380, 850, 2300]
+breath = 0.3
+rough = 0.45
 
 [[sounds.roar.layers]]
-wave = "sine"
-pitch = [120, 60]
+wave = "voice"
+pitch = [75, 95, 60]
 length = 1.8
-gain = 0.5
+attack = 0.2
+decay = 1.0
+formants = [300, 750]
+rough = 0.7
+gain = 0.55
+
+[[sounds.roar.layers]]
+wave = "noise"
+pitch = [2400, 500]
+length = 1.8
+attack = 0.3
+decay = 0.8
+lowpass = 2500
+gain = 0.25
 
 [sounds.stamp]
 caption = "The Hush lowers its antlers"
@@ -179,11 +196,22 @@ lowpass = 3500
 [sounds.puff]
 caption = "The Hush staggers"
 wave = "noise"
-pitch = [1800, 500]
-length = 1.0
-attack = 0.02
-decay = 0.6
-lowpass = 1500
+pitch = [2400, 900]
+length = 0.9
+attack = 0.03
+decay = 0.45
+formants = [500, 1300, 2600]
+
+[[sounds.puff.layers]]
+wave = "voice"
+pitch = [180, 95]
+length = 0.7
+attack = 0.05
+decay = 0.3
+formants = [450, 1000]
+breath = 0.5
+rough = 0.5
+gain = 0.5
 
 [sounds.gore]
 caption = "The Hush gores"

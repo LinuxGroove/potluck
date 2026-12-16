@@ -9,31 +9,34 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.33"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 # legs on stone, quick and many
 [sounds.skitter]
 caption = "Something skitters"
-wave = "noise"
-pitch = 3400
-length = 0.22
-attack = 0.002
-decay = 0.03
-pulse = [28, 0.9]
-highpass = 900
+wave = "click"
+pitch = [38, 52, 30]
+length = 0.35
+attack = 0.005
+decay = 0.4
+formants = [2100, 4300, 6500]
+rough = 0.8
 
 # a nip: a dry click and a hiss
 [sounds.hiss]
 caption = "A crawler hisses"
 wave = "noise"
-pitch = 5200
-length = 0.35
-attack = 0.01
-decay = 0.12
-highpass = 1800
+pitch = [7000, 5500]
+length = 0.5
+attack = 0.04
+decay = 0.25
+formants = [3200, 5200, 7200]
 
 [[sounds.hiss.layers]]
-wave = "square"
-pitch = [180, 120]
-length = 0.05
-gain = 0.4
+wave = "click"
+pitch = [60, 40]
+length = 0.12
+decay = 0.2
+formants = [1800, 3400]
+rough = 0.6
+gain = 0.5

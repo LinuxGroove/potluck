@@ -303,6 +303,21 @@ fn mix(a: &mut Vec<f32>, b: &[f32], at: f32, gain: f32) {
     }
 }
 
+/// The game's own animal voices, made as a creation's sounds are.
+fn animal(name: &str) -> Vec<f32> {
+    use serde_json::json;
+    let made = match name {
+        "quack" => json!({"wave": "voice", "pitch": [330, 390, 270], "length": 0.24, "attack": 0.012, "decay": 0.12, "formants": [1000, 1600, 2900], "formants_to": [800, 1200, 2600], "rough": 0.45}),
+        "croak" => json!({"wave": "voice", "pitch": [110, 95, 88], "length": 0.45, "attack": 0.02, "decay": 0.3, "pulse": [27, 0.9], "formants": [520, 1150, 2400], "formants_to": [650, 1350, 2400], "rough": 0.3}),
+        "bleat" => json!({"wave": "voice", "pitch": [370, 430, 400, 340], "length": 0.75, "attack": 0.05, "decay": 0.45, "wobble": [8, 18], "pulse": [8.5, 0.45], "formants": [760, 1650, 2650], "breath": 0.18, "rough": 0.25}),
+        "yip" => json!({"wave": "voice", "pitch": [520, 940, 620], "length": 0.16, "attack": 0.006, "decay": 0.08, "formants": [950, 1900, 3200], "breath": 0.12, "rough": 0.2}),
+        "chirp" => json!({"wave": "sine", "pitch": [3100, 4700, 3500], "length": 0.07, "attack": 0.006, "decay": 0.04, "layers": [{"wave": "sine", "pitch": [3400, 4900, 3200], "length": 0.08, "attack": 0.006, "decay": 0.04, "at": 0.11, "gain": 0.8}]}),
+        "grumble" => json!({"wave": "voice", "pitch": [92, 108, 86, 78], "length": 0.75, "attack": 0.09, "decay": 0.4, "formants": [380, 850, 2300], "formants_to": [300, 700, 2200], "breath": 0.15, "rough": 0.45}),
+        _ => json!({"wave": "saw", "pitch": [196, 208, 190], "length": 0.55, "attack": 0.06, "decay": 0.6, "pulse": [31, 0.3], "formants": [450, 1900, 3600], "layers": [{"wave": "saw", "pitch": [214, 202, 211], "length": 0.55, "attack": 0.08, "decay": 0.6, "formants": [500, 2100, 3900], "gain": 0.7}]}),
+    };
+    make_own(&recipe(name, &made).expect("the game's own sounds are written right"), name)
+}
+
 /// Makes one sound's samples: at most a couple of seconds, peaking at 0.8.
 pub fn synth(name: &str) -> Vec<f32> {
     let mut rng = Rng::new(crate::noise::seed_of(name));
@@ -326,43 +341,7 @@ pub fn synth(name: &str) -> Vec<f32> {
             lowpass(&mut v, 4000.0);
             v
         }
-        "quack" => {
-            let mut v = tone(0.2, |t| 340.0 - 600.0 * t, |t| (t / 0.02).min(1.0) * (-t / 0.09).exp(), saw);
-            lowpass(&mut v, 1800.0);
-            // the nasal honk
-            let honk = v.clone();
-            let mut band = honk.clone();
-            highpass(&mut band, 900.0);
-            mix(&mut v, &band, 0.0, 1.2);
-            v
-        }
-        "croak" => {
-            let mut v = tone(0.4, |t| 95.0 - 50.0 * t, |t| perc(t, 0.01, 0.2) * if (TAU * 28.0 * t).sin() > 0.0 { 1.0 } else { 0.35 }, saw);
-            lowpass(&mut v, 900.0);
-            v
-        }
-        "bleat" => {
-            let mut v = tone(0.55, |t| 420.0 + 25.0 * (TAU * 7.0 * t).sin() - 60.0 * t, |t| perc(t, 0.04, 0.25) * (0.75 + 0.25 * (TAU * 7.0 * t).sin()), saw);
-            lowpass(&mut v, 2200.0);
-            v
-        }
-        "yip" => {
-            let mut v = tone(0.13, |t| 800.0 + 900.0 * (PI * t / 0.13).sin(), |t| perc(t, 0.005, 0.05), sine);
-            mix(&mut v, &tone(0.13, |t| 1600.0 + 1800.0 * (PI * t / 0.13).sin(), |t| perc(t, 0.005, 0.04), sine), 0.0, 0.25);
-            v
-        }
-        "chirp" => {
-            let one = tone(0.06, |t| 2800.0 + 23000.0 * t, |t| perc(t, 0.004, 0.02), sine);
-            let mut v = one.clone();
-            mix(&mut v, &one, 0.09, 0.8);
-            v
-        }
-        "grumble" => {
-            let mut v = tone(0.7, |t| 65.0 + 10.0 * (TAU * 3.0 * t).sin(), |t| perc(t, 0.08, 0.3) * (0.6 + 0.4 * (TAU * 9.0 * t).sin()), saw);
-            lowpass(&mut v, 500.0);
-            mix(&mut v, &noise(0.7, &mut rng, |t| perc(t, 0.08, 0.3), |_| 300.0), 0.0, 0.6);
-            v
-        }
+        "quack" | "croak" | "bleat" | "yip" | "chirp" | "grumble" => return animal(name),
         "splash" => noise(0.6, &mut rng, |t| perc(t, 0.005, 0.16), |t| 4000.0 * (-t * 4.0).exp() + 300.0),
         "thud" => {
             let mut v = tone(0.25, |t| 70.0 - 120.0 * t, |t| perc(t, 0.002, 0.07), sine);
@@ -380,11 +359,7 @@ pub fn synth(name: &str) -> Vec<f32> {
             lowpass(&mut v, 3000.0);
             v
         }
-        "buzz" => {
-            let mut v = tone(0.5, |t| 190.0 + 8.0 * (TAU * 5.0 * t).sin(), |t| (t / 0.03).min(1.0) * ((0.5 - t) / 0.08).clamp(0.0, 1.0) * (0.7 + 0.3 * (TAU * 23.0 * t).sin()), saw);
-            lowpass(&mut v, 2500.0);
-            v
-        }
+        "buzz" => return animal(name),
         "sparkle" => {
             let mut v = vec![0.0; len(0.6)];
             for _ in 0..8 {
@@ -529,10 +504,13 @@ pub const MOST_LAYERS: usize = 3;
 /// Notes one layer may play in a row.
 pub const MOST_NOTES: usize = 32;
 /// What a creation's sound may say how to make, as `[sounds.moo]` has it.
-pub const RECIPE_KEYS: &[&str] = &["caption", "wave", "pitch", "notes", "each", "length", "attack", "decay", "wobble", "pulse", "lowpass", "highpass", "layers"];
+pub const RECIPE_KEYS: &[&str] = &["caption", "wave", "pitch", "notes", "each", "length", "attack", "decay", "wobble", "pulse", "lowpass", "highpass", "formants", "formants_to", "breath", "rough", "layers"];
 /// What a layer may say: the same, less caption and layers, and where it starts and how loud it is.
-pub const LAYER_KEYS: &[&str] = &["wave", "pitch", "notes", "each", "length", "attack", "decay", "wobble", "pulse", "lowpass", "highpass", "at", "gain"];
-pub const WAVES: &[&str] = &["sine", "triangle", "saw", "square", "noise"];
+pub const LAYER_KEYS: &[&str] = &["wave", "pitch", "notes", "each", "length", "attack", "decay", "wobble", "pulse", "lowpass", "highpass", "formants", "formants_to", "breath", "rough", "at", "gain"];
+pub const WAVES: &[&str] = &["sine", "triangle", "saw", "square", "noise", "voice", "click"];
+/// Formants a layer may have, and points its pitch may slide through.
+pub const MOST_FORMANTS: usize = 4;
+pub const MOST_PITCHES: usize = 8;
 
 /// One of a creation's own sounds, made from numbers in its potluck.toml
 /// (`[sounds.moo]`) the same way on every game. The table is its first
@@ -547,8 +525,17 @@ pub struct Recipe {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
     pub wave: usize,
-    /// Hz at the start and the end (for noise, how bright it is).
-    pub pitch: (f32, f32),
+    /// Hz it slides through, evenly over its length (for noise, how bright
+    /// it is; for clicks, how many a second).
+    pub pitch: Vec<f32>,
+    /// The throat and mouth it sounds through: resonances in Hz, and where
+    /// they've moved to by the end.
+    pub formants: Vec<f32>,
+    pub formants_to: Vec<f32>,
+    /// Air in it (0 to 1).
+    pub breath: f32,
+    /// How ragged a voice or a run of clicks is (0 to 1): a growl, a rasp.
+    pub rough: f32,
     /// Notes in a row, in Hz, each `each` seconds long; 0 is a rest.
     pub notes: Vec<f32>,
     pub each: f32,
@@ -622,14 +609,27 @@ fn parse_layer(what: &str, t: &serde_json::Map<String, serde_json::Value>, keys:
         Some(v) => v.as_str().and_then(|w| WAVES.iter().position(|x| *x == w)).ok_or_else(|| format!("{what}: wave is one of {}", WAVES.join(", ")))?,
     };
     let hz = |n: f32| n.clamp(20.0, 12000.0);
-    let pitch = match t.get("pitch") {
-        None => (440.0, 440.0),
-        Some(v) => match (num(v), pair(v)) {
-            (Some(n), _) => (hz(n), hz(n)),
-            (_, Some((a, b))) => (hz(a), hz(b)),
-            _ => return Err(format!("{what}: pitch is a number of Hz, or [from, to]")),
-        },
+    // clicks are counted a second, so they may be far slower than a tone
+    let low = if wave == 6 { 1.0 } else { 20.0 };
+    let numbers = |v: &serde_json::Value, most: usize| -> Option<Vec<f32>> {
+        let a = v.as_array().filter(|a| !a.is_empty() && a.len() <= most)?;
+        a.iter().map(num).collect()
     };
+    let pitch = match t.get("pitch") {
+        None => vec![440.0],
+        Some(v) => num(v).map(|n| vec![n]).or_else(|| numbers(v, MOST_PITCHES)).ok_or_else(|| format!("{what}: pitch is a number of Hz, or up to {MOST_PITCHES} to slide through, like [from, to]"))?.into_iter().map(|n| n.clamp(low, 12000.0)).collect(),
+    };
+    let resonances = |k: &str| -> Result<Vec<f32>, String> {
+        match t.get(k) {
+            None => Ok(vec![]),
+            Some(v) => numbers(v, MOST_FORMANTS).map(|a| a.into_iter().map(|n| n.clamp(80.0, 9000.0)).collect()).ok_or_else(|| format!("{what}: {k} is up to {MOST_FORMANTS} numbers of Hz, like [700, 1200, 2600]")),
+        }
+    };
+    let formants = resonances("formants")?;
+    let formants_to = resonances("formants_to")?;
+    if !formants_to.is_empty() && formants_to.len() != formants.len() {
+        return Err(format!("{what}: formants_to has as many numbers as formants"));
+    }
     let notes = match t.get("notes") {
         None => vec![],
         Some(serde_json::Value::Array(a)) => {
@@ -666,6 +666,10 @@ fn parse_layer(what: &str, t: &serde_json::Map<String, serde_json::Value>, keys:
     Ok(Layer {
         wave,
         pitch,
+        formants,
+        formants_to,
+        breath: number("breath", 0.0, 0.0, 1.0)?,
+        rough: number("rough", 0.0, 0.0, 1.0)?,
         notes,
         each,
         length,
@@ -737,6 +741,95 @@ fn wave_of(i: usize) -> fn(f32) -> f32 {
     [sine, tri, saw, soft_square, sine][i.min(4)]
 }
 
+/// Where a slide through `points` is, `u` of the way (0 to 1): evenly
+/// timed, and even to the ear.
+fn glide(points: &[f32], u: f32) -> f32 {
+    let last = points.len() - 1;
+    if last == 0 {
+        return points[0];
+    }
+    let x = u.clamp(0.0, 1.0) * last as f32;
+    let i = (x as usize).min(last - 1);
+    points[i] * (points[i + 1] / points[i]).powf(x - i as f32)
+}
+
+/// How far the folds of a throat are open, `p` of the way round.
+fn folds(p: f32) -> f32 {
+    if p < 0.4 {
+        0.5 - 0.5 * (PI * p / 0.4).cos()
+    } else if p < 0.56 {
+        (PI / 2.0 * (p - 0.4) / 0.16).cos()
+    } else {
+        0.0
+    }
+}
+
+/// A voice (the folds opening and snapping shut) or a run of clicks, each
+/// cycle a little unlike the last by `rough`.
+fn pulses(secs: f32, rng: &mut Rng, click: bool, rough: f32, freq: impl Fn(f32) -> f32, amp: impl Fn(f32) -> f32) -> Vec<f32> {
+    let (mut phase, mut before, mut ring) = (0.0f32, 0.0f32, if click { 1.0f32 } else { 0.0 });
+    let (mut pace, mut loud, mut odd) = (1.0f32, 1.0f32, false);
+    let fall = (-1.0 / (RATE as f32 * 0.0012)).exp();
+    (0..len(secs))
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let f = freq(t).max(1.0);
+            phase += f * pace / RATE as f32;
+            if phase >= 1.0 {
+                phase = phase.fract();
+                odd = !odd;
+                if rough > 0.0 {
+                    pace = 1.0 + rough * if click { 0.8 } else { 0.18 } * (rng.next() * 2.0 - 1.0);
+                    // every other one weaker too, which is what a growl is
+                    loud = 1.0 - rough * (0.5 * rng.next() + if odd { 0.35 } else { 0.0 });
+                }
+                if click {
+                    ring = 1.0;
+                }
+            }
+            let s = if click {
+                ring *= fall;
+                ring * (rng.next() * 2.0 - 1.0)
+            } else {
+                let open = folds(phase);
+                let s = (open - before) * RATE as f32 / (f * 8.0);
+                before = open;
+                s
+            };
+            s * loud * amp(t)
+        })
+        .collect()
+}
+
+/// Sounds `v` through a throat and mouth: resonances that move from
+/// `from` to `to` over its length.
+fn shaped(v: &mut [f32], from: &[f32], to: &[f32]) {
+    const LOUD: [f32; MOST_FORMANTS] = [1.0, 0.7, 0.45, 0.3];
+    let mut held = [[0.0f32; 4]; MOST_FORMANTS];
+    let mut k = [[0.0f32; 3]; MOST_FORMANTS];
+    let n = v.len().max(1) as f32;
+    for (i, s) in v.iter_mut().enumerate() {
+        if i % 32 == 0 {
+            for (j, (k, a)) in k.iter_mut().zip(from).enumerate() {
+                let b = to.get(j).unwrap_or(a);
+                let f = (a * (b / a).powf(i as f32 / n)).min(RATE as f32 * 0.45);
+                let w = TAU * f / RATE as f32;
+                let alpha = w.sin() * (80.0 + 0.07 * f) / (2.0 * f);
+                *k = [alpha / (1.0 + alpha), -2.0 * w.cos() / (1.0 + alpha), (1.0 - alpha) / (1.0 + alpha)];
+            }
+        }
+        let x = *s;
+        // a little of the plain sound, for body
+        let mut out = x * 0.05;
+        for ((h, k), gain) in held.iter_mut().zip(&k).zip(LOUD).take(from.len()) {
+            let y = k[0] * (x - h[1]) - k[1] * h[2] - k[2] * h[3];
+            *h = [x, h[0], y, h[2]];
+            out += y * gain;
+        }
+        *s = out;
+    }
+}
+
 /// One layer's samples.
 fn make_layer(l: &Layer, rng: &mut Rng) -> Vec<f32> {
     let (wobble, pulse) = (l.wobble, l.pulse);
@@ -745,22 +838,31 @@ fn make_layer(l: &Layer, rng: &mut Rng) -> Vec<f32> {
         // each note so notes don't click
         perc(t, l.attack, l.decay) * (1.0 - pulse.1 * (0.5 - 0.5 * (TAU * pulse.0 * t).cos())) * ((secs - t) / 0.008).clamp(0.0, 1.0)
     };
-    let one = |secs: f32, from: f32, to: f32, rng: &mut Rng| -> Vec<f32> {
-        let freq = move |t: f32| from * (to / from).powf((t / secs).min(1.0)) + wobble.1 * (TAU * wobble.0 * t).sin();
-        if l.wave == 4 {
-            noise(secs, rng, |t| shape(t, secs), |t| freq(t).max(20.0))
-        } else {
-            tone(secs, |t| freq(t).max(1.0), |t| shape(t, secs), wave_of(l.wave))
+    let one = |secs: f32, points: &[f32], rng: &mut Rng| -> Vec<f32> {
+        let freq = |t: f32| glide(points, t / secs) + wobble.1 * (TAU * wobble.0 * t).sin();
+        let mut v = match l.wave {
+            4 => noise(secs, rng, |t| shape(t, secs), |t| freq(t).max(20.0)),
+            5 | 6 => pulses(secs, rng, l.wave == 6, l.rough, freq, |t| shape(t, secs)),
+            w => tone(secs, |t| freq(t).max(1.0), |t| shape(t, secs), wave_of(w)),
+        };
+        if l.breath > 0.0 {
+            for (i, s) in v.iter_mut().enumerate() {
+                *s += l.breath * 0.4 * (rng.next() * 2.0 - 1.0) * shape(i as f32 / RATE as f32, secs);
+            }
         }
+        if !l.formants.is_empty() {
+            shaped(&mut v, &l.formants, &l.formants_to);
+        }
+        v
     };
     let mut v = if l.notes.is_empty() {
-        one(l.length, l.pitch.0, l.pitch.1, rng)
+        one(l.length, &l.pitch, rng)
     } else {
         let mut v = vec![0.0; len(l.length)];
         for (i, f) in l.notes.iter().enumerate() {
             let at = i as f32 * l.each;
             if *f > 0.0 && at < l.length {
-                let note = one(l.each, *f, *f, rng);
+                let note = one(l.each, &[*f], rng);
                 mix(&mut v, &note, at, 1.0);
             }
         }

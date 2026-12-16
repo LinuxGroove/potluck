@@ -121,9 +121,9 @@ pub fn action_problems(actions: &BTreeMap<String, Action>) -> (Vec<String>, Vec<
 
 /// What a creation's own sounds may say. Keep in step with `RECIPE_KEYS`,
 /// `LAYER_KEYS`, `WAVES` and the limits in the game's sound.rs.
-pub const SOUND_KEYS: &[&str] = &["caption", "wave", "pitch", "notes", "each", "length", "attack", "decay", "wobble", "pulse", "lowpass", "highpass", "layers"];
-pub const LAYER_KEYS: &[&str] = &["wave", "pitch", "notes", "each", "length", "attack", "decay", "wobble", "pulse", "lowpass", "highpass", "at", "gain"];
-pub const WAVES: &[&str] = &["sine", "triangle", "saw", "square", "noise"];
+pub const SOUND_KEYS: &[&str] = &["caption", "wave", "pitch", "notes", "each", "length", "attack", "decay", "wobble", "pulse", "lowpass", "highpass", "formants", "formants_to", "breath", "rough", "layers"];
+pub const LAYER_KEYS: &[&str] = &["wave", "pitch", "notes", "each", "length", "attack", "decay", "wobble", "pulse", "lowpass", "highpass", "formants", "formants_to", "breath", "rough", "at", "gain"];
+pub const WAVES: &[&str] = &["sine", "triangle", "saw", "square", "noise", "voice", "click"];
 pub const MAX_SOUNDS: usize = 16;
 
 fn note_ok(n: &toml::Value) -> bool {

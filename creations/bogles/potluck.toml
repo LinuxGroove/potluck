@@ -9,7 +9,7 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.33"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 # What a broken bogle leaves: Furnaces and campfires burns it as fuel.
 [items.peat]
@@ -48,17 +48,20 @@ lowpass = 500
 # a bogle's groan
 [sounds.groan]
 caption = "A bogle groans"
-wave = "saw"
-pitch = [92, 70]
-length = 0.9
-attack = 0.15
-decay = 0.4
-wobble = [4, 8]
-lowpass = 600
+wave = "voice"
+pitch = [88, 97, 64]
+length = 1.1
+attack = 0.18
+decay = 0.7
+wobble = [4, 4]
+formants = [350, 780, 2200]
+formants_to = [560, 950, 2300]
+breath = 0.25
+rough = 0.6
 
 [[sounds.groan.layers]]
 wave = "noise"
 pitch = 300
 length = 0.7
-gain = 0.3
 lowpass = 400
+gain = 0.2

@@ -10,7 +10,7 @@ license = "CC-BY-4.0"
 world = "0.22"
 tweak = "0.1"
 store = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 # An egg, laid on the ground: a little box, speckled.
 [blocks.egg]
@@ -42,31 +42,37 @@ eeeeeeeeeeeeeeee
 # a hen's cluck: two short calls
 [sounds.cluck]
 caption = "A hen clucks"
-wave = "square"
-notes = [700, 560]
-each = 0.09
-length = 0.2
-attack = 0.004
-decay = 0.05
-lowpass = 1800
-
-[[sounds.cluck.layers]]
-wave = "noise"
-pitch = 900
-length = 0.2
+wave = "voice"
+pitch = [380, 520, 300]
+length = 0.09
 attack = 0.004
 decay = 0.04
-gain = 0.3
-lowpass = 1400
+formants = [900, 1750, 2900]
+breath = 0.15
+rough = 0.35
+
+[[sounds.cluck.layers]]
+wave = "voice"
+pitch = [330, 440, 270]
+length = 0.11
+attack = 0.004
+decay = 0.045
+formants = [850, 1600, 2800]
+breath = 0.15
+rough = 0.35
+at = 0.14
+gain = 0.85
 
 # a chick's peep
 [sounds.peep]
 caption = "A chick peeps"
-wave = "sine"
-pitch = [2600, 3100]
-length = 0.09
-attack = 0.005
-decay = 0.04
+wave = "voice"
+pitch = [2900, 3900, 3300]
+length = 0.11
+attack = 0.008
+decay = 0.06
+formants = [3300, 4800]
+breath = 0.05
 
 # raw chicken, from a hen the flock raised; cooked in a furnace or campfire
 [items.raw_chicken]

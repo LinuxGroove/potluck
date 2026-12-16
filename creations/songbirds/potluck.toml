@@ -10,35 +10,43 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.25"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 # a lark's song: a rising run of whistles
 [sounds.lark]
 caption = "A lark sings"
 wave = "sine"
-notes = [1500, 1800, 2200, 1900, 2400]
-each = 0.1
-length = 0.5
-attack = 0.01
-decay = 0.07
-wobble = [28, 40]
+pitch = [3000, 4300, 2900, 3900, 4600, 3300]
+length = 0.6
+attack = 0.015
+decay = 0.5
+wobble = [30, 260]
+pulse = [11, 0.7]
 
 # a finch's chirrup: short and dry
 [sounds.finch]
 caption = "A finch chirps"
-wave = "triangle"
-notes = [2600, 2200, 2600]
-each = 0.07
-length = 0.25
-attack = 0.005
-decay = 0.05
+wave = "sine"
+pitch = [4300, 3100, 4600, 2900]
+length = 0.16
+attack = 0.006
+decay = 0.1
+
+[[sounds.finch.layers]]
+wave = "sine"
+pitch = [3800, 4900, 3300]
+length = 0.12
+attack = 0.006
+decay = 0.07
+at = 0.2
 
 # a warbler's trill
 [sounds.warbler]
 caption = "A warbler trills"
 wave = "sine"
-pitch = [2000, 2600]
-length = 0.7
-attack = 0.02
-decay = 0.3
-wobble = [36, 120]
+pitch = [2300, 3200, 2500, 3500, 2700]
+length = 0.8
+attack = 0.03
+decay = 0.6
+wobble = [28, 320]
+pulse = [28, 0.45]

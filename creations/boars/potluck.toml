@@ -9,42 +9,62 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.33"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 # a boar's grunt: low and rough
 [sounds.grunt]
 caption = "A boar grunts"
-wave = "saw"
-pitch = [110, 82]
-length = 0.32
-attack = 0.02
-decay = 0.12
-pulse = [22, 0.6]
-lowpass = 700
+wave = "voice"
+pitch = [125, 98, 80]
+length = 0.2
+attack = 0.015
+decay = 0.1
+formants = [420, 980, 2300]
+breath = 0.25
+rough = 0.7
 
 [[sounds.grunt.layers]]
-wave = "noise"
-pitch = 500
-length = 0.25
-gain = 0.35
+wave = "voice"
+pitch = [105, 90, 72]
+length = 0.24
+attack = 0.02
+decay = 0.11
+formants = [380, 900, 2200]
+breath = 0.3
+rough = 0.75
+at = 0.19
+gain = 0.85
 
 # a snort before it charges
 [sounds.snort]
 caption = "A boar snorts"
 wave = "noise"
-pitch = 1400
-length = 0.4
+pitch = [2600, 1200]
+length = 0.42
 attack = 0.03
-decay = 0.12
-pulse = [9, 0.8]
-lowpass = 2200
+decay = 0.18
+pulse = [24, 0.85]
+formants = [480, 1300, 2600]
+
+[[sounds.snort.layers]]
+wave = "voice"
+pitch = [75, 62]
+length = 0.35
+attack = 0.03
+decay = 0.15
+formants = [350, 900]
+rough = 0.8
+gain = 0.5
 
 # a squeal when bopped
 [sounds.squeal]
 caption = "A boar squeals"
-wave = "square"
-pitch = [620, 900]
-length = 0.28
-attack = 0.01
-decay = 0.1
-lowpass = 2400
+wave = "voice"
+pitch = [650, 1350, 1150, 820]
+length = 0.5
+attack = 0.02
+decay = 0.35
+wobble = [13, 50]
+formants = [1100, 2300, 3500]
+breath = 0.2
+rough = 0.35

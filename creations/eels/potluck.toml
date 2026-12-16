@@ -9,7 +9,7 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.33"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 [items.eel]
 name = "Eel"
@@ -39,17 +39,18 @@ dddbll..........
 # an eel's snap: a hard click under the water
 [sounds.snap]
 caption = "An eel snaps"
-wave = "square"
-pitch = [320, 140]
-length = 0.12
-attack = 0.002
-decay = 0.05
-lowpass = 1800
+wave = "click"
+pitch = 30
+length = 0.05
+decay = 0.1
+formants = [800, 1900]
 
 [[sounds.snap.layers]]
 wave = "noise"
-pitch = 900
-length = 0.25
-at = 0.02
-gain = 0.5
-lowpass = 1200
+pitch = [2400, 600]
+length = 0.3
+attack = 0.004
+decay = 0.09
+formants = [500, 1200, 2400]
+at = 0.01
+gain = 0.9

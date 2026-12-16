@@ -3790,8 +3790,8 @@ print(pcall(sound.play, "trumpet"))
     let too_many: String = (0..17).map(|i| format!("[sounds.s{i}]\npitch = 300\n")).collect();
     for (bad, says) in [
         ("[sounds.moo]\npiitch = 200\n", "there's no \"piitch\""),
-        ("[sounds.moo]\nwave = \"hum\"\n", "wave is one of sine, triangle, saw, square, noise"),
-        ("[sounds.moo]\npitch = \"high\"\n", "pitch is a number of Hz, or [from, to]"),
+        ("[sounds.moo]\nwave = \"hum\"\n", "wave is one of sine, triangle, saw, square, noise, voice, click"),
+        ("[sounds.moo]\npitch = \"high\"\n", "pitch is a number of Hz, or up to 8"),
         ("[sounds.moo]\nnotes = [\"H2\"]\n", "notes are names like"),
         ("[sounds.Moo]\npitch = 200\n", "lowercase letters"),
         ("[sounds.moo]\n[[sounds.moo.layers]]\ncaption = \"no\"\n", "sounds.moo.layers[1]: there's no \"caption\""),

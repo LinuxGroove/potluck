@@ -33,7 +33,7 @@ store = "0.1"
 | `@potluck/holo` | 0.1 | Glowing gates (Rift veil, Glyph arch, Voxel blocks) and titles (Rift, Glyph, Voxel, Graffiti with a plaque for a second line) drawn in the world, the same for everyone and saved with it, and a sign's lines |
 | `@potluck/input` | 0.1 | Actions of its own, on pad buttons and keys players can move, while a player rides its creature or it has their controls |
 | `@potluck/ui` | 0.6 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, and questions with choices, or a container's squares with the backpack beside |
-| `@potluck/sound` | 0.2 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
+| `@potluck/sound` | 0.3 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
 | `@potluck/test` | 0.14 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
 
@@ -209,6 +209,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 
 - **0.1**: the first version: `sound.play`, `sound.play_for` and `sound.names`, with the game's own sounds.
 - **0.2**: sounds of the creation's own, made from numbers in `potluck.toml` (`[sounds.moo]`: a wave, a pitch or notes, a length, how it rises and fades, wobble, pulse, filters, and up to 3 layers). `play`, `play_for`, `names` and behaviors' `sound` find them first. Client halves play them too.
+- **0.3**: more lifelike voices in `[sounds]`: `wave = "voice"` and `"click"`, `formants` and `formants_to`, `breath`, `rough`, and a `pitch` that slides through up to 8 points. The game's own animal sounds are made this way.
 
 ### `@potluck/ui`
 

@@ -9,7 +9,7 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.33"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 ui = "0.2"
 
 # A relic for the Curator: pilferlings love shiny things.
@@ -40,13 +40,14 @@ picture = """
 # a giggle
 [sounds.giggle]
 caption = "A pilferling giggles"
-wave = "triangle"
-notes = [990, 1180, 1050, 1320, 1180]
-each = 0.06
-attack = 0.004
+wave = "voice"
+notes = [640, "-", 790, "-", 700, 880, "-", 760]
+each = 0.055
+attack = 0.005
 decay = 0.05
-wobble = [12, 30]
-lowpass = 5000
+formants = [950, 2100, 3200]
+breath = 0.2
+rough = 0.2
 
 # a quick snatch
 [sounds.snatch]

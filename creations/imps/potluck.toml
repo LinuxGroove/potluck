@@ -10,17 +10,19 @@ license = "CC-BY-4.0"
 world = "0.34"
 tweak = "0.1"
 store = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 # a giggle: quick, high and bright
 [sounds.cackle]
 caption = "An imp cackles"
-wave = "square"
-notes = [880, 1040, 920, 1180]
-each = 0.06
-attack = 0.004
-decay = 0.04
-lowpass = 3600
+wave = "voice"
+notes = [470, "-", 560, "-", 510, "-", 620, 430]
+each = 0.065
+attack = 0.006
+decay = 0.05
+formants = [850, 1750, 2900]
+breath = 0.2
+rough = 0.4
 
 # an ember thrown: a soft whoosh with a crackle
 [sounds.fling]

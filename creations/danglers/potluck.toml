@@ -9,7 +9,7 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.33"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 ui = "0.2"
 
 # What a beaten dangler leaves: a Moon bell takes one.
@@ -55,19 +55,28 @@ gain = 0.7
 # a dangler's click, high up in the dark
 [sounds.tick]
 caption = "Clicking overhead"
-wave = "square"
-notes = [2600, 0, 2400, 0, 2700]
-each = 0.04
+wave = "click"
+pitch = [13, 24, 8]
+length = 0.45
 attack = 0.002
-decay = 0.02
-lowpass = 5000
+decay = 0.6
+formants = [1700, 3600]
+rough = 0.6
 
 # its bite
 [sounds.nip]
 caption = "A dangler bites"
 wave = "noise"
-pitch = 2400
-length = 0.15
+pitch = [3200, 1400]
+length = 0.16
 attack = 0.003
 decay = 0.05
-lowpass = 3200
+formants = [900, 2600]
+
+[[sounds.nip.layers]]
+wave = "click"
+pitch = 80
+length = 0.05
+decay = 0.1
+formants = [2000, 3800]
+gain = 0.8

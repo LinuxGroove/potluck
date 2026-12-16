@@ -9,7 +9,7 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.25"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 [items.alpaca_fleece]
 name = "Alpaca fleece"
@@ -90,23 +90,35 @@ picture = """
 # alpacas hum to each other
 [sounds.hum]
 caption = "An alpaca hums"
-wave = "triangle"
-pitch = [260, 300]
-length = 0.8
-attack = 0.15
-decay = 0.35
-wobble = [5, 6]
-lowpass = 1200
+wave = "voice"
+pitch = [230, 295, 270]
+length = 0.9
+attack = 0.18
+decay = 0.6
+wobble = [6, 5]
+formants = [300, 1100, 2300]
+breath = 0.15
+rough = 0.1
 
 # a spit
 [sounds.spit]
 caption = "An alpaca spits"
 wave = "noise"
-pitch = 2400
-length = 0.22
-attack = 0.005
+pitch = [1600, 5000]
+length = 0.24
+attack = 0.004
 decay = 0.06
-highpass = 800
+formants = [1400, 3200]
+highpass = 500
+
+[[sounds.spit.layers]]
+wave = "voice"
+pitch = [190, 140]
+length = 0.07
+attack = 0.003
+decay = 0.03
+formants = [500, 1300]
+gain = 0.6
 
 # shears at work
 [sounds.snip]

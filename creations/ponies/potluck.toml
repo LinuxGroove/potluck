@@ -10,7 +10,7 @@ license = "CC-BY-4.0"
 world = "0.25"
 tweak = "0.1"
 store = "0.1"
-sound = "0.2"
+sound = "0.3"
 
 [items.saddle]
 name = "Saddle"
@@ -39,13 +39,16 @@ picture = """
 # a pony's whinny: a quick wavering call
 [sounds.whinny]
 caption = "A pony whinnies"
-wave = "saw"
-pitch = [620, 380]
-length = 0.7
-attack = 0.03
-decay = 0.3
-wobble = [11, 30]
-lowpass = 1800
+wave = "voice"
+pitch = [620, 1250, 950, 760, 520, 380]
+length = 1.1
+attack = 0.04
+decay = 0.75
+wobble = [11, 70]
+formants = [700, 1650, 2800]
+formants_to = [500, 1200, 2500]
+breath = 0.25
+rough = 0.3
 
 # eating from a hand
 [sounds.munch]

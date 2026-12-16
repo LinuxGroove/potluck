@@ -9,7 +9,7 @@ license = "CC-BY-4.0"
 [needs]
 world = "0.33"
 tweak = "0.1"
-sound = "0.2"
+sound = "0.3"
 ui = "0.2"
 
 # What a knocked-down nest leaves: a Moon bell takes one.
@@ -39,19 +39,38 @@ picture = """
 [sounds.drone]
 caption = "Wasps drone"
 wave = "saw"
-pitch = [190, 210]
+pitch = [208, 224, 214, 232]
 length = 0.9
-attack = 0.1
-decay = 0.4
-pulse = [28, 0.5]
-lowpass = 1800
+attack = 0.12
+decay = 0.9
+wobble = [5, 7]
+pulse = [34, 0.35]
+formants = [520, 2100, 3800]
+
+[[sounds.drone.layers]]
+wave = "saw"
+pitch = [222, 214, 230, 220]
+length = 0.9
+attack = 0.18
+decay = 0.9
+wobble = [7, 6]
+formants = [600, 2400, 4200]
+gain = 0.7
 
 # a sting
 [sounds.sting]
 caption = "A duskwasp stings"
-wave = "square"
-pitch = [1800, 900]
-length = 0.12
-attack = 0.002
+wave = "saw"
+pitch = [280, 520]
+length = 0.16
+attack = 0.004
+decay = 0.1
+formants = [900, 2600, 4200]
+
+[[sounds.sting.layers]]
+wave = "click"
+pitch = 40
+length = 0.03
 decay = 0.05
-lowpass = 4000
+formants = [3000, 5200]
+gain = 0.9
