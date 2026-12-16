@@ -222,14 +222,14 @@ pub fn world_files(id: &str, t: &Table) -> Result<std::collections::BTreeMap<Str
     if !yes("cheats", true) {
         w.insert("cheats".into(), Toml::Boolean(false));
     }
-    for k in ["season", "weather", "base"] {
-        if !word(k).is_empty() {
-            w.insert(k.into(), Toml::String(word(k)));
-        }
+    if !word("base").is_empty() {
+        w.insert("base".into(), Toml::String(word("base")));
     }
-    for k in ["base_only", "base_off"] {
-        if let Some(a) = t.get(k).and_then(|a| a.as_array()).filter(|a| !a.is_empty()) {
-            w.insert(k.into(), Toml::Array(a.clone()));
+    for k in ["season", "weather", "base_only", "base_off"] {
+        match t.get(k) {
+            Some(Toml::Array(a)) if !a.is_empty() => drop(w.insert(k.into(), Toml::Array(a.clone()))),
+            Some(Toml::String(one)) if !one.is_empty() => drop(w.insert(k.into(), Toml::Array(vec![Toml::String(one.clone())]))),
+            _ => {}
         }
     }
     let mut m = Table::new();
@@ -359,19 +359,20 @@ mod tests {
 
     #[test]
     fn a_template_keeps_the_setup_and_not_the_place() {
-        let t: Table = toml::from_str("id = \"xmas\"\naddress = \"wss://x.example.org\"\nname = \"Christmas\"\nseason = \"winter\"\nweather = \"snow\"\nbase = \"none\"").unwrap();
+        let t: Table = toml::from_str("id = \"xmas\"\naddress = \"wss://x.example.org\"\nname = \"Christmas\"\nseason = [\"winter\"]\nweather = [\"snow\", \"fog\"]\nbase = \"none\"").unwrap();
         let k = kept(&t);
         assert!(k.get("id").is_none() && k.get("address").is_none());
-        assert_eq!(k.get("season").and_then(|v| v.as_str()), Some("winter"));
+        assert_eq!(k.get("season").and_then(|v| v.as_array()).map(|a| a.len()), Some(1));
         assert!(id_ok("christmas-2026") && !id_ok("Christmas") && !id_ok("") && !id_ok("a b"));
     }
 
     #[test]
     fn a_world_on_the_market_is_the_setup_and_nothing_a_server_owns() {
-        let t: Table = toml::from_str("name = \"Christmas\"\nseed = 1225\nseason = \"winter\"\nweather = \"snow\"\nbase = \"none\"\ndanger = \"peaceful\"\nmode = \"survival\"\nops = [\"ada\"]\nbring = \"anyone\"\ncreations = [\"abcd-2345@3\", \"WXYZ2345\"]").unwrap();
+        let t: Table = toml::from_str("name = \"Christmas\"\nseed = 1225\nseason = \"winter\"\nweather = [\"snow\", \"fog\"]\nbase = \"none\"\ndanger = \"peaceful\"\nmode = \"survival\"\nops = [\"ada\"]\nbring = \"anyone\"\ncreations = [\"abcd-2345@3\", \"WXYZ2345\"]").unwrap();
         let f = world_files("christmas", &t).unwrap();
         let w: Table = toml::from_str(&f["world.toml"]).unwrap();
-        assert_eq!((w["seed"].as_integer(), w["season"].as_str(), w["weather"].as_str(), w["base"].as_str()), (Some(1225), Some("winter"), Some("snow"), Some("none")));
+        assert_eq!((w["seed"].as_integer(), w["season"][0].as_str(), w["weather"][0].as_str(), w["base"].as_str()), (Some(1225), Some("winter"), Some("snow"), Some("none")));
+        assert_eq!(w["weather"].as_array().map(|a| a.len()), Some(2), "a list of weather goes as a list");
         assert!(w.get("ops").is_none() && w.get("bring").is_none(), "a server's own settings never travel in a world");
         let c = w["creations"].as_array().unwrap();
         assert_eq!((c[0]["code"].as_str(), c[0]["version"].as_integer(), c[1].get("version").is_none()), (Some("ABCD2345"), Some(3), true));
@@ -384,7 +385,7 @@ mod tests {
     #[test]
     fn an_import_goes_through_the_forms_checks() {
         let t = parse("name = \"Christmas\"\nseason = \"winter\"\nweather = \"snow\"\nbase = \"none\"\ncreations = [\"ABCD2345\"]\nid = \"nope\"").unwrap();
-        assert_eq!(t.get("season").and_then(|v| v.as_str()), Some("winter"));
+        assert_eq!(t["season"][0].as_str(), Some("winter"), "one word becomes a list of one");
         assert!(t.get("id").is_none(), "a world's id isn't a template's");
         assert_eq!(t.get("creations").and_then(|v| v.as_array()).map(|a| a.len()), Some(1));
         assert!(parse("season = \"monsoon\"").is_err(), "a bad choice is refused");

@@ -163,10 +163,10 @@ pub struct Plan {
     /// What a server holds: the season, the weather, and which base
     /// creations run (as `server.toml` says them). A game at home doesn't
     /// use these yet.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub season: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub weather: String,
+    #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::hosting::one_or_many")]
+    pub season: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::hosting::one_or_many")]
+    pub weather: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub base: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -224,10 +224,10 @@ pub fn apply_to_server(cfg: &mut crate::hosting::ServerConfig, p: &Payload) -> R
     if plan.daylight == Some(false) && cfg.time.trim().is_empty() {
         cfg.time = if crate::worldcfg::clock_of(&plan.time_start).is_some() { plan.time_start.clone() } else { "day".into() };
     }
-    if cfg.season.trim().is_empty() {
+    if cfg.season.is_empty() {
         cfg.season = plan.season.clone();
     }
-    if cfg.weather.trim().is_empty() {
+    if cfg.weather.is_empty() {
         cfg.weather = plan.weather.clone();
     }
     if cfg.base == "all" && cfg.base_only.is_empty() && cfg.base_off.is_empty() && !plan.base.is_empty() {

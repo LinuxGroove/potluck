@@ -531,6 +531,11 @@ pub struct GameShared {
     pub wanted: Option<crate::sky::Sky>,
     /// An op's `/season set` holds the season until `/season set auto`.
     pub season_lock: Option<crate::sky::Season>,
+    /// The seasons and weather this world has when it names several
+    /// (`server.toml`'s lists): what creations ask for is made to fit.
+    /// Empty: any. Ops' commands go past them.
+    pub seasons_allowed: Vec<crate::sky::Season>,
+    pub weather_allowed: Vec<crate::sky::Kind>,
     /// Loads creations have registered with `@potluck/power`, by place, and
     /// the watts the Power creation last delivered to each.
     pub power_loads: BTreeMap<String, PowerLoad>,
@@ -3040,6 +3045,10 @@ impl Vm {
                             let g = sh.lock().unwrap();
                             if g.weather_hold > 0.0 { g.wanted.unwrap_or(g.sky) } else { g.sky }
                         };
+                        let k = {
+                            let g = sh.lock().unwrap();
+                            crate::sky::fit_weather(&g.weather_allowed, k)
+                        };
                         s.kind = k;
                         s.strength = if k == crate::sky::Kind::Clear { 0.0 } else { 0.6 };
                         s.over = crate::sky::OVER;
@@ -3100,7 +3109,9 @@ impl Vm {
                             return Ok(());
                         }
                         let mut s = sh.sky;
-                        (s.season, s.progress) = (season, progress);
+                        let fitted = crate::sky::fit_season(&sh.seasons_allowed, season);
+                        let progress = if fitted == season { progress } else { 0.0 };
+                        (s.season, s.progress) = (fitted, progress);
                         if sh.sky != s {
                             sh.sky = s;
                             sh.sky_changed = true;
@@ -5084,6 +5095,13 @@ impl Scripts {
         }
     }
 
+    /// Limits creations to these seasons and kinds of weather (empty: any).
+    pub fn limit_sky(&mut self, seasons: Vec<crate::sky::Season>, weather: Vec<crate::sky::Kind>) {
+        let mut sh = self.shared.lock().unwrap();
+        sh.seasons_allowed = seasons;
+        sh.weather_allowed = weather;
+    }
+
     /// The season an op holds, if one.
     pub fn season_locked(&self) -> Option<crate::sky::Season> {
         self.shared.lock().unwrap().season_lock
@@ -5093,6 +5111,23 @@ impl Scripts {
     pub fn weather_held(&self) -> Option<f32> {
         let sh = self.shared.lock().unwrap();
         (sh.weather_hold > 0.0).then_some(sh.weather_hold)
+    }
+
+    /// Makes the sky as it is fit what the limits allow (at the start).
+    pub fn fit_sky(&mut self) {
+        let mut sh = self.shared.lock().unwrap();
+        let s = sh.sky;
+        let (season, kind) = (crate::sky::fit_season(&sh.seasons_allowed, s.season), crate::sky::fit_weather(&sh.weather_allowed, s.kind));
+        if season != s.season {
+            sh.sky.season = season;
+            sh.sky.progress = 0.0;
+            sh.sky_changed = true;
+        }
+        if kind != s.kind {
+            sh.sky.kind = kind;
+            sh.sky.strength = if kind == crate::sky::Kind::Clear { 0.0 } else { 0.6 };
+            sh.sky_changed = true;
+        }
     }
 
     /// The sky as creations last said, for a game joining.

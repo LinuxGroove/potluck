@@ -774,11 +774,11 @@ fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
     worlds::apply_to_server(&mut own, &p).unwrap();
     assert_eq!(own.seed, 7, "a server that sets its own seed keeps it");
     let mut seasonal = p.clone();
-    let plan = worlds::Plan { seed: 9, season: "winter".into(), weather: "snow".into(), base: "none".into(), ..Default::default() };
+    let plan = worlds::Plan { seed: 9, season: vec!["winter".into()], weather: vec!["snow".into(), "fog".into()], base: "none".into(), ..Default::default() };
     seasonal.files.insert("world.toml".into(), toml::to_string(&plan).unwrap());
     let mut xmas = crate::hosting::ServerConfig::default();
     worlds::apply_to_server(&mut xmas, &seasonal).unwrap();
-    assert_eq!((xmas.season.as_str(), xmas.weather.as_str(), xmas.base.as_str()), ("winter", "snow", "none"));
+    assert_eq!((xmas.season.as_slice(), xmas.weather.as_slice(), xmas.base.as_str()), (&["winter".to_string()][..], &["snow".to_string(), "fog".to_string()][..], "none"));
     assert_eq!(xmas.base_allowed().map(|a| a.len()), Some(crate::creations::ENGINE_BASE.len()));
     // what the console publishes for an official world (a seed, no blocks) loads the same way
     let mut official = p.clone();
@@ -787,7 +787,7 @@ fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
     official.manifest.kind = "world".into();
     let mut xcfg = crate::hosting::ServerConfig::default();
     let got = worlds::apply_to_server(&mut xcfg, &official).unwrap();
-    assert!(xcfg.seed == 1225 && xcfg.season == "winter" && !xcfg.mob_griefing && xcfg.danger == crate::script::Danger::Peaceful);
+    assert!(xcfg.seed == 1225 && xcfg.season == ["winter"] && !xcfg.mob_griefing && xcfg.danger == crate::script::Danger::Peaceful);
     assert!(got.blocks.is_none() && got.wants.len() == 1 && got.wants[0].version == Some(3));
     plan_is_refused_when_wrong(&p);
     let got = worlds::unpack(&p, "WRLD2345").unwrap();
@@ -816,7 +816,7 @@ fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
 /// A world with a setting the server's own check refuses doesn't load.
 fn plan_is_refused_when_wrong(p: &crate::creations::Payload) {
     let mut bad = p.clone();
-    bad.files.insert("world.toml".into(), toml::to_string(&crate::worlds::Plan { season: "monsoon".into(), ..Default::default() }).unwrap());
+    bad.files.insert("world.toml".into(), toml::to_string(&crate::worlds::Plan { season: vec!["monsoon".into()], ..Default::default() }).unwrap());
     let mut cfg = crate::hosting::ServerConfig::default();
     assert!(crate::worlds::apply_to_server(&mut cfg, &bad).is_err());
     let mut other = p.clone();

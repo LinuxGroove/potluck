@@ -470,6 +470,17 @@ fn main() {
         c.running = false;
         app.world_mut().resource_mut::<script::Scripts>().set_day(t);
     }
+    {
+        // several seasons or kinds of weather limit what creations pick
+        let (seasons, weather) = (cfg.seasons(), cfg.weathers());
+        let weather: Vec<_> = weather.into_iter().map(|w| w.0).collect();
+        app.world_mut().resource_mut::<script::Scripts>().limit_sky(
+            if seasons.len() > 1 { seasons.clone() } else { Vec::new() },
+            if weather.len() > 1 { weather } else { Vec::new() },
+        );
+        app.world_mut().resource_mut::<script::Scripts>().fit_sky();
+        app.world_mut().resource_mut::<sky::Weather>().fresh = true;
+    }
     if let Some(season) = cfg.held_season() {
         app.world_mut().resource_mut::<sky::Weather>().fresh = true;
         app.world_mut().resource_mut::<script::Scripts>().lock_season(Some(season));

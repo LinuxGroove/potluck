@@ -84,11 +84,14 @@ kit = []
 # on). Off, nobody can, ops included, and the world plays as it is.
 cheats = true
 # Hold the time of day still (day, noon, night, midnight, sunrise, sunset
-# or a tick count, 6000 is noon) and the weather (clear, cloudy, rain,
-# thunder, snow or fog), for filming or a world that's always bright.
-# Leave them out and the day goes by; ops can still use /time and /weather.
+# or a tick count, 6000 is noon), for filming or a world that's always
+# bright. Leave it out and the day goes by; ops can still use /time.
 # time = "noon"
-# weather = "clear"
+# The weather this world has, a list of clear, cloudy, rain, thunder, snow
+# and fog. One holds it (always snowing); several limit what creations pick
+# to those (a rain they ask for becomes snow); leave it out for any. Ops'
+# /weather can still change it.
+# weather = ["snow"]
 
 # Run a world from the market by its code (add @3 for version 3): its seed,
 # rules, season, weather and creations, and its blocks the first time this
@@ -96,9 +99,11 @@ cheats = true
 # server stops, saying why, if the world or a creation it needs won't load.
 # from = "ABCD2345"
 
-# Hold the season (spring, summer, autumn or winter). Winter holds snow on
-# the land everywhere and bare trees, as for a Christmas world.
-# season = "winter"
+# The seasons this world has, a list of spring, summer, autumn and winter.
+# One holds it: winter holds snow on the land everywhere and bare trees, as
+# for a Christmas world. Several: the days go through those and skip the
+# rest. Leave it out for all four. A single word works as a list of one.
+# season = ["winter"]
 
 # Which of the base game's creations run, and so which creatures live
 # here. "all" is the usual; "none" keeps only the few a world needs;

@@ -76,6 +76,27 @@ impl Season {
     }
 }
 
+/// The weather a world that allows only `allowed` gives when `want` is
+/// asked for: itself when allowed, else the nearest that falls (or
+/// doesn't) as it does, else the first allowed. Empty allows any.
+pub fn fit_weather(allowed: &[Kind], want: Kind) -> Kind {
+    if allowed.is_empty() || allowed.contains(&want) {
+        return want;
+    }
+    allowed.iter().copied().find(|k| k.falls() == want.falls()).unwrap_or(allowed[0])
+}
+
+/// The season a world that allows only `allowed` gives when `want` is
+/// asked for: itself when allowed, else the next one allowed after it.
+/// Empty allows any.
+pub fn fit_season(allowed: &[Season], want: Season) -> Season {
+    if allowed.is_empty() || allowed.contains(&want) {
+        return want;
+    }
+    let at = Season::ALL.iter().position(|s| *s == want).unwrap_or(0);
+    (1..4).map(|i| Season::ALL[(at + i) % 4]).find(|s| allowed.contains(s)).unwrap_or(allowed[0])
+}
+
 /// The most wind there is, in blocks a second.
 pub const MAX_WIND: f32 = 12.0;
 /// The longest a change of weather takes to come in, in seconds.
