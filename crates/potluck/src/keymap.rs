@@ -199,7 +199,7 @@ pub const PAD_ACTIONS: &[(&str, &str)] = &[
     ("sprint", "Left stick click"),
     ("interact", "X"),
     ("blocks", "Y"),
-    ("inside", "Y"),
+    ("inside", "D-pad left"),
     ("pick", ""),
     ("drop", ""),
     ("map", "View"),
@@ -207,7 +207,7 @@ pub const PAD_ACTIONS: &[(&str, &str)] = &[
     ("mark", "D-pad down"),
     ("minimap", "D-pad right"),
     ("chat", "D-pad up"),
-    ("share", "D-pad left"),
+    ("share", ""),
     ("camera", "Right stick click"),
 ];
 
@@ -297,7 +297,7 @@ pub fn pad_just_pressed(pad: &Gamepad) -> Vec<String> {
 }
 
 /// Gives `button` to `id`. Whatever else was on it takes the one `id` had
-/// (blocks and Look inside share Y, which is a tap and a hold).
+/// (blocks and Look inside may share a button, which is then a tap and a hold).
 pub fn assign_pad(pads: &mut BTreeMap<String, String>, id: &str, button: &str) {
     if !PAD_ACTIONS.iter().any(|(a, _)| *a == id) || !pad_allowed(button) {
         return;
@@ -374,12 +374,25 @@ mod tests {
         install_pad(&pads);
         assert_eq!(pad_label("break"), Some("X"));
         assert_eq!(pad_label("jump"), Some("none"));
-        // blocks and Look inside may stay together on Y
+        // blocks and Look inside may be put together on Y
         let mut y = BTreeMap::new();
-        assign_pad(&mut y, "blocks", "Y");
+        assign_pad(&mut y, "inside", "Y");
+        assert_eq!(pad_name(&y, "blocks"), "Y");
         assert_eq!(pad_name(&y, "inside"), "Y");
         install_pad(&BTreeMap::new());
         assert_eq!(pad_label("break"), Some("RT"));
+    }
+
+    #[test]
+    fn no_two_pad_controls_start_on_one_button() {
+        let on = |a: &str| pad_name(&BTreeMap::new(), a);
+        for (a, _) in PAD_ACTIONS {
+            for (b, _) in PAD_ACTIONS.iter().filter(|(b, _)| b != a) {
+                assert!(on(a).is_empty() || on(a) != on(b), "{a} and {b} share {}", on(a));
+            }
+        }
+        assert_eq!(on("blocks"), "Y");
+        assert_eq!(on("inside"), "D-pad left");
     }
 
     #[test]
