@@ -99,6 +99,9 @@ pub struct Controls {
     pub sprint: bool,
     pub break_held: bool,
     pub break_pressed: bool,
+    /// A menu was up: its click isn't a swing or a block put down, until the
+    /// buttons are let go.
+    pub eat_clicks: bool,
     pub place_pressed: bool,
     /// Place (the right button) held, and A and X on a pad, for dragging
     /// things across the backpack.
@@ -184,11 +187,13 @@ pub fn read(
     let dt = time.delta_secs();
     let y_held = c.y_held;
     let latch = c.stick_latch;
+    let eat = c.eat_clicks;
     let pad_before = c.pad;
     *c = Controls::default();
     c.pad = pad_before;
     c.y_held = y_held;
     c.stick_latch = latch;
+    c.eat_clicks = eat;
 
     // keyboard and mouse
     let kp = |code| keys.just_pressed(code);
@@ -394,6 +399,7 @@ pub fn read(
     }
     c.mv = if mv.length() > 1.0 { mv.normalize() } else { mv };
     c.look = look;
+    eat_clicks(&mut c, focus.playing());
     if focus.playing() {
         claim(&mut c, live_creation(&me, &herd), &lib, &settings);
         claim_always(&mut c, &lib, &settings);
@@ -414,6 +420,20 @@ pub fn read(
             if padlog_last().replace(now) != Some(now) {
                 eprintln!("padlog rt={:?} pressed={} pad_down={} break_held={} break_pressed={} playing={}", rt, now.1, now.2, now.3, now.4, now.5);
             }
+        }
+    }
+}
+
+/// The click (or trigger) that closed a menu stays the menu's: without this
+/// the same press went on to punch or place in the world behind it.
+pub fn eat_clicks(c: &mut Controls, playing: bool) {
+    if !playing {
+        c.eat_clicks = true;
+    } else if c.eat_clicks {
+        if c.break_held || c.break_pressed || c.place_held || c.place_pressed {
+            (c.break_held, c.break_pressed, c.place_held, c.place_pressed) = (false, false, false, false);
+        } else {
+            c.eat_clicks = false;
         }
     }
 }
