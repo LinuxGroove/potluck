@@ -250,7 +250,6 @@ function Rockjaw:hit(player, shot)
 	self.bopped = (self.bopped or 0) + bop
 	if self.bopped < knobs.bops then
 		sound.play("crack", { at = self, volume = 0.6, pitch = 1.3 })
-		self.back_off = 0.5
 		self.bite_in = math.max(self.bite_in or 0, 0.8)
 		return
 	end

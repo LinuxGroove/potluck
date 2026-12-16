@@ -281,10 +281,7 @@ function Imp:hit(player, shot)
 	local bop = if shot then shot.power else bops(held) * world.might(player)
 	self.bopped = (self.bopped or 0) + bop
 	if self.bopped < knobs.bops then
-		local away = self.position - player.position
-		self:walk_to(self.position + vector.normalize(vector.create(away.x, 0, away.z) + vector.create(0.01, 0, 0)) * 4, 4)
-		self:climb(1.5)
-		self.back_off = 1
+		self:hop(0.3)
 		sound.play("cackle", { at = self, volume = 0.7, pitch = 1.4 })
 		return
 	end

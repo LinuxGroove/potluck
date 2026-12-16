@@ -288,11 +288,8 @@ function Wisp:hit(player, shot)
 	local bop = if shot then shot.power else bops(world.held(player)) * world.might(player)
 	self.bopped = (self.bopped or 0) + bop
 	if self.bopped < knobs.bops then
-		local away = self.position - player.position
-		self:walk_to(self.position + vector.normalize(vector.create(away.x, 0, away.z) + vector.create(0.01, 0, 0)) * 3, 4)
-		self:climb(1.2)
-		self.back_off = 0.8
-		self.dart_in = math.max(self.dart_in or 0, 1.5)
+		self:hop(0.3)
+		self.dart_in = math.max(self.dart_in or 0, 0.6)
 		sound.play("tinkle", { at = self, volume = 0.7, pitch = 1.4 })
 		return
 	end

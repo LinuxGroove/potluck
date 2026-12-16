@@ -220,8 +220,6 @@ function Puffcap:hit(player, shot)
 		sound.play_for(player, "cough", { caption = "Spores make you cough" })
 	end
 	if self.bopped < knobs.bops then
-		away_from(self, player.position, 3, 2.5)
-		self.back_off = 1
 		sound.play("puff", { at = self, volume = 0.6, pitch = 1.3 })
 		return
 	end

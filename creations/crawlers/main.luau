@@ -249,10 +249,8 @@ function Crawler:hit(player, shot)
 	local bop = if shot then shot.power else bops(held) * world.might(player)
 	self.bopped = (self.bopped or 0) + bop
 	if self.bopped < knobs.bops then
-		away_from(self, player.position, 3, 4)
-		self:hop(0.5)
-		self.back_off = 1.2
-		self.nip_in = 1.5
+		self:hop(0.3)
+		self.nip_in = math.max(self.nip_in or 0, 0.6)
 		sound.play("hiss", { at = self, volume = 0.6, pitch = 1.3 })
 		return
 	end

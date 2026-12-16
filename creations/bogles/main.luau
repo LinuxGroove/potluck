@@ -261,8 +261,6 @@ function Bogle:hit(player, shot)
 	local bop = if shot then shot.power else bops(world.held(player)) * world.might(player)
 	self.bopped = (self.bopped or 0) + bop
 	if self.bopped < knobs.bops then
-		away_from(self, player.position, 1, 2)
-		self.back_off = 0.6
 		self.hit_in = math.max(self.hit_in or 0, 1)
 		sound.play("dig", { at = self, volume = 0.8 })
 		return

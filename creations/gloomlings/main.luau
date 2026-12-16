@@ -213,14 +213,9 @@ function Gloomling:hit(player, shot)
 	local bop = if shot then shot.power else bops(held) * world.might(player)
 	self.bopped = (self.bopped or 0) + bop
 	if self.bopped < knobs.bops then
-		-- knocked back: it hops off and keeps away a moment
-		-- (a few blocks, however far off the one who bopped it stands)
-		local d = self.position - player.position
-		local away = self.position + d * math.min(2, 4 / math.max(vector.magnitude(d), 0.5))
-		self:walk_to(away, 4)
-		self:hop(0.6)
-		self.back_off = 1.5
-		self.nip_in = 2
+		-- it flinches and keeps coming
+		self:hop(0.4)
+		self.nip_in = math.max(self.nip_in or 0, 0.8)
 		sound.play("grumble", { at = self, volume = 0.6, pitch = 2.3, caption = "A gloomling squeaks" })
 		return
 	end

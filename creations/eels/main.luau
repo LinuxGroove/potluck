@@ -206,8 +206,7 @@ function Eel:hit(player, shot)
 	local bop = if shot then shot.power else bops(world.held(player)) * world.might(player)
 	self.bopped = (self.bopped or 0) + bop
 	if self.bopped < knobs.bops then
-		back_off(self, player.position + UP, 4)
-		self.snap_in = 1.5
+		self.snap_in = math.max(self.snap_in or 0, 0.6)
 		sound.play("splash", { at = self, volume = 0.5, pitch = 1.2 })
 		return
 	end

@@ -463,10 +463,7 @@ end
 function Glint:hit(player, shot)
 	local bop = if shot then shot.power else bops(world.held(player)) * world.might(player)
 	self.bopped = (self.bopped or 0) + bop
-	if self.bopped < 3 then
-		local away = self.position - player.position
-		self:walk_to(self.position + vector.normalize(v(away.x, 0, away.z) + v(0.01, 0, 0)) * 3, 5)
-		self.back_off = 0.8
+	if self.bopped < 9 then
 		sound.play("chitter", { at = self, pitch = 1.3 })
 		return
 	end
@@ -546,10 +543,7 @@ end
 function Husher:hit(player, shot)
 	local bop = if shot then shot.power else bops(world.held(player)) * world.might(player)
 	self.bopped = (self.bopped or 0) + bop
-	if self.bopped < 6 then
-		local away = self.position - player.position
-		self:walk_to(self.position + vector.normalize(v(away.x, 0, away.z) + v(0.01, 0, 0)) * 3, 3)
-		self.back_off = 0.8
+	if self.bopped < 18 then
 		sound.play("hush", { at = self, volume = 0.5, pitch = 1.3 })
 		return
 	end
