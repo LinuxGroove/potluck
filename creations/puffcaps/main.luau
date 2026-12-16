@@ -18,7 +18,7 @@ local knobs = tweak {
 	how_many = { 2, min = 0, max = 6, label = "How many waddle about you in caves (0 for none)", order = 1 },
 	sting = { 2, min = 0, max = 6, label = "How hard spores sting", order = 2 },
 	every = { 4, min = 1.5, max = 12, label = "Seconds between puffs", order = 3 },
-	bops = { 2, min = 1, max = 6, label = "Bops to pop one by hand", order = 4 },
+	bops = { 8, min = 1, max = 18, label = "Bops to pop one by hand", order = 4 },
 	shy = { 4, min = 2, max = 10, label = "How far they keep from a light", order = 5 },
 	cap = { "#b84a3a", label = "Cap color", order = 6 },
 }

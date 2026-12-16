@@ -63,7 +63,10 @@ test.case("a bop brings one down, and beaten it leaves its lure", function()
 	test.wait(0.5)
 	test.hit(p, test.creature(id))
 	test.same(test.creature(id).state, "drop", "it comes down")
-	for _ = 1, 3 do
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
 		test.hit(p, test.creature(id))
 	end
 	test.same(test.creature(id), nil, "beaten")

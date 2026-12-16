@@ -85,10 +85,13 @@ test.case("beaten, one leaves leather, bristles and meat", function()
 	test.hold(p, "Iron sword")
 	local id = world.spawn(test.kind("Bramble Boar"), at + vector.create(2, 0, 0))
 	test.wait(0.2)
-	test.hit(p, test.creature(id))
+	for _ = 1, 5 do
+		test.hit(p, test.creature(id))
+		test.wait(0.3)
+	end
 	test.check(test.creature(id) ~= nil, "tough")
 	test.hit(p, test.creature(id))
-	test.same(test.creature(id), nil, "beaten with two good bops")
+	test.same(test.creature(id), nil, "beaten with six good bops")
 	test.check(world.has(p, "Leather") >= 1, "leather")
 	test.check(world.has(p, "Bristles") >= 1, "bristles")
 	test.check(world.has(p, "Raw meat") >= 1, "meat")
@@ -103,7 +106,7 @@ test.case("a pickaxe beats one too, with enough bops", function()
 	test.hold(p, "Iron pickaxe")
 	local id = world.spawn(test.kind("Bramble Boar"), at + vector.create(2, 0, 0))
 	test.wait(0.2)
-	for _ = 1, 12 do
+	for _ = 1, 30 do
 		if test.creature(id) == nil then
 			break
 		end

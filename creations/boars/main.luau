@@ -17,7 +17,7 @@ local knobs = tweak {
 	how_many = { 2, min = 0, max = 6, label = "How many root about near you in the woods (0 for none)", order = 1 },
 	charge = { 12, min = 0, max = 20, label = "How far off an angry one sees you (0 never charges)", order = 2 },
 	hits = { 3, min = 0, max = 10, label = "How hard a charge hits", order = 3 },
-	bops = { 8, min = 2, max = 20, label = "Bops to beat one by hand", order = 4 },
+	bops = { 22, min = 2, max = 60, label = "Bops to beat one by hand", order = 4 },
 	bristles = { "#4a3226", label = "Bristle color", order = 5 },
 }
 

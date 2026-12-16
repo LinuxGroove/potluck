@@ -5,8 +5,8 @@
 -- the sky away from any light. They circle a player, then dart in for a
 -- chilly touch: it stings, and for a while that player heals slowly
 -- (world.healing). A torch, lantern or campfire, put down or in hand,
--- keeps them off, and they melt at sunrise. They're brittle: two bops pop
--- one, and it leaves a frost shard, which the Gloam's Moon bell takes. How
+-- keeps them off, and they melt at sunrise. Bop one enough
+-- to pop it, and it leaves a frost shard, which the Gloam's Moon bell takes. How
 -- many come and how hard they chill go by the world's danger
 -- (world.danger): none on Peaceful.
 
@@ -19,7 +19,7 @@ local knobs = tweak {
 	how_many = { 3, min = 0, max = 8, label = "How many come near you on a cold night (0 for none)", order = 1 },
 	touch = { 1.5, min = 0, max = 6, label = "How hard a touch stings", order = 2 },
 	chill = { 8, min = 0, max = 30, label = "Seconds a touch keeps you from healing well", order = 3 },
-	bops = { 2, min = 1, max = 8, label = "Bops to pop one by hand", order = 4 },
+	bops = { 8, min = 1, max = 24, label = "Bops to pop one by hand", order = 4 },
 	shy = { 5, min = 2, max = 12, label = "How far they keep from a light", order = 5 },
 	color = { "#bfe8ff", label = "Frost color", order = 6 },
 }

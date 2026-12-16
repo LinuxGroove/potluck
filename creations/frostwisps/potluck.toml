@@ -1,7 +1,7 @@
 name = "Frostwisps"
 by = "Potluck"
 kind = "creature"
-about = "Little drifting spirits of frost that come out on cold nights, over the snowfields, the pine woods and the mountains, wherever you're out under the sky in survival. They circle you, then dart in for a chilly touch: it stings, and for a while you heal slowly. A torch, lantern or campfire keeps them off, and they melt at sunrise. Two bops pop one, and it leaves a frost shard, which a Moon bell takes. None on a Peaceful world, and fewer on a Gentle one."
+about = "Little drifting spirits of frost that come out on cold nights, over the snowfields, the pine woods and the mountains, wherever you're out under the sky in survival. They circle you, then dart in for a chilly touch: it stings, and for a while you heal slowly. A torch, lantern or campfire keeps them off, and they melt at sunrise. A sword pops one fastest, and it leaves a frost shard, which a Moon bell takes. None on a Peaceful world, and fewer on a Gentle one."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"

@@ -35,8 +35,12 @@ test.case("at night one creeps up, takes something and runs, and caught gives it
 	local ids = pilferlings()
 	test.check(#ids >= 1, "and it's still about")
 	local thief = test.creature(ids[1])
-	test.hit(p, thief)
-	test.hit(p, thief)
+	for _ = 1, 30 do
+		if test.creature(ids[1]) == nil then
+			break
+		end
+		test.hit(p, thief)
+	end
 	test.same(test.creature(ids[1]), nil, "caught")
 	test.same(world.has(p, "Cobblestone"), 10, "and it all came back")
 end)

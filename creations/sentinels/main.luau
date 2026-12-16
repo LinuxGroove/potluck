@@ -17,7 +17,7 @@ local sound = require("@potluck/sound@0.2")
 local knobs = tweak {
 	on = { true, label = "Sentinels guard moonsilver", order = 1 },
 	slam = { 4, min = 0, max = 12, label = "How hard one slams", order = 2 },
-	bops = { 16, min = 4, max = 40, label = "Bops to beat one by hand", order = 3 },
+	bops = { 40, min = 4, max = 120, label = "Bops to beat one by hand", order = 3 },
 	wakes = { 6, min = 2, max = 12, label = "How close to its ore wakes it", order = 4 },
 	stone = { "#6e6a66", label = "Stone color", order = 5 },
 	glow = { "#7af0e6", label = "Glow color", order = 6 },

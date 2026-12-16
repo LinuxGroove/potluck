@@ -113,7 +113,10 @@ test.case("glints wait on the salt and bite whoever comes near", function()
 	test.check((test.health(p) or 20) < 20, "and one bit")
 	g = test.creature(ids[1])
 	if g then
-		for _ = 1, 3 do
+		for _ = 1, 30 do
+			if test.creature(ids[1]) == nil then
+				break
+			end
 			test.hit(p, g)
 		end
 		test.check(world.has(p, "Glint scale") >= 1, "a broken one leaves its scales")

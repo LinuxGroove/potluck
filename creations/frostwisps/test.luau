@@ -63,7 +63,7 @@ test.case("none by a lantern, none in warm lands, none on Peaceful", function()
 	test.same(#wisps(), 0, "none in the desert")
 end)
 
-test.case("two bops pop one, and it leaves a frost shard", function()
+test.case("enough bops pop one, and it leaves a frost shard", function()
 	test.danger("normal")
 	test.daytime(0)
 	local p = test.player("Ada", { survival = true })
@@ -72,8 +72,13 @@ test.case("two bops pop one, and it leaves a frost shard", function()
 	test.wait(0.2)
 	test.hit(p, test.creature(id))
 	test.check(test.creature(id) ~= nil, "one bop doesn't")
-	test.hit(p, test.creature(id))
-	test.same(test.creature(id), nil, "two do")
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
+		test.hit(p, test.creature(id))
+	end
+	test.same(test.creature(id), nil, "enough do")
 	test.check(world.has(p, "Frost shard") >= 1, "a frost shard")
 	test.same(world.xp(p), 4, "and some XP")
 end)

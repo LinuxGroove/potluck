@@ -3,7 +3,7 @@
 -- than 40 blocks down, and well under the ground over them). They fly
 -- (flies), keep a few blocks off anyone in survival, and throw embers at
 -- them (self:throw, world 0.21): an ember stings, and where it comes down
--- it may start a small fire that soon goes out. Bop one twice to pop it,
+-- it may start a small fire that soon goes out. Bop one enough to pop it,
 -- harder with a sword or a shot, and it leaves an ember in the pockets of
 -- whoever popped it. How many come, how often they throw and how hard
 -- embers sting go by the world's danger (world.danger): none on Peaceful.
@@ -18,7 +18,7 @@ local knobs = tweak {
 	burn = { 2, min = 0, max = 8, label = "How hard an ember stings", order = 2 },
 	every = { 3.5, min = 1, max = 12, label = "Seconds between embers", order = 3 },
 	fires = { true, label = "Embers start small fires", order = 4 },
-	bops = { 2, min = 1, max = 6, label = "Bops to pop one by hand", order = 5 },
+	bops = { 8, min = 1, max = 18, label = "Bops to pop one by hand", order = 5 },
 }
 
 -- How many come, how often they throw and how hard, by the world's danger.

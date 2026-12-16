@@ -4475,26 +4475,33 @@ fn gloomlings_come_out_at_night_nip_and_keep_away_from_light() {
         let d = Vec2::new(b.pos.x - (cx as f32 + 1.5), b.pos.z - (cz as f32 + 0.5)).length();
         assert!(d > 4.0, "one's {d} from the lantern");
     }
-    // bop one twice and it pops, the first bop knocking it back
+    // eight bops by hand pop one, each before the last knocking it back
     let ids: Vec<_> = herd.bodies.keys().copied().collect();
     let id = ids[0];
     let ada = scripts.players[0].clone();
     scripts.event(&mut voxels, &mut herd, id, "hit", &ada);
-    assert!(herd.bodies.contains_key(&id), "one bop by hand only knocks it back");
+    for _ in 1..7 {
+        scripts.event(&mut voxels, &mut herd, id, "hit", &ada);
+    }
+    assert!(herd.bodies.contains_key(&id), "seven bops by hand aren't enough");
     scripts.event(&mut voxels, &mut herd, id, "hit", &ada);
     assert!(!herd.bodies.contains_key(&id));
-    // a sword pops one at once (world.held)
+    // a sword pops one in half as many (world.held)
     if let Some(&other) = ids.get(1) {
         scripts.set_held(7, crate::items::by_name("Wooden sword").unwrap());
-        scripts.event(&mut voxels, &mut herd, other, "hit", &ada);
+        for _ in 0..4 {
+            scripts.event(&mut voxels, &mut herd, other, "hit", &ada);
+        }
         assert!(!herd.bodies.contains_key(&other), "a sword pops it");
         scripts.set_held(7, 0);
     }
-    // and a shot as hard as its power (world 0.19): an arrow at 2 pops one
+    // and a shot as hard as its power (world 0.19): arrows at 2 pop one in four
     if let Some(&third) = ids.get(2) {
         let fly = crate::shots::Flying { id: 1, look: 0, pos: Vec3::ZERO, vel: Vec3::X, drop: 0.0, age: 0.0, stuck: false };
         let arrow = crate::script::Shot { fly, creation: "ranged".into(), shooter: 7, by: None, power: 2.0 };
-        scripts.event_with(&mut voxels, &mut herd, third, "hit", &ada, Some(&arrow));
+        for _ in 0..4 {
+            scripts.event_with(&mut voxels, &mut herd, third, "hit", &ada, Some(&arrow));
+        }
         assert!(!herd.bodies.contains_key(&third), "an arrow pops it");
     }
     // in the morning they fade away

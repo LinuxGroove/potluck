@@ -1,7 +1,7 @@
 name = "Snapjaw eels"
 by = "Potluck"
 kind = "creature"
-about = "Long dark eels that hunt in deep water at night, and in the dark water of caves at any hour. Swim out there in survival and they come for you, snap and dart back, so climb out or fight. Bop one three times (a sword or a spear bops harder) and it leaves an eel to cook. None on a Peaceful world, and fewer on a Gentle one."
+about = "Long dark eels that hunt in deep water at night, and in the dark water of caves at any hour. Swim out there in survival and they come for you, snap and dart back, so climb out or fight. Beat one (a sword or a spear bops harder than a hand) and it leaves an eel to cook. None on a Peaceful world, and fewer on a Gentle one."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"

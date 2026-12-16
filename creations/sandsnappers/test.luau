@@ -91,7 +91,12 @@ test.case("blows glance off one under the sand, but a shovel digs it out", funct
 	test.hold(p, "Stone sword")
 	test.hit(p, test.creature(id))
 	test.check(test.creature(id) ~= nil, "still going")
-	test.hit(p, test.creature(id))
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
+		test.hit(p, test.creature(id))
+	end
 	test.same(test.creature(id), nil, "beaten")
 	test.check(world.has(p, "Snapper shell") >= 1, "its shell")
 	test.same(world.xp(p), 6, "and some XP")

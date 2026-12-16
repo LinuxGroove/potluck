@@ -17,7 +17,7 @@ local knobs = tweak {
 	how_many = { 2, min = 0, max = 6, label = "How many lie in wait about you in caves (0 for none)", order = 1 },
 	bite = { 3, min = 0, max = 8, label = "How hard they bite", order = 2 },
 	wakes = { 3.5, min = 1.5, max = 8, label = "How close you come before one wakes", order = 3 },
-	bops = { 6, min = 2, max = 16, label = "Bops to beat one by hand", order = 4 },
+	bops = { 20, min = 2, max = 48, label = "Bops to beat one by hand", order = 4 },
 }
 
 local DANGER: { [string]: { many: number, hurt: number, fast: number } } = {

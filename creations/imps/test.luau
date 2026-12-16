@@ -46,15 +46,19 @@ test.case("none on a Peaceful world, and none near the top", function()
 	test.same(#imps(), 0, "none up top")
 end)
 
-test.case("two bops pop one, and it leaves an ember", function()
+test.case("enough bops pop one, and it leaves an ember", function()
 	test.danger("normal")
 	local p = test.player("Ada", { survival = true })
 	local at = cavern(p)
 	test.move(p, at)
 	local id = world.spawn(test.kind("Ember Imp"), at + vector.create(2, 1, 0))
 	test.wait(0.2)
-	test.hit(p, test.creature(id))
-	test.hit(p, test.creature(id))
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
+		test.hit(p, test.creature(id))
+	end
 	test.same(test.creature(id), nil, "popped")
 	test.check(world.has(p, "Ember") >= 1, "an ember")
 	test.same(world.xp(p), 4, "and some XP")

@@ -3,7 +3,7 @@
 -- below the ground over them) and away from any light, they come at anyone
 -- in survival, climb after them (a hop up whatever's in the way) and nip.
 -- A torch, lantern or candle keeps them off (world.find_light). Bop one
--- three times to pop it, harder with a sword or a shot, and it leaves silk
+-- enough to pop it, harder with a sword or a shot, and it leaves silk
 -- in the pockets of whoever popped it. How many come, and how hard they
 -- nip, go by the world's danger (world.danger, world 0.21): none on
 -- Peaceful, half on Gentle, more on Hard. Set how many to 0 for none at all.
@@ -15,7 +15,7 @@ local sound = require("@potluck/sound@0.2")
 local knobs = tweak {
 	how_many = { 3, min = 0, max = 8, label = "How many come at you in the dark (0 for none)", order = 1 },
 	bite = { 1.5, min = 0, max = 6, label = "How hard they nip", order = 2 },
-	bops = { 3, min = 1, max = 8, label = "Bops to pop one by hand", order = 3 },
+	bops = { 10, min = 1, max = 24, label = "Bops to pop one by hand", order = 3 },
 	shy = { 5, min = 2, max = 12, label = "How far they keep from a light", order = 4 },
 	color = { "#3a3430", label = "Crawler color", order = 5 },
 	eyes = { "#c8f070", label = "Eye color", order = 6 },

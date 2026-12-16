@@ -2,7 +2,7 @@
 -- Snapjaw eels: long dark eels that hunt in deep water at night, and in
 -- the dark water of caves at any hour (swims, world 0.31). Swim out there
 -- in survival and they come for you, snap, and dart back to come again;
--- climb out of the water and they lose interest. Bop one three times (a
+-- climb out of the water and they lose interest. Bop one enough (a
 -- sword, a spear or an arrow bops harder) and it leaves an eel, which a
 -- furnace or a campfire cooks into cooked fish. How many come and how hard
 -- they snap go by the world's danger (world.danger): none on Peaceful.
@@ -14,7 +14,7 @@ local sound = require("@potluck/sound@0.2")
 local knobs = tweak {
 	how_many = { 2, min = 0, max = 6, label = "How many come for you in dark water (0 for none)", order = 1 },
 	snap = { 2, min = 0, max = 6, label = "How hard they snap", order = 2 },
-	bops = { 3, min = 1, max = 8, label = "Bops to beat one by hand", order = 3 },
+	bops = { 10, min = 1, max = 24, label = "Bops to beat one by hand", order = 3 },
 	color = { "#2e3a2a", label = "Eel color", order = 4 },
 }
 

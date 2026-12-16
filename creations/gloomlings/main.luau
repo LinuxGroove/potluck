@@ -2,8 +2,8 @@
 -- Gloomlings: little shadows that come out after dark and follow anyone
 -- out in survival, nipping at their heels. They can't bear light: they
 -- keep away from lanterns, braziers and candles (world.find_light), lurk
--- at the edge of a lit place, and fade away in the morning. Bop one twice
--- and it pops, or once with a sword (world.held); an arrow, a stone or a
+-- at the edge of a lit place, and fade away in the morning. Bop one enough
+-- and it pops, sooner with a sword (world.held); an arrow, a stone or a
 -- spear bops it as hard as the shot's power says (world.shoot). A popped
 -- one leaves gloom dust. How many come and how hard they nip go by the
 -- world's danger (world.danger, world 0.21): none on Peaceful, fewer on
@@ -21,7 +21,7 @@ local knobs = tweak {
 	how_many = { 4, min = 0, max = 8, label = "How many follow you at night (0 for none)", order = 3 },
 	bite = { 1, min = 0, max = 4, label = "How hard they nip", order = 4 },
 	shy = { 6, min = 2, max = 12, label = "How far they keep from a light", order = 5 },
-	bops = { 2, min = 1, max = 5, label = "Bops to pop one by hand", order = 6 },
+	bops = { 8, min = 1, max = 16, label = "Bops to pop one by hand", order = 6 },
 }
 
 -- How many come and how hard they nip, by the world's danger.

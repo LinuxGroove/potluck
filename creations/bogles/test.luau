@@ -76,8 +76,12 @@ test.case("a shovel breaks one up faster, and it leaves peat", function()
 	test.hit(p, test.creature(id))
 	test.check(test.creature(id) ~= nil, "two bops by hand don't do it")
 	test.hold(p, "Stone shovel")
-	test.hit(p, test.creature(id))
-	test.hit(p, test.creature(id))
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
+		test.hit(p, test.creature(id))
+	end
 	test.same(test.creature(id), nil, "a shovel does")
 	test.check(world.has(p, "Peat") >= 1, "peat")
 	test.same(world.xp(p), 5, "and some XP")

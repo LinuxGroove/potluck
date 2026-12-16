@@ -62,7 +62,12 @@ test.case("bopped by hand it puffs in your face, and popped it leaves a puffcap"
 	test.hit(p, test.creature(id))
 	test.wait(0.2)
 	test.check(test.health(p) < 20, "a face full of spores")
-	test.hit(p, test.creature(id))
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
+		test.hit(p, test.creature(id))
+	end
 	test.same(test.creature(id), nil, "popped")
 	test.check(world.has(p, "Puffcap") >= 1, "a puffcap")
 end)

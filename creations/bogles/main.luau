@@ -16,7 +16,7 @@ local sound = require("@potluck/sound@0.2")
 local knobs = tweak {
 	how_many = { 2, min = 0, max = 6, label = "How many rise near you on a dark night (0 for none)", order = 1 },
 	hits = { 3, min = 0, max = 8, label = "How hard they hit", order = 2 },
-	bops = { 6, min = 2, max = 16, label = "Bops to break one by hand", order = 3 },
+	bops = { 18, min = 2, max = 48, label = "Bops to break one by hand", order = 3 },
 	shy = { 5, min = 2, max = 12, label = "How far they keep from a light", order = 4 },
 	color = { "#4a3a28", label = "Peat color", order = 5 },
 }

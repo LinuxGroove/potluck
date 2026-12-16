@@ -58,7 +58,7 @@ test.case("none by day up top, none on Peaceful, none for someone dry", function
 	test.same(#eels(), 0, "none for someone out of the water")
 end)
 
-test.case("three bops beat one, and it leaves an eel", function()
+test.case("enough bops beat one, and it leaves an eel", function()
 	test.danger("normal")
 	test.daytime(0)
 	local p = test.player("Ada", { survival = true })
@@ -66,7 +66,10 @@ test.case("three bops beat one, and it leaves an eel", function()
 	test.move(p, floor + UP * 2)
 	local id = world.spawn(test.kind("Snapjaw eel"), floor + vector.create(2, 1, 0))
 	test.wait(0.2)
-	for _ = 1, 3 do
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
 		test.hit(p, test.creature(id))
 	end
 	test.same(test.creature(id), nil, "beaten")

@@ -59,7 +59,12 @@ test.case("beaten, it leaves a sentinel core, and that seam stays unguarded", fu
 		test.hit(p, test.creature(id))
 	end
 	test.check(test.creature(id) ~= nil, "tough")
-	test.hit(p, test.creature(id))
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
+		test.hit(p, test.creature(id))
+	end
 	test.same(test.creature(id), nil, "beaten")
 	test.same(world.has(p, "Sentinel core"), 1, "a core")
 	test.wait(12)

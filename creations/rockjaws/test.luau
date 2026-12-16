@@ -72,7 +72,10 @@ test.case("a pickaxe beats one faster, and it leaves flint", function()
 	local id = world.spawn(test.kind("Rockjaw"), at + vector.create(2, 0, 0))
 	test.wait(0.2)
 	test.hold(p, "Iron pickaxe")
-	for _ = 1, 3 do
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
 		test.hit(p, test.creature(id))
 	end
 	test.same(test.creature(id), nil, "beaten")

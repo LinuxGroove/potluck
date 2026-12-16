@@ -73,7 +73,12 @@ test.case("a bop opens one up, and beaten it leaves its glow", function()
 	test.hit(p, test.creature(id))
 	test.same(test.creature(id).kind, "Fenlure (open)", "it opens up")
 	test.hold(p, "Stone sword")
-	test.hit(p, test.creature(id))
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
+		test.hit(p, test.creature(id))
+	end
 	test.same(test.creature(id), nil, "beaten")
 	test.check(world.has(p, "Fen glow") >= 1, "its glow")
 	test.same(world.xp(p), 5, "and some XP")

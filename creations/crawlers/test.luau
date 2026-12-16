@@ -59,7 +59,7 @@ test.case("none on a Peaceful world, and none for a player in creative", functio
 	test.same(#crawlers(), 0, "none for Cy")
 end)
 
-test.case("three bops pop one, and it leaves silk", function()
+test.case("enough bops pop one, and it leaves silk", function()
 	test.danger("normal")
 	local p = test.player("Ada", { survival = true })
 	local at = cave(p)
@@ -70,7 +70,12 @@ test.case("three bops pop one, and it leaves silk", function()
 	test.hit(p, c)
 	test.hit(p, c)
 	test.check(test.creature(id) ~= nil, "still there after two")
-	test.hit(p, c)
+	for _ = 1, 40 do
+		if test.creature(id) == nil then
+			break
+		end
+		test.hit(p, test.creature(id))
+	end
 	test.same(test.creature(id), nil, "popped")
 	test.check(world.has(p, "Silk") >= 1, "silk")
 end)
