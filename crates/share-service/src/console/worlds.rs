@@ -3,7 +3,7 @@
 //! the world's `[[world]]` table to its node. A setting left at "server's
 //! own" isn't sent, so the node's server.toml decides it.
 
-use axum::extract::{Form, Path, State};
+use axum::extract::{Form, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use maud::{html, Markup, PreEscaped};
@@ -196,6 +196,16 @@ fn fields(t: &Table) -> Markup {
     }
 }
 
+/// The form's second button: keep these settings as a template.
+pub(super) fn template_box() -> Markup {
+    html! {
+        h2 { "Template" }
+        p.note { "A template keeps these settings under a name, so a world like this one (Christmas, say) can be made again next year. It holds the setup, never the land or the players." }
+        label.field { span { "Template name (lowercase letters, digits and dashes)" } input type="text" name="template" maxlength="32" pattern="[a-z0-9\\-]*" autocapitalize="none"; }
+        button.btn type="submit" formaction="/fleet/templates/save" formnovalidate { "Save as a template" }
+    }
+}
+
 struct NodeChoice {
     name: String,
     address: String,
@@ -213,7 +223,7 @@ async fn nodes(s: &Staff) -> Result<Vec<NodeChoice>, Fail> {
         .collect())
 }
 
-pub(super) async fn new_page(State(app): State<Shared>, h: HeaderMap) -> Response {
+pub(super) async fn new_page(State(app): State<Shared>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
     let s = match staff(&app, &h, Role::Admin).await {
         Ok(s) => s,
         Err(r) => return r,
@@ -224,7 +234,16 @@ pub(super) async fn new_page(State(app): State<Shared>, h: HeaderMap) -> Respons
     };
     // a new world starts as a gentle survival one that isn't for all ages
     // until someone says it is
-    let start: Table = [("mode", Toml::String("survival".into())), ("danger", Toml::String("gentle".into())), ("all_ages", Toml::Boolean(false))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    let mut start: Table = [("mode", Toml::String("survival".into())), ("danger", Toml::String("gentle".into())), ("all_ages", Toml::Boolean(false))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    // a template fills the form with its settings
+    let from = q.get("template").map(|t| t.trim()).filter(|t| !t.is_empty());
+    if let Some(t) = from {
+        match super::templates::latest(&s, t).await {
+            Ok(Some((_, tbl))) => start = tbl,
+            Ok(None) => return error_page(&app, &s.page, 404, "The fleet has no template by that name."),
+            Err(e) => return oops(&app, &s.page, e),
+        }
+    }
     let body = html! {
         style { (PreEscaped(STYLE)) }
         div.fleet {
@@ -242,6 +261,7 @@ pub(super) async fn new_page(State(app): State<Shared>, h: HeaderMap) -> Respons
                 (fields(&start))
                 label.field { span { "Seed (empty: the usual island)" } input type="number" name="seed" min="0" max="999999999"; }
                 button.btn type="submit" { "Make the world…" }
+                (template_box())
             }
         }
     };
@@ -324,6 +344,7 @@ pub(super) async fn settings_page(State(app): State<Shared>, h: HeaderMap, Path(
             form.sheet method="post" action={ "/fleet/w/" (id) "/settings" } {
                 (fields(&t))
                 button.btn type="submit" { "Save…" }
+                (template_box())
             }
         }
     };

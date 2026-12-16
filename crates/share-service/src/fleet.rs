@@ -91,6 +91,15 @@ CREATE TABLE IF NOT EXISTS fleet_moves (
     give_id BIGINT,
     created BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fleet_templates (
+    id TEXT NOT NULL,
+    version INT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    tbl TEXT NOT NULL DEFAULT '',
+    by_staff TEXT NOT NULL DEFAULT '',
+    created BIGINT NOT NULL,
+    PRIMARY KEY (id, version)
+);
 CREATE TABLE IF NOT EXISTS fleet_files (
     sha TEXT PRIMARY KEY,
     size BIGINT NOT NULL,

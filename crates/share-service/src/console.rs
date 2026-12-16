@@ -10,6 +10,7 @@
 //! moving or forgetting one) makes it happen. A page can't skip that step,
 //! because the server does it, not the page.
 
+mod templates;
 mod testing;
 mod worlds;
 
@@ -41,6 +42,10 @@ pub fn routes() -> Router<Shared> {
         .route("/fleet/w/{id}", get(world_page))
         .route("/fleet/w/{id}/settings", get(worlds::settings_page).post(worlds::save_settings))
         .route("/fleet/new", get(worlds::new_page).post(worlds::new_world))
+        .route("/fleet/templates", get(templates::list_page))
+        .route("/fleet/templates/save", post(templates::save))
+        .route("/fleet/templates/import", post(templates::import))
+        .route("/fleet/templates/{id}/export", get(templates::export))
         .route("/fleet/plan", post(plan))
         .route("/fleet/confirm", post(confirm))
         .route("/fleet/nodes", post(add_node))
@@ -558,7 +563,7 @@ async fn overview_body(s: &Staff) -> Result<Markup, Fail> {
             p.note { "Average players by day and hour over the last 8 weeks, in UTC." }
             (heatmap(&heat))
             h2 { "Worlds" }
-            @if s.role == Role::Admin { p { a.btn href="/fleet/new" { "New world" } } }
+            @if s.role == Role::Admin { p { a.btn href="/fleet/new" { "New world" } " " a href="/fleet/templates" { "Templates" } } }
             table {
                 tr { th { "World" } th { "Node" } th { "State" } th { "Players" } th { "Tick" } th { "Memory" } }
                 @for w in &worlds {
