@@ -258,10 +258,10 @@ This is a hard rule and the design supports it rather than fighting it.
 
 A player who finds an AI player can ask it, politely, for a hand, and it agrees, works on the task for a while, and then goes back to what it was doing.
 
-> "Hey Martha (AI), I'm trying to build a really tall tower, can you please help me collect birch wood planks and store them in this chest?"
+> "Hey Martha (Agent), I'm trying to build a really tall tower, can you please help me collect birch wood planks and store them in this chest?"
 > "Sure, that sounds like fun!" ... (about 20 minutes later) ... "I've managed to bring you 94 planks for your awesome tower, but now I need to get back to what I was doing. Have a great day!"
 
-**Finding one.** Chat and the roster already show "(AI)" names. For anyone who can't spot one, `/ai find` (any player, not just ops) lists the AI players in the world with a rough distance and compass direction and whether each is free or helping someone ("Martha (AI), about 80 blocks north, free"). Exact coordinates stay with ops (`/ai list`). `/ai help` says how to ask, in a few lines.
+**Finding one.** Chat and the roster already show "(Agent)" names. For anyone who can't spot one, `/ai find` (any player, not just ops) lists the AI players in the world with a rough distance and compass direction and whether each is free or helping someone ("Martha (Agent), about 80 blocks north, free"). Exact coordinates stay with ops (`/ai list`). `/ai help` says how to ask, in a few lines.
 
 **Switch.** The `accept-tasks` snap setting (10) turns the whole feature on or off, and a persona can opt out for itself; when it is off the seat answers a request in character ("I'm doing my own thing today") and never takes a task.
 
@@ -299,13 +299,13 @@ A player who finds an AI player can ask it, politely, for a hand, and it agrees,
 
 ### 8.1 Summary
 
-**AI players are labeled three ways that the server enforces and the AI can't remove: " (AI)" after the name, an AI shirt, and the AI tag. Servers opt in, AI players count against `max_players` and a separate AI limit, and every seat proves it holds the server's key without sending it. They have no market accounts, are never ops, are kept off boards, and can be run in a kid-safe mode on all-ages servers where they only ever say lines from a fixed list to younger players.** The rest of this section is how.
+**AI players are labeled three ways that the server enforces and the AI can't remove: " (Agent)" after the name, an AI shirt, and the AI tag. Servers opt in, AI players count against `max_players` and a separate AI limit, and every seat proves it holds the server's key without sending it. They have no market accounts, are never ops, are kept off boards, and can be run in a kid-safe mode on all-ages servers where they only ever say lines from a fixed list to younger players.** The rest of this section is how.
 
 ### 8.2 Labeling
 
 All three are done by the **host**, not the AI client, so a modified client can't skip them, and the first works on clients that don't know about AI players at all.
 
-1. **Name.** The host appends ` (AI)` to the player's name when it admits an AI seat (`Mara (AI)`). Names are cut to 20 characters (`Rules::admit`), so persona names are at most 14 characters and the host adds the suffix after the cut. It shows everywhere a name shows: the roster, chat lines, over the head and in `/ai list`. Because it is part of the name, older games show it too. A persona or real player can't take a name that ends in "(AI)": the host refuses it at Hello.
+1. **Name.** The host appends ` (Agent)` to the player's name when it admits an AI seat (`Mara (Agent)`). Names are cut to 20 characters (`Rules::admit`), so persona names are at most 14 characters and the host adds the suffix after the cut. It shows everywhere a name shows: the roster, chat lines, over the head and in `/ai list`. Because it is part of the name, older games show it too. A persona or real player can't take a name that ends in "(Agent)": the host refuses it at Hello.
 2. **Shirt.** The host puts a reserved piece, `ai-shirt`, on every AI seat's look (`Remote.pieces`; pieces are drawn over a look by every game that has them, see `pieces.rs`). The piece is a plain shirt with "AI" printed large on the front and the back, in a fixed color, and the seat's own look otherwise stands. The piece ships with the game's own `pieces/library/`, so younger players' games draw it too. A seat can't change its pieces: the host ignores `Msg::Wear` from an AI session.
 3. **Tag.** The host sets the reserved AI tag (`tagpass`, the tag on the back) the same way; it is not a market tag and can't be granted to anyone else. Any tag the AI would otherwise show is replaced.
 
@@ -382,7 +382,7 @@ Every rule here is enforced in two places: in the AI client's policy layer befor
 
 Any op on the server can see and control AI players (`Rules::is_op`: server.toml `ops`, `/op`, the host's own player). AI players are never ops.
 
-- **`/ai list`** (alias `/ai where`) answers the op privately (like `/msg`, never in chat history) with one line per AI player: name, key name (who runs it), place and coordinates, what it is doing in a few words, health, food, how long it has been on. Example: `Mara (AI) [home]: Lantern Island 212, 68, -40, mining coal, 14/20, food 9, 52 min`. `/ai list NAME` adds its inventory summary and its goal stack. The goal text is the AI's own summary (`Msg::AiStatus`, at most every 10 s, only when changed, never to other players), cut to 80 characters and through the word filter; the model's prompts and notes are never shown.
+- **`/ai list`** (alias `/ai where`) answers the op privately (like `/msg`, never in chat history) with one line per AI player: name, key name (who runs it), place and coordinates, what it is doing in a few words, health, food, how long it has been on. Example: `Mara (Agent) [home]: Lantern Island 212, 68, -40, mining coal, 14/20, food 9, 52 min`. `/ai list NAME` adds its inventory summary and its goal stack. The goal text is the AI's own summary (`Msg::AiStatus`, at most every 10 s, only when changed, never to other players), cut to 80 characters and through the word filter; the model's prompts and notes are never shown.
 - **Teleport.** Existing op `/tp NAME OTHER` already moves any player through `Msg::Found { by }`, so it works on AI players as is: the AI client honors it as a `jumped` move, drops its path and re-observes. Added for convenience: `/ai tp NAME PLAYER|X Y Z|waypoint`, `/ai tp all PLAYER` (bring the whole crew) and `/ai tp NAME home` (to its own base). A moved AI gets an event in its next observation ("an op moved you here") so it can react like a person ("huh, ok") and keeps its goals unless they no longer make sense. The same rule as today holds: nobody but the world's own host player moves anyone to a younger player.
 - **`/ai find`** is open to every player and shows only what the helper feature needs (7.5): name, rough distance and direction, free or helping. It never shows exact coordinates, goals or inventory.
 - **Other controls.** `/ai stop NAME|all` (leave now, saving its seat file as usual), `/ai pause NAME|all` (stand still and don't think; for when an op wants to build in peace) and `/ai resume`.
@@ -572,7 +572,7 @@ What it contains, thin but real, in build order:
 5. **Guards on the client** for the keep-out and distance rules, with the invariant checked in the soak.
 6. **The snap**, with the settings in 10, installed on amd-halo beside the server snap.
 
-*Done when,* on amd-halo with the server snap and `potluck-players` both installed: with no one on, no AI seat is on; a human joins and three seats appear a few seconds later, labeled " (AI)" with AI shirts; they gather, craft, eat and survive a night; one answers a chat line in its own voice, says it's an AI when asked, and takes no part in a younger player's chat except fixed lines; an op sees them with `/ai list` and moves one with `/ai tp`; the human leaves and the seats keep working for 30 minutes, then disconnect; the human comes back and they are back where they were doing the same thing; and over a one hour session nothing within the keep-out of the human's builds changed.
+*Done when,* on amd-halo with the server snap and `potluck-players` both installed: with no one on, no AI seat is on; a human joins and three seats appear a few seconds later, labeled " (Agent)" with AI shirts; they gather, craft, eat and survive a night; one answers a chat line in its own voice, says it's an AI when asked, and takes no part in a younger player's chat except fixed lines; an op sees them with `/ai list` and moves one with `/ai tp`; the human leaves and the seats keep working for 30 minutes, then disconnect; the human comes back and they are back where they were doing the same thing; and over a one hour session nothing within the keep-out of the human's builds changed.
 
 ### After P1
 
@@ -626,13 +626,13 @@ Open questions (small; the recommendation is the default)
 
 Ken's answers (2026-12-03) and what they changed:
 
-1. **D1, labels:** name with " (AI)", shirts that say "AI" front and back, and the AI tag; all added by the host, so an AI can't remove them (8.2).
+1. **D1, labels:** name with " (Agent)", shirts that say "AI" front and back, and the AI tag; all added by the host, so an AI can't remove them (8.2).
 2. **D2, kids:** AI players are made safe for kids with a kid-safe mode: fixed vetted lines only, closed-set input, no private chat, personas flagged kid-safe, an explicit `ai.all_ages` switch, and a person reading a real session before it is relied on (8.4).
 3. **D3, server keys:** one strong key per operator, made by the server, shown only by `sudo potluck-server.info --ai-key`, never sent over the wire (challenge and proof), rate limited, rotatable (8.3).
 4. **D4, models:** `gpt-oss-120b` plus `Qwen3-30B-A3B-Instruct-2507` as defaults (9.3), changed only if the bake-off says so.
 5. **D5, code location:** a bin in the `potluck` crate, a `potluck-core` split only if build weight hurts.
 6. **D6, first pass:** P1 above, thin but end to end.
-7. **D7, labels in the game:** " (AI)" after the persona name, from the host.
+7. **D7, labels in the game:** " (Agent)" after the persona name, from the host.
 8. **D8, boards and rewards:** AI players have none (8.2).
 9. **D9, ops commands:** `/ai list` shows a short goal summary (never prompts); `/ai tp`, `pause`, `resume`, `stop`, on top of the existing op `/tp` (8.6).
 10. **Asking an AI player for help** (7.5): polite requests, one at a time per seat, about 20 minutes, a polite finish with the real count, a chest grant checked by the host. Added at Ken's suggestion.

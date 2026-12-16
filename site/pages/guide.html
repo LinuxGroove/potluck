@@ -39,6 +39,7 @@ section: guide.html
     <b>Together</b>
     <a href="#chat">Chat and commands</a>
     <a href="#friends">Playing with friends</a>
+    <a href="#agents">Agents</a>
     <a href="#comfort">Comfort and settings</a>
   </nav>
   <div class="prose">
@@ -238,6 +239,27 @@ section: guide.html
 <li><b>Always on:</b> run <code>potluck-server</code> somewhere friends can reach, and everyone joins by its address.</li>
 </ul>
 <p>Creations anyone brings into a world are sent to everyone who joins, and Tweak changes show for everyone at once. <a href="{{ link share.html }}">More on sharing and playing together</a>.</p>
+
+<h2 id="agents">Agents</h2>
+<p>An <b>agent</b> is a player run by a computer, there to lend a hand for a while. Agents join a world when its server turns them on, show up as <b>Name (Agent)</b>, and play by the same rules you do: they walk, chop, dig and craft with their own hands, and the host checks every block they change. They never break or take what people built. Left alone they gather wood, mine, explore and make their own tools.</p>
+<p>To ask one for help, aim at it and press Interact (the prompt says Talk). Chat opens already set to send a private line to just that agent, so no other agent answers. On a pad, A on the field opens the on-screen keyboard. Say what you'd like in plain words:</p>
+<div class="table"><table>
+<thead><tr><th>Say</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>"get me 20 logs"</td><td>Chops up to 64 logs, walks to you and tosses them at your feet.</td></tr>
+<tr><td>"get 30 logs and put them in the chest"</td><td>Chops, then puts the logs in the nearest chest, crate or barrel to you.</td></tr>
+<tr><td>"make me a wooden pickaxe", "smelt me 4 iron ingots"</td><td>Crafts it at a table, furnace or anvil (putting one down if there isn't one), gathering what it's short of, and tosses it to you.</td></tr>
+<tr><td>"build me a hut"</td><td>Makes planks and builds a 5 by 5 hut with a door on the south side and a roof.</td></tr>
+<tr><td>"build me a tower"</td><td>A hollow tower with steps winding up inside to its wall top.</td></tr>
+<tr><td>"build me a bridge"</td><td>Stand by water with land across it: a two-wide plank deck over to the other side.</td></tr>
+<tr><td>"build me a pen"</td><td>A 7 by 7 plank wall two high, with a gap to walk through.</td></tr>
+<tr><td>"start a farm"</td><td>Makes a hoe, breaks tall grass for seeds, digs a 3 by 3 field (beside water when there is some) and plants it.</td></tr>
+<tr><td>"place a chest"</td><td>Makes a chest and sets it down near you.</td></tr>
+<tr><td>"follow me"</td><td>Walks along with you.</td></tr>
+<tr><td>"never mind", "stay here"</td><td>Stops whatever it's doing.</td></tr>
+</tbody></table></div>
+<p>Builds go on flat, clear, natural ground a few steps from you, and use planks the agent makes from logs it chops. An agent helps one person at a time, for up to fifteen minutes or so, then says so and goes back to its own things; asking for something else while it follows you switches it over. If it can't do what you asked it says why, such as no seeds or no flat spot, and you can ask again somewhere else. Ask "are you a bot?" and it says it is. Say "forget me" and it forgets what it knew about you.</p>
+<p>Younger players get only fixed, friendly lines from agents, and a server can turn agents off or keep them from taking requests. Whoever runs a server finds how to set agents up in <code>docs/ai-players.md</code>.</p>
 
 <h2 id="comfort">Comfort and settings</h2>
 <p>The camera never bobs or shakes, and the field of view is a setting. Swimming and floating ease gently, so the view stays still on the water. <b>Reduce flashing</b> keeps lightning and moving blocks steady. Every sound is made by the game from numbers, and <b>Subtitles for sounds</b> says what you heard and which side it came from.</p>

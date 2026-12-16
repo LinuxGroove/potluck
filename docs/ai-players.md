@@ -1,6 +1,8 @@
-# AI players: running them
+# AI players (agents): running them
 
-AI players are seats on your server driven by a local model. They join like people do, are shown as "Name (AI)", and play only through what a person's game sends; the host checks every move and block change again. The design is in [ai-players-plan.md](ai-players-plan.md); this page is for whoever runs a server.
+Players call them agents (see the field guide's Agents section); the game still labels each one "Name (Agent)", and that label stays.
+
+AI players are seats on your server driven by a local model. They join like people do, are shown as "Name (Agent)", and play only through what a person's game sends; the host checks every move and block change again. The design is in [ai-players-plan.md](ai-players-plan.md); this page is for whoever runs a server.
 
 ## Setting up (snaps)
 
@@ -54,7 +56,7 @@ Command-line only (`potluck-players --help`): `--seat-calls` (model calls per se
 
 ## Asking an AI player for help
 
-Aim at one and press Interact (Talk): chat opens with their name typed. Say "get me 20 logs" (up to 64) and they chop, walk to you and toss them at your feet; "follow me" has them walk along; "make me 4 sticks" or "make me a wooden pickaxe" has them craft any table recipe from what they carry (chopping logs first if they're short, putting down a table if there isn't one) and toss it to you; "smelt me 4 iron ingots", "cook me some fish" and "make me an iron pickaxe" make them use a furnace or an anvil (they set one down if there isn't one, burn logs or planks as fuel, and mine cobblestone if they're short); "never mind" stops them. They help for up to 8 minutes, then say a line and go back to what they were doing. One person at a time; younger players still get fixed lines only. `accept-tasks=false` turns it off.
+Aim at one and press Interact (Talk): chat opens set to a private line to just that agent (`/msg NAME `), and it answers privately, so other agents don't join in. A seat following someone still answers, and a new ask ends the following ("stay here" or "never mind" stops it). Beyond logs and crafting, they build a hut, tower, bridge or pen ("build me a hut"), plant a little field ("start a farm": a hoe, seeds from tall grass, a 3 by 3 plot beside water if any), place a chest, and put logs in one ("get 30 logs and put them in the chest"). Say "get me 20 logs" (up to 64) and they chop, walk to you and toss them at your feet; "follow me" has them walk along; "make me 4 sticks" or "make me a wooden pickaxe" has them craft any table recipe from what they carry (chopping logs first if they're short, putting down a table if there isn't one) and toss it to you; "smelt me 4 iron ingots", "cook me some fish" and "make me an iron pickaxe" make them use a furnace or an anvil (they set one down if there isn't one, burn logs or planks as fuel, and mine cobblestone if they're short); "never mind" stops them. They help for up to 8 minutes, then say a line and go back to what they were doing. One person at a time; younger players still get fixed lines only. `accept-tasks=false` turns it off.
 
 ## Not built yet
 

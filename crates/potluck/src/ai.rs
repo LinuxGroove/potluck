@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// What the host puts after an AI player's name, wherever a name shows.
-pub const SUFFIX: &str = " (AI)";
+pub const SUFFIX: &str = " (Agent)";
 /// Names are cut to this many characters; an AI's persona name leaves room
 /// for the suffix.
 pub const NAME_MAX: usize = 20;
@@ -117,7 +117,7 @@ pub fn persona_name(raw: &str) -> Result<String, String> {
     if !name.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'' | '_' | '.')) {
         return Err("An AI player's name has letters, numbers and spaces only.".into());
     }
-    if name.to_lowercase().contains("(ai)") || name.to_lowercase().ends_with(" ai") {
+    if name.to_lowercase().contains("(ai)") || name.to_lowercase().contains("(agent)") || name.to_lowercase().ends_with(" ai") {
         return Err("An AI player's name is its own; the server adds the label.".into());
     }
     Ok(name)
@@ -130,7 +130,8 @@ pub fn shown(persona: &str) -> String {
 
 /// Whether a name (anyone's) already carries the label: nobody else may.
 pub fn is_labeled(name: &str) -> bool {
-    name.trim().to_lowercase().ends_with("(ai)")
+    let n = name.trim().to_lowercase();
+    n.ends_with("(agent)") || n.ends_with("(ai)")
 }
 
 /// The server's key: read from `ai.key` in its data folder, or made there.
@@ -220,12 +221,12 @@ mod tests {
     #[test]
     fn persona_names_leave_room_for_the_label() {
         assert_eq!(persona_name("  Mara "), Ok("Mara".into()));
-        assert_eq!(shown("Mara"), "Mara (AI)");
+        assert_eq!(shown("Mara"), "Mara (Agent)");
         assert!(persona_name("").is_err());
         assert!(persona_name("A name that is far too long").is_err());
-        assert!(persona_name("Mara (AI)").is_err());
+        assert!(persona_name("Mara (Agent)").is_err());
         assert!(persona_name("Mara <3").is_err());
-        assert!(is_labeled("Mara (AI)") && !is_labeled("Mara"));
+        assert!(is_labeled("Mara (Agent)") && !is_labeled("Mara"));
         assert!(shown(&"x".repeat(PERSONA_MAX)).chars().count() <= NAME_MAX);
     }
 
@@ -245,7 +246,7 @@ mod tests {
         assert!(r.admit_ai("Mara", 0, 0).is_err(), "off by default");
         r.ai_players = 2;
         r.ai_key = Some(new_key());
-        assert_eq!(r.admit_ai("Mara", 0, 0), Ok("Mara (AI)".into()));
+        assert_eq!(r.admit_ai("Mara", 0, 0), Ok("Mara (Agent)".into()));
         assert!(r.admit_ai("Mara", 5, 2).is_err(), "the AI limit");
         r.max_players = 3;
         assert!(r.admit_ai("Mara", 3, 0).is_err(), "AI players count toward max players");
@@ -254,8 +255,8 @@ mod tests {
         assert!(r.admit_ai("Mara", 0, 0).is_err(), "not into an all-ages world unless allowed");
         r.ai_all_ages = true;
         assert!(r.admit_ai("Mara", 0, 0).is_ok());
-        assert!(r.admit_ai("Mara (AI)", 0, 0).is_err(), "the label is the host's");
-        assert!(r.admit("Sam (AI)", None, 0).is_err(), "nobody else wears the label");
+        assert!(r.admit_ai("Mara (Agent)", 0, 0).is_err(), "the label is the host's");
+        assert!(r.admit("Sam (Agent)", None, 0).is_err(), "nobody else wears the label");
     }
 
     #[test]

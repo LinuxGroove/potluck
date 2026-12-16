@@ -449,7 +449,7 @@ impl Rules {
             return Err(format!("This world is full ({} players).", self.max_players));
         }
         if crate::ai::is_labeled(name) {
-            return Err("Only AI players may end a name with (AI).".into());
+            return Err("Only AI players may end a name with (Agent).".into());
         }
         let pass = match (pass, &self.market_key) {
             (Some(p), Some(k)) if !p.is_empty() => match Pass::open(p, k, &self.address) {
@@ -514,7 +514,7 @@ impl Rules {
         }
         .map_err(|e| format!("Couldn't come through the portal: {e}."))?;
         if crate::ai::is_labeled(&t.name) {
-            return Err("Only AI players may end a name with (AI).".into());
+            return Err("Only AI players may end a name with (Agent).".into());
         }
         if t.young && !self.all_ages {
             return Err("That world isn't for all ages.".into());

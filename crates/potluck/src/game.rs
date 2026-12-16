@@ -359,7 +359,7 @@ pub fn interact(
             if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id && p.ai) {
                 // a private line to just this player, so other AI players don't answer too;
                 // younger players can't send private lines, so theirs is said aloud
-                let line = if settings.young { format!("{}, ", p.name.trim_end_matches(" (AI)")) } else { format!("/msg {} ", p.name) };
+                let line = if settings.young { format!("{}, ", p.name.trim_end_matches(" (Agent)").trim_end_matches(" (AI)")) } else { format!("/msg {} ", p.name) };
                 crate::chat::open(&mut focus, &settings, &mut toasts);
                 if focus.screen == Screen::Chat {
                     focus.fields.insert("say".into(), line);

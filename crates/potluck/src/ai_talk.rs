@@ -178,7 +178,7 @@ impl BuildKind {
             BuildKind::Tower => "Climb the steps inside to the top of the wall.",
             BuildKind::Bridge => "Watch your step!",
             BuildKind::Pen => "The gap is on the south side.",
-            BuildKind::Farm => "I planted what seeds I found. Water nearby helps it grow!",
+            BuildKind::Farm => "I planted what seeds I found. Crops grow faster near water!",
             BuildKind::Chest => "It's right here.",
         }
     }

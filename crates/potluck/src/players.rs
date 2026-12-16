@@ -3,7 +3,7 @@
 //! is docs/ai-players-plan.md; this is its first end-to-end slice.
 //!
 //! Each seat joins with the server's AI key (proved by challenge, never sent:
-//! `ai.rs`), is shown as "Name (AI)", and plays only through what a person's
+//! `ai.rs`), is shown as "Name (Agent)", and plays only through what a person's
 //! game sends: where it is, blocks it breaks, chat. The host checks all of it
 //! again (`Net::ai_may_change`, `may_move`, `may_change`).
 //!
@@ -1595,7 +1595,7 @@ fn plan_blocks(kind: BuildKind, o: IVec3, dir: IVec3, id: u16) -> Vec<(IVec3, u1
 const BRIDGE_MAX: i32 = 30;
 
 /// Level, clear, natural ground for a build near `at`, as its south-west corner.
-fn build_site(s: &Seat, at: Vec3, kind: BuildKind) -> Option<IVec3> {
+fn build_site(s: &Seat, at: Vec3, kind: BuildKind, wet: bool) -> Option<IVec3> {
     let v = s.voxels.as_ref()?;
     let (w, h) = site_size(kind);
     let c = IVec3::new(at.x.floor() as i32, at.y.floor() as i32, at.z.floor() as i32);
@@ -1618,6 +1618,8 @@ fn build_site(s: &Seat, at: Vec3, kind: BuildKind) -> Option<IVec3> {
                     ground && (0..h).all(|y| v.at(o + IVec3::new(x, y, z)) == AIR)
                 })
             });
+            // a field likes water close by: within four blocks of the plot
+            let ok = ok && (!wet || (-4..w + 4).any(|x| (-4..w + 4).any(|z| (-1..=0).any(|y| is_water(v.at(o + IVec3::new(x, y - 1, z)))))));
             if ok {
                 return Some(o);
             }
@@ -1678,7 +1680,8 @@ fn start_build(cfg: &Cfg, s: &mut Seat, who: &str, kind: BuildKind) -> String {
         let len = (0..BRIDGE_MAX).take_while(|i| is_water(v.at(o + dir * *i)) || *i == 0).count() as i32 + 1;
         (o, dir, need_for(kind, len))
     } else {
-        let Some(o) = build_site(s, at, kind) else {
+        let wet = kind == BuildKind::Farm;
+        let Some(o) = build_site(s, at, kind, wet).or_else(|| build_site(s, at, kind, false)) else {
             return "I can't find a flat, clear spot near you. Try somewhere more open!".into();
         };
         (o, IVec3::X, need_for(kind, 0))
@@ -1687,7 +1690,9 @@ fn start_build(cfg: &Cfg, s: &mut Seat, who: &str, kind: BuildKind) -> String {
     s.bench_note.clear();
     let have = count_of(&s.pockets, item);
     s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: 900.0, base: have, item: Some(item.into()), want: planks, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()), build: Some(Blueprint { kind, origin, dir, blocks: vec![], next: 0, stuck: 0.0, planks, item, phase: 0 }) });
-    format!("Sure, I'll build you {}! I need some wood first.", kind.noun())
+    let watered = kind != BuildKind::Farm || s.voxels.as_ref().is_some_and(|v| (-4..7).any(|x| (-4..7).any(|z| is_water(v.at(origin + IVec3::new(x, -2, z))) || is_water(v.at(origin + IVec3::new(x, -1, z))))));
+    let extra = if watered { "" } else { " There's no water close, so it'll grow slowly." };
+    format!("Sure, I'll build you {}! I need some wood first.{extra}", kind.noun())
 }
 
 /// Puts the seat back to its own things with a last word.
@@ -2892,8 +2897,8 @@ mod tests {
 
     #[test]
     fn people_are_counted_without_the_ai_players() {
-        assert_eq!(humans_in(&json!({"humans": 2, "players": ["a", "b", "c (AI)"]})), 2);
-        assert_eq!(humans_in(&json!({"players": ["Ada", "Mara (AI)"]})), 1);
+        assert_eq!(humans_in(&json!({"humans": 2, "players": ["a", "b", "c (Agent)"]})), 2);
+        assert_eq!(humans_in(&json!({"players": ["Ada", "Mara (Agent)"]})), 1);
         assert_eq!(humans_in(&json!({})), 0);
     }
 
