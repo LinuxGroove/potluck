@@ -141,14 +141,55 @@ pub fn asks_to_build(line: &str) -> bool {
     has(&t, &["build me", "build a ", "build an ", "build the ", "build us", "build something", "build my", "can you build", "could you build", "help me build", "help build", "construct "])
 }
 
-/// Whether the line names a small shelter, the one thing a seat can build.
-pub fn asks_for_hut(line: &str) -> bool {
+/// What a seat can build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildKind {
+    Hut,
+    Tower,
+    Bridge,
+    Pen,
+}
+
+impl BuildKind {
+    /// "a little hut", for "I'll build you ...".
+    pub fn noun(self) -> &'static str {
+        match self {
+            BuildKind::Hut => "a little hut",
+            BuildKind::Tower => "a lookout tower",
+            BuildKind::Bridge => "a bridge",
+            BuildKind::Pen => "a pen",
+        }
+    }
+
+    /// What it says when it's done.
+    pub fn done(self) -> &'static str {
+        match self {
+            BuildKind::Hut => "The door's on the south side.",
+            BuildKind::Tower => "Climb the steps inside to the top of the wall.",
+            BuildKind::Bridge => "Watch your step!",
+            BuildKind::Pen => "The gap is on the south side.",
+        }
+    }
+}
+
+/// What the line asks to have built, if it names one of the four.
+pub fn build_kind(line: &str) -> Option<BuildKind> {
     let t = line.to_lowercase();
-    has(&t, &["hut", "house", "shelter", "cabin", "cottage", "a home", "small home"])
+    if has(&t, &["bridge"]) {
+        Some(BuildKind::Bridge)
+    } else if has(&t, &["tower", "lookout"]) {
+        Some(BuildKind::Tower)
+    } else if has(&t, &[" pen", "paddock", "enclosure", "corral"]) || t.ends_with(" pen") {
+        Some(BuildKind::Pen)
+    } else if has(&t, &["hut", "house", "shelter", "cabin", "cottage", "a home", "small home"]) {
+        Some(BuildKind::Hut)
+    } else {
+        None
+    }
 }
 
 /// What a seat says when asked to build.
-pub const BUILD_LINE: &str = "I can only build a little hut so far (say \"build me a hut\"). I can also bring you logs, make things, or follow you. Say \"never mind\" to stop me.";
+pub const BUILD_LINE: &str = "I can build a hut, a tower, a bridge or a pen (say \"build me a hut\"). I can also bring you logs, make things, or follow you. Say \"never mind\" to stop me.";
 
 /// What a seat can be asked to do, in a line.
 pub const MENU_LINE: &str = "Sure! I can bring you logs (say \"get me 20 logs\") or follow you (\"follow me\"). Say \"never mind\" or \"stay here\" to stop me.";
@@ -254,8 +295,11 @@ mod tests {
         assert_eq!(parse_task("stop following me"), Some(TaskAsk::Stop));
         assert!(asks_to_build("can you build a house?"));
         assert!(asks_to_build("Build me a tower"));
-        assert!(asks_for_hut("could you build me a house?"));
-        assert!(!asks_for_hut("build a tower"));
+        assert_eq!(build_kind("could you build me a house?"), Some(BuildKind::Hut));
+        assert_eq!(build_kind("build a tower"), Some(BuildKind::Tower));
+        assert_eq!(build_kind("can you build a bridge over there"), Some(BuildKind::Bridge));
+        assert_eq!(build_kind("build me a pen for sheep"), Some(BuildKind::Pen));
+        assert_eq!(build_kind("build me a castle"), None);
         assert!(!asks_to_build("follow me"));
         assert!(!asks_to_build("get me 20 logs"));
         assert_eq!(parse_task("never mind, thanks"), Some(TaskAsk::Stop));

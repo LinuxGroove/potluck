@@ -29,7 +29,7 @@ use bevy::math::{IVec3, Vec3};
 use serde_json::{json, Value};
 
 use potluck::ai;
-use potluck::ai_talk::{self, Kind, Notes, TaskAsk};
+use potluck::ai_talk::{self, BuildKind, Kind, Notes, TaskAsk};
 use potluck::blocks::{block, is_leaves, is_log, is_water, AIR};
 use potluck::chat::{Say, Source};
 use potluck::items::{self, Slots, Thing};
@@ -321,9 +321,15 @@ struct Task {
 
 /// A small build laid out in blocks: where, and how far it has got.
 struct Blueprint {
+    kind: BuildKind,
     origin: IVec3,
+    /// which way a bridge runs
+    dir: IVec3,
     blocks: Vec<(IVec3, u16)>,
     next: usize,
+    /// seconds spent unable to reach the block it is on
+    stuck: f32,
+    planks: u32,
 }
 
 /// A run at the crafting grid: what to make next, and where it's up to.
@@ -1478,35 +1484,87 @@ fn start_task(cfg: &Cfg, s: &mut Seat, who: &str, ask: TaskAsk) -> String {
     }
 }
 
-/// Planks a hut takes: 16 wall cells three high less a doorway, and a 5 by 5 roof.
-const HUT_PLANKS: u32 = 71;
+/// Where each kind of build stands: the footprint's side and the height that must be clear.
+fn site_size(kind: BuildKind) -> (i32, i32) {
+    match kind {
+        BuildKind::Hut => (5, 5),
+        BuildKind::Tower => (5, 7),
+        BuildKind::Pen => (7, 3),
+        BuildKind::Bridge => (1, 1),
+    }
+}
 
-/// The hut's blocks, from its south-west corner: walls three high round a 5 by 5 floor
-/// with a doorway in the south wall, then the roof.
-fn hut_blocks(o: IVec3, id: u16) -> Vec<(IVec3, u16)> {
+/// A build's blocks from its south-west corner (a bridge's from where it starts, along `dir`,
+/// two wide), in the order they're laid.
+fn plan_blocks(kind: BuildKind, o: IVec3, dir: IVec3, id: u16) -> Vec<(IVec3, u16)> {
     let mut v = vec![];
-    for y in 0..3 {
-        for x in 0..5 {
-            for z in 0..5 {
-                let wall = x == 0 || x == 4 || z == 0 || z == 4;
-                let door = x == 2 && z == 0 && y < 2;
-                if wall && !door {
-                    v.push((o + IVec3::new(x, y, z), id));
+    let ring = |x: i32, z: i32, n: i32| x == 0 || x == n - 1 || z == 0 || z == n - 1;
+    match kind {
+        // walls three high with a doorway in the south wall, then a roof
+        BuildKind::Hut => {
+            for y in 0..3 {
+                for x in 0..5 {
+                    for z in 0..5 {
+                        if ring(x, z, 5) && !(x == 2 && z == 0 && y < 2) {
+                            v.push((o + IVec3::new(x, y, z), id));
+                        }
+                    }
+                }
+            }
+            for x in 0..5 {
+                for z in 0..5 {
+                    v.push((o + IVec3::new(x, 3, z), id));
                 }
             }
         }
-    }
-    for x in 0..5 {
-        for z in 0..5 {
-            v.push((o + IVec3::new(x, 3, z), id));
+        // a hollow tower six high, a doorway, and steps winding up inside to its wall top
+        BuildKind::Tower => {
+            for y in 0..6 {
+                for x in 0..5 {
+                    for z in 0..5 {
+                        if ring(x, z, 5) && !(x == 2 && z == 0 && y < 2) {
+                            v.push((o + IVec3::new(x, y, z), id));
+                        }
+                    }
+                }
+            }
+            let path = [(1, 1), (2, 1), (3, 1), (3, 2), (3, 3), (2, 3)];
+            for (k, (x, z)) in path.iter().enumerate() {
+                v.push((o + IVec3::new(*x, k as i32, *z), id));
+            }
+        }
+        // a wall two high round a yard, with a gap in the south side
+        BuildKind::Pen => {
+            for y in 0..2 {
+                for x in 0..7 {
+                    for z in 0..7 {
+                        if ring(x, z, 7) && !(x == 3 && z == 0) {
+                            v.push((o + IVec3::new(x, y, z), id));
+                        }
+                    }
+                }
+            }
+        }
+        // a deck two wide from the shore across the water
+        BuildKind::Bridge => {
+            let side = IVec3::new(-dir.z, 0, dir.x);
+            for i in 0..BRIDGE_MAX {
+                let c = o + dir * i;
+                v.push((c, id));
+                v.push((c + side, id));
+            }
         }
     }
     v
 }
 
-/// Level, clear, natural ground for a hut near `at`, as its south-west corner.
-fn hut_site(s: &Seat, at: Vec3) -> Option<IVec3> {
+/// Longest bridge deck laid before it stops, and how far a bridge may reach to find land.
+const BRIDGE_MAX: i32 = 30;
+
+/// Level, clear, natural ground for a build near `at`, as its south-west corner.
+fn build_site(s: &Seat, at: Vec3, kind: BuildKind) -> Option<IVec3> {
     let v = s.voxels.as_ref()?;
+    let (w, h) = site_size(kind);
     let c = IVec3::new(at.x.floor() as i32, at.y.floor() as i32, at.z.floor() as i32);
     for dist in [7, 9, 11, 13] {
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] {
@@ -1518,12 +1576,12 @@ fn hut_site(s: &Seat, at: Vec3) -> Option<IVec3> {
             }) else {
                 continue;
             };
-            let o = IVec3::new(mid.x - 2, gy, mid.z - 2);
-            let ok = (0..5).all(|x| {
-                (0..5).all(|z| {
+            let o = IVec3::new(mid.x - w / 2, gy, mid.z - w / 2);
+            let ok = (0..w).all(|x| {
+                (0..w).all(|z| {
                     let below = v.at(o + IVec3::new(x, -1, z));
                     let ground = potluck::ai::natural_name(potluck::blocks::block(below).name) && !is_leaves(below) && !is_water(below);
-                    ground && (0..5).all(|y| v.at(o + IVec3::new(x, y, z)) == AIR)
+                    ground && (0..h).all(|y| v.at(o + IVec3::new(x, y, z)) == AIR)
                 })
             });
             if ok {
@@ -1534,8 +1592,37 @@ fn hut_site(s: &Seat, at: Vec3) -> Option<IVec3> {
     None
 }
 
-/// Takes up a request for a hut; the line to say back.
-fn start_build(cfg: &Cfg, s: &mut Seat, who: &str) -> String {
+/// Where a bridge starts and which way it goes: the first side of the player with water
+/// close ahead and land on the other side, as the deck's first cell and its direction.
+fn bridge_site(s: &Seat, at: Vec3) -> Option<(IVec3, IVec3)> {
+    let v = s.voxels.as_ref()?;
+    let c = IVec3::new(at.x.floor() as i32, at.y.floor() as i32, at.z.floor() as i32);
+    for dir in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+        let deck = |i: i32| c + dir * i - IVec3::Y;
+        let wet = |p: IVec3| is_water(v.at(p));
+        // the water's near edge within a few steps, at the player's own ground level
+        let Some(first) = (1..=8).find(|i| wet(deck(*i))) else { continue };
+        let open = |p: IVec3| v.at(p + IVec3::Y) == AIR && v.at(p + IVec3::Y * 2) == AIR;
+        // land beyond it: solid ground at the deck's level, not too far
+        let Some(land) = (first + 1..first + BRIDGE_MAX).find(|i| !wet(deck(*i)) && v.at(deck(*i)) != AIR) else { continue };
+        if land - first < 2 || (first..land).any(|i| !open(deck(i)) || !open(deck(i) + IVec3::new(-dir.z, 0, dir.x))) {
+            continue;
+        }
+        return Some((deck(first), dir));
+    }
+    None
+}
+
+/// Planks a build takes.
+fn planks_for(kind: BuildKind, len: i32) -> u32 {
+    match kind {
+        BuildKind::Bridge => (len * 2) as u32,
+        _ => plan_blocks(kind, IVec3::ZERO, IVec3::X, 0).len() as u32,
+    }
+}
+
+/// Takes up a request to build; the line to say back.
+fn start_build(cfg: &Cfg, s: &mut Seat, who: &str, kind: BuildKind) -> String {
     if cfg.accept == "false" {
         return "I'm doing my own thing today, sorry!".into();
     }
@@ -1546,14 +1633,25 @@ fn start_build(cfg: &Cfg, s: &mut Seat, who: &str) -> String {
     let Some(at) = s.people.values().find(|(n, _)| n == who).map(|(_, at)| *at) else {
         return "I can't see you, come a bit closer!".into();
     };
-    let Some(origin) = hut_site(s, at) else {
-        return "I can't find a flat, clear spot near you. Try somewhere more open!".into();
+    let (origin, dir, planks) = if kind == BuildKind::Bridge {
+        let Some((o, dir)) = bridge_site(s, at) else {
+            return "I don't see a spot to bridge near you. Stand by some water with land across it!".into();
+        };
+        // only as long as the water is wide
+        let v = s.voxels.as_ref().unwrap();
+        let len = (0..BRIDGE_MAX).take_while(|i| is_water(v.at(o + dir * *i)) || *i == 0).count() as i32 + 1;
+        (o, dir, planks_for(kind, len))
+    } else {
+        let Some(o) = build_site(s, at, kind) else {
+            return "I can't find a flat, clear spot near you. Try somewhere more open!".into();
+        };
+        (o, IVec3::X, planks_for(kind, 0))
     };
-    s.bench = Some(Bench::new(s, vec![("Planks".to_string(), HUT_PLANKS)]));
+    s.bench = Some(Bench::new(s, vec![("Planks".to_string(), planks)]));
     s.bench_note.clear();
     let have = count_of(&s.pockets, "Planks");
-    s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: 900.0, base: have, item: Some("Planks".into()), want: HUT_PLANKS, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()), build: Some(Blueprint { origin, blocks: vec![], next: 0 }) });
-    "Sure, I'll build you a little hut! I need some wood first.".into()
+    s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: 900.0, base: have, item: Some("Planks".into()), want: planks, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()), build: Some(Blueprint { kind, origin, dir, blocks: vec![], next: 0, stuck: 0.0, planks }) });
+    format!("Sure, I'll build you {}! I need some wood first.", kind.noun())
 }
 
 /// Puts the seat back to its own things with a last word.
@@ -1566,7 +1664,28 @@ fn end_build(s: &mut Seat, saved: &(Goal, String), line: &str) {
     s.outbox.push_back((1.0, line.to_string()));
 }
 
-/// Placing a hut, a block at a time, standing outside it; false when it's over.
+/// Where to stand to place a block: outside the build, on the side nearest it.
+fn stand_for(b: &Blueprint, at: IVec3) -> Vec3 {
+    if b.kind == BuildKind::Bridge {
+        // on the deck behind the cell being laid
+        let back = at - b.dir * 2;
+        return back.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+    }
+    let (w, _) = site_size(b.kind);
+    let o = b.origin.as_vec3();
+    let w = w as f32;
+    let mut best = (f32::MAX, o);
+    for (fx, fz) in [(-1.5, -1.5), (w / 2.0, -1.5), (w + 0.5, -1.5), (w + 0.5, w / 2.0), (w + 0.5, w + 0.5), (w / 2.0, w + 0.5), (-1.5, w + 0.5), (-1.5, w / 2.0)] {
+        let p = Vec3::new(o.x + fx, o.y, o.z + fz);
+        let d = p.distance(at.as_vec3());
+        if d < best.0 {
+            best = (d, p);
+        }
+    }
+    best.1
+}
+
+/// Placing a build, a block at a time; false when it's over.
 fn build_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
     s.breaking = None;
     let planks = s.pockets.carried().into_iter().find(|(th, n)| *n > 0 && items::name(*th).ends_with(" planks")).map(|(th, _)| th);
@@ -1579,26 +1698,37 @@ fn build_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
             end_build(s, &t.saved, "Sorry, I couldn't get the planks for it. Back to my own things.");
             return false;
         };
-        b.blocks = hut_blocks(b.origin, id);
+        b.blocks = plan_blocks(b.kind, b.origin, b.dir, id);
+        // a bridge is only as long as the water is wide
+        if b.kind == BuildKind::Bridge {
+            b.blocks.truncate(b.planks as usize);
+        }
     }
     while b.next < b.blocks.len() && s.voxels.as_ref().is_some_and(|v| v.at(b.blocks[b.next].0) == b.blocks[b.next].1) {
         b.next += 1;
     }
     if b.next >= b.blocks.len() {
-        log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "built", "blocks": b.blocks.len()}));
-        let line = format!("{}, your hut is ready! The door's on the south side.", t.who);
+        log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "built", "what": b.kind.noun(), "blocks": b.blocks.len()}));
+        let line = format!("{}, it's ready! {}", t.who, b.kind.done());
         end_build(s, &t.saved, &line);
         return false;
     }
     let (at, id) = b.blocks[b.next];
     s.goal = Goal::Help;
     let eye = s.pos + Vec3::Y * 1.6;
-    if eye.distance(at.as_vec3() + Vec3::splat(0.5)) > 8.0 {
-        // stand outside its south-west corner
-        s.help_to = Some(Vec3::new(b.origin.x as f32 - 1.5, b.origin.y as f32, b.origin.z as f32 - 1.5));
+    if eye.distance(at.as_vec3() + Vec3::splat(0.5)) > 8.5 {
+        let stand = stand_for(&b, at);
+        s.help_to = Some(stand);
+        // if it can't get there, it skips the block rather than walking forever
+        b.stuck += dt;
+        if b.stuck > 20.0 {
+            b.stuck = 0.0;
+            b.next += 1;
+        }
         t.build = Some(b);
         return true;
     }
+    b.stuck = 0.0;
     s.help_to = None;
     t.toss_wait -= dt;
     if t.toss_wait > 0.0 {
@@ -1606,7 +1736,7 @@ fn build_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
         return true;
     }
     // never into a spot something else has taken
-    if s.voxels.as_ref().is_some_and(|v| v.at(at) != AIR) {
+    if s.voxels.as_ref().is_some_and(|v| v.at(at) != AIR && !is_water(v.at(at))) {
         b.next += 1;
         t.build = Some(b);
         return true;
@@ -2023,8 +2153,8 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             s.notes.save(&notes_path(cfg, &s.world, s.persona));
             log(cfg, s.persona, json!({"kind": "forget", "who": name, "had_notes": had}));
         }
-        if !young && kind == Kind::Talk && ai_talk::asks_to_build(&text) && ai_talk::asks_for_hut(&text) {
-            let line = start_build(cfg, s, &name);
+        if !young && kind == Kind::Talk && ai_talk::asks_to_build(&text) && ai_talk::build_kind(&text).is_some() {
+            let line = start_build(cfg, s, &name, ai_talk::build_kind(&text).unwrap());
             log(cfg, s.persona, json!({"kind": "help", "who": name, "ask": "Build", "said": line}));
             s.outbox.push_back((1.5 + rng.next() * 1.5, line));
             continue;
@@ -2389,12 +2519,28 @@ mod tests {
     #[test]
     fn a_hut_is_walls_a_doorway_and_a_roof() {
         let o = IVec3::new(10, 5, 10);
-        let v = hut_blocks(o, 7);
-        assert_eq!(v.len() as u32, HUT_PLANKS);
+        let v = plan_blocks(BuildKind::Hut, o, IVec3::X, 7);
+        assert_eq!(v.len() as u32, planks_for(BuildKind::Hut, 0));
+        assert_eq!(v.len(), 71);
         assert!(!v.iter().any(|(p, _)| *p == o + IVec3::new(2, 0, 0) || *p == o + IVec3::new(2, 1, 0)), "the doorway is open");
         assert!(v.iter().any(|(p, _)| *p == o + IVec3::new(2, 2, 0)), "with a lintel over it");
         assert!(!v.iter().any(|(p, _)| *p == o + IVec3::new(2, 1, 2)), "the room is empty inside");
         assert_eq!(v.iter().filter(|(p, _)| p.y == o.y + 3).count(), 25, "a full roof");
+    }
+
+    #[test]
+    fn towers_pens_and_bridges_are_laid_out() {
+        let o = IVec3::new(0, 0, 0);
+        let tower = plan_blocks(BuildKind::Tower, o, IVec3::X, 7);
+        assert!(tower.iter().any(|(p, _)| *p == IVec3::new(2, 2, 0)) && !tower.iter().any(|(p, _)| *p == IVec3::new(2, 1, 0)), "a doorway");
+        // each step is one higher than the one before, and none of them is in a wall
+        let steps: Vec<_> = (0..6).map(|k| tower.iter().find(|(p, _)| p.y == k && p.x > 0 && p.x < 4 && p.z > 0 && p.z < 4).map(|(p, _)| *p)).collect();
+        assert!(steps.iter().all(|s| s.is_some()), "six steps up");
+        let pen = plan_blocks(BuildKind::Pen, o, IVec3::X, 7);
+        assert_eq!(pen.len(), 2 * (24 - 1));
+        let bridge = plan_blocks(BuildKind::Bridge, o, IVec3::Z, 7);
+        assert_eq!(bridge.len() as i32, BRIDGE_MAX * 2);
+        assert_eq!(planks_for(BuildKind::Bridge, 5), 10);
     }
 
     #[test]
