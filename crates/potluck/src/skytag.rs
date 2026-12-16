@@ -12,9 +12,9 @@ use crate::world::{self, Voxels};
 
 /// Where it hangs: over the sea past the arches' rows, high enough to clear
 /// them from the start.
-const MIDDLE: Vec3 = Vec3::new(192.0, 78.0, 160.0);
+const MIDDLE: Vec3 = Vec3::new(192.0, 74.0, 160.0);
 /// Its width in blocks; the picture is 440 x 150.
-const WIDTH: f32 = 90.0;
+const WIDTH: f32 = 140.0;
 
 /// Marks the tag's square.
 #[derive(Component)]
