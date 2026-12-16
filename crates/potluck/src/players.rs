@@ -330,6 +330,10 @@ struct Blueprint {
     /// seconds spent unable to reach the block it is on
     stuck: f32,
     planks: u32,
+    /// what it makes first for the build: planks, a hoe, a chest
+    item: &'static str,
+    /// a field's steps: 0 seeds, 1 digging, 2 sowing
+    phase: u8,
 }
 
 /// A run at the crafting grid: what to make next, and where it's up to.
@@ -442,6 +446,8 @@ struct Seat {
     bench: Option<Bench>,
     /// what's in the hand, as the host last heard
     held: Thing,
+    /// what a build wants in hand for a moment (a hoe, seeds); 0 for the usual
+    hold: Thing,
     help_to: Option<Vec3>,
     /// places reached on this long walk
     explored: u32,
@@ -497,6 +503,7 @@ impl Seat {
             task: None,
             bench: None,
             held: 0,
+            hold: 0,
             help_to: None,
             explored: 0,
         }
@@ -1491,6 +1498,8 @@ fn site_size(kind: BuildKind) -> (i32, i32) {
         BuildKind::Tower => (5, 7),
         BuildKind::Pen => (7, 3),
         BuildKind::Bridge => (1, 1),
+        BuildKind::Farm => (3, 2),
+        BuildKind::Chest => (1, 2),
     }
 }
 
@@ -1545,6 +1554,9 @@ fn plan_blocks(kind: BuildKind, o: IVec3, dir: IVec3, id: u16) -> Vec<(IVec3, u1
                 }
             }
         }
+        // a field's work isn't blocks of its own; a chest is one
+        BuildKind::Farm => {}
+        BuildKind::Chest => v.push((o, id)),
         // a deck two wide from the shore across the water
         BuildKind::Bridge => {
             let side = IVec3::new(-dir.z, 0, dir.x);
@@ -1566,7 +1578,8 @@ fn build_site(s: &Seat, at: Vec3, kind: BuildKind) -> Option<IVec3> {
     let v = s.voxels.as_ref()?;
     let (w, h) = site_size(kind);
     let c = IVec3::new(at.x.floor() as i32, at.y.floor() as i32, at.z.floor() as i32);
-    for dist in [7, 9, 11, 13] {
+    let dists: &[i32] = if kind == BuildKind::Chest { &[2, 3, 4] } else { &[7, 9, 11, 13] };
+    for &dist in dists {
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] {
             let mid = c + IVec3::new(dx * dist, 0, dz * dist);
             // the ground under the middle of it, a few blocks either way of the player's own level
@@ -1613,11 +1626,13 @@ fn bridge_site(s: &Seat, at: Vec3) -> Option<(IVec3, IVec3)> {
     None
 }
 
-/// Planks a build takes.
-fn planks_for(kind: BuildKind, len: i32) -> u32 {
+/// What a build starts by making, and how many: planks, a hoe or a chest.
+fn need_for(kind: BuildKind, len: i32) -> (&'static str, u32) {
     match kind {
-        BuildKind::Bridge => (len * 2) as u32,
-        _ => plan_blocks(kind, IVec3::ZERO, IVec3::X, 0).len() as u32,
+        BuildKind::Bridge => ("Planks", (len * 2) as u32),
+        BuildKind::Farm => ("Wooden hoe", 1),
+        BuildKind::Chest => ("Chest", 1),
+        _ => ("Planks", plan_blocks(kind, IVec3::ZERO, IVec3::X, 0).len() as u32),
     }
 }
 
@@ -1633,29 +1648,30 @@ fn start_build(cfg: &Cfg, s: &mut Seat, who: &str, kind: BuildKind) -> String {
     let Some(at) = s.people.values().find(|(n, _)| n == who).map(|(_, at)| *at) else {
         return "I can't see you, come a bit closer!".into();
     };
-    let (origin, dir, planks) = if kind == BuildKind::Bridge {
+    let (origin, dir, (item, planks)) = if kind == BuildKind::Bridge {
         let Some((o, dir)) = bridge_site(s, at) else {
             return "I don't see a spot to bridge near you. Stand by some water with land across it!".into();
         };
         // only as long as the water is wide
         let v = s.voxels.as_ref().unwrap();
         let len = (0..BRIDGE_MAX).take_while(|i| is_water(v.at(o + dir * *i)) || *i == 0).count() as i32 + 1;
-        (o, dir, planks_for(kind, len))
+        (o, dir, need_for(kind, len))
     } else {
         let Some(o) = build_site(s, at, kind) else {
             return "I can't find a flat, clear spot near you. Try somewhere more open!".into();
         };
-        (o, IVec3::X, planks_for(kind, 0))
+        (o, IVec3::X, need_for(kind, 0))
     };
-    s.bench = Some(Bench::new(s, vec![("Planks".to_string(), planks)]));
+    s.bench = Some(Bench::new(s, vec![(item.to_string(), planks)]));
     s.bench_note.clear();
-    let have = count_of(&s.pockets, "Planks");
-    s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: 900.0, base: have, item: Some("Planks".into()), want: planks, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()), build: Some(Blueprint { kind, origin, dir, blocks: vec![], next: 0, stuck: 0.0, planks }) });
+    let have = count_of(&s.pockets, item);
+    s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: 900.0, base: have, item: Some(item.into()), want: planks, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()), build: Some(Blueprint { kind, origin, dir, blocks: vec![], next: 0, stuck: 0.0, planks, item, phase: 0 }) });
     format!("Sure, I'll build you {}! I need some wood first.", kind.noun())
 }
 
 /// Puts the seat back to its own things with a last word.
 fn end_build(s: &mut Seat, saved: &(Goal, String), line: &str) {
+    s.hold = 0;
     s.goal = saved.0;
     s.why = saved.1.clone();
     s.help_to = None;
@@ -1685,11 +1701,150 @@ fn stand_for(b: &Blueprint, at: IVec3) -> Vec3 {
     best.1
 }
 
+impl Seat {
+    /// Tall grass close by, for its seeds.
+    fn find_grass(&self) -> Option<IVec3> {
+        let v = self.voxels.as_ref()?;
+        let grass = potluck::blocks::by_name("Tall grass")?;
+        let c = IVec3::new(self.pos.x.floor() as i32, self.pos.y.floor() as i32, self.pos.z.floor() as i32);
+        let mut best: Option<(i32, IVec3)> = None;
+        for dx in -14..=14 {
+            for dz in -14..=14 {
+                for dy in -3..=3 {
+                    let p = c + IVec3::new(dx, dy, dz);
+                    if v.at(p) == grass && !self.skip.contains(&p) {
+                        let d = dx * dx + dz * dz + dy * dy;
+                        if best.is_none_or(|b| d < b.0) {
+                            best = Some((d, p));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+}
+
+/// A little field: seeds from tall grass, a hoe on a 3 by 3 of grass, seeds in the dug squares.
+fn farm_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, b: &mut Blueprint, dt: f32) -> bool {
+    const SEEDS: u32 = 9;
+    let o = b.origin;
+    let cells: Vec<IVec3> = (0..3).flat_map(|x| (0..3).map(move |z| o + IVec3::new(x, -1, z))).collect();
+    s.breaking = None;
+    s.goal = Goal::Help;
+    t.toss_wait -= dt;
+    let seeds = items::by_name("Seeds").unwrap_or(0);
+    match b.phase {
+        // seeds come from breaking tall grass, now and then
+        0 => {
+            let have = count_of(&s.pockets, "Seeds");
+            b.stuck += dt;
+            let grass = if have < SEEDS && b.stuck < 150.0 { s.find_grass() } else { None };
+            if grass.is_none() {
+                if have == 0 {
+                    log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "no seeds"}));
+                    end_build(s, &t.saved, "Sorry, I couldn't find any seeds. Tall grass gives them now and then. Back to my own things.");
+                    return false;
+                }
+                b.phase = 1;
+                b.next = 0;
+                b.stuck = 0.0;
+                s.help_to = None;
+                s.hold = items::by_name("Wooden hoe").unwrap_or(0);
+                t.toss_wait = 1.0;
+                return true;
+            }
+            let p = grass.unwrap();
+            let at = p.as_vec3() + Vec3::splat(0.5);
+            if Vec3::new(at.x - s.pos.x, 0.0, at.z - s.pos.z).length() > 2.5 {
+                s.help_to = Some(Vec3::new(at.x, p.y as f32, at.z));
+            } else {
+                s.help_to = None;
+                s.yaw = (-(at.x - s.pos.x)).atan2(-(at.z - s.pos.z));
+                if t.toss_wait <= 0.0 {
+                    if let Some(v) = &mut s.voxels {
+                        v.apply(p, AIR);
+                    }
+                    s.send(&Msg::Blocks(vec![(p.x, p.y, p.z, AIR)]));
+                    t.toss_wait = 0.6;
+                }
+            }
+            true
+        }
+        // dig each square with the hoe
+        1 | 2 => {
+            let digging = b.phase == 1;
+            let farmland = potluck::blocks::by_name("Farmland").unwrap_or(AIR);
+            while b.next < cells.len() {
+                let cell = cells[b.next];
+                let done = s.voxels.as_ref().is_some_and(|v| if digging { v.at(cell) == farmland } else { v.at(cell + IVec3::Y) != AIR });
+                if done {
+                    b.next += 1;
+                    b.stuck = 0.0;
+                } else {
+                    break;
+                }
+            }
+            if b.next >= cells.len() {
+                if digging {
+                    b.phase = 2;
+                    b.next = 0;
+                    s.hold = seeds;
+                    t.toss_wait = 1.0;
+                    return true;
+                }
+                let n = cells.iter().filter(|c| s.voxels.as_ref().is_some_and(|v| v.at(**c + IVec3::Y) != AIR)).count();
+                log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "farmed", "planted": n}));
+                let line = format!("{}, it's ready! I planted {n} squares. {}", t.who, b.kind.done());
+                end_build(s, &t.saved, &line);
+                return false;
+            }
+            let cell = cells[b.next];
+            if !digging && count_of(&s.pockets, "Seeds") == 0 {
+                let n = cells.iter().filter(|c| s.voxels.as_ref().is_some_and(|v| v.at(**c + IVec3::Y) != AIR)).count();
+                let line = format!("{}, I planted {n} squares and ran out of seeds!", t.who);
+                end_build(s, &t.saved, &line);
+                return false;
+            }
+            let eye = s.pos + Vec3::Y * 1.6;
+            if eye.distance(cell.as_vec3() + Vec3::splat(0.5)) > 6.0 {
+                s.help_to = Some(stand_for(b, cell + IVec3::Y));
+                b.stuck += dt;
+            } else {
+                s.help_to = None;
+                b.stuck += dt;
+                if t.toss_wait <= 0.0 {
+                    s.send(&Msg::Act(potluck::game::Action::UseBlock(cell.to_array())));
+                    if !digging {
+                        s.pockets.take(seeds, 1);
+                    }
+                    t.toss_wait = 1.0;
+                }
+            }
+            // a square that won't take is left alone
+            if b.stuck > 12.0 {
+                b.stuck = 0.0;
+                b.next += 1;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Placing a build, a block at a time; false when it's over.
 fn build_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
     s.breaking = None;
-    let planks = s.pockets.carried().into_iter().find(|(th, n)| *n > 0 && items::name(*th).ends_with(" planks")).map(|(th, _)| th);
     let Some(mut b) = t.build.take() else { return false };
+    let material = |s: &Seat| s.pockets.carried().into_iter().find(|(th, n)| *n > 0 && (items::name(*th) == b.item || (b.item == "Planks" && items::name(*th).ends_with(" planks")))).map(|(th, _)| th);
+    let planks = material(s);
+    if b.kind == BuildKind::Farm {
+        let go = farm_tick(cfg, s, t, &mut b, dt);
+        if go {
+            t.build = Some(b);
+        }
+        return go;
+    }
     // the plan is made of whatever planks it made
     if b.blocks.is_empty() {
         let id = planks.and_then(|th| potluck::blocks::by_name(items::name(th)));
@@ -2455,6 +2610,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     }
     // what's in the hand: the best tool for what it's breaking
     let want_held = match (&s.voxels, s.breaking) {
+        _ if s.hold != 0 => s.hold,
         (Some(v), Some((p, _))) => best_tool(&s.pockets, &s.rules, v.at(p)),
         _ => 0,
     };
@@ -2520,7 +2676,7 @@ mod tests {
     fn a_hut_is_walls_a_doorway_and_a_roof() {
         let o = IVec3::new(10, 5, 10);
         let v = plan_blocks(BuildKind::Hut, o, IVec3::X, 7);
-        assert_eq!(v.len() as u32, planks_for(BuildKind::Hut, 0));
+        assert_eq!(v.len() as u32, need_for(BuildKind::Hut, 0).1);
         assert_eq!(v.len(), 71);
         assert!(!v.iter().any(|(p, _)| *p == o + IVec3::new(2, 0, 0) || *p == o + IVec3::new(2, 1, 0)), "the doorway is open");
         assert!(v.iter().any(|(p, _)| *p == o + IVec3::new(2, 2, 0)), "with a lintel over it");
@@ -2540,7 +2696,16 @@ mod tests {
         assert_eq!(pen.len(), 2 * (24 - 1));
         let bridge = plan_blocks(BuildKind::Bridge, o, IVec3::Z, 7);
         assert_eq!(bridge.len() as i32, BRIDGE_MAX * 2);
-        assert_eq!(planks_for(BuildKind::Bridge, 5), 10);
+        assert_eq!(need_for(BuildKind::Bridge, 5).1, 10);
+    }
+
+    #[test]
+    fn a_field_starts_with_a_hoe_and_a_chest_with_a_chest() {
+        assert_eq!(need_for(BuildKind::Farm, 0), ("Wooden hoe", 1));
+        assert_eq!(need_for(BuildKind::Chest, 0), ("Chest", 1));
+        assert_eq!(need_for(BuildKind::Hut, 0), ("Planks", 71));
+        assert_eq!(plan_blocks(BuildKind::Chest, IVec3::new(1, 2, 3), IVec3::X, 9), vec![(IVec3::new(1, 2, 3), 9)]);
+        assert!(plan_blocks(BuildKind::Farm, IVec3::ZERO, IVec3::X, 9).is_empty());
     }
 
     #[test]

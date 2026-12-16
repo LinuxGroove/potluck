@@ -138,7 +138,7 @@ pub fn parse_task(line: &str) -> Option<TaskAsk> {
 pub fn asks_to_build(line: &str) -> bool {
     let t = line.to_lowercase();
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    has(&t, &["build me", "build a ", "build an ", "build the ", "build us", "build something", "build my", "can you build", "could you build", "help me build", "help build", "construct "])
+    has(&t, &["build me", "build a ", "build an ", "build the ", "build us", "build something", "build my", "can you build", "could you build", "help me build", "help build", "construct ", "place a ", "place me", "put down a ", "set up a ", "start a farm", "make me a farm", "plant a farm", "plant a field", "plant a garden"])
 }
 
 /// What a seat can build.
@@ -148,6 +148,8 @@ pub enum BuildKind {
     Tower,
     Bridge,
     Pen,
+    Farm,
+    Chest,
 }
 
 impl BuildKind {
@@ -158,6 +160,8 @@ impl BuildKind {
             BuildKind::Tower => "a lookout tower",
             BuildKind::Bridge => "a bridge",
             BuildKind::Pen => "a pen",
+            BuildKind::Farm => "a little field",
+            BuildKind::Chest => "a chest",
         }
     }
 
@@ -168,6 +172,8 @@ impl BuildKind {
             BuildKind::Tower => "Climb the steps inside to the top of the wall.",
             BuildKind::Bridge => "Watch your step!",
             BuildKind::Pen => "The gap is on the south side.",
+            BuildKind::Farm => "I planted what seeds I found. Water nearby helps it grow!",
+            BuildKind::Chest => "It's right here.",
         }
     }
 }
@@ -175,7 +181,11 @@ impl BuildKind {
 /// What the line asks to have built, if it names one of the four.
 pub fn build_kind(line: &str) -> Option<BuildKind> {
     let t = line.to_lowercase();
-    if has(&t, &["bridge"]) {
+    if has(&t, &["farm", "field", "garden", "crops"]) {
+        Some(BuildKind::Farm)
+    } else if has(&t, &["chest"]) {
+        Some(BuildKind::Chest)
+    } else if has(&t, &["bridge"]) {
         Some(BuildKind::Bridge)
     } else if has(&t, &["tower", "lookout"]) {
         Some(BuildKind::Tower)
@@ -189,7 +199,7 @@ pub fn build_kind(line: &str) -> Option<BuildKind> {
 }
 
 /// What a seat says when asked to build.
-pub const BUILD_LINE: &str = "I can build a hut, a tower, a bridge or a pen (say \"build me a hut\"). I can also bring you logs, make things, or follow you. Say \"never mind\" to stop me.";
+pub const BUILD_LINE: &str = "I can build a hut, a tower, a bridge, a pen, a little field or place a chest (say \"build me a hut\"). I can also bring you logs, make things, or follow you. Say \"never mind\" to stop me.";
 
 /// What a seat can be asked to do, in a line.
 pub const MENU_LINE: &str = "Sure! I can bring you logs (say \"get me 20 logs\") or follow you (\"follow me\"). Say \"never mind\" or \"stay here\" to stop me.";
@@ -300,6 +310,9 @@ mod tests {
         assert_eq!(build_kind("can you build a bridge over there"), Some(BuildKind::Bridge));
         assert_eq!(build_kind("build me a pen for sheep"), Some(BuildKind::Pen));
         assert_eq!(build_kind("build me a castle"), None);
+        assert_eq!(build_kind("start a farm here"), Some(BuildKind::Farm));
+        assert_eq!(build_kind("place a chest for me"), Some(BuildKind::Chest));
+        assert!(asks_to_build("place a chest here") && asks_to_build("start a farm"));
         assert!(!asks_to_build("follow me"));
         assert!(!asks_to_build("get me 20 logs"));
         assert_eq!(parse_task("never mind, thanks"), Some(TaskAsk::Stop));
