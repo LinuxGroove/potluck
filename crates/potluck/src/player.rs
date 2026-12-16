@@ -1112,7 +1112,7 @@ pub fn walk(
                 // grass is quiet underfoot: the plants' soft brush, not the thud of earth
                 let grassy = crate::blocks::block(voxels.at((pos - Vec3::Y * 0.1).floor().as_ivec3())).name.to_lowercase().contains("grass");
                 let (n, loud) = if grassy { ("step_plant", 0.7) } else { (n, 1.0) };
-                heard.game(n, pos, loud * if playing && c.crouch { 0.12 } else { 0.3 }, wobble);
+                heard.game(n, pos, loud * if playing && c.crouch { 0.07 } else { 0.17 }, wobble);
             }
         }
     }

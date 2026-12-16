@@ -171,7 +171,7 @@ impl Default for Settings {
             keys: Default::default(),
             pad_keys: Default::default(),
             volume: 0.8,
-            music: 0.5,
+            music: 0.35,
             subtitles: false,
             reduce_flashing: false,
             hurt_flash: true,

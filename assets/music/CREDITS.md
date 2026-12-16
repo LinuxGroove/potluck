@@ -164,3 +164,7 @@ For snow, desert, sea and the Gloam, OpenGameArt was searched again (snow, winte
 - Chiptune, 8-bit and metal boss themes, of which there are many: nothing else in the set sounds like them.
 
 The Free Music Archive still hasn't been searched.
+
+## The theme (plays everywhere for now)
+
+Until the in-game radio is settled, `theme_1_sketchbook.ogg` plays in every place and the pieces above wait: a `place = "theme"` piece in `music.toml` replaces them (`Tracks::anywhere`). It is the music of the trailer: the CC0 loop "Sketchbook 2024-07-04" (electronic) from the Tallbeard / Abstraction Music Loop Bundle ([source](https://tallbeard.itch.io/music-loop-bundle), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)), here a 58 second cut taken from the trailer's own audio, faded at both ends and set to -23 LUFS, quieter than the other pieces so it sits under the sounds. To bring the places' music back, delete the `theme` entry in `music.toml`.

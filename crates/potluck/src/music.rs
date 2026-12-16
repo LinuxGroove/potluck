@@ -145,6 +145,8 @@ pub struct Track {
     pub license: String,
     pub source: String,
     pub bytes: &'static [u8],
+    /// Plays everywhere in place of the pieces for each place (`place = "theme"` in `music.toml`).
+    pub anywhere: bool,
 }
 
 /// Every piece, given by the game's binary: none on the server or in tests.
@@ -176,12 +178,13 @@ impl Tracks {
         let listed: Listed = toml::from_str(list).map_err(|e| format!("music.toml: {e}"))?;
         let mut out = Vec::new();
         for t in listed.track {
-            let place = Place::named(&t.place).ok_or_else(|| format!("music.toml: {} has no place called {}", t.file, t.place))?;
+            let anywhere = t.place == THEME;
+            let place = if anywhere { Some(Place::Day) } else { Place::named(&t.place) }.ok_or_else(|| format!("music.toml: {} has no place called {}", t.file, t.place))?;
             let Some((_, bytes)) = files.iter().find(|(f, _)| *f == t.file) else {
                 warn!("music.toml lists {}, which isn't in assets/music", t.file);
                 continue;
             };
-            out.push(Track { file: t.file, place, title: t.title, by: t.by, license: t.license, source: t.source, bytes });
+            out.push(Track { file: t.file, place, title: t.title, by: t.by, license: t.license, source: t.source, bytes, anywhere });
         }
         for (f, _) in files {
             if !out.iter().any(|t| t.file == *f) {
@@ -191,8 +194,17 @@ impl Tracks {
         Ok(Tracks(out))
     }
 
+    /// Whether a theme piece plays everywhere (until the in-game radio):
+    /// the places' own pieces wait in `assets/music` for it.
+    pub fn anywhere(&self) -> bool {
+        self.0.iter().any(|t| t.anywhere)
+    }
+
     /// The pieces for a place, or for the places that stand in for it.
     pub fn for_place(&self, place: Place) -> Vec<usize> {
+        if self.anywhere() {
+            return self.0.iter().enumerate().filter(|(_, t)| t.anywhere).map(|(i, _)| i).collect();
+        }
         let of = |p: Place| self.0.iter().enumerate().filter(|(_, t)| t.place == p).map(|(i, _)| i).collect::<Vec<_>>();
         let own = of(place);
         if !own.is_empty() {
@@ -206,6 +218,12 @@ impl Tracks {
         self.0.iter().map(|t| format!("{} by {} ({})", t.title, t.by, t.license)).collect()
     }
 }
+
+/// The `place` in `music.toml` of a piece that plays everywhere.
+pub const THEME: &str = "theme";
+
+/// The quiet between theme pieces, in seconds (least, most).
+const THEME_GAP: (f32, f32) = (4.0, 10.0);
 
 /// Seconds a piece fades in over.
 pub const FADE_IN: f32 = 4.0;
@@ -252,8 +270,8 @@ impl Director {
         self.voices.iter().find(|v| v.target > 0.0)
     }
 
-    fn gap(&mut self, place: Place) -> f32 {
-        let (lo, hi) = place.gap();
+    fn gap(&mut self, place: Place, theme: bool) -> f32 {
+        let (lo, hi) = if theme { THEME_GAP } else { place.gap() };
         lo + (hi - lo) * self.rng.next()
     }
 
@@ -261,11 +279,13 @@ impl Director {
     /// whose pieces finished, `muted` whether music is turned all the way
     /// down (nothing new starts). Returns the voices to start.
     pub fn step(&mut self, dt: f32, place: Place, ended: &[u64], tracks: &Tracks, muted: bool) -> Vec<Voice> {
+        // with a theme the places don't matter: nothing fades or restarts
+        let place = if tracks.anywhere() { self.place } else { place };
         // a piece that finished leaves a quiet gap
         let was = self.playing().map(|v| v.id);
         self.voices.retain(|v| !ended.contains(&v.id));
         if was.is_some() && self.playing().is_none() {
-            self.wait = self.gap(self.place);
+            self.wait = self.gap(self.place, tracks.anywhere());
         }
         // somewhere new, once it holds
         if place != self.seen {
@@ -557,7 +577,7 @@ mod tests {
             places
                 .iter()
                 .enumerate()
-                .map(|(i, p)| Track { file: format!("{}_{i}.ogg", p.name()), place: *p, title: format!("T{i}"), by: "Me".into(), license: "CC0".into(), source: String::new(), bytes: &[] })
+                .map(|(i, p)| Track { file: format!("{}_{i}.ogg", p.name()), place: *p, title: format!("T{i}"), by: "Me".into(), license: "CC0".into(), source: String::new(), bytes: &[], anywhere: false })
                 .collect(),
         )
     }
@@ -752,6 +772,24 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_plays_everywhere_without_restarting() {
+        let mut t = tracks(&[Place::Day, Place::Caves]);
+        t.0.push(Track { anywhere: true, file: "theme_1.ogg".into(), ..t.0[0].clone() });
+        let theme = t.0.len() - 1;
+        let mut d = Director::new(3, Place::Menu);
+        let mut started = Vec::new();
+        for place in [Place::Menu, Place::Day, Place::Caves, Place::Underwater] {
+            for _ in 0..(20.0 / 0.1) as usize {
+                for v in d.step(0.1, place, &[], &t, false) {
+                    started.push(v.track);
+                }
+            }
+        }
+        assert_eq!(started, vec![theme], "one piece, and moving between places never fades or restarts it");
+        assert!(d.playing().is_some_and(|v| v.gain > 0.9));
+    }
+
+    #[test]
     fn music_toml_lists_every_file() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/music");
         let list = std::fs::read_to_string(dir.join("music.toml")).expect("assets/music/music.toml");
@@ -775,7 +813,7 @@ mod tests {
             assert!(loud > 0.001, "{f} has sound ten seconds in");
         }
         for tr in &t.0 {
-            assert!(tr.file.starts_with(tr.place.name()), "{} is named for its place", tr.file);
+            assert!(tr.anywhere || tr.file.starts_with(tr.place.name()), "{} is named for its place", tr.file);
             assert!(!tr.title.is_empty() && !tr.by.is_empty() && !tr.license.is_empty(), "{} has its credits", tr.file);
             assert!(
                 ["CC0", "CC BY 3.0", "CC BY 4.0", "OGA-BY"].iter().any(|l| tr.license.starts_with(l)),

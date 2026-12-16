@@ -204,3 +204,13 @@ title = "The Final Battle"
 by = "skrjablin"
 license = "CC0 1.0"
 source = "https://opengameart.org/content/the-final-battle"
+
+# The trailer's music, played everywhere until the in-game radio is settled
+# (a "theme" piece replaces the places' own pieces above, which wait here).
+[[track]]
+file = "theme_1_sketchbook.ogg"
+place = "theme"
+title = "Sketchbook 2024-07-04"
+by = "Tallbeard (Abstraction Music Loop Bundle)"
+license = "CC0 1.0"
+source = "https://tallbeard.itch.io/music-loop-bundle"
