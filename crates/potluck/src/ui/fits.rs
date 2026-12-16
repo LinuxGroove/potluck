@@ -770,6 +770,17 @@ pub fn problems(app: &mut App) -> Vec<String> {
             _ => return false,
         }
     };
+    // the web of goals is bigger than its view on purpose: it's panned about
+    let webs: std::collections::HashSet<Entity> = w.query_filtered::<Entity, With<crate::ui::draw::WebView>>().iter(w).collect();
+    let in_web = |mut e: Entity| loop {
+        if webs.contains(&e) {
+            return true;
+        }
+        match tree.get(&e) {
+            Some((Some(up), _)) => e = *up,
+            _ => return false,
+        }
+    };
     let mut out = vec![];
     let mut things = w.query_filtered::<(Entity, &ComputedNode, &UiGlobalTransform, Option<&CalculatedClip>, Option<&Text>, Has<CodeView>), Or<(With<Text>, With<ImageNode>)>>();
     let found: Vec<_> = things.iter(w).map(|(e, n, t, clip, text, code)| (e, rect(n, t), clip.cloned(), text.map(|t| t.0.clone()).unwrap_or_else(|| "a picture".into()), code)).collect();
@@ -783,7 +794,7 @@ pub fn problems(app: &mut App) -> Vec<String> {
             continue;
         }
         // the code beside Look inside runs past its box on purpose: it's scrolled
-        if code {
+        if code || in_web(e) {
             continue;
         }
         let slack = 1.0;

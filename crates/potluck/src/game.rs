@@ -1840,12 +1840,11 @@ pub fn do_acts(
             Act::OpenGoals => {
                 focus.goals_done = me.done.clone().unwrap_or_default();
                 focus.goals_group = 0;
+                focus.goals_pan = Vec2::ZERO;
                 focus.go(Screen::Goals);
-            }
-            Act::GoalsGroup(by) => {
-                let n = crate::goals::groups(&crate::goals::all()).len().max(1);
-                focus.goals_group = (focus.goals_group as i64 + by as i64).rem_euclid(n as i64) as usize;
-                focus.sel = 0;
+                let items = crate::ui::goalweb::items(0, &focus.goals_done);
+                focus.sel = items.iter().position(|i| matches!(&i.kind, crate::ui::Kind::Node(n) if n.state != crate::ui::goalweb::State::Hub)).unwrap_or(0);
+                focus.goals_at = focus.sel;
             }
             Act::GoalInfo => {}
             Act::Inside(id) => focus.go(Screen::Inside(id)),

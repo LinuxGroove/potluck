@@ -8,6 +8,7 @@ use bevy::text::LetterSpacing;
 
 pub mod picker;
 
+use super::goalweb::{self, State, NODE, PITCH};
 use super::*;
 
 const SLATE: (f32, f32, f32) = (0.039, 0.055, 0.078);
@@ -163,6 +164,7 @@ fn item_height(item: &Item, wide: f32, rows: Rows, after_row: bool) -> f32 {
         Kind::Line { words, .. } => lines(&format!("{}  {words}", item.label), 16.0, wide) * 16.0 * LINE + 6.0,
         Kind::Big => BIG * HEADING_SCALE * LINE + 8.0 + gap,
         Kind::Qr => QR + 14.0 + gap,
+        Kind::Node(_) => 0.0,
         Kind::Chip(_) => 24.0,
         kind => {
             let (size, pad) = row_size(rows);
@@ -520,7 +522,7 @@ pub fn draw_menu(
     let running: Vec<&String> = if focus.screen == Screen::Library { lib.running.iter().collect() } else { vec![] };
     // made blocks' pictures arrive after their tiles
     let pictures = photos.version + atlas.as_ref().map_or(0, |a| (a.icons.len() + a.cubes.len()) as u64);
-    let sig = format!("{:?}|{title}|{items:?}|{}|{}|{:?}|{first}|{end}|{s}|{}|{}|{pages:?}|{running:?}|{pictures}|{}|{:?}|{:?}|{}|{}|{}", focus.screen, focus.sel, focus.scroll, side, ctx.pad, info.in_world, grid.cols, (focus.cursor, &focus.drag), focus.guide, focus.guide_page, focus.near_table, crate::recipes::generation());
+    let sig = format!("{:?}|{:?}{}|{title}|{items:?}|{}|{}|{:?}|{first}|{end}|{s}|{}|{}|{pages:?}|{running:?}|{pictures}|{}|{:?}|{:?}|{}|{}|{}", focus.screen, focus.goals_pan, focus.goals_at, focus.sel, focus.scroll, side, ctx.pad, info.in_world, grid.cols, (focus.cursor, &focus.drag), focus.guide, focus.guide_page, focus.near_table, crate::recipes::generation());
     if sig == focus.sig {
         return;
     }
@@ -546,7 +548,7 @@ pub fn draw_menu(
     let m = Menu { title, items: &items, skip, first, end, sel, kicker, sub, rows, width, pages, prompts: bottom };
     match look {
         Look::Air => air(&mut commands, &ctx, &m, &focus, &info),
-        Look::Sheet => sheet(&mut commands, &ctx, &m, &focus, &lib, &photos, side, &grid, &cards, atlas.as_deref()),
+        Look::Sheet => sheet(&mut commands, &ctx, win, &m, &focus, &lib, &photos, side, &grid, &cards, atlas.as_deref()),
         Look::Map | Look::Chat => panel(&mut commands, &ctx, &m, look),
     }
 }
@@ -857,6 +859,8 @@ fn is_row(i: &Item) -> bool {
 /// One item of a list. A note right under a setting is its hint.
 fn item(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, item: &Item, picked: bool, rows: Rows, after_row: bool) {
     match &item.kind {
+        // drawn on the Goals sheet's web
+        Kind::Node(_) => {}
         Kind::Note => {
             if item.label.is_empty() {
                 return;
@@ -1049,8 +1053,8 @@ fn prompt_bar(p: &mut ChildSpawnerCommands, ctx: &Ctx, prompts: &[(MenuPrompt, &
 /// The sheet: a near-solid card over the softened world.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
-fn sheet(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Library, photos: &crate::photos::Photos, side: Option<Side>, grid: &Grid, cards: &[usize], atlas: Option<&BlockAtlas>) {
-    let full = grid.on || side.is_some() || focus.screen == Screen::Library;
+fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus, lib: &Library, photos: &crate::photos::Photos, side: Option<Side>, grid: &Grid, cards: &[usize], atlas: Option<&BlockAtlas>) {
+    let full = grid.on || side.is_some() || matches!(focus.screen, Screen::Library | Screen::Goals);
     let mut r = root(commands);
     r.insert((BackgroundColor(slate(0.32)), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
     r.with_children(|root| {
@@ -1073,7 +1077,9 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Libr
             node.max_height = percent(94);
         }
         root.spawn((node, BackgroundColor(slate(0.965)), BoxShadow(vec![ShadowStyle { color: Color::srgba(0.0, 0.0, 0.0, 0.45), x_offset: px(0), y_offset: ctx.u(20.0), spread_radius: px(0), blur_radius: ctx.u(60.0) }]))).with_children(|sh| {
-            if focus.screen == Screen::Library {
+            if focus.screen == Screen::Goals {
+                web(sh, ctx, m, focus, win);
+            } else if focus.screen == Screen::Library {
                 creations(sh, ctx, m, focus, lib, photos, grid, cards, atlas);
             } else if focus.screen == Screen::Blocks {
                 block_sheet(sh, ctx, m, lib, grid, cards, atlas);
@@ -1114,6 +1120,75 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Libr
             prompt_bar(sh, ctx, &m.prompts, None);
         });
     });
+}
+
+/// The part of the Goals sheet the web is seen through.
+#[derive(Component)]
+pub struct WebView;
+
+/// The Goals sheet: the tabs, the web, and what's said of the goal chosen.
+fn web(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, win: Vec2) {
+    sh.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::bottom(ctx.u(10.0)), flex_shrink: 0.0, row_gap: ctx.u(8.0), ..default() }).with_children(|h| {
+        head(h, ctx, m, false, SHEET_TITLE);
+        if let Some((pages, on)) = m.pages {
+            tabs_across(h, ctx, pages, on);
+        }
+    });
+    // about how much of it shows, to keep the edges of the web at the edges
+    let view = Vec2::new(win.x / ctx.s - 140.0, win.y / ctx.s - 330.0).max(PITCH);
+    let middle = goalweb::middle(m.items, focus.goals_at, view, focus.goals_pan);
+    let at = |n: &goalweb::Node| Vec2::new(n.col as f32, n.row as f32) * PITCH - middle + view / 2.0;
+    sh.spawn((WebView, Node { position_type: PositionType::Relative, flex_grow: 1.0, flex_shrink: 1.0, flex_basis: px(0), min_height: px(0), overflow: Overflow::clip(), ..default() })).with_children(|w| {
+        let line = |w: &mut ChildSpawnerCommands, a: Vec2, b: Vec2, lit: bool| {
+            let (lo, hi) = (a.min(b), a.max(b));
+            let size = (hi - lo).max(Vec2::splat(3.0));
+            w.spawn((Node { position_type: PositionType::Absolute, left: ctx.u(lo.x), top: ctx.u(lo.y), width: ctx.u(size.x), height: ctx.u(size.y), ..default() }, BackgroundColor(if lit { mint(0.8) } else { white(0.2) })));
+        };
+        for item in m.items {
+            let Kind::Node(n) = &item.kind else { continue };
+            let Some(Kind::Node(from)) = n.from.and_then(|f| m.items.get(f)).map(|i| &i.kind) else { continue };
+            let (a, b) = (at(from) + Vec2::new(NODE.x / 2.0, 0.0), at(n) - Vec2::new(NODE.x / 2.0, 0.0));
+            let bend = a.x + (PITCH.x - NODE.x) / 2.0;
+            let lit = n.state == State::Done;
+            line(w, a, Vec2::new(bend, a.y), lit);
+            line(w, Vec2::new(bend, a.y), Vec2::new(bend, b.y), lit);
+            line(w, Vec2::new(bend, b.y), b, lit);
+        }
+        for (i, item) in m.items.iter().enumerate() {
+            let Kind::Node(n) = &item.kind else { continue };
+            let p = at(n) - NODE / 2.0;
+            // only what's about in view is made
+            if p.x > view.x + NODE.x * 2.0 || p.y > view.y + NODE.y * 4.0 || p.x < -NODE.x * 2.0 || p.y < -NODE.y * 4.0 {
+                continue;
+            }
+            let picked = i == m.sel;
+            let (back, edge, ink) = match n.state {
+                State::Hub => (Color::NONE, Color::NONE, MINT),
+                State::Done => (mint(0.3), mint(0.9), INK),
+                State::Open => (white(0.09), white(0.55), INK),
+                State::Locked => (white(0.03), white(0.15), FAINT),
+            };
+            let mut e = w.spawn((
+                Node { position_type: PositionType::Absolute, left: ctx.u(p.x), top: ctx.u(p.y), width: ctx.u(NODE.x), height: ctx.u(NODE.y), padding: UiRect::horizontal(ctx.u(8.0)), border: UiRect::all(ctx.u(if picked { 4.0 } else { 2.0 })), border_radius: BorderRadius::all(ctx.u(10.0)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, overflow: Overflow::clip(), ..default() },
+                BackgroundColor(if picked { white(0.18) } else { back }),
+                BorderColor::all(if picked { INK } else { edge }),
+            ));
+            if n.state != State::Hub {
+                e.insert((Interaction::default(), MenuButton(i)));
+            }
+            e.with_child((Text::new(item.label.clone()), ctx.round(if n.state == State::Hub { 17.0 } else { 15.0 }, 600), TextColor(ink), TextLayout::justify(Justify::Center)));
+        }
+    });
+    let chosen = m.items.get(m.sel);
+    sh.spawn(Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, min_height: ctx.u(58.0), margin: UiRect::top(ctx.u(10.0)), row_gap: ctx.u(4.0), ..default() }).with_children(|d| {
+        if let Some((title, Kind::Node(n))) = chosen.map(|i| (&i.label, &i.kind)) {
+            d.spawn((Text::new(title.clone()), ctx.round(20.0, 600), TextColor(INK)));
+            d.spawn((Text::new(n.text.clone()), ctx.plain(15.0), TextColor(SOFT)));
+        }
+    });
+    // Back, at the end of the items
+    let back = m.items.len() - 1;
+    sh.spawn(Node { flex_shrink: 0.0, width: ctx.u(220.0), ..default() }).with_children(|b| item(b, ctx, back, &m.items[back], m.sel == back, m.rows, false));
 }
 
 /// How many items from a QR code on are drawn beside it: the code, the note

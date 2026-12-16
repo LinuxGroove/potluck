@@ -17,6 +17,7 @@ use crate::script::{KnobValue, Scripts};
 use crate::settings::Settings;
 use crate::textures::BlockAtlas;
 
+pub mod goalweb;
 pub mod draw;
 pub use draw::draw_menu;
 #[cfg(test)]
@@ -199,7 +200,6 @@ pub enum Act {
     OpenAbout,
     OpenGoals,
     /// Another group of goals, next (1) or before (-1).
-    GoalsGroup(i8),
     /// A goal on the Goals screen, selected so a pad can scroll to it.
     GoalInfo,
     Inside(String),
@@ -510,6 +510,8 @@ pub enum Kind {
     Cell(usize),
     /// What the crafting grid makes: A takes it, X takes all it can.
     Result,
+    /// A goal on the Goals screen's web (`goalweb`).
+    Node(goalweb::Node),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -533,7 +535,7 @@ pub fn field(label: impl Into<String>, key: &str, value: String) -> Item {
 
 impl Item {
     fn selectable(&self) -> bool {
-        !matches!(self.kind, Kind::Note | Kind::Big | Kind::Qr | Kind::Line { .. })
+        !matches!(self.kind, Kind::Note | Kind::Big | Kind::Qr | Kind::Line { .. } | Kind::Node(goalweb::Node { state: goalweb::State::Hub, .. }))
     }
 }
 
@@ -576,6 +578,10 @@ pub struct Focus {
     /// (`game` copies them in while it's open), and the group it's on.
     pub goals_done: std::collections::BTreeSet<String>,
     pub goals_group: usize,
+    /// The goal the web's view is by (the arrows move it, the pointer
+    /// doesn't), and how far the player has looked away from it.
+    pub goals_at: usize,
+    pub goals_pan: Vec2,
     /// What's on the cursor (`Me.cursor`, copied in while a screen of squares
     /// is open), and what's being dragged across the squares with it.
     pub cursor: Option<(crate::items::Thing, u32)>,
@@ -729,6 +735,8 @@ impl Default for Focus {
             pockets: Default::default(),
             goals_done: Default::default(),
             goals_group: 0,
+            goals_at: 0,
+            goals_pan: Vec2::ZERO,
             cursor: None,
             drag: None,
             craft_size: 0,
@@ -926,6 +934,7 @@ impl Focus {
             Screen::Library => Some(&mut self.shelf),
             Screen::Blocks => Some(&mut self.blocks_page),
             Screen::Maker => Some(&mut self.maker_page),
+            Screen::Goals => Some(&mut self.goals_group),
             Screen::Parents if self.parents_open => Some(&mut self.parents_page),
             Screen::NewWorld(_) => Some(&mut self.new_page),
             Screen::Forget(ref id) if !id.is_empty() => Some(&mut self.change_page),
@@ -934,6 +943,8 @@ impl Focus {
     }
 }
 
+/// How far a click of the wheel moves the goals' web.
+const PITCH_Y: f32 = goalweb::PITCH.y;
 /// Settings' pages, by what they're about.
 pub const SETTINGS_PAGES: &[&str] = &["You", "Controls", "Picture and sound", "Online", "Family"];
 /// Parent settings' pages, once the PIN's typed.
@@ -1097,6 +1108,7 @@ pub fn pages(focus: &Focus, info: &WorldInfo) -> Option<(&'static [&'static str]
             Some((list, focus.shelf.min(list.len() - 1)))
         }
         Screen::Blocks => Some((BLOCK_PAGES, focus.blocks_page.min(BLOCK_PAGES.len() - 1))),
+        Screen::Goals => Some((goalweb::tabs(), focus.goals_group.min(goalweb::tabs().len() - 1))),
         Screen::Maker => Some((crate::skins::MAKER_PAGES, focus.maker_page.min(crate::skins::MAKER_PAGES.len() - 1))),
         Screen::Parents if focus.parents_open => Some((PARENT_PAGES, focus.parents_page.min(PARENT_PAGES.len() - 1))),
         Screen::NewWorld(_) => Some((NEW_WORLD_PAGES, focus.new_page.min(NEW_WORLD_PAGES.len() - 1))),
@@ -1187,41 +1199,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             ],
         ),
         Screen::Playing => (String::new(), vec![]),
-        Screen::Goals => {
-            let all = crate::goals::all();
-            let groups = crate::goals::groups(&all);
-            let done = all.iter().filter(|l| focus.goals_done.contains(&l.key)).count();
-            let mut v = vec![note(format!("{done} of {} done. Left and right change the category.", all.len()))];
-            if all.is_empty() {
-                v.push(note("No goals here yet. Creations can list their own."));
-            }
-            let g = focus.goals_group.min(groups.len().saturating_sub(1));
-            if groups.len() > 1 {
-                v.push(Item { label: "Goals".into(), kind: Kind::Choice { act: Act::GoalsGroup(1), value: {
-                    let (d, t) = crate::goals::progress(&all, &groups[g], &focus.goals_done);
-                    format!("{}  {d}/{t}", groups[g])
-                }, colour: None } });
-            }
-            for l in all.iter().filter(|l| groups.get(g).is_some_and(|n| *n == l.goal.group)) {
-                let is_done = focus.goals_done.contains(&l.key);
-                if is_done || crate::goals::open(l, &focus.goals_done) {
-                    v.push(button(if is_done { format!("{}  ·  done", l.goal.title) } else { l.goal.title.clone() }, Act::GoalInfo));
-                    let mut text = l.goal.text.clone();
-                    if l.goal.xp > 0 && !is_done {
-                        text.push_str(&format!("  ({} XP)", l.goal.xp));
-                    }
-                    if !text.is_empty() {
-                        v.push(note(text));
-                    }
-                } else {
-                    let before = crate::goals::find(&crate::goals::after_key(l)).map(|b| b.goal.title).unwrap_or_default();
-                    v.push(button("Locked", Act::GoalInfo));
-                    v.push(note(format!("Do \"{before}\" first.")));
-                }
-            }
-            v.push(button("Back", Act::Back));
-            ("Goals".into(), v)
-        }
+        Screen::Goals => ("Goals".into(), goalweb::items(focus.goals_group, &focus.goals_done)),
         Screen::About => {
             let mut v = vec![
                 note(format!("Potluck {}, a LinuxGroove game.", crate::share::version())),
@@ -2574,6 +2552,7 @@ pub fn menu_input(
             // the first thing you can choose on it, not a note
             let (_, items) = menu_items(&focus, &lib, &scripts, &settings, &info);
             focus.sel = items.iter().position(|i| i.selectable()).unwrap_or(0);
+            (focus.goals_at, focus.goals_pan) = (focus.sel, Vec2::ZERO);
             return;
         }
     }
@@ -2629,7 +2608,20 @@ pub fn menu_input(
     }
     // small buttons side by side: left and right go along them too
     let chip = matches!(items.get(focus.sel).map(|i| &i.kind), Some(Kind::Chip(_)));
-    if focus.screen == Screen::Backpack && focus.craft_size > 0 {
+    if focus.screen == Screen::Goals {
+        let way = IVec2::new(c.right as i32 - c.left as i32, c.down as i32 - c.up as i32);
+        if way != IVec2::ZERO {
+            let to = goalweb::step(&items, selectable[pos], way);
+            pos = selectable.iter().position(|&i| i == to).unwrap_or(pos);
+            (focus.goals_at, focus.goals_pan) = (to, Vec2::ZERO);
+        }
+        // the right stick looks about; a drag takes the web along
+        let mut looked = c.look * if c.pad { 450.0 } else if c.break_held { -1.0 / (0.0022 * settings.mouse_sensitivity.max(0.1)) } else { 0.0 };
+        if !c.pad && settings.invert_y {
+            looked.y = -looked.y;
+        }
+        focus.goals_pan += looked + Vec2::new(0.0, c.wheel as f32 * PITCH_Y);
+    } else if focus.screen == Screen::Backpack && focus.craft_size > 0 {
         // the crafting grid, its result and the pockets: on to the nearest in the way pressed
         let coords = craft_coords(&items, focus.craft_size as usize);
         let to = craft_step(&coords, &selectable, selectable[pos], c.down as i32 - c.up as i32, c.right as i32 - c.left as i32);
@@ -2796,7 +2788,6 @@ pub fn menu_input(
                     Act::BoxNext(_) => Act::BoxNext(if step < 0.0 { -1 } else { 1 }),
                     Act::BoxMove(a, _) => Act::BoxMove(*a, if step < 0.0 { -1 } else { 1 }),
                     Act::BoxSize(a, _) => Act::BoxSize(*a, if step < 0.0 { -1 } else { 1 }),
-                    Act::GoalsGroup(_) => Act::GoalsGroup(if step < 0.0 { -1 } else { 1 }),
                     Act::Birth(f, _) => Act::Birth(*f, if step < 0.0 { -1 } else { 1 }),
                     Act::NewOpt(k, _) => Act::NewOpt(k.clone(), if step < 0.0 { -1 } else { 1 }),
                     a => a.clone(),
