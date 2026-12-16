@@ -1166,6 +1166,8 @@ pub fn fonts(mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>,
 #[derive(Resource, Default, Clone)]
 pub struct WorldInfo {
     pub line: String,
+    /// The line is off the screen for now (still on the pause menu).
+    pub quiet: bool,
     pub in_world: bool,
     /// In someone else's world, rather than one this game runs.
     pub joined: bool,
@@ -3550,7 +3552,7 @@ pub fn update_hud(
         *v = if t.0.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
     }
     if let Ok(mut t) = texts.p3().single_mut() {
-        t.0 = info.line.clone();
+        t.0 = if info.quiet { String::new() } else { info.line.clone() };
     }
     // subtitles, newest at the bottom
     if let Ok((mut t, mut v)) = texts.p6().single_mut() {

@@ -32,6 +32,8 @@ use crate::world::Voxels;
 
 pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
+/// How long a joined world's name stays on screen after joining, in seconds.
+const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
 pub const PROTOCOL: u32 = 80;
@@ -524,6 +526,8 @@ pub struct ClientNet {
     pub host_name: String,
     players: BTreeMap<u32, Remote>,
     welcomed: bool,
+    /// When this world let us in, for how long its name stays on screen.
+    welcomed_at: Option<crate::time::Instant>,
     addr: String,
     /// Everyone in the world, as the host last said.
     pub roster: Vec<String>,
@@ -647,6 +651,7 @@ impl ClientNet {
             host_name: String::new(),
             players: BTreeMap::new(),
             welcomed: false,
+            welcomed_at: None,
             addr: addr.to_string(),
             roster: vec![],
             teleport: true,
@@ -1049,6 +1054,9 @@ pub fn host_net(
 ) {
     let pending = std::mem::take(&mut net.pending);
     info.joined = matches!(net.role, Role::Client(_));
+    if !info.joined {
+        info.quiet = false;
+    }
     info.portals = net.portals().cloned();
     info.no_map = matches!(&net.role, Role::Client(c) if c.no_map);
     if !info.joined {
@@ -2568,6 +2576,7 @@ pub fn client_net(
                     weather.strikes.clear();
                     if let Role::Client(c) = &mut net.role {
                         c.welcomed = true;
+                        c.welcomed_at = Some(crate::time::Instant::now());
                         c.host_name = host.clone();
                         (c.teleport, c.chat, c.screens) = (teleport, chat, screens);
                         c.lines.clear();
@@ -2916,6 +2925,9 @@ pub fn client_net(
             _ => "",
         };
         info.line = format!("In {}  ·  {} here{way}", c.host_name, c.roster.len().max(c.players.len() + 1));
+        // which world this is shows for a moment on the way in, and after
+        // that only on the pause menu
+        info.quiet = c.welcomed_at.is_none_or(|t| t.elapsed().as_secs_f32() > NAME_SHOWS);
     }
 }
 
