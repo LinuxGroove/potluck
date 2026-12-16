@@ -4069,6 +4069,19 @@ impl Vm {
                 }
                 Ok(())
             })?)?;
+            // world 0.48: a creature shows an attack
+            base.set("animate", s.create_function(move |_, (me, name, secs, at): (Table, String, Option<f32>, Option<Value>)| {
+                let id = id_of(&me)?;
+                if !crate::creatures::ACTS.contains(&name.as_str()) {
+                    return Err(bad("animate takes \"dive\", \"claw\", \"breathe\" or \"slam\""));
+                }
+                let secs = secs.filter(|s| s.is_finite()).unwrap_or(0.8).clamp(0.1, 6.0);
+                let at = at.as_ref().and_then(vec_of).filter(|p| p.is_finite());
+                if let Some(b) = c.borrow_mut().herd.bodies.get_mut(&id) {
+                    b.act = Some(crate::creatures::Act::new(&name, secs, at));
+                }
+                Ok(())
+            })?)?;
             base.set("say", s.create_function(move |_, (me, text): (Table, String)| {
                 let id = id_of(&me)?;
                 if let Some(b) = c.borrow_mut().herd.bodies.get_mut(&id) {

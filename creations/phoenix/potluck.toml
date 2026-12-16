@@ -8,7 +8,7 @@ version = 1
 license = "CC-BY-4.0"
 
 [needs]
-world = "0.47"
+world = "0.48"
 tweak = "0.1"
 sound = "0.2"
 store = "0.1"

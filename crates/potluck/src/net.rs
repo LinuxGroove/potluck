@@ -89,6 +89,10 @@ pub struct BodySnap {
     pub rider: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub says: Option<String>,
+    /// A move it's showing: which, its count, how long it lasts and what
+    /// it's aimed at (PROTOCOL 80).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<(String, u32, f32, Option<[f32; 3]>)>,
     pub rev: u32,
 }
 
@@ -1004,6 +1008,7 @@ fn snap_bodies(herd: &Herd) -> Vec<BodySnap> {
             phase: r2(b.phase),
             rider: b.rider,
             says: b.says.as_ref().map(|s| s.0.clone()),
+            act: b.act.as_ref().map(|a| (a.name.clone(), a.n, a.secs, a.at.map(r2v))),
             rev: b.rev,
         })
         .collect()
@@ -2409,7 +2414,7 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
     let mut here = std::collections::HashSet::new();
     for b in bodies.iter().filter(|b| near(at, b.pos)) {
         here.insert(b.id);
-        let known = seen.bodies.get(&b.id).is_some_and(|o| o.rev == b.rev && o.rider == b.rider && o.says == b.says);
+        let known = seen.bodies.get(&b.id).is_some_and(|o| o.rev == b.rev && o.rider == b.rider && o.says == b.says && o.act == b.act);
         if known && later(b.id, b.pos) {
             continue;
         }
@@ -2420,7 +2425,7 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
             seen.revs.insert(b.id, b.rev);
         }
         let old = seen.bodies.get(&b.id);
-        let changed = old.is_none_or(|old| moved(old.pos, b.pos) || (old.yaw - b.yaw).abs() > 0.01 || old.rider != b.rider || old.says != b.says || old.rev != b.rev);
+        let changed = old.is_none_or(|old| moved(old.pos, b.pos) || (old.yaw - b.yaw).abs() > 0.01 || old.rider != b.rider || old.says != b.says || old.act != b.act || old.rev != b.rev);
         if changed {
             let mut snap = b.clone();
             if old.is_some_and(|o| o.kind == b.kind) {
@@ -2734,6 +2739,7 @@ pub fn client_net(
                         b.phase = s.phase;
                         b.rider = s.rider;
                         b.says = s.says.map(|t| (t, 1.0));
+                        b.act = s.act.map(|(name, n, secs, at)| crate::creatures::Act { name, n, secs, left: secs, at: at.map(Vec3::from_array) });
                     }
                 }
                 Msg::Thrown(v) => throw(&mut me, Vec3::from_array(v)),
@@ -2942,6 +2948,7 @@ fn blank_body(id: u64) -> Body {
         steer: true,
         doors: false,
         clip: None,
+        act: None,
     }
 }
 

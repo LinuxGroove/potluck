@@ -13,6 +13,7 @@ pub mod chat;
 pub mod clipboard;
 pub mod cube_icon;
 pub mod commands;
+pub mod breath;
 pub mod hitfx;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod check;

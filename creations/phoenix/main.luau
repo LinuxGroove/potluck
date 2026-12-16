@@ -21,7 +21,7 @@
 -- 10 and 100 days later, wild, and a tamed one forgets its owner and its
 -- saddle is lost. Everything about the one phoenix is kept in the store.
 
-local world = require("@potluck/world@0.47")
+local world = require("@potluck/world@0.48")
 local tweak = require("@potluck/tweak")
 local sound = require("@potluck/sound@0.2")
 local store = require("@potluck/store")
@@ -344,9 +344,10 @@ end
 
 local function breathe(self, target)
 	sound.play("breath", { at = self, volume = 1 })
-	local from = self.position + vector.create(0, 3.3, 0) + forward(self) * -3
+	-- a thick stream of flame at them, with embers in it that burn
+	self:face(target.position)
+	self:animate("breathe", 1.3, target.position + UP)
 	for i = -1, 1 do
-		local aim = toward(from, target.position + UP) + vector.create(i * 0.08, 0, i * 0.08)
 		self:throw({ at = target.position + UP + vector.create(i * 1.2, 0, i * 1.2), look = "ember", speed = 26, drop = 0.15, power = 3 }, function(at, block, _creature, hit)
 			if hit and world.perk(hit, "fireproof") < 1 then
 				world.hurt(hit, 3 * danger())
@@ -398,6 +399,7 @@ local function wild_tick(self, dt: number)
 			if self.phase_t > 3.5 and self.position.y > target.position.y + 7 then
 				self.phase, self.phase_t = "dive", 0
 				sound.play("dive", { at = self, volume = 1 })
+				self:animate("dive", 3.2)
 			end
 		elseif self.phase == "dive" then
 			self:climb(-4)
@@ -405,6 +407,9 @@ local function wild_tick(self, dt: number)
 			if d < 6 or self:on_ground() or self.phase_t > 3 then
 				if hurt_near(self, target, 7) then
 					sound.play("claw", { at = self, volume = 1 })
+					self:animate("claw", 0.8)
+				else
+					self:animate("slam", 0.6)
 				end
 				self.phase, self.phase_t = "climb", 0
 			end
@@ -656,6 +661,7 @@ function Saddled:tick(dt: number)
 		if self:on_ground() or self.dive <= 0 then
 			self.dive = nil
 			sound.play("claw", { at = self, volume = 1 })
+			self:animate("slam", 0.7)
 			world.strike(r, self.position, 7, 12)
 			self:stop()
 		end
@@ -672,11 +678,13 @@ function Saddled:tick(dt: number)
 	if pressed(self, r, "claw") and now >= cool.claw then
 		cool.claw = now + knobs.claw_cool
 		sound.play("claw", { at = self, volume = 1 })
+		self:animate("claw", 0.6)
 		world.strike(r, self.position + aim * 4 + vector.create(0, 2, 0), 4.5, 6)
 	end
 	if pressed(self, r, "fire") and now >= cool.fire then
 		cool.fire = now + knobs.fire_cool
 		sound.play("breath", { at = self, volume = 1 })
+		self:animate("breathe", 1.1)
 		for i = -2, 2 do
 			local dir = vector.normalize(aim + vector.create(0, -0.12, 0) + vector.create(-aim.z, 0, aim.x) * (i * 0.07))
 			world.shoot(r, { aim = dir, look = "ember", speed = 28, drop = 0.1, power = 4 }, function(at, block, _creature, _player)
@@ -692,6 +700,7 @@ function Saddled:tick(dt: number)
 	if pressed(self, r, "dive") and now >= cool.dive then
 		cool.dive = now + knobs.dive_cool
 		self.dive = 2.2
+		self:animate("dive", 2.2)
 		sound.play("dive", { at = self, volume = 1 })
 	end
 	-- a rider who isn't pressing anything keeps what it was doing

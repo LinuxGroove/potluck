@@ -286,6 +286,7 @@ Inside a handler, `self` is that creature. Fields you set on it (`self.mood = "h
 - `self.position`, `self.id`, `self.kind`, `self.rider` (the player riding it, or nil)
 - `self:walk_to(pos, speed?)`, `self:wander(speed?)`, `self:stop()`, `self:hop(power?)`, `self:face(pos)`. Walking, it steps up onto anything one block high (never onto a fence) and stops at anything taller; it only ever hops when you say so
 - `self:say(text)` (a speech bubble), `self:distance_to(pos)`, `self:throw_rider(force?)`, `self:remove()`
+- `self:animate(name, seconds?, at?)` (new in 0.48) shows an attack for `seconds` (0.8 if left out, 6 at most): `"dive"` (nose down, wings back, talons out), `"claw"` (rears up and rakes), `"breathe"` (a thick stream of fire from its beak or head, toward `at` if given) or `"slam"` (lands hard). It's only what's seen: what the attack does is the creation's to say, with `world.hurt`, `world.strike` or `self:throw`.
 - `self:on_ground()`, and (new in 0.9) `self:climb(speed)` and `self:become(kind)`, and (new in 0.23) `self:follow(points, speed)` and `self:following()`, below
 
 Fliers and changing kind (new in 0.9), for balloons, birds, hatching eggs and anything with more than one look:

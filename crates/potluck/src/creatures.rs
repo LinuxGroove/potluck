@@ -90,6 +90,8 @@ pub struct Body {
     /// blocks a second.
     pub climb: f32,
     pub says: Option<(String, f32)>,
+    /// An attack it's in the middle of showing (`self:animate`, world 0.48).
+    pub act: Option<Act>,
     pub on_ground: bool,
     pub face: Option<f32>,
     pub parts: Vec<Part>,
@@ -112,6 +114,29 @@ pub struct Body {
     /// The clip its look plays once when it's drawn anew (a kind's `clip`,
     /// world 0.40).
     pub clip: Option<String>,
+}
+
+/// The moves a creature can be told to show (`self:animate`).
+pub const ACTS: [&str; 4] = ["dive", "claw", "breathe", "slam"];
+
+/// One showing of a move: which, a count so the same one twice plays twice,
+/// how long it lasts and has left, and what it's aimed at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Act {
+    pub name: String,
+    pub n: u32,
+    pub secs: f32,
+    pub left: f32,
+    pub at: Option<Vec3>,
+}
+
+impl Act {
+    /// A new showing of a move.
+    pub fn new(name: &str, secs: f32, at: Option<Vec3>) -> Act {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Act { name: name.into(), n, secs, left: secs, at }
+    }
 }
 
 impl Body {
@@ -269,6 +294,7 @@ impl Herd {
             floats: k.floats,
             climb: 0.0,
             says: None,
+            act: None,
             on_ground: false,
             face: None,
             parts: vec![],
@@ -707,6 +733,12 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
             continue;
         }
         // on a path: along it, and nothing else moves it
+        if let Some(a) = &mut b.act {
+            a.left -= dt;
+            if a.left <= 0.0 {
+                b.act = None;
+            }
+        }
         if !b.path.is_empty() {
             follow(b, dt);
             b.phase += Vec2::new(b.vel.x, b.vel.z).length() * dt * 3.5;
@@ -1141,9 +1173,18 @@ pub fn draw(
         // and any other creature moves by rule
         let pose_of = critter.as_deref_mut().map(|c| {
             c.anim.set_aloft(b.flies && !b.on_ground, dt);
-            let pose = c.anim.step(&c.rig, dt, flat, moved.y);
+            let mut pose = c.anim.step(&c.rig, dt, flat, moved.y);
+            if let Some(a) = &b.act {
+                c.act = if c.act.0 == a.n { (a.n, c.act.1 + dt) } else { (a.n, 0.0) };
+                pose.attack(&a.name, c.act.1, a.secs);
+            }
             match held_clip.as_ref() {
-                Some(h) => crate::anim::beast::Animator::still(&c.rig, &h.0, h.1, b.speed),
+                Some(h) => {
+                    let mut pose = crate::anim::beast::Animator::still(&c.rig, &h.0, h.1, b.speed);
+                    // a move, held that far through a second of it
+                    pose.attack(&h.0, h.1, 1.0);
+                    pose
+                }
                 None => pose,
             }
         });
@@ -1374,6 +1415,8 @@ pub struct Critter {
     rig: crate::anim::beast::Rig,
     pub parts: Vec<Part>,
     anim: crate::anim::beast::Animator,
+    /// The move being shown (its count) and how far into it this is.
+    act: (u32, f32),
 }
 
 impl Critter {
@@ -1387,7 +1430,7 @@ impl Critter {
         crate::anim::beast::Rig::new(&b.parts, hovers).map(|mut r| {
             // a bird in flight folds its legs back
             r.rig.tucks = b.flies && r.rig.bird;
-            Critter { rig: r.rig, parts: r.parts, anim: crate::anim::beast::Animator::new(b.id) }
+            Critter { rig: r.rig, parts: r.parts, anim: crate::anim::beast::Animator::new(b.id), act: (0, 0.0) }
         })
     }
 }

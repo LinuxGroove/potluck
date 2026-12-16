@@ -76,6 +76,8 @@ export type Creature = {
 	stop: (self: Creature) -> (),
 	hop: (self: Creature, power: number?) -> (),
 	face: (self: Creature, pos: Position) -> (),
+	-- (0.48) shows an attack for `seconds` (0.8): "dive", "claw", "breathe" (fire from its mouth, at `at` if given) or "slam"
+	animate: (self: Creature, name: string, seconds: number?, at: Position?) -> (),
 	say: (self: Creature, text: string) -> (),
 	distance_to: (self: Creature, pos: Position) -> number,
 	throw_rider: (self: Creature, force: number?) -> boolean,

@@ -123,6 +123,8 @@ pub struct Rig {
     /// How far the wings reach across, tip to tip (0 with none): bigger
     /// wings beat slower.
     pub span: f32,
+    /// What the whole body pitches about in an attack.
+    pub middle: Vec3,
 }
 
 /// A body's parts with its long legs cut at the knee, and their rig.
@@ -319,7 +321,10 @@ impl Rig {
         let moves = soft || winds || flies || roles.iter().any(|r| !matches!(r, Role::Body));
         let bird = gait == Gait::Two && any(&["beak", "bill"]);
         let span = 2.0 * parts.iter().filter(|p| word(&p.name, &["wing", "wings"])).map(|p| p.at.x.abs() + p.size.x / 2.0).fold(0.0, f32::max);
-        moves.then(|| Rigged { rig: Rig { roles, limbs, gait, neck, bird, soft, winds, swimmer, flies, tucks: false, span }, parts: out })
+        let body = parts.iter().filter(|p| word(&p.name, &["body"])).map(|p| p.at).next();
+        let tall = parts.iter().map(top).fold(0.0, f32::max);
+        let middle = body.unwrap_or(Vec3::new(0.0, tall / 2.0, 0.0));
+        moves.then(|| Rigged { rig: Rig { roles, limbs, gait, neck, bird, soft, winds, swimmer, flies, tucks: false, span, middle }, parts: out })
     }
 
     /// Where part `i` (of the rigged parts) goes in `pose`, how it turns
@@ -365,7 +370,8 @@ impl Rig {
             Role::Wing { right, kind, root } => about(
                 root,
                 match kind {
-                    Wing::Flat => Quat::from_rotation_z(side(right) * pose.flap),
+                    // swept back toward the tail, then beating
+                    Wing::Flat => Quat::from_rotation_y(-side(right) * pose.sweep) * Quat::from_rotation_z(side(right) * pose.flap),
                     Wing::Fan => Quat::from_rotation_y(side(right) * pose.flap),
                     Wing::Folded => Quat::from_rotation_z(side(right) * pose.flutter),
                 },
@@ -391,6 +397,11 @@ impl Rig {
             let phase = pose.wind_phase - at.z * 4.5;
             at.x += phase.sin() * pose.wind * k;
             turn = Quat::from_rotation_y(-phase.cos() * pose.wind * k * 3.0) * turn;
+        }
+        if pose.pitch != 0.0 {
+            let pitch = Quat::from_rotation_x(pose.pitch);
+            at = self.middle + pitch * (at - self.middle);
+            turn = pitch * turn;
         }
         let yaw = Quat::from_rotation_y(pose.yaw);
         (yaw * at + pose.root, yaw * turn, scale)
@@ -432,11 +443,80 @@ pub struct Pose {
     pub wide: f32,
     pub wind: f32,
     pub wind_phase: f32,
+    /// The nose up (or, less than 0, down), in an attack.
+    pub pitch: f32,
+    /// Flat wings swept back toward the tail.
+    pub sweep: f32,
 }
 
 impl Default for Pose {
     fn default() -> Pose {
-        Pose { root: Vec3::ZERO, yaw: 0.0, legs: vec![], look: 0.0, nod: 0.0, bob_head: 0.0, ear: 0.0, slab: 0.0, arm: 0.0, flap: 0.0, flutter: 0.0, wag: 0.0, fin: 0.0, drift: 0.0, wave: 0.0, pinch: 0.0, wheel: 0.0, tall: 1.0, wide: 1.0, wind: 0.0, wind_phase: 0.0 }
+        Pose { root: Vec3::ZERO, yaw: 0.0, legs: vec![], look: 0.0, nod: 0.0, bob_head: 0.0, ear: 0.0, slab: 0.0, arm: 0.0, flap: 0.0, flutter: 0.0, wag: 0.0, fin: 0.0, drift: 0.0, wave: 0.0, pinch: 0.0, wheel: 0.0, tall: 1.0, wide: 1.0, wind: 0.0, wind_phase: 0.0, pitch: 0.0, sweep: 0.0 }
+    }
+}
+
+impl Pose {
+    /// Lays one of a creature's moves (`creatures::ACTS`) over how it's
+    /// going, `t` seconds into `secs` of it; any other name changes nothing.
+    pub fn attack(&mut self, name: &str, t: f32, secs: f32) {
+        if t < 0.0 || t > secs {
+            return;
+        }
+        // eased in at once and out at the end
+        let k = (t / 0.18).min((secs - t) / 0.22).clamp(0.0, 1.0);
+        let k = k * k * (3.0 - 2.0 * k);
+        let to = |v: &mut f32, goal: f32| *v += (goal - *v) * k;
+        match name {
+            // nose down, wings laid back, talons reaching forward
+            "dive" => {
+                to(&mut self.pitch, -0.75);
+                to(&mut self.sweep, 1.05);
+                to(&mut self.flap, 0.35 + 0.04 * (t * 26.0).sin());
+                to(&mut self.nod, 0.45);
+                to(&mut self.wag, 0.0);
+                for l in &mut self.legs {
+                    to(&mut l.upper, 0.85);
+                    to(&mut l.lower, 0.55);
+                }
+            }
+            // rears back with wings high, then rakes down and forward
+            "claw" => {
+                let u = (t / secs.max(0.01)).clamp(0.0, 1.0);
+                let strike = ((u - 0.35) / 0.25).clamp(0.0, 1.0);
+                to(&mut self.pitch, 0.6 - 0.9 * strike);
+                to(&mut self.flap, 0.95 - 1.5 * strike);
+                to(&mut self.nod, 0.25 - 0.9 * strike);
+                to(&mut self.pinch, 0.9 - 1.1 * strike);
+                to(&mut self.arm, 1.3 - 2.4 * strike);
+                for (i, l) in self.legs.iter_mut().enumerate() {
+                    let each = 1.0 - 0.25 * (i % 2) as f32;
+                    to(&mut l.upper, (1.5 - 1.2 * strike) * each);
+                    to(&mut l.lower, (0.4 + 0.5 * strike) * each);
+                }
+            }
+            // braced, wings held wide, head thrust out and down
+            "breathe" => {
+                to(&mut self.pitch, 0.22);
+                to(&mut self.flap, 0.4 + 0.12 * (t * 9.0).sin());
+                to(&mut self.sweep, -0.2);
+                to(&mut self.nod, -0.55 + 0.04 * (t * 31.0).sin());
+                to(&mut self.bob_head, -0.35);
+                to(&mut self.look, 0.0);
+            }
+            // lands hard: wings thrown down and forward, body squashed
+            "slam" => {
+                to(&mut self.pitch, -0.25);
+                to(&mut self.flap, -0.7);
+                to(&mut self.sweep, -0.55);
+                to(&mut self.tall, 0.85);
+                to(&mut self.wide, 1.08);
+                for l in &mut self.legs {
+                    to(&mut l.upper, 0.45);
+                    to(&mut l.lower, -0.5);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -755,6 +835,18 @@ mod tests {
         let sky = walking(&mut a, true);
         assert!(sky.legs.iter().all(|l| l.upper < -0.9 && l.lower < -1.8 && l.lift == 0.0), "legs folded back: {:?}", sky.legs);
         assert!((sky.legs[0].upper - sky.legs[1].upper).abs() < 1e-3, "no stride between them");
+    }
+
+    #[test]
+    fn an_attack_shows_and_then_lets_go() {
+        for name in crate::creatures::ACTS {
+            let mut p = Pose::default();
+            p.attack(name, 0.5, 1.0);
+            assert_ne!(p, Pose::default(), "{name} moves nothing");
+            let mut p = Pose::default();
+            p.attack(name, 1.0, 1.0);
+            assert_eq!(p, Pose::default(), "{name} never lets go");
+        }
     }
 
     #[test]
