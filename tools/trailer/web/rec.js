@@ -2,7 +2,7 @@
 const { chromium } = require('playwright-core');
 const fs = require('fs');
 const out = process.env.HOME + '/potluck-trailer/clips';
-const base = 'https://potluck.linuxgroove.com';
+const base = 'https://market.potluck.linuxgroove.com';
 const wait = (p, ms) => p.waitForTimeout(ms);
 async function glide(p, total, steps = 90, ms = 33) { for (let i = 0; i < steps; i++) { await p.mouse.wheel(0, total / steps); await wait(p, ms); } }
 async function clip(name, fn) {

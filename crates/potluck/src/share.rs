@@ -733,8 +733,14 @@ impl ShareJobs {
     /// this the next version. With the market out of reach, sharing by code
     /// still works through the game server.
     pub fn share(&self, who: &Who, payload: Payload, everyone: bool, code: Option<String>, from: Option<FromRef>) {
+        self.share_with_cover(who, payload, everyone, code, from, None);
+    }
+
+    /// `share` with a picture for its card (base64 of a PNG, JPEG or WebP),
+    /// which the market checks and shrinks.
+    pub fn share_with_cover(&self, who: &Who, payload: Payload, everyone: bool, code: Option<String>, from: Option<FromRef>, cover: Option<String>) {
         self.run(who, move |c| {
-            let req = json!({ "code": code, "files": payload.files, "visibility": if everyone { "everyone" } else { "code" }, "from": from });
+            let req = json!({ "code": code, "files": payload.files, "visibility": if everyone { "everyone" } else { "code" }, "from": from, "cover": cover });
             match c.market("POST", "/api/share", Some(req)) {
                 Ok(v) => Done::Shared {
                     id: payload.id.clone(),

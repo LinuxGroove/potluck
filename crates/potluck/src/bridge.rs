@@ -41,6 +41,9 @@ const MAX_BODY: usize = 1 << 20;
 /// How long a tool may take on the game's side (a screenshot waits for a
 /// frame to be drawn).
 const WAIT: Duration = Duration::from_secs(30);
+/// How long the player has to answer a helper's question in the game: the
+/// bridge waits a little longer than the game does.
+pub const ASK_FOR: Duration = Duration::from_secs(120);
 
 /// What a tool gives back.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +54,44 @@ pub enum Part {
 
 /// A tool's answer, or what went wrong (shown to the helper as an error).
 pub type Answer = Result<Vec<Part>, String>;
+
+/// A helper's request to share a creation, waiting for the player's yes.
+pub struct Publishing {
+    pub id: String,
+    pub everyone: bool,
+    pub reply: Sender<Answer>,
+    /// The screen the player was on, to go back to.
+    pub from: crate::ui::Screen,
+    /// After this the helper has stopped waiting.
+    pub until: crate::time::Instant,
+    /// The player said yes and the market has it.
+    pub sharing: bool,
+}
+
+/// What a `publish` call asks for: the creation's id and whether to share it
+/// to Everyone, or why not.
+fn publish_request(args: &Value, lib: &Library, young: bool, sharing: bool, busy: bool) -> Result<(String, bool), String> {
+    let id = arg(args, "creation")?;
+    if busy {
+        return Err("the player hasn't answered the last share yet".into());
+    }
+    if !sharing {
+        return Err("a parent turned sharing off in this game".into());
+    }
+    let c = lib.list.get(id).ok_or_else(|| format!("there's no creation called \"{id}\" (creations lists them)"))?;
+    if !c.editable() {
+        return Err("only the player's own creations can be shared: remix it first".into());
+    }
+    let everyone = match args.get("to").and_then(Value::as_str).unwrap_or("code") {
+        "code" => false,
+        "everyone" => true,
+        other => return Err(format!("to is code or everyone, not \"{other}\"")),
+    };
+    if everyone && young {
+        return Err("this player shares by code only".into());
+    }
+    Ok((id.to_string(), everyone))
+}
 
 /// Something a helper asked of the game.
 pub enum Call {
@@ -338,7 +379,7 @@ pub fn handle(msg: &Value, tx: &Sender<Call>) -> Option<Value> {
                 return Some(error(id, -32603, "The game has stopped."));
             }
             // a creation's tests may take a while to play out
-            let wait = if name == "test" { WAIT * 10 } else { WAIT };
+            let wait = if name == "test" { WAIT * 10 } else if name == "publish" { ASK_FOR } else { WAIT };
             let result = answer.recv_timeout(wait).unwrap_or_else(|_| Err("The game didn't answer in time: it may be loading, or stopped.".into()));
             ok(id, result_json(result))
         }
@@ -420,6 +461,12 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
         r#"{"type":"object","properties":{"creation":{"type":"string","description":"Its id: the folder's name for the player's own"}},"required":["creation"]}"#,
     ),
     (
+        "publish",
+        "Share a creation on the market",
+        "Shares one of the player's own creations on the market, as the signed-in player: by its code (only people who have it can load it) or to Everyone (listed once a moderator has looked at it). Sharing again makes the next version. The game asks the player first, with the creation's name and who can see it, and this answers when they choose (give them a minute): nothing is shared without their yes. A cover.png (or .jpg) in the creation's folder goes with it as the picture on its card (screenshot with cover saves one). Say what changed to the player yourself; run test and check first.",
+        r#"{"type":"object","properties":{"creation":{"type":"string","description":"Its id: the folder's name"},"to":{"type":"string","enum":["code","everyone"],"description":"code (the default) or everyone"}},"required":["creation"]}"#,
+    ),
+    (
         "tweak",
         "Turn a creation's knob",
         "Sets one of a running creation's Tweak knobs, as the player would in Tweak; it reloads with the new value a moment later. creations lists the knobs.",
@@ -434,8 +481,8 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
     (
         "screenshot",
         "Take a screenshot",
-        "A picture of the game's screen as it is now, as PNG.",
-        r#"{"type":"object","properties":{"width":{"type":"integer","minimum":256,"maximum":1920,"description":"Scaled down to at most this wide (1024 unless asked)"}}}"#,
+        "A picture of the game's screen as it is now, as PNG. With cover set to one of the player's creations, it's also kept as cover.png in that creation's folder (replacing any there), the picture publish sends with it: frame the creation in the world first.",
+        r#"{"type":"object","properties":{"width":{"type":"integer","minimum":256,"maximum":1920,"description":"Scaled down to at most this wide (1024 unless asked)"},"cover":{"type":"string","description":"A creation's id: keep the picture as its cover"}}}"#,
     ),
 ];
 
@@ -449,7 +496,7 @@ fn tools() -> Vec<Value> {
                 "title": title,
                 "description": about,
                 "inputSchema": serde_json::from_str::<Value>(schema).unwrap_or(json!({"type":"object"})),
-                "annotations": { "readOnlyHint": read_only, "openWorldHint": false },
+                "annotations": { "readOnlyHint": read_only, "openWorldHint": *name == "publish" },
             })
         })
         .collect()
@@ -848,12 +895,49 @@ fn serve(
             Call::Hello(who) => toasts.push(format!("{who} connected through the dev bridge")),
             Call::Tool { name, args, reply } if name == "screenshot" => {
                 let width = args.get("width").and_then(Value::as_u64).unwrap_or(1024).clamp(256, 1920) as u32;
+                // for a creation's cover: kept as cover.png in its folder, which a share sends with it
+                let cover = match args.get("cover").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    None => Ok(None),
+                    Some(id) => lib.list.get(id).filter(|c| c.editable()).and_then(|c| c.dir.clone()).map(|d| Some((id.to_string(), d.join("cover.png")))).ok_or_else(|| format!("\"{id}\" isn't one of the player's own creations with a folder (creations lists them)")),
+                };
+                let cover = match cover {
+                    Ok(c) => c,
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                        continue;
+                    }
+                };
                 let mut reply = Some(reply);
                 commands.spawn(crate::render::screenshot(off.as_deref())).observe(move |shot: On<ScreenshotCaptured>| {
                     if let Some(r) = reply.take() {
-                        let _ = r.send(png_of(&shot.image, width).map(|png| vec![Part::Png(png)]));
+                        let mut out = png_of(&shot.image, if cover.is_some() { width.min(960) } else { width }).map(|png| vec![Part::Png(png)]);
+                        if let (Ok(parts), Some((id, path))) = (&mut out, &cover) {
+                            if let Some(Part::Png(png)) = parts.first() {
+                                match std::fs::write(path, png) {
+                                    Ok(()) => parts.push(Part::Text(format!("Saved as {}: it's {id}'s cover picture when you publish it.", path.display()))),
+                                    Err(e) => out = Err(format!("couldn't save the cover: {e}")),
+                                }
+                            }
+                        }
+                        let _ = r.send(out);
                     }
                 });
+            }
+            Call::Tool { name, args, reply } if name == "publish" => {
+                // never shared until the player says yes on the game's screen
+                let young = settings.as_ref().is_some_and(|s| s.young);
+                let sharing = settings.as_ref().is_none_or(|s| s.sharing);
+                match publish_request(&args, &lib, young, sharing, focus.agent_share.is_some()) {
+                    Ok((id, everyone)) => {
+                        let from = focus.screen.clone();
+                        focus.agent_share = Some(Publishing { id: id.clone(), everyone, reply, from, until: crate::time::Instant::now() + (ASK_FOR - Duration::from_secs(10)), sharing: false });
+                        focus.status.clear();
+                        focus.go(crate::ui::Screen::AgentShare(id, everyone));
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
+                }
             }
             Call::Tool { name, args, reply } if name == "test" => {
                 // tests play out on a thread of their own, so the game doesn't stop

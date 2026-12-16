@@ -892,7 +892,7 @@ fn shot(
             }
             if sc == "market" {
                 // what the market would send: a sign-in link for the phone
-                focus.link = Some(("https://potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
+                focus.link = Some(("https://market.potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
             }
             if sc == "backpack" || sc == "workbench" || sc == "chest" {
                 // a survival player's pockets, partly full, the second slot in hand
@@ -961,7 +961,7 @@ fn shot(
                 let sent_addrs = sharing.shared().map(|(_, _, a)| a).unwrap_or_default();
                 focus.shared = Some(ui::SharedWorld {
                     code: "K7FQ2M".into(),
-                    url: "https://potluck.linuxgroove.com/w/K7FQ2M".into(),
+                    url: "https://market.potluck.linuxgroove.com/w/K7FQ2M".into(),
                     who: "friends".into(),
                     name: "Robin's world".into(),
                     sent_addrs,

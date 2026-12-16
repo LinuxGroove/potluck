@@ -590,3 +590,19 @@ fn a_copy_button_names_what_it_copies() {
     let js = include_str!("../market/market.js");
     assert!(js.contains("execCommand"), "a fallback for pages that aren't a secure context");
 }
+
+#[test]
+fn a_cover_is_a_real_picture_shrunk_to_a_jpeg() {
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(1920, 1080, image::Rgb([200, 90, 40])))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let jpeg = crate::market::cover_jpeg(&png).expect("a PNG works");
+    assert_eq!(&jpeg[..2], [0xff, 0xd8], "a JPEG comes out");
+    let out = image::load_from_memory(&jpeg).unwrap();
+    assert!(out.width() <= 960 && out.height() <= 540, "{}x{}", out.width(), out.height());
+    assert!(crate::market::cover_jpeg(b"print('hello')").is_err(), "text isn't a picture");
+    let mut tiny = Vec::new();
+    image::DynamicImage::ImageRgb8(image::RgbImage::new(8, 8)).write_to(&mut std::io::Cursor::new(&mut tiny), image::ImageFormat::Png).unwrap();
+    assert!(crate::market::cover_jpeg(&tiny).is_err(), "too small");
+}

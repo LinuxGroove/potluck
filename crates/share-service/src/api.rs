@@ -91,6 +91,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/worlds/invite", post(invite_friend))
         .route("/api/relay/allow", post(relay_allow))
         .route("/f/{sha}", get(file))
+        .route("/cover/{code}", get(cover))
 }
 
 fn bearer(h: &HeaderMap) -> Option<String> {
@@ -457,6 +458,26 @@ async fn file(State(app): State<Shared>, Path(sha): Path<String>) -> Response {
             eprintln!("store: {e}");
             (StatusCode::BAD_GATEWAY, "the store had a problem").into_response()
         }
+    }
+}
+
+/// A creation's cover picture: for anyone who may see the creation.
+async fn cover(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> Response {
+    let me = crate::web::page(&app, &h).me;
+    let found = db::creation_by_code(&app.db(), &crate::codes::clean(code.trim_end_matches(".jpg"))).ok().flatten();
+    let Some(c) = found.filter(|c| !c.cover.is_empty() && (c.visible_to_all() || me.as_ref().is_some_and(|m| m.user_id == c.owner || m.moderator))) else {
+        return (StatusCode::NOT_FOUND, "no cover").into_response();
+    };
+    if db::is_banned_file(&app.db(), &c.cover) {
+        return (StatusCode::GONE, "that picture was taken down").into_response();
+    }
+    match app.store.get(&c.cover).await {
+        Ok(Some(bytes)) => (
+            [(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "public, max-age=300"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")],
+            bytes,
+        )
+            .into_response(),
+        _ => (StatusCode::NOT_FOUND, "no cover").into_response(),
     }
 }
 

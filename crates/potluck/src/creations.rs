@@ -210,6 +210,21 @@ impl Creation {
         if self.origin == Origin::Base { self.manifest.name.clone() } else { format!("{} by {}", self.manifest.name, self.manifest.by) }
     }
 
+    /// The picture for its card on the market, as base64: `cover.png` (or
+    /// `.jpg`, `.jpeg`, `.webp`) in its folder, else the card picture the
+    /// game took of it. The market checks and shrinks it.
+    pub fn cover(&self) -> Option<String> {
+        use base64::Engine;
+        let bytes = std::fs::read(self.cover_path()?).ok()?;
+        Some(base64::engine::general_purpose::STANDARD.encode(bytes))
+    }
+
+    /// Where that picture is, without reading it.
+    pub fn cover_path(&self) -> Option<PathBuf> {
+        let own = self.dir.iter().flat_map(|d| ["png", "jpg", "jpeg", "webp"].map(|e| d.join(format!("cover.{e}"))));
+        own.chain(std::iter::once(crate::photos::file(&self.id))).find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= 4 * 1024 * 1024))
+    }
+
     pub fn payload(&self) -> Payload {
         Payload {
             format: 1,

@@ -46,6 +46,9 @@ pub enum Screen {
     Inside(String),
     Tweak(String),
     Share(String),
+    /// A coding helper asks to share a creation (its id, and to Everyone):
+    /// the player says yes or no.
+    AgentShare(String, bool),
     Join,
     Servers,
     /// On a server of many worlds: its worlds, through their portals.
@@ -206,6 +209,8 @@ pub enum Act {
     Tweak(String),
     Remix(String),
     Share(String),
+    /// The player's answer to a coding helper's request to share (yes or no).
+    AgentShare(bool),
     EditFolder(String),
     Run(String),
     Stop(String),
@@ -622,6 +627,8 @@ pub struct Focus {
     /// What Settings says under the dev bridge: its address, or why it
     /// couldn't start.
     pub bridge: Option<String>,
+    /// A coding helper's request to share a creation, waiting for the player.
+    pub agent_share: Option<crate::bridge::Publishing>,
     /// The keyboard on the screen, when a pad is typing into a field.
     pub keyboard: Option<crate::keyboard::Keys>,
     /// The title and items of the screens other modules make: the map's
@@ -755,6 +762,7 @@ impl Default for Focus {
             pin_misses: vec![],
             panel: None,
             bridge: None,
+            agent_share: None,
             keyboard: None,
             made: (String::new(), vec![]),
             settings_page: 0,
@@ -1366,6 +1374,25 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(note(focus.status.clone()));
             v.push(button("Back", Act::Inside(id.clone())));
             (format!("Share {name}"), v)
+        }
+        Screen::AgentShare(id, everyone) => {
+            let name = lib.list.get(id).map(|c| c.manifest.name.clone()).unwrap_or_else(|| id.clone());
+            let mut v = vec![note(format!("Your coding helper asks to share \u{201c}{name}\u{201d} on the market as you."))];
+            v.push(note(if *everyone {
+                "To Everyone: on the market for anyone to find, once a moderator has looked at it."
+            } else {
+                "By code only: only people you give the code to can load it."
+            }));
+            if lib.list.get(id).is_some_and(|c| c.cover_path().is_some()) {
+                v.push(note("Its cover picture goes with it."));
+            }
+            v.push(note("Nothing is shared unless you say yes."));
+            v.push(button(if *everyone { "Share to Everyone" } else { "Share by code" }, Act::AgentShare(true)));
+            v.push(button("Not now", Act::AgentShare(false)));
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
+            (format!("Share {name}?"), v)
         }
         Screen::Suggest(id) => {
             let orig = lib.list.get(id).and_then(|c| c.manifest.remix_of.clone()).unwrap_or_else(|| "the original".into());
@@ -2899,6 +2926,7 @@ pub fn menu_input(
             Screen::NewWorld(host) => Some(Act::NewWorldCancel(*host)),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::Panel => Some(Act::Answer(None)),
+            Screen::AgentShare(..) => Some(Act::AgentShare(false)),
             // putting back what's on the cursor, then away
             Screen::Chest | Screen::Backpack if focus.cursor.is_some() && !shut => Some(Act::PutAway),
             Screen::Chest | Screen::Find => Some(Act::Answer(None)),

@@ -221,6 +221,8 @@ const ADDED: &[(&str, &str, &str)] = &[
     // the look the account wears, as "source:id" ("builtin:rambler"), so a
     // device that links to the account can wear it too
     ("accounts", "skin", "TEXT NOT NULL DEFAULT ''"),
+    // the picture on its card: the hash of a small JPEG in the store
+    ("creations", "cover", "TEXT NOT NULL DEFAULT ''"),
 ];
 
 fn add_columns(conn: &Connection) -> crate::sql::Result<()> {
@@ -342,6 +344,8 @@ pub struct Creation {
     pub updated: i64,
     /// Its newest version was checked for all ages by a moderator.
     pub all_ages: bool,
+    /// The hash of its cover picture in the store, or empty.
+    pub cover: String,
 }
 
 impl Creation {
@@ -353,7 +357,7 @@ impl Creation {
     }
 }
 
-pub const CREATION: &str = "SELECT c.id, c.code, c.owner, a.handle, a.name, c.slug, c.name, c.kind, c.about, c.licence, c.visibility, c.listing, c.parent, c.parent_version, c.base, c.latest, c.stars, c.plays, c.remixes, c.created, c.updated, COALESCE((SELECT v.all_ages FROM versions v WHERE v.creation = c.id AND v.n = c.latest), 0) FROM creations c JOIN accounts a ON a.user_id = c.owner";
+pub const CREATION: &str = "SELECT c.id, c.code, c.owner, a.handle, a.name, c.slug, c.name, c.kind, c.about, c.licence, c.visibility, c.listing, c.parent, c.parent_version, c.base, c.latest, c.stars, c.plays, c.remixes, c.created, c.updated, COALESCE((SELECT v.all_ages FROM versions v WHERE v.creation = c.id AND v.n = c.latest), 0), c.cover FROM creations c JOIN accounts a ON a.user_id = c.owner";
 
 pub fn creation_row(r: &Row) -> crate::sql::Result<Creation> {
     Ok(Creation {
@@ -379,6 +383,7 @@ pub fn creation_row(r: &Row) -> crate::sql::Result<Creation> {
         created: r.get(19)?,
         updated: r.get(20)?,
         all_ages: r.get(21)?,
+        cover: r.get(22)?,
     })
 }
 

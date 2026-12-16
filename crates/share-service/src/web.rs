@@ -243,6 +243,7 @@ pub fn ago(t: i64) -> String {
 fn card(c: &Creation) -> Markup {
     html! {
         a.card href={ "/c/" (c.code) } {
+            @if !c.cover.is_empty() { img.cover src={ "/cover/" (c.code) "?v=" (&c.cover[..8]) } alt="" loading="lazy"; }
             span.kind { (c.kind) } " " span.codechip { (pretty(&c.code)) }
             @if c.all_ages { " " span.tag.ok { "all ages" } }
             h3 { (c.name) }
@@ -441,6 +442,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
         @if q.done == "reported" { div.note.ok { "Thanks. A moderator will look at it." } }
         @if q.done == "merged" { div.note.ok { "Merged: that change is the newest version now." } }
         (listing_note(&c, versions.first().map(|v| v.state.as_str()).unwrap_or(""), mine))
+        @if !c.cover.is_empty() { img.cover.big src={ "/cover/" (c.code) "?v=" (&c.cover[..8]) } alt={ "A picture of " (c.name) }; }
         div.head {
             div {
                 span.kind { (c.kind) }
@@ -1420,6 +1422,7 @@ async fn review_item(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i64
             div.acts { a.btn href={ "/c/" (c.code) "?v=" (n) } { "Its page" } }
         }
         @if open == 0 { div.note.ok { "Already decided." } }
+        @if !c.cover.is_empty() { img.cover.big src={ "/cover/" (c.code) "?v=" (&c.cover[..8]) } alt="The cover picture"; p.sub { "Its cover picture: look at it too. Taking it down bans it." } }
         div.two {
             div {
                 h2 { @if last_ok.is_some() { "What changed since version " (last_ok.unwrap_or(0)) ", the last one looked at" } @else { "Everything in it" } }
