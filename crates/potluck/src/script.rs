@@ -5176,6 +5176,12 @@ impl Scripts {
             }
             self.shared.lock().unwrap().sounds.extend(sounds.into_iter().map(|p| (None, p)));
         }
+        // what a creature gives whoever hit it drops where it stands, for
+        // them to pick up
+        // (a balloon or a boat packed up by a hit goes straight back instead)
+        if event == "hit" && !b.rideable {
+            self.shared.lock().unwrap().dropping = Some((player.id, b.pos.floor().as_ivec3()));
+        }
         let r = vm.session(voxels, herd, &players, &mut self.out, &creation, time.max(0.001), &mut log, |lua, _| {
             if new {
                 if let Some(f) = t.get::<Option<Function>>("spawned")? {
@@ -5197,6 +5203,7 @@ impl Scripts {
             }
             Ok(())
         });
+        self.shared.lock().unwrap().dropping = None;
         vm.log.extend(log);
         if let Err(e) = r {
             let name = b.kind.clone();

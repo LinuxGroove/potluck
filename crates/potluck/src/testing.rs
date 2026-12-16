@@ -787,6 +787,10 @@ impl Harness {
                 let p = self.player(arg(2), op)?;
                 let b = self.body(arg(3), op)?;
                 self.scripts.event(&mut self.voxels, &mut self.herd, b, &event, &p);
+                // what it dropped is picked up at once
+                for d in self.scripts.take_loot() {
+                    self.scripts.give_to(d.player, d.thing, d.count);
+                }
                 nothing
             }
             "ride" => {
