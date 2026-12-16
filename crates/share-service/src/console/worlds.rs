@@ -190,6 +190,7 @@ fn fields(t: &Table) -> Markup {
             label.field { span { "Hold the weather (clear, rain...)" } input type="text" name="weather" maxlength="20" value=(text_of(t, "weather")); }
         }
         h2 { "Players and creations" }
+        p.note { a href="/fleet/creations" target="_blank" { "Find creations on the market" } " to get their codes. Add @ and a version (CODE@3) to hold the world to it." }
         @for (key, label, hint) in LISTS {
             label.field { span { (label) } input type="text" name=(key) placeholder=(hint) value=(text_of(t, key)); }
         }

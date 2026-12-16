@@ -10,6 +10,7 @@
 //! moving or forgetting one) makes it happen. A page can't skip that step,
 //! because the server does it, not the page.
 
+mod picker;
 mod templates;
 mod testing;
 mod worlds;
@@ -42,6 +43,7 @@ pub fn routes() -> Router<Shared> {
         .route("/fleet/w/{id}", get(world_page))
         .route("/fleet/w/{id}/settings", get(worlds::settings_page).post(worlds::save_settings))
         .route("/fleet/new", get(worlds::new_page).post(worlds::new_world))
+        .route("/fleet/creations", get(picker::page))
         .route("/fleet/templates", get(templates::list_page))
         .route("/fleet/templates/save", post(templates::save))
         .route("/fleet/templates/import", post(templates::import))

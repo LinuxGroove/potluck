@@ -90,6 +90,12 @@ cheats = true
 # time = "noon"
 # weather = "clear"
 
+# Run a world from the market by its code (add @3 for version 3): its seed,
+# rules, season, weather and creations, and its blocks the first time this
+# server starts. What this file sets itself wins over the world's. The
+# server stops, saying why, if the world or a creation it needs won't load.
+# from = "ABCD2345"
+
 # Hold the season (spring, summer, autumn or winter). Winter holds snow on
 # the land everywhere and bare trees, as for a Christmas world.
 # season = "winter"

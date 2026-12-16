@@ -136,6 +136,10 @@ pub struct ServerConfig {
     /// Holds the weather: clear, cloudy, rain, thunder, snow or fog.
     /// Empty: creations pick it, and ops' `/weather` can change it.
     pub weather: String,
+    /// A world from the market to run, by its code (`CODE` or `CODE@3`): its
+    /// seed, rules, season, weather, creations and, on a first start, its
+    /// blocks. What this file sets itself wins over the world's.
+    pub from: String,
     /// Holds the season: spring, summer, autumn or winter. Empty: the days
     /// go by. Held at winter, snow lies everywhere and the trees are bare.
     pub season: String,
@@ -209,6 +213,7 @@ impl Default for ServerConfig {
             mob_griefing: true,
             time: String::new(),
             weather: String::new(),
+            from: String::new(),
             season: String::new(),
             base: "all".into(),
             base_only: vec![],
@@ -287,6 +292,12 @@ impl ServerConfig {
         }
         if !self.weather.trim().is_empty() && self.held_weather().is_none() {
             return Err(format!("weather = \"{}\" isn't weather: clear, cloudy, rain, thunder, snow or fog", self.weather));
+        }
+        if !self.from.trim().is_empty() {
+            let code = self.from.split('@').next().unwrap_or("");
+            if crate::share::clean_code(code).len() != 8 {
+                return Err(format!("from = \"{}\" isn't a world's code", self.from));
+            }
         }
         if !self.season.trim().is_empty() && crate::sky::Season::named(self.season.trim()).is_none() {
             return Err(format!("season = \"{}\" isn't a season: spring, summer, autumn or winter", self.season));

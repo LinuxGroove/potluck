@@ -511,6 +511,7 @@ mod tests {
     fn every_query_prepares() {
         const SOURCES: &[(&str, &str)] = &[
             ("api.rs", include_str!("api.rs")),
+            ("console/picker.rs", include_str!("console/picker.rs")),
             ("boards.rs", include_str!("boards.rs")),
             ("db.rs", include_str!("db.rs")),
             ("devices.rs", include_str!("devices.rs")),

@@ -765,6 +765,22 @@ fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
     assert_eq!(plan.creations, vec![worlds::Want { code: "HOPR2345".into(), version: Some(3), name: "Hopper".into() }]);
     // it loads as a creation would, then becomes a world of its own
     let p = Creation::from_payload(p, Origin::Code("WRLD2345".into())).map(|c| c.payload()).unwrap();
+    // a server runs it too: the world's setup into the server's settings, its own word first
+    let mut cfg = crate::hosting::ServerConfig::default();
+    let applied = worlds::apply_to_server(&mut cfg, &p).unwrap();
+    assert!(cfg.seed == 4242 && cfg.mode == crate::hosting::Mode::Creative, "the world's seed and mode");
+    assert!(applied.blocks.is_some() && applied.store.is_some() && applied.wants.len() == 1);
+    let mut own = crate::hosting::ServerConfig { seed: 7, ..Default::default() };
+    worlds::apply_to_server(&mut own, &p).unwrap();
+    assert_eq!(own.seed, 7, "a server that sets its own seed keeps it");
+    let mut seasonal = p.clone();
+    let plan = worlds::Plan { seed: 9, season: "winter".into(), weather: "snow".into(), base: "none".into(), ..Default::default() };
+    seasonal.files.insert("world.toml".into(), toml::to_string(&plan).unwrap());
+    let mut xmas = crate::hosting::ServerConfig::default();
+    worlds::apply_to_server(&mut xmas, &seasonal).unwrap();
+    assert_eq!((xmas.season.as_str(), xmas.weather.as_str(), xmas.base.as_str()), ("winter", "snow", "none"));
+    assert_eq!(xmas.base_allowed().map(|a| a.len()), Some(crate::creations::ENGINE_BASE.len()));
+    plan_is_refused_when_wrong(&p);
     let got = worlds::unpack(&p, "WRLD2345").unwrap();
     assert!(got.game && got.mode == Some(false) && got.from.as_deref() == Some("WRLD2345"));
     assert_ne!(got.id, kept.id);
@@ -786,6 +802,17 @@ fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
     for id in [kept.id, got.id] {
         worlds::forget(&id).unwrap();
     }
+}
+
+/// A world with a setting the server's own check refuses doesn't load.
+fn plan_is_refused_when_wrong(p: &crate::creations::Payload) {
+    let mut bad = p.clone();
+    bad.files.insert("world.toml".into(), toml::to_string(&crate::worlds::Plan { season: "monsoon".into(), ..Default::default() }).unwrap());
+    let mut cfg = crate::hosting::ServerConfig::default();
+    assert!(crate::worlds::apply_to_server(&mut cfg, &bad).is_err());
+    let mut other = p.clone();
+    other.manifest.kind = "creation".into();
+    assert!(crate::worlds::apply_to_server(&mut cfg, &other).is_err(), "only a world loads as one");
 }
 
 #[test]

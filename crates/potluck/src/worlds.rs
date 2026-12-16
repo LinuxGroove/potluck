@@ -160,6 +160,85 @@ pub struct Plan {
     pub time_start: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub start_biome: String,
+    /// What a server holds: the season, the weather, and which base
+    /// creations run (as `server.toml` says them). A game at home doesn't
+    /// use these yet.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub season: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub weather: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub base: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub base_only: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub base_off: Vec<String>,
+}
+
+/// What a server takes from a world on the market, besides the settings
+/// it puts into its own config.
+#[derive(Debug, Default)]
+pub struct Applied {
+    /// The world's blocks, for a server that has none saved yet.
+    pub blocks: Option<Vec<u8>>,
+    /// What its creations kept.
+    pub store: Option<String>,
+    /// The creations it runs, to fetch from the market.
+    pub wants: Vec<Want>,
+}
+
+/// Puts a market world's setup into a server's settings. The server's own
+/// word wins: a setting is taken from the world only where the server
+/// still has the usual one. Who may join, who's an op, the address and
+/// every limit stay the server's, and are never in a world.
+pub fn apply_to_server(cfg: &mut crate::hosting::ServerConfig, p: &Payload) -> Result<Applied, String> {
+    use crate::hosting::Mode;
+    if !p.manifest.is_world() {
+        return Err("that isn't a world".into());
+    }
+    let plan: Plan = p.files.get("world.toml").and_then(|t| toml::from_str(t).ok()).ok_or("that world has no world.toml")?;
+    let blocks = unpack_blocks(&p.files)?;
+    if let Some(b) = &blocks {
+        crate::made::read_world(b).ok_or("its blocks are damaged")?;
+    }
+    if cfg.seed == crate::SEED {
+        cfg.seed = plan.seed;
+    }
+    if cfg.danger == crate::script::Danger::Gentle {
+        cfg.danger = plan.danger;
+    }
+    if cfg.mode == Mode::Survival {
+        match plan.mode.as_str() {
+            "creative" => cfg.mode = Mode::Creative,
+            "" => cfg.mode = Mode::Choose,
+            _ => {}
+        }
+    }
+    cfg.fire_spreads &= plan.rules.fire_spreads;
+    cfg.mob_griefing &= plan.rules.mob_griefing;
+    cfg.pvp |= plan.rules.pvp;
+    cfg.keep_inventory |= plan.rules.keep_inventory;
+    if plan.cheats == Some(false) {
+        cfg.cheats = false;
+    }
+    if plan.daylight == Some(false) && cfg.time.trim().is_empty() {
+        cfg.time = if crate::worldcfg::clock_of(&plan.time_start).is_some() { plan.time_start.clone() } else { "day".into() };
+    }
+    if cfg.season.trim().is_empty() {
+        cfg.season = plan.season.clone();
+    }
+    if cfg.weather.trim().is_empty() {
+        cfg.weather = plan.weather.clone();
+    }
+    if cfg.base == "all" && cfg.base_only.is_empty() && cfg.base_off.is_empty() && !plan.base.is_empty() {
+        cfg.base = plan.base.clone();
+        cfg.base_only = plan.base_only.clone();
+        cfg.base_off = plan.base_off.clone();
+    }
+    // a world's words are someone else's: only what the server's own check accepts
+    cfg.check()?;
+    let store = p.files.get("store.json").filter(|s| serde_json::from_str::<serde_json::Value>(s).is_ok()).cloned();
+    Ok(Applied { blocks, store, wants: plan.creations.into_iter().take(64).collect() })
 }
 
 /// Blocks are packed into files of at most this many letters.
@@ -573,6 +652,7 @@ pub fn package(id: &str, lib: &Library, game: bool, by: &str) -> Result<Payload,
         daylight: Some(kept.daylight).filter(|d| !d),
         time_start: kept.time_start.clone(),
         start_biome: kept.start_biome.clone(),
+        ..Default::default()
     };
     let manifest = crate::creations::Manifest {
         name: kept.name.clone(),
