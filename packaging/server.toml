@@ -149,6 +149,7 @@ all_ages = false
 # mode = "auto"          # auto, off, world (one of yours, by id), creation (a market code), remote
 # name = "Lobby"
 # land = "plaza"         # auto's Lobby: a small plaza in the sea, or "island" for a whole island
+# map = false            # a map, minimap and waypoints in the Lobby (left out: none in auto's)
 # return = true          # a Back to the Lobby button in every world
 # default = true         # players who name no world land in the Lobby
 #

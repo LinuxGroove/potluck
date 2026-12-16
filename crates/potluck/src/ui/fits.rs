@@ -106,6 +106,16 @@ pub fn cases() -> Vec<Case> {
                 go(w, Screen::Pause)
             },
         },
+        Case {
+            long: false,
+            name: "pause in the Lobby, with no map",
+            set: |w| {
+                let mut info = w.resource_mut::<WorldInfo>();
+                info.no_map = true;
+                info.portals = Some((vec![], true, false));
+                go(w, Screen::Pause)
+            },
+        },
         Case { long: false, name: "settings: you", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 0 } },
         Case { long: false, name: "settings: controls", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 1 } },
         Case { long: false, name: "settings: picture and sound", set: |w| { go(w, Screen::Settings); focus(w).settings_page = 2 } },
@@ -851,6 +861,18 @@ fn every_menu_fits_on_the_screen() {
         }
     }
     assert!(bad.is_empty(), "{} menus don't fit", bad.len());
+}
+
+#[test]
+fn a_world_with_no_map_offers_none_in_its_pause_menu() {
+    crate::tests::home();
+    let mut a = app(SIZES[0]);
+    let case = cases().into_iter().find(|c| c.name == "pause in the Lobby, with no map").unwrap();
+    draw(&mut a, &case, false);
+    let w = a.world_mut();
+    let (_, items) = menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>());
+    assert!(items.iter().any(|i| i.label == "Worlds"));
+    assert!(!items.iter().any(|i| i.label == "Map"), "no map button");
 }
 
 #[test]

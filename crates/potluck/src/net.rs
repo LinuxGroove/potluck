@@ -34,7 +34,7 @@ pub const PORT: u16 = 47126;
 const BEACON: u16 = 47127;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 78;
+pub const PROTOCOL: u32 = 79;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -218,8 +218,9 @@ pub enum Msg {
         ticket: Option<String>,
     },
     /// The worlds this world's portals go to, as this player sees them, and
-    /// whether this is the Lobby and has a way back to it (PROTOCOL 77).
-    Portals { list: Vec<crate::portals::View>, lobby: bool, back: bool },
+    /// whether this is the Lobby and has a way back to it (PROTOCOL 77), and
+    /// whether it has a map (PROTOCOL 79).
+    Portals { list: Vec<crate::portals::View>, lobby: bool, back: bool, map: bool },
     Looks(Vec<Look>),
     Act(Action),
     Thrown([f32; 3]),
@@ -539,6 +540,8 @@ pub struct ClientNet {
     /// On a server of many worlds: the portals as the host last said, and
     /// whether this is the Lobby and has a way back to it.
     portals: Option<(Vec<crate::portals::View>, bool, bool)>,
+    /// The host said this world has no map (a Lobby's).
+    no_map: bool,
     /// What to call the world in messages: its address, or its name when it
     /// was shared from home.
     shown: String,
@@ -651,6 +654,7 @@ impl ClientNet {
             kept: None,
             fly: None,
             portals: None,
+            no_map: false,
             shown: shown.to_string(),
             link: None,
             p2p: false,
@@ -1041,6 +1045,7 @@ pub fn host_net(
     let pending = std::mem::take(&mut net.pending);
     info.joined = matches!(net.role, Role::Client(_));
     info.portals = net.portals().cloned();
+    info.no_map = matches!(&net.role, Role::Client(c) if c.no_map);
     if !info.joined {
         // alone or hosting, what you wear is what creations say
         net.worn = scripts.worn(net.my_id);
@@ -2676,8 +2681,9 @@ pub fn client_net(
                         (c.op, c.kept) = (op, kept);
                     }
                 }
-                Msg::Portals { list, lobby, back } => {
+                Msg::Portals { list, lobby, back, map } => {
                     if let Role::Client(c) = &mut net.role {
+                        c.no_map = !map;
                         c.portals = Some((list, lobby, back));
                     }
                 }

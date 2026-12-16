@@ -198,6 +198,7 @@ fn worker_link(base: &ServerConfig, id: &str, args: &[String]) -> potluck::porta
         here: id.to_string(),
         lobby: m.lobby_id(),
         back: m.lobby.back,
+        no_map: m.lobby_id().as_deref() == Some(id) && !m.lobby_has_map(),
         portals: m.portal_list(base),
         trusted,
         me,

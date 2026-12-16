@@ -226,7 +226,7 @@ pub fn travel(
         }
         let (list, lobby, back) = link.views(*young, *op);
         if t.told.get(pid) != Some(&list) {
-            net.send_to(*pid, Msg::Portals { list: list.clone(), lobby, back });
+            net.send_to(*pid, Msg::Portals { list: list.clone(), lobby, back, map: link.has_map() });
             t.told.insert(*pid, list);
         }
     }

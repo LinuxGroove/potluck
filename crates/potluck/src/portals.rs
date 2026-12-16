@@ -61,6 +61,11 @@ pub struct LobbyConfig {
     pub default: bool,
     /// With mode = "remote": the Lobby's address.
     pub address: String,
+    /// Whether the Lobby has a map, minimap and waypoints. Left out, a Lobby
+    /// the server makes itself (mode = "auto") has none, and a world of your
+    /// own keeps them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map: Option<bool>,
     /// With mode = "auto": "plaza" (a small plaza in the sea, with only the
     /// Lobby creation running) or "island" (a whole island like any world's).
     pub land: String,
@@ -68,7 +73,7 @@ pub struct LobbyConfig {
 
 impl Default for LobbyConfig {
     fn default() -> Self {
-        LobbyConfig { mode: LobbyMode::Auto, world: String::new(), creation: String::new(), name: "Lobby".into(), back: true, default: true, address: String::new(), land: "plaza".into() }
+        LobbyConfig { mode: LobbyMode::Auto, world: String::new(), creation: String::new(), name: "Lobby".into(), back: true, default: true, address: String::new(), map: None, land: "plaza".into() }
     }
 }
 
@@ -395,6 +400,11 @@ impl Multi {
         v
     }
 
+    /// Whether the Lobby has a map (`[lobby] map`).
+    pub fn lobby_has_map(&self) -> bool {
+        self.lobby.map.unwrap_or(self.lobby.mode != LobbyMode::Auto)
+    }
+
     /// The world players land in when they name none.
     pub fn front(&self) -> Option<String> {
         if self.lobby.default {
@@ -522,6 +532,10 @@ impl Multi {
                 c.mode = crate::hosting::Mode::Creative;
             }
             c.pvp = false;
+            // a Lobby with no map has no going to spots either; ops still may
+            if !self.lobby_has_map() && !w.table.contains_key("teleport") {
+                c.teleport = false;
+            }
             if !w.table.contains_key("name") && !self.lobby.name.is_empty() {
                 c.name = self.lobby.name.clone();
             }
@@ -1067,6 +1081,8 @@ pub struct LinkState {
     pub here: String,
     pub lobby: Option<String>,
     pub back: bool,
+    /// This world is a Lobby with no map.
+    pub no_map: bool,
     pub portals: Vec<Portal>,
     /// Keys whose tickets this world takes: its own server's and its peers'.
     pub trusted: Vec<String>,
@@ -1132,6 +1148,11 @@ impl Link {
         let s = self.state.lock().unwrap();
         let in_lobby = s.lobby.as_deref() == Some(s.here.as_str());
         (views(&s.portals, &s.here, young, op), in_lobby, s.lobby.is_some() && s.back)
+    }
+
+    /// Whether players here see a map.
+    pub fn has_map(&self) -> bool {
+        !self.state.lock().unwrap().no_map
     }
 }
 
@@ -1288,6 +1309,25 @@ max_players = 20
         assert_eq!(m.address_of(&c, "lobby"), "wss://lobby.example.org");
         assert_eq!(m.address_of(&c, "meadow"), "wss://meadow.example.org");
         assert_eq!(m.address_of(&c, "wilds"), "wss://lobby.example.org:47128");
+    }
+
+    #[test]
+    fn a_lobby_the_server_makes_has_no_map_unless_asked() {
+        let worlds = "[[world]]\nid = \"meadow\"\n[[world]]\nid = \"wilds\"\n";
+        let parse = |lobby: &str| ServerConfig::parse(&format!("{lobby}{worlds}")).unwrap();
+        // made for you: no map, and no going to spots (ops still may)
+        let c = parse("");
+        assert!(!c.multi.lobby_has_map());
+        assert!(!c.multi.config_for(&c, LOBBY).unwrap().teleport);
+        assert!(c.multi.config_for(&c, "meadow").unwrap().teleport);
+        // asked for
+        let c = parse("[lobby]\nmap = true\n");
+        assert!(c.multi.lobby_has_map() && c.multi.config_for(&c, LOBBY).unwrap().teleport);
+        // a world of your own keeps its map unless told otherwise
+        let c = parse("[lobby]\nmode = \"world\"\nworld = \"meadow\"\n");
+        assert!(c.multi.lobby_has_map() && c.multi.config_for(&c, "meadow").unwrap().teleport);
+        let c = parse("[lobby]\nmode = \"world\"\nworld = \"meadow\"\nmap = false\n");
+        assert!(!c.multi.lobby_has_map() && !c.multi.config_for(&c, "meadow").unwrap().teleport);
     }
 
     #[test]

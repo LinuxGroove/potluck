@@ -850,7 +850,7 @@ pub fn draw_hud(
 ) {
     let (map, me, settings, focus, info, herd, net, waypoints, time) = state;
     let per_px = zoom_of(&settings.minimap);
-    let show = info.in_world && per_px > 0.0 && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
+    let show = info.in_world && !info.no_map && per_px > 0.0 && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
     for mut v in &mut root {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }
@@ -911,7 +911,7 @@ pub fn draw_hud(
             }
         }
     }
-    let labels = settings.waypoint_labels && info.in_world && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
+    let labels = settings.waypoint_labels && info.in_world && !info.no_map && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
     // with chat open, names that would sit behind it are left out
     let clear_of = if focus.screen == Screen::Chat { crate::chat::WIDTH + 60.0 } else { 0.0 };
     let view = cam.single().ok();
@@ -950,8 +950,8 @@ pub fn draw_hud(
 }
 
 /// Creations' lines in the top right go under the minimap while it shows.
-pub fn make_room(settings: Res<Settings>, mut pieces: Query<(&crate::ui::PieceText, &mut Node)>) {
-    let top = if zoom_of(&settings.minimap) > 0.0 { MINI + 40.0 } else { 14.0 };
+pub fn make_room(settings: Res<Settings>, info: Res<WorldInfo>, mut pieces: Query<(&crate::ui::PieceText, &mut Node)>) {
+    let top = if zoom_of(&settings.minimap) > 0.0 && !info.no_map { MINI + 40.0 } else { 14.0 };
     for (p, mut n) in &mut pieces {
         if p.0 == 0 && n.top != px(top) {
             n.top = px(top);
@@ -1422,7 +1422,17 @@ pub fn map_acts(
     let mut rest = vec![];
     // ops go anywhere (`Net::trip_rules`), as their /tp does
     let (survival, world_allows) = net.trip_rules(settings.survival);
+    // the word of a map-less world can come after the map was opened
+    if info.no_map && on_map(&focus.screen) {
+        focus.go(Screen::Playing);
+    }
     for act in std::mem::take(&mut acts.0) {
+        if info.no_map && map_act(&act) {
+            if matches!(act, Act::OpenMap | Act::OpenShared(_) | Act::MarkHere | Act::MinimapZoom) {
+                toasts.push(NO_MAP);
+            }
+            continue;
+        }
         let mut go = |to: Vec3, exact: bool, name: &str, goal: Goal, focus: &mut Focus, me: &Me, travel: &mut Travel| match waypoints::may_go(&goal, survival, world_allows, me.riding.is_some(), travel.rest).and_then(|w| waypoints::across(survival, me.pos, to).map(|_| w)) {
             Ok(wait) => {
                 travel.start(me, to, exact, name, wait);
@@ -1543,15 +1553,49 @@ pub fn map_acts(
     acts.0 = rest;
 }
 
+/// The acts that are the map's, which a world with no map refuses.
+fn map_act(a: &Act) -> bool {
+    matches!(
+        a,
+        Act::OpenMap
+            | Act::MapGo
+            | Act::MapHome
+            | Act::MarkHere
+            | Act::MarkCursor
+            | Act::OpenWaypoint(_)
+            | Act::GoWaypoint(_)
+            | Act::RenameWaypoint(..)
+            | Act::RecolourWaypoint(_)
+            | Act::ShowWaypoint(_)
+            | Act::ShareWaypoint(_)
+            | Act::DeleteWaypoint(_)
+            | Act::OpenShared(_)
+            | Act::KeepShared(_)
+            | Act::GoShared(_)
+            | Act::GoPlayer(_)
+            | Act::MinimapZoom
+            | Act::MapPage
+    )
+}
+
 /// A waypoint marked on the map has no height of its own; it's shared at
 /// the ground's (the receiving game lands on the ground either way).
 fn view_height(at: &[i32; 3]) -> i32 {
     at[1].max(1)
 }
 
+/// What a player hears who reaches for the map where there isn't one.
+pub const NO_MAP: &str = "There's no map in the Lobby.";
+
 /// Opening the map, marking where you are and the minimap's zoom, while playing.
-pub fn keys(c: Res<Controls>, mut focus: ResMut<Focus>, info: Res<WorldInfo>, mut acts: ResMut<Acts>) {
+pub fn keys(c: Res<Controls>, mut focus: ResMut<Focus>, info: Res<WorldInfo>, mut acts: ResMut<Acts>, mut toasts: ResMut<Toasts>) {
     if !focus.playing() || !info.in_world {
+        return;
+    }
+    if info.no_map {
+        if c.map || c.mark || c.minimap {
+            toasts.push(NO_MAP);
+        }
         return;
     }
     if c.map {
