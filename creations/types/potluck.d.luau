@@ -118,7 +118,7 @@ export type World = {
 	every: (seconds: number, fn: () -> ()) -> number,
 	cancel: (id: number) -> boolean,
 	on: ((event: "player_joined" | "player_left", fn: (player: Player) -> ()) -> ())
-		& ((event: "block_placed" | "block_broken" | "block_used", fn: (player: Player, at: vector, block: string) -> ()) -> ())
+		& ((event: "block_placed" | "block_broken" | "block_used" | "item_placed", fn: (player: Player, at: vector, block: string) -> ()) -> ())
 		& ((event: "item_used", fn: (player: Player, item: string?, aim: vector) -> ()) -> ())
 		& ((event: "player_fell", fn: (player: Player, at: vector) -> ()) -> ())
 		& ((event: "player_hit", fn: (attacker: Player, victim: Player) -> ()) -> ()) -- 0.28
@@ -338,6 +338,7 @@ export type Test = {
 	press: (player: Player, action: string) -> (),
 	release: (player: Player, action: string) -> (),
 	answer: (player: Player, choice: number) -> (),
+	sow: (player: Player, at: Position) -> (), -- 0.14: presses Place on a block with the seeds in hand
 	hold: (player: Player, block: string?) -> (),
 	from_half: (player: Player, topic: string, value: Stored?) -> (), -- 0.3
 	danger: (level: "peaceful" | "gentle" | "normal" | "hard") -> (), -- 0.7: the world's, for this case

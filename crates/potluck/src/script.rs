@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 47), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 2), ("net", 0, 2), ("test", 0, 13), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 2), ("holo", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 48), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 14), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 2), ("holo", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -86,7 +86,7 @@ pub const MAX_HANDLERS: usize = 32;
 /// What `sky.on("strike")` is kept as among a creation's handlers.
 const SKY_STRIKE: &str = "sky:strike";
 /// What `world.on` can listen for.
-pub const EVENTS: &[&str] = &["player_joined", "player_left", "block_placed", "block_broken", "block_used", "item_used", "player_fell", "player_hit", "command", "recipe_fetch", "recipe_craft"];
+pub const EVENTS: &[&str] = &["player_joined", "player_left", "block_placed", "block_broken", "block_used", "item_placed", "item_used", "player_fell", "player_hit", "command", "recipe_fetch", "recipe_craft"];
 
 /// A world's rules (`world.rule`, world 0.28): what a server, or the host's
 /// own kept world, allows. What each means is up to the creations that
@@ -4698,6 +4698,15 @@ impl Scripts {
         }
     }
 
+    /// A player pressed Place on a block with a seed in hand: creations hear
+    /// `item_placed`, with the block and the seed's name.
+    pub fn sow(&mut self, player: u32, at: IVec3) {
+        let held = self.shared.lock().unwrap().held.get(&player).copied().unwrap_or(0);
+        if items::is_seed(held) && self.block_events.len() < BLOCK_EVENTS_WAITING {
+            self.block_events.push((player, "item_placed", at, held));
+        }
+    }
+
     /// Whether what's in a player's hand is always aimed (`world.aims`), so
     /// using it on a block or a creature is `item_used` instead.
     pub fn aims(&self, player: u32) -> bool {
@@ -5474,7 +5483,7 @@ impl Scripts {
                         }
                         let mut done = Ok(());
                         for (_, f) in on.iter().filter(|(e, _)| e == event) {
-                            done = f.call::<()>((player_table(lua, p)?, vector(at.as_vec3() + Vec3::splat(0.5)), blocks::block(*b).name));
+                            done = f.call::<()>((player_table(lua, p)?, vector(at.as_vec3() + Vec3::splat(0.5)), if *event == "item_placed" { items::name(*b) } else { blocks::block(*b).name }));
                             if done.is_err() {
                                 break;
                             }

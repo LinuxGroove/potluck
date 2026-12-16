@@ -223,7 +223,7 @@ local function pick(player, at: vector)
 	sound.play("rustle", { at = at, volume = 0.6, caption = "Picking berries" })
 end
 
--- digging farmland, sowing seeds and picking berries
+-- digging farmland and picking berries
 world.on("block_used", function(player, at: vector, block: string)
 	if block == BUSH then
 		pick(player, at)
@@ -234,22 +234,11 @@ world.on("block_used", function(player, at: vector, block: string)
 	end
 	local held = world.held(player)
 	local survival = world.pockets(player) ~= nil
-	if not survival and not (held and SOWN[held]) then
+	if not survival then
 		return
 	end
 	if held == CAN then
 		water(player, at, block)
-		return
-	end
-	local sown = held and SOWN[held]
-	if sown then
-		-- seeds go in farmland, or in the farmland under a crop's spot
-		local soil = if block == SOIL then at else at - UP
-		if world.block(soil) ~= SOIL then
-			tell(player, "Seeds go in farmland. Dig the ground with a hoe first.")
-		elseif world.block(soil + UP) == "Air" and count < MOST and (not survival or world.take(player, held :: string, 1)) then
-			plant(soil + UP, sown)
-		end
 		return
 	end
 	-- it takes a hoe in hand
@@ -265,6 +254,22 @@ world.on("block_used", function(player, at: vector, block: string)
 		end
 	end
 	sound.play("dig", { at = at, volume = 0.6, caption = "Digging" })
+end)
+
+-- sowing: Place with seeds in hand
+world.on("item_placed", function(player, at: vector, seed: string)
+	local sown = SOWN[seed]
+	if not sown then
+		return
+	end
+	-- seeds go in farmland, or in the farmland under a crop's spot
+	local soil = if world.block(at) == SOIL then at else at - UP
+	local survival = world.pockets(player) ~= nil
+	if world.block(soil) ~= SOIL then
+		tell(player, "Seeds go in farmland. Dig the ground with a hoe first.")
+	elseif world.block(soil + UP) == "Air" and count < MOST and (not survival or world.take(player, seed, 1)) then
+		plant(soil + UP, sown)
+	end
 end)
 
 -- planting, and bare bushes put down again

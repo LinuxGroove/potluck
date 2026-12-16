@@ -479,9 +479,9 @@ world.on("block_broken", function(player, at: vector, block: string)
 	end
 end)
 
--- planting glimmer seeds: use them on grass, dirt or farmland
-world.on("block_used", function(player, at: vector, block: string)
-	if world.held(player) ~= SEEDS or not SOIL[block] then
+-- planting glimmer seeds: place them on grass, dirt or farmland
+world.on("item_placed", function(player, at: vector, seed: string)
+	if seed ~= SEEDS or not SOIL[world.block(at)] then
 		return
 	end
 	local above = at + vector.create(0, 1, 0)

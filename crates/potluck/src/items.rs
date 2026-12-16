@@ -295,6 +295,12 @@ pub fn is_item(t: Thing) -> bool {
     (FIRST_ITEM..LAST_ITEM).contains(&t) || (FIRST_MADE_ITEM as usize..FIRST_MADE_ITEM as usize + MADE_ITEMS).contains(&(t as usize))
 }
 
+/// Whether this is a seed: an item (named "...seeds") put into the ground
+/// with Place, which creations hear as `item_placed`.
+pub fn is_seed(t: Thing) -> bool {
+    is_item(t) && name(t).to_ascii_lowercase().ends_with("seeds")
+}
+
 pub fn name(t: Thing) -> &'static str {
     match (block(t), item(t)) {
         (Some(b), _) => blocks::block(b).name,

@@ -76,6 +76,7 @@ function test.move(player, at) return ask("move", player, at) end
 function test.place(player, at, block, facing) ask("place", player, at, block, facing) end
 function test.dig(player, at) return ask("dig", player, at) end
 function test.use_block(player, at) ask("use_block", player, at) end
+function test.sow(player, at) ask("sow", player, at) end
 function test.use_item(player, aim) ask("use_item", player, aim) end
 function test.use(player, creature) ask("event", "used", player, creature) end
 function test.hit(player, target)
@@ -761,6 +762,14 @@ impl Harness {
                     _ => self.scripts.use_block(p.id, at, old),
                 }
                 // the creation hears it on the next tick, as in play
+                self.pass(0.1);
+                nothing
+            }
+            "sow" => {
+                // Place on a block with the seed in hand (test 0.14)
+                let p = self.player(arg(1), "sow")?;
+                let at = Self::at(arg(2), "sow")?;
+                self.scripts.sow(p.id, at);
                 self.pass(0.1);
                 nothing
             }

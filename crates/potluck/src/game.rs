@@ -38,6 +38,9 @@ pub enum Action {
     Pockets { survival: bool, slots: Vec<(u8, crate::items::Thing, u32)>, seen: u32 },
     /// Interact on a block, for creations' `block_used`.
     UseBlock([i32; 3]),
+    /// Place with a seed in hand, at the block aimed at: creations' `item_placed`
+    /// (PROTOCOL 80).
+    Sow([i32; 3]),
     /// Put the tag in hand on a wall, or take one off: the aimed block, which side
     /// (`tagpass::face_of`) and the picture's size in blocks (PROTOCOL 65).
     PlaceTag { at: [i32; 3], face: u8, w: u8, h: u8 },
@@ -536,7 +539,7 @@ pub fn host_step(
     for (pid, a) in std::mem::take(&mut actions.0) {
         let Some(player) = players.iter().find(|p| p.id == pid).cloned() else { continue };
         // using, hitting and shooting go no faster than hands can
-        if matches!(a, Action::Use(_) | Action::Hit(_) | Action::HitPlayer(_) | Action::UseItem(_)) && pid != my_id && !press_allowed(&mut presses, pid, now) {
+        if matches!(a, Action::Use(_) | Action::Hit(_) | Action::HitPlayer(_) | Action::UseItem(_) | Action::Sow(_)) && pid != my_id && !press_allowed(&mut presses, pid, now) {
             continue;
         }
         // and only reach creatures near enough to touch
@@ -757,6 +760,12 @@ pub fn host_step(
                     }
                 }
                 scripts.use_block(pid, at, id);
+            }
+            Action::Sow(at) => {
+                let at = IVec3::from_array(at);
+                if (at.as_vec3() + Vec3::splat(0.5)).distance(player.pos) <= USE_REACH {
+                    scripts.sow(pid, at);
+                }
             }
             Action::UseBlock(at) if scripts.aims(pid) => {
                 let at = IVec3::from_array(at).as_vec3() + Vec3::splat(0.5);

@@ -117,6 +117,7 @@ end)
 
 - `"item_used"` hears a player Interact with nothing in reach to use: no creature, no block, no water (looking at the sky, or far off). It calls `fn(player, item, aim)`, with the name of what's in their hand (nil for an empty hand) and the way they look, a vector one long.
 - It shares the 64 a tick with the block events.
+- `world.on("item_placed", fn)` (new in 0.48) hears a player press Place on a block with a seed in hand (any item whose name ends in "seeds"), calling `fn(player, at, name)` with the middle of the block and the seed's name. Plant it there; `block_used` doesn't hear sowing.
 - `world.aims(item, on?)` (0.19) makes a thing to hold always aimed: Interact with it in hand is heard as `item_used` whatever it points at, a block or a creature in reach too (aiming at the middle of it), and never as `block_used` or `used`. `world.aims(item, false)` makes it as before.
 
 Shooting and throwing (new in 0.19), for bows, slings, spears and anything else that flies:

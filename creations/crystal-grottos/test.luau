@@ -78,7 +78,7 @@ test.case("glimmer seeds grow into a bloom that glows, which gives a seed back",
 	local y = world.top(x, z) + 1
 	local soil = vector.create(x, y, z)
 	world.set_block(soil, "Dirt")
-	test.use_block(p, soil)
+	test.sow(p, soil)
 	local at = soil + vector.create(0, 1, 0)
 	test.same(world.block(at), "Fern", "planted: a little green shoot")
 	test.same(world.has(p, "Glimmer seeds"), 1, "a seed used")
@@ -95,7 +95,7 @@ test.case("a glimmer shoot dug up gives its seed back, and a wild fern doesn't",
 	local x, z = p.position.x + 2, p.position.z
 	local soil = vector.create(x, world.top(x, z) + 1, z)
 	world.set_block(soil, "Dirt")
-	test.use_block(p, soil)
+	test.sow(p, soil)
 	local at = soil + vector.create(0, 1, 0)
 	test.same(world.has(p, "Glimmer seeds"), 0, "planted")
 	test.check(test.dig(p, at), "dug up")

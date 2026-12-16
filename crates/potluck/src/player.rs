@@ -1326,6 +1326,12 @@ pub fn build(
         }
         me.repeat = 0.0;
     }
+    // a seed in hand goes into the ground with Place; creations plant it
+    if c.place_pressed && items::is_seed(me.held(settings.survival)) && !(blocks::use_verb(blocks::block(hit.id).name).is_some() && !c.crouch) {
+        me.swing(Swing::Use);
+        actions.0.push((net.my_id, crate::game::Action::Sow(hit.block.to_array())));
+        return;
+    }
     // placing (aimed at something usable, the click uses it instead; sneak to place)
     if c.place_pressed && !(blocks::use_verb(blocks::block(hit.id).name).is_some() && !c.crouch) {
         let slot = me.pockets.0[me.slot];
