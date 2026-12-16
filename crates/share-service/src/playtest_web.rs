@@ -14,7 +14,7 @@ use crate::api::Shared;
 use crate::codes::{self, pretty};
 use crate::market::{App, Fail};
 use crate::playtest::{self, Report, Status, Tester};
-use crate::web::{ago, copy_btn, error_page, layout, page, same_site};
+use crate::web::{ago, copy_btn, error_page, layout, need_me, page, same_site};
 
 pub fn routes() -> Router<Shared> {
     Router::new()
@@ -22,11 +22,15 @@ pub fn routes() -> Router<Shared> {
         .route("/playtest/{secret}", get(show).post(send).layer(DefaultBodyLimit::max(playtest::SHOT_MAX + 256 * 1024)))
         .route("/playtest/{secret}/name", post(name))
         .route("/playtest/{secret}/board", post(board))
+        // the same page for a tester signed in with the account they linked
+        .route("/me/playtest", get(my_show).post(my_send).layer(DefaultBodyLimit::max(playtest::SHOT_MAX + 256 * 1024)))
+        .route("/me/playtest/board", post(my_board))
         .route("/playtest-shots/{file}", get(shot))
 }
 
 const STYLE: &str = r#"
 .pt{max-width:720px;margin:0 auto}
+.pt.wide{max-width:none;margin:0}
 .pt>.sub{margin-bottom:14px}
 .pt .field input,.pt .field textarea{width:100%}
 .pt textarea{min-height:9em;resize:vertical}
@@ -59,6 +63,10 @@ fn whose(app: &App, secret: &str) -> Option<Tester> {
     playtest::by_secret(&app.db(), secret)
 }
 
+fn base(secret: Option<&str>) -> String {
+    secret.map_or_else(|| "/me/playtest".to_string(), |s| format!("/playtest/{s}"))
+}
+
 /// What a form sent, kept to fill it in again when something was wrong.
 #[derive(Default)]
 struct Typed {
@@ -76,12 +84,49 @@ struct ShowQ {
 async fn show(State(app): State<Shared>, h: HeaderMap, Path(secret): Path<String>, Query(q): Query<ShowQ>) -> Response {
     let Some(t) = whose(&app, &secret) else { return not_found(&app, &h) };
     let _ = tokio::time::timeout(std::time::Duration::from_secs(6), playtest::sync(&app, false)).await;
-    render(&app, &h, &t, &secret, &q.done, None, &Typed::default())
+    render(&app, &h, &t, Some(&secret), &q.done, None, &Typed::default())
 }
 
-fn render(app: &App, h: &HeaderMap, t: &Tester, secret: &str, done: &str, wrong: Option<&Fail>, typed: &Typed) -> Response {
+/// The signed-in tester, or where to send someone who isn't one.
+fn mine(app: &App, h: &HeaderMap) -> Result<Tester, Response> {
+    let p = page(app, h);
+    let me = need_me(app, &p)?;
+    let t = playtest::by_account(&app.db(), &me.user_id);
+    t.ok_or_else(|| not_found(app, h))
+}
+
+async fn my_show(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ShowQ>) -> Response {
+    let t = match mine(&app, &h) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(6), playtest::sync(&app, false)).await;
+    render(&app, &h, &t, None, &q.done, None, &Typed::default())
+}
+
+/// Play testing on a linked tester's player page.
+pub(crate) async fn my_box(app: &App, account: &str) -> Option<Markup> {
+    playtest::token(app)?;
+    let t = playtest::by_account(&app.db(), account)?;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(6), playtest::sync(app, false)).await;
+    let reports = playtest::reports_of(&app.db(), t.id).unwrap_or_default();
+    let fixed = reports.iter().filter(|r| r.status() == Status::Fixed).count();
+    let open = playtest::health(app).open;
+    Some(html! {
+        style { (PreEscaped(STYLE)) }
+        div.pt.wide {
+            h2 { "Play testing" }
+            p { "You're a play tester, as " b { (t.name) } ". " (crate::web::count(reports.len() as i64, "report")) " sent, " (fixed) " fixed." }
+            p { a.btn.pri href="/me/playtest" { @if open { "Send feedback" } @else { "Your play testing" } } " " a.btn href="/boards?g=testers" { "Early testers board" } }
+            @if !reports.is_empty() { (list(app, &reports[..reports.len().min(5)], 0)) }
+        }
+    })
+}
+
+/// `secret` is the address's, or None on the signed-in tester's own page.
+fn render(app: &App, h: &HeaderMap, t: &Tester, secret: Option<&str>, done: &str, wrong: Option<&Fail>, typed: &Typed) -> Response {
     let health = playtest::health(app);
-    let base = format!("/playtest/{secret}");
+    let base = base(secret);
     let (reports, linked, code, checked) = {
         let db = app.db();
         let reports = playtest::reports_of(&db, t.id).unwrap_or_default();
@@ -96,7 +141,7 @@ fn render(app: &App, h: &HeaderMap, t: &Tester, secret: &str, done: &str, wrong:
             h1 { "Play testing" }
             p.sub {
                 @if t.name.is_empty() { "Thanks for testing Potluck." } @else { "Thanks for testing Potluck, " b { (t.name) } "." }
-                " This page is yours alone: don't share its address."
+                @if secret.is_some() { " This page is yours alone: don't share its address." }
             }
             @if let Some(f) = wrong { p.note.bad role="alert" { (f.message) } }
             @match done {
@@ -119,7 +164,7 @@ fn render(app: &App, h: &HeaderMap, t: &Tester, secret: &str, done: &str, wrong:
                 }
             } @else {
                 @if let Some(a) = &linked {
-                    div.box { h4 { "Your game account" } p { "Linked to " a href={ "/@" (a.handle) } { "@" (a.handle) } "." } }
+                    div.box { h4 { "Your game account" } p { "Linked to " a href={ "/@" (a.handle) } { "@" (a.handle) } ". You're in the closed beta, and " a href="/me" { "your player page" } " shows your testing too." } }
                 } @else if let Some(code) = &code {
                     (link_box(code))
                 }
@@ -210,22 +255,38 @@ fn list(app: &App, reports: &[Report], checked: i64) -> Markup {
     }
 }
 
-async fn send(State(app): State<Shared>, h: HeaderMap, Path(secret): Path<String>, form: Result<Multipart, axum::extract::multipart::MultipartRejection>) -> Response {
+type Sent = Result<Multipart, axum::extract::multipart::MultipartRejection>;
+
+async fn send(State(app): State<Shared>, h: HeaderMap, Path(secret): Path<String>, form: Sent) -> Response {
     if let Err(r) = same_site(&app, &h) {
         return r;
     }
     let Some(t) = whose(&app, &secret) else { return not_found(&app, &h) };
+    take(app, h, t, Some(&secret), form).await
+}
+
+async fn my_send(State(app): State<Shared>, h: HeaderMap, form: Sent) -> Response {
+    if let Err(r) = same_site(&app, &h) {
+        return r;
+    }
+    match mine(&app, &h) {
+        Ok(t) => take(app, h, t, None, form).await,
+        Err(r) => r,
+    }
+}
+
+async fn take(app: Shared, h: HeaderMap, t: Tester, secret: Option<&str>, form: Sent) -> Response {
     let unread = Fail { status: 413, message: "that didn't arrive whole: a screenshot is up to 8 MB".into() };
-    let Ok(mut form) = form else { return render(&app, &h, &t, &secret, "", Some(&unread), &Typed::default()) };
+    let Ok(mut form) = form else { return render(&app, &h, &t, secret, "", Some(&unread), &Typed::default()) };
     let (mut typed, mut nonce, mut shot) = (Typed::default(), String::new(), Vec::new());
     loop {
         let field = match form.next_field().await {
             Ok(Some(f)) => f,
             Ok(None) => break,
-            Err(_) => return render(&app, &h, &t, &secret, "", Some(&unread), &typed),
+            Err(_) => return render(&app, &h, &t, secret, "", Some(&unread), &typed),
         };
         let name = field.name().unwrap_or("").to_string();
-        let Ok(bytes) = field.bytes().await else { return render(&app, &h, &t, &secret, "", Some(&unread), &typed) };
+        let Ok(bytes) = field.bytes().await else { return render(&app, &h, &t, secret, "", Some(&unread), &typed) };
         let text = || String::from_utf8_lossy(&bytes).into_owned();
         match name.as_str() {
             "nonce" => nonce = text(),
@@ -238,13 +299,13 @@ async fn send(State(app): State<Shared>, h: HeaderMap, Path(secret): Path<String
     }
     let new = playtest::NewReport { nonce: &nonce, title: &typed.title, body: &typed.body, device: &typed.device, shot: &shot };
     if let Err(e) = playtest::submit(&app, &t, new).await {
-        return render(&app, &h, &t, &secret, "", Some(&e), &typed);
+        return render(&app, &h, &t, secret, "", Some(&e), &typed);
     }
     // filed now if GitHub answers soon; the chores try again if not
     let filing = app.clone();
     let task = tokio::spawn(async move { playtest::file_waiting(&filing).await });
     let _ = tokio::time::timeout(std::time::Duration::from_secs(8), task).await;
-    private(Redirect::to(&format!("/playtest/{secret}?done=sent")).into_response())
+    private(Redirect::to(&format!("{}?done=sent", base(secret))).into_response())
 }
 
 #[derive(Deserialize)]
@@ -260,7 +321,7 @@ async fn name(State(app): State<Shared>, h: HeaderMap, Path(secret): Path<String
     // chosen once; after that only an admin changes it
     if t.name.is_empty() && playtest::health(&app).open {
         if let Err(e) = playtest::set_name(&app, t.id, &f.name) {
-            return render(&app, &h, &t, &secret, "", Some(&e), &Typed::default());
+            return render(&app, &h, &t, Some(&secret), "", Some(&e), &Typed::default());
         }
     }
     private(Redirect::to(&format!("/playtest/{secret}?done=name")).into_response())
@@ -279,6 +340,18 @@ async fn board(State(app): State<Shared>, h: HeaderMap, Path(secret): Path<Strin
     let Some(t) = whose(&app, &secret) else { return not_found(&app, &h) };
     let _ = app.db().execute("UPDATE playtesters SET on_board = ?2 WHERE id = ?1", crate::sql::params![t.id, f.show == "1"]);
     private(Redirect::to(&format!("/playtest/{secret}?done=board")).into_response())
+}
+
+async fn my_board(State(app): State<Shared>, h: HeaderMap, Form(f): Form<BoardForm>) -> Response {
+    if let Err(r) = same_site(&app, &h) {
+        return r;
+    }
+    let t = match mine(&app, &h) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let _ = app.db().execute("UPDATE playtesters SET on_board = ?2 WHERE id = ?1", crate::sql::params![t.id, f.show == "1"]);
+    private(Redirect::to("/me/playtest?done=board").into_response())
 }
 
 /// Screenshots are public, since the issues that show them are.

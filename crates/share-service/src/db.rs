@@ -199,6 +199,8 @@ pub fn open(conn: &str) -> crate::sql::Result<Connection> {
     conn.execute_batch(crate::worlds::SCHEMA)?;
     conn.execute_batch(crate::pieces::SCHEMA)?;
     conn.execute_batch(crate::playtest::SCHEMA)?;
+    // testers who linked before this let them into the closed beta
+    conn.execute_batch(crate::playtest::LET_TESTERS_IN)?;
     crate::groups::seed(&conn)?;
     add_columns(&conn)?;
     Ok(conn)
