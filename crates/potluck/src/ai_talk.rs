@@ -98,6 +98,8 @@ pub fn reply(kind: Kind, name: &str, n: usize) -> Option<String> {
 pub enum TaskAsk {
     /// Bring me this many logs.
     Gather(u32),
+    /// Gather this many logs and put them away in a chest.
+    Store(u32),
     /// Come along with me for a while.
     Follow,
     /// Never mind: stop helping.
@@ -124,6 +126,10 @@ pub fn parse_task(line: &str) -> Option<TaskAsk> {
         return Some(TaskAsk::Follow);
     }
     let wood = has(&t, &["wood", "logs", " log "]) || t.ends_with(" log");
+    if wood && has(&t, &["chest", "crate", "barrel"]) && has(&t, &["put", "store", "stash", "deposit", "fill", "in the", "into"]) {
+        let n = t.split(|c: char| !c.is_ascii_digit()).find_map(|w| w.parse::<u32>().ok()).filter(|n| *n > 0).unwrap_or(DEFAULT_GATHER);
+        return Some(TaskAsk::Store(n.min(MAX_GATHER)));
+    }
     if wood && has(&t, &["get", "gather", "collect", "bring", "chop", "fetch", "need", "help", "can you", "could you", "please"]) {
         let n = t.split(|c: char| !c.is_ascii_digit()).find_map(|w| w.parse::<u32>().ok()).filter(|n| *n > 0).unwrap_or(DEFAULT_GATHER);
         return Some(TaskAsk::Gather(n.min(MAX_GATHER)));
@@ -202,7 +208,7 @@ pub fn build_kind(line: &str) -> Option<BuildKind> {
 pub const BUILD_LINE: &str = "I can build a hut, a tower, a bridge, a pen, a little field or place a chest (say \"build me a hut\"). I can also bring you logs, make things, or follow you. Say \"never mind\" to stop me.";
 
 /// What a seat can be asked to do, in a line.
-pub const MENU_LINE: &str = "Sure! I can bring you logs (say \"get me 20 logs\") or follow you (\"follow me\"). Say \"never mind\" or \"stay here\" to stop me.";
+pub const MENU_LINE: &str = "Sure! I can bring you logs (say \"get me 20 logs\") or put logs in a chest (\"put 20 logs in the chest\") or follow you (\"follow me\"). Say \"never mind\" or \"stay here\" to stop me.";
 
 /// What a seat knows about one person.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -302,6 +308,8 @@ mod tests {
         assert_eq!(parse_task("bring me 5000 logs"), Some(TaskAsk::Gather(MAX_GATHER)));
         assert_eq!(parse_task("follow me!"), Some(TaskAsk::Follow));
         assert_eq!(parse_task("ok stay here"), Some(TaskAsk::Stop));
+        assert_eq!(parse_task("get 30 logs and put them in the chest"), Some(TaskAsk::Store(30)));
+        assert_eq!(parse_task("get me 20 logs"), Some(TaskAsk::Gather(20)));
         assert_eq!(parse_task("stop following me"), Some(TaskAsk::Stop));
         assert!(asks_to_build("can you build a house?"));
         assert!(asks_to_build("Build me a tower"));

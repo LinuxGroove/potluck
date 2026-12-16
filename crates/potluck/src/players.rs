@@ -319,6 +319,18 @@ struct Task {
     build: Option<Blueprint>,
 }
 
+/// A chest being filled: what's going in, how much is left, and where it stands.
+struct Deposit {
+    name: String,
+    left: u32,
+    put: u32,
+    at: IVec3,
+    wait: f32,
+    tries: u32,
+    done: bool,
+    asked: bool,
+}
+
 /// A small build laid out in blocks: where, and how far it has got.
 struct Blueprint {
     kind: BuildKind,
@@ -448,6 +460,8 @@ struct Seat {
     held: Thing,
     /// what a build wants in hand for a moment (a hoe, seeds); 0 for the usual
     hold: Thing,
+    /// putting what it carries into a chest, a thing at a time
+    deposit: Option<Deposit>,
     help_to: Option<Vec3>,
     /// places reached on this long walk
     explored: u32,
@@ -504,6 +518,7 @@ impl Seat {
             bench: None,
             held: 0,
             hold: 0,
+            deposit: None,
             help_to: None,
             explored: 0,
         }
@@ -740,9 +755,14 @@ fn end_bench(s: &mut Seat, b: &Bench, _ok: bool) {
 
 /// The nearest of these blocks within `range` blocks, if one stands.
 fn block_near(s: &Seat, names: &[&str], range: i32) -> Option<IVec3> {
+    block_near_from(s, s.pos, names, range)
+}
+
+/// The same, round somewhere else.
+fn block_near_from(s: &Seat, from: Vec3, names: &[&str], range: i32) -> Option<IVec3> {
     let v = s.voxels.as_ref()?;
     let ids: Vec<_> = names.iter().filter_map(|n| potluck::blocks::by_name(n)).collect();
-    let c = IVec3::new(s.pos.x.floor() as i32, s.pos.y.floor() as i32, s.pos.z.floor() as i32);
+    let c = IVec3::new(from.x.floor() as i32, from.y.floor() as i32, from.z.floor() as i32);
     let mut best: Option<(i32, IVec3)> = None;
     for dx in -range..=range {
         for dz in -range..=range {
@@ -1487,6 +1507,7 @@ fn start_task(cfg: &Cfg, s: &mut Seat, who: &str, ask: TaskAsk) -> String {
     s.target = None;
     match ask {
         TaskAsk::Gather(n) => format!("Sure, I'll get {n} logs for you!"),
+        TaskAsk::Store(n) => format!("Sure, I'll get {n} logs and put them in a chest!"),
         _ => "Sure, lead the way!".into(),
     }
 }
@@ -1911,6 +1932,60 @@ fn build_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
     true
 }
 
+/// Putting logs away in the chest nearest the one who asked; false when it's over. A chest it
+/// can't find or fill is left, and the logs are brought over by hand instead.
+fn store_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, at: Vec3, dt: f32) -> bool {
+    s.goal = Goal::Help;
+    s.breaking = None;
+    if let Some(d) = &mut s.deposit {
+        d.wait -= dt;
+        if d.done {
+            t.delivered = t.delivered.max(d.put);
+            s.deposit = None;
+            return true;
+        }
+        if d.wait <= 0.0 {
+            d.tries += 1;
+            if d.tries > 2 {
+                s.deposit = None;
+                t.ask = TaskAsk::Gather(0);
+                s.outbox.push_back((1.0, "The chest wouldn't take them, so I'll bring them to you.".into()));
+                return true;
+            }
+            d.wait = 3.0;
+            let at = d.at;
+            s.send(&Msg::Act(potluck::game::Action::UseBlock(at.to_array())));
+        }
+        return true;
+    }
+    let next = s.pockets.carried().into_iter().find(|(th, n)| *n > 0 && is_delivery(t, items::name(*th))).map(|(th, _)| th);
+    let Some(th) = next else {
+        log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "stored"}));
+        let line = format!("{}, the logs are in the chest! I'll get back to my own things now.", t.who);
+        s.goal = t.saved.0;
+        s.why = t.saved.1.clone();
+        s.help_to = None;
+        s.outbox.push_back((1.0, line));
+        return false;
+    };
+    let Some(chest) = block_near_from(s, at, &["Chest", "Crate", "Barrel"], 20) else {
+        t.ask = TaskAsk::Gather(0);
+        s.outbox.push_back((1.0, "I couldn't find a chest near you, so I'll bring them to you.".into()));
+        return true;
+    };
+    let c = chest.as_vec3() + Vec3::splat(0.5);
+    if Vec3::new(c.x - s.pos.x, 0.0, c.z - s.pos.z).length() > 3.0 {
+        s.help_to = Some(Vec3::new(c.x, chest.y as f32, c.z));
+        return true;
+    }
+    s.help_to = None;
+    let name = items::name(th).to_string();
+    let left = count_of(&s.pockets, &name);
+    s.send(&Msg::Act(potluck::game::Action::UseBlock(chest.to_array())));
+    s.deposit = Some(Deposit { name, left, put: 0, at: chest, wait: 3.0, tries: 0, done: false, asked: false });
+    true
+}
+
 /// Whether a thing is what a task is bringing over.
 fn is_delivery(t: &Task, name: &str) -> bool {
     match &t.item {
@@ -1959,7 +2034,7 @@ fn task_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
                 s.help_to = (at.distance(s.pos) > 4.0).then_some(at);
                 return true;
             }
-            TaskAsk::Gather(want) if t.item.is_none() => {
+            TaskAsk::Gather(want) | TaskAsk::Store(want) if t.item.is_none() => {
                 // the chopping gives up (to wander) when there are no trees in reach
                 let no_trees = s.goal == Goal::Wander && s.why == "no trees in reach";
                 s.goal = Goal::Chop;
@@ -2024,6 +2099,9 @@ fn task_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
     }
     if t.build.is_some() {
         return build_tick(cfg, s, t, dt);
+    }
+    if matches!(t.ask, TaskAsk::Store(_)) {
+        return store_tick(cfg, s, t, at, dt);
     }
     // bringing it over
     s.goal = Goal::Help;
@@ -2249,7 +2327,30 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                         // a creation's question: nobody here answers it, so it's closed
                         log(cfg, s.persona, json!({"kind": "panel", "title": panel.title, "text": panel.text, "choices": panel.choices}));
                         // unless a furnace or an anvil is being asked for something
-                        let choice = s.bench.as_mut().and_then(|b| panel_answer(b, &panel.title, &panel.text, &panel.choices));
+                        let mut choice = s.bench.as_mut().and_then(|b| panel_answer(b, &panel.title, &panel.text, &panel.choices));
+                        if let Some(d) = s.deposit.as_mut().filter(|d| !d.done) {
+                            // a chest: what the last put said, then the next lot, or close it
+                            if d.asked {
+                                match panel.text.strip_prefix("Put in ").and_then(|r| r.split_whitespace().next()).and_then(|n| n.parse::<u32>().ok()) {
+                                    Some(n) => {
+                                        d.put += n;
+                                        d.left = d.left.saturating_sub(n);
+                                    }
+                                    None => d.left = 0,
+                                }
+                            }
+                            d.wait = 3.0;
+                            match panel.choices.iter().position(|c| *c == d.name).filter(|_| d.left > 0) {
+                                Some(j) => {
+                                    d.asked = true;
+                                    choice = Some(potluck::script::put_choice(j, d.left));
+                                }
+                                None => {
+                                    d.done = true;
+                                    choice = None;
+                                }
+                            }
+                        }
                         sends.push(Msg::Act(potluck::game::Action::Answer { ask: panel.ask, choice }));
                     }
                     Some(Event::Msg(_, Msg::Recipes(book))) => recipes::adopt(&book),
