@@ -90,6 +90,37 @@ fn the_plaza_lobby_is_a_paved_ring_in_the_sea() {
 }
 
 #[test]
+fn the_lobbys_plaques_follow_who_is_playing() {
+    home();
+    let lobby = Library::load().list.remove("lobby").expect("the base game has the Lobby");
+    let mut voxels = world::generate(world::PLAZA_SEED);
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.start(&lobby, &mut herd).unwrap();
+    let portal = |id: &str, players: usize, here: bool| crate::script::PortalInfo {
+        id: id.into(),
+        name: id.into(),
+        about: String::new(),
+        state: "open".into(),
+        players,
+        max: 16,
+        mode: "survival".into(),
+        danger: "gentle".into(),
+        all_ages: true,
+        colour: String::new(),
+        here,
+        lobby: here,
+        plaza: here,
+    };
+    for players in [0, 1, 0] {
+        scripts.shared.lock().unwrap().portal_list = vec![portal("lobby", 1, true), portal("meadow", players, false)];
+        run(&mut scripts, &mut voxels, &mut herd, 3.0);
+        let line = voxels.holos.titles.get("lobby/title:meadow").map(|t| t.line2.clone());
+        assert_eq!(line, Some(format!("Survival - {players} playing")));
+    }
+}
+
+#[test]
 fn mossbacks_spawn_wander_and_buck_their_riders() {
     let mut voxels = world();
     let mut herd = Herd::default();
