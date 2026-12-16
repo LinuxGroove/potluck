@@ -141,8 +141,14 @@ pub fn asks_to_build(line: &str) -> bool {
     has(&t, &["build me", "build a ", "build an ", "build the ", "build us", "build something", "build my", "can you build", "could you build", "help me build", "help build", "construct "])
 }
 
+/// Whether the line names a small shelter, the one thing a seat can build.
+pub fn asks_for_hut(line: &str) -> bool {
+    let t = line.to_lowercase();
+    has(&t, &["hut", "house", "shelter", "cabin", "cottage", "a home", "small home"])
+}
+
 /// What a seat says when asked to build.
-pub const BUILD_LINE: &str = "I haven't learned to build yet! I can bring you logs, follow you, or make things at a workbench. Say \"never mind\" if you want me to stop following.";
+pub const BUILD_LINE: &str = "I can only build a little hut so far (say \"build me a hut\"). I can also bring you logs, make things, or follow you. Say \"never mind\" to stop me.";
 
 /// What a seat can be asked to do, in a line.
 pub const MENU_LINE: &str = "Sure! I can bring you logs (say \"get me 20 logs\") or follow you (\"follow me\"). Say \"never mind\" or \"stay here\" to stop me.";
@@ -248,6 +254,8 @@ mod tests {
         assert_eq!(parse_task("stop following me"), Some(TaskAsk::Stop));
         assert!(asks_to_build("can you build a house?"));
         assert!(asks_to_build("Build me a tower"));
+        assert!(asks_for_hut("could you build me a house?"));
+        assert!(!asks_for_hut("build a tower"));
         assert!(!asks_to_build("follow me"));
         assert!(!asks_to_build("get me 20 logs"));
         assert_eq!(parse_task("never mind, thanks"), Some(TaskAsk::Stop));

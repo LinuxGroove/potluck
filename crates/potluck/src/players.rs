@@ -315,6 +315,15 @@ struct Task {
     toss_wait: f32,
     failed: bool,
     saved: (Goal, String),
+    /// a build it is making for them once the planks are made
+    build: Option<Blueprint>,
+}
+
+/// A small build laid out in blocks: where, and how far it has got.
+struct Blueprint {
+    origin: IVec3,
+    blocks: Vec<(IVec3, u16)>,
+    next: usize,
 }
 
 /// A run at the crafting grid: what to make next, and where it's up to.
@@ -1461,12 +1470,160 @@ fn start_task(cfg: &Cfg, s: &mut Seat, who: &str, ask: TaskAsk) -> String {
     if !s.people.values().any(|(n, _)| n == who) {
         return "I can't see you, come a bit closer!".into();
     }
-    s.task = Some(Task { ask, who: who.to_string(), left: HELP_SECS, base: log_count(&s.pockets), item: None, want: 0, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) });
+    s.task = Some(Task { ask, who: who.to_string(), left: HELP_SECS, base: log_count(&s.pockets), item: None, want: 0, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()), build: None });
     s.target = None;
     match ask {
         TaskAsk::Gather(n) => format!("Sure, I'll get {n} logs for you!"),
         _ => "Sure, lead the way!".into(),
     }
+}
+
+/// Planks a hut takes: 16 wall cells three high less a doorway, and a 5 by 5 roof.
+const HUT_PLANKS: u32 = 71;
+
+/// The hut's blocks, from its south-west corner: walls three high round a 5 by 5 floor
+/// with a doorway in the south wall, then the roof.
+fn hut_blocks(o: IVec3, id: u16) -> Vec<(IVec3, u16)> {
+    let mut v = vec![];
+    for y in 0..3 {
+        for x in 0..5 {
+            for z in 0..5 {
+                let wall = x == 0 || x == 4 || z == 0 || z == 4;
+                let door = x == 2 && z == 0 && y < 2;
+                if wall && !door {
+                    v.push((o + IVec3::new(x, y, z), id));
+                }
+            }
+        }
+    }
+    for x in 0..5 {
+        for z in 0..5 {
+            v.push((o + IVec3::new(x, 3, z), id));
+        }
+    }
+    v
+}
+
+/// Level, clear, natural ground for a hut near `at`, as its south-west corner.
+fn hut_site(s: &Seat, at: Vec3) -> Option<IVec3> {
+    let v = s.voxels.as_ref()?;
+    let c = IVec3::new(at.x.floor() as i32, at.y.floor() as i32, at.z.floor() as i32);
+    for dist in [7, 9, 11, 13] {
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] {
+            let mid = c + IVec3::new(dx * dist, 0, dz * dist);
+            // the ground under the middle of it, a few blocks either way of the player's own level
+            let Some(gy) = (-4..=3).map(|d| mid.y + d).rev().find(|y| {
+                let p = IVec3::new(mid.x, *y, mid.z);
+                v.at(p) == AIR && v.at(p - IVec3::Y) != AIR && !is_water(v.at(p - IVec3::Y))
+            }) else {
+                continue;
+            };
+            let o = IVec3::new(mid.x - 2, gy, mid.z - 2);
+            let ok = (0..5).all(|x| {
+                (0..5).all(|z| {
+                    let below = v.at(o + IVec3::new(x, -1, z));
+                    let ground = potluck::ai::natural_name(potluck::blocks::block(below).name) && !is_leaves(below) && !is_water(below);
+                    ground && (0..5).all(|y| v.at(o + IVec3::new(x, y, z)) == AIR)
+                })
+            });
+            if ok {
+                return Some(o);
+            }
+        }
+    }
+    None
+}
+
+/// Takes up a request for a hut; the line to say back.
+fn start_build(cfg: &Cfg, s: &mut Seat, who: &str) -> String {
+    if cfg.accept == "false" {
+        return "I'm doing my own thing today, sorry!".into();
+    }
+    drop_follow(s, who, true);
+    if let Some(t) = &s.task {
+        return if t.who == who { "I'm already on it!".into() } else { format!("I'm helping {} right now. Ask me again in a bit!", t.who) };
+    }
+    let Some(at) = s.people.values().find(|(n, _)| n == who).map(|(_, at)| *at) else {
+        return "I can't see you, come a bit closer!".into();
+    };
+    let Some(origin) = hut_site(s, at) else {
+        return "I can't find a flat, clear spot near you. Try somewhere more open!".into();
+    };
+    s.bench = Some(Bench::new(s, vec![("Planks".to_string(), HUT_PLANKS)]));
+    s.bench_note.clear();
+    let have = count_of(&s.pockets, "Planks");
+    s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: 900.0, base: have, item: Some("Planks".into()), want: HUT_PLANKS, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()), build: Some(Blueprint { origin, blocks: vec![], next: 0 }) });
+    "Sure, I'll build you a little hut! I need some wood first.".into()
+}
+
+/// Puts the seat back to its own things with a last word.
+fn end_build(s: &mut Seat, saved: &(Goal, String), line: &str) {
+    s.goal = saved.0;
+    s.why = saved.1.clone();
+    s.help_to = None;
+    s.target = None;
+    s.breaking = None;
+    s.outbox.push_back((1.0, line.to_string()));
+}
+
+/// Placing a hut, a block at a time, standing outside it; false when it's over.
+fn build_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
+    s.breaking = None;
+    let planks = s.pockets.carried().into_iter().find(|(th, n)| *n > 0 && items::name(*th).ends_with(" planks")).map(|(th, _)| th);
+    let Some(mut b) = t.build.take() else { return false };
+    // the plan is made of whatever planks it made
+    if b.blocks.is_empty() {
+        let id = planks.and_then(|th| potluck::blocks::by_name(items::name(th)));
+        let Some(id) = id else {
+            log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "no planks"}));
+            end_build(s, &t.saved, "Sorry, I couldn't get the planks for it. Back to my own things.");
+            return false;
+        };
+        b.blocks = hut_blocks(b.origin, id);
+    }
+    while b.next < b.blocks.len() && s.voxels.as_ref().is_some_and(|v| v.at(b.blocks[b.next].0) == b.blocks[b.next].1) {
+        b.next += 1;
+    }
+    if b.next >= b.blocks.len() {
+        log(cfg, s.persona, json!({"kind": "help", "who": t.who, "ended": "built", "blocks": b.blocks.len()}));
+        let line = format!("{}, your hut is ready! The door's on the south side.", t.who);
+        end_build(s, &t.saved, &line);
+        return false;
+    }
+    let (at, id) = b.blocks[b.next];
+    s.goal = Goal::Help;
+    let eye = s.pos + Vec3::Y * 1.6;
+    if eye.distance(at.as_vec3() + Vec3::splat(0.5)) > 8.0 {
+        // stand outside its south-west corner
+        s.help_to = Some(Vec3::new(b.origin.x as f32 - 1.5, b.origin.y as f32, b.origin.z as f32 - 1.5));
+        t.build = Some(b);
+        return true;
+    }
+    s.help_to = None;
+    t.toss_wait -= dt;
+    if t.toss_wait > 0.0 {
+        t.build = Some(b);
+        return true;
+    }
+    // never into a spot something else has taken
+    if s.voxels.as_ref().is_some_and(|v| v.at(at) != AIR) {
+        b.next += 1;
+        t.build = Some(b);
+        return true;
+    }
+    let Some(th) = planks else {
+        end_build(s, &t.saved, "I ran out of planks, sorry! Back to my own things.");
+        return false;
+    };
+    s.pockets.take(th, 1);
+    if let Some(v) = &mut s.voxels {
+        v.apply(at, id);
+    }
+    s.send(&Msg::Blocks(vec![(at.x, at.y, at.z, id)]));
+    b.next += 1;
+    t.toss_wait = 0.25;
+    t.build = Some(b);
+    true
 }
 
 /// Whether a thing is what a task is bringing over.
@@ -1580,6 +1737,9 @@ fn task_tick(cfg: &Cfg, s: &mut Seat, t: &mut Task, dt: f32) -> bool {
             return true;
         }
     }
+    if t.build.is_some() {
+        return build_tick(cfg, s, t, dt);
+    }
     // bringing it over
     s.goal = Goal::Help;
     s.help_to = (at.distance(s.pos) > 3.0).then_some(at);
@@ -1654,7 +1814,7 @@ fn start_craft(cfg: &Cfg, s: &mut Seat, who: &str, name: String, n: u32) -> Stri
     }
     s.bench = Some(Bench::new(s, vec![(name.clone(), n)]));
     s.bench_note.clear();
-    s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: HELP_SECS, base: have, item: Some(name.clone()), want: n, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) });
+    s.task = Some(Task { ask: TaskAsk::Menu, who: who.to_string(), left: HELP_SECS, base: have, item: Some(name.clone()), want: n, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()), build: None });
     format!("Sure, I'll make {n} {} for you!", name.to_lowercase())
 }
 
@@ -1862,6 +2022,12 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             let had = s.notes.forget(&name);
             s.notes.save(&notes_path(cfg, &s.world, s.persona));
             log(cfg, s.persona, json!({"kind": "forget", "who": name, "had_notes": had}));
+        }
+        if !young && kind == Kind::Talk && ai_talk::asks_to_build(&text) && ai_talk::asks_for_hut(&text) {
+            let line = start_build(cfg, s, &name);
+            log(cfg, s.persona, json!({"kind": "help", "who": name, "ask": "Build", "said": line}));
+            s.outbox.push_back((1.5 + rng.next() * 1.5, line));
+            continue;
         }
         if !young && kind == Kind::Talk && ai_talk::asks_to_build(&text) {
             log(cfg, s.persona, json!({"kind": "help", "who": name, "ask": "Build", "said": ai_talk::BUILD_LINE}));
@@ -2221,9 +2387,20 @@ mod tests {
     }
 
     #[test]
+    fn a_hut_is_walls_a_doorway_and_a_roof() {
+        let o = IVec3::new(10, 5, 10);
+        let v = hut_blocks(o, 7);
+        assert_eq!(v.len() as u32, HUT_PLANKS);
+        assert!(!v.iter().any(|(p, _)| *p == o + IVec3::new(2, 0, 0) || *p == o + IVec3::new(2, 1, 0)), "the doorway is open");
+        assert!(v.iter().any(|(p, _)| *p == o + IVec3::new(2, 2, 0)), "with a lintel over it");
+        assert!(!v.iter().any(|(p, _)| *p == o + IVec3::new(2, 1, 2)), "the room is empty inside");
+        assert_eq!(v.iter().filter(|(p, _)| p.y == o.y + 3).count(), 25, "a full roof");
+    }
+
+    #[test]
     fn following_gives_way_to_a_new_ask_and_stays_for_the_same_one() {
         let mut s = Seat::new(0, "w", "ws://x", "Tobin", "a builder");
-        let task = |ask| Task { ask, who: "Ken".into(), left: 60.0, base: 0, item: None, want: 0, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) };
+        let task = |ask| Task { ask, who: "Ken".into(), left: 60.0, base: 0, item: None, want: 0, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()), build: None };
         s.task = Some(task(TaskAsk::Follow));
         drop_follow(&mut s, "Someone", true);
         assert!(s.task.is_some(), "only the one it follows can end it");
