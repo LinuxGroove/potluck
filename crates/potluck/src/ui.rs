@@ -1160,6 +1160,8 @@ pub struct WorldInfo {
     /// One of a server of many worlds: its portals as this player sees them,
     /// whether this is the Lobby, and whether there's a way back to it.
     pub portals: Option<(Vec<crate::portals::View>, bool, bool)>,
+    /// This world has no map, minimap or waypoints (a Lobby's).
+    pub no_map: bool,
 }
 
 // ---------- the menus' contents ----------
@@ -1245,7 +1247,10 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             ("Sign".into(), v)
         }
         Screen::Pause => {
-            let mut v = vec![note(info.line.clone()), button("Back to the world", Act::Resume), button("Map", Act::OpenMap)];
+            let mut v = vec![note(info.line.clone()), button("Back to the world", Act::Resume)];
+            if !info.no_map {
+                v.push(button("Map", Act::OpenMap));
+            }
             if let Some((_, lobby, back)) = &info.portals {
                 if *back && !*lobby {
                     v.push(button("Back to the Lobby", Act::Portal(crate::portals::LOBBY.into())));

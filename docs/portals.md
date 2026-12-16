@@ -23,6 +23,8 @@ Each has two colors, a soft rim, scanlines, rising motes and a glow on the floor
 
 A title faces you but never tips over. It gets bigger as you move away and smaller as you come close, so you can read it from far away and it doesn't fill the screen up close.
 
+A Lobby the server makes has no map or waypoints (see [hosting.md](hosting.md)).
+
 ## Building gates in the game
 
 The **Gates** creation adds three stones: **Rift stone**, **Glyph stone** and **Voxel stone**. Make four of each at a Workbench from 4 Stone bricks plus an Ember, a Crystal or a Copper ingot.
