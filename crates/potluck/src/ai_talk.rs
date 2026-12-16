@@ -117,7 +117,7 @@ pub const DEFAULT_GATHER: u32 = 16;
 pub fn parse_task(line: &str) -> Option<TaskAsk> {
     let t = line.to_lowercase();
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    if has(&t, &["never mind", "nevermind", "that's enough", "thats enough", "you can go now", "you can go back", "stop helping", "stop that", "all done, thanks", "no more"]) {
+    if has(&t, &["never mind", "nevermind", "that's enough", "thats enough", "you can go now", "you can go back", "stop helping", "stop that", "stop following", "stop follow", "don't follow", "dont follow", "stay here", "wait here", "stay there", "all done, thanks", "no more"]) {
         return Some(TaskAsk::Stop);
     }
     if has(&t, &["follow me", "come with me", "come along", "stay with me", "walk with me"]) {
@@ -134,8 +134,18 @@ pub fn parse_task(line: &str) -> Option<TaskAsk> {
     None
 }
 
+/// Whether a line asks the player to build something, which no seat can do yet.
+pub fn asks_to_build(line: &str) -> bool {
+    let t = line.to_lowercase();
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    has(&t, &["build me", "build a ", "build an ", "build the ", "build us", "build something", "build my", "can you build", "could you build", "help me build", "help build", "construct "])
+}
+
+/// What a seat says when asked to build.
+pub const BUILD_LINE: &str = "I haven't learned to build yet! I can bring you logs, follow you, or make things at a workbench. Say \"never mind\" if you want me to stop following.";
+
 /// What a seat can be asked to do, in a line.
-pub const MENU_LINE: &str = "Sure! I can bring you logs (say \"get me 20 logs\") or follow you (\"follow me\"). Say \"never mind\" to stop me.";
+pub const MENU_LINE: &str = "Sure! I can bring you logs (say \"get me 20 logs\") or follow you (\"follow me\"). Say \"never mind\" or \"stay here\" to stop me.";
 
 /// What a seat knows about one person.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -234,6 +244,12 @@ mod tests {
         assert_eq!(parse_task("could you collect some wood for me"), Some(TaskAsk::Gather(DEFAULT_GATHER)));
         assert_eq!(parse_task("bring me 5000 logs"), Some(TaskAsk::Gather(MAX_GATHER)));
         assert_eq!(parse_task("follow me!"), Some(TaskAsk::Follow));
+        assert_eq!(parse_task("ok stay here"), Some(TaskAsk::Stop));
+        assert_eq!(parse_task("stop following me"), Some(TaskAsk::Stop));
+        assert!(asks_to_build("can you build a house?"));
+        assert!(asks_to_build("Build me a tower"));
+        assert!(!asks_to_build("follow me"));
+        assert!(!asks_to_build("get me 20 logs"));
         assert_eq!(parse_task("never mind, thanks"), Some(TaskAsk::Stop));
         assert_eq!(parse_task("can you help me?"), Some(TaskAsk::Menu));
         assert_eq!(parse_task("nice tree!"), None);

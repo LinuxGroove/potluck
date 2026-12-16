@@ -354,10 +354,12 @@ pub fn interact(
         // Interact on an AI player starts talking to it: chat opens with its name typed
         if c.interact {
             if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id && p.ai) {
-                let name = p.name.trim_end_matches(" (AI)").to_string();
+                // a private line to just this player, so other AI players don't answer too;
+                // younger players can't send private lines, so theirs is said aloud
+                let line = if settings.young { format!("{}, ", p.name.trim_end_matches(" (AI)")) } else { format!("/msg {} ", p.name) };
                 crate::chat::open(&mut focus, &settings, &mut toasts);
                 if focus.screen == Screen::Chat {
-                    focus.fields.insert("say".into(), format!("{name}, "));
+                    focus.fields.insert("say".into(), line);
                 }
                 return;
             }

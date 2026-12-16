@@ -399,6 +399,8 @@ struct Seat {
     chat: VecDeque<String>,
     outbox: VecDeque<(f32, String)>,
     last_said: f32,
+    /// Whoever spoke to this seat privately: its replies go back to them alone.
+    private_to: Option<String>,
     thinking: bool,
     greeted: HashSet<String>,
     retry: f32,
@@ -461,6 +463,7 @@ impl Seat {
             chat: VecDeque::new(),
             outbox: VecDeque::new(),
             last_said: -999.0,
+            private_to: None,
             thinking: false,
             greeted: HashSet::new(),
             retry: i as f32 * 4.0,
@@ -1422,6 +1425,17 @@ fn main() {
     }
 }
 
+/// Following gives way when the same person asks for something else.
+fn drop_follow(s: &mut Seat, who: &str, yes: bool) {
+    if yes && s.task.as_ref().is_some_and(|t| t.who == who && t.ask == TaskAsk::Follow && t.item.is_none()) {
+        let t = s.task.take().unwrap();
+        s.goal = t.saved.0;
+        s.why = t.saved.1;
+        s.help_to = None;
+        s.target = None;
+    }
+}
+
 /// Takes up a request for help, or says why not; the line to say back.
 fn start_task(cfg: &Cfg, s: &mut Seat, who: &str, ask: TaskAsk) -> String {
     if cfg.accept == "false" {
@@ -1430,6 +1444,7 @@ fn start_task(cfg: &Cfg, s: &mut Seat, who: &str, ask: TaskAsk) -> String {
     if ask == TaskAsk::Menu {
         return ai_talk::MENU_LINE.into();
     }
+    drop_follow(s, who, ask != TaskAsk::Stop && ask != TaskAsk::Follow);
     if let Some(t) = &mut s.task {
         if t.who != who {
             return format!("I'm helping {} right now. Ask me again in a bit!", t.who);
@@ -1622,6 +1637,7 @@ fn start_craft(cfg: &Cfg, s: &mut Seat, who: &str, name: String, n: u32) -> Stri
     if cfg.accept == "false" {
         return "I'm doing my own thing today, sorry!".into();
     }
+    drop_follow(s, who, true);
     if let Some(t) = &s.task {
         return if t.who == who { "I'm already on it!".into() } else { format!("I'm helping {} right now. Ask me again in a bit!", t.who) };
     }
@@ -1831,16 +1847,26 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     for (name, text, young, private, near) in said {
         let mentioned = text.to_lowercase().contains(&s.persona.to_lowercase());
         let close = s.pos.distance(near) < 14.0;
-        if !(mentioned || close) || clock - s.last_said < 12.0 || s.thinking || !s.outbox.is_empty() {
+        // a private line, or the one it's helping, is always for it, and gets an answer soon
+        let helping = s.task.as_ref().is_some_and(|t| t.who == name);
+        let addressed = private || helping;
+        let wait = if addressed { 2.0 } else { 12.0 };
+        if !(mentioned || close || addressed) || clock - s.last_said < wait || (s.thinking && !addressed) || (!s.outbox.is_empty() && !addressed) {
             continue;
         }
         s.last_said = clock;
+        s.private_to = private.then(|| name.clone());
         // the rules first: some lines never reach a model, and a younger player never gets one's words
         let kind = ai_talk::classify(&text);
         if kind == Kind::Forget {
             let had = s.notes.forget(&name);
             s.notes.save(&notes_path(cfg, &s.world, s.persona));
             log(cfg, s.persona, json!({"kind": "forget", "who": name, "had_notes": had}));
+        }
+        if !young && kind == Kind::Talk && ai_talk::asks_to_build(&text) {
+            log(cfg, s.persona, json!({"kind": "help", "who": name, "ask": "Build", "said": ai_talk::BUILD_LINE}));
+            s.outbox.push_back((1.5 + rng.next() * 1.5, ai_talk::BUILD_LINE.to_string()));
+            continue;
         }
         if !young && kind == Kind::Talk {
             let ask = ai_talk::parse_task(&text).filter(|a| *a != TaskAsk::Menu);
@@ -1872,7 +1898,6 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
             s.outbox.push_back((2.0 + rng.next() * 2.0, line));
             continue;
         }
-        let _ = private;
         if cfg.planner_url.is_none() {
             let line = ["Hi! I'm an AI player, out gathering wood.", "Hello! Nice to see you around.", "Hey! I'm just looking around."][(rng.next() * 3.0) as usize % 3];
             s.outbox.push_back((2.0 + rng.next() * 2.0, line.to_string()));
@@ -1890,7 +1915,15 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
         if first.0 <= 0.0 {
             let (_, text) = s.outbox.pop_front().unwrap();
             let line = clean_line(&text);
+            // a private question gets a private answer
+            let line = match &s.private_to {
+                Some(to) => format!("/msg {to} {line}"),
+                None => line,
+            };
             s.send(&Msg::Say(Say { text: line, place: None }));
+            if s.outbox.is_empty() {
+                s.private_to = None;
+            }
         }
     }
 
@@ -2003,6 +2036,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                     } else if s.greeted.insert(name.clone()) && s.outbox.is_empty() && !s.thinking {
                         let line = format!("Hi {name}! I'm {}, an AI player.", s.persona);
                         log(cfg, s.persona, json!({"kind": "chat", "to": name, "said": line, "greeting": true}));
+                        s.private_to = None;
                         s.outbox.push_back((1.5, line));
                     }
                 }
@@ -2184,6 +2218,19 @@ mod tests {
         let ids: Vec<String> = worlds_from(&v, &["arena".to_string()]).into_iter().map(|w| w.id).collect();
         assert_eq!(ids, ["meadow", "wilds"]);
         assert!(worlds_from(&json!({}), &[]).is_empty());
+    }
+
+    #[test]
+    fn following_gives_way_to_a_new_ask_and_stays_for_the_same_one() {
+        let mut s = Seat::new(0, "w", "ws://x", "Tobin", "a builder");
+        let task = |ask| Task { ask, who: "Ken".into(), left: 60.0, base: 0, item: None, want: 0, need_name: String::new(), need_target: 0, delivering: false, delivered: 0, toss_wait: 0.0, failed: false, saved: (s.goal, s.why.clone()) };
+        s.task = Some(task(TaskAsk::Follow));
+        drop_follow(&mut s, "Someone", true);
+        assert!(s.task.is_some(), "only the one it follows can end it");
+        drop_follow(&mut s, "Ken", false);
+        assert!(s.task.is_some(), "stopping and following again are handled by the task itself");
+        drop_follow(&mut s, "Ken", true);
+        assert!(s.task.is_none(), "another ask from the same person ends following");
     }
 
     fn row(give: &str, n: u32, want: &[(&str, u32)], hand: bool) -> recipes::Row {
