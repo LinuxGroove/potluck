@@ -166,8 +166,8 @@ pub struct TitleLayout {
     /// How far its bottom edge is lifted so it clears the ground as it
     /// shrinks.
     pub lift: f32,
-    /// The graffiti plaque's width and height, and how far below the slab's
-    /// bottom edge its middle is.
+    /// The graffiti plaque's width and height, and how far above the slab
+    /// picture's bottom edge its top is (tucked under the stone).
     pub plaque: Option<(f32, f32, f32)>,
 }
 
@@ -179,7 +179,7 @@ pub fn title_layout(t: &Title, dist: f32) -> TitleLayout {
     let plaque = (t.style == TitleStyle::Graffiti && !t.line2.is_empty()).then(|| {
         let pw = w * holo_text::PLAQUE_WIDTH;
         let ph = pw * holo_text::plaque_aspect();
-        (pw, ph, 0.01 * w + ph / 2.0)
+        (pw, ph, h * holo_text::SLAB_FOOT + 0.005 * w)
     });
     TitleLayout { w, h, lift, plaque }
 }
@@ -684,10 +684,10 @@ fn spawn_title(m: &mut Make, live_images: &mut Live, images: &mut Assets<Image>,
         m.put(sh.down.clone(), mat, tf)
     };
     let plaque = match (plaque_key, lay.plaque) {
-        (Some(k), Some((pw, ph, drop))) => {
+        (Some(k), Some((pw, ph, top))) => {
             let image = live_images.image(images, &k);
             let mat = picture(m.smats, image);
-            let tf = plaque_transform(at, lay, yaw, pw, ph, drop);
+            let tf = plaque_transform(at, lay, yaw, pw, ph, top);
             Some(m.put(sh.down.clone(), mat, tf))
         }
         _ => None,
@@ -695,9 +695,9 @@ fn spawn_title(m: &mut Make, live_images: &mut Live, images: &mut Assets<Image>,
     LiveTitle { title: t.clone(), main, plaque }
 }
 
-fn plaque_transform(at: Vec3, lay: TitleLayout, yaw: Quat, pw: f32, ph: f32, drop: f32) -> Transform {
-    // its bottom edge is `drop` below the slab's bottom less half its height, and a hair in front
-    Transform { translation: at + Vec3::Y * (lay.lift - drop - ph / 2.0) + yaw * Vec3::Z * 0.01, rotation: yaw, scale: Vec3::new(pw, ph, 1.0) }
+fn plaque_transform(at: Vec3, lay: TitleLayout, yaw: Quat, pw: f32, ph: f32, top: f32) -> Transform {
+    // a quad stands on its bottom edge; a hair in front of the slab
+    Transform { translation: at + Vec3::Y * (lay.lift + top - ph) + yaw * Vec3::Z * 0.01, rotation: yaw, scale: Vec3::new(pw, ph, 1.0) }
 }
 
 /// A plain picture: unlit, cut out where it's clear, no fog.
@@ -821,10 +821,10 @@ pub fn show(
         if let Ok(mut tf) = tfs.get_mut(lt.main) {
             *tf = Transform { translation: at + Vec3::Y * lay.lift, rotation: yaw, scale: Vec3::new(lay.w, lay.h, 1.0) };
         }
-        if let (Some(p), Some((pw, ph, drop))) = (lt.plaque, lay.plaque)
+        if let (Some(p), Some((pw, ph, top))) = (lt.plaque, lay.plaque)
             && let Ok(mut tf) = tfs.get_mut(p)
         {
-            *tf = plaque_transform(at, lay, yaw, pw, ph, drop);
+            *tf = plaque_transform(at, lay, yaw, pw, ph, top);
         }
     }
 }
@@ -925,10 +925,10 @@ mod tests {
         assert!((near.w - 0.9).abs() < 1e-4);
         assert!((near.lift - 0.225).abs() < 1e-4);
         let g = title_layout(&title(TitleStyle::Graffiti, "A", "B"), 20.0);
-        let (pw, ph, drop) = g.plaque.unwrap();
+        let (pw, ph, top) = g.plaque.unwrap();
         assert!((pw - 9.0 * holo_text::PLAQUE_WIDTH).abs() < 1e-4);
         assert!((ph / pw - holo_text::plaque_aspect()).abs() < 1e-5);
-        assert!(drop > ph / 2.0);
+        assert!(top > 0.0 && top < g.h * 0.25, "tucked under the stone, not hung below");
         // no second line, no plaque
         assert!(title_layout(&title(TitleStyle::Graffiti, "A", ""), 20.0).plaque.is_none());
     }

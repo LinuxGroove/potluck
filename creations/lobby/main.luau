@@ -50,7 +50,7 @@ type Portal = { id: string, name: string, state: string, players: number, max: n
 -- the arches as built, kept so a reload or a changed list takes them down first
 local built: { Arch } = store.get("arches") or {}
 -- 2: gates drawn by the game (1 was blocks, a light and a sign)
-local VERSION = 3
+local VERSION = 4
 local last_went: { [number]: number } = {}
 local showing: { [number]: string } = {}
 
@@ -270,7 +270,7 @@ local function tend()
 				style = "graffiti",
 				text = string.upper(p.name),
 				line2 = plaque_of(p),
-				at = vector.create(a.x + 0.5, a.y + OPEN_H + 2.5, a.z + 0.5),
+				at = vector.create(a.x + 0.5, a.y + OPEN_H + 3, a.z + 0.5),
 				width = TITLE_WIDTH,
 				color = tint[1],
 			})

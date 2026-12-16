@@ -68,4 +68,4 @@ Add `holo = "0.1"` to `[needs]` in `potluck.toml`. The Lobby creation (`creation
 ![A Voxel gate](screenshots/portals/voxel-high.jpg)
 ![The Lobby from spawn at night](screenshots/portals/lobby-spawn-night.jpg)
 ![The Lobby up close at night](screenshots/portals/lobby-close-night.jpg)
-![The Lobby by day](screenshots/portals/lobby-close-day-medium.jpg)
+![The Lobby by day](screenshots/portals/lobby-close-day.jpg)
