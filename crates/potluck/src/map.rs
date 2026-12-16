@@ -188,6 +188,73 @@ const MAX_TILES: usize = 12_000;
 /// further out it's the map from above, darkened.
 const LEVEL_REACH: i32 = 192;
 
+/// The side of a square of land that comes onto the map at once.
+const CELL: i32 = 16;
+/// How far round the player land comes onto the map (in blocks).
+pub const REVEAL: i32 = 72;
+
+/// Where a player has been in one world: only that shows on its map. Kept on
+/// this device by world, as waypoints are (`explored.json`).
+#[derive(Default)]
+pub struct Fog {
+    /// The world, as `waypoints::world_key` names it.
+    key: String,
+    cells: std::collections::HashSet<IVec2>,
+    dirty: bool,
+    /// Where it's kept; none in tests that don't save.
+    file: Option<std::path::PathBuf>,
+}
+
+type Explored = std::collections::BTreeMap<String, Vec<[i32; 2]>>;
+
+fn read_explored(file: &std::path::Path) -> Explored {
+    std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+impl Fog {
+    pub fn load(key: String, file: Option<std::path::PathBuf>) -> Fog {
+        let cells = file.as_deref().map(read_explored).and_then(|mut all| all.remove(&key)).unwrap_or_default().into_iter().map(IVec2::from_array).collect();
+        Fog { key, cells, dirty: false, file }
+    }
+
+    pub fn save(&mut self) {
+        let Some(file) = self.file.as_ref().filter(|_| self.dirty && !self.key.is_empty()) else { return };
+        self.dirty = false;
+        let mut all = read_explored(file);
+        let mut cells: Vec<[i32; 2]> = self.cells.iter().map(|c| c.to_array()).collect();
+        cells.sort();
+        all.insert(self.key.clone(), cells);
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = file.with_extension("tmp");
+        if std::fs::write(&tmp, serde_json::to_string(&all).unwrap_or_default()).is_ok() {
+            let _ = std::fs::rename(tmp, file);
+        }
+    }
+
+    fn seen(&self, x: i32, z: i32) -> bool {
+        self.cells.contains(&IVec2::new(x.div_euclid(CELL), z.div_euclid(CELL)))
+    }
+
+    /// Takes in the land round `at`; says whether any of it was new.
+    fn reveal(&mut self, at: Vec2) -> bool {
+        let mut new = false;
+        let lo = ((at - Vec2::splat(REVEAL as f32)) / CELL as f32).floor().as_ivec2();
+        let hi = ((at + Vec2::splat(REVEAL as f32)) / CELL as f32).floor().as_ivec2();
+        for z in lo.y..=hi.y {
+            for x in lo.x..=hi.x {
+                let middle = (IVec2::new(x, z).as_vec2() + 0.5) * CELL as f32;
+                if middle.distance(at) <= REVEAL as f32 {
+                    new |= self.cells.insert(IVec2::new(x, z));
+                }
+            }
+        }
+        self.dirty |= new;
+        new
+    }
+}
+
 /// One column of the map, as it was last seen.
 struct Tile {
     colors: Vec<[u8; 4]>,
@@ -223,6 +290,8 @@ pub struct MapImage {
     written: u32,
     /// The colour past what's drawn.
     pub sea: [u8; 4],
+    /// Where the player has been; none shows everything drawn.
+    pub fog: Option<Fog>,
 }
 
 impl Default for MapImage {
@@ -242,6 +311,7 @@ impl Default for MapImage {
             rev: 0,
             written: u32::MAX,
             sea: UNSEEN,
+            fog: None,
         }
     }
 }
@@ -258,6 +328,19 @@ impl MapImage {
     fn idx(&self, x: i32, z: i32) -> Option<usize> {
         let (lx, lz) = (x - self.origin.x, z - self.origin.y);
         (lx >= 0 && lz >= 0 && lx < SIZE && lz < SIZE).then(|| (lz * SIZE + lx) as usize)
+    }
+
+    /// Whether the player has been near enough (x, z) for it to show.
+    #[inline]
+    fn seen(&self, x: i32, z: i32) -> bool {
+        self.fog.as_ref().is_none_or(|f| f.seen(x, z))
+    }
+
+    /// Takes the land round `at` onto the map.
+    pub fn reveal(&mut self, v: &Voxels, at: Vec2) {
+        if self.fog.as_mut().is_some_and(|f| f.reveal(at)) {
+            self.compose(v);
+        }
     }
 
     /// Draws everything loaded again.
@@ -325,8 +408,10 @@ impl MapImage {
             t.colors[i] = color;
         }
         if let Some(w) = self.idx(x, z) {
-            self.heights[w] = col.top() as i16;
-            self.colors[w] = color;
+            if self.seen(x, z) {
+                self.heights[w] = col.top() as i16;
+                self.colors[w] = color;
+            }
         }
     }
 
@@ -339,9 +424,14 @@ impl MapImage {
             if self.idx(x0 + CHUNK - 1, z0 + z).is_none() {
                 continue;
             }
-            let i = (z * CHUNK) as usize;
-            self.colors[w..w + CHUNK as usize].copy_from_slice(&t.colors[i..i + CHUNK as usize]);
-            self.heights[w..w + CHUNK as usize].copy_from_slice(&t.heights[i..i + CHUNK as usize]);
+            for part in (0..CHUNK).step_by(CELL as usize) {
+                if self.fog.as_ref().is_some_and(|f| !f.seen(x0 + part, z0 + z)) {
+                    continue;
+                }
+                let (i, w, n) = ((z * CHUNK + part) as usize, w + part as usize, CELL as usize);
+                self.colors[w..w + n].copy_from_slice(&t.colors[i..i + n]);
+                self.heights[w..w + n].copy_from_slice(&t.heights[i..i + n]);
+            }
         }
     }
 
@@ -456,6 +546,9 @@ impl MapImage {
     }
 
     fn level_color(&self, v: &Voxels, x: i32, z: i32, y: i32, round: IVec2) -> [u8; 4] {
+        if !self.seen(x, z) {
+            return UNSEEN;
+        }
         let near = (x - round.x).abs().max((z - round.y).abs()) <= LEVEL_REACH;
         if near && v.loaded(x, z) {
             return level_color(&self.palette, v, x, z, y);
@@ -476,6 +569,9 @@ impl MapImage {
     /// The colour at a spot in the world: unseen where nothing's drawn.
     pub fn at(&self, x: f32, z: f32) -> [u8; 4] {
         let (x, z) = (x.floor() as i32, z.floor() as i32);
+        if !self.seen(x, z) {
+            return UNSEEN;
+        }
         if let Some(i) = self.idx(x, z) {
             return self.shown()[i];
         }
@@ -485,6 +581,9 @@ impl MapImage {
 
     pub fn height(&self, x: f32, z: f32) -> i32 {
         let (x, z) = (x.floor() as i32, z.floor() as i32);
+        if !self.seen(x, z) {
+            return SEA;
+        }
         if let Some(i) = self.idx(x, z) {
             return self.heights[i] as i32;
         }
@@ -783,11 +882,32 @@ pub fn refresh(
     mut layer: Query<&mut BackgroundColor, With<MapLayer>>,
     mut roof: Local<(Option<i32>, f32)>,
     mut since: Local<f32>,
+    net: Res<crate::net::Net>,
+    mut unsaved: Local<f32>,
 ) {
+    let key = crate::waypoints::world_key(info.in_world, net.joined_address(), voxels.seed);
+    if map.fog.as_ref().is_none_or(|f| f.key != key) {
+        if let Some(f) = map.fog.as_mut() {
+            f.save();
+        }
+        let file = crate::settings::data_dir().join("explored.json");
+        map.fog = Some(Fog::load(key, Some(file)));
+        map.world = 0;
+    }
     if !info.in_world && map.world != 0 {
         return;
     }
     let mine = Vec2::new(me.pos.x, me.pos.z);
+    if info.in_world {
+        map.reveal(&voxels, mine);
+    }
+    *unsaved += time.delta_secs();
+    if *unsaved > 5.0 {
+        *unsaved = 0.0;
+        if let Some(f) = map.fog.as_mut() {
+            f.save();
+        }
+    }
     *since += time.delta_secs();
     // a new world is drawn at once; changes a few times a second
     if voxels.id != map.world || *since > 0.25 {
