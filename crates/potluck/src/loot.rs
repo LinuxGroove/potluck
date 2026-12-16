@@ -36,6 +36,14 @@ const BOUNCE_FROM: f32 = 5.0;
 /// How fast sliding stops on the ground, a second.
 const FRICTION: f32 = 9.0;
 
+/// The little hop a broken block's or a beaten creature's drop makes, out
+/// and up, so it tumbles down instead of hanging where it came from. `n`
+/// tells drops made together apart.
+pub fn pop(at: Vec3, n: usize) -> Vec3 {
+    let a = at.x * 12.9898 + at.z * 78.233 + at.y * 37.719 + n as f32 * 2.4;
+    Vec3::new(a.cos() * 1.4, 3.2, a.sin() * 1.4)
+}
+
 /// One thing on the ground.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Loose {

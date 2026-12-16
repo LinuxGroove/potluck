@@ -2007,12 +2007,13 @@ impl Vm {
                                     && sh.loot_out.len() < 256
                                 {
                                     let at = at.as_vec3() + Vec3::splat(0.5);
+                                    let vel = crate::loot::pop(at, sh.loot_out.len());
                                     sh.loot_out.push(LootDrop {
                                         player: who,
                                         thing: t,
                                         count: n,
                                         at,
-                                        vel: Vec3::ZERO,
+                                        vel,
                                         wait: crate::loot::BROKEN_WAIT,
                                     });
                                     return Ok(n);
@@ -4608,12 +4609,13 @@ impl Scripts {
             let at = at.as_vec3() + Vec3::splat(0.5);
             let mut sh = self.shared.lock().unwrap();
             if sh.loot_out.len() < 256 {
+                let vel = crate::loot::pop(at, sh.loot_out.len());
                 sh.loot_out.push(LootDrop {
                     player,
                     thing: t,
                     count: n,
                     at,
-                    vel: Vec3::ZERO,
+                    vel,
                     wait: crate::loot::BROKEN_WAIT,
                 });
             }
