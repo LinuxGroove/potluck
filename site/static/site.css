@@ -272,7 +272,7 @@ a.thing:hover { text-decoration: underline; }
 .tabs > input:focus-visible + label { outline: 3px solid var(--mint); outline-offset: 3px; }
 .tabs > .panel { display: none; flex-basis: 100%; margin-top: 0.6rem; }
 .tabs > .panel > * + * { margin-top: 0.7rem; }
-#tool-claude:checked ~ .p-claude, #tool-opencode:checked ~ .p-opencode, #tool-pi:checked ~ .p-pi,
+#tool-lumo:checked ~ .p-lumo, #tool-claude:checked ~ .p-claude, #tool-opencode:checked ~ .p-opencode, #tool-pi:checked ~ .p-pi,
 #tool-antigravity:checked ~ .p-antigravity, #tool-codex:checked ~ .p-codex, #tool-other:checked ~ .p-other { display: block; }
 .fine { color: var(--muted); font-size: 0.9rem; margin-top: 1rem; }
 

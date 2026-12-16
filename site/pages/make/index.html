@@ -1,6 +1,6 @@
 <!--
 title: Make with a coding helper
-description: Make Potluck creations by describing them: the dev bridge lets Claude Code, OpenCode, Pi, Antigravity, Codex or any MCP coding helper read the API, write the files, reload, look around, screenshot and test inside your running game.
+description: Make Potluck creations by describing them: the dev bridge lets Lumo Code from Proton, Claude Code, OpenCode, Pi, Antigravity, Codex or any MCP coding helper read the API, write the files, reload, look around, screenshot and test inside your running game.
 section: make
 -->
 <section class="band">
@@ -29,12 +29,28 @@ section: make
       <li><h3>Ask</h3><p>Open your helper in your creations folder and say what you'd like. It reads the API's guide from the game before it writes a line.</p></li>
     </ol>
     <div class="tabs" style="margin-top:1.5rem">
-      <input type="radio" name="tool" id="tool-claude" checked><label for="tool-claude">Claude Code</label>
+      <input type="radio" name="tool" id="tool-lumo" checked><label for="tool-lumo">Lumo Code</label>
+      <input type="radio" name="tool" id="tool-claude"><label for="tool-claude">Claude Code</label>
       <input type="radio" name="tool" id="tool-opencode"><label for="tool-opencode">OpenCode</label>
       <input type="radio" name="tool" id="tool-pi"><label for="tool-pi">Pi</label>
       <input type="radio" name="tool" id="tool-antigravity"><label for="tool-antigravity">Antigravity</label>
       <input type="radio" name="tool" id="tool-codex"><label for="tool-codex">Codex</label>
       <input type="radio" name="tool" id="tool-other"><label for="tool-other">Something else</label>
+      <div class="panel p-lumo">
+        <p><a href="https://proton.me/lumo/code" rel="noopener">Lumo Code</a> is Proton's open source coding agent for the terminal. It needs a Proton plan that includes the Lumo API (Lumo Ultra, a Lumo business plan or Proton Visionary), or your own API key for another provider. Install it once, on macOS or Linux:</p>
+        <pre class="code"><code>curl -fsSL https://lumo.protondownload.com/code/latest/install.sh | sh</code></pre>
+        <p>On Windows, in PowerShell:</p>
+        <pre class="code"><code>irm https://lumo-code-8406bf.gitlab-pages.protontech.ch/install.ps1 | iex</code></pre>
+        <p>Go to your creations folder and start it with <code>lumo</code>. On the first run, choose <b>Sign in with Proton</b> (it opens your browser) or <b>Use your own API key</b>. Lumo Code can only read and write inside the folder you start it in, which is just where your creations live. Then add the game, in a terminal, once:</p>
+        <pre class="code"><code>lumo mcp add potluck http://127.0.0.1:47130/mcp</code></pre>
+        <p>Or by hand, in <code>~/.lumo/mcp.json</code> (a project can have its own <code>.lumo/mcp.json</code> or <code>.mcp.json</code>, which Lumo Code ignores until you run <code>lumo trust</code>):</p>
+        <pre class="code"><code>{
+  "mcpServers": {
+    "potluck": { "url": "http://127.0.0.1:47130/mcp" }
+  }
+}</code></pre>
+        <p>Check with <code>lumo mcp</code>, which lists the game and whether it connects, and <code>lumo mcp tools potluck</code>. Inside a session, <code>/mcp</code> works too. <a href="https://developer.proton.me/lumo-code/guides/mcp" rel="noopener">Lumo Code's MCP guide</a> and <a href="https://proton.me/support/how-to-install-lumo-code" rel="noopener">how to install it</a></p>
+      </div>
       <div class="panel p-claude">
         <p>In a terminal, once:</p>
         <pre class="code"><code>claude mcp add --transport http potluck http://127.0.0.1:47130/mcp</code></pre>
