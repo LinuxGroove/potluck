@@ -31,6 +31,11 @@ pub struct App {
     pub writing: tokio::sync::Mutex<()>,
     /// The fleet's registry, when `postgres` is set (`fleet::Fleet::open`).
     pub fleet: std::sync::OnceLock<std::sync::Arc<crate::fleet::Fleet>>,
+    /// Play testing: one feedback kept, one filing and one status check at a
+    /// time.
+    pub playtest_submit: tokio::sync::Mutex<()>,
+    pub playtest_filing: tokio::sync::Mutex<()>,
+    pub playtest_sync: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug)]
@@ -142,7 +147,7 @@ pub const POTLUCK: &str = "potluck";
 
 impl App {
     pub fn new(cfg: Config, conn: Connection, git: Forgejo, store: Store, ids: Identity, key: SigningKey, words: Words) -> App {
-        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new() }
+        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new(), playtest_submit: Default::default(), playtest_filing: Default::default(), playtest_sync: Default::default() }
     }
 
     /// The index, for a moment: never held across an await.

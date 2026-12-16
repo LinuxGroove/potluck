@@ -197,9 +197,23 @@ What to keep, all in `/var/snap/potluck-market/common/`:
 | `market/files/` (or the bucket) | Every creation's files by hash, written once | `restic` or the bucket's own replication |
 | `forgejo/` | One git repository per creation, and Forgejo's own SQLite | nightly: `sudo snap stop potluck-market.forgejo`, restic the folder, `sudo snap start potluck-market.forgejo` (the market waits for it) |
 | `secrets/` | Forgejo's secrets and the market's token for it | with `forgejo/`: they go together |
+| `market/playtest-shots/` | Play testers' screenshots, shown in their GitHub issues | with `market/files/` |
+| `market/playtest-github-token` | The GitHub token play testing files issues with | don't back it up; enter a new one |
 | `caddy/` | Certificates | none needed; Caddy fetches them again |
 
 Files: with `store=s3` and `s3.public-url` (a bucket with a CDN in front), the game fetches creations' files from the CDN and the market only sends small JSON. Files are named by their SHA-256 and never change, so they cache forever (`/f/<sha>` already says `immutable`).
+
+### Play testing
+
+Invited grown-ups send feedback from a secret page, and the market files each report as a GitHub issue in LinuxGroove/potluck (label `playtest`), then shows the tester whether it's open, assigned, fixed or closed as won't fix. It does nothing until a token is entered. Run it on the fleet console's **Testing** page (admins only):
+
+1. On GitHub, make a fine-grained personal access token for the LinuxGroove repository `potluck` only, with **Issues: Read and write** and nothing else, with an expiry date. Issues are filed as whoever made it.
+2. Paste it into **Testing** and choose Save and open.
+3. Make a link for each tester with a nickname only admins see. The link is shown once; send it yourself. The market stores no email address.
+
+Testing closes when the token expires or GitHub refuses it: the pages keep listing what was sent and its status, without the form. Entering a new token opens it again at the same links. A tester picks a player name, can link their game account with a code from their page (typed under Settings, You, Link a device), and shows on the Early testers board at `/boards?g=testers` unless they say not to.
+
+What testers write and attach is public, on GitHub and at `/playtest-shots/`; an admin can remove a screenshot from the Testing page.
 
 ### The relay
 

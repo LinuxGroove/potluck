@@ -63,6 +63,10 @@ pub struct Config {
     /// secret or `GITHUB_CLIENT_SECRET`. Empty: GitHub sign-in is off.
     pub github_client_id: String,
     pub github_client_secret: String,
+    /// Where play testers' feedback is filed as issues, and GitHub's API
+    /// (another address only in tests). The token is entered on the console.
+    pub playtest_repo: String,
+    pub github_api: String,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -116,6 +120,8 @@ impl Default for Config {
             console_url: String::new(),
             github_client_id: String::new(),
             github_client_secret: String::new(),
+            playtest_repo: "LinuxGroove/potluck".into(),
+            github_api: "https://api.github.com".into(),
         }
     }
 }
