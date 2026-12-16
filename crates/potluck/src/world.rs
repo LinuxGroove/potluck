@@ -198,6 +198,12 @@ pub struct Voxels {
     /// What blocks that hold things hold (`holders`), by place: a sign's
     /// lines, a pot's plant, a frame's or a shelf's things.
     pub notes: HashMap<IVec3, crate::holders::Note>,
+    /// The gates and titles creations put in the world (`holo`), saved with it.
+    pub holos: crate::holo::Holos,
+    /// Counts changes to them, so they're drawn again.
+    pub holos_rev: u64,
+    /// Whether they changed since the last network send.
+    pub holos_sent: u64,
     /// Notes changed since the last network send.
     pub note_changes: Vec<IVec3>,
     /// Counts changes to notes, so they're drawn again.
@@ -238,6 +244,9 @@ impl Voxels {
             notes: HashMap::new(),
             note_changes: Vec::new(),
             notes_rev: 0,
+            holos: Default::default(),
+            holos_rev: 0,
+            holos_sent: 0,
             dropped: Vec::new(),
         }
     }
@@ -444,6 +453,45 @@ impl Voxels {
         }
         self.note_changes.push(p);
         self.notes_rev += 1;
+    }
+
+    /// Puts a gate in (or changes it) under `key`; false if nothing changed
+    /// or the world holds its most.
+    pub fn put_gate(&mut self, key: String, gate: crate::holo::Gate) -> bool {
+        if self.holos.gates.get(&key) == Some(&gate) || (self.holos.gates.len() >= crate::holo::MOST && !self.holos.gates.contains_key(&key)) {
+            return false;
+        }
+        self.holos.gates.insert(key, gate);
+        self.holos_rev += 1;
+        true
+    }
+
+    /// The same for a title.
+    pub fn put_title(&mut self, key: String, title: crate::holo::Title) -> bool {
+        if self.holos.titles.get(&key) == Some(&title) || (self.holos.titles.len() >= crate::holo::MOST && !self.holos.titles.contains_key(&key)) {
+            return false;
+        }
+        self.holos.titles.insert(key, title);
+        self.holos_rev += 1;
+        true
+    }
+
+    /// Takes a gate or a title away; false if there was none.
+    pub fn remove_holo(&mut self, key: &str) -> bool {
+        let gone = self.holos.gates.remove(key).is_some() | self.holos.titles.remove(key).is_some();
+        if gone {
+            self.holos_rev += 1;
+        }
+        gone
+    }
+
+    /// Replaces every gate and title (what the host sent, or a creation's
+    /// whole set), drawn again by every game.
+    pub fn set_holos(&mut self, h: crate::holo::Holos) {
+        if self.holos != h {
+            self.holos = h;
+            self.holos_rev += 1;
+        }
     }
 
     /// Changes a block that arrived from the network (not sent on again).
@@ -773,7 +821,10 @@ impl Voxels {
         let mut out = Vec::with_capacity(1 << 16);
         // "PW2" was the same without the notes after the columns, and "PWC"
         // that with a byte for each run's block
-        out.extend_from_slice(b"PW3");
+        // "PW3" is that with the notes after the columns; "PW4" has the
+        // gates and titles after the notes (only worlds that have any)
+        let holos = !self.holos.is_empty();
+        out.extend_from_slice(if holos { b"PW4" } else { b"PW3" });
         out.extend_from_slice(&GEN.to_le_bytes());
         out.extend_from_slice(&(touched.len() as u32).to_le_bytes());
         for k in touched {
@@ -798,6 +849,11 @@ impl Voxels {
         let json = serde_json::to_vec(&notes).unwrap_or_default();
         out.extend_from_slice(&(json.len() as u32).to_le_bytes());
         out.extend_from_slice(&json);
+        if holos {
+            let json = serde_json::to_vec(&self.holos).unwrap_or_default();
+            out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+            out.extend_from_slice(&json);
+        }
         out
     }
 
@@ -805,7 +861,8 @@ impl Voxels {
     /// columns put back; None if the bytes are damaged.
     pub fn decode(seed: u32, bytes: &[u8]) -> Option<Self> {
         let mut v = generate_with(seed, crate::underground::ores_now());
-        let noted = bytes.starts_with(b"PW3");
+        let holoed = bytes.starts_with(b"PW4");
+        let noted = holoed || bytes.starts_with(b"PW3");
         let wide = noted || bytes.starts_with(b"PW2");
         if !(wide || bytes.starts_with(b"PWC")) || bytes.len() < 11 {
             return None;
@@ -826,6 +883,11 @@ impl Voxels {
             let len = u32_at(i)? as usize;
             let notes: Vec<([i32; 3], crate::holders::Note)> = serde_json::from_slice(bytes.get(i + 4..i + 4 + len)?).ok()?;
             v.notes = notes.into_iter().map(|(p, n)| (IVec3::from_array(p), n)).collect();
+            i += 4 + len;
+        }
+        if holoed {
+            let len = u32_at(i)? as usize;
+            v.holos = serde_json::from_slice(bytes.get(i + 4..i + 4 + len)?).ok()?;
             i += 4 + len;
         }
         if i != bytes.len() {

@@ -801,3 +801,7 @@ A coding helper on the same computer can work with the game while you play: turn
 - `tweak`: turns one of its knobs, as Tweak does.
 - `look_around`: where you are and what's near you: the block you look at, creatures with their creation, kind, rider and the fields their code keeps, other players, the blocks about and the time of day.
 - `screenshot`: the screen as it is, as a picture.
+
+## Gates and titles (`@potluck/holo` 0.1)
+
+`holo.gate(key, spec)` places a glowing gate (`style` `"rift"`, `"glyph"` or `"voxel"`, `at` the bottom middle of the opening, `facing`, `width`, `height`, `color`, `color2`, `frame`), `holo.title(key, spec)` a title (`style` `"rift"`, `"glyph"`, `"voxel"` or `"graffiti"`, `text`, `line2`, `at`, `width` in blocks from 20 blocks away, `color`). `holo.remove(key)`, `holo.clear()` and `holo.list()` manage them, and `holo.sign(at, lines?)` reads or writes a Sign block's lines. They are the same for everyone and saved with the world. Add `holo = "0.1"` to `[needs]`. See docs/portals.md.

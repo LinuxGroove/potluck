@@ -1,0 +1,196 @@
+name = "Gates"
+by = "Potluck"
+kind = "mod"
+about = "Build your own glowing gates: three kinds of stone (Rift, Glyph and Voxel), made at a workbench, make a closed frame from 3 wide and 4 tall up to 7 by 9. Light the inside with flint and steel. Hang a title plaque over it (a sign you type on) and any two lit gates with the same name take you to each other. See docs/portals.md."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.44"
+ui = "0.1"
+store = "0.1"
+holo = "0.1"
+
+# The stones: each is drawn in letters in potluck.toml (m is mortar, b the
+# stone, h and l its lighter and darker flecks, g the glowing rune).
+
+[blocks.rift_stone]
+name = "Rift stone"
+kind = "hard"
+hardness = 2.0
+light = true
+glow = "gw"
+colors = { b = "#5b4a6e", m = "#2e2540", h = "#7a6794", l = "#3c3252", g = "#d28bff", w = "#fff0ff" }
+picture = """
+bblllbbbblbbhblm
+bbbblbbbllbhbbhm
+lbbbbbbghbbbhbbm
+hbbblbbbgbbhblbm
+bbblbhgghhlbbhbm
+hhbbblhbgbbblbbm
+blbbbhlgbgbbbhlm
+mmmmmmmmgmmmmmmm
+hhbbbhggblbblbbb
+hbbbbhlmgbbbhbbb
+bblbblbwbgbblbbb
+bhbbhbbmgllhblbb
+lbbbbblgbbbbbbbl
+bbbbbbbmgbbbbblb
+hbbbblbmlblllbbl
+mmmmmmmmmmmmmmmm
+"""
+
+[blocks.glyph_stone]
+name = "Glyph stone"
+kind = "hard"
+hardness = 2.0
+light = true
+glow = "gw"
+colors = { b = "#4d6a73", m = "#233840", h = "#6c919b", l = "#33505a", g = "#5ee6ff", w = "#e6ffff" }
+picture = """
+llbbbblbhlhlbbbm
+bbbbhbbhblhlbbbm
+bbbblggggggbbbbm
+bbbbgbbbbbbgbbbm
+lbhbgblbbblgblbm
+hhbhgbbbbbbglbhm
+bbbbgbhgghbglhlm
+mmmmgmmggmmgmmmm
+bbblgbgmlglgbbbh
+bbbbgbbggbhgbllb
+hblbgbbmbhbgbbhb
+lbblwblmbbbglbbb
+bbbhgbbmbbbgbbbb
+lbhbbgggggglbbbb
+bbhhhbbmbbbbbblb
+mmmmmmmmmmmmmmmm
+"""
+
+[blocks.voxel_stone]
+name = "Voxel stone"
+kind = "hard"
+hardness = 2.0
+light = true
+glow = "gw"
+colors = { b = "#5f6e52", m = "#2a3322", h = "#82946f", l = "#3f4c35", g = "#9dff4a", w = "#f4ffd9" }
+picture = """
+bbbbbbbhbbbblbbm
+bbbhbblbbbhlbbhm
+blbbhbhlbblbbblm
+bllggbhbggbbhlbm
+bbbggbbbggblhlbm
+bblbbbbbbbbbhblm
+bbhhbhlbbbbbhhbm
+mmmmmmmggmmmmmmm
+hlbbbbbgglhgwblb
+bbbbblbmlbbgglbb
+hbbbggbmbbbbbbbb
+bbbbgghmblbbbblb
+bblbbhlmbhbbblbb
+bhhhbbbmbbbbbblb
+bbbbbbhmbbhhbbbh
+mmmmmmmmmmmmmmmm
+"""
+
+# Title plaques: use one on a sign you have written on to hang a hologram title over it.
+
+[items.rift_plaque]
+name = "Rift plaque"
+stack = 16
+recipe = { "Stone bricks" = 1, "Ember" = 1 }
+makes = 2
+colors = { k = "#2b2b33", s = "#5b4a6e", g = "#d28bff", w = "#fff0ff" }
+picture = """
+................
+................
+................
+.kkkkkkkkkkkkkk.
+.kssssssssssssk.
+.kssssssssssssk.
+.ksggggggggggsk.
+.kssssssssssssk.
+.kssssssssssssk.
+.ksswwwwwwwwssk.
+.kssssssssssssk.
+.kssssssssssssk.
+.kkkkkkkkkkkkkk.
+................
+................
+................
+"""
+
+[items.glyph_plaque]
+name = "Glyph plaque"
+stack = 16
+recipe = { "Stone bricks" = 1, "Crystal" = 1 }
+makes = 2
+colors = { k = "#2b2b33", s = "#4d6a73", g = "#5ee6ff", w = "#e6ffff" }
+picture = """
+................
+................
+................
+.kkkkkkkkkkkkkk.
+.kssssssssssssk.
+.kssssssssssssk.
+.ksggggggggggsk.
+.kssssssssssssk.
+.kssssssssssssk.
+.ksswwwwwwwwssk.
+.kssssssssssssk.
+.kssssssssssssk.
+.kkkkkkkkkkkkkk.
+................
+................
+................
+"""
+
+[items.voxel_plaque]
+name = "Voxel plaque"
+stack = 16
+recipe = { "Stone bricks" = 1, "Copper ingot" = 1 }
+makes = 2
+colors = { k = "#2b2b33", s = "#5f6e52", g = "#9dff4a", w = "#f4ffd9" }
+picture = """
+................
+................
+................
+.kkkkkkkkkkkkkk.
+.kssssssssssssk.
+.kssssssssssssk.
+.ksggggggggggsk.
+.kssssssssssssk.
+.kssssssssssssk.
+.ksswwwwwwwwssk.
+.kssssssssssssk.
+.kssssssssssssk.
+.kkkkkkkkkkkkkk.
+................
+................
+................
+"""
+
+[items.graffiti_plaque]
+name = "Graffiti plaque"
+stack = 16
+recipe = { "Stone bricks" = 1, "Mossy brick" = 1 }
+makes = 2
+colors = { k = "#2b2b33", s = "#6e6a78", g = "#4fd06a", w = "#ffd24a" }
+picture = """
+................
+................
+................
+.kkkkkkkkkkkkkk.
+.kssssssssssssk.
+.kssssssssssssk.
+.ksggggggggggsk.
+.kssssssssssssk.
+.kssssssssssssk.
+.ksswwwwwwwwssk.
+.kssssssssssssk.
+.kssssssssssssk.
+.kkkkkkkkkkkkkk.
+................
+................
+................
+"""

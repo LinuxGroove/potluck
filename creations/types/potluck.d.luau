@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.6, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.13, @potluck/sky 0.1, @potluck/power 0.1, @potluck/portals 0.1
+-- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.6, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.13, @potluck/sky 0.1, @potluck/power 0.1, @potluck/portals 0.1, @potluck/holo 0.1
 
 export type Position = vector | { number }
 
@@ -453,4 +453,20 @@ export type Portals = {
 	send: (player: number, id: string) -> boolean,
 	sign: (at: vector, lines: { string }) -> boolean,
 	here: () -> string?,
+}
+
+-- @potluck/holo 0.1: gates and titles that hang in the world. Each has a
+-- key of your own (kept under your creation's name); putting the same key
+-- again changes it, `remove` takes it away. `at` is the middle of the
+-- bottom of the opening or the title. A gate's `style` is "rift",
+-- "glyph" or "voxel"; a title's also "graffiti".
+export type HoloGate = { style: string?, at: vector, facing: string?, width: number?, height: number?, color: string?, color2: string?, frame: boolean? }
+export type HoloTitle = { style: string?, at: vector, text: string?, line2: string?, width: number?, color: string? }
+export type Holo = {
+	gate: (key: string, spec: HoloGate) -> boolean,
+	title: (key: string, spec: HoloTitle) -> boolean,
+	remove: (key: string) -> boolean,
+	clear: () -> number,
+	list: () -> { { key: string, kind: string } },
+	sign: (at: vector, lines: { string }?) -> { string }?,
 }
