@@ -43,7 +43,10 @@ pub const SLAB_SIZE: (u32, u32) = (512, 192);
 /// The plaque's picture size.
 pub const PLAQUE_SIZE: (u32, u32) = (256, 64);
 /// How wide the plaque is, as a share of the slab's width.
-pub const PLAQUE_WIDTH: f32 = 0.6;
+pub const PLAQUE_WIDTH: f32 = 0.75;
+/// How much of the slab picture's height is below its stone (vines only),
+/// so the plaque can tuck up under the stone.
+pub const SLAB_FOOT: f32 = 16.0 / 96.0;
 
 /// Height over width of the main picture for a style, so a quad can be sized.
 pub fn aspect(style: TitleStyle) -> f32 {
@@ -950,22 +953,32 @@ fn slab(name: &[char]) -> TitleImage {
 // ---------------------------------------------------------------------------
 // The plaque.
 
+/// A plaque's words as one or two lines: split at a dash, or, when one line
+/// would be small, at the space nearest the middle.
+fn plaque_lines(text: &[char]) -> Vec<Vec<char>> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let dash = text.windows(3).position(|w| w[0] == ' ' && w[1] == '-' && w[2] == ' ');
+    if let Some(i) = dash {
+        return vec![text[..i].to_vec(), text[i + 3..].to_vec()];
+    }
+    if pixel_size(text.len(), 3, 240) < 3 {
+        let mid = text.len() / 2;
+        let space = (0..text.len()).filter(|&i| text[i] == ' ').min_by_key(|&i| i.abs_diff(mid));
+        if let Some(i) = space {
+            return vec![text[..i].to_vec(), text[i + 1..].to_vec()];
+        }
+    }
+    vec![text.to_vec()]
+}
+
 fn plaque(text: &[char]) -> TitleImage {
     let (w, h) = (PLAQUE_SIZE.0 as usize, PLAQUE_SIZE.1 as usize);
     let mut cv = Canvas::new(w, h);
     let text = pixel_known(text);
     let mut rng = Rng(hash_of(&text) ^ 0x9e3779b9);
-    let (x0, y0, x1, y1) = (6i32, 9i32, 250i32, 62i32);
-    // Two chains from the slab.
-    for cx in [38, 216] {
-        for y in 0..10 {
-            let c = if y % 4 < 2 { hex(0x3a3238) } else { hex(0x6a626c) };
-            cv.rect(cx, y, 2, 1, c, 1.0);
-            if y % 4 == 1 {
-                cv.rect(cx - 1, y, 4, 1, hex(0x6a626c), 1.0);
-            }
-        }
-    }
+    let (x0, y0, x1, y1) = (2i32, 1i32, 254i32, 63i32);
     let notch = |x: i32, y: i32| (x < x0 + 2 && y < y0 + 2 - (x - x0)) || (x > x1 - 3 && y < y0 + 2 - (x1 - 1 - x)) || (x < x0 + 2 && y > y1 - 3 + (x - x0)) || (x > x1 - 3 && y > y1 - 3 + (x1 - 1 - x));
     for y in y0..y1 {
         for x in x0..x1 {
@@ -1004,20 +1017,22 @@ fn plaque(text: &[char]) -> TitleImage {
             cv.px(x + i, y + i / 2, [0.0; 3], 0.3);
         }
     }
-    // The chalk writing.
-    if !text.is_empty() {
-        let (px, cells) = pixel_line(&text);
-        let p = pixel_size(text.len(), 3, 236);
-        let (tx, ty) = ((w as i32 - cells * p) / 2, (y0 + y1) / 2 - 7 * p / 2);
-        let sh = (p / 2).max(1);
+    // The chalk writing, as big as it goes: "Survival - 3 playing" makes two
+    // lines, so it can be read from across a plaza.
+    let lines = plaque_lines(&text);
+    let p = lines.iter().map(|l| pixel_size(l.len(), 3, 240)).min().unwrap_or(1);
+    let gap = p + 1;
+    let tall = lines.len() as i32 * 7 * p + (lines.len() as i32 - 1) * gap;
+    let sh = (p / 2).max(1);
+    for (i, line) in lines.iter().enumerate() {
+        let (px, cells) = pixel_line(line);
+        let (tx, ty) = ((w as i32 - cells * p) / 2, (y0 + y1 - tall) / 2 + i as i32 * (7 * p + gap));
         for &(cx, cy) in &px {
-            cv.rect(tx + cx * p + sh, ty + cy * p + sh, p, p, hex(0x150f1c), 0.8);
+            cv.rect(tx + cx * p + sh, ty + cy * p + sh, p, p, hex(0x150f1c), 0.9);
         }
         for &(cx, cy) in &px {
             let v = ((cx * 5 + cy * 3) as u32).wrapping_mul(2654435761) >> 30;
-            let c = mix(hex(0xefe9dc), [1.0; 3], 0.0);
-            let c = mix(c, [0.8, 0.78, 0.74], v as f32 * 0.06);
-            cv.rect(tx + cx * p, ty + cy * p, p, p, c, 1.0);
+            cv.rect(tx + cx * p, ty + cy * p, p, p, mix(hex(0xfffaee), [0.86, 0.84, 0.8], v as f32 * 0.06), 1.0);
         }
     }
     cv.finish(1)
@@ -1031,6 +1046,15 @@ mod tests {
 
     fn opaque_share(i: &TitleImage) -> f32 {
         i.rgba.chunks(4).filter(|p| p[3] > 48).count() as f32 / (i.w * i.h) as f32
+    }
+
+    #[test]
+    fn a_plaques_words_break_into_two_big_lines() {
+        let lines = |t: &str| plaque_lines(&clean(t, LINE2_LEN)).iter().map(|l| l.iter().collect::<String>()).collect::<Vec<_>>();
+        assert_eq!(lines("Survival - 12 playing"), ["SURVIVAL", "12 PLAYING"]);
+        assert_eq!(lines("Play now"), ["PLAY NOW"]);
+        assert_eq!(lines("Come build something with us"), ["COME BUILD", "SOMETHING WITH US"]);
+        assert!(lines("").is_empty());
     }
 
     #[test]
