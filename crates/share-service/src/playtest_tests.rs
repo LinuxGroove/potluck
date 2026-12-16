@@ -101,6 +101,7 @@ async fn start() -> Site {
     cfg.public_url = url.clone();
     cfg.data = dir.clone();
     cfg.dev_accounts = true;
+    cfg.invite_only = true;
     cfg.github_api = github_url;
     let http = reqwest::Client::new();
     let database = crate::testpg::database();
@@ -309,6 +310,23 @@ async fn play_testing_from_end_to_end() {
     assert_eq!(s.type_code("eve", false, &code).await.0, 404, "a code works once");
     let account = playtest::tester(&s.app.db(), id).unwrap().account;
     assert_eq!(account, "dev-sam");
+
+    // Linking lets them into the closed beta, and their player page shows
+    // their testing and takes feedback.
+    assert!(crate::db::account(&s.app.db(), &account).unwrap().unwrap().beta);
+    s.app.db().execute("INSERT INTO web_sessions (token, user_id, expires) VALUES ('sams-session', ?1, ?2)", crate::sql::params![account, now() + 600]).unwrap();
+    let cookie = "potluck=sams-session";
+    let me = s.get("/me", cookie).await.2;
+    assert!(me.contains("Play tester") && me.contains("In the closed beta") && me.contains("Three"), "{me}");
+    assert!(!me.contains("Join the closed beta") && !me.contains("/playtest/"));
+    let (status, headers, html) = s.get("/me/playtest", cookie).await;
+    assert_eq!((status, headers["cache-control"].to_str().unwrap()), (200, "no-store"));
+    assert!(html.contains("action=\"/me/playtest\""));
+    assert_ne!(s.get("/me/playtest", "").await.0, 200);
+    // testers linked before this are let in when the market starts
+    s.app.db().execute("UPDATE accounts SET beta = 0 WHERE user_id = ?1", [&account]).unwrap();
+    s.app.db().execute(playtest::LET_TESTERS_IN, []).unwrap();
+    assert!(crate::db::account(&s.app.db(), &account).unwrap().unwrap().beta);
     let other_code = {
         assert_eq!(s.post(&format!("{other}/name"), "", &[("name", "Second")]).await.0, 303);
         s.code_on(&other).await

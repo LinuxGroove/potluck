@@ -881,7 +881,7 @@ async fn suggestion(State(app): State<Shared>, h: HeaderMap, Path((code, id)): P
 
 // ---------- actions ----------
 
-fn need_me(app: &App, p: &Page) -> Result<Account, Response> {
+pub(crate) fn need_me(app: &App, p: &Page) -> Result<Account, Response> {
     p.me.clone().ok_or_else(|| Redirect::to("/signin").into_response()).map_err(|r| {
         let _ = app;
         r
@@ -1091,6 +1091,7 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
     };
     let list = db::creations_where(&app.db(), "WHERE c.owner = ?1 AND c.listing != 'removed' ORDER BY c.updated DESC", &[&me.user_id]).unwrap_or_default();
     let in_beta = me.beta || !app.cfg.invite_only;
+    let testing = crate::playtest_web::my_box(&app, &me.user_id).await;
     let body = html! {
         @if q.done == "beta" { div.note.ok { "You're in the beta: you can share to Everyone from the game." } }
         @if q.done == "profile" { div.note.ok { "Saved. Everyone sees your new profile now." } }
@@ -1100,6 +1101,9 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
                 div {
                     h1 { (me.name) }
                     p.sub { "@" (me.handle) (copy_btn(&me.handle, "handle")) " · " a href={ "/@" (me.handle) } { "your public page" } }
+                    @if (app.cfg.invite_only && me.beta) || testing.is_some() {
+                        p { @if app.cfg.invite_only && me.beta { span.tag.ok { "In the closed beta" } " " } @if testing.is_some() { span.tag.ok { "Play tester" } } }
+                    }
                     @if !me.about.is_empty() { p.about { (me.about) } }
                 }
             }
@@ -1120,6 +1124,7 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
                 }
             }
         }
+        @if let Some(testing) = &testing { (testing) }
         h2 { "What you've shared" }
         @if list.is_empty() {
             div.empty { "Nothing yet. In Potluck, Look inside something you made and choose Share." }

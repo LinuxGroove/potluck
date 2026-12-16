@@ -69,6 +69,9 @@ CREATE TABLE IF NOT EXISTS playtest_state (
 );
 "#;
 
+/// Puts linked testers in the closed beta.
+pub const LET_TESTERS_IN: &str = "UPDATE accounts SET beta = 1 WHERE beta = 0 AND user_id IN (SELECT account FROM playtesters WHERE account <> '' AND revoked = 0)";
+
 pub const TITLE_MAX: usize = 100;
 pub const BODY_MAX: usize = 5000;
 pub const DEVICE_MAX: usize = 100;
@@ -614,6 +617,11 @@ pub fn new_secret(db: &Connection, id: i64) -> R<String> {
 /// The tester whose page this secret opens.
 pub fn by_secret(db: &Connection, secret: &str) -> Option<Tester> {
     db.query_row(&format!("{TESTER} WHERE secret = ?1 AND revoked = 0"), [hash(secret)], tester_row).optional().ok().flatten()
+}
+
+/// The tester who linked this account.
+pub fn by_account(db: &Connection, account: &str) -> Option<Tester> {
+    db.query_row(&format!("{TESTER} WHERE account = ?1 AND account <> '' AND revoked = 0"), [account], tester_row).optional().ok().flatten()
 }
 
 pub fn tester(db: &Connection, id: i64) -> Option<Tester> {

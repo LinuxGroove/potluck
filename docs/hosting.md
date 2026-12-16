@@ -211,7 +211,7 @@ Invited grown-ups send feedback from a secret page, and the market files each re
 2. Paste it into **Testing** and choose Save and open.
 3. Make a link for each tester with a nickname only admins see. The link is shown once; send it yourself. The market stores no email address.
 
-Testing closes when the token expires or GitHub refuses it: the pages keep listing what was sent and its status, without the form. Entering a new token opens it again at the same links. A tester picks a player name, can link their game account with a code from their page (typed under Settings, You, Link a device), and shows on the Early testers board at `/boards?g=testers` unless they say not to.
+Testing closes when the token expires or GitHub refuses it: the pages keep listing what was sent and its status, without the form. Entering a new token opens it again at the same links. A tester picks a player name, can link their game account with a code from their page (typed under Settings, You, Link a device), and shows on the Early testers board at `/boards?g=testers` unless they say not to. Linking also puts the account in the closed beta, and their player page at `/me` shows their testing and takes feedback.
 
 What testers write and attach is public, on GitHub and at `/playtest-shots/`; an admin can remove a screenshot from the Testing page.
 

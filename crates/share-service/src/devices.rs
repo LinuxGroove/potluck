@@ -147,6 +147,8 @@ fn link_tester(db: &Connection, device: &str, code: &str) -> R<Option<Linked>> {
         return fail(409, "this account is already linked to another play test page");
     }
     db.execute("UPDATE playtesters SET account = ?2, code = '', code_expires = 0 WHERE id = ?1", params![tester, account])?;
+    // testers are in the closed beta
+    db.execute("UPDATE accounts SET beta = 1 WHERE user_id = ?1", [&account])?;
     db::log(db, &account, "linked_tester", &a.handle, "");
     let skin = db::skin(db, &account)?.map(|(source, id)| SkinRef { source, id });
     Ok(Some(Linked { handle: a.handle, name: a.name, recovery: false, young: false, skin, tester: true }))
