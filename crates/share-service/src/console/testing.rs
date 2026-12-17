@@ -200,6 +200,12 @@ fn dashboard(app: &App, days: i64, testers: &[Tester], all: &[Report], ranged: &
         }
     }
     let assigned: Vec<(String, i64)> = assigned.into_iter().map(|(a, n)| (a.to_string(), n)).collect();
+    let mut places: BTreeMap<&str, i64> = BTreeMap::new();
+    for r in ranged.iter().filter(|r| !r.place.is_empty()) {
+        *places.entry(&r.place).or_default() += 1;
+    }
+    let mut places: Vec<(String, i64)> = places.into_iter().map(|(p, n)| (p.to_string(), n)).collect();
+    places.sort_by(|a, b| b.1.cmp(&a.1));
     let split: Vec<(String, i64)> = Status::ALL.iter().map(|s| (s.label().to_string(), count(*s))).filter(|x| x.1 > 0).collect();
     html! {
         h2 { "Dashboard" }
@@ -222,6 +228,7 @@ fn dashboard(app: &App, days: i64, testers: &[Tester], all: &[Report], ranged: &
         div.cols {
             div { h2 { "By status" } (bars(&split)) }
             div { h2 { "Most feedback" } (bars(&top)) }
+            div { h2 { "Where they were" } (bars(&places)) }
             div {
                 h2 { "Waiting longest with nobody assigned" }
                 @if unassigned.is_empty() { p.note { "Nothing is waiting." } }
@@ -338,7 +345,7 @@ fn report_list(app: &App, v: &View, days: i64, testers: &[Tester], ranged: &[&Re
                     td { (status_tag(r.status())) }
                     td {
                         @if r.issue > 0 { a href=(issue_url(app, r.issue)) rel="noreferrer" { "#" (r.issue) " " (r.shown_title()) } } @else { b { (r.shown_title()) } }
-                        details { summary { "What they wrote" } p style="white-space:pre-wrap" { (r.body) } @if !r.device.is_empty() { p.note { "Device: " (r.device) } } }
+                        details { summary { "What they wrote" } p style="white-space:pre-wrap" { (r.body) } @if !r.place.is_empty() { p.note { "Where: " (r.place) } } @if !r.device.is_empty() { p.note { "Device: " (r.device) } } }
                     }
                     td { (who_is(testers, r.tester)) }
                     td { @if r.assignees.is_empty() { span.note { "nobody" } } @else { (r.assignees.join(", ")) } }

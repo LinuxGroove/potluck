@@ -114,6 +114,8 @@ pub struct Report {
     pub title: String,
     pub body: String,
     pub device: String,
+    /// Where they were: a local world, a friend's, or a server's.
+    pub place: String,
     pub shot: String,
     pub created: i64,
     /// 0 until filed.
@@ -128,7 +130,7 @@ pub struct Report {
     pub gone: bool,
 }
 
-const REPORT: &str = "SELECT id, tester, nonce, title, body, device, shot, created, issue, attempts, gh_title, state, reason, assignees, closed, gone FROM playtest_feedback";
+const REPORT: &str = "SELECT id, tester, nonce, title, body, device, shot, created, issue, attempts, gh_title, state, reason, assignees, closed, gone, place FROM playtest_feedback";
 
 fn report_row(r: &Row) -> crate::sql::Result<Report> {
     Ok(Report {
@@ -148,6 +150,7 @@ fn report_row(r: &Row) -> crate::sql::Result<Report> {
         assignees: r.get::<_, String>(13)?.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
         closed: r.get(14)?,
         gone: r.get::<_, i64>(15)? != 0,
+        place: r.get(16)?,
     })
 }
 
@@ -492,8 +495,14 @@ fn marker(nonce: &str) -> String {
 
 pub(crate) fn issue_body(public_url: &str, tag: &str, r: &Report) -> String {
     let mut text = String::new();
+    if !r.place.is_empty() {
+        text.push_str(&format!("Where: {}\n", r.place));
+    }
     if !r.device.is_empty() {
-        text.push_str(&format!("Device: {}\n\n", r.device));
+        text.push_str(&format!("Device: {}\n", r.device));
+    }
+    if !text.is_empty() {
+        text.push('\n');
     }
     text.push_str(&r.body);
     let shot = if r.shot.is_empty() {
@@ -679,6 +688,8 @@ pub struct NewReport<'a> {
     pub title: &'a str,
     pub body: &'a str,
     pub device: &'a str,
+    /// Where they were, in words (`playtest_guide::place_words`).
+    pub place: &'a str,
     pub shot: &'a [u8],
 }
 
@@ -697,6 +708,9 @@ pub async fn submit(app: &App, t: &Tester, new: NewReport<'_>) -> R<()> {
     }
     if title.chars().count() > TITLE_MAX || body.chars().count() > BODY_MAX {
         return fail(400, format!("a title is up to {TITLE_MAX} characters and the rest up to {BODY_MAX}"));
+    }
+    if new.place.is_empty() {
+        return fail(400, "say where you were playing");
     }
     let device = line(new.device, DEVICE_MAX);
     let _one = app.playtest_submit.lock().await;
@@ -720,8 +734,8 @@ pub async fn submit(app: &App, t: &Tester, new: NewReport<'_>) -> R<()> {
     }
     let shot = if new.shot.is_empty() { String::new() } else { keep_shot(app, new.shot).await? };
     app.db().execute(
-        "INSERT INTO playtest_feedback (tester, nonce, title, body, device, shot, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (nonce) DO NOTHING",
-        params![t.id, new.nonce, title, body, device, shot, now()],
+        "INSERT INTO playtest_feedback (tester, nonce, title, body, device, shot, created, place) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT (nonce) DO NOTHING",
+        params![t.id, new.nonce, title, body, device, shot, now(), new.place],
     )?;
     Ok(())
 }

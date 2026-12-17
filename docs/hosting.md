@@ -213,6 +213,8 @@ Invited grown-ups send feedback from a secret page, and the market files each re
 
 Testing closes when the token expires or GitHub refuses it: the pages keep listing what was sent and its status, without the form. Entering a new token opens it again at the same links. A tester picks a player name, can link their game account with a code from their page (typed under Settings, You, Link a device), and shows on the Early testers board at `/boards?g=testers` unless they say not to. Linking also puts the account in the closed beta, and their player page at `/me` shows their testing and takes feedback.
 
+Each tester's page is also their guide: downloading the game from the repository's releases (publish a pre-release before inviting people outside; on Linux they use the candidate channel), linking, the official server's worlds as the fleet lists them, controls and how to report. The game they download and the official servers have to speak the same version, so update the servers when you publish a release. The guide is in `crates/share-service/src/playtest_guide.rs`; keep it true to the game.
+
 What testers write and attach is public, on GitHub and at `/playtest-shots/`; an admin can remove a screenshot from the Testing page.
 
 ### The relay
