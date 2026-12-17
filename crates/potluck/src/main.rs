@@ -357,7 +357,7 @@ fn main() {
     }
     if let Some(game) = opt("autoplay") {
         // a window that plays a mini game by itself: --autoplay=bedwars --name=Ada --join=ws://host:port
-        autoplay::add(&mut app, &game, opt("name").unwrap_or_else(|| "Player".into()));
+        autoplay::add(&mut app, &game, opt("name").unwrap_or_else(|| "Player".into()), opt("record"));
     }
     if let Some(addr) = opt("join") {
         // --join=ws://host:port goes straight into a friend's world

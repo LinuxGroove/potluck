@@ -8,6 +8,9 @@
 //! blocks round it, its pockets and the creation's panels.
 
 use std::f32::consts::{PI, TAU};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::time::Instant;
 
 use bevy::prelude::*;
 
@@ -66,6 +69,9 @@ pub struct Auto {
     /// Shop progress.
     buys: u32,
     sword: bool,
+    /// Build Battle: flying round the plots, rating them.
+    judge: bool,
+    seen: Vec3,
     uses: u32,
     stage: u32,
     /// House: cells still to place.
@@ -75,14 +81,104 @@ pub struct Auto {
     swung: f32,
 }
 
-pub fn add(app: &mut App, game: &str, name: String) {
+/// `--record=FILE.mp4`: the window's own pictures, in real time, piped to
+/// ffmpeg for the whole run. Stops with the game, or when the file
+/// `FILE.stop` appears. Both queues are short, so a slow encoder or readback
+/// drops pictures instead of holding them.
+#[derive(Resource)]
+struct Rec {
+    tx: std::sync::mpsc::SyncSender<Picture>,
+    flying: Arc<AtomicU32>,
+    every: f32,
+    since: f32,
+    file: String,
+    checked: f32,
+}
+
+struct Picture {
+    bytes: Vec<u8>,
+    size: (u32, u32),
+    at: Instant,
+}
+
+fn record(time: Res<Time>, mut rec: ResMut<Rec>, mut commands: Commands, mut exit: MessageWriter<AppExit>) {
+    rec.since += time.delta_secs();
+    rec.checked += time.delta_secs();
+    if rec.checked > 1.0 {
+        rec.checked = 0.0;
+        if std::path::Path::new(&format!("{}.stop", rec.file)).exists() {
+            exit.write(AppExit::Success);
+        }
+    }
+    if rec.since < rec.every || rec.flying.load(Ordering::Relaxed) >= 2 {
+        return;
+    }
+    rec.since = (rec.since - rec.every).min(rec.every);
+    rec.flying.fetch_add(1, Ordering::Relaxed);
+    let (tx, flying, at) = (rec.tx.clone(), rec.flying.clone(), Instant::now());
+    commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(move |shot: On<bevy::render::view::screenshot::ScreenshotCaptured>| {
+        flying.fetch_sub(1, Ordering::Relaxed);
+        if let Ok(d) = shot.image.clone().try_into_dynamic() {
+            let rgba = d.to_rgba8();
+            let size = (rgba.width(), rgba.height());
+            let _ = tx.try_send(Picture { bytes: rgba.into_raw(), size, at });
+        }
+    });
+}
+
+fn start_recording(app: &mut App, file: String, fps: u32) {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Picture>(3);
+    let path = file.clone();
+    std::thread::spawn(move || {
+        use std::io::Write;
+        // the encoder, the pictures' size, when the first was taken, and how many are in
+        let mut out: Option<(std::process::Child, (u32, u32), Instant, u64)> = None;
+        while let Ok(p) = rx.recv() {
+            if out.is_none() {
+                let child = std::process::Command::new("ffmpeg")
+                    .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{}x{}", p.size.0, p.size.1), "-r", &fps.to_string(), "-i", "-"])
+                    .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-g", "60", "-movflags", "frag_keyframe+empty_moov+default_base_moof"])
+                    .arg(&path)
+                    .stdin(std::process::Stdio::piped())
+                    .spawn();
+                let Ok(child) = child else { break };
+                out = Some((child, p.size, p.at, 0));
+            }
+            let Some((child, size, first, written)) = out.as_mut() else { break };
+            if p.size != *size {
+                continue;
+            }
+            // as many copies as keep the film on the clock
+            let due = (p.at.saturating_duration_since(*first).as_secs_f64() * fps as f64) as u64 + 1;
+            let copies = due.saturating_sub(*written).min(fps as u64 * 5);
+            let Some(pipe) = child.stdin.as_mut() else { break };
+            for _ in 0..copies {
+                if pipe.write_all(&p.bytes).is_err() {
+                    return;
+                }
+            }
+            *written = due;
+        }
+        if let Some((mut child, ..)) = out {
+            drop(child.stdin.take());
+            let _ = child.wait();
+        }
+    });
+    app.insert_resource(Rec { tx, flying: Arc::new(AtomicU32::new(0)), every: 1.0 / fps as f32, since: 0.0, file, checked: 0.0 });
+    app.add_systems(Update, record);
+}
+
+pub fn add(app: &mut App, game: &str, name: String, record: Option<String>) {
+    if let Some(f) = record {
+        start_recording(app, f, 30);
+    }
     let game = match game {
         "bedwars" => Game::BedWars,
         "skywars" => Game::SkyWars,
         _ => Game::BuildBattle,
     };
     let seed = name.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
-    app.insert_resource(Auto { game, steps: vec![], at: 0, since: 0.0, last: Vec3::ZERO, started: false, axis: IVec3::ZERO, placed: 0.0, interacted: 0.0, answered: 0.0, buys: 0, sword: false, uses: 0, stage: 0, cells: vec![], seed, swung: 0.0 });
+    app.insert_resource(Auto { game, steps: vec![], at: 0, since: 0.0, last: Vec3::ZERO, started: false, axis: IVec3::ZERO, placed: 0.0, interacted: 0.0, answered: 0.0, buys: 0, sword: false, judge: false, seen: Vec3::ZERO, uses: 0, stage: 0, cells: vec![], seed, swung: 0.0 });
     let world_name = match game {
         Game::BedWars => "bedwars",
         Game::SkyWars => "skywars",
@@ -91,8 +187,11 @@ pub fn add(app: &mut App, game: &str, name: String) {
     let (n, w) = (name, world_name.to_string());
     app.add_systems(Startup, move |mut settings: ResMut<Settings>, mut net: ResMut<Net>| {
         settings.name = n.clone();
+        settings.age_asked = true;
         net.going = Some((w.clone(), None));
     });
+    // a window behind the others still plays, at full rate
+    app.insert_resource(bevy::winit::WinitSettings::continuous());
     app.add_systems(Update, drive.after(crate::input::read).before(crate::ui::menu_input));
 }
 
@@ -167,20 +266,48 @@ fn drive(
     time: Res<Time>,
     mut a: ResMut<Auto>,
     mut c: ResMut<Controls>,
-    me: Res<Me>,
+    mut me: ResMut<Me>,
     focus: Res<Focus>,
     mut acts: ResMut<Acts>,
     voxels: Res<Voxels>,
     net: Res<Net>,
 ) {
     let dt = time.delta_secs().min(0.1);
-    a.since += dt;
+    a.since += time.delta_secs().min(1.0);
     a.placed += dt;
     a.interacted += dt;
     a.answered += dt;
     a.swung += dt;
+    // Build Battle starts creative with an empty hotbar: take some blocks,
+    // as the block picker would
+    if a.game == Game::BuildBattle && a.started && !(0..items::HOTBAR).any(|i| me.pockets.0[i].thing != 0 && !me.pockets.0[i].empty()) {
+        let names = ["Stone bricks", "Cobblestone", "Planks", "Glass", "Red wool", "Orange wool", "Yellow wool"];
+        let first = a.seed as usize;
+        for (i, slot) in (0..names.len()).zip(1..) {
+            if let Some(thing) = items::by_name(names[(first + i) % names.len()]) {
+                me.pockets.0[slot] = items::Slot { thing, count: 64 };
+            }
+        }
+    }
+    // while judging, stay up in the air as a player who flies would (from the
+    // first frame there: the rating panel opens as they're carried over)
+    if a.game == Game::BuildBattle && a.started && me.pos.y < 100.0 && me.pos.distance(a.seen) > 12.0 && a.seen != Vec3::ZERO {
+        info!("autoplay: judging");
+        a.judge = true;
+    }
+    a.seen = me.pos;
+    // the rating panel, or having dropped under the plots, is judging too
+    let rating = focus.panel.as_ref().is_some_and(|p| p.title == "Rate this build");
+    if a.game == Game::BuildBattle && (rating || a.started && me.pos.y < 60.0) {
+        a.judge = true;
+    }
+    if a.judge {
+        me.flying = true;
+        if me.pos.y >= 85.0 {
+            me.vel = Vec3::ZERO;
+        }
+    }
     let me = &*me;
-    let _ = &net;
 
     // the creation's questions
     if focus.screen == Screen::Panel {
@@ -227,6 +354,11 @@ fn drive(
         return;
     }
     if !focus.playing() {
+        // a window without the keyboard pauses; this one plays on
+        if focus.screen == Screen::Pause && a.answered > 0.5 {
+            a.answered = 0.0;
+            acts.0.push(Act::Resume);
+        }
         return;
     }
 
@@ -239,10 +371,20 @@ fn drive(
     let came_back = me.pos.distance(a.last) > 12.0 && a.last != Vec3::ZERO;
     a.last = me.pos;
     if in_room {
+        a.judge = false;
         a.started = false;
         a.steps.clear();
         // look about while waiting
         c.look.x = 0.01;
+        return;
+    }
+    if a.judge {
+        // carried to in front of each plot: look back at it
+        if me.pos.y < 85.0 {
+            // fly back up, as a player would with jump
+            c.jump = true;
+        }
+        face(me, &mut c, Vec3::new(me.pos.x, 72.0, me.pos.z - 14.0), dt);
         return;
     }
     if !a.started || came_back {
