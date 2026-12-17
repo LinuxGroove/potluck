@@ -1276,7 +1276,12 @@ pub fn host_net(
                         }
                         if !world.is_empty() && world != link.here() {
                             match link.find(&world) {
-                                Some(to) if to.state == crate::portals::State::Open => {
+                                Some(to) if to.state == crate::portals::State::Open && {
+                                    // a pool's portal is open when any copy is, but the copy
+                                    // that takes this player may be asleep: it wakes first
+                                    let list = link.state.lock().unwrap().portals.clone();
+                                    crate::travel::pick(&list, &to).is_some_and(|q| q.state == crate::portals::State::Open)
+                                } => {
                                     let op = rules.is_op(handle.as_deref(), &shown);
                                     match crate::travel::go_msg(link, &to, &shown, handle.as_deref(), young, op) {
                                         Ok(go) => {

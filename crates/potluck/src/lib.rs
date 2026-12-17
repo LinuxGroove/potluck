@@ -24,6 +24,7 @@ pub mod check;
 pub mod check;
 pub mod creations;
 pub mod creatures;
+pub mod autoplay;
 pub mod demo;
 pub mod game;
 pub mod green;
