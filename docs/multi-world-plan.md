@@ -109,7 +109,7 @@ id, name, about, icon/color, to = "local:<id>" | "remote:<address>" | "group:<na
 carry = "none" | "group",  note = "text players see on leaving"
 ```
 
-The supervisor turns each `[[world]]` into a portal automatically; admins can add more in `[[portal]]` tables (for remote servers, groups, or renamed/hidden ones) and can hide a world from the lobby (`portal = false`). It keeps live facts for each: asleep or running, players and max, mode, age mark, game version and `PROTOCOL` match, last seen. That data, not the config, is what the lobby shows.
+The supervisor turns each `[[world]]` into a portal automatically; admins can add more in `[[portal]]` tables (for remote servers, groups, or renamed/hidden ones) and can hide a world from the lobby (`portal = false`). A remote destination can name a world or pool on that server after a `#` (`remote:wss://games.example.org#bedwars`): the world there sends the player on to it. `game = true` marks a portal as a mini game (a pool always is one), which a Lobby stands apart from the worlds; a pool on another node of the fleet shows as one gate without any `[[portal]]`. It keeps live facts for each: asleep or running, players and max, mode, age mark, game version and `PROTOCOL` match, last seen. That data, not the config, is what the lobby shows.
 
 ### Level 1: generated lobby (default)
 

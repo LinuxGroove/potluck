@@ -1615,8 +1615,8 @@ async fn servers_page(State(app): State<Shared>, h: HeaderMap) -> Response {
     let body = html! {
         h1 { "Servers" }
         (official_list(&app, &official))
-        p.sub { "Worlds that are always on. In Potluck, open Join a friend's world, then Servers on the market, or type an address." }
         @if !official.is_empty() { h2 { "Run by others" } }
+        p.sub { "Worlds that are always on. In Potluck, open Join a friend's world, then Servers on the market, or type an address." }
         @if list.is_empty() {
             div.empty { "No servers are listed right now." }
         } @else {
@@ -1643,19 +1643,58 @@ async fn servers_page(State(app): State<Shared>, h: HeaderMap) -> Response {
     layout(&app, &p, "Servers", "", body).into_response()
 }
 
-/// The market's own fleet, above the servers others list.
+/// A mini game's copies on the fleet, as one: how many there are, how
+/// many are up, who's playing, and its boards' leaders.
+struct HostedGame {
+    id: String,
+    name: String,
+    about: String,
+    copies: usize,
+    up: usize,
+    players: i64,
+    max: i64,
+    all_ages: bool,
+    code: Option<String>,
+    boards: Vec<crate::servers::Board>,
+}
+
+/// The market's own fleet, above the servers others list: the worlds to
+/// play in, then the mini games (a pool of copies is one game).
 fn official_list(app: &App, worlds: &[serde_json::Value]) -> Markup {
     let text = |w: &serde_json::Value, k: &str| w[k].as_str().unwrap_or("").to_string();
     let lobby = app.cfg.official.trim();
+    let mut games: Vec<HostedGame> = vec![];
+    for w in worlds.iter().filter(|w| !text(w, "group").is_empty()) {
+        let g = text(w, "group");
+        let i = match games.iter().position(|x| x.id == g) {
+            Some(i) => i,
+            None => {
+                let base = crate::db::creation_by_base(&app.db(), &g).ok().flatten();
+                let code = base.as_ref().map(|c| c.code.clone());
+                let boards = code.as_deref().and_then(|c| app.boards_for(c).ok()).unwrap_or_default();
+                games.push(HostedGame { id: g.clone(), name: text(w, "name"), about: text(w, "about"), copies: 0, up: 0, players: 0, max: 0, all_ages: true, code, boards });
+                games.len() - 1
+            }
+        };
+        let x = &mut games[i];
+        x.copies += 1;
+        if matches!(text(w, "state").as_str(), "open" | "full") {
+            x.up += 1;
+        }
+        x.players += w["players"].as_i64().unwrap_or(0);
+        x.max = x.max.max(w["max"].as_i64().unwrap_or(0));
+        x.all_ages &= w["all_ages"] == true;
+    }
+    let places: Vec<&serde_json::Value> = worlds.iter().filter(|w| text(w, "group").is_empty()).collect();
     html! {
         @if !worlds.is_empty() {
-            h2 { "Official" }
-            p.sub { "In Potluck, choose Play on the official server: it opens the Lobby, with a way into each of these." }
+            h2 { "Official worlds" }
+            p.sub { "In Potluck, choose Play on the official server: it opens the Lobby, with a gate to each of these." }
             ul.rows.servers {
-                @if !lobby.is_empty() && !worlds.iter().any(|w| w["id"] == "lobby") {
+                @if !lobby.is_empty() && !places.iter().any(|w| w["id"] == "lobby") {
                     li { b { (app.cfg.official_name) } span.mono { (lobby) (copy_btn(lobby, "server address")) } }
                 }
-                @for w in worlds {
+                @for w in &places {
                     @let address = text(w, "address");
                     li {
                         b { (text(w, "name")) }
@@ -1672,6 +1711,31 @@ fn official_list(app: &App, worlds: &[serde_json::Value]) -> Markup {
                             span.tag { (text(w, "danger")) }
                         }
                         @if w["all_ages"] == true { span.tag.ok { "all ages" } } @else { span.tag { "13 and up" } }
+                    }
+                }
+            }
+            @if !games.is_empty() {
+                h2 { "Official mini games" }
+                p.sub { "Rounds for a few players at a time. Walk through a mini game's gate in the Lobby: it takes you to a round that's filling up, and starts another when they're all busy." }
+                ul.rows.servers {
+                    @for g in &games {
+                        li {
+                            @match &g.code {
+                                Some(code) => b { a href={ "/c/" (code) } { (g.name) } },
+                                None => b { (g.name) },
+                            }
+                            span { (g.players) " playing" }
+                            span.sub { (g.copies) " rounds at once, up to " (g.max) " players each" @if g.up > 0 { ", " (g.up) " ready now" } }
+                            @if !g.about.is_empty() { span.sub { (g.about) } }
+                            @for b in g.boards.iter().take(2) {
+                                @if !b.scores.is_empty() {
+                                    @let top: Vec<String> = b.scores.iter().take(3).map(|s| format!("{} {}", s.name, s.value)).collect();
+                                    span.sub { (b.name) ": " (top.join(", ")) }
+                                }
+                            }
+                            span.tag { "mini game" }
+                            @if g.all_ages { span.tag.ok { "all ages" } } @else { span.tag { "13 and up" } }
+                        }
                     }
                 }
             }

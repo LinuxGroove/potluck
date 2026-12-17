@@ -100,6 +100,11 @@ impl Dest {
             if r.trim().is_empty() {
                 return Err("a remote portal needs an address".into());
             }
+            if let Some((_, w)) = r.split_once('#') {
+                if w.trim().is_empty() {
+                    return Err(format!("\"{}\": name a world after the #, or leave the # out", r.trim()));
+                }
+            }
             return Ok(Dest::Remote(r.trim().into()));
         }
         if let Some(r) = s.strip_prefix("group:") {
@@ -176,6 +181,9 @@ pub struct PortalEntry {
     pub all_ages: Option<bool>,
     /// Leave it out of the Lobby and the list (a portal block can still go).
     pub hidden: bool,
+    /// A mini game: the Lobby stands it with the others, apart from the
+    /// worlds. A pool of copies (`group:`) always is one.
+    pub game: bool,
 }
 
 /// The `[fleet]` table: a server that's one node of the official fleet.
@@ -403,7 +411,7 @@ impl Multi {
                 _ => String::new(),
             };
             let name = if text("name").is_empty() { w.id.clone() } else { text("name") };
-            portals.push(PortalEntry { id: w.id.clone(), name, about: text("about"), to: format!("group:{group}"), colour: w.colour.clone(), order: w.order, all_ages: None, hidden: !w.portal });
+            portals.push(PortalEntry { id: w.id.clone(), name, about: text("about"), to: format!("group:{group}"), colour: w.colour.clone(), order: w.order, all_ages: None, hidden: !w.portal, game: true });
             for n in 1..=w.copies {
                 let mut c = w.clone();
                 c.id = format!("{}-{n}", w.id);
@@ -734,6 +742,8 @@ impl Multi {
                 protocol: if w.is_remote() { 0 } else { crate::net::PROTOCOL },
                 plaza: is_lobby && self.lobby.mode == LobbyMode::Auto,
                 round: String::new(),
+                // a copy in a pool is a mini game's
+                game: !w.group.is_empty(),
             });
         }
         // a Lobby on another server: the way back goes there
@@ -762,7 +772,7 @@ impl Multi {
             let mut q = base_portal.unwrap_or(Portal {
                 id: p.id.clone(),
                 address: match &to {
-                    Dest::Remote(a) => a.clone(),
+                    Dest::Remote(a) => remote_parts(a).0.to_string(),
                     _ => String::new(),
                 },
                 to: to.clone(),
@@ -785,6 +795,7 @@ impl Multi {
             if let Dest::Group(g) = &to {
                 q.group = g.clone();
             }
+            q.game = p.game || matches!(to, Dest::Group(_));
             q.order = p.order;
             q.hidden = p.hidden;
             if let Some(a) = p.all_ages {
@@ -884,6 +895,9 @@ pub struct Portal {
     /// Where its mini game's round is, "" when it has none (`game.round`).
     #[serde(default)]
     pub round: String,
+    /// A mini game (`PortalEntry::game`), stood apart from the worlds.
+    #[serde(default)]
+    pub game: bool,
 }
 
 impl Default for Dest {
@@ -1072,6 +1086,16 @@ fn nonce() -> String {
 
 /// Opens a ticket: signed by a key in `trusted`, for `me` (a world id or
 /// this server's address), not run out, and not seen before.
+/// A remote destination's address and the world asked for there:
+/// `wss://host#bedwars` is the world (or pool) `bedwars` on the server at
+/// `wss://host`, which sends the player on to it; no `#` asks for none.
+pub fn remote_parts(a: &str) -> (&str, &str) {
+    match a.split_once('#') {
+        Some((addr, world)) => (addr.trim(), world.trim()),
+        None => (a.trim(), ""),
+    }
+}
+
 pub fn open_ticket(text: &str, trusted: &[String], me: &[String], seen: &mut BTreeMap<String, i64>) -> Result<Ticket, &'static str> {
     use base64::Engine;
     let (body, sig) = text.rsplit_once('.').ok_or("that isn't a ticket")?;
@@ -1557,6 +1581,29 @@ sleep_after = "5m"
         // the Lobby isn't one of the portals players pick from, but /lobby finds it
         let link = Link { state: Arc::new(Mutex::new(LinkState { here: "meadow".into(), lobby: c.multi.lobby_id(), back: true, portals: list, ..Default::default() })), signer: None };
         assert_eq!(link.find("lobby").unwrap().address, "wss://lobby.other.org");
+    }
+
+    #[test]
+    fn a_remote_portal_can_name_a_pool_on_the_other_server() {
+        let t = format!("{TWO}\n[[portal]]\nid = \"bedwars\"\nname = \"Bed Wars\"\nto = \"remote:wss://games.other.org#bedwars\"\n");
+        let c = ServerConfig::parse(&t).unwrap();
+        c.check().unwrap();
+        let mut list = c.multi.portal_list(&c);
+        let p = list.iter_mut().find(|p| p.id == "bedwars").unwrap();
+        // the arch dials the server; the world goes in the hello
+        assert_eq!(p.address, "wss://games.other.org");
+        p.state = State::Open;
+        let p = p.clone();
+        let signer = Signer::new();
+        let public = signer.public();
+        let link = Link { state: Arc::new(Mutex::new(LinkState { here: "meadow".into(), portals: list, ..Default::default() })), signer: Some(signer) };
+        let crate::net::Msg::Go { address, world, ticket, .. } = crate::travel::go_msg(&link, &p, "Pip", None, false, false).unwrap() else { panic!("not a go") };
+        assert_eq!((address.as_str(), world.as_str()), ("wss://games.other.org", "bedwars"));
+        // the other server's front takes the ticket as its own, then sends them on
+        let mut seen = BTreeMap::new();
+        assert!(open_ticket(&ticket.unwrap(), &[public], &["wss://games.other.org".into()], &mut seen).is_ok());
+        assert_eq!(crate::supervisor::status_url("wss://games.other.org#bedwars").unwrap(), "https://games.other.org/status.json");
+        assert!(Dest::parse("remote:wss://games.other.org#").is_err());
     }
 
     #[test]

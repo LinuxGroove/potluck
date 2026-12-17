@@ -12,6 +12,7 @@ const HELP: &str = "potluck-share: Potluck's share service and web market
   potluck-share [--config FILE]                 run the service
   potluck-share [--config FILE] moderator NAME  make a maker (by handle) a moderator
   potluck-share [--config FILE] invite [N]      print N invite codes for the closed beta
+  potluck-share [--config FILE] server-token HANDLE NAME  a server token for that maker (market_token in a server.toml)
   potluck-share [--config FILE] trust NAME      list a maker's shares without a look first
   potluck-share [--config FILE] recovery NAME   a new recovery code for a maker whose devices are all gone
   potluck-share [--config FILE] link NAME DEVICE   make a device (its game server id) play as a maker's account
@@ -115,6 +116,33 @@ fn main() {
         Some("fleet-staff") | Some("fleet-node") | Some("console-allow") => {
             drop(conn);
             std::process::exit(fleet_command(&cfg, &args));
+        }
+        Some("server-token") => {
+            // a server's token for a maker, as Your servers makes one, for
+            // the market's own fleet nodes to send their boards with
+            let (Some(handle), Some(name)) = (args.get(1), args.get(2)) else {
+                eprintln!("server-token HANDLE NAME: whose server, and what it's called");
+                std::process::exit(2);
+            };
+            let owner: Option<String> = conn.query_row("SELECT user_id FROM accounts WHERE lower(handle) = lower(?1)", [handle.trim_start_matches('@')], |r| r.get(0)).ok();
+            let Some(owner) = owner else {
+                eprintln!("there's no maker @{handle}");
+                std::process::exit(1);
+            };
+            let token = codes::token();
+            let name: String = name.chars().take(40).collect();
+            match conn.query_row(
+                "INSERT INTO servers (owner, token_hash, name, created) VALUES (?1, ?2, ?3, ?4) RETURNING id",
+                potluck_share::sql::params![owner, codes::sha256_hex(token.as_bytes()), name, db::now()],
+                |r| r.get::<_, i64>(0),
+            ) {
+                Ok(id) => println!("server {id}'s token, shown once (market_token in its server.toml):\n{token}"),
+                Err(e) => {
+                    eprintln!("potluck-share: {e}");
+                    std::process::exit(1);
+                }
+            }
+            return;
         }
         Some("invite") => {
             let n: usize = args.get(1).and_then(|n| n.parse().ok()).unwrap_or(1);
