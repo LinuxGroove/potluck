@@ -467,7 +467,7 @@ export type Portals = {
 -- again changes it, `remove` takes it away. `at` is the middle of the
 -- bottom of the opening or the title. A gate's `style` is "rift",
 -- "glyph" or "voxel"; a title's also "graffiti".
-export type HoloGate = { style: string?, at: vector, facing: string?, width: number?, height: number?, color: string?, color2: string?, frame: boolean? }
+export type HoloGate = { style: string?, at: vector, facing: string?, toward: vector?, width: number?, height: number?, color: string?, color2: string?, frame: boolean? }
 export type HoloTitle = { style: string?, at: vector, text: string?, line2: string?, width: number?, color: string? }
 export type Holo = {
 	gate: (key: string, spec: HoloGate) -> boolean,
