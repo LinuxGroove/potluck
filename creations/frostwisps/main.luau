@@ -19,7 +19,7 @@ local knobs = tweak {
 	how_many = { 3, min = 0, max = 8, label = "How many come near you on a cold night (0 for none)", order = 1 },
 	touch = { 1.5, min = 0, max = 6, label = "How hard a touch stings", order = 2 },
 	chill = { 8, min = 0, max = 30, label = "Seconds a touch keeps you from healing well", order = 3 },
-	bops = { 8, min = 1, max = 24, label = "Bops to pop one by hand", order = 4 },
+	bops = { 5, min = 1, max = 24, label = "Bops to pop one by hand", order = 4 },
 	shy = { 5, min = 2, max = 12, label = "How far they keep from a light", order = 5 },
 	color = { "#bfe8ff", label = "Frost color", order = 6 },
 }

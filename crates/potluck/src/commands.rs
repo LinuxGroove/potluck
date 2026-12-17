@@ -69,6 +69,10 @@ pub enum Command {
     Give(String),
     /// The world's starting kit, for a name or yourself (ops).
     Kit(String),
+    /// Full health, for a name or yourself (ops).
+    Heal(String),
+    /// A full belly, for a name or yourself (ops).
+    Feed(String),
     /// Flying: your own (no name), or whether an op lets someone fly.
     Fly { name: String, on: Option<bool> },
     /// What follows `/time`, `/weather` and `/season` (ops).
@@ -183,6 +187,8 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
         "give" if args.is_empty() => Err(GIVE.into()),
         "give" => Ok(Command::Give(args.into())),
         "kit" => Ok(Command::Kit(args.into())),
+        "heal" => Ok(Command::Heal(args.into())),
+        "feed" => Ok(Command::Feed(args.into())),
         "fly" => {
             let mut parts: Vec<&str> = args.split_whitespace().collect();
             let on = match parts.last().map(|w| w.to_lowercase()).as_deref() {
@@ -232,6 +238,8 @@ pub const OPS: &[(&str, &str)] = &[
     ("/op NAME  or  /deop NAME", "makes them an op, or not"),
     ("/give NAME ITEM [N]", "puts N of an item in their pockets"),
     ("/kit [NAME]", "gives them the world's starting kit"),
+    ("/heal [NAME]", "fills their health"),
+    ("/feed [NAME]", "fills their hunger"),
     ("/fly NAME [on|off]", "lets them fly, or not"),
     ("/send NAME WORLD", "sends them through that world's portal"),
     ("/time set day|noon|night|midnight|N", "sets the time of day; add N, or query"),
@@ -285,7 +293,7 @@ pub fn mode_name(s: &crate::settings::Settings) -> &'static str {
 /// Whether a command changes the game itself (the mode, where you are, the
 /// time, what you have): what a world with cheats off leaves out.
 pub fn is_cheat(cmd: &Command) -> bool {
-    matches!(cmd, Command::Mode { .. } | Command::ModeOf { .. } | Command::Spectate | Command::Tp(..) | Command::TpTo(_) | Command::Give(_) | Command::Kit(_) | Command::Time(_) | Command::Weather(_) | Command::Season(_) | Command::Ai(_) | Command::Op(_) | Command::Deop(_))
+    matches!(cmd, Command::Mode { .. } | Command::ModeOf { .. } | Command::Spectate | Command::Tp(..) | Command::TpTo(_) | Command::Give(_) | Command::Kit(_) | Command::Heal(_) | Command::Feed(_) | Command::Time(_) | Command::Weather(_) | Command::Season(_) | Command::Ai(_) | Command::Op(_) | Command::Deop(_))
 }
 
 pub fn kept_line(survival: bool) -> &'static str {
@@ -375,6 +383,8 @@ pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
         Command::Give(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         Command::Kit(_) if !h.op => h.say("Only ops can do that here."),
         Command::Kit(_) => h.chat.out.push(Say { text: text.into(), place: None }),
+        Command::Heal(_) | Command::Feed(_) if !h.op => h.say("Only ops can do that here."),
+        Command::Heal(_) | Command::Feed(_) => h.chat.out.push(Say { text: text.into(), place: None }),
         // someone else's flying is an op's to say (naming yourself is /fly)
         Command::Fly { name, on } if !name.is_empty() && !name.eq_ignore_ascii_case(h.settings.name.trim()) => {
             if h.op {
@@ -463,6 +473,8 @@ pub enum Answer {
     Give { to: u32, thing: crate::items::Thing, n: u32, by: u32 },
     /// The world's starting kit for a player (the host's word on `/kit`).
     Kit { to: u32, by: u32 },
+    /// Full health (`feed` false) or a full belly, as the host says.
+    Vital { to: u32, by: u32, feed: bool },
     /// Whether an op lets someone fly.
     Fly { who: u32, allowed: Option<bool> },
     /// An op sets, moves or asks the time of day.
@@ -616,6 +628,18 @@ pub fn named<'a>(here: &'a [Player], text: &'a str) -> Result<(&'a Player, &'a s
 /// (empty when there's nothing to say). `owner` is the host's own player,
 /// if it has one (a server hasn't); `kept` is the mode each player is kept
 /// in, by id.
+/// `/heal` and `/feed`: whoever is named, or the one who typed them.
+fn vital(here: &[Player], who: Speaker, rest: &str, feed: bool, allowed: Result<(), String>) -> Result<Vec<Answer>, String> {
+    allowed?;
+    let usage = if feed { "/feed [NAME]: fills their hunger." } else { "/heal [NAME]: fills their health." };
+    let them = if rest.trim().is_empty() {
+        here.iter().find(|p| p.id == who.id).ok_or_else(|| usage.to_string())?
+    } else {
+        named(here, rest).map_err(|e| format!("{e} {usage}"))?.0
+    };
+    Ok(vec![Answer::Vital { to: them.id, by: who.id, feed }])
+}
+
 pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: Option<u32>, kept: &dyn Fn(u32) -> Option<bool>, can_fly: &dyn Fn(u32) -> bool, allowed: bool, now: f64) -> Result<Vec<Answer>, String> {
     let cmd = match parse(text) {
         Some(Ok(c)) => c,
@@ -737,6 +761,8 @@ pub fn host(chat: &mut Chat, who: Speaker, text: &str, here: &[Player], owner: O
             };
             Ok(vec![Answer::Kit { to: them.id, by: who.id }])
         }
+        Command::Heal(rest) => vital(here, who, &rest, false, ops_only()),
+        Command::Feed(rest) => vital(here, who, &rest, true, ops_only()),
         Command::Fly { name, on } if !name.is_empty() => {
             ops_only()?;
             let (them, _) = named(here, &name)?;

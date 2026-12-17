@@ -17,7 +17,7 @@ local knobs = tweak {
 	on = { true, label = "Duskwasps nest in the woods at night", order = 1 },
 	wasps = { 3, min = 1, max = 6, label = "Wasps to a nest", order = 2 },
 	sting = { 1, min = 0, max = 5, label = "How hard a wasp stings", order = 3 },
-	bops = { 12, min = 1, max = 36, label = "Bops to knock a nest down by hand", order = 4 },
+	bops = { 7, min = 1, max = 36, label = "Bops to knock a nest down by hand", order = 4 },
 	guard = { 6, min = 3, max = 12, label = "How close to its nest sets them off", order = 5 },
 	stripe = { "#e0a030", label = "Wasp stripe color", order = 6 },
 }

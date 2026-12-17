@@ -321,6 +321,10 @@ pub enum Act {
     Spread(Vec<Spot>),
     /// Move a backpack slot's whole stack into the crafting grid.
     ToGrid(usize),
+    /// Throw away what's held on the cursor (a click outside the menu).
+    DropCursor,
+    /// A square of the crafting grid, sent back to the pockets (shift).
+    FromGrid(usize),
     /// Take what the grid makes, once or as many times as it can.
     Result(bool),
     /// The next recipe that fits what's in the grid.
@@ -2348,11 +2352,13 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     button("Link a device", Act::OpenDevices),
                 ],
                 "Controls" => vec![
-                    Item { label: if settings_pad { "Stick speed" } else { "Mouse speed" }.into(), kind: if settings_pad { Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } } else { Kind::Slider { key: "mouse".into(), value: settings.mouse_sensitivity as f64, min: 0.2, max: 3.0 } } },
-                    Item { label: if settings_pad { "Mouse speed" } else { "Stick speed" }.into(), kind: if settings_pad { Kind::Slider { key: "mouse".into(), value: settings.mouse_sensitivity as f64, min: 0.2, max: 3.0 } } else { Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } } },
+                    if settings_pad {
+                        Item { label: "Look sensitivity".into(), kind: Kind::Slider { key: "stick".into(), value: settings.stick_sensitivity as f64, min: 0.2, max: 3.0 } }
+                    } else {
+                        Item { label: "Look sensitivity".into(), kind: Kind::Slider { key: "mouse".into(), value: settings.mouse_sensitivity as f64, min: 0.2, max: 3.0 } }
+                    },
                     Item { label: "Inverted Y-Axis".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
                     Item { label: "Toggle sprint (off: hold)".into(), kind: Kind::Toggle { key: "sprint_toggle".into(), value: !settings.sprint_hold } },
-                    button("Throw away one of what's in hand", Act::ThrowAway),
                     button(if settings_pad { "Pad buttons" } else { "Keys and mouse" }, Act::OpenKeys),
                     Item { label: "Red edges when hurt".into(), kind: Kind::Toggle { key: "hurt_flash".into(), value: settings.hurt_flash } },
                     Item { label: "Pushed back when hurt".into(), kind: Kind::Toggle { key: "knockback".into(), value: settings.knockback } },
@@ -2797,6 +2803,7 @@ pub fn menu_input(
                     // shift moves a whole stack at once: to the grid, or to the container
                     Kind::Slot(i) if c.crouch && focus.screen == Screen::Chest => Act::StashPut(*i, half),
                     Kind::Slot(i) if c.crouch && focus.craft_size > 0 && accept => Act::ToGrid(*i),
+                    Kind::Cell(k) if c.crouch && accept => Act::FromGrid(*k),
                     Kind::Stash(i) if c.crouch => Act::StashQuick(*i, half),
                     Kind::Stash(i) => Act::StashTake(*i, half),
                     _ => act_at(half),
@@ -3132,6 +3139,19 @@ pub struct ChoiceBox;
 /// One of a screen's pages, to click.
 #[derive(Component)]
 pub struct MenuTab(pub usize);
+
+/// A click on nothing, while a stack is held in the backpack or a chest,
+/// throws it away.
+pub fn drop_outside(
+    mouse: Res<ButtonInput<MouseButton>>,
+    focus: Res<Focus>,
+    buttons: Query<&Interaction>,
+    mut acts: ResMut<Acts>,
+) {
+    if matches!(focus.screen, Screen::Backpack | Screen::Chest) && focus.cursor.is_some() && focus.drag.is_none() && mouse.just_pressed(MouseButton::Left) && buttons.iter().all(|i| *i == Interaction::None) {
+        acts.0.push(Act::DropCursor);
+    }
+}
 
 /// A prompt at the bottom of a menu, which does what it says when clicked.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]

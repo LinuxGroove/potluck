@@ -4674,6 +4674,16 @@ impl Scripts {
         p.take(s.thing, n).then_some((s.thing, n))
     }
 
+    /// Takes up to `n` of a thing out of a survival player's pockets, as the
+    /// host knows them, for them to throw: how many it took.
+    pub fn toss_thing(&mut self, player: u32, thing: Thing, n: u32) -> Option<u32> {
+        let mut sh = self.shared.lock().unwrap();
+        let p = sh.pockets.get_mut(&player).filter(|p| p.survival)?;
+        let have = p.slots.0.iter().filter(|s| s.thing == thing && !s.empty()).map(|s| s.count).sum::<u32>();
+        let n = n.min(have);
+        (n > 0 && p.take(thing, n)).then_some(n)
+    }
+
     /// Whether the host keeps anything carried for this name.
     pub fn has_carried(&self, name: &str) -> bool {
         self.shared.lock().unwrap().store.carried.contains_key(name)

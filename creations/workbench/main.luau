@@ -117,7 +117,7 @@ local RECIPES: { [string]: { Recipe } } = {
 	},
 	Tools = {
 		-- handles for every tool
-		{ want = { Planks = 1 }, give = "Stick", n = 4 },
+		{ want = { Planks = 2 }, give = "Stick", n = 4 },
 		{ want = { Planks = 3, Stick = 2 }, give = "Wooden pickaxe", n = 1 },
 		{ want = { Planks = 3, Stick = 2 }, give = "Wooden axe", n = 1 },
 		{ want = { Planks = 1, Stick = 2 }, give = "Wooden shovel", n = 1 },
@@ -183,7 +183,7 @@ local RECIPES: { [string]: { Recipe } } = {
 	Circuits = {
 		{ want = { ["Copper ingot"] = 1 }, give = "Copper wire", n = 8 },
 		{ want = { Cobblestone = 1, Planks = 1 }, give = "Lever", n = 1 },
-		{ want = { Stone = 2 }, give = "Button", n = 1 },
+		{ want = { Planks = 1 }, give = "Button", n = 1 },
 		{ want = { Planks = 2 }, give = "Pressure plate", n = 1 },
 		{ want = { Glass = 1, Crystal = 1, Planks = 2 }, give = "Daylight sensor", n = 1 },
 		{ want = { ["Copper wire"] = 1, Torch = 1, Stone = 1 }, give = "Inverter", n = 1 },
@@ -462,7 +462,8 @@ local OWN: { [string]: { rows: { string }, key: { [string]: string } } } = {
 	Shelf = { rows = { "PP", "  ", "PP" }, key = { P = "Planks" } },
 	["Item frame"] = { rows = { " P ", "PLP", " P " }, key = { P = "Planks", L = "Leather" } },
 	["Pressure plate"] = { rows = { "PP" }, key = { P = "Planks" } },
-	Button = { rows = { "S", "S" }, key = { S = "Stone" } },
+	Button = { rows = { "P" }, key = { P = "Planks" } },
+	Stick = { rows = { "P", "P" }, key = { P = "Planks" } },
 	Shears = { rows = { " X", "X " }, key = { X = "Iron ingot" } },
 	Bucket = { rows = { "X X", " X " }, key = { X = "Iron ingot" } },
 	["Cooking pot"] = { rows = { "XX", "X " }, key = { X = "Iron ingot" } },

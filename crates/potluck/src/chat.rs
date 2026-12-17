@@ -571,6 +571,21 @@ pub fn run(
                         let _ = allowed;
                     }
                     Answer::Fly { who, allowed } => net.set_fly(who, allowed),
+                    Answer::Vital { to, by, feed } => {
+                        let who = here.iter().find(|p| p.id == to).map(|p| p.name.clone()).unwrap_or_default();
+                        let survival = net.kept_of(to).unwrap_or_else(|| scripts.in_survival(to));
+                        let text = if !survival {
+                            format!("{who} is in creative: they're always well.")
+                        } else {
+                            scripts.command(to, if feed { "feed" } else { "heal" });
+                            format!("{} {who}.", if feed { "Fed" } else { "Healed" })
+                        };
+                        if owner == Some(by) {
+                            toasts.push(text);
+                        } else {
+                            net.tell(by, &text);
+                        }
+                    }
                     Answer::Kit { to, by } => {
                         let who = here.iter().find(|p| p.id == to).map(|p| p.name.clone()).unwrap_or_default();
                         let survival = net.kept_of(to).unwrap_or_else(|| scripts.in_survival(to));

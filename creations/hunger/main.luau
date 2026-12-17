@@ -275,6 +275,16 @@ end)
 
 world.on("player_left", forget)
 
+-- An op's /heal and /feed: full health, and a full belly.
+world.on("command", function(player, name: string)
+	if name == "heal" then
+		world.heal(player, 40)
+	elseif name == "feed" and food[player.id] then
+		food[player.id], saturation[player.id], exhaustion[player.id] = FULL, FULL, 0
+		ui.food(player, FULL, FULL)
+	end
+end)
+
 -- eating is your choice: use the food in hand. Foods that are items are
 -- always aimed (world.aims), so it's item_used wherever they point; foods
 -- that are blocks (carrots, beans) are eaten when used on something, or on

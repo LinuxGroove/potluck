@@ -279,8 +279,13 @@ async fn play_testing_from_end_to_end() {
         assert_eq!(s.send(&page, &nonce(), title, "b", None).await.0, 303);
         assert_eq!(s.report(title).issue, n);
     }
-    // five in an hour is the most
-    assert_eq!(s.send(&page, &nonce(), "Six", "b", None).await.0, 429);
+    // the hourly limit is the most
+    for i in 0..(playtest::PER_HOUR - 5) {
+        assert_eq!(s.send(&page, &nonce(), &format!("More {i}"), "b", None).await.0, 303);
+    }
+    assert_eq!(s.send(&page, &nonce(), "Over", "b", None).await.0, 429);
+    // the filler isn't wanted below
+    s.app.db().execute("DELETE FROM playtest_feedback WHERE title LIKE 'More %'", crate::sql::params![]).unwrap();
     {
         let mut hub = s.hub.lock().unwrap();
         hub.issues[0]["assignees"] = json!([{ "login": "kenvandine" }]);
