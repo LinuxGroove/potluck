@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use maud::{html, Markup, PreEscaped};
 use serde::Deserialize;
 
-use super::{oops, staff, utc, Staff, STYLE};
+use super::{oops, staff, utc, Staff};
 use crate::api::Shared;
 use crate::db::now;
 use crate::fleet::Role;
@@ -76,7 +76,7 @@ fn show(app: &App, s: &Staff, v: &View, made: Option<Made>) -> Response {
     let since = if days > 0 { now() - days * 86400 } else { 0 };
     let ranged: Vec<&Report> = reports.iter().filter(|r| r.created >= since).collect();
     let body = html! {
-        style { (PreEscaped(STYLE)) (PreEscaped(MORE)) }
+        (super::head()) style { (PreEscaped(MORE)) }
         div.fleet {
             h1 { "Play testing" }
             @if let Some(m) = &made {
@@ -99,7 +99,7 @@ fn controls(app: &App, h: &Health) -> Markup {
     html! {
         div.tiles {
             div.tile { "Testing" b class=(if h.open { "st-open" } else { "st-down" }) { @if h.open { "Open" } @else { "Closed" } } }
-            div.tile { "Token " @if h.set_up { "…" (h.token_end) } b { @if !h.set_up { "none" } @else if h.rejected { "rejected" } @else if h.expires == 0 { "no end date" } @else if now() >= h.expires { "expired" } @else { (((h.expires - now()) / 86400)) " days left" } } @if h.expires > 0 { span.note { "until " (utc(h.expires)) } } }
+            div.tile { "Token " @if h.set_up { "…" (h.token_end) } b { @if !h.set_up { "none" } @else if h.rejected { "rejected" } @else if h.expires == 0 { "no end date" } @else if now() >= h.expires { "expired" } @else { (((h.expires - now()) / 86400)) " days left" } } @if h.expires > 0 { span.note { "until " (super::local(h.expires)) } } }
             div.tile { "Waiting to be filed" b { (h.waiting) } }
         }
         @if !h.error.is_empty() { p.note.st-down { "Last GitHub problem: " (h.error) } }

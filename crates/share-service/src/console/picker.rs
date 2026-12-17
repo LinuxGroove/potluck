@@ -6,10 +6,10 @@
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use maud::{html, PreEscaped};
+use maud::html;
 use std::collections::HashMap;
 
-use super::{staff, STYLE};
+use super::staff;
 use crate::api::Shared;
 use crate::db;
 use crate::fleet::Role;
@@ -37,7 +37,7 @@ pub(super) async fn page(State(app): State<Shared>, h: HeaderMap, Query(q): Quer
         }
     };
     let body = html! {
-        style { (PreEscaped(STYLE)) }
+        (super::head())
         div.fleet {
             p { a href="/fleet/new" { "New world" } " / Creations on the market" }
             h1 { "Find creations" }

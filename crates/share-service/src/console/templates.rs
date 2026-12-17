@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use toml::{Table, Value as Toml};
 
 use super::worlds::table_of;
-use super::{oops, staff, Staff, STYLE};
+use super::{oops, staff, Staff};
 use crate::api::Shared;
 use crate::db::now;
 use crate::fleet::Role;
@@ -66,7 +66,7 @@ pub(super) async fn list_page(State(app): State<Shared>, h: HeaderMap) -> Respon
         Err(e) => return oops(&app, &s.page, e),
     };
     let body = html! {
-        style { (maud::PreEscaped(STYLE)) }
+        (super::head())
         div.fleet {
             p { a href="/fleet" { "Fleet" } }
             h1 { "Templates" }
@@ -80,7 +80,7 @@ pub(super) async fn list_page(State(app): State<Shared>, h: HeaderMap) -> Respon
                             td { (r.get::<_, String>(2)) " " code { (id) } }
                             td { (r.get::<_, i32>(1)) }
                             td { (r.get::<_, String>(3)) }
-                            td { (super::utc(r.get(4))) }
+                            td { (super::local(r.get(4))) }
                             td { a.btn href={ "/fleet/new?template=" (id) } { "Make a world" } " " a href={ "/fleet/templates/" (id) "/publish" } { "Publish" } " " a href={ "/fleet/templates/" (id) "/export" } { "Export" } }
                         }
                     }
@@ -266,7 +266,7 @@ pub(super) async fn publish_page(State(app): State<Shared>, h: HeaderMap, Path(i
     };
     let made = world_files(&id, &t);
     let body = html! {
-        style { (maud::PreEscaped(STYLE)) }
+        (super::head())
         div.fleet {
             p { a href="/fleet/templates" { "Templates" } }
             h1 { "Publish " (name) }
@@ -342,7 +342,7 @@ pub(super) async fn publish(State(app): State<Shared>, h: HeaderMap, Path(id): P
         return oops(&app, &s.page, e);
     }
     let body = html! {
-        style { (maud::PreEscaped(STYLE)) }
+        (super::head())
         div.fleet {
             p { a href="/fleet/templates" { "Templates" } }
             h1 { "Published" }
