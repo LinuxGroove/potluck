@@ -180,6 +180,27 @@ fn the_lobbys_gates_stand_in_an_arc_worlds_left_games_right() {
             assert!(off.length() > 3.5, "{a} at {pa} stands in front of {b} at {pb}");
         }
     }
+    // each gate faces the middle, its name hangs straight over it, and the
+    // frame is the game's (it turns with the gate), not blocks on the grid
+    let basalt = crate::blocks::by_name("Basalt bricks").unwrap();
+    for id in ids {
+        let g = &voxels.holos.gates[&format!("lobby/gate:{id}")];
+        let n = Vec2::new(g.normal()[0], g.normal()[2]);
+        let to_middle = (middle - at(id)).normalize();
+        assert!(n.dot(to_middle) > 0.999, "{id} faces {n}, the middle is {to_middle} away");
+        assert!(g.frame, "{id} has a frame drawn round it");
+        let t = &voxels.holos.titles[&format!("lobby/title:{id}")];
+        assert!((t.at[0] - g.at[0]).abs() < 1e-4 && (t.at[2] - g.at[2]).abs() < 1e-4, "{id}'s name is over it: {:?} {:?}", t.at, g.at);
+        assert!(t.at[1] > g.at[1] + g.h as f32, "{id}'s name is above the opening");
+        let (gx, gz) = (g.at[0].floor() as i32, g.at[2].floor() as i32);
+        for x in gx - 3..=gx + 3 {
+            for z in gz - 3..=gz + 3 {
+                for y in 24..32 {
+                    assert_ne!(voxels.get(x, y, z), basalt, "no block frame by {id}");
+                }
+            }
+        }
+    }
     let first = voxels.holos.titles.get("lobby/title:bedwars").unwrap();
     assert!(first.line2.starts_with("Mini game"), "{}", first.line2);
 }

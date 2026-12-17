@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 48), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 1), ("arena", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 48), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -3756,6 +3756,18 @@ impl Vm {
                         None => 2,
                         Some(f) => blocks::QUARTERS.iter().position(|q| *q == f.as_str()).ok_or_else(|| bad(format!("holo.gate's facing is one of {}", blocks::QUARTERS.join(", "))))? as u8,
                     };
+                    // holo 0.2: `toward`, a position the front turns to face
+                    let yaw = match spec.get::<Value>("toward")? {
+                        Value::Nil => None,
+                        v => {
+                            let t = vec_of(&v).ok_or_else(|| bad("holo.gate's toward is a position for its front to face"))?;
+                            let (dx, dz) = (t.x - at.x, t.z - at.z);
+                            if dx.abs() + dz.abs() < 1e-3 {
+                                return Err(bad("holo.gate's toward needs to be somewhere other than the gate"));
+                            }
+                            Some(dx.atan2(dz))
+                        }
+                    };
                     let colour = |name: &str| -> mlua::Result<Option<crate::holo::Rgb>> {
                         match spec.get::<Option<String>>(name)? {
                             None => Ok(None),
@@ -3763,9 +3775,15 @@ impl Vm {
                         }
                     };
                     let (d1, d2) = crate::holo::colours_for(&key, style);
+                    // older games draw `facing` alone, so it's the nearest quarter
+                    let facing = match yaw {
+                        Some(y) => crate::holo::quarter_of(y),
+                        None => facing,
+                    };
                     let gate = crate::holo::Gate {
                         at: at.to_array(),
                         facing,
+                        yaw,
                         style,
                         w: spec.get::<Option<f32>>("width")?.unwrap_or(5.0).round().clamp(1.0, 255.0) as u8,
                         h: spec.get::<Option<f32>>("height")?.unwrap_or(5.0).round().clamp(1.0, 255.0) as u8,

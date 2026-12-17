@@ -100,6 +100,11 @@ pub struct Gate {
     /// Which way its front faces (an index into `blocks::QUARTERS`: north
     /// is toward -z, east +x, south +z, west -x).
     pub facing: u8,
+    /// A free turn about the vertical, in radians, that wins over `facing`
+    /// (holo 0.2's `toward`): the front is (sin yaw, 0, cos yaw), so gates
+    /// round a circle can each face its middle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaw: Option<f32>,
     pub style: GateStyle,
     /// The opening's width and height, in blocks.
     pub w: u8,
@@ -117,6 +122,7 @@ impl Gate {
         self.w = self.w.clamp(1, MAX_SIDE);
         self.h = self.h.clamp(1, MAX_SIDE);
         self.facing %= 4;
+        self.yaw = self.yaw.filter(|y| y.is_finite()).map(|y| y.rem_euclid(std::f32::consts::TAU));
         for v in self.at.iter_mut().chain(std::iter::empty()) {
             if !v.is_finite() {
                 *v = 0.0;
@@ -125,8 +131,11 @@ impl Gate {
         self
     }
 
-    /// The way its front points (a unit step along x or z).
+    /// The way its front points (a unit step along the ground).
     pub fn normal(&self) -> [f32; 3] {
+        if let Some(y) = self.yaw {
+            return [y.sin(), 0.0, y.cos()];
+        }
         match self.facing % 4 {
             0 => [0.0, 0.0, -1.0],
             1 => [1.0, 0.0, 0.0],
@@ -134,6 +143,14 @@ impl Gate {
             _ => [-1.0, 0.0, 0.0],
         }
     }
+}
+
+/// The quarter (`facing`) nearest a free turn: north is a yaw of half a turn,
+/// east a quarter, south none and west three quarters.
+pub fn quarter_of(yaw: f32) -> u8 {
+    let q = (yaw.rem_euclid(std::f32::consts::TAU) / std::f32::consts::FRAC_PI_2).round() as i32 % 4;
+    // yaw quarters 0..3 are south, east, north, west
+    [2, 1, 0, 3][q as usize]
 }
 
 /// A title: a name over a gate (or on its own).
@@ -272,9 +289,17 @@ mod tests {
 
     #[test]
     fn gates_keep_to_their_limits() {
-        let g = Gate { at: [f32::NAN, 1.0, 2.0], facing: 7, style: GateStyle::Rift, w: 0, h: 200, c1: [0; 3], c2: [0; 3], frame: false }.tidy();
+        let g = Gate { at: [f32::NAN, 1.0, 2.0], facing: 7, style: GateStyle::Rift, w: 0, h: 200, c1: [0; 3], c2: [0; 3], frame: false, yaw: None }.tidy();
         assert_eq!((g.w, g.h, g.facing), (1, MAX_SIDE, 3));
         assert_eq!(g.at[0], 0.0);
         assert_eq!(g.normal(), [-1.0, 0.0, 0.0]);
+        for f in 0..4u8 {
+            let yaw = crate::render::holo::gate_yaw(f);
+            assert_eq!(quarter_of(yaw), f, "yaw {yaw}");
+            let free = Gate { yaw: Some(yaw), ..g.clone() }.tidy();
+            let by_quarter = Gate { facing: f, ..g.clone() };
+            let (a, b) = (free.normal(), by_quarter.normal());
+            assert!((a[0] - b[0]).abs() < 1e-5 && (a[2] - b[2]).abs() < 1e-5, "{f}: {a:?} {b:?}");
+        }
     }
 }

@@ -39,12 +39,13 @@ Walking in takes you out in front of the other gate. There is a 3 second wait be
 ## For creations
 
 ```lua
-local holo = require("@potluck/holo@0.1")
+local holo = require("@potluck/holo@0.2")
 
 holo.gate("door", {
 	style = "rift", -- "rift", "glyph" or "voxel"
 	at = vector.create(10.5, 24, 10.5), -- bottom middle of the opening
 	facing = "south", -- "north", "east", "south" or "west"
+	-- or (holo 0.2) toward = vector.create(0, 24, 0), to face a spot at any angle
 	width = 3, height = 5,
 	color = "#3ddc84", color2 = "#b8ffd8",
 	frame = false, -- true draws the style's own frame

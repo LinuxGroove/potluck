@@ -15,10 +15,10 @@ local world = require("@potluck/world@0.39")
 local ui = require("@potluck/ui@0.1")
 local store = require("@potluck/store@0.1")
 local portals = require("@potluck/portals@0.3")
-local holo = require("@potluck/holo@0.1")
+local holo = require("@potluck/holo@0.2")
 
--- The gates stand on an arc round the plaza's middle, north of it, facing
--- in: worlds ahead to the left, mini games ahead to the right, all in view
+-- The gates stand on an arc round the plaza's middle, north of it, each
+-- turned to face the middle: worlds ahead to the left, mini games ahead to the right, all in view
 -- from where players arrive. A side with more than fits on the arc goes on
 -- to a second arc behind, set between the first one's gates.
 local MIDDLE_X = 192 -- the plaza's middle (the Green's too)
@@ -33,7 +33,7 @@ local AGAIN = 4 -- seconds before the same player goes through again
 
 local PAD = "Smooth stone"
 local OPEN_W = 3 -- the gate's opening, in blocks
-local FRAME = "Basalt bricks" -- its dark frame
+local FRAME = "Basalt bricks" -- the block frame an older Lobby built (the game draws one now)
 local OPEN_H = 5
 local TITLE_WIDTH = 7 -- a name's width in blocks from 20 blocks away
 -- how each state tints a gate and its plaque: { the light, the glow }
@@ -49,15 +49,18 @@ local DOWN_TINT = { "#ff4d4d", "#ffc0c0" }
 local OLD_PILLAR = "Stone bricks"
 local OLD_LIGHTS = { "Lime wool", "Light blue wool", "Gray wool", "Orange wool", "Red wool" }
 
--- facing: the way the gate's open side looks ("south" when not said)
-type Arch = { id: string, x: number, y: number, z: number, facing: string? }
+-- x and z: the middle of the opening (a block's corner before version 6,
+-- when `round` wasn't set); facing: the way an older gate's open side
+-- looked ("south" when not said). A round one faces the plaza's middle.
+type Arch = { id: string, x: number, y: number, z: number, facing: string?, round: boolean? }
 type Portal = { id: string, name: string, state: string, players: number, max: number, mode: string, about: string, danger: string, all_ages: boolean, here: boolean, lobby: boolean, plaza: boolean, game: boolean? }
 
 -- the arches as built, kept so a reload or a changed list takes them down first
 local built: { Arch } = store.get("arches") or {}
 -- 2: gates drawn by the game (1 was blocks, a light and a sign)
 -- 5: on arcs, worlds and mini games apart
-local VERSION = 5
+-- 6: each gate turned to face the middle, in a frame the game draws
+local VERSION = 6
 local last_went: { [number]: number } = {}
 local showing: { [number]: string } = {}
 
@@ -93,9 +96,26 @@ local function same(a: { Arch }, b: { Portal }): boolean
 	return true
 end
 
--- Whether a gate's opening runs north to south (it faces east or west).
+-- Whether an older gate's opening runs north to south (it faced east or west).
 local function sideways(a: Arch): boolean
 	return a.facing == "east" or a.facing == "west"
+end
+
+-- The middle of a gate's opening, on the ground.
+local function center(a: Arch): (number, number)
+	if a.round then
+		return a.x, a.z
+	end
+	return a.x + 0.5, a.z + 0.5
+end
+
+-- The way a gate's front looks (toward the plaza's middle), and across it.
+local function axes(a: Arch): (number, number, number, number)
+	local x, z = center(a)
+	local nx, nz = MIDDLE_X - x, MIDDLE_Z - z
+	local l = math.sqrt(nx * nx + nz * nz)
+	nx, nz = nx / l, nz / l
+	return nx, nz, nz, -nx
 end
 
 -- A spot `along` blocks across the gate's opening from its middle, and
@@ -107,20 +127,15 @@ local function at_of(a: Arch, along: number, y: number, out: number): vector
 	return vector.create(a.x + along, y, a.z + out)
 end
 
--- The pad a gate stands on (the gate is drawn by the game).
-local function shape(a: Arch, put: (vector, string) -> ())
-	for d = -2, 2 do
-		for o = -1, 1 do
-			put(at_of(a, d, a.y - 1, o), PAD)
+-- The round pad a gate stands on (the gate and its frame are drawn by the game).
+local function pad(a: Arch)
+	local x, z = center(a)
+	for bx = math.floor(x - 3), math.floor(x + 3) do
+		for bz = math.floor(z - 3), math.floor(z + 3) do
+			if (bx + 0.5 - x) ^ 2 + (bz + 0.5 - z) ^ 2 <= 2.6 ^ 2 then
+				world.set_block(vector.create(bx, a.y - 1, bz), PAD)
+			end
 		end
-	end
-	-- the dark frame round the opening: two posts and a lintel
-	for dy = 0, OPEN_H do
-		put(at_of(a, -2, a.y + dy, 0), FRAME)
-		put(at_of(a, 2, a.y + dy, 0), FRAME)
-	end
-	for d = -1, 1 do
-		put(at_of(a, d, a.y + OPEN_H, 0), FRAME)
 	end
 end
 
@@ -164,6 +179,9 @@ local function take_down()
 	for _, a in built do
 		holo.remove("gate:" .. a.id)
 		holo.remove("title:" .. a.id)
+		if a.round then
+			continue -- (its pad stays: it's floor)
+		end
 		for dy = 0, OPEN_H do
 			for _, d in { -2, -1, 0, 1, 2 } do
 				local at = at_of(a, d, a.y + dy, 0)
@@ -197,10 +215,11 @@ end
 
 -- Fills any holes in the floor under a gate.
 local function mend(a: Arch)
-	for d = -3, 3 do
-		for o = -2, 2 do
+	local x, z = center(a)
+	for bx = math.floor(x - 3), math.floor(x + 3) do
+		for bz = math.floor(z - 3), math.floor(z + 3) do
 			for y = FLOOR - 3, FLOOR do
-				local at = at_of(a, d, y, o)
+				local at = vector.create(bx, y, bz)
 				if world.block(at) == "Air" then
 					world.set_block(at, if y == FLOOR then PAD else "Stone")
 				end
@@ -211,7 +230,7 @@ end
 
 -- Where one side's gates go: from just off north outwards, `side` -1 to
 -- the west and 1 to the east, round arcs that fit as many as they can.
-local function spots(n: number, side: number): { { x: number, z: number, facing: string } }
+local function spots(n: number, side: number): { { x: number, z: number } }
 	local out = {}
 	local ring = 1
 	local i = 0
@@ -226,18 +245,14 @@ local function spots(n: number, side: number): { { x: number, z: number, facing:
 			continue
 		end
 		local a = math.rad(deg * side)
-		local x = math.floor(MIDDLE_X + r * math.sin(a))
-		local z = math.floor(MIDDLE_Z - r * math.cos(a))
-		-- the open side looks back toward the middle (gates turn by quarters)
-		local facing = if deg < 45 then "south" elseif side < 0 then "east" else "west"
-		table.insert(out, { x = x, z = z, facing = facing })
+		table.insert(out, { x = MIDDLE_X + r * math.sin(a), z = MIDDLE_Z - r * math.cos(a) })
 		i += 1
 	end
 	-- more than both arcs hold: carry on round the outer one
 	while #out < n do
 		local r = RADII[#RADII]
 		local a = math.rad((LAST + (#out + 1) * 4) * side)
-		table.insert(out, { x = math.floor(MIDDLE_X + r * math.sin(a)), z = math.floor(MIDDLE_Z - r * math.cos(a)), facing = if side < 0 then "east" else "west" })
+		table.insert(out, { x = MIDDLE_X + r * math.sin(a), z = MIDDLE_Z - r * math.cos(a) })
 	end
 	return out
 end
@@ -262,16 +277,9 @@ local function put_side(ps: { Portal }, side: number)
 	local where = spots(#ps, side)
 	for i, p in ps do
 		local s = where[i]
-		local a: Arch = { id = p.id, x = s.x, y = FLOOR + 1, z = s.z, facing = s.facing }
+		local a: Arch = { id = p.id, x = s.x, y = FLOOR + 1, z = s.z, round = true }
 		mend(a)
-		shape(a, function(at, block)
-			world.set_block(at, block)
-		end)
-		for dy = 0, OPEN_H - 1 do
-			for d = -1, 1 do
-				world.set_block(at_of(a, d, a.y + dy, 0), "Air")
-			end
-		end
+		pad(a)
 		table.insert(built, a)
 	end
 end
@@ -336,21 +344,23 @@ local function tend()
 		local p = m[a.id]
 		if p then
 			local tint = tint_of(p.state)
+			local x, z = center(a)
 			holo.gate("gate:" .. a.id, {
 				style = "rift",
-				at = vector.create(a.x + 0.5, a.y, a.z + 0.5),
-				facing = a.facing or "south",
+				at = vector.create(x, a.y, z),
+				toward = vector.create(MIDDLE_X, a.y, MIDDLE_Z),
 				width = OPEN_W,
 				height = OPEN_H,
 				color = tint[1],
 				color2 = tint[2],
-				frame = false,
+				frame = true,
 			})
+			-- its name hangs right over the middle of the opening
 			holo.title("title:" .. a.id, {
 				style = "graffiti",
 				text = string.upper(p.name),
 				line2 = plaque_of(p),
-				at = vector.create(a.x + 0.5, a.y + OPEN_H + 3, a.z + 0.5),
+				at = vector.create(x, a.y + OPEN_H + 3, z),
 				width = TITLE_WIDTH,
 				color = tint[1],
 			})
@@ -370,7 +380,8 @@ local function watch()
 		local near: Arch? = nil
 		local best = NEAR
 		for _, a in built do
-			local d = math.sqrt((pos.x - (a.x + 0.5)) ^ 2 + (pos.z - (a.z + 0.5)) ^ 2)
+			local cx, cz = center(a)
+			local d = math.sqrt((pos.x - cx) ^ 2 + (pos.z - cz) ^ 2)
 			if d < best then
 				best = d
 				near = a
@@ -384,9 +395,17 @@ local function watch()
 				ui.show(player, "arch_more", more, { at = "bottom" })
 				showing[player.id] = line .. more
 			end
-			local across, through = pos.x - (near.x + 0.5), pos.z - (near.z + 0.5)
-			if sideways(near) then
-				across, through = through, across
+			local cx, cz = center(near)
+			local dx, dz = pos.x - cx, pos.z - cz
+			local across, through
+			if near.round then
+				local nx, nz, tx, tz = axes(near)
+				across, through = dx * tx + dz * tz, dx * nx + dz * nz
+			else
+				across, through = dx, dz
+				if sideways(near) then
+					across, through = through, across
+				end
 			end
 			local inside = math.abs(across) < 1.5 and math.abs(through) < 0.6 and pos.y >= near.y - 0.5 and pos.y < near.y + 3
 			if inside and now - (last_went[player.id] or -AGAIN) >= AGAIN then

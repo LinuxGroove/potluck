@@ -589,7 +589,7 @@ impl Make<'_, '_, '_> {
 fn spawn_gate(m: &mut Make, sh: &Shared, key: &str, g: &Gate) -> Vec<Entity> {
     let mut parts = Vec::new();
     let at = Vec3::from(g.at);
-    let rot = Quat::from_rotation_y(gate_yaw(g.facing));
+    let rot = Quat::from_rotation_y(g.yaw.unwrap_or_else(|| gate_yaw(g.facing)));
     let (w, h) = (g.w as f32, g.h as f32);
     let seed = seed_of(key);
     let place = |off: Vec3, scale: Vec3| Transform { translation: at + rot * off, rotation: rot, scale };
@@ -866,7 +866,7 @@ pub fn demo(mut voxels: ResMut<crate::world::Voxels>, info: Res<crate::ui::World
         // the voxel gate stands a little further back, clear of the trees
         let z = if style == GateStyle::Voxel { z - 6.0 } else { z };
         let y = ground(x, z, 3.0);
-        holos.gates.insert(format!("demo/gate-{}", style.name()), Gate { at: [x, y, z], facing: 2, style, w: 5, h: 7, c1, c2, frame: true });
+        holos.gates.insert(format!("demo/gate-{}", style.name()), Gate { at: [x, y, z], facing: 2, style, w: 5, h: 7, c1, c2, frame: true, yaw: None });
         let ts = match style {
             GateStyle::Rift => TitleStyle::Rift,
             GateStyle::Glyph => TitleStyle::Glyph,
