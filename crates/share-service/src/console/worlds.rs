@@ -6,11 +6,11 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use maud::{html, Markup, PreEscaped};
+use maud::{html, Markup};
 use std::collections::HashMap;
 use toml::{Table, Value as Toml};
 
-use super::{ask, oops, staff, Plan, Staff, STYLE};
+use super::{ask, oops, staff, Plan, Staff};
 use crate::api::Shared;
 use crate::db::now;
 use crate::fleet::{Role, DOWN_AFTER};
@@ -253,7 +253,7 @@ pub(super) async fn new_page(State(app): State<Shared>, h: HeaderMap, Query(q): 
         }
     }
     let body = html! {
-        style { (PreEscaped(STYLE)) }
+        (super::head())
         div.fleet {
             p { a href="/fleet" { "Fleet" } }
             h1 { "New world" }
@@ -344,7 +344,7 @@ pub(super) async fn settings_page(State(app): State<Shared>, h: HeaderMap, Path(
         Err(e) => return oops(&app, &s.page, e),
     };
     let body = html! {
-        style { (PreEscaped(STYLE)) }
+        (super::head())
         div.fleet {
             p { a href="/fleet" { "Fleet" } " / " a href={ "/fleet/w/" (id) } { (name) } }
             h1 { "Settings: " (name) }

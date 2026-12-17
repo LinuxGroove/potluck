@@ -365,12 +365,49 @@ pub fn utc(t: i64) -> String {
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC", secs / 3600, secs % 3600 / 60)
 }
 
+/// A time the browser shows in the viewer's own time zone; the text is UTC
+/// for anything that can't run scripts.
+pub fn local(t: i64) -> Markup {
+    html! { time.lt data-t=(t) { (utc(t)) } }
+}
+
+/// Styles and the little script that turns `.lt` times into local time and
+/// fills the busy-times heatmap in local days and hours.
+pub fn head() -> Markup {
+    html! {
+        style { (PreEscaped(STYLE)) }
+        script { (PreEscaped(LOCAL_JS)) }
+    }
+}
+
+const LOCAL_JS: &str = r#"
+document.addEventListener('DOMContentLoaded',function(){
+ var z=Intl.DateTimeFormat().resolvedOptions().timeZone||'local time';
+ document.querySelectorAll('.lt').forEach(function(e){
+  var d=new Date(+e.dataset.t*1000);
+  e.textContent=d.toLocaleString([],{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+  e.setAttribute('title',z);
+ });
+ document.querySelectorAll('.tz').forEach(function(e){e.textContent=z});
+ document.querySelectorAll('svg.heat[data-points]').forEach(function(svg){
+  var pts=JSON.parse(svg.dataset.points),sum={},n={},top=0.1;
+  pts.forEach(function(p){var d=new Date(p[0]*1000),k=d.getDay()*24+d.getHours();sum[k]=(sum[k]||0)+p[1];n[k]=(n[k]||0)+1});
+  for(var k in sum){sum[k]/=n[k];if(sum[k]>top)top=sum[k]}
+  svg.querySelectorAll('rect[data-k]').forEach(function(r){
+   var v=sum[r.dataset.k]||0;
+   r.setAttribute('fill-opacity',(0.08+0.92*v/top).toFixed(2));
+   r.querySelector('title').textContent=r.dataset.l+': '+v.toFixed(1)+' players on average';
+  });
+ });
+});
+"#;
+
 fn state_of(state: &str, seen: i64, t: i64) -> String {
     if t - seen > DOWN_AFTER { "down".into() } else { state.to_string() }
 }
 
 /// A line of values over time, as an SVG.
-fn chart(points: &[(i64, f64)], from: i64, to: i64, title: &str) -> Markup {
+fn chart(points: &[(i64, f64)], from: i64, to: i64, title: &str, days: bool) -> Markup {
     let (w, h, pad) = (640.0, 180.0, 36.0);
     let top = points.iter().map(|p| p.1).fold(0.0f64, f64::max).max(1.0) * 1.1;
     let x = |t: i64| pad + (t - from) as f64 / (to - from).max(1) as f64 * (w - pad * 2.0);
@@ -388,26 +425,30 @@ fn chart(points: &[(i64, f64)], from: i64, to: i64, title: &str) -> Markup {
                     polyline.ln points=(line) {}
                 }
                 text x=(pad) y=(pad - 12.0) font-size="18" class="tx" { (title) ", highest " (format!("{peak:.1}")) }
-                text x=(pad) y=(h - 8.0) font-size="16" class="tm" { (utc(from)) }
-                text x=(w - pad) y=(h - 8.0) font-size="16" class="tm" text-anchor="end" { (utc(to)) }
+                @if days {
+                    text x=(pad) y=(h - 8.0) font-size="16" class="tm" { (utc(from)[..10].to_string()) }
+                    text x=(w - pad) y=(h - 8.0) font-size="16" class="tm" text-anchor="end" { (utc(to)[..10].to_string()) " (UTC days)" }
+                } @else {
+                    text x=(pad) y=(h - 8.0) font-size="16" class="tm lt" data-t=(from) { (utc(from)) }
+                    text x=(w - pad) y=(h - 8.0) font-size="16" class="tm lt" data-t=(to) text-anchor="end" { (utc(to)) }
+                }
             }
         }
     }
 }
 
-/// When players come: average players by day of the week and hour (UTC).
-fn heatmap(cells: &[(i32, i32, f64)]) -> Markup {
+/// When players come: average players by day of the week and hour, in the
+/// viewer's time zone (the browser buckets the hourly points).
+fn heatmap(points: &[(i64, f64)]) -> Markup {
     let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    let top = cells.iter().map(|c| c.2).fold(0.0f64, f64::max).max(0.1);
-    let get = |d: i32, hr: i32| cells.iter().find(|c| c.0 == d && c.1 == hr).map(|c| c.2).unwrap_or(0.0);
+    let data = serde_json::to_string(&points.iter().map(|p| [p.0 as f64, p.1]).collect::<Vec<_>>()).unwrap_or_default();
     html! {
-        svg.chart.heat viewBox="0 0 640 190" width="640" height="190" role="img" aria-label="Busy times" {
+        svg.chart.heat viewBox="0 0 640 190" width="640" height="190" role="img" aria-label="Busy times" data-points=(data) {
             @for (d, name) in days.iter().enumerate() {
                 text x="4" y=(24 + d * 22 + 15) font-size="14" class="tx" { (name) }
                 @for hr in 0..24 {
-                    @let v = get(d as i32, hr);
-                    rect x=(40 + hr * 24) y=(24 + d * 22) width="24" height="22" class="cell" fill-opacity=(format!("{:.2}", 0.08 + 0.92 * v / top)) {
-                        title { (name) " " (format!("{hr:02}:00")) ": " (format!("{v:.1}")) " players on average" }
+                    rect x=(40 + hr * 24) y=(24 + d * 22) width="24" height="22" class="cell" fill-opacity="0.08" data-k=(d * 24 + hr) data-l=(format!("{name} {hr:02}:00")) {
+                        title { (name) " " (format!("{hr:02}:00")) }
                     }
                 }
             }
@@ -529,15 +570,11 @@ async fn overview_body(s: &Staff) -> Result<Markup, Fail> {
         .iter()
         .map(|r| (r.get(0), r.get(1)))
         .collect();
-    let heat: Vec<(i32, i32, f64)> = c
-        .query(
-            "SELECT extract(dow FROM to_timestamp(at) AT TIME ZONE 'UTC')::INT, extract(hour FROM to_timestamp(at) AT TIME ZONE 'UTC')::INT, avg(total)::FLOAT8
-             FROM (SELECT at, sum(avg_players) AS total FROM metrics_hour WHERE at >= $1 GROUP BY at) x GROUP BY 1, 2",
-            &[&(t - 56 * 86400)],
-        )
+    let heat: Vec<(i64, f64)> = c
+        .query("SELECT at, sum(avg_players)::FLOAT8 FROM metrics_hour WHERE at >= $1 GROUP BY at ORDER BY at", &[&(t - 56 * 86400)])
         .await?
         .iter()
-        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .map(|r| (r.get(0), r.get(1)))
         .collect();
     let actions = c
         .query("SELECT id, node, kind, world, text, by_staff, created, sent, done, ok, answer FROM fleet_actions ORDER BY id DESC LIMIT 25", &[])
@@ -547,7 +584,7 @@ async fn overview_body(s: &Staff) -> Result<Markup, Fail> {
         .await?;
     let staff = if s.role == Role::Admin { c.query("SELECT handle, role, label FROM fleet_staff ORDER BY handle", &[]).await? } else { vec![] };
     Ok(html! {
-        style { (PreEscaped(STYLE)) }
+        (head())
         div.fleet {
             h1 { "Fleet" }
             p.note { "Signed in as " (s.name) ", " (s.role.word()) ". " a href="/fleet/audit" { "Who did what" } " " form.act method="post" action="/fleet/signout" { button { "Sign out" } } }
@@ -560,10 +597,10 @@ async fn overview_body(s: &Staff) -> Result<Markup, Fail> {
             }
             (diagram(&nodes, &worlds, t))
             h2 { "Players" }
-            (chart(&line, day_from, t, "Players, last 24 hours"))
-            (chart(&uniques, month_from, t, "Players each day, last 30 days"))
+            (chart(&line, day_from, t, "Players, last 24 hours", false))
+            (chart(&uniques, month_from, t, "Players each day, last 30 days", true))
             h2 { "Busy times" }
-            p.note { "Average players by day and hour over the last 8 weeks, in UTC." }
+            p.note { "Average players by day and hour over the last 8 weeks, in " span.tz { "your time zone" } "." }
             (heatmap(&heat))
             h2 { "Worlds" }
             @if s.role == Role::Admin { p { a.btn href="/fleet/new" { "New world" } " " a href="/fleet/templates" { "Templates" } } }
@@ -608,7 +645,7 @@ async fn overview_body(s: &Staff) -> Result<Markup, Fail> {
                 table {
                     @for m in &calendar {
                         tr {
-                            td { (utc(m.get(2))) " to " (utc(m.get(3))) }
+                            td { (local(m.get(2))) " to " (local(m.get(3))) }
                             td { @let w: String = m.get(1); @if w.is_empty() { "every world" } @else { (w) } }
                             td { (m.get::<_, String>(4)) }
                             td { @if m.get::<_, bool>(5) { "under way" } @else { "planned" } }
@@ -738,7 +775,7 @@ async fn world_body(s: &Staff, id: &str) -> Result<Option<Markup>, Fail> {
     let op = s.role >= Role::Operator;
     let admin = s.role == Role::Admin;
     Ok(Some(html! {
-        style { (PreEscaped(STYLE)) }
+        (head())
         div.fleet {
             p { a href="/fleet" { "Fleet" } }
             h1 { (name) }
@@ -757,10 +794,10 @@ async fn world_body(s: &Staff, id: &str) -> Result<Option<Markup>, Fail> {
                 div.tile { b { (status["creatures"].as_u64().unwrap_or(0)) } "creatures" }
             }
             @if !names.is_empty() { p { "Here: " (names.join(", ")) } }
-            (chart(&players, day, t, "Players, last 24 hours"))
-            (chart(&ticks, day, t, "Milliseconds a tick, last 24 hours"))
-            (chart(&month, t - 30 * 86400, t, "Players, last 30 days"))
-            (chart(&year, t - 365 * 86400, t, "Players, last year"))
+            (chart(&players, day, t, "Players, last 24 hours", false))
+            (chart(&ticks, day, t, "Milliseconds a tick, last 24 hours", false))
+            (chart(&month, t - 30 * 86400, t, "Players, last 30 days", false))
+            (chart(&year, t - 365 * 86400, t, "Players, last year", true))
             @if op {
                 h2 { "Do something" }
                 form.act method="post" action="/fleet/plan" {
@@ -810,7 +847,7 @@ async fn world_body(s: &Staff, id: &str) -> Result<Option<Markup>, Fail> {
             p.note { "Every one from the last day, one an hour for a week, one a day for 30 days." }
             table {
                 @for b in &backups {
-                    tr { td { (utc(b.get(0))) } td { (format!("{:.1} MB", b.get::<_, i64>(1) as f64 / 1048576.0)) } td { (b.get::<_, i32>(2)) " files" } }
+                    tr { td { (local(b.get(0))) } td { (format!("{:.1} MB", b.get::<_, i64>(1) as f64 / 1048576.0)) } td { (b.get::<_, i32>(2)) " files" } }
                 }
             }
         }
@@ -940,7 +977,7 @@ async fn ask(app: &App, s: &Staff, p: Plan) -> Response {
         "Are you sure?",
         "",
         html! {
-            style { (PreEscaped(STYLE)) }
+            (head())
             div.fleet {
                 div.plan {
                     h1 { "Are you sure?" }
@@ -1086,7 +1123,7 @@ async fn add_node(State(app): State<Shared>, h: HeaderMap, Form(n): Form<NodeFor
         "A node's token",
         "",
         html! {
-            style { (PreEscaped(STYLE)) }
+            (head())
             div.fleet {
                 h1 { "Node " (n.name.trim()) }
                 p { "Put this in the node's server.toml. It's shown once; adding the node again gives a new one." }
@@ -1168,13 +1205,13 @@ async fn audit_page(State(app): State<Shared>, h: HeaderMap) -> Response {
         "Who did what",
         "",
         html! {
-            style { (PreEscaped(STYLE)) }
+            (head())
             div.fleet {
                 p { a href="/fleet" { "Fleet" } }
                 h1 { "Who did what" }
                 table {
                     @for r in &rows {
-                        tr { td { (utc(r.get(0))) } td { "@" (r.get::<_, String>(1)) } td { (r.get::<_, String>(2)) } td { (r.get::<_, String>(3)) } }
+                        tr { td { (local(r.get(0))) } td { "@" (r.get::<_, String>(1)) } td { (r.get::<_, String>(2)) } td { (r.get::<_, String>(3)) } }
                     }
                 }
             }
