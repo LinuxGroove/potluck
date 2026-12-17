@@ -3,7 +3,7 @@
 //! the world's `[[world]]` table to its node. A setting left at "server's
 //! own" isn't sent, so the node's server.toml decides it.
 
-use axum::extract::{Form, Path, State};
+use axum::extract::{Form, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use maud::{html, Markup, PreEscaped};
@@ -25,10 +25,12 @@ const DANGERS: Choices = &[("peaceful", "Peaceful"), ("gentle", "Gentle"), ("nor
 const JOINS: Choices = &[("anyone", "Anyone"), ("signed-in", "Signed-in players"), ("list", "Only the handles below")];
 const BRINGS: Choices = &[("nobody", "Nobody but ops"), ("signed-in", "Signed-in players"), ("anyone", "Anyone")];
 
-const SEASONS: Choices = &[("spring", "Spring"), ("summer", "Summer"), ("autumn", "Autumn"), ("winter", "Winter: snow everywhere")];
+/// What `season` and `weather` may name.
+const SEASON_WORDS: &[&str] = &["spring", "summer", "autumn", "winter"];
+const WEATHER_WORDS: &[&str] = &["clear", "cloudy", "rain", "thunder", "storm", "snow", "fog"];
 const BASES: Choices = &[("all", "All of the base game's creations"), ("none", "None but the few a world needs"), ("only", "Only the ones listed below")];
 
-const CHOICES: &[(&str, &str, Choices)] = &[("season", "Hold the season", SEASONS), ("base", "Base game creations", BASES), ("mode", "Mode", MODES), ("danger", "Danger", DANGERS), ("join", "Who may join", JOINS), ("bring", "Who may bring creations", BRINGS)];
+const CHOICES: &[(&str, &str, Choices)] = &[("base", "Base game creations", BASES), ("mode", "Mode", MODES), ("danger", "Danger", DANGERS), ("join", "Who may join", JOINS), ("bring", "Who may bring creations", BRINGS)];
 
 /// Yes-or-no settings.
 const SWITCHES: &[(&str, &str)] = &[
@@ -50,6 +52,8 @@ const LISTS: &[(&str, &str, &str)] = &[
     ("allow", "May join, when it's only the handles listed", "ada, sam"),
     ("ban", "Banned handles", ""),
     ("creations", "Creations it always runs (market codes)", "ABCD2345"),
+    ("season", "Seasons it has (one holds it; winter: snow everywhere)", "winter"),
+    ("weather", "Weather it has (one holds it; several limit creations)", "snow, fog"),
     ("base_only", "Base creations that run, with Only (ids)", "farming, workbench"),
     ("base_off", "Base creations left out, with All (ids)", "boars, phoenix"),
 ];
@@ -80,7 +84,7 @@ pub fn address_of(typed: &str) -> Result<String, String> {
 pub fn table_of(form: &HashMap<String, String>, kept: &Table) -> Result<Table, String> {
     let mut t = Table::new();
     let get = |k: &str| form.get(k).map(|v| v.trim()).unwrap_or("");
-    for (key, label, max) in [("name", "The name", 40), ("about", "About", 200), ("time", "The time held", 20), ("weather", "The weather held", 20)] {
+    for (key, label, max) in [("name", "The name", 40), ("about", "About", 200), ("time", "The time held", 20)] {
         let v = get(key);
         if v.chars().count() > max {
             return Err(format!("{label} is longer than {max} characters."));
@@ -111,6 +115,10 @@ pub fn table_of(form: &HashMap<String, String>, kept: &Table) -> Result<Table, S
         let items: Vec<Toml> = get(key).split([',', ' ', '\n', '\r']).map(|s| s.trim().trim_start_matches('@')).filter(|s| !s.is_empty()).map(|s| Toml::String(s.into())).collect();
         if items.len() > 200 || items.iter().any(|i| i.as_str().is_some_and(|s| s.len() > 40 || !s.chars().all(|c| c.is_alphanumeric() || "-_.@".contains(c)))) {
             return Err(format!("{label}: names with spaces or commas between them."));
+        }
+        let words = match *key { "season" => SEASON_WORDS, "weather" => WEATHER_WORDS, _ => &[] };
+        if !words.is_empty() && items.iter().any(|i| !i.as_str().is_some_and(|s| words.contains(&s))) {
+            return Err(format!("{label}: from {}.", words.join(", ")));
         }
         if !items.is_empty() {
             t.insert((*key).into(), Toml::Array(items));
@@ -187,12 +195,22 @@ fn fields(t: &Table) -> Markup {
         div.grid {
             @for (key, label) in SWITCHES { (select(key, label, &[("yes", "Yes"), ("no", "No")], &text_of(t, key))) }
             label.field { span { "Hold the time (day, noon, night...)" } input type="text" name="time" maxlength="20" value=(text_of(t, "time")); }
-            label.field { span { "Hold the weather (clear, rain...)" } input type="text" name="weather" maxlength="20" value=(text_of(t, "weather")); }
         }
         h2 { "Players and creations" }
+        p.note { a href="/fleet/creations" target="_blank" { "Find creations on the market" } " to get their codes. Add @ and a version (CODE@3) to hold the world to it." }
         @for (key, label, hint) in LISTS {
             label.field { span { (label) } input type="text" name=(key) placeholder=(hint) value=(text_of(t, key)); }
         }
+    }
+}
+
+/// The form's second button: keep these settings as a template.
+pub(super) fn template_box() -> Markup {
+    html! {
+        h2 { "Template" }
+        p.note { "A template keeps these settings under a name, so a world like this one (Christmas, say) can be made again next year. It holds the setup, never the land or the players." }
+        label.field { span { "Template name (lowercase letters, digits and dashes)" } input type="text" name="template" maxlength="32" pattern="[a-z0-9\\-]*" autocapitalize="none"; }
+        button.btn type="submit" formaction="/fleet/templates/save" formnovalidate { "Save as a template" }
     }
 }
 
@@ -213,7 +231,7 @@ async fn nodes(s: &Staff) -> Result<Vec<NodeChoice>, Fail> {
         .collect())
 }
 
-pub(super) async fn new_page(State(app): State<Shared>, h: HeaderMap) -> Response {
+pub(super) async fn new_page(State(app): State<Shared>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
     let s = match staff(&app, &h, Role::Admin).await {
         Ok(s) => s,
         Err(r) => return r,
@@ -224,7 +242,16 @@ pub(super) async fn new_page(State(app): State<Shared>, h: HeaderMap) -> Respons
     };
     // a new world starts as a gentle survival one that isn't for all ages
     // until someone says it is
-    let start: Table = [("mode", Toml::String("survival".into())), ("danger", Toml::String("gentle".into())), ("all_ages", Toml::Boolean(false))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    let mut start: Table = [("mode", Toml::String("survival".into())), ("danger", Toml::String("gentle".into())), ("all_ages", Toml::Boolean(false))].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    // a template fills the form with its settings
+    let from = q.get("template").map(|t| t.trim()).filter(|t| !t.is_empty());
+    if let Some(t) = from {
+        match super::templates::latest(&s, t).await {
+            Ok(Some((_, tbl))) => start = tbl,
+            Ok(None) => return error_page(&app, &s.page, 404, "The fleet has no template by that name."),
+            Err(e) => return oops(&app, &s.page, e),
+        }
+    }
     let body = html! {
         style { (PreEscaped(STYLE)) }
         div.fleet {
@@ -242,6 +269,7 @@ pub(super) async fn new_page(State(app): State<Shared>, h: HeaderMap) -> Respons
                 (fields(&start))
                 label.field { span { "Seed (empty: the usual island)" } input type="number" name="seed" min="0" max="999999999"; }
                 button.btn type="submit" { "Make the world…" }
+                (template_box())
             }
         }
     };
@@ -324,6 +352,7 @@ pub(super) async fn settings_page(State(app): State<Shared>, h: HeaderMap, Path(
             form.sheet method="post" action={ "/fleet/w/" (id) "/settings" } {
                 (fields(&t))
                 button.btn type="submit" { "Save…" }
+                (template_box())
             }
         }
     };
@@ -364,7 +393,7 @@ pub fn changes(old: &Table, new: &Table) -> String {
     let keys: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).filter(|k| !matches!(k.as_str(), "id" | "port" | "folder")).collect();
     keys.into_iter()
         // only what the console may set: the rest stays as it is
-        .filter(|k| CHOICES.iter().any(|c| c.0 == k.as_str()) || SWITCHES.iter().any(|c| c.0 == k.as_str()) || LISTS.iter().any(|c| c.0 == k.as_str()) || ["name", "about", "address", "time", "weather", "max_players", "sleep_after", "seed"].contains(&k.as_str()))
+        .filter(|k| CHOICES.iter().any(|c| c.0 == k.as_str()) || SWITCHES.iter().any(|c| c.0 == k.as_str()) || LISTS.iter().any(|c| c.0 == k.as_str()) || ["name", "about", "address", "time", "max_players", "sleep_after", "seed"].contains(&k.as_str()))
         .filter(|k| say(old, k) != say(new, k))
         .map(|k| format!("{k}: {} → {}", say(old, k), say(new, k)))
         .collect::<Vec<_>>()

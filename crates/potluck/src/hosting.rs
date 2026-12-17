@@ -133,12 +133,22 @@ pub struct ServerConfig {
     /// Holds the time of day still: day, noon, night, midnight, sunrise,
     /// sunset or a tick count (6000 is noon). Empty: the day goes by.
     pub time: String,
-    /// Holds the weather: clear, cloudy, rain, thunder, snow or fog.
-    /// Empty: creations pick it, and ops' `/weather` can change it.
-    pub weather: String,
-    /// Holds the season: spring, summer, autumn or winter. Empty: the days
-    /// go by. Held at winter, snow lies everywhere and the trees are bare.
-    pub season: String,
+    /// The weather this world has, a list of clear, cloudy, rain, thunder,
+    /// snow or fog (one word works too). One: held, always that. Several:
+    /// creations may pick only among them. Empty: any, and ops' `/weather`
+    /// can change it either way.
+    #[serde(deserialize_with = "one_or_many")]
+    pub weather: Vec<String>,
+    /// A world from the market to run, by its code (`CODE` or `CODE@3`): its
+    /// seed, rules, season, weather, creations and, on a first start, its
+    /// blocks. What this file sets itself wins over the world's.
+    pub from: String,
+    /// The seasons this world has, a list of spring, summer, autumn or
+    /// winter (one word works too). One: held, always that (winter: snow
+    /// lies everywhere and the trees are bare). Several: the days go
+    /// through those and skip the rest. Empty: all four.
+    #[serde(deserialize_with = "one_or_many")]
+    pub season: Vec<String>,
     /// Which base creations run: "all" (the usual), "none" (only the few
     /// the world needs to work) or "only" (those and `base_only`).
     pub base: String,
@@ -208,8 +218,9 @@ impl Default for ServerConfig {
             fire_spreads: true,
             mob_griefing: true,
             time: String::new(),
-            weather: String::new(),
-            season: String::new(),
+            weather: Vec::new(),
+            from: String::new(),
+            season: Vec::new(),
             base: "all".into(),
             base_only: vec![],
             base_off: vec![],
@@ -221,6 +232,21 @@ impl Default for ServerConfig {
             multi: crate::portals::Multi::default(),
         }
     }
+}
+
+/// A setting that is a word or a list of words, as a list.
+pub fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Words {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Words::deserialize(d)? {
+        Words::One(w) if w.trim().is_empty() => Vec::new(),
+        Words::One(w) => vec![w],
+        Words::Many(v) => v,
+    })
 }
 
 impl ServerConfig {
@@ -237,9 +263,26 @@ impl ServerConfig {
         }
     }
 
-    /// The season `season` holds.
+    /// The seasons this world has, when `season` limits them.
+    pub fn seasons(&self) -> Vec<crate::sky::Season> {
+        let mut v: Vec<_> = self.season.iter().filter_map(|n| crate::sky::Season::named(n.trim())).collect();
+        v.dedup();
+        v
+    }
+
+    /// The season `season` holds, when it names only one.
     pub fn held_season(&self) -> Option<crate::sky::Season> {
-        crate::sky::Season::named(self.season.trim())
+        match self.seasons().as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        }
+    }
+
+    /// The kinds of weather this world has, when `weather` limits them.
+    pub fn weathers(&self) -> Vec<(crate::sky::Kind, f32)> {
+        let mut v: Vec<_> = self.weather.iter().filter_map(|n| crate::commands::weather_of(n.trim()).ok().map(|(k, s, _)| (k, s))).collect();
+        v.dedup_by_key(|w| w.0);
+        v
     }
 
     /// The base creations that run here, when the settings limit them:
@@ -255,12 +298,12 @@ impl ServerConfig {
         }
     }
 
-    /// The weather `weather` holds, and how strong.
+    /// The weather `weather` holds, and how strong, when it names only one.
     pub fn held_weather(&self) -> Option<(crate::sky::Kind, f32)> {
-        if self.weather.trim().is_empty() {
-            return None;
+        match self.weathers().as_slice() {
+            [one] => Some(*one),
+            _ => None,
         }
-        crate::commands::weather_of(self.weather.trim()).ok().map(|(k, s, _)| (k, s))
     }
 
     pub fn read(path: &Path) -> Result<ServerConfig, String> {
@@ -285,11 +328,21 @@ impl ServerConfig {
         if !self.time.trim().is_empty() && self.held_time().is_none() {
             return Err(format!("time = \"{}\" isn't a time: day, noon, night, midnight, sunrise, sunset or a tick count", self.time));
         }
-        if !self.weather.trim().is_empty() && self.held_weather().is_none() {
-            return Err(format!("weather = \"{}\" isn't weather: clear, cloudy, rain, thunder, snow or fog", self.weather));
+        for w in &self.weather {
+            if crate::commands::weather_of(w.trim()).is_err() {
+                return Err(format!("weather = \"{w}\" isn't weather: clear, cloudy, rain, thunder, snow or fog"));
+            }
         }
-        if !self.season.trim().is_empty() && crate::sky::Season::named(self.season.trim()).is_none() {
-            return Err(format!("season = \"{}\" isn't a season: spring, summer, autumn or winter", self.season));
+        if !self.from.trim().is_empty() {
+            let code = self.from.split('@').next().unwrap_or("");
+            if crate::share::clean_code(code).len() != 8 {
+                return Err(format!("from = \"{}\" isn't a world's code", self.from));
+            }
+        }
+        for n in &self.season {
+            if crate::sky::Season::named(n.trim()).is_none() {
+                return Err(format!("season = \"{n}\" isn't a season: spring, summer, autumn or winter"));
+            }
         }
         if !matches!(self.base.as_str(), "all" | "none" | "only") {
             return Err(format!("base = \"{}\" isn't one of all, none or only", self.base));
@@ -795,6 +848,17 @@ mod tests {
         assert!(toml::from_str::<ServerConfig>("weather = \"hail\"").unwrap().check().is_err());
         let w = toml::from_str::<ServerConfig>("season = \"winter\"\nbase = \"only\"\nbase_only = [\"farming\"]").unwrap();
         assert!(w.check().is_ok() && w.held_season() == Some(crate::sky::Season::Winter));
+        // a list limits instead of holding; a word is a list of one
+        let l = toml::from_str::<ServerConfig>("season = [\"autumn\", \"winter\"]\nweather = [\"snow\", \"fog\"]").unwrap();
+        assert!(l.check().is_ok() && l.held_season().is_none() && l.held_weather().is_none());
+        assert_eq!((l.seasons().len(), l.weathers().len()), (2, 2));
+        assert!(toml::from_str::<ServerConfig>("weather = [\"snow\", \"hail\"]").unwrap().check().is_err());
+        use crate::sky::{fit_season, fit_weather, Kind, Season};
+        assert_eq!(fit_season(&[Season::Autumn, Season::Winter], Season::Spring), Season::Autumn);
+        assert_eq!(fit_season(&[Season::Spring, Season::Autumn], Season::Winter), Season::Spring);
+        assert_eq!(fit_weather(&[Kind::Snow, Kind::Fog], Kind::Rain), Kind::Snow);
+        assert_eq!(fit_weather(&[Kind::Snow, Kind::Fog], Kind::Clear), Kind::Fog);
+        assert_eq!(fit_weather(&[], Kind::Rain), Kind::Rain);
         let allowed = w.base_allowed().unwrap();
         assert!(allowed.contains(&"farming".to_string()) && !allowed.contains(&"boars".to_string()), "only the chosen base creations run");
         assert!(ServerConfig::default().base_allowed().is_none());

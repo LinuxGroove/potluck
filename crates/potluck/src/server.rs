@@ -359,6 +359,48 @@ fn main() {
             Err(e) => eprintln!("potluck-server: couldn't load {c}: {e}"),
         }
     }
+    // a world from the market: its setup goes into these settings, its blocks
+    // into a save that isn't there yet, and what it runs is fetched
+    let mut cfg = cfg;
+    if !cfg.from.trim().is_empty() {
+        let from = cfg.from.clone();
+        let (code, version) = match from.split_once('@') {
+            Some((code, v)) => (code.to_string(), v.parse().ok()),
+            None => (from.clone(), None),
+        };
+        let applied = market.load(&code, version).and_then(|p| potluck::worlds::apply_to_server(&mut cfg, &p).map(|a| (p.manifest.name, a)));
+        match applied {
+            Ok((name, a)) => {
+                eprintln!("potluck-server: runs the world {name} ({from})");
+                if !world_file().exists() {
+                    if let Some(b) = a.blocks {
+                        let _ = std::fs::create_dir_all(settings::data_dir());
+                        let _ = std::fs::write(world_file(), b);
+                    }
+                    if let (Some(st), false) = (a.store, store_file().exists()) {
+                        let _ = std::fs::write(store_file(), st);
+                    }
+                }
+                for w in a.wants {
+                    match market.load(&w.code, w.version) {
+                        Ok(p) if cfg.all_ages && !p.all_ages => eprintln!("potluck-server: leaves out {} ({}): this server is for all ages, and the market hasn't checked it for every age", p.manifest.name, w.code),
+                        Ok(p) => {
+                            eprintln!("potluck-server: runs {} by {} ({})", p.manifest.name, p.manifest.by, w.code);
+                            pinned.push(p);
+                        }
+                        Err(e) => {
+                            eprintln!("potluck-server: the world {name} needs {} ({}), which didn't load: {e}", w.name, w.code);
+                            std::process::exit(2);
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("potluck-server: couldn't load the world {from}: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
     // the supervisor hears how this world is, and tells it of the others
     if let (Some(link), Some(control)) = (&link, worker_arg(&args, "control")) {
         if let Err(e) = potluck::supervisor::connect(std::path::Path::new(&control), link) {
@@ -427,6 +469,17 @@ fn main() {
         c.time = t;
         c.running = false;
         app.world_mut().resource_mut::<script::Scripts>().set_day(t);
+    }
+    {
+        // several seasons or kinds of weather limit what creations pick
+        let (seasons, weather) = (cfg.seasons(), cfg.weathers());
+        let weather: Vec<_> = weather.into_iter().map(|w| w.0).collect();
+        app.world_mut().resource_mut::<script::Scripts>().limit_sky(
+            if seasons.len() > 1 { seasons.clone() } else { Vec::new() },
+            if weather.len() > 1 { weather } else { Vec::new() },
+        );
+        app.world_mut().resource_mut::<script::Scripts>().fit_sky();
+        app.world_mut().resource_mut::<sky::Weather>().fresh = true;
     }
     if let Some(season) = cfg.held_season() {
         app.world_mut().resource_mut::<sky::Weather>().fresh = true;
