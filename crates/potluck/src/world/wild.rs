@@ -199,6 +199,9 @@ fn climate_raw(x: f32, z: f32, s: i32, d: f32) -> Climate {
 /// The ground's height anywhere: the island's own near it, the wild's
 /// further out, and the sea between.
 pub fn height(seed: u32, x: f32, z: f32) -> f32 {
+    if crate::world::is_void(seed) {
+        return crate::world::MIN_Y as f32;
+    }
     if crate::world::is_plaza(seed) {
         return crate::world::plaza_height(x, z);
     }

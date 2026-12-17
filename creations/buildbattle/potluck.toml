@@ -1,0 +1,17 @@
+name = "Build Battle"
+by = "Potluck"
+kind = "game"
+about = "Everyone gets a plot and the same theme. Build it in creative against the clock, then fly round every plot and rate it without knowing whose it is. The most points wins. For everyone."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.44"
+tweak = "0.1"
+game = "0.1"
+store = "0.1"
+ui = "0.3"
+sound = "0.2"
+holo = "0.1"
+arena = "0.1"

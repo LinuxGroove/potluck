@@ -180,7 +180,7 @@ fn main() {
     }
     // a player who never chose a look chooses one first (not in shots,
     // recordings or straight into play)
-    let first_look = settings.skin.is_none() && !args.iter().any(|a| a == "--play" || a.starts_with("--shot") || a.starts_with("--demo") || a.starts_with("--look"));
+    let first_look = settings.skin.is_none() && !args.iter().any(|a| a == "--play" || a.starts_with("--shot") || a.starts_with("--demo") || a.starts_with("--look") || a.starts_with("--autoplay"));
     // and a look: --look=gardener
     if let Some(l) = opt("look").and_then(|k| skins::by_key(&k)) {
         settings.skin = Some(l.skin());
@@ -355,6 +355,10 @@ fn main() {
     // shots, recordings, straight into play or --nosplash
     if play && !args.iter().any(|a| a == "--play" || a == "--nosplash" || a.starts_with("--look")) {
         splash::add(&mut app);
+    }
+    if let Some(game) = opt("autoplay") {
+        // a window that plays a mini game by itself: --autoplay=bedwars --name=Ada --join=ws://host:port
+        autoplay::add(&mut app, &game, opt("name").unwrap_or_else(|| "Player".into()), opt("record"));
     }
     if let Some(addr) = opt("join") {
         // --join=ws://host:port goes straight into a friend's world

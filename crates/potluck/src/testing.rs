@@ -73,7 +73,7 @@ end
 function test.wait(seconds) ask("wait", seconds) end
 function test.player(name, opts) return ask("player", name, opts) end
 function test.move(player, at) return ask("move", player, at) end
-function test.place(player, at, block, facing) ask("place", player, at, block, facing) end
+function test.place(player, at, block, facing) return ask("place", player, at, block, facing) end
 function test.dig(player, at) return ask("dig", player, at) end
 function test.use_block(player, at) ask("use_block", player, at) end
 function test.sow(player, at) ask("sow", player, at) end
@@ -393,6 +393,15 @@ impl Harness {
         for (_, p) in std::mem::take(&mut self.scripts.shared.lock().unwrap().sounds) {
             let name = p.name.strip_prefix(&mine).unwrap_or(&p.name).to_string();
             *self.heard.entry(name).or_default() += 1;
+        }
+        // modes an arena keeps players in, as the host would send them
+        {
+            let mut sh = self.scripts.shared.lock().unwrap();
+            for (pid, kept, _watch) in std::mem::take(&mut sh.arena_modes) {
+                if let Some(survival) = kept {
+                    sh.pockets.entry(pid).or_default().survival = survival;
+                }
+            }
         }
         let notes = std::mem::take(&mut self.scripts.shared.lock().unwrap().notes);
         for (who, n) in notes.into_iter().filter(|(_, n)| n.creation == self.id) {
@@ -718,6 +727,10 @@ impl Harness {
                             return Err(Stop::Problem(format!("test.place: {name} is something to hold, not to put down")));
                         }
                         let b = blocks::by_name(&name).ok_or_else(|| Stop::Problem(format!("test.place: there's no block called \"{name}\"")))?;
+                        // an arena's areas say what players may change (test 0.15)
+                        if self.voxels.arena.may(p.id, at, old, b).is_err() {
+                            return one(Value::Boolean(false));
+                        }
                         // a survival player puts down what they carry
                         {
                             let mut sh = self.scripts.shared.lock().unwrap();
@@ -736,6 +749,9 @@ impl Harness {
                         self.scripts.player_block(p.id, at, old, b);
                     }
                     "dig" => {
+                        if self.voxels.arena.may(p.id, at, old, blocks::AIR).is_err() {
+                            return one(Value::Boolean(false));
+                        }
                         if old != blocks::AIR {
                             // a survival player breaks it with what's in hand, as
                             // the game does: not at all if it needs better, and

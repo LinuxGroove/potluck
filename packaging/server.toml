@@ -112,6 +112,14 @@ cheats = true
 # base = "only"
 # base_only = ["workbench", "farming"]
 # base_off = ["boars"]
+# The mini games (bedwars, skywars, buildbattle) run only when named in
+# base_only: a world for one is base = "only" with base_only = ["bedwars"].
+#
+# Creations' knobs as the world starts them (ops can still turn them in
+# Tweak), by creation id: how many players a mini game needs and takes.
+# [knobs.bedwars]
+# min = 4
+# max = 8
 
 # Tell the local network about this world.
 beacon = true
@@ -188,6 +196,23 @@ all_ages = false
 # creations_max = 12     # creations guests may bring here in all
 # bring_max_per_player = 2
 # inventory_group = ""   # worlds with the same group share what players carry
+#
+# A mini game runs one round at a time, so run copies of it: copies = 4
+# makes bedwars-1 to bedwars-4 (each its own folder and port, counting up
+# from port when it's given), the first `warm` of them always on, and one
+# Bed Wars portal that sends players to the fullest copy still filling a
+# round, waking another when every copy is playing. Scores from every copy
+# add up on one board.
+# [[world]]
+# id = "bedwars"
+# name = "Bed Wars"
+# base = "only"
+# base_only = ["bedwars"]
+# copies = 4
+# warm = 1
+# sleep_after = "5m"
+# land = "void"          # no land under it: falling off is falling out
+# knobs.bedwars = { min = 4, max = 8 }
 #
 # [[world]]
 # id = "wilds"

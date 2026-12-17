@@ -431,9 +431,21 @@ fn main() {
             app.insert_resource(potluck::game::OnlyBase(allowed));
         }
     }
+    if !cfg.knobs.is_empty() {
+        app.insert_resource(potluck::game::StartKnobs(cfg.knob_values()));
+    }
     // a world kept from before
     if let Ok(bytes) = std::fs::read(world_file()) {
         match potluck::underground::with_ores(ores.or(Some(0)), || made::read_world(&bytes)) {
+            Some(v) if world::is_void(cfg.seed) && v.seed != cfg.seed => {
+                let dir = settings::data_dir();
+                for f in ["world.potluck", "store.json", "world-creations.json"] {
+                    if dir.join(f).exists() {
+                        let _ = std::fs::rename(dir.join(f), dir.join(format!("land-{f}")));
+                    }
+                }
+                info!("This world has no land now (land = \"void\"); the world it had is kept beside it as land-world.potluck");
+            }
             Some(v) if plaza && v.seed != cfg.seed => {
                 let dir = settings::data_dir();
                 for f in ["world.potluck", "store.json", "boards.json", "world-creations.json"] {
@@ -501,6 +513,8 @@ fn main() {
     let node_dir = worker.as_ref().and_then(|_| worker_arg(&args, "control")).map(PathBuf::from).and_then(|c| c.parent().map(|p| p.to_path_buf()));
     // a world of many lists itself only through its supervisor's front world
     let listing = (cfg.list && worker.as_ref().is_none_or(|id| cfg.multi.front().as_deref() == Some(id.as_str()) || !cfg.multi.many())).then(|| (cfg.clone(), Arc::new(market)));
+    // a world of many hands its scores to the supervisor, which sends the boards
+    let own_boards = link.is_none();
     if let Some(l) = &link {
         app.insert_resource(travel::Travel::new(l.clone(), cfg.max_players)).add_systems(Update, travel::travel.after(Sim));
     }
@@ -511,7 +525,7 @@ fn main() {
         .add_systems(Update, (clock, log_toasts, autosave).after(Sim));
     app.add_systems(Startup, start_marker);
     if let Some((cfg, link)) = listing {
-        app.insert_resource(Listing { cfg, link, since: 55.0, busy: Arc::new(AtomicBool::new(false)) }).add_systems(Update, list_on_market.after(Sim));
+        app.insert_resource(Listing { cfg, link, since: 55.0, busy: Arc::new(AtomicBool::new(false)), own_boards }).add_systems(Update, list_on_market.after(Sim));
     }
     app.run();
 }
@@ -590,6 +604,8 @@ struct Listing {
     link: Arc<share::MarketLink>,
     since: f32,
     busy: Arc<AtomicBool>,
+    /// Sends this world's boards itself (not a world of many).
+    own_boards: bool,
 }
 
 fn list_on_market(time: Res<Time>, mut listing: ResMut<Listing>, net: Res<net::Net>, lib: Res<Library>, scripts: Res<script::Scripts>) {
@@ -612,7 +628,9 @@ fn list_on_market(time: Res<Time>, mut listing: ResMut<Listing>, net: Res<net::N
         "join": c.join, "creations": creations, "version": share::version(), "protocol": net::PROTOCOL, "all_ages": c.all_ages,
     });
     // boards that changed since the market last heard, by creation code
-    let boards: Vec<serde_json::Value> = {
+    let boards: Vec<serde_json::Value> = if !listing.own_boards {
+        vec![]
+    } else {
         let mut shared = scripts.shared.lock().unwrap();
         let mut out = vec![];
         for (cid, bs) in shared.boards.boards.iter_mut() {

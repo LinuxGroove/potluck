@@ -156,6 +156,10 @@ pub struct ServerConfig {
     pub base_only: Vec<String>,
     /// With base = "all": base creations to leave out, by id.
     pub base_off: Vec<String>,
+    /// Creations' knobs as this world starts them, by creation id then knob:
+    /// `[knobs.bedwars]` with `min = 4` and `max = 8`. What a knob allows
+    /// still holds, and ops can turn them in Tweak after.
+    pub knobs: BTreeMap<String, BTreeMap<String, toml::Value>>,
     /// AI players (docs/ai-players-plan.md): off unless `players` is more than 0.
     pub ai: AiConfig,
     /// Many worlds: `[[world]]`, `[lobby]`, `[[portal]]`, `peers` and
@@ -224,6 +228,7 @@ impl Default for ServerConfig {
             base: "all".into(),
             base_only: vec![],
             base_off: vec![],
+            knobs: BTreeMap::new(),
             pvp: false,
             keep_inventory: false,
             kit: vec![],
@@ -283,6 +288,11 @@ impl ServerConfig {
         let mut v: Vec<_> = self.weather.iter().filter_map(|n| crate::commands::weather_of(n.trim()).ok().map(|(k, s, _)| (k, s))).collect();
         v.dedup_by_key(|w| w.0);
         v
+    }
+
+    /// `[knobs]` as knob values, by creation id.
+    pub fn knob_values(&self) -> BTreeMap<String, BTreeMap<String, crate::script::KnobValue>> {
+        self.knobs.iter().map(|(id, ks)| (id.clone(), ks.iter().filter_map(|(k, v)| Some((k.clone(), knob_of(v)?))).collect())).collect()
     }
 
     /// The base creations that run here, when the settings limit them:
@@ -351,6 +361,13 @@ impl ServerConfig {
         for id in self.base_only.iter().chain(&self.base_off) {
             if !known.contains(&id.as_str()) {
                 return Err(format!("\"{id}\" isn't a base creation (base_only and base_off take ids such as \"farming\")"));
+            }
+        }
+        for (id, ks) in &self.knobs {
+            for (k, v) in ks {
+                if knob_of(v).is_none() {
+                    return Err(format!("[knobs.{id}] {k} should be a number, true or false, or a color"));
+                }
             }
         }
         if self.max_players == 0 {
@@ -816,8 +833,61 @@ impl Boards {
         improved
     }
 
+    /// Adds to a player's count on a board (`game.add`): counts of wins and
+    /// the like, which add up across rounds and across a pool's worlds.
+    pub fn add(&mut self, creation: &str, board: &str, name: &str, handle: Option<&str>, amount: f64) -> bool {
+        if !amount.is_finite() || board.is_empty() || board.len() > 40 {
+            return false;
+        }
+        let creation_boards = self.boards.entry(creation.to_string()).or_default();
+        if creation_boards.len() >= 16 && !creation_boards.contains_key(board) {
+            return false;
+        }
+        let b = creation_boards.entry(board.to_string()).or_default();
+        b.lower = false;
+        let same = |s: &Score| match (handle, &s.handle) {
+            (Some(h), Some(sh)) => h == sh,
+            (None, None) => s.name == name,
+            _ => false,
+        };
+        match b.scores.iter_mut().find(|s| same(s)) {
+            Some(s) => {
+                s.value += amount;
+                s.name = name.to_string();
+                s.at = now();
+            }
+            None => b.scores.push(Score { name: name.to_string(), handle: handle.map(|h| h.to_string()), value: amount, at: now() }),
+        }
+        b.scores.sort_by(|x, y| y.value.total_cmp(&x.value));
+        b.scores.truncate(BOARD_SIZE);
+        b.dirty = true;
+        true
+    }
+
+    /// Takes a score one world kept (`Scored`), as the supervisor does for
+    /// every world it runs.
+    pub fn take(&mut self, s: &crate::portals::Scored) -> bool {
+        if s.add {
+            self.add(&s.creation, &s.board, &s.name, s.handle.as_deref(), s.value)
+        } else {
+            self.submit(&s.creation, &s.board, s.lower, &s.name, s.handle.as_deref(), s.value)
+        }
+    }
+
     pub fn top(&self, creation: &str, board: &str, n: usize) -> Vec<Score> {
         self.boards.get(creation).and_then(|c| c.get(board)).map(|b| b.scores.iter().take(n).cloned().collect()).unwrap_or_default()
+    }
+}
+
+/// A knob's value from server.toml.
+fn knob_of(v: &toml::Value) -> Option<crate::script::KnobValue> {
+    use crate::script::KnobValue;
+    match v {
+        toml::Value::Integer(i) => Some(KnobValue::Number(*i as f64)),
+        toml::Value::Float(f) => Some(KnobValue::Number(*f)),
+        toml::Value::Boolean(b) => Some(KnobValue::Toggle(*b)),
+        toml::Value::String(s) => Some(KnobValue::Color(s.clone())),
+        _ => None,
     }
 }
 
@@ -864,6 +934,13 @@ mod tests {
         assert!(ServerConfig::default().base_allowed().is_none());
         assert!(toml::from_str::<ServerConfig>("season = \"monsoon\"").unwrap().check().is_err());
         assert!(toml::from_str::<ServerConfig>("base = \"only\"\nbase_only = [\"nope\"]").unwrap().check().is_err());
+        // knobs a server starts its creations with
+        let k = toml::from_str::<ServerConfig>("[knobs.bedwars]\nmin = 4\nmax = 8.5\nlit = true").unwrap();
+        k.check().unwrap();
+        let v = k.knob_values();
+        assert_eq!(v["bedwars"]["min"], crate::script::KnobValue::Number(4.0));
+        assert_eq!(v["bedwars"]["lit"], crate::script::KnobValue::Toggle(true));
+        assert!(toml::from_str::<ServerConfig>("[knobs.bedwars]\nmin = [4]").unwrap().check().is_err());
         let off = toml::from_str::<ServerConfig>("base_off = [\"boars\"]").unwrap().base_allowed().unwrap();
         assert!(!off.contains(&"boars".to_string()) && off.contains(&"farming".to_string()));
         let r = toml::from_str::<ServerConfig>("ops = [\"@Ada\", \"bo\"]\nmode = \"survival\"").unwrap().rules();

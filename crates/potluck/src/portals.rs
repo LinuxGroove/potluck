@@ -22,7 +22,7 @@ pub const LOBBY: &str = "lobby";
 pub const TICKET_SECONDS: i64 = 60;
 /// Keys in a `[[world]]` table that are about the world's place on the
 /// server, not its settings.
-const META_KEYS: &[&str] = &["id", "folder", "remote", "trust", "portal", "order", "sleep_after", "inventory_group", "memory", "tick_budget_ms", "creations_max", "bring_max_per_player", "color", "colour", "group", "ops_extra"]; // spelling-ok: "colour" still read
+const META_KEYS: &[&str] = &["id", "folder", "remote", "trust", "portal", "order", "sleep_after", "inventory_group", "memory", "tick_budget_ms", "creations_max", "bring_max_per_player", "color", "colour", "group", "ops_extra", "copies", "warm", "land"]; // spelling-ok: "colour" still read
 
 /// How the Lobby is made.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -147,6 +147,11 @@ pub struct WorldEntry {
     pub bring_max_per_player: usize,
     /// A color for its portal, like "#4cc38a" (`color`, or `colour`).
     pub colour: String,
+    /// How many copies of it the server may run at once (`copies`, a pool
+    /// of match worlds); 1 is the world alone.
+    pub copies: u32,
+    /// How many of those copies stay awake (`warm`).
+    pub warm: u32,
     /// The settings table as written, without the keys above.
     pub table: toml::Table,
     /// The whole table as written, to hand the world to another node.
@@ -301,11 +306,26 @@ impl WorldEntry {
             tick_budget_ms: budget,
             creations_max: num_of(&t, "creations_max").map_err(at)?.max(0) as usize,
             bring_max_per_player: num_of(&t, "bring_max_per_player").map_err(at)?.max(0) as usize,
+            copies: num_of(&t, "copies").map_err(at)?.clamp(0, 64) as u32,
+            warm: match t.get("warm") {
+                Some(toml::Value::Integer(i)) => (*i).clamp(0, 64) as u32,
+                None => 1,
+                Some(_) => return Err(at("warm should be a number".into())),
+            },
             colour: match str_of(&t, "color").map_err(at)? { c if c.is_empty() => str_of(&t, "colour").map_err(at)?, c => c }, // spelling-ok
             id: id.clone(),
             table: toml::Table::new(),
             raw: toml::Table::new(),
         };
+        // land = "void": a world with no land, by its seed
+        match str_of(&t, "land").map_err(at)?.trim() {
+            "" | "world" => {}
+            "void" if t.contains_key("seed") => return Err(at("land = \"void\" makes its own seed, so leave seed out".into())),
+            "void" => {
+                t.insert("seed".into(), toml::Value::Integer(crate::world::VOID_SEED as i64));
+            }
+            other => return Err(at(format!("land is \"world\" or \"void\", not \"{other}\""))),
+        }
         for k in META_KEYS {
             t.remove(*k);
         }
@@ -334,6 +354,7 @@ impl Multi {
                 m.worlds.push(WorldEntry::from_table(t)?);
             }
         }
+        let pools = m.expand_copies()?;
         if let Some(v) = t.remove("lobby") {
             m.lobby = v.try_into().map_err(|e: toml::de::Error| format!("[lobby]: {}", e.message()))?;
         }
@@ -349,8 +370,63 @@ impl Multi {
         if let Some(v) = t.remove("fleet") {
             m.fleet = v.try_into().map_err(|e: toml::de::Error| format!("[fleet]: {}", e.message()))?;
         }
+        // each pool's one portal, unless a [[portal]] of the same id says more
+        for p in pools {
+            if !m.portals.iter().any(|q| q.id == p.id) {
+                m.portals.push(p);
+            }
+        }
         m.base = t.clone();
         Ok(m)
+    }
+
+    /// Turns each `[[world]]` with `copies` into that many worlds,
+    /// `<id>-1` to `<id>-N`, in one group named for it, with their own
+    /// folders and ports; the first `warm` of them never sleep. Each pool
+    /// gets one portal (`group:<id>`), which sends players to the copy whose
+    /// round is filling, or wakes another (`travel::pick`).
+    fn expand_copies(&mut self) -> Result<Vec<PortalEntry>, String> {
+        let mut out = vec![];
+        let mut portals = vec![];
+        for w in std::mem::take(&mut self.worlds) {
+            if w.copies <= 1 || w.is_remote() {
+                out.push(w);
+                continue;
+            }
+            let at = |e: &str| format!("[[world]] {}: {e}", w.id);
+            if w.table.contains_key("address") {
+                return Err(at("a world with copies can't have an address of its own (its copies are reached by port)"));
+            }
+            let group = if w.group.is_empty() { w.id.clone() } else { w.group.clone() };
+            let text = |k: &str| match w.table.get(k) {
+                Some(toml::Value::String(s)) => s.clone(),
+                _ => String::new(),
+            };
+            let name = if text("name").is_empty() { w.id.clone() } else { text("name") };
+            portals.push(PortalEntry { id: w.id.clone(), name, about: text("about"), to: format!("group:{group}"), colour: w.colour.clone(), order: w.order, all_ages: None, hidden: !w.portal });
+            for n in 1..=w.copies {
+                let mut c = w.clone();
+                c.id = format!("{}-{n}", w.id);
+                c.folder = if w.folder.is_empty() { String::new() } else { format!("{}-{n}", w.folder) };
+                c.group = group.clone();
+                c.portal = false;
+                c.copies = 1;
+                if n <= w.warm {
+                    c.sleep_after = 0;
+                }
+                for k in ["port", "tls_port"] {
+                    if let Some(toml::Value::Integer(p)) = w.table.get(k) {
+                        c.table.insert(k.into(), toml::Value::Integer(p + n as i64 - 1));
+                    }
+                }
+                c.raw.insert("id".into(), c.id.clone().into());
+                c.raw.remove("copies");
+                c.raw.insert("group".into(), group.clone().into());
+                out.push(c);
+            }
+        }
+        self.worlds = out;
+        Ok(portals)
     }
 
     /// Whether this server runs several worlds (and so a supervisor).
@@ -657,6 +733,7 @@ impl Multi {
                 group: w.group.clone(),
                 protocol: if w.is_remote() { 0 } else { crate::net::PROTOCOL },
                 plaza: is_lobby && self.lobby.mode == LobbyMode::Auto,
+                round: String::new(),
             });
         }
         // a Lobby on another server: the way back goes there
@@ -804,6 +881,9 @@ pub struct Portal {
     /// the base Lobby creation builds its plaza of portals.
     #[serde(default)]
     pub plaza: bool,
+    /// Where its mini game's round is, "" when it has none (`game.round`).
+    #[serde(default)]
+    pub round: String,
 }
 
 impl Default for Dest {
@@ -1033,6 +1113,23 @@ pub enum Up {
     Reply { id: u64, text: String },
     /// The world saved (after an autosave or before stopping).
     Saved,
+    /// Scores creations kept since the last word (`game.score`, `game.add`):
+    /// the supervisor keeps the server's boards and sends them to the market.
+    Scores(Vec<Scored>),
+}
+
+/// One score a creation kept in a world, for the server's boards.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Scored {
+    /// How the market knows the creation: "base:<id>" or "code:<code>".
+    pub creation: String,
+    pub board: String,
+    pub lower: bool,
+    /// Added to the player's count (`game.add`), not a best.
+    pub add: bool,
+    pub name: String,
+    pub handle: Option<String>,
+    pub value: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -1072,6 +1169,10 @@ pub struct WorldStatus {
     /// Players who came through a portal, and left through one, since the last.
     pub came: usize,
     pub went: usize,
+    /// Where its mini game's round is (`game.round`): "waiting",
+    /// "starting", "playing" or "ending", "" with none.
+    #[serde(default)]
+    pub round: String,
 }
 
 /// What a world's worker knows of the others, shared with its `Rules`.
@@ -1289,6 +1390,86 @@ id = "wilds"
 name = "The Wilds"
 max_players = 20
 "#;
+
+    const POOL: &str = r#"
+name = "Games"
+port = 47160
+
+[[world]]
+id = "bedwars"
+name = "Bed Wars"
+base = "only"
+base_only = ["bedwars"]
+copies = 3
+warm = 1
+sleep_after = "5m"
+"#;
+
+    #[test]
+    fn copies_make_a_pool_with_one_portal() {
+        let c = ServerConfig::parse(POOL).unwrap();
+        c.check().unwrap();
+        let m = &c.multi;
+        let ids: Vec<String> = m.local().iter().map(|w| w.id.clone()).collect();
+        assert_eq!(ids, ["lobby", "bedwars-1", "bedwars-2", "bedwars-3"]);
+        let w: Vec<&WorldEntry> = m.worlds.iter().collect();
+        assert!(w.iter().all(|w| w.group == "bedwars" && !w.portal));
+        assert_eq!(w.iter().map(|w| w.sleep_after).collect::<Vec<_>>(), [0, 300, 300], "only the first stays warm");
+        assert_eq!(w.iter().map(|w| w.folder()).collect::<Vec<_>>(), ["worlds/bedwars-1", "worlds/bedwars-2", "worlds/bedwars-3"]);
+        assert_eq!(m.config_for(&c, "bedwars-2").unwrap().name, "Bed Wars");
+        let list = m.portal_list(&c);
+        let shown: Vec<&Portal> = list.iter().filter(|p| !p.hidden).collect();
+        assert_eq!(shown.len(), 1);
+        assert_eq!((shown[0].id.as_str(), shown[0].name.as_str()), ("bedwars", "Bed Wars"));
+        assert_eq!(shown[0].to, Dest::Group("bedwars".into()));
+        // an address of its own can't be copied
+        let bad = POOL.replace("copies = 3", "copies = 3\naddress = \"wss://b.example.org\"");
+        assert!(ServerConfig::parse(&bad).is_err());
+    }
+
+    #[test]
+    fn void_land_is_a_seed_every_copy_shares() {
+        let c = ServerConfig::parse(&POOL.replace("copies = 3", "copies = 3\nland = \"void\"")).unwrap();
+        c.check().unwrap();
+        for id in ["bedwars-1", "bedwars-3"] {
+            assert_eq!(c.multi.config_for(&c, id).unwrap().seed, crate::world::VOID_SEED, "{id}");
+        }
+        assert_ne!(c.multi.config_for(&c, "lobby").unwrap().seed, crate::world::VOID_SEED);
+        assert!(ServerConfig::parse(&POOL.replace("copies = 3", "copies = 3\nland = \"void\"\nseed = 5")).is_err());
+        assert!(ServerConfig::parse(&POOL.replace("copies = 3", "copies = 3\nland = \"moon\"")).is_err());
+        // nothing anywhere, island or wild
+        for k in [bevy::math::IVec2::new(5, 5), bevy::math::IVec2::new(40, -20)] {
+            assert!((crate::world::MIN_Y..128).all(|y| crate::world::column(crate::world::VOID_SEED, k).get(3, y, 3) == crate::blocks::AIR));
+        }
+    }
+
+    #[test]
+    fn a_pool_fills_one_round_before_waking_another() {
+        let member = |id: &str, state: State, players: usize, round: &str| Portal { id: id.into(), name: id.into(), to: Dest::Local(id.into()), group: "bw".into(), state, players, max: 16, round: round.into(), ..Default::default() };
+        let door = Portal { id: "bw".into(), name: "Bed Wars".into(), to: Dest::Group("bw".into()), ..Default::default() };
+        let pick = |list: Vec<Portal>| crate::travel::pick(&list, &door).map(|p| p.id);
+        // the fullest copy still waiting or counting down
+        assert_eq!(pick(vec![member("bw-1", State::Open, 2, "waiting"), member("bw-2", State::Open, 5, "starting"), member("bw-3", State::Asleep, 0, "")]).as_deref(), Some("bw-2"));
+        // every copy playing: one waking takes the next, else one asleep wakes
+        assert_eq!(pick(vec![member("bw-1", State::Open, 8, "playing"), member("bw-2", State::Waking, 0, ""), member("bw-3", State::Asleep, 0, "")]).as_deref(), Some("bw-2"));
+        assert_eq!(pick(vec![member("bw-1", State::Open, 8, "playing"), member("bw-2", State::Asleep, 0, ""), member("bw-3", State::Asleep, 0, "")]).as_deref(), Some("bw-2"));
+        // nothing left to wake: watch the least busy round
+        assert_eq!(pick(vec![member("bw-1", State::Open, 8, "playing"), member("bw-2", State::Open, 3, "playing")]).as_deref(), Some("bw-2"));
+        // a full copy is never picked to play
+        assert_eq!(pick(vec![member("bw-1", State::Full, 16, "waiting"), member("bw-2", State::Asleep, 0, "")]).as_deref(), Some("bw-2"));
+    }
+
+    #[test]
+    fn counts_add_up_and_bests_stay_bests() {
+        let mut b = crate::hosting::Boards::default();
+        let k = |add: bool, v: f64| Scored { creation: "base:bedwars".into(), board: if add { "Wins".into() } else { "Best".into() }, lower: false, add, name: "Ann".into(), handle: None, value: v };
+        b.take(&k(true, 1.0));
+        b.take(&k(true, 1.0));
+        b.take(&k(false, 5.0));
+        b.take(&k(false, 3.0));
+        assert_eq!(b.top("base:bedwars", "Wins", 1)[0].value, 2.0);
+        assert_eq!(b.top("base:bedwars", "Best", 1)[0].value, 5.0);
+    }
 
     #[test]
     fn many_worlds_read_with_a_made_lobby() {

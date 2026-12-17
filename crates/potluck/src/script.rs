@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 48), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 14), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 2), ("holo", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 48), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 2), ("holo", 0, 1), ("arena", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -49,6 +49,15 @@ pub(crate) struct Slice {
 impl Slice {
     pub(crate) fn new(length: Duration) -> Slice {
         Slice { start: Instant::now(), ran: thread_time(), length }
+    }
+
+    /// Gives back time the game spent on the creation's behalf (making land
+    /// for it), so that isn't counted as the creation's own.
+    pub(crate) fn grant(&mut self, spent: Duration) {
+        self.start += spent;
+        if let Some(r) = &mut self.ran {
+            *r += spent;
+        }
     }
 
     /// Whether the slice is used up. Cheap until the wall says it's up.
@@ -354,8 +363,8 @@ pub struct Outbox {
     pub toasts: Vec<String>,
     /// (player, velocity): riders thrown off.
     pub throws: Vec<(u32, Vec3)>,
-    /// (creation, board, lower is better, player, value).
-    pub scores: Vec<(String, String, bool, u32, f64)>,
+    /// (creation, board, lower is better, player, value, added to a count).
+    pub scores: Vec<(String, String, bool, u32, f64, bool)>,
     /// (player, link, note): players off to another server.
     pub sends: Vec<(u32, String, String)>,
     /// Shots creations set off (`world.shoot`), to fly from the next tick.
@@ -416,6 +425,11 @@ pub struct PowerLoad {
 #[derive(Default)]
 pub struct GameShared {
     pub boards: crate::hosting::Boards,
+    /// Scores kept here, for a server of many worlds' supervisor (`travel`
+    /// makes it `Some` there; nothing is kept otherwise).
+    pub scores_out: Option<Vec<crate::portals::Scored>>,
+    /// Where a mini game's round is (`game.round`), "" with none.
+    pub round: String,
     pub links: Vec<String>,
     pub store: Store,
     /// The server turned teleporting off (`world.may_travel`), and who it
@@ -550,6 +564,9 @@ pub struct GameShared {
     /// last looked.
     pub portal_list: Vec<PortalInfo>,
     pub portal_sends: Vec<(u32, String)>,
+    /// What mini games said about players' modes since the host last looked
+    /// (`arena.mode`): (player, the mode kept, None for the world's; watching).
+    pub arena_modes: Vec<(u32, Option<bool>, bool)>,
 }
 
 /// A world a portal leads to, for creations (`portals.list`).
@@ -1152,6 +1169,8 @@ pub struct Vm {
     portals: Table,
     /// `@potluck/holo`, bound to a tick too.
     holo: Table,
+    /// `@potluck/arena`, bound to a tick too.
+    arena: Table,
     shared: Arc<Mutex<GameShared>>,
     waiting: Arc<Mutex<Waiting>>,
     /// Its actions, from potluck.toml.
@@ -1909,7 +1928,7 @@ impl Vm {
         let own = crate::sound::Own::of(&creation.id, &creation.manifest.sounds)?;
         let state = Arc::new(Mutex::new(LoadState { saved: saved.clone(), ..default() }));
         let waiting = Arc::new(Mutex::new(Waiting { sound_budget: SOUNDS_A_SECOND, note_budget: NOTES_A_SECOND, strike_budget: crate::sky::STRIKES_AT_ONCE, ..default() }));
-        let setup = || -> mlua::Result<(Table, Table, Table, Table, Table, Table)> {
+        let setup = || -> mlua::Result<(Table, Table, Table, Table, Table, Table, Table)> {
             let world = lua.create_table()?;
             let game = lua.create_table()?;
             let base = lua.create_table()?;
@@ -3405,6 +3424,8 @@ impl Vm {
             }
             let holo = lua.create_table()?;
             let kept_holo = holo.clone();
+            let arena = lua.create_table()?;
+            let kept_arena = arena.clone();
             // tweak { key = { value, min =, max =, label = } }
             let tweak = {
                 let st = state.clone();
@@ -3444,6 +3465,7 @@ impl Vm {
                         "power" => Value::Table(power.clone()),
                         "portals" => Value::Table(portals.clone()),
                         "holo" => Value::Table(holo.clone()),
+                        "arena" => Value::Table(arena.clone()),
                         _ => Value::Table(tweak_mod.clone()),
                     });
                 }
@@ -3459,9 +3481,9 @@ impl Vm {
                 }
             })?;
             lock_down(&lua)?;
-            Ok((world, base, game, test_harness, kept_portals, kept_holo))
+            Ok((world, base, game, test_harness, kept_portals, kept_holo, kept_arena))
         };
-        let (world, base, game, test_harness, portals, holo) = setup().map_err(|e| e.to_string())?;
+        let (world, base, game, test_harness, portals, holo, arena) = setup().map_err(|e| e.to_string())?;
         let main = creation.manifest.main.clone();
         let src = creation.files.get(&main).ok_or_else(|| format!("{} has no {main}", creation.manifest.name))?;
         let mut vm = Vm {
@@ -3469,6 +3491,7 @@ impl Vm {
             world,
             portals,
             holo,
+            arena,
             base,
             game,
             shared,
@@ -3539,6 +3562,7 @@ impl Vm {
         let game = self.game.clone();
         let portals = self.portals.clone();
         let holo = self.holo.clone();
+        let arena = self.arena.clone();
         let shared = self.shared.clone();
         let kind_tables = self.kind_tables.clone();
         let waiting = self.waiting.clone();
@@ -3574,6 +3598,134 @@ impl Vm {
                         Ok(true)
                     })?,
                 )?;
+            }
+            // arena 0.1: mini games' areas, putting maps back, players' modes
+            {
+                use crate::arena::{Area, Rule};
+                let creation = c.borrow().creation.to_string();
+                let key_of = move |key: &str| -> mlua::Result<String> {
+                    let key: String = key.chars().filter(|c| !c.is_control()).collect();
+                    if key.is_empty() {
+                        return Err(bad("arena needs a key: a short name of your own for the area"));
+                    }
+                    Ok(format!("{creation}/{key}").chars().take(crate::arena::KEY_LEN).collect())
+                };
+                let corners = |what: &str, spec: &Table| -> mlua::Result<(IVec3, IVec3)> {
+                    let a = vec_of(&spec.get::<Value>("min")?).ok_or_else(|| bad(format!("{what} needs `min`, a corner")))?.floor().as_ivec3();
+                    let b = vec_of(&spec.get::<Value>("max")?).ok_or_else(|| bad(format!("{what} needs `max`, the other corner")))?.floor().as_ivec3();
+                    let (min, max) = (a.min(b), a.max(b));
+                    if (max - min).max_element() >= crate::arena::MAX_SIDE {
+                        return Err(bad(format!("{what}: an area is {} blocks a side at most", crate::arena::MAX_SIDE)));
+                    }
+                    Ok((min, max))
+                };
+                let kf = key_of.clone();
+                arena.set("area", s.create_function(move |_, (key, spec): (String, Table)| {
+                    let key = kf(&key)?;
+                    let (min, max) = corners("arena.area", &spec)?;
+                    let rule = match spec.get::<Option<String>>("rule")? {
+                        None => Rule::Placed,
+                        Some(n) => Rule::by_name(&n).ok_or_else(|| bad("arena.area's rule is \"all\", \"placed\" or \"open\""))?,
+                    };
+                    let players = spec.get::<Option<Vec<u32>>>("players")?.map(|ps| ps.into_iter().collect());
+                    let mut breaks = std::collections::HashSet::new();
+                    for n in spec.get::<Option<Vec<String>>>("breaks")?.unwrap_or_default() {
+                        let id = blocks::by_name(&n).ok_or_else(|| bad(format!("arena.area's breaks: there's no block called \"{n}\"")))?;
+                        breaks.insert(blocks::base(id));
+                    }
+                    c.borrow_mut().voxels.arena.put(Area { key, min, max, rule, players, breaks }).map_err(bad)?;
+                    Ok(true)
+                })?)?;
+                let kf = key_of.clone();
+                arena.set("remove", s.create_function(move |_, key: String| Ok(c.borrow_mut().voxels.arena.remove(&kf(&key)?)))?)?;
+                let kf = key_of.clone();
+                arena.set("reset", s.create_function(move |_, key: String| {
+                    let key = kf(&key)?;
+                    let mut ctx = c.borrow_mut();
+                    let back = ctx.voxels.arena.take_back(&key);
+                    let mut n = 0;
+                    for (p, b) in &back {
+                        if ctx.voxels.set(*p, *b) {
+                            n += 1;
+                        }
+                    }
+                    // putting back is itself a change; it isn't one to undo
+                    for (p, _) in &back {
+                        ctx.voxels.arena.journal.remove(p);
+                    }
+                    Ok(n)
+                })?)?;
+                let kf = key_of.clone();
+                arena.set("keep", s.create_function(move |_, key: String| {
+                    c.borrow_mut().voxels.arena.forget(&kf(&key)?);
+                    Ok(())
+                })?)?;
+                arena.set("placed", s.create_function(move |_, p: Value| {
+                    let p = vec_of(&p).ok_or_else(|| bad("arena.placed needs a position"))?.floor().as_ivec3();
+                    Ok(c.borrow().voxels.arena.placed(p))
+                })?)?;
+                let dl = self.deadline.clone();
+                arena.set("fill", s.create_function(move |_, (a, b, name): (Value, Value, String)| {
+                    let a = vec_of(&a).ok_or_else(|| bad("arena.fill needs two corners"))?.floor().as_ivec3();
+                    let b = vec_of(&b).ok_or_else(|| bad("arena.fill needs two corners"))?.floor().as_ivec3();
+                    let (min, max) = (a.min(b), a.max(b));
+                    let d = (max - min).as_i64vec3() + 1;
+                    if d.x * d.y * d.z > crate::arena::MAX_FILL as i64 {
+                        return Err(bad(format!("arena.fill changes {} blocks at most at once", crate::arena::MAX_FILL)));
+                    }
+                    let id = blocks::by_name(&name).ok_or_else(|| bad(format!("there's no block called \"{name}\"")))?;
+                    let mut ctx = c.borrow_mut();
+                    let mut n = 0;
+                    // a piece at a time, chunk by chunk, skipping chunks that are already
+                    // all that block (clearing sky that's already air costs nothing)
+                    let chunk = |v: i32| v.div_euclid(32);
+                    for cx in chunk(min.x)..=chunk(max.x) {
+                        for cz in chunk(min.z)..=chunk(max.z) {
+                            // land made from the seed for the fill isn't the creation's time
+                            let key = bevy::math::IVec2::new(cx, cz);
+                            if !ctx.voxels.has(key) {
+                                let t = Instant::now();
+                                ctx.voxels.ensure(key);
+                                dl.lock().unwrap().grant(t.elapsed());
+                            }
+                            for cy in chunk(min.y)..=chunk(max.y) {
+                                if ctx.voxels.uniform(IVec3::new(cx, cy, cz)) == Some(id) {
+                                    continue;
+                                }
+                                let lo = IVec3::new(cx, cy, cz) * 32;
+                                let (a, b) = (lo.max(min), (lo + 31).min(max));
+                                for y in a.y..=b.y {
+                                    for z in a.z..=b.z {
+                                        for x in a.x..=b.x {
+                                            if ctx.voxels.set(IVec3::new(x, y, z), id) {
+                                                n += 1;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Ok(n)
+                })?)?;
+                let sh = shared.clone();
+                arena.set("mode", s.create_function(move |_, (player, mode): (Value, Option<String>)| {
+                    let player = pid_of(&player)?;
+                    let (kept, watch) = match mode.as_deref() {
+                        None => (None, false),
+                        Some("survival") => (Some(true), false),
+                        Some("creative") => (Some(false), false),
+                        Some("spectator") => (Some(false), true),
+                        Some(_) => return Err(bad("arena.mode is \"survival\", \"creative\", \"spectator\" or nil")),
+                    };
+                    let mut s = sh.lock().unwrap();
+                    if !s.names.contains_key(&player) {
+                        return Ok(false);
+                    }
+                    s.arena_modes.retain(|m| m.0 != player);
+                    s.arena_modes.push((player, kept, watch));
+                    Ok(true)
+                })?)?;
             }
             // holo 0.1: gates and titles that hang in the world (`crate::holo`)
             {
@@ -4167,7 +4319,33 @@ impl Vm {
                     return Err(bad("too many scores at once"));
                 }
                 let creation = ctx.creation.to_string();
-                ctx.out.scores.push((creation, board, lower, pid, value));
+                ctx.out.scores.push((creation, board, lower, pid, value, false));
+                Ok(())
+            })?)?;
+            // game 0.2: counts that add up (wins, kills), and where a round is
+            game.set("add", s.create_function(move |_, (board, player, amount): (String, Value, Option<f64>)| {
+                let pid = player_id(&player)?;
+                let amount = amount.unwrap_or(1.0);
+                if board.trim().is_empty() || board.len() > 40 {
+                    return Err(bad("a board's name is 1 to 40 letters"));
+                }
+                if !amount.is_finite() {
+                    return Err(bad("an amount is a number"));
+                }
+                let mut ctx = c.borrow_mut();
+                if ctx.out.scores.len() >= 256 {
+                    return Err(bad("too many scores at once"));
+                }
+                let creation = ctx.creation.to_string();
+                ctx.out.scores.push((creation, board, false, pid, amount, true));
+                Ok(())
+            })?)?;
+            let sh = shared.clone();
+            game.set("round", s.create_function(move |_, phase: String| {
+                if !matches!(phase.as_str(), "waiting" | "starting" | "playing" | "ending" | "") {
+                    return Err(bad("a round is \"waiting\", \"starting\", \"playing\" or \"ending\""));
+                }
+                sh.lock().unwrap().round = phase;
                 Ok(())
             })?)?;
             let sh = shared.clone();

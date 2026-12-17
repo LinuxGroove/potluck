@@ -450,7 +450,11 @@ pub fn travel(
     if let Some((to, name)) = me.sent.take() {
         if me.riding.is_some() {
             toasts.push("Get off first, then go.");
-        } else if to.is_finite() && !travel.going() {
+        } else if to.is_finite() && travel.going() {
+            // a trip under way (arriving in this world, say) finishes first:
+            // dropping the send left players where they arrived
+            me.sent = Some((to, name));
+        } else if to.is_finite() {
             travel.start(&me, to, true, &name, 0.0);
         }
     }

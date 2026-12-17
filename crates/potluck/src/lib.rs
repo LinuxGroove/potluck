@@ -6,6 +6,7 @@
 pub mod ai;
 pub mod ai_talk;
 pub mod anim;
+pub mod arena;
 pub mod behaviours;
 pub mod blocks;
 pub mod bridge;
@@ -23,6 +24,7 @@ pub mod check;
 pub mod check;
 pub mod creations;
 pub mod creatures;
+pub mod autoplay;
 pub mod demo;
 pub mod game;
 pub mod green;
@@ -168,12 +170,21 @@ fn start(
     mut net: ResMut<net::Net>,
     mut toasts: ResMut<ui::Toasts>,
     only: Option<Res<game::OnlyBase>>,
+    knobs: Option<Res<game::StartKnobs>>,
 ) {
-    let off: Vec<String> = match only {
+    if let Some(knobs) = knobs {
+        for (id, ks) in &knobs.0 {
+            if let Some(c) = lib.list.get_mut(id) {
+                c.knobs.extend(ks.iter().map(|(k, v)| (k.clone(), v.clone())));
+            }
+        }
+    }
+    let off: Vec<String> = match &only {
         Some(only) => lib.list.values().filter(|c| c.origin == creations::Origin::Base && !only.0.contains(&c.id)).map(|c| c.id.clone()).collect(),
         None => vec![],
     };
-    game::start_world_without(&mut lib, &mut scripts, &mut herd, &mut net, &mut toasts, &off);
+    let wanted = only.map(|o| o.0.clone()).unwrap_or_default();
+    game::start_world_without(&mut lib, &mut scripts, &mut herd, &mut net, &mut toasts, &off, &wanted);
 }
 
 #[cfg(test)]

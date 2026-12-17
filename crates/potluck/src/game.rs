@@ -1049,10 +1049,16 @@ pub fn host_step(
     let scores = std::mem::take(&mut scripts.out.scores);
     if !scores.is_empty() {
         let mut shared = scripts.shared.lock().unwrap();
-        for (creation, board, lower, pid, value) in scores {
+        for (creation, board, lower, pid, value, add) in scores {
             let Some(p) = players.iter().find(|p| p.id == pid) else { continue };
             let handle = net.handle_of(pid);
-            shared.boards.submit(&creation, &board, lower, &p.name, handle.as_deref(), value);
+            let kept = crate::portals::Scored { creation, board, lower, add, name: p.name.clone(), handle, value };
+            shared.boards.take(&kept);
+            if let Some(out) = shared.scores_out.as_mut() {
+                if out.len() < 4096 {
+                    out.push(kept);
+                }
+            }
         }
     }
     for (pid, link, note) in std::mem::take(&mut scripts.out.sends) {
@@ -2622,12 +2628,19 @@ pub fn world_beat(net: &Net, settings: &Settings, voxels: &Voxels, key: &str, ne
 #[derive(Resource, Clone, Debug, Default)]
 pub struct OnlyBase(pub Vec<String>);
 
+/// Knobs a server sets its creations to as the world starts (`[knobs]` in
+/// server.toml), by creation id.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct StartKnobs(pub std::collections::BTreeMap<String, std::collections::BTreeMap<String, crate::script::KnobValue>>);
+
 pub fn start_world(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts) {
-    start_world_without(lib, scripts, herd, net, toasts, &[]);
+    start_world_without(lib, scripts, herd, net, toasts, &[], &[]);
 }
 
 /// Starts a world's creations, but not the ones its settings turned off.
-pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts, disabled: &[String]) {
+/// Base creations that run only on request (`creations::ON_REQUEST`) run
+/// when `wanted` names them.
+pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts, disabled: &[String], wanted: &[String]) {
     lib.running.clear();
     lib.world += 1;
     scripts.vms.clear();
@@ -2652,7 +2665,8 @@ pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut 
         sh.sky_changed = true;
         sh.strikes.clear();
     }
-    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base && !disabled.contains(&c.id)).map(|c| c.id.clone()).collect();
+    let asked = |id: &String| !crate::creations::ON_REQUEST.contains(&id.as_str()) || wanted.contains(id);
+    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base && !disabled.contains(&c.id) && asked(&c.id)).map(|c| c.id.clone()).collect();
     for id in base {
         bring(&id, lib, scripts, herd, net, toasts);
     }

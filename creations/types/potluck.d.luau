@@ -235,6 +235,10 @@ export type Score = { name: string, value: number }
 
 export type Game = {
 	score: (board: string, player: Player | number, value: number, opts: { lower: boolean? }?) -> (),
+	-- 0.2: adds to a player's count on a board (1 when no amount is given)
+	add: (board: string, player: Player | number, amount: number?) -> (),
+	-- 0.2: where a mini game's round is, so a server sends players to a copy still filling one
+	round: (phase: "waiting" | "starting" | "playing" | "ending" | "") -> (),
 	board: (board: string, n: number?) -> { Score },
 	links: () -> { string },
 	send: (player: Player | number, link: string, note: string?) -> (),
@@ -329,7 +333,7 @@ export type Test = {
 	wait: (seconds: number) -> (),
 	player: (name: string?, opts: TestPlayerOptions?) -> Player,
 	move: (player: Player, at: Position) -> Player,
-	place: (player: Player, at: Position, block: string, facing: string?) -> (),
+	place: (player: Player, at: Position, block: string, facing: string?) -> boolean?,
 	dig: (player: Player, at: Position) -> boolean,
 	use_block: (player: Player, at: Position) -> (),
 	use_item: (player: Player, aim: Position?) -> (),
@@ -472,4 +476,24 @@ export type Holo = {
 	clear: () -> number,
 	list: () -> { { key: string, kind: string } },
 	sign: (at: vector, lines: { string }?) -> { string }?,
+}
+
+-- @potluck/arena 0.1: areas for mini games. In an area the host decides
+-- what players may change: "all" nothing, "placed" (the default) only
+-- what players put down since, "open" anything; `players` lets only
+-- them change anything there, `breaks` names blocks anyone let in may
+-- break (beds). The smallest area holding a block decides it. Every block
+-- changed in an area is remembered, so `reset` puts it back; `keep`
+-- forgets that after building. `mode` keeps a player in "survival",
+-- "creative" or "spectator" (floating, unseen, changing nothing), nil for
+-- the world's own.
+export type ArenaArea = { min: Position, max: Position, rule: string?, players: { number }?, breaks: { string }? }
+export type Arena = {
+	area: (key: string, spec: ArenaArea) -> boolean,
+	remove: (key: string) -> boolean,
+	reset: (key: string) -> number,
+	keep: (key: string) -> (),
+	placed: (at: Position) -> boolean,
+	fill: (a: Position, b: Position, block: string) -> number,
+	mode: (player: Player | number, mode: string?) -> boolean,
 }

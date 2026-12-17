@@ -725,7 +725,7 @@ Loads on the Power creation's grids. `power.consume(at, watts, class?)` says the
 - `portals.send(player, id)` takes a player (by id) to that world, checked by the host as the Worlds menu is: younger players only to worlds for all ages, nobody into a full or closed world but ops, an asleep world woken first. It's false when there's no such player, and an error for a world that isn't in the list. `portals.here()` is this world's id, or nil.
 - The base Lobby creation is the example: on a Lobby the server makes itself it builds an arch for each world north of the Green, lights it by the world's state, shows its name and players to whoever walks up, and sends whoever walks through.
 
-### `@potluck/game` 0.1
+### `@potluck/game` 0.2
 
 For mini games: boards and other servers.
 
@@ -733,6 +733,8 @@ For mini games: boards and other servers.
 local game = require("@potluck/game")
 game.score("longest ride", player, 12.5)                   -- higher is better
 game.score("fastest lap", player, 31.2, { lower = true })   -- lower is better
+game.add("Wins", player)                                    -- a count: one more win
+game.round("waiting")                                       -- a mini game says where its round is
 local top = game.board("longest ride", 5)                   -- { { name, value }, ... }, best first
 if table.find(game.links(), "rodeo") then
 	game.send(player, "rodeo", "Off to the rodeo!")
@@ -740,6 +742,8 @@ end
 ```
 
 - `game.score(board, player, value, { lower = true }?)` puts a player's score on one of this creation's boards. A board keeps each player's best (highest, or lowest with `lower`), up to 100 players, and at most 16 boards a creation. On a server in the market's list, boards also show on the creation's page.
+- `game.add(board, player, amount?)` adds `amount` (1 by default) to a player's count on a board, highest first. Use it for wins, kills and games played: on a server that runs several copies of a world, every copy's counts add up on one board, where `game.score` would keep only the best from one copy.
+- `game.round(phase)` says where a mini game's round is: "waiting", "starting", "playing" or "ending". A server running copies of the world (`copies` in its server.toml) sends players to the fullest copy still waiting or starting, and wakes another when every copy is playing. Say it whenever the round moves on.
 - `game.board(board, n?)` is the best `n` (10 by default) as `{ name, value }`, best first.
 - `game.links()` is the names of the other servers this one can send players to (its `[links]`, set by whoever runs it). Alone or hosting from the game it's empty.
 - `game.send(player, link, note?)` sends a player to one of those servers, showing them `note`. The player at the keyboard of a hosted world stays: they are the world.
@@ -823,3 +827,24 @@ A coding helper on the same computer can work with the game while you play: turn
 ## Gates and titles (`@potluck/holo` 0.1)
 
 `holo.gate(key, spec)` places a glowing gate (`style` `"rift"`, `"glyph"` or `"voxel"`, `at` the bottom middle of the opening, `facing`, `width`, `height`, `color`, `color2`, `frame`), `holo.title(key, spec)` a title (`style` `"rift"`, `"glyph"`, `"voxel"` or `"graffiti"`, `text`, `line2`, `at`, `width` in blocks from 20 blocks away, `color`). `holo.remove(key)`, `holo.clear()` and `holo.list()` manage them, and `holo.sign(at, lines?)` reads or writes a Sign block's lines. They are the same for everyone and saved with the world. Add `holo = "0.1"` to `[needs]`. See docs/portals.md.
+
+## Arenas for mini games (`@potluck/arena` 0.1)
+
+For a game that takes a whole world over, as Bed Wars, Sky Wars and Build Battle do: build the map, say what players may change in it, and put it back after every round.
+
+```luau
+local arena = require("@potluck/arena@0.1")
+arena.fill(vector.create(150, 70, -600), vector.create(230, 70, -520), "Stone")   -- a floor
+arena.area("map", { min = vector.create(120, 40, -630), max = vector.create(260, 110, -490), rule = "placed", breaks = { "Red bed" } })
+arena.area("plot 1", { min = a, max = b, rule = "open", players = { player.id } })    -- only its builder
+arena.keep("map")              -- what's there now is what reset goes back to
+arena.mode(player, "spectator") -- floats, unseen, changes nothing; "survival", "creative", or nil for the world's
+local n = arena.reset("map")   -- after the round: every block changed in it put back
+if arena.placed(at) then ... end -- a player put that block there since
+```
+
+- In an area the host checks every block a player changes: `rule = "all"` nothing, `"placed"` (the default) blocks put down anywhere there's room and broken only if players put them there, `"open"` anything. `players` lets only those ids change anything; `breaks` names blocks anyone may break whatever the rule. Where areas overlap the smallest decides. 64 areas in a world, 1024 blocks a side; they aren't saved, so say them when the creation starts. Blocks your own code changes are never checked.
+- `arena.reset(key)` puts back every block changed inside the area, by anyone, since it was made or last kept. Keep maps in the sky away from the island, so nothing else in the world is in the way.
+- `arena.fill(a, b, block)` fills a box, up to 262,144 blocks a call.
+- `test.place` and `test.dig` (test 0.15) return false where an area refuses that player.
+- Add `arena = "0.1"` to `[needs]`. Base creations that use it run only in worlds that name them (a server's `base = "only"` and `base_only`).

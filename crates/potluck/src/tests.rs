@@ -2186,7 +2186,7 @@ fn creations_keep_boards_and_send_players_on() {
     assert_eq!(scripts.vms["test"].error, None);
     let said: Vec<String> = herd.bodies.values().filter_map(|b| b.says.as_ref().map(|s| s.0.clone())).collect();
     assert_eq!(said, vec!["rodeo".to_string()], "only the links the server has");
-    let scores: Vec<_> = scripts.out.scores.iter().map(|(c, b, lower, p, v)| (c.as_str(), b.as_str(), *lower, *p, *v)).collect();
+    let scores: Vec<_> = scripts.out.scores.iter().map(|(c, b, lower, p, v, _)| (c.as_str(), b.as_str(), *lower, *p, *v)).collect();
     assert_eq!(scores, vec![("test", "longest ride", false, 7, 12.0), ("test", "fastest lap", true, 7, 31.5)]);
     assert_eq!(scripts.out.sends, vec![(7, "rodeo".to_string(), "Off to the rodeo!".to_string())]);
 }
@@ -2286,7 +2286,8 @@ fn every_base_creation_runs_and_answers_players() {
     if let Some(d) = lib.list.get_mut("diggings") {
         d.knobs.insert("away".into(), KnobValue::Number(300.0));
     }
-    let base: Vec<&Creation> = lib.list.values().filter(|c| c.origin == Origin::Base).collect();
+    // the mini games run only where a world asks for them, and test themselves
+    let base: Vec<&Creation> = lib.list.values().filter(|c| c.origin == Origin::Base && !crate::creations::ON_REQUEST.contains(&c.id.as_str())).collect();
     assert!(base.len() >= 12, "a dozen creations in the base game, not {}", base.len());
     let mut voxels = world();
     voxels.changes.clear();
