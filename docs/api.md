@@ -25,7 +25,7 @@ store = "0.1"
 |---|---|---|
 | `@potluck/world` | 0.48 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbors) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking, flying or swimming, lighting what's around them, changing kind, behaviors that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, perks (night sight, higher jumps, breathing under water, slow falls, fire resistance, luck, speed), how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events, the world's rules, the recipe book, goals, the kind of land somewhere, doors and beds, and the Long Dusk (which place a spot is in, and sending players there and back) |
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
-| `@potluck/game` | 0.1 | Boards of players' bests, and sending players on to other servers |
+| `@potluck/game` | 0.2 | Boards of players' bests and counts, where a mini game's round is, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
 | `@potluck/sky` | 0.2 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
 | `@potluck/power` | 0.1 | Loads on the Power creation's grids: a creation says a block somewhere wants watts (lights go last), and how many it was given a moment ago |
@@ -229,6 +229,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 ### `@potluck/game`
 
 - **0.1**: the first version: boards and links to other servers.
+- **0.2**: `game.add(board, player, amount?)` adds to a player's count (wins, kills), which adds up across a server's worlds; `game.round(phase)` says where a mini game's round is ("waiting", "starting", "playing", "ending"), so a server running copies of the world sends players to one still filling a round.
 
 ### `@potluck/tweak`
 

@@ -816,6 +816,47 @@ impl Boards {
         improved
     }
 
+    /// Adds to a player's count on a board (`game.add`): counts of wins and
+    /// the like, which add up across rounds and across a pool's worlds.
+    pub fn add(&mut self, creation: &str, board: &str, name: &str, handle: Option<&str>, amount: f64) -> bool {
+        if !amount.is_finite() || board.is_empty() || board.len() > 40 {
+            return false;
+        }
+        let creation_boards = self.boards.entry(creation.to_string()).or_default();
+        if creation_boards.len() >= 16 && !creation_boards.contains_key(board) {
+            return false;
+        }
+        let b = creation_boards.entry(board.to_string()).or_default();
+        b.lower = false;
+        let same = |s: &Score| match (handle, &s.handle) {
+            (Some(h), Some(sh)) => h == sh,
+            (None, None) => s.name == name,
+            _ => false,
+        };
+        match b.scores.iter_mut().find(|s| same(s)) {
+            Some(s) => {
+                s.value += amount;
+                s.name = name.to_string();
+                s.at = now();
+            }
+            None => b.scores.push(Score { name: name.to_string(), handle: handle.map(|h| h.to_string()), value: amount, at: now() }),
+        }
+        b.scores.sort_by(|x, y| y.value.total_cmp(&x.value));
+        b.scores.truncate(BOARD_SIZE);
+        b.dirty = true;
+        true
+    }
+
+    /// Takes a score one world kept (`Scored`), as the supervisor does for
+    /// every world it runs.
+    pub fn take(&mut self, s: &crate::portals::Scored) -> bool {
+        if s.add {
+            self.add(&s.creation, &s.board, &s.name, s.handle.as_deref(), s.value)
+        } else {
+            self.submit(&s.creation, &s.board, s.lower, &s.name, s.handle.as_deref(), s.value)
+        }
+    }
+
     pub fn top(&self, creation: &str, board: &str, n: usize) -> Vec<Score> {
         self.boards.get(creation).and_then(|c| c.get(board)).map(|b| b.scores.iter().take(n).cloned().collect()).unwrap_or_default()
     }

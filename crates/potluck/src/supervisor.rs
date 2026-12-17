@@ -102,7 +102,15 @@ pub struct Supervisor {
     next_command: u64,
     /// When each player was first seen in each world, to keep one world a player.
     seen: BTreeMap<(String, String), Instant>,
+    /// The server's boards, from every world's scores (a pool's copies add
+    /// up), kept in boards.json and sent to the market when listed.
+    boards: crate::hosting::Boards,
+    boards_sent: Instant,
+    boards_busy: Arc<std::sync::atomic::AtomicBool>,
 }
+
+/// How often changed boards go to the market.
+const BOARDS_EVERY: Duration = Duration::from_secs(60);
 
 /// Whether a world has an address of its own.
 fn only_address(m: &crate::portals::Multi, id: &str) -> bool {
@@ -142,7 +150,11 @@ impl Supervisor {
             names: Default::default(),
             next_command: 1,
             seen: BTreeMap::new(),
+            boards: crate::hosting::Boards::default(),
+            boards_sent: Instant::now(),
+            boards_busy: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
+        s.boards = crate::hosting::Boards::load(&s.data.join("boards.json"));
         s.shared.lock().unwrap().given = crate::fleet::given_worlds(&s.data);
         s.plan();
         Ok(s)
@@ -312,6 +324,7 @@ impl Supervisor {
                 let _ = c.wait();
             }
         }
+        self.boards.save(&self.data.join("boards.json"));
         let _ = std::fs::remove_file(self.data.join(SOCKET));
     }
 
@@ -389,8 +402,54 @@ impl Supervisor {
             self.start(&id);
         }
         self.one_world_each(now);
+        self.send_boards(now);
         self.fleet_actions();
         self.publish();
+    }
+
+    /// Every minute, boards that changed: saved, and sent to the market
+    /// when the server is listed (off this thread). Worlds of many don't
+    /// send their own, so a pool's copies make one board.
+    fn send_boards(&mut self, now: Instant) {
+        use std::sync::atomic::Ordering;
+        if now.duration_since(self.boards_sent) < BOARDS_EVERY || self.boards_busy.load(Ordering::SeqCst) {
+            return;
+        }
+        self.boards_sent = now;
+        let mut posts: Vec<serde_json::Value> = vec![];
+        for (key, bs) in self.boards.boards.iter_mut() {
+            let which = if let Some(id) = key.strip_prefix("base:") {
+                serde_json::json!({ "base": id })
+            } else if let Some(code) = key.strip_prefix("code:") {
+                serde_json::json!({ "creation": code })
+            } else {
+                continue;
+            };
+            for (name, b) in bs.iter_mut().filter(|(_, b)| b.dirty) {
+                b.dirty = false;
+                let mut post = which.clone();
+                post["board"] = serde_json::json!(name);
+                post["lower"] = serde_json::json!(b.lower);
+                post["scores"] = serde_json::json!(b.scores.iter().take(20).collect::<Vec<_>>());
+                posts.push(post);
+            }
+        }
+        if posts.is_empty() {
+            return;
+        }
+        self.boards.save(&self.data.join("boards.json"));
+        if !self.base.list || self.base.market_token.is_empty() {
+            return;
+        }
+        let link = crate::share::MarketLink::new(&self.base.market, &self.base.market_token);
+        let busy = self.boards_busy.clone();
+        busy.store(true, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            if let Err(e) = link.boards(&serde_json::json!({ "boards": posts })) {
+                eprintln!("potluck-server: boards didn't reach the market ({e})");
+            }
+            busy.store(false, Ordering::SeqCst);
+        });
     }
 
     fn hear(&mut self, id: &str, up: Up) {
@@ -421,6 +480,11 @@ impl Supervisor {
             }
             Up::Reply { id: n, text } => self.shared.lock().unwrap().done.push((n, true, text)),
             Up::Saved => self.shared.lock().unwrap().saved.push(id.to_string()),
+            Up::Scores(list) => {
+                for k in list.iter().take(1024) {
+                    self.boards.take(k);
+                }
+            }
         }
     }
 
@@ -725,6 +789,7 @@ impl Supervisor {
                     if let Some(w) = self.workers.get(id) {
                         p.state = if w.maintenance.is_some() { State::Maintenance } else { w.state };
                         p.players = w.status.as_ref().map(|s| s.players).unwrap_or(0);
+                        p.round = w.status.as_ref().map(|s| s.round.clone()).unwrap_or_default();
                         if let Some(st) = &w.status {
                             p.max = st.max;
                         }

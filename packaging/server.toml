@@ -191,6 +191,21 @@ all_ages = false
 # bring_max_per_player = 2
 # inventory_group = ""   # worlds with the same group share what players carry
 #
+# A mini game runs one round at a time, so run copies of it: copies = 4
+# makes bedwars-1 to bedwars-4 (each its own folder and port, counting up
+# from port when it's given), the first `warm` of them always on, and one
+# Bed Wars portal that sends players to the fullest copy still filling a
+# round, waking another when every copy is playing. Scores from every copy
+# add up on one board.
+# [[world]]
+# id = "bedwars"
+# name = "Bed Wars"
+# base = "only"
+# base_only = ["bedwars"]
+# copies = 4
+# warm = 1
+# sleep_after = "5m"
+#
 # [[world]]
 # id = "wilds"
 # remote = "wss://wilds.example.org"     # a world on another server

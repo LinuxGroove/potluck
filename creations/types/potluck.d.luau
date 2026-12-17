@@ -235,6 +235,10 @@ export type Score = { name: string, value: number }
 
 export type Game = {
 	score: (board: string, player: Player | number, value: number, opts: { lower: boolean? }?) -> (),
+	-- 0.2: adds to a player's count on a board (1 when no amount is given)
+	add: (board: string, player: Player | number, amount: number?) -> (),
+	-- 0.2: where a mini game's round is, so a server sends players to a copy still filling one
+	round: (phase: "waiting" | "starting" | "playing" | "ending" | "") -> (),
 	board: (board: string, n: number?) -> { Score },
 	links: () -> { string },
 	send: (player: Player | number, link: string, note: string?) -> (),

@@ -47,13 +47,30 @@ impl Travel {
     }
 }
 
-/// A group's portal stands for its least busy open world (or one asleep,
-/// to wake); any other portal for itself.
+/// A group's portal stands for one of its worlds: for a pool of mini game
+/// worlds (any member says where its round is), the fullest one still
+/// filling a round, else one already waking, else one asleep to wake, else
+/// the least busy (to watch a round); for other groups, the least busy open
+/// world, or one asleep. Any other portal stands for itself.
 pub fn pick(list: &[Portal], p: &Portal) -> Option<Portal> {
     let Dest::Group(g) = &p.to else { return Some(p.clone()) };
-    let members: Vec<&Portal> = list.iter().filter(|q| &q.group == g && !matches!(q.to, Dest::Group(_))).collect();
+    let mut members: Vec<&Portal> = list.iter().filter(|q| &q.group == g && !matches!(q.to, Dest::Group(_))).collect();
+    members.sort_by(|a, b| a.id.cmp(&b.id));
     let load = |q: &&Portal| if q.max == 0 { 0.0 } else { q.players as f32 / q.max as f32 };
-    members.iter().filter(|q| q.state == State::Open).min_by(|a, b| load(a).total_cmp(&load(b))).or_else(|| members.iter().find(|q| q.state == State::Asleep)).map(|q| (*q).clone())
+    let least_busy = |ms: &[&Portal]| ms.iter().filter(|q| q.state == State::Open).min_by(|a, b| load(a).total_cmp(&load(b))).map(|q| (*q).clone());
+    let asleep = |ms: &[&Portal]| ms.iter().find(|q| q.state == State::Asleep).map(|q| (*q).clone());
+    if members.iter().any(|q| !q.round.is_empty()) {
+        let filling = members.iter().filter(|q| q.state == State::Open && matches!(q.round.as_str(), "waiting" | "starting")).max_by(|a, b| a.players.cmp(&b.players).then_with(|| b.id.cmp(&a.id)));
+        if let Some(q) = filling {
+            return Some((*q).clone());
+        }
+        // a copy waking (or just woken, with no round yet) takes the next players
+        if let Some(q) = members.iter().find(|q| q.state == State::Waking || (q.state == State::Open && q.round.is_empty())) {
+            return Some((*q).clone());
+        }
+        return asleep(&members).or_else(|| least_busy(&members));
+    }
+    least_busy(&members).or_else(|| asleep(&members))
 }
 
 /// Sends a player through a portal: a ticket signed by this server for the
@@ -174,6 +191,27 @@ pub fn travel(
         net.portal_asks.append(&mut sh.portal_sends);
     }
 
+    // scores creations kept here go to the supervisor, which keeps the
+    // server's boards (a pool's copies add up) and sends them on
+    {
+        let mut sh = scripts.shared.lock().unwrap();
+        // by market code, or the base game's own by id; others can't be posted
+        let kept: Vec<crate::portals::Scored> = sh
+            .scores_out
+            .get_or_insert_with(Vec::new)
+            .drain(..)
+            .filter_map(|mut k| {
+                let c = lib.list.get(&k.creation)?;
+                k.creation = if c.origin == crate::creations::Origin::Base { format!("base:{}", k.creation) } else { format!("code:{}", c.code.clone()?) };
+                Some(k)
+            })
+            .collect();
+        drop(sh);
+        if !kept.is_empty() {
+            link.state.lock().unwrap().outbox.push(Up::Scores(kept));
+        }
+    }
+
     // players going through portals
     let asks = std::mem::take(&mut net.portal_asks);
     for (pid, what) in asks {
@@ -236,6 +274,7 @@ pub fn travel(
     if t.since >= STATUS_EVERY {
         t.since = 0.0;
         let humans = players.iter().filter(|p| !p.5).count();
+        let round = scripts.shared.lock().unwrap().round.clone();
         let status = {
             let s = link.state.lock().unwrap();
             WorldStatus {
@@ -253,6 +292,7 @@ pub fn travel(
                 creations: lib.running.len(),
                 came: s.came,
                 went: s.went,
+                round,
             }
         };
         t.frames = (0.0, 0.0, 0);

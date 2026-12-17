@@ -501,6 +501,8 @@ fn main() {
     let node_dir = worker.as_ref().and_then(|_| worker_arg(&args, "control")).map(PathBuf::from).and_then(|c| c.parent().map(|p| p.to_path_buf()));
     // a world of many lists itself only through its supervisor's front world
     let listing = (cfg.list && worker.as_ref().is_none_or(|id| cfg.multi.front().as_deref() == Some(id.as_str()) || !cfg.multi.many())).then(|| (cfg.clone(), Arc::new(market)));
+    // a world of many hands its scores to the supervisor, which sends the boards
+    let own_boards = link.is_none();
     if let Some(l) = &link {
         app.insert_resource(travel::Travel::new(l.clone(), cfg.max_players)).add_systems(Update, travel::travel.after(Sim));
     }
@@ -511,7 +513,7 @@ fn main() {
         .add_systems(Update, (clock, log_toasts, autosave).after(Sim));
     app.add_systems(Startup, start_marker);
     if let Some((cfg, link)) = listing {
-        app.insert_resource(Listing { cfg, link, since: 55.0, busy: Arc::new(AtomicBool::new(false)) }).add_systems(Update, list_on_market.after(Sim));
+        app.insert_resource(Listing { cfg, link, since: 55.0, busy: Arc::new(AtomicBool::new(false)), own_boards }).add_systems(Update, list_on_market.after(Sim));
     }
     app.run();
 }
@@ -590,6 +592,8 @@ struct Listing {
     link: Arc<share::MarketLink>,
     since: f32,
     busy: Arc<AtomicBool>,
+    /// Sends this world's boards itself (not a world of many).
+    own_boards: bool,
 }
 
 fn list_on_market(time: Res<Time>, mut listing: ResMut<Listing>, net: Res<net::Net>, lib: Res<Library>, scripts: Res<script::Scripts>) {
@@ -612,7 +616,9 @@ fn list_on_market(time: Res<Time>, mut listing: ResMut<Listing>, net: Res<net::N
         "join": c.join, "creations": creations, "version": share::version(), "protocol": net::PROTOCOL, "all_ages": c.all_ages,
     });
     // boards that changed since the market last heard, by creation code
-    let boards: Vec<serde_json::Value> = {
+    let boards: Vec<serde_json::Value> = if !listing.own_boards {
+        vec![]
+    } else {
         let mut shared = scripts.shared.lock().unwrap();
         let mut out = vec![];
         for (cid, bs) in shared.boards.boards.iter_mut() {

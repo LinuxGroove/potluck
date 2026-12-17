@@ -1029,10 +1029,16 @@ pub fn host_step(
     let scores = std::mem::take(&mut scripts.out.scores);
     if !scores.is_empty() {
         let mut shared = scripts.shared.lock().unwrap();
-        for (creation, board, lower, pid, value) in scores {
+        for (creation, board, lower, pid, value, add) in scores {
             let Some(p) = players.iter().find(|p| p.id == pid) else { continue };
             let handle = net.handle_of(pid);
-            shared.boards.submit(&creation, &board, lower, &p.name, handle.as_deref(), value);
+            let kept = crate::portals::Scored { creation, board, lower, add, name: p.name.clone(), handle, value };
+            shared.boards.take(&kept);
+            if let Some(out) = shared.scores_out.as_mut() {
+                if out.len() < 4096 {
+                    out.push(kept);
+                }
+            }
         }
     }
     for (pid, link, note) in std::mem::take(&mut scripts.out.sends) {

@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 48), ("tweak", 0, 1), ("game", 0, 1), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 2), ("holo", 0, 1), ("arena", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 48), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 2), ("holo", 0, 1), ("arena", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -363,8 +363,8 @@ pub struct Outbox {
     pub toasts: Vec<String>,
     /// (player, velocity): riders thrown off.
     pub throws: Vec<(u32, Vec3)>,
-    /// (creation, board, lower is better, player, value).
-    pub scores: Vec<(String, String, bool, u32, f64)>,
+    /// (creation, board, lower is better, player, value, added to a count).
+    pub scores: Vec<(String, String, bool, u32, f64, bool)>,
     /// (player, link, note): players off to another server.
     pub sends: Vec<(u32, String, String)>,
     /// Shots creations set off (`world.shoot`), to fly from the next tick.
@@ -425,6 +425,11 @@ pub struct PowerLoad {
 #[derive(Default)]
 pub struct GameShared {
     pub boards: crate::hosting::Boards,
+    /// Scores kept here, for a server of many worlds' supervisor (`travel`
+    /// makes it `Some` there; nothing is kept otherwise).
+    pub scores_out: Option<Vec<crate::portals::Scored>>,
+    /// Where a mini game's round is (`game.round`), "" with none.
+    pub round: String,
     pub links: Vec<String>,
     pub store: Store,
     /// The server turned teleporting off (`world.may_travel`), and who it
@@ -4314,7 +4319,33 @@ impl Vm {
                     return Err(bad("too many scores at once"));
                 }
                 let creation = ctx.creation.to_string();
-                ctx.out.scores.push((creation, board, lower, pid, value));
+                ctx.out.scores.push((creation, board, lower, pid, value, false));
+                Ok(())
+            })?)?;
+            // game 0.2: counts that add up (wins, kills), and where a round is
+            game.set("add", s.create_function(move |_, (board, player, amount): (String, Value, Option<f64>)| {
+                let pid = player_id(&player)?;
+                let amount = amount.unwrap_or(1.0);
+                if board.trim().is_empty() || board.len() > 40 {
+                    return Err(bad("a board's name is 1 to 40 letters"));
+                }
+                if !amount.is_finite() {
+                    return Err(bad("an amount is a number"));
+                }
+                let mut ctx = c.borrow_mut();
+                if ctx.out.scores.len() >= 256 {
+                    return Err(bad("too many scores at once"));
+                }
+                let creation = ctx.creation.to_string();
+                ctx.out.scores.push((creation, board, false, pid, amount, true));
+                Ok(())
+            })?)?;
+            let sh = shared.clone();
+            game.set("round", s.create_function(move |_, phase: String| {
+                if !matches!(phase.as_str(), "waiting" | "starting" | "playing" | "ending" | "") {
+                    return Err(bad("a round is \"waiting\", \"starting\", \"playing\" or \"ending\""));
+                }
+                sh.lock().unwrap().round = phase;
                 Ok(())
             })?)?;
             let sh = shared.clone();

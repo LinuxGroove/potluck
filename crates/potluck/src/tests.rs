@@ -2186,7 +2186,7 @@ fn creations_keep_boards_and_send_players_on() {
     assert_eq!(scripts.vms["test"].error, None);
     let said: Vec<String> = herd.bodies.values().filter_map(|b| b.says.as_ref().map(|s| s.0.clone())).collect();
     assert_eq!(said, vec!["rodeo".to_string()], "only the links the server has");
-    let scores: Vec<_> = scripts.out.scores.iter().map(|(c, b, lower, p, v)| (c.as_str(), b.as_str(), *lower, *p, *v)).collect();
+    let scores: Vec<_> = scripts.out.scores.iter().map(|(c, b, lower, p, v, _)| (c.as_str(), b.as_str(), *lower, *p, *v)).collect();
     assert_eq!(scores, vec![("test", "longest ride", false, 7, 12.0), ("test", "fastest lap", true, 7, 31.5)]);
     assert_eq!(scripts.out.sends, vec![(7, "rodeo".to_string(), "Off to the rodeo!".to_string())]);
 }

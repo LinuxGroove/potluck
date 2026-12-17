@@ -725,7 +725,7 @@ Loads on the Power creation's grids. `power.consume(at, watts, class?)` says the
 - `portals.send(player, id)` takes a player (by id) to that world, checked by the host as the Worlds menu is: younger players only to worlds for all ages, nobody into a full or closed world but ops, an asleep world woken first. It's false when there's no such player, and an error for a world that isn't in the list. `portals.here()` is this world's id, or nil.
 - The base Lobby creation is the example: on a Lobby the server makes itself it builds an arch for each world north of the Green, lights it by the world's state, shows its name and players to whoever walks up, and sends whoever walks through.
 
-### `@potluck/game` 0.1
+### `@potluck/game` 0.2
 
 For mini games: boards and other servers.
 
@@ -733,6 +733,8 @@ For mini games: boards and other servers.
 local game = require("@potluck/game")
 game.score("longest ride", player, 12.5)                   -- higher is better
 game.score("fastest lap", player, 31.2, { lower = true })   -- lower is better
+game.add("Wins", player)                                    -- a count: one more win
+game.round("waiting")                                       -- a mini game says where its round is
 local top = game.board("longest ride", 5)                   -- { { name, value }, ... }, best first
 if table.find(game.links(), "rodeo") then
 	game.send(player, "rodeo", "Off to the rodeo!")
@@ -740,6 +742,8 @@ end
 ```
 
 - `game.score(board, player, value, { lower = true }?)` puts a player's score on one of this creation's boards. A board keeps each player's best (highest, or lowest with `lower`), up to 100 players, and at most 16 boards a creation. On a server in the market's list, boards also show on the creation's page.
+- `game.add(board, player, amount?)` adds `amount` (1 by default) to a player's count on a board, highest first. Use it for wins, kills and games played: on a server that runs several copies of a world, every copy's counts add up on one board, where `game.score` would keep only the best from one copy.
+- `game.round(phase)` says where a mini game's round is: "waiting", "starting", "playing" or "ending". A server running copies of the world (`copies` in its server.toml) sends players to the fullest copy still waiting or starting, and wakes another when every copy is playing. Say it whenever the round moves on.
 - `game.board(board, n?)` is the best `n` (10 by default) as `{ name, value }`, best first.
 - `game.links()` is the names of the other servers this one can send players to (its `[links]`, set by whoever runs it). Alone or hosting from the game it's empty.
 - `game.send(player, link, note?)` sends a player to one of those servers, showing them `note`. The player at the keyboard of a hosted world stays: they are the world.

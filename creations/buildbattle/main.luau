@@ -15,8 +15,7 @@
 
 local world = require("@potluck/world@0.44")
 local ui = require("@potluck/ui@0.3")
-local game = require("@potluck/game@0.1")
-local store = require("@potluck/store@0.1")
+local game = require("@potluck/game@0.2")
 local sound = require("@potluck/sound@0.2")
 local tweak = require("@potluck/tweak")
 local arena = require("@potluck/arena@0.1")
@@ -111,22 +110,13 @@ local theme_votes: { [number]: number } = {}
 local choices: { string } = {}
 local r: round.Round
 
-local function stat(id: number, k: string, add: number): number
-	local name = r.names[id]
-	if not name then
-		return 0
-	end
-	local all = store.get("stats") or {}
-	local mine = all[name] or {}
-	mine[k] = (mine[k] or 0) + add
-	all[name] = mine
-	store.set("stats", all)
+local function stat(id: number, k: string, add: number)
+	-- counts add up on the server's boards, across every copy of this world
 	local p = round.player(id)
 	local board = ({ wins = "Wins", points = "Points", played = "Games played" })[k]
 	if p and board then
-		game.score(board, p, mine[k])
+		game.add(board, p, add)
 	end
-	return mine[k]
 end
 
 local function set_plots(open: boolean)

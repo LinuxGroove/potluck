@@ -9,6 +9,7 @@
 -- the waiting room is in survival with empty pockets.
 
 local world = require("@potluck/world@0.44")
+local game = require("@potluck/game@0.2")
 local ui = require("@potluck/ui@0.3")
 local arena = require("@potluck/arena@0.1")
 
@@ -242,6 +243,8 @@ function M.new(spec: Spec): Round
 			end
 		end
 		M.show(r)
+		-- the server sends players to a copy of this world still filling a round
+		game.round(if r.phase == "building" then "waiting" else r.phase)
 	end)
 	return r
 end

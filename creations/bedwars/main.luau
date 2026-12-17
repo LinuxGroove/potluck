@@ -16,8 +16,7 @@
 
 local world = require("@potluck/world@0.44")
 local ui = require("@potluck/ui@0.3")
-local game = require("@potluck/game@0.1")
-local store = require("@potluck/store@0.1")
+local game = require("@potluck/game@0.2")
 local sound = require("@potluck/sound@0.2")
 local tweak = require("@potluck/tweak")
 local arena = require("@potluck/arena@0.1")
@@ -255,19 +254,11 @@ local r: round.Round
 -- ---- stats and boards ----
 
 local function stat(id: number, key: string, add: number)
-	local name = r.names[id]
-	if not name then
-		return
-	end
-	local all = store.get("stats") or {}
-	local mine = all[name] or {}
-	mine[key] = (mine[key] or 0) + add
-	all[name] = mine
-	store.set("stats", all)
+	-- counts add up on the server's boards, across every copy of this world
 	local p = round.player(id)
 	local board = ({ wins = "Wins", kills = "Kills", finals = "Final kills", beds = "Beds broken", played = "Games played" })[key]
 	if p and board then
-		game.score(board, p, mine[key])
+		game.add(board, p, add)
 	end
 end
 
