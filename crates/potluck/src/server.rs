@@ -431,9 +431,21 @@ fn main() {
             app.insert_resource(potluck::game::OnlyBase(allowed));
         }
     }
+    if !cfg.knobs.is_empty() {
+        app.insert_resource(potluck::game::StartKnobs(cfg.knob_values()));
+    }
     // a world kept from before
     if let Ok(bytes) = std::fs::read(world_file()) {
         match potluck::underground::with_ores(ores.or(Some(0)), || made::read_world(&bytes)) {
+            Some(v) if world::is_void(cfg.seed) && v.seed != cfg.seed => {
+                let dir = settings::data_dir();
+                for f in ["world.potluck", "store.json", "world-creations.json"] {
+                    if dir.join(f).exists() {
+                        let _ = std::fs::rename(dir.join(f), dir.join(format!("land-{f}")));
+                    }
+                }
+                info!("This world has no land now (land = \"void\"); the world it had is kept beside it as land-world.potluck");
+            }
             Some(v) if plaza && v.seed != cfg.seed => {
                 let dir = settings::data_dir();
                 for f in ["world.potluck", "store.json", "boards.json", "world-creations.json"] {

@@ -25,10 +25,11 @@ local round = require("./round")
 
 local knobs = tweak {
 	min = { 2, min = 2, max = 16, label = "Players needed to start", order = 1 },
-	wait = { 30, min = 5, max = 120, label = "Countdown, seconds", order = 2 },
-	respawn = { 5, min = 1, max = 15, label = "Seconds before coming back", order = 3 },
-	beds_go = { 25, min = 5, max = 60, label = "Minutes before every bed goes", order = 4 },
-	draw = { 40, min = 10, max = 90, label = "Minutes before it's a draw", order = 5 },
+	max = { 16, min = 2, max = 16, label = "Most players in a round", order = 2 },
+	wait = { 30, min = 5, max = 120, label = "Countdown, seconds", order = 3 },
+	respawn = { 5, min = 1, max = 15, label = "Seconds before coming back", order = 4 },
+	beds_go = { 25, min = 5, max = 60, label = "Minutes before every bed goes", order = 5 },
+	draw = { 40, min = 10, max = 90, label = "Minutes before it's a draw", order = 6 },
 }
 
 -- tools dig as the base game's Tools creation has them (it doesn't run here)
@@ -165,6 +166,13 @@ local function build_team(t: Team)
 	holo.title("forge " .. t.name, { style = "glyph", text = "Forge", at = t.forge + vector.create(0, 2, 0), width = 3, color = "#ffd27a" })
 end
 
+-- the waiting room, up before the map so players wait in it
+local function room()
+	round.waiting_room(LOBBY, round.ROOM, "Glass", "Glass")
+	arena.keep("waiting")
+	holo.title("name", { style = "graffiti", text = "Bed Wars", line2 = "Break their beds", at = LOBBY + vector.create(0, 9, -8), width = 16, color = "#e0443a" })
+end
+
 local function build_map(done: () -> ())
 	arena.area("map", { min = C + vector.create(-70, -30, -70), max = C + vector.create(70, 30, 70), rule = "placed", breaks = (function()
 		local out = {}
@@ -175,7 +183,7 @@ local function build_map(done: () -> ())
 	end)() })
 	arena.area("waiting", { min = LOBBY + vector.create(-8, -1, -8), max = LOBBY + vector.create(8, 7, 8), rule = "all" })
 	-- clear the sky first, a piece a tick (in case a round was cut short)
-	round.clear(C + vector.create(-70, -30, -70), C + vector.create(70, 39, 70), function()
+	round.clear(C + vector.create(-70, -30, -70), C + vector.create(70, 39, 70), LOBBY, function()
 		for _, t in TEAMS do
 			build_team(t)
 		end
@@ -193,8 +201,6 @@ local function build_map(done: () -> ())
 			arena.fill(C + vector.create(-r, step, -r), C + vector.create(r, step, r), if step == 3 then "Smooth stone" else "Stone bricks")
 		end
 		holo.title("middle", { style = "glyph", text = "Emeralds", at = C + vector.create(0, 9, 0), width = 6, color = "#3ae07a" })
-		round.waiting_room(LOBBY, 7, "Glass", "Glass")
-		holo.title("name", { style = "graffiti", text = "Bed Wars", line2 = "Break their beds", at = LOBBY + vector.create(0, 9, -8), width = 16, color = "#e0443a" })
 		arena.keep("map")
 		done()
 	end)
@@ -968,12 +974,13 @@ end
 
 r = round.new {
 	name = "Bed Wars",
-	min = knobs.min,
-	max = 16,
+	min = math.min(knobs.min, knobs.max),
+	max = knobs.max,
 	wait = knobs.wait,
 	full_wait = 10,
 	ending = 10,
 	lobby = LOBBY,
+	room = room,
 	watch = WATCH,
 	build = build_map,
 	start = start,

@@ -22,7 +22,7 @@ pub const LOBBY: &str = "lobby";
 pub const TICKET_SECONDS: i64 = 60;
 /// Keys in a `[[world]]` table that are about the world's place on the
 /// server, not its settings.
-const META_KEYS: &[&str] = &["id", "folder", "remote", "trust", "portal", "order", "sleep_after", "inventory_group", "memory", "tick_budget_ms", "creations_max", "bring_max_per_player", "color", "colour", "group", "ops_extra", "copies", "warm"]; // spelling-ok: "colour" still read
+const META_KEYS: &[&str] = &["id", "folder", "remote", "trust", "portal", "order", "sleep_after", "inventory_group", "memory", "tick_budget_ms", "creations_max", "bring_max_per_player", "color", "colour", "group", "ops_extra", "copies", "warm", "land"]; // spelling-ok: "colour" still read
 
 /// How the Lobby is made.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -317,6 +317,15 @@ impl WorldEntry {
             table: toml::Table::new(),
             raw: toml::Table::new(),
         };
+        // land = "void": a world with no land, by its seed
+        match str_of(&t, "land").map_err(at)?.trim() {
+            "" | "world" => {}
+            "void" if t.contains_key("seed") => return Err(at("land = \"void\" makes its own seed, so leave seed out".into())),
+            "void" => {
+                t.insert("seed".into(), toml::Value::Integer(crate::world::VOID_SEED as i64));
+            }
+            other => return Err(at(format!("land is \"world\" or \"void\", not \"{other}\""))),
+        }
         for k in META_KEYS {
             t.remove(*k);
         }
@@ -1416,6 +1425,22 @@ sleep_after = "5m"
         // an address of its own can't be copied
         let bad = POOL.replace("copies = 3", "copies = 3\naddress = \"wss://b.example.org\"");
         assert!(ServerConfig::parse(&bad).is_err());
+    }
+
+    #[test]
+    fn void_land_is_a_seed_every_copy_shares() {
+        let c = ServerConfig::parse(&POOL.replace("copies = 3", "copies = 3\nland = \"void\"")).unwrap();
+        c.check().unwrap();
+        for id in ["bedwars-1", "bedwars-3"] {
+            assert_eq!(c.multi.config_for(&c, id).unwrap().seed, crate::world::VOID_SEED, "{id}");
+        }
+        assert_ne!(c.multi.config_for(&c, "lobby").unwrap().seed, crate::world::VOID_SEED);
+        assert!(ServerConfig::parse(&POOL.replace("copies = 3", "copies = 3\nland = \"void\"\nseed = 5")).is_err());
+        assert!(ServerConfig::parse(&POOL.replace("copies = 3", "copies = 3\nland = \"moon\"")).is_err());
+        // nothing anywhere, island or wild
+        for k in [bevy::math::IVec2::new(5, 5), bevy::math::IVec2::new(40, -20)] {
+            assert!((crate::world::MIN_Y..128).all(|y| crate::world::column(crate::world::VOID_SEED, k).get(3, y, 3) == crate::blocks::AIR));
+        }
     }
 
     #[test]

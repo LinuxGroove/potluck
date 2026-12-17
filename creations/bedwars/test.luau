@@ -8,11 +8,11 @@ local BLUE_BED = C + vector.create(42, 1, 0)
 local RED_FORGE = C + vector.create(0, 1, -51)
 local BLUE_FORGE = C + vector.create(51, 1, 0)
 
--- the map is built a piece a tick from the first tick; the waiting room's
--- glass floor goes down last
+-- the waiting room goes up on the first tick, then the map a piece a tick,
+-- the middle island last
 local function ready()
 	for _ = 1, 60 do
-		if world.block(LOBBY) == "Glass" then
+		if world.block(LOBBY) == "Glass" and world.block(C) == "Stone bricks" then
 			return
 		end
 		test.wait(0.5)

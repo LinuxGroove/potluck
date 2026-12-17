@@ -5,11 +5,11 @@ local C = vector.create(192, 80, -560)
 local LOBBY = C + vector.create(0, 34, 0)
 local SEAT1 = C + vector.create(0, 0, -34)
 
--- the map is built a piece a tick from the first tick; the waiting room's
--- glass floor goes down last
+-- the waiting room goes up on the first tick, then the map a piece a tick,
+-- the middle island last
 local function ready()
 	for _ = 1, 60 do
-		if world.block(LOBBY) == "Glass" then
+		if world.block(LOBBY) == "Glass" and world.block(C) == "Smooth stone" then
 			return
 		end
 		test.wait(0.5)

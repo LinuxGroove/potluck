@@ -2591,6 +2591,11 @@ pub fn world_beat(net: &Net, settings: &Settings, voxels: &Voxels, key: &str, ne
 #[derive(Resource, Clone, Debug, Default)]
 pub struct OnlyBase(pub Vec<String>);
 
+/// Knobs a server sets its creations to as the world starts (`[knobs]` in
+/// server.toml), by creation id.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct StartKnobs(pub std::collections::BTreeMap<String, std::collections::BTreeMap<String, crate::script::KnobValue>>);
+
 pub fn start_world(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts) {
     start_world_without(lib, scripts, herd, net, toasts, &[], &[]);
 }

@@ -114,6 +114,12 @@ cheats = true
 # base_off = ["boars"]
 # The mini games (bedwars, skywars, buildbattle) run only when named in
 # base_only: a world for one is base = "only" with base_only = ["bedwars"].
+#
+# Creations' knobs as the world starts them (ops can still turn them in
+# Tweak), by creation id: how many players a mini game needs and takes.
+# [knobs.bedwars]
+# min = 4
+# max = 8
 
 # Tell the local network about this world.
 beacon = true
@@ -205,6 +211,8 @@ all_ages = false
 # copies = 4
 # warm = 1
 # sleep_after = "5m"
+# land = "void"          # no land under it: falling off is falling out
+# knobs.bedwars = { min = 4, max = 8 }
 #
 # [[world]]
 # id = "wilds"

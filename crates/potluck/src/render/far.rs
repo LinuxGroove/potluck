@@ -278,6 +278,10 @@ impl Job {
     /// next to drawn columns, and the water over it where any of it is
     /// under the sea or it's sinking toward the far end.
     pub fn build(mut self) -> Built {
+        if crate::world::is_void(self.seed) {
+            // nothing out there: no land, no sea
+            return Built { land: Sheet::default().into_mesh(), water: Sheet::default().into_mesh(), spots: self.spots };
+        }
         let (seed, at, reach) = (self.seed, self.at, self.reach);
         let band = reach * 0.18;
         let c = CHUNK as f32;

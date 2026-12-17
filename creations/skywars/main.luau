@@ -25,9 +25,10 @@ local round = require("./round")
 
 local knobs = tweak {
 	min = { 2, min = 2, max = 8, label = "Players needed to start", order = 1 },
-	wait = { 30, min = 5, max = 120, label = "Countdown, seconds", order = 2 },
-	refill = { 180, min = 60, max = 600, label = "Seconds between middle refills", order = 3 },
-	rising = { 540, min = 120, max = 1200, label = "Seconds before the void rises", order = 4 },
+	max = { 8, min = 2, max = 8, label = "Most players in a round", order = 2 },
+	wait = { 30, min = 5, max = 120, label = "Countdown, seconds", order = 3 },
+	refill = { 180, min = 60, max = 600, label = "Seconds between middle refills", order = 4 },
+	rising = { 540, min = 120, max = 1200, label = "Seconds before the void rises", order = 5 },
 }
 
 -- tools dig as the base game's Tools creation has them (it doesn't run here)
@@ -95,11 +96,18 @@ local function cage(at: vector, block: string)
 	end
 end
 
+-- the waiting room, up before the map so players wait in it
+local function room()
+	round.waiting_room(LOBBY, round.ROOM, "Glass", "Glass")
+	arena.keep("waiting")
+	holo.title("name", { style = "graffiti", text = "Sky Wars", line2 = "Last one standing", at = LOBBY + vector.create(0, 9, -8), width = 16, color = "#5ab4ff" })
+end
+
 local function build_map(done: () -> ())
 	arena.area("map", { min = C + vector.create(-60, -30, -60), max = C + vector.create(60, 30, 60), rule = "placed" })
 	arena.area("waiting", { min = LOBBY + vector.create(-8, -1, -8), max = LOBBY + vector.create(8, 7, 8), rule = "all" })
-	round.clear(C + vector.create(-60, -30, -60), C + vector.create(60, 39, 60), function()
-		-- an island a tick, then the middle, then the waiting room
+	round.clear(C + vector.create(-60, -30, -60), C + vector.create(60, 39, 60), LOBBY, function()
+		-- an island a tick, then the middle
 		local steps: { () -> () } = {}
 		for _, s in seats do
 			table.insert(steps, function()
@@ -118,10 +126,6 @@ local function build_map(done: () -> ())
 			for _, c in MIDDLE_CRATES do
 				world.set_block(c, CRATE)
 			end
-		end)
-		table.insert(steps, function()
-			round.waiting_room(LOBBY, 7, "Glass", "Glass")
-			holo.title("name", { style = "graffiti", text = "Sky Wars", line2 = "Last one standing", at = LOBBY + vector.create(0, 9, -8), width = 16, color = "#5ab4ff" })
 		end)
 		local i = 0
 		local id
@@ -476,12 +480,13 @@ end
 
 r = round.new {
 	name = "Sky Wars",
-	min = knobs.min,
-	max = SEATS,
+	min = math.min(knobs.min, knobs.max),
+	max = knobs.max,
 	wait = knobs.wait,
 	full_wait = 10,
 	ending = 10,
 	lobby = LOBBY,
+	room = room,
 	watch = WATCH,
 	build = build_map,
 	start = start,

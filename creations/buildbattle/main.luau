@@ -24,9 +24,10 @@ local round = require("./round")
 
 local knobs = tweak {
 	min = { 2, min = 2, max = 12, label = "Players needed to start", order = 1 },
-	wait = { 30, min = 5, max = 120, label = "Countdown, seconds", order = 2 },
-	build = { 300, min = 60, max = 900, label = "Seconds to build", order = 3 },
-	judge = { 18, min = 8, max = 40, label = "Seconds to judge each plot", order = 4 },
+	max = { 12, min = 2, max = 12, label = "Most players in a round", order = 2 },
+	wait = { 30, min = 5, max = 120, label = "Countdown, seconds", order = 3 },
+	build = { 300, min = 60, max = 900, label = "Seconds to build", order = 4 },
+	judge = { 18, min = 8, max = 40, label = "Seconds to judge each plot", order = 5 },
 }
 
 local THEMES = {
@@ -68,11 +69,19 @@ local function corner(p: vector): (vector, vector)
 	return p + vector.create(-HALF, 0, -HALF), p + vector.create(HALF - 1, HEIGHT, HALF - 1)
 end
 
+-- the waiting room, up before the map so players wait in it
+local function room()
+	arena.area("waiting", { min = LOBBY + vector.create(-8, -1, -8), max = LOBBY + vector.create(8, 7, 8), rule = "all" })
+	round.waiting_room(LOBBY, round.ROOM, "Glass", "Glass")
+	arena.keep("waiting")
+	holo.title("name", { style = "graffiti", text = "Build Battle", line2 = "Build it, then judge it", at = LOBBY + vector.create(0, 9, -8), width = 18, color = "#ff8a3a" })
+end
+
 local function build_map(done: () -> ())
 	local w, d = COLS * APART // 2 + 4, ROWS * APART // 2 + 4
 	arena.area("map", { min = C + vector.create(-w, -6, -d), max = C + vector.create(w, 50, d), rule = "all" })
-	round.clear(C + vector.create(-w, -6, -d), C + vector.create(w, 53, d), function()
-		-- a plot a tick, then the waiting room
+	round.clear(C + vector.create(-w, -6, -d), C + vector.create(w, 53, d), LOBBY, function()
+		-- a plot a tick
 		local i = 0
 		local id
 		id = world.every(0.1, function()
@@ -87,8 +96,6 @@ local function build_map(done: () -> ())
 				return
 			end
 			world.cancel(id)
-			round.waiting_room(LOBBY, 7, "Glass", "Glass")
-			holo.title("name", { style = "graffiti", text = "Build Battle", line2 = "Build it, then judge it", at = LOBBY + vector.create(0, 9, -8), width = 18, color = "#ff8a3a" })
 			arena.keep("map")
 			done()
 		end)
@@ -332,12 +339,13 @@ end
 
 r = round.new {
 	name = "Build Battle",
-	min = knobs.min,
-	max = #plots,
+	min = math.min(knobs.min, knobs.max),
+	max = knobs.max,
 	wait = knobs.wait,
 	full_wait = 10,
 	ending = 12,
 	lobby = LOBBY,
+	room = room,
 	watch = WATCH,
 	build = build_map,
 	start = start,

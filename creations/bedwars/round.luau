@@ -27,6 +27,7 @@ export type Spec = {
 	lobby: vector, -- the waiting room's floor, in its middle
 	watch: vector, -- where those watching float
 	-- the game's own steps
+	room: () -> (), -- makes the waiting room (`M.waiting_room`) and its title, at once
 	build: (done: () -> ()) -> (), -- makes the map, then calls done
 	start: (ids: { number }) -> (),
 	tick: (dt: number) -> (),
@@ -47,6 +48,8 @@ export type Round = {
 }
 
 local LINES = 7
+-- the waiting room's size: `r` blocks out from its middle, 5 high
+M.ROOM = 7
 
 -- everyone here, by id
 function M.here(): { [number]: any }
@@ -80,6 +83,12 @@ end
 function M.clock(s: number): string
 	s = math.max(0, math.floor(s))
 	return string.format("%d:%02d", s // 60, s % 60)
+end
+
+-- is a spot in the waiting room (or near enough)?
+function M.in_room(r: Round, at: vector): boolean
+	local d = at - r.spec.lobby
+	return math.abs(d.x) <= M.ROOM + 2 and math.abs(d.z) <= M.ROOM + 2 and d.y >= -2 and d.y <= 8
 end
 
 -- a glass room to wait in, its floor's middle at `at`, `r` blocks out
@@ -126,6 +135,13 @@ function M.to_waiting_room(r: Round, id: number)
 	arena.mode(id, "survival")
 	M.empty(id)
 	world.heal(id, 20)
+	M.send_to_room(r, id)
+end
+
+local sent_at: { [number]: number } = {}
+
+function M.send_to_room(r: Round, id: number)
+	sent_at[id] = world.time()
 	world.send(id, r.spec.lobby + vector.create(0, 1, 0), r.spec.name)
 end
 
@@ -134,10 +150,38 @@ function M.watch(r: Round, id: number)
 	world.send(id, r.spec.watch, r.spec.name)
 end
 
+-- fills the box from `a` to `b` with `block`, leaving out the box from `k1`
+-- to `k2`: up to six boxes round it
+local function fill_round(a: vector, b: vector, k1: vector, k2: vector, block: string)
+	local function box(lo: vector, hi: vector)
+		if lo.x <= hi.x and lo.y <= hi.y and lo.z <= hi.z then
+			arena.fill(lo, hi, block)
+		end
+	end
+	if k2.x < a.x or k1.x > b.x or k2.z < a.z or k1.z > b.z or k2.y < a.y or k1.y > b.y then
+		box(a, b)
+		return
+	end
+	local y1, y2 = math.max(a.y, k1.y), math.min(b.y, k2.y)
+	box(a, vector.create(b.x, k1.y - 1, b.z))
+	box(vector.create(a.x, k2.y + 1, a.z), b)
+	box(vector.create(a.x, y1, a.z), vector.create(k1.x - 1, y2, b.z))
+	box(vector.create(k2.x + 1, y1, a.z), vector.create(b.x, y2, b.z))
+	local x1, x2 = math.max(a.x, k1.x), math.min(b.x, k2.x)
+	box(vector.create(x1, y1, a.z), vector.create(x2, y2, k1.z - 1))
+	box(vector.create(x1, y1, k2.z + 1), vector.create(x2, y2, b.z))
+end
+
 -- empties a box of the sky a piece at a time, then calls `done`: a piece is
 -- one 32 x 32 column of the world, so no tick makes more than one column of
--- land
-function M.clear(lo: vector, hi: vector, done: () -> ())
+-- land. The waiting room at `keep` (its floor's middle) is left standing,
+-- since players wait in it while the map is made.
+function M.clear(lo: vector, hi: vector, keep: vector?, done: () -> ())
+	local k1, k2 = vector.create(1, 1, 1) * 1e9, vector.create(1, 1, 1) * 1e9
+	if keep then
+		k1 = keep - vector.create(M.ROOM, 0, M.ROOM)
+		k2 = keep + vector.create(M.ROOM, 5, M.ROOM)
+	end
 	local pieces = {}
 	local function down(v: number): number
 		return math.floor(v / 32) * 32
@@ -156,7 +200,7 @@ function M.clear(lo: vector, hi: vector, done: () -> ())
 		n += 1
 		local p = pieces[n]
 		if p then
-			arena.fill(p[1], p[2], "Air")
+			fill_round(p[1], p[2], k1, k2, "Air")
 			return
 		end
 		world.cancel(id)
@@ -168,9 +212,17 @@ function M.new(spec: Spec): Round
 	local r: Round = { spec = spec, phase = "building", ends = 0, started = 0, players = {}, result = "", names = {} }
 	-- the map is built from the first tick: what a creation's main file does
 	-- as it loads isn't in the world yet
+	-- the waiting room goes up first, so players have somewhere to wait while
+	-- the map is made
 	local building = false
+	local room = false
 	local function build()
 		building = true
+		spec.room()
+		room = true
+		for id in M.here() do
+			M.to_waiting_room(r, id)
+		end
 		spec.build(function()
 			r.phase = "waiting"
 			for id in M.here() do
@@ -185,7 +237,7 @@ function M.new(spec: Spec): Round
 			if spec.joined then
 				spec.joined(p)
 			end
-		elseif r.phase ~= "building" then
+		elseif room then
 			M.to_waiting_room(r, p.id)
 		end
 	end)
@@ -204,9 +256,15 @@ function M.new(spec: Spec): Round
 		local dt = now - last
 		last = now
 		local n = 0
+		local waiting = room and (r.phase == "building" or r.phase == "waiting" or r.phase == "starting")
 		for id, p in M.here() do
 			n += 1
 			r.names[id] = p.name
+			-- anyone not in the waiting room while it's waiting goes back (a
+			-- trip there can be lost while a player is still arriving)
+			if waiting and not M.in_room(r, p.position) and now - (sent_at[id] or -10) > 3 then
+				M.send_to_room(r, id)
+			end
 		end
 		if r.phase == "waiting" and n >= spec.min then
 			r.phase = "starting"

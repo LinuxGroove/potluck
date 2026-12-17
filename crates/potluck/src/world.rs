@@ -1118,6 +1118,9 @@ pub fn ground_height(seed: u32, x: i32, z: i32) -> i32 {
 
 /// The ground's height anywhere, home or in the Long Dusk.
 pub fn height(seed: u32, x: f32, z: f32) -> f32 {
+    if is_void(seed) {
+        return MIN_Y as f32;
+    }
     if is_plaza(seed) && !dusk::contains(x.floor() as i32) {
         return plaza_height(x, z);
     }
@@ -1136,6 +1139,16 @@ pub const PLAZA_R: f32 = 60.0;
 
 pub fn is_plaza(seed: u32) -> bool {
     seed == PLAZA_SEED
+}
+
+/// The seed of a world with no land at all (`land = "void"` in a server's
+/// `[[world]]`): every column is air, for mini games built in the sky
+/// (Sky Wars, Bed Wars), where falling off means falling out. Every game
+/// makes it from the seed, so nothing extra goes over the network.
+pub const VOID_SEED: u32 = 0x564F_4944;
+
+pub fn is_void(seed: u32) -> bool {
+    seed == VOID_SEED
 }
 
 /// The plaza world's ground: the plaza flat at the Green's height, a beach
@@ -1196,6 +1209,9 @@ fn make_plaza(seed: u32) -> Area {
 
 /// A column as the seed makes it.
 pub fn column(seed: u32, key: IVec2) -> Column {
+    if is_void(seed) {
+        return Column::default();
+    }
     if is_island(key) {
         return island(seed).iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone()).unwrap_or_default();
     }
@@ -1214,7 +1230,13 @@ fn island(seed: u32) -> Arc<Vec<(IVec2, Column)>> {
     if let Some((_, cols)) = MADE.lock().unwrap().iter().find(|(s, _)| *s == key) {
         return cols.clone();
     }
-    let area = if is_plaza(seed) { make_plaza(seed) } else { make_island(seed) };
+    let area = if is_void(seed) {
+        Area::new(0, 0, WX, WZ)
+    } else if is_plaza(seed) {
+        make_plaza(seed)
+    } else {
+        make_island(seed)
+    };
     let cols: Arc<Vec<(IVec2, Column)>> = Arc::new((0..CZ).flat_map(|z| (0..CX).map(move |x| IVec2::new(x, z))).map(|k| (k, area.column(k))).collect());
     let mut made = MADE.lock().unwrap();
     if made.len() >= 4 {
