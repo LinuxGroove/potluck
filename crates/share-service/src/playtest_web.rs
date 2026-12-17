@@ -14,6 +14,7 @@ use crate::api::Shared;
 use crate::codes::{self, pretty};
 use crate::market::{App, Fail};
 use crate::playtest::{self, Report, Status, Tester};
+use crate::playtest_guide::{self as guide, Platform, World};
 use crate::web::{ago, copy_btn, error_page, layout, need_me, page, same_site};
 
 pub fn routes() -> Router<Shared> {
@@ -40,6 +41,18 @@ const STYLE: &str = r#"
 .pt .report a{font-weight:700;overflow-wrap:anywhere}
 .pt .report .when{margin-left:auto;color:var(--dim);font-size:13px}
 .pt form .btn{min-height:44px}
+.pt select{width:100%;min-height:44px;font:inherit}
+.pt .box{scroll-margin-top:8px}
+.pt .toc{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.pt h3{margin:16px 0 6px}
+.pt ul{padding-left:22px;display:grid;gap:6px}
+.pt dt{font-weight:700;margin-top:10px}
+.pt dd{margin:2px 0 0}
+.pt summary{font-weight:700;cursor:pointer;padding:10px 0}
+.pt pre{overflow-x:auto;padding:10px;border-radius:8px;border:1px solid var(--line)}
+.pt .scroll{overflow-x:auto}
+.pt table{border-collapse:collapse;width:100%}
+.pt td,.pt th{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 "#;
 
 /// Keeps the address out of caches, search engines and other sites' logs.
@@ -73,6 +86,8 @@ struct Typed {
     title: String,
     body: String,
     device: String,
+    /// The place chooser's value.
+    place: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -84,7 +99,8 @@ struct ShowQ {
 async fn show(State(app): State<Shared>, h: HeaderMap, Path(secret): Path<String>, Query(q): Query<ShowQ>) -> Response {
     let Some(t) = whose(&app, &secret) else { return not_found(&app, &h) };
     let _ = tokio::time::timeout(std::time::Duration::from_secs(6), playtest::sync(&app, false)).await;
-    render(&app, &h, &t, Some(&secret), &q.done, None, &Typed::default())
+    let worlds = guide::worlds(&app).await;
+    render(&app, &h, &worlds, &t, Some(&secret), &q.done, None, &Typed::default())
 }
 
 /// The signed-in tester, or where to send someone who isn't one.
@@ -101,7 +117,8 @@ async fn my_show(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ShowQ>
         Err(r) => return r,
     };
     let _ = tokio::time::timeout(std::time::Duration::from_secs(6), playtest::sync(&app, false)).await;
-    render(&app, &h, &t, None, &q.done, None, &Typed::default())
+    let worlds = guide::worlds(&app).await;
+    render(&app, &h, &worlds, &t, None, &q.done, None, &Typed::default())
 }
 
 /// Play testing on a linked tester's player page.
@@ -124,9 +141,11 @@ pub(crate) async fn my_box(app: &App, account: &str) -> Option<Markup> {
 }
 
 /// `secret` is the address's, or None on the signed-in tester's own page.
-fn render(app: &App, h: &HeaderMap, t: &Tester, secret: Option<&str>, done: &str, wrong: Option<&Fail>, typed: &Typed) -> Response {
+#[allow(clippy::too_many_arguments)]
+fn render(app: &App, h: &HeaderMap, worlds: &[World], t: &Tester, secret: Option<&str>, done: &str, wrong: Option<&Fail>, typed: &Typed) -> Response {
     let health = playtest::health(app);
     let base = base(secret);
+    let platform = Platform::of(h.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or(""));
     let (reports, linked, code, checked) = {
         let db = app.db();
         let reports = playtest::reports_of(&db, t.id).unwrap_or_default();
@@ -151,6 +170,10 @@ fn render(app: &App, h: &HeaderMap, t: &Tester, secret: Option<&str>, done: &str
                 _ => {}
             }
             @if !health.open { p.note.warn { "Testing is closed for now. What you sent is still listed here." } }
+            nav.toc aria-label="On this page" {
+                @for (id, words) in guide::CONTENTS { a.chip href={ "#" (id) } { (words) } }
+                a.chip.on href="#send" { "Send feedback" }
+            }
             @if t.name.is_empty() {
                 @if health.open {
                     div.box {
@@ -162,13 +185,24 @@ fn render(app: &App, h: &HeaderMap, t: &Tester, secret: Option<&str>, done: &str
                         }
                     }
                 }
+            }
+            (guide::about())
+            (guide::install(app, platform))
+            (guide::first_launch())
+            @if let Some(a) = &linked {
+                div.box id="link" { h2 { "Your game account" } p { "Linked to " @if !a.name.is_empty() { b { (a.name) } " (" } a href={ "/@" (a.handle) } { "@" (a.handle) } @if !a.name.is_empty() { ")" } ". Your player name above is only for the testers board. You're in the closed beta, and " a href="/me" { "your player page" } " shows your testing too." } }
+            } @else if let Some(code) = &code {
+                (link_box(code))
             } @else {
-                @if let Some(a) = &linked {
-                    div.box { h4 { "Your game account" } p { "Linked to " @if !a.name.is_empty() { b { (a.name) } " (" } a href={ "/@" (a.handle) } { "@" (a.handle) } @if !a.name.is_empty() { ")" } ". Your player name above is only for the testers board. You're in the closed beta, and " a href="/me" { "your player page" } " shows your testing too." } }
-                } @else if let Some(code) = &code {
-                    (link_box(code))
-                }
-                @if health.open { (feedback_form(&base, typed)) }
+                div.box id="link" { h2 { "Link your account" } p { @if health.open { "Pick your player name at the top of this page first; your code then shows here." } @else { "Linking opens again when testing does." } } }
+            }
+            (guide::servers(worlds))
+            (guide::controls())
+            (guide::testing())
+            @if !t.name.is_empty() && health.open {
+                (feedback_form(&base, typed, worlds))
+            } @else {
+                div.box id="send" { h2 { "Send feedback" } p { @if health.open { "Pick your player name at the top of this page first." } @else { "Testing is closed for now." } } }
             }
             @if !reports.is_empty() { (list(app, &reports, checked)) }
             @if !t.name.is_empty() {
@@ -185,7 +219,7 @@ fn render(app: &App, h: &HeaderMap, t: &Tester, secret: Option<&str>, done: &str
 
 fn link_box(code: &str) -> Markup {
     html! {
-        div.box {
+        div.box id="link" {
             h2 { "Link your game account" }
             p { span.bigcode { (pretty(code)) (copy_btn(&pretty(code), "link code")) } }
             ol {
@@ -199,16 +233,29 @@ fn link_box(code: &str) -> Markup {
     }
 }
 
-fn feedback_form(base: &str, typed: &Typed) -> Markup {
+fn feedback_form(base: &str, typed: &Typed, worlds: &[World]) -> Markup {
+    let (own, servers) = guide::place_choices(worlds);
     html! {
-        div.box {
+        div.box id="send" {
             h2 { "Send feedback" }
             p.note.warn { "What you write and any screenshot become public on GitHub, so leave out names and contact details, and check your picture for them too." }
             form method="post" action=(base) enctype="multipart/form-data" {
                 input type="hidden" name="nonce" value=(codes::token());
                 label.field { "A short title" input type="text" name="title" maxlength=(playtest::TITLE_MAX) value=(typed.title) required; }
+                label.field {
+                    "Where were you playing?"
+                    select name="place" required {
+                        option value="" { "Choose one" }
+                        optgroup label="Not on a server" {
+                            @for (value, words) in &own { option value=(value) selected[*value == typed.place] { (words) } }
+                        }
+                        optgroup label="On a server (which world or mini game)" {
+                            @for (value, words) in &servers { option value=(value) selected[*value == typed.place] { (words) } }
+                        }
+                    }
+                }
                 label.field { "What happened?" textarea name="body" maxlength=(playtest::BODY_MAX) required { (typed.body) } }
-                label.field { "What device were you on? (optional)" input type="text" name="device" maxlength=(playtest::DEVICE_MAX) value=(typed.device); }
+                label.field { "Your device and game version (optional)" input type="text" name="device" maxlength=(playtest::DEVICE_MAX) value=(typed.device); }
                 label.field { "Screenshot (optional: PNG, JPEG or WebP, up to 8 MB)" input type="file" name="shot" accept="image/png,image/jpeg,image/webp"; }
                 button.btn.pri type="submit" { "Send feedback" }
             }
@@ -232,7 +279,7 @@ pub(crate) fn issue_url(app: &App, issue: i64) -> String {
 
 fn list(app: &App, reports: &[Report], checked: i64) -> Markup {
     html! {
-        div.box {
+        div.box id="yours" {
             h2 { "Your feedback" }
             ul.rows {
                 @for r in reports {
@@ -276,30 +323,32 @@ async fn my_send(State(app): State<Shared>, h: HeaderMap, form: Sent) -> Respons
 }
 
 async fn take(app: Shared, h: HeaderMap, t: Tester, secret: Option<&str>, form: Sent) -> Response {
+    let worlds = guide::worlds(&app).await;
     let unread = Fail { status: 413, message: "that didn't arrive whole: a screenshot is up to 8 MB".into() };
-    let Ok(mut form) = form else { return render(&app, &h, &t, secret, "", Some(&unread), &Typed::default()) };
+    let Ok(mut form) = form else { return render(&app, &h, &worlds, &t, secret, "", Some(&unread), &Typed::default()) };
     let (mut typed, mut nonce, mut shot) = (Typed::default(), String::new(), Vec::new());
     loop {
         let field = match form.next_field().await {
             Ok(Some(f)) => f,
             Ok(None) => break,
-            Err(_) => return render(&app, &h, &t, secret, "", Some(&unread), &typed),
+            Err(_) => return render(&app, &h, &worlds, &t, secret, "", Some(&unread), &typed),
         };
         let name = field.name().unwrap_or("").to_string();
-        let Ok(bytes) = field.bytes().await else { return render(&app, &h, &t, secret, "", Some(&unread), &typed) };
+        let Ok(bytes) = field.bytes().await else { return render(&app, &h, &worlds, &t, secret, "", Some(&unread), &typed) };
         let text = || String::from_utf8_lossy(&bytes).into_owned();
         match name.as_str() {
             "nonce" => nonce = text(),
             "title" => typed.title = text(),
             "body" => typed.body = text(),
             "device" => typed.device = text(),
+            "place" => typed.place = text(),
             "shot" => shot = bytes.to_vec(),
             _ => {}
         }
     }
-    let new = playtest::NewReport { nonce: &nonce, title: &typed.title, body: &typed.body, device: &typed.device, shot: &shot };
+    let new = playtest::NewReport { nonce: &nonce, title: &typed.title, body: &typed.body, device: &typed.device, place: &guide::place_words(&typed.place, &worlds), shot: &shot };
     if let Err(e) = playtest::submit(&app, &t, new).await {
-        return render(&app, &h, &t, secret, "", Some(&e), &typed);
+        return render(&app, &h, &worlds, &t, secret, "", Some(&e), &typed);
     }
     // filed now if GitHub answers soon; the chores try again if not
     let filing = app.clone();
@@ -321,7 +370,7 @@ async fn name(State(app): State<Shared>, h: HeaderMap, Path(secret): Path<String
     // chosen once; after that only an admin changes it
     if t.name.is_empty() && playtest::health(&app).open {
         if let Err(e) = playtest::set_name(&app, t.id, &f.name) {
-            return render(&app, &h, &t, Some(&secret), "", Some(&e), &Typed::default());
+            return render(&app, &h, &guide::worlds(&app).await, &t, Some(&secret), "", Some(&e), &Typed::default());
         }
     }
     private(Redirect::to(&format!("/playtest/{secret}?done=name")).into_response())

@@ -144,7 +144,7 @@ impl Site {
     async fn send(&self, path: &str, nonce: &str, title: &str, body: &str, shot: Option<&[u8]>) -> (u16, String) {
         const EDGE: &str = "----potluck-test-edge";
         let mut out = Vec::new();
-        for (name, value) in [("nonce", nonce), ("title", title), ("body", body), ("device", "Steam Deck")] {
+        for (name, value) in [("nonce", nonce), ("title", title), ("body", body), ("device", "Steam Deck"), ("place", "server:Bed Wars")] {
             out.extend(format!("--{EDGE}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").bytes());
         }
         if let Some(shot) = shot {
@@ -224,9 +224,16 @@ async fn play_testing_from_end_to_end() {
     assert_eq!(headers["cache-control"], "no-store");
     assert_eq!(headers["referrer-policy"], "same-origin");
     assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
-    assert!(html.contains("pick a player name") && !html.contains("Send feedback"));
+    assert!(html.contains("pick a player name") && !html.contains("enctype=\"multipart/form-data\""));
     assert_eq!(s.get("/playtest/not-a-secret", "").await.0, 404);
     assert!(!s.get("/robots.txt", "").await.2.contains("playtest"));
+
+    // The guide is there, opened at the reader's own platform.
+    let guide = s.http.get(format!("{}{page}", s.url)).header("user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)").send().await.unwrap().text().await.unwrap();
+    for word in ["github.com/LinuxGroove/potluck/releases", "windows-x86_64.zip", "snap install potluck --candidate", "Bed Wars", "The Wilds", "How to test well"] {
+        assert!(guide.contains(word), "{word}");
+    }
+    assert!(guide.contains("<details open><summary>macOS"), "the reader's own steps open");
 
     // A player name is checked and not shared.
     for bad in ["ab", "grumbleweed", "<b>me</b>"] {
@@ -236,7 +243,7 @@ async fn play_testing_from_end_to_end() {
     let (_, other) = s.tester("Another");
     assert_eq!(s.post(&format!("{other}/name"), "", &[("name", "sammy")]).await.0, 409);
     let html = s.get(&page, "").await.2;
-    assert!(html.contains("Send feedback") && html.contains("Link a device"));
+    assert!(html.contains("enctype=\"multipart/form-data\"") && html.contains("Link a device"));
 
     // Feedback with a screenshot becomes an issue that pings nobody.
     let n = nonce();
@@ -250,7 +257,7 @@ async fn play_testing_from_end_to_end() {
     assert!(!issue[0]["title"].as_str().unwrap().contains("@k"));
     assert_eq!(issue[0]["labels"], json!(["playtest"]));
     let body = issue[0]["body"].as_str().unwrap();
-    assert!(body.contains("tester-") && body.contains("````text\nDevice: Steam Deck"), "{body}");
+    assert!(body.contains("tester-") && body.contains("````text\nWhere: Official server: Bed Wars\nDevice: Steam Deck\n\n"), "{body}");
     assert!(!body.contains("Sam"), "nothing names the tester: {body}");
 
     // The screenshot was drawn again, smaller, and is served.
@@ -265,6 +272,10 @@ async fn play_testing_from_end_to_end() {
     assert_eq!(s.send(&page, &nonce(), "t", &"x".repeat(playtest::BODY_MAX + 1), None).await.0, 400);
     assert_eq!(s.send(&page, &nonce(), "", "b", None).await.0, 400);
     assert_eq!(playtest::reports(&s.app.db()).unwrap().len(), 1);
+    let nowhere = playtest::NewReport { nonce: &nonce(), title: "t", body: "b", device: "", place: "", shot: &[] };
+    let tester = playtest::tester(&s.app.db(), id).unwrap();
+    assert_eq!(playtest::submit(&s.app, &tester, nowhere).await.unwrap_err().status, 400);
+    assert_eq!(crate::playtest_guide::place_words("server:<made up>", &[]), "Another server");
 
     // A lost answer from GitHub doesn't file the report twice.
     s.hub.lock().unwrap().lose_answer = true;
@@ -350,7 +361,7 @@ async fn play_testing_from_end_to_end() {
     // Testing closes when the token ends, keeping what was sent in view.
     s.app.db().execute("UPDATE playtest_state SET value = '1' WHERE key = 'expires'", []).unwrap();
     let html = s.get(&page, "").await.2;
-    assert!(html.contains("Testing is closed") && html.contains("Three") && !html.contains("Send feedback"));
+    assert!(html.contains("Testing is closed") && html.contains("Three") && !html.contains("enctype=\"multipart/form-data\""));
     assert_eq!(s.send(&page, &nonce(), "Late", "b", None).await.0, 403);
 
     // A new token opens it again, at the same address.
@@ -359,7 +370,7 @@ async fn play_testing_from_end_to_end() {
         hub.token = NEXT.into();
     }
     assert_eq!(s.post("/fleet/testing/token", &admin, &[("token", NEXT)]).await.0, 303);
-    assert!(s.get(&page, "").await.2.contains("Send feedback"));
+    assert!(s.get(&page, "").await.2.contains("enctype=\"multipart/form-data\""));
 
     // A refused token closes it too.
     s.hub.lock().unwrap().token = "something else".into();

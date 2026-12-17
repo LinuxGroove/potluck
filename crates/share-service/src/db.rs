@@ -209,6 +209,8 @@ pub fn open(conn: &str) -> crate::sql::Result<Connection> {
 /// Columns added after markets were already running: a market made before
 /// them gets them on its next start.
 const ADDED: &[(&str, &str, &str)] = &[
+    // where a play tester was when it happened
+    ("playtest_feedback", "place", "TEXT NOT NULL DEFAULT ''"),
     // a player under 13, as their game says: they share by code only
     ("accounts", "young", "BIGINT NOT NULL DEFAULT 0"),
     // a moderator checked this version for all ages

@@ -20,6 +20,7 @@ pub mod jams;
 pub mod market;
 pub mod pieces;
 pub mod playtest;
+pub mod playtest_guide;
 pub mod playtest_web;
 pub mod servers;
 pub mod sql;
