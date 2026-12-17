@@ -215,6 +215,8 @@ pub struct Voxels {
     /// the seed puts them, a listed server's own key, or None on a guest's
     /// game there, which is sent the ores players can see.
     pub ores: Option<u32>,
+    /// Mini games' areas and what changed in them (`arena`), not saved.
+    pub arena: crate::arena::Arena,
 }
 
 /// The next `Voxels::id`.
@@ -247,6 +249,7 @@ impl Voxels {
             holos: Default::default(),
             holos_rev: 0,
             holos_sent: 0,
+            arena: Default::default(),
             dropped: Vec::new(),
         }
     }
@@ -368,8 +371,12 @@ impl Voxels {
             return false;
         }
         self.ensure(key_of(p.x, p.z));
-        if self.at(p) == id {
+        let was = self.at(p);
+        if was == id {
             return false;
+        }
+        if self.arena.watches(p) {
+            self.arena.note(p, was);
         }
         self.apply(p, id);
         self.changes.push((p, id));

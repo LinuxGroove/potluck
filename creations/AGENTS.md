@@ -823,3 +823,24 @@ A coding helper on the same computer can work with the game while you play: turn
 ## Gates and titles (`@potluck/holo` 0.1)
 
 `holo.gate(key, spec)` places a glowing gate (`style` `"rift"`, `"glyph"` or `"voxel"`, `at` the bottom middle of the opening, `facing`, `width`, `height`, `color`, `color2`, `frame`), `holo.title(key, spec)` a title (`style` `"rift"`, `"glyph"`, `"voxel"` or `"graffiti"`, `text`, `line2`, `at`, `width` in blocks from 20 blocks away, `color`). `holo.remove(key)`, `holo.clear()` and `holo.list()` manage them, and `holo.sign(at, lines?)` reads or writes a Sign block's lines. They are the same for everyone and saved with the world. Add `holo = "0.1"` to `[needs]`. See docs/portals.md.
+
+## Arenas for mini games (`@potluck/arena` 0.1)
+
+For a game that takes a whole world over, as Bed Wars, Sky Wars and Build Battle do: build the map, say what players may change in it, and put it back after every round.
+
+```luau
+local arena = require("@potluck/arena@0.1")
+arena.fill(vector.create(150, 70, -600), vector.create(230, 70, -520), "Stone")   -- a floor
+arena.area("map", { min = vector.create(120, 40, -630), max = vector.create(260, 110, -490), rule = "placed", breaks = { "Red bed" } })
+arena.area("plot 1", { min = a, max = b, rule = "open", players = { player.id } })    -- only its builder
+arena.keep("map")              -- what's there now is what reset goes back to
+arena.mode(player, "spectator") -- floats, unseen, changes nothing; "survival", "creative", or nil for the world's
+local n = arena.reset("map")   -- after the round: every block changed in it put back
+if arena.placed(at) then ... end -- a player put that block there since
+```
+
+- In an area the host checks every block a player changes: `rule = "all"` nothing, `"placed"` (the default) blocks put down anywhere there's room and broken only if players put them there, `"open"` anything. `players` lets only those ids change anything; `breaks` names blocks anyone may break whatever the rule. Where areas overlap the smallest decides. 64 areas in a world, 1024 blocks a side; they aren't saved, so say them when the creation starts. Blocks your own code changes are never checked.
+- `arena.reset(key)` puts back every block changed inside the area, by anyone, since it was made or last kept. Keep maps in the sky away from the island, so nothing else in the world is in the way.
+- `arena.fill(a, b, block)` fills a box, up to 262,144 blocks a call.
+- `test.place` and `test.dig` (test 0.15) return false where an area refuses that player.
+- Add `arena = "0.1"` to `[needs]`. Base creations that use it run only in worlds that name them (a server's `base = "only"` and `base_only`).

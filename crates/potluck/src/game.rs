@@ -2586,11 +2586,13 @@ pub fn world_beat(net: &Net, settings: &Settings, voxels: &Voxels, key: &str, ne
 pub struct OnlyBase(pub Vec<String>);
 
 pub fn start_world(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts) {
-    start_world_without(lib, scripts, herd, net, toasts, &[]);
+    start_world_without(lib, scripts, herd, net, toasts, &[], &[]);
 }
 
 /// Starts a world's creations, but not the ones its settings turned off.
-pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts, disabled: &[String]) {
+/// Base creations that run only on request (`creations::ON_REQUEST`) run
+/// when `wanted` names them.
+pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts, disabled: &[String], wanted: &[String]) {
     lib.running.clear();
     lib.world += 1;
     scripts.vms.clear();
@@ -2615,7 +2617,8 @@ pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut 
         sh.sky_changed = true;
         sh.strikes.clear();
     }
-    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base && !disabled.contains(&c.id)).map(|c| c.id.clone()).collect();
+    let asked = |id: &String| !crate::creations::ON_REQUEST.contains(&id.as_str()) || wanted.contains(id);
+    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base && !disabled.contains(&c.id) && asked(&c.id)).map(|c| c.id.clone()).collect();
     for id in base {
         bring(&id, lib, scripts, herd, net, toasts);
     }

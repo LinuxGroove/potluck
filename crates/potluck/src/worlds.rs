@@ -847,7 +847,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
         settings.survival = survival;
         settings.spectator = false;
     }
-    crate::game::start_world_without(lib, scripts, herd, net, toasts, &kept.disable);
+    crate::game::start_world_without(lib, scripts, herd, net, toasts, &kept.disable, &kept.enable);
     for r in loaded.ran {
         if r.mine {
             if !kept.disable.contains(&r.id) && lib.list.get(&r.id).is_some_and(|c| c.origin == Origin::Mine) {

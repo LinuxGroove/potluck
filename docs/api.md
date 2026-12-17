@@ -35,7 +35,8 @@ store = "0.1"
 | `@potluck/ui` | 0.6 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, and questions with choices, or a container's squares with the backpack beside |
 | `@potluck/sound` | 0.3 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
-| `@potluck/test` | 0.14 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
+| `@potluck/arena` | 0.1 | Mini games' areas, where the host decides what players may change, putting a map back as it was after a round, and keeping players in survival, creative or watching |
+| `@potluck/test` | 0.15 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
 
 Every module planned for the API is here, and client halves read the world as well as hear their creation.
 
@@ -78,6 +79,7 @@ Each creation runs in its own sandbox. These are its limits, per creation, per w
 | Kinds of creature | 24 (16 before 0.40) |
 | A body | 64 boxes (a Blockbench model's cubes past 64 are left out), each up to 6 blocks a side and within 8 blocks of the creature's middle |
 | Timers waiting at once | 64 |
+| Arena areas (`arena.area`) | 64 in a world, each up to 1024 blocks a side; 400,000 changed blocks remembered; 262,144 blocks an `arena.fill` |
 | Shortest timer | 0.1 s, the length of a tick |
 | World event, input and message handlers (`world.on`, `input.on`, `net.on`) | 32 |
 | Actions | 8, each on a pad button (A, X, Y, LB, RB, LT, RT or the d-pad) and a key (Space or a letter but W, A, S and D) |
@@ -248,6 +250,16 @@ Give each part a side by putting it left or right of the middle (`x`).
 - **0.12**: `test.asked` also gives a container's `slots` and `things` (ui 0.5).
 - **0.14**: `test.sow(player, at)`: Place on a block with a seed in hand.
 - **0.13**: `test.asked` also gives a search's `find` and each thing's `where` (ui 0.6).
+- **0.15**: `test.place` and `test.dig` return false, changing nothing, where an arena's area (`@potluck/arena`) doesn't let that player.
+
+### `@potluck/arena` 0.1
+
+For mini games that take a world over: Bed Wars, Sky Wars and Build Battle are the examples.
+
+- `arena.area(key, { min, max, rule?, players?, breaks? })` makes an area (or changes the one with that key; keys are the creation's own). Inside it the host checks every block a player changes: `rule = "all"` lets nothing change, `"placed"` (the default) lets players put blocks down and take away only blocks players put down since, and `"open"` lets anything change. `players` (a list of ids) lets only them change anything there; `breaks` names blocks anyone let in may break whatever the rule says (Bed Wars' beds). Where areas overlap the smallest decides, so a plot inside a map has its own rule. Up to 64 areas in a world, each up to 1024 blocks a side. `arena.remove(key)` takes one away. Areas aren't saved: say them again when the creation starts. Blocks creations change are never checked.
+- Every block changed inside an area, by anyone, is remembered with what it was before (up to 400,000 in a world). `arena.reset(key)` puts every one inside that area back and returns how many; `arena.keep(key)` forgets them, so what's there now is what `reset` goes back to (call it after building the map). `arena.placed(at)` is whether the block there was put where there was air or water.
+- `arena.fill(a, b, block)` fills the box between two corners with one block, up to 262,144 blocks a call, and returns how many changed.
+- `arena.mode(player, mode)` keeps a player in `"survival"`, `"creative"` or `"spectator"`, as a server's `mode` does; nil gives them back to the world's. A spectator floats through everything, changes nothing, and other players don't see them. It's false for a player who isn't here, and applies to guests (alone, the player at the keyboard keeps their own mode).
 
 ### `@potluck/power` 0.1
 

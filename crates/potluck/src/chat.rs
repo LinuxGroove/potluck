@@ -989,8 +989,15 @@ pub fn acts(
     mut travel: ResMut<crate::waypoints::Travel>,
     net: Res<Net>,
     mut toasts: ResMut<crate::ui::Toasts>,
+    mut watching: Local<bool>,
 ) {
     use crate::ui::Act;
+    // a mini game has this player watching, or lets them play again
+    if net.watching() != *watching {
+        *watching = net.watching();
+        settings.spectator = *watching;
+        toasts.push(if *watching { "You're watching: you float, and nobody sees you." } else { "You're back in the game." });
+    }
     let kept = net.kept();
     if kept.map_or(settings.own_survival.is_some(), |s| s != settings.survival) {
         keep_mode(kept, &mut settings, &mut toasts);

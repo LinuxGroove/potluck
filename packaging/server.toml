@@ -112,6 +112,8 @@ cheats = true
 # base = "only"
 # base_only = ["workbench", "farming"]
 # base_off = ["boars"]
+# The mini games (bedwars, skywars, buildbattle) run only when named in
+# base_only: a world for one is base = "only" with base_only = ["bedwars"].
 
 # Tell the local network about this world.
 beacon = true

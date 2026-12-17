@@ -1,0 +1,113 @@
+name = "Sky Wars"
+by = "Potluck"
+kind = "game"
+about = "Up to eight players on islands in the sky. The cages open: loot your crates, bridge, fight and knock the others into the void. Every island's crates hold the same, the middle's hold better, and the last one standing wins."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.44"
+tweak = "0.1"
+game = "0.1"
+store = "0.1"
+ui = "0.3"
+sound = "0.2"
+holo = "0.1"
+arena = "0.1"
+
+[blocks.loot_crate]
+name = "Loot crate"
+kind = "wood"
+hardness = 20
+colors = { a = "#8a5a2a", b = "#6a4220", c = "#3a2410", g = "#e8c050" }
+picture = """
+cccccccccccccccc
+caaaaaaaaaaaaaac
+cabbbbbbbbbbbbac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabaaaaggaaaabac
+cccccccggccccccc
+cabaaaaggaaaabac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabbbbbbbbbbbbac
+caaaaaaaaaaaaaac
+cccccccccccccccc
+"""
+
+[blocks.opened_crate]
+name = "Opened crate"
+kind = "wood"
+hardness = 20
+colors = { a = "#6a4a2a", b = "#4a3018", c = "#2a1a0a" }
+picture = """
+cccccccccccccccc
+caaaaaaaaaaaaaac
+cabbbbbbbbbbbbac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cccccccccccccccc
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabaaaaaaaaaabac
+cabbbbbbbbbbbbac
+caaaaaaaaaaaaaac
+cccccccccccccccc
+"""
+
+[items.sky_apple]
+name = "Sky apple"
+kind = "food"
+food = 4
+says = "A sky apple: it heals you, and gives you two gold hearts."
+colors = { g = "#f2c230", d = "#b8861a", w = "#fff2b0", s = "#5a3a1a", l = "#5ab040" }
+picture = """
+................
+.......s.ll.....
+.......sll......
+....gggsggg.....
+...ggwggggggd...
+..gwwgggggggdd..
+..gwgggggggggd..
+..ggggggggggdd..
+..ggggggggggdd..
+..gggggggggddd..
+...gggggggddd...
+....ggggdddd....
+.....dddddd.....
+................
+................
+................
+"""
+
+[items.blink_pearl]
+name = "Blink pearl"
+stack = 16
+colors = { a = "#1a4a4a", b = "#2a8a7a", c = "#7af0d0", w = "#e8fff8" }
+picture = """
+................
+................
+.....aaaaaa.....
+....abbbbbba....
+...abbccbbbba...
+..abbcwwcbbbba..
+..abcwwcbbbbba..
+..abccbbbbbbba..
+..abbbbbbbbcba..
+..abbbbbbbccba..
+...abbbbbccba...
+....abbbbbba....
+.....aaaaaa.....
+................
+................
+................
+"""

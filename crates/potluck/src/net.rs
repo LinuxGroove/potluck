@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 80;
+pub const PROTOCOL: u32 = 81;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -319,6 +319,9 @@ pub enum Msg {
     /// keeps you in (Some(true) survival), if it does. Sent when either
     /// changes, and after the welcome if you're an op or kept.
     Powers { op: bool, kept: Option<bool> },
+    /// A mini game makes you a spectator (`arena.mode`, PROTOCOL 81): you
+    /// float and watch, and others don't see you, until it says otherwise.
+    Watch { on: bool },
     /// Whether an op lets you fly (`/fly NAME on|off`, PROTOCOL 55): None
     /// when it's left to the mode (creative players fly, survival ones don't).
     Fly { allowed: Option<bool> },
@@ -406,6 +409,9 @@ pub struct Remote {
     pub op: bool,
     /// The mode the world keeps them in (Some(true) survival), if it does.
     pub kept: Option<bool>,
+    /// A mini game has them watching (`arena.mode`): they change nothing,
+    /// and nobody else hears of them.
+    pub watch: bool,
     /// Whether an op lets them fly: None leaves it to their mode.
     pub fly: Option<bool>,
     /// What the host lets them dig: seconds of digging in hand, and when
@@ -469,7 +475,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, young: false, link: None, op: false, kept: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, young: false, link: None, op: false, kept: None, watch: false, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -543,6 +549,8 @@ pub struct ClientNet {
     /// What the host said this player may do (`Msg::Powers`).
     op: bool,
     kept: Option<bool>,
+    /// Whether a mini game has this player watching (`Msg::Watch`).
+    watch: bool,
     /// Whether an op lets this player fly (`Msg::Fly`).
     fly: Option<bool>,
     /// On a server of many worlds: the portals as the host last said, and
@@ -661,6 +669,7 @@ impl ClientNet {
             found: vec![],
             op: false,
             kept: None,
+            watch: false,
             fly: None,
             portals: None,
             no_map: false,
@@ -1087,6 +1096,11 @@ pub fn host_net(
     if me.is_some() {
         net.follow_host(settings.survival, scripts.world_rules().guests_bring);
     }
+    // what mini games say about players' modes (`arena.mode`)
+    let modes = std::mem::take(&mut scripts.shared.lock().unwrap().arena_modes);
+    for (pid, kept, watch) in modes {
+        net.set_arena_mode(pid, kept, watch);
+    }
     // guests in survival carry what the host keeps for them here
     if let Role::Host(h) = &mut net.role {
         for p in h.players.values_mut().filter(|p| p.welcomed) {
@@ -1354,9 +1368,22 @@ pub fn host_net(
                         let survival = net.kept_of(id).unwrap_or_else(|| scripts.in_survival(id));
                         let mut refused = vec![];
                         let mut placed: Vec<IVec3> = vec![];
+                        let watching = net.remote_players().iter().any(|r| r.id == id && r.watch);
+                        let mut told = false;
                         for (x, y, z, b) in list {
                             let p = IVec3::new(x, y, z);
                             let old = voxels.at(p);
+                            // a mini game's areas: what its players may change, and
+                            // nothing at all for those only watching
+                            let arena = if watching { Err("You're watching.") } else { voxels.arena.may(id, p, old, b) };
+                            if let Err(why) = arena {
+                                if !told {
+                                    net.tell(id, why);
+                                    told = true;
+                                }
+                                refused.push((x, y, z, old));
+                                continue;
+                            }
                             // the host's word on what a guest can change: near them,
                             // and in survival only what their hands can break, no faster
                             if !net.may_change(id, p, old, b, survival, now, &scripts) {
@@ -1645,6 +1672,7 @@ pub fn host_net(
         }
         everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone(), swings: Some(p.swings), pieces: Some(p.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(p.tag.clone()) }));
         let bodies = snap_bodies(&herd);
+        let watchers: HashSet<u32> = net.remote_players().iter().filter(|p| p.watch).map(|p| p.id).collect();
         if let Role::Host(h) = &mut net.role {
             let mut sent = 0;
             for p in h.players.values_mut().filter(|p| p.welcomed) {
@@ -1663,7 +1691,15 @@ pub fn host_net(
                         }
                     }
                 }
-                for m in news_for(p.id, p.pos, p.worn, &mut p.seen, &everyone, &bodies, &herd) {
+                // nobody hears of players a mini game has watching
+                let seen: Vec<PlayerSnap>;
+                let everyone = if watchers.is_empty() {
+                    &everyone
+                } else {
+                    seen = everyone.iter().filter(|s| s.id == p.id || !watchers.contains(&s.id)).cloned().collect();
+                    &seen
+                };
+                for m in news_for(p.id, p.pos, p.worn, &mut p.seen, everyone, &bodies, &herd) {
                     let f = frame_msg(&m);
                     sent += f.len();
                     let _ = out.send(f);
@@ -2284,6 +2320,32 @@ impl Net {
 
     /// Makes a player here an op, or not, and keeps them in a mode (the
     /// host), telling their game.
+    /// Whether a mini game has this game's player watching.
+    pub fn watching(&self) -> bool {
+        matches!(&self.role, Role::Client(c) if c.watch)
+    }
+
+    /// What a mini game says about a player's mode (`arena.mode`): the mode
+    /// it keeps them in (None gives them back to the world's), and whether
+    /// they only watch.
+    pub fn set_arena_mode(&mut self, pid: u32, kept: Option<bool>, watch: bool) {
+        if let Role::Host(h) = &mut self.role {
+            let world = h.rules.mode.kept();
+            if let Some(p) = h.players.get_mut(&pid).filter(|p| p.welcomed) {
+                let kept = kept.or(world);
+                let Some(o) = &p.out else { return };
+                if p.kept != kept {
+                    p.kept = kept;
+                    let _ = o.send(frame_msg(&Msg::Powers { op: p.op, kept }));
+                }
+                if p.watch != watch {
+                    p.watch = watch;
+                    let _ = o.send(frame_msg(&Msg::Watch { on: watch }));
+                }
+            }
+        }
+    }
+
     pub fn set_powers(&mut self, pid: u32, op: bool, kept: Option<bool>) {
         if let Role::Host(h) = &mut self.role {
             if let Some(p) = h.players.get_mut(&pid).filter(|p| p.welcomed) {
@@ -2696,6 +2758,11 @@ pub fn client_net(
                     if let Role::Client(c) = &mut net.role {
                         c.found.truncate(4);
                         c.found.push(crate::commands::Going { name, at: Vec3::from_array(at), by });
+                    }
+                }
+                Msg::Watch { on } => {
+                    if let Role::Client(c) = &mut net.role {
+                        c.watch = on;
                     }
                 }
                 Msg::Powers { op, kept } => {

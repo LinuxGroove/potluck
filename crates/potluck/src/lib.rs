@@ -6,6 +6,7 @@
 pub mod ai;
 pub mod ai_talk;
 pub mod anim;
+pub mod arena;
 pub mod behaviours;
 pub mod blocks;
 pub mod bridge;
@@ -169,11 +170,12 @@ fn start(
     mut toasts: ResMut<ui::Toasts>,
     only: Option<Res<game::OnlyBase>>,
 ) {
-    let off: Vec<String> = match only {
+    let off: Vec<String> = match &only {
         Some(only) => lib.list.values().filter(|c| c.origin == creations::Origin::Base && !only.0.contains(&c.id)).map(|c| c.id.clone()).collect(),
         None => vec![],
     };
-    game::start_world_without(&mut lib, &mut scripts, &mut herd, &mut net, &mut toasts, &off);
+    let wanted = only.map(|o| o.0.clone()).unwrap_or_default();
+    game::start_world_without(&mut lib, &mut scripts, &mut herd, &mut net, &mut toasts, &off, &wanted);
 }
 
 #[cfg(test)]

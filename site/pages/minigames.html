@@ -1,0 +1,52 @@
+<!--
+title: Mini games
+description: Bed Wars, Sky Wars and Build Battle on Potluck's official server: how each plays, how to join from the Lobby, and the boards.
+section: minigames.html
+-->
+<section class="band">
+  <div class="wrap">
+    <div class="words">
+      <p class="kicker">Mini games</p>
+      <h1>Rounds of ten minutes, with friends or anyone</h1>
+      <p class="lead">Potluck's official server has worlds made for one game each. Walk through an arch in the Lobby, wait a moment in the glass room over the map, and the round begins. When it ends the map is put back as it was, and the next round starts as soon as there are enough players. Your wins, kills and points go on the boards.</p>
+      <p>Each game is a creation like any other: read its code, remix it and host your own. They use {{ module arena }} for the parts only the host can be trusted with: what players may change, putting the map back, and watching after you're out.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <div class="tiles">
+      <div class="tile"><div>
+        <h3>{{ creation bedwars "Bed Wars" }}</h3>
+        <p>Up to sixteen players in four teams, each on an island in the sky with a bed. While your bed stands you come back after a fall; once it's broken, a fall is your last.</p>
+        <p>Stand on your island's forge for iron and gold, fetch diamonds from the islands between and emeralds from the middle. The shopkeeper sells wool to bridge with, terracotta, glass and duskstone to wall your bed in, swords, armor that you keep, better pickaxes, gold apples, fireballs and bridge eggs. The quartermaster sells upgrades for the whole team: sharp swords, reinforced armor, quicker mining, a better forge, a healing pool. After 25 minutes every bed goes.</p>
+      </div></div>
+      <div class="tile"><div>
+        <h3>{{ creation skywars "Sky Wars" }}</h3>
+        <p>Up to eight players, each in a glass cage on an island of their own. The cages open after five seconds: loot your two crates, bridge toward the middle, and knock everyone else into the void.</p>
+        <p>Every island's crates hold exactly the same in a round, so nobody's start is luckier. The middle's crates hold better, and fill again at three and six minutes. Armor goes on with Interact, sky apples heal, and a blink pearl takes you where it lands. After nine minutes the void rises, so every round ends.</p>
+      </div></div>
+      <div class="tile"><div>
+        <h3>{{ creation buildbattle "Build Battle" }}</h3>
+        <p>Everyone votes on one of three themes, then builds it on a plot of their own, in creative, with every block, for five minutes. Only you can change your plot.</p>
+        <p>Then everyone flies round every plot in turn and rates it, from Super poor to Legendary, without knowing whose it is. The builders are named at the end, and the most points wins. Builds that ignore the theme or aren't fine for everyone can be rated Not OK, which scores nothing and lets the server's moderators know. Build Battle is for all ages.</p>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split">
+    <div class="words">
+      <p class="kicker">Playing</p>
+      <h2>How to join</h2>
+      <p>On the title screen, <b>Play on the official server</b> takes you to the Lobby. Each game has an arch there, lit green while it's open, with how many are playing on the plaque under it. If a round is on when you arrive you watch it, floating and unseen, and you're in the next.</p>
+      <p>Everything works on a pad: the shop and the votes are menus you move through with the stick and A, and the games' lines sit at the top left.</p>
+      <h2>The boards</h2>
+      <p>Bed Wars counts wins, kills, final kills, beds broken and games played; Sky Wars wins, kills and games played; Build Battle wins, points and games played. They're on each game's page on the market and on the market's boards, beside the most played worlds and creations.</p>
+      <h2>Run them yourself</h2>
+      <p>A <code>potluck-server</code> runs one as a world of its own with <code>base = "only"</code> and <code>base_only = ["bedwars"]</code> in its <code>server.toml</code> (or <code>skywars</code>, or <code>buildbattle</code>). The games decide who can hurt whom themselves, so leave <code>pvp</code> off. A kept world in the game runs one when its <code>world.toml</code> says so under <code>[creations] enable</code>.</p>
+    </div>
+  </div>
+</section>
