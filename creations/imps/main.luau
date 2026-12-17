@@ -18,7 +18,7 @@ local knobs = tweak {
 	burn = { 2, min = 0, max = 8, label = "How hard an ember stings", order = 2 },
 	every = { 3.5, min = 1, max = 12, label = "Seconds between embers", order = 3 },
 	fires = { true, label = "Embers start small fires", order = 4 },
-	bops = { 8, min = 1, max = 18, label = "Bops to pop one by hand", order = 5 },
+	bops = { 5, min = 1, max = 18, label = "Bops to pop one by hand", order = 5 },
 }
 
 -- How many come, how often they throw and how hard, by the world's danger.

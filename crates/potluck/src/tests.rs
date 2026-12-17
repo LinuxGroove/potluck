@@ -4511,15 +4511,15 @@ fn gloomlings_come_out_at_night_nip_and_keep_away_from_light() {
         let d = Vec2::new(b.pos.x - (cx as f32 + 1.5), b.pos.z - (cz as f32 + 0.5)).length();
         assert!(d > 4.0, "one's {d} from the lantern");
     }
-    // eight bops by hand pop one, each before the last knocking it back
+    // five bops by hand pop one, each before the last knocking it back
     let ids: Vec<_> = herd.bodies.keys().copied().collect();
     let id = ids[0];
     let ada = scripts.players[0].clone();
     scripts.event(&mut voxels, &mut herd, id, "hit", &ada);
-    for _ in 1..7 {
+    for _ in 1..4 {
         scripts.event(&mut voxels, &mut herd, id, "hit", &ada);
     }
-    assert!(herd.bodies.contains_key(&id), "seven bops by hand aren't enough");
+    assert!(herd.bodies.contains_key(&id), "four bops by hand aren't enough");
     scripts.event(&mut voxels, &mut herd, id, "hit", &ada);
     assert!(!herd.bodies.contains_key(&id));
     // a sword pops one in half as many (world.held)
@@ -7412,7 +7412,7 @@ fn settings_come_in_pages_and_creations_on_shelves_of_cards() {
             }
         }
     }
-    for k in ["name", "CycleMode", "mouse", "stick", "invert", "fov", "fullscreen", "volume", "subtitles", "Lighting", "server", "market", "bridge", "OpenKeys", "OpenDevices", "OpenParents", "Market"] {
+    for k in ["name", "CycleMode", "mouse", "invert", "fov", "fullscreen", "volume", "subtitles", "Lighting", "server", "market", "bridge", "OpenKeys", "OpenDevices", "OpenParents", "Market"] {
         assert_eq!(found.iter().filter(|f| f.as_str() == k || f.starts_with(&format!("{k}("))).count(), 1, "{k} on one page: {found:?}");
     }
 

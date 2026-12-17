@@ -1079,7 +1079,7 @@ pub fn walk(
                 heard.game(n, pos, 0.55, wobble * 0.85);
             }
         }
-        if settings.survival && !wet_now && fell > 3.5 && me.perks[FEATHER] <= 0.0 {
+        if settings.survival && !wet_now && fell >= 4.0 && me.perks[FEATHER] <= 0.0 {
             me.hurt((fell - 3.0).floor());
         }
     }

@@ -164,7 +164,7 @@ fn render(app: &App, h: &HeaderMap, t: &Tester, secret: Option<&str>, done: &str
                 }
             } @else {
                 @if let Some(a) = &linked {
-                    div.box { h4 { "Your game account" } p { "Linked to " a href={ "/@" (a.handle) } { "@" (a.handle) } ". You're in the closed beta, and " a href="/me" { "your player page" } " shows your testing too." } }
+                    div.box { h4 { "Your game account" } p { "Linked to " @if !a.name.is_empty() { b { (a.name) } " (" } a href={ "/@" (a.handle) } { "@" (a.handle) } @if !a.name.is_empty() { ")" } ". Your player name above is only for the testers board. You're in the closed beta, and " a href="/me" { "your player page" } " shows your testing too." } }
                 } @else if let Some(code) = &code {
                     (link_box(code))
                 }
@@ -203,7 +203,7 @@ fn feedback_form(base: &str, typed: &Typed) -> Markup {
     html! {
         div.box {
             h2 { "Send feedback" }
-            p.note.warn { "For invited grown-ups. What you write and any screenshot become public on GitHub, so leave out names and contact details, and check your picture for them too." }
+            p.note.warn { "What you write and any screenshot become public on GitHub, so leave out names and contact details, and check your picture for them too." }
             form method="post" action=(base) enctype="multipart/form-data" {
                 input type="hidden" name="nonce" value=(codes::token());
                 label.field { "A short title" input type="text" name="title" maxlength=(playtest::TITLE_MAX) value=(typed.title) required; }

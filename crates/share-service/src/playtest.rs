@@ -79,9 +79,9 @@ pub const DEVICE_MAX: usize = 100;
 pub const SHOT_MAX: usize = 8 * 1024 * 1024;
 /// A picture's longest side once kept.
 const SHOT_SIDE: u32 = 2560;
-pub const PER_HOUR: i64 = 5;
-pub const PER_DAY: i64 = 20;
-const ALL_PER_DAY: i64 = 100;
+pub const PER_HOUR: i64 = 100;
+pub const PER_DAY: i64 = 500;
+const ALL_PER_DAY: i64 = 2000;
 const LABEL: &str = "playtest";
 /// A page asking again sooner than this gets what's kept.
 const FRESH_OPEN: i64 = 60;

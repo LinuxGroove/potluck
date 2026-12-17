@@ -417,22 +417,49 @@ fn table() -> Tex {
 
 fn stool() -> Tex {
     let s = seed_of("stool");
-    let mut a = Art::new("stool", &[PLANK]);
+    let mut a = Art::new("stool", &[PLANK, WOOL_RED]);
     a.fill(|x, y, _| {
         let (xi, yi) = (x as i32, y as i32);
-        if inside(x, y, 12, 52, 28, 36) {
-            let mut p = wood(x, y, true, s, 0.12);
-            if yi == 28 {
-                p.t += 0.2;
-            } else if yi == 35 {
+        // a stitched red cushion on top, rounded at its ends
+        if inside(x, y, 11, 53, 24, 31) {
+            let end = xi == 11 || xi == 52;
+            if end && (yi == 24 || yi == 30) {
+                return clear();
+            }
+            let mut t = 0.55 + 0.1 * (vn(x, y, 8, 3, s ^ 3) - 0.5);
+            if yi == 24 {
+                t += 0.2;
+            } else if yi == 30 {
+                t -= 0.25;
+            }
+            if (xi - 12) % 10 == 0 && yi > 25 && yi < 29 {
+                t -= 0.2;
+            }
+            return px(1, t, 0.9, 0.9);
+        }
+        // the wooden seat under it
+        if inside(x, y, 14, 50, 31, 36) {
+            let mut p = wood(x, y, true, s, 0.0);
+            if yi == 35 {
                 p.t -= 0.3;
             }
             return p;
         }
-        if inside(x, y, 16, 24, 36, 64) || inside(x, y, 40, 48, 36, 64) {
-            let mut p = wood(x, y, false, s ^ 1, -0.02);
-            if xi == 16 || xi == 40 {
+        // legs that lean outwards, with a rung between them
+        let lean = (yi - 36) / 6;
+        if inside(x, y, 16 - lean, 24 - lean, 36, 64) || inside(x, y, 40 + lean, 48 + lean, 36, 64) {
+            let mut p = wood(x, y, false, s ^ 1, -0.08);
+            if xi == 16 - lean || xi == 40 + lean {
                 p.t += 0.15;
+            }
+            return p;
+        }
+        if inside(x, y, 20, 44, 49, 53) {
+            let mut p = wood(x, y, true, s ^ 2, 0.05);
+            if yi == 49 {
+                p.t += 0.2;
+            } else if yi == 52 {
+                p.t -= 0.3;
             }
             return p;
         }

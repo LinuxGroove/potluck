@@ -296,6 +296,7 @@ fn main() {
         .add_systems(Startup, ((ui::fonts, setup, ui::spawn_hud, ui::spawn_effects, vitals::spawn, map::spawn_hud, map::spawn_map, chat::spawn_feed, waypoints::spawn_fade, hitfx::spawn_vignette).chain(), render::motes::setup, render::fall::setup))
         .add_systems(PreUpdate, input::triggers_from_axes.before(bevy::input::InputSystems))
         .add_systems(PostStartup, map::palette)
+        .add_systems(Update, ui::drop_outside.after(ui::menu_input).before(game::do_acts))
         .add_systems(
             Update,
             (

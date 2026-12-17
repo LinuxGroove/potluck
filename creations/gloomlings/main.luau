@@ -21,7 +21,7 @@ local knobs = tweak {
 	how_many = { 4, min = 0, max = 8, label = "How many follow you at night (0 for none)", order = 3 },
 	bite = { 1, min = 0, max = 4, label = "How hard they nip", order = 4 },
 	shy = { 6, min = 2, max = 12, label = "How far they keep from a light", order = 5 },
-	bops = { 8, min = 1, max = 16, label = "Bops to pop one by hand", order = 6 },
+	bops = { 5, min = 1, max = 16, label = "Bops to pop one by hand", order = 6 },
 }
 
 -- How many come and how hard they nip, by the world's danger.

@@ -22,7 +22,8 @@ use crate::KnobEdits;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     Use(u64),
-    Hit(u64),
+    /// A blow at a creature; the flag is a critical hit, struck while falling.
+    Hit(u64, bool),
     Dismount,
     Ride(Vec2, f32),
     /// One of a creation's actions (`@potluck/input`), pressed or let go.
@@ -66,6 +67,10 @@ pub enum Action {
         all: bool,
         dir: [f32; 3],
     },
+    /// Throw away what a player was holding on the cursor, which the host's
+    /// copy of their pockets still has: it's taken from there, and lies in
+    /// front of them (PROTOCOL 81).
+    TossThing { thing: u16, n: u32, dir: [f32; 3] },
     /// Make a recipe from the item guide at a table: the creation and
     /// station that keep it, and its place there.
     UseRecipe { creation: String, station: String, index: u16 },
@@ -384,12 +389,13 @@ pub fn interact(
             me.swing(crate::held::Swing::Use);
             actions.0.push((pid, Action::Use(id)));
         }
-        // holding the button keeps hitting a creature, as it keeps digging
-        // a block (players take one press for each blow)
-        if (c.break_pressed || c.break_held) && me.hit_wait <= 0.0 {
+        // each blow takes a new press: holding the button keeps digging a
+        // block but never keeps hitting, so breaking a block and then
+        // aiming at a creature behind it doesn't start a fight
+        if c.break_pressed && me.hit_wait <= 0.0 {
             me.hit_wait = crate::player::HIT_WAIT;
             me.swing(crate::held::Swing::Strike);
-            actions.0.push((pid, Action::Hit(id)));
+            actions.0.push((pid, Action::Hit(id, !me.on_ground && me.vel.y < -0.5 && !me.flying && !me.in_water)));
             if settings.survival {
                 me.effort += 0.1;
             }
@@ -539,11 +545,11 @@ pub fn host_step(
     for (pid, a) in std::mem::take(&mut actions.0) {
         let Some(player) = players.iter().find(|p| p.id == pid).cloned() else { continue };
         // using, hitting and shooting go no faster than hands can
-        if matches!(a, Action::Use(_) | Action::Hit(_) | Action::HitPlayer(_) | Action::UseItem(_) | Action::Sow(_)) && pid != my_id && !press_allowed(&mut presses, pid, now) {
+        if matches!(a, Action::Use(_) | Action::Hit(..) | Action::HitPlayer(_) | Action::UseItem(_) | Action::Sow(_)) && pid != my_id && !press_allowed(&mut presses, pid, now) {
             continue;
         }
         // and only reach creatures near enough to touch
-        if let Action::Use(id) | Action::Hit(id) = a {
+        if let Action::Use(id) | Action::Hit(id, _) = a {
             if pid != my_id && !herd.bodies.get(&id).is_some_and(|b| body_in_reach(b, player.pos)) {
                 continue;
             }
@@ -566,11 +572,15 @@ pub fn host_step(
                     scripts.event(&mut voxels, &mut herd, id, "used", &player);
                 }
             }
-            Action::Hit(id) => {
+            Action::Hit(id, crit) => {
                 if let Some(b) = herd.bodies.get_mut(&id) {
                     b.knock(player.pos);
                 }
-                scripts.event(&mut voxels, &mut herd, id, "hit", &player)
+                scripts.event(&mut voxels, &mut herd, id, "hit", &player);
+                // a blow struck while falling lands twice
+                if crit {
+                    scripts.event(&mut voxels, &mut herd, id, "hit", &player);
+                }
             }
             Action::Dismount => {
                 for b in herd.bodies.values_mut() {
@@ -664,6 +674,16 @@ pub fn host_step(
                             dir * 4.5 + Vec3::Y * 1.5,
                             crate::loot::TOSS_WAIT,
                         );
+                    }
+                }
+            }
+            Action::TossThing { thing, n, dir } => {
+                let dir = Vec3::from_array(dir);
+                if dir.is_finite() && n > 0 && (pid == my_id || press_allowed(&mut presses, pid, now)) {
+                    if let Some(n) = scripts.toss_thing(pid, thing, n.min(crate::items::stack(thing))) {
+                        let dir = dir.normalize_or_zero();
+                        let at = player.pos + Vec3::Y * 1.3 + dir * 0.4;
+                        shots.loot.put(thing, n, at, dir * 4.5 + Vec3::Y * 1.5, crate::loot::TOSS_WAIT);
                     }
                 }
             }
@@ -1591,6 +1611,17 @@ pub fn do_acts(
                 spread(&mut me, &mut focus, &spots);
                 focus.pockets = me.pockets;
             }
+            Act::DropCursor => {
+                // a click outside the menu throws away what's held
+                if let Some((t, n)) = me.cursor.take() {
+                    me.fetching = None;
+                    if settings.survival {
+                        toasts.push(format!("Dropped {}", crate::items::name(t)));
+                        actions.0.push((net.my_id, Action::TossThing { thing: t, n, dir: me.forward().to_array() }));
+                    }
+                }
+                focus.pockets = me.pockets;
+            }
             Act::PutAway => {
                 if me.put_cursor_away() > 0 {
                     toasts.push("No room to put it away");
@@ -1610,6 +1641,12 @@ pub fn do_acts(
                         focus.grid_pick = 0;
                     }
                 }
+            }
+            Act::FromGrid(k) if focus.craft_size > 0 => {
+                // what lies on a square is only set aside from the pockets
+                let c = focus.cell_of(k);
+                focus.cells[c] = (0, 0);
+                focus.grid_pick = 0;
             }
             Act::ClearGrid => {
                 focus.cells = [(0, 0); 9];

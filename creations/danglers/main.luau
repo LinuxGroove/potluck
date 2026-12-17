@@ -17,7 +17,7 @@ local ui = require("@potluck/ui@0.2")
 local knobs = tweak {
 	how_many = { 2, min = 0, max = 6, label = "How many hang near you in deep caves (0 for none)", order = 1 },
 	bite = { 3, min = 0, max = 8, label = "How hard they bite", order = 2 },
-	bops = { 14, min = 1, max = 36, label = "Bops to beat one by hand", order = 3 },
+	bops = { 7, min = 1, max = 36, label = "Bops to beat one by hand", order = 3 },
 	shy = { 4, min = 2, max = 12, label = "How far a light keeps them from dropping", order = 4 },
 	lure = { "#80e8d8", label = "Lure color", order = 5 },
 }

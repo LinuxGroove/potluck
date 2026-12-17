@@ -411,7 +411,7 @@ fn tick(bot: &mut Bot, dt: f32, address: &str, ground: &mut Ground, counts: &mut
                 bot.riding = Some((id, 5.0 + rng.next() * 10.0));
                 Action::Use(id)
             } else {
-                Action::Hit(id)
+                Action::Hit(id, false)
             };
             counts.acts += 1;
             send(bot, &Msg::Act(act));
