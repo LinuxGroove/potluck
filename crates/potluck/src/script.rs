@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 48), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 2), ("holo", 0, 1), ("arena", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 48), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 1), ("arena", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -588,6 +588,8 @@ pub struct PortalInfo {
     /// The Lobby, and whether the server made it itself (`[lobby] mode = "auto"`).
     pub lobby: bool,
     pub plaza: bool,
+    /// A mini game, not a world to stay in (portals 0.3).
+    pub game: bool,
 }
 
 /// Where a player can be seen wearing something (`world.wear`): a cap or
@@ -3396,6 +3398,7 @@ impl Vm {
                             t.set("here", p.here)?;
                             t.set("lobby", p.lobby)?;
                             t.set("plaza", p.plaza)?;
+                            t.set("game", p.game)?;
                             out.set(i + 1, t)?;
                         }
                         Ok(out)

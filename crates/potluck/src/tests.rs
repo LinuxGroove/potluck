@@ -111,6 +111,7 @@ fn the_lobbys_plaques_follow_who_is_playing() {
         here,
         lobby: here,
         plaza: here,
+        game: false,
     };
     for players in [0, 1, 0] {
         scripts.shared.lock().unwrap().portal_list = vec![portal("lobby", 1, true), portal("meadow", players, false)];
@@ -118,6 +119,69 @@ fn the_lobbys_plaques_follow_who_is_playing() {
         let line = voxels.holos.titles.get("lobby/title:meadow").map(|t| t.line2.clone());
         assert_eq!(line, Some(format!("Survival - {players} playing")));
     }
+}
+
+#[test]
+fn the_lobbys_gates_stand_in_an_arc_worlds_left_games_right() {
+    home();
+    let lobby = Library::load().list.remove("lobby").expect("the base game has the Lobby");
+    let mut voxels = world::generate(world::PLAZA_SEED);
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.start(&lobby, &mut herd).unwrap();
+    let portal = |id: &str, here: bool, game: bool| crate::script::PortalInfo {
+        id: id.into(),
+        name: id.into(),
+        about: String::new(),
+        state: "open".into(),
+        players: 0,
+        max: 16,
+        mode: "survival".into(),
+        danger: "gentle".into(),
+        all_ages: true,
+        colour: String::new(),
+        here,
+        lobby: here,
+        plaza: here,
+        game,
+    };
+    let mut list = vec![portal("lobby", true, false)];
+    for w in ["meadow", "creative", "wilds", "isles", "fen", "dunes", "peaks"] {
+        list.push(portal(w, false, false));
+    }
+    for g in ["bedwars", "skywars", "buildbattle", "parkour"] {
+        list.push(portal(g, false, true));
+    }
+    scripts.shared.lock().unwrap().portal_list = list;
+    run(&mut scripts, &mut voxels, &mut herd, 3.0);
+    let at = |id: &str| {
+        let g = voxels.holos.gates.get(&format!("lobby/gate:{id}")).unwrap_or_else(|| panic!("a gate for {id}"));
+        Vec2::new(g.at[0], g.at[2])
+    };
+    let middle = Vec2::new(world::PLAZA.x, world::PLAZA.z);
+    let start = Vec2::new(world::START.x, world::START.z);
+    let ids = ["meadow", "creative", "wilds", "isles", "fen", "dunes", "peaks", "bedwars", "skywars", "buildbattle", "parkour"];
+    for id in ids {
+        let p = at(id);
+        let game = ["bedwars", "skywars", "buildbattle", "parkour"].contains(&id);
+        assert!(if game { p.x > middle.x } else { p.x < middle.x }, "{id} is on its side: {p}");
+        assert!(p.y < middle.y + 1.0, "{id} is ahead of the middle: {p}");
+        assert!(p.distance(middle) < world::PLAZA_R - 3.0, "{id} is on the plaza: {p}");
+    }
+    // seen from where players arrive, no gate stands in front of another
+    for a in ids {
+        for b in ids {
+            let (pa, pb) = (at(a), at(b));
+            if a == b || pa.distance(start) >= pb.distance(start) {
+                continue;
+            }
+            let d = (pb - start).normalize();
+            let off = (pa - start) - d * (pa - start).dot(d);
+            assert!(off.length() > 3.5, "{a} at {pa} stands in front of {b} at {pb}");
+        }
+    }
+    let first = voxels.holos.titles.get("lobby/title:bedwars").unwrap();
+    assert!(first.line2.starts_with("Mini game"), "{}", first.line2);
 }
 
 #[test]

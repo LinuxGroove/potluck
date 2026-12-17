@@ -795,11 +795,17 @@ impl Supervisor {
                         }
                     }
                 }
-                crate::portals::Dest::Remote(_) => {
+                crate::portals::Dest::Remote(a) => {
                     if let Some((st, players, max, protocol)) = remote.get(&p.id) {
                         p.state = *st;
-                        p.players = *players;
-                        p.max = *max;
+                        // a world named past the # isn't the one whose page answered:
+                        // only whether that server is up, and its protocol, carry over
+                        if crate::portals::remote_parts(a).1.is_empty() {
+                            p.players = *players;
+                            p.max = *max;
+                        } else if *st == State::Full {
+                            p.state = State::Open;
+                        }
                         p.protocol = *protocol;
                         if *protocol != 0 && *protocol != crate::net::PROTOCOL {
                             p.state = State::Mismatch;
@@ -818,6 +824,7 @@ impl Supervisor {
                 _ => None,
             })
             .collect();
+        let mut pools: Vec<String> = vec![];
         for mut f in fleet {
             if !list.iter().any(|p| p.id == f.id) {
                 if let crate::portals::Dest::Remote(a) = &f.to {
@@ -826,7 +833,24 @@ impl Supervisor {
                         fresher(&mut f, seen);
                     }
                 }
+                // a copy in another node's pool: one way in for the pool, not one each
+                if !f.group.is_empty() && !pools.contains(&f.group) {
+                    pools.push(f.group.clone());
+                }
+                if !f.group.is_empty() {
+                    f.hidden = true;
+                    f.game = true;
+                }
                 list.push(f);
+            }
+        }
+        for g in pools {
+            if list.iter().any(|p| p.id == g) {
+                continue;
+            }
+            let members: Vec<Portal> = list.iter().filter(|q| q.group == g && matches!(q.to, crate::portals::Dest::Remote(_))).cloned().collect();
+            if let Some(p) = pool_door(&g, &members) {
+                list.push(p);
             }
         }
         {
@@ -924,6 +948,43 @@ struct Watched {
     busy: bool,
 }
 
+/// The way into a pool of copies on another node: through a copy that's
+/// up (a warm one always is), asking for the pool by name, so that node
+/// sends the player on to whichever copy takes them
+/// (`remote:<copy>#<group>`). Its state and players are the copies'.
+fn pool_door(group: &str, members: &[Portal]) -> Option<Portal> {
+    let door = members.iter().find(|q| q.state == State::Open).or_else(|| members.first())?;
+    let crate::portals::Dest::Remote(a) = &door.to else { return None };
+    let address = crate::portals::remote_parts(a).0.to_string();
+    let first = &members[0];
+    Some(Portal {
+        id: group.to_string(),
+        name: first.name.clone(),
+        about: first.about.clone(),
+        to: crate::portals::Dest::Remote(format!("{address}#{group}")),
+        address,
+        state: if members.iter().any(|q| q.state == State::Open) {
+            State::Open
+        } else if members.iter().any(|q| q.state == State::Asleep) {
+            State::Asleep
+        } else if members.iter().all(|q| q.state == State::Full) {
+            State::Full
+        } else {
+            State::Down
+        },
+        players: members.iter().map(|q| q.players).sum(),
+        max: members.iter().map(|q| q.max).sum(),
+        mode: first.mode.clone(),
+        danger: first.danger.clone(),
+        all_ages: members.iter().all(|q| q.all_ages),
+        order: first.order,
+        colour: first.colour.clone(),
+        protocol: first.protocol,
+        game: true,
+        ..Default::default()
+    })
+}
+
 /// A fleet world as the registry has it, brought up to date by what its
 /// status page said. No answer (asleep, or unreachable) leaves the
 /// registry's word, and maintenance stays maintenance.
@@ -955,7 +1016,7 @@ pub fn probe(address: &str) -> (State, usize, usize, u32) {
 
 /// wss://host → https://host/status.json; a bare host:port → http.
 pub fn status_url(address: &str) -> Option<String> {
-    let a = address.trim().trim_end_matches('/');
+    let a = crate::portals::remote_parts(address).0.trim_end_matches('/');
     let (scheme, rest) = if let Some(r) = a.strip_prefix("wss://").or_else(|| a.strip_prefix("https://")) {
         ("https", r)
     } else if let Some(r) = a.strip_prefix("ws://").or_else(|| a.strip_prefix("http://")) {
@@ -1219,6 +1280,33 @@ mod console_tests {
             }
         }
         stop.store(true, Ordering::SeqCst);
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn another_nodes_pool_is_one_door_into_it() {
+        let (mut s, data) = server(POT2);
+        let copy = |n: u32, state: State, players: usize| Portal {
+            id: format!("bedwars-{n}"),
+            name: "Bed Wars".into(),
+            to: crate::portals::Dest::Remote(format!("wss://pot2.example.org/w/4712{n}")),
+            address: format!("wss://pot2.example.org/w/4712{n}"),
+            group: "bedwars".into(),
+            state,
+            players,
+            max: 8,
+            all_ages: true,
+            ..Default::default()
+        };
+        s.shared.lock().unwrap().fleet_portals = vec![copy(1, State::Open, 3), copy(2, State::Asleep, 0), copy(3, State::Asleep, 0)];
+        s.publish();
+        let list = s.portals();
+        assert!(list.iter().filter(|p| p.group == "bedwars").all(|p| p.hidden), "the copies aren't arches of their own");
+        let door = list.iter().find(|p| p.id == "bedwars").expect("one way into the pool");
+        assert!(!door.hidden && door.game);
+        assert_eq!(door.to, crate::portals::Dest::Remote("wss://pot2.example.org/w/47121#bedwars".into()));
+        assert_eq!(door.address, "wss://pot2.example.org/w/47121");
+        assert_eq!((door.state, door.players, door.max), (State::Open, 3, 24));
         let _ = std::fs::remove_dir_all(data);
     }
 

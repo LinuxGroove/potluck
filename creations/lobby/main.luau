@@ -14,14 +14,19 @@
 local world = require("@potluck/world@0.39")
 local ui = require("@potluck/ui@0.1")
 local store = require("@potluck/store@0.1")
-local portals = require("@potluck/portals@0.2")
+local portals = require("@potluck/portals@0.3")
 local holo = require("@potluck/holo@0.1")
 
-local MIDDLE_X = 192 -- the Green's middle
-local ROW_Z = 222 -- the first row of arches, north of the Green
-local APART = 14 -- between gates' middles (their names are wide)
-local PER_ROW = 5
-local ROW_APART = 12
+-- The gates stand on an arc round the plaza's middle, north of it, facing
+-- in: worlds ahead to the left, mini games ahead to the right, all in view
+-- from where players arrive. A side with more than fits on the arc goes on
+-- to a second arc behind, set between the first one's gates.
+local MIDDLE_X = 192 -- the plaza's middle (the Green's too)
+local MIDDLE_Z = 240
+local RADII = { 44, 55 } -- the arcs (the plaza's edge is at 60)
+local APART = 15 -- between gates' middles along an arc (their names are wide)
+local FIRST = 13 -- degrees off north of each side's first gate
+local LAST = 86 -- and the furthest one goes
 local FLOOR = 23 -- the plaza's (and the Green's) paving
 local NEAR = 9 -- how close shows a gate's name
 local AGAIN = 4 -- seconds before the same player goes through again
@@ -44,13 +49,15 @@ local DOWN_TINT = { "#ff4d4d", "#ffc0c0" }
 local OLD_PILLAR = "Stone bricks"
 local OLD_LIGHTS = { "Lime wool", "Light blue wool", "Gray wool", "Orange wool", "Red wool" }
 
-type Arch = { id: string, x: number, y: number, z: number }
-type Portal = { id: string, name: string, state: string, players: number, max: number, mode: string, about: string, danger: string, all_ages: boolean, here: boolean, lobby: boolean, plaza: boolean }
+-- facing: the way the gate's open side looks ("south" when not said)
+type Arch = { id: string, x: number, y: number, z: number, facing: string? }
+type Portal = { id: string, name: string, state: string, players: number, max: number, mode: string, about: string, danger: string, all_ages: boolean, here: boolean, lobby: boolean, plaza: boolean, game: boolean? }
 
 -- the arches as built, kept so a reload or a changed list takes them down first
 local built: { Arch } = store.get("arches") or {}
 -- 2: gates drawn by the game (1 was blocks, a light and a sign)
-local VERSION = 4
+-- 5: on arcs, worlds and mini games apart
+local VERSION = 5
 local last_went: { [number]: number } = {}
 local showing: { [number]: string } = {}
 
@@ -86,20 +93,34 @@ local function same(a: { Arch }, b: { Portal }): boolean
 	return true
 end
 
+-- Whether a gate's opening runs north to south (it faces east or west).
+local function sideways(a: Arch): boolean
+	return a.facing == "east" or a.facing == "west"
+end
+
+-- A spot `along` blocks across the gate's opening from its middle, and
+-- `out` blocks out of it.
+local function at_of(a: Arch, along: number, y: number, out: number): vector
+	if sideways(a) then
+		return vector.create(a.x + out, y, a.z + along)
+	end
+	return vector.create(a.x + along, y, a.z + out)
+end
+
 -- The pad a gate stands on (the gate is drawn by the game).
 local function shape(a: Arch, put: (vector, string) -> ())
-	for dx = -2, 2 do
-		for dz = -1, 1 do
-			put(vector.create(a.x + dx, a.y - 1, a.z + dz), PAD)
+	for d = -2, 2 do
+		for o = -1, 1 do
+			put(at_of(a, d, a.y - 1, o), PAD)
 		end
 	end
 	-- the dark frame round the opening: two posts and a lintel
 	for dy = 0, OPEN_H do
-		put(vector.create(a.x - 2, a.y + dy, a.z), FRAME)
-		put(vector.create(a.x + 2, a.y + dy, a.z), FRAME)
+		put(at_of(a, -2, a.y + dy, 0), FRAME)
+		put(at_of(a, 2, a.y + dy, 0), FRAME)
 	end
-	for dx = -1, 1 do
-		put(vector.create(a.x + dx, a.y + OPEN_H, a.z), FRAME)
+	for d = -1, 1 do
+		put(at_of(a, d, a.y + OPEN_H, 0), FRAME)
 	end
 end
 
@@ -108,11 +129,17 @@ local function tint_of(state: string): { string }
 end
 
 local MODES: { [string]: string } = { survival = "Survival", creative = "Creative", choose = "Survival or not" }
+local function kind_of(p: Portal): string
+	if p.game then
+		return "Mini game"
+	end
+	return MODES[p.mode] or "World"
+end
 local DANGERS: { [string]: string } = { peaceful = "Peaceful", gentle = "Gentle", normal = "Normal danger", hard = "Hard" }
 
 -- The short line on a gate's plaque: the kind of world and who's there.
 local function plaque_of(p: Portal): string
-	local kind = MODES[p.mode] or "World"
+	local kind = kind_of(p)
 	local line
 	if p.state == "asleep" then
 		line = `{kind} - asleep`
@@ -138,8 +165,8 @@ local function take_down()
 		holo.remove("gate:" .. a.id)
 		holo.remove("title:" .. a.id)
 		for dy = 0, OPEN_H do
-			for _, dx in { -2, -1, 0, 1, 2 } do
-				local at = vector.create(a.x + dx, a.y + dy, a.z)
+			for _, d in { -2, -1, 0, 1, 2 } do
+				local at = at_of(a, d, a.y + dy, 0)
 				if world.block(at) == FRAME then
 					world.set_block(at, "Air")
 				end
@@ -168,44 +195,95 @@ local function take_down()
 	store.set("arches", built)
 end
 
--- Fills any holes in the floor where the arches stand and have stood.
-local function mend(rows: number)
-	for row = 0, rows - 1 do
-		local z = ROW_Z - row * ROW_APART
-		for x = MIDDLE_X - 44, MIDDLE_X + 44 do
-			for dz = -1, 1 do
-				for y = FLOOR - 3, FLOOR do
-					local at = vector.create(x, y, z + dz)
-					if world.block(at) == "Air" then
-						world.set_block(at, if y == FLOOR then PAD else "Stone")
-					end
+-- Fills any holes in the floor under a gate.
+local function mend(a: Arch)
+	for d = -3, 3 do
+		for o = -2, 2 do
+			for y = FLOOR - 3, FLOOR do
+				local at = at_of(a, d, y, o)
+				if world.block(at) == "Air" then
+					world.set_block(at, if y == FLOOR then PAD else "Stone")
 				end
 			end
 		end
 	end
 end
 
-local function put_up(list: { Portal })
-	mend(math.max(1, math.ceil(#list / PER_ROW)))
-	for i, p in list do
-		local row = (i - 1) // PER_ROW
-		local col = (i - 1) % PER_ROW
-		local in_row = math.min(PER_ROW, #list - row * PER_ROW)
-		local x = MIDDLE_X + (col - (in_row - 1) / 2) * APART
-		x = math.floor(x)
-		local z = ROW_Z - row * ROW_APART
-		local y = FLOOR + 1
-		local a: Arch = { id = p.id, x = x, y = y, z = z }
+-- Where one side's gates go: from just off north outwards, `side` -1 to
+-- the west and 1 to the east, round arcs that fit as many as they can.
+local function spots(n: number, side: number): { { x: number, z: number, facing: string } }
+	local out = {}
+	local ring = 1
+	local i = 0
+	while #out < n and ring <= #RADII do
+		local r = RADII[ring]
+		local step = math.deg(APART / r)
+		-- the second arc's gates stand between the first's, so none hides another
+		local deg = FIRST + (if ring > 1 then step / 2 else 0) + i * step
+		if deg > LAST then
+			ring += 1
+			i = 0
+			continue
+		end
+		local a = math.rad(deg * side)
+		local x = math.floor(MIDDLE_X + r * math.sin(a))
+		local z = math.floor(MIDDLE_Z - r * math.cos(a))
+		-- the open side looks back toward the middle (gates turn by quarters)
+		local facing = if deg < 45 then "south" elseif side < 0 then "east" else "west"
+		table.insert(out, { x = x, z = z, facing = facing })
+		i += 1
+	end
+	-- more than both arcs hold: carry on round the outer one
+	while #out < n do
+		local r = RADII[#RADII]
+		local a = math.rad((LAST + (#out + 1) * 4) * side)
+		table.insert(out, { x = math.floor(MIDDLE_X + r * math.sin(a)), z = math.floor(MIDDLE_Z - r * math.cos(a)), facing = if side < 0 then "east" else "west" })
+	end
+	return out
+end
+
+-- Worlds first (the west side), then mini games (the east).
+local function in_order(list: { Portal }): { Portal }
+	local out = {}
+	for _, p in list do
+		if not p.game then
+			table.insert(out, p)
+		end
+	end
+	for _, p in list do
+		if p.game then
+			table.insert(out, p)
+		end
+	end
+	return out
+end
+
+local function put_side(ps: { Portal }, side: number)
+	local where = spots(#ps, side)
+	for i, p in ps do
+		local s = where[i]
+		local a: Arch = { id = p.id, x = s.x, y = FLOOR + 1, z = s.z, facing = s.facing }
+		mend(a)
 		shape(a, function(at, block)
 			world.set_block(at, block)
 		end)
 		for dy = 0, OPEN_H - 1 do
-			for dx = -1, 1 do
-				world.set_block(vector.create(x + dx, y + dy, z), "Air")
+			for d = -1, 1 do
+				world.set_block(at_of(a, d, a.y + dy, 0), "Air")
 			end
 		end
 		table.insert(built, a)
 	end
+end
+
+-- `list` is in_order's: the worlds, then the mini games.
+local function put_up(list: { Portal })
+	local worlds, games = {}, {}
+	for _, p in list do
+		table.insert(if p.game then games else worlds, p)
+	end
+	put_side(worlds, -1)
+	put_side(games, 1)
 	store.set("arches", built)
 end
 
@@ -221,7 +299,9 @@ end
 local function words(p: Portal): (string, string)
 	local state = if p.state == "asleep" then "asleep, wakes as you go" else p.state
 	local kind = {}
-	if MODES[p.mode] then
+	if p.game then
+		table.insert(kind, "Mini game")
+	elseif MODES[p.mode] then
 		table.insert(kind, MODES[p.mode])
 	end
 	if DANGERS[p.danger] then
@@ -245,7 +325,7 @@ local function tend()
 		end
 		return
 	end
-	local want = wanted(list)
+	local want = in_order(wanted(list))
 	if store.get("version") ~= VERSION or not same(built, want) then
 		take_down()
 		put_up(want)
@@ -259,7 +339,7 @@ local function tend()
 			holo.gate("gate:" .. a.id, {
 				style = "rift",
 				at = vector.create(a.x + 0.5, a.y, a.z + 0.5),
-				facing = "south",
+				facing = a.facing or "south",
 				width = OPEN_W,
 				height = OPEN_H,
 				color = tint[1],
@@ -304,7 +384,11 @@ local function watch()
 				ui.show(player, "arch_more", more, { at = "bottom" })
 				showing[player.id] = line .. more
 			end
-			local inside = math.abs(pos.x - (near.x + 0.5)) < 1.5 and math.abs(pos.z - (near.z + 0.5)) < 0.6 and pos.y >= near.y - 0.5 and pos.y < near.y + 3
+			local across, through = pos.x - (near.x + 0.5), pos.z - (near.z + 0.5)
+			if sideways(near) then
+				across, through = through, across
+			end
+			local inside = math.abs(across) < 1.5 and math.abs(through) < 0.6 and pos.y >= near.y - 0.5 and pos.y < near.y + 3
 			if inside and now - (last_went[player.id] or -AGAIN) >= AGAIN then
 				last_went[player.id] = now
 				portals.send(player.id, near.id)

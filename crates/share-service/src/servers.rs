@@ -130,6 +130,11 @@ pub struct Heartbeat {
     /// The server is for players of all ages, under 13 too.
     #[serde(default)]
     pub all_ages: bool,
+    /// A node of the market's own fleet: its worlds and games are listed
+    /// from the fleet, so it's kept off the list of others' servers (its
+    /// boards still count).
+    #[serde(default)]
+    pub official: bool,
 }
 
 #[derive(Deserialize)]
@@ -308,6 +313,7 @@ impl App {
             "UPDATE servers SET name = ?2, about = ?3, address = ?4, players = ?5, max_players = ?6, join_rule = ?7, creations = ?8, version = ?9, last_seen = ?10, all_ages = ?11 WHERE id = ?1",
             params![id, name, about, address, hb.players.clamp(0, 10_000), hb.max_players.clamp(0, 10_000), join, Value::Array(creations).to_string(), clip(&hb.version, 40), now(), hb.all_ages],
         )?;
+        db.execute("UPDATE servers SET official = ?2 WHERE id = ?1", params![id, hb.official])?;
         if let Some(ok) = reachable {
             db.execute("UPDATE servers SET probed = ?2, reachable = ?3 WHERE id = ?1", params![id, now(), ok])?;
         }
@@ -329,7 +335,7 @@ impl App {
     pub fn listed_servers(&self) -> R<Vec<Server>> {
         let db = self.db();
         let mut st = db.prepare(&format!(
-            "SELECT {SERVER_COLS} FROM servers s JOIN accounts a ON a.user_id = s.owner WHERE s.last_seen >= ?1 AND s.reachable = 1 AND s.hidden = 0 AND a.banned = 0 ORDER BY s.players DESC, s.last_seen DESC LIMIT 200"
+            "SELECT {SERVER_COLS} FROM servers s JOIN accounts a ON a.user_id = s.owner WHERE s.last_seen >= ?1 AND s.reachable = 1 AND s.hidden = 0 AND s.official = 0 AND a.banned = 0 ORDER BY s.players DESC, s.last_seen DESC LIMIT 200"
         ))?;
         let list = st.query_map([now() - LISTED_FOR], server_row)?.flatten().collect();
         Ok(list)

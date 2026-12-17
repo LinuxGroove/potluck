@@ -223,6 +223,8 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("accounts", "skin", "TEXT NOT NULL DEFAULT ''"),
     // the picture on its card: the hash of a small JPEG in the store
     ("creations", "cover", "TEXT NOT NULL DEFAULT ''"),
+    // one of the market's own fleet nodes (listed from the fleet instead)
+    ("servers", "official", "BIGINT NOT NULL DEFAULT 0"),
 ];
 
 fn add_columns(conn: &Connection) -> crate::sql::Result<()> {

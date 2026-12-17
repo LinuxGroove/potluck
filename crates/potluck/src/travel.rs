@@ -87,11 +87,19 @@ pub fn go_msg(link: &Link, to: &Portal, name: &str, handle: Option<&str>, young:
     let Some(signer) = &link.signer else { return Err("This world can't send players on just now.".into()) };
     let (world, aud) = match &to.to {
         Dest::Local(id) => (id.clone(), id.clone()),
-        Dest::Remote(a) => (String::new(), a.clone()),
+        // a world named on the other server: its front sends them on
+        Dest::Remote(a) => {
+            let (addr, world) = crate::portals::remote_parts(a);
+            (world.to_string(), addr.to_string())
+        }
         Dest::Group(_) => return Err("That portal goes nowhere.".into()),
     };
     let ticket = signer.ticket(&aud, name, handle, young, &link.here());
-    Ok(Msg::Go { address: to.address.clone(), note: format!("Off to {}...", to.name), world, ticket: Some(ticket) })
+    let address = match &to.to {
+        Dest::Remote(a) => crate::portals::remote_parts(a).0.to_string(),
+        _ => to.address.clone(),
+    };
+    Ok(Msg::Go { address, note: format!("Off to {}...", to.name), world, ticket: Some(ticket) })
 }
 
 /// This process's resident memory, in MB (Linux; 0 elsewhere).
@@ -181,6 +189,7 @@ pub fn travel(
                 here: p.id == here || matches!(&p.to, Dest::Local(id) if *id == here),
                 lobby: p.lobby,
                 plaza: p.plaza,
+                game: p.game || !p.round.is_empty(),
                 danger: p.danger.clone(),
             })
             .collect();

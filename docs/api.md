@@ -29,7 +29,7 @@ store = "0.1"
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
 | `@potluck/sky` | 0.2 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
 | `@potluck/power` | 0.1 | Loads on the Power creation's grids: a creation says a block somewhere wants watts (lights go last), and how many it was given a moment ago |
-| `@potluck/portals` | 0.2 | The worlds a server of several worlds leads to, and sending a player to one (a Lobby's own design) |
+| `@potluck/portals` | 0.3 | The worlds a server of several worlds leads to, and sending a player to one (a Lobby's own design) |
 | `@potluck/holo` | 0.1 | Glowing gates (Rift veil, Glyph arch, Voxel blocks) and titles (Rift, Glyph, Voxel, Graffiti with a plaque for a second line) drawn in the world, the same for everyone and saved with it, and a sign's lines |
 | `@potluck/input` | 0.1 | Actions of its own, on pad buttons and keys players can move, while a player rides its creature or it has their controls |
 | `@potluck/ui` | 0.6 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, and questions with choices, or a container's squares with the backpack beside |
@@ -268,9 +268,9 @@ For mini games that take a world over: Bed Wars, Sky Wars and Build Battle are t
 - `power.got(at)` is the watts it was given a moment ago (0 if it has none, or there is no Power creation). `power.release(at)` takes the load away; a creation's loads go when it stops.
 - `power.loads()` and `power.deliver(at, watts)` are for the Power creation, which hands out what the grids make.
 
-### `@potluck/portals` 0.2
+### `@potluck/portals` 0.3
 
-- `portals.list()` is the worlds a server of several worlds leads to, as they stand: each `{ id, name, about, state, players, max, mode, danger, all_ages, color, here, lobby, plaza }` (`danger` from 0.2: `"peaceful"`, `"gentle"`, `"normal"`, `"hard"` or `""`). `state` is `"open"`, `"full"`, `"asleep"` (it wakes when someone goes), `"waking"`, `"down"`, `"maintenance"`, `"mismatch"` (another version of Potluck) or `"unknown"`; `here` is the world this creation runs in, `lobby` the Lobby, and `plaza` a Lobby the server made itself. It's empty on a world that's alone.
+- `portals.list()` is the worlds a server of several worlds leads to, as they stand: each `{ id, name, about, state, players, max, mode, danger, all_ages, color, here, lobby, plaza, game }` (`game` from 0.3: a mini game, not a world to stay in; `danger` from 0.2: `"peaceful"`, `"gentle"`, `"normal"`, `"hard"` or `""`). `state` is `"open"`, `"full"`, `"asleep"` (it wakes when someone goes), `"waking"`, `"down"`, `"maintenance"`, `"mismatch"` (another version of Potluck) or `"unknown"`; `here` is the world this creation runs in, `lobby` the Lobby, and `plaza` a Lobby the server made itself. It's empty on a world that's alone.
 - `portals.send(player, id)` takes a player (by id) to that world, checked by the host as the Worlds menu is: younger players only to worlds for all ages, nobody into a full or closed world but ops, an asleep world woken first. It's false when there's no such player, and an error for a world that isn't in the list. `portals.here()` is this world's id, or nil.
 - `portals.sign(at, lines)` (0.2) writes up to four lines of 15 letters on the sign at `at`. Where there's only air, with a wall behind to the north, it hangs a sign there first, facing south. It's false when there's no sign and no wall, or the world is alone.
 - The base Lobby creation is the example: on a Lobby the server makes itself it builds an arch for each world north of the Green, lights it by the world's state, hangs a sign on it saying what it is, shows its name and players to whoever walks up, and sends whoever walks through.
