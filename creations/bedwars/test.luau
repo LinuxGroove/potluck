@@ -8,6 +8,17 @@ local BLUE_BED = C + vector.create(42, 1, 0)
 local RED_FORGE = C + vector.create(0, 1, -51)
 local BLUE_FORGE = C + vector.create(51, 1, 0)
 
+-- the map is built a piece a tick from the first tick; the waiting room's
+-- glass floor goes down last
+local function ready()
+	for _ = 1, 60 do
+		if world.block(LOBBY) == "Glass" then
+			return
+		end
+		test.wait(0.5)
+	end
+end
+
 local function two()
 	local a = test.player("Ada", { at = LOBBY + vector.create(0, 1, 0), survival = true })
 	local b = test.player("Bo", { at = LOBBY + vector.create(2, 1, 0), survival = true })
@@ -15,6 +26,7 @@ local function two()
 end
 
 test.case("the islands, beds and waiting room are built", function()
+	ready()
 	local _a = test.player("Ada", { at = LOBBY + vector.create(0, 1, 0) })
 	test.wait(2)
 	test.same(world.block(RED_BED), "Red bed", "Red's bed")
@@ -24,6 +36,7 @@ test.case("the islands, beds and waiting room are built", function()
 end)
 
 test.case("two players make a round of two teams", function()
+	ready()
 	local a, _b = two()
 	test.wait(34)
 	test.same(test.shown(a, "line1"), "BED WARS")
@@ -32,6 +45,7 @@ test.case("two players make a round of two teams", function()
 end)
 
 test.case("players break only what players put down, and beds", function()
+	ready()
 	local a, b = two()
 	test.wait(34)
 	test.check(test.dig(a, C) == false, "the map's own blocks stay")
@@ -49,6 +63,7 @@ test.case("players break only what players put down, and beds", function()
 end)
 
 test.case("a team's forge makes iron for whoever stands on it", function()
+	ready()
 	local a, b = two()
 	test.wait(34)
 	test.move(a, RED_FORGE)
@@ -61,6 +76,7 @@ test.case("a team's forge makes iron for whoever stands on it", function()
 end)
 
 test.case("falling into the void with your bed standing brings you back", function()
+	ready()
 	local a, _b = two()
 	test.wait(34)
 	test.move(a, C + vector.create(0, -40, -20))

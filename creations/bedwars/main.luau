@@ -175,16 +175,8 @@ local function build_map(done: () -> ())
 		return out
 	end)() })
 	arena.area("waiting", { min = LOBBY + vector.create(-8, -1, -8), max = LOBBY + vector.create(8, 7, 8), rule = "all" })
-	-- clear the sky first, a slab a tick (in case a round was cut short)
-	local y = C.y - 30
-	local id
-	id = world.every(0.1, function()
-		if y <= C.y + 30 then
-			arena.fill(vector.create(C.x - 70, y, C.z - 70), vector.create(C.x + 70, y + 9, C.z + 70), "Air")
-			y += 10
-			return
-		end
-		world.cancel(id)
+	-- clear the sky first, a piece a tick (in case a round was cut short)
+	round.clear(C + vector.create(-70, -30, -70), C + vector.create(70, 39, 70), function()
 		for _, t in TEAMS do
 			build_team(t)
 		end

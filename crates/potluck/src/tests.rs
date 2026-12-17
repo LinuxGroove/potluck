@@ -2286,7 +2286,8 @@ fn every_base_creation_runs_and_answers_players() {
     if let Some(d) = lib.list.get_mut("diggings") {
         d.knobs.insert("away".into(), KnobValue::Number(300.0));
     }
-    let base: Vec<&Creation> = lib.list.values().filter(|c| c.origin == Origin::Base).collect();
+    // the mini games run only where a world asks for them, and test themselves
+    let base: Vec<&Creation> = lib.list.values().filter(|c| c.origin == Origin::Base && !crate::creations::ON_REQUEST.contains(&c.id.as_str())).collect();
     assert!(base.len() >= 12, "a dozen creations in the base game, not {}", base.len());
     let mut voxels = world();
     voxels.changes.clear();

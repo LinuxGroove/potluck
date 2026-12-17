@@ -5,6 +5,17 @@ local C = vector.create(192, 80, -560)
 local LOBBY = C + vector.create(0, 34, 0)
 local SEAT1 = C + vector.create(0, 0, -34)
 
+-- the map is built a piece a tick from the first tick; the waiting room's
+-- glass floor goes down last
+local function ready()
+	for _ = 1, 60 do
+		if world.block(LOBBY) == "Glass" then
+			return
+		end
+		test.wait(0.5)
+	end
+end
+
 local function two()
 	local a = test.player("Ada", { at = LOBBY + vector.create(0, 1, 0), survival = true })
 	local b = test.player("Bo", { at = LOBBY + vector.create(2, 1, 0), survival = true })
@@ -12,6 +23,7 @@ local function two()
 end
 
 test.case("the islands, crates and waiting room are built", function()
+	ready()
 	local _a = test.player("Ada", { at = LOBBY + vector.create(0, 1, 0) })
 	test.wait(2)
 	test.same(world.block(SEAT1), "Grass", "an island")
@@ -20,6 +32,7 @@ test.case("the islands, crates and waiting room are built", function()
 end)
 
 test.case("a crate gives loot once", function()
+	ready()
 	local a, _b = two()
 	test.wait(37)
 	test.move(a, SEAT1 + vector.create(0, 1, 0))
@@ -38,6 +51,7 @@ test.case("a crate gives loot once", function()
 end)
 
 test.case("the last one standing wins", function()
+	ready()
 	local a, b = two()
 	test.wait(37)
 	test.same(test.shown(a, "line3"), "Players left: 2")
@@ -47,6 +61,7 @@ test.case("the last one standing wins", function()
 end)
 
 test.case("nobody gets hurt in the cages", function()
+	ready()
 	local a, b = two()
 	test.wait(31)
 	test.hit(a, b)

@@ -51,6 +51,15 @@ impl Slice {
         Slice { start: Instant::now(), ran: thread_time(), length }
     }
 
+    /// Gives back time the game spent on the creation's behalf (making land
+    /// for it), so that isn't counted as the creation's own.
+    pub(crate) fn grant(&mut self, spent: Duration) {
+        self.start += spent;
+        if let Some(r) = &mut self.ran {
+            *r += spent;
+        }
+    }
+
     /// Whether the slice is used up. Cheap until the wall says it's up.
     pub(crate) fn over(&self) -> bool {
         let wall = self.start.elapsed();
@@ -3650,6 +3659,7 @@ impl Vm {
                     let p = vec_of(&p).ok_or_else(|| bad("arena.placed needs a position"))?.floor().as_ivec3();
                     Ok(c.borrow().voxels.arena.placed(p))
                 })?)?;
+                let dl = self.deadline.clone();
                 arena.set("fill", s.create_function(move |_, (a, b, name): (Value, Value, String)| {
                     let a = vec_of(&a).ok_or_else(|| bad("arena.fill needs two corners"))?.floor().as_ivec3();
                     let b = vec_of(&b).ok_or_else(|| bad("arena.fill needs two corners"))?.floor().as_ivec3();
@@ -3661,11 +3671,32 @@ impl Vm {
                     let id = blocks::by_name(&name).ok_or_else(|| bad(format!("there's no block called \"{name}\"")))?;
                     let mut ctx = c.borrow_mut();
                     let mut n = 0;
-                    for y in min.y..=max.y {
-                        for z in min.z..=max.z {
-                            for x in min.x..=max.x {
-                                if ctx.voxels.set(IVec3::new(x, y, z), id) {
-                                    n += 1;
+                    // a piece at a time, chunk by chunk, skipping chunks that are already
+                    // all that block (clearing sky that's already air costs nothing)
+                    let chunk = |v: i32| v.div_euclid(32);
+                    for cx in chunk(min.x)..=chunk(max.x) {
+                        for cz in chunk(min.z)..=chunk(max.z) {
+                            // land made from the seed for the fill isn't the creation's time
+                            let key = bevy::math::IVec2::new(cx, cz);
+                            if !ctx.voxels.has(key) {
+                                let t = Instant::now();
+                                ctx.voxels.ensure(key);
+                                dl.lock().unwrap().grant(t.elapsed());
+                            }
+                            for cy in chunk(min.y)..=chunk(max.y) {
+                                if ctx.voxels.uniform(IVec3::new(cx, cy, cz)) == Some(id) {
+                                    continue;
+                                }
+                                let lo = IVec3::new(cx, cy, cz) * 32;
+                                let (a, b) = (lo.max(min), (lo + 31).min(max));
+                                for y in a.y..=b.y {
+                                    for z in a.z..=b.z {
+                                        for x in a.x..=b.x {
+                                            if ctx.voxels.set(IVec3::new(x, y, z), id) {
+                                                n += 1;
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

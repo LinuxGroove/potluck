@@ -7,6 +7,17 @@ local LOBBY = C + vector.create(0, 40, 0)
 local P1 = vector.create(192 - 36, 70, -560 - 24)
 local P2 = vector.create(192 - 12, 70, -560 - 24)
 
+-- the map is built a piece a tick from the first tick; the waiting room's
+-- glass floor goes down last
+local function ready()
+	for _ = 1, 60 do
+		if world.block(LOBBY) == "Glass" then
+			return
+		end
+		test.wait(0.5)
+	end
+end
+
 local function two()
 	local a = test.player("Ada", { at = LOBBY + vector.create(0, 1, 0), survival = true })
 	local b = test.player("Bo", { at = LOBBY + vector.create(2, 1, 0), survival = true })
@@ -14,6 +25,7 @@ local function two()
 end
 
 test.case("the plots and waiting room are built", function()
+	ready()
 	local _a = test.player("Ada", { at = LOBBY + vector.create(0, 1, 0) })
 	test.wait(2)
 	test.same(world.block(P1), "Grass", "a plot's floor")
@@ -22,6 +34,7 @@ test.case("the plots and waiting room are built", function()
 end)
 
 test.case("everyone votes on three themes, then builds only on their own plot", function()
+	ready()
 	local a, b = two()
 	test.wait(28)
 	local q = test.asked(a)
@@ -48,6 +61,7 @@ test.case("everyone votes on three themes, then builds only on their own plot", 
 end)
 
 test.case("after building, builds are rated and someone wins", function()
+	ready()
 	local a, b = two()
 	test.wait(31)
 	test.wait(16)

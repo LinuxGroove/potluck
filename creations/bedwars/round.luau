@@ -133,6 +133,36 @@ function M.watch(r: Round, id: number)
 	world.send(id, r.spec.watch, r.spec.name)
 end
 
+-- empties a box of the sky a piece at a time, then calls `done`: a piece is
+-- one 32 x 32 column of the world, so no tick makes more than one column of
+-- land
+function M.clear(lo: vector, hi: vector, done: () -> ())
+	local pieces = {}
+	local function down(v: number): number
+		return math.floor(v / 32) * 32
+	end
+	for x = down(lo.x), hi.x, 32 do
+		for z = down(lo.z), hi.z, 32 do
+			table.insert(pieces, {
+				vector.create(math.max(x, lo.x), lo.y, math.max(z, lo.z)),
+				vector.create(math.min(x + 31, hi.x), hi.y, math.min(z + 31, hi.z)),
+			})
+		end
+	end
+	local n = 0
+	local id
+	id = world.every(0.1, function()
+		n += 1
+		local p = pieces[n]
+		if p then
+			arena.fill(p[1], p[2], "Air")
+			return
+		end
+		world.cancel(id)
+		done()
+	end)
+end
+
 function M.new(spec: Spec): Round
 	local r: Round = { spec = spec, phase = "building", ends = 0, started = 0, players = {}, result = "", names = {} }
 	-- the map is built from the first tick: what a creation's main file does

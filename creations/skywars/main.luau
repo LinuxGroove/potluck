@@ -99,15 +99,7 @@ end
 local function build_map(done: () -> ())
 	arena.area("map", { min = C + vector.create(-60, -30, -60), max = C + vector.create(60, 30, 60), rule = "placed" })
 	arena.area("waiting", { min = LOBBY + vector.create(-8, -1, -8), max = LOBBY + vector.create(8, 7, 8), rule = "all" })
-	local y = C.y - 30
-	local id
-	id = world.every(0.1, function()
-		if y <= C.y + 30 then
-			arena.fill(vector.create(C.x - 60, y, C.z - 60), vector.create(C.x + 60, y + 9, C.z + 60), "Air")
-			y += 10
-			return
-		end
-		world.cancel(id)
+	round.clear(C + vector.create(-60, -30, -60), C + vector.create(60, 39, 60), function()
 		for _, s in seats do
 			island(s, 5, "Grass")
 			local d = C - s

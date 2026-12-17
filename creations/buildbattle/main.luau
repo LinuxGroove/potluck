@@ -72,26 +72,27 @@ end
 local function build_map(done: () -> ())
 	local w, d = COLS * APART // 2 + 4, ROWS * APART // 2 + 4
 	arena.area("map", { min = C + vector.create(-w, -6, -d), max = C + vector.create(w, 50, d), rule = "all" })
-	local y = C.y - 6
-	local id
-	id = world.every(0.1, function()
-		if y <= C.y + 50 then
-			arena.fill(vector.create(C.x - w, y, C.z - d), vector.create(C.x + w, y + 9, C.z + d), "Air")
-			y += 10
-			return
-		end
-		world.cancel(id)
-		for i, p in plots do
-			-- a rim of smooth stone round a grass floor, with earth under it
-			arena.fill(p + vector.create(-HALF - 1, -3, -HALF - 1), p + vector.create(HALF, -1, HALF), "Dirt")
-			arena.fill(p + vector.create(-HALF - 1, 0, -HALF - 1), p + vector.create(HALF, 0, HALF), "Smooth stone")
-			arena.fill(p + vector.create(-HALF, 0, -HALF), p + vector.create(HALF - 1, 0, HALF - 1), "Grass")
-			holo.title("plot " .. i, { style = "glyph", text = "Plot " .. i, at = p + vector.create(0, HEIGHT + 2, HALF), width = 5, color = "#ffd27a" })
-		end
-		round.waiting_room(LOBBY, 7, "Glass", "Glass")
-		holo.title("name", { style = "graffiti", text = "Build Battle", line2 = "Build it, then judge it", at = LOBBY + vector.create(0, 9, -8), width = 18, color = "#ff8a3a" })
-		arena.keep("map")
-		done()
+	round.clear(C + vector.create(-w, -6, -d), C + vector.create(w, 53, d), function()
+		-- a plot a tick, then the waiting room
+		local i = 0
+		local id
+		id = world.every(0.1, function()
+			i += 1
+			local p = plots[i]
+			if p then
+				-- a rim of smooth stone round a grass floor, with earth under it
+				arena.fill(p + vector.create(-HALF - 1, -3, -HALF - 1), p + vector.create(HALF, -1, HALF), "Dirt")
+				arena.fill(p + vector.create(-HALF - 1, 0, -HALF - 1), p + vector.create(HALF, 0, HALF), "Smooth stone")
+				arena.fill(p + vector.create(-HALF, 0, -HALF), p + vector.create(HALF - 1, 0, HALF - 1), "Grass")
+				holo.title("plot " .. i, { style = "glyph", text = "Plot " .. i, at = p + vector.create(0, HEIGHT + 2, HALF), width = 5, color = "#ffd27a" })
+				return
+			end
+			world.cancel(id)
+			round.waiting_room(LOBBY, 7, "Glass", "Glass")
+			holo.title("name", { style = "graffiti", text = "Build Battle", line2 = "Build it, then judge it", at = LOBBY + vector.create(0, 9, -8), width = 18, color = "#ff8a3a" })
+			arena.keep("map")
+			done()
+		end)
 	end)
 end
 
