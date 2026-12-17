@@ -100,24 +100,43 @@ local function build_map(done: () -> ())
 	arena.area("map", { min = C + vector.create(-60, -30, -60), max = C + vector.create(60, 30, 60), rule = "placed" })
 	arena.area("waiting", { min = LOBBY + vector.create(-8, -1, -8), max = LOBBY + vector.create(8, 7, 8), rule = "all" })
 	round.clear(C + vector.create(-60, -30, -60), C + vector.create(60, 39, 60), function()
+		-- an island a tick, then the middle, then the waiting room
+		local steps: { () -> () } = {}
 		for _, s in seats do
-			island(s, 5, "Grass")
-			local d = C - s
-			local back = s - vector.normalize(vector.create(d.x, 0, d.z)) * 3
-			tree(vector.create(math.floor(back.x), s.y + 1, math.floor(back.z)))
-			for _, c in crates_of(s) do
+			table.insert(steps, function()
+				island(s, 5, "Grass")
+				local d = C - s
+				local back = s - vector.normalize(vector.create(d.x, 0, d.z)) * 3
+				tree(vector.create(math.floor(back.x), s.y + 1, math.floor(back.z)))
+				for _, c in crates_of(s) do
+					world.set_block(c, CRATE)
+				end
+			end)
+		end
+		table.insert(steps, function()
+			island(C, 9, "Smooth stone")
+			arena.fill(C + vector.create(-5, 1, -5), C + vector.create(5, 2, 5), "Stone bricks")
+			for _, c in MIDDLE_CRATES do
 				world.set_block(c, CRATE)
 			end
-		end
-		island(C, 9, "Smooth stone")
-		arena.fill(C + vector.create(-5, 1, -5), C + vector.create(5, 2, 5), "Stone bricks")
-		for _, c in MIDDLE_CRATES do
-			world.set_block(c, CRATE)
-		end
-		round.waiting_room(LOBBY, 7, "Glass", "Glass")
-		holo.title("name", { style = "graffiti", text = "Sky Wars", line2 = "Last one standing", at = LOBBY + vector.create(0, 9, -8), width = 16, color = "#5ab4ff" })
-		arena.keep("map")
-		done()
+		end)
+		table.insert(steps, function()
+			round.waiting_room(LOBBY, 7, "Glass", "Glass")
+			holo.title("name", { style = "graffiti", text = "Sky Wars", line2 = "Last one standing", at = LOBBY + vector.create(0, 9, -8), width = 16, color = "#5ab4ff" })
+		end)
+		local i = 0
+		local id
+		id = world.every(0.1, function()
+			i += 1
+			local step = steps[i]
+			if step then
+				step()
+				return
+			end
+			world.cancel(id)
+			arena.keep("map")
+			done()
+		end)
 	end)
 end
 
