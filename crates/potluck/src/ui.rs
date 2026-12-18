@@ -343,6 +343,10 @@ pub enum Act {
     StashPut(usize, bool),
     /// Search the containers near you (from the backpack).
     OpenFind,
+    /// Put on a piece of armor from the pockets, by name.
+    PutOn(String),
+    /// Take off what's worn at a place (head, body, legs, feet, arm).
+    TakeOff(String),
     /// A find in the search: take a stack of it out, into the pockets.
     FoundTake(usize),
     /// Put away all you carry of one thing (an index into what you carry).
@@ -583,6 +587,8 @@ pub struct Focus {
     /// What the player carries, as the backpack shows it (`game::pockets`
     /// copies it in while it's open).
     pub pockets: crate::items::Slots,
+    /// What they're wearing (head, body, legs, feet, arm), as the backpack shows it.
+    pub worn: [crate::items::Thing; 5],
     /// The goals the player has done, as the Goals screen shows them
     /// (`game` copies them in while it's open), and the group it's on.
     pub goals_done: std::collections::BTreeSet<String>,
@@ -744,6 +750,7 @@ impl Default for Focus {
             new_page: 0,
             change_page: 0,
             pockets: Default::default(),
+            worn: [0; 5],
             goals_done: Default::default(),
             goals_group: 0,
             goals_at: 0,
@@ -1191,6 +1198,15 @@ pub struct WorldInfo {
 }
 
 // ---------- the menus' contents ----------
+
+/// Armor the Armor creation lets players put on, by what it's called.
+pub fn is_armor_name(n: &str) -> bool {
+    n == "Shield" || ["cap", "helmet", "coat", "leggings", "boots", "crown", "cloak"].iter().any(|w| n.to_lowercase().ends_with(w))
+}
+
+fn info_survival(settings: &Settings) -> bool {
+    settings.survival
+}
 
 pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Settings, info: &WorldInfo) -> (String, Vec<Item>) {
     let settings_pad = focus.keys_pad;
@@ -1898,6 +1914,22 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             if size > 0 && focus.cells.iter().any(|c| c.1 > 0) {
                 v.push(button("Clear the grid", Act::ClearGrid));
+            }
+            // armor: what's on (take it off) and what's carried (put it on)
+            if info_survival(settings) {
+                for (i, t) in focus.worn.iter().enumerate() {
+                    if *t != 0 {
+                        v.push(button(format!("Take off {}", crate::items::name(*t).to_lowercase()), Act::TakeOff(crate::script::WEAR_SLOTS[i].to_string())));
+                    }
+                }
+                let mut seen: Vec<String> = vec![];
+                for sl in shown.0.iter().filter(|s| !s.empty()) {
+                    let n = crate::items::name(sl.thing).to_string();
+                    if is_armor_name(&n) && !seen.contains(&n) {
+                        v.push(button(format!("Put on {}", n.to_lowercase()), Act::PutOn(n.clone())));
+                        seen.push(n);
+                    }
+                }
             }
             v.push(button("Tidy the backpack", Act::Tidy));
             v.push(button("Find in chests", Act::OpenFind));

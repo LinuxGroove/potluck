@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 81;
+pub const PROTOCOL: u32 = 82;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -66,6 +66,9 @@ pub struct PlayerSnap {
     /// (`player::Me::swings`), sent when it changes: their arm swings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swings: Option<u8>,
+    /// Whether they're crouching, sent when it changes (PROTOCOL 82).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sneak: Option<bool>,
     /// The pieces they wear over their look (`pieces`, PROTOCOL 61), by id,
     /// sent when it changes; their files come as `Msg::PieceFile` first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -190,6 +193,9 @@ pub enum Msg {
         yaw: f32,
         #[serde(default)]
         swings: u8,
+        /// Crouching (PROTOCOL 82).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sneak: bool,
         /// Moved at once since the last (a trip), not walked.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         jumped: bool,
@@ -401,6 +407,8 @@ pub struct Remote {
     pub gave: u8,
     /// Their swings so far, counting round (`Me::swings`).
     pub swings: u8,
+    /// Whether they're crouching.
+    pub sneak: bool,
     /// Under 13, as the player said when they joined.
     pub young: bool,
     /// Came peer to peer: their key, and whether through the relay now.
@@ -475,7 +483,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, young: false, link: None, op: false, kept: None, watch: false, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, link: None, op: false, kept: None, watch: false, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -1458,7 +1466,7 @@ pub fn host_net(
                         undo.push((id, list.iter().map(|&(x, y, z, _)| (x, y, z, voxels.at(IVec3::new(x, y, z)))).collect()));
                     }
                 }
-                Msg::Me { pos, yaw, swings, jumped } => {
+                Msg::Me { pos, yaw, swings, sneak, jumped } => {
                     let riding = herd.bodies.values().any(|b| b.rider == Some(id));
                     let survival = net.kept_of(id).unwrap_or_else(|| scripts.in_survival(id));
                     let to = Vec3::from_array(pos);
@@ -1473,6 +1481,7 @@ pub fn host_net(
                             }
                             p.yaw = if yaw.is_finite() { yaw } else { p.yaw };
                             p.swings = swings;
+                            p.sneak = sneak;
                         }
                     }
                 }
@@ -1673,9 +1682,9 @@ pub fn host_net(
         let mut everyone = vec![];
         if let Some(me) = &me {
             let (held, worn) = (Some(me.held(settings.survival)), Some(net.worn));
-            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.skin_id()), swings: Some(me.swings), pieces: Some(net.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(crate::tagpass::resolve_own(&net.tag_pass, &net.tag_choice)) });
+            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.skin_id()), swings: Some(me.swings), sneak: Some(me.sneak > 0.5), pieces: Some(net.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(crate::tagpass::resolve_own(&net.tag_pass, &net.tag_choice)) });
         }
-        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone(), swings: Some(p.swings), pieces: Some(p.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(p.tag.clone()) }));
+        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone(), swings: Some(p.swings), sneak: Some(p.sneak), pieces: Some(p.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(p.tag.clone()) }));
         let bodies = snap_bodies(&herd);
         let watchers: HashSet<u32> = net.remote_players().iter().filter(|p| p.watch).map(|p| p.id).collect();
         if let Role::Host(h) = &mut net.role {
@@ -2445,7 +2454,7 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
         if old.is_some() && later(p.id as u64, p.pos) {
             continue;
         }
-        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin || old.swings != p.swings || old.pieces != p.pieces || old.tag != p.tag) {
+        if old.is_none_or(|old| moved(old.pos, p.pos) || (old.yaw - p.yaw).abs() > 0.01 || old.name != p.name || old.held != p.held || old.worn != p.worn || old.skin != p.skin || old.swings != p.swings || old.sneak != p.sneak || old.pieces != p.pieces || old.tag != p.tag) {
             let mut snap = p.clone();
             if let Some(o) = old {
                 // only what changed goes again
@@ -2463,6 +2472,9 @@ pub(crate) fn news_for(me: u32, at: Vec3, wear: [Thing; 5], seen: &mut Seen, eve
                 }
                 if o.swings == p.swings {
                     snap.swings = None;
+                }
+                if o.sneak == p.sneak {
+                    snap.sneak = None;
                 }
                 if o.pieces == p.pieces {
                     snap.pieces = None;
@@ -2732,6 +2744,9 @@ pub fn client_net(
                             if let Some(n) = p.swings {
                                 r.swings = n;
                             }
+                            if let Some(c) = p.sneak {
+                                r.sneak = c;
+                            }
                             if let Some(ids) = p.pieces {
                                 r.pieces = ids.into_iter().filter(|i| crate::pieces::is_id(i)).take(MAX_WORN).collect();
                             }
@@ -2953,7 +2968,7 @@ pub fn client_net(
     }
     if tick {
         net.since_send = 0.0;
-        net.send_host(&Msg::Me { pos: me.pos.to_array(), yaw: me.yaw, swings: me.swings, jumped: std::mem::take(&mut me.jumped) });
+        net.send_host(&Msg::Me { pos: me.pos.to_array(), yaw: me.yaw, swings: me.swings, sneak: me.sneak > 0.5, jumped: std::mem::take(&mut me.jumped) });
         // a new look, chosen while here
         let skin = net.skin.clone();
         let changed = matches!(&net.role, Role::Client(c) if c.welcomed && c.told != skin);
@@ -3098,6 +3113,7 @@ pub fn draw_players(
                 let mount = herd.bodies.values().find(|b| b.rider == Some(p.id));
                 person.sit(mount.is_some());
                 person.swim(mount.is_none() && crate::player::swimming_at(&voxels, p.pos));
+                person.crouch(p.sneak);
                 let lift = mount.and_then(|b| bounce.as_ref().and_then(|x| x.0.get(&b.id))).copied().unwrap_or(0.0);
                 t.translation = t.translation.lerp(p.pos + Vec3::Y * lift, 0.4);
                 t.rotation = Quat::from_rotation_y(p.yaw);
@@ -3156,6 +3172,7 @@ pub fn draw_me(
     let lift = me.riding.filter(|_| !mirror_on).and_then(|id| bounce.as_ref().and_then(|x| x.0.get(&id))).copied().unwrap_or(0.0);
     person.sit(me.riding.is_some() && !mirror_on);
     person.swim(!mirror_on && me.riding.is_none() && me.seat.is_none() && !me.flying && crate::player::swimming_at(&voxels, me.pos));
+    person.crouch(me.sneak > 0.5 && !mirror_on);
     t.translation = me.pos + Vec3::Y * lift;
     t.rotation = Quat::from_rotation_y(if mirror_on { mirror.way + mirror.turn } else { me.yaw });
     // seen from behind, your arm swings as the view's thing does

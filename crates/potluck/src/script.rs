@@ -4976,7 +4976,7 @@ impl Scripts {
     /// `command` (world 0.39) with its name.
     pub fn command(&mut self, player: u32, name: &str) {
         if self.command_events.len() < BLOCK_EVENTS_WAITING {
-            self.command_events.push((player, name.chars().take(20).collect()));
+            self.command_events.push((player, name.chars().take(32).collect()));
         }
     }
 

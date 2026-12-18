@@ -181,14 +181,7 @@ local function wearing(player)
 	end)
 end
 
-world.on("item_used", function(player, item: string?, aim: vector)
-	if world.pockets(player) == nil then
-		return
-	end
-	if item == nil then
-		wearing(player)
-		return
-	end
+local function put_on(player, item: string)
 	local piece, warm = piece_of(item)
 	if not piece or not world.take(player, item, 1) then
 		return
@@ -206,6 +199,44 @@ world.on("item_used", function(player, item: string?, aim: vector)
 	save()
 	sound.play(if warm then "don_soft" else "don_metal", { at = player.position })
 	tell(player, "You put on the " .. string.lower(item) .. ".")
+end
+
+local function take_off(player, slot: string)
+	local mine = worn[player.name] or {}
+	local piece = mine[slot]
+	if not piece then
+		return
+	end
+	if world.give(player, piece, 1) == 0 then
+		tell(player, "Your pockets are full.")
+		return
+	end
+	mine[slot] = nil
+	save()
+	sound.play("don_soft", { at = player.position, volume = 0.6 })
+end
+
+world.on("item_used", function(player, item: string?, aim: vector)
+	if world.pockets(player) == nil then
+		return
+	end
+	if item == nil then
+		wearing(player)
+		return
+	end
+	put_on(player, item)
+end)
+
+-- the backpack's buttons: "wear Iron helmet", "off head"
+world.on("command", function(player, name: string)
+	if world.pockets(player) == nil then
+		return
+	end
+	if string.sub(name, 1, 5) == "wear " then
+		put_on(player, string.sub(name, 6))
+	elseif string.sub(name, 1, 4) == "off " then
+		take_off(player, string.sub(name, 5))
+	end
 end)
 
 -- who's been told what the bar means

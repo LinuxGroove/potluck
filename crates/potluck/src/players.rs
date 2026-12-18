@@ -2238,7 +2238,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                         s.retry = 30.0;
                         // where it left off: the first word of where it is is taken as it is
                         let at = s.pos;
-                        sends.push(Msg::Me { pos: at.to_array(), yaw: s.yaw, swings: 0, jumped: false });
+                        sends.push(Msg::Me { pos: at.to_array(), yaw: s.yaw, swings: 0, sneak: false, jumped: false });
                         log(cfg, s.persona, json!({"kind": "join", "pos": at.to_array(), "goal": s.goal.name()}));
                     }
                     Some(Event::World(_, bytes)) if s.voxels.is_none() => {
@@ -2281,7 +2281,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                         s.pos = Vec3::from_array(at);
                         s.target = None;
                         s.breaking = None;
-                        sends.push(Msg::Me { pos: s.pos.to_array(), yaw: s.yaw, swings: 0, jumped: true });
+                        sends.push(Msg::Me { pos: s.pos.to_array(), yaw: s.yaw, swings: 0, sneak: false, jumped: true });
                         log(cfg, s.persona, json!({"kind": "moved_by_op", "pos": at}));
                     }
                     Some(Event::Msg(_, Msg::People { list, gone: away, .. })) => {

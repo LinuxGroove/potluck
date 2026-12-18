@@ -58,6 +58,9 @@ const SIT_KNEE: f32 = 1.25;
 const SIT_ARM: f32 = 0.5;
 const SIT_FORE: f32 = 0.5;
 const SIT_HIGH: f32 = 0.12;
+const CROUCH_THIGH: f32 = 0.5;
+const CROUCH_KNEE: f32 = 1.0;
+const CROUCH_LEAN: f32 = 0.3;
 /// How far a swimmer pitches forward when stretched out (radians), and how
 /// far the hips drop so the body floats at the surface.
 const SWIM_LEAN: f32 = 1.4;
@@ -376,6 +379,20 @@ impl Rig {
             pose.rot[FORE_L + s] = Quat::from_rotation_x(SIT_ARM + SIT_FORE);
         }
         pose.root = Vec3::new(0.0, -(self.hip.y - SIT_HIGH), 0.0);
+        pose
+    }
+
+    /// Crouching: knees bent, the hips lowered and the back leaning forward,
+    /// the head kept up.
+    pub fn crouch(&self) -> Pose {
+        let mut pose = Pose::REST;
+        for s in 0..2 {
+            pose.rot[LEG_L + s] = Quat::from_rotation_x(CROUCH_THIGH);
+            pose.rot[SHIN_L + s] = Quat::from_rotation_x(CROUCH_THIGH - CROUCH_KNEE);
+        }
+        pose.rot[SPINE] = Quat::from_rotation_x(-CROUCH_LEAN);
+        pose.rot[HEAD] = Quat::from_rotation_x(CROUCH_LEAN * 0.7);
+        pose.root = Vec3::new(0.0, -self.hip.y * 0.17, 0.0);
         pose
     }
 

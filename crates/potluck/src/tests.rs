@@ -3010,7 +3010,7 @@ fn friends_hear_your_look_once_and_again_when_it_changes() {
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     use crate::skins::SkinId;
     let herd = Herd::default();
-    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0), pieces: None, tag: None };
+    let friend = |skin: &str| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: Some(SkinId::builtin(skin)), swings: Some(0), sneak: None, pieces: None, tag: None };
     let mut seen = Seen::default();
     let mut hear = |seen: &mut Seen, p: PlayerSnap| {
         news_for(1, Vec3::new(0.0, 10.0, 0.0), [0; 5], seen, &[p], &[], &herd).into_iter().find_map(|m| if let Msg::People { list, .. } = m { list.into_iter().next() } else { None })
@@ -5249,7 +5249,7 @@ fn creations_hear_players_place_break_and_use_blocks() {
             if let Some(Event::Msg(_, Msg::Welcome { .. })) = net::decode(w) {
                 welcomed = true;
                 // standing by it, since the host only takes blocks in reach
-                to_host.send(net::frame_msg(&Msg::Me { pos: [spot.x as f32 + 2.5, spot.y as f32, spot.z as f32 + 0.5], yaw: 0.0, swings: 0, jumped: true })).unwrap();
+                to_host.send(net::frame_msg(&Msg::Me { pos: [spot.x as f32 + 2.5, spot.y as f32, spot.z as f32 + 0.5], yaw: 0.0, swings: 0, sneak: false, jumped: true })).unwrap();
                 to_host.send(net::frame_msg(&Msg::Blocks(vec![(spot.x, spot.y, spot.z, PLANKS)]))).unwrap();
             }
         }
@@ -6987,7 +6987,7 @@ fn private_messages_reach_only_whoever_theyre_for_and_never_younger_players() {
     let mut kaden = join("Kaden", false);
     let mut cy = join("Cy", true);
     pump(&mut app, &mut [&mut drew, &mut kaden, &mut cy], &|g| g.iter().all(|g| g.id.is_some()));
-    kaden.to.send(net::frame_msg(&Msg::Me { pos: [10.5, 40.0, -20.5], yaw: 0.0, swings: 0, jumped: false })).unwrap();
+    kaden.to.send(net::frame_msg(&Msg::Me { pos: [10.5, 40.0, -20.5], yaw: 0.0, swings: 0, sneak: false, jumped: false })).unwrap();
     say(&drew, "/msg kaden come and see my fucking farm");
     pump(&mut app, &mut [&mut drew, &mut kaden, &mut cy], &|g| !g[0].lines.is_empty() && !g[1].lines.is_empty());
     let (kid, did) = (kaden.id.unwrap(), drew.id.unwrap());
@@ -7222,7 +7222,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     // the host hears Drew's pockets as survival's, whatever Drew's game says
     let did = drew.id.unwrap();
     drew.to.send(net::frame_msg(&Msg::Act(crate::game::Action::Pockets { survival: false, slots: vec![], seen: 0 }))).unwrap();
-    drew.to.send(net::frame_msg(&Msg::Me { pos: [40.5, 32.0, -12.5], yaw: 0.0, swings: 0, jumped: false })).unwrap();
+    drew.to.send(net::frame_msg(&Msg::Me { pos: [40.5, 32.0, -12.5], yaw: 0.0, swings: 0, sneak: false, jumped: false })).unwrap();
     let in_survival = |app: &App| app.world().resource::<crate::script::Scripts>().shared.lock().unwrap().pockets.get(&did).map(|p| p.survival);
     let t = Instant::now();
     while in_survival(&app) != Some(true) && t.elapsed() < Duration::from_secs(10) {
@@ -10236,7 +10236,7 @@ fn players_hear_what_others_hold_and_wear_and_what_they_wear_only_when_it_change
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
     let herd = Herd::default();
     let (pick, helmet, shield) = (by_name("Iron pickaxe").unwrap(), by_name("Iron helmet").unwrap(), by_name("Shield").unwrap());
-    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0), pieces: None, tag: None };
+    let friend = |held: Thing, worn: [Thing; 5]| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(held), worn: Some(worn), skin: None, swings: Some(0), sneak: None, pieces: None, tag: None };
     let mut seen = Seen::default();
     let people = |msgs: Vec<Msg>| msgs.into_iter().find_map(|m| if let Msg::People { list, gone, wear } = m { Some((list, gone, wear)) } else { None });
     let mut hear = |seen: &mut Seen, everyone: &[PlayerSnap], wear: [Thing; 5]| people(news_for(1, Vec3::new(0.0, 10.0, 0.0), wear, seen, everyone, &[], &herd));
@@ -11229,7 +11229,7 @@ fn guests_change_only_what_the_host_lets_them() {
     // after the first few seconds, a leap across the world goes back
     let t = Instant::now();
     pump(&mut app, &mut heard, &|_| t.elapsed() > Duration::from_secs_f64(net::FREE_FOR + 0.5));
-    send(&Msg::Me { pos: [300.5, 60.0, 300.5], yaw: 0.0, swings: 0, jumped: false });
+    send(&Msg::Me { pos: [300.5, 60.0, 300.5], yaw: 0.0, swings: 0, sneak: false, jumped: false });
     pump(&mut app, &mut heard, &|h| !h.back.is_empty());
     assert_eq!(heard.back.len(), 1);
     assert!(Vec3::from_array(heard.back[0]).distance(Vec3::new(300.5, 60.0, 300.5)) > 100.0, "{:?}", heard.back);
@@ -11335,6 +11335,7 @@ fn what_a_plant_a_guest_broke_gives_lies_where_it_was() {
         pos: [base.x as f32 + 1.5, base.y as f32, base.z as f32 + 1.5],
         yaw: 0.0,
         swings: 0,
+        sneak: false,
         jumped: true,
     });
     let spots: Vec<IVec3> = (0..3).map(|i| base + IVec3::new(0, 0, i)).collect();
@@ -12448,7 +12449,7 @@ fn a_worn_piece_is_relayed_only_as_the_small_checked_file_its_id_says() {
 #[test]
 fn what_others_wear_goes_to_a_guest_as_a_change_in_their_snap() {
     use crate::net::{news_for, Msg, PlayerSnap, Seen};
-    let friend = |pieces: Option<Vec<String>>| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: None, swings: Some(0), pieces, tag: None };
+    let friend = |pieces: Option<Vec<String>>| PlayerSnap { id: 2, name: "Ada".into(), pos: [3.0, 10.0, 0.0], yaw: 0.0, held: Some(0), worn: Some([0; 5]), skin: None, swings: Some(0), sneak: None, pieces, tag: None };
     let herd = Herd::default();
     let mut seen = Seen::default();
     let id = "a".repeat(64);

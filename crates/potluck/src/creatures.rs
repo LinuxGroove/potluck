@@ -1753,6 +1753,9 @@ pub struct Person {
     swing: crate::held::Swinging,
     /// Sitting on a mount: the seated pose, not walking in the air.
     seated: bool,
+    /// Crouching (sneaking along, or holding on at an edge).
+    crouching: bool,
+    crouch_w: f32,
     /// In the water: swimming, not walking on it.
     swimming: bool,
     /// How far into the swimming pose it is (eased 0 to 1), how stretched
@@ -1772,7 +1775,7 @@ impl Person {
             Some(r) => (r.parts, Some(r.rig), r.origins),
             None => (raw, None, vec![]),
         };
-        Self { parts, rig, origins, anim: Default::default(), dressed: false, last: None, look: look.key.to_string(), swing: Default::default(), seated: false, swimming: false, swim_w: 0.0, swim_lean: 0.0, stroke: 0.0 }
+        Self { parts, rig, origins, anim: Default::default(), dressed: false, last: None, look: look.key.to_string(), swing: Default::default(), seated: false, crouching: false, crouch_w: 0.0, swimming: false, swim_w: 0.0, swim_lean: 0.0, stroke: 0.0 }
     }
 
     /// Puts on another look: `people` dresses the body again (and `worn`
@@ -1793,6 +1796,11 @@ impl Person {
         if self.seated != on {
             self.seated = on;
         }
+    }
+
+    /// Crouches (or stands up).
+    pub fn crouch(&mut self, on: bool) {
+        self.crouching = on;
     }
 
     /// Swims (or gets out): the body stretches out as it moves through the
@@ -1909,6 +1917,10 @@ pub fn people(
         let pose = held_clip.as_ref().and_then(|c| c.pose()).unwrap_or(pose);
         let Some(rig) = p.rig.clone() else { continue };
         let pose = if p.seated { rig.seated() } else { pose };
+        // crouching eases in and out
+        let down = if p.crouching && !p.seated && !p.swimming { 1.0 } else { 0.0 };
+        p.crouch_w += (down - p.crouch_w) * (dt * 12.0).min(1.0);
+        let pose = if p.crouch_w > 0.01 { pose.mix(&rig.crouch(), p.crouch_w.min(1.0)) } else { pose };
         // in the water: strokes keep time with how fast they go, the body
         // easing out flat as they pick up speed and upright as they stop
         let wanted = if p.swimming && !p.seated { 1.0 } else { 0.0 };

@@ -80,6 +80,8 @@ pub enum Action {
     CraftGrid { size: u8, cells: Vec<(u8, String, u32)>, pick: u8, times: u8 },
     /// Search the containers near the player (creations hear `command` "find").
     Find,
+    /// Put on a piece of armor (`wear NAME`) or take off a place (`off head`): creations hear `command`.
+    Gear(String),
     /// Through a portal of a server of many worlds, by its id ("lobby" for
     /// the Lobby): the host sends them on (`travel`, PROTOCOL 77).
     Portal(String),
@@ -199,6 +201,7 @@ pub fn interact(
     time: Res<Time>,
 ) {
     me.hit_wait = (me.hit_wait - time.delta_secs()).max(0.0);
+    focus.worn = net.worn;
     // a sign just put down opens to write on
     if let Some(at) = me.write.take() {
         open_sign(&mut focus, &voxels, &settings, &mut toasts, at);
@@ -654,6 +657,11 @@ pub fn host_step(
                 let found = crate::recipes::matches(size, &grid);
                 if let Some(m) = found.get(pick as usize).or(found.first()) {
                     scripts.craft_grid(pid, &m.creation, &m.station, m.index, m.used.clone(), (times as u32).clamp(1, m.times.max(1)));
+                }
+            }
+            Action::Gear(what) => {
+                if (pid == my_id || press_allowed(&mut presses, pid, now)) && (what.starts_with("wear ") || what.starts_with("off ")) {
+                    scripts.command(pid, &what);
                 }
             }
             Action::Find => {
@@ -1769,6 +1777,12 @@ pub fn do_acts(
                         }
                     }
                 }
+            }
+            Act::PutOn(name) => {
+                actions.0.push((net.my_id, Action::Gear(format!("wear {name}"))));
+            }
+            Act::TakeOff(place) => {
+                actions.0.push((net.my_id, Action::Gear(format!("off {place}"))));
             }
             Act::OpenFind => {
                 // the host looks in the containers near the player and asks
