@@ -214,6 +214,16 @@ all_ages = false
 # land = "void"          # no land under it: falling off is falling out
 # knobs.bedwars = { min = 4, max = 8 }
 #
+# A world may hold its own time of day, as the server's `time` does: Build
+# Battle is always day, so builders can see what they build.
+# [[world]]
+# id = "buildbattle"
+# name = "Build Battle"
+# base = "only"
+# base_only = ["buildbattle"]
+# time = "noon"
+# land = "void"
+#
 # [[world]]
 # id = "wilds"
 # remote = "wss://wilds.example.org"     # a world on another server

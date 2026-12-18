@@ -162,6 +162,16 @@ impl Grid {
     }
 }
 
+/// How long a chest's lid takes to open or shut.
+pub const LID_SECONDS: f32 = 0.22;
+
+/// A chest's lid: wanted open or shut, and how far up it is, 0 to 1.
+#[derive(Clone, Copy, Debug)]
+pub struct Lid {
+    pub open: bool,
+    pub angle: f32,
+}
+
 #[derive(Resource)]
 pub struct Voxels {
     pub seed: u32,
@@ -208,6 +218,11 @@ pub struct Voxels {
     pub note_changes: Vec<IVec3>,
     /// Counts changes to notes, so they're drawn again.
     pub notes_rev: u64,
+    /// Chests with their lid up or on the way (`Lid`): not saved. Their
+    /// block draws no lid while they're here; `holders::lids` draws it.
+    pub lids: HashMap<IVec3, Lid>,
+    /// Lids the host opened or shut since the last network send.
+    pub lid_changes: Vec<(IVec3, bool)>,
     /// Notes whose block went (broken or replaced), so whoever broke it
     /// gets their things back.
     pub dropped: Vec<(IVec3, crate::holders::Note)>,
@@ -246,6 +261,8 @@ impl Voxels {
             notes: HashMap::new(),
             note_changes: Vec::new(),
             notes_rev: 0,
+            lids: HashMap::new(),
+            lid_changes: vec![],
             holos: Default::default(),
             holos_rev: 0,
             holos_sent: 0,
@@ -460,6 +477,46 @@ impl Voxels {
         }
         self.note_changes.push(p);
         self.notes_rev += 1;
+    }
+
+    /// Opens or shuts the lid of the chest at `p`. `send` makes it go to
+    /// every game (the host's own say); what arrived from the host isn't
+    /// sent on.
+    pub fn set_lid(&mut self, p: IVec3, open: bool, send: bool) {
+        if send {
+            self.lid_changes.push((p, open));
+        }
+        match self.lids.get_mut(&p) {
+            Some(l) => l.open = open,
+            None if open => {
+                self.lids.insert(p, Lid { open, angle: 0.0 });
+                self.dirty.insert(p.div_euclid(IVec3::splat(CHUNK)));
+            }
+            None => {}
+        }
+    }
+
+    /// Moves the lids toward where they're going; one that has shut again
+    /// (or whose chest went) is let go, and its block draws its own.
+    pub fn step_lids(&mut self, dt: f32) {
+        if self.lids.is_empty() {
+            return;
+        }
+        let gone: Vec<IVec3> = self
+            .lids
+            .iter_mut()
+            .filter_map(|(p, l)| {
+                let step = dt / LID_SECONDS;
+                l.angle = if l.open { (l.angle + step).min(1.0) } else { (l.angle - step).max(0.0) };
+                (!l.open && l.angle <= 0.0).then_some(*p)
+            })
+            .collect();
+        let chests: Vec<IVec3> = self.lids.keys().filter(|p| self.at(**p) != blocks::CHEST).copied().collect();
+        for p in gone.into_iter().chain(chests) {
+            if self.lids.remove(&p).is_some() {
+                self.dirty.insert(p.div_euclid(IVec3::splat(CHUNK)));
+            }
+        }
     }
 
     /// Puts a gate in (or changes it) under `key`; false if nothing changed

@@ -4,8 +4,8 @@ local world = require("@potluck/world@0.44")
 local C = vector.create(192, 70, -560)
 local LOBBY = C + vector.create(0, 40, 0)
 -- the first two plots' middles
-local P1 = vector.create(192 - 36, 70, -560 - 24)
-local P2 = vector.create(192 - 12, 70, -560 - 24)
+local P1 = vector.create(192 - 54, 70, -560 - 36)
+local P2 = vector.create(192 - 18, 70, -560 - 36)
 
 -- the map is built a piece a tick from the first tick; the waiting room's
 -- glass floor goes down last
@@ -27,9 +27,15 @@ end
 test.case("the plots and waiting room are built", function()
 	ready()
 	local _a = test.player("Ada", { at = LOBBY + vector.create(0, 1, 0) })
-	test.wait(2)
+	-- the plots go up a piece a tick once the sky is cleared
+	for _ = 1, 120 do
+		if world.block(P1) == "Grass" then
+			break
+		end
+		test.wait(0.5)
+	end
 	test.same(world.block(P1), "Grass", "a plot's floor")
-	test.same(world.block(P1 + vector.create(8, 0, 0)), "Smooth stone", "its rim")
+	test.same(world.block(P1 + vector.create(14, 0, 0)), "Smooth stone", "its rim")
 	test.same(world.block(LOBBY), "Glass", "the waiting room's floor")
 end)
 

@@ -13636,3 +13636,31 @@ fn the_first_crack_picture_already_shows() {
     let last = crate::hitfx::crack_pixels(9).chunks(4).filter(|p| p[3] > 0).count();
     assert!(last > marks);
 }
+
+/// A chest's lid swings up when it's opened, hides the block's own lid
+/// while it's here, and goes when it has shut again (or the chest is gone).
+#[test]
+fn a_chest_lid_swings_up_and_back_down() {
+    use crate::world::{Voxels, LID_SECONDS};
+    let mut w = Voxels::empty(1);
+    let at = IVec3::new(10, 5, 10);
+    
+    w.set(at, crate::blocks::CHEST);
+    w.dirty.clear();
+    w.set_lid(at, true, true);
+    assert_eq!(w.lid_changes, vec![(at, true)], "the host sends it");
+    assert!(!w.dirty.is_empty(), "the chunk is meshed again without its lid");
+    w.step_lids(LID_SECONDS / 2.0);
+    assert!(w.lids[&at].angle > 0.4 && w.lids[&at].angle < 0.6);
+    w.step_lids(LID_SECONDS);
+    assert_eq!(w.lids[&at].angle, 1.0);
+    w.set_lid(at, false, false);
+    w.step_lids(LID_SECONDS * 2.0);
+    assert!(w.lids.is_empty(), "shut, it's let go");
+    assert_eq!(w.lid_changes.len(), 1, "what came from the host isn't sent on");
+    // a chest that's broken while open loses its lid at once
+    w.set_lid(at, true, false);
+    w.set(at, crate::blocks::AIR);
+    w.step_lids(0.01);
+    assert!(w.lids.is_empty());
+}

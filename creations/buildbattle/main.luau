@@ -46,9 +46,9 @@ local NOT_OK = "Not OK (off theme or rude)"
 -- ---- the map ----
 
 local C = vector.create(192, 70, -560) -- the plots' floor, in the middle of the grid
-local SIZE = 16 -- a plot's inside, a side
-local HEIGHT = 24 -- how high above its floor a plot may be built
-local APART = 24 -- between plots' middles
+local SIZE = 28 -- a plot's inside, a side
+local HEIGHT = 30 -- how high above its floor a plot may be built
+local APART = 36 -- between plots' middles
 local COLS, ROWS = 4, 3
 local LOBBY = C + vector.create(0, 40, 0)
 local WATCH = C + vector.create(0, 30, 0)
@@ -135,7 +135,7 @@ local function set_plots(open: boolean)
 end
 
 local function front_of(i: number): vector
-	return plots[i] + vector.create(0, 8, HALF + 6)
+	return plots[i] + vector.create(0, 14, HALF + 8)
 end
 
 local function ask_theme(id: number)
@@ -254,8 +254,10 @@ local function begin_judging()
 	end
 	table.sort(order)
 	judging = 0
+	-- judges watch as spectators, who fly: in the air over a plot, anyone
+	-- else would fall to the water below
 	for id in r.players do
-		arena.mode(id, "creative")
+		arena.mode(id, "spectator")
 	end
 	world.say("Time's up! Now rate everyone's build.")
 	judge_next()

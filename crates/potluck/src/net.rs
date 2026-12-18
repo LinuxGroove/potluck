@@ -171,6 +171,9 @@ pub enum Msg {
     /// What blocks that hold things hold now (`holders`), by place: None
     /// where a note went. The welcome's world carries them all.
     Notes(Vec<([i32; 3], Option<crate::holders::Note>)>),
+    /// Chests whose lids went up or came down (true: up), after the blocks;
+    /// the welcome lists the ones that are up.
+    Lids(Vec<([i32; 3], bool)>),
     /// Every gate and title in the world, whole, when any changed
     /// (`holo`, PROTOCOL 78).
     Holos(crate::holo::Holos),
@@ -1339,6 +1342,10 @@ pub fn host_net(
                     sent += goals.len();
                     let _ = out.send(goals);
                     let _ = out.send(world);
+                    let up: Vec<_> = voxels.lids.iter().filter(|(_, l)| l.open).map(|(p, _)| (p.to_array(), true)).collect();
+                    if !up.is_empty() {
+                        let _ = out.send(frame_msg(&Msg::Lids(up)));
+                    }
                     for cid in &lib.running {
                         if let Some(c) = lib.list.get(cid) {
                             let f = frame_msg(&Msg::Creation(c.payload()));
@@ -1664,6 +1671,10 @@ pub fn host_net(
     // and after the blocks, what holders hold
     if let Some(notes) = note_news(&mut voxels) {
         net.broadcast(&Msg::Notes(notes));
+    }
+    if !voxels.lid_changes.is_empty() {
+        let list: Vec<_> = std::mem::take(&mut voxels.lid_changes).into_iter().map(|(p, up)| (p.to_array(), up)).collect();
+        net.broadcast(&Msg::Lids(list));
     }
     if voxels.holos_sent != voxels.holos_rev {
         voxels.holos_sent = voxels.holos_rev;
@@ -2710,6 +2721,11 @@ pub fn client_net(
                 Msg::Notes(list) => {
                     for (p, n) in list {
                         voxels.set_note(IVec3::from_array(p), n.unwrap_or_default());
+                    }
+                }
+                Msg::Lids(list) => {
+                    for (p, up) in list {
+                        voxels.set_lid(IVec3::from_array(p), up, false);
                     }
                 }
                 Msg::Holos(h) => {

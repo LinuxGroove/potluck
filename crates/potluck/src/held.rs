@@ -237,6 +237,16 @@ impl Making<'_> {
         crate::creatures::right_arm(look, &mut self.meshes, &mut self.mats, &mut self.images, &mut self.parts, rt)
     }
 
+    /// A chest block's lid on its own, its hinge at the origin (`holders::lids`).
+    pub fn lid(&mut self, id: crate::blocks::BlockId, hinge: Vec3) -> Option<(Handle<Mesh>, Handle<StandardMaterial>)> {
+        let data = crate::mesh::lid_alone(&self.atlas, -hinge, id);
+        if data.is_empty() {
+            return None;
+        }
+        let mesh = self.meshes.add(data.into_mesh(true));
+        Some((mesh, self.material(Kind::Cut, false)))
+    }
+
     /// How `thing` looks in hand: None for nothing, or a thing with no
     /// picture.
     pub fn look(&mut self, thing: Thing) -> Option<Look> {
