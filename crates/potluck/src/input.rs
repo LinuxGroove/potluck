@@ -144,6 +144,9 @@ pub struct Controls {
     /// A finger touched the screen this frame (a tap on a text field raises
     /// the keyboard on the screen).
     pub touched: bool,
+    /// A pad is connected (a handheld): a click on a field there may be a
+    /// finger that reached the game as a mouse click.
+    pub handheld: bool,
     /// Right stick held left or right, for sliders.
     pub slide: f32,
     /// A menu's next page (1) or the one before (-1): RB and LB, or Tab and
@@ -198,6 +201,7 @@ pub fn read(
     c.y_held = y_held;
     c.stick_latch = latch;
     c.eat_clicks = eat;
+    c.handheld = pads.iter().next().is_some();
     c.touched = touches.is_some_and(|t| t.iter_just_pressed().next().is_some());
 
     // keyboard and mouse
