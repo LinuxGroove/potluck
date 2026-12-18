@@ -1,7 +1,8 @@
 --!strict
 -- Rounds for arena games: a waiting room, a countdown, play, the end and
--- putting the map back, over and over. The same file is in Bed Wars, Sky
--- Wars and Build Battle; each game gives it what it does at each step.
+-- putting the map back, over and over. The same file is in every base mini
+-- game (Bed Wars, Sky Wars, Build Battle, Wrangle Wars, Trapsmith); each
+-- gives it what it does at each step.
 --
 -- A round's players are those in the world when it starts (up to `max`);
 -- anyone who comes later watches (`arena.mode(player, "spectator")`)
