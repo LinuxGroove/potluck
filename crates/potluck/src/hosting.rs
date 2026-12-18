@@ -671,7 +671,7 @@ impl Rules {
             return Err(format!("This world is full ({} players).", self.max_players));
         }
         let Some(key) = &self.market_key else { return Err("This world can't check who you are just now.".into()) };
-        let Some(pass) = pass.filter(|p| !p.is_empty()) else { return Err("Join with the world's code, under Join a friend's world.".into()) };
+        let Some(pass) = pass.filter(|p| !p.is_empty()) else { return Err("Join with the world's code, under Join a world.".into()) };
         let p = Pass::open(pass, key, &self.address).map_err(|e| format!("The market couldn't vouch for you: {e}."))?;
         if !same_address(&p.aud, &self.address) || p.peer != peer {
             return Err("That pass is for another world: join again with its code.".into());

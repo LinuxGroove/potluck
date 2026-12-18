@@ -178,7 +178,7 @@ pub fn servers(worlds: &[World]) -> Markup {
         div.box id="servers" {
             h2 { "Join the servers" }
             ol {
-                li { "On the title screen, choose " b { "Play on the official server" } ". You arrive in the Lobby." }
+                li { "On the title screen, choose " b { "Play online" } ". You arrive in the Lobby." }
                 li { "Walk through an arch to go to that world. The Lobby has a way into each of the worlds below." }
                 li { "To move on, pause (" kbd { "Esc" } " or Start) and choose " b { "Back to the Lobby" } " or " b { "Worlds" } "." }
                 li { "In a mini game you wait in a glass room over the map until there are enough players. If a round is already on, you watch it and play the next one. Arrange a time with other testers if a game needs more people." }
@@ -190,7 +190,7 @@ pub fn servers(worlds: &[World]) -> Markup {
                     dd { @if w.about.is_empty() { "A world on the official server: go and see." } @else { (w.about) } }
                 }
             }
-            p.sub { "Other ways to play: " b { "Host a world for friends" } " on your own network, or choose " b { "Share this world" } " on the pause menu and give friends the code to type under " b { "Join a friend's world" } "." }
+            p.sub { "Other ways to play: " b { "Host a world" } " on your own network, or choose " b { "Share this world" } " on the pause menu and give friends the code to type under " b { "Join a world" } "." }
         }
     }
 }

@@ -715,7 +715,7 @@ pub struct Focus {
     qr: Option<(String, Handle<Image>)>,
     /// The player's friends, once the market's said.
     pub friends: Option<crate::share::Friends>,
-    /// Friends' worlds open now, for Join a friend's world.
+    /// Friends' worlds open now, for Join a world.
     pub open_worlds: Vec<crate::share::OpenWorld>,
     /// This world, while it's shared from home.
     pub shared: Option<SharedWorld>,
@@ -1304,10 +1304,10 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 // what the official server button is doing, or why it couldn't
                 note(if focus.status.is_empty() { "A block world where everything is made by someone you know.".to_string() } else { focus.status.clone() }),
                 button("Play alone", Act::OpenWorlds(false)),
-                button("Play on the official server", Act::PlayOfficial),
-                button("Host a world for friends", Act::OpenWorlds(true)),
-                button("Join a friend's world", Act::OpenJoin),
-                button("Load a creation from a code", Act::OpenCode),
+                button("Play online", Act::PlayOfficial),
+                button("Host a world", Act::OpenWorlds(true)),
+                button("Join a world", Act::OpenJoin),
+                button("Enter a code", Act::OpenCode),
                 button("Creations", Act::OpenLibrary),
                 button("The market", Act::Market("/".into(), "The market".into())),
                 button("Settings", Act::OpenSettings),
@@ -1360,7 +1360,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             v.push(button("Goals", Act::OpenGoals));
             v.push(button("Friends", Act::OpenFriends));
-            v.extend([button("Creations in this world", Act::OpenLibrary), button("Load a creation from a code", Act::OpenCode)]);
+            v.extend([button("Creations in this world", Act::OpenLibrary), button("Enter a code", Act::OpenCode)]);
             v.push(button("The market", Act::Market("/".into(), "The market".into())));
             if let Some(j) = &focus.jam {
                 v.push(button(format!("This week's jam: {}", j.theme), Act::Market(format!("/jams/{}", j.slug), j.theme.clone())));
@@ -1455,7 +1455,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 if lib.marks.get(id).is_some_and(|m| m.version > 0) {
                     v.push(note(format!("{}/c/{code}", host(&settings.market))));
                 }
-                v.push(note("Say it or type it: anyone can load it from Load a creation from a code."));
+                v.push(note("Say it or type it: anyone can load it from Enter a code."));
             }
             if !settings.sharing {
                 v.push(note("A parent turned sharing off. It's under Settings, Parent settings."));
@@ -1965,7 +1965,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(note(match shelf {
                     "In this world" => "Nothing from here runs in this world yet. Choose one on another shelf and bring it in.",
                     "Made by me" => "Nothing yet. Look inside any creation and Remix it to make one of your own.",
-                    "From friends" => "Nothing yet. When a friend gives you a code, load it from Load a creation from a code.",
+                    "From friends" => "Nothing yet. When a friend gives you a code, load it from Enter a code.",
                     _ => "Nothing here yet.",
                 }));
             }
@@ -2228,7 +2228,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                             v.push(note("Point a phone at this to see the code and how to join, to pass on to a friend."));
                         }
                         v.push(Item { label: pretty_world_code(&w.code), kind: Kind::Big });
-                        v.push(note("Friends type it under Join a friend's world."));
+                        v.push(note("Friends type it under Join a world."));
                         if settings.young {
                             v.push(note("Who can join: your friends."));
                         } else {
@@ -2256,7 +2256,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 None => v.push(note("Asking the market...")),
                 Some(f) if f.friends.is_empty() => v.push(note("Your friends show here. Swap friend codes under Friends first.")),
                 Some(f) => {
-                    v.push(note("They'll see it at the top of Join a friend's world."));
+                    v.push(note("They'll see it at the top of Join a world."));
                     for p in &f.friends {
                         v.push(button(p.name.clone(), Act::InviteFriend(p.handle.clone())));
                     }
@@ -3054,8 +3054,8 @@ pub fn menu_input(
                 let v: String = v.chars().take(crate::keyboard::max_len(key)).collect();
                 set_field(&mut focus, &mut settings, key, &v);
             }
-            if c.accept && c.pad && !clicked {
-                // a pad types on the keyboard on the screen
+            if (c.accept && c.pad && !clicked) || (clicked && c.touched) {
+                // a pad, or a tap on a touch screen, types on the keyboard on the screen
                 crate::keyboard::open(&mut focus, key, &item.label);
                 heard.click();
             } else if c.accept {

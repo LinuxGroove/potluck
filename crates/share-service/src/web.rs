@@ -471,7 +471,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                 }
             }
             div.acts {
-                span.bigcode title="Type this in Potluck: Load a creation from a code" { (pretty(&c.code)) (copy_btn(&pretty(&c.code), "creation code")) }
+                span.bigcode title="Type this in Potluck: Enter a code" { (pretty(&c.code)) (copy_btn(&pretty(&c.code), "creation code")) }
                 a.btn.pri href={ "potluck://c/" (c.code) } { "Open in Potluck" }
                 @if p.me.is_some() && c.visible_to_all() {
                     form.inline method="post" action={ "/c/" (c.code) "/star" } {
@@ -1035,7 +1035,7 @@ async fn world_page(State(app): State<Shared>, h: HeaderMap, Path(code): Path<St
         div.box style="max-width:620px" {
             h1 { (name) }
             p.code style="font-size:2.4em;letter-spacing:.12em;margin:.3em 0" { b { (crate::worlds::pretty(&clean)) } (copy_btn(&crate::worlds::pretty(&clean), "world code")) }
-            p { "In Potluck, choose " b { "Join a friend's world" } " and type this code. You play straight from their computer: the market only introduces you." }
+            p { "In Potluck, choose " b { "Join a world" } " and type this code. You play straight from their computer: the market only introduces you." }
             @if who == "friends" { p.sub { "It's for its host's friends: swap friend codes with them first, under Friends." } }
             p.sub { @if open { "It's open now." } @else { "It isn't open right now. It works again when its host shares it." } }
         }
@@ -1616,7 +1616,7 @@ async fn servers_page(State(app): State<Shared>, h: HeaderMap) -> Response {
         h1 { "Servers" }
         (official_list(&app, &official))
         @if !official.is_empty() { h2 { "Run by others" } }
-        p.sub { "Worlds that are always on. In Potluck, open Join a friend's world, then Servers on the market, or type an address." }
+        p.sub { "Worlds that are always on. In Potluck, open Join a world, then Servers on the market, or type an address." }
         @if list.is_empty() {
             div.empty { "No servers are listed right now." }
         } @else {
@@ -1688,7 +1688,7 @@ fn official_list(app: &App, worlds: &[serde_json::Value]) -> Markup {
     html! {
         @if !worlds.is_empty() {
             h2 { "Official worlds" }
-            p.sub { "In Potluck, choose Play on the official server: it opens the Lobby, with a gate to each of these and to the mini games." }
+            p.sub { "In Potluck, choose Play online: it opens the Lobby, with a gate to each of these and to the mini games." }
             ul.rows.servers {
                 @for w in &places {
                     li {

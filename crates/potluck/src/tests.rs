@@ -1941,7 +1941,7 @@ fn a_world_shared_from_home_lets_friends_in_peer_to_peer() {
     let Done::Worlds(list) = done(j(&cy), "Cy's friends' worlds") else { panic!("not worlds") };
     assert!(list.is_empty(), "Cy isn't Ada's friend, so her world isn't on his list: {list:?}");
 
-    // Bo's own game joins by the code, the way Join a friend's world does
+    // Bo's own game joins by the code, the way Join a world does
     let mut guest = App::new();
     guest.add_plugins(MinimalPlugins);
     crate::sim(&mut guest, crate::SEED);

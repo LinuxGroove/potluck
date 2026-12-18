@@ -203,7 +203,7 @@ fn status_page(json: &str) -> String {
 img{{width:240px;max-width:70%;display:block;margin:0 0 1em}}h1{{font:400 1.6rem 'Arial Black','Helvetica Neue',Arial,sans-serif;color:#ffc04d;margin:.2em 0 .6em}}\
 code{{background:#261e49;padding:.1em .4em;border-radius:6px}}b{{color:#ff86cf}}@media(prefers-color-scheme:light){{body{{background:#fff6ea;color:#251639}}h1{{color:#a3125f}}b{{color:#7b2fb0}}code{{background:#f4e9fb}}}}</style>\
 <img src=/potluck.png alt=Potluck width=240 height=92>\
-<h1>{n}</h1><p>A Potluck world. In Potluck, choose <b>Join a friend's world</b> and type this page's address.</p>\
+<h1>{n}</h1><p>A Potluck world. In Potluck, choose <b>Join a world</b> and type this page's address.</p>\
 <p><b>{np} playing</b>: {pl}</p><p><b>Creations</b>: {cr}</p><p>Version <code>{ver}</code></p>",
         n = html(name),
         np = players.len(),
