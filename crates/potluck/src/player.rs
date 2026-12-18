@@ -1408,6 +1408,14 @@ pub fn build(
                     id
                 }
             }
+            // a torch put on a block's side hangs on it, leaning out
+            _ if hit.normal.y == 0 && id == blocks::TORCH => {
+                if !blocks::is_solid(hit.id) {
+                    toasts.push("A torch needs a solid wall");
+                    return;
+                }
+                blocks::WALL_TORCH + blocks::quarter_looking(-hit.normal.x as f32, -hit.normal.z as f32) as BlockId
+            }
             // a sign put on a block's side hangs on it, and an item frame
             // or shelf put there backs onto it
             _ if hit.normal.y == 0 && (blocks::base(id) == blocks::SIGN || matches!(crate::holders::holder(id), Some(crate::holders::Holder::Frame | crate::holders::Holder::Shelf))) => {
@@ -1482,10 +1490,35 @@ fn put(voxels: &mut Voxels, me: &mut Me, at: IVec3, id: BlockId) -> bool {
     if id == AIR {
         done.extend(voxels.flood_after_break(at));
     }
+    // wall torches left with nothing to hang on come away too
+    let mut fell = vec![];
+    for &(p, _, now) in &done {
+        if !blocks::is_solid(now) {
+            fell.extend(unhung_torches(voxels, p));
+        }
+    }
+    for t in fell {
+        done.extend(voxels.place(t, AIR));
+    }
     for &(p, was, now) in &done {
         me.note_built(p, was, now);
     }
     !done.is_empty()
+}
+
+/// The wall torches beside `p` that hang on it, which has just stopped
+/// being solid.
+pub fn unhung_torches(voxels: &Voxels, p: IVec3) -> Vec<IVec3> {
+    [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z].into_iter().map(|d| p + d).filter(|n| blocks::wall_torch_support(voxels.at(*n), *n) == Some(p)).collect()
+}
+
+/// Wall torches whose block went (broken by a creation, or a friend's
+/// change heard late) fall away.
+pub fn settle_torches(mut voxels: ResMut<Voxels>) {
+    let gone: Vec<IVec3> = voxels.changes.iter().filter(|(_, id)| !blocks::is_solid(*id)).flat_map(|(p, _)| unhung_torches(&voxels, *p)).collect();
+    for t in gone {
+        voxels.set(t, AIR);
+    }
 }
 
 /// Whether a ray from `eye` along `dir` meets a block's side (`normal`
