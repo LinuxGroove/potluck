@@ -141,6 +141,9 @@ pub struct Controls {
     pub backspace: bool,
     /// The last thing pressed was on a pad (for prompts).
     pub pad: bool,
+    /// A finger touched the screen this frame (a tap on a text field raises
+    /// the keyboard on the screen).
+    pub touched: bool,
     /// Right stick held left or right, for sliders.
     pub slide: f32,
     /// A menu's next page (1) or the one before (-1): RB and LB, or Tab and
@@ -175,6 +178,7 @@ pub fn read(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     pads: Query<&Gamepad>,
+    touches: Option<Res<bevy::input::touch::Touches>>,
     mut typed: MessageReader<KeyboardInput>,
     settings: Res<Settings>,
     time: Res<Time>,
@@ -194,6 +198,7 @@ pub fn read(
     c.y_held = y_held;
     c.stick_latch = latch;
     c.eat_clicks = eat;
+    c.touched = touches.is_some_and(|t| t.iter_just_pressed().next().is_some());
 
     // keyboard and mouse
     let kp = |code| keys.just_pressed(code);
