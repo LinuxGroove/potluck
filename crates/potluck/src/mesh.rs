@@ -857,7 +857,10 @@ fn model(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x: i32
     // standing on the ground, darker toward it (stacked, one model's light runs on into the next)
     let floor = blocks::is_opaque(w.get(x, y - 1, z));
     // a chest with its lid up draws no lid of its own: `holders::lids` swings one
-    let lid = if id == blocks::CHEST && w.lids.contains_key(&IVec3::new(x, y, z)) { Lid::Up } else { Lid::Own };
+    let lid = match crate::holders::lid_of(id) {
+        Some((i, _)) if w.lids.contains_key(&IVec3::new(x, y, z)) => Lid::Up(i),
+        _ => Lid::Own,
+    };
     model_boxes(layers, atlas, Vec3::new(x as f32, y as f32, z as f32), id, next, floor, true, lid);
 }
 
@@ -866,16 +869,16 @@ fn model(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x: i32
 enum Lid {
     /// All of them.
     Own,
-    /// All but the lid, which is up and drawn apart.
-    Up,
+    /// All but the lid (this box), which is up and drawn apart.
+    Up(usize),
     /// The lid alone.
-    Only,
+    Only(usize),
 }
 
-/// A chest's lid on its own, its corner at `o`, to be turned on a hinge.
-pub fn lid_alone(atlas: &BlockAtlas, o: Vec3, id: BlockId) -> MeshData {
+/// A lid (box `index`) on its own, its corner at `o`, to be turned on a hinge.
+pub fn lid_alone(atlas: &BlockAtlas, o: Vec3, id: BlockId, index: usize) -> MeshData {
     let mut layers: [MeshData; LAYERS] = Default::default();
-    model_boxes(&mut layers, atlas, o, id, |_| AIR, false, false, Lid::Only);
+    model_boxes(&mut layers, atlas, o, id, |_| AIR, false, false, Lid::Only(index));
     layers.into_iter().next().unwrap_or_default()
 }
 
@@ -910,11 +913,11 @@ fn model_boxes(layers: &mut [MeshData; LAYERS], atlas: &BlockAtlas, o: Vec3, id:
         if !b.when.holds(id, &next) {
             continue;
         }
-        // a chest's lid is its second box
+        // the lid is one of the block's boxes (`holders::lid_of`)
         if match lid {
             Lid::Own => false,
-            Lid::Up => i == 1,
-            Lid::Only => i != 1,
+            Lid::Up(n) => i == n,
+            Lid::Only(n) => i != n,
         } {
             continue;
         }

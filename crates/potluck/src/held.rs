@@ -238,8 +238,8 @@ impl Making<'_> {
     }
 
     /// A chest block's lid on its own, its hinge at the origin (`holders::lids`).
-    pub fn lid(&mut self, id: crate::blocks::BlockId, hinge: Vec3) -> Option<(Handle<Mesh>, Handle<StandardMaterial>)> {
-        let data = crate::mesh::lid_alone(&self.atlas, -hinge, id);
+    pub fn lid(&mut self, id: crate::blocks::BlockId, index: usize, hinge: Vec3) -> Option<(Handle<Mesh>, Handle<StandardMaterial>)> {
+        let data = crate::mesh::lid_alone(&self.atlas, -hinge, id, index);
         if data.is_empty() {
             return None;
         }

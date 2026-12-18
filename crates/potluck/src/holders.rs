@@ -340,9 +340,17 @@ pub fn room_for(voxels: &Voxels, at: IVec3, t: Thing) -> bool {
 
 // ---- chests' lids ----
 
-/// Where a chest's lid turns: the top of its back edge (a chest's lid is its
-/// second box, from 10 to 14 sixteenths high and 1 to 15 deep).
-pub const HINGE: Vec3 = Vec3::new(0.0, 10.0 / 16.0, 1.0 / 16.0);
+/// The lid of a block that opens: which of its boxes is the lid, and where
+/// it turns (the top of its back edge). A chest's lid is its second box, 10
+/// to 14 sixteenths high and 1 to 15 deep; a barrel's is the third, a cap
+/// on its top.
+pub fn lid_of(id: BlockId) -> Option<(usize, Vec3)> {
+    match id {
+        blocks::CHEST => Some((1, Vec3::new(0.0, 10.0 / 16.0, 1.0 / 16.0))),
+        _ if id == blocks::BARREL => Some((2, Vec3::new(0.0, 15.0 / 16.0, 2.0 / 16.0))),
+        _ => None,
+    }
+}
 /// How far up a lid swings (radians).
 const LID_UP: f32 = 1.75;
 
@@ -350,32 +358,30 @@ const LID_UP: f32 = 1.75;
 #[derive(Component)]
 pub struct LidView {
     at: IVec3,
+    id: BlockId,
 }
 
 /// Swings the lids of chests someone has open (`Voxels::lids`): each chest's
 /// block leaves its own lid out while it's here and this draws one on a
 /// hinge, easing up and back down, for every player who can see the chest.
-pub fn lids(mut commands: Commands, voxels: Res<Voxels>, mut making: crate::held::Making, mut views: Query<(Entity, &LidView, &mut Transform)>, mut meshes: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>) {
+pub fn lids(mut commands: Commands, voxels: Res<Voxels>, mut making: crate::held::Making, mut views: Query<(Entity, &LidView, &mut Transform)>, mut looks: Local<HashMap<BlockId, Option<(Handle<Mesh>, Handle<StandardMaterial>)>>>) {
     let mut seen = std::collections::HashSet::new();
     for (e, v, mut t) in &mut views {
         match voxels.lids.get(&v.at) {
-            Some(l) => {
+            Some(l) if voxels.at(v.at) == v.id => {
                 seen.insert(v.at);
                 // smooth at both ends
                 let a = l.angle * l.angle * (3.0 - 2.0 * l.angle);
                 t.rotation = Quat::from_rotation_x(-a * LID_UP);
             }
-            None => commands.entity(e).despawn(),
+            _ => commands.entity(e).despawn(),
         }
     }
-    if voxels.lids.keys().all(|p| seen.contains(p)) {
-        return;
-    }
-    if meshes.is_none() {
-        *meshes = making.lid(blocks::CHEST, HINGE);
-    }
-    let Some((mesh, mat)) = meshes.clone() else { return };
     for p in voxels.lids.keys().filter(|p| !seen.contains(*p)) {
-        commands.spawn((LidView { at: *p }, Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_translation(p.as_vec3() + HINGE), NotRaytraced));
+        let id = voxels.at(*p);
+        let Some((index, hinge)) = lid_of(id) else { continue };
+        let look = looks.entry(id).or_insert_with(|| making.lid(id, index, hinge)).clone();
+        let Some((mesh, mat)) = look else { continue };
+        commands.spawn((LidView { at: *p, id }, Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(p.as_vec3() + hinge), NotRaytraced));
     }
 }

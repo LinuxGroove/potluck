@@ -4935,7 +4935,7 @@ impl Scripts {
 
     /// A player used (interacted with) a block: creations hear `block_used`.
     pub fn use_block(&mut self, player: u32, at: IVec3, block: blocks::BlockId) {
-        if block == blocks::CHEST && self.lid_uses.len() < 64 {
+        if crate::holders::lid_of(block).is_some() && self.lid_uses.len() < 64 {
             self.lid_uses.push((player, at));
         }
         if block != blocks::AIR && self.block_events.len() < BLOCK_EVENTS_WAITING {

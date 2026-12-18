@@ -390,7 +390,7 @@ const fn bx(from: [u8; 3], to: [u8; 3]) -> Cuboid {
 }
 
 // the models' boxes
-const BARREL_BOXES: &[Cuboid] = &[bx([2, 0, 1], [14, 16, 15]), bx([1, 0, 2], [15, 16, 14])];
+const BARREL_BOXES: &[Cuboid] = &[bx([2, 0, 1], [14, 15, 15]), bx([1, 0, 2], [15, 15, 14]), bx([2, 15, 2], [14, 16, 14])];
 const CANDLE_BOXES: &[Cuboid] = &[
     bx([6, 0, 6], [10, 1, 10]).tex(["candle_dish", "candle_dish", "candle_dish"]),
     bx([7, 1, 7], [9, 7, 9]),

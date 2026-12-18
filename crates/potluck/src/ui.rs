@@ -3900,7 +3900,10 @@ mod search_tests {
     fn at_a_creation_picks_what_it_made() {
         // the game's own things are Potluck's; nothing the game makes is a stranger's
         let own = guide_things("@potluck");
-        assert_eq!(own.len(), guide_things("").len(), "no creation has made a block in this test");
+        // tests share a process, so other tests' made blocks and items may be about: count the game's own
+        let game = |t: &&crate::items::Thing| crate::items::block(**t).is_none_or(|b| !crate::blocks::is_made(b)) && **t < crate::items::FIRST_MADE_ITEM;
+        let all = guide_things("");
+        assert_eq!(own.iter().filter(game).count(), all.iter().filter(game).count(), "everything the game itself makes is Potluck's");
         assert!(guide_things("@nobody-makes-this").is_empty());
         let s = Search::new("@potluck stone");
         assert!(s.on());
