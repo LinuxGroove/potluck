@@ -331,6 +331,8 @@ pub enum Act {
     ResultNext,
     /// Take everything back out of the grid.
     ClearGrid,
+    /// The backpack's right panel: crafting, or the equipment page.
+    GearPage,
     /// Open a crafting table's grid, from the world.
     OpenTable,
     /// A container's square: take its stack (or half) out, onto the cursor.
@@ -523,6 +525,9 @@ pub enum Kind {
     Cell(usize),
     /// What the crafting grid makes: A takes it, X takes all it can.
     Result,
+    /// A place on the Equipment page (`script::WEAR_SLOTS`): A takes off
+    /// what's worn there, or puts on a piece that fits from the pockets.
+    Gear(usize),
     /// A goal on the Goals screen's web (`goalweb`).
     Node(goalweb::Node),
 }
@@ -589,6 +594,9 @@ pub struct Focus {
     pub pockets: crate::items::Slots,
     /// What they're wearing (head, body, legs, feet, arm), as the backpack shows it.
     pub worn: [crate::items::Thing; 5],
+    /// What's in hand and the player's look, for the Equipment page.
+    pub holding: crate::items::Thing,
+    pub figure: Vec<crate::creatures::Part>,
     /// The goals the player has done, as the Goals screen shows them
     /// (`game` copies them in while it's open), and the group it's on.
     pub goals_done: std::collections::BTreeSet<String>,
@@ -604,6 +612,8 @@ pub struct Focus {
     /// The crafting grid on the backpack: 0 when there is none, 2 for the
     /// one in the backpack, 3 at a table.
     pub craft_size: u8,
+    /// The backpack shows the Equipment page where the crafting grid goes.
+    pub gear_page: bool,
     /// Its squares, 3 by 3 row by row (a 2 by 2 uses the top left): a thing
     /// and how many. What's in them stays in the pockets until something is
     /// made, and is only left out of what the backpack shows.
@@ -751,6 +761,8 @@ impl Default for Focus {
             change_page: 0,
             pockets: Default::default(),
             worn: [0; 5],
+            holding: 0,
+            figure: vec![],
             goals_done: Default::default(),
             goals_group: 0,
             goals_at: 0,
@@ -758,6 +770,7 @@ impl Default for Focus {
             cursor: None,
             drag: None,
             craft_size: 0,
+            gear_page: false,
             cells: [(0, 0); 9],
             grid_pick: 0,
             account: None,
@@ -881,6 +894,8 @@ impl Focus {
     /// Puts the crafting grid away.
     pub fn shut_grid(&mut self) {
         self.craft_size = 0;
+        self.gear_page = false;
+        self.figure.clear();
         self.cells = [(0, 0); 9];
         self.grid_pick = 0;
     }
@@ -1947,9 +1962,16 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             // the backpack's rows, then the hotbar, as they're drawn, less what's laid in the grid
             let shown = focus.shown();
             let order = (HOTBAR..POCKETS).chain(0..HOTBAR);
-            let size = focus.craft_size as usize;
+            let page = focus.gear_page && settings.survival && focus.craft_size == 2;
+            let size = if page { 0 } else { focus.craft_size as usize };
             let mut v: Vec<Item> = vec![];
             let matches = if size > 0 { focus.grid_matches() } else { vec![] };
+            if page {
+                for (i, t) in focus.worn.iter().enumerate() {
+                    let label = if *t == 0 { String::new() } else { crate::items::name(*t).to_string() };
+                    v.push(Item { label, kind: Kind::Gear(i) });
+                }
+            }
             if size > 0 {
                 for k in 0..size * size {
                     let (t, n) = focus.cells[focus.cell_of(k)];
@@ -1975,6 +1997,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             // armor: what's on (take it off) and what's carried (put it on)
             if info_survival(settings) {
+                if focus.craft_size == 2 {
+                    v.push(button(if page { "Crafting" } else { "Equipment" }, Act::GearPage));
+                }
                 for (i, t) in focus.worn.iter().enumerate() {
                     if *t != 0 {
                         v.push(button(format!("Take off {}", crate::items::name(*t).to_lowercase()), Act::TakeOff(crate::script::WEAR_SLOTS[i].to_string())));
@@ -2909,6 +2934,17 @@ pub fn menu_input(
                 });
             }
         }
+        Kind::Gear(i) => {
+            if accept || interact {
+                heard.click();
+                let slot = crate::script::WEAR_SLOTS[*i];
+                if focus.worn[*i] != 0 {
+                    acts.0.push(Act::TakeOff(slot.to_string()));
+                } else if let Some(n) = focus.shown().0.iter().filter(|s| !s.empty()).map(|s| crate::items::name(s.thing).to_string()).find(|n| crate::gear::slot_of(n) == Some(*i)) {
+                    acts.0.push(Act::PutOn(n));
+                }
+            }
+        }
         Kind::Result => {
             // A makes one and holds it; shift, or X, makes all it can into the pockets
             if accept || interact {
@@ -3061,6 +3097,7 @@ pub fn craft_coords(items: &[Item], size: usize) -> Vec<Option<(i32, i32)>> {
         .map(|it| match it.kind {
             Kind::Cell(k) => Some(((k / size) as i32, 10 + (k % size) as i32)),
             Kind::Result => Some(((size as i32 - 1) / 2, 10 + size as i32 + 1)),
+            Kind::Gear(i) => Some((i as i32, 10)),
             Kind::Slot(_) => {
                 slot += 1;
                 let j = slot - 1;

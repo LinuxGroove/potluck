@@ -644,6 +644,20 @@ pub fn cases() -> Vec<Case> {
         },
         Case {
             long: false,
+            name: "backpack's equipment page",
+            set: |w| {
+                go(w, Screen::Backpack);
+                w.resource_mut::<crate::settings::Settings>().survival = true;
+                let mut f = focus(w);
+                f.craft_size = 2;
+                f.gear_page = true;
+                f.worn = [crate::items::by_name("Iron helmet").unwrap_or(0), crate::items::by_name("Wool coat").unwrap_or(0), 0, crate::items::by_name("Leather boots").unwrap_or(0), crate::items::by_name("Shield").unwrap_or(0)];
+                f.holding = crate::items::by_name("Iron sword").unwrap_or(0);
+                f.figure = crate::settings::Settings::default().look_worn().parts();
+            },
+        },
+        Case {
+            long: false,
             name: "workbench grid",
             set: |w| {
                 go(w, Screen::Backpack);

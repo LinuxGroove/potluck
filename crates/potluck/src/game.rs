@@ -202,6 +202,12 @@ pub fn interact(
 ) {
     me.hit_wait = (me.hit_wait - time.delta_secs()).max(0.0);
     focus.worn = net.worn;
+    if focus.screen == Screen::Backpack && focus.gear_page {
+        focus.holding = me.held(settings.survival);
+        if focus.figure.is_empty() {
+            focus.figure = settings.look_worn().parts();
+        }
+    }
     // a sign just put down opens to write on
     if let Some(at) = me.write.take() {
         open_sign(&mut focus, &voxels, &settings, &mut toasts, at);
@@ -1701,6 +1707,11 @@ pub fn do_acts(
                 let c = focus.cell_of(k);
                 focus.cells[c] = (0, 0);
                 focus.grid_pick = 0;
+            }
+            Act::GearPage => {
+                focus.cells = [(0, 0); 9];
+                focus.grid_pick = 0;
+                focus.gear_page = !focus.gear_page;
             }
             Act::ClearGrid => {
                 focus.cells = [(0, 0); 9];

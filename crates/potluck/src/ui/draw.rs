@@ -1590,7 +1590,9 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
     let dragged: Vec<crate::ui::Spot> = focus.drag.as_ref().map(|d| d.spots.clone()).unwrap_or_default();
     // what's laid in the crafting grid isn't shown as still in the slots
     let shown = focus.shown();
-    let size = focus.craft_size as usize;
+    // the Equipment page takes the crafting grid's place
+    let page = m.items.iter().any(|it| matches!(it.kind, Kind::Gear(_)));
+    let size = if page { 0 } else { focus.craft_size as usize };
     let matches = if size > 0 { focus.grid_matches() } else { vec![] };
     let made = matches.get(focus.grid_pick % matches.len().max(1)).and_then(|mt| items::by_name(&mt.row.give).map(|t| (t, mt.row.n)));
     // a square of the crafting grid, or what it makes (bigger)
@@ -1665,7 +1667,7 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
         let each = 76.0;
         let wide = ctx.u(HOTBAR as f32 * each + (HOTBAR as f32 - 1.0) * 8.0);
         body.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), max_width: wide, row_gap: ctx.u(8.0), ..default() }).with_children(|left| {
-            let base = if size > 0 { size * size + 1 } else { 0 };
+            let base = if size > 0 { size * size + 1 } else if page { 5 } else { 0 };
             let grid = |left: &mut ChildSpawnerCommands, range: std::ops::Range<usize>| {
                 left.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(HOTBAR as u16, 1.0), column_gap: ctx.u(8.0), row_gap: ctx.u(8.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), flex_shrink: 0.0, ..default() }).with_children(|g| {
                     for n in range {
@@ -1706,6 +1708,10 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
             BackgroundColor(white(0.05)),
         ))
         .with_children(|d| {
+            if page {
+                equipment(d, ctx, m, focus, atlas);
+                return;
+            }
             // the crafting grid: its squares, then what they make
             if size > 0 {
                 d.spawn((Text::new(if size == 3 { "WORKBENCH" } else { "CRAFTING" }), ctx.kicker(12.5, 1.4), TextColor(MINT)));
@@ -1794,6 +1800,99 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
             d.spawn((Text::new(says), ctx.plain(13.0), TextColor(FAINT), Node { margin: UiRect::top(ctx.u(6.0)), ..default() }));
         });
     });
+}
+
+/// The backpack's Equipment page: a place for each piece of armor and a shield
+/// beside the player's figure, then what the gear and what's in hand are worth.
+fn equipment(d: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atlas: Option<&BlockAtlas>) {
+    use crate::items;
+    d.spawn((Text::new("EQUIPMENT"), ctx.kicker(12.5, 1.4), TextColor(MINT)));
+    let names = ["HEAD", "BODY", "LEGS", "FEET", "SHIELD"];
+    d.spawn(Node { column_gap: ctx.u(12.0), height: ctx.u(244.0), flex_shrink: 0.0, ..default() }).with_children(|row| {
+        // the squares
+        row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(5.0), flex_shrink: 0.0, padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), ..default() }).with_children(|col| {
+            for (i, name) in names.iter().enumerate() {
+                let picked = m.sel == i;
+                let side = ctx.u(44.0);
+                let mut e = col.spawn((
+                    Interaction::default(),
+                    MenuButton(i),
+                    Node { width: side, height: side, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(ctx.u(9.0)), flex_shrink: 0.0, ..default() },
+                    BackgroundColor(white(if picked { 0.12 } else { 0.07 })),
+                ));
+                if picked {
+                    e.insert((Outline::new(ctx.u(3.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.35), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(16.0) }])));
+                }
+                let worn = focus.worn[i];
+                e.with_children(|sq| match worn {
+                    0 => {
+                        sq.spawn((Text::new(*name), ctx.kicker(9.0, 0.6), TextColor(FAINT)));
+                    }
+                    t => {
+                        if let Some(h) = atlas.and_then(|a| a.thing_icon(t)) {
+                            sq.spawn((ImageNode::new(h), Node { width: percent(70), height: percent(70), ..default() }));
+                        }
+                    }
+                });
+            }
+        });
+        // the figure, as its look draws it from the front, with each piece on it
+        row.spawn((Node { flex_grow: 1.0, min_width: px(0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(ctx.u(12.0)), padding: UiRect::all(ctx.u(8.0)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)))).with_children(|fig| {
+            let parts = &focus.figure;
+            if parts.is_empty() {
+                return;
+            }
+            let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+            for p in parts {
+                lo = lo.min(Vec2::new(-p.at.x - p.size.x / 2.0, p.at.y - p.size.y / 2.0));
+                hi = hi.max(Vec2::new(-p.at.x + p.size.x / 2.0, p.at.y + p.size.y / 2.0));
+            }
+            let span = (hi - lo).max(Vec2::splat(0.01));
+            let mut order: Vec<&crate::creatures::Part> = parts.iter().collect();
+            order.sort_by(|a, b| b.at.z.partial_cmp(&a.at.z).unwrap_or(std::cmp::Ordering::Equal));
+            fig.spawn(Node { height: percent(100), aspect_ratio: Some(span.x / span.y), ..default() }).with_children(|f| {
+                for p in order {
+                    let x = (-p.at.x - p.size.x / 2.0 - lo.x) / span.x;
+                    let y = (hi.y - (p.at.y + p.size.y / 2.0)) / span.y;
+                    let c = p.color;
+                    f.spawn((
+                        Node { position_type: PositionType::Absolute, left: percent(x * 100.0), top: percent(y * 100.0), width: percent(p.size.x / span.x * 100.0), height: percent(p.size.y / span.y * 100.0), ..default() },
+                        BackgroundColor(Color::srgb(c[0], c[1], c[2])),
+                    ));
+                }
+                // pieces: where each goes as fractions of the figure (left, top, width, height)
+                let over = [(0.2, 0.0, 0.6, 0.27), (0.04, 0.28, 0.92, 0.36), (0.18, 0.62, 0.64, 0.28), (0.14, 0.9, 0.72, 0.1), (0.0, 0.38, 0.3, 0.3)];
+                for (i, (l, t, w, h)) in over.into_iter().enumerate() {
+                    if focus.worn[i] == 0 {
+                        continue;
+                    }
+                    let c = crate::gear::tint(items::name(focus.worn[i]));
+                    f.spawn((
+                        Node { position_type: PositionType::Absolute, left: percent(l * 100.0), top: percent(t * 100.0), width: percent(w * 100.0), height: percent(h * 100.0), border_radius: BorderRadius::all(ctx.u(5.0)), ..default() },
+                        BackgroundColor(Color::srgba(c[0], c[1], c[2], 0.78)),
+                    ));
+                }
+            });
+        });
+    });
+    // what it adds up to
+    let total: u32 = focus.worn.iter().filter(|t| **t != 0).map(|t| crate::gear::guard(items::name(*t))).sum();
+    let kept = crate::gear::kept_off(total) * 100.0;
+    let (hit, kind) = if focus.holding == 0 { (1.0, "Hand") } else { crate::gear::power(items::name(focus.holding)) };
+    let held = if focus.holding == 0 { "Empty hand".to_string() } else { items::name(focus.holding).to_string() };
+    let row = |d: &mut ChildSpawnerCommands, label: &str, value: String| {
+        d.spawn(Node { justify_content: JustifyContent::SpaceBetween, flex_shrink: 0.0, ..default() }).with_children(|r| {
+            r.spawn((Text::new(label.to_string()), ctx.plain(14.0), TextColor(SOFT)));
+            r.spawn((Text::new(value), ctx.round(15.0, 700), TextColor(INK)));
+        });
+    };
+    d.spawn((Text::new("OFFENSIVE"), ctx.kicker(12.5, 1.4), TextColor(MINT), Node { margin: UiRect::top(ctx.u(2.0)), ..default() }));
+    row(d, "In hand", held);
+    row(d, "Hits for", format!("{hit} ({kind})"));
+    d.spawn((Text::new("DEFENSIVE"), ctx.kicker(12.5, 1.4), TextColor(MINT), Node { margin: UiRect::top(ctx.u(4.0)), ..default() }));
+    row(d, "Armor", format!("{total} of {}", crate::gear::FULL));
+    row(d, "Hurt kept off", format!("{kept:.1}%"));
+    row(d, "Health", format!("{}", crate::player::MAX_HEALTH));
 }
 
 /// What's on the cursor, drawn over the screen and following the pointer.
