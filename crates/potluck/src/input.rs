@@ -666,3 +666,19 @@ pub fn trace_pointer(
         }
     }
 }
+
+/// bevy_ui hit-tests at the window's cursor position when there is one and
+/// only falls back to a finger when there isn't. Some compositors (Mir, on
+/// the Claw) report a stray cursor at (0, 0) once, which then hides every
+/// later tap from the menus, so while a finger is down or just lifted the
+/// cursor is forgotten and the finger is what the menus see.
+pub fn fingers_over_cursor(touches: Res<bevy::input::touch::Touches>, mut windows: Query<&mut Window>) {
+    if touches.iter().next().is_none() && !touches.any_just_released() && !touches.any_just_canceled() {
+        return;
+    }
+    for mut w in &mut windows {
+        if w.physical_cursor_position().is_some() {
+            w.set_physical_cursor_position(None);
+        }
+    }
+}

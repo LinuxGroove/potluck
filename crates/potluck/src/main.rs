@@ -299,6 +299,7 @@ fn main() {
         .add_systems(PostStartup, map::palette)
         .add_systems(Update, ui::drop_outside.after(ui::menu_input).before(game::do_acts))
         .add_systems(Update, input::trace_pointer)
+        .add_systems(PreUpdate, input::fingers_over_cursor.after(bevy::input::InputSystems).before(bevy::ui::UiSystems::Focus))
         .add_systems(
             Update,
             (
