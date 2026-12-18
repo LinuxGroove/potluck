@@ -1169,7 +1169,8 @@ struct Found {
     address: String,
 }
 
-/// The worlds in the market's answer that get seats: every one with an address except the Lobby and what `skip` names.
+/// The worlds in the market's answer that get seats: every one with an address except the Lobby, mini games
+/// (copies in a pool carry their `group`; `game` marks any other) and what `skip` names.
 fn worlds_from(v: &Value, skip: &[String]) -> Vec<Found> {
     v["worlds"]
         .as_array()
@@ -1178,7 +1179,8 @@ fn worlds_from(v: &Value, skip: &[String]) -> Vec<Found> {
                 .filter_map(|w| {
                     let id = w["id"].as_str()?.to_string();
                     let address = w["address"].as_str().filter(|s| !s.is_empty())?.to_string();
-                    if id == "lobby" || w["lobby"] == true || skip.contains(&id) {
+                    let in_pool = w["group"].as_str().is_some_and(|g| !g.is_empty());
+                    if id == "lobby" || w["lobby"] == true || w["game"] == true || in_pool || skip.contains(&id) {
                         return None;
                     }
                     Some(Found { name: w["name"].as_str().unwrap_or(&id).to_string(), id, address })
@@ -2772,7 +2774,9 @@ mod tests {
             {"id": "wilds", "name": "Wilds", "address": "wss://lobby.example.org/w/47130"},
             {"id": "arena", "name": "Arena", "address": "wss://arena.example.org"},
             {"id": "plaza", "name": "Plaza", "address": "wss://plaza.example.org", "lobby": true},
-            {"id": "nowhere", "name": "No address", "address": ""}
+            {"id": "nowhere", "name": "No address", "address": ""},
+            {"id": "bedwars-1", "name": "Bed Wars", "address": "wss://pot2.example.org/w/47128", "group": "bedwars"},
+            {"id": "wrangle", "name": "Wrangle Wars", "address": "wss://pot2.example.org/w/47140", "game": true}
         ]});
         let ids: Vec<String> = worlds_from(&v, &["arena".to_string()]).into_iter().map(|w| w.id).collect();
         assert_eq!(ids, ["meadow", "wilds"]);

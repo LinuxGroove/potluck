@@ -503,7 +503,10 @@ impl Fleet {
                     "danger": if s("danger").is_empty() { "gentle".to_string() } else { s("danger") },
                     "all_ages": r.get::<_, bool>(7), "order": t_.get("order").and_then(|v| v.as_integer()).unwrap_or(0),
                     "colour": s("color"), "hidden": t_.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false), "lobby": false, // spelling-ok: Portal's field
-                    "trust": "", "group": s("group"), "protocol": r.get::<_, i32>(10).max(0),
+                    "trust": "", "group": s("group"),
+                    // a mini game: a copy in a pool, or a world whose table says `game = true`
+                    "game": !s("group").is_empty() || t_.get("game").and_then(|v| v.as_bool()).unwrap_or(false),
+                    "protocol": r.get::<_, i32>(10).max(0),
                     // players who aren't AI players, -1 when the node hasn't said
                     "humans": r.get::<_, i32>(12),
                 })

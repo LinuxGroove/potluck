@@ -144,6 +144,9 @@ pub struct Controls {
     /// A finger touched the screen this frame (a tap on a text field raises
     /// the keyboard on the screen).
     pub touched: bool,
+    /// A pad is connected (a handheld): a click on a field there may be a
+    /// finger that reached the game as a mouse click.
+    pub handheld: bool,
     /// Right stick held left or right, for sliders.
     pub slide: f32,
     /// A menu's next page (1) or the one before (-1): RB and LB, or Tab and
@@ -198,6 +201,7 @@ pub fn read(
     c.y_held = y_held;
     c.stick_latch = latch;
     c.eat_clicks = eat;
+    c.handheld = pads.iter().next().is_some();
     c.touched = touches.is_some_and(|t| t.iter_just_pressed().next().is_some());
 
     // keyboard and mouse
@@ -612,6 +616,53 @@ pub fn triggers_from_axes(
             if (pad.get(button).unwrap_or(0.0) - value).abs() > 0.01 {
                 raw.write(RawGamepadEvent::Button(RawGamepadButtonChangedEvent::new(entity, button, value)));
             }
+        }
+    }
+}
+
+/// A finger on the screen is where bevy_ui looks for the pointer. Under Mir a
+/// stray `CursorMoved` (to 0,0, when the keyboard on the screen closes) leaves
+/// the window with a cursor position, and bevy_ui prefers that to any touch,
+/// so every tap after it landed in the corner. Putting the cursor under the
+/// finger keeps taps working.
+pub fn touch_moves_cursor(touches: Res<Touches>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>) {
+    let Some(pos) = touches.first_pressed_position() else { return };
+    for mut w in &mut windows {
+        w.set_cursor_position(Some(pos));
+    }
+}
+
+/// Logs the first few pointer, touch and button events and every `Interaction`
+/// that becomes pressed, so a device where taps do nothing shows what reaches
+/// the game (and what bevy_ui makes of it).
+pub fn trace_pointer(
+    mut touch: MessageReader<bevy::input::touch::TouchInput>,
+    mut cursor: MessageReader<bevy::window::CursorMoved>,
+    mut buttons: MessageReader<bevy::input::mouse::MouseButtonInput>,
+    pressed: Query<(Entity, &Interaction), Changed<Interaction>>,
+    mut seen: Local<(u32, u32, u32)>,
+) {
+    for t in touch.read() {
+        if seen.0 < 30 {
+            seen.0 += 1;
+            info!("touch event {:?} at {:?} (id {})", t.phase, t.position, t.id);
+        }
+    }
+    for c in cursor.read() {
+        if seen.1 < 10 {
+            seen.1 += 1;
+            info!("cursor moved to {:?}", c.position);
+        }
+    }
+    for b in buttons.read() {
+        if seen.2 < 30 {
+            seen.2 += 1;
+            info!("mouse button {:?} {:?}", b.button, b.state);
+        }
+    }
+    for (e, i) in &pressed {
+        if *i == Interaction::Pressed && seen.0 + seen.2 < 80 {
+            info!("ui {e:?} pressed");
         }
     }
 }
