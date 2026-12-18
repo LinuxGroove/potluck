@@ -2201,6 +2201,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                 let hello = Msg::Hello {
                     name: s.persona.to_string(),
                     protocol: net::PROTOCOL,
+                    compat: Some(potluck::compat::ours()),
                     pass: None,
                     young: false,
                     skin: Some(potluck::skins::pick(s.persona.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))).clone().skin()),

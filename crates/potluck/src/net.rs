@@ -36,7 +36,11 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 83;
+/// The newest protocol this build speaks. Bumped only for a break; see
+/// `compat` (additive changes are named features instead).
+pub const PROTOCOL: u32 = 84;
+/// The oldest protocol this build still speaks.
+pub const MIN_PROTOCOL: u32 = 84;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -124,6 +128,10 @@ pub enum Msg {
     Hello {
         name: String,
         protocol: u32,
+        /// The oldest protocol this build speaks and its features, so the
+        /// two ends can meet at the older level (PROTOCOL 84, `compat`).
+        #[serde(default)]
+        compat: Option<crate::compat::Compat>,
         #[serde(default)]
         pass: Option<String>,
         /// Under 13: chat with quick lines, nothing from outside the world.
@@ -164,7 +172,7 @@ pub enum Msg {
     /// checks the pass and tells others only what it allows.
     Tag { pass: String, choice: String },
     /// `teleport` and `chat`: what this world lets players do.
-    Welcome { id: u32, seed: u32, time: f32, host: String, teleport: bool, chat: bool, #[serde(default = "yes")] screens: bool, #[serde(default = "yes")] ores: bool },
+    Welcome { #[serde(default)] compat: Option<crate::compat::Compat>, id: u32, seed: u32, time: f32, host: String, teleport: bool, chat: bool, #[serde(default = "yes")] screens: bool, #[serde(default = "yes")] ores: bool },
     Refused(String),
     Creation(Payload),
     Stop(String),
@@ -412,6 +420,8 @@ pub struct Remote {
     pub swings: u8,
     /// Whether they're crouching.
     pub sneak: bool,
+    /// What this player's game and this host agreed (`compat`).
+    pub agreed: crate::compat::Agreed,
     /// Under 13, as the player said when they joined.
     pub young: bool,
     /// Came peer to peer: their key, and whether through the relay now.
@@ -486,7 +496,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, link: None, op: false, kept: None, watch: false, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, agreed: crate::compat::Agreed::default(), young: false, link: None, op: false, kept: None, watch: false, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -595,6 +605,9 @@ pub enum Role {
 pub struct Net {
     pub role: Role,
     pub my_id: u32,
+    /// What the host and this game agreed (`compat`), once welcomed; a
+    /// host that says nothing is taken to be this build.
+    pub host_agreed: crate::compat::Agreed,
     lan: Option<Mutex<Receiver<(String, String)>>>,
     since_send: f32,
     /// Messages to send at the next chance (host: to everyone).
@@ -629,7 +642,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, cheats: true, going: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, cheats: true, going: None, portal_asks: vec![], host_agreed: crate::compat::Agreed::all() }
     }
 }
 
@@ -815,7 +828,7 @@ impl Net {
         self.leave();
         let (tx, rx) = channel();
         let out = crate::p2p::dial(secret, relay, through_relay, host_key, addrs, tx)?;
-        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone() }));
+        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, compat: Some(crate::compat::ours()), pass: Some(pass), young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone() }));
         let mut c = ClientNet::new(rx, out, &format!("p2p:{code}"), shown);
         c.told = self.skin.clone();
         c.told_name = name.to_string();
@@ -838,7 +851,7 @@ impl Net {
         self.leave();
         let (tx, rx) = channel();
         let out = transport::connect(addr, PORT, tx)?;
-        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone() }));
+        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, compat: Some(crate::compat::ours()), pass, young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone() }));
         let mut c = ClientNet::new(rx, out, addr, addr);
         c.told = self.skin.clone();
         c.told_name = name.to_string();
@@ -1211,7 +1224,7 @@ pub fn host_net(
                     p.ai_ok = true;
                     events.push_front(Event::Msg(id, hello));
                 }
-                Msg::Hello { name, protocol, pass, young, skin, ai, world, ticket } => {
+                Msg::Hello { name, protocol, compat, pass, young, skin, ai, world, ticket } => {
                     let Role::Host(h) = &mut net.role else { continue };
                     let here = h.players.values().filter(|p| p.welcomed).count() + usize::from(me.is_some());
                     let ais_here = h.players.values().filter(|p| p.welcomed && p.ai).count();
@@ -1225,8 +1238,8 @@ pub fn host_net(
                             continue;
                         }
                         if !p.ai_ok {
-                            if protocol != PROTOCOL {
-                                let _ = out.send(frame_msg(&Msg::Refused("This world runs a different version of Potluck.".into())));
+                            if let Err(why) = crate::compat::negotiate(protocol, &compat) {
+                                let _ = out.send(frame_msg(&Msg::Refused(why)));
                             } else if ai_paused || h.rules.ai_key.is_none() || h.rules.ai_players == 0 {
                                 let _ = out.send(frame_msg(&Msg::Refused("This world doesn't have AI players.".into())));
                             } else if a.nonce.len() < 16 || a.nonce.len() > 128 {
@@ -1234,7 +1247,7 @@ pub fn host_net(
                             } else {
                                 let nonce = crate::ai::random_hex(16);
                                 let _ = out.send(frame_msg(&Msg::AiChallenge(nonce.clone())));
-                                p.ai_wait = Some((nonce, ai_now, Msg::Hello { name, protocol, pass, young, skin, ai, world, ticket }));
+                                p.ai_wait = Some((nonce, ai_now, Msg::Hello { name, protocol, compat, pass, young, skin, ai, world, ticket }));
                             }
                             continue;
                         }
@@ -1251,10 +1264,13 @@ pub fn host_net(
                     if p.welcomed {
                         continue;
                     }
-                    if protocol != PROTOCOL {
-                        let _ = out.send(frame_msg(&Msg::Refused("This world runs a different version of Potluck.".into())));
-                        continue;
-                    }
+                    let agreed = match crate::compat::negotiate(protocol, &compat) {
+                        Ok(a) => a,
+                        Err(why) => {
+                            let _ = out.send(frame_msg(&Msg::Refused(why)));
+                            continue;
+                        }
+                    };
                     let is_ai = ai.is_some() && p.ai_ok;
                     let admitted = if let (true, Some(a)) = (is_ai, &ai) {
                         rules.admit_ai(&a.persona, here, ais_here).map(|shown| (shown, None, false))
@@ -1311,6 +1327,7 @@ pub fn host_net(
                         }
                     }
                     p.ai = is_ai;
+                    p.agreed = agreed;
                     // nobody else may carry the label, and an AI player is never an op
                     p.op = !is_ai && rules.is_op(handle.as_deref(), &shown);
                     p.kept = rules.mode.kept();
@@ -1328,7 +1345,7 @@ pub fn host_net(
                     let secret = voxels.secret_ores();
                     let world = frame_world(&if secret { voxels.encode_hiding_ores() } else { voxels.encode() });
                     let mut sent = world.len();
-                    let _ = out.send(frame_msg(&Msg::Welcome { id, seed: voxels.seed, time: clock.time, host: h.name.clone(), teleport: rules.teleport, chat: rules.chat, screens: rules.screens, ores: !secret }));
+                    let _ = out.send(frame_msg(&Msg::Welcome { compat: Some(crate::compat::ours()), id, seed: voxels.seed, time: clock.time, host: h.name.clone(), teleport: rules.teleport, chat: rules.chat, screens: rules.screens, ores: !secret }));
                     let made = frame_msg(&Msg::Made(crate::made::table()));
                     sent += made.len();
                     let _ = out.send(made);
@@ -1724,7 +1741,8 @@ pub fn host_net(
                     seen = everyone.iter().filter(|s| s.id == p.id || !watchers.contains(&s.id)).cloned().collect();
                     &seen
                 };
-                for m in news_for(p.id, p.pos, p.worn, &mut p.seen, everyone, &bodies, &herd) {
+                for mut m in news_for(p.id, p.pos, p.worn, &mut p.seen, everyone, &bodies, &herd) {
+                    p.agreed.trim(&mut m);
                     let f = frame_msg(&m);
                     sent += f.len();
                     let _ = out.send(f);
@@ -1765,7 +1783,7 @@ pub fn host_net(
             let ais = h.players.values().filter(|p| p.welcomed && p.ai).count();
             *h.status.lock().unwrap() = serde_json::json!({
                 "name": h.name, "players": all, "humans": all.len().saturating_sub(ais), "ai_players": ais, "ai_max": h.rules.ai_players, "max_players": h.rules.max_players, "creations": creations,
-                "creatures": herd.bodies.len(), "version": crate::share::version(), "protocol": PROTOCOL,
+                "creatures": herd.bodies.len(), "version": crate::share::version(), "protocol": PROTOCOL, "min_protocol": MIN_PROTOCOL,
                 "tick_ms": ticks.average_ms(), "tick_ms_max": ticks.max_ms(), "bytes_per_second": h.sent.1,
                 "up_seconds": ticks.up_seconds(),
             })
@@ -2637,8 +2655,9 @@ pub fn client_net(
                 Msg::Recipes(book) => crate::recipes::adopt(&book),
                 Msg::GoalBook(book) => crate::goals::adopt(&book),
                 Msg::Done(list) => me.done = Some(list.into_iter().take(4096).collect()),
-                Msg::Welcome { id, seed, time, host, teleport, chat, screens, ores } => {
+                Msg::Welcome { compat, id, seed, time, host, teleport, chat, screens, ores } => {
                     net.my_id = id;
+                    net.host_agreed = crate::compat::negotiate(PROTOCOL, &compat).unwrap_or_default();
                     voxels.seed = seed;
                     // a listed server tells guests only of the ores they can see
                     voxels.ores = if ores { Some(0) } else { None };
@@ -2984,7 +3003,7 @@ pub fn client_net(
     }
     if tick {
         net.since_send = 0.0;
-        net.send_host(&Msg::Me { pos: me.pos.to_array(), yaw: me.yaw, swings: me.swings, sneak: me.sneak > 0.5, jumped: std::mem::take(&mut me.jumped) });
+        net.send_host(&Msg::Me { pos: me.pos.to_array(), yaw: me.yaw, swings: me.swings, sneak: me.sneak > 0.5 && net.host_agreed.has("crouch"), jumped: std::mem::take(&mut me.jumped) });
         // a new look, chosen while here
         let skin = net.skin.clone();
         let changed = matches!(&net.role, Role::Client(c) if c.welcomed && c.told != skin);
