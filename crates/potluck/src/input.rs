@@ -619,3 +619,38 @@ pub fn triggers_from_axes(
         }
     }
 }
+
+/// Logs the first few pointer, touch and button events and every `Interaction`
+/// that becomes pressed, so a device where taps do nothing shows what reaches
+/// the game (and what bevy_ui makes of it).
+pub fn trace_pointer(
+    mut touch: MessageReader<bevy::input::touch::TouchInput>,
+    mut cursor: MessageReader<bevy::window::CursorMoved>,
+    mut buttons: MessageReader<bevy::input::mouse::MouseButtonInput>,
+    pressed: Query<(Entity, &Interaction), Changed<Interaction>>,
+    mut seen: Local<(u32, u32, u32)>,
+) {
+    for t in touch.read() {
+        if seen.0 < 30 {
+            seen.0 += 1;
+            info!("touch event {:?} at {:?} (id {})", t.phase, t.position, t.id);
+        }
+    }
+    for c in cursor.read() {
+        if seen.1 < 10 {
+            seen.1 += 1;
+            info!("cursor moved to {:?}", c.position);
+        }
+    }
+    for b in buttons.read() {
+        if seen.2 < 30 {
+            seen.2 += 1;
+            info!("mouse button {:?} {:?}", b.button, b.state);
+        }
+    }
+    for (e, i) in &pressed {
+        if *i == Interaction::Pressed && seen.0 + seen.2 < 80 {
+            info!("ui {e:?} pressed");
+        }
+    }
+}
