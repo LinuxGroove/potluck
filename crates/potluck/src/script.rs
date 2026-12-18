@@ -213,8 +213,9 @@ pub fn raise_store_quota(to: usize) {
 }
 /// Pieces (different ids) one creation may show at once with `@potluck/ui`.
 pub const MAX_PIECES: usize = 8;
-/// Where a piece can go: top right, top left, or above the hotbar.
-pub const PLACES: &[&str] = &["right", "left", "bottom"];
+/// Where a piece can go: top right, top left, above the hotbar, or big in
+/// the middle of the screen (a countdown).
+pub const PLACES: &[&str] = &["right", "left", "bottom", "center"];
 /// The hunger bar's place, beside the hotbar (`ui.food`).
 pub const FOOD: &str = "food";
 /// A meter's place: a bar beside the health bar (`ui.meter`).

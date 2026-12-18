@@ -229,6 +229,62 @@ QUARTER_BODY[8] = { "cap", size = { 0.46, 0.14, 0.44 }, at = { 0, 1.75, 0 }, col
 local Shopkeeper = world.creature { name = "Shopkeeper", speed = 0, count = 0, home = "here", size = { 0.6, 1.85, 0.6 }, body = SHOPKEEPER_BODY }
 local Quartermaster = world.creature { name = "Quartermaster", speed = 0, count = 0, home = "here", size = { 0.6, 1.85, 0.6 }, body = QUARTER_BODY }
 
+-- what the forges and generators have made lies where it was made, a
+-- little one of each, up to six, taken by standing near
+local kept: { [number]: boolean } = {}
+local function lump(name: string, color: string, bright: string)
+	local kind = world.creature {
+		name = name,
+		speed = 0,
+		count = 0,
+		home = "here",
+		size = { 0.3, 0.3, 0.3 },
+		body = {
+			{ "lump", size = { 0.26, 0.2, 0.26 }, at = { 0, 0.12, 0 }, color = color },
+			{ "shine", size = { 0.12, 0.05, 0.12 }, at = { 0, 0.24, 0 }, color = bright },
+		},
+	}
+	-- one that's no longer wanted takes itself away
+	function kind:tick(_dt: number)
+		if not kept[self.id] then
+			self:remove()
+		end
+	end
+	return kind
+end
+local LUMPS: { [string]: any } = {
+	["Iron ingot"] = lump("Iron lump", "#a8a8b0", "#e8e8ee"),
+	["Gold ingot"] = lump("Gold lump", "#e0a820", "#fff2b0"),
+	Diamond = lump("Diamond lump", "#3ab8d8", "#d8faff"),
+	Emerald = lump("Emerald lump", "#2fc05a", "#d0ffd8"),
+}
+local LUMP_AT = { vector.create(-0.5, 0, -0.3), vector.create(0.1, 0, 0.5), vector.create(0.5, 0, -0.2), vector.create(-0.2, 0, 0.1), vector.create(0.3, 0, 0.2), vector.create(-0.4, 0, 0.5) }
+local lumps: { [string]: { number } } = {}
+
+-- shows `n` of what lies at `at` (the floor there), under the name `key`
+local function show_lumps(key: string, kind: string, at: vector, n: number)
+	local list = lumps[key] or {}
+	lumps[key] = list
+	n = math.min(n, #LUMP_AT)
+	while #list > n do
+		local id = table.remove(list)
+		if id then
+			kept[id] = nil
+		end
+	end
+	while #list < n do
+		local id = world.spawn(LUMPS[kind], at + LUMP_AT[#list + 1])
+		kept[id] = true
+		table.insert(list, id)
+	end
+end
+
+local function clear_lumps()
+	for key in lumps do
+		show_lumps(key, "Iron ingot", vector.zero, 0)
+	end
+end
+
 -- they stand by their tables for good (and come back if the server
 -- restarted, since creatures aren't kept)
 local function bring_people()
@@ -841,6 +897,7 @@ local function start(ids: { number })
 			world.set_block(t.bed, "Air")
 		end
 	end
+	clear_lumps()
 	for _, g in GEMS do
 		g.pile, g.next = 0, world.time() + (if g.kind == "Diamond" then 30 else 60)
 	end
@@ -854,6 +911,7 @@ local function start(ids: { number })
 	world.say("Bed Wars has begun! Stand on your forge for iron and gold.")
 end
 
+local sent_back: { [number]: number } = {}
 local gem_shown: { [number]: number } = {}
 local function tick(dt: number)
 	local now = world.time()
@@ -862,6 +920,13 @@ local function tick(dt: number)
 	for id, at in back_at do
 		if now >= at then
 			come_back(id)
+		else
+			-- waiting to come back: nobody drifts off past the islands
+			local p = round.player(id)
+			if p and vector.magnitude(p.position - WATCH) > 80 and now - (sent_back[id] or -10) > 1 then
+				sent_back[id] = now
+				world.send(id, WATCH, "Bed Wars")
+			end
 		end
 	end
 	-- the void
@@ -900,6 +965,10 @@ local function tick(dt: number)
 			end
 		end
 	end
+	for _, t in TEAMS do
+		show_lumps("iron " .. t.name, "Iron ingot", t.forge + vector.create(-0.8, -0.0, 0), if t.out then 0 else t.iron)
+		show_lumps("gold " .. t.name, "Gold ingot", t.forge + vector.create(0.8, 0, 0), if t.out then 0 else t.gold)
+	end
 	-- diamonds and emeralds: faster as the round goes on
 	local tier = if played > 720 then 3 elseif played > 360 then 2 else 1
 	for i, g in GEMS do
@@ -914,6 +983,7 @@ local function tick(dt: number)
 				g.pile -= world.give(id, g.kind, g.pile, { pockets = true })
 			end
 		end
+		show_lumps("gem " .. i, g.kind, g.at, g.pile)
 		if now - (gem_shown[i] or 0) >= 3 then
 			gem_shown[i] = now
 			holo.title("gem " .. i, { style = "glyph", text = string.format("%s %d", g.kind, g.pile), line2 = string.format("%ds", math.ceil(g.next - now)), at = g.at + vector.create(0, 3, 0), width = 4, color = if g.kind == "Diamond" then "#7ae0ff" else "#3ae07a" })
@@ -956,6 +1026,7 @@ world.every(0.1, function()
 end)
 
 local function reset()
+	clear_lumps()
 	arena.reset("map")
 	for _, t in TEAMS do
 		world.set_block(t.bed, bed_name(t), facing_of(-t.dir))

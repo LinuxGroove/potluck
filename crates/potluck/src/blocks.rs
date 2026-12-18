@@ -497,7 +497,7 @@ pub static BLOCKS: &[Block] = &[
     b("Farmland", ["farmland", "dirt", "dirt"], Shape::Solid, 0.45),
     m("Clay pot", ["pot_top", "pot", "pot_top"], POT_BOXES, false, 0.3),
     m("Table", ["planks", "table", "planks"], TABLE_BOXES, true, 0.6),
-    m("Stool", ["planks", "stool", "planks"], STOOL_BOXES, true, 0.4),
+    m("Stool", ["stool_top", "stool", "planks"], STOOL_BOXES, true, 0.4),
     b("Sandstone", ["sandstone_top", "sandstone", "sandstone_top"], Shape::Solid, 1.0),
     b("Sandstone bricks", ["sandstone_top", "sandstone_bricks", "sandstone_top"], Shape::Solid, 1.1),
     m("Column", ["column_top", "column", "column_top"], COLUMN_BOXES, true, 1.3),

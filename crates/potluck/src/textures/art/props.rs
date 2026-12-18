@@ -415,6 +415,27 @@ fn table() -> Tex {
     a.finish(2.0, 0.6)
 }
 
+/// A stool's seat from above: a red cushion, stitched in a cross, in a rim of wood.
+fn stool_top() -> Tex {
+    let s = seed_of("stool_top");
+    let mut a = Art::new("stool_top", &[PLANK, WOOL_RED]);
+    a.fill(|x, y, _| {
+        let d = (x - 31.5).abs().max((y - 31.5).abs());
+        if d > 27.0 {
+            return wood(x, y, true, s, 0.0);
+        }
+        let mut t = 0.55 + 0.1 * (vn(x, y, 8, 3, s ^ 3) - 0.5);
+        if (x - 31.5).abs() < 1.0 || (y - 31.5).abs() < 1.0 {
+            t -= 0.2;
+        }
+        if d > 24.0 {
+            t += 0.15;
+        }
+        px(1, t, 0.9, 0.9)
+    });
+    a.finish(2.0, 0.6)
+}
+
 fn stool() -> Tex {
     let s = seed_of("stool");
     let mut a = Art::new("stool", &[PLANK, WOOL_RED]);
@@ -720,6 +741,7 @@ pub(super) fn tiles() -> Vec<(&'static str, Tex)> {
         ("pot_top", pot_top()),
         ("table", table()),
         ("stool", stool()),
+        ("stool_top", stool_top()),
         ("fence", fence()),
         ("sandstone", sandstone()),
         ("sandstone_top", sandstone_top()),

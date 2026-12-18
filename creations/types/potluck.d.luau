@@ -275,7 +275,7 @@ export type Question = {
 }
 
 export type UI = {
-	show: (player: Player | number | nil, id: string, text: string, opts: { at: ("right" | "left" | "bottom")? }?) -> (),
+	show: (player: Player | number | nil, id: string, text: string, opts: { at: ("right" | "left" | "bottom" | "center")? }?) -> (),
 	hide: (player: Player | number | nil, id: string) -> (),
 	-- 0.2
 	meter: (player: Player | number | nil, id: string, value: number?, opts: { color: string? }?) -> (),

@@ -102,6 +102,9 @@ end
 -- the left column: the game's name, then the clock, then the game's lines
 function M.show(r: Round, to: any?)
 	local lines: { string } = { string.upper(r.spec.name) }
+	if r.phase ~= "starting" then
+		ui.hide(to, "countdown")
+	end
 	local now = world.time()
 	if r.phase == "building" then
 		table.insert(lines, "Getting the map ready...")
@@ -113,6 +116,12 @@ function M.show(r: Round, to: any?)
 		table.insert(lines, string.format("Waiting for players: %d/%d", n, r.spec.min))
 	elseif r.phase == "starting" then
 		table.insert(lines, "Starting in " .. M.clock(r.ends - now))
+		local left = math.ceil(r.ends - now)
+		if left <= 10 and left >= 0 then
+			ui.show(to, "countdown", tostring(left), { at = "center" })
+		else
+			ui.hide(to, "countdown")
+		end
 	elseif r.phase == "playing" then
 		table.insert(lines, "Time " .. M.clock(now - r.started))
 	elseif r.phase == "ending" then
@@ -265,6 +274,10 @@ function M.new(spec: Spec): Round
 			-- trip there can be lost while a player is still arriving)
 			if waiting and not M.in_room(r, p.position) and now - (sent_at[id] or -10) > 3 then
 				M.send_to_room(r, id)
+			end
+			-- nothing from an earlier game comes along
+			if waiting and M.in_room(r, p.position) then
+				M.empty(id)
 			end
 		end
 		if r.phase == "waiting" and n >= spec.min then

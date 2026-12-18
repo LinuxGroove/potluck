@@ -358,9 +358,14 @@ pub fn interact(
         }
         return;
     }
+    // Interact and Place are one button for everything but putting a block down:
+    // right click talks, sits, opens and uses, and still places what's in hand
+    // when there's nothing to use
+    let go = c.interact || (c.place_pressed && !c.crouch);
+    let go_item = c.interact || (c.place_pressed && !c.crouch && me.held(settings.survival) != 0 && crate::items::block(me.pockets.0[me.slot].thing).is_none());
     if let Some(id) = me.aim_player {
         // Interact on an AI player starts talking to it: chat opens with its name typed
-        if c.interact {
+        if go {
             if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id && p.ai) {
                 // a private line to just this player, so other AI players don't answer too;
                 // younger players can't send private lines, so theirs is said aloud
@@ -385,7 +390,7 @@ pub fn interact(
             }
         }
     } else if let Some(id) = me.aim_body {
-        if c.interact {
+        if go {
             me.swing(crate::held::Swing::Use);
             actions.0.push((pid, Action::Use(id)));
         }
@@ -409,13 +414,13 @@ pub fn interact(
                 focus.go(Screen::Inside(b.creation.clone()));
             }
         }
-    } else if let Some((i, _)) = me.aim_arch.as_ref().filter(|_| c.interact) {
+    } else if let Some((i, _)) = me.aim_arch.as_ref().filter(|_| go) {
         acts.0.push(Act::Arch(*i));
-    } else if let Some(at) = me.water.filter(|_| c.interact && crate::items::is_item(me.held(settings.survival))) {
+    } else if let Some(at) = me.water.filter(|_| go && crate::items::is_item(me.held(settings.survival))) {
         // water, with an item in hand: a bucket to fill, a rod to cast
         me.swing(crate::held::Swing::Use);
         actions.0.push((pid, Action::UseBlock(at.to_array())));
-    } else if let Some(hit) = me.target.filter(|_| c.interact && crate::items::by_name("Tag") == Some(me.held(settings.survival))) {
+    } else if let Some(hit) = me.target.filter(|_| go && crate::items::by_name("Tag") == Some(me.held(settings.survival))) {
         // a tag in hand goes on the wall it's aimed at
         me.swing(crate::held::Swing::Use);
         if let Some(face) = crate::tagpass::face_of(hit.normal) {
@@ -428,7 +433,7 @@ pub fn interact(
                 toasts.push("Not enough flat wall for your tag");
             }
         }
-    } else if let Some(hit) = me.target.filter(|h| c.interact && crate::blocks::is_seat(h.id)) {
+    } else if let Some(hit) = me.target.filter(|h| go && crate::blocks::is_seat(h.id)) {
         // a stool or chair: sit on it
         me.seat = Some(hit.block);
         me.vel = Vec3::ZERO;
@@ -448,7 +453,7 @@ pub fn interact(
         if let Some((_, head, q)) = crate::blocks::bed(hit.id) {
             me.bed = Some(if head { hit.block - IVec3::from_array(crate::blocks::step_of(q)) } else { hit.block });
         }
-    } else if c.interact {
+    } else if go_item {
         // nothing in reach: what's in hand is used (armor put on, a bow drawn)
         if me.held(settings.survival) != 0 {
             me.swing(crate::held::Swing::Use);

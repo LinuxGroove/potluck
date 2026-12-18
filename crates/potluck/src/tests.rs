@@ -8450,7 +8450,7 @@ fn the_type_checker_says_only_what_its_sure_of() {
             "main.luau line 9: this should be a number, not some text",
             "main.luau line 10: there's nothing called pritn here (did you mean print?)",
             "main.luau line 11: math has no flor (did you mean math.floor?)",
-            "main.luau line 12: this should be one of \"bottom\", \"left\" or \"right\", not \"middle\"",
+            "main.luau line 12: this should be one of \"bottom\", \"center\", \"left\" or \"right\", not \"middle\"",
             "main.luau line 13: this call takes 1 to 2 values, and it's given none",
             "main.luau line 14: this call takes 2 to 3 values, and it's given 1",
             "main.luau line 16: this should be a number, not some text",

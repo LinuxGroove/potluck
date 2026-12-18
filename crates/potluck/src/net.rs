@@ -2638,6 +2638,9 @@ pub fn client_net(
                     me.rules = Default::default();
                     // a bed is in a world: this one's beds are yet to be found
                     me.bed = None;
+                    // nor are the old world's lines and panel
+                    me.pieces.clear();
+                    me.panel = None;
                     // the host's sky comes next, taken at once
                     weather.fresh = true;
                     weather.strikes.clear();
