@@ -180,9 +180,10 @@ Stages 1 to 2 are useful without any downloaded code, and are worth building eve
 3. **Adapters: data plus sandboxed Luau.** Section 3 as written: rules first, Luau only when data can't say it.
 4. **Support window: a per-server setting.** About a year by default (roughly four breaking levels); an operator can tighten or loosen it (`compat_window`, and `compat = false` for exact match only). The market's server list shows "needs update" for a world outside the current window.
 
-### Still open
-
-- **Key custody.** Recommended: you, on a hardware key, with a backup key kept safe; the key never touches a server or CI. The loader can ship with an empty catalog before this is settled, but it must be settled before the first adapter is published.
+5. **Key custody, in two phases.**
+   - **Before GA: a CI secret.** The adapter signing key is a GitHub secret on a protected environment (only the Release workflow on main or a tag can use it, with a required approval on the release), so signing doesn't slow releases. Pre-GA adapters expire quickly (say 30 days) so a leaked key has a short life, and the keyring already has two key ids from the first build (the active key and a spare), so rotation is exercised early.
+   - **At GA: a hardware key for every platform.** The GA build adds the hardware key's public half to the keyring and drops the CI key; adapters are signed by hand with the hardware key from then on.
+   - **Rotation is a game update.** A build trusts only the keys built into it. When a key changes, a client that doesn't know the new key can't verify what it signs, so on launch (and when joining) it says "This version needs an update to play online" with the game's own update path, and the update brings the new key. To avoid stranding anyone, adapters are signed with both the old and new key during an overlap, and `min_protocol` (not the key) decides who is refused outright. A signed deny list can retire a leaked key for builds that have seen it.
 
 ### Build order, as decided
 
