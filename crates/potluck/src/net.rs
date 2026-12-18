@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 82;
+pub const PROTOCOL: u32 = 83;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -66,7 +66,7 @@ pub struct PlayerSnap {
     /// (`player::Me::swings`), sent when it changes: their arm swings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swings: Option<u8>,
-    /// Whether they're crouching, sent when it changes (PROTOCOL 82).
+    /// Whether they're crouching, sent when it changes (PROTOCOL 83).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sneak: Option<bool>,
     /// The pieces they wear over their look (`pieces`, PROTOCOL 61), by id,
@@ -196,7 +196,7 @@ pub enum Msg {
         yaw: f32,
         #[serde(default)]
         swings: u8,
-        /// Crouching (PROTOCOL 82).
+        /// Crouching (PROTOCOL 83).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         sneak: bool,
         /// Moved at once since the last (a trip), not walked.
