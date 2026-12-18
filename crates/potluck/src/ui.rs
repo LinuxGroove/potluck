@@ -1990,6 +1990,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 }
             }
             v.push(button("Tidy the backpack", Act::Tidy));
+            v.push(button("Item guide", Act::OpenGuide));
             v.push(button("Find in chests", Act::OpenFind));
             v.push(field("Search (@creation)", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
             (if size == 3 { "Workbench".into() } else { "Backpack".into() }, v)
