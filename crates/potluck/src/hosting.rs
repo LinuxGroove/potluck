@@ -166,6 +166,10 @@ pub struct ServerConfig {
     /// `[fleet]` (portals.rs), taken out before the rest is read.
     #[serde(skip)]
     pub multi: crate::portals::Multi,
+    /// One world of a fleet node's many (set by `Multi::config_for`, which
+    /// gives the world no `multi` of its own): it tells the market it's official.
+    #[serde(skip)]
+    pub official: bool,
 }
 
 /// The `[ai]` table of server.toml.
@@ -235,6 +239,7 @@ impl Default for ServerConfig {
             cheats: true,
             ai: AiConfig::default(),
             multi: crate::portals::Multi::default(),
+            official: false,
         }
     }
 }
