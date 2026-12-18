@@ -86,3 +86,22 @@ test.case("a bopped animal runs, and one led by a player follows", function()
 	test.wait(5)
 	test.check(vector.magnitude(g.position - a.position) < 5, "it followed Ada")
 end)
+
+test.case("someone who comes mid-round and drops below the map is brought back to watch", function()
+	ready()
+	local _a, _b = two()
+	test.wait(33)
+	local c = test.player("Cy", { at = LOBBY + vector.create(0, 1, 0), survival = true })
+	test.wait(1)
+	-- as if their trip to the watching spot was lost while they arrived
+	test.move(c, C + vector.create(0, -150, 0))
+	test.wait(4)
+	local at = vector.zero
+	for _, p in world.players() do
+		if p.id == c.id then
+			at = p.position
+		end
+	end
+	local d = at - C
+	test.check(d.y >= -2 and math.abs(d.x) < 40 and math.abs(d.z) < 40, "Cy is back over the meadow: " .. tostring(at))
+end)
