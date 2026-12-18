@@ -368,6 +368,19 @@ fn agent(secs: u64) -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(secs))).http_status_as_error(false).build().into()
 }
 
+/// A page of text from the market: None when it isn't there (a 404), an
+/// error when it can't be reached or is too big. Blocking: for a thread.
+pub fn get_text(url: &str, most: usize) -> Result<Option<String>, String> {
+    let mut r = agent(8).get(url).call().map_err(|e| format!("couldn't reach {url} ({e})"))?;
+    match r.status().as_u16() {
+        404 => return Ok(None),
+        s if s >= 400 => return Err(format!("{url} said {s}")),
+        _ => {}
+    }
+    let text = r.body_mut().with_config().limit(most as u64).read_to_string().map_err(|e| e.to_string())?;
+    Ok(Some(text))
+}
+
 /// The game server: signing in, and the codes made before the market.
 struct Server {
     agent: ureq::Agent,

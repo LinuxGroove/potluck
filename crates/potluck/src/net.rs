@@ -175,6 +175,10 @@ pub enum Msg {
     /// `teleport` and `chat`: what this world lets players do.
     Welcome { #[serde(default)] compat: Option<crate::compat::Compat>, id: u32, seed: u32, time: f32, host: String, teleport: bool, chat: bool, #[serde(default = "yes")] screens: bool, #[serde(default = "yes")] ores: bool },
     Refused(String),
+    /// Sent before a `Refused` for a version this host can't speak with: the
+    /// protocol it speaks and the oldest it still does (PROTOCOL 85), so the
+    /// other game can look for an adapter and say who should update.
+    Incompatible { protocol: u32, min: u32 },
     Creation(Payload),
     Stop(String),
     /// What blocks that hold things hold now (`holders`), by place: None
@@ -1240,6 +1244,7 @@ pub fn host_net(
                         }
                         if !p.ai_ok {
                             if let Err(why) = crate::compat::negotiate(protocol, &compat) {
+                                let _ = out.send(frame_msg(&Msg::Incompatible { protocol: PROTOCOL, min: MIN_PROTOCOL }));
                                 let _ = out.send(frame_msg(&Msg::Refused(why)));
                             } else if ai_paused || h.rules.ai_key.is_none() || h.rules.ai_players == 0 {
                                 let _ = out.send(frame_msg(&Msg::Refused("This world doesn't have AI players.".into())));
@@ -1268,6 +1273,7 @@ pub fn host_net(
                     let agreed = match crate::compat::negotiate(protocol, &compat) {
                         Ok(a) => a,
                         Err(why) => {
+                            let _ = out.send(frame_msg(&Msg::Incompatible { protocol: PROTOCOL, min: MIN_PROTOCOL }));
                             let _ = out.send(frame_msg(&Msg::Refused(why)));
                             continue;
                         }
@@ -2695,6 +2701,14 @@ pub fn client_net(
                         c.lines.clear();
                     }
                     toasts.push(format!("Welcome to {host}"));
+                }
+                Msg::Incompatible { protocol, .. } => {
+                    // a host on another version: look for an adapter for next time
+                    if protocol != PROTOCOL {
+                        if let Some(s) = settings.as_ref() {
+                            crate::compat::fetch_in_background(s.market.clone(), protocol);
+                        }
+                    }
                 }
                 Msg::Refused(why) => {
                     focus.status = why;

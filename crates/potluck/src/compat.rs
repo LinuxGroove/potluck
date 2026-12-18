@@ -13,6 +13,7 @@
 //! `PROTOCOL`, and raise `MIN_PROTOCOL` only when the old level is no longer
 //! spoken.
 
+use bevy::log::{info, warn};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -63,6 +64,23 @@ impl Agreed {
     pub fn all() -> Agreed {
         Agreed { level: crate::net::PROTOCOL, features: FEATURES.iter().map(|f| f.to_string()).collect() }
     }
+}
+
+/// A thread that gets the adapter for talking to a host on `host_protocol`
+/// from this build's own protocol, keeps it if it checks out, and logs what
+/// happened. Nothing uses a kept adapter yet (docs/cross-version-plan.md,
+/// stage 4 delivers, a later stage applies); this is what makes one ready.
+pub fn fetch_in_background(market: String, host_protocol: u32) {
+    let from = crate::net::PROTOCOL;
+    std::thread::spawn(move || {
+        let keys = crate::adapter::Keyring::built_in();
+        let cache = crate::adapter::Cache::new(crate::adapter::cache_dir());
+        match crate::adapter::fetch(&market, from, host_protocol, &cache, &keys, crate::adapter::now()) {
+            Ok(true) => info!("compat: kept the adapter from {from} to {host_protocol}"),
+            Ok(false) => info!("compat: the market has no adapter from {from} to {host_protocol}"),
+            Err(e) => warn!("compat: {e}"),
+        }
+    });
 }
 
 /// Works out what a peer that said `protocol` and `theirs` can play with.

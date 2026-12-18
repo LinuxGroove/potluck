@@ -269,6 +269,36 @@ impl Cache {
     }
 }
 
+/// The market's address for an adapter, and for the deny list.
+fn urls(market: &str, from: u32, to: u32) -> (String, String) {
+    let m = market.trim_end_matches('/');
+    (format!("{m}/api/compat/{from}/{to}"), format!("{m}/api/compat/deny"))
+}
+
+/// Fetches the adapter from `from` to `to` and keeps it if it verifies. The
+/// market is only where the file is kept: what it sends is checked here,
+/// against keys built into this game. Blocking, so call it from a thread.
+/// Gives whether an adapter is now kept.
+pub fn fetch(market: &str, from: u32, to: u32, cache: &Cache, keys: &Keyring, now: u64) -> Result<bool, String> {
+    let (adapter, deny) = urls(market, from, to);
+    // the deny list first; a market with none (or one we can't read) denies nothing new
+    let deny: Deny = crate::share::get_text(&deny, 4 * MAX_BODY).ok().flatten().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let Some(text) = crate::share::get_text(&adapter, 4 * MAX_BODY)? else { return Ok(false) };
+    let pkg: Package = serde_json::from_str(&text).map_err(|_| "adapter: unreadable file")?;
+    cache.store(&pkg, keys, &deny, now)?;
+    Ok(true)
+}
+
+/// Where adapters are kept on this device.
+pub fn cache_dir() -> std::path::PathBuf {
+    crate::settings::data_dir().join("compat")
+}
+
+/// Seconds since 1970.
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 /// A Luau adapter's own VM: no capabilities, a small memory and a short time
 /// for each call.
 pub struct LuauAdapter {
@@ -547,5 +577,52 @@ mod tests {
         }
         let a = LuauAdapter::new("return { up = function(m) return { m } end, down = function(m) end }").unwrap();
         assert!(a.apply(Way::Up, &v).is_err());
+    }
+
+    /// A market that answers the two paths from a table, then stops.
+    fn market(files: Vec<(String, Option<String>)>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(files.len()) {
+                let mut s = stream.unwrap();
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).unwrap();
+                let line = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_string();
+                let body = files.iter().find(|(p, _)| line.contains(&format!(" {p} "))).and_then(|(_, b)| b.clone());
+                let reply = match body {
+                    Some(b) => format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()),
+                    None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
+                };
+                s.write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn fetching_keeps_what_verifies_and_nothing_else() {
+        let keys = ring(&[("a", 1)]);
+        let dir = std::env::temp_dir().join(format!("adapter-fetch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cache = Cache::new(dir.clone());
+        let now = now();
+        let pkg = |signer: u8| serde_json::to_string(&make("rules", r#"{"up":[],"down":[]}"#, signer, "a", 5, now + 1000)).unwrap();
+        // a good one is kept
+        let url = market(vec![("/api/compat/deny".into(), None), ("/api/compat/84/90".into(), Some(pkg(1)))]);
+        assert_eq!(fetch(&url, 84, 90, &cache, &keys, now), Ok(true));
+        assert!(cache.load(84, 90, &keys, &Deny::default(), now).is_ok());
+        // none there
+        let url = market(vec![("/api/compat/deny".into(), None), ("/api/compat/84/91".into(), None)]);
+        assert_eq!(fetch(&url, 84, 91, &cache, &keys, now), Ok(false));
+        // signed by the wrong key: refused, and nothing is kept
+        let url = market(vec![("/api/compat/deny".into(), None), ("/api/compat/84/92".into(), Some(pkg(2)))]);
+        assert!(fetch(&url, 84, 92, &cache, &keys, now).is_err());
+        assert!(cache.load(84, 92, &keys, &Deny::default(), now).is_err());
+        // the market's deny list is honored
+        let url = market(vec![("/api/compat/deny".into(), Some(r#"{"keys":["a"]}"#.into())), ("/api/compat/84/93".into(), Some(pkg(1)))]);
+        assert!(fetch(&url, 84, 93, &cache, &keys, now).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

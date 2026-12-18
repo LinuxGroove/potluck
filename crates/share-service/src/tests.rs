@@ -606,3 +606,24 @@ fn a_cover_is_a_real_picture_shrunk_to_a_jpeg() {
     image::DynamicImage::ImageRgb8(image::RgbImage::new(8, 8)).write_to(&mut std::io::Cursor::new(&mut tiny), image::ImageFormat::Png).unwrap();
     assert!(crate::market::cover_jpeg(&tiny).is_err(), "too small");
 }
+
+#[tokio::test]
+async fn signed_adapters_are_served_as_kept_and_the_deny_list_is_empty_by_default() {
+    let Some(m) = start().await else { return };
+    // nothing kept yet: no adapter, and an empty deny list
+    let (status, _) = m.call(None, "GET", "/api/compat/85/90", None).await;
+    assert_eq!(status, 404);
+    let (status, deny) = m.call(None, "GET", "/api/compat/deny", None).await;
+    assert_eq!((status, deny), (200, json!({})));
+    // a file kept by `compat-add` is served as it was (the game checks its signature)
+    let dir = crate::api::compat_dir(&m.app.cfg);
+    std::fs::create_dir_all(&dir).unwrap();
+    let pkg = json!({ "manifest": "{\"from\":85,\"to\":90}", "signature": "x", "body": "e30=" });
+    std::fs::write(dir.join("85-90.json"), pkg.to_string()).unwrap();
+    std::fs::write(dir.join("deny.json"), json!({ "keys": ["old"] }).to_string()).unwrap();
+    assert_eq!(m.call(None, "GET", "/api/compat/85/90", None).await, (200, pkg));
+    assert_eq!(m.call(None, "GET", "/api/compat/deny", None).await, (200, json!({ "keys": ["old"] })));
+    // other pairs and other paths don't reach other files
+    assert_eq!(m.call(None, "GET", "/api/compat/90/85", None).await.0, 404);
+    assert_eq!(m.call(None, "GET", "/api/compat/85/..%2Fdeny", None).await.0, 404);
+}
