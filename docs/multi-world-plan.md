@@ -355,7 +355,7 @@ Two OVH VPS-3s (6 vCores, 12 GB, 100 GB NVMe, 2 Gbit/s unmetered each), bought 2
 | `pot2.linuxgroove.com` | pot2 | The machine itself | 22 |
 | `market.potluck.linuxgroove.com` | pot1 | The market: website, API, console at `/fleet`, sign-in links | 443 (80 for certificates) |
 | `market.potluck.linuxgroove.com:8443` | pot1 | The relay for worlds shared from home (iroh-relay, Caddy's certificate) | TCP 8443, UDP 7842 |
-| `lobby.potluck.linuxgroove.com` | pot1 | **The official address**: the Lobby. The market hands it out at `/api/official`, so it's what "Play on the official server" joins | 443 |
+| `lobby.potluck.linuxgroove.com` | pot1 | **The official address**: the Lobby. The market hands it out at `/api/official`, so it's what "Play online" joins | 443 |
 | `meadow.potluck.linuxgroove.com` | pot1 | World 1 (an example name: survival, all ages) | 443 |
 | `creative.potluck.linuxgroove.com` | pot2 | A creative world | 443 |
 | `wilds.potluck.linuxgroove.com` | pot2 | A survival world on Hard, 13 and up | 443 |

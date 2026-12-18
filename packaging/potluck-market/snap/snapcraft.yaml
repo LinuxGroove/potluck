@@ -36,7 +36,7 @@ description: |
   s3.endpoint, s3.bucket, s3.region, s3.public-url, s3.key and s3.secret),
   proxy.worlds (other names Caddy serves for worlds on this machine, as
   name=port pairs), official.address and official.name (the server the
-  game's "Play on the official server" joins), console.listen and
+  game's "Play online" joins), console.listen and
   console.url (the fleet's console on an address of its own, such as
   127.0.0.1:47184 behind tailscale serve), github.client-id and
   github.client-secret (signing in to the console with GitHub),

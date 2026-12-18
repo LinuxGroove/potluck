@@ -1207,11 +1207,11 @@ impl ShareJobs {
     }
 
     /// Tells a friend about the world shared now: it goes to the top of
-    /// their list under Join a friend's world.
+    /// their list under Join a world.
     pub fn invite(&self, who: &Who, code: &str, handle: &str) {
         let (code, handle) = (code.to_string(), handle.to_string());
         self.run(who, move |c| match c.market("POST", "/api/worlds/invite", Some(json!({ "code": code, "handle": handle }))) {
-            Ok(v) => Done::Said(format!("Invited {}: it's at the top of their Join a friend's world.", v["invited"].as_str().unwrap_or("them"))),
+            Ok(v) => Done::Said(format!("Invited {}: it's at the top of their Join a world.", v["invited"].as_str().unwrap_or("them"))),
             Err(e) => Done::Failed(e.text()),
         });
     }

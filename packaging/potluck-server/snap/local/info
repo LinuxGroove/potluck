@@ -24,7 +24,7 @@ port="$(cfg port 47126)"
 domain="$(cfg domain)"
 echo "$(cfg name "Potluck server")"
 echo
-echo "Friends join from Potluck: Join a friend's world, then type one of these:"
+echo "Friends join from Potluck: Join a world, then type one of these:"
 if [ -n "$domain" ]; then
   echo "  https://$domain"
 fi
