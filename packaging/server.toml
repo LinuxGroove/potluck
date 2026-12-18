@@ -224,6 +224,32 @@ all_ages = false
 # time = "noon"
 # land = "void"
 #
+# Wrangle Wars and Trapsmith have no fighting and are made for everyone, so
+# their worlds say they're for all ages:
+# [[world]]
+# id = "wrangle"
+# name = "Wrangle Wars"
+# base = "only"
+# base_only = ["wrangle"]
+# copies = 4
+# warm = 1
+# sleep_after = "5m"
+# land = "void"
+# all_ages = true
+# knobs.wrangle = { min = 4, max = 12 }
+#
+# [[world]]
+# id = "trapsmith"
+# name = "Trapsmith"
+# base = "only"
+# base_only = ["trapsmith"]
+# copies = 4
+# warm = 1
+# sleep_after = "5m"
+# land = "void"
+# all_ages = true
+# knobs.trapsmith = { min = 3, max = 8 }
+#
 # [[world]]
 # id = "wilds"
 # remote = "wss://wilds.example.org"     # a world on another server
