@@ -290,6 +290,33 @@ const RESERVED: &[&str] = &[
     "actions", "admin", "api", "assets", "avatar", "avatars", "forgejo", "ghost", "gitea", "profile", "root", "c", "explore", "git", "issues", "login", "market", "moderator", "new", "notifications", "org", "potluck", "pulls", "repo", "review", "search", "signin", "signout", "static", "user", "users", "f", "me", "help", "about", "servers", "jams", "groups", "tags",
 ];
 
+/// Whether a handle may be taken as it is: 2 to 24 of lowercase letters,
+/// digits, dashes and underscores, and not one of the reserved names.
+pub fn handle_ok(handle: &str) -> bool {
+    (2..=24).contains(&handle.len())
+        && handle.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+        && !handle.starts_with(['-', '_'])
+        && !handle.ends_with(['-', '_'])
+        && !RESERVED.contains(&handle)
+}
+
+/// Moves an account to a new handle everywhere the market keeps it as text
+/// (rows that point at the account by its id follow on their own).
+pub fn rename_handle(db: &Connection, user_id: &str, old: &str, new: &str) -> crate::sql::Result<()> {
+    db.execute("UPDATE accounts SET handle = ?2 WHERE user_id = ?1", params![user_id, new])?;
+    db.execute("UPDATE scores SET handle = ?2 WHERE lower(handle) = lower(?1)", params![old, new])?;
+    // the fleet's staff table is made by the fleet, so it may not be here
+    let fleet: bool = db.query_row("SELECT to_regclass('fleet_staff') IS NOT NULL", [], |r| r.get(0))?;
+    if fleet {
+        db.execute(crate::fleet::RENAME_STAFF, params![old, new])?;
+    }
+    db.execute(
+        "UPDATE search SET maker = a.name || ' ' || a.handle FROM creations c JOIN accounts a ON a.user_id = c.owner WHERE c.code = search.code AND c.owner = ?1",
+        [user_id],
+    )?;
+    Ok(())
+}
+
 /// A handle for a new account from the name a player chose in game: letters,
 /// digits, dashes and underscores, unique, never one of the reserved names.
 pub fn free_handle(db: &Connection, name: &str) -> crate::sql::Result<String> {
@@ -506,6 +533,26 @@ pub fn search_query(q: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_maker_takes_a_new_handle() {
+        use super::*;
+        assert!(handle_ok("iishadowrealm") && handle_ok("a-b_2"));
+        assert!(!handle_ok("x") && !handle_ok("Caps") && !handle_ok("admin") && !handle_ok("-x") && !handle_ok("sp ace"));
+        let db = open(&crate::testpg::database()).unwrap();
+        let a = ensure_account(&db, "dev-rename-1", "Glad Wild Penguin").unwrap();
+        ensure_account(&db, "dev-rename-2", "Someone").unwrap();
+        db.execute("INSERT INTO servers (owner, token_hash, name, created) VALUES ('dev-rename-2', 'h-rename', 's', 0)", []).unwrap();
+        let sid: i64 = db.query_row("SELECT id FROM servers WHERE token_hash = 'h-rename'", [], |r| r.get(0)).unwrap();
+        db.execute("INSERT INTO scores (server, creation, board, who, handle, value, at) VALUES (?1, 'x', 'Wins', 'p', ?2, 1, 0)", params![sid, a.handle]).unwrap();
+        rename_handle(&db, &a.user_id, &a.handle, "iishadowrealm").unwrap();
+        assert_eq!(account_by_handle(&db, "iishadowrealm").unwrap().map(|b| b.user_id), Some(a.user_id.clone()));
+        assert!(account_by_handle(&db, &a.handle).unwrap().is_none());
+        let on_board: String = db.query_row("SELECT handle FROM scores WHERE server = ?1", [sid], |r| r.get(0)).unwrap();
+        assert_eq!(on_board, "iishadowrealm");
+        // a game sending its name later changes the name, never the handle
+        assert_eq!(ensure_account(&db, "dev-rename-1", "iiShadowRealm").unwrap().handle, "iishadowrealm");
+    }
+
     /// Every query written out whole in the market's code, prepared against
     /// a fresh index: PostgreSQL parses and plans each one, so a word it
     /// doesn't know, a column that isn't there or a type that doesn't fit

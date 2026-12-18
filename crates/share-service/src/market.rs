@@ -209,6 +209,36 @@ impl App {
         Ok(a)
     }
 
+    /// From the command line: gives a maker a new handle. Their handle is made
+    /// once from the first name their game sent (often a made-up one), and
+    /// changing their name in the game changes only the name. Their git user
+    /// and repositories move first, so a failure there changes nothing here.
+    pub async fn rename_handle(&self, old: &str, new: &str) -> R<db::Account> {
+        let old = old.trim_start_matches('@');
+        let new = new.trim_start_matches('@').to_ascii_lowercase();
+        if !db::handle_ok(&new) {
+            return fail(400, "a handle is 2 to 24 lowercase letters, digits, dashes and underscores, and not a reserved name");
+        }
+        let _writing = self.writing.lock().await;
+        let Some(me) = db::account_by_handle(&self.db(), old)? else { return fail(404, "there's no such maker") };
+        if me.handle == new {
+            return Ok(me);
+        }
+        if db::account_by_handle(&self.db(), &new)?.is_some_and(|a| a.user_id != me.user_id) {
+            return fail(409, format!("@{new} is taken"));
+        }
+        if !me.handle.eq_ignore_ascii_case(&new) {
+            if let Ok(u) = self.git.user(&new).await {
+                return fail(409, format!("the name {new} is taken in git hosting ({})", u["email"].as_str().unwrap_or("")));
+            }
+        }
+        self.git.rename_user(&me.handle, &new).await?;
+        let db = self.db();
+        db::rename_handle(&db, &me.user_id, &me.handle, &new)?;
+        db::log(&db, "operator", "rename_handle", &new, &format!("was @{}", me.handle));
+        Ok(db::account(&db, &me.user_id)?.expect("the account just renamed"))
+    }
+
     fn resolve_from(&self, from: &Parent) -> R<Option<(Creation, i64)>> {
         let db = self.db();
         let c = match (&from.code, &from.base) {
