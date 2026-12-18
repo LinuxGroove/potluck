@@ -337,3 +337,45 @@ pub fn give_back(voxels: &mut Voxels, scripts: &mut crate::script::Scripts, pid:
 pub fn room_for(voxels: &Voxels, at: IVec3, t: Thing) -> bool {
     holder(voxels.at(at)).is_some_and(|h| h.takes(t) && voxels.notes.get(&at).map_or(0, |n| n.things.len()) < h.room())
 }
+
+// ---- chests' lids ----
+
+/// Where a chest's lid turns: the top of its back edge (a chest's lid is its
+/// second box, from 10 to 14 sixteenths high and 1 to 15 deep).
+pub const HINGE: Vec3 = Vec3::new(0.0, 10.0 / 16.0, 1.0 / 16.0);
+/// How far up a lid swings (radians).
+const LID_UP: f32 = 1.75;
+
+/// A lid drawn for the chest at `at`.
+#[derive(Component)]
+pub struct LidView {
+    at: IVec3,
+}
+
+/// Swings the lids of chests someone has open (`Voxels::lids`): each chest's
+/// block leaves its own lid out while it's here and this draws one on a
+/// hinge, easing up and back down, for every player who can see the chest.
+pub fn lids(mut commands: Commands, voxels: Res<Voxels>, mut making: crate::held::Making, mut views: Query<(Entity, &LidView, &mut Transform)>, mut meshes: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>) {
+    let mut seen = std::collections::HashSet::new();
+    for (e, v, mut t) in &mut views {
+        match voxels.lids.get(&v.at) {
+            Some(l) => {
+                seen.insert(v.at);
+                // smooth at both ends
+                let a = l.angle * l.angle * (3.0 - 2.0 * l.angle);
+                t.rotation = Quat::from_rotation_x(-a * LID_UP);
+            }
+            None => commands.entity(e).despawn(),
+        }
+    }
+    if voxels.lids.keys().all(|p| seen.contains(p)) {
+        return;
+    }
+    if meshes.is_none() {
+        *meshes = making.lid(blocks::CHEST, HINGE);
+    }
+    let Some((mesh, mat)) = meshes.clone() else { return };
+    for p in voxels.lids.keys().filter(|p| !seen.contains(*p)) {
+        commands.spawn((LidView { at: *p }, Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_translation(p.as_vec3() + HINGE), NotRaytraced));
+    }
+}

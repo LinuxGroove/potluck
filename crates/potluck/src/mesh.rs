@@ -856,7 +856,27 @@ fn model(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x: i32
     };
     // standing on the ground, darker toward it (stacked, one model's light runs on into the next)
     let floor = blocks::is_opaque(w.get(x, y - 1, z));
-    model_boxes(layers, atlas, Vec3::new(x as f32, y as f32, z as f32), id, next, floor, true);
+    // a chest with its lid up draws no lid of its own: `holders::lids` swings one
+    let lid = if id == blocks::CHEST && w.lids.contains_key(&IVec3::new(x, y, z)) { Lid::Up } else { Lid::Own };
+    model_boxes(layers, atlas, Vec3::new(x as f32, y as f32, z as f32), id, next, floor, true, lid);
+}
+
+/// Which of a chest's boxes a model draws.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lid {
+    /// All of them.
+    Own,
+    /// All but the lid, which is up and drawn apart.
+    Up,
+    /// The lid alone.
+    Only,
+}
+
+/// A chest's lid on its own, its corner at `o`, to be turned on a hinge.
+pub fn lid_alone(atlas: &BlockAtlas, o: Vec3, id: BlockId) -> MeshData {
+    let mut layers: [MeshData; LAYERS] = Default::default();
+    model_boxes(&mut layers, atlas, o, id, |_| AIR, false, false, Lid::Only);
+    layers.into_iter().next().unwrap_or_default()
 }
 
 /// A model block on its own with nothing round it, its corner at `o`:
@@ -864,7 +884,7 @@ fn model(layers: &mut [MeshData; LAYERS], w: &Voxels, atlas: &BlockAtlas, x: i32
 /// hand (`held`).
 pub fn model_alone(atlas: &BlockAtlas, o: Vec3, id: BlockId) -> (MeshData, MeshData) {
     let mut layers: [MeshData; LAYERS] = Default::default();
-    model_boxes(&mut layers, atlas, o, id, |_| AIR, false, false);
+    model_boxes(&mut layers, atlas, o, id, |_| AIR, false, false, Lid::Own);
     let mut layers = layers.into_iter();
     let plain = layers.next().unwrap_or_default();
     // GLOW or LAMP, whichever this block's glow is in
@@ -876,7 +896,8 @@ pub fn model_alone(atlas: &BlockAtlas, o: Vec3, id: BlockId) -> (MeshData, MeshD
 /// (`blocks::SIDES`) and `floor` whether it stands on something. In the
 /// world (`placed`) panes go with the glass: clear ones and bars cut out
 /// with the plants, stained ones blended in their color.
-fn model_boxes(layers: &mut [MeshData; LAYERS], atlas: &BlockAtlas, o: Vec3, id: BlockId, next: impl Fn(usize) -> BlockId, floor: bool, placed: bool) {
+#[allow(clippy::too_many_arguments)]
+fn model_boxes(layers: &mut [MeshData; LAYERS], atlas: &BlockAtlas, o: Vec3, id: BlockId, next: impl Fn(usize) -> BlockId, floor: bool, placed: bool, lid: Lid) {
     let def = blocks::block(id);
     let own = match id {
         _ if !placed => 0,
@@ -885,8 +906,16 @@ fn model_boxes(layers: &mut [MeshData; LAYERS], atlas: &BlockAtlas, o: Vec3, id:
         _ => 0,
     };
     let solid_beside = |n: [i32; 3]| (0..6).any(|d| blocks::SIDES[d] == n && blocks::is_opaque(next(d)));
-    for b in def.model {
+    for (i, b) in def.model.iter().enumerate() {
         if !b.when.holds(id, &next) {
+            continue;
+        }
+        // a chest's lid is its second box
+        if match lid {
+            Lid::Own => false,
+            Lid::Up => i == 1,
+            Lid::Only => i != 1,
+        } {
             continue;
         }
         let lo = Vec3::from(b.from.map(|v| v as f32 / 16.0));
