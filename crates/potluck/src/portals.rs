@@ -589,6 +589,8 @@ impl Multi {
         }
         let mut c: ServerConfig = toml::Value::Table(t).try_into().map_err(|e: toml::de::Error| format!("[[world]] {id}: {}", e.message()))?;
         c.multi = Multi::default();
+        // every world of a fleet node is official, not just the supervisor
+        c.official = !self.fleet.token.trim().is_empty();
         // what the command line said wins for every world, as it does for one
         c.max_players = if w.table.contains_key("max_players") { c.max_players } else { base.max_players };
         c.market = base.market.clone();
@@ -1545,6 +1547,10 @@ sleep_after = "5m"
         assert!(c.multi.made_lobby());
         let ids: Vec<String> = c.multi.local().iter().map(|w| w.id.clone()).collect();
         assert_eq!(ids, ["lobby", "meadow"]);
+        // each world of a fleet node tells the market it's official
+        assert!(c.multi.config_for(&c, "meadow").unwrap().official);
+        let not = ServerConfig::parse(&format!("{one}[[world]]\nid = \"wilds\"\n")).unwrap();
+        assert!(!not.multi.config_for(&not, "meadow").unwrap().official);
     }
 
     #[test]

@@ -628,7 +628,7 @@ fn list_on_market(time: Res<Time>, mut listing: ResMut<Listing>, net: Res<net::N
         "join": c.join, "creations": creations, "version": share::version(), "protocol": net::PROTOCOL, "all_ages": c.all_ages,
         // a node of the official fleet: the market lists its worlds and games
         // from the fleet, and takes this only for the boards
-        "official": !c.multi.fleet.token.is_empty(),
+        "official": c.official || !c.multi.fleet.token.trim().is_empty(),
     });
     // boards that changed since the market last heard, by creation code
     let boards: Vec<serde_json::Value> = if !listing.own_boards {
