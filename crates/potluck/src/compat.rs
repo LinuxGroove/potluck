@@ -214,6 +214,12 @@ pub fn proxy(t: Translator, raw: std::sync::mpsc::Receiver<crate::transport::Wir
     game_out
 }
 
+/// What to tell a player whose game can't verify the newest adapters: its
+/// built-in keys predate a rotation, so only a game update lets it play there.
+pub fn update_note() -> Option<&'static str> {
+    crate::adapter::Cache::new(crate::adapter::cache_dir()).needs_update().then_some("Your game needs an update to play online. Update Potluck, then try again.")
+}
+
 /// Works out what a peer that said `protocol` and `theirs` can play with.
 /// A peer that sent no `Compat` is an older build that only plays its own
 /// protocol exactly.

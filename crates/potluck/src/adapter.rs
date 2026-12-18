@@ -279,6 +279,19 @@ impl Cache {
         }
     }
 
+    /// Notes that an adapter was signed with a key this build lacks.
+    pub fn mark_needs_update(&self) {
+        if std::fs::create_dir_all(&self.dir).is_ok() {
+            let _ = std::fs::write(self.dir.join("needs_update"), option_env!("POTLUCK_ADAPTER_KEYS").unwrap_or(""));
+        }
+    }
+
+    /// Whether a rotated key has been seen that only an update brings.
+    pub fn needs_update(&self) -> bool {
+        // only until this build's keys change: an update clears it
+        std::fs::read_to_string(self.dir.join("needs_update")).is_ok_and(|t| t == option_env!("POTLUCK_ADAPTER_KEYS").unwrap_or(""))
+    }
+
     /// The deny list kept so far.
     pub fn deny(&self) -> Deny {
         std::fs::read_to_string(self.dir.join("deny.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
@@ -309,7 +322,14 @@ pub fn fetch(market: &str, from: u32, to: u32, cache: &Cache, keys: &Keyring, no
     cache.keep_deny(&deny);
     let Some(text) = crate::share::get_text(&adapter, 4 * MAX_BODY)? else { return Ok(false) };
     let pkg: Package = serde_json::from_str(&text).map_err(|_| "adapter: unreadable file")?;
-    cache.store(&pkg, keys, &deny, now)?;
+    if let Err(e) = cache.store(&pkg, keys, &deny, now) {
+        // signed with a key this build doesn't know: the key was rotated, and
+        // only a game update brings the new one
+        if e.contains("not signed with a key this game trusts") {
+            cache.mark_needs_update();
+        }
+        return Err(e);
+    }
     Ok(true)
 }
 
@@ -690,5 +710,14 @@ mod tests {
         let (other, _) = keygen("k1");
         let bad = sign(&other, "k1", 85, 90, "rules", body, 1, NOW, 30).unwrap();
         assert!(verify(&bad, &keys, &Deny::default(), NOW + 10, 0).is_err());
+    }
+
+    #[test]
+    fn an_adapter_from_a_rotated_key_asks_for_an_update() {
+        let dir = std::env::temp_dir().join(format!("potluck-rotated-{}", std::process::id()));
+        let cache = Cache::new(dir);
+        assert!(!cache.needs_update());
+        cache.mark_needs_update();
+        assert!(cache.needs_update());
     }
 }

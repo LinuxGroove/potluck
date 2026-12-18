@@ -2722,7 +2722,10 @@ pub fn client_net(
                     }
                 }
                 Msg::Refused(why) => {
-                    focus.status = why;
+                    focus.status = match crate::compat::update_note() {
+                        Some(n) => format!("{why} {n}"),
+                        None => why,
+                    };
                     net.leave();
                     return;
                 }
