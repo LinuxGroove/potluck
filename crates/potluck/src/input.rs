@@ -620,6 +620,18 @@ pub fn triggers_from_axes(
     }
 }
 
+/// A finger on the screen is where bevy_ui looks for the pointer. Under Mir a
+/// stray `CursorMoved` (to 0,0, when the keyboard on the screen closes) leaves
+/// the window with a cursor position, and bevy_ui prefers that to any touch,
+/// so every tap after it landed in the corner. Putting the cursor under the
+/// finger keeps taps working.
+pub fn touch_moves_cursor(touches: Res<Touches>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>) {
+    let Some(pos) = touches.first_pressed_position() else { return };
+    for mut w in &mut windows {
+        w.set_cursor_position(Some(pos));
+    }
+}
+
 /// Logs the first few pointer, touch and button events and every `Interaction`
 /// that becomes pressed, so a device where taps do nothing shows what reaches
 /// the game (and what bevy_ui makes of it).
