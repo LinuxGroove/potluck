@@ -3367,14 +3367,15 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 Node { position_type: PositionType::Absolute, right: px(18), top: px(14), max_width: percent(40), ..default() },
                 Node { position_type: PositionType::Absolute, left: px(18), top: px(40), max_width: percent(40), ..default() },
                 Node { position_type: PositionType::Absolute, bottom: px(130), width: percent(100), justify_content: JustifyContent::Center, ..default() },
+                Node { position_type: PositionType::Absolute, top: percent(18), width: percent(100), justify_content: JustifyContent::Center, ..default() },
             ];
             for (i, node) in places.into_iter().enumerate() {
                 h.spawn((
                     PieceText(i),
                     Text::new(""),
-                    TextFont { font: ui.clone().into(), font_size: FontSize::Px(17.0), ..default() },
-                    TextColor(INK),
-                    TextLayout::justify(if i == 0 { Justify::Right } else if i == 2 { Justify::Center } else { Justify::Left }),
+                    TextFont { font: ui.clone().into(), font_size: FontSize::Px(if i == 3 { 72.0 } else { 17.0 }), ..default() },
+                    TextColor(if i == 3 { Color::srgb(1.0, 0.86, 0.35) } else { INK }),
+                    TextLayout::justify(if i == 0 { Justify::Right } else if i >= 2 { Justify::Center } else { Justify::Left }),
                     TextShadow::default(),
                     node,
                     Visibility::Hidden,

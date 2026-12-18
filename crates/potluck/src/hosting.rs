@@ -267,6 +267,10 @@ impl ServerConfig {
 
     /// The time of day `time` holds, as the clock has it.
     pub fn held_time(&self) -> Option<f32> {
+        // a world that runs only mini games is always day unless `time` says otherwise
+        if self.time.trim().is_empty() && self.base == "only" && !self.base_only.is_empty() && self.base_only.iter().all(|id| crate::creations::ON_REQUEST.contains(&id.as_str())) {
+            return Some(0.5);
+        }
         match crate::commands::time_how(&format!("set {}", self.time.trim())) {
             Ok(crate::commands::TimeHow::Set(t)) if !self.time.trim().is_empty() => Some(t),
             _ => None,

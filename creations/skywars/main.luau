@@ -28,7 +28,8 @@ local knobs = tweak {
 	max = { 8, min = 2, max = 8, label = "Most players in a round", order = 2 },
 	wait = { 30, min = 5, max = 120, label = "Countdown, seconds", order = 3 },
 	refill = { 180, min = 60, max = 600, label = "Seconds between middle refills", order = 4 },
-	rising = { 540, min = 120, max = 1200, label = "Seconds before the void rises", order = 5 },
+	rising = { 0, min = 0, max = 1200, label = "Seconds before the void rises (0: never)", order = 5 },
+	limit = { 0, min = 0, max = 60, label = "Time limit, minutes (0: none)", order = 6 },
 }
 
 -- tools dig as the base game's Tools creation has them (it doesn't run here)
@@ -414,10 +415,15 @@ local function lines(): { string }
 	if refills < 2 then
 		table.insert(out, "Middle refill in " .. round.clock(knobs.refill * (refills + 1) - played))
 	end
-	if played < rising_at then
-		table.insert(out, "Void rises in " .. round.clock(rising_at - played))
-	else
-		table.insert(out, "The void is rising!")
+	if rising_at > 0 then
+		if played < rising_at then
+			table.insert(out, "Void rises in " .. round.clock(rising_at - played))
+		else
+			table.insert(out, "The void is rising!")
+		end
+	end
+	if knobs.limit > 0 then
+		table.insert(out, "Time left " .. round.clock(knobs.limit * 60 - played))
 	end
 	return out
 end
@@ -439,11 +445,14 @@ local function tick(_dt: number)
 		world.say("The middle's crates are full again!")
 		sound.play("chime")
 	end
-	if cages_open and #left_alive() == 2 and rising_at > played + 60 then
+	if rising_at > 0 and cages_open and #left_alive() == 2 and rising_at > played + 60 then
 		rising_at = played + 60
 		world.say("Two left! The void rises in a minute.")
 	end
-	local void = VOID + math.max(0, (played - rising_at) / 4)
+	local void = VOID
+	if rising_at > 0 then
+		void += math.max(0, (played - rising_at) / 4)
+	end
 	for id in alive do
 		local p = round.player(id)
 		if p and p.position.y < void then
@@ -451,7 +460,7 @@ local function tick(_dt: number)
 			out(id)
 		end
 	end
-	if played > rising_at + 150 then
+	if (rising_at > 0 and played > rising_at + 150) or (knobs.limit > 0 and played > knobs.limit * 60) then
 		round.finish(r, "Time's up: a draw.")
 	end
 	check_end()

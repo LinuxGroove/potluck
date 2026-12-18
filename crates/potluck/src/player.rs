@@ -90,6 +90,8 @@ pub struct Me {
     pub yaw: f32,
     pub pitch: f32,
     pub on_ground: bool,
+    /// How far into a crouch the eye has sunk, 0 to 1, eased.
+    pub sneak: f32,
     pub flying: bool,
     /// Whether this player may fly now (`Net::may_fly`, set by chat's acts).
     pub can_fly: bool,
@@ -250,6 +252,7 @@ impl Default for Me {
             yaw: 0.0,
             pitch: -0.12,
             on_ground: false,
+            sneak: 0.0,
             flying: false,
             can_fly: true,
             sprint: false,
@@ -335,7 +338,7 @@ impl Me {
     }
 
     pub fn eye(&self) -> Vec3 {
-        self.pos + Vec3::Y * EYE
+        self.pos + Vec3::Y * (EYE - 0.25 * self.sneak)
     }
 
     pub fn forward(&self) -> Vec3 {
@@ -834,6 +837,7 @@ pub fn walk(
     mut me: ResMut<Me>,
     mut toasts: ResMut<crate::ui::Toasts>,
     mut heard: ResMut<crate::sound::Heard>,
+    lib: Option<Res<crate::creations::Library>>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let now = time.elapsed_secs_f64();
@@ -1034,6 +1038,9 @@ pub fn walk(
             }
         }
     }
+    // crouching: the eye sinks a little, and the edge of a block holds you
+    let sneaking = playing && c.crouch && me.on_ground && !me.flying && !me.in_water && !climbing && !settings.spectator;
+    me.sneak += ((sneaking as i32 as f32) - me.sneak) * (dt * 12.0).min(1.0);
     let mut pos = me.pos;
     let hit = if settings.spectator {
         pos += vel * dt;
@@ -1054,6 +1061,27 @@ pub fn walk(
                 me.step_lag = (me.step_lag + up.y - pos.y).min(1.0);
                 pos = up;
                 hit = BVec3::new(across.x, true, across.z);
+            }
+        }
+    }
+    // crouching at an edge: a step that would leave nothing underfoot isn't taken
+    if sneaking && vel.y <= 0.0 {
+        let supported = |p: Vec3| {
+            let mut q = p;
+            move_body(&voxels, &mut q, Vec3::NEG_Y * 0.6, HALF_W, HEIGHT).y
+        };
+        if supported(me.pos) && !supported(pos) {
+            let (x_only, z_only) = (Vec3::new(pos.x, pos.y, me.pos.z), Vec3::new(me.pos.x, pos.y, pos.z));
+            if supported(x_only) {
+                pos = x_only;
+                vel.z = 0.0;
+            } else if supported(z_only) {
+                pos = z_only;
+                vel.x = 0.0;
+            } else {
+                pos = Vec3::new(me.pos.x, pos.y, me.pos.z);
+                vel.x = 0.0;
+                vel.z = 0.0;
             }
         }
     }
@@ -1142,12 +1170,25 @@ pub fn walk(
         let bed = me.bed.and_then(|b| by_bed(w, b));
         let back = if bed.is_some() { "Back to your bed." } else { "Back to the hill." };
         let msg = if me.health <= 0.0 { format!("You were hurt too badly. {back}") } else { format!("You fell out of the world. {back}") };
+        // a mini game brings its players back itself (`player_fell`), where its
+        // own map is: no trip to the hill, no mark where they fell
+        let minigame = lib.as_ref().is_some_and(|l| l.running.iter().any(|id| crate::creations::ON_REQUEST.contains(&id.as_str())));
         if me.health <= 0.0 && settings.survival {
-            me.fell_at = Some(me.pos);
+            if !minigame {
+                me.fell_at = Some(me.pos);
+            }
             me.fell = Some(me.pos);
         }
-        me.respawn(w, bed);
-        toasts.push(msg);
+        if minigame {
+            me.health = MAX_HEALTH;
+            me.vel = Vec3::ZERO;
+            me.fall_from = me.pos.y;
+            me.riding = None;
+            me.flying = true;
+        } else {
+            me.respawn(w, bed);
+            toasts.push(msg);
+        }
     }
     if me.pos.y > WY as f32 + 40.0 {
         me.pos.y = WY as f32 + 40.0;
