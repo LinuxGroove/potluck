@@ -46,6 +46,7 @@ pub mod map;
 pub mod memory;
 pub mod mesh;
 pub mod model;
+pub mod adapter;
 pub mod compat;
 pub mod net;
 pub mod noise;
