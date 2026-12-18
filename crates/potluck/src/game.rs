@@ -462,6 +462,41 @@ pub fn interact(
     }
 }
 
+/// Chests with their lids up: one opens when a player uses it and a
+/// container's panel comes up, and shuts a moment after nobody has a panel
+/// for it (or has gone off). Everyone's game draws it (`holders::lids`).
+pub fn chest_lids(time: Res<Time>, net: Res<Net>, mut voxels: ResMut<Voxels>, mut scripts: ResMut<Scripts>, mut users: Local<std::collections::HashMap<u32, (IVec3, f32)>>) {
+    let dt = time.delta_secs().min(0.05);
+    voxels.step_lids(dt);
+    if matches!(net.role, Role::Client(_)) {
+        return;
+    }
+    for (pid, at) in scripts.take_lid_uses() {
+        users.insert(pid, (at, 0.0));
+    }
+    let here: Vec<(u32, Vec3)> = scripts.players.iter().map(|p| (p.id, p.pos)).collect();
+    users.retain(|pid, (at, idle)| {
+        let Some((_, pos)) = here.iter().find(|(id, _)| id == pid) else { return false };
+        if scripts.container_open(*pid) {
+            *idle = 0.0;
+        } else {
+            *idle += dt;
+        }
+        *idle < 0.5 && (at.as_vec3() + Vec3::splat(0.5)).distance(*pos) <= USE_REACH + 3.0 && voxels.at(*at) == crate::blocks::CHEST
+    });
+    // the chests someone has open, and the ones whose last user has gone
+    let wanted: std::collections::HashSet<IVec3> = users.values().filter(|(_, idle)| *idle < 0.5).map(|(at, _)| *at).collect();
+    for at in &wanted {
+        if !voxels.lids.get(at).is_some_and(|l| l.open) {
+            voxels.set_lid(*at, true, true);
+        }
+    }
+    let shut: Vec<IVec3> = voxels.lids.iter().filter(|(at, l)| l.open && !wanted.contains(*at)).map(|(at, _)| *at).collect();
+    for at in shut {
+        voxels.set_lid(at, false, true);
+    }
+}
+
 /// On the host (or alone): creatures move, actions happen, creations tick.
 #[allow(clippy::too_many_arguments)]
 pub fn host_step(

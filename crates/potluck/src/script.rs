@@ -1216,6 +1216,7 @@ pub struct Scripts {
     /// What players did to blocks, for creations' `world.on`: (player,
     /// event, where, the block).
     block_events: Vec<(u32, &'static str, IVec3, blocks::BlockId)>,
+    lid_uses: Vec<(u32, IVec3)>,
     /// Players who used what's in their hand on nothing (`item_used`), and
     /// which way they looked.
     item_events: Vec<(u32, Vec3)>,
@@ -4933,9 +4934,24 @@ impl Scripts {
 
     /// A player used (interacted with) a block: creations hear `block_used`.
     pub fn use_block(&mut self, player: u32, at: IVec3, block: blocks::BlockId) {
+        if block == blocks::CHEST && self.lid_uses.len() < 64 {
+            self.lid_uses.push((player, at));
+        }
         if block != blocks::AIR && self.block_events.len() < BLOCK_EVENTS_WAITING {
             self.block_events.push((player, "block_used", at, block));
         }
+    }
+
+    /// Chests players used since last asked, for lids (`game::chest_lids`).
+    pub fn take_lid_uses(&mut self) -> Vec<(u32, IVec3)> {
+        std::mem::take(&mut self.lid_uses)
+    }
+
+    /// Whether a container's panel (squares, a backpack beside) is on this
+    /// player's screen or next in line.
+    pub fn container_open(&self, player: u32) -> bool {
+        let sh = self.shared.lock().unwrap();
+        sh.ui.panels.get(&player).and_then(|q| q.front()).is_some_and(|p| p.slots > 0 && !p.find)
     }
 
     /// A player pressed Place on a block with a seed in hand: creations hear
