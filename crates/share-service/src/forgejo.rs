@@ -101,6 +101,27 @@ impl Forgejo {
         }
     }
 
+    /// Renames a maker's user, which takes their repositories with it (and
+    /// leaves Forgejo's redirects from the old name). Nothing to do when the
+    /// service never made one (they've shared nothing).
+    pub async fn rename_user(&self, old: &str, new: &str) -> R<()> {
+        match self.call(Method::GET, &format!("/users/{old}"), None, None).await {
+            Ok(_) => {}
+            Err(e) if e.status == 404 => return Ok(()),
+            Err(e) => return Err(e),
+        }
+        self.call(Method::POST, &format!("/admin/users/{old}/rename"), None, Some(json!({ "new_username": new }))).await?;
+        // the address the service made goes by the handle too
+        let email = format!("{new}@{}", self.email_domain);
+        self.call(Method::PATCH, &format!("/admin/users/{new}"), None, Some(json!({ "login_name": new, "source_id": 0, "email": email }))).await?;
+        Ok(())
+    }
+
+    /// A user as Forgejo describes them, or a 404.
+    pub async fn user(&self, name: &str) -> R<Value> {
+        self.call(Method::GET, &format!("/users/{name}"), None, None).await
+    }
+
     pub async fn create_repo(&self, owner: &str, name: &str, about: &str) -> R<()> {
         let body = json!({ "name": name, "description": short(about), "private": false, "default_branch": "main", "auto_init": false });
         self.call(Method::POST, &format!("/admin/users/{owner}/repos"), None, Some(body)).await.map(|_| ())
