@@ -1,6 +1,6 @@
 # Playing across versions: a plan
 
-Status: plan only, nothing built (2026-12-18). Written against PROTOCOL 83. Ken's ask: a client on protocol 79 should be able to play on a server on 83, and a client on 83 on a server on 79. His idea is to download a small payload at run time that teaches one side the other's protocol. Anything downloaded and executed must be signed by the game and checked before it runs. He's open to other ideas.
+Status: plan only, nothing built (2026-12-18). Written against PROTOCOL 83. Decisions Ken made on 2026-12-18 are in the last section and shape everything above it. Only builds made after this work are supported, so there is no legacy to carry: the 79 and 83 used below are examples of today's wire, not versions we must keep working. Ken's ask: a client on protocol 79 should be able to play on a server on 83, and a client on 83 on a server on 79. His idea is to download a small payload at run time that teaches one side the other's protocol. Anything downloaded and executed must be signed by the game and checked before it runs. He's open to other ideas.
 
 Standing rules this plan keeps: everything works offline (a world you host alone never needs a download); every feature works on a controller; snaps only; younger players' protections never get weaker because of a version gap.
 
@@ -173,10 +173,17 @@ Stages 1 to 2 are useful without any downloaded code, and are worth building eve
 - **`GEN` and ids** remain hard breaks. If we want them to cross versions, that is a separate plan (a versioned generator kept in the build, as `Voxels::encode` keeps older save formats), and costs binary size.
 - **Throughput.** Tier 2 on every packet must be measured on the weakest target (a Steam Deck, a 16-player server) before anything but rare messages are routed through it. The adapter can mark messages it doesn't touch as pass-through by tag so most traffic never enters the VM.
 
-## Decisions we'd like from Ken
+## Decided (Ken, 2026-12-18)
 
-1. **Order**: build 0 to 2 first and 3 to 4 after, or the loader (3) early with an empty catalog? (Recommended: do stage 1 and 3 together in the next release, since the loader must be in the field before it's useful.)
-2. **Window size**: how many breaking protocol levels do we keep built in? (Recommended: 4, which at today's rate of breaks, fewer than one in three bumps, is about a year.)
-3. **Key custody**: who holds the offline adapter key, and is a hardware key acceptable? (Recommended: a hardware key held by you, with a second on paper in a safe place.)
-4. **Which side may be refused for being too new or too old**: servers refuse clients below `min_protocol` as today. Should a **listed** server (the market's list) be required to stay within the window of the current release, so the list never shows worlds nobody can join? (Recommended: yes, and show "needs update" in the list.)
-5. **Operators' servers** (others' worlds): may they turn compatibility off (`compat = false`) to accept only the exact version? (Recommended: yes, default on.)
+1. **Decoupling: features now, core later.** Ship feature negotiation first (section 1). Then move messages into a frozen core and named, versioned extensions gradually, as each is touched, instead of one rewrite of the roughly 75 messages. The goal is to be much more resilient than Minecraft's exact-version match: capabilities are matched, not versions.
+2. **Generator and ids: keep old generators.** A world records the generator version it was made with, and the build keeps older generators and id layouts, so a client or server plays a world by its own rules whatever the build. This makes `GEN` and the id layout versioned data, not a reason to refuse. Costs binary size and test time, so each kept generator needs a frozen-output test (a seed's columns hashed per version). It replaces the "refuse" row in the table in section 2.
+3. **Adapters: data plus sandboxed Luau.** Section 3 as written: rules first, Luau only when data can't say it.
+4. **Support window: a per-server setting.** About a year by default (roughly four breaking levels); an operator can tighten or loosen it (`compat_window`, and `compat = false` for exact match only). The market's server list shows "needs update" for a world outside the current window.
+
+### Still open
+
+- **Key custody.** Recommended: you, on a hardware key, with a backup key kept safe; the key never touches a server or CI. The loader can ship with an empty catalog before this is settled, but it must be settled before the first adapter is published.
+
+### Build order, as decided
+
+Stage 1 (negotiation) and stage 3 (the loader, empty catalog) ship in the same release, because the loader only helps builds that already have it. Then stage 2 (built-in adapters and tests), the generator versioning from decision 2 (alongside stage 2), stage 4 (delivery), and the gradual move to core plus extensions as part of every later change to `net.rs`.
