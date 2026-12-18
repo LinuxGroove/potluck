@@ -2733,7 +2733,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
     }
     let (pos, yaw) = (s.pos.to_array(), s.yaw);
     let swings = if s.breaking.is_some() { (clock * 2.0) as u8 } else { 0 };
-    s.send(&Msg::Me { pos, yaw, swings, jumped: false });
+    s.send(&Msg::Me { pos, yaw, swings, jumped: false, sneak: false });
 
     // say what it's doing, for ops' /ai list
     s.next_status -= dt;
