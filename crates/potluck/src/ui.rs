@@ -1095,12 +1095,70 @@ pub fn thing_shelf(page: &str) -> Vec<crate::items::Thing> {
 /// How many recipes the item guide shows at a time.
 pub const GUIDE_RECIPES: usize = 4;
 
-/// Every block and item to look up in the item guide, in the order of
-/// Blocks' pages, that match what's typed in its search (any part of a
-/// name, whatever the case).
+/// A search over blocks and items, as typed in any item search box: words
+/// that must each be somewhere in a name (any case), and `@creation` words
+/// that must each be part of the id of the creation that made the thing
+/// (`@bricks` finds Brickworks' blocks; `@potluck` the game's own).
+pub struct Search {
+    words: Vec<String>,
+    makers: Vec<String>,
+    by_block: std::collections::HashMap<crate::blocks::BlockId, String>,
+}
+
+impl Search {
+    pub fn new(typed: &str) -> Search {
+        let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+        let (mut words, mut makers) = (vec![], vec![]);
+        for w in typed.split_whitespace() {
+            match w.strip_prefix('@') {
+                Some(m) => makers.push(norm(m)),
+                None => words.push(w.to_lowercase()),
+            }
+        }
+        let by_block = if makers.is_empty() { Default::default() } else { crate::made::table().into_iter().map(|e| (e.id, e.creation)).collect() };
+        Search { words, makers, by_block }
+    }
+
+    /// Whether anything is typed.
+    pub fn on(&self) -> bool {
+        !self.words.is_empty() || !self.makers.is_empty()
+    }
+
+    /// The id of what made a thing: a creation's, or `potluck` for the game's own.
+    fn maker(&self, t: crate::items::Thing) -> String {
+        let id = match crate::items::block(t) {
+            Some(b) => self.by_block.get(&b).cloned(),
+            None => crate::items::made_item(t).and_then(|i| i.icon.split('/').next()).map(str::to_string),
+        };
+        id.unwrap_or_else(|| "potluck".into())
+    }
+
+    pub fn matches(&self, t: crate::items::Thing) -> bool {
+        let name = crate::items::name(t).to_lowercase();
+        if !self.words.iter().all(|w| name.contains(w.as_str())) {
+            return false;
+        }
+        if self.makers.is_empty() {
+            return true;
+        }
+        let maker: String = self.maker(t).chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+        self.makers.iter().all(|m| maker.contains(m.as_str()))
+    }
+
+    /// Whether a name alone (a chest's contents, which are names) matches
+    /// the words; `@creation` words can't be told from a name, so they pass.
+    pub fn matches_name(&self, name: &str) -> bool {
+        let name = name.to_lowercase();
+        self.words.iter().all(|w| name.contains(w.as_str()))
+    }
+}
+
+/// Every block and item to look up in the item guide or search for on
+/// Blocks, in the order of Blocks' pages, that match what's typed in a
+/// search (see `Search`).
 pub fn guide_things(search: &str) -> Vec<crate::items::Thing> {
-    let q = search.trim().to_lowercase();
-    BLOCK_PAGES.iter().flat_map(|p| thing_shelf(p)).filter(|&t| q.is_empty() || crate::items::name(t).to_lowercase().contains(&q)).collect()
+    let q = Search::new(search);
+    BLOCK_PAGES.iter().flat_map(|p| thing_shelf(p)).filter(|&t| !q.on() || q.matches(t)).collect()
 }
 
 /// The recipes the item guide shows for what it's on now, all of them.
@@ -1901,6 +1959,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             v.push(button("Tidy the backpack", Act::Tidy));
             v.push(button("Find in chests", Act::OpenFind));
+            v.push(field("Search (@creation)", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
             (if size == 3 { "Workbench".into() } else { "Backpack".into() }, v)
         }
         Screen::Chest => {
@@ -1920,6 +1979,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 let label = if s.empty() { String::new() } else { format!("{} \u{00d7}{}", crate::items::name(s.thing), s.count) };
                 Item { label, kind: Kind::Slot(i) }
             }));
+            v.push(field("Search (@creation)", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
             v.push(button("Close", Act::Answer(None)));
             (p.title.clone(), v)
         }
@@ -1973,9 +2033,14 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         }
         Screen::Blocks => {
             let page = pages(focus, info).map(|(list, n)| list[n]).unwrap_or("Building");
-            let mut v: Vec<Item> = thing_shelf(page).into_iter().map(|t| Item { label: crate::items::name(t).to_string(), kind: Kind::Tile(t) }).collect();
+            // a search looks through every page at once
+            let typed = focus.fields.get("blocks_search").cloned().unwrap_or_default();
+            let things = if typed.trim().is_empty() { thing_shelf(page) } else { guide_things(&typed) };
+            let mut v: Vec<Item> = things.into_iter().map(|t| Item { label: crate::items::name(t).to_string(), kind: Kind::Tile(t) }).collect();
             v.push(button("Item guide", Act::OpenGuide));
-            if v.len() == 1 {
+            // last, so down from the squares reaches it
+            v.push(field("Search", "blocks_search", typed));
+            if v.len() == 2 && focus.fields.get("blocks_search").is_none_or(|t| t.trim().is_empty()) {
                 v.insert(0, note("No creation here makes blocks or items of its own yet. Brickworks does: bring it in from Creations, or remix it to draw your own."));
             }
             ("Blocks".into(), v)
@@ -2062,6 +2127,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             for (i, c) in p.choices.iter().enumerate() {
                 v.push(button(c.clone(), Act::Answer(Some(i as u32))));
             }
+            v.push(field("Search (@creation)", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
             v.push(button("Close", Act::Answer(None)));
             (p.title.clone(), v)
         }
@@ -2639,7 +2705,7 @@ pub fn menu_input(
     // the wheel in the item guide scrolls the squares a row at a time and
     // stops at the first and last, never moving onto the search or the
     // recipes' buttons below them
-    if focus.screen == Screen::Guide && c.wheel != 0 {
+    if matches!(focus.screen, Screen::Guide | Screen::Blocks) && c.wheel != 0 {
         let tiles = items.iter().take_while(|i| matches!(i.kind, Kind::Tile(_))).count();
         if tiles > 0 {
             pos = guide_wheel(pos, focus.first, tiles, focus.cols.max(1), c.wheel);
@@ -2670,7 +2736,7 @@ pub fn menu_input(
         let cols = focus.cols.max(1) as i32;
         let last = selectable.len() as i32 - 1;
         let mut p = pos as i32;
-        let wheel = if focus.screen == Screen::Guide { 0 } else { c.wheel };
+        let wheel = if matches!(focus.screen, Screen::Guide | Screen::Blocks) { 0 } else { c.wheel };
         p += c.right as i32 - c.left as i32 + (c.down as i32 - c.up as i32 + wheel) * cols;
         pos = if c.down && p > last && (pos as i32) / cols < last / cols { last } else { p.clamp(0, last) } as usize;
     } else {
@@ -2967,7 +3033,7 @@ pub fn craft_coords(items: &[Item], size: usize) -> Vec<Option<(i32, i32)>> {
                 let j = slot - 1;
                 Some(if j < 27 { (j / 9, j % 9) } else { (3, j - 27) })
             }
-            Kind::Button(_) => {
+            Kind::Button(_) | Kind::Field { .. } => {
                 button += 1;
                 Some((4, button - 1))
             }
@@ -3742,5 +3808,32 @@ mod wheel_tests {
         // from the search (past the squares) it goes on from the first row drawn
         assert_eq!(guide_wheel(22, 12, 20, 6, 1), 18);
         assert_eq!(guide_wheel(22, 12, 20, 6, -1), 6);
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::{guide_things, Search};
+    use crate::items;
+
+    #[test]
+    fn a_search_matches_words_anywhere_in_a_name() {
+        let all = guide_things("");
+        assert!(!all.is_empty());
+        let oak = guide_things("OAK");
+        assert!(!oak.is_empty() && oak.len() < all.len());
+        assert!(oak.iter().all(|&t| items::name(t).to_lowercase().contains("oak")));
+        assert!(guide_things("zzzqqq").is_empty());
+    }
+
+    #[test]
+    fn at_a_creation_picks_what_it_made() {
+        // the game's own things are Potluck's; nothing the game makes is a stranger's
+        let own = guide_things("@potluck");
+        assert_eq!(own.len(), guide_things("").len(), "no creation has made a block in this test");
+        assert!(guide_things("@nobody-makes-this").is_empty());
+        let s = Search::new("@potluck stone");
+        assert!(s.on());
+        assert!(s.matches_name("Stone") && !s.matches_name("Dirt"));
     }
 }
