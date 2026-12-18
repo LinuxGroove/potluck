@@ -3054,8 +3054,8 @@ pub fn menu_input(
                 let v: String = v.chars().take(crate::keyboard::max_len(key)).collect();
                 set_field(&mut focus, &mut settings, key, &v);
             }
-            if c.accept && c.pad && !clicked {
-                // a pad types on the keyboard on the screen
+            if (c.accept && c.pad && !clicked) || (clicked && c.touched) {
+                // a pad, or a tap on a touch screen, types on the keyboard on the screen
                 crate::keyboard::open(&mut focus, key, &item.label);
                 heard.click();
             } else if c.accept {

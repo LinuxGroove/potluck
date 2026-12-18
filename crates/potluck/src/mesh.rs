@@ -456,7 +456,7 @@ pub fn stand_in(m: &mut MeshData, at: Vec3, id: BlockId) {
     let (k, high, _, _) = crate::render::lamp(id);
     let half = crate::render::STAND_IN * k.sqrt() * 0.5;
     // inside its own block, clear of the one above
-    stand_in_round(m, at + Vec3::new(0.5, high.min(1.0 - half), 0.5), id);
+    stand_in_round(m, at + Vec3::new(0.5, high.min(1.0 - half), 0.5) + crate::render::lamp_shift(id), id);
 }
 
 /// A flame's stand-in (`stand_in`) round its middle, `c`.

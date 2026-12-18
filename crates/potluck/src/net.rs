@@ -37,10 +37,11 @@ const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
 /// The newest protocol this build speaks. Bumped only for a break; see
-/// `compat` (additive changes are named features instead).
-pub const PROTOCOL: u32 = 84;
+/// `compat` (additive changes are named features instead). 85 added
+/// `Hello.compat` and `Welcome.compat` after 84 (torches on walls).
+pub const PROTOCOL: u32 = 85;
 /// The oldest protocol this build still speaks.
-pub const MIN_PROTOCOL: u32 = 84;
+pub const MIN_PROTOCOL: u32 = 85;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -129,7 +130,7 @@ pub enum Msg {
         name: String,
         protocol: u32,
         /// The oldest protocol this build speaks and its features, so the
-        /// two ends can meet at the older level (PROTOCOL 84, `compat`).
+        /// two ends can meet at the older level (PROTOCOL 85, `compat`).
         #[serde(default)]
         compat: Option<crate::compat::Compat>,
         #[serde(default)]

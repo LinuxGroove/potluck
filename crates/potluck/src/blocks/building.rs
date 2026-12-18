@@ -32,6 +32,9 @@ pub const FIRST_BANNER: BlockId = FIRST_MORE + 72;
 pub const FIRST_FENCE: BlockId = FIRST_MORE + 136;
 /// Fence gates, eight for each wood: shut then open, facing each way.
 pub const FIRST_GATE: BlockId = FIRST_MORE + 148;
+/// A torch on the side of a block, facing each of `QUARTERS`: leaning out
+/// from the wall to the north, turned `q` (it carries as `TORCH`).
+pub const WALL_TORCH: BlockId = FIRST_MORE + 252;
 /// How many woods there's room for the fences and gates of.
 pub const FENCE_WOODS: usize = 13;
 
@@ -54,6 +57,7 @@ const _: () = assert!(WOODS.len() == DOORS.len() && DOORS.len() <= FENCE_WOODS);
 const _: () = assert!(FIRST_FENCE + FENCE_WOODS as BlockId - 1 <= FIRST_GATE);
 const _: () = assert!(FIRST_GATE as usize + FENCE_WOODS * 8 <= FIRST_MORE as usize + MORE);
 const _: () = assert!(FIRST_BANNER as usize + COLORS.len() * 4 <= FIRST_FENCE as usize);
+const _: () = assert!(FIRST_GATE as usize + FENCE_WOODS * 8 <= WALL_TORCH as usize && WALL_TORCH as usize + 4 <= FIRST_MORE as usize + MORE);
 const _: () = assert!(LADDER + 4 <= SIGN && SHELF + 4 <= FIRST_BANNER);
 
 /// A wood's fence (an index into `DOORS`).
@@ -100,6 +104,22 @@ pub fn banner_id(color: usize, q: u8) -> BlockId {
 /// Whether a block is a ladder (of any of its four turns).
 pub fn is_ladder(id: BlockId) -> bool {
     (LADDER..LADDER + 4).contains(&id)
+}
+
+/// Which way a wall torch faces (`WALL_TORCH`'s turn), if it is one.
+pub fn wall_torch_turn(id: BlockId) -> Option<u8> {
+    (WALL_TORCH..WALL_TORCH + 4).contains(&id).then(|| (id - WALL_TORCH) as u8)
+}
+
+/// Which way a wall torch of turn `q` leans out from its wall: north's
+/// leans south, and so on round.
+pub fn wall_torch_lean(q: u8) -> IVec3 {
+    [IVec3::Z, IVec3::NEG_X, IVec3::NEG_Z, IVec3::X][q as usize % 4]
+}
+
+/// The block a wall torch at `at` hangs on, if `id` is one.
+pub fn wall_torch_support(id: BlockId, at: IVec3) -> Option<IVec3> {
+    wall_torch_turn(id).map(|q| at - wall_torch_lean(q))
 }
 
 /// Whether a block is climbed rather than walked through: ladders and vines.
@@ -230,6 +250,20 @@ fn sign(wall: bool, q: u8) -> Block {
     Block { carried: if wall { SIGN } else { 0 }, ..facing_from(m("Sign", ["planks", "sign", "planks"], model, false, 0.5), base, q) }
 }
 
+/// A torch on the wall to the north: a stick stepping out and up from it
+/// (boxes can't tilt, so it climbs in steps of a pixel), the flame on its
+/// top, turned `q`.
+fn wall_torch(q: u8) -> Block {
+    let stick = ["torch_top", "torch", "torch_top"];
+    let mut v = vec![];
+    for (y0, y1, z0, z1) in [(2, 5, 0, 2), (4, 7, 1, 3), (6, 9, 2, 4), (8, 11, 3, 5), (10, 12, 4, 6)] {
+        v.push(bx([7, y0, z0], [9, y1, z1]).tex(stick));
+    }
+    v.push(bx([7, 11, 5], [9, 15, 7]).tex(["flame"; 3]).glow());
+    let model = boxes(v.iter().map(|c| turn_box(*c, q)).collect());
+    Block { carried: TORCH, light: true, ..facing_from(m("Torch", ["torch_top", "torch", "torch_top"], model, false, 0.0), WALL_TORCH, q) }
+}
+
 /// A clay flower pot with earth in its top; what's planted in it is drawn
 /// over it (`holders`).
 fn flower_pot() -> Block {
@@ -270,6 +304,7 @@ pub(super) fn more_set() -> Vec<Option<Block>> {
     put(FLOWER_POT, flower_pot());
     for q in 0..4 {
         put(LADDER + q as BlockId, ladder(q));
+        put(WALL_TORCH + q as BlockId, wall_torch(q));
         put(SIGN + q as BlockId, sign(false, q));
         put(WALL_SIGN + q as BlockId, sign(true, q));
         put(ITEM_FRAME + q as BlockId, item_frame(q));

@@ -11555,8 +11555,8 @@ fn building_blocks_fill_the_last_ids() {
     let more: Vec<BlockId> = game_ids().filter(|&id| id >= FIRST_MORE).collect();
     // concrete and terracotta, a pane and bars, stained panes, ladders,
     // signs (on posts and walls), a pot, frames, shelves, banners, fences
-    // and gates
-    assert_eq!(more.len(), 16 * 2 + 2 + 16 + 4 + (4 + 4 + 1 + 4 + 4) + 16 * 4 + 10 + 11 * 8);
+    // and gates, and the torch on a wall
+    assert_eq!(more.len(), 16 * 2 + 2 + 16 + 4 + (4 + 4 + 1 + 4 + 4) + 16 * 4 + 10 + 11 * 8 + 4);
     for &id in &more {
         assert_eq!(by_name(block(id).name), Some(base(id)), "{}", block(id).name);
     }
@@ -13694,4 +13694,46 @@ fn a_barrels_lid_is_its_own_box() {
     assert_eq!(b.model[i].from[1], 15, "a cap on the top");
     assert!((hinge.y * 16.0 - 15.0).abs() < 1e-4);
     assert!(crate::holders::lid_of(crate::blocks::CHEST).is_some() && crate::holders::lid_of(crate::blocks::STONE).is_none());
+}
+
+/// A torch put on a block's side hangs there, leaning out; it carries as a
+/// torch, gives light, and falls away when its block does.
+#[test]
+fn torches_hang_on_the_sides_of_blocks() {
+    use crate::blocks::{self, AIR, STONE, TORCH, WALL_TORCH};
+    for q in 0..4u8 {
+        let id = WALL_TORCH + q as blocks::BlockId;
+        let b = blocks::block(id);
+        assert_eq!((b.name, blocks::base(id), b.light), ("Torch", TORCH, true), "turn {q}");
+        // it leans out from its wall, and the wall is the block opposite
+        let lean = blocks::wall_torch_lean(q);
+        assert_eq!(blocks::wall_torch_support(id, IVec3::new(5, 5, 5)), Some(IVec3::new(5, 5, 5) - lean));
+        // its flame is the highest and furthest out of the stick, held in its own block
+        let top = b.model.iter().max_by_key(|c| c.to[1]).unwrap();
+        assert!(top.to.iter().all(|v| *v <= 16));
+        assert!(crate::render::lamp(id).0 > 0.0);
+    }
+    // north's torch leans south, off the wall at z = 0
+    let north = blocks::block(WALL_TORCH);
+    assert!(north.model.iter().any(|c| c.from[2] == 0), "the stick starts at the wall");
+    assert!(north.model.iter().all(|c| c.from[1] >= 2), "and is off the floor");
+    assert_eq!(blocks::wall_torch_support(TORCH, IVec3::ZERO), None);
+    // quarters match what the player's placing picks: a face looking south (+z)
+    assert_eq!(blocks::quarter_looking(0.0, -1.0), 0);
+
+    let mut w = flat_world();
+    let wall = IVec3::new(10, 25, 10);
+    let side = wall + IVec3::Z;
+    w.set(wall, STONE);
+    w.set(side, WALL_TORCH);
+    assert_eq!(crate::player::unhung_torches(&w, wall), vec![side]);
+    assert!(crate::player::unhung_torches(&w, wall + IVec3::X).is_empty());
+    // taking the block away takes the torch with it
+    w.changes.clear();
+    let mut app = App::new();
+    app.insert_resource(w);
+    app.add_systems(Update, crate::player::settle_torches);
+    app.world_mut().resource_mut::<Voxels>().set(wall, AIR);
+    app.update();
+    assert_eq!(app.world().resource::<Voxels>().at(side), AIR, "the torch fell with its wall");
 }

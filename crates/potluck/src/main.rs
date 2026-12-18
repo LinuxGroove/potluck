@@ -323,7 +323,7 @@ fn main() {
                     painter::mark_box,
                 )
                     .chain(),
-                (player::look, player::walk, game::interact, player::build, player::settle_plants, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),
+                (player::look, player::walk, game::interact, player::build, player::settle_plants, player::settle_torches, map::keys, chat::keys, waypoints::follow_world, waypoints::travel).chain(),
             )
                 .chain()
                 .before(Sim),
