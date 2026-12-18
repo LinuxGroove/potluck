@@ -123,6 +123,15 @@ fn the_lobbys_plaques_follow_who_is_playing() {
 
 #[test]
 fn the_lobbys_gates_stand_in_an_arc_worlds_left_games_right() {
+    // the live set (3 worlds, 5 mini games), a bigger one, and a crowded one
+    let names = |p: &str, n: usize| (0..n).map(|i| format!("{p}{i}")).collect::<Vec<_>>();
+    lobby_arc(names("w", 3), names("g", 5));
+    lobby_arc(names("w", 6), names("g", 6));
+    lobby_arc(names("w", 1), names("g", 8));
+    lobby_arc(vec!["meadow".into(), "creative".into(), "wilds".into(), "isles".into(), "fen".into(), "dunes".into(), "peaks".into()], vec!["bedwars".into(), "skywars".into(), "buildbattle".into(), "wrangle".into(), "trapsmith".into(), "parkour".into()]);
+}
+
+fn lobby_arc(worlds: Vec<String>, games: Vec<String>) {
     home();
     let lobby = Library::load().list.remove("lobby").expect("the base game has the Lobby");
     let mut voxels = world::generate(world::PLAZA_SEED);
@@ -146,10 +155,10 @@ fn the_lobbys_gates_stand_in_an_arc_worlds_left_games_right() {
         game,
     };
     let mut list = vec![portal("lobby", true, false)];
-    for w in ["meadow", "creative", "wilds", "isles", "fen", "dunes", "peaks"] {
+    for w in &worlds {
         list.push(portal(w, false, false));
     }
-    for g in ["bedwars", "skywars", "buildbattle", "wrangle", "trapsmith", "parkour"] {
+    for g in &games {
         list.push(portal(g, false, true));
     }
     scripts.shared.lock().unwrap().portal_list = list;
@@ -160,17 +169,17 @@ fn the_lobbys_gates_stand_in_an_arc_worlds_left_games_right() {
     };
     let middle = Vec2::new(world::PLAZA.x, world::PLAZA.z);
     let start = Vec2::new(world::START.x, world::START.z);
-    let ids = ["meadow", "creative", "wilds", "isles", "fen", "dunes", "peaks", "bedwars", "skywars", "buildbattle", "wrangle", "trapsmith", "parkour"];
-    for id in ids {
+    let ids: Vec<&str> = worlds.iter().chain(&games).map(|s| s.as_str()).collect();
+    for &id in &ids {
         let p = at(id);
-        let game = ["bedwars", "skywars", "buildbattle", "wrangle", "trapsmith", "parkour"].contains(&id);
+        let game = games.iter().any(|g| g == id);
         assert!(if game { p.x > middle.x } else { p.x < middle.x }, "{id} is on its side: {p}");
         assert!(p.y < middle.y + 1.0, "{id} is ahead of the middle: {p}");
         assert!(p.distance(middle) < world::PLAZA_R - 3.0, "{id} is on the plaza: {p}");
     }
     // seen from where players arrive, no gate stands in front of another
-    for a in ids {
-        for b in ids {
+    for &a in &ids {
+        for &b in &ids {
             let (pa, pb) = (at(a), at(b));
             if a == b || pa.distance(start) >= pb.distance(start) {
                 continue;
@@ -180,10 +189,22 @@ fn the_lobbys_gates_stand_in_an_arc_worlds_left_games_right() {
             assert!(off.length() > 3.5, "{a} at {pa} stands in front of {b} at {pb}");
         }
     }
+    // one arc, one row: every gate the same distance from the middle, and
+    // neighbours far enough apart that their names don't overlap
+    let r0 = at(ids[0]).distance(middle);
+    for &id in &ids {
+        assert!((at(id).distance(middle) - r0).abs() < 0.01, "{id} is on the one arc, not a second row");
+    }
+    for side in [&worlds, &games] {
+        for pair in side.windows(2) {
+            let gap = at(&pair[0]).distance(at(&pair[1]));
+            assert!(gap > 7.5, "{} and {} are only {gap} apart", pair[0], pair[1]);
+        }
+    }
     // each gate faces the middle, its name hangs straight over it, and the
     // frame is the game's (it turns with the gate), not blocks on the grid
     let basalt = crate::blocks::by_name("Basalt bricks").unwrap();
-    for id in ids {
+    for &id in &ids {
         let g = &voxels.holos.gates[&format!("lobby/gate:{id}")];
         let n = Vec2::new(g.normal()[0], g.normal()[2]);
         let to_middle = (middle - at(id)).normalize();
@@ -201,7 +222,7 @@ fn the_lobbys_gates_stand_in_an_arc_worlds_left_games_right() {
             }
         }
     }
-    let first = voxels.holos.titles.get("lobby/title:bedwars").unwrap();
+    let first = voxels.holos.titles.get(&format!("lobby/title:{}", games[0])).unwrap();
     assert!(first.line2.starts_with("Mini game"), "{}", first.line2);
 }
 
