@@ -1,6 +1,6 @@
 <!--
 title: Mini games
-description: Bed Wars, Sky Wars and Build Battle on Potluck's official server: how each plays, how to join from the Lobby, and the boards.
+description: Bed Wars, Sky Wars, Build Battle, Wrangle Wars and Trapsmith on Potluck's official server: how each plays, how to join from the Lobby, and the boards.
 section: minigames.html
 -->
 <section class="band">
@@ -32,6 +32,16 @@ section: minigames.html
         <p>Everyone votes on one of three themes, then builds it on a plot of their own, in creative, with every block, for five minutes. Only you can change your plot.</p>
         <p>Then everyone flies round every plot in turn and rates it, from Super poor to Legendary, without knowing whose it is. The builders are named at the end, and the most points wins. Builds that ignore the theme or aren't fine for everyone can be rated Not OK, which scores nothing and lets the server's moderators know. Build Battle is for all ages.</p>
       </div></div>
+      <div class="tile"><div>
+        <h3>{{ creation wrangle "Wrangle Wars" }}</h3>
+        <p>Two teams, a fenced meadow full of woollies, goats and hens, and a pen at each end. Hold grain and the animals come to you; pat one and it trails after you; bop one and it bolts. Nobody can hurt anyone.</p>
+        <p>Lead them through your gate and keep them there: when the three minutes run out, every animal in a team's pen counts for it, while the other team spends the round luring them back out. Now and then a golden alpaca wanders in, worth three. Wrangle Wars is for all ages, and a good first game.</p>
+      </div></div>
+      <div class="tile"><div>
+        <h3>{{ creation trapsmith "Trapsmith" }}</h3>
+        <p>Everyone gets a lane and a few minutes in creative to build a course from its start to the goal plate at its end: gaps, climbs, mazes, Spike traps that send you back to the start and Crumble blocks that fall away under you.</p>
+        <p>Then you have to finish your own course to prove it can be done, and a course nobody can finish isn't raced. Then everyone races everyone else's courses, a leg each. Finishing scores 10 and more the quicker you are, and each runner your course stops scores you 4, so the best course is a hard one you can still beat yourself.</p>
+      </div></div>
     </div>
   </div>
 </section>
@@ -44,9 +54,9 @@ section: minigames.html
       <p>On the title screen, <b>Play on the official server</b> takes you to the Lobby. Each game has an arch there to walk through. If a round is on when you arrive you watch it, floating and unseen, and you're in the next.</p>
       <p>Everything works on a pad: the shop and the votes are menus you move through with the stick and A, and the games' lines sit at the top left.</p>
       <h2>The boards</h2>
-      <p>Bed Wars counts wins, kills, final kills, beds broken and games played; Sky Wars wins, kills and games played; Build Battle wins, points and games played. They're on each game's page on the market and on the market's boards, beside the most played worlds and creations.</p>
+      <p>Bed Wars counts wins, kills, final kills, beds broken and games played; Sky Wars wins, kills and games played; Build Battle wins, points and games played; Wrangle Wars wins, animals penned and games played; Trapsmith wins, points, courses finished and games played. They're on each game's page on the market and on the market's boards, beside the most played worlds and creations.</p>
       <h2>Run them yourself</h2>
-      <p>A <code>potluck-server</code> runs one as a world of its own with <code>base = "only"</code> and <code>base_only = ["bedwars"]</code> in its <code>server.toml</code> (or <code>skywars</code>, or <code>buildbattle</code>). The games decide who can hurt whom themselves, so leave <code>pvp</code> off. A kept world in the game runs one when its <code>world.toml</code> says so under <code>[creations] enable</code>.</p>
+      <p>A <code>potluck-server</code> runs one as a world of its own with <code>base = "only"</code> and <code>base_only = ["bedwars"]</code> in its <code>server.toml</code> (or <code>skywars</code>, <code>buildbattle</code>, <code>wrangle</code> or <code>trapsmith</code>). The games decide who can hurt whom themselves, so leave <code>pvp</code> off. A kept world in the game runs one when its <code>world.toml</code> says so under <code>[creations] enable</code>.</p>
     </div>
   </div>
 </section>

@@ -149,7 +149,7 @@ fn the_lobbys_gates_stand_in_an_arc_worlds_left_games_right() {
     for w in ["meadow", "creative", "wilds", "isles", "fen", "dunes", "peaks"] {
         list.push(portal(w, false, false));
     }
-    for g in ["bedwars", "skywars", "buildbattle", "parkour"] {
+    for g in ["bedwars", "skywars", "buildbattle", "wrangle", "trapsmith", "parkour"] {
         list.push(portal(g, false, true));
     }
     scripts.shared.lock().unwrap().portal_list = list;
@@ -160,10 +160,10 @@ fn the_lobbys_gates_stand_in_an_arc_worlds_left_games_right() {
     };
     let middle = Vec2::new(world::PLAZA.x, world::PLAZA.z);
     let start = Vec2::new(world::START.x, world::START.z);
-    let ids = ["meadow", "creative", "wilds", "isles", "fen", "dunes", "peaks", "bedwars", "skywars", "buildbattle", "parkour"];
+    let ids = ["meadow", "creative", "wilds", "isles", "fen", "dunes", "peaks", "bedwars", "skywars", "buildbattle", "wrangle", "trapsmith", "parkour"];
     for id in ids {
         let p = at(id);
-        let game = ["bedwars", "skywars", "buildbattle", "parkour"].contains(&id);
+        let game = ["bedwars", "skywars", "buildbattle", "wrangle", "trapsmith", "parkour"].contains(&id);
         assert!(if game { p.x > middle.x } else { p.x < middle.x }, "{id} is on its side: {p}");
         assert!(p.y < middle.y + 1.0, "{id} is ahead of the middle: {p}");
         assert!(p.distance(middle) < world::PLAZA_R - 3.0, "{id} is on the plaza: {p}");

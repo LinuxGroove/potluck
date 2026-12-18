@@ -256,7 +256,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 
 ### `@potluck/arena` 0.1
 
-For mini games that take a world over: Bed Wars, Sky Wars and Build Battle are the examples.
+For mini games that take a world over: Bed Wars, Sky Wars, Build Battle, Wrangle Wars and Trapsmith are the examples.
 
 - `arena.area(key, { min, max, rule?, players?, breaks? })` makes an area (or changes the one with that key; keys are the creation's own). Inside it the host checks every block a player changes: `rule = "all"` lets nothing change, `"placed"` (the default) lets players put blocks down and take away only blocks players put down since, and `"open"` lets anything change. `players` (a list of ids) lets only them change anything there; `breaks` names blocks anyone let in may break whatever the rule says (Bed Wars' beds). Where areas overlap the smallest decides, so a plot inside a map has its own rule. Up to 64 areas in a world, each up to 1024 blocks a side. `arena.remove(key)` takes one away. Areas aren't saved: say them again when the creation starts. Blocks creations change are never checked.
 - Every block changed inside an area, by anyone, is remembered with what it was before (up to 400,000 in a world). `arena.reset(key)` puts every one inside that area back and returns how many; `arena.keep(key)` forgets them, so what's there now is what `reset` goes back to (call it after building the map). `arena.placed(at)` is whether the block there was put where there was air or water.

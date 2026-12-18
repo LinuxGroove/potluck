@@ -1,0 +1,91 @@
+name = "Trapsmith"
+by = "Potluck"
+kind = "game"
+about = "Everyone gets a lane and a few minutes to build a course across it, with gaps, mazes, spike traps and crumbling floors. Then you must finish your own course to prove it can be done, and race everyone else's. Points for every course you finish, and for every runner yours stops. For everyone."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.44"
+tweak = "0.1"
+game = "0.2"
+ui = "0.3"
+sound = "0.2"
+holo = "0.1"
+arena = "0.1"
+
+# Step on one and you're back at your lane's start.
+[blocks.spike_trap]
+name = "Spike trap"
+kind = "hard"
+hardness = 0.5
+colors = { s = "#5c6066", d = "#3a3d42", w = "#e8e8ec", r = "#c8342a" }
+top = """
+dsdsdsds
+swdsdwds
+dsdsdsds
+sdswdsdw
+dsdsdsds
+swdsdwds
+dsdsdsds
+sdswdsdw
+"""
+side = """
+ddwdddwd
+dwwwdwww
+wwwwwwww
+rrrrrrrr
+ssssssss
+dsdsdsds
+ssssssss
+dddddddd
+"""
+bottom = """
+dddddddd
+dddddddd
+dddddddd
+dddddddd
+dddddddd
+dddddddd
+dddddddd
+dddddddd
+"""
+
+# Stand on one and it falls away a moment later, then comes back.
+[blocks.crumble_block]
+name = "Crumble block"
+kind = "soft"
+hardness = 0.5
+colors = { a = "#d9c08a", b = "#b89a62", c = "#7a6440" }
+picture = """
+aaabaaaa
+aacbaaba
+abaaacaa
+aaaaabaa
+baacaaab
+aabaaaca
+acaabaaa
+aaaacaba
+"""
+
+# The end of every lane: reach it to finish.
+[blocks.goal_plate]
+name = "Goal plate"
+kind = "hard"
+hardness = 2
+light = true
+brightness = 0.8
+tone = "#ffd24a"
+glow = "y"
+colors = { y = "#ffd24a", o = "#e0a020", w = "#fff4c0" }
+picture = """
+yyoyyoyy
+ywyyyywy
+oyyyyyyo
+yyywwyyy
+yyywwyyy
+oyyyyyyo
+ywyyyywy
+yyoyyoyy
+"""
