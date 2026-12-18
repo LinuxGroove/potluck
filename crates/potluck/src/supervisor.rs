@@ -1004,7 +1004,8 @@ pub fn probe(address: &str) -> (State, usize, usize, u32) {
     let players = v["players"].as_array().map(|a| a.len()).unwrap_or(0);
     let max = v["max_players"].as_u64().unwrap_or(0) as usize;
     let protocol = v["protocol"].as_u64().unwrap_or(0) as u32;
-    let state = if protocol != 0 && protocol != crate::net::PROTOCOL {
+    let min_protocol = v["min_protocol"].as_u64().unwrap_or(0) as u32;
+    let state = if !crate::compat::fits(protocol, min_protocol) {
         State::Mismatch
     } else if max > 0 && players >= max {
         State::Full

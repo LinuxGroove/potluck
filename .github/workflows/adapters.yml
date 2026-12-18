@@ -1,0 +1,77 @@
+name: Sign adapters
+
+# Signs a cross-version adapter (docs/cross-version-plan.md, section 3) with
+# the release signing key. The key is a secret of the `adapter-signing`
+# environment, which only this workflow uses, only on main, and which should
+# require an approval; it never reaches any other job or a pull request. The
+# signed file comes out as an artifact: keep it on the market with
+# `potluck-share compat-add FILE`. Before GA the key is a CI secret and
+# adapters are short lived (30 days); at GA it moves to a hardware key.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: The protocol the adapter's user speaks
+        required: true
+      to:
+        description: The protocol it talks to
+        required: true
+      format:
+        description: rules or luau
+        required: true
+        default: rules
+      body_path:
+        description: The adapter's body, a file in the repository
+        required: true
+      counter:
+        description: Goes up with each adapter for this pair
+        required: true
+      key_id:
+        description: Which key in adapter.keys signs it
+        required: true
+        default: k1
+      days:
+        description: Days until it expires
+        required: true
+        default: "30"
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main'
+    environment: adapter-signing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the signing tool
+        run: cargo build --release -p potluck --bin potluck-adapter
+      - name: Check the key is one the game trusts
+        env:
+          KEY_ID: ${{ inputs.key_id }}
+        run: |
+          case "$KEY_ID" in *[!A-Za-z0-9_-]*|"") echo "::error::a key id is letters, digits, - and _"; exit 1 ;; esac
+          tr ',' '\n' < adapter.keys | grep -q "^$KEY_ID=" \
+            || { echo "::error::$KEY_ID isn't in adapter.keys, so no game would accept this"; exit 1; }
+      - name: Sign
+        env:
+          POTLUCK_ADAPTER_SIGNING_KEY: ${{ secrets.POTLUCK_ADAPTER_SIGNING_KEY }}
+          KEY_ID: ${{ inputs.key_id }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+          FORMAT: ${{ inputs.format }}
+          COUNTER: ${{ inputs.counter }}
+          DAYS: ${{ inputs.days }}
+          BODY: ${{ inputs.body_path }}
+        run: |
+          mkdir -p signed
+          target/release/potluck-adapter sign --key-id "$KEY_ID" --from "$FROM" --to "$TO" \
+            --format "$FORMAT" --counter "$COUNTER" --days "$DAYS" \
+            --body "$BODY" --out "signed/$FROM-$TO.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adapter-${{ inputs.from }}-${{ inputs.to }}
+          path: signed/
+          retention-days: 30

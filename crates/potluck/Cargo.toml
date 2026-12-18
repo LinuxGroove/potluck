@@ -83,6 +83,11 @@ path = "src/players.rs"
 test = false
 
 [[bin]]
+name = "potluck-adapter"
+path = "src/adapter_tool.rs"
+test = false
+
+[[bin]]
 name = "potluck-bots"
 path = "src/bots.rs"
 test = false

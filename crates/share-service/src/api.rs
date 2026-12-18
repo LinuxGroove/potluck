@@ -63,6 +63,8 @@ pub fn routes() -> Router<Shared> {
         .route("/api/pieces/{id}/decide", post(piece_decide))
         .route("/api/servers", get(servers))
         .route("/api/official", get(official))
+        .route("/api/compat/deny", get(compat_deny))
+        .route("/api/compat/{from}/{to}", get(compat_adapter))
         .route("/api/servers/heartbeat", post(heartbeat))
         .route("/api/servers/boards", post(boards_post))
         .route("/api/c/{code}/boards", get(boards))
@@ -391,6 +393,30 @@ async fn pass(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) 
 /// Where this market's own official server is, for the game's title.
 async fn official(State(app): State<Shared>) -> Json<Value> {
     Json(json!({ "address": app.cfg.official, "name": app.cfg.official_name }))
+}
+
+/// Signed adapters for playing across versions (docs/cross-version-plan.md).
+/// The market only keeps and serves the files, as signed offline: the game
+/// checks every one against keys built into it, so nothing here is trusted.
+/// They're files in `compat/` of the data folder, `FROM-TO.json`, put there
+/// by `potluck-share compat-add`.
+pub const COMPAT_MAX: usize = 200 * 1024;
+
+pub fn compat_dir(cfg: &crate::config::Config) -> std::path::PathBuf {
+    cfg.data.join("compat")
+}
+
+async fn compat_adapter(State(app): State<Shared>, Path((from, to)): Path<(u32, u32)>) -> R<Response> {
+    let file = compat_dir(&app.cfg).join(format!("{from}-{to}.json"));
+    match tokio::fs::read(&file).await {
+        Ok(bytes) if bytes.len() <= COMPAT_MAX => Ok(([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "public, max-age=300")], bytes).into_response()),
+        _ => Err(Fail { status: 404, message: "no adapter for those versions".into() }),
+    }
+}
+
+async fn compat_deny(State(app): State<Shared>) -> Response {
+    let bytes = tokio::fs::read(compat_dir(&app.cfg).join("deny.json")).await.ok().filter(|b| b.len() <= COMPAT_MAX).unwrap_or_else(|| b"{}".to_vec());
+    ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "public, max-age=300")], bytes).into_response()
 }
 
 async fn servers(State(app): State<Shared>) -> R<Json<Value>> {

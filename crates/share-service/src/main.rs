@@ -25,6 +25,8 @@ const HELP: &str = "potluck-share: Potluck's share service and web market
   potluck-share [--config FILE] console-allow GITHUB_LOGIN viewer|operator|admin|remove   a GitHub account on the console's staff (signs in with GitHub)
   potluck-share [--config FILE] console-link NAME  a one-time link that signs a maker in on the console's own address
   potluck-share [--config FILE] fleet-node NAME    add a node to the fleet and print its token (once)
+  potluck-share [--config FILE] compat-add FILE  keep a signed adapter (as published, FROM-TO) for /api/compat
+  potluck-share [--config FILE] compat-deny FILE  keep the signed list of taken-back keys and adapters
   potluck-share check FOLDER                    run the market's checks on a creation's folder
 
 The config file is TOML (see deploy/market/share.toml); FORGEJO_TOKEN,
@@ -140,6 +142,40 @@ fn main() {
         Some("fleet-staff") | Some("fleet-node") | Some("console-allow") => {
             drop(conn);
             std::process::exit(fleet_command(&cfg, &args));
+        }
+        Some("compat-add") | Some("compat-deny") => {
+            // the market never signs these: it keeps the file as it was signed, and
+            // only that it reads and is a sensible size is checked here
+            let Some(file) = args.get(1) else {
+                eprintln!("{} FILE", args[0]);
+                std::process::exit(2);
+            };
+            let result = (|| -> Result<String, String> {
+                let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+                if bytes.len() > potluck_share::api::COMPAT_MAX {
+                    return Err("that file is too big".into());
+                }
+                let v: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| format!("that isn't JSON: {e}"))?;
+                let dir = potluck_share::api::compat_dir(&cfg);
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                let name = if args[0] == "compat-deny" {
+                    "deny.json".to_string()
+                } else {
+                    let m: serde_json::Value = serde_json::from_str(v["manifest"].as_str().ok_or("that isn't a package (no manifest)")?).map_err(|e| format!("the manifest: {e}"))?;
+                    let (from, to) = (m["from"].as_u64().ok_or("the manifest has no from")?, m["to"].as_u64().ok_or("the manifest has no to")?);
+                    format!("{from}-{to}.json")
+                };
+                std::fs::write(dir.join(&name), &bytes).map_err(|e| e.to_string())?;
+                Ok(name)
+            })();
+            match result {
+                Ok(name) => println!("kept as compat/{name}"),
+                Err(e) => {
+                    eprintln!("potluck-share: {e}");
+                    std::process::exit(1);
+                }
+            }
+            return;
         }
         Some("server-token") => {
             // a server's token for a maker, as Your servers makes one, for

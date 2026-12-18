@@ -1,7 +1,9 @@
 //! Bakes in the game server's key and the version, from the environment
 //! (POTLUCK_SERVER_KEY, POTLUCK_VERSION) or, for builds that can't pass the
 //! environment through (snaps), from `server.key` and `VERSION` files at the
-//! top of the repository. Neither file is kept in git.
+//! top of the repository. The server key and version aren't kept in git;
+//! `adapter.keys` (the public halves of the adapter signing keys, `id=base64`
+//! pairs, docs/cross-version-plan.md) is, since a public key isn't secret.
 //!
 //! Also builds in the block textures baked by tools/blocks.py, if any, from
 //! assets/blocks, and lists the music in assets/music for the game's binary.
@@ -9,7 +11,7 @@
 fn main() {
     baked_blocks();
     music_files();
-    for (var, file) in [("POTLUCK_SERVER_KEY", "../../server.key"), ("POTLUCK_VERSION", "../../VERSION")] {
+    for (var, file) in [("POTLUCK_SERVER_KEY", "../../server.key"), ("POTLUCK_VERSION", "../../VERSION"), ("POTLUCK_ADAPTER_KEYS", "../../adapter.keys")] {
         println!("cargo:rerun-if-env-changed={var}");
         // a missing file counts as changed on every build, so watch the
         // folder it would appear in instead
@@ -20,7 +22,7 @@ fn main() {
         }
         if let Ok(v) = std::fs::read_to_string(file) {
             let v = v.trim();
-            if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || "._+-~".contains(c)) {
+            if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || "._+-~=,/".contains(c)) {
                 println!("cargo:rustc-env={var}={v}");
             }
         }
