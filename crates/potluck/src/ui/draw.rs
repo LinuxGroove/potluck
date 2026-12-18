@@ -423,9 +423,11 @@ pub fn draw_menu(
     // chat's oldest lines that don't fit, let go rather than scrolled to
     let mut gone = 0;
     let (first, end) = if grid.on {
-        let k = cards.iter().position(|&i| i == focus.sel).unwrap_or(0);
+        // on a button or the search below the squares, they stay where they were
+        let at = cards.iter().position(|&i| i == focus.sel);
+        let k = at.unwrap_or_else(|| focus.first.min(cards.len().saturating_sub(1)));
         let row = k / grid.cols;
-        let mut top = (focus.first / grid.cols).min(row);
+        let mut top = if at.is_some() { (focus.first / grid.cols).min(row) } else { focus.first / grid.cols };
         if row >= top + grid.rows {
             top = row + 1 - grid.rows;
         }
@@ -1305,8 +1307,12 @@ fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library
             if let Some(n) = m.items.iter().position(|it| it.kind == Kind::Button(Act::OpenGuide)) {
                 let rows = tiles.len().div_ceil(grid.cols);
                 let more = m.first > 0 || m.end < tiles.len();
-                left.spawn(Node { flex_shrink: 0.0, align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|b| {
+                left.spawn(Node { flex_shrink: 0.0, align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, column_gap: ctx.u(12.0), ..default() }).with_children(|b| {
                     item(b, ctx, n, &m.items[n], n == m.sel, m.rows, false);
+                    // the search, beside it, so the squares keep their room
+                    if m.items.iter().any(|it| matches!(it.kind, Kind::Field { .. })) {
+                        b.spawn(Node { flex_grow: 1.0, justify_content: JustifyContent::Center, min_width: px(0), ..default() }).with_children(|mid| search_row(mid, ctx, m, "a name, or @creation"));
+                    }
                     if more {
                         b.spawn((Text::new(format!("Row {} of {}", m.first / grid.cols + 1, rows.max(1))), ctx.plain(12.0), TextColor(FAINT)));
                     }
@@ -1335,6 +1341,9 @@ fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library
                     }
                 }
             });
+            if tiles.is_empty() {
+                left.spawn((Text::new("Nothing has that in its name."), ctx.plain(15.0), TextColor(SOFT)));
+            }
         });
         let Some(Kind::Tile(id)) = m.items.get(m.sel).map(|i| i.kind.clone()) else { return };
         let block = crate::items::block(id);
@@ -1542,26 +1551,31 @@ fn guide_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus
             if tiles.is_empty() {
                 right.spawn((Text::new("Nothing has that in its name."), ctx.plain(15.0), TextColor(SOFT)));
             }
-            // the search, in the middle at the bottom
-            let Some(n) = m.items.iter().position(|it| matches!(it.kind, Kind::Field { .. })) else { return };
-            let Kind::Field { value, .. } = &m.items[n].kind else { return };
-            let picked = n == m.sel;
-            right.spawn(Node { width: percent(100), justify_content: JustifyContent::Center, margin: UiRect::top(Val::Auto), flex_shrink: 0.0, ..default() }).with_children(|row| {
-                let mut e = row.spawn((
-                    Interaction::default(),
-                    MenuButton(n),
-                    Node { width: percent(60), min_width: ctx.u(220.0), padding: UiRect::axes(ctx.u(16.0), ctx.u(9.0)), align_items: AlignItems::Center, column_gap: ctx.u(8.0), border_radius: BorderRadius::all(ctx.u(14.0)), ..default() },
-                    BackgroundColor(white(if picked { 0.14 } else { 0.07 })),
-                ));
-                if picked {
-                    e.insert((Outline::new(ctx.u(2.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.3), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(14.0) }])));
-                }
-                e.with_children(|f| {
-                    f.spawn((Text::new("SEARCH"), ctx.kicker(12.0, 1.4), TextColor(MINT)));
-                    let (text, colour) = if value.is_empty() { (if picked { "|".to_string() } else { "a block or an item".to_string() }, FAINT) } else { (format!("{value}{}", if picked { "|" } else { "" }), INK) };
-                    f.spawn((Text::new(text), ctx.plain(16.0), TextColor(colour)));
-                });
-            });
+            search_row(right, ctx, m, "a name, or @creation");
+        });
+    });
+}
+
+/// The search field of an item list, in the middle at the bottom: the
+/// menu's `Field` item, drawn big, with a word on what to type.
+fn search_row(right: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, hint: &str) {
+    let Some(n) = m.items.iter().position(|it| matches!(it.kind, Kind::Field { .. })) else { return };
+    let Kind::Field { value, .. } = &m.items[n].kind else { return };
+    let picked = n == m.sel;
+    right.spawn(Node { width: percent(100), justify_content: JustifyContent::Center, margin: UiRect::top(Val::Auto), flex_shrink: 0.0, ..default() }).with_children(|row| {
+        let mut e = row.spawn((
+            Interaction::default(),
+            MenuButton(n),
+            Node { width: percent(60), min_width: ctx.u(220.0), padding: UiRect::axes(ctx.u(16.0), ctx.u(9.0)), align_items: AlignItems::Center, column_gap: ctx.u(8.0), border_radius: BorderRadius::all(ctx.u(14.0)), ..default() },
+            BackgroundColor(white(if picked { 0.14 } else { 0.07 })),
+        ));
+        if picked {
+            e.insert((Outline::new(ctx.u(2.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.3), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(14.0) }])));
+        }
+        e.with_children(|f| {
+            f.spawn((Text::new("SEARCH"), ctx.kicker(12.0, 1.4), TextColor(MINT)));
+            let (text, colour) = if value.is_empty() { (if picked { "|".to_string() } else { hint.to_string() }, FAINT) } else { (format!("{value}{}", if picked { "|" } else { "" }), INK) };
+            f.spawn((Text::new(text), ctx.plain(16.0), TextColor(colour)));
         });
     });
 }
@@ -1571,6 +1585,7 @@ fn guide_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus
 /// marked in amber until it's put down.
 fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atlas: Option<&BlockAtlas>) {
     use crate::items::{self, HOTBAR, POCKETS};
+    let find = crate::ui::Search::new(focus.fields.get("pack_search").map(String::as_str).unwrap_or(""));
     let icon = |t: items::Thing| atlas.and_then(|a| a.thing_icon(t));
     let dragged: Vec<crate::ui::Spot> = focus.drag.as_ref().map(|d| d.spots.clone()).unwrap_or_default();
     // what's laid in the crafting grid isn't shown as still in the slots
@@ -1625,6 +1640,9 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
                 let mut img = ImageNode::new(h);
                 if lifted {
                     img.color = Color::srgba(1.0, 1.0, 1.0, 0.45);
+                } else if find.on() && !find.matches(slot.thing) {
+                    // a search fades what it isn't looking for
+                    img.color = Color::srgba(1.0, 1.0, 1.0, 0.15);
                 }
                 sq.spawn((img, Node { width: percent(64), height: percent(64), ..default() }));
             }
@@ -1662,7 +1680,7 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
             grid(left, base..back);
             left.spawn((Text::new("HOTBAR"), ctx.kicker(12.5, 1.4), TextColor(MINT), Node { margin: UiRect::top(ctx.u(10.0)), ..default() }));
             grid(left, back..base + POCKETS);
-            let buttons: Vec<usize> = m.items.iter().enumerate().filter(|(_, it)| matches!(it.kind, Kind::Button(_))).map(|(n, _)| n).collect();
+            let buttons: Vec<usize> = m.items.iter().enumerate().filter(|(_, it)| matches!(it.kind, Kind::Button(_) | Kind::Field { .. })).map(|(n, _)| n).collect();
             if !buttons.is_empty() {
                 left.spawn(Node { margin: UiRect::top(ctx.u(14.0)), flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, column_gap: ctx.u(10.0), row_gap: ctx.u(6.0), ..default() }).with_children(|b| {
                     for n in buttons {
@@ -1850,6 +1868,7 @@ fn chest(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atla
     let icon = |name: &str| atlas.and_then(|a| items::by_name(name).and_then(|t| a.thing_icon(t)));
     let dragged: Vec<crate::ui::Spot> = focus.drag.as_ref().map(|d| d.spots.clone()).unwrap_or_default();
     let Some(panel) = &focus.panel else { return };
+    let find = crate::ui::Search::new(focus.fields.get("pack_search").map(String::as_str).unwrap_or(""));
     // a square: the picture, and how many when there's more than one
     let square = |g: &mut ChildSpawnerCommands, n: usize, what: Option<(String, u32)>, lifted: bool| {
         let picked = n == m.sel;
@@ -1870,6 +1889,8 @@ fn chest(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atla
                 let mut img = ImageNode::new(h);
                 if lifted {
                     img.color = Color::srgba(1.0, 1.0, 1.0, 0.45);
+                } else if find.on() && !find.matches_name(&name) {
+                    img.color = Color::srgba(1.0, 1.0, 1.0, 0.15);
                 }
                 sq.spawn((img, Node { width: percent(64), height: percent(64), ..default() }));
             }
@@ -1923,6 +1944,9 @@ fn chest(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atla
             (false, false) => "Click a stack to pick it up, right click for half. Shift-click moves it across at once.",
         };
         col.spawn((Text::new(if panel.text.is_empty() { hint.to_string() } else { format!("{}\n{hint}", panel.text) }), ctx.plain(12.0), TextColor(FAINT)));
+        if let Some(n) = m.items.iter().position(|it| matches!(it.kind, Kind::Field { .. })) {
+            item(col, ctx, n, &m.items[n], n == m.sel, m.rows, false);
+        }
     });
 }
 
