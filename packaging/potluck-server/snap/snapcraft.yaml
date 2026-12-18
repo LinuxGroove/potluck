@@ -8,7 +8,7 @@ description: |
   whenever they like. The world and the creations players bring are kept
   between restarts.
 
-  Friends join from Potluck with "Join a friend's world" and the server's
+  Friends join from Potluck with "Join a world" and the server's
   address: a LAN address, a host name with a port, or an https:// address.
   A web browser pointed at the same address shows who's playing.
 

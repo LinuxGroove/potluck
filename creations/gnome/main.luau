@@ -44,7 +44,7 @@ local TOPICS = {
 	},
 	{
 		"Sharing",
-		"Share a creation from Look inside and you get a code. Your friends type it in Load a creation from a code.\n\nShare it to Everyone and it goes on the market, once a moderator has had a look.",
+		"Share a creation from Look inside and you get a code. Your friends type it in Enter a code.\n\nShare it to Everyone and it goes on the market, once a moderator has had a look.",
 	},
 	{
 		"The arches",
@@ -56,7 +56,7 @@ local TOPICS = {
 	},
 	{
 		"Playing together",
-		"Host a world for friends from the title screen, or join theirs. Servers on the market are always on.\n\nRide a mossback if you dare, and try the Rodeo Ram by the paddock.",
+		"Host a world from the title screen, or join theirs. Servers on the market are always on.\n\nRide a mossback if you dare, and try the Rodeo Ram by the paddock.",
 	},
 }
 

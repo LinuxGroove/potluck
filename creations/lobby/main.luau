@@ -19,11 +19,11 @@ local holo = require("@potluck/holo@0.2")
 
 -- The gates stand on an arc round the plaza's middle, north of it, each
 -- turned to face the middle: worlds ahead to the left, mini games ahead to the right, all in view
--- from where players arrive. A side with more than fits on the arc goes on
--- to a second arc behind, set between the first one's gates.
+-- from where players arrive. A side with more than fit APART closes up
+-- along the same arc.
 local MIDDLE_X = 192 -- the plaza's middle (the Green's too)
 local MIDDLE_Z = 240
-local RADII = { 44, 55 } -- the arcs (the plaza's edge is at 60)
+local RADII = { 44 } -- the arc (the plaza's edge is at 60)
 local APART = 15 -- between gates' middles along an arc (their names are wide)
 local FIRST = 13 -- degrees off north of each side's first gate
 local LAST = 86 -- and the furthest one goes
@@ -60,7 +60,8 @@ local built: { Arch } = store.get("arches") or {}
 -- 2: gates drawn by the game (1 was blocks, a light and a sign)
 -- 5: on arcs, worlds and mini games apart
 -- 6: each gate turned to face the middle, in a frame the game draws
-local VERSION = 6
+-- 7: one arc only, the gates closing up when there are many
+local VERSION = 7
 local last_went: { [number]: number } = {}
 local showing: { [number]: string } = {}
 
@@ -229,29 +230,18 @@ local function mend(a: Arch)
 end
 
 -- Where one side's gates go: from just off north outwards, `side` -1 to
--- the west and 1 to the east, round arcs that fit as many as they can.
+-- the west and 1 to the east, all on the one arc. They stand APART when
+-- they fit; when there are more, they close up so they still fit on it
+-- (never a second row, which hides gates behind others).
 local function spots(n: number, side: number): { { x: number, z: number } }
 	local out = {}
-	local ring = 1
-	local i = 0
-	while #out < n and ring <= #RADII do
-		local r = RADII[ring]
-		local step = math.deg(APART / r)
-		-- the second arc's gates stand between the first's, so none hides another
-		local deg = FIRST + (if ring > 1 then step / 2 else 0) + i * step
-		if deg > LAST then
-			ring += 1
-			i = 0
-			continue
-		end
-		local a = math.rad(deg * side)
-		table.insert(out, { x = MIDDLE_X + r * math.sin(a), z = MIDDLE_Z - r * math.cos(a) })
-		i += 1
+	local r = RADII[1]
+	local step = math.deg(APART / r)
+	if n > 1 then
+		step = math.min(step, (LAST - FIRST) / (n - 1))
 	end
-	-- more than both arcs hold: carry on round the outer one
-	while #out < n do
-		local r = RADII[#RADII]
-		local a = math.rad((LAST + (#out + 1) * 4) * side)
+	for i = 0, n - 1 do
+		local a = math.rad((FIRST + i * step) * side)
 		table.insert(out, { x = MIDDLE_X + r * math.sin(a), z = MIDDLE_Z - r * math.cos(a) })
 	end
 	return out
