@@ -15,6 +15,7 @@ const HELP: &str = "potluck-share: Potluck's share service and web market
   potluck-share [--config FILE] server-token HANDLE NAME  a server token for that maker (market_token in a server.toml)
   potluck-share [--config FILE] trust NAME      list a maker's shares without a look first
   potluck-share [--config FILE] recovery NAME   a new recovery code for a maker whose devices are all gone
+  potluck-share [--config FILE] rename NAME NEW  give a maker a new handle (their git user and repositories move too)
   potluck-share [--config FILE] link NAME DEVICE   make a device (its game server id) play as a maker's account
   potluck-share [--config FILE] group list                 every group and who is in it
   potluck-share [--config FILE] group add GROUP NAME [admin]    put a maker in a group (admins add the rest)
@@ -96,6 +97,29 @@ fn main() {
             if let Err(e) = done {
                 eprintln!("potluck-share: {}", e.message);
                 std::process::exit(1);
+            }
+            return;
+        }
+        Some("rename") => {
+            drop(conn);
+            let (Some(old), Some(new)) = (args.get(1), args.get(2)) else {
+                eprintln!("rename NAME NEW: whose handle, and the new one");
+                std::process::exit(2);
+            };
+            let app = match market::App::open(cfg.clone(), checks::Words::default()) {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("potluck-share: {e}");
+                    std::process::exit(2);
+                }
+            };
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a tokio runtime");
+            match rt.block_on(app.rename_handle(old, new)) {
+                Ok(a) => println!("done: @{} is @{} now ({})", old.trim_start_matches('@'), a.handle, a.name),
+                Err(e) => {
+                    eprintln!("potluck-share: {}", e.message);
+                    std::process::exit(1);
+                }
             }
             return;
         }

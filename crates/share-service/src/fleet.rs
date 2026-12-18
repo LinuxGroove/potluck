@@ -29,6 +29,9 @@ use crate::db::now;
 use crate::market::{fail, Fail, R};
 use crate::store::is_hash;
 
+/// Moves a staff member to a maker's new handle (`db::rename_handle`).
+pub const RENAME_STAFF: &str = "UPDATE fleet_staff SET handle = ?2 WHERE lower(handle) = lower(?1)";
+
 /// A node not heard from for this long is down, and so are its worlds.
 pub const DOWN_AFTER: i64 = 90;
 /// Minutes kept per minute, hours per hour.
