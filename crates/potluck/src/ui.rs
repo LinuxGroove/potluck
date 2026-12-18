@@ -1175,6 +1175,20 @@ impl Search {
     }
 }
 
+/// Whether a search hides a square of the backpack or a chest: while
+/// something is typed only the squares holding a match are shown, packed
+/// together, so "flow" narrows a chest to its flowers.
+pub fn hidden_by_search(find: &Search, focus: &Focus, kind: &Kind) -> bool {
+    if !find.on() {
+        return false;
+    }
+    match kind {
+        Kind::Slot(i) => focus.pockets.0.get(*i).is_none_or(|s| s.empty() || !find.matches(s.thing)),
+        Kind::Stash(i) => focus.panel.as_ref().and_then(|p| p.things.get(*i)).is_none_or(|(name, _)| !find.matches_name(name)),
+        _ => false,
+    }
+}
+
 /// Every block and item to look up in the item guide or search for on
 /// Blocks, in the order of Blocks' pages, that match what's typed in a
 /// search (see `Search`).
@@ -2017,7 +2031,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Tidy the backpack", Act::Tidy));
             v.push(button("Item guide", Act::OpenGuide));
             v.push(button("Find in chests", Act::OpenFind));
-            v.push(field("Search (@creation)", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
+            v.push(field("Search", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
             (if size == 3 { "Workbench".into() } else { "Backpack".into() }, v)
         }
         Screen::Chest => {
@@ -2037,7 +2051,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 let label = if s.empty() { String::new() } else { format!("{} \u{00d7}{}", crate::items::name(s.thing), s.count) };
                 Item { label, kind: Kind::Slot(i) }
             }));
-            v.push(field("Search (@creation)", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
+            v.push(field("Search", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
             v.push(button("Close", Act::Answer(None)));
             (p.title.clone(), v)
         }
@@ -2185,7 +2199,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             for (i, c) in p.choices.iter().enumerate() {
                 v.push(button(c.clone(), Act::Answer(Some(i as u32))));
             }
-            v.push(field("Search (@creation)", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
+            v.push(field("Search", "pack_search", focus.fields.get("pack_search").cloned().unwrap_or_default()));
             v.push(button("Close", Act::Answer(None)));
             (p.title.clone(), v)
         }
@@ -2720,7 +2734,15 @@ pub fn menu_input(
         }
     }
     let (_, items) = menu_items(&focus, &lib, &scripts, &settings, &info);
-    let selectable: Vec<usize> = items.iter().enumerate().filter(|(_, i)| i.selectable()).map(|(n, _)| n).collect();
+    // typing anywhere on an item screen goes to its search, as it's typed
+    // (not the key that closes the screen, nor digits, which pick slots)
+    if matches!(focus.screen, Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Chest) && !c.blocks && c.typed.chars().any(|ch| ch.is_alphabetic()) {
+        if let Some(n) = items.iter().position(|i| matches!(i.kind, Kind::Field { .. })) {
+            focus.sel = n;
+        }
+    }
+    let find = Search::new(focus.fields.get("pack_search").map(String::as_str).unwrap_or(""));
+    let selectable: Vec<usize> = items.iter().enumerate().filter(|(_, i)| i.selectable() && !hidden_by_search(&find, &focus, &i.kind)).map(|(n, _)| n).collect();
     if selectable.is_empty() {
         // an empty shelf still goes back
         if matches!(focus.screen, Screen::Blocks | Screen::Guide) && (c.back || c.blocks || prompt == Some(MenuPrompt::Back)) {

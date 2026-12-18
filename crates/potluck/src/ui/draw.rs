@@ -1311,7 +1311,7 @@ fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library
                     item(b, ctx, n, &m.items[n], n == m.sel, m.rows, false);
                     // the search, beside it, so the squares keep their room
                     if m.items.iter().any(|it| matches!(it.kind, Kind::Field { .. })) {
-                        b.spawn(Node { flex_grow: 1.0, justify_content: JustifyContent::Center, min_width: px(0), ..default() }).with_children(|mid| search_row(mid, ctx, m, "a name, or @creation"));
+                        b.spawn(Node { flex_grow: 1.0, justify_content: JustifyContent::Center, min_width: px(0), ..default() }).with_children(|mid| search_row(mid, ctx, m, "type to find"));
                     }
                     if more {
                         b.spawn((Text::new(format!("Row {} of {}", m.first / grid.cols + 1, rows.max(1))), ctx.plain(12.0), TextColor(FAINT)));
@@ -1551,7 +1551,7 @@ fn guide_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus
             if tiles.is_empty() {
                 right.spawn((Text::new("Nothing has that in its name."), ctx.plain(15.0), TextColor(SOFT)));
             }
-            search_row(right, ctx, m, "a name, or @creation");
+            search_row(right, ctx, m, "type to find");
         });
     });
 }
@@ -1621,6 +1621,9 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
     // a slot as a square: its thing's picture and how many
     let square = |g: &mut ChildSpawnerCommands, n: usize, i: usize| {
         let slot = shown.0[i];
+        if find.on() && (slot.empty() || !find.matches(slot.thing)) {
+            return;
+        }
         let picked = n == m.sel;
         let lifted = dragged.contains(&crate::ui::Spot::Slot(i));
         let mut e = g.spawn((
@@ -1970,6 +1973,9 @@ fn chest(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atla
     let find = crate::ui::Search::new(focus.fields.get("pack_search").map(String::as_str).unwrap_or(""));
     // a square: the picture, and how many when there's more than one
     let square = |g: &mut ChildSpawnerCommands, n: usize, what: Option<(String, u32)>, lifted: bool| {
+        if find.on() && what.as_ref().is_none_or(|(name, _)| !find.matches_name(name)) {
+            return;
+        }
         let picked = n == m.sel;
         let mut e = g.spawn((
             Interaction::default(),
