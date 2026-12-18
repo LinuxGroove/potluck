@@ -496,7 +496,7 @@ pub fn chest_lids(time: Res<Time>, net: Res<Net>, mut voxels: ResMut<Voxels>, mu
         } else {
             *idle += dt;
         }
-        *idle < 0.5 && (at.as_vec3() + Vec3::splat(0.5)).distance(*pos) <= USE_REACH + 3.0 && voxels.at(*at) == crate::blocks::CHEST
+        *idle < 0.5 && (at.as_vec3() + Vec3::splat(0.5)).distance(*pos) <= USE_REACH + 3.0 && crate::holders::lid_of(voxels.at(*at)).is_some()
     });
     // the chests someone has open, and the ones whose last user has gone
     let wanted: std::collections::HashSet<IVec3> = users.values().filter(|(_, idle)| *idle < 0.5).map(|(at, _)| *at).collect();

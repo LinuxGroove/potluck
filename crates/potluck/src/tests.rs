@@ -13664,3 +13664,13 @@ fn a_chest_lid_swings_up_and_back_down() {
     w.step_lids(0.01);
     assert!(w.lids.is_empty());
 }
+
+/// Barrels have a lid too: its own box, hinged on the back edge.
+#[test]
+fn a_barrels_lid_is_its_own_box() {
+    let (i, hinge) = crate::holders::lid_of(crate::blocks::BARREL).expect("a barrel has a lid");
+    let b = crate::blocks::block(crate::blocks::BARREL);
+    assert_eq!(b.model[i].from[1], 15, "a cap on the top");
+    assert!((hinge.y * 16.0 - 15.0).abs() < 1e-4);
+    assert!(crate::holders::lid_of(crate::blocks::CHEST).is_some() && crate::holders::lid_of(crate::blocks::STONE).is_none());
+}

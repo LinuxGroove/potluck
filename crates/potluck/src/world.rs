@@ -511,7 +511,7 @@ impl Voxels {
                 (!l.open && l.angle <= 0.0).then_some(*p)
             })
             .collect();
-        let chests: Vec<IVec3> = self.lids.keys().filter(|p| self.at(**p) != blocks::CHEST).copied().collect();
+        let chests: Vec<IVec3> = self.lids.keys().filter(|p| crate::holders::lid_of(self.at(**p)).is_none()).copied().collect();
         for p in gone.into_iter().chain(chests) {
             if self.lids.remove(&p).is_some() {
                 self.dirty.insert(p.div_euclid(IVec3::splat(CHUNK)));
