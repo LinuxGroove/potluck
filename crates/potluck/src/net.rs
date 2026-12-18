@@ -855,7 +855,15 @@ impl Net {
         let going = self.going.take().unwrap_or_default();
         self.leave();
         let (tx, rx) = channel();
-        let out = transport::connect(addr, PORT, tx)?;
+        // a server that has told us what it speaks, with an adapter kept for it
+        let out = match crate::compat::translator_for(addr) {
+            Some(t) => {
+                let (raw_tx, raw_rx) = channel();
+                let real = transport::connect(addr, PORT, raw_tx)?;
+                crate::compat::proxy(t, raw_rx, tx, real)
+            }
+            None => transport::connect(addr, PORT, tx)?,
+        };
         let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, compat: Some(crate::compat::ours()), pass, young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone() }));
         let mut c = ClientNet::new(rx, out, addr, addr);
         c.told = self.skin.clone();
@@ -2705,6 +2713,9 @@ pub fn client_net(
                 Msg::Incompatible { protocol, .. } => {
                     // a host on another version: look for an adapter for next time
                     if protocol != PROTOCOL {
+                        if let Role::Client(c) = &net.role {
+                            crate::compat::remember(&c.addr, protocol);
+                        }
                         if let Some(s) = settings.as_ref() {
                             crate::compat::fetch_in_background(s.market.clone(), protocol);
                         }

@@ -68,8 +68,7 @@ impl Agreed {
 
 /// A thread that gets the adapter for talking to a host on `host_protocol`
 /// from this build's own protocol, keeps it if it checks out, and logs what
-/// happened. Nothing uses a kept adapter yet (docs/cross-version-plan.md,
-/// stage 4 delivers, a later stage applies); this is what makes one ready.
+/// happened. `Net::join` uses it on the next try there (`translator_for`).
 pub fn fetch_in_background(market: String, host_protocol: u32) {
     let from = crate::net::PROTOCOL;
     std::thread::spawn(move || {
@@ -81,6 +80,138 @@ pub fn fetch_in_background(market: String, host_protocol: u32) {
             Err(e) => warn!("compat: {e}"),
         }
     });
+}
+
+/// What servers this game has been told speak, by the address it dialled:
+/// filled when a host answers a join with `Incompatible`, so the next join
+/// there can go through an adapter.
+static KNOWN: std::sync::Mutex<Option<std::collections::HashMap<String, u32>>> = std::sync::Mutex::new(None);
+
+/// Notes the protocol a server at `addr` speaks.
+pub fn remember(addr: &str, protocol: u32) {
+    KNOWN.lock().unwrap().get_or_insert_with(Default::default).insert(addr.to_string(), protocol);
+}
+
+fn known(addr: &str) -> Option<u32> {
+    KNOWN.lock().unwrap().as_ref().and_then(|m| m.get(addr).copied())
+}
+
+/// A kept, verified adapter turned on a connection: what comes in from the
+/// server is made into this build's messages (`Up`), and what goes out into
+/// the server's (`Down`).
+pub enum Translator {
+    Rules(crate::adapter::Rules),
+    Luau(crate::adapter::LuauAdapter),
+}
+
+impl Translator {
+    /// Builds one from a verified adapter.
+    pub fn from(a: crate::adapter::Adapter) -> Result<Translator, String> {
+        match a {
+            crate::adapter::Adapter::Rules { rules, .. } => Ok(Translator::Rules(rules)),
+            crate::adapter::Adapter::Luau { source, .. } => Ok(Translator::Luau(crate::adapter::LuauAdapter::new(&source)?)),
+        }
+    }
+
+    /// Translates one frame. A message (tag 0) goes through the adapter and
+    /// comes out as zero or more frames; the world's bytes (tag 1) and
+    /// anything else pass as they are.
+    pub fn frame(&self, way: crate::adapter::Way, bytes: Vec<u8>) -> Result<Vec<Vec<u8>>, String> {
+        if bytes.first() != Some(&0) {
+            return Ok(vec![bytes]);
+        }
+        let msg: serde_json::Value = serde_json::from_slice(&bytes[1..]).map_err(|_| "adapter: a message that isn't readable")?;
+        let out = match self {
+            Translator::Rules(r) => r.apply(way, msg),
+            Translator::Luau(l) => l.apply(way, &msg)?,
+        };
+        Ok(out
+            .into_iter()
+            .map(|m| {
+                let mut f = vec![0u8];
+                f.extend(serde_json::to_vec(&m).unwrap_or_default());
+                f
+            })
+            .collect())
+    }
+}
+
+/// The adapter to join `addr` through, if the server there has said what it
+/// speaks and a kept adapter from this build to it still verifies.
+pub fn translator_for(addr: &str) -> Option<Translator> {
+    let protocol = known(addr)?;
+    translator_with(protocol, &crate::adapter::Cache::new(crate::adapter::cache_dir()), &crate::adapter::Keyring::built_in(), crate::adapter::now())
+}
+
+/// `translator_for` with its parts given, for tests.
+pub fn translator_with(protocol: u32, cache: &crate::adapter::Cache, keys: &crate::adapter::Keyring, now: u64) -> Option<Translator> {
+    let a = cache.load(crate::net::PROTOCOL, protocol, keys, &cache.deny(), now).ok()?;
+    match Translator::from(a) {
+        Ok(t) => Some(t),
+        Err(e) => {
+            warn!("compat: {e}");
+            None
+        }
+    }
+}
+
+/// Puts a translator between a connection and the game. What the server
+/// sends (`raw`) is translated and given to `to_game`; what the game sends
+/// into the returned sender is translated and given to `real_out`. A frame
+/// the adapter can't translate ends the connection, as a dropped line would.
+pub fn proxy(t: Translator, raw: std::sync::mpsc::Receiver<crate::transport::Wire>, to_game: std::sync::mpsc::Sender<crate::transport::Wire>, real_out: std::sync::mpsc::Sender<Vec<u8>>) -> std::sync::mpsc::Sender<Vec<u8>> {
+    use crate::adapter::Way;
+    use crate::transport::Wire;
+    let t = std::sync::Arc::new(t);
+    let (game_out, from_game) = std::sync::mpsc::channel::<Vec<u8>>();
+    let (tin, tout) = (t.clone(), t);
+    let gone = to_game.clone();
+    let seen = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let seen_in = seen.clone();
+    std::thread::spawn(move || {
+        for w in raw {
+            match w {
+                Wire::Data(id, bytes) => match { seen_in.store(id, std::sync::atomic::Ordering::Relaxed); tin.frame(Way::Up, bytes) } {
+                    Ok(frames) => {
+                        for f in frames {
+                            if to_game.send(Wire::Data(id, f)).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        warn!("compat: {e}");
+                        let _ = to_game.send(Wire::Gone(id));
+                        return;
+                    }
+                },
+                other => {
+                    if to_game.send(other).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    });
+    std::thread::spawn(move || {
+        for bytes in from_game {
+            match tout.frame(Way::Down, bytes) {
+                Ok(frames) => {
+                    for f in frames {
+                        if real_out.send(f).is_err() {
+                            return;
+                        }
+                    }
+                }
+                Err(e) => {
+                    warn!("compat: {e}");
+                    let _ = gone.send(Wire::Gone(seen.load(std::sync::atomic::Ordering::Relaxed)));
+                    return;
+                }
+            }
+        }
+    });
+    game_out
 }
 
 /// Works out what a peer that said `protocol` and `theirs` can play with.
@@ -188,5 +319,63 @@ mod tests {
         negotiate(PROTOCOL, &Some(Compat { min: MIN_PROTOCOL, features: vec![] })).unwrap().trim(&mut without);
         assert_eq!(sneak(&with), Some(true));
         assert_eq!(sneak(&without), None);
+    }
+
+    #[test]
+    fn a_rules_adapter_rewrites_a_join_and_what_comes_back() {
+        use crate::adapter::{Rule, Rules, Way};
+        let rules = Rules {
+            up: vec![Rule::Rename { kind: "Hi".into(), field: "old".into(), to: "new".into() }],
+            down: vec![Rule::Set { kind: "Hello".into(), field: "protocol".into(), value: serde_json::json!(80) }],
+        };
+        let t = Translator::Rules(rules);
+        let mut hello = vec![0u8];
+        hello.extend(br#"{"Hello":{"protocol":85,"name":"a"}}"#);
+        let out = t.frame(Way::Down, hello).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out[0][1..]).unwrap();
+        assert_eq!(v["Hello"]["protocol"], 80);
+        let mut hi = vec![0u8];
+        hi.extend(br#"{"Hi":{"old":1}}"#);
+        let out = t.frame(Way::Up, hi).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out[0][1..]).unwrap();
+        assert_eq!(v["Hi"]["new"], 1);
+        // the world's bytes pass as they are
+        assert_eq!(t.frame(Way::Up, vec![1, 2, 3]).unwrap(), vec![vec![1, 2, 3]]);
+    }
+
+    #[test]
+    fn a_proxy_translates_both_ways_and_ends_on_a_bad_frame() {
+        use crate::adapter::{Rule, Rules};
+        use crate::transport::Wire;
+        use std::sync::mpsc::channel;
+        let rules = Rules { up: vec![Rule::Drop { kind: "Junk".into() }], down: vec![Rule::Set { kind: "Hello".into(), field: "protocol".into(), value: serde_json::json!(80) }] };
+        let (raw_tx, raw_rx) = channel();
+        let (game_tx, game_rx) = channel();
+        let (real_tx, real_rx) = channel();
+        let out = proxy(Translator::Rules(rules), raw_rx, game_tx, real_tx);
+        let mut hello = vec![0u8];
+        hello.extend(br#"{"Hello":{"protocol":85}}"#);
+        out.send(hello).unwrap();
+        let sent = real_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+        assert!(String::from_utf8_lossy(&sent).contains("80"));
+        let mut junk = vec![0u8];
+        junk.extend(br#"{"Junk":{}}"#);
+        raw_tx.send(Wire::Data(7, junk)).unwrap();
+        let mut keep = vec![0u8];
+        keep.extend(br#"{"Keep":{}}"#);
+        raw_tx.send(Wire::Data(7, keep.clone())).unwrap();
+        match game_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap() {
+            Wire::Data(7, b) => assert_eq!(b, keep),
+            _ => panic!("expected the kept message"),
+        }
+        raw_tx.send(Wire::Data(7, vec![0, b'x'])).unwrap();
+        assert!(matches!(game_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap(), Wire::Gone(7)));
+    }
+
+    #[test]
+    fn nothing_is_used_for_a_server_no_adapter_is_kept_for() {
+        let dir = std::env::temp_dir().join(format!("potluck-compat-none-{}", std::process::id()));
+        let cache = crate::adapter::Cache::new(dir);
+        assert!(translator_with(60, &cache, &crate::adapter::Keyring::parse(""), 0).is_none());
     }
 }

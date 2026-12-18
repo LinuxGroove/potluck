@@ -114,6 +114,8 @@ pub enum Rule {
     DropField { kind: String, field: String },
     /// Takes a message out.
     Drop { kind: String },
+    /// Sets a field to a value, whatever it was (a join's `protocol`, say).
+    Set { kind: String, field: String, value: serde_json::Value },
 }
 
 /// A rule set for each way a message goes.
@@ -151,6 +153,9 @@ impl Rules {
                 }
                 Rule::Default { kind: k, field, value } if *k == kind => {
                     body.as_object_mut().map(|o| o.entry(field.clone()).or_insert(value.clone()));
+                }
+                Rule::Set { kind: k, field, value } if *k == kind => {
+                    body.as_object_mut().map(|o| o.insert(field.clone(), value.clone()));
                 }
                 Rule::DropField { kind: k, field } if *k == kind => {
                     body.as_object_mut().map(|o| o.remove(field));
@@ -261,6 +266,24 @@ impl Cache {
         std::fs::write(self.counters(), serde_json::to_string(&all).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 
+    /// Keeps the latest deny list beside the adapters, so a kept adapter is
+    /// checked against it each time it's loaded. Lists only grow: what an
+    /// older list denied stays denied.
+    pub fn keep_deny(&self, deny: &Deny) {
+        let mut all = self.deny();
+        all.keys.extend(deny.keys.iter().cloned());
+        all.hashes.extend(deny.hashes.iter().cloned());
+        all.made_before = all.made_before.max(deny.made_before);
+        if std::fs::create_dir_all(&self.dir).is_ok() {
+            let _ = serde_json::to_string(&all).map(|t| std::fs::write(self.dir.join("deny.json"), t));
+        }
+    }
+
+    /// The deny list kept so far.
+    pub fn deny(&self) -> Deny {
+        std::fs::read_to_string(self.dir.join("deny.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
     /// The adapter for a pair, if one is kept and still verifies.
     pub fn load(&self, from: u32, to: u32, keys: &Keyring, deny: &Deny, now: u64) -> Result<Adapter, String> {
         let text = std::fs::read_to_string(self.path(from, to)).map_err(|_| "adapter: none kept")?;
@@ -283,10 +306,38 @@ pub fn fetch(market: &str, from: u32, to: u32, cache: &Cache, keys: &Keyring, no
     let (adapter, deny) = urls(market, from, to);
     // the deny list first; a market with none (or one we can't read) denies nothing new
     let deny: Deny = crate::share::get_text(&deny, 4 * MAX_BODY).ok().flatten().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    cache.keep_deny(&deny);
     let Some(text) = crate::share::get_text(&adapter, 4 * MAX_BODY)? else { return Ok(false) };
     let pkg: Package = serde_json::from_str(&text).map_err(|_| "adapter: unreadable file")?;
     cache.store(&pkg, keys, &deny, now)?;
     Ok(true)
+}
+
+/// Makes a signing key: its secret (32 bytes, base64) and the public half in
+/// the form `adapter.keys` takes (`id=base64`).
+pub fn keygen(id: &str) -> (String, String) {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed).expect("randomness");
+    let sk = ed25519_dalek::SigningKey::from_bytes(&seed);
+    (b64.encode(seed), format!("{id}={}", b64.encode(sk.verifying_key().to_bytes())))
+}
+
+/// Signs a body into a package. Only the release tooling does this, with a
+/// secret that never goes in the repository (`potluck-adapter sign`).
+#[allow(clippy::too_many_arguments)]
+pub fn sign(secret_b64: &str, key_id: &str, from: u32, to: u32, format: &str, body: &[u8], counter: u64, created: u64, days: u64) -> Result<Package, String> {
+    use ed25519_dalek::Signer;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    if body.len() > MAX_BODY {
+        return Err("the body is too big".into());
+    }
+    let seed: [u8; 32] = b64.decode(secret_b64.trim()).ok().and_then(|s| s.try_into().ok()).ok_or("the secret isn't a 32 byte key in base64")?;
+    let sk = ed25519_dalek::SigningKey::from_bytes(&seed);
+    let manifest = Manifest { from, to, format: format.to_string(), sha256: crate::share::sha256_hex(body), counter, created, expires: created + days * 86_400, key_id: key_id.to_string() };
+    let manifest = serde_json::to_string(&manifest).map_err(|e| e.to_string())?;
+    let signature = b64.encode(sk.sign(manifest.as_bytes()).to_bytes());
+    Ok(Package { manifest, signature, body: b64.encode(body) })
 }
 
 /// Where adapters are kept on this device.
@@ -624,5 +675,20 @@ mod tests {
         let url = market(vec![("/api/compat/deny".into(), Some(r#"{"keys":["a"]}"#.into())), ("/api/compat/84/93".into(), Some(pkg(1)))]);
         assert!(fetch(&url, 84, 93, &cache, &keys, now).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_the_release_tool_signs_the_game_accepts() {
+        let (secret, public) = keygen("k1");
+        let keys = Keyring::parse(&public);
+        let body = br#"{"up":[],"down":[]}"#;
+        let pkg = sign(&secret, "k1", 85, 90, "rules", body, 1, NOW, 30).unwrap();
+        assert!(verify(&pkg, &keys, &Deny::default(), NOW + 10, 0).is_ok());
+        // past its thirty days it's no good
+        assert!(verify(&pkg, &keys, &Deny::default(), NOW + 31 * 86_400, 0).is_err());
+        // another key's signature is not
+        let (other, _) = keygen("k1");
+        let bad = sign(&other, "k1", 85, 90, "rules", body, 1, NOW, 30).unwrap();
+        assert!(verify(&bad, &keys, &Deny::default(), NOW + 10, 0).is_err());
     }
 }
