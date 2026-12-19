@@ -676,8 +676,7 @@ fn a_new_world_asks_for_its_settings_and_plays_by_them() {
         f.fields.insert("nw_seed".into(), "sandy words".into());
     }
     // survival, kept, hard, no cheats, keep what you carry, no day cycle, noon, a desert, Pet on and Fire off
-    opt(&mut app, "mode");
-    assert_eq!(app.world().resource::<Focus>().new_world.game.mode, "survival");
+    assert_eq!(app.world().resource::<Focus>().new_world.game.mode, "survival", "new worlds start in survival");
     opt(&mut app, "locked");
     opt(&mut app, "difficulty");
     assert_eq!(app.world().resource::<Focus>().new_world.game.difficulty, "normal");
@@ -788,7 +787,7 @@ fn a_new_world_asks_for_its_settings_and_plays_by_them() {
     let draft = app.world().resource::<Focus>().draft_id.clone().unwrap();
     let p = worlds::config_path(&draft).unwrap();
     let t = std::fs::read_to_string(&p).unwrap();
-    std::fs::write(&p, t.replace("mode = \"player\"", "mode = \"creative\"").replace("fire_spreads = true", "fire_spreads = false")).unwrap();
+    std::fs::write(&p, t.replace("mode = \"survival\"", "mode = \"creative\"").replace("fire_spreads = true", "fire_spreads = false")).unwrap();
     act(&mut app, Act::NewWorldReload);
     assert_eq!(app.world().resource::<Focus>().new_world.game.mode, "creative");
     act(&mut app, Act::MakeWorld(false));
@@ -7646,6 +7645,7 @@ fn the_maps_chats_and_keyboards_systems_ask_for_what_they_can_have_together() {
     check(crate::photos::take);
     check(crate::render::menu_blur);
     check(crate::ui::update_hud);
+    check(crate::ui::next_goal);
     check(crate::ui::update_effects);
     check(crate::ui::spawn_effects);
     check(crate::vitals::spawn);

@@ -12,7 +12,7 @@ The concept is idea 26 in [game-ideas](https://github.com/LinuxGroove/game-ideas
 
 ## Playing
 
-The first time, the game asks your birthday (it sets what you can do online and isn't kept), a name and a look. **Play alone** makes a world: choose **Survival** to gather, craft, eat and get through the night, or **Creative** to build with every block and fly. **Play online** takes you to the official server's Lobby, where arches lead to always-on worlds and mini games. The Gnome Gardeners on the Green answer questions, and **Goals** (J, or the pause menu) lists things worth doing.
+The first time, the game asks your birthday (it sets what you can do online and isn't kept), a name and a look. **Play alone** makes a world: choose **Survival** to gather, craft, eat and get through the night, or **Creative** to build with every block and fly. **Play online** takes you to the official server's Lobby, where arches lead to always-on worlds and mini games. The Gnome Gardeners on the Green tell you the island's story (its old greens went cold long ago; light them again) and answer questions, the next goal shows at the top left in survival, and **Goals** (J, or the pause menu) lists them all.
 
 | | Keyboard and mouse | Controller |
 |---|---|---|

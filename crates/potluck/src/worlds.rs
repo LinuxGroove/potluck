@@ -931,8 +931,19 @@ pub fn acts(
                     Err(e) => focus.status = e,
                 }
             }
+            Act::QuickWorld(host, survival) => {
+                // the first world: one choice, then straight in
+                let mut cfg = WorldConfig { name: next_name(), ..Default::default() };
+                cfg.game.mode = (if survival { "survival" } else { "creative" }).into();
+                match create(&cfg) {
+                    Ok(k) => queue.push_front(Act::PlayWorld(k.id, host)),
+                    Err(e) => focus.status = e,
+                }
+            }
             Act::NewWorld(host) => {
                 focus.new_world = WorldConfig { name: next_name(), ..Default::default() };
+                // new worlds start in survival, which a player can change here
+                focus.new_world.game.mode = "survival".into();
                 focus.draft_id = None;
                 focus.new_page = 0;
                 focus.fields.remove("nw_name");

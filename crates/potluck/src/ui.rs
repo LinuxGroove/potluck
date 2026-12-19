@@ -160,6 +160,10 @@ pub enum Act {
     HostGame(String),
     /// The new-world screen, with the usual settings, to change before it's made.
     NewWorld(bool),
+    /// Makes a new world with the usual settings in survival (true) or
+    /// creative and plays it (or hosts it, the first bool): the first
+    /// world's two choices.
+    QuickWorld(bool, bool),
     /// One setting of the world being set up, turned on, off or round (the
     /// number is which way: -1 back, 1 on).
     NewOpt(String, i8),
@@ -1609,7 +1613,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         Screen::Age(_) => {
             let [month, year] = focus.birth;
             let mut v = vec![
-                note(if focus.first_run { "When's your birthday? It sets what you can do online. It isn't kept, and a parent can change it later in Settings, Parent settings." } else { "When's your birthday? Younger players share with friends, by code, and play on servers open to all ages. It isn't kept; a parent can change it later in Settings, Parent settings." }),
+                note(if focus.first_run { "Welcome to Potluck, a block world where every creature, block and game is made by players, for you to read, change and share. First, when's your birthday? It sets what you can do online. It isn't kept, and a parent can change it later in Settings, Parent settings." } else { "When's your birthday? Younger players share with friends, by code, and play on servers open to all ages. It isn't kept; a parent can change it later in Settings, Parent settings." }),
                 Item { label: "Month".into(), kind: Kind::Choice { act: Act::Birth(0, 1), value: MONTHS[month.clamp(0, 11) as usize].into(), colour: None } },
                 Item { label: "Year".into(), kind: Kind::Choice { act: Act::Birth(2, 1), value: year.to_string(), colour: None } },
                 field("Or type the year", "birthyear", focus.fields.get("birthyear").cloned().unwrap_or_default()),
@@ -1787,7 +1791,16 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             if host {
                 v.push(button("Host a game", Act::OpenHostGame));
             }
-            v.push(button("A new world", Act::NewWorld(host)));
+            if focus.worlds.is_empty() {
+                // a first world is one choice away
+                v.push(button("A new survival world", Act::QuickWorld(host, true)));
+                v.push(note("Gather, build and get through the night. Most players start here."));
+                v.push(button("A new creative world", Act::QuickWorld(host, false)));
+                v.push(note("Every block, no danger: build anything."));
+                v.push(button("Choose everything about a new world", Act::NewWorld(host)));
+            } else {
+                v.push(button("A new world", Act::NewWorld(host)));
+            }
             for k in &focus.worlds {
                 let game = if k.game { "  \u{b7}  a game" } else { "" };
                 v.push(button(format!("{}{game}  \u{b7}  {}", k.name, crate::worlds::ago(k.played)), Act::PlayWorld(k.id.clone(), host)));
@@ -2525,6 +2538,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     Item { label: "Red edges when hurt".into(), kind: Kind::Toggle { key: "hurt_flash".into(), value: settings.hurt_flash } },
                     Item { label: "Pushed back when hurt".into(), kind: Kind::Toggle { key: "knockback".into(), value: settings.knockback } },
                     Item { label: "Names over players and animals".into(), kind: Kind::Toggle { key: "name_tags".into(), value: settings.name_tags } },
+                    Item { label: "Next goal at the top left".into(), kind: Kind::Toggle { key: "next_goal".into(), value: settings.next_goal } },
                 ],
                 "Picture and sound" => vec![
                     Item { label: "Lighting".into(), kind: Kind::Choice { act: Act::Lighting, value: cap(&settings.lighting), colour: None } },
@@ -3285,6 +3299,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("music", KnobValue::Number(n)) => settings.music = n.clamp(0.0, 1.0) as f32,
         ("subtitles", KnobValue::Toggle(b)) => settings.subtitles = b,
         ("name_tags", KnobValue::Toggle(b)) => settings.name_tags = b,
+        ("next_goal", KnobValue::Toggle(b)) => settings.next_goal = b,
         ("reduce_flashing", KnobValue::Toggle(b)) => settings.reduce_flashing = b,
         ("hurt_flash", KnobValue::Toggle(b)) => settings.hurt_flash = b,
         ("knockback", KnobValue::Toggle(b)) => settings.knockback = b,
@@ -3418,6 +3433,9 @@ pub struct XpTrack;
 pub struct XpFill;
 #[derive(Component)]
 pub struct XpText;
+/// The next goal to do, at the top left (`Settings::next_goal`).
+#[derive(Component)]
+pub struct NextGoalText;
 /// The XP bar's colour.
 const XP_GREEN: Color = Color::srgb(0.46, 0.86, 0.36);
 #[derive(Component)]
@@ -3449,6 +3467,14 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 TextFont { font: ui.clone().into(), font_size: FontSize::Px(15.0), ..default() },
                 TextColor(DIM),
                 Node { position_type: PositionType::Absolute, left: px(18), top: px(14), ..default() },
+            ));
+            h.spawn((
+                NextGoalText,
+                Text::new(""),
+                TextFont { font: ui.clone().into(), font_size: FontSize::Px(15.0), ..default() },
+                TextColor(Color::srgba(1.0, 1.0, 1.0, 0.8)),
+                Node { position_type: PositionType::Absolute, left: px(18), top: px(36), max_width: px(420), ..default() },
+                Visibility::Hidden,
             ));
             // over menus too (shown when the rest of the HUD hides), so a
             // share code shows while Look inside is open
@@ -3659,6 +3685,29 @@ pub fn update_effects(
 pub struct Labels(pub Vec<(Vec3, String)>);
 
 #[allow(clippy::too_many_arguments)]
+/// The next goal at the top left: the first open goal not done yet, Getting
+/// started first and then the island's story (`goalweb::next`). Shown while
+/// playing, with the setting on and some goal still to do.
+pub fn next_goal(me: Res<Me>, focus: Res<Focus>, settings: Res<Settings>, info: Res<WorldInfo>, mut text: Query<(&mut Text, &mut Visibility), With<NextGoalText>>, mut seen: Local<(u64, Option<std::collections::BTreeSet<String>>, String)>) {
+    let Ok((mut t, mut v)) = text.single_mut() else { return };
+    let show = settings.next_goal && settings.survival && info.in_world && focus.screen == Screen::Playing;
+    // worked out again only when the book or what's done changes
+    let generation = crate::goals::generation();
+    if seen.0 != generation || seen.1 != me.done {
+        let done = me.done.clone().unwrap_or_default();
+        seen.2 = goalweb::next(&done).map(|l| format!("Next: {}. {}", l.goal.title, l.goal.text)).unwrap_or_default();
+        seen.0 = generation;
+        seen.1 = me.done.clone();
+    }
+    if t.0 != seen.2 {
+        t.0 = seen.2.clone();
+    }
+    let want = if show && !t.0.is_empty() { Visibility::Inherited } else { Visibility::Hidden };
+    if *v != want {
+        *v = want;
+    }
+}
+
 pub fn update_hud(
     me: Res<Me>,
     focus: Res<Focus>,

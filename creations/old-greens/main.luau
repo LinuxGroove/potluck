@@ -8,7 +8,7 @@
 -- and it gives you something back. Every Old Green is in GREENS below, so a
 -- remix can add its own, move them or change what they want.
 
-local world = require("@potluck/world@0.22")
+local world = require("@potluck/world@0.36")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.1")
 local sound = require("@potluck/sound@0.2")
@@ -395,6 +395,13 @@ work = world.every(0.1, function()
 	end
 end)
 
+-- the island's story starts here, after the first table (the Goals screen's
+-- "The island's story", which the Goals creation carries on)
+world.goals({
+	{ id = "hearth", group = "The island's story", title = "A light in the cold", text = "Light the hearth of an Old Green: bring a lantern and what it wants from nearby.", after = "goals/table", xp = 20 },
+	{ id = "all_three", group = "The island's story", title = "Three greens warm again", text = "Light all three Old Greens: by the shore, in the woods and up on the heights.", after = "hearth", xp = 50 },
+})
+
 -- ---- using a hearth ----
 
 local function site_at(at: vector): Site?
@@ -441,6 +448,14 @@ world.on("block_used", function(player, at: vector, used: string)
 		tell(player, "It's lit! It gives you " .. g.gifts .. " " .. g.gift)
 	end
 	light(s)
+	world.achieve(player, "hearth")
+	local all = true
+	for _, o in sites do
+		all = all and o.lit
+	end
+	if all then
+		world.achieve(player, "all_three")
+	end
 	-- and a good deal of XP for it (world.reward)
 	world.reward(player, 30)
 	world.say(player.name .. " lit " .. g.name .. ".")

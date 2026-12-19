@@ -166,7 +166,7 @@ pub fn first_launch() -> Markup {
                 li { "Give your birthday when asked. It only sets what you can do online, and isn't kept." }
                 li { "At " b { "Played Potluck before?" } ", choose " b { "No, I'm new here" } " and pick a name (not your real one). If you already play Potluck on another device, link to that account instead." }
                 li { "Choose your look." }
-                li { "On the title screen, try " b { "Play alone" } " first: make a new world and get used to moving, building and looking inside things." }
+                li { "On the title screen, try " b { "Play alone" } " first and choose " b { "A new survival world" } ". A gardener on the Green tells you the island's story, and the next goal shows at the top left (all of them under " kbd { "J" } ", or Goals on the pause menu)." }
                 li { "Then link your account to this page (below), and join the official server." }
             }
         }

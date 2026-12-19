@@ -2,12 +2,15 @@
 -- Gnome Gardener: keeps the Green in flowers, a few at a time, and tells
 -- anyone who asks how things work around here (a question with choices,
 -- from @potluck/ui). Players in survival hear how to get by instead of how
--- to play together (world.pockets is nil in creative).
+-- to play together (world.pockets is nil in creative). Each player is
+-- greeted once, the first time they come to this world, with the island's
+-- story and where to start.
 
 local world = require("@potluck/world@0.3")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.1")
 local sound = require("@potluck/sound@0.1")
+local store = require("@potluck/store")
 
 local knobs = tweak {
 	hat = { "#c0392b", label = "Hat color", order = 1 },
@@ -52,7 +55,7 @@ local TOPICS = {
 	},
 	{
 		"Exploring",
-		"Far out from here lie three Old Greens, gone cold long ago: one by the shore, one in the woods and one up on the heights.\n\nTake a lantern and something from nearby to a hearth, and use it to light it again. Each gives you something back.",
+		STORY .. "\n\nTo light a cold green, take a lantern and something from nearby to its hearth, and use it there. Each gives you something back.",
 	},
 	{
 		"Playing together",
@@ -66,7 +69,9 @@ local GETTING_BY = {
 	"Break blocks to gather them. Any table is a workbench: Interact on it to make planks, lights, tools, even a hot air balloon. Crates keep your things.\n\nInteract on grass to dig farmland, and plant wheat or carrots. Keep food with you, and a lantern by your door: Gloomlings can't bear light.",
 }
 
-local function ask(gnome, player)
+-- the island's story, told to newcomers and to anyone who asks
+local STORY = "This island had greens like this one once, warm with hearths and full of neighbors. Three of them went cold long ago: one by the shore, one in the woods and one up on the heights.\n\nLight them again and the island starts telling its secrets. Hazel keeps the relics you find, and something under the deepest vaults keeps the dark."
+local function ask(gnome: any?, player)
 	local topics = table.clone(TOPICS)
 	if world.pockets(player) ~= nil then
 		topics[#topics] = GETTING_BY
@@ -78,13 +83,15 @@ local function ask(gnome, player)
 	ui.ask(player, { title = "Gnome Gardener", text = "Hello! What would you like to know?", choices = choices }, function(who, choice)
 		local topic = choice and topics[choice]
 		if not topic then
-			gnome:say("Happy gardening!")
+			if gnome then
+				gnome:say("Happy gardening!")
+			end
 			return
 		end
 		ui.ask(who, { title = topic[1], text = topic[2], choices = { "Something else", "Thanks!" } }, function(again, more)
 			if more == 1 then
 				ask(gnome, again)
-			else
+			elseif gnome then
 				gnome:say("Happy gardening!")
 			end
 		end)
@@ -155,3 +162,45 @@ function Gnome:hit(player)
 	self:hop(0.6)
 	self:say("Mind the petunias!")
 end
+
+-- a welcome the first time each player comes to this world; the names are
+-- kept, a few thousand at most
+local greeted: { [string]: boolean } = store.get("greeted") or {}
+
+local function welcome(player)
+	if greeted[player.name] then
+		return
+	end
+	greeted[player.name] = true
+	local n = 0
+	for _ in greeted do
+		n += 1
+	end
+	if n > 3000 then
+		greeted = { [player.name] = true }
+	end
+	store.set("greeted", greeted)
+	-- give the world a moment to arrive around them
+	world.after(6, function()
+		local start = if world.pockets(player) ~= nil
+			then "Start small: break a tree for wood, make tools at a workbench, and keep a light by you at night."
+			else "In creative you have every block, so build anything. Survival worlds are where the story is played."
+		ui.ask(player, {
+			title = "Welcome to the Green",
+			text = STORY .. "\n\n" .. start .. " Your goals (J, or Pause then Goals) say what's next.",
+			choices = { "Ask the gardeners more", "Let's go" },
+		}, function(who, choice)
+			if choice == 1 then
+				ask(nil, who)
+			end
+		end)
+	end)
+end
+
+world.on("player_joined", welcome)
+-- whoever was here before the gardeners started (the host, in a new world)
+world.after(0.2, function()
+	for _, p in world.players() do
+		welcome(p)
+	end
+end)

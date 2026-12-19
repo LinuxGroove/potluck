@@ -18,13 +18,27 @@ pub const TABS: &[&str] = &["Getting started", "Crafting", "Homestead", "Explori
 /// creations go under More.
 fn tab_of(group: &str) -> usize {
     match group {
-        "Getting started" => 0,
+        "Getting started" | "The island's story" | "Levels" => 0,
         "Tools and weapons" | "Mining" | "Smithing and cooking" | "Brewing" => 1,
         "Farming" | "Creatures" | "Building" | "Power" => 2,
         "Exploring" | "Travel" | "The deep" | "The Long Dusk" => 3,
         "Bosses" | "The Phoenix" => 4,
         _ => 5,
     }
+}
+
+/// The next goal to do: the first open goal not done, tab by tab, Getting
+/// started first, then the island's story, then the rest in the order listed.
+pub fn next(done: &BTreeSet<String>) -> Option<Listed> {
+    let mut all = crate::goals::all();
+    let first = |group: &str| match group {
+        "Getting started" => 0,
+        "The island's story" => 1,
+        _ => 2,
+    };
+    // stable: the order within each stays the order listed
+    all.sort_by_key(|l| (tab_of(&l.goal.group), first(&l.goal.group)));
+    all.into_iter().find(|l| !done.contains(&l.key) && crate::goals::open(l, done))
 }
 
 /// The tabs there are goals for (More only when something is in it).
