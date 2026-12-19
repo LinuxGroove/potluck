@@ -13844,3 +13844,12 @@ fn a_mini_game_makes_its_own_private_world_and_the_host_plays_it_like_a_guest() 
     net.set_arena_mode(net.my_id, None, false);
     assert!(!net.watching() && net.kept().is_none());
 }
+
+#[test]
+fn every_mini_game_carries_the_same_round_helper() {
+    let lib = crate::creations::Library::load();
+    let first = &lib.list["zone-rush"].files["round.luau"];
+    for id in crate::creations::ON_REQUEST {
+        assert_eq!(&lib.list[*id].files["round.luau"], first, "{id}'s round.luau is the one in Zone Rush, the starter to remix: change them together");
+    }
+}

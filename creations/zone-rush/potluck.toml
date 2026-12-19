@@ -1,0 +1,15 @@
+name = "Zone Rush"
+by = "Potluck"
+kind = "game"
+minigame = true
+about = "Two teams race to hold the yellow zone in the middle of the platform. Stand in it with nobody from the other team and your team scores; share it and nobody does. First to the score, or the most when time runs out, wins. A small mini game to remix: it shows the waiting room, teams, rounds and boards every mini game uses. No fighting, for everyone."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.44"
+tweak = "0.1"
+game = "0.2"
+ui = "0.3"
+arena = "0.1"
