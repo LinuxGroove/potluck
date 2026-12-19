@@ -354,6 +354,30 @@ pub fn clean_code(s: &str) -> String {
         .collect()
 }
 
+/// What a link or `--code=` on the command line asks the game to do on
+/// start: load a creation by its code (`potluck://c/N8GT-3WFA`, `--code=`, or
+/// `?code=` in the browser build) or open the Join screen with an address
+/// filled in (`potluck://join/host:port`). A join never connects by itself: a
+/// link from a web page shouldn't send anyone into a server unasked.
+pub fn link_act(args: &[String]) -> Option<crate::ui::Act> {
+    use crate::ui::Act;
+    for a in args {
+        let rest = a.strip_prefix("--code=").map(|c| format!("c/{c}")).or_else(|| a.strip_prefix("potluck://").map(|r| r.trim_end_matches('/').to_string()));
+        let Some(rest) = rest else { continue };
+        if let Some(code) = rest.strip_prefix("c/") {
+            let code = clean_code(code);
+            if code.len() == 8 {
+                return Some(Act::LoadCode(code));
+            }
+        } else if let Some(addr) = rest.strip_prefix("join/") {
+            if !addr.is_empty() && addr.len() <= 100 && addr.chars().all(|c| c.is_ascii_alphanumeric() || ".:-_/[]".contains(c)) {
+                return Some(Act::JoinLink(addr.to_string()));
+            }
+        }
+    }
+    None
+}
+
 fn platform() -> &'static str {
     if cfg!(target_os = "windows") {
         "windows"

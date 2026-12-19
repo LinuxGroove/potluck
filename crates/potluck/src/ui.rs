@@ -196,6 +196,8 @@ pub enum Act {
     PublishWorld(String, bool),
     Host,
     JoinAddress(String),
+    /// The Join screen with an address filled in, from a `potluck://join/` link: the player still presses Join.
+    JoinLink(String),
     OpenJoin,
     /// The official server, at the address the market gives.
     PlayOfficial,

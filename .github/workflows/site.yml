@@ -7,10 +7,14 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # the market's pages are copied again twice a day (tools/market_snapshot.py)
+  schedule:
+    - cron: "17 3,15 * * *"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # a push never cuts a market copy short; it waits its turn
+  cancel-in-progress: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,14 +25,36 @@ jobs:
   build:
     name: Build the website
     runs-on: ubuntu-24.04
+    # a full copy of the market is slow on purpose: one request at a time
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
+      - name: What the game holds, kept for as long as the game's files stay as they are
+        id: sitedata
+        uses: actions/cache@v4
+        with:
+          path: build/site-data
+          key: site-data-${{ hashFiles('crates/potluck/**', 'creations/**', 'Cargo.lock') }}
       - name: Install Bevy's build dependencies, Pillow and numpy
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev python3-pil python3-numpy
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.sitedata.outputs.cache-hit != 'true'
       - uses: Swatinem/rust-cache@v2
+        if: steps.sitedata.outputs.cache-hit != 'true'
       - name: Write what the game holds
+        if: steps.sitedata.outputs.cache-hit != 'true'
         run: "POTLUCK_SITE_DATA=$PWD/build/site-data cargo test --locked -p potluck site::"
+      - name: The last copy of the market
+        uses: actions/cache@v4
+        with:
+          path: build/market-data
+          key: market-data-${{ github.run_id }}
+          restore-keys: market-data-
+      - name: Copy the market again (twice a day, or when asked)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          # Exit 3 means the market didn't answer: the last copy stays.
+          python3 tools/market_snapshot.py --delay 1.0 || { code=$?; [ "$code" = 3 ] || exit "$code"; echo "::warning::The market did not answer; the pages use the last copy."; }
       - name: Build the pages
         run: python3 tools/website.py
       - name: Put the browser build back at /play, if there is one
