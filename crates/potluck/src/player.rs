@@ -214,6 +214,9 @@ pub struct Me {
     /// Strikes this player made since the last frame, for the red flash:
     /// (middle, size, yaw).
     pub strikes: Vec<crate::hitfx::Strike>,
+    /// Other players this player struck since the last frame, to turn them
+    /// red as a struck creature turns.
+    pub struck: Vec<u32>,
     /// Where the player was last hurt too badly, for the map's marker.
     pub fell_at: Option<Vec3>,
     /// The same, for telling the host (creations' `player_fell`).
@@ -313,6 +316,7 @@ impl Default for Me {
             hurt: 9.0,
             vignette: 0.0,
             strikes: vec![],
+            struck: vec![],
             fell_at: None,
             fell: None,
             xp: None,

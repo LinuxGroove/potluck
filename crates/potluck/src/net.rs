@@ -3087,6 +3087,13 @@ fn blank_body(id: u64) -> Body {
 #[derive(Component)]
 pub struct PlayerView(u32, u8);
 
+impl PlayerView {
+    /// Whose body it is.
+    pub fn id(&self) -> u32 {
+        self.0
+    }
+}
+
 /// A person made of painted boxes (`creatures::Person`), for other players
 /// and for yourself seen from behind.
 fn spawn_person<'a>(commands: &'a mut Commands, look: &crate::skins::Look, pos: Vec3) -> EntityCommands<'a> {

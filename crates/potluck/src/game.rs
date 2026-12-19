@@ -394,9 +394,8 @@ pub fn interact(
             if settings.survival {
                 me.effort += 0.1;
             }
-            if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id) {
-                me.strikes.push((p.pos + Vec3::Y * 0.95, Vec3::new(0.8, 1.9, 0.8), 0.0, None));
-            }
+            // they turn red, as a creature does
+            me.struck.push(id);
         }
     } else if let Some(id) = me.aim_body {
         if go {

@@ -1,6 +1,6 @@
-//! What a hit looks like: a creature you strike turns red for a moment (its
-//! own parts, never a box; the camera never moves), and a key shows every
-//! hit box.
+//! What a hit looks like: a creature or another player you strike turns red
+//! for a moment (their own parts, never a box; the camera never moves), and
+//! a key shows every hit box.
 
 use bevy::prelude::*;
 
@@ -21,13 +21,34 @@ pub type Strike = (Vec3, Vec3, f32, Option<u64>);
 #[derive(Resource, Default)]
 pub struct Hurt(pub std::collections::HashMap<u64, f32>);
 
+/// Other players that are red from your blow, and for how long yet.
+#[derive(Resource, Default)]
+pub struct HurtPeople(pub std::collections::HashMap<u32, f32>);
+
 /// The material a part had before it turned red.
 #[derive(Component)]
 pub struct Unhurt(Handle<StandardMaterial>);
 
+/// The same for a person's part, which wears a rim of light.
+#[derive(Component)]
+pub struct UnhurtRim(Handle<crate::render::RimMaterial>);
+
 /// Red copies of materials, by the original's id.
 #[derive(Resource, Default)]
 pub struct Reds(std::collections::HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>);
+
+/// Red copies of people's rimmed materials, by the original's id.
+#[derive(Resource, Default)]
+pub struct RedRims(std::collections::HashMap<AssetId<crate::render::RimMaterial>, Handle<crate::render::RimMaterial>>);
+
+/// A material turned red by a blow, as much as `strength` (0 to 1).
+pub fn reddened(mat: &StandardMaterial, strength: f32) -> StandardMaterial {
+    let mut mat = mat.clone();
+    let col = mat.base_color.to_srgba();
+    mat.base_color = Color::srgba(col.red + (1.0 - col.red) * strength, col.green * (1.0 - strength), col.blue * (1.0 - strength), col.alpha);
+    mat.emissive += LinearRgba::rgb(0.35 * strength, 0.0, 0.0);
+    mat
+}
 
 #[derive(Component)]
 pub struct Flash {
@@ -94,8 +115,12 @@ pub fn flashes(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut live: Query<(Entity, &mut Flash, &MeshMaterial3d<StandardMaterial>)>,
     mut hurt: ResMut<Hurt>,
+    mut people: ResMut<HurtPeople>,
 ) {
     let alpha = if settings.reduce_flashing { 0.25 } else { 0.55 };
+    for id in std::mem::take(&mut me.struck) {
+        people.0.insert(id, LIFE);
+    }
     for (at, size, yaw, body) in std::mem::take(&mut me.strikes) {
         if let Some(id) = body {
             hurt.0.insert(id, LIFE);
@@ -142,11 +167,8 @@ pub fn tint_hurt(
                         .0
                         .entry(from.id())
                         .or_insert_with(|| {
-                            let mut mat = mats.get(&from).cloned().unwrap_or_default();
-                            let col = mat.base_color.to_srgba();
-                            mat.base_color = Color::srgba(col.red + (1.0 - col.red) * strength, col.green * (1.0 - strength), col.blue * (1.0 - strength), col.alpha);
-                            mat.emissive += LinearRgba::rgb(0.35 * strength, 0.0, 0.0);
-                            mats.add(mat)
+                            let mat = mats.get(&from).cloned().unwrap_or_default();
+                            mats.add(reddened(&mat, strength))
                         })
                         .clone();
                     commands.entity(e).insert(Unhurt(from));
@@ -157,6 +179,81 @@ pub fn tint_hurt(
                     commands.entity(e).remove::<Unhurt>();
                 }
                 _ => {}
+            }
+        }
+    }
+    hurt.0.retain(|_, t| *t > -0.5);
+}
+
+/// Turns the parts of other players you just struck red, and back, just as
+/// `tint_hurt` does a creature's: a person's parts wear a rim of light, or
+/// plain materials when ray traced.
+#[allow(clippy::too_many_arguments)]
+pub fn tint_people(
+    mut commands: Commands,
+    mut hurt: ResMut<HurtPeople>,
+    mut reds: ResMut<Reds>,
+    mut red_rims: ResMut<RedRims>,
+    time: Res<Time>,
+    settings: Res<Settings>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut rims: Option<ResMut<Assets<crate::render::RimMaterial>>>,
+    views: Query<(&crate::net::PlayerView, &Children)>,
+    mut plain: Query<(Entity, &mut MeshMaterial3d<StandardMaterial>, Option<&Unhurt>), With<crate::creatures::PartView>>,
+    mut rimmed: Query<(Entity, &mut MeshMaterial3d<crate::render::RimMaterial>, Option<&UnhurtRim>), With<crate::creatures::PartView>>,
+) {
+    let dt = time.delta_secs();
+    for t in hurt.0.values_mut() {
+        *t -= dt;
+    }
+    let strength = if settings.reduce_flashing { 0.4 } else { 0.8 };
+    for (v, children) in &views {
+        let red = hurt.0.get(&v.id()).is_some_and(|t| *t > 0.0);
+        for c in children.iter() {
+            if let Ok((e, mut m, was)) = plain.get_mut(c) {
+                match (red, was) {
+                    (true, None) => {
+                        let from = m.0.clone();
+                        let to = reds
+                            .0
+                            .entry(from.id())
+                            .or_insert_with(|| {
+                                let mat = mats.get(&from).cloned().unwrap_or_default();
+                                mats.add(reddened(&mat, strength))
+                            })
+                            .clone();
+                        commands.entity(e).insert(Unhurt(from));
+                        m.0 = to;
+                    }
+                    (false, Some(u)) => {
+                        m.0 = u.0.clone();
+                        commands.entity(e).remove::<Unhurt>();
+                    }
+                    _ => {}
+                }
+            } else if let (Ok((e, mut m, was)), Some(rims)) = (rimmed.get_mut(c), rims.as_deref_mut()) {
+                match (red, was) {
+                    (true, None) => {
+                        let from = m.0.clone();
+                        let to = match red_rims.0.get(&from.id()) {
+                            Some(to) => to.clone(),
+                            None => {
+                                let Some(mut mat) = rims.get(&from).cloned() else { continue };
+                                mat.base = reddened(&mat.base, strength);
+                                let to = rims.add(mat);
+                                red_rims.0.insert(from.id(), to.clone());
+                                to
+                            }
+                        };
+                        commands.entity(e).insert(UnhurtRim(from));
+                        m.0 = to;
+                    }
+                    (false, Some(u)) => {
+                        m.0 = u.0.clone();
+                        commands.entity(e).remove::<UnhurtRim>();
+                    }
+                    _ => {}
+                }
             }
         }
     }
