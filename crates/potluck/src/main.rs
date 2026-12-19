@@ -130,6 +130,8 @@ fn web_args() -> Vec<String> {
 }
 
 fn main() {
+    // a log file and a crash report in the data folder, before anything can go wrong
+    crashlog::start();
     // NVIDIA's driver on Wayland can lose the window a few seconds in with
     // explicit sync ("Timeline acquire sync point set, but no buffer
     // committed"), so it's off unless set otherwise
@@ -215,7 +217,7 @@ fn main() {
         memory_hints: if big_blocks { bevy::render::settings::MemoryHints::Performance } else { bevy::render::settings::MemoryHints::MemoryUsage },
         ..default()
     };
-    app.add_plugins(DefaultPlugins.set(bevy::render::RenderPlugin { render_creation: wgpu.into(), ..default() }).set(WindowPlugin {
+    app.add_plugins(DefaultPlugins.set(bevy::render::RenderPlugin { render_creation: wgpu.into(), ..default() }).set(bevy::log::LogPlugin { custom_layer: crashlog::layer, ..default() }).set(WindowPlugin {
         primary_window: Some(Window {
             title: "Potluck".into(),
             resolution,

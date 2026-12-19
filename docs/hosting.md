@@ -217,6 +217,15 @@ Each tester's page is also their guide: downloading the game from the repository
 
 What testers write and attach is public, on GitHub and at `/playtest-shots/`; an admin can remove a screenshot from the Testing page.
 
+#### Before inviting testers
+
+The game only plays on servers that speak its network protocol (`net::PROTOCOL`, which changes often), so testers and the official servers have to move together:
+
+1. Publish a pre-release with the **Release** workflow. That fills the releases page the tester guide links to and the snap's candidate channel.
+2. Deploy the official servers (`potluck-server` on every fleet node, and the Lobby) from the same tag, not from edge. Check `/status.json` on each: its `protocol` must match the release's.
+3. Only then send invites. Until the next release, deploy servers only from release tags; a server built from `main` after a protocol change turns every tester away.
+4. When a game crashes, ask for the newest `crash-*.txt` and `potluck.log` from the `logs` folder in the game's data folder (the tester guide says where it is on each system).
+
 ### The relay
 
 The relay runs in the market's snap, on the same machine: iroh-relay at the version the game uses, on HTTPS port 8443 (`relay.port`) with the certificate Caddy keeps for `domain` (read again every day, so renewals reach it), and UDP 7842, where games learn the address the internet sees them at, which is where hole punching starts. Caddy hands it port 80's `/generate_204`, where games check for a captive portal. Games get its address (`https://market.potluck.linuxgroove.com:8443`) from the market, and it asks the market (`/api/relay/allow`, with `relay.token`) before carrying a key. It's on as soon as `domain` is set; `relay.rate` is what each game may send through it (KB a second, 192), and `relay.mode=off` turns it off. Nothing on it needs keeping; the market's `relay_keys` rows run out by themselves.
