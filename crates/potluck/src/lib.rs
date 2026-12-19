@@ -22,6 +22,7 @@ pub mod check;
 #[cfg(target_arch = "wasm32")]
 #[path = "check_web.rs"]
 pub mod check;
+pub mod crashlog;
 pub mod creations;
 pub mod creatures;
 pub mod autoplay;

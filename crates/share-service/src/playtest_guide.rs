@@ -250,6 +250,14 @@ pub fn testing() -> Markup {
                 li { "Ideas and \u{201c}this confused me\u{201d} are as welcome as crashes." }
             }
             p.sub { "For example: \u{201c}I opened the chest by the camp, took the planks and walked away. I expected the lid to close. It stayed open until I rejoined. It happens every time.\u{201d}" }
+            h3 { "If the game closes by itself" }
+            p { "Potluck writes a log as you play, and a crash report when it closes by itself. Send us the newest " code { "crash-" } " file and " code { "potluck.log" } " (or " code { "potluck.previous.log" } ", if you started the game again since) with your report. They're in the " code { "logs" } " folder:" }
+            ul {
+                li { b { "Windows: " } code { "%APPDATA%\\Potluck\\logs" } " (type it into File Explorer's address bar)" }
+                li { b { "macOS: " } code { "~/Library/Application Support/Potluck/logs" } " (in Finder, Go, Go to Folder)" }
+                li { b { "Linux (snap): " } code { "~/snap/potluck/common/logs" } }
+            }
+            p.sub { "The game's " b { "About" } " page says where the folder is too." }
         }
     }
 }
