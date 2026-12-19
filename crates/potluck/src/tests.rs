@@ -7476,6 +7476,46 @@ fn a_pad_opens_the_keyboard_on_a_field_and_esc_from_a_menu_goes_back_to_playing(
 }
 
 #[test]
+fn backspace_in_an_item_search_keeps_the_search_chosen() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::input::Controls;
+    use crate::ui::{field_at, menu_items, Focus, Screen, WorldInfo};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings::default()).insert_resource(crate::player::Me::default()).insert_resource(crate::KnobEdits::default());
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    let press = |app: &mut App, f: &dyn Fn(&mut Controls)| {
+        let mut c = Controls::default();
+        f(&mut c);
+        app.insert_resource(c);
+        app.world_mut().run_system_once(crate::ui::menu_input).unwrap();
+    };
+    // where the search is in the list as it stands now
+    let field = |app: &App| {
+        let w = app.world();
+        let (_, items) = menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<crate::settings::Settings>(), w.resource::<WorldInfo>());
+        field_at(&items, "blocks_search").expect("Blocks has a search")
+    };
+    app.world_mut().resource_mut::<Focus>().go(Screen::Blocks);
+    // typing goes to the search, and the squares narrow
+    press(&mut app, &|c| c.typed = "stone".into());
+    assert_eq!(app.world().resource::<Focus>().sel, field(&app));
+    // each Backspace brings squares back, and the search stays chosen
+    for left in (0..5).rev() {
+        press(&mut app, &|c| c.backspace = true);
+        let f = app.world().resource::<Focus>();
+        assert_eq!(f.fields.get("blocks_search").map(|t| t.chars().count()), Some(left));
+        let sel = f.sel;
+        assert_eq!(sel, field(&app), "the search keeps the focus with {left} letters left");
+        // and a frame with nothing pressed leaves it there
+        press(&mut app, &|_c: &mut Controls| {});
+        assert_eq!(app.world().resource::<Focus>().sel, field(&app));
+    }
+}
+
+#[test]
 fn a_picture_of_a_creation_is_kept_only_with_something_in_it() {
     let (w, h) = (100usize, 50usize);
     let sky: Vec<u8> = (0..w * h).flat_map(|_| [120u8, 160, 210, 255]).collect();

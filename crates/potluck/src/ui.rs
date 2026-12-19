@@ -1184,6 +1184,11 @@ pub fn hidden_by_search(find: &Search, focus: &Focus, kind: &Kind) -> bool {
     }
 }
 
+/// Where the field with this key is in a menu's items.
+pub fn field_at(items: &[Item], key: &str) -> Option<usize> {
+    items.iter().position(|i| matches!(&i.kind, Kind::Field { key: k, .. } if k == key))
+}
+
 /// Every block and item to look up in the item guide or search for on
 /// Blocks, in the order of Blocks' pages, that match what's typed in a
 /// search (see `Search`).
@@ -3046,6 +3051,13 @@ pub fn menu_input(
             if changed {
                 let v: String = v.chars().take(crate::keyboard::max_len(key)).collect();
                 set_field(&mut focus, &mut settings, key, &v);
+                // a search that narrows the squares above it moves the field
+                // along the list as it changes (Backspace brings squares
+                // back), so the field stays chosen wherever it lands
+                let (_, now) = menu_items(&focus, &lib, &scripts, &settings, &info);
+                if let Some(n) = field_at(&now, key) {
+                    focus.sel = n;
+                }
             }
             if clicked {
                 info!("field {key} pressed: touch {}, pad last {}, handheld {}", c.touched, c.pad, c.handheld);
