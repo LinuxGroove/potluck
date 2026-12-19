@@ -19,9 +19,18 @@ pub const WALK_SPEED: f32 = WALK;
 pub const SPRINT_SPEED: f32 = SPRINT;
 const WALK: f32 = 4.3;
 const SPRINT: f32 = 7.8;
-/// The most speed hopping builds on top of a sprint, and what each hop adds.
-const HOP_MAX: f32 = 0.35;
-const HOP_ADD: f32 = 0.12;
+/// The most speed hopping builds on top of a sprint, what each hop adds and
+/// how much of it a second on the ground spends: it builds over five or six
+/// hops and fades over a few seconds of running.
+const HOP_MAX: f32 = 0.3;
+const HOP_ADD: f32 = 0.06;
+const HOP_FADE: f32 = 0.1;
+/// How quickly the feet take speed to what's wished for: on the ground, in
+/// the air, and on landing faster than a run, where it bleeds off over about
+/// half a second rather than stopping at once.
+const GRIP_GROUND: f32 = 14.0;
+const GRIP_AIR: f32 = 3.0;
+const GRIP_LANDING: f32 = 3.0;
 const SNEAK: f32 = 1.6;
 /// Up a ladder or vines while moving or jumping, and down them, slowly,
 /// with neither.
@@ -567,6 +576,21 @@ pub fn on_ladder(w: &Voxels, pos: Vec3) -> bool {
     [0.1, 1.0].iter().any(|&up| blocks::is_climbable(w.at((pos + Vec3::Y * up).floor().as_ivec3())))
 }
 
+/// How quickly speed goes toward what's wished for. Landing from a sprint
+/// jump still going the same way, faster than the ground's speed, eases the
+/// extra off instead of stopping it short; turning or letting go grips at once.
+pub fn ground_grip(on_ground: bool, now: Vec2, target: Vec2) -> f32 {
+    if !on_ground {
+        return GRIP_AIR;
+    }
+    let ahead = now.dot(target.normalize_or_zero());
+    if target.length() > 0.5 && now.length() > target.length() && ahead > now.length() * 0.9 {
+        GRIP_LANDING
+    } else {
+        GRIP_GROUND
+    }
+}
+
 /// One frame of swimming: jump swims up, crouch down, and with neither the
 /// player floats up to rest with their eyes just over the surface. Under
 /// water, swimming forward goes the way they look. Every speed eases to
@@ -1002,7 +1026,7 @@ pub fn walk(
         if !me.sprint || me.in_water || climbing {
             me.hop = 0.0;
         } else if me.on_ground {
-            me.hop = (me.hop - dt * 0.15).max(0.0);
+            me.hop = (me.hop - dt * HOP_FADE).max(0.0);
         }
         let speed = if me.sprint && me.hop > 0.0 { speed * (1.0 + me.hop) } else { speed };
         // in the air a sprint jump is a little quicker than running
@@ -1010,7 +1034,7 @@ pub fn walk(
         let speed = if me.in_water { speed * 0.6 } else { speed };
         let speed = speed * (1.0 + STRIDE_STEP * me.perks[STRIDE].min(3.0));
         let target = wish * speed;
-        let grip = if me.on_ground { 14.0 } else if me.sprint { 6.0 } else { 3.0 };
+        let grip = ground_grip(me.on_ground, Vec2::new(vel.x, vel.z), Vec2::new(target.x, target.z));
         vel.x += (target.x - vel.x) * (dt * grip).min(1.0);
         vel.z += (target.z - vel.z) * (dt * grip).min(1.0);
         if climbing {

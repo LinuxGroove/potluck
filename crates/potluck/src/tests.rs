@@ -10677,6 +10677,31 @@ fn sprinting_landing_and_spectating() {
     assert!(app.world().resource::<Me>().flying, "spectators fly");
 }
 
+/// Sprint jumps build speed over several hops, and landing faster than a
+/// run eases the extra off rather than stopping it short; turning or letting
+/// go still grips at once.
+#[test]
+fn sprint_jumps_build_and_lose_speed_gently() {
+    use crate::player::ground_grip;
+    let run = Vec2::new(0.0, -crate::player::SPRINT_SPEED);
+    let fast = run * 1.4;
+    let landing = ground_grip(true, fast, run);
+    let running = ground_grip(true, run, run);
+    assert!(landing * 3.0 < running, "landing fast eases ({landing}) where running grips ({running})");
+    // after a quarter of a second on the ground, still faster than a run
+    let mut v = fast;
+    for _ in 0..15 {
+        let g = ground_grip(true, v, run);
+        v += (run - v) * (g / 60.0).min(1.0);
+    }
+    assert!(v.length() > run.length() * 1.1, "a landing keeps most of its speed for a moment: {}", v.length());
+    // turning round, or letting go, isn't eased
+    assert_eq!(ground_grip(true, fast, -run), running, "turning grips");
+    assert_eq!(ground_grip(true, fast, Vec2::ZERO), running, "stopping grips");
+    // in the air, speed comes slowly
+    assert!(ground_grip(false, run, fast) < running / 3.0);
+}
+
 /// Flat grass to y 20 over 64 x 64 blocks, with a wall round it when asked.
 fn flat_world() -> Voxels {
     let mut w = Voxels::empty(1);
