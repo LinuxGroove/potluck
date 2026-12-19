@@ -257,7 +257,8 @@ class Market:
                     state = {"open": "open", "full": "full", "asleep": "asleep, wakes when someone goes"}.get(w.get("state"), w.get("state") or "")
                     out.append(f'<li data-id="{esc(str(w.get("id", "")))}"><b>{esc(w["name"])}</b> <span class="muted">{esc(w.get("about") or "")}</span> <span class="live">{w.get("players", 0)} playing, {esc(state)}</span></li>')
                 else:
-                    out.append(f'<li><b>{esc(w["name"])}</b> <span class="muted">{esc(w.get("about") or "")}</span> <span class="live">{w.get("players", 0)} of {w.get("max_players", 0)} playing</span> <code>{esc(w["address"])}</code></li>')
+                    join = f' <a class="btn" href="potluck://join/{esc(w["address"].replace("ws://", "").replace("wss://", ""))}">Join in Potluck</a>' if self.site.config.get("deep_links") else ""
+                    out.append(f'<li><b>{esc(w["name"])}</b> <span class="muted">{esc(w.get("about") or "")}</span> <span class="live">{w.get("players", 0)} of {w.get("max_players", 0)} playing</span> <code>{esc(w["address"])}</code>{join}</li>')
             return f'<ul class="rows servers">{"".join(out)}</ul>'
 
         body = (self.head(page, "Servers", "Official worlds and mini games, and servers players listed. These numbers refresh while this page is open.") +
