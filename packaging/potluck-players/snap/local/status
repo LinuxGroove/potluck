@@ -24,6 +24,9 @@ if err="$(get /api/v1/health 2>&1 >/dev/null)"; then
   for m in "$(cfg planner-model gpt-oss-120b)" "$(cfg planner-helper-model Qwen3-30B-A3B-Instruct-2507)"; do
     if echo "$models" | tr '{' '\n' | grep -F "\"$m\"" | grep -q '"downloaded":true'; then echo "  $m: downloaded"; else echo "  $m: not downloaded yet (see: sudo snap logs potluck-players.lemonade)"; fi
   done
+elif case "$err" in *" 401 "*) true ;; *) false ;; esac; then
+  # it answered, but the key is readable only by root and the snap's daemon user
+  echo "Lemonade is up on port $port (its key isn't readable by you; run with sudo to see the models)."
 else
   echo "Lemonade isn't answering on port $port (${err:-no detail}). See: sudo snap logs potluck-players.lemonade"
 fi
