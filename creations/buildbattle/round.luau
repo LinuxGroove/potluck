@@ -156,8 +156,17 @@ function M.send_to_room(r: Round, id: number)
 end
 
 function M.watch(r: Round, id: number)
+	sent_at[id] = world.time()
 	arena.mode(id, "spectator")
 	world.send(id, r.spec.watch, r.spec.name)
+end
+
+-- far below where those watching float, or far off to the side: a late
+-- joiner whose trip or spectating was lost while they were still arriving,
+-- falling through the empty sky under the map
+function M.lost_watcher(r: Round, at: vector): boolean
+	local d = at - r.spec.watch
+	return d.y < -40 or math.abs(d.x) > 160 or math.abs(d.z) > 160
 end
 
 -- fills the box from `a` to `b` with `block`, leaving out the box from `k1`
@@ -278,6 +287,15 @@ function M.new(spec: Spec): Round
 			-- nothing from an earlier game comes along
 			if waiting and M.in_room(r, p.position) then
 				M.empty(id)
+			end
+			-- anyone watching who has dropped out of sight goes back to watch
+			if
+				(r.phase == "playing" or r.phase == "ending")
+				and not r.players[id]
+				and M.lost_watcher(r, p.position)
+				and now - (sent_at[id] or -10) > 3
+			then
+				M.watch(r, id)
 			end
 		end
 		if r.phase == "waiting" and n >= spec.min then
