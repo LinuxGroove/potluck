@@ -83,7 +83,12 @@ section: make
         <p>If you use the <code>pi-mcp-adapter</code> package instead of the built-in support, it reads the same files. <a href="https://pi.dev" rel="noopener">pi.dev</a></p>
       </div>
       <div class="panel p-antigravity">
-        <p>In Antigravity, open <b>Manage MCP Servers</b> from the agent panel's <b>...</b> menu and choose <b>View raw config</b>. That's <code>~/.gemini/config/mcp_config.json</code>; a project can also have its own at <code>.agents/mcp_config.json</code>. Add:</p>
+        <p>Start the game first, with the dev bridge on, so Antigravity has something to connect to.</p>
+        <p><b>Desktop app.</b> Open <b>Plugins</b>, then <b>Installed</b>, and scroll to <b>MCP Servers</b>. Click <b>Add MCP Server (+)</b>, then <b>+ Custom</b> beside the search field. Name it <code>potluck</code>, give it the Streamable HTTP address <code>http://127.0.0.1:47130/mcp</code> and click <b>Add</b>. If you don't see MCP Servers, change <b>Settings</b>, <b>General</b>, <b>Interface Layout</b> from Knowledge Work to <b>Software Engineering</b>.</p>
+        <p><b>Command line.</b> In a terminal, once:</p>
+        <pre class="code"><code>agy mcp add potluck http://127.0.0.1:47130/mcp</code></pre>
+        <p><code>agy mcp list</code> shows what's set up and <code>agy mcp remove potluck</code> takes the game out again. Inside a session, <code>/mcp</code> lets you check, restart, turn on or turn off each server.</p>
+        <p><b>By hand.</b> Both read <code>~/.gemini/config/mcp_config.json</code>, and a project can have its own at <code>.agents/mcp_config.json</code>. Add:</p>
         <pre class="code"><code>{
   "mcpServers": {
     "potluck": {
