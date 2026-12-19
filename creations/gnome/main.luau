@@ -39,6 +39,9 @@ local Gnome = world.creature {
 
 local FLOWERS = { "Red flower", "Blue flower", "White flower", "Violet flower" }
 
+-- the island's story, told to newcomers and to anyone who asks
+local STORY = "This island had greens like this one once, warm with hearths and full of neighbors. Three of them went cold long ago: one by the shore, one in the woods and one up on the heights.\n\nLight them again and the island starts telling its secrets. Hazel keeps the relics you find, and something under the deepest vaults keeps the dark."
+
 -- what to ask about, and what a gardener says
 local TOPICS = {
 	{
@@ -69,8 +72,6 @@ local GETTING_BY = {
 	"Break blocks to gather them. Any table is a workbench: Interact on it to make planks, lights, tools, even a hot air balloon. Crates keep your things.\n\nInteract on grass to dig farmland, and plant wheat or carrots. Keep food with you, and a lantern by your door: Gloomlings can't bear light.",
 }
 
--- the island's story, told to newcomers and to anyone who asks
-local STORY = "This island had greens like this one once, warm with hearths and full of neighbors. Three of them went cold long ago: one by the shore, one in the woods and one up on the heights.\n\nLight them again and the island starts telling its secrets. Hazel keeps the relics you find, and something under the deepest vaults keeps the dark."
 local function ask(gnome: any?, player)
 	local topics = table.clone(TOPICS)
 	if world.pockets(player) ~= nil then

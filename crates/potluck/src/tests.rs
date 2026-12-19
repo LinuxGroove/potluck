@@ -6397,6 +6397,12 @@ fn gnomes_tell_survival_players_how_to_get_by() {
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
     let topic = asked(&scripts, 7).unwrap();
     assert!(topic.text.contains("workbench") && topic.text.ends_with("can't bear light."), "{}", topic.text);
+    // and each player is welcomed with the island's story, once
+    run(&mut scripts, &mut voxels, &mut herd, 7.0);
+    let welcomed = |scripts: &Scripts, pid: u32| scripts.shared.lock().unwrap().ui.panels.get(&pid).map(|q| q.iter().filter(|p| p.title == "Welcome to the Green").count()).unwrap_or(0);
+    assert_eq!(welcomed(&scripts, 8), 1, "Bo is welcomed");
+    let greeted = scripts.shared.lock().unwrap().store.get("gnome", "greeted").cloned().unwrap_or_default();
+    assert!(greeted.get("Ada").is_some() && greeted.get("Bo").is_some(), "{greeted}");
     assert_eq!(scripts.vms["gnome"].error, None);
 }
 
@@ -12000,7 +12006,8 @@ fn base_goals_chain_up_without_loops() {
     for (id, parent) in &after {
         let mut at = parent.clone();
         let mut steps = 0;
-        while !at.is_empty() {
+        // another creation's goal (`creation/id`) is that creation's to list
+        while !at.is_empty() && !at.contains('/') {
             assert!(after.contains_key(&at), "{id} comes after {at}, which isn't a goal");
             at = after[&at].clone();
             steps += 1;
