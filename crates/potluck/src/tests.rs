@@ -10702,6 +10702,21 @@ fn sprint_jumps_build_and_lose_speed_gently() {
     assert!(ground_grip(false, run, fast) < running / 3.0);
 }
 
+/// Sprinting pumps the arms in the view, one against the other, and
+/// standing or walking leaves them where they rest.
+#[test]
+fn sprinting_pumps_the_arms_one_against_the_other() {
+    use crate::held::pump;
+    let still = pump(1.3, 0.0, 1.0);
+    assert_eq!(still.translation, Vec3::ZERO, "no pump, no move");
+    assert!(still.rotation.abs_diff_eq(Quat::IDENTITY, 1e-6));
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let (right, left) = (pump(quarter, 1.0, 1.0), pump(quarter, 1.0, -1.0));
+    assert!(right.translation.z < 0.0 && right.translation.y > 0.0, "the right arm forward and up: {:?}", right.translation);
+    assert!((right.translation + left.translation).length() < 1e-6, "the left goes the other way");
+    assert!(right.translation.length() < 0.1, "a pump, not a lurch: {:?}", right.translation);
+}
+
 /// Flat grass to y 20 over 64 x 64 blocks, with a wall round it when asked.
 fn flat_world() -> Voxels {
     let mut w = Voxels::empty(1);

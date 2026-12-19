@@ -44,6 +44,33 @@ pub struct InView {
     grip: Grip,
     dip: f32,
     swing: Swinging,
+    /// How much the arms pump as the player sprints (eased 0 to 1), and
+    /// where in the stride they are.
+    pump: f32,
+    phase: f32,
+}
+
+/// The left arm, seen only while sprinting, pumping against the right.
+#[derive(Component)]
+pub struct LeftArm(String);
+
+/// Blocks run for one whole pump of the arms (two strides).
+const PUMP_STRIDE: f32 = 4.8;
+
+/// How far the view's things move as the arms pump, `w` (0 to 1) of the way
+/// in and at `phase` through a stride: forward and up, then back and down,
+/// the left arm (`side` -1) against the right (1). Only the arms move: the
+/// camera never does.
+pub fn pump(phase: f32, w: f32, side: f32) -> Transform {
+    let s = phase.sin() * side * w;
+    Transform::from_translation(Vec3::new(0.0, 0.07 * s, -0.12 * s) * CLOSE).with_rotation(Quat::from_rotation_x(0.22 * s))
+}
+
+/// The empty arm's place in the view, mirrored to the left.
+fn left_in_view() -> Transform {
+    let t = in_view(Grip::Arm);
+    let r = t.rotation;
+    Transform { translation: Vec3::new(-t.translation.x, t.translation.y, t.translation.z), rotation: Quat::from_xyzw(r.x, -r.y, -r.z, r.w), scale: Vec3::new(-t.scale.x, t.scale.y, t.scale.z) }
 }
 
 /// How the view's thing is held, which says where it rests and how it
@@ -671,6 +698,7 @@ pub fn mine(
     mut view: Query<(Entity, &mut InView, &mut Transform, &mut Visibility, Option<&Children>)>,
     mut things: Query<&mut Transform, (With<InHand>, Without<InView>)>,
     mut arms: Query<(&HoldingArm, &mut Transform), (Without<InHand>, Without<InView>)>,
+    mut left: Query<(Entity, &LeftArm, &mut Transform, &mut Visibility), (Without<InHand>, Without<InView>, Without<HoldingArm>)>,
     mut body: Query<&mut Holds, With<crate::net::MyView>>,
 ) {
     let held = me.held(settings.survival);
@@ -681,7 +709,7 @@ pub fn mine(
     let swung = me.swung.take();
     let Ok(cam) = cam.single() else { return };
     let Ok((e, mut v, mut t, mut vis, children)) = view.single_mut() else {
-        commands.entity(cam).with_child((InView { shown: None, grip: Grip::Arm, dip: 1.0, swing: Swinging::default() }, Transform::default(), Visibility::Hidden));
+        commands.entity(cam).with_child((InView { shown: None, grip: Grip::Arm, dip: 1.0, swing: Swinging::default(), pump: 0.0, phase: 0.0 }, Transform::default(), Visibility::Hidden));
         return;
     };
     let show = me.first_person() && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen);
@@ -733,8 +761,38 @@ pub fn mine(
     } else {
         v.dip = (v.dip - step).max(0.0);
     }
+    // sprinting on the ground, the arms pump with the stride
+    let dt = time.delta_secs();
+    let speed = Vec2::new(me.vel.x, me.vel.z).length();
+    let running = show && me.sprint && me.on_ground && !me.flying && !me.in_water && speed > 2.0;
+    v.pump += (if running { 1.0 } else { 0.0 } - v.pump) * (dt * 8.0).min(1.0);
+    if v.pump > 0.001 {
+        v.phase = (v.phase + dt * speed / PUMP_STRIDE * std::f32::consts::TAU) % std::f32::consts::TAU;
+    } else {
+        v.phase = 0.0;
+    }
+    let pumped = pump(v.phase, v.pump, 1.0);
     let k = v.dip * v.dip * (3.0 - 2.0 * v.dip);
-    t.translation = Vec3::new(0.0, -0.35 * CLOSE * k, 0.0);
+    t.translation = Vec3::new(0.0, -0.35 * CLOSE * k, 0.0) + pumped.translation;
+    t.rotation = pumped.rotation;
+    // the left arm, while they pump
+    let key = settings.look().key.to_string();
+    match left.single_mut() {
+        Ok((le, l, mut lt, mut lv)) => {
+            if l.0 != key {
+                commands.entity(le).despawn();
+            } else {
+                lv.set_if_neq(if show && v.pump > 0.02 { Visibility::Inherited } else { Visibility::Hidden });
+                let p = pump(v.phase, v.pump, -1.0);
+                *lt = Transform { translation: left_in_view().translation + p.translation, rotation: p.rotation * left_in_view().rotation, scale: left_in_view().scale };
+            }
+        }
+        Err(_) if show => {
+            let on = commands.spawn((left_in_view(), Visibility::Hidden, LeftArm(key), ChildOf(cam))).id();
+            draw_arm(&mut commands, on, making.arm(&settings.look()));
+        }
+        Err(_) => {}
+    }
     for c in &drawn {
         if let Ok(mut ct) = things.get_mut(*c) {
             *ct = posed(v.grip, swing);
