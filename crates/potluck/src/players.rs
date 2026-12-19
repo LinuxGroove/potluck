@@ -2209,6 +2209,7 @@ fn step(cfg: &Arc<Cfg>, seats: &mut [Seat], i: usize, dt: f32, clock: f32, rng: 
                     ai: Some(ai::AiHello { persona: s.persona.to_string(), nonce: s.my_nonce.clone(), version: env!("CARGO_PKG_VERSION").to_string() }),
                     world: String::new(),
                     ticket: None,
+                    base: String::new(),
                 };
                 let _ = out.send(net::frame_msg(&hello));
                 s.out = Some(out);

@@ -74,7 +74,7 @@ Each creation runs in its own sandbox. These are its limits, per creation, per w
 |---|---|
 | Memory | 32 MB |
 | Running its top level when it loads | 300 ms |
-| Each tick (ten a second): its timers, world events and every creature's handlers together | 15 ms |
+| Each tick (ten a second): its timers, world events and every creature's handlers together | 15 ms (when every creation together passes 25 ms in a tick, the rest still hear their events and timers, but their creatures' `tick` waits for the next tick and gets the time it missed added to `dt`) |
 | Creatures at once | 64 |
 | Kinds of creature | 24 (16 before 0.40) |
 | A body | 64 boxes (a Blockbench model's cubes past 64 are left out), each up to 6 blocks a side and within 8 blocks of the creature's middle |

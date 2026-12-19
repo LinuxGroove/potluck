@@ -28,6 +28,11 @@ pub const MAX_GRID_TIMES: u32 = 64;
 
 const MEMORY_LIMIT: usize = 32 << 20;
 const TICK_BUDGET: Duration = Duration::from_millis(15);
+/// All creations' share of a tick together: past it, the creations still to
+/// run this tick hear their events and timers but their creatures' `tick`
+/// waits for the next (with the time they missed), and the next tick starts
+/// with the first of those, so a busy world slows its creatures, not itself.
+const ALL_TICK_BUDGET: Duration = Duration::from_millis(25);
 const LOAD_BUDGET: Duration = Duration::from_millis(300);
 /// How many slices of wall time a slice may stretch to while the machine is
 /// busy elsewhere, if the code itself ran for less than its slice.
@@ -1202,6 +1207,11 @@ pub struct Vm {
     /// isn't redrawn every tick: (average, longest, memory in bytes).
     shown: (f32, f32, usize),
     ticks: u32,
+    /// Built into the game (`Origin::Base`): its errors go to the log, not
+    /// to players, and it's never paused for them.
+    pub built_in: bool,
+    /// Time its creatures' `tick` missed while the world was busy.
+    owed: f32,
 }
 
 #[derive(Resource, Default)]
@@ -1238,6 +1248,9 @@ pub struct Scripts {
     grid_crafts: Vec<(u32, String, String, usize, Vec<(String, u32)>)>,
     /// Lightning that struck since the host last looked, for every game.
     strikes_out: Vec<Vec3>,
+    /// The first creation a busy tick left its creatures' `tick` to, which
+    /// the next tick starts with (`ALL_TICK_BUDGET`).
+    resume_at: Option<String>,
     /// Where each creature is with its kind's behaviours.
     behaving: HashMap<u64, crate::behaviours::Behaving>,
     /// Shots in the air (`world.shoot`).
@@ -3519,6 +3532,8 @@ impl Vm {
             tick_peak: 0.0,
             shown: (0.0, 0.0, 0),
             ticks: 0,
+            built_in: false,
+            owed: 0.0,
         };
         // the top level runs with the read-only parts of the world reachable
         let mut scratch_vox = Voxels::empty(0);
@@ -4454,12 +4469,17 @@ impl Vm {
 
     fn failed(&mut self, name: &str, e: String, out: &mut Outbox) {
         if self.error.as_deref() != Some(e.as_str()) {
-            out.toasts.push(format!("{name} has a problem: {e}"));
+            if self.built_in {
+                // the game's own: for the log (and Look inside), not a player's worry
+                bevy::log::warn!("{name}: {e}");
+            } else {
+                out.toasts.push(format!("{name} has a problem: {e}"));
+            }
         }
         self.log.push(format!("error: {e}"));
         self.error = Some(e);
         self.errors += 1;
-        if self.errors > 30 {
+        if self.errors > 30 && !self.built_in {
             self.paused = true;
             out.toasts.push(format!("{name} is paused after too many errors. Look inside to see why."));
         }
@@ -4548,6 +4568,7 @@ impl Scripts {
         }
         let saved = creation.knobs.clone();
         let mut vm = Vm::load(creation, &saved, self.shared.clone())?;
+        vm.built_in = creation.origin == crate::creations::Origin::Base;
         // keep what the creatures were doing across a reload
         if let Some(old) = self.vms.remove(&creation.id) {
             let mem = old.memories();
@@ -5684,10 +5705,28 @@ impl Scripts {
         }
         self.behaving.retain(|i, _| herd.bodies.contains_key(i));
         self.fly_shots(voxels, herd, &players, time, step);
-        for (id, vm) in self.vms.iter_mut() {
+        // round the creations from where the last busy tick stopped
+        let mut order: Vec<String> = self.vms.keys().cloned().collect();
+        if let Some(at) = self.resume_at.take().and_then(|r| order.iter().position(|k| *k == r)) {
+            order.rotate_left(at);
+        }
+        let all_began = Instant::now();
+        for id in &order {
+            let Some(vm) = self.vms.get_mut(id) else { continue };
             if vm.paused {
                 continue;
             }
+            let rushed = all_began.elapsed() > ALL_TICK_BUDGET;
+            if rushed && self.resume_at.is_none() {
+                self.resume_at = Some(id.clone());
+            }
+            // its creatures' step: what they missed, or nothing while rushed
+            let creature_step = if rushed {
+                vm.owed = (vm.owed + step).min(1.0);
+                None
+            } else {
+                Some(step + std::mem::take(&mut vm.owed))
+            };
             // keep each kind's numbers up, counting those that came as it
             for k in vm.kinds.clone() {
                 let have = herd.bodies.values().filter(|b| b.creation == *id && b.born == k.name).count() as u32;
@@ -5898,8 +5937,10 @@ impl Scripts {
                             f.call::<()>(t.clone())?;
                         }
                     }
-                    if let Some(f) = t.get::<Option<Function>>("tick")? {
-                        f.call::<()>((t.clone(), step))?;
+                    if let Some(step) = creature_step {
+                        if let Some(f) = t.get::<Option<Function>>("tick")? {
+                            f.call::<()>((t.clone(), step))?;
+                        }
                     }
                 }
                 Ok(())

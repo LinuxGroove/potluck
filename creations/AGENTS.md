@@ -787,7 +787,7 @@ end)
 ## Rules of the sandbox
 
 - No files, no network, no other creation's memory. `os`, `io` and loading bytecode aren't there.
-- Each creation gets 32 MB and a slice of each tick (15 ms for its timers, events and creatures together, counting only while its code runs, not while the computer is busy with something else); a loop that never ends is stopped with an error. A client half gets 16 MB and 4 ms a frame on its player's game.
+- Each creation gets 32 MB and a slice of each tick (15 ms for its timers, events and creatures together, counting only while its code runs, not while the computer is busy with something else); a loop that never ends is stopped with an error. When a world's creations together take more than 25 ms of a tick, the ones still to run hear their events and timers but their creatures' `tick` waits a tick, with the time it missed in `dt`, so use `dt` rather than counting ticks. A client half gets 16 MB and 4 ms a frame on its player's game.
 - At most 64 creatures and 28 kinds per creation.
 - Creations can't shake, roll or zoom the player's camera, and can't cover the game's own menus: their lines and questions sit under them.
 

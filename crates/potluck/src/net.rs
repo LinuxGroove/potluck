@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 84;
+pub const PROTOCOL: u32 = 85;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -142,7 +142,15 @@ pub enum Msg {
         world: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ticket: Option<String>,
+        /// The fingerprint of the base creations this game carries
+        /// (`creations::base_print`, PROTOCOL 85): a host with the same sends
+        /// its running base creations as `Base`, without their files.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        base: String,
     },
+    /// A base creation the host runs, which the guest carries too (their
+    /// `base_print`s matched): its id and its knobs, in place of `Creation`.
+    Base { id: String, knobs: BTreeMap<String, serde_json::Value> },
     /// The host's nonce for an AI player's proof (to the AI player).
     AiChallenge(String),
     /// An AI player's proof of the key (to the host): `ai::proof`.
@@ -818,7 +826,7 @@ impl Net {
         self.leave();
         let (tx, rx) = channel();
         let out = crate::p2p::dial(secret, relay, through_relay, host_key, addrs, tx)?;
-        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone() }));
+        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass: Some(pass), young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone(), base: crate::creations::base_print().into() }));
         let mut c = ClientNet::new(rx, out, &format!("p2p:{code}"), shown);
         c.told = self.skin.clone();
         c.told_name = name.to_string();
@@ -841,7 +849,7 @@ impl Net {
         self.leave();
         let (tx, rx) = channel();
         let out = transport::connect(addr, PORT, tx)?;
-        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone() }));
+        let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone(), base: crate::creations::base_print().into() }));
         let mut c = ClientNet::new(rx, out, addr, addr);
         c.told = self.skin.clone();
         c.told_name = name.to_string();
@@ -1214,7 +1222,7 @@ pub fn host_net(
                     p.ai_ok = true;
                     events.push_front(Event::Msg(id, hello));
                 }
-                Msg::Hello { name, protocol, pass, young, skin, ai, world, ticket } => {
+                Msg::Hello { name, protocol, pass, young, skin, ai, world, ticket, base } => {
                     let Role::Host(h) = &mut net.role else { continue };
                     let here = h.players.values().filter(|p| p.welcomed).count() + usize::from(me.is_some());
                     let ais_here = h.players.values().filter(|p| p.welcomed && p.ai).count();
@@ -1237,7 +1245,7 @@ pub fn host_net(
                             } else {
                                 let nonce = crate::ai::random_hex(16);
                                 let _ = out.send(frame_msg(&Msg::AiChallenge(nonce.clone())));
-                                p.ai_wait = Some((nonce, ai_now, Msg::Hello { name, protocol, pass, young, skin, ai, world, ticket }));
+                                p.ai_wait = Some((nonce, ai_now, Msg::Hello { name, protocol, pass, young, skin, ai, world, ticket, base }));
                             }
                             continue;
                         }
@@ -1349,9 +1357,16 @@ pub fn host_net(
                     if !up.is_empty() {
                         let _ = out.send(frame_msg(&Msg::Lids(up)));
                     }
+                    // base creations the guest carries too go as their knobs alone
+                    let same_base = !base.is_empty() && base == crate::creations::base_print();
                     for cid in &lib.running {
                         if let Some(c) = lib.list.get(cid) {
-                            let f = frame_msg(&Msg::Creation(c.payload()));
+                            let m = if same_base && c.origin == Origin::Base {
+                                Msg::Base { id: c.id.clone(), knobs: c.knobs.iter().map(|(k, v)| (k.clone(), crate::creations::knob_to_json(v))).collect() }
+                            } else {
+                                Msg::Creation(c.payload())
+                            };
+                            let f = frame_msg(&m);
                             sent += f.len();
                             let _ = out.send(f);
                         }
@@ -2717,6 +2732,24 @@ pub fn client_net(
                         if !lib.running.contains(&id) {
                             lib.running.push(id);
                         }
+                    }
+                }
+                Msg::Base { id, knobs } => {
+                    // my own creation of that name stays mine, as with `Creation`
+                    let mine = lib.list.get(&id).is_some_and(|c| c.origin == Origin::Mine);
+                    if !mine && !lib.list.get(&id).is_some_and(|c| c.origin == Origin::Base) {
+                        match crate::creations::base_creation(&id) {
+                            Some(c) => {
+                                lib.list.insert(id.clone(), c);
+                            }
+                            None => warn!("the host runs a base creation this game hasn't got: {id}"),
+                        }
+                    }
+                    if let Some(c) = lib.list.get_mut(&id).filter(|_| !mine) {
+                        c.knobs = knobs.iter().filter_map(|(k, v)| Some((k.clone(), crate::creations::knob_from_json(v)?))).collect();
+                    }
+                    if lib.list.contains_key(&id) && !lib.running.contains(&id) {
+                        lib.running.push(id);
                     }
                 }
                 Msg::Stop(id) => lib.running.retain(|r| *r != id),
