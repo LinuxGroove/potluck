@@ -1,6 +1,7 @@
 name = "Trapsmith"
 by = "Potluck"
 kind = "game"
+minigame = true
 about = "Everyone gets a lane and a few minutes to build a course across it, with gaps, mazes, spike traps and crumbling floors. Then you must finish your own course to prove it can be done, and race everyone else's. Points for every course you finish, and for every runner yours stops. For everyone."
 main = "main.luau"
 version = 1

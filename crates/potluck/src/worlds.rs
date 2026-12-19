@@ -835,6 +835,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
         sh.kit = kept.kit.clone();
     }
     net.world_mode = kept.mode;
+    net.own_arena = (None, false);
     net.cheats = kept.cheats;
     // the day: going by, or held where the world says
     clock.running = kept.daylight;
@@ -866,7 +867,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
     }
     // the player's own creations the settings start with
     for id in &kept.enable {
-        if !lib.running.contains(id) && !kept.disable.contains(id) && lib.list.get(id).is_some_and(|c| c.origin == Origin::Mine) {
+        if !lib.running.contains(id) && !kept.disable.contains(id) && lib.list.get(id).is_some_and(|c| c.origin != Origin::Base) {
             crate::game::bring(id, lib, scripts, herd, net, toasts);
         }
     }
@@ -914,6 +915,21 @@ pub fn acts(
                 focus.worlds = list();
                 focus.status.clear();
                 focus.go(Screen::Worlds(host));
+            }
+            Act::OpenHostGame => {
+                focus.status.clear();
+                focus.go(Screen::HostGame);
+            }
+            Act::HostGame(id) => {
+                let made = game_config(&id, &lib).and_then(|cfg| check_draft(&cfg, &lib).and_then(|_| create(&cfg)));
+                match made {
+                    Ok(k) => {
+                        queue.push_front(Act::PlayWorld(k.id, false));
+                        // then the page that shares it with a code
+                        queue.push_back(Act::OpenShareWorld);
+                    }
+                    Err(e) => focus.status = e,
+                }
             }
             Act::NewWorld(host) => {
                 focus.new_world = WorldConfig { name: next_name(), ..Default::default() };
@@ -1141,6 +1157,7 @@ pub fn acts(
             }
             Act::Leave | Act::Quit => {
                 net.world_mode = None;
+                net.own_arena = (None, false);
                 net.cheats = true;
                 clock.running = true;
                 me.spawn = None;
@@ -1224,10 +1241,27 @@ fn set_option(d: &mut WorldConfig, key: &str, way: i8) {
     }
 }
 
+/// The settings of a private world for a mini game: no land under it, only
+/// that game running, everyone in survival, and always day.
+pub fn game_config(id: &str, lib: &Library) -> Result<WorldConfig, String> {
+    let c = lib.list.get(id).filter(|c| lib.is_minigame(id)).ok_or_else(|| format!("\"{id}\" isn't a mini game"))?;
+    let mut cfg = WorldConfig { name: c.manifest.name.clone(), seed: "void".into(), ..Default::default() };
+    cfg.game.mode = "survival".into();
+    cfg.game.locked = true;
+    cfg.game.cheats = false;
+    cfg.time.cycle = false;
+    cfg.time.start = "noon".into();
+    cfg.creations.enable = vec![id.to_string()];
+    // nothing else of the base game runs in a round
+    cfg.creations.disable = lib.list.values().filter(|b| b.origin == Origin::Base && b.id != id && !crate::creations::ENGINE_BASE.contains(&b.id.as_str())).map(|b| b.id.clone()).collect();
+    Ok(cfg)
+}
+
 /// Checks a world's settings, and that the creations they name are here.
 fn check_draft(cfg: &WorldConfig, lib: &Library) -> Result<(), String> {
     cfg.check()?;
-    let own: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Mine).map(|c| c.id.clone()).collect();
+    // the player's own, ones brought from the market, and the base mini games
+    let own: Vec<String> = lib.list.values().filter(|c| c.origin != Origin::Base || lib.is_minigame(&c.id)).map(|c| c.id.clone()).collect();
     let all: Vec<String> = lib.list.keys().cloned().collect();
     cfg.check_creations(&own, &all)
 }

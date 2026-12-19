@@ -2724,8 +2724,7 @@ pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut 
         sh.sky_changed = true;
         sh.strikes.clear();
     }
-    let asked = |id: &String| !crate::creations::ON_REQUEST.contains(&id.as_str()) || wanted.contains(id);
-    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base && !disabled.contains(&c.id) && asked(&c.id)).map(|c| c.id.clone()).collect();
+    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base && !disabled.contains(&c.id) && (!lib.is_minigame(&c.id) || wanted.contains(&c.id))).map(|c| c.id.clone()).collect();
     for id in base {
         bring(&id, lib, scripts, herd, net, toasts);
     }

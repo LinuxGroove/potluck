@@ -39,6 +39,9 @@ pub struct Toml {
     /// player's own game (the game's `Manifest::on_screen_only`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub side: String,
+    /// A mini game that takes a world over (the game's `Manifest::minigame`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub minigame: bool,
 }
 
 impl Toml {

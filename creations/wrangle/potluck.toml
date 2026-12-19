@@ -1,6 +1,7 @@
 name = "Wrangle Wars"
 by = "Potluck"
 kind = "game"
+minigame = true
 about = "Two teams, one meadow full of woollies, goats and hens. Lasso one and it comes along at your heels, then throw it into your pen; pat one and it trails after you, bop one and it bolts. Get them into your pen and keep them there while the other team lures them back out. A golden alpaca counts for three. No fighting, for everyone."
 main = "main.luau"
 version = 1

@@ -102,6 +102,8 @@ pub enum Screen {
     ParentOk(Box<Act>),
     /// The worlds the player keeps, to play (or host, when true).
     Worlds(bool),
+    /// Host a mini game: the games to pick from.
+    HostGame,
     /// One kept world: rename it or delete it.
     Forget(String),
     /// Setting up a new world (or, when true, one to host): its seed, mode,
@@ -151,6 +153,11 @@ pub enum Act {
     PlayAlone,
     /// The kept worlds, to play alone or (true) to host for friends.
     OpenWorlds(bool),
+    /// Host a mini game for friends: the list of games.
+    OpenHostGame,
+    /// Make a private world for this mini game (by creation id), play it
+    /// and open the page that shares it.
+    HostGame(String),
     /// The new-world screen, with the usual settings, to change before it's made.
     NewWorld(bool),
     /// One setting of the world being set up, turned on, off or round (the
@@ -1773,6 +1780,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             if host {
                 v.push(note("Friends on this network can join, or anyone you give the address to."));
             }
+            if host {
+                v.push(button("Host a game", Act::OpenHostGame));
+            }
             v.push(button("A new world", Act::NewWorld(host)));
             for k in &focus.worlds {
                 let game = if k.game { "  \u{b7}  a game" } else { "" };
@@ -1787,6 +1797,18 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             v.push(button("Back", Act::Back));
             ((if host { "Host a world" } else { "Your worlds" }).into(), v)
+        }
+        Screen::HostGame => {
+            let mut v = vec![note("A private round for your friends: they join with a code, wait in a room together, split into teams and play it through.")];
+            let games: Vec<&crate::creations::Creation> = lib.list.values().filter(|c| lib.is_minigame(&c.id)).collect();
+            if games.is_empty() {
+                v.push(note("You have no mini games yet. Find one on the market, or make your own."));
+            }
+            for c in games {
+                v.push(button(format!("{}  \u{b7}  {}", c.manifest.name, c.manifest.about.split(['.', '!']).next().unwrap_or("")), Act::HostGame(c.id.clone())));
+            }
+            v.push(button("Back", Act::Back));
+            ("Host a game".into(), v)
         }
         Screen::Forget(id) if id.is_empty() => {
             let mut v: Vec<Item> = focus.worlds.iter().map(|k| button(k.name.clone(), Act::OpenForget(k.id.clone()))).collect();

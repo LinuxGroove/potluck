@@ -179,6 +179,10 @@ pub fn seed_of(text: &str) -> Option<u32> {
     if let Ok(n) = t.parse::<i64>() {
         return Some(n as u32);
     }
+    // the word "void" is a world with no land at all, as a mini game's has
+    if t.eq_ignore_ascii_case("void") {
+        return Some(crate::world::VOID_SEED);
+    }
     // FNV-1a, so the same words are always the same world
     let mut h: u32 = 0x811c_9dc5;
     for b in t.bytes() {

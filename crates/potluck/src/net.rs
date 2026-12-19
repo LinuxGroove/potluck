@@ -616,6 +616,9 @@ pub struct Net {
     /// survival), when it says: a game shared on the market, say. Guests
     /// follow the host's own mode, so it holds for them too.
     pub world_mode: Option<bool>,
+    /// What a mini game keeps this game's own player to when it hosts or
+    /// plays alone (`arena.mode`): the mode, and whether they only watch.
+    pub own_arena: (Option<bool>, bool),
     /// Whether this world has cheats: ops (the host's own player among them)
     /// have their commands. Off in a world that says so (`cheats = false`
     /// in a world's world.toml or a server's server.toml).
@@ -629,7 +632,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, cheats: true, going: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), cheats: true, going: None, portal_asks: vec![] }
     }
 }
 
@@ -1697,7 +1700,10 @@ pub fn host_net(
         }
         everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone(), swings: Some(p.swings), sneak: Some(p.sneak), pieces: Some(p.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(p.tag.clone()) }));
         let bodies = snap_bodies(&herd);
-        let watchers: HashSet<u32> = net.remote_players().iter().filter(|p| p.watch).map(|p| p.id).collect();
+        let mut watchers: HashSet<u32> = net.remote_players().iter().filter(|p| p.watch).map(|p| p.id).collect();
+        if net.own_arena.1 {
+            watchers.insert(net.my_id);
+        }
         if let Role::Host(h) = &mut net.role {
             let mut sent = 0;
             for p in h.players.values_mut().filter(|p| p.welcomed) {
@@ -2103,7 +2109,7 @@ impl Net {
     pub fn kept(&self) -> Option<bool> {
         match &self.role {
             Role::Client(c) => c.kept,
-            _ => self.world_mode,
+            _ => self.own_arena.0.or(self.world_mode),
         }
     }
 
@@ -2347,13 +2353,21 @@ impl Net {
     /// host), telling their game.
     /// Whether a mini game has this game's player watching.
     pub fn watching(&self) -> bool {
-        matches!(&self.role, Role::Client(c) if c.watch)
+        match &self.role {
+            Role::Client(c) => c.watch,
+            _ => self.own_arena.1,
+        }
     }
 
     /// What a mini game says about a player's mode (`arena.mode`): the mode
     /// it keeps them in (None gives them back to the world's), and whether
     /// they only watch.
     pub fn set_arena_mode(&mut self, pid: u32, kept: Option<bool>, watch: bool) {
+        // the player at this game's own keyboard, hosting or alone
+        if pid == self.my_id && !matches!(self.role, Role::Client(_)) {
+            self.own_arena = (kept, watch);
+            return;
+        }
         if let Role::Host(h) = &mut self.role {
             let world = h.rules.mode.kept();
             if let Some(p) = h.players.get_mut(&pid).filter(|p| p.welcomed) {

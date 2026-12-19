@@ -66,6 +66,13 @@ pub struct Manifest {
     /// world but the block they aim at.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub side: String,
+    /// A mini game (`minigame = true`): it takes a whole world over, with
+    /// its own map, rounds and waiting room (`@potluck/arena`). A world
+    /// that runs one holds no day and night, never counts a fall as
+    /// the player's own, and a creation of this kind runs only where it's
+    /// asked for (a kept world's `enable`, a server's `creations`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub minigame: bool,
 }
 
 impl Manifest {
@@ -139,6 +146,7 @@ impl Default for Manifest {
             blocks: BTreeMap::new(),
             items: BTreeMap::new(),
             side: String::new(),
+            minigame: false,
         }
     }
 }
@@ -364,6 +372,17 @@ fn screens_path() -> PathBuf {
 }
 
 impl Library {
+    /// Whether this creation is a mini game: one that says so, or one of the
+    /// base arena games.
+    pub fn is_minigame(&self, id: &str) -> bool {
+        ON_REQUEST.contains(&id) || self.list.get(id).is_some_and(|c| c.manifest.minigame)
+    }
+
+    /// Whether a mini game is running in this world.
+    pub fn minigame_running(&self) -> bool {
+        self.running.iter().any(|id| self.is_minigame(id))
+    }
+
     /// Turns one of the player's screen creations on or off, and keeps it so.
     pub fn set_screen(&mut self, id: &str, on: bool) {
         self.screens.retain(|s| s != id);
