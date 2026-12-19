@@ -226,7 +226,8 @@ async fn play_testing_from_end_to_end() {
     assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
     assert!(html.contains("pick a player name") && !html.contains("enctype=\"multipart/form-data\""));
     assert_eq!(s.get("/playtest/not-a-secret", "").await.0, 404);
-    assert!(!s.get("/robots.txt", "").await.2.contains("playtest"));
+    // robots.txt may keep crawlers off the /playtest prefix, but must never list a secret page.
+    assert!(!s.get("/robots.txt", "").await.2.contains(&page));
 
     // The guide is there, opened at the reader's own platform.
     let guide = s.http.get(format!("{}{page}", s.url)).header("user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)").send().await.unwrap().text().await.unwrap();
