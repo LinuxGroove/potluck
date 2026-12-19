@@ -371,6 +371,38 @@ fn screens_path() -> PathBuf {
     crate::settings::data_dir().join("screens.json")
 }
 
+/// One of the base creations as the game carries it.
+pub fn base_creation(id: &str) -> Option<Creation> {
+    let (id, files) = BASE.iter().find(|(b, _)| *b == id)?;
+    let files: BTreeMap<String, String> = files.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let manifest: Manifest = toml::from_str(&files["potluck.toml"]).ok()?;
+    Some(Creation { id: id.to_string(), manifest, files, dir: None, origin: Origin::Base, stamp: 0, knobs: BTreeMap::new(), code: None, all_ages: true })
+}
+
+/// A fingerprint of every base creation's files (SHA-256, in hex): two
+/// games with the same one carry the same base creations, so a host sends
+/// a guest only their knobs (`net::Msg::Base`), not their files.
+pub fn base_print() -> &'static str {
+    static PRINT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PRINT.get_or_init(|| {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        for (id, files) in BASE {
+            h.update(id.as_bytes());
+            h.update([0]);
+            let mut files: Vec<&(&str, &str)> = files.iter().collect();
+            files.sort();
+            for (name, text) in files {
+                h.update(name.as_bytes());
+                h.update([0]);
+                h.update((text.len() as u64).to_le_bytes());
+                h.update(text.as_bytes());
+            }
+        }
+        h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    })
+}
+
 impl Library {
     /// Whether this creation is a mini game: one that says so, or one of the
     /// base arena games.
@@ -463,6 +495,7 @@ impl Library {
 
     pub fn load() -> Self {
         let mut lib = Library::default();
+        // (base_creation makes each the same way)
         for (id, files) in BASE {
             let files: BTreeMap<String, String> = files.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
             let manifest: Manifest = toml::from_str(&files["potluck.toml"]).expect("base creation manifest");

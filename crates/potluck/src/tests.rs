@@ -1140,7 +1140,7 @@ fn a_friend_joins_a_hosted_world_and_gets_it_with_its_creations() {
 
     let (tx, rx) = channel();
     let to_host = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None , ai: None, world: String::new(), ticket: None })).unwrap();
+    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None , ai: None, world: String::new(), ticket: None, base: String::new() })).unwrap();
 
     let (mut welcome, mut world, mut mossback, mut herd) = (None, None, false, std::collections::HashSet::new());
     let mut speeds = std::collections::HashMap::new();
@@ -1167,6 +1167,39 @@ fn a_friend_joins_a_hosted_world_and_gets_it_with_its_creations() {
     assert_eq!(herd.len(), 3, "and so do its creatures: the three mossbacks");
     // with how fast they go, so a friend's game animates them
     assert!(herd.iter().all(|id| speeds.get(id).is_some_and(|s| *s > 0.0)), "{speeds:?}");
+}
+
+#[test]
+fn a_friend_with_the_same_base_creations_gets_only_their_knobs() {
+    use crate::net::{self, Event, Msg};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { name: "Ken's world".into(), ..Default::default() });
+    app.update();
+    let port = free_port();
+    app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
+    let (tx, rx) = channel();
+    let to_host = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
+    let base = crate::creations::base_print().to_string();
+    assert_eq!(base.len(), 64, "a SHA-256 in hex");
+    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None, ai: None, world: String::new(), ticket: None, base })).unwrap();
+    let (mut as_knobs, mut as_files) = (false, false);
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(20) && !as_knobs {
+        app.update();
+        std::thread::sleep(Duration::from_millis(10));
+        for w in rx.try_iter() {
+            match net::decode(w) {
+                Some(Event::Msg(_, Msg::Base { id, .. })) => as_knobs |= id == "mossback",
+                Some(Event::Msg(_, Msg::Creation(p))) => as_files |= p.id == "mossback",
+                _ => {}
+            }
+        }
+    }
+    assert!(as_knobs && !as_files, "the mossbacks come as their knobs, not their files");
+    assert!(crate::creations::base_creation("mossback").is_some_and(|c| c.files.contains_key("main.luau")), "and the guest has them already");
 }
 
 /// With POTLUCK_DUMP_TEX=<dir>, writes every drawn texture there to look at.
@@ -1582,7 +1615,7 @@ fn a_listed_server_lets_in_who_the_market_vouches_for() {
     let mut knock = |pass: Option<String>, name: &str| -> Result<String, String> {
         let (tx, rx) = channel();
         let to_host = transport::connect(&address, port, tx).unwrap();
-        to_host.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass, young: false, skin: None , ai: None, world: String::new(), ticket: None })).unwrap();
+        to_host.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass, young: false, skin: None , ai: None, world: String::new(), ticket: None, base: String::new() })).unwrap();
         let t = Instant::now();
         let mut welcomed = false;
         while t.elapsed() < Duration::from_secs(20) {
@@ -1841,7 +1874,7 @@ fn a_world_shared_from_home_lets_friends_in_peer_to_peer() {
     let knock = |host: &mut App, w: WorldWay, through: bool, hello: &str, young: bool, key: Option<iroh::SecretKey>| -> Result<(String, bool, std::sync::mpsc::Sender<Vec<u8>>), String> {
         let (tx, rx) = channel();
         let out = crate::p2p::dial(key.unwrap_or(w.secret), crate::p2p::Relay::parse(&w.relay), through, &w.key, &w.addrs, tx).unwrap();
-        out.send(net::frame_msg(&Msg::Hello { name: hello.into(), protocol: net::PROTOCOL, pass: Some(w.pass), young, skin: None , ai: None, world: String::new(), ticket: None })).unwrap();
+        out.send(net::frame_msg(&Msg::Hello { name: hello.into(), protocol: net::PROTOCOL, pass: Some(w.pass), young, skin: None , ai: None, world: String::new(), ticket: None, base: String::new() })).unwrap();
         let t = Instant::now();
         let (mut name, mut relayed) = (None, vec![]);
         while t.elapsed() < Duration::from_secs(40) {
@@ -3062,7 +3095,7 @@ fn a_friend_says_their_look_and_hears_the_hosts() {
     let join = |name: &str, young: bool, skin: SkinId| {
         let (tx, rx) = channel();
         let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: Some(skin) , ai: None, world: String::new(), ticket: None })).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: Some(skin) , ai: None, world: String::new(), ticket: None, base: String::new() })).unwrap();
         (to, rx)
     };
     let (drew, from_host) = join("Drew", false, SkinId::builtin("tinker"));
@@ -5259,7 +5292,7 @@ fn creations_hear_players_place_break_and_use_blocks() {
     app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: crate::hosting::Rules { mode: crate::hosting::Mode::Creative, ..Default::default() } }).unwrap();
     let (tx, rx) = channel();
     let to_host = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None , ai: None, world: String::new(), ticket: None })).unwrap();
+    to_host.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None , ai: None, world: String::new(), ticket: None, base: String::new() })).unwrap();
     let spot = IVec3::new(world::GREEN.x as i32 + 3, 100, world::GREEN.z as i32 + 3);
     let (mut welcomed, mut heard) = (false, false);
     let t = Instant::now();
@@ -6868,7 +6901,7 @@ fn chat_goes_through_the_host_to_everyone_and_nothing_from_outside_reaches_young
     let join = |name: &str, young: bool| {
         let (tx, rx) = channel();
         let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None , ai: None, world: String::new(), ticket: None })).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None , ai: None, world: String::new(), ticket: None, base: String::new() })).unwrap();
         Guest { to, from: rx, lines: vec![], toasts: vec![], welcome: None }
     };
     let pump = |app: &mut App, guests: &mut [&mut Guest], until: &dyn Fn(&[&mut Guest]) -> bool| {
@@ -6988,7 +7021,7 @@ fn private_messages_reach_only_whoever_theyre_for_and_never_younger_players() {
     let join = |name: &str, young: bool| {
         let (tx, rx) = channel();
         let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None , ai: None, world: String::new(), ticket: None })).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None , ai: None, world: String::new(), ticket: None, base: String::new() })).unwrap();
         Guest { to, from: rx, lines: vec![], toasts: vec![], found: vec![], id: None }
     };
     let pump = |app: &mut App, guests: &mut [&mut Guest], until: &dyn Fn(&[&mut Guest]) -> bool| {
@@ -7184,7 +7217,7 @@ fn ops_send_players_keep_them_in_a_mode_and_make_others_ops() {
     let join = |name: &str, young: bool| {
         let (tx, rx) = channel();
         let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None , ai: None, world: String::new(), ticket: None })).unwrap();
+        to.send(net::frame_msg(&Msg::Hello { name: name.into(), protocol: net::PROTOCOL, pass: None, young, skin: None , ai: None, world: String::new(), ticket: None, base: String::new() })).unwrap();
         Guest { to, from: rx, id: None, toasts: vec![], found: vec![], powers: vec![] }
     };
     // Kaden plays on a game of their own, to see what it does with what it hears
@@ -11257,7 +11290,7 @@ fn guests_change_only_what_the_host_lets_them() {
     app.world_mut().resource_mut::<net::Net>().host_with(net::HostOptions { name: "Ken's world".into(), port, tls: None, beacon: false, rules: Default::default() }).unwrap();
     let (tx, rx) = channel();
     let to = transport::connect(&format!("127.0.0.1:{port}"), port, tx).unwrap();
-    to.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None , ai: None, world: String::new(), ticket: None })).unwrap();
+    to.send(net::frame_msg(&Msg::Hello { name: "Drew".into(), protocol: net::PROTOCOL, pass: None, young: false, skin: None , ai: None, world: String::new(), ticket: None, base: String::new() })).unwrap();
     #[derive(Default)]
     struct Heard {
         id: Option<u32>,
@@ -11384,6 +11417,7 @@ fn what_a_plant_a_guest_broke_gives_lies_where_it_was() {
         ai: None,
         world: String::new(),
         ticket: None,
+        base: String::new(),
     }))
     .unwrap();
     let (mut carry, mut pockets, mut blocks, mut loose) = (None, vec![], vec![], vec![]);
