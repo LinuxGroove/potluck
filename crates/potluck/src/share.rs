@@ -253,6 +253,9 @@ pub struct Account {
     /// The look the account wears, for a device that links to it.
     #[serde(default)]
     pub skin: Option<crate::skins::SkinId>,
+    /// A play tester's account: the pause menu offers Send feedback.
+    #[serde(default)]
+    pub tester: bool,
 }
 
 /// What this device is, for the account's list of devices: never its name
@@ -406,7 +409,7 @@ impl Server {
             .header("Authorization", auth)
             .header("Content-Type", "application/json")
             .send(body)
-            .map_err(|e| format!("couldn't reach the game server ({e})"))?;
+            .map_err(|e| format!("couldn't reach the game server: {}", plain(&e.to_string())))?;
         let status = r.status().as_u16();
         let text = r.body_mut().read_to_string().map_err(|e| e.to_string())?;
         let v: Value = serde_json::from_str(&text).unwrap_or(Value::String(text.clone()));
@@ -446,6 +449,29 @@ fn explain(msg: &str) -> String {
     }
 }
 
+/// A connection's error in players' words; the error itself goes to the log.
+pub fn plain(e: &str) -> String {
+    let m = e.to_lowercase();
+    let said = if m.contains("timed out") || m.contains("timeout") {
+        "it didn't answer in time"
+    } else if m.contains("dns") || m.contains("resolve") || m.contains("lookup") || m.contains("name or service not known") || m.contains("no such host") {
+        "check the internet connection, or the address"
+    } else if m.contains("refused") {
+        "it isn't answering right now"
+    } else if m.contains("certificate") || m.contains("tls") || m.contains("handshake") {
+        "its secure connection didn't check out"
+    } else if m.contains("reset") || m.contains("broken pipe") || m.contains("closed") || m.contains("eof") {
+        "the connection dropped"
+    } else if m.contains("network is unreachable") || m.contains("no route") {
+        "there's no internet connection"
+    } else {
+        // already in words (ours), or something new: as it is
+        return e.to_string();
+    };
+    bevy::log::info!("connection error: {e}");
+    said.to_string()
+}
+
 /// Why a market call didn't work: it couldn't be reached, or it said no.
 #[derive(Debug)]
 enum Fail {
@@ -456,7 +482,7 @@ enum Fail {
 impl Fail {
     fn text(self) -> String {
         match self {
-            Fail::Offline(e) => format!("couldn't reach the market ({e})"),
+            Fail::Offline(e) => format!("couldn't reach the market: {}", plain(&e)),
             Fail::Said(_, m) => m,
         }
     }
@@ -820,7 +846,7 @@ impl ShareJobs {
                         }
                     }
                     Err(e) if e == "no creation has that code" => Done::Failed(match first {
-                        Fail::Offline(m) => format!("couldn't reach the market ({m}), and the game server doesn't know that code"),
+                        Fail::Offline(m) => format!("couldn't reach the market ({}), and the game server doesn't know that code", plain(&m)),
                         Fail::Said(_, m) => m,
                     }),
                     Err(e) => Done::Failed(e),
@@ -1026,6 +1052,32 @@ impl ShareJobs {
                 Ok(a) => Done::Account(a),
                 Err(e) => Done::Failed(format!("the market's answer didn't make sense ({e})")),
             },
+            Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    /// Who this device plays as, asked while playing: nothing is said if the
+    /// market can't be reached (playing offline is fine).
+    pub fn account_quietly(&self, who: &Who) {
+        self.run(who, |c| match c.market("GET", "/api/me", None).ok().and_then(|v| serde_json::from_value(v).ok()) {
+            Some(a) => Done::Account(a),
+            None => Done::Quiet,
+        });
+    }
+
+    /// A play tester's feedback from the pause menu, with where they are and
+    /// the end of the game's log (`/api/playtest/feedback`).
+    pub fn feedback(&self, who: &Who, title: &str, body: &str, place: &str) {
+        let mut b = [0u8; 32];
+        let _ = getrandom::fill(&mut b);
+        let nonce: String = b.iter().map(|x| char::from(b"abcdefghijklmnopqrstuvwxyz0123456789"[*x as usize % 36])).collect();
+        let req = json!({
+            "nonce": nonce, "title": title.trim(), "body": body.trim(), "place": place,
+            "device": format!("{} {}, Potluck {}", device_label(), system_name(), version()),
+            "log": crate::crashlog::tail(60),
+        });
+        self.run(who, move |c| match c.market("POST", "/api/playtest/feedback", Some(req)) {
+            Ok(_) => Done::Said("Thanks! Your feedback is sent.".into()),
             Err(e) => Done::Failed(e.text()),
         });
     }
