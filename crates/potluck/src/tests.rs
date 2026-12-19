@@ -13912,3 +13912,14 @@ fn links_and_codes_on_the_command_line_open_a_creation_or_the_join_screen() {
     assert_eq!(crate::share::link_act(&args(&["potluck", "potluck://join/bad address;rm"])), None, "an address is plain characters");
     assert_eq!(crate::share::link_act(&args(&["potluck", "--play"])), None);
 }
+
+#[test]
+fn connection_errors_are_said_in_players_words() {
+    use crate::share::plain;
+    assert_eq!(plain("io: Connection refused (os error 111)"), "it isn't answering right now");
+    assert_eq!(plain("timeout: global"), "it didn't answer in time");
+    assert_eq!(plain("dns failed: failed to lookup address information: Name or service not known"), "check the internet connection, or the address");
+    assert_eq!(plain("rustls: invalid peer certificate: Expired"), "its secure connection didn't check out");
+    // words of our own stay as they are
+    assert_eq!(plain("that address isn't a Potluck market"), "that address isn't a Potluck market");
+}

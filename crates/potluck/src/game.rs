@@ -1296,6 +1296,10 @@ pub fn do_acts(
         green.asked = Some(crate::time::Instant::now());
         // until a player says how old they are, only what's for all ages
         shares.green(&Who { young: settings.young || !settings.age_asked, ..Who::of(&settings) });
+        // whether this account is a play tester's, for Send feedback
+        if focus.account.is_none() && settings.age_asked {
+            shares.account_quietly(&Who::of(&settings));
+        }
         if !settings.young && settings.age_asked {
             shares.tag_pass(&Who::of(&settings));
         }
@@ -1633,8 +1637,13 @@ pub fn do_acts(
             }
             Act::LoadCode(code) => {
                 let code = crate::share::clean_code(&code);
+                if code.len() == 6 {
+                    // 6 is a world a friend has open: join it, as Join a world does
+                    acts.0.push(Act::JoinCode(code));
+                    continue;
+                }
                 if code.len() != 8 {
-                    focus.status = "A code is 8 letters and numbers.".into();
+                    focus.status = "A code is 8 letters and numbers (a friend's open world is 6: Join a world).".into();
                     continue;
                 }
                 focus.status = format!("Fetching {}...", crate::ui::pretty_code(&code));
@@ -2063,6 +2072,26 @@ pub fn do_acts(
                 shares.close_suggestion(&Who::of(&settings), suggestion);
             }
             Act::Report(id) => focus.go(Screen::Report(id)),
+            Act::OpenFeedback => {
+                focus.status.clear();
+                focus.fields.remove("fb_title");
+                focus.fields.remove("fb_body");
+                focus.go(Screen::Feedback);
+            }
+            Act::SendFeedback => {
+                let title = focus.fields.get("fb_title").cloned().unwrap_or_default();
+                let body = focus.fields.get("fb_body").cloned().unwrap_or_default();
+                if title.trim().is_empty() || body.trim().is_empty() {
+                    focus.status = "Give it a few words, and say what happened.".into();
+                } else {
+                    let here = if info.line.is_empty() { "Playing alone".to_string() } else { info.line.clone() };
+                    let place = format!("{here}, at {:.0} {:.0} {:.0}", me.pos.x, me.pos.y, me.pos.z);
+                    focus.status = "Sending it...".into();
+                    shares.feedback(&Who::of(&settings), &title, &body, &place);
+                    focus.fields.remove("fb_title");
+                    focus.fields.remove("fb_body");
+                }
+            }
             Act::SendReport(id, reason) => {
                 if let Some(code) = lib.list.get(&id).and_then(|c| c.code.clone()) {
                     shares.report(&Who::of(&settings), &code, &reason);
@@ -2854,6 +2883,8 @@ pub fn share_results(
             Done::Official(None) => focus.status = "This market has no official server right now.".into(),
             Done::Official(Some((address, name))) => {
                 focus.status = format!("Joining {name}...");
+                // said before anyone builds something they'd miss
+                toasts.push("The official worlds are being play tested: they may be reset now and then.".to_string());
                 shares.pass(&Who::of(&settings), &address);
             }
             Done::Servers(list) => {
@@ -2917,7 +2948,7 @@ pub fn share_results(
                 }
                 focus.fields.remove("link");
                 focus.fields.insert("name".into(), settings.name.clone());
-                focus.account = Some(crate::share::Account { handle, name: name.clone(), linked: true, skin: None });
+                focus.account = Some(crate::share::Account { handle, name: name.clone(), linked: true, skin: None, tester: false });
                 focus.status = if recovery {
                     format!("This device plays as {name} now. Your recovery code still works.")
                 } else {

@@ -58,6 +58,8 @@ pub enum Screen {
     Settings,
     /// Suggesting a remix's change to the creation it came from.
     Suggest(String),
+    /// A play tester's feedback, from the pause menu.
+    Feedback,
     /// The changes others suggested to one of mine.
     Suggestions(String),
     Report(String),
@@ -240,6 +242,9 @@ pub enum Act {
     ShareTo(String, bool),
     Suggest(String),
     SendSuggestion(String),
+    /// The pause menu's Send feedback, for play testers, and sending it.
+    OpenFeedback,
+    SendFeedback,
     OpenSuggestions(String),
     /// Load a suggestion's remix (code, version) to try it.
     TrySuggestion(String, u32),
@@ -1374,6 +1379,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(button(if focus.shared.is_some() { "This world is shared" } else { "Share this world" }, Act::OpenShareWorld));
             }
             v.push(button("Goals", Act::OpenGoals));
+            if focus.account.as_ref().is_some_and(|a| a.tester) {
+                v.push(button("Send feedback", Act::OpenFeedback));
+            }
             v.push(button("Friends", Act::OpenFriends));
             v.extend([button("Creations in this world", Act::OpenLibrary), button("Enter a code", Act::OpenCode)]);
             v.push(button("The market", Act::Market("/".into(), "The market".into())));
@@ -1515,6 +1523,18 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(note(focus.status.clone()));
             }
             (format!("Share {name}?"), v)
+        }
+        Screen::Feedback => {
+            let typed = |k: &str| focus.fields.get(k).cloned().unwrap_or_default();
+            let v = vec![
+                note("Tell us what happened, or what you'd change. Where you are, the game's version and the end of its log go with it."),
+                Item { label: "In a few words".into(), kind: Kind::Field { key: "fb_title".into(), value: typed("fb_title") } },
+                Item { label: "What happened".into(), kind: Kind::Field { key: "fb_body".into(), value: typed("fb_body") } },
+                button("Send it", Act::SendFeedback),
+                note(focus.status.clone()),
+                button("Back", Act::Back),
+            ];
+            ("Send feedback".into(), v)
         }
         Screen::Suggest(id) => {
             let orig = lib.list.get(id).and_then(|c| c.manifest.remix_of.clone()).unwrap_or_else(|| "the original".into());

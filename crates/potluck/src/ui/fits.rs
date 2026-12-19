@@ -108,6 +108,18 @@ pub fn cases() -> Vec<Case> {
         },
         Case {
             long: false,
+            name: "pause for a play tester",
+            set: |w| {
+                jam(w);
+                w.resource_mut::<WorldInfo>().line = "Shared as K7F-Q2M  ·  2 friends (1 through LinuxGroove)".into();
+                focus(w).shared = Some(SharedWorld { code: "K7FQ2M".into(), ..default() });
+                focus(w).account = Some(crate::share::Account { handle: "ada".into(), name: "Ada".into(), linked: false, skin: None, tester: true });
+                go(w, Screen::Pause)
+            },
+        },
+        Case { long: false, name: "send feedback", set: |w| go(w, Screen::Feedback) },
+        Case {
+            long: false,
             name: "pause in the Lobby, with no map",
             set: |w| {
                 let mut info = w.resource_mut::<WorldInfo>();
@@ -149,7 +161,7 @@ pub fn cases() -> Vec<Case> {
             set: |w| {
                 go(w, Screen::Devices);
                 let mut f = focus(w);
-                f.account = Some(crate::share::Account { handle: "ken".into(), name: "Ken".into(), linked: true, skin: None });
+                f.account = Some(crate::share::Account { handle: "ken".into(), name: "Ken".into(), linked: true, skin: None, tester: false });
                 f.link_code = Some("4KQ-9TX".into());
                 f.status = "Linked. This device plays as Ken now.".into();
             },

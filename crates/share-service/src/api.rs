@@ -37,6 +37,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/mine", get(mine))
         .route("/api/c/{code}", get(load))
         .route("/api/played", post(played))
+        .route("/api/playtest/feedback", post(playtest_feedback).layer(axum::extract::DefaultBodyLimit::max(64 * 1024)))
         .route("/api/boards", get(boards_get))
         .route("/api/c/{code}/report", post(report))
         .route("/api/c/{code}/star", post(star))
@@ -135,7 +136,59 @@ async fn me(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
         "skin": app.db_skin(&a.user_id),
         "url": format!("{}/@{}", app.cfg.public_url, a.handle),
         "about": a.about, "avatar": format!("{}/avatar/{}.svg", app.cfg.public_url, a.handle), "named_on_web": a.named_on_web,
+        // a play tester's game offers Send feedback on its pause menu
+        "tester": crate::playtest::by_account(&app.db(), &a.user_id).is_some() && crate::playtest::health(&app).open,
     })))
+}
+
+#[derive(Deserialize)]
+struct FeedbackReq {
+    nonce: String,
+    title: String,
+    body: String,
+    #[serde(default)]
+    device: String,
+    place: String,
+    /// The game's last log lines, kept under the tester's words.
+    #[serde(default)]
+    log: String,
+}
+
+/// Feedback sent from the game's pause menu, by a play tester whose page is
+/// linked to this account: kept and filed as the play test page's are.
+async fn playtest_feedback(State(app): State<Shared>, h: HeaderMap, Json(r): Json<FeedbackReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    let Some(t) = crate::playtest::by_account(&app.db(), &a.user_id) else {
+        return Err(Fail { status: 403, message: "this is for play testers: link your play test page to this account first".into() });
+    };
+    let body = with_log(&r.body, &r.log, crate::playtest::BODY_MAX);
+    let place: String = r.place.chars().filter(|c| !c.is_control()).take(120).collect();
+    let new = crate::playtest::NewReport { nonce: &r.nonce, title: &r.title, body: &body, device: &r.device, place: &place, shot: &[] };
+    crate::playtest::submit(&app, &t, new).await?;
+    // filed now if GitHub answers soon; the chores try again if not
+    let filing = app.clone();
+    let task = tokio::spawn(async move { crate::playtest::file_waiting(&filing).await });
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(8), task).await;
+    Ok(Json(json!({ "sent": true })))
+}
+
+/// The tester's words, then as much of the end of the log as fits under
+/// `max` characters in all, in a block.
+pub(crate) fn with_log(body: &str, log: &str, max: usize) -> String {
+    let body = body.trim();
+    let log = log.trim();
+    if log.is_empty() {
+        return body.to_string();
+    }
+    let head = "\n\nThe game's last log lines:\n```\n";
+    let tail = "\n```";
+    let room = max.saturating_sub(body.chars().count() + head.chars().count() + tail.chars().count());
+    if room < 200 {
+        return body.to_string();
+    }
+    let n = log.chars().count();
+    let kept: String = log.chars().skip(n.saturating_sub(room)).collect::<String>().replace("```", "'''");
+    format!("{body}{head}{kept}{tail}")
 }
 
 #[derive(Deserialize)]
@@ -851,4 +904,23 @@ struct DecideReq {
 async fn piece_decide(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>, Json(r): Json<DecideReq>) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
     Ok(Json(json!({ "piece": app.piece_decide(&a, &id, &r.action, &r.why)? })))
+}
+
+#[cfg(test)]
+mod feedback_tests {
+    use super::with_log;
+
+    #[test]
+    fn feedback_keeps_the_words_and_the_end_of_the_log_under_the_limit() {
+        assert_eq!(with_log(" It froze. ", "", 5000), "It froze.");
+        let log: String = (0..2000).map(|i| format!("line {i}\n")).collect();
+        let body = with_log("It froze.", &log, 5000);
+        assert!(body.starts_with("It froze.\n\nThe game's last log lines:\n```\n"));
+        assert!(body.ends_with("line 1999\n```"), "the end of the log is kept");
+        assert!(body.chars().count() <= 5000);
+        // no room: the words alone
+        assert_eq!(with_log(&"x".repeat(4990), &log, 5000), "x".repeat(4990));
+        // a log can't close the block early
+        assert!(!with_log("a", "```oops```", 5000)[4..].contains("```oops"));
+    }
 }

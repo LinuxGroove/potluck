@@ -249,6 +249,7 @@ pub fn testing() -> Markup {
                 li { b { "Device and version:" } " your computer, controller or keyboard, and the version shown under " b { "About" } "." }
                 li { "Ideas and \u{201c}this confused me\u{201d} are as welcome as crashes." }
             }
+            p { "Once your account is linked to this page, the game's pause menu has " b { "Send feedback" } " too: it sends where you are, the version and the end of the game's log with your words, so it's the quickest way while you play. Come back here to add a screenshot." }
             p.sub { "For example: \u{201c}I opened the chest by the camp, took the planks and walked away. I expected the lid to close. It stayed open until I rejoined. It happens every time.\u{201d}" }
             h3 { "If the game closes by itself" }
             p { "Potluck writes a log as you play, and a crash report when it closes by itself. Send us the newest " code { "crash-" } " file and " code { "potluck.log" } " (or " code { "potluck.previous.log" } ", if you started the game again since) with your report. They're in the " code { "logs" } " folder:" }
