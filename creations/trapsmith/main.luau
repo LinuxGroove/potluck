@@ -34,6 +34,8 @@ local knobs = tweak {
 }
 
 local SPIKES = "Spike trap"
+local SPRUNG = "Sprung spike trap"
+local SPRUNG_FOR = 0.8
 local CRUMBLE = "Crumble block"
 local GOAL = "Goal plate"
 local FINISH_POINTS = 10
@@ -138,6 +140,8 @@ local r: round.Round
 -- crumble blocks fallen away, to put back: key -> { at, when }
 local fallen: { [string]: { at: vector, when: number } } = {}
 local crumbling: { [string]: { at: vector, when: number } } = {}
+-- spike traps sprung by a runner, to set again: key -> { at, when }
+local sprung: { [string]: { at: vector, when: number } } = {}
 
 local function key_of(at: vector): string
 	return string.format("%d,%d,%d", at.x, at.y, at.z)
@@ -149,6 +153,12 @@ local function put_back_all()
 		fallen[k] = nil
 	end
 	crumbling = {}
+	for k, t in sprung do
+		if world.block(t.at) == SPRUNG then
+			world.set_block(t.at, SPIKES)
+		end
+		sprung[k] = nil
+	end
 end
 
 local function stat(id: number, board: string, add: number)
@@ -371,6 +381,14 @@ world.every(0.1, function()
 			world.set_block(f.at, CRUMBLE)
 		end
 	end
+	for k, t in sprung do
+		if now >= t.when then
+			sprung[k] = nil
+			if world.block(t.at) == SPRUNG then
+				world.set_block(t.at, SPIKES)
+			end
+		end
+	end
 	if r == nil or r.phase ~= "playing" or not (stage == "prove" or stage == "run" or stage == "build") then
 		return
 	end
@@ -399,6 +417,12 @@ world.every(0.1, function()
 		end
 		-- out of the lane first, so another lane's goal plate never counts
 		if block == SPIKES or fell or strayed then
+			if block == SPIKES then
+				-- the spikes spring up, then sink back
+				world.set_block(under, SPRUNG)
+				sprung[key_of(under)] = { at = under, when = now + SPRUNG_FOR }
+				sound.play("crack", { at = under, volume = 0.5 })
+			end
 			sound.play_for(p.id, "boing")
 			send_to_start(p.id, lane, if block == SPIKES then "Spiked! Back to the start" else "Back to the start")
 		elseif block == GOAL then

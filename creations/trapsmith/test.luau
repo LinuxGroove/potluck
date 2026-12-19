@@ -105,6 +105,19 @@ test.case("prove your own course, then race the others: spikes, crumble blocks a
 	test.move(b, spike + vector.create(0.5, 1, 0.5))
 	test.wait(0.5)
 	test.check(test.heard("boing") > boings, "the spikes sent Bo back to the start")
+	-- they spring up when stepped on, then sink back
+	local sprang = false
+	for _ = 1, 25 do
+		if world.block(spike) == "Sprung spike trap" then
+			sprang = true
+			break
+		end
+		test.wait(0.1)
+	end
+	test.check(sprang, "the spikes sprang up")
+	test.move(b, spike + vector.create(0.5, 1, 3.5))
+	test.wait(1)
+	test.same(world.block(spike), "Spike trap", "and sank back")
 	test.wait(2)
 	local crumble = vector.create(lane_x(la), C.y + 1, C.z)
 	world.set_block(crumble, "Crumble block")

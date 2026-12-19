@@ -15,30 +15,81 @@ sound = "0.2"
 holo = "0.1"
 arena = "0.1"
 
-# Step on one and you're back at your lane's start.
+# Step on one and you're back at your lane's start. A plate with the spikes'
+# tips showing; stepped on, it springs (the next block) for a moment.
 [blocks.spike_trap]
 name = "Spike trap"
 kind = "hard"
 hardness = 0.5
 colors = { s = "#5c6066", d = "#3a3d42", w = "#e8e8ec", r = "#c8342a" }
+boxes = [
+	[0, 0, 0, 16, 12, 16],
+	[2, 12, 2, 4, 13, 4], [7, 12, 2, 9, 13, 4], [12, 12, 2, 14, 13, 4],
+	[2, 12, 7, 4, 13, 9], [7, 12, 7, 9, 13, 9], [12, 12, 7, 14, 13, 9],
+	[2, 12, 12, 4, 13, 14], [7, 12, 12, 9, 13, 14], [12, 12, 12, 14, 13, 14],
+]
 top = """
 dsdsdsds
-swdsdwds
+swdwwdwd
 dsdsdsds
-sdswdsdw
-dsdsdsds
-swdsdwds
-dsdsdsds
-sdswdsdw
+swdwwdwd
+dwdwwdws
+sdsdsdsd
+dwdwwdws
+sdsdsdsd
 """
 side = """
-ddwdddwd
-dwwwdwww
-wwwwwwww
+dwdwwdwd
+dwdwwdwd
 rrrrrrrr
 ssssssss
 dsdsdsds
 ssssssss
+dddddddd
+dddddddd
+"""
+bottom = """
+dddddddd
+dddddddd
+dddddddd
+dddddddd
+dddddddd
+dddddddd
+dddddddd
+dddddddd
+"""
+
+# A spike trap that was just stepped on, its spikes up. Trapsmith puts the
+# trap back a moment later.
+[blocks.spike_trap_sprung]
+name = "Sprung spike trap"
+kind = "hard"
+hardness = 0.5
+colors = { s = "#5c6066", d = "#3a3d42", w = "#e8e8ec", r = "#c8342a" }
+boxes = [
+	[0, 0, 0, 16, 12, 16],
+	[2, 12, 2, 4, 16, 4], [7, 12, 2, 9, 16, 4], [12, 12, 2, 14, 16, 4],
+	[2, 12, 7, 4, 16, 9], [7, 12, 7, 9, 16, 9], [12, 12, 7, 14, 16, 9],
+	[2, 12, 12, 4, 16, 14], [7, 12, 12, 9, 16, 14], [12, 12, 12, 14, 16, 14],
+]
+top = """
+dsdsdsds
+swdwwdwd
+dsdsdsds
+swdwwdwd
+dwdwwdws
+sdsdsdsd
+dwdwwdws
+sdsdsdsd
+"""
+side = """
+dwdwwdwd
+dsdssdsd
+rrrrrrrr
+ssssssss
+dsdsdsds
+ssssssss
+dddddddd
 dddddddd
 """
 bottom = """
