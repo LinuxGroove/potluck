@@ -131,11 +131,12 @@ class Site:
         ("guide.html", "How to play"),
         ("field-guide/index.html", "Field guide"),
         ("minigames.html", "Mini games"),
+        ("market/index.html", "Market"),
         ("make/index.html", "Make"),
         ("share.html", "Share"),
     ]
 
-    def frame(self, page, title, description, body, section=None, extra_head=""):
+    def frame(self, page, title, description, body, section=None, extra_head="", image=None):
         r = lambda t: self.rel(page, t)
         nav = []
         for target, label in self.NAV:
@@ -144,7 +145,7 @@ class Site:
         nav.append(f'<a class="get" href="{r("get.html")}">Get Potluck</a>')
         full_title = "Potluck" if page == "index.html" else f"{title} · Potluck"
         base = self.config.get("url", "").rstrip("/")
-        og = f'<meta property="og:image" content="{base}/static/og.jpg">' if base else ""
+        og = f'<meta property="og:image" content="{esc(image) if image else base + "/static/og.jpg"}">' if (base or image) else ""
         return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -181,16 +182,22 @@ class Site:
   <div><b>Play</b><a href="{r('get.html')}">Get Potluck</a><a href="{r('guide.html')}">How to play</a><a href="{r('field-guide/index.html')}">Field guide</a><a href="{r('minigames.html')}">Mini games</a></div>
   <div><b>Make</b><a href="{r('make/index.html')}">Make with a coding helper</a><a href="{r('make/api.html')}">The creation API</a><a href="{r('make/promise.html')}">The API's promise</a><a href="{r('share.html')}">Share</a></div>
   <div><b>LinuxGroove</b><a href="https://linuxgroove.com/">LinuxGroove Games</a><a href="{REPO}">Source on GitHub</a><a href="{REPO}/issues">Report a problem</a></div>
+  <div><b>Market</b><a href="{r('market/index.html')}">Browse the market</a>{self.market_link()}</div>
 </div></footer>
 <script src="{r('static/site.js')}" defer></script>
 </body>
 </html>
 """
 
-    def write(self, page, title, description, body, section=None, extra_head=""):
+    def market_link(self):
+        """The live market, in a new tab, from every page's footer."""
+        live = self.config.get("market", "").rstrip("/")
+        return f'<a href="{esc(live)}" target="_blank" rel="noopener">Open the full market (new tab)</a>' if live else ""
+
+    def write(self, page, title, description, body, section=None, extra_head="", image=None):
         path = self.out / page
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(self.frame(page, title, description, body, section, extra_head))
+        path.write_text(self.frame(page, title, description, body, section, extra_head, image))
         self.pages.append(page)
 
     def rail(self, page, groups, on=None):
@@ -210,6 +217,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", default=str(ROOT / "build" / "site-data"), help="what POTLUCK_SITE_DATA wrote")
     ap.add_argument("--out", default=str(ROOT / "build" / "site"))
+    ap.add_argument("--market-data", default=str(ROOT / "build" / "market-data"), help="what tools/market_snapshot.py wrote")
     ap.add_argument("--shots", help="tools/site-shots.sh's pictures, to make site/img/shots from first")
     args = ap.parse_args()
     data, out = Path(args.data), Path(args.out)
@@ -228,6 +236,10 @@ def main():
     site.pictures()
     from sitelib import pages
     pages.build(site)
+    from sitelib import market
+    snap = Path(args.market_data)
+    market.build(site, snap if snap.exists() else None)
+    market.sitemap(site)
     print(f"{len(site.pages)} pages in {out}")
 
 

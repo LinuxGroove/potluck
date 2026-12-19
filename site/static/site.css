@@ -251,7 +251,7 @@ a.thing:hover { text-decoration: underline; }
 
 /* ---------- the foot ---------- */
 .foot { border-top: 4px solid transparent; border-image: var(--rainbow) 1; padding-block: 2.5rem 3rem; color: var(--muted); font-size: var(--step--1); background: var(--sheet); }
-.foot .wrap { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 1.5rem; }
+.foot .wrap { display: grid; grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr)); gap: 1.5rem; }
 .foot b { display: block; color: var(--fg); font-family: var(--display); font-weight: 400; font-size: 0.8rem; letter-spacing: 0.08em; margin-bottom: 0.4rem; }
 .foot a { color: var(--muted); display: block; text-decoration: none; padding: 0.1rem 0; }
 .foot a:hover { color: var(--fg); }
@@ -282,3 +282,41 @@ a.thing:hover { text-decoration: underline; }
 
 .trailer { display: block; width: 100%; max-width: 64rem; aspect-ratio: 16 / 9; margin-inline: auto; background: #000; border-radius: 12px; }
 #trailer .facts { display: flex; gap: 1.25rem; justify-content: center; flex-wrap: wrap; margin-top: 1rem; }
+
+/* The market's pages (tools/sitelib/market.py) */
+.market-head { margin-bottom: 1.25rem; }
+.market-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.75rem; }
+.market-search input { width: 100%; max-width: 32rem; padding: 0.7rem 0.9rem; border-radius: 6px; border: 1px solid var(--line); background: var(--sheet); color: var(--fg); font: inherit; }
+.market-found { margin-top: 0.5rem; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 1rem 0; }
+.mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.8rem; }
+.mcard { display: grid; gap: 0.3rem; align-content: start; background: var(--sheet); border: 1px solid var(--line); border-radius: 5px; padding: 0.7rem; color: inherit; text-decoration: none; }
+.mcard:hover { border-color: var(--mint); }
+.mcard[hidden] { display: none; }
+.mcard h3 { font-size: var(--step-0); line-height: 1.25; }
+.mcard p { font-size: var(--step--1); color: var(--muted); margin: 0; }
+.mcard .by { color: var(--fg); }
+.stats { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
+.cover { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: var(--raise); display: block; }
+.cover.blank { display: block; }
+.cover.big { max-width: 30rem; }
+.mdetail { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+@media (max-width: 800px) { .mdetail { grid-template-columns: 1fr; } }
+.mdetail dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.2rem 0.9rem; }
+.mdetail dt { color: var(--muted); }
+.mdetail dd { margin: 0; }
+.codebox { margin: 1rem 0; padding: 0.8rem 1rem; border-radius: 5px; background: var(--raise); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.codebox p { margin: 0; color: var(--muted); }
+.codebox .code { font: 400 var(--step-2)/1 var(--display, inherit); letter-spacing: 0.08em; }
+.pager { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 1.25rem; }
+.pager a { padding: 0.3rem 0.65rem; border: 1px solid var(--line); border-radius: 4px; text-decoration: none; }
+.pager a[aria-current] { border-color: var(--mint); color: var(--mint); }
+.boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; }
+.board ol { list-style: none; padding: 0; }
+.board li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: 0.4rem; padding: 0.25rem 0; }
+.board li .muted { grid-column: 2; font-size: var(--step--1); }
+.board li b { grid-column: 3; grid-row: 1; }
+.fine { font-size: var(--step--1); margin-top: 1.5rem; }
+.market .rows { list-style: none; padding: 0; }
+.market .rows li { padding: 0.3rem 0; }
+.market h2 { margin-top: 1.75rem; }

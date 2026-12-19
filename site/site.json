@@ -3,5 +3,6 @@
   "snap_published": false,
   "releases": false,
   "market_live": false,
-  "market": "https://market.potluck.linuxgroove.com"
+  "market": "https://market.potluck.linuxgroove.com",
+  "deep_links": false
 }

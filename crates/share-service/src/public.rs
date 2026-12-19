@@ -1,0 +1,319 @@
+//! The market's public read API, for pages that aren't the game: the
+//! website's market pages are built from it every twelve hours.
+//!
+//! Everything here is anonymous and read-only, and shows only what a
+//! moderator checked for all ages: nobody who asks can tell which player
+//! is looking, and a visitor's age is unknown, so the answer is the one
+//! that's fine for the youngest. There's no header or setting that turns
+//! the filter off. Answers carry `Access-Control-Allow-Origin: *` (no
+//! cookies are read or set) and a short `Cache-Control`, so Caddy or a CDN
+//! can absorb a crowd. Lists page by id (`after`), so a crawl of every
+//! creation costs the same at the end as at the start.
+
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::api::Shared;
+use crate::codes;
+use crate::db::{self, Creation};
+use crate::market::{App, Fail};
+use crate::sql::params;
+
+type R<T> = Result<T, Fail>;
+
+/// Most a page of the list holds.
+pub const PAGE_MAX: i64 = 100;
+/// How long a takedown stays in `removed`: more than two refreshes of the website.
+const REMOVED_DAYS: i64 = 3;
+
+/// What a creation must be to show here: listed, its newest version looked
+/// at and checked for all ages, and its maker neither banned nor younger.
+const PUBLIC: &str = "c.listing = 'listed' AND a.banned = 0 AND a.young = 0 AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.n = c.latest AND v.all_ages = 1 AND v.state = 'ok')";
+
+pub fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/api/public/creations", get(creations))
+        .route("/api/public/creations/{code}", get(creation))
+        .route("/api/public/boards", get(boards))
+        .route("/api/public/servers", get(servers))
+        .route("/api/public/jams", get(jams))
+        .route("/api/public/removed", get(removed))
+}
+
+/// An answer anyone's page may read and any cache may keep for a while.
+fn open(v: Value, max_age: u32) -> Response {
+    let mut r = Json(v).into_response();
+    let h = r.headers_mut();
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_str(&format!("public, max-age={max_age}")).unwrap_or(HeaderValue::from_static("no-cache")));
+    r
+}
+
+fn failed(f: Fail) -> Response {
+    let status = StatusCode::from_u16(f.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut r = (status, Json(json!({ "error": f.message }))).into_response();
+    r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    r
+}
+
+fn view(c: &Creation, files: Vec<Value>, from: Option<String>) -> Value {
+    json!({
+        "code": c.code, "pretty": codes::pretty(&c.code), "name": c.name, "kind": c.kind, "about": c.about,
+        "by": c.maker, "handle": c.handle, "license": c.license, "version": c.latest,
+        "stars": c.stars, "plays": c.plays, "remixes": c.remixes, "created": c.created, "updated": c.updated,
+        "cover": !c.cover.is_empty(), "from": from, "files": files,
+    })
+}
+
+impl App {
+    /// A page of public creations in id order, and the id to ask after for the next.
+    pub fn public_creations(&self, kind: &str, after: i64, limit: i64) -> R<(Vec<Value>, Option<i64>)> {
+        let kind = if crate::checks::KINDS.contains(&kind) { kind } else { "" };
+        let limit = limit.clamp(1, PAGE_MAX);
+        let db = self.db();
+        let list = db::creations_where(&db, &format!("WHERE {PUBLIC} AND c.id > ?1 AND (?2 = '' OR c.kind = ?2) ORDER BY c.id LIMIT ?3"), &[&after, &kind, &(limit + 1)])?;
+        let more = list.len() as i64 > limit;
+        let list: Vec<Creation> = list.into_iter().take(limit as usize).collect();
+        let next = if more { list.last().map(|c| c.id) } else { None };
+        let out = list.iter().map(|c| self.public_view(&db, c)).collect();
+        Ok((out, next))
+    }
+
+    pub fn public_creation(&self, code: &str) -> R<Option<Value>> {
+        let db = self.db();
+        let list = db::creations_where(&db, &format!("WHERE {PUBLIC} AND c.code = ?1"), &[&codes::clean(code)])?;
+        Ok(list.first().map(|c| self.public_view(&db, c)))
+    }
+
+    fn public_view(&self, db: &crate::sql::Connection, c: &Creation) -> Value {
+        let files: Vec<Value> = db
+            .prepare("SELECT path, size FROM files WHERE creation = ?1 AND n = ?2 ORDER BY path LIMIT 200")
+            .and_then(|mut st| st.query_map(params![c.id, c.latest], |r| Ok(json!({ "path": r.get::<_, String>(0)?, "size": r.get::<_, i64>(1)? }))).map(|rows| rows.flatten().collect()))
+            .unwrap_or_default();
+        // a remix says what it came from, when that's public too
+        let from = c.parent.and_then(|p| db::creation(db, p).ok().flatten()).filter(|p| p.listing == "listed").map(|p| p.code);
+        view(c, files, from)
+    }
+
+    /// Codes taken down in the last few days: a page built before then should hide itself.
+    /// A code counts when the log has touched it and it isn't public now.
+    pub fn public_removed(&self) -> R<Vec<String>> {
+        let db = self.db();
+        let since = db::now() - REMOVED_DAYS * 86400;
+        let mut st = db.prepare(&format!(
+            "SELECT DISTINCT l.target FROM log l JOIN creations c ON c.code = l.target JOIN accounts a ON a.user_id = c.owner WHERE l.at >= ?1 AND NOT ({PUBLIC}) ORDER BY l.target LIMIT 2000"
+        ))?;
+        let list = st.query_map([since], |r| r.get::<_, String>(0))?.flatten().collect();
+        Ok(list)
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ListQ {
+    kind: String,
+    after: i64,
+    limit: i64,
+}
+
+async fn creations(State(app): State<Shared>, Query(q): Query<ListQ>) -> Response {
+    let limit = if q.limit <= 0 { PAGE_MAX } else { q.limit };
+    match app.public_creations(&q.kind, q.after.max(0), limit) {
+        Ok((list, next)) => open(json!({ "creations": list, "next": next }), 60),
+        Err(e) => failed(e),
+    }
+}
+
+async fn creation(State(app): State<Shared>, Path(code): Path<String>) -> Response {
+    match app.public_creation(&code) {
+        Ok(Some(v)) => open(v, 60),
+        Ok(None) => failed(Fail { status: 404, message: "no public creation has that code".into() }),
+        Err(e) => failed(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct BoardQ {
+    group: String,
+}
+
+async fn boards(State(app): State<Shared>, Query(q): Query<BoardQ>) -> Response {
+    let group = if q.group.is_empty() { "creations" } else { q.group.as_str() };
+    match app.boards(group, true) {
+        Ok(boards) => {
+            let list: Vec<Value> = boards
+                .iter()
+                .map(|b| {
+                    let rows: Vec<Value> = b.rows.iter().map(|r| json!({ "code": r.creation.code, "name": r.creation.name, "kind": r.creation.kind, "by": r.creation.maker, "value": r.value })).collect();
+                    json!({ "key": b.key, "title": b.title, "unit": b.unit, "rows": rows })
+                })
+                .collect();
+            open(json!({ "group": group, "boards": list }), 300)
+        }
+        Err(e) => failed(e),
+    }
+}
+
+/// Servers players listed and the market's own fleet, as far as they're
+/// checked for all ages. Official worlds carry no address: everyone goes
+/// in through the Lobby.
+async fn servers(State(app): State<Shared>) -> Response {
+    let listed = match app.listed_servers() {
+        Ok(l) => l,
+        Err(e) => return failed(e),
+    };
+    let servers: Vec<Value> = listed
+        .into_iter()
+        .filter(|s| s.all_ages)
+        .map(|s| json!({ "name": s.name, "about": s.about, "address": s.address, "players": s.players, "max_players": s.max_players, "join": s.join, "version": s.version }))
+        .collect();
+    let official: Vec<Value> = match crate::fleet::fleet(&app) {
+        Ok(f) => f.official_worlds().await.unwrap_or_default(),
+        Err(_) => vec![],
+    }
+    .into_iter()
+    .filter(|w| w["all_ages"] == true && w["id"] != "lobby")
+    .map(|w| json!({ "id": w["id"], "name": w["name"], "about": w["about"], "state": w["state"], "players": w["players"], "max_players": w["max"], "game": w["game"], "group": w["group"] }))
+    .collect();
+    open(json!({ "servers": servers, "official": official }), 60)
+}
+
+async fn jams(State(app): State<Shared>) -> Response {
+    let entry = |c: &Creation| json!({ "code": c.code, "name": c.name, "kind": c.kind, "by": c.maker });
+    let jam = |j: &crate::jams::Jam| json!({ "slug": j.slug, "theme": j.theme, "about": j.about, "starts": j.starts, "ends": j.ends });
+    let built = (|| -> R<Value> {
+        let current = match app.current_jam()? {
+            Some(j) => {
+                let mut v = jam(&j);
+                v["entries"] = json!(app.jam_entries(&j)?.iter().filter(|e| e.creation.listing == "listed" && e.creation.all_ages).map(|e| entry(&e.creation)).collect::<Vec<_>>());
+                v
+            }
+            None => Value::Null,
+        };
+        let last = match app.jams()?.into_iter().find(|j| j.over()) {
+            Some(j) => {
+                let mut v = jam(&j);
+                v["favorites"] = json!(app.favourites(&j)?.iter().filter(|e| e.creation.listing == "listed" && e.creation.all_ages).map(|e| entry(&e.creation)).collect::<Vec<_>>());
+                v
+            }
+            None => Value::Null,
+        };
+        Ok(json!({ "current": current, "last": last }))
+    })();
+    match built {
+        Ok(v) => open(v, 300),
+        Err(e) => failed(e),
+    }
+}
+
+async fn removed(State(app): State<Shared>) -> Response {
+    match app.public_removed() {
+        Ok(list) => open(json!({ "removed": list }), 60),
+        Err(e) => failed(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// A market over its own database, with no git hosting: the public API
+    /// only reads what the index holds.
+    fn market() -> (Arc<App>, std::path::PathBuf) {
+        let run = codes::new_code()[..5].to_lowercase();
+        let dir = std::env::temp_dir().join(format!("potluck-public-test-{run}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = crate::config::Config::default();
+        cfg.data = dir.clone();
+        cfg.store.kind = "folder".into();
+        let http = reqwest::Client::new();
+        let conn = db::open(&crate::testpg::database()).unwrap();
+        let st = crate::store::Store::new(&cfg, http.clone()).unwrap();
+        let git = crate::forgejo::Forgejo::new(&cfg.forgejo, http.clone());
+        let ids = crate::identity::Identity::new(&cfg.nakama, true, http);
+        let key = codes::signing_key(&dir).unwrap();
+        let app = Arc::new(App::new(cfg, conn, git, st, ids, key, crate::checks::Words::parse("")));
+        (app, dir)
+    }
+
+    /// One creation, its newest version in `state` and `all_ages`, by a maker in the given shape.
+    fn add(app: &App, code: &str, listing: &str, state: &str, all_ages: i64, banned: i64, young: i64) {
+        let db = app.db();
+        let user = format!("u-{code}");
+        db.execute("INSERT INTO accounts (user_id, handle, name, created, banned, young) VALUES (?1, ?1, ?2, 0, ?3, ?4)", params![user, format!("Maker {code}"), banned, young]).unwrap();
+        db.execute(
+            "INSERT INTO creations (code, owner, slug, name, kind, about, visibility, listing, latest, created, updated) VALUES (?1, ?2, ?1, ?3, 'creature', 'a gentle one', 'everyone', ?4, 1, 100, 100)",
+            params![code, user, format!("Creature {code}"), listing],
+        )
+        .unwrap();
+        let id: i64 = db.query_row("SELECT id FROM creations WHERE code = ?1", [code], |r| r.get(0)).unwrap();
+        db.execute("INSERT INTO versions (creation, n, git_commit, manifest, signature, size, checks, state, created, all_ages) VALUES (?1, 1, 'c', '{}', 's', 1, '[]', ?2, 100, ?3)", params![id, state, all_ages]).unwrap();
+        db.execute("INSERT INTO files (creation, n, path, sha256, size) VALUES (?1, 1, 'main.luau', 'ab', 12)", params![id]).unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_whats_checked_for_all_ages_is_public() {
+        let (app, dir) = market();
+        add(&app, "AAAAAAA2", "listed", "ok", 1, 0, 0);
+        add(&app, "BBBBBBB3", "listed", "ok", 0, 0, 0); // never looked at for all ages
+        add(&app, "CCCCCCC4", "listed", "waiting", 1, 0, 0); // a new version waits for a person
+        add(&app, "DDDDDDD5", "unlisted", "ok", 1, 0, 0); // by code only
+        add(&app, "EEEEEEE6", "listed", "ok", 1, 1, 0); // a banned maker
+        add(&app, "FFFFFFF7", "listed", "ok", 1, 0, 1); // a younger player's
+        add(&app, "GGGGGGG8", "hidden", "ok", 1, 0, 0); // a moderator hid it
+        add(&app, "HHHHHHH9", "listed", "ok", 1, 0, 0);
+
+        let (list, next) = app.public_creations("", 0, 100).unwrap();
+        let codes: Vec<&str> = list.iter().map(|c| c["code"].as_str().unwrap()).collect();
+        assert_eq!(codes, ["AAAAAAA2", "HHHHHHH9"], "{list:?}");
+        assert!(next.is_none());
+        assert_eq!(list[0]["files"][0]["path"], "main.luau");
+        assert_eq!(list[0]["by"], "Maker AAAAAAA2");
+
+        // a list pages by id, so a crawl sees each creation once
+        let (first, next) = app.public_creations("", 0, 1).unwrap();
+        assert_eq!(first[0]["code"], "AAAAAAA2");
+        let (second, next) = app.public_creations("", next.unwrap(), 1).unwrap();
+        assert_eq!(second[0]["code"], "HHHHHHH9");
+        assert!(next.is_none());
+        assert!(app.public_creations("world", 0, 100).unwrap().0.is_empty(), "kinds filter");
+
+        assert!(app.public_creation("AAAAAAA2").unwrap().is_some());
+        for hidden in ["BBBBBBB3", "CCCCCCC4", "DDDDDDD5", "EEEEEEE6", "FFFFFFF7", "GGGGGGG8"] {
+            assert!(app.public_creation(hidden).unwrap().is_none(), "{hidden} is not public");
+        }
+
+        // a takedown shows up in `removed` once the log has touched it
+        db::log(&app.db(), "mod", "hide", "GGGGGGG8", "reports");
+        db::log(&app.db(), "mod", "not_all_ages", "BBBBBBB3", "");
+        db::log(&app.db(), "mod", "share", "AAAAAAA2", "still public: not removed");
+        assert_eq!(app.public_removed().unwrap(), ["BBBBBBB3", "GGGGGGG8"]);
+
+        // over HTTP: open to any page, cached, and nothing in the way of the filter
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let router = crate::router(app.clone());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let res = reqwest::get(format!("{url}/api/public/creations?limit=1000")).await.unwrap();
+        assert_eq!(res.headers()["access-control-allow-origin"], "*");
+        assert!(res.headers()["cache-control"].to_str().unwrap().contains("max-age"));
+        let body: Value = res.json().await.unwrap();
+        assert_eq!(body["creations"].as_array().unwrap().len(), 2);
+        let res = reqwest::get(format!("{url}/api/public/creations/BBBBBBB3")).await.unwrap();
+        assert_eq!(res.status(), 404);
+        let res = reqwest::get(format!("{url}/api/public/servers")).await.unwrap();
+        assert_eq!(res.status(), 200);
+        let sitemap = reqwest::get(format!("{url}/sitemap.xml")).await.unwrap().text().await.unwrap();
+        assert!(sitemap.contains("/c/AAAAAAA2") && !sitemap.contains("BBBBBBB3"), "{sitemap}");
+        let robots = reqwest::get(format!("{url}/robots.txt")).await.unwrap().text().await.unwrap();
+        assert!(robots.contains("Sitemap:") && robots.contains("Disallow: /me"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

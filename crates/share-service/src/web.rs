@@ -101,7 +101,8 @@ pub fn routes() -> Router<Shared> {
         .route("/review/maker", post(maker_flag))
         .route("/review/invites", post(make_invites))
         .route("/git/{owner}/{repo}/{*rest}", get(git).post(git))
-        .route("/robots.txt", get(|| async { "User-agent: *\nDisallow: /review\nDisallow: /git/\nDisallow: /f/\n" }))
+        .route("/robots.txt", get(robots))
+        .route("/sitemap.xml", get(sitemap))
 }
 
 // ---------- pieces ----------
@@ -136,6 +137,20 @@ pub(crate) fn same_site(app: &App, h: &HeaderMap) -> Result<(), Response> {
 
 
 pub(crate) fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) -> Html<String> {
+    layout_with(app, p, title, q, None, body)
+}
+
+/// What a link preview and a search engine see of a page.
+pub(crate) struct Social {
+    pub description: String,
+    /// The picture's path on the market, if it has one.
+    pub image: Option<String>,
+    /// False keeps the page out of search engines.
+    pub index: bool,
+}
+
+pub(crate) fn layout_with(app: &App, p: &Page, title: &str, q: &str, social: Option<Social>, body: Markup) -> Html<String> {
+    let base = app.cfg.public_url.trim_end_matches('/').to_string();
     Html(
         html! {
             (DOCTYPE)
@@ -144,6 +159,15 @@ pub(crate) fn layout(app: &App, p: &Page, title: &str, q: &str, body: Markup) ->
                     meta charset="utf-8";
                     meta name="viewport" content="width=device-width, initial-scale=1";
                     title { (title) " · Potluck market" }
+                    meta property="og:site_name" content="Potluck market";
+                    meta property="og:title" content=(title);
+                    @if let Some(s) = &social {
+                        meta name="description" content=(s.description);
+                        meta property="og:description" content=(s.description);
+                        meta property="og:type" content="article";
+                        @if let Some(i) = &s.image { meta property="og:image" content={ (base) (i) }; meta name="twitter:card" content="summary_large_image"; }
+                        @if !s.index { meta name="robots" content="noindex"; }
+                    }
                     link rel="icon" type="image/png" href="/static/icon.png";
                     link rel="preload" href="/static/Bungee-Regular.woff2" as="font" type="font/woff2" crossorigin;
                     link rel="stylesheet" href="/static/market.css";
@@ -566,7 +590,13 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
             }
         }
     };
-    layout(&app, &p, &c.name, "", body).into_response()
+    let public = c.listing == "listed" && c.all_ages;
+    let social = Social {
+        description: if c.about.is_empty() { format!("{} by {}, a {} for Potluck. Open it in the game with its code.", c.name, c.maker, c.kind) } else { c.about.chars().take(200).collect() },
+        image: Some(if c.cover.is_empty() { "/static/icon.png".to_string() } else { format!("/cover/{}", c.code) }),
+        index: public,
+    };
+    layout_with(&app, &p, &c.name, "", Some(social), body).into_response()
 }
 
 /// What a creation brings besides its code: its buttons, its own sounds,
@@ -2411,4 +2441,34 @@ async fn piece_page(State(app): State<Shared>, h: HeaderMap, Path(id): Path<Stri
         p.sub { "Its id is " code { (l.id) } "." }
     };
     layout(&app, &p, &l.name, "", body).into_response()
+}
+
+
+async fn robots(State(app): State<Shared>) -> String {
+    format!(
+        "User-agent: *\nDisallow: /review\nDisallow: /git/\nDisallow: /f/\nDisallow: /me\nDisallow: /signin\nDisallow: /fleet\nDisallow: /playtest\nDisallow: /api/\nSitemap: {}/sitemap.xml\n",
+        app.cfg.public_url.trim_end_matches('/')
+    )
+}
+
+/// Every creation a stranger may see and a search engine may list: the
+/// same ones the public API shows (checked for all ages).
+async fn sitemap(State(app): State<Shared>) -> Response {
+    let base = app.cfg.public_url.trim_end_matches('/').to_string();
+    let mut urls = vec![format!("{base}/"), format!("{base}/boards"), format!("{base}/servers"), format!("{base}/jams")];
+    let mut after = 0;
+    while urls.len() < 50_000 {
+        match app.public_creations("", after, crate::public::PAGE_MAX) {
+            Ok((list, next)) => {
+                urls.extend(list.iter().filter_map(|c| c["code"].as_str()).map(|c| format!("{base}/c/{c}")));
+                match next {
+                    Some(n) => after = n,
+                    None => break,
+                }
+            }
+            Err(e) => return fail_page(&app, &page(&app, &HeaderMap::new()), e),
+        }
+    }
+    let body: String = urls.iter().map(|u| format!("<url><loc>{u}</loc></url>")).collect();
+    ([(header::CONTENT_TYPE, "application/xml"), (header::CACHE_CONTROL, "public, max-age=3600")], format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">{body}</urlset>")).into_response()
 }
