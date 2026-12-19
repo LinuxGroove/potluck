@@ -345,6 +345,8 @@ pub fn cases() -> Vec<Case> {
         },
         Case { long: false, name: "your worlds", set: |w| { go(w, Screen::Worlds(false)); focus(w).worlds = kept(5) } },
         Case { long: false, name: "host a world", set: |w| { go(w, Screen::Worlds(true)); focus(w).worlds = kept(5) } },
+        Case { long: false, name: "a first world", set: |w| { go(w, Screen::Worlds(false)) } },
+        Case { long: false, name: "a first world to host", set: |w| { go(w, Screen::Worlds(true)) } },
         Case { long: false, name: "host a game", set: |w| go(w, Screen::HostGame) },
         Case { long: false, name: "which world", set: |w| { go(w, Screen::Forget(String::new())); focus(w).worlds = kept(6) } },
         Case {

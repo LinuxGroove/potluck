@@ -676,8 +676,7 @@ fn a_new_world_asks_for_its_settings_and_plays_by_them() {
         f.fields.insert("nw_seed".into(), "sandy words".into());
     }
     // survival, kept, hard, no cheats, keep what you carry, no day cycle, noon, a desert, Pet on and Fire off
-    opt(&mut app, "mode");
-    assert_eq!(app.world().resource::<Focus>().new_world.game.mode, "survival");
+    assert_eq!(app.world().resource::<Focus>().new_world.game.mode, "survival", "new worlds start in survival");
     opt(&mut app, "locked");
     opt(&mut app, "difficulty");
     assert_eq!(app.world().resource::<Focus>().new_world.game.difficulty, "normal");
@@ -788,7 +787,7 @@ fn a_new_world_asks_for_its_settings_and_plays_by_them() {
     let draft = app.world().resource::<Focus>().draft_id.clone().unwrap();
     let p = worlds::config_path(&draft).unwrap();
     let t = std::fs::read_to_string(&p).unwrap();
-    std::fs::write(&p, t.replace("mode = \"player\"", "mode = \"creative\"").replace("fire_spreads = true", "fire_spreads = false")).unwrap();
+    std::fs::write(&p, t.replace("mode = \"survival\"", "mode = \"creative\"").replace("fire_spreads = true", "fire_spreads = false")).unwrap();
     act(&mut app, Act::NewWorldReload);
     assert_eq!(app.world().resource::<Focus>().new_world.game.mode, "creative");
     act(&mut app, Act::MakeWorld(false));
@@ -6398,6 +6397,12 @@ fn gnomes_tell_survival_players_how_to_get_by() {
     run(&mut scripts, &mut voxels, &mut herd, 0.2);
     let topic = asked(&scripts, 7).unwrap();
     assert!(topic.text.contains("workbench") && topic.text.ends_with("can't bear light."), "{}", topic.text);
+    // and each player is welcomed with the island's story, once
+    run(&mut scripts, &mut voxels, &mut herd, 7.0);
+    let welcomed = |scripts: &Scripts, pid: u32| scripts.shared.lock().unwrap().ui.panels.get(&pid).map(|q| q.iter().filter(|p| p.title == "Welcome to the Green").count()).unwrap_or(0);
+    assert_eq!(welcomed(&scripts, 8), 1, "Bo is welcomed");
+    let greeted = scripts.shared.lock().unwrap().store.get("gnome", "greeted").cloned().unwrap_or_default();
+    assert!(greeted.get("Ada").is_some() && greeted.get("Bo").is_some(), "{greeted}");
     assert_eq!(scripts.vms["gnome"].error, None);
 }
 
@@ -7646,6 +7651,7 @@ fn the_maps_chats_and_keyboards_systems_ask_for_what_they_can_have_together() {
     check(crate::photos::take);
     check(crate::render::menu_blur);
     check(crate::ui::update_hud);
+    check(crate::ui::next_goal);
     check(crate::ui::update_effects);
     check(crate::ui::spawn_effects);
     check(crate::vitals::spawn);
@@ -12000,7 +12006,8 @@ fn base_goals_chain_up_without_loops() {
     for (id, parent) in &after {
         let mut at = parent.clone();
         let mut steps = 0;
-        while !at.is_empty() {
+        // another creation's goal (`creation/id`) is that creation's to list
+        while !at.is_empty() && !at.contains('/') {
             assert!(after.contains_key(&at), "{id} comes after {at}, which isn't a goal");
             at = after[&at].clone();
             steps += 1;

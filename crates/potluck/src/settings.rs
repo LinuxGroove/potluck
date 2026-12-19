@@ -79,6 +79,8 @@ pub struct Settings {
     pub hurt_flash: bool,
     /// Names over players and words over creatures (never through walls).
     pub name_tags: bool,
+    /// The next goal to do, at the top left while playing.
+    pub next_goal: bool,
     /// A hurt pushes you back a little.
     pub knockback: bool,
     /// How health and hunger show: "icons" (hearts and drumsticks),
@@ -176,6 +178,7 @@ impl Default for Settings {
             reduce_flashing: false,
             hurt_flash: true,
             name_tags: false,
+            next_goal: true,
             knockback: true,
             vitals: "icons".into(),
             vitals_shake: true,

@@ -54,6 +54,10 @@ local BOSS = "Bosses"
 local BEASTS = "Creatures"
 local BREW = "Brewing"
 local DUSK = "The Long Dusk"
+-- the island's story: the Old Greens' hearths (that creation's own goals),
+-- then Hazel's relics and the two keepers of the dark
+local STORY = "The island's story"
+local LEVELS = "Levels"
 
 -- every brew the Brewing creation makes
 local BREWS = {
@@ -94,10 +98,13 @@ local goals: { Goal } = {
 	{ id = "torch", group = START, title = "Let there be light", text = "Make a torch from coal and planks.", any = { "Torch" }, after = "table", xp = 5 },
 	{ id = "chest", group = START, title = "Somewhere to put it", text = "Put down a chest.", placed = { "Chest" }, after = "table", xp = 5 },
 	{ id = "bed", group = START, title = "Sleep tight", text = "Use a bed.", used = { "* bed" }, after = "table", xp = 5 },
-	{ id = "level5", group = START, title = "Getting the hang of it", text = "Reach level 5.", level = 5, xp = 10 },
-	{ id = "level15", group = START, title = "Old hand", text = "Reach level 15.", level = 15, after = "level5", xp = 30 },
-	{ id = "level30", group = START, title = "Veteran", text = "Reach level 30.", level = 30, after = "level15", xp = 60 },
-	{ id = "relic", group = START, title = "Something old", text = "Find a relic: out in the hills, in an old chest or deep in the stone. Hazel will want to see it.", relic = true, xp = 15 },
+	{ id = "level5", group = LEVELS, title = "Getting the hang of it", text = "Reach level 5.", level = 5, xp = 10 },
+	{ id = "level15", group = LEVELS, title = "Old hand", text = "Reach level 15.", level = 15, after = "level5", xp = 30 },
+	{ id = "level30", group = LEVELS, title = "Veteran", text = "Reach level 30.", level = 30, after = "level15", xp = 60 },
+	-- the story goes on from the first Old Green lit
+	{ id = "relic", group = STORY, title = "Something old", text = "Find a relic: out in the hills, in an old chest or deep in the stone. Hazel will want to see it.", relic = true, after = "old-greens/hearth", xp = 15 },
+	{ id = "story_gloam", group = STORY, title = "The keeper of the dark", text = "Something under the deepest vaults keeps the dark. Beat the Gloam and take its heart.", any = { "Gloam's heart" }, after = "relic", xp = 50 },
+	{ id = "story_hush", group = STORY, title = "The Still beyond the mirror", text = "Past the Long Dusk the Hush keeps the night. Beat it and bring back its antler.", any = { "Hush's antler" }, after = "story_gloam", xp = 50 },
 
 	-- tools and weapons: each tier follows the one before
 	{ id = "wood_pick", group = TOOLS, title = "Wooden tools", text = "Make a wooden pickaxe at a table.", any = { "Wooden pickaxe" }, after = "table", xp = 5 },
