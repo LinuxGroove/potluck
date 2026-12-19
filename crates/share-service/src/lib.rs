@@ -22,6 +22,7 @@ pub mod pieces;
 pub mod playtest;
 pub mod playtest_guide;
 pub mod playtest_web;
+pub mod public;
 pub mod servers;
 pub mod sql;
 pub mod store;
@@ -39,7 +40,7 @@ mod tests;
 /// With `console_listen` set the console isn't among them: it has a
 /// listener of its own (`console_router`).
 pub fn router(app: std::sync::Arc<market::App>) -> axum::Router {
-    let mut r = api::routes().merge(fleet::routes());
+    let mut r = api::routes().merge(public::routes()).merge(fleet::routes());
     if app.cfg.console_listen.is_empty() {
         r = r.merge(console::routes()).merge(console::signin_routes());
     }

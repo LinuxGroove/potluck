@@ -496,7 +496,7 @@ pub fn count_diff(diff: &str) -> (usize, usize) {
 }
 
 /// A creation as the game lists it: enough to show it and load it.
-fn listed(c: &db::Creation) -> Value {
+pub(crate) fn listed(c: &db::Creation) -> Value {
     json!({ "code": c.code, "name": c.name, "kind": c.kind, "by": c.maker, "about": c.about, "stars": c.stars, "all_ages": c.all_ages })
 }
 

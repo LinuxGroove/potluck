@@ -13817,3 +13817,15 @@ fn torches_hang_on_the_sides_of_blocks() {
     app.update();
     assert_eq!(app.world().resource::<Voxels>().at(side), AIR, "the torch fell with its wall");
 }
+
+#[test]
+fn links_and_codes_on_the_command_line_open_a_creation_or_the_join_screen() {
+    use crate::ui::Act;
+    let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(crate::share::link_act(&args(&["potluck", "--code=n8gt-3wfa"])), Some(Act::LoadCode("N8GT3WFA".into())));
+    assert_eq!(crate::share::link_act(&args(&["potluck", "potluck://c/N8GT-3WFA"])), Some(Act::LoadCode("N8GT3WFA".into())));
+    assert_eq!(crate::share::link_act(&args(&["potluck", "potluck://join/play.example.org:47126"])), Some(Act::JoinLink("play.example.org:47126".into())));
+    assert_eq!(crate::share::link_act(&args(&["potluck", "--code=short"])), None, "a code is 8 letters and numbers");
+    assert_eq!(crate::share::link_act(&args(&["potluck", "potluck://join/bad address;rm"])), None, "an address is plain characters");
+    assert_eq!(crate::share::link_act(&args(&["potluck", "--play"])), None);
+}

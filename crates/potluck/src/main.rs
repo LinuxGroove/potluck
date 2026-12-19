@@ -364,6 +364,12 @@ fn main() {
         // a window that plays a mini game by itself: --autoplay=bedwars --name=Ada --join=ws://host:port
         autoplay::add(&mut app, &game, opt("name").unwrap_or_else(|| "Player".into()), opt("record"));
     }
+    // --code=N8GT-3WFA, or a potluck://c/CODE or potluck://join/ADDRESS link (the website's Open in Potluck buttons)
+    if opt("join").is_none() && !args.iter().any(|a| a == "--play") {
+        if let Some(act) = share::link_act(&args) {
+            app.add_systems(PostStartup, move |mut acts: ResMut<ui::Acts>| acts.0.push(act.clone()));
+        }
+    }
     if let Some(addr) = opt("join") {
         // --join=ws://host:port goes straight into a friend's world
         app.add_systems(PostStartup, move |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::JoinAddress(addr.clone())));
