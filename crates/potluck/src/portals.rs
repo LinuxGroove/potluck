@@ -22,7 +22,7 @@ pub const LOBBY: &str = "lobby";
 pub const TICKET_SECONDS: i64 = 60;
 /// Keys in a `[[world]]` table that are about the world's place on the
 /// server, not its settings.
-const META_KEYS: &[&str] = &["id", "folder", "remote", "trust", "portal", "order", "sleep_after", "inventory_group", "memory", "tick_budget_ms", "creations_max", "bring_max_per_player", "color", "colour", "group", "ops_extra", "copies", "warm", "land"]; // spelling-ok: "colour" still read
+const META_KEYS: &[&str] = &["id", "folder", "remote", "trust", "portal", "order", "sleep_after", "inventory_group", "memory", "tick_budget_ms", "creations_max", "bring_max_per_player", "color", "colour", "group", "ops_extra", "copies", "warm", "land", "game"]; // spelling-ok: "colour" still read
 
 /// How the Lobby is made.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -275,9 +275,31 @@ pub fn megabytes_of(s: &str) -> Result<u64, String> {
 
 impl WorldEntry {
     pub fn from_table(mut t: toml::Table) -> Result<WorldEntry, String> {
-        let raw = t.clone();
         let id = str_of(&t, "id")?;
         let at = |e: String| format!("[[world]] {}: {e}", if id.is_empty() { "(no id)" } else { &id });
+        // game = "CODE": a mini game from the market, as a pool of copies with
+        // no land, always day and nothing else of the base game running;
+        // anything the world says itself still wins
+        if let Some(v) = t.get("game").cloned() {
+            let toml::Value::String(code) = v else { return Err(at("game is the market code of a mini game, in quotes".into())) };
+            if code.trim().is_empty() {
+                return Err(at("game needs a market code".into()));
+            }
+            let mut pinned: Vec<toml::Value> = match t.remove("creations") {
+                Some(toml::Value::Array(a)) => a,
+                Some(_) => return Err(at("creations is a list of market codes".into())),
+                None => vec![],
+            };
+            pinned.push(toml::Value::String(code.trim().to_string()));
+            t.insert("creations".into(), toml::Value::Array(pinned));
+            for (k, v) in [("base", toml::Value::String("none".into())), ("time", toml::Value::String("noon".into())), ("copies", toml::Value::Integer(3))] {
+                t.entry(k).or_insert(v);
+            }
+            if !t.contains_key("land") && !t.contains_key("seed") {
+                t.insert("land".into(), toml::Value::String("void".into()));
+            }
+        }
+        let raw = t.clone();
         let sleep = match t.get("sleep_after") {
             Some(toml::Value::Integer(i)) => *i as u32,
             Some(toml::Value::String(s)) => seconds_of(s).map_err(at)?,
@@ -1430,6 +1452,23 @@ copies = 3
 warm = 1
 sleep_after = "5m"
 "#;
+
+    #[test]
+    fn a_game_from_the_market_is_one_line_of_a_pool() {
+        let c = ServerConfig::parse("name = \"Games\"\nport = 47160\n\n[[world]]\nid = \"tag\"\nname = \"Tag\"\ngame = \"ABCD-1234\"\n").unwrap();
+        c.check().unwrap();
+        let ids: Vec<String> = c.multi.local().iter().map(|w| w.id.clone()).collect();
+        assert_eq!(ids, ["lobby", "tag-1", "tag-2", "tag-3"], "copies by default");
+        let one = c.multi.config_for(&c, "tag-2").unwrap();
+        assert_eq!(one.seed, crate::world::VOID_SEED, "no land");
+        assert_eq!(one.creations, vec!["ABCD-1234".to_string()], "the game is pinned from the market");
+        assert_eq!(one.base, "none");
+        assert!(one.held_time().is_some(), "always day");
+        // what the world says itself wins
+        let c = ServerConfig::parse("name = \"G\"\nport = 47160\n\n[[world]]\nid = \"tag\"\ngame = \"X\"\ncopies = 1\ntime = \"night\"\n").unwrap();
+        assert_eq!(c.multi.local().len(), 1, "one copy, no Lobby for a lone world");
+        assert!(ServerConfig::parse("name = \"G\"\nport = 47160\n\n[[world]]\nid = \"tag\"\ngame = 5\n").is_err());
+    }
 
     #[test]
     fn copies_make_a_pool_with_one_portal() {

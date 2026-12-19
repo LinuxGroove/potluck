@@ -214,6 +214,17 @@ all_ages = false
 # land = "void"          # no land under it: falling off is falling out
 # knobs.bedwars = { min = 4, max = 8 }
 #
+# A mini game from the market is one line: game = "CODE" makes a pool of
+# three copies with no land, always day and nothing else of the base game
+# running, pins the game from the market (and keeps it up to date), and puts
+# one gate to it in the Lobby. Anything the world says itself wins (copies,
+# warm, time, knobs.<id> for min and max players). A world or a game shared
+# from Your worlds is `from = "CODE"` instead.
+# [[world]]
+# id = "tag"
+# name = "Tag"
+# game = "ABCD-1234"
+#
 # A world may hold its own time of day, as the server's `time` does: Build
 # Battle is always day, so builders can see what they build.
 # [[world]]
