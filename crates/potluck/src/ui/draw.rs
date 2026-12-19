@@ -1590,9 +1590,9 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
     let dragged: Vec<crate::ui::Spot> = focus.drag.as_ref().map(|d| d.spots.clone()).unwrap_or_default();
     // what's laid in the crafting grid isn't shown as still in the slots
     let shown = focus.shown();
-    // the Equipment page takes the crafting grid's place
+    // in survival the equipment stands to the left of the pack
     let page = m.items.iter().any(|it| matches!(it.kind, Kind::Gear(_)));
-    let size = if page { 0 } else { focus.craft_size as usize };
+    let size = focus.craft_size as usize;
     let matches = if size > 0 { focus.grid_matches() } else { vec![] };
     let made = matches.get(focus.grid_pick % matches.len().max(1)).and_then(|mt| items::by_name(&mt.row.give).map(|t| (t, mt.row.n)));
     // a square of the crafting grid, or what it makes (bigger)
@@ -1665,12 +1665,19 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
     sh.spawn(Node { align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|top| {
         top.spawn((Text::new(m.title.clone()), ctx.heading(36.0), TextColor(INK), ctx.shadow(3.0, 0.28)));
     });
-    sh.spawn(Node { column_gap: ctx.u(24.0), flex_grow: 1.0, min_height: px(0), margin: UiRect::top(ctx.u(16.0)), ..default() }).with_children(|body| {
+    sh.spawn(Node { column_gap: ctx.u(20.0), flex_grow: 1.0, min_height: px(0), margin: UiRect::top(ctx.u(16.0)), ..default() }).with_children(|body| {
+        if page {
+            body.spawn((
+                Node { flex_direction: FlexDirection::Column, width: ctx.u(236.0), flex_shrink: 0.0, padding: UiRect::all(ctx.u(14.0)), row_gap: ctx.u(8.0), border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
+                BackgroundColor(white(0.05)),
+            ))
+            .with_children(|d| equipment(d, ctx, m, focus, atlas));
+        }
         // as wide as nine squares of about 76 each, at most
         let each = 76.0;
         let wide = ctx.u(HOTBAR as f32 * each + (HOTBAR as f32 - 1.0) * 8.0);
         body.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), max_width: wide, row_gap: ctx.u(8.0), ..default() }).with_children(|left| {
-            let base = if size > 0 { size * size + 1 } else if page { 5 } else { 0 };
+            let base = if size > 0 { size * size + 1 } else { 0 } + if page { 5 } else { 0 };
             let grid = |left: &mut ChildSpawnerCommands, range: std::ops::Range<usize>| {
                 left.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(HOTBAR as u16, 1.0), column_gap: ctx.u(8.0), row_gap: ctx.u(8.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), flex_shrink: 0.0, ..default() }).with_children(|g| {
                     for n in range {
@@ -1707,14 +1714,10 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
         });
         let on_grid = matches!(m.items.get(m.sel).map(|it| &it.kind), Some(Kind::Cell(_) | Kind::Result));
         body.spawn((
-            Node { flex_direction: FlexDirection::Column, width: ctx.u(Grid::DETAIL), flex_shrink: 0.0, padding: UiRect::all(ctx.u(18.0)), row_gap: ctx.u(10.0), border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
+            Node { flex_direction: FlexDirection::Column, width: ctx.u(if page { 290.0 } else { Grid::DETAIL }), flex_shrink: 0.0, padding: UiRect::all(ctx.u(18.0)), row_gap: ctx.u(10.0), border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
             BackgroundColor(white(0.05)),
         ))
         .with_children(|d| {
-            if page {
-                equipment(d, ctx, m, focus, atlas);
-                return;
-            }
             // the crafting grid: its squares, then what they make
             if size > 0 {
                 d.spawn((Text::new(if size == 3 { "WORKBENCH" } else { "CRAFTING" }), ctx.kicker(12.5, 1.4), TextColor(MINT)));
@@ -1811,7 +1814,7 @@ fn equipment(d: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
     use crate::items;
     d.spawn((Text::new("EQUIPMENT"), ctx.kicker(12.5, 1.4), TextColor(MINT)));
     let names = ["HEAD", "BODY", "LEGS", "FEET", "SHIELD"];
-    d.spawn(Node { column_gap: ctx.u(12.0), height: ctx.u(244.0), flex_shrink: 0.0, ..default() }).with_children(|row| {
+    d.spawn(Node { column_gap: ctx.u(12.0), height: ctx.u(210.0), flex_shrink: 0.0, ..default() }).with_children(|row| {
         // the squares
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(5.0), flex_shrink: 0.0, padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), ..default() }).with_children(|col| {
             for (i, name) in names.iter().enumerate() {
