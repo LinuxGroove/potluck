@@ -17,8 +17,8 @@ pub struct Settings {
     /// "low", "medium", "high" or "ultra" (`render::Tier`).
     pub lighting: String,
     /// Whether the player has picked a lighting tier themselves. Until they
-    /// have, a computer with only Intel's integrated graphics starts on Low
-    /// (`render::intel_integrated_only`).
+    /// have, a computer with only Intel's integrated graphics and a handheld
+    /// start on Low (`render::intel_integrated_only`, `render::handheld`).
     pub lighting_chosen: bool,
     /// The tier this run started with, which the setting only reaches on the
     /// next start (the sky, materials and view are made once).

@@ -168,6 +168,9 @@ fn main() {
         // can still pick another tier in Settings
         info!("Intel integrated graphics: starting on Low lighting until you pick one in Settings");
         settings.lighting = "low".into();
+    } else if !settings.lighting_chosen && render::handheld() {
+        info!("A handheld: starting on Low lighting until you pick one in Settings");
+        settings.lighting = "low".into();
     }
     // nothing is kept between visits in a browser yet, so every visit starts on
     // the lightest lighting (?lighting=medium asks for more)

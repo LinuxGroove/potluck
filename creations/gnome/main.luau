@@ -40,7 +40,7 @@ local FLOWERS = { "Red flower", "Blue flower", "White flower", "Violet flower" }
 local TOPICS = {
 	{
 		"Making things",
-		"Everything here is a creation someone made. Even me!\n\nLook inside anything to read how it works (L, or hold Y on a pad). Tweak turns its knobs, no code needed, and Remix gives you a copy of your own to change in any editor.",
+		"Everything here is a creation someone made. Even me!\n\nLook inside anything to read how it works (L, or D-pad left on a pad). Tweak turns its knobs, no code needed, and Remix gives you a copy of your own to change in any editor.",
 	},
 	{
 		"Sharing",

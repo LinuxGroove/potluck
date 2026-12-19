@@ -12679,6 +12679,20 @@ fn integrated_graphics_sit_on_the_chipsets_bus_and_cards_in_slots_do_not() {
 }
 
 #[test]
+fn handhelds_are_told_by_their_firmware_and_laptops_are_not() {
+    use crate::render::is_handheld;
+    assert!(is_handheld("Jupiter\n", "1"), "the Steam Deck LCD");
+    assert!(is_handheld("Galileo", "1"), "the Steam Deck OLED");
+    assert!(is_handheld("ROG Ally RC71L_RC71L", "3"));
+    assert!(is_handheld("83E1", "31"), "the Legion Go");
+    assert!(is_handheld("Claw A1M", "10"));
+    assert!(is_handheld("Anything", "11"), "chassis 11 is hand held");
+    assert!(!is_handheld("ThinkPad P16 Gen 3", "10"));
+    assert!(!is_handheld("Yoga 7", "31"), "a convertible laptop isn't a handheld");
+    assert!(!is_handheld("", ""));
+}
+
+#[test]
 fn the_lighting_choice_is_kept_and_what_is_running_is_not() {
     let s = crate::settings::Settings { lighting_chosen: true, lighting_running: "low".into(), ..Default::default() };
     let text = toml::to_string(&s).unwrap();
