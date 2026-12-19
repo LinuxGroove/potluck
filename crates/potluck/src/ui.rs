@@ -1799,13 +1799,13 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             ((if host { "Host a world" } else { "Your worlds" }).into(), v)
         }
         Screen::HostGame => {
-            let mut v = vec![note("A private round for your friends: they join with a code, wait in a room together, split into teams and play it through.")];
+            let mut v = vec![note("Friends join with a code and play it together.")];
             let games: Vec<&crate::creations::Creation> = lib.list.values().filter(|c| lib.is_minigame(&c.id)).collect();
             if games.is_empty() {
                 v.push(note("You have no mini games yet. Find one on the market, or make your own."));
             }
             for c in games {
-                v.push(button(format!("{}  \u{b7}  {}", c.manifest.name, c.manifest.about.split(['.', '!']).next().unwrap_or("")), Act::HostGame(c.id.clone())));
+                v.push(button(c.manifest.name.clone(), Act::HostGame(c.id.clone())));
             }
             v.push(button("Back", Act::Back));
             ("Host a game".into(), v)

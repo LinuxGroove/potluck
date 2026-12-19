@@ -13853,3 +13853,29 @@ fn every_mini_game_carries_the_same_round_helper() {
         assert_eq!(&lib.list[*id].files["round.luau"], first, "{id}'s round.luau is the one in Zone Rush, the starter to remix: change them together");
     }
 }
+
+#[test]
+fn a_mini_game_from_the_market_is_treated_as_one_and_can_be_hosted() {
+    use crate::creations::{Creation, Library, Origin};
+    let mut lib = Library::load();
+    let c = lib.list["zone-rush"].clone();
+    // as the market sends it: someone's remix, brought in as a friend's
+    let mut m = c.manifest.clone();
+    m.name = "Sky Tag".into();
+    m.by = "Ada".into();
+    let payload = crate::creations::Payload { format: 1, id: "sky-tag".into(), manifest: m, files: c.files.clone(), knobs: Default::default(), code: Some("ABCD-1234".into()), all_ages: true };
+    let id = lib.add(Creation::from_payload(payload, Origin::Friend("Ada".into())).unwrap());
+    assert!(lib.is_minigame(&id), "its manifest says so");
+    // it can be hosted: a private world that runs it and not the base game
+    let cfg = crate::worlds::game_config(&id, &lib).unwrap();
+    assert_eq!(cfg.creations.enable, vec![id.clone()]);
+    let own: Vec<String> = lib.list.values().filter(|c| c.origin != Origin::Base || lib.is_minigame(&c.id)).map(|c| c.id.clone()).collect();
+    cfg.check_creations(&own, &lib.list.keys().cloned().collect::<Vec<_>>()).unwrap();
+    // a remix that isn't a mini game isn't offered
+    let mut plain = lib.list["zone-rush"].clone();
+    plain.id = "plain".into();
+    plain.origin = Origin::Mine;
+    plain.manifest.minigame = false;
+    lib.list.insert("plain".into(), plain);
+    assert!(crate::worlds::game_config("plain", &lib).is_err());
+}
