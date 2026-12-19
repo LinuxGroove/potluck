@@ -85,11 +85,11 @@ test.case("a house is walls, a roof, a door, a bed and a light round you", funct
 		end
 	end
 	test.move(p, vector.create(x, y, z))
-	test.wait(7)
+	test.wait(12)
 	test.check(not world.achieved(p, "house"), "a bare room isn't a house")
 	test.place(p, vector.create(x + 1, y, z + 1), "Red bed")
 	test.place(p, vector.create(x - 1, y, z + 1), "Torch")
 	test.place(p, vector.create(x + 2, y + 1, z), "Oak door")
-	test.wait(7)
+	test.wait(12)
 	test.check(world.achieved(p, "house"), "now it is")
 end)

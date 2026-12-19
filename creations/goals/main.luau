@@ -182,10 +182,19 @@ end
 
 local rounds = 0
 
+-- the goals that look round a player for blocks. Each look is a scan of a
+-- 25-block cube per block name, so one look at a time keeps a round inside
+-- the creation's time slice (all of them at once ran over it on joining).
+local scene_goals: { Goal } = {}
+for _, g in goals do
+	if g.scene then
+		table.insert(scene_goals, g)
+	end
+end
+
 local function look()
 	rounds += 1
-	-- looking round for a house or a grid costs more: every third time
-	local scenes = rounds % 3 == 0
+	local turn: Goal? = scene_goals[(rounds - 1) % #scene_goals + 1]
 	for _, player in world.players() do
 		local pockets = world.pockets(player)
 		local _, level = world.xp(player)
@@ -194,7 +203,7 @@ local function look()
 				local done = false
 				if g.any or g.relic then
 					done = pockets ~= nil and carries(g, pockets)
-				elseif g.scene and not scenes then
+				elseif g.scene and g ~= turn then
 					done = false
 				elseif g.scene or g.below or g.above or g.level or g.place or g.biome then
 					done = here(g, player, level)
