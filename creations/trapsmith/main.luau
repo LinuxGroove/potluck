@@ -5,7 +5,8 @@
 -- back at the start) and Crumble blocks (they fall away a moment after
 -- you stand on them, then come back). Then everyone has to finish their own
 -- course to prove it can be done; a course nobody can finish isn't raced.
--- Then everyone races everyone else's proven courses, a leg at a time.
+-- Then everyone races everyone else's proven courses, a leg at a time. When
+-- only one course is proven, its builder wins outright.
 --
 -- Points: finishing a course is 10, plus a point for every 6 seconds left;
 -- each runner your course stops gives you 4. So the best course is a hard
@@ -280,6 +281,20 @@ local function begin_runs()
 		round.finish(r, "Nobody could finish their own course!")
 		return
 	end
+	if #proven_list == 1 then
+		-- the only course anyone could finish wins outright: racing it would
+		-- let someone who built nothing that works outscore its builder
+		stage = "results"
+		local top = owner[proven_list[1]]
+		if top and lane_of[top] then
+			stat(top, "Wins", 1)
+			round.finish(r, (r.names[top] or "Someone") .. " wins: the only course anyone finished!")
+		else
+			round.finish(r, "Only one course was proven, and its builder left.")
+		end
+		sound.play("fanfare")
+		return
+	end
 	local everyone = true
 	for _, i in lane_of do
 		if not proven[i] then
@@ -287,11 +302,6 @@ local function begin_runs()
 		end
 	end
 	legs = if everyone then #proven_list - 1 else #proven_list
-	if legs < 1 then
-		stage = "results"
-		round.finish(r, "Only one course was proven: nobody else to race it.")
-		return
-	end
 	world.say(string.format("%d course%s proven. Race them!", #proven_list, if #proven_list == 1 then "" else "s"))
 	leg = 0
 	begin_leg()
@@ -387,11 +397,12 @@ world.every(0.1, function()
 		if now - (back_at[p.id] or -10) < 1.5 then
 			continue
 		end
-		if block == GOAL then
-			reached_goal(p.id)
-		elseif block == SPIKES or fell or strayed then
+		-- out of the lane first, so another lane's goal plate never counts
+		if block == SPIKES or fell or strayed then
 			sound.play_for(p.id, "boing")
 			send_to_start(p.id, lane, if block == SPIKES then "Spiked! Back to the start" else "Back to the start")
+		elseif block == GOAL then
+			reached_goal(p.id)
 		elseif block == CRUMBLE then
 			local k = key_of(under)
 			if not crumbling[k] then

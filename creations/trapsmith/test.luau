@@ -66,20 +66,38 @@ test.case("everyone builds only in their own lane", function()
 	test.check(test.place(a, vector.create(lane_x(1), C.y, C.z - 16), "Stone") == false, "nor on a goal")
 end)
 
-test.case("prove your own course, then race the others: spikes, crumble blocks and a winner", function()
+test.case("when only one course is proven, its builder wins outright", function()
 	ready()
-	local a, b = two()
+	local a, _b = two()
 	test.wait(33)
 	local la = lane_of(a) or 1
 	test.wait(152)
-	test.check(string.find(test.shown(a, "line3") or "", "Prove", 1, true) ~= nil, "proving: " .. tostring(test.shown(a, "line3")))
 	test.wait(2)
 	-- Ada finishes her own lane; Bo doesn't
 	test.move(a, goal(la))
 	test.wait(1)
 	test.check(string.find(test.shown(a, "note") or "", "Proven", 1, true) ~= nil, "Ada's lane is proven")
 	test.wait(60)
-	-- one leg: Bo runs Ada's lane
+	test.wait(2)
+	local line = test.shown(a, "line2") or ""
+	test.check(string.find(line, "Ada wins", 1, true) ~= nil, "Ada wins with no race: " .. line)
+end)
+
+test.case("prove your own course, then race the others: spikes, crumble blocks and a winner", function()
+	ready()
+	local a, b = two()
+	test.wait(33)
+	local la, lb = lane_of(a) or 1, lane_of(b) or 2
+	test.wait(152)
+	test.check(string.find(test.shown(a, "line3") or "", "Prove", 1, true) ~= nil, "proving: " .. tostring(test.shown(a, "line3")))
+	test.wait(2)
+	-- both finish their own lanes, so the race starts at once
+	test.move(a, goal(la))
+	test.move(b, goal(lb))
+	test.wait(1)
+	test.check(string.find(test.shown(a, "note") or "", "Proven", 1, true) ~= nil, "Ada's lane is proven")
+	test.check(string.find(test.shown(b, "note") or "", "Proven", 1, true) ~= nil, "Bo's lane is proven")
+	-- one leg: Bo runs Ada's lane, Ada runs Bo's and doesn't finish it
 	test.wait(2)
 	local boings = test.heard("boing")
 	local spike = vector.create(lane_x(la), C.y + 1, C.z + 4)
@@ -99,7 +117,14 @@ test.case("prove your own course, then race the others: spikes, crumble blocks a
 	test.move(b, goal(la))
 	test.wait(1)
 	test.check(string.find(test.shown(b, "note") or "", "Finished", 1, true) ~= nil, "Bo finished: " .. tostring(test.shown(b, "note")))
-	test.wait(2)
-	local line = test.shown(a, "line2") or ""
+	-- the leg runs out with Ada still on Bo's lane
+	local line = ""
+	for _ = 1, 140 do
+		test.wait(0.5)
+		line = test.shown(a, "line2") or ""
+		if string.find(line, "wins", 1, true) ~= nil then
+			break
+		end
+	end
 	test.check(string.find(line, "Bo wins", 1, true) ~= nil, "Bo wins: " .. line)
 end)
