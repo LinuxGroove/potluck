@@ -1,6 +1,7 @@
 name = "Build Battle"
 by = "Potluck"
 kind = "game"
+minigame = true
 about = "Everyone gets a plot and the same theme. Build it in creative against the clock, then fly round every plot and rate it without knowing whose it is. The most points wins. For everyone."
 main = "main.luau"
 version = 1

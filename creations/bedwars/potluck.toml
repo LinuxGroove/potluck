@@ -1,6 +1,7 @@
 name = "Bed Wars"
 by = "Potluck"
 kind = "game"
+minigame = true
 about = "Four teams on islands in the sky, each with a bed. While your bed stands you come back after a fall. Gather iron, gold, diamonds and emeralds, buy blocks, swords and upgrades, break the others' beds and be the last team standing."
 main = "main.luau"
 version = 1

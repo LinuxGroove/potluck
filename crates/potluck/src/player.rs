@@ -1200,7 +1200,7 @@ pub fn walk(
         let msg = if me.health <= 0.0 { format!("You were hurt too badly. {back}") } else { format!("You fell out of the world. {back}") };
         // a mini game brings its players back itself (`player_fell`), where its
         // own map is: no trip to the hill, no mark where they fell
-        let minigame = lib.as_ref().is_some_and(|l| l.running.iter().any(|id| crate::creations::ON_REQUEST.contains(&id.as_str())));
+        let minigame = lib.as_ref().is_some_and(|l| l.minigame_running());
         if me.health <= 0.0 && settings.survival {
             if !minigame {
                 me.fell_at = Some(me.pos);

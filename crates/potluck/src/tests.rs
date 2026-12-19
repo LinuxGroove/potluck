@@ -569,6 +569,7 @@ fn a_worlds_settings_file_says_what_the_world_is() {
     assert_eq!(worldcfg::seed_of(" banana "), worldcfg::seed_of("banana"));
     assert_ne!(worldcfg::seed_of("banana"), worldcfg::seed_of("bananas"));
     assert_eq!(worldcfg::seed_of("  "), None);
+    assert_eq!(worldcfg::seed_of(" Void "), Some(crate::world::VOID_SEED), "the word void is a world with no land");
     assert_eq!(WorldConfig::parse("name = \"W\"\nseed = 77\n").unwrap().seed, "77", "a number in the file is fine too");
     // mistakes are named, with their line
     let bad = |text: &str| WorldConfig::parse(text).unwrap_err();
@@ -13816,6 +13817,67 @@ fn torches_hang_on_the_sides_of_blocks() {
     app.world_mut().resource_mut::<Voxels>().set(wall, AIR);
     app.update();
     assert_eq!(app.world().resource::<Voxels>().at(side), AIR, "the torch fell with its wall");
+}
+
+#[test]
+fn a_mini_game_makes_its_own_private_world_and_the_host_plays_it_like_a_guest() {
+    use crate::creations::Library;
+    let lib = Library::load();
+    for id in crate::creations::ON_REQUEST {
+        assert!(lib.list[*id].manifest.minigame, "{id} says it's a mini game");
+        assert!(lib.is_minigame(id));
+    }
+    assert!(!lib.is_minigame("mossback") && lib.minigame_running() == false);
+    // the world a game makes: no land, only itself, day, survival, nothing else
+    let cfg = crate::worlds::game_config("wrangle", &lib).unwrap();
+    assert_eq!(crate::worldcfg::seed_of(&cfg.seed), Some(crate::world::VOID_SEED));
+    assert_eq!(cfg.creations.enable, vec!["wrangle".to_string()]);
+    assert!(!cfg.creations.disable.contains(&"gates".to_string()) && cfg.creations.disable.contains(&"mossback".to_string()));
+    cfg.check().unwrap();
+    cfg.check_creations(&["wrangle".into()], &lib.list.keys().cloned().collect::<Vec<_>>()).unwrap();
+    assert!(crate::worlds::game_config("mossback", &lib).is_err(), "a creature isn't a mini game");
+    // the player at the host's own keyboard is held to the round like any guest
+    let mut net = crate::net::Net::default();
+    assert!(!net.watching() && net.kept().is_none());
+    net.set_arena_mode(net.my_id, Some(true), true);
+    assert!(net.watching() && net.kept() == Some(true));
+    net.set_arena_mode(net.my_id, None, false);
+    assert!(!net.watching() && net.kept().is_none());
+}
+
+#[test]
+fn every_mini_game_carries_the_same_round_helper() {
+    let lib = crate::creations::Library::load();
+    let first = &lib.list["zone-rush"].files["round.luau"];
+    for id in crate::creations::ON_REQUEST {
+        assert_eq!(&lib.list[*id].files["round.luau"], first, "{id}'s round.luau is the one in Zone Rush, the starter to remix: change them together");
+    }
+}
+
+#[test]
+fn a_mini_game_from_the_market_is_treated_as_one_and_can_be_hosted() {
+    use crate::creations::{Creation, Library, Origin};
+    let mut lib = Library::load();
+    let c = lib.list["zone-rush"].clone();
+    // as the market sends it: someone's remix, brought in as a friend's
+    let mut m = c.manifest.clone();
+    m.name = "Sky Tag".into();
+    m.by = "Ada".into();
+    let payload = crate::creations::Payload { format: 1, id: "sky-tag".into(), manifest: m, files: c.files.clone(), knobs: Default::default(), code: Some("ABCD-1234".into()), all_ages: true };
+    let id = lib.add(Creation::from_payload(payload, Origin::Friend("Ada".into())).unwrap());
+    assert!(lib.is_minigame(&id), "its manifest says so");
+    // it can be hosted: a private world that runs it and not the base game
+    let cfg = crate::worlds::game_config(&id, &lib).unwrap();
+    assert_eq!(cfg.creations.enable, vec![id.clone()]);
+    let own: Vec<String> = lib.list.values().filter(|c| c.origin != Origin::Base || lib.is_minigame(&c.id)).map(|c| c.id.clone()).collect();
+    cfg.check_creations(&own, &lib.list.keys().cloned().collect::<Vec<_>>()).unwrap();
+    // a remix that isn't a mini game isn't offered
+    let mut plain = lib.list["zone-rush"].clone();
+    plain.id = "plain".into();
+    plain.origin = Origin::Mine;
+    plain.manifest.minigame = false;
+    lib.list.insert("plain".into(), plain);
+    assert!(crate::worlds::game_config("plain", &lib).is_err());
 }
 
 #[test]
