@@ -1379,13 +1379,13 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(button(if focus.shared.is_some() { "This world is shared" } else { "Share this world" }, Act::OpenShareWorld));
             }
             v.push(button("Goals", Act::OpenGoals));
-            if focus.account.as_ref().is_some_and(|a| a.tester) {
-                v.push(button("Send feedback", Act::OpenFeedback));
-            }
             v.push(button("Friends", Act::OpenFriends));
             v.extend([button("Creations in this world", Act::OpenLibrary), button("Enter a code", Act::OpenCode)]);
             v.push(button("The market", Act::Market("/".into(), "The market".into())));
-            if let Some(j) = &focus.jam {
+            // a play tester's feedback takes the jam's line, so the menu still fits
+            if focus.account.as_ref().is_some_and(|a| a.tester) {
+                v.push(button("Send feedback", Act::OpenFeedback));
+            } else if let Some(j) = &focus.jam {
                 v.push(button(format!("This week's jam: {}", j.theme), Act::Market(format!("/jams/{}", j.slug), j.theme.clone())));
             }
             v.push(button("Settings", Act::OpenSettings));
