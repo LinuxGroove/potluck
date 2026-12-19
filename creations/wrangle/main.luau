@@ -1,8 +1,9 @@
 --!strict
 -- Wrangle Wars: two teams, one fenced meadow full of woollies, goats and
--- hens, and a pen at each end. Hold grain and the animals come to you; pat
--- one and it trails after you for a while; bop one and it bolts away from
--- you. Get them into your own pen through its gate and keep them there:
+-- hens, and a pen at each end. Everyone has a lasso: rope an animal and it
+-- comes along at your heels, use the lasso again and you throw it, over a
+-- fence if you aim well. Pat one and it trails after you for a while; bop
+-- one and it bolts away from you. Get them into your own pen and keep them there:
 -- when the clock runs out, every animal standing in a team's pen counts for
 -- it, and the other team spends the round luring them back out. Now and then
 -- a golden alpaca wanders in, worth three. Nobody can hurt anyone.
@@ -28,7 +29,9 @@ local knobs = tweak {
 	golden = { 60, min = 20, max = 300, label = "Seconds between golden alpacas", order = 6 },
 }
 
-local LURE = "Grain"
+local LASSO = "Lasso"
+local REACH = 6 -- how far a lasso ropes an animal
+local THROW = 10 -- how far a thrown animal goes
 
 -- ---- the map ----
 
@@ -187,7 +190,7 @@ for _, p in ALPACA_BODY do
 end
 
 local function behaviors(chatter: { string }, sound_name: string, flee: number): any
-	return { wander = false, follow_food = LURE, follow_when_used = 15, flee_when_hit = flee, hop_when_hit = 0.6, chatter = chatter, sound = sound_name }
+	return { wander = false, follow_when_used = 15, flee_when_hit = flee, hop_when_hit = 0.6, chatter = chatter, sound = sound_name }
 end
 
 local Sheep = world.creature { name = "Wrangle woolly", speed = 2.2, count = 0, home = "here", behaviors = behaviors({ "Baa.", "Baa?" }, "bleat", 7), body = SHEEP_BODY }
@@ -209,6 +212,9 @@ local team_of: { [number]: Team } = {}
 local ends = 0
 local next_golden = 0
 local penned_by: { [number]: number } = {} -- player -> animals they brought home
+local roped: { [number]: number } = {} -- animal -> the player holding its rope
+local holding: { [number]: number } = {} -- player -> the animal on their rope
+local thrown: { [number]: { to: vector, hop_at: number, hopped: boolean } } = {} -- animal -> where it's flying
 local r: round.Round
 
 local function stat(id: number, board: string, add: number)
@@ -219,14 +225,21 @@ local function stat(id: number, board: string, add: number)
 	end
 end
 
-local function holding_lure_near(at: vector): boolean
+local function player_at(id: number): vector?
 	for _, p in world.players() do
-		local d = p.position - at
-		if math.abs(d.x) + math.abs(d.z) < 12 and world.held(p) == LURE then
-			return true
+		if p.id == id then
+			return p.position
 		end
 	end
-	return false
+	return nil
+end
+
+local function let_go(animal: number)
+	local who = roped[animal]
+	roped[animal] = nil
+	if who and holding[who] == animal then
+		holding[who] = nil
+	end
 end
 
 -- a short amble when nobody's luring it, so the meadow looks alive; never
@@ -237,9 +250,6 @@ local function amble(self: any)
 		return
 	end
 	self.amble_at = now + 5 + world.random(0, 6)
-	if holding_lure_near(self.position) then
-		return
-	end
 	local to = self.position + vector.create(world.random(-3, 3), 0, world.random(-3, 3))
 	local lx, hx, lz, hz = C.x - W + 1, C.x + W - 2, C.z - D + 1, C.z + D - 2
 	for _, t in TEAMS do
@@ -274,8 +284,43 @@ local function tick(self: any, _dt: number)
 	-- fell out somehow: back to the middle
 	if self.position.y < C.y - 4 then
 		beasts[self.id] = nil
+		let_go(self.id)
+		thrown[self.id] = nil
 		self:remove()
 		return
+	end
+	-- thrown: a dash toward where it's going, then up and over
+	local t = thrown[self.id]
+	if t then
+		local now = world.time()
+		self:walk_to(t.to, 14)
+		if not t.hopped and now >= t.hop_at then
+			t.hopped = true
+			self:hop(2)
+		elseif t.hopped and now > t.hop_at + 0.3 and self:on_ground() then
+			thrown[self.id] = nil
+			self:stop()
+			self.busy_until = now + 3
+		elseif now > t.hop_at + 3 then
+			thrown[self.id] = nil
+		end
+		return
+	end
+	-- on a rope: at the heels of whoever roped it
+	local who = roped[self.id]
+	if who then
+		local at = player_at(who)
+		if not at or not team_of[who] then
+			let_go(self.id)
+		else
+			local away = self.position - at
+			away = vector.create(away.x, 0, away.z)
+			if vector.magnitude(away) > 1.8 then
+				self:walk_to(at + vector.normalize(away) * 1.5, 9)
+			end
+			self.busy_until = world.time() + 1
+			return
+		end
 	end
 	amble(self)
 end
@@ -361,13 +406,16 @@ local function start(ids: { number })
 	epoch += 1
 	playing = true
 	beasts, team_of, penned_by = {}, {}, {}
+	roped, holding, thrown = {}, {}, {}
 	for n, id in ids do
 		local t = TEAMS[(n - 1) % #TEAMS + 1]
 		team_of[id] = t
 		stat(id, "Games played", 1)
-		world.give(id, LURE, 1, { pockets = true })
+		if world.has(id, LASSO) == 0 then
+			world.give(id, LASSO, 1, { pockets = true })
+		end
 		world.send(id, start_of(t), t.name .. " team")
-		ui.show(id, "team", "You're on " .. t.name .. ". Hold grain to lure, pat to lead, bop to scare.", { at = "bottom" })
+		ui.show(id, "team", "You're on " .. t.name .. ". Lasso an animal, then use it again to throw.", { at = "bottom" })
 	end
 	ends = world.time() + knobs.length
 	next_golden = world.time() + knobs.golden
@@ -448,12 +496,57 @@ local function reset()
 	epoch += 1
 	beasts = {}
 	team_of = {}
+	roped, holding, thrown = {}, {}, {}
 	for id in round.here() do
 		ui.hide(id, "team")
 	end
 	arena.reset("map")
 	arena.keep("map")
 end
+
+-- ---- the lasso ----
+
+-- Interact with the lasso: rope the animal you look at, or throw the one
+-- on your rope the way you look
+world.aims(LASSO)
+world.on("item_used", function(p, item: string?, aim: vector)
+	local player = p.id
+	if item ~= LASSO or not playing or not team_of[player] then
+		return
+	end
+	local at = p.position
+	local mine = holding[player]
+	if mine then
+		let_go(mine)
+		local b = beasts[mine]
+		local from = if b then b.at else at
+		local flat = vector.create(aim.x, 0, aim.z)
+		local way = if vector.magnitude(flat) > 0.01 then vector.normalize(flat) else vector.create(0, 0, -1)
+		local to = from + way * THROW
+		-- it lands in the meadow or a pen, never past the outer fence
+		to = vector.create(math.clamp(to.x, C.x - W + 0.5, C.x + W - 1.5), C.y + 1, math.clamp(to.z, C.z - D + 0.5, C.z + D - 1.5))
+		thrown[mine] = { to = to, hop_at = world.time() + 0.12, hopped = false }
+		sound.play("boing", { at = from, volume = 0.6 })
+		return
+	end
+	-- the nearest animal along the look, within reach
+	local eye = at + vector.create(0, 1.6, 0)
+	local best, nearest = REACH, nil
+	for id, b in beasts do
+		if not roped[id] and not thrown[id] then
+			local d = b.at + vector.create(0, 0.6, 0) - eye
+			local along = vector.dot(d, aim)
+			if along > 0 and along < best and vector.magnitude(d - aim * along) < 1.4 then
+				best, nearest = along, id
+			end
+		end
+	end
+	if nearest then
+		roped[nearest] = player
+		holding[player] = nearest
+		sound.play_for(player, "chime", { volume = 0.5 })
+	end
+end)
 
 r = round.new {
 	name = "Wrangle Wars",
@@ -474,6 +567,10 @@ r = round.new {
 		ui.show(p.id, "team", "A round is on: you're watching until the next.", { at = "bottom" })
 	end,
 	left = function(id)
+		local mine = holding[id]
+		if mine then
+			let_go(mine)
+		end
 		team_of[id] = nil
 		local n = 0
 		for _ in team_of do

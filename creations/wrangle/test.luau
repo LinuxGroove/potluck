@@ -42,11 +42,11 @@ test.case("the meadow, the pens and the waiting room are built", function()
 	test.same(world.block(LOBBY), "Lime wool", "the waiting room's floor")
 end)
 
-test.case("a round hands out grain, splits the teams and fills the meadow", function()
+test.case("a round hands out lassos, splits the teams and fills the meadow", function()
 	ready()
 	local a, b = two()
 	test.wait(33)
-	test.same(world.has(a, "Grain"), 1, "Ada has grain to lure with")
+	test.same(world.has(a, "Lasso"), 1, "Ada has a lasso")
 	local ta, tb = test.shown(a, "team") or "", test.shown(b, "team") or ""
 	local red_a, red_b = string.find(ta, "Red", 1, true) ~= nil, string.find(tb, "Red", 1, true) ~= nil
 	test.check(red_a ~= red_b and ta ~= "" and tb ~= "", "one team each: " .. ta .. " / " .. tb)
@@ -104,4 +104,32 @@ test.case("someone who comes mid-round and drops below the map is brought back t
 	end
 	local d = at - C
 	test.check(d.y >= -2 and math.abs(d.x) < 40 and math.abs(d.z) < 40, "Cy is back over the meadow: " .. tostring(at))
+end)
+
+test.case("a lasso ropes an animal, which follows, and throws it over a pen's fence", function()
+	ready()
+	local a, _b = two()
+	test.wait(33)
+	-- a goat in the meadow just east of the red pen, and Ada east of it
+	local at = vector.create(185, 71, -557)
+	local id = world.spawn(test.kind("Wrangle goat"), at)
+	test.wait(0.5)
+	local g = test.creature(id)
+	test.check(g ~= nil, "a goat")
+	test.hold(a, "Lasso")
+	test.move(a, at + vector.create(3, 0, 0))
+	test.use_item(a, vector.normalize(vector.create(-1, -0.25, 0)))
+	test.wait(0.5)
+	-- roped, it comes along
+	test.move(a, at + vector.create(8, 0, 0))
+	test.wait(3)
+	test.check(vector.magnitude(g.position - a.position) < 3, "the goat came along on its rope")
+	-- Ada where the goat was, the goat at her heels east of her, and thrown
+	-- west, over the fence into the red pen
+	test.move(a, at)
+	test.wait(3)
+	test.use_item(a, vector.create(-1, 0, 0))
+	test.wait(3)
+	test.check(g.position.x < 180, "the goat flew over the fence: " .. tostring(g.position))
+	test.same(test.shown(a, "line4"), "Red pen: 1", "and counts for red")
 end)

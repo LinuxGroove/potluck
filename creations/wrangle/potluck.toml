@@ -1,7 +1,7 @@
 name = "Wrangle Wars"
 by = "Potluck"
 kind = "game"
-about = "Two teams, one meadow full of woollies, goats and hens. Hold grain and they follow you, pat one and it trails after you, bop one and it bolts. Get them into your pen and keep them there while the other team lures them back out. A golden alpaca counts for three. No fighting, for everyone."
+about = "Two teams, one meadow full of woollies, goats and hens. Lasso one and it comes along at your heels, then throw it into your pen; pat one and it trails after you, bop one and it bolts. Get them into your pen and keep them there while the other team lures them back out. A golden alpaca counts for three. No fighting, for everyone."
 main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
@@ -14,3 +14,28 @@ ui = "0.3"
 sound = "0.2"
 holo = "0.1"
 arena = "0.1"
+
+# Rope an animal you look at, then use it again to throw the animal the way
+# you look.
+[items.lasso]
+name = "Lasso"
+kind = "tool"
+colors = { r = "#c8a060", d = "#8a6a3a", k = "#5a4224" }
+picture = """
+....rrrrrrr.....
+..rrdddddddrr...
+.rd.........dr..
+rd...........dr.
+r.............r.
+r.............r.
+rd...........dr.
+.rd.........dr..
+..rrdddddddrrk..
+....rrrrrrr..dk.
+..............dk
+...............d
+................
+................
+................
+................
+"""
