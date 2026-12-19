@@ -28,8 +28,8 @@ pub const ACTIONS: &[GameAction] = &[
     GameAction { id: "break", name: "Attack and break blocks", defaults: &["Left click"] },
     GameAction { id: "place", name: "Place a block or use what you hold", defaults: &["Right click"] },
     GameAction { id: "pick", name: "Pick the block you are looking at", defaults: &["Middle click"] },
-    GameAction { id: "interact", name: "Interact (open, sit, talk, use)", defaults: &["F", "E"] },
-    GameAction { id: "blocks", name: "Open the backpack or block list", defaults: &["I"] },
+    GameAction { id: "interact", name: "Interact (open, sit, talk, use)", defaults: &["F"] },
+    GameAction { id: "blocks", name: "Open the backpack or block list", defaults: &["E", "I"] },
     GameAction { id: "inside", name: "Look inside a creation you aim at", defaults: &["L", "Tab"] },
     GameAction { id: "drop", name: "Throw away one of what you hold", defaults: &["Q"] },
     GameAction { id: "map", name: "Open the map", defaults: &["M"] },
@@ -331,7 +331,7 @@ mod tests {
     fn a_key_moved_to_another_control_swaps_and_resets_cleanly() {
         let mut keys = BTreeMap::new();
         assert_eq!(shown(&keys, "jump"), "Space");
-        // jump onto F: interact (on F and E) takes Space
+        // jump onto F: interact (on F) takes Space
         assign(&mut keys, "jump", "F");
         assert_eq!(shown(&keys, "jump"), "F");
         assert_eq!(names(&keys, "interact"), vec!["Space".to_string()]);

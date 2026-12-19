@@ -145,6 +145,31 @@ pub fn intel_integrated_only() -> bool {
     false
 }
 
+/// Whether this computer is a handheld (the Steam Deck, the ROG Ally, the
+/// Legion Go and the like), which the game starts on Low lighting, as the
+/// Steam Deck's frame budget is Low's. Read from the firmware's own words in
+/// /sys/class/dmi/id; false where that can't be told.
+#[cfg(target_os = "linux")]
+pub fn handheld() -> bool {
+    let read = |f: &str| std::fs::read_to_string(format!("/sys/class/dmi/id/{f}")).unwrap_or_default();
+    is_handheld(&read("product_name"), &read("chassis_type"))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn handheld() -> bool {
+    false
+}
+
+/// Whether a product name or chassis type is a handheld's: chassis types 30
+/// (tablet), 31 (convertible) and 32 (detachable) are counted only with a
+/// known handheld's name, since laptops that fold say so too; 11 is
+/// "hand held" itself.
+pub(crate) fn is_handheld(product: &str, chassis: &str) -> bool {
+    const NAMES: &[&str] = &["Jupiter", "Galileo", "RC71L", "RC72L", "83E1", "83L3", "83N6", "Claw", "AYANEO", "GPD WIN", "OneXPlayer", "ONEXPLAYER"];
+    let product = product.trim();
+    chassis.trim() == "11" || NAMES.iter().any(|n| product.starts_with(n) || product.contains(n))
+}
+
 /// Whether the world is ray traced: Ultra, on a graphics card that can,
 /// in a build with the `raytracing` feature.
 #[derive(Resource, Default, Clone, Copy)]
