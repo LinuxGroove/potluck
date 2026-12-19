@@ -1345,7 +1345,21 @@ fn block_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, lib: &Library
                 left.spawn((Text::new("Nothing has that in its name."), ctx.plain(15.0), TextColor(SOFT)));
             }
         });
-        let Some(Kind::Tile(id)) = m.items.get(m.sel).map(|i| i.kind.clone()) else { return };
+        // the panel beside the squares stays while the search or a button is
+        // chosen, showing the first square in view, so the squares never
+        // jump to a bigger size when the search is clicked
+        let tile_at = |n: usize| match m.items.get(n).map(|i| &i.kind) {
+            Some(Kind::Tile(id)) => Some(*id),
+            _ => None,
+        };
+        let Some(id) = tile_at(m.sel).or_else(|| tiles.get(m.first).and_then(|&n| tile_at(n))) else {
+            // nothing matches the search: the panel, empty, keeps its room
+            body.spawn((
+                Node { width: ctx.u(Grid::DETAIL), flex_shrink: 0.0, border_radius: BorderRadius::all(ctx.u(16.0)), ..default() },
+                BackgroundColor(white(0.05)),
+            ));
+            return;
+        };
         let block = crate::items::block(id);
         let from = block
             .and_then(|b| crate::made::table().into_iter().find(|e| e.id == b))
