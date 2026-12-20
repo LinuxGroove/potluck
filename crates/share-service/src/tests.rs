@@ -184,6 +184,16 @@ async fn the_market_end_to_end() {
     let bo = m.player("Bo");
     let mo = m.player("Mo");
 
+    // A copy with nothing changed (only the name and maker are rewritten) isn't a remix: nothing is made.
+    let copy = mossback_with(&format!("Copy {}", m.run), &ada.name, "");
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(json!({ "files": copy, "visibility": "code", "from": { "base": "mossback", "version": 1 } }))).await;
+    assert_eq!(status, 409, "{s}");
+    assert!(s["error"].as_str().or(s["message"].as_str()).unwrap_or_default().contains("Change something first"), "{s}");
+    let made: i64 = m.app.db().query_row("SELECT count(*) FROM creations WHERE owner = ?1", [format!("dev-Ada-{}", m.run)], |r| r.get(0)).unwrap();
+    assert_eq!(made, 0, "no creation, no repository");
+    let (_, page) = m.page(&format!("/c/{moss}?done=change"), None).await;
+    assert!(page.contains("Change something first, then remix it"));
+
     // Ada remixes Mossback and shares it to Everyone, but isn't in the beta yet.
     let files = mossback_with(&format!("Mossy {}", m.run), &ada.name, "\n-- Ada's mossback is a little quicker\n");
     let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(json!({ "files": files, "visibility": "everyone", "from": { "base": "mossback", "version": 1 } }))).await;
@@ -605,4 +615,21 @@ fn a_cover_is_a_real_picture_shrunk_to_a_jpeg() {
     let mut tiny = Vec::new();
     image::DynamicImage::ImageRgb8(image::RgbImage::new(8, 8)).write_to(&mut std::io::Cursor::new(&mut tiny), image::ImageFormat::Png).unwrap();
     assert!(crate::market::cover_jpeg(&tiny).is_err(), "too small");
+}
+
+#[test]
+fn a_copy_is_not_a_remix() {
+    let original: BTreeMap<String, String> = [("potluck.toml", "name = \"Mossy\"\nby = \"Ada\"\nversion = 2\n[needs]\nworld = \"0.1\"\n"), ("main.luau", "print(1)\n")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let mut copy = original.clone();
+    copy.insert("potluck.toml".into(), "name = \"Copy\"\nby = \"Bo\"\nremix_of = \"Mossy (ABCD2345)\"\nversion = 1\n[needs]\nworld = \"0.1\"\n".into());
+    assert!(crate::market::same_but_identity(&original, &copy), "only the renamed fields differ");
+    let mut code = copy.clone();
+    code.get_mut("main.luau").unwrap().push_str("print(2)\n");
+    assert!(!crate::market::same_but_identity(&original, &code), "a changed file is a remix");
+    let mut needs = copy.clone();
+    needs.get_mut("potluck.toml").unwrap().push_str("tweak = \"0.1\"\n");
+    assert!(!crate::market::same_but_identity(&original, &needs), "so is a changed setting");
+    let mut extra = copy.clone();
+    extra.insert("new.txt".into(), "hi".into());
+    assert!(!crate::market::same_but_identity(&original, &extra), "and a new file");
 }

@@ -462,7 +462,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
     let tab_link = |t: &str| format!("/c/{}?tab={t}", c.code);
     let clone = format!("git clone {}/git/{}.git", app.cfg.public_url, c.path());
     let body = html! {
-        @if q.done == "remixed" { div.note.ok { "Remixed. Load it in Potluck with its code to change it." } }
+        @if q.done == "change" { div.note { "Change something first, then remix it. Open it in Potluck, make it your own, and share it from there." } }
         @if q.done == "reported" { div.note.ok { "Thanks. A moderator will look at it." } }
         @if q.done == "merged" { div.note.ok { "Merged: that change is the newest version now." } }
         (listing_note(&c, versions.first().map(|v| v.state.as_str()).unwrap_or(""), mine))
@@ -965,10 +965,10 @@ async fn remix(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>
         Ok(m) => m,
         Err(r) => return r,
     };
-    match app.remix_on_web(&me, &code).await {
-        Ok(s) => Redirect::to(&format!("/c/{}?done=remixed", s.code)).into_response(),
-        Err(e) => fail_page(&app, &p, e),
-    }
+    // The web can't change a creation, and a copy of one isn't a remix: nothing
+    // is saved here. A remix starts in the game, once something is different.
+    let _ = me;
+    Redirect::to(&format!("/c/{}?done=change", codes::clean(&code))).into_response()
 }
 
 #[derive(Deserialize)]

@@ -454,6 +454,13 @@ impl App {
                     Some(f) => self.resolve_from(f)?,
                     None => None,
                 };
+                if let Some((p, v)) = &parent {
+                    // A remix is something changed: a copy of the original isn't one.
+                    let original = self.version_files(p, *v).await?;
+                    if same_but_identity(&original, &files) {
+                        return fail(409, NOTHING_CHANGED);
+                    }
+                }
                 self.new_creation(me, &toml, visibility, parent, None).await?
             }
         };
@@ -492,28 +499,6 @@ impl App {
         self.store.put(&sha, &jpeg).await?;
         self.db().execute("UPDATE creations SET cover = ?2 WHERE id = ?1", params![c.id, sha]).map_err(|e| e.to_string())?;
         Ok(())
-    }
-
-    /// Remix from the web: a copy of a version under the signed-in player,
-    /// with the maker's name kept on it, to open in the game by its code.
-    pub async fn remix_on_web(&self, me: &Account, code: &str) -> R<Shared> {
-        let _w = self.writing.lock().await;
-        let Some((parent, v)) = self.resolve_from(&Parent { code: Some(code.to_string()), base: None, version: 0 })? else { return fail(404, "no creation has that code") };
-        let files = self.version_files(&parent, v).await?;
-        let mut files = files;
-        let mut toml: toml::Table = files.get("potluck.toml").and_then(|t| t.parse().ok()).unwrap_or_default();
-        let name = toml.get("name").and_then(|v| v.as_str()).unwrap_or(&parent.name).to_string();
-        toml.insert("remix_of".into(), toml::Value::String(format!("{} ({})", parent.name, parent.code)));
-        toml.insert("by".into(), toml::Value::String(me.name.clone()));
-        toml.insert("version".into(), toml::Value::Integer(1));
-        let mut from = toml::Table::new();
-        from.insert("code".into(), toml::Value::String(parent.code.clone()));
-        from.insert("version".into(), toml::Value::Integer(v));
-        toml.insert("from".into(), toml::Value::Table(from));
-        files.insert("potluck.toml".into(), toml::to_string_pretty(&toml).unwrap_or_default());
-        let t = Toml { name: name.clone(), kind: parent.kind.clone(), about: parent.about.clone(), license: parent.license.clone(), ..Default::default() };
-        let c = self.new_creation(me, &t, "code", Some((parent, v)), None).await?;
-        self.publish(me, &c, files, &format!("Remixed {name}"), None).await
     }
 
     /// A version's files, from the store by hash.
@@ -1124,6 +1109,32 @@ fn suggestion_row(r: &crate::sql::Row) -> crate::sql::Result<Suggestion> {
 pub fn local_path(p: &str) -> Option<&str> {
     let ok = p.starts_with('/') && !p.starts_with("//") && p.len() < 200 && p.chars().all(|c| c.is_ascii_alphanumeric() || "/-_.@?=&#".contains(c));
     ok.then_some(p)
+}
+
+/// What a player sees when they try to remix and haven't changed anything.
+pub const NOTHING_CHANGED: &str = "Change something first, then remix it";
+
+/// True when `files` are the original's files, bar the fields of potluck.toml
+/// that the remix itself rewrites (its name, maker, version and what it came
+/// from). Such a copy isn't a remix, so nothing is made for it.
+pub fn same_but_identity(original: &BTreeMap<String, String>, files: &BTreeMap<String, String>) -> bool {
+    let strip = |t: &str| -> Option<toml::Table> {
+        let mut t: toml::Table = t.parse().ok()?;
+        for k in ["name", "by", "remix_of", "from", "version"] {
+            t.remove(k);
+        }
+        Some(t)
+    };
+    if original.keys().ne(files.keys()) {
+        return false;
+    }
+    original.iter().all(|(path, text)| {
+        let other = &files[path];
+        if text == other {
+            return true;
+        }
+        path == "potluck.toml" && matches!((strip(text), strip(other)), (Some(a), Some(b)) if a == b)
+    })
 }
 
 /// The fields of potluck.toml that say whose a creation is. A merged
