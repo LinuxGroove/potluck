@@ -188,6 +188,21 @@ fn break_bed(a: &mut Auto, cx: &Ctx, c: &mut Controls, team: Option<&str>, dt: f
             best.map(|(p, _)| p).unwrap_or(at)
         });
         a.g.cell = Some(spot);
+        // closing in but making no headway: the bed is walled in, so dig a way to it
+        let d = me.eye().distance(to);
+        if a.g.lost <= 0.0 || d < a.g.lost - 0.5 {
+            a.g.lost = d;
+            a.g.t0 = a.since;
+        }
+        if d < 14.0 && a.since - a.g.t0 > 8.0 {
+            if a.since - a.g.t0 < 8.2 {
+                info!("autoplay[{}]: the bed is walled in; digging toward it", a.name);
+            }
+            let _ = face(me, c, to, dt);
+            c.break_held = true;
+            go_ahead(me, c, cx.v, &to, dt);
+            return Status::Running;
+        }
         return match go_to(a, cx, c, centre(spot), 1.0, dt) {
             Status::Failed(why) => Status::Failed(why),
             _ => Status::Running,
@@ -246,6 +261,8 @@ fn buy(a: &mut Auto, cx: &Ctx, c: &mut Controls, items: &[String], dt: f32) -> S
         a.g.phase = 1;
     }
     if a.shop.wants.is_empty() || a.shop.visits > 40 {
+        let held: Vec<String> = (0..items::HOTBAR).filter(|&i| !me.pockets.0[i].empty()).map(|i| format!("{} {}", me.pockets.0[i].count, items::name(me.pockets.0[i].thing))).collect();
+        info!("autoplay[{}]: shopped: bought {} offers, carrying {}", a.name, a.shop.bought, held.join(", "));
         return Status::Done;
     }
     if a.since > 90.0 {

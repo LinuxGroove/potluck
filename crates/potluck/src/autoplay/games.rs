@@ -27,16 +27,24 @@ pub fn learn(a: &mut Auto, cx: &Ctx) {
 
 /// The goals to do next, when there's nothing queued and nobody said what to do.
 pub fn next(a: &mut Auto, cx: &Ctx) -> Vec<Goal> {
+    // the blocks round the start take a moment to arrive: plans made before
+    // then find no bed, no shopkeeper, no crates and burn their goals
+    let need = if a.game == Game::BedWars && a.map.own_bed.is_none() { 25 } else { 3 };
+    if a.map.waited < need {
+        a.map.waited += 1;
+        return vec![Goal::Wait { seconds: 1.0 }];
+    }
     let stage = a.stage;
     a.stage += 1;
     let again = a.arrivals > 1;
     match a.game {
         Game::BedWars => {
-            let iron = if again { 6 } else { 12 };
+            // the islands are ~55 blocks apart, a bridge takes a block a step: four stacks of wool, then more
+            let iron = if stage == 1 { 24 } else if again { 8 } else { 16 };
             match stage {
                 0 | 1 => vec![
                     Goal::Collect { item: "Iron ingot".into(), count: iron },
-                    Goal::Buy { items: vec!["wool".into(), "wool".into(), if stage == 1 { "sword".into() } else { "wool".into() }] },
+                    Goal::Buy { items: vec!["wool".into(), "wool".into(), "wool".into(), if stage == 1 { "sword".into() } else { "wool".into() }] },
                     Goal::BreakBed { team: None },
                 ],
                 _ => vec![Goal::Hunt { player: None }],

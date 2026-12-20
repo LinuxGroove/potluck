@@ -40,7 +40,8 @@ pub fn run(a: &mut Auto, cx: &Ctx, c: &mut Controls, count: Option<u32>, dt: f32
         return Status::Done;
     }
     let Some(lasso) = slot_named(me, "lasso") else {
-        return Status::Failed("no lasso in the hotbar".into());
+        // a round's gear arrives a moment after its start
+        return if a.since < 30.0 { Status::Running } else { Status::Failed("no lasso in the hotbar".into()) };
     };
     c.hotbar_slot = Some(lasso);
     match a.g.phase {
@@ -53,7 +54,20 @@ pub fn run(a: &mut Auto, cx: &Ctx, c: &mut Controls, count: Option<u32>, dt: f32
                 score(x).total_cmp(&score(y))
             });
             let Some(b) = animals.first() else {
-                c.look.x = 0.02;
+                // none in sight (they're only known from near): wander the meadow about the pen to find some
+                if a.status_t > 9.9 {
+                    info!("autoplay[{}]: no animal outside the pen in sight", a.name);
+                }
+                let leg = (a.since / 8.0) as u32;
+                let ang = (leg as f32 + (a.seed % 7) as f32) * 2.4;
+                let to = mid + Vec3::new(ang.cos(), 0.0, ang.sin()) * (10.0 + (leg % 4) as f32 * 8.0);
+                if flat(me.pos, to) > 2.5 {
+                    if let Status::Failed(w) = go_to(a, cx, c, to, 2.0, dt) {
+                        return Status::Failed(w);
+                    }
+                } else {
+                    c.look.x = 0.02;
+                }
                 return Status::Running;
             };
             let (id, at) = (b.id, b.pos);
@@ -69,6 +83,7 @@ pub fn run(a: &mut Auto, cx: &Ctx, c: &mut Controls, count: Option<u32>, dt: f32
                 c.interact = true;
                 a.g.body = Some(id);
                 a.g.phase = 1;
+                info!("autoplay[{}]: roping {} {id} at {:.0}", a.name, b.kind, at);
                 a.g.t0 = a.since;
             }
             Status::Running
@@ -87,6 +102,7 @@ pub fn run(a: &mut Auto, cx: &Ctx, c: &mut Controls, count: Option<u32>, dt: f32
             if b.pos.distance(me.pos) > 7.0 {
                 a.g.lost += dt;
                 if a.g.lost > 2.5 {
+                    info!("autoplay[{}]: lost the animal", a.name);
                     a.g.lost = 0.0;
                     a.g.phase = 0;
                 }
@@ -113,6 +129,7 @@ pub fn run(a: &mut Auto, cx: &Ctx, c: &mut Controls, count: Option<u32>, dt: f32
                 a.interacted = 0.0;
                 c.interact = true;
                 a.g.uses += 1;
+                info!("autoplay[{}]: threw one into the pen ({} so far)", a.name, a.g.uses);
                 a.g.phase = 2;
                 a.g.t0 = a.since;
             }

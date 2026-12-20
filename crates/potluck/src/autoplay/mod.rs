@@ -104,6 +104,8 @@ pub struct Learned {
     pub pen: Option<(Vec3, IVec3, IVec3)>,
     /// Nobody to take turns with: hold the zone for good.
     pub alone: bool,
+    /// Seconds spent waiting for the map's blocks to arrive after a start.
+    pub waited: u32,
 }
 
 /// What the goal being done has got to so far.
@@ -259,6 +261,7 @@ impl Auto {
         self.axis = IVec3::ZERO;
         self.cells.clear();
         self.stuck = Stuck::default();
+        self.map.waited = 0;
         if first {
             self.round_t = 0.0;
             self.map = Learned::default();
