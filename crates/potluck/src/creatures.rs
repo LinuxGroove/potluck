@@ -114,7 +114,27 @@ pub struct Body {
     /// The clip its look plays once when it's drawn anew (a kind's `clip`,
     /// world 0.40).
     pub clip: Option<String>,
+    /// What this one is hitched to, pulling it along (`creature:hitch`, world 0.49).
+    pub hitch: Option<Hitch>,
+    /// Where along its facing something hitches to it (its tongue) and where it
+    /// hitches something of its own (its harness), from a kind's `hitch`.
+    pub hitch_front: Option<f32>,
+    pub hitch_back: Option<f32>,
 }
+
+/// The line from a follower to what pulls it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hitch {
+    pub to: u64,
+    /// How much line there is between the two points; none for a rigid hitch.
+    pub slack: f32,
+    pub rigid: bool,
+}
+
+/// Longest chain of hitched creatures, and the farthest apart a hitch holds.
+pub const MAX_HITCH_CHAIN: usize = 4;
+pub const HITCH_SNAP: f32 = 24.0;
+pub const MAX_SLACK: f32 = 4.0;
 
 /// The moves a creature can be told to show (`self:animate`).
 pub const ACTS: [&str; 4] = ["dive", "claw", "breathe", "slam"];
@@ -155,6 +175,11 @@ impl Body {
         self.floats = k.floats;
         self.steer = k.steer;
         self.doors = k.doors;
+        self.hitch_front = k.hitch_front;
+        self.hitch_back = k.hitch_back;
+        if k.hitch_front.is_none() {
+            self.hitch = None;
+        }
         if !k.home_here {
             self.home = k.home;
         }
@@ -244,6 +269,8 @@ pub struct Herd {
     /// Where each body was before the last step, so a fast pair that
     /// crossed in one step is caught (`separate`).
     pub last: HashMap<u64, Vec3>,
+    /// The creature each player has picked to hitch (Crouch and Interact).
+    pub hitching: HashMap<u32, u64>,
 }
 
 /// How hard a blow pushes a creature along the ground, and the little lift.
@@ -307,6 +334,9 @@ impl Herd {
             steer: true,
             doors: false,
             clip: k.clip.clone(),
+            hitch: None,
+            hitch_front: None,
+            hitch_back: None,
         };
         b.restyle(k);
         if k.home_here {
@@ -314,6 +344,106 @@ impl Herd {
         }
         self.bodies.insert(id, b);
         id
+    }
+
+    /// The chain `id` is hitched into, leader first: who pulls it, who pulls that, and so on.
+    pub fn leaders(&self, id: u64) -> Vec<u64> {
+        let mut out = vec![];
+        let mut at = id;
+        while let Some(h) = self.bodies.get(&at).and_then(|b| b.hitch) {
+            if out.len() > MAX_HITCH_CHAIN * 2 || h.to == id {
+                break;
+            }
+            out.push(h.to);
+            at = h.to;
+        }
+        out
+    }
+
+    /// Who is hitched behind `id`, a line of followers.
+    pub fn followers(&self, id: u64) -> Vec<u64> {
+        let mut out = vec![];
+        let mut at = id;
+        while let Some(f) = self.bodies.values().find(|b| b.hitch.is_some_and(|h| h.to == at)).map(|b| b.id) {
+            if out.len() > MAX_HITCH_CHAIN * 2 || f == id {
+                break;
+            }
+            out.push(f);
+            at = f;
+        }
+        out
+    }
+
+    /// Hitches `follower` behind `leader`, or says why it can't.
+    pub fn hitch(&mut self, follower: u64, leader: u64, slack: f32, rigid: bool) -> Result<(), &'static str> {
+        if follower == leader {
+            return Err("it can't be hitched to itself");
+        }
+        let (Some(f), Some(l)) = (self.bodies.get(&follower), self.bodies.get(&leader)) else { return Err("one of them is gone") };
+        if f.hitch_front.is_none() {
+            return Err("it has no hitch point on its front");
+        }
+        if l.hitch_back.is_none() {
+            return Err("nothing can hitch behind it");
+        }
+        if f.pos.distance(l.pos) > HITCH_SNAP {
+            return Err("they are too far apart");
+        }
+        // one thing pulls it, and one thing follows the leader
+        if self.bodies.values().any(|b| b.id != follower && b.hitch.is_some_and(|h| h.to == leader)) {
+            return Err("something is already hitched behind it");
+        }
+        if self.leaders(leader).contains(&follower) {
+            return Err("that would make a loop");
+        }
+        if self.leaders(leader).len() + 1 + self.followers(follower).len() + 1 > MAX_HITCH_CHAIN {
+            return Err("that chain would be too long");
+        }
+        let f = self.bodies.get_mut(&follower).unwrap();
+        f.hitch = Some(Hitch { to: leader, slack: slack.clamp(0.0, MAX_SLACK), rigid });
+        f.goal = None;
+        f.wander = false;
+        Ok(())
+    }
+
+    /// A player's Crouch + Interact on a creature: picks the first of a pair,
+    /// hitches the second to it, or lets a hitched one go. What to tell them.
+    pub fn hitch_press(&mut self, pid: u32, id: u64) -> String {
+        let Some(b) = self.bodies.get(&id) else { return String::new() };
+        if b.hitch_front.is_none() && b.hitch_back.is_none() {
+            return "That can't be hitched".into();
+        }
+        let name = b.kind.clone();
+        match self.hitching.remove(&pid) {
+            None => {
+                let behind = self.bodies.values().find(|x| x.hitch.is_some_and(|h| h.to == id)).map(|x| x.id);
+                if let Some(b) = self.bodies.get_mut(&id).filter(|b| b.hitch.is_some()) {
+                    b.hitch = None;
+                    format!("{name} unhitched")
+                } else if let Some(f) = behind {
+                    self.bodies.get_mut(&f).unwrap().hitch = None;
+                    format!("{name} let go")
+                } else {
+                    self.hitching.insert(pid, id);
+                    format!("{name} picked. Crouch and Interact on what it hitches to")
+                }
+            }
+            Some(first) if first == id => "Hitching cancelled".into(),
+            Some(first) => {
+                let Some(a) = self.bodies.get(&first) else { return "That's gone".into() };
+                let a_follows = a.hitch_front.is_some() && self.bodies[&id].hitch_back.is_some();
+                let (f, l) = if a_follows { (first, id) } else { (id, first) };
+                match self.hitch(f, l, 0.6, false) {
+                    Ok(()) => format!("{} hitched to {}", self.bodies[&f].kind, self.bodies[&l].kind),
+                    Err(e) => format!("Can't hitch: {e}"),
+                }
+            }
+        }
+    }
+
+    /// Whether two bodies are hitched to each other.
+    pub fn hitched_pair(&self, a: u64, b: u64) -> bool {
+        self.bodies.get(&a).is_some_and(|x| x.hitch.is_some_and(|h| h.to == b)) || self.bodies.get(&b).is_some_and(|x| x.hitch.is_some_and(|h| h.to == a))
     }
 
     /// The nearest body a ray hits within reach.
@@ -590,7 +720,7 @@ pub fn separate(herd: &mut Herd, voxels: &Voxels, players: &[Vec3]) {
                 for dx in -1..=1 {
                     let Some(near) = grid.get(&(c.0 + dx, c.1 + dz)) else { continue };
                     for &j in near {
-                        if j <= i || (fixed[i] && fixed[j]) {
+                        if j <= i || (fixed[i] && fixed[j]) || herd.hitched_pair(ids[i], ids[j]) {
                             continue;
                         }
                         let (fi, fj) = (feet[i], feet[j]);
@@ -655,7 +785,7 @@ fn sweep(herd: &mut Herd, ids: &[u64], fixed: &[bool], grid: &HashMap<(i32, i32)
             for dx in -1..=1 {
                 let Some(near) = grid.get(&(c.0 + dx, c.1 + dz)) else { continue };
                 for &j in near {
-                    if j <= i || (fixed[i] && fixed[j]) {
+                    if j <= i || (fixed[i] && fixed[j]) || herd.hitched_pair(ids[i], ids[j]) {
                         continue;
                     }
                     let (bi, bj) = (&herd.bodies[&ids[i]], &herd.bodies[&ids[j]]);
@@ -789,6 +919,11 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
                 }
             }
         }
+        // a hitched creature goes where what pulls it goes
+        if b.hitch.is_some() {
+            want.x = 0.0;
+            want.z = 0.0;
+        }
         let feet = b.pos.floor().as_ivec3();
         let wet = crate::blocks::is_water(voxels.at(feet + IVec3::Y * (b.half.y * 0.5) as i32)) || crate::blocks::is_water(voxels.at(feet));
         // a swimmer swims while its middle is in the water (world 0.31)
@@ -916,6 +1051,70 @@ pub fn step(herd: &mut Herd, voxels: &Voxels, dt: f32, rng: &mut Rng) {
         }
     }
     herd.knocks.extend(knocks);
+    drag(herd, voxels, dt);
+}
+
+/// How fast a hitched creature turns to face what pulls it, radians a second.
+const HITCH_TURN: f32 = 4.0;
+
+/// Where something hitched behind `b` is held: its harness point.
+pub fn hitch_anchor(b: &Body) -> Vec3 {
+    b.pos + b.forward() * b.hitch_back.unwrap_or(0.0)
+}
+
+/// Where `b` is held by what pulls it: its tongue.
+pub fn hitch_point(b: &Body) -> Vec3 {
+    b.pos + b.forward() * b.hitch_front.unwrap_or(0.0)
+}
+
+/// Pulls every hitched creature after what it's hitched to, nearest the
+/// front first so a chain follows in order. A rope pulls only once it's
+/// taut, a rigid hitch holds the points together; either goes through the
+/// land's own rules (never into a block), and one that's let go (its leader
+/// gone, a hitch point lost, too far away) is freed.
+pub fn drag(herd: &mut Herd, voxels: &Voxels, dt: f32) {
+    if herd.bodies.values().all(|b| b.hitch.is_none()) {
+        return;
+    }
+    // free what can't hold
+    let ids: Vec<u64> = herd.bodies.keys().copied().collect();
+    for id in &ids {
+        let Some(h) = herd.bodies[id].hitch else { continue };
+        let ok = herd.bodies.get(&h.to).is_some_and(|l| l.hitch_back.is_some() && l.pos.distance(herd.bodies[id].pos) <= HITCH_SNAP);
+        if !ok || herd.bodies[id].hitch_front.is_none() {
+            herd.bodies.get_mut(id).unwrap().hitch = None;
+        }
+    }
+    // leaders before followers: by how long the chain in front of each is
+    let mut order: Vec<(usize, u64)> = ids.iter().filter(|id| herd.bodies[id].hitch.is_some()).map(|id| (herd.leaders(*id).len(), *id)).collect();
+    order.sort();
+    for (_, id) in order {
+        let Some(h) = herd.bodies[&id].hitch else { continue };
+        let Some(anchor) = herd.bodies.get(&h.to).map(hitch_anchor) else { continue };
+        let b = herd.bodies.get_mut(&id).unwrap();
+        let slack = if h.rigid { 0.0 } else { h.slack };
+        let point = hitch_point(b);
+        let d = Vec2::new(anchor.x - point.x, anchor.z - point.z);
+        let n = d.length();
+        let before = b.pos;
+        if n > slack {
+            let by = d / n * (n - slack);
+            shove(voxels, b, by);
+        }
+        // faces its leader: from its middle to the harness
+        let to = Vec2::new(anchor.x - b.pos.x, anchor.z - b.pos.z);
+        if to.length() > 0.2 {
+            let want = to.x.atan2(to.y) + std::f32::consts::PI;
+            let rate = if h.rigid { HITCH_TURN * 3.0 } else { HITCH_TURN };
+            b.yaw = turn_toward(b.yaw, want, rate * dt.max(0.0));
+        }
+        let moved = Vec2::new(b.pos.x - before.x, b.pos.z - before.z);
+        if dt > 0.0 {
+            b.vel.x = moved.x / dt;
+            b.vel.z = moved.y / dt;
+        }
+        b.phase += moved.length() * 3.5;
+    }
 }
 
 /// How long a door creatures opened stays open once nobody's in its
@@ -1965,6 +2164,24 @@ pub fn ride(herd: Res<Herd>, net: Option<Res<crate::net::Net>>, time: Res<Time>,
                 me.pos = if mirrored && me.pos.distance(to) < 3.0 { me.pos.lerp(to, (time.delta_secs() * 12.0).min(1.0)) } else { to };
             }
             None => me.riding = None,
+        }
+    }
+}
+
+/// Draws each hitch as a line, hanging a little where it's slack.
+pub fn draw_ropes(herd: Res<Herd>, mut gizmos: Gizmos) {
+    for b in herd.bodies.values() {
+        let Some(h) = b.hitch else { continue };
+        let Some(l) = herd.bodies.get(&h.to) else { continue };
+        let (from, to) = (hitch_anchor(l) + Vec3::Y * (l.half.y * 0.4), hitch_point(b) + Vec3::Y * (b.half.y * 0.4));
+        let sag = if h.rigid { 0.0 } else { (h.slack + 0.1 - Vec2::new(to.x - from.x, to.z - from.z).length()).max(0.0).min(1.0) * 0.5 };
+        let steps = 6;
+        let mut last = from;
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            let p = from.lerp(to, t) - Vec3::Y * (sag * 4.0 * t * (1.0 - t));
+            gizmos.line(last, p, Color::srgb(0.62, 0.45, 0.25));
+            last = p;
         }
     }
 }

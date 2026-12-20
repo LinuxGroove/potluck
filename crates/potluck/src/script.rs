@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 48), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 49), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -356,6 +356,10 @@ pub struct KindDef {
     /// whatever it was doing (world 0.40): `"slam"`, `"death"`. A body with
     /// arms and legs 3 blocks tall or more has the big characters' clips.
     pub clip: Option<String>,
+    /// Hitch points along its facing (world 0.49): `front`, where something
+    /// pulls it, and `back`, where it pulls something.
+    pub hitch_front: Option<f32>,
+    pub hitch_back: Option<f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -1873,7 +1877,18 @@ fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
     if def.get::<Option<bool>>("flies")?.unwrap_or(false) && (floats || def.get::<Option<bool>>("swims")?.unwrap_or(false)) {
         return Err(bad(format!("{name} flies or swims, not both")));
     }
+    let (hitch_front, hitch_back) = match def.get::<Option<Table>>("hitch")? {
+        Some(t) => {
+            let pt = |k: &str| -> mlua::Result<Option<f32>> {
+                Ok(t.get::<Option<f32>>(k)?.filter(|v| v.is_finite()).map(|v| v.clamp(-6.0, 6.0)))
+            };
+            (pt("front")?, pt("back")?)
+        }
+        None => (None, None),
+    };
     Ok(KindDef {
+        hitch_front,
+        hitch_back,
         name,
         half,
         speed: def.get::<Option<f32>>("speed")?.unwrap_or(2.0).clamp(0.0, 20.0),
@@ -4143,6 +4158,32 @@ impl Vm {
                 let ids: Vec<u64> = ctx.herd.bodies.values().filter(|b| b.creation == ctx.creation && name.as_ref().is_none_or(|n| *n == b.kind)).map(|b| b.id).collect();
                 Ok(ids)
             })?)?;
+            // world 0.49: hitching by id, for creatures of this creation
+            world.set("hitch", s.create_function(move |_, (follower, leader, opts): (u64, u64, Option<Table>)| {
+                let (slack, rigid) = match opts {
+                    Some(o) => (o.get::<Option<f32>>("slack")?.filter(|v| v.is_finite()).unwrap_or(0.6), o.get::<Option<bool>>("rigid")?.unwrap_or(false)),
+                    None => (0.6, false),
+                };
+                let mut ctx = c.borrow_mut();
+                let mine = |ctx: &Ctx, i: u64| ctx.herd.bodies.get(&i).is_some_and(|b| b.creation == ctx.creation);
+                if !mine(&ctx, follower) || !mine(&ctx, leader) {
+                    return Ok((false, Some("a creation hitches only its own creatures".to_string())));
+                }
+                Ok(match ctx.herd.hitch(follower, leader, slack, rigid) {
+                    Ok(()) => (true, None),
+                    Err(e) => (false, Some(e.to_string())),
+                })
+            })?)?;
+            world.set("unhitch", s.create_function(move |_, id: u64| {
+                let mut ctx = c.borrow_mut();
+                let creation = ctx.creation.to_string();
+                Ok(ctx.herd.bodies.get_mut(&id).filter(|b| b.creation == creation).and_then(|b| b.hitch.take()).is_some())
+            })?)?;
+            world.set("hitched", s.create_function(move |_, id: u64| {
+                let ctx = c.borrow();
+                let behind = ctx.herd.bodies.values().find(|b| b.hitch.is_some_and(|h| h.to == id)).map(|b| b.id);
+                Ok((ctx.herd.bodies.get(&id).and_then(|b| b.hitch).map(|h| h.to), behind))
+            })?)?;
             // ---- a creature's own methods (self:...) ----
             base.set("walk_to", s.create_function(move |_, (me, p, speed): (Table, Value, Option<f32>)| {
                 let id = id_of(&me)?;
@@ -4234,6 +4275,40 @@ impl Vm {
                     b.wander = false;
                 }
                 Ok(())
+            })?)?;
+            // world 0.49: hitching creatures together
+            base.set("hitch", s.create_function(move |_, (me, other, opts): (Table, Value, Option<Table>)| {
+                let id = id_of(&me)?;
+                let leader = match &other {
+                    Value::Table(t) => id_of(t)?,
+                    Value::Integer(n) if *n > 0 => *n as u64,
+                    Value::Number(n) if *n >= 1.0 => *n as u64,
+                    _ => return Err(bad("hitch takes the creature to hitch behind")),
+                };
+                let (slack, rigid) = match opts {
+                    Some(o) => (o.get::<Option<f32>>("slack")?.filter(|v| v.is_finite()).unwrap_or(0.6), o.get::<Option<bool>>("rigid")?.unwrap_or(false)),
+                    None => (0.6, false),
+                };
+                let mut ctx = c.borrow_mut();
+                // a creation hitches only its own creatures
+                let mine = |ctx: &Ctx, i: u64| ctx.herd.bodies.get(&i).is_some_and(|b| b.creation == ctx.creation);
+                if !mine(&ctx, id) || !mine(&ctx, leader) {
+                    return Ok((false, Some("a creation hitches only its own creatures".to_string())));
+                }
+                Ok(match ctx.herd.hitch(id, leader, slack, rigid) {
+                    Ok(()) => (true, None),
+                    Err(e) => (false, Some(e.to_string())),
+                })
+            })?)?;
+            base.set("unhitch", s.create_function(move |_, me: Table| {
+                let id = id_of(&me)?;
+                Ok(c.borrow_mut().herd.bodies.get_mut(&id).and_then(|b| b.hitch.take()).is_some())
+            })?)?;
+            base.set("hitched", s.create_function(move |_, me: Table| {
+                let id = id_of(&me)?;
+                let ctx = c.borrow();
+                let behind = ctx.herd.bodies.values().find(|b| b.hitch.is_some_and(|h| h.to == id)).map(|b| b.id);
+                Ok((ctx.herd.bodies.get(&id).and_then(|b| b.hitch).map(|h| h.to), behind))
             })?)?;
             base.set("following", s.create_function(move |_, me: Table| {
                 let id = id_of(&me)?;

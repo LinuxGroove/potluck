@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 85;
+pub const PROTOCOL: u32 = 86;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -98,6 +98,10 @@ pub struct BodySnap {
     /// it's aimed at (PROTOCOL 80).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub act: Option<(String, u32, f32, Option<[f32; 3]>)>,
+    /// What it's hitched behind and how loosely, so each game can draw the
+    /// line (PROTOCOL 86).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hitch: Option<(u64, f32, bool)>,
     pub rev: u32,
 }
 
@@ -116,6 +120,9 @@ pub struct Look {
     /// The clip it plays once as it's drawn (`clip`, PROTOCOL 64).
     #[serde(default)]
     pub clip: Option<String>,
+    /// Where it's hitched to and hitches from, along its facing (PROTOCOL 86).
+    #[serde(default)]
+    pub hitch: (Option<f32>, Option<f32>),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1045,13 +1052,14 @@ fn snap_bodies(herd: &Herd) -> Vec<BodySnap> {
             rider: b.rider,
             says: b.says.as_ref().map(|s| s.0.clone()),
             act: b.act.as_ref().map(|a| (a.name.clone(), a.n, a.secs, a.at.map(r2v))),
+            hitch: b.hitch.map(|h| (h.to, r2(h.slack), h.rigid)),
             rev: b.rev,
         })
         .collect()
 }
 
 fn look_of(b: &Body) -> Look {
-    Look { id: b.id, rev: b.rev, parts: b.parts.clone(), half: b.half.to_array(), seat: b.seat, rideable: b.rideable, speed: b.speed, flies: b.flies, clip: b.clip.clone() }
+    Look { id: b.id, rev: b.rev, parts: b.parts.clone(), half: b.half.to_array(), seat: b.seat, rideable: b.rideable, speed: b.speed, flies: b.flies, clip: b.clip.clone(), hitch: (b.hitch_front, b.hitch_back) }
 }
 
 /// Worlds found on the local network show in the Join screen.
@@ -2895,6 +2903,8 @@ pub fn client_net(
                         b.speed = if l.speed.is_finite() { l.speed.max(0.0) } else { 0.0 };
                         b.flies = l.flies;
                         b.clip = l.clip;
+                        b.hitch_front = l.hitch.0.filter(|v| v.is_finite());
+                        b.hitch_back = l.hitch.1.filter(|v| v.is_finite());
                     }
                 }
                 Msg::Bodies { list, gone } => {
@@ -2911,6 +2921,7 @@ pub fn client_net(
                         b.yaw = s.yaw;
                         b.phase = s.phase;
                         b.rider = s.rider;
+                        b.hitch = s.hitch.map(|(to, slack, rigid)| crate::creatures::Hitch { to, slack: if slack.is_finite() { slack.clamp(0.0, crate::creatures::MAX_SLACK) } else { 0.0 }, rigid });
                         b.says = s.says.map(|t| (t, 1.0));
                         b.act = s.act.map(|(name, n, secs, at)| crate::creatures::Act { name, n, secs, left: secs, at: at.map(Vec3::from_array) });
                     }
@@ -3125,6 +3136,9 @@ fn blank_body(id: u64) -> Body {
         doors: false,
         clip: None,
         act: None,
+        hitch: None,
+        hitch_front: None,
+        hitch_back: None,
     }
 }
 

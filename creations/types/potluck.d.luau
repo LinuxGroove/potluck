@@ -78,6 +78,11 @@ export type Creature = {
 	face: (self: Creature, pos: Position) -> (),
 	-- (0.48) shows an attack for `seconds` (0.8): "dive", "claw", "breathe" (fire from its mouth, at `at` if given) or "slam"
 	animate: (self: Creature, name: string, seconds: number?, at: Position?) -> (),
+	-- (0.49) hitches this behind `other` (a creature of this creation whose kind has a `hitch.back`; this kind needs `hitch.front`): true, or false and why. `slack` is spare line before it pulls (0.6), `rigid` holds the two points together
+	hitch: (self: Creature, other: Creature | number, opts: { slack: number?, rigid: boolean? }?) -> (boolean, string?),
+	unhitch: (self: Creature) -> boolean,
+	-- (0.49) what pulls it and what's hitched behind it
+	hitched: (self: Creature) -> (number?, number?),
 	say: (self: Creature, text: string) -> (),
 	distance_to: (self: Creature, pos: Position) -> number,
 	throw_rider: (self: Creature, force: number?) -> boolean,
@@ -96,6 +101,10 @@ export type Creature = {
 
 export type World = {
 	creature: (def: CreatureDef) -> any,
+	-- (0.49) the same as the creature's own hitch, unhitch and hitched, by id
+	hitch: (follower: number, leader: number, opts: { slack: number?, rigid: boolean? }?) -> (boolean, string?),
+	unhitch: (id: number) -> boolean,
+	hitched: (id: number) -> (number?, number?),
 	-- 0.11: a Blockbench model (.bbmodel in the creation's folder) as a body, 16 pixels to a block times scale
 	model: (file: string, scale: number?) -> { Part },
 	block: (pos: Position) -> string,

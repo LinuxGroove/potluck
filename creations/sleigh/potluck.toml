@@ -1,0 +1,11 @@
+name = "Sleigh and reindeer"
+by = "Potluck"
+kind = "creature"
+about = "A sleigh and a reindeer to pull it, the example for hitching. Both start hitched near the Green. Ride the reindeer and steer it with your movement: the sleigh follows on a loose line and turns behind it. Crouch and press Interact on the sleigh, then on the reindeer, to hitch them again; do the same on a hitched one to let it go. Climb into the sleigh to ride along."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.49"
+tweak = "0.1"

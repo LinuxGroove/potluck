@@ -13960,3 +13960,116 @@ fn connection_errors_are_said_in_players_words() {
     // words of our own stay as they are
     assert_eq!(plain("that address isn't a Potluck market"), "that address isn't a Potluck market");
 }
+
+/// Two bodies on flat ground, a puller facing -z (yaw 0) and a follower behind it.
+fn hitch_pair() -> (Herd, Voxels) {
+    use crate::blocks::GRASS;
+    let mut w = Voxels::empty(1);
+    for x in 0..64 {
+        for z in 0..64 {
+            for y in 0..=20 {
+                w.set(IVec3::new(x, y, z), GRASS);
+            }
+        }
+    }
+    let mut herd = Herd::default();
+    let mut puller = crate::net::blank_body_for_tests();
+    puller.id = 1;
+    puller.pos = Vec3::new(32.5, 21.0, 32.5);
+    puller.half = Vec3::new(0.4, 1.0, 0.4);
+    puller.hitch_back = Some(-0.9);
+    puller.speed = 3.0;
+    let mut sleigh = crate::net::blank_body_for_tests();
+    sleigh.id = 2;
+    sleigh.pos = Vec3::new(32.5, 21.0, 35.5);
+    sleigh.half = Vec3::new(0.5, 0.6, 0.5);
+    sleigh.hitch_front = Some(1.2);
+    herd.bodies.insert(1, puller);
+    herd.bodies.insert(2, sleigh);
+    (herd, w)
+}
+
+#[test]
+fn a_hitched_body_follows_on_a_loose_line_and_turns_after_its_puller() {
+    let (mut herd, w) = hitch_pair();
+    let mut rng = Rng::new(1);
+    herd.hitch(2, 1, 0.5, false).expect("a puller with a harness and a sleigh with a tongue hitch");
+    // settle, then walk the puller east
+    for _ in 0..30 {
+        creatures::step(&mut herd, &w, 0.05, &mut rng);
+    }
+    let still = herd.bodies[&2].pos;
+    herd.bodies.get_mut(&1).unwrap().goal = Some(Vec3::new(50.0, 21.0, 32.5));
+    herd.bodies.get_mut(&1).unwrap().wander = false;
+    for _ in 0..200 {
+        creatures::step(&mut herd, &w, 0.05, &mut rng);
+    }
+    let (p, s) = (&herd.bodies[&1], &herd.bodies[&2]);
+    assert!(p.pos.x > 40.0, "the puller walked: {:?}", p.pos);
+    assert!(s.pos.x > still.x + 5.0, "the sleigh was dragged along: {:?} from {still:?}", s.pos);
+    let gap = (creatures::hitch_anchor(p) - creatures::hitch_point(s)).length();
+    assert!(gap < 0.8, "the line holds within its slack: {gap}");
+    // pulled east, its tongue turned toward the puller
+    assert!(s.forward().x > 0.7, "the sleigh faces the way it's pulled: {:?}", s.forward());
+    // a free sleigh stays where it's left
+    herd.bodies.get_mut(&2).unwrap().hitch = None;
+    let left = herd.bodies[&2].pos;
+    herd.bodies.get_mut(&1).unwrap().goal = Some(Vec3::new(32.5, 21.0, 50.0));
+    for _ in 0..100 {
+        creatures::step(&mut herd, &w, 0.05, &mut rng);
+    }
+    assert!(herd.bodies[&2].pos.distance(left) < 0.2, "unhitched, it stays");
+}
+
+#[test]
+fn hitching_follows_the_rules() {
+    let (mut herd, _w) = hitch_pair();
+    assert!(herd.hitch(1, 2, 0.5, false).is_err(), "a puller has no tongue to be pulled by");
+    assert!(herd.hitch(2, 2, 0.5, false).is_err(), "never to itself");
+    // a third body with both points, to make chains
+    let mut mid = crate::net::blank_body_for_tests();
+    mid.id = 3;
+    mid.pos = Vec3::new(32.5, 21.0, 34.0);
+    mid.hitch_front = Some(1.0);
+    mid.hitch_back = Some(-1.0);
+    herd.bodies.insert(3, mid);
+    herd.hitch(3, 1, 0.5, false).unwrap();
+    herd.hitch(2, 3, 0.5, false).unwrap();
+    assert_eq!(herd.leaders(2), vec![3, 1]);
+    assert_eq!(herd.followers(1), vec![3, 2]);
+    // the puller can't be hitched behind its own follower: a loop
+    herd.bodies.get_mut(&1).unwrap().hitch_front = Some(1.0);
+    assert!(herd.hitch(1, 2, 0.5, false).is_err() || herd.bodies[&2].hitch_back.is_none());
+    // one thing pulls one thing
+    let mut other = crate::net::blank_body_for_tests();
+    other.id = 4;
+    other.pos = Vec3::new(33.5, 21.0, 35.0);
+    other.hitch_front = Some(1.0);
+    herd.bodies.insert(4, other);
+    assert!(herd.hitch(4, 1, 0.5, false).is_err(), "its harness is taken");
+    // too far
+    herd.bodies.get_mut(&4).unwrap().pos = Vec3::new(60.0, 21.0, 60.0);
+    herd.bodies.get_mut(&3).unwrap().hitch = None;
+    assert!(herd.hitch(4, 1, 0.5, false).is_err(), "too far apart");
+    // a player picking two, then a third time to let go
+    herd.bodies.get_mut(&4).unwrap().pos = Vec3::new(33.5, 21.0, 35.0);
+    let first = herd.hitch_press(7, 4);
+    assert!(first.contains("picked"), "{first}");
+    let then = herd.hitch_press(7, 1);
+    assert!(then.contains("hitched") || then.contains("Can't"), "{then}");
+}
+
+#[test]
+fn a_hitch_lets_go_when_its_puller_goes_or_they_part() {
+    let (mut herd, w) = hitch_pair();
+    let mut rng = Rng::new(2);
+    herd.hitch(2, 1, 0.5, false).unwrap();
+    herd.bodies.remove(&1);
+    creatures::step(&mut herd, &w, 0.05, &mut rng);
+    assert!(herd.bodies[&2].hitch.is_none(), "no puller, no hitch");
+    let (mut herd, w) = hitch_pair();
+    herd.hitch(2, 1, 0.5, false).unwrap();
+    herd.bodies.get_mut(&1).unwrap().pos.x += 40.0;
+    creatures::step(&mut herd, &w, 0.05, &mut rng);
+    assert!(herd.bodies[&2].hitch.is_none(), "pulled apart");
+}

@@ -22,6 +22,9 @@ use crate::KnobEdits;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     Use(u64),
+    /// Crouch and Interact on a creature: pick it to hitch, hitch the picked
+    /// one to it, or let it go (PROTOCOL 86).
+    Hitch(u64),
     /// A blow at a creature; the flag is a critical hit, struck while falling.
     Hit(u64, bool),
     Dismount,
@@ -398,7 +401,11 @@ pub fn interact(
             me.struck.push(id);
         }
     } else if let Some(id) = me.aim_body {
-        if go {
+        // crouching, Interact hitches (picks, joins or lets go) what can be
+        let hitchable = herd.bodies.get(&id).is_some_and(|b| b.hitch_front.is_some() || b.hitch_back.is_some());
+        if go && c.crouch && hitchable {
+            actions.0.push((pid, Action::Hitch(id)));
+        } else if go {
             me.swing(crate::held::Swing::Use);
             actions.0.push((pid, Action::Use(id)));
         }
@@ -593,11 +600,11 @@ pub fn host_step(
     for (pid, a) in std::mem::take(&mut actions.0) {
         let Some(player) = players.iter().find(|p| p.id == pid).cloned() else { continue };
         // using, hitting and shooting go no faster than hands can
-        if matches!(a, Action::Use(_) | Action::Hit(..) | Action::HitPlayer(_) | Action::UseItem(_) | Action::Sow(_)) && pid != my_id && !press_allowed(&mut presses, pid, now) {
+        if matches!(a, Action::Use(_) | Action::Hitch(_) | Action::Hit(..) | Action::HitPlayer(_) | Action::UseItem(_) | Action::Sow(_)) && pid != my_id && !press_allowed(&mut presses, pid, now) {
             continue;
         }
         // and only reach creatures near enough to touch
-        if let Action::Use(id) | Action::Hit(id, _) = a {
+        if let Action::Use(id) | Action::Hitch(id) | Action::Hit(id, _) = a {
             if pid != my_id && !herd.bodies.get(&id).is_some_and(|b| body_in_reach(b, player.pos)) {
                 continue;
             }
@@ -618,6 +625,16 @@ pub fn host_step(
                     scripts.event(&mut voxels, &mut herd, id, "ridden", &player);
                 } else if !b.rideable {
                     scripts.event(&mut voxels, &mut herd, id, "used", &player);
+                }
+            }
+            Action::Hitch(id) => {
+                let say = herd.hitch_press(pid, id);
+                if !say.is_empty() {
+                    if me.is_some() && pid == my_id {
+                        toasts.push(say);
+                    } else {
+                        net.send_to(pid, crate::net::Msg::Toast(say));
+                    }
                 }
             }
             Action::Hit(id, crit) => {

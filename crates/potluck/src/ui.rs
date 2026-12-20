@@ -3828,6 +3828,11 @@ pub fn update_hud(
         let name = lib.list.get(&b.creation).map(|c| c.credit()).unwrap_or(b.kind.clone());
         let verb = if b.rideable && b.rider.is_none() { "Ride" } else { "Use" };
         prompt = format!("{name}\n{} {verb}   {} Look inside", glyph(pad, "interact"), glyph(pad, "inside"));
+        if b.hitch_front.is_some() || b.hitch_back.is_some() {
+            let hold = if pad { "B" } else { "Shift" };
+            let what = if b.hitch.is_some() { "Unhitch" } else { "Hitch" };
+            prompt = format!("{prompt}\n{hold} + {} {what}", glyph(pad, "interact"));
+        }
     } else if let Some(name) = &me.aim_ai {
         prompt = format!("{name}\n{} Talk", glyph(pad, "interact"));
     } else if let Some((_, text)) = &me.aim_arch {
