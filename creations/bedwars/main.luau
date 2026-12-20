@@ -419,6 +419,10 @@ type Offer = { name: string, give: string?, n: number?, cost: number, pay: strin
 
 local function team_block(id: number, what: string): string
 	local t = team_of[id]
+	-- the game's white wool is just "Wool"
+	if t and t.color == "White" and what == "wool" then
+		return "Wool"
+	end
 	return (if t then t.color else "Cream") .. " " .. what
 end
 
