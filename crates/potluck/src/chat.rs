@@ -14,7 +14,7 @@
 //! A line that starts with a slash is a command (`commands.rs`): a private
 //! message, going somewhere, switching to survival or creative.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -159,95 +159,15 @@ pub struct Say {
     pub place: Option<Place>,
 }
 
-/// Words chat hides, from `assets/chat_words.txt`: whole words, and words
-/// starting with a listed one (`word*`), after folding look-alikes.
-pub struct Words {
-    whole: HashSet<String>,
-    starts: Vec<String>,
-}
-
-impl Words {
-    pub fn parse(text: &str) -> Words {
-        let mut w = Words { whole: HashSet::new(), starts: vec![] };
-        for line in text.lines() {
-            let l = line.split('#').next().unwrap_or("").trim().to_lowercase();
-            if l.is_empty() {
-                continue;
-            }
-            match l.strip_suffix('*') {
-                Some(p) => w.starts.push(fold(p)),
-                None => {
-                    w.whole.insert(fold(&l));
-                }
-            }
-        }
-        w
-    }
-
-    fn listed(&self, word: &str) -> bool {
-        let f = fold(word);
-        self.whole.contains(&f) || self.starts.iter().any(|s| f.starts_with(s.as_str()))
-    }
-
-    /// The text with every listed word starred out.
-    pub fn mask(&self, text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut word = String::new();
-        let flush = |word: &mut String, out: &mut String| {
-            if !word.is_empty() {
-                if self.listed(word) {
-                    out.extend(word.chars().map(|_| '*'));
-                } else {
-                    out.push_str(word);
-                }
-                word.clear();
-            }
-        };
-        for c in text.chars() {
-            if c.is_alphanumeric() || "@$".contains(c) {
-                word.push(c);
-            } else {
-                flush(&mut word, &mut out);
-                out.push(c);
-            }
-        }
-        flush(&mut word, &mut out);
-        out
-    }
-}
-
-impl Default for Words {
-    fn default() -> Self {
-        Words::parse(include_str!("../../../assets/chat_words.txt"))
-    }
-}
-
-/// Lower case with number and symbol stand-ins turned back into letters and
-/// runs of a letter squashed, as the market's checks fold words.
-fn fold(s: &str) -> String {
-    let mut out = String::new();
-    for c in s.to_lowercase().chars() {
-        let c = match c {
-            '0' => 'o',
-            '1' | '!' => 'i',
-            '3' => 'e',
-            '4' | '@' => 'a',
-            '5' | '$' => 's',
-            '7' => 't',
-            c => c,
-        };
-        if out.chars().last() != Some(c) {
-            out.push(c);
-        }
-    }
-    out
-}
+/// Words chat hides (the kit's list, or a server's own `chat_words.txt`):
+/// whole words, and words starting with a listed one (`word*`), after
+/// folding look-alikes.
+pub use ck_text::Words;
 
 /// One line's words tidied: no control characters, single spaces, cut to
 /// `MAX_LEN` letters.
 pub fn tidy(text: &str) -> String {
-    let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-    clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_LEN).collect()
+    ck_text::tidy(text, MAX_LEN)
 }
 
 /// Chat on this game: the lines seen here, what this player said, and on
@@ -310,7 +230,7 @@ impl Default for Chat {
             log: None,
             next: 1,
             said: HashMap::new(),
-            words: Words::default(),
+            words: Words::bundled(),
             world: 0,
             young: false,
             muted: false,
@@ -438,7 +358,7 @@ impl Chat {
         shown[shown.len().saturating_sub(HISTORY)..].iter().map(|l| (*l).clone()).collect()
     }
 
-    /// Hides these words (one a line, as `assets/chat_words.txt`) instead.
+    /// Hides these words (one a line, as the kit's `ck_text::BUNDLED`) instead.
     pub fn use_words(&mut self, list: &str) {
         self.words = Words::parse(list);
     }

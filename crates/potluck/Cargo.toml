@@ -8,6 +8,10 @@ description = "A block sandbox where everything is made by someone you know"
 
 [dependencies]
 bevy = "0.20.1"
+# the creation kit: what any game's creations need, shared with the market and other games
+ck-text = { git = "https://github.com/LinuxGroove/creation-kit", rev = "bf881b876f5ec48f7431ebe45415ef370e784f2b" }
+ck-runtime = { git = "https://github.com/LinuxGroove/creation-kit", rev = "bf881b876f5ec48f7431ebe45415ef370e784f2b" }
+ck-net = { git = "https://github.com/LinuxGroove/creation-kit", rev = "bf881b876f5ec48f7431ebe45415ef370e784f2b" }
 potluck-pieces = { path = "../pieces" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -21,8 +25,6 @@ qrcode = { version = "0.15", default-features = false, features = ["std"] }
 # the dev bridge's screenshots, as PNG (the same image crate Bevy uses)
 image = { version = "0.25", default-features = false, features = ["png"] }
 # sharing a world from home: QUIC dialled by key, through NATs, with our relay as the fallback
-# type checking creations as they're made: Luau's own checker, in Rust (MIT)
-strsim = "0.11"
 # the writing on signs, in the menus' own font
 ab_glyph = "0.2.32"
 
@@ -36,10 +38,7 @@ ctrlc = { version = "3.5.3", features = ["termination"] }
 getrandom = "0.3"
 iroh = "1.5"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
-luau-analysis = "=0.739.0"
-luau-common = "=0.739.0"
-luau-config = "=0.739.0"
-luau-syntax = "=0.739.0"
+ck-check = { git = "https://github.com/LinuxGroove/creation-kit", rev = "bf881b876f5ec48f7431ebe45415ef370e784f2b" }
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 
 # The web build (tools/web.sh): time and randomness from the browser
@@ -57,7 +56,7 @@ wasm-bindgen = "0.2"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["Window", "Storage", "Location", "Document", "HtmlCanvasElement", "WebSocket", "MessageEvent", "CloseEvent", "Event", "BinaryType"] }
 
-# how long a creation's code really ran, not counting time the machine gave to others
+# limits on the worlds a server starts
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

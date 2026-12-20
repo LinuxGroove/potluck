@@ -34,65 +34,10 @@ const TICK_BUDGET: Duration = Duration::from_millis(15);
 /// with the first of those, so a busy world slows its creatures, not itself.
 const ALL_TICK_BUDGET: Duration = Duration::from_millis(25);
 const LOAD_BUDGET: Duration = Duration::from_millis(300);
-/// How many slices of wall time a slice may stretch to while the machine is
-/// busy elsewhere, if the code itself ran for less than its slice.
-const BUSY_STRETCH: u32 = 8;
+/// A slice of time for a creation's code to run in (the kit's), which
+/// doesn't hold a busy machine's time against the creation.
+pub(crate) use ck_runtime::Slice;
 
-/// A slice of time for a creation's code to run in. The clock on the wall
-/// says when it's up; past that, a slice that ran over only because the
-/// machine gave the core to something else (other threads, other programs,
-/// a busy server) isn't held against the creation, so long as the code itself
-/// ran for less than its slice and the wall says less than `BUSY_STRETCH`
-/// slices. Where a thread's own time can't be read, the wall alone decides.
-#[derive(Clone, Copy)]
-pub(crate) struct Slice {
-    start: Instant,
-    ran: Option<Duration>,
-    length: Duration,
-}
-
-impl Slice {
-    pub(crate) fn new(length: Duration) -> Slice {
-        Slice { start: Instant::now(), ran: thread_time(), length }
-    }
-
-    /// Gives back time the game spent on the creation's behalf (making land
-    /// for it), so that isn't counted as the creation's own.
-    pub(crate) fn grant(&mut self, spent: Duration) {
-        self.start += spent;
-        if let Some(r) = &mut self.ran {
-            *r += spent;
-        }
-    }
-
-    /// Whether the slice is used up. Cheap until the wall says it's up.
-    pub(crate) fn over(&self) -> bool {
-        let wall = self.start.elapsed();
-        if wall <= self.length {
-            return false;
-        }
-        if wall > self.length * BUSY_STRETCH {
-            return true;
-        }
-        match (self.ran, thread_time()) {
-            (Some(a), Some(b)) => b.saturating_sub(a) > self.length,
-            _ => true,
-        }
-    }
-}
-
-/// The time this thread has run on a core.
-fn thread_time() -> Option<Duration> {
-    #[cfg(unix)]
-    {
-        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-        // SAFETY: clock_gettime only writes the timespec it's given
-        if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) } == 0 {
-            return Some(Duration::new(t.tv_sec as u64, t.tv_nsec as u32));
-        }
-    }
-    None
-}
 /// Timers one creation may have waiting at once.
 pub const MAX_TIMERS: usize = 64;
 /// Handlers one creation may give `world.on`.
@@ -1317,63 +1262,15 @@ fn launch(ctx: &mut Ctx, sh: &Mutex<GameShared>, w: &Mutex<Waiting>, opts: &Tabl
     Ok(id)
 }
 
-pub(crate) fn bad(msg: impl Into<String>) -> mlua::Error {
-    mlua::Error::RuntimeError(msg.into())
-}
+pub(crate) use ck_runtime::{bad, lock_down, own_file, print_to, tidy_error};
+
+/// Potluck's API, as `require` checks it.
+pub const API: ck_runtime::Api = ck_runtime::Api { prefix: "potluck", game: "Potluck", modules: MODULES };
 
 /// The API module a `require` names, once its version is one this game
 /// has; None for one of the creation's own files.
 pub(crate) fn api_module(name: &str) -> mlua::Result<Option<&'static str>> {
-    let Some(m) = name.strip_prefix("@potluck/") else { return Ok(None) };
-    let (module, version) = m.split_once('@').unwrap_or((m, ""));
-    let Some((found, major, minor)) = MODULES.iter().find(|(n, _, _)| *n == module) else {
-        let all: Vec<&str> = MODULES.iter().map(|m| m.0).collect();
-        return Err(bad(format!("there's no module called @potluck/{module} (there are: {})", all.join(", "))));
-    };
-    if !version.is_empty() {
-        let mut it = version.split('.');
-        let want_major: u32 = it.next().and_then(|v| v.parse().ok()).ok_or_else(|| bad(format!("can't read the version in \"{name}\"")))?;
-        let want_minor: u32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-        if want_major != *major || want_minor > *minor {
-            return Err(bad(format!("this creation needs @potluck/{module} {version}, and this game has {major}.{minor}: update Potluck")));
-        }
-    }
-    Ok(Some(found))
-}
-
-/// Runs one of the creation's own files for `require`, once.
-pub(crate) fn own_file(lua: &Lua, files: &BTreeMap<String, String>, cache: &Table, name: &str) -> mlua::Result<Value> {
-    let file = name.trim_start_matches("./");
-    let file = if file.ends_with(".luau") { file.to_string() } else { format!("{file}.luau") };
-    if let Some(v) = cache.get::<Option<Value>>(file.as_str())? {
-        return Ok(v);
-    }
-    let src = files.get(&file).ok_or_else(|| bad(format!("there's no file called {file} in this creation")))?;
-    let v: Value = lua.load(src.as_str()).set_name(format!("@{file}")).eval()?;
-    let v = if v.is_nil() { Value::Boolean(true) } else { v };
-    cache.set(file.as_str(), v.clone())?;
-    Ok(v)
-}
-
-/// Sends what the creation prints to `log`, a line at a time.
-pub(crate) fn print_to(lua: &Lua, log: impl Fn(String) + Send + 'static) -> mlua::Result<()> {
-    lua.globals().set(
-        "print",
-        lua.create_function(move |lua, args: mlua::Variadic<Value>| {
-            let line: Vec<String> = args.iter().map(|v| lua.coerce_string(v.clone()).ok().flatten().map(|s| s.to_string_lossy()).unwrap_or_else(|| format!("{v:?}"))).collect();
-            log(line.join(" "));
-            Ok(())
-        })?,
-    )
-}
-
-/// Creations load code only through require, from their own files, and
-/// keep to their own environment.
-pub(crate) fn lock_down(lua: &Lua) -> mlua::Result<()> {
-    for name in ["loadstring", "getfenv", "setfenv", "collectgarbage", "newproxy"] {
-        lua.globals().set(name, Value::Nil)?;
-    }
-    lua.sandbox(true)
+    API.module(name)
 }
 
 /// A piece for `ui.show`, checked and tidied: None when the text is empty.
@@ -4536,17 +4433,6 @@ impl Vm {
             }
         }
     }
-}
-
-fn tidy_error(e: &mlua::Error) -> String {
-    let s = match e {
-        mlua::Error::CallbackError { cause, .. } => return tidy_error(cause),
-        mlua::Error::RuntimeError(s) | mlua::Error::SyntaxError { message: s, .. } => s.clone(),
-        mlua::Error::MemoryError(_) => "this creation used too much memory".into(),
-        other => other.to_string(),
-    };
-    // keep the first line, which says where it went wrong
-    s.lines().next().unwrap_or("").trim().to_string()
 }
 
 impl Scripts {
