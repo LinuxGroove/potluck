@@ -2082,7 +2082,7 @@ pub fn do_acts(
                 let title = focus.fields.get("fb_title").cloned().unwrap_or_default();
                 let body = focus.fields.get("fb_body").cloned().unwrap_or_default();
                 if title.trim().is_empty() || body.trim().is_empty() {
-                    focus.status = "Give it a few words, and say what happened.".into();
+                    focus.status = "Add a brief title and a description.".into();
                 } else {
                     let here = if info.line.is_empty() { "Playing alone".to_string() } else { info.line.clone() };
                     let place = format!("{here}, at {:.0} {:.0} {:.0}", me.pos.x, me.pos.y, me.pos.z);

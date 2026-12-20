@@ -241,7 +241,7 @@ fn feedback_form(base: &str, typed: &Typed, worlds: &[World]) -> Markup {
             p.note.warn { "What you write and any screenshot become public on GitHub, so leave out names and contact details, and check your picture for them too." }
             form method="post" action=(base) enctype="multipart/form-data" {
                 input type="hidden" name="nonce" value=(codes::token());
-                label.field { "A short title" input type="text" name="title" maxlength=(playtest::TITLE_MAX) value=(typed.title) required; }
+                label.field { "Brief title" input type="text" name="title" maxlength=(playtest::TITLE_MAX) value=(typed.title) required; }
                 label.field {
                     "Where were you playing?"
                     select name="place" required {
@@ -254,7 +254,7 @@ fn feedback_form(base: &str, typed: &Typed, worlds: &[World]) -> Markup {
                         }
                     }
                 }
-                label.field { "What happened?" textarea name="body" maxlength=(playtest::BODY_MAX) required { (typed.body) } }
+                label.field { "Description" textarea name="body" maxlength=(playtest::BODY_MAX) required { (typed.body) } }
                 label.field { "Your device and game version (optional)" input type="text" name="device" maxlength=(playtest::DEVICE_MAX) value=(typed.device); }
                 label.field { "Screenshot (optional: PNG, JPEG or WebP, up to 8 MB)" input type="file" name="shot" accept="image/png,image/jpeg,image/webp"; }
                 button.btn.pri type="submit" { "Send feedback" }

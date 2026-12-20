@@ -1528,8 +1528,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             let typed = |k: &str| focus.fields.get(k).cloned().unwrap_or_default();
             let v = vec![
                 note("Tell us what happened, or what you'd change. Where you are, the game's version and the end of its log go with it."),
-                Item { label: "In a few words".into(), kind: Kind::Field { key: "fb_title".into(), value: typed("fb_title") } },
-                Item { label: "What happened".into(), kind: Kind::Field { key: "fb_body".into(), value: typed("fb_body") } },
+                Item { label: "Brief title".into(), kind: Kind::Field { key: "fb_title".into(), value: typed("fb_title") } },
+                Item { label: "Description".into(), kind: Kind::Field { key: "fb_body".into(), value: typed("fb_body") } },
                 button("Send it", Act::SendFeedback),
                 note(focus.status.clone()),
                 button("Back", Act::Back),
