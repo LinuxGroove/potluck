@@ -132,6 +132,7 @@ class Site:
         ("field-guide/index.html", "Field guide"),
         ("minigames.html", "Mini games"),
         ("market/index.html", "Market"),
+        ("play/index.html", "Guides"),
         ("make/index.html", "Make"),
         ("share.html", "Share"),
     ]
