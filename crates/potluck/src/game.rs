@@ -1649,7 +1649,11 @@ pub fn do_acts(
                 focus.status = format!("Fetching {}...", crate::ui::pretty_code(&code));
                 shares.load(&Who::of(&settings), &code, None);
             }
-            Act::OpenLibrary => focus.go(Screen::Library),
+            Act::OpenLibrary => {
+                // creations made by a tool since the game started
+                lib.rescan_mine();
+                focus.go(Screen::Library)
+            }
             Act::OpenBlocks if settings.survival => {
                 // in survival, the backpack: on the slot in hand
                 focus.pockets = me.pockets;

@@ -614,6 +614,29 @@ impl Library {
         }
     }
 
+    /// Finds folders of the player's own that arrived since the game
+    /// started (made by a tool, or copied in) and adds them. Folders already
+    /// listed are left alone, so what's running isn't disturbed.
+    pub fn rescan_mine(&mut self) -> usize {
+        self.rescan_in(&mine_dir())
+    }
+
+    fn rescan_in(&mut self, dir: &Path) -> usize {
+        let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+        let mut found = 0;
+        for e in rd.flatten() {
+            let id = e.file_name().to_string_lossy().to_string();
+            if e.path().is_dir() && !self.list.contains_key(&id) {
+                if let Some(mut c) = load_dir(&id, &e.path()) {
+                    c.code = self.marks.get(&id).map(|m| m.code.clone());
+                    self.list.insert(id, c);
+                    found += 1;
+                }
+            }
+        }
+        found
+    }
+
     /// Reads one of the player's creations from its folder again, or finds
     /// a new one there, without waiting for the watcher (the dev bridge
     /// asks). A new folder gets AGENTS.md and the types, as a remix does.
@@ -742,4 +765,24 @@ pub fn open_folder(dir: &Path) {
         "xdg-open"
     };
     let _ = std::process::Command::new(cmd).arg(dir).spawn();
+}
+
+#[cfg(test)]
+mod rescan_tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_that_arrives_after_the_game_started_is_found_once() {
+        let dir = std::env::temp_dir().join(format!("potluck-rescan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("toy_sack")).unwrap();
+        std::fs::write(dir.join("toy_sack/potluck.toml"), "name = \"Toy sack\"\nkind = \"item\"\n").unwrap();
+        std::fs::create_dir_all(dir.join("empty")).unwrap();
+        let mut lib = Library::default();
+        assert_eq!(lib.rescan_in(&dir), 1, "the folder with a potluck.toml");
+        let c = &lib.list["toy_sack"];
+        assert_eq!((c.origin.clone(), c.manifest.name.as_str()), (Origin::Mine, "Toy sack"));
+        assert_eq!(lib.rescan_in(&dir), 0, "found once, then left alone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
