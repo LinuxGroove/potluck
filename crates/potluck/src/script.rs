@@ -294,6 +294,8 @@ pub const MAX_DIGGING: f64 = 10.0;
 pub const MAX_PANELS: usize = 8;
 /// Questions one creation may have waiting for answers, over every player.
 pub const MAX_ASKS: usize = 64;
+/// Letters of a question's text (ui.ask): the gnome's welcome and stories run to about 500.
+pub const MAX_ASK_TEXT: usize = 800;
 /// After a player closes a creation's panel, its questions to them are
 /// answered with nil for this many seconds.
 pub const QUIET: f64 = 10.0;
@@ -2922,7 +2924,7 @@ impl Vm {
                         let line = |s: String, n: usize| -> String { s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(n).collect() };
                         let title = line(spec.get::<Option<String>>("title")?.unwrap_or_else(|| name.clone()), 40);
                         // the text keeps its line breaks
-                        let text: String = spec.get::<Option<String>>("text")?.unwrap_or_default().trim().chars().filter(|c| *c == '\n' || !c.is_control()).take(300).collect();
+                        let text: String = spec.get::<Option<String>>("text")?.unwrap_or_default().trim().chars().filter(|c| *c == '\n' || !c.is_control()).take(MAX_ASK_TEXT).collect();
                         let mut choices = vec![];
                         if let Some(list) = spec.get::<Option<Table>>("choices")? {
                             for c in list.sequence_values::<String>() {
