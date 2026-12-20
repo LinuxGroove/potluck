@@ -26,13 +26,15 @@ pub async fn page(State(app): State<Shared>, h: HeaderMap) -> Response {
         let f = &s.fleet;
         let t = now();
         let (entries, games, modes, cap) = (f.entries().await?, f.games().await?, f.game_modes().await?, f.max_live().await?);
-        Ok::<_, crate::market::Fail>((t, entries, games, modes, cap))
+        let (defs, deploys) = (f.defs().await?, f.deploys().await?);
+        Ok::<_, crate::market::Fail>((t, entries, games, modes, cap, defs, deploys))
     }
     .await;
-    let (t, entries, games, modes, cap) = match body {
+    let (t, entries, games, modes, cap, defs, deploys) = match body {
         Ok(b) => b,
         Err(e) => return oops(&app, &s.page, e),
     };
+    let nodes = super::worlds::nodes(&s).await.unwrap_or_default();
     let name = |g: &str| games.get(g).map(|g| g.name.clone()).unwrap_or_else(|| g.to_string());
     let live = live_at(&entries, t, cap);
     let admin = s.role >= Role::Admin;
@@ -112,10 +114,30 @@ pub async fn page(State(app): State<Shared>, h: HeaderMap) -> Response {
                     }
                 }
             }
+            h2 { "Deploys" }
+            p.note { "Putting a defined game on a node is a step of its own (" a href="/fleet/games" { "Mini games" } "). Planned here, it happens at its time; the game stays closed until an entry above opens it." }
+            @let planned: Vec<_> = deploys.iter().filter(|d| d.state == "planned").cloned().collect();
+            @if planned.is_empty() { p.note { "No deploys planned." } } @else { (super::games::deploy_table(&planned, admin)) }
             @if admin { (forms(&games, t)) }
+            @if admin && !defs.is_empty() { (deploy_form(&defs, &nodes)) }
         }
     };
     layout(&app, &s.page, "Mini game schedule", "", body).into_response()
+}
+
+/// Deploys a defined game to a node at a time (the same form as the Mini
+/// games page has, so a launch can be planned beside its opening).
+fn deploy_form(defs: &[(String, i32, String, toml::Table)], nodes: &[super::worlds::NodeChoice]) -> Markup {
+    html! {
+        h2 { "Deploy a game at a time" }
+        form.act method="post" action="/fleet/games/deploy" {
+            input.tz type="hidden" name="tz" value="0";
+            p { label { "Game " select name="game" required { @for (id, _, name, _) in defs { option value=(id) { (name) } } } } " "
+                label { "To node " select name="node" required { @for n in nodes { option value=(n.name) disabled[!n.up] { (n.name) @if !n.up { " (down)" } } } } } }
+            p { label { "When " input type="datetime-local" name="at" required; } }
+            button.btn type="submit" { "Preview" }
+        }
+    }
 }
 
 /// Both forms. The browser's offset goes along as `tz`, so a time typed in

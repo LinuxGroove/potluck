@@ -214,14 +214,14 @@ pub(super) fn template_box() -> Markup {
     }
 }
 
-struct NodeChoice {
-    name: String,
-    address: String,
-    paths: bool,
-    up: bool,
+pub(super) struct NodeChoice {
+    pub name: String,
+    pub address: String,
+    pub paths: bool,
+    pub up: bool,
 }
 
-async fn nodes(s: &Staff) -> Result<Vec<NodeChoice>, Fail> {
+pub(super) async fn nodes(s: &Staff) -> Result<Vec<NodeChoice>, Fail> {
     let c = s.fleet.pool.get().await?;
     let t = now();
     Ok(c.query("SELECT name, address, COALESCE((capacity->>'paths')::BOOL, false), last_seen FROM fleet_nodes WHERE NOT retired ORDER BY name", &[])
