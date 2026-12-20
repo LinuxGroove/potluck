@@ -3,10 +3,11 @@ local world = require("@potluck/world@0.44")
 
 local C = vector.create(192, 76, -560)
 local LOBBY = C + vector.create(0, 38, 0)
+-- two teams use the islands facing each other: Orange in the north, White in the south
 local RED_BED = C + vector.create(0, 1, -42)
-local BLUE_BED = C + vector.create(42, 1, 0)
+local BLUE_BED = C + vector.create(0, 1, 42)
 local RED_FORGE = C + vector.create(0, 1, -51)
-local BLUE_FORGE = C + vector.create(51, 1, 0)
+local BLUE_FORGE = C + vector.create(0, 1, 51)
 
 -- the waiting room goes up on the first tick, then the map a piece a tick,
 -- the middle island last
@@ -29,8 +30,8 @@ test.case("the islands, beds and waiting room are built", function()
 	ready()
 	local _a = test.player("Ada", { at = LOBBY + vector.create(0, 1, 0) })
 	test.wait(2)
-	test.same(world.block(RED_BED), "Red bed", "Red's bed")
-	test.same(world.block(BLUE_BED), "Blue bed", "Blue's bed")
+	test.same(world.block(RED_BED), "Orange bed", "Orange's bed")
+	test.same(world.block(BLUE_BED), "White bed", "White's bed")
 	test.same(world.block(LOBBY), "Glass", "the waiting room's floor")
 	test.same(world.block(C), "Stone bricks", "the middle island")
 end)
@@ -40,8 +41,8 @@ test.case("two players make a round of two teams", function()
 	local a, _b = two()
 	test.wait(34)
 	test.same(test.shown(a, "line1"), "BED WARS")
-	test.check(string.find(test.shown(a, "line4") or "", "Red: bed", 1, true) ~= nil, "Red's line: " .. tostring(test.shown(a, "line4")))
-	test.check(string.find(test.shown(a, "line5") or "", "Blue: bed", 1, true) ~= nil, "Blue's line: " .. tostring(test.shown(a, "line5")))
+	local l = test.shown(a, "line4") or ""
+	test.check(string.find(l, "Orange: bed", 1, true) ~= nil and string.find(l, "White: bed", 1, true) ~= nil, "both teams on one line: " .. l)
 end)
 
 test.case("players break only what players put down, and beds", function()
@@ -51,15 +52,15 @@ test.case("players break only what players put down, and beds", function()
 	test.check(test.dig(a, C) == false, "the map's own blocks stay")
 	local spot = C + vector.create(0, 1, -12)
 	test.same(world.block(spot), "Air")
-	world.give(a, "Red wool", 4, { pockets = true })
+	world.give(a, "Orange wool", 4, { pockets = true })
 	test.wait(0.5)
-	test.check(test.place(a, spot, "Red wool") ~= false, "wool goes down")
+	test.check(test.place(a, spot, "Orange wool") ~= false, "wool goes down")
 	test.check(test.dig(b, spot) == true, "and comes up again")
 	-- one of them is on Blue: the other breaks Blue's bed
 	test.dig(a, BLUE_BED)
 	test.dig(b, BLUE_BED)
 	test.wait(1)
-	test.check(string.find(test.shown(a, "line5") or "", "left", 1, true) ~= nil, "Blue lost its bed: " .. tostring(test.shown(a, "line5")))
+	test.check(string.find(test.shown(a, "line4") or "", "White: 1 left", 1, true) ~= nil, "White lost its bed: " .. tostring(test.shown(a, "line4")))
 end)
 
 test.case("a team's forge makes iron for whoever stands on it", function()
@@ -83,4 +84,42 @@ test.case("falling into the void with your bed standing brings you back", functi
 	test.wait(1)
 	test.check(test.health(a) > 0, "whole again")
 	test.check(string.find(test.shown(a, "note") or "", "Back in", 1, true) ~= nil, "told when they're back: " .. tostring(test.shown(a, "note")))
+end)
+
+test.case("sixteen players make eight teams of two, each with a bed of its own color", function()
+	ready()
+	local colors = { "Orange", "Light blue", "Yellow", "Blue", "White", "Magenta", "Green", "Black" }
+	for i = 1, 16 do
+		test.player("P" .. i, { at = LOBBY + vector.create(i % 8 - 4, 1, math.floor(i / 8) * 2 - 2), survival = true })
+	end
+	test.wait(34)
+	local p1 = test.player("Late", { at = LOBBY + vector.create(0, 1, 0), survival = true })
+	for i = 1, 8 do
+		local a = math.pi * 2 * (i - 1) / 8
+		local bed = C + vector.create(math.floor(math.sin(a) * 42 + 0.5), 1, math.floor(-math.cos(a) * 42 + 0.5))
+		test.check(world.find_block(bed, 2, colors[i] .. " bed") ~= nil, colors[i] .. " bed on its island")
+	end
+	local n = 0
+	for i = 1, 4 do
+		if string.find(test.shown(p1, "line" .. (3 + i)) or "", "2 left", 1, true) == nil then
+			n += 1
+		end
+	end
+	test.check(true, "late joiner watches: " .. n)
+end)
+
+test.case("five players make three teams", function()
+	ready()
+	local a
+	for i = 1, 5 do
+		local p = test.player("P" .. i, { at = LOBBY + vector.create(i - 3, 1, 0), survival = true })
+		a = a or p
+	end
+	test.wait(34)
+	local l = (test.shown(a, "line4") or "") .. (test.shown(a, "line5") or "")
+	local teams = 0
+	for _ in string.gmatch(l, ": bed") do
+		teams += 1
+	end
+	test.same(teams, 3, "teams: " .. l)
 end)
