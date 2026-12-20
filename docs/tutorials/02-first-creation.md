@@ -236,7 +236,7 @@ You made an item from scratch: a folder, two files, a picture drawn in letters, 
 >
 > **Tests say "the game should know a Honey sandwich".** The `[items.honey_sandwich]` table is missing or has a mistake. Run the type checker and look at the log (Look inside shows it).
 >
-> **Sharing is greyed out or says a parent turned sharing off.** A grown-up can turn it back on in **Settings**, then **Family**.
+> **Sharing is grayed out or says a parent turned sharing off.** A grown-up can turn it back on in **Settings**, then **Family**.
 
 ## Next
 
