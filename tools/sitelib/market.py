@@ -24,7 +24,8 @@ KINDS = {
     "mod": ("Ways to play", "Changes to how the game plays."),
     "world": ("Worlds", "Places to visit, made by players."),
     "block": ("Blocks", "New blocks to build with."),
-    "item": ("Things", "Tools, food and gear."),
+    "item": ("Things", "Tools, materials and gear."),
+    "food": ("Food", "Things to eat and cook."),
     "sky": ("Skies", "Weather and light."),
 }
 PER_PAGE = 48
