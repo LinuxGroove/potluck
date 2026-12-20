@@ -459,6 +459,14 @@ impl Multi {
         Ok(portals)
     }
 
+    /// A world with `copies` as the console gives it: its copies, and the one
+    /// portal for them. A world with one copy is returned as it is.
+    pub fn expand_pool(entry: WorldEntry) -> Result<(Vec<WorldEntry>, Vec<PortalEntry>), String> {
+        let mut m = Multi { worlds: vec![entry], ..Default::default() };
+        let portals = m.expand_copies()?;
+        Ok((m.worlds, portals))
+    }
+
     /// Whether this server runs several worlds (and so a supervisor).
     pub fn many(&self) -> bool {
         !self.worlds.is_empty()
@@ -1340,6 +1348,15 @@ impl Multi {
         for g in given {
             let Some(at) = self.worlds.iter().position(|w| w.id == g.id) else {
                 self.worlds.push(g.clone());
+                // a pool the console made: its copies share one gate
+                if !g.group.is_empty() && !g.is_remote() && !self.portals.iter().any(|p| p.id == g.group) {
+                    let text = |k: &str| match g.raw.get(k) {
+                        Some(toml::Value::String(s)) => s.clone(),
+                        _ => String::new(),
+                    };
+                    let shown = !matches!(g.raw.get("portal"), Some(toml::Value::Boolean(false)));
+                    self.portals.push(PortalEntry { id: g.group.clone(), name: text("name"), about: text("about"), to: format!("group:{}", g.group), colour: g.colour.clone(), order: g.order, all_ages: None, hidden: !shown, game: true });
+                }
                 continue;
             };
             if self.worlds[at].is_remote() {
@@ -1490,6 +1507,19 @@ sleep_after = "5m"
         // an address of its own can't be copied
         let bad = POOL.replace("copies = 3", "copies = 3\naddress = \"wss://b.example.org\"");
         assert!(ServerConfig::parse(&bad).is_err());
+    }
+
+    #[test]
+    fn a_pool_the_console_gives_keeps_its_copies_and_one_gate() {
+        let t: toml::Table = toml::from_str("id = \"sky\"\nname = \"Sky Wars\"\ncopies = 2\nwarm = 1\ngame = \"ABCD2345\"").unwrap();
+        let (copies, portals) = Multi::expand_pool(WorldEntry::from_table(t).unwrap()).unwrap();
+        assert_eq!(copies.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["sky-1", "sky-2"]);
+        assert_eq!(portals.len(), 1);
+        // given back from fleet-worlds.toml, they come with the gate
+        let mut m = Multi::default();
+        m.take_given(&copies);
+        assert_eq!(m.worlds.len(), 2);
+        assert_eq!(m.portals.iter().map(|p| (p.id.as_str(), p.to.as_str(), p.name.as_str())).collect::<Vec<_>>(), [("sky", "group:sky", "Sky Wars")]);
     }
 
     #[test]
