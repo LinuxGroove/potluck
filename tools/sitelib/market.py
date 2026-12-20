@@ -27,6 +27,9 @@ KINDS = {
     "item": ("Things", "Tools, materials and gear."),
     "food": ("Food", "Things to eat and cook."),
     "vehicle": ("Vehicles", "Boats, carts, sleighs and other things to ride."),
+    "building": ("Buildings", "Structures, ruins and decorations to find or build."),
+    "music": ("Music", "Songs, sounds and instruments."),
+    "npc": ("Folk", "Villagers and traders to meet, talk to and trade with."),
     "sky": ("Skies", "Weather and light."),
 }
 PER_PAGE = 48

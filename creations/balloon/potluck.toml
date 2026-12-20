@@ -1,6 +1,6 @@
 name = "Hot air balloon"
 by = "Potluck"
-kind = "creature"
+kind = "vehicle"
 about = "Put a balloon basket down and it fills up. Climb in, hold Burner to rise and let go to sink slowly, and steer as you walk. It climbs and turns gently and never tips. Bop it once it's landed to pack it back into a basket. Make the basket at a workbench."
 main = "main.luau"
 client = "client.luau"

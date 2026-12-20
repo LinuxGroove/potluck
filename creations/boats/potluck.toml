@@ -1,6 +1,6 @@
 name = "Boats"
 by = "Potluck"
-kind = "creature"
+kind = "vehicle"
 about = "A boat for every wood, made at a workbench (under Travel) from five planks. Use one on water to set it afloat, then Interact to climb in and steer it with your movement: it rides the top of the water, calm and level, with nothing to make you seasick. Bop an empty boat to pick it back up. Boats stay where you leave them."
 main = "main.luau"
 version = 1

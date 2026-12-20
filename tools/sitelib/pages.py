@@ -775,7 +775,7 @@ class Pages:
     # ---------- every creation, with its code ----------
     def creations_pages(self):
         P = "field-guide/creations/index.html"
-        kinds = {"creature": "Creatures", "game": "Mini games", "mod": "Ways to play", "world": "Places to find"}
+        kinds = {"creature": "Creatures", "game": "Mini games", "mod": "Ways to play", "world": "Places to find", "vehicle": "Vehicles", "item": "Things", "food": "Food", "block": "Blocks", "building": "Buildings", "music": "Music", "npc": "Folk", "sky": "Skies"}
         groups = {}
         for c in self.cat["creations"]:
             groups.setdefault(c["kind"], []).append(c)
