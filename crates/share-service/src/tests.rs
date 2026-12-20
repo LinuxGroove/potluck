@@ -443,6 +443,30 @@ async fn a_creations_page_says_whats_in_it() {
 }
 
 #[tokio::test]
+async fn my_creations_list_for_a_new_device() {
+    let Some(m) = start().await else { return };
+    let ada = m.player("Ada");
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(json!({ "files": mossback_with(&format!("Hushbox {}", m.run), &ada.name, "\n-- hush\n"), "visibility": "code" }))).await;
+    assert_eq!(status, 200, "{s}");
+    let code = s["code"].as_str().unwrap_or_default().to_string();
+    let (status, list) = m.call(Some(&ada), "GET", "/api/mine", None).await;
+    assert_eq!(status, 200, "{list}");
+    let mine = list["creations"].as_array().expect("a list");
+    let one = mine.iter().find(|c| c["code"] == code.as_str()).expect("the creation is in my list");
+    assert_eq!(one["removed"], false);
+    assert!(one["kind"].is_string() && one["versions"].as_array().is_some_and(|v| !v.is_empty()), "kind and versions are there");
+    assert_eq!(list["more"], false);
+    // nothing changed since then, so a poll with `since` is empty
+    let updated = one["updated"].as_i64().unwrap_or(0);
+    let (_, later) = m.call(Some(&ada), "GET", &format!("/api/mine?since={updated}"), None).await;
+    assert!(later["creations"].as_array().is_some_and(|l| l.is_empty()), "{later}");
+    // someone else's list never shows it
+    let bo = m.player("Bo");
+    let (_, theirs) = m.call(Some(&bo), "GET", "/api/mine", None).await;
+    assert!(theirs["creations"].as_array().is_some_and(|l| l.iter().all(|c| c["code"] != code.as_str())));
+}
+
+#[tokio::test]
 async fn keep_identity_puts_the_makers_name_back() {
     let old = "name = \"Mossy\"\nby = \"Ada\"\nversion = 2\n[needs]\nworld = \"0.1\"\n";
     let new = "name = \"Mossy\"\nby = \"Bo\"\nremix_of = \"Mossy (ABCD2345)\"\nversion = 1\n[needs]\nworld = \"0.1\"\ntweak = \"0.1\"\n";
