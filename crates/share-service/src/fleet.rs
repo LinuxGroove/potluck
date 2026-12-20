@@ -143,6 +143,17 @@ CREATE TABLE IF NOT EXISTS fleet_maintenance (
     note TEXT NOT NULL DEFAULT '', warned BOOL NOT NULL DEFAULT false, begun BOOL NOT NULL DEFAULT false,
     cancelled BOOL NOT NULL DEFAULT false, by_staff TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fleet_schedule (
+    id BIGSERIAL PRIMARY KEY, kind TEXT NOT NULL, games JSONB NOT NULL, starts BIGINT NOT NULL, ends BIGINT NOT NULL DEFAULT 0,
+    every_secs BIGINT NOT NULL DEFAULT 0, live INT NOT NULL DEFAULT 1, mystery BOOL NOT NULL DEFAULT false,
+    title TEXT NOT NULL DEFAULT '', hint TEXT NOT NULL DEFAULT '', cancelled BOOL NOT NULL DEFAULT false,
+    by_staff TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fleet_games (
+    game TEXT PRIMARY KEY, mode TEXT NOT NULL DEFAULT 'schedule', applied TEXT NOT NULL DEFAULT '', since BIGINT NOT NULL DEFAULT 0,
+    warned BIGINT NOT NULL DEFAULT 0, asserted BIGINT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS fleet_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 "#;
 
 /// The registry: a pool of connections and the salt for counting players.
@@ -369,7 +380,11 @@ impl Fleet {
         }
         let minute = t / 60 * 60;
         for w in &b.worlds {
-            let s = &w.status;
+            let mut status = w.status.clone();
+            if let Some(o) = status.as_object_mut() {
+                o.insert("draining".into(), w.draining.into());
+            }
+            let s = &status;
             let players = s["players"].as_i64().unwrap_or(0) as i32;
             let max = w.max as i32;
             // the first node to report a world holds its lease; only the holder updates it
@@ -383,7 +398,7 @@ impl Fleet {
                        players = EXCLUDED.players, seen = EXCLUDED.seen, removed = false
                      WHERE fleet_worlds.node = EXCLUDED.node
                      RETURNING id",
-                    &[&w.id, &node, &w.name, &w.state, &w.address, &max, &w.all_ages, &w.mode, &w.status, &w.table, &players, &t],
+                    &[&w.id, &node, &w.name, &w.state, &w.address, &max, &w.all_ages, &w.mode, &status, &w.table, &players, &t],
                 )
                 .await?
                 .is_some();
@@ -473,6 +488,7 @@ impl Fleet {
     async fn worlds_as_portals(&self, except: Option<&str>, lobby: bool) -> R<Vec<Value>> {
         let t = now();
         let c = self.pool.get().await?;
+        let closed = self.closed_games().await?;
         let rows = c
             .query(
                 "SELECT w.id, w.name, w.state, w.address, w.players, w.max_players, w.mode, w.all_ages, w.tbl, w.seen, n.protocol, n.last_seen, COALESCE((w.status->>'humans')::INT, -1)
@@ -484,6 +500,12 @@ impl Fleet {
             .await?;
         Ok(rows
             .iter()
+            .filter(|r| {
+                // a game the schedule closed has no gate and no row
+                let t_: toml::Table = toml::from_str(&r.get::<_, String>(8)).unwrap_or_default();
+                let group = t_.get("group").and_then(|v| v.as_str()).unwrap_or("");
+                !closed.contains(if group.is_empty() { r.get::<_, &str>(0) } else { group })
+            })
             .map(|r| {
                 let tbl: String = r.get(8);
                 let t_: toml::Table = toml::from_str(&tbl).unwrap_or_default();
@@ -744,6 +766,8 @@ pub struct BeatWorld {
     pub mode: String,
     pub status: Value,
     pub table: String,
+    /// The schedule closed it: it finishes its round and stops.
+    pub draining: bool,
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -942,6 +966,9 @@ pub fn chores(app: Shared, f: Arc<Fleet>) {
         loop {
             if let Err(e) = f.run_calendar().await {
                 eprintln!("potluck-share: the fleet's calendar: {}", e.message);
+            }
+            if let Err(e) = f.run_schedule().await {
+                eprintln!("potluck-share: the mini game schedule: {}", e.message);
             }
             if let Err(e) = f.advance_moves().await {
                 eprintln!("potluck-share: moving worlds: {}", e.message);

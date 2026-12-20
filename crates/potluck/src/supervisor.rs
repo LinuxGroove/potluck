@@ -29,6 +29,34 @@ const RESTART_WINDOW: Duration = Duration::from_secs(600);
 const STOP_GRACE: Duration = Duration::from_secs(25);
 /// A world that hasn't said how it is for this long is treated as down.
 const QUIET: Duration = Duration::from_secs(30);
+/// A mini game the schedule closed waits this long for its round to end,
+/// and this long after telling people who are only waiting in its room.
+const DRAIN_MAX: Duration = Duration::from_secs(45 * 60);
+const DRAIN_GRACE: Duration = Duration::from_secs(90);
+
+/// What a mini game the schedule closed does next: `round` is where its
+/// round is (`game.round`), `humans` who's in it besides AI players, `asked`
+/// how long ago it was closed and `told` how long ago its players heard.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Drain {
+    Wait,
+    Tell,
+    Stop,
+}
+
+pub fn drain_step(round: &str, humans: usize, asked: Duration, told: Option<Duration>) -> Drain {
+    if humans == 0 || asked > DRAIN_MAX {
+        return Drain::Stop;
+    }
+    if told.is_none() {
+        return Drain::Tell;
+    }
+    // a round never stops under its players; a room that's only waiting does, after a grace
+    if matches!(round, "starting" | "playing" | "ending") || told.is_some_and(|t| t < DRAIN_GRACE) {
+        return Drain::Wait;
+    }
+    Drain::Stop
+}
 
 /// Where many worlds keep what's theirs together: the shared signing key,
 /// the inventory groups, the socket.
@@ -52,6 +80,9 @@ struct Worker {
     /// Asked to stay asleep (the console, or a world leased elsewhere).
     held: bool,
     maintenance: Option<(i64, String)>,
+    /// The schedule closed this mini game: when, and whether its players have
+    /// been told it's going. It stops once no round is running.
+    drain: Option<(Instant, Option<Instant>)>,
     /// Asked to restart: started again once it has stopped.
     again: bool,
 }
@@ -60,6 +91,8 @@ struct Worker {
 #[derive(Default)]
 pub struct Shared {
     pub worlds: BTreeMap<String, (State, Option<WorldStatus>, ServerConfig)>,
+    /// Worlds the schedule closed, finishing their round.
+    pub draining: Vec<String>,
     /// From the fleet: actions to do.
     pub actions: Vec<crate::fleet::Action>,
     /// Results of actions and console commands, for the fleet.
@@ -205,6 +238,7 @@ impl Supervisor {
                 always,
                 held: false,
                 maintenance: None,
+                drain: None,
                 again: false,
             });
         }
@@ -380,6 +414,25 @@ impl Supervisor {
                     if now.duration_since(t) > STOP_GRACE {
                         eprintln!("potluck-server: {id} didn't stop in time");
                         let _ = c.kill();
+                    }
+                }
+                // closed by the schedule: finish the round, then save and stop
+                if let Some((asked, told)) = w.drain {
+                    if w.stopping.is_none() {
+                        let (round, humans) = w.status.as_ref().map(|s| (s.round.clone(), s.humans)).unwrap_or_default();
+                        match drain_step(&round, humans, now.duration_since(asked), told.map(|t| now.duration_since(t))) {
+                            Drain::Wait => {}
+                            Drain::Tell => {
+                                if let Some(o) = &w.out {
+                                    let _ = o.send(Down::Broadcast("This game is leaving the rotation. You'll be sent back to the Lobby when the round ends.".into()));
+                                }
+                                w.drain = Some((asked, Some(now)));
+                            }
+                            Drain::Stop => {
+                                eprintln!("potluck-server: {id} is off the schedule; it stops");
+                                to_stop.push(id.clone());
+                            }
+                        }
                     }
                 }
                 // nobody here for long enough: it saves and sleeps
@@ -623,6 +676,31 @@ impl Supervisor {
                         Err(e) => self.shared.lock().unwrap().done.push((a.id, false, e)),
                     }
                 }
+                K::Drain | K::Open => {
+                    // a world's id, or a pool's group
+                    let ids: Vec<String> = self.workers.iter().filter(|(id, w)| **id == world || w.entry.group == world).map(|(id, _)| id.clone()).collect();
+                    for id in &ids {
+                        if let Some(w) = self.workers.get_mut(id) {
+                            if a.kind == K::Drain {
+                                w.held = true;
+                                if w.drain.is_none() {
+                                    w.drain = Some((Instant::now(), None));
+                                }
+                            } else {
+                                w.held = false;
+                                w.drain = None;
+                            }
+                        }
+                        if a.kind == K::Open && self.workers.get(id).is_some_and(|w| w.always && w.child.is_none()) {
+                            self.start(id);
+                        }
+                    }
+                    if ids.is_empty() {
+                        self.shared.lock().unwrap().done.push((a.id, false, format!("{world} isn't here")));
+                    } else {
+                        ok(self, if a.kind == K::Drain { "closing after the round".into() } else { "open".into() });
+                    }
+                }
                 K::Release => {
                     // a world moving away: save, stop, and let the fleet back it up
                     if let Some(w) = self.workers.get_mut(&world) {
@@ -787,7 +865,7 @@ impl Supervisor {
             match &p.to {
                 crate::portals::Dest::Local(id) => {
                     if let Some(w) = self.workers.get(id) {
-                        p.state = if w.maintenance.is_some() { State::Maintenance } else { w.state };
+                        p.state = if w.maintenance.is_some() || w.drain.is_some() { State::Maintenance } else { w.state };
                         p.players = w.status.as_ref().map(|s| s.players).unwrap_or(0);
                         p.round = w.status.as_ref().map(|s| s.round.clone()).unwrap_or_default();
                         if let Some(st) = &w.status {
@@ -857,6 +935,10 @@ impl Supervisor {
             let busy = self.workers.values().any(|w| w.status.as_ref().is_some_and(|s| s.players > 0));
             *self.watched.lock().unwrap() = Watched { worlds: elsewhere, busy };
         }
+        // what the schedule closed has no gate; a pool with every copy closed has none either
+        let closed: Vec<String> = self.workers.iter().filter(|(_, w)| w.drain.is_some()).map(|(id, _)| id.clone()).collect();
+        let closed_groups: Vec<String> = self.workers.values().filter(|w| w.drain.is_some()).map(|w| w.entry.group.clone()).filter(|g| !g.is_empty()).collect();
+        list.retain(|p| !matches!(&p.to, crate::portals::Dest::Local(id) if closed.contains(id)));
         // a group is open when any of its worlds is
         let snapshot = list.clone();
         for p in list.iter_mut() {
@@ -876,9 +958,11 @@ impl Supervisor {
                 p.all_ages = !members.is_empty() && members.iter().all(|q| q.all_ages);
             }
         }
+        list.retain(|p| !(matches!(&p.to, crate::portals::Dest::Group(g) if closed_groups.contains(g)) && p.state == State::Down));
         {
             let mut sh = self.shared.lock().unwrap();
-            sh.worlds = self.workers.iter().map(|(id, w)| (id.clone(), (if w.maintenance.is_some() { State::Maintenance } else { w.state }, w.status.clone(), w.cfg.clone()))).collect();
+            sh.worlds = self.workers.iter().map(|(id, w)| (id.clone(), (if w.maintenance.is_some() || w.drain.is_some() { State::Maintenance } else { w.state }, w.status.clone(), w.cfg.clone()))).collect();
+            sh.draining = self.workers.iter().filter(|(_, w)| w.drain.is_some()).map(|(id, _)| id.clone()).collect();
             sh.tables = self.workers.iter().map(|(id, w)| (id.clone(), toml::to_string(&w.entry.raw).unwrap_or_default())).collect();
             sh.folders = self.workers.iter().map(|(id, w)| (id.clone(), self.data.join(w.entry.folder()))).collect();
         }
@@ -1281,6 +1365,22 @@ mod console_tests {
         }
         stop.store(true, Ordering::SeqCst);
         let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn a_closed_game_lets_its_round_finish_and_never_strands_a_round() {
+        let s = |n: u64| Duration::from_secs(n);
+        // nobody in it: stops at once
+        assert_eq!(drain_step("waiting", 0, s(1), None), Drain::Stop);
+        // a round under way: players are told, then it waits, however long they stay told
+        assert_eq!(drain_step("playing", 4, s(10), None), Drain::Tell);
+        assert_eq!(drain_step("playing", 4, s(600), Some(s(590))), Drain::Wait);
+        assert_eq!(drain_step("ending", 4, s(700), Some(s(690))), Drain::Wait);
+        // people only waiting in the room get a grace period, then it stops
+        assert_eq!(drain_step("waiting", 2, s(30), Some(s(20))), Drain::Wait);
+        assert_eq!(drain_step("waiting", 2, s(200), Some(s(100))), Drain::Stop);
+        // a round that never ends is cut off at the limit
+        assert_eq!(drain_step("playing", 4, DRAIN_MAX + s(1), Some(s(5))), Drain::Stop);
     }
 
     #[test]

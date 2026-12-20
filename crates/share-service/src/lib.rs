@@ -23,6 +23,7 @@ pub mod playtest;
 pub mod playtest_guide;
 pub mod playtest_web;
 pub mod public;
+pub mod schedule;
 pub mod servers;
 pub mod sql;
 pub mod store;

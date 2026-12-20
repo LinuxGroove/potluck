@@ -246,6 +246,19 @@ class Pages:
         }[what]
         return f"{n:,}"
 
+    def slot_schedule(self, page):
+        """What's open and what opens next, from the live market in the
+        reader's browser (never twelve hours old); mystery rows read ???.
+        Without scripts, or with the market down, it says where to look."""
+        live = self.site.config.get("market", "").rstrip("/")
+        if not live:
+            return ""
+        return (f'<div class="schedule" data-schedule="{live}/api/public/schedule">'
+                '<h3>Open now</h3><ul class="sched-live"><li class="muted">Checking the schedule…</li></ul>'
+                '<h3>Coming up</h3><ul class="sched-next"><li class="muted">Checking the schedule…</li></ul>'
+                '<p class="muted">Times are in your time zone. A game shown as ??? is a surprise until it opens.</p></div>'
+                '<script src="' + self.site.rel(page, "static/schedule.js") + '" defer></script>')
+
     def slot_shot(self, page, name, alt, cls="", sizes="100vw"):
         return self.shot(page, name, alt, cls, sizes, eager=cls == "bg")
 
