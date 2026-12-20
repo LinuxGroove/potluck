@@ -15,14 +15,16 @@ pub struct World {
 
 /// What the official server runs when the fleet can't say, and what to say
 /// about each where its settings don't.
-const KNOWN: [(&str, &str); 7] = [
+const KNOWN: [(&str, &str); 9] = [
     ("Lobby", "Where you arrive. Walk through an arch to go to a world. Nothing is built or broken here."),
     ("Meadow", "Gentle survival on the island: gather, craft, farm, explore and look after yourself. A good place to start."),
     ("Creative", "Every block, and flying. Build what you like and try creations."),
     ("The Wilds", "Survival on hard: hostile creatures are tougher and more of them find you. For players 13 and up."),
-    ("Bed Wars", "Up to sixteen players in four teams on islands in the sky. While your bed stands you come back after a fall; break the other teams' beds, then knock them out. Buy blocks, swords and armor with what your forge and the other islands give."),
-    ("Sky Wars", "Up to eight players, each on an island. When the cages open, loot your crates, bridge to the middle and knock everyone else into the void. The last one standing wins."),
-    ("Build Battle", "Everyone votes on a theme, builds it on their own plot for five minutes, then rates each other's builds without knowing whose they are."),
+    ("Bed Wars", "Teams of two (up to sixteen players) on islands in the sky, each with a bed. While your bed stands you come back after a fall; once it's broken, a fall is your last. Mine iron and gold at your forge, spend them at the shop, break the other teams' beds, and be the last team standing. Details under Mini games below."),
+    ("Sky Wars", "Teams of two (up to sixteen players), each in cages on its own island. When the cages open, loot your crates, bridge to the middle and knock the other teams into the void. The last team standing wins."),
+    ("Build Battle", "Everyone votes on a theme, builds it on a plot of their own for five minutes, then rates each other's builds without knowing whose they are."),
+    ("Trapsmith", "Build a course down your own lane with spike traps and crumbling floors, prove you can finish it, then race everyone else's. A round takes about ten minutes. Details under Mini games below."),
+    ("Wrangle Wars", "Two teams with lassos in a fenced meadow: rope woollies, goats and hens and throw them into your pen, keeping them there for three minutes. Nobody can be hurt. Details under Mini games below."),
 ];
 
 /// The official server's worlds, once each (a mini game runs several copies).
@@ -96,12 +98,12 @@ impl Platform {
 }
 
 /// The sections, for the list at the top.
-pub const CONTENTS: [(&str, &str); 7] = [("about", "What Potluck is"), ("install", "Get the game"), ("first", "First launch"), ("link", "Link your account"), ("servers", "Servers and worlds"), ("play", "Controls"), ("testing", "How to test")];
+pub const CONTENTS: [(&str, &str); 8] = [("about", "What Potluck is"), ("install", "Get the game"), ("first", "First launch"), ("link", "Link your account"), ("servers", "Servers and worlds"), ("minigames", "Mini games"), ("play", "Controls"), ("testing", "How to test")];
 
 pub fn about() -> Markup {
     html! {
-        div.box id="about" {
-            h2 { "What Potluck is" }
+        details.box.sec id="about" open {
+            summary { h2 { "What Potluck is" } }
             p { "A world of blocks where you build, explore and play, alone or with others. What makes it different: every creature, block and mini game is a small creation that you can look inside, tweak with sliders, remix into your own and share with friends by a code." }
             h3 { "What to expect" }
             ul {
@@ -120,8 +122,8 @@ pub fn install(app: &App, platform: Platform) -> Markup {
     let releases = format!("https://github.com/{}/releases", app.cfg.playtest_repo);
     let download = html! { a href=(releases) rel="noreferrer" { "the releases page" } };
     html! {
-        div.box id="install" {
-            h2 { "Get the game" }
+        details.box.sec id="install" open {
+            summary { h2 { "Get the game" } }
             p { "Downloads are on " (download) ". Take the newest one at the top, including ones marked " b { "Pre-release" } ". Open the steps for your computer." }
             details open[platform == Platform::Windows] {
                 summary { "Windows" }
@@ -160,8 +162,8 @@ pub fn install(app: &App, platform: Platform) -> Markup {
 
 pub fn first_launch() -> Markup {
     html! {
-        div.box id="first" {
-            h2 { "The first time you start it" }
+        details.box.sec id="first" open {
+            summary { h2 { "The first time you start it" } }
             ol {
                 li { "Give your birthday when asked. It only sets what you can do online, and isn't kept." }
                 li { "At " b { "Played Potluck before?" } ", choose " b { "No, I'm new here" } " and pick a name (not your real one). If you already play Potluck on another device, link to that account instead." }
@@ -175,8 +177,8 @@ pub fn first_launch() -> Markup {
 
 pub fn servers(worlds: &[World]) -> Markup {
     html! {
-        div.box id="servers" {
-            h2 { "Join the servers" }
+        details.box.sec id="servers" open {
+            summary { h2 { "Join the servers" } }
             ol {
                 li { "On the title screen, choose " b { "Play online" } ". You arrive in the Lobby." }
                 li { "Walk through an arch to go to that world. The Lobby has a way into each of the worlds below." }
@@ -191,6 +193,97 @@ pub fn servers(worlds: &[World]) -> Markup {
                 }
             }
             p.sub { "Other ways to play: " b { "Host a world" } " on your own network, or choose " b { "Share this world" } " on the pause menu and give friends the code to type under " b { "Join a world" } "." }
+        }
+    }
+}
+
+pub fn minigames() -> Markup {
+    html! {
+        details.box.sec id="minigames" open {
+            summary { h2 { "Mini games" } }
+            p { "Every mini game is played in rounds. You wait in a glass room over the map until enough players have arrived, a countdown starts, and when the round ends the map is put back. If a round is on when you come in you watch it, and play the next. Each round needs at least two players, so arrange a time with other testers. All of them work with a controller: menus use the stick and A." }
+            details open {
+                summary { "Trapsmith (2 to 8 players, about ten minutes)" }
+                h3 { "How a round works" }
+                ol {
+                    li { b { "Build, 2.5 minutes." } " You're in creative with every block, in a lane of your own: a start pad at one end, a goal plate (gold, glowing) at the other. You can build only inside your lane, and only ten blocks high. Fall out of it and you're put back at the start." }
+                    li { b { "Prove, 1 minute." } " Everyone's lane is put back to how they built it, and you're in survival on your own course. Reach the goal plate to prove it can be done. A course nobody could finish isn't raced." }
+                    li { b { "Race." } " You run the other proven courses, one a leg, a minute each. If only one course was proven, its builder wins at once." }
+                }
+                h3 { "What's special" }
+                ul {
+                    li { b { "Spike trap" } ": step on it and you go back to your lane's start. " b { "Crumble block" } ": it falls away under you a moment after you stand on it, then comes back. Find both in the Blocks sheet, under From creations." }
+                    li { "Finishing a course scores 10, and a point more for every 6 seconds left. Each runner your course stops (who doesn't finish in time) scores you 4. So the best course is a hard one that you can still beat yourself." }
+                }
+                h3 { "What to try" }
+                ul {
+                    li { "Build a plain course first, then one built to be mean, and see which scores better." }
+                    li { "Try a course that can't be finished, and check it isn't raced." }
+                    li { "Cheat: can you reach the goal without crossing your own traps, or build past the lane's walls or roof?" }
+                    li { "Race with a controller. Are the jumps you built fair when you're the one running them?" }
+                }
+                h3 { "Feedback that helps most" }
+                ul {
+                    li { "Was five minutes the right time to build, or too short or long? Was one minute enough to prove and to run a leg?" }
+                    li { "Did you ever not know what to do next, or what stage it was? (The line at the top left says.)" }
+                    li { "Did the scores feel fair, and did you understand why you got them?" }
+                    li { "Anything unclear about the blocks: a trap that didn't trigger, or triggered when it shouldn't have." }
+                }
+                h3 { "Things to watch for" }
+                ul {
+                    li { "With few players there are few courses to race, and a round can end early. Tell us how it feels at two, four and eight." }
+                    li { "Tell us if a trap sends you back when you were clearly past it." }
+                }
+            }
+            details {
+                summary { "Wrangle Wars (2 to 12 players, 3 minutes a round)" }
+                h3 { "How a round works" }
+                p { "You're put on Red or Blue and given a lasso. The meadow has about ten loose woollies, goats and hens, with a pen at each end. When the three minutes run out, every animal standing in a team's pen counts for that team, so you get them in and keep them there while the other team lures them out. The winning team is the one with more; equal is a draw." }
+                h3 { "Controls" }
+                ul {
+                    li { "Aim at an animal within six blocks and " b { "Interact" } " (" kbd { "F" } " or X) with the lasso in hand to rope it. It follows at your heels." }
+                    li { "Interact again to throw it the way you're looking, ten blocks and over a fence if aimed well. It can't be thrown past the outer fence." }
+                    li { "Use an animal with something other than the lasso in hand and it trails after you for a while. Hit it and it bolts away." }
+                    li { "A golden alpaca turns up about every minute and counts for three animals. Nobody can hurt anyone." }
+                }
+                h3 { "What to try" }
+                ul {
+                    li { "Throw an animal over the fence into your pen from the meadow, and from far off." }
+                    li { "Make a plan with your team: one lures, one throws, one guards the pen." }
+                    li { "Go for the golden alpaca. How hard is it to get?" }
+                    li { "Play a round with just two or three of you, then with more. Does the meadow feel too empty or too crowded?" }
+                }
+                h3 { "Feedback that helps most" }
+                ul {
+                    li { "Is it clear which pen is yours, which animals count, and what the score is (top left)?" }
+                    li { "Is three minutes right? Did the lead flip back and forth, or was it decided early?" }
+                    li { "Did aiming the lasso and the throw feel fair, with a controller and with the mouse?" }
+                    li { "Animals that got stuck, or ended up where you couldn't reach them." }
+                }
+                h3 { "Things to watch for" }
+                ul {
+                    li { "Animals bunching up at the fences or in corners, or getting stuck." }
+                    li { "Throws that land somewhere you didn't expect." }
+                }
+            }
+            details {
+                summary { "Bed Wars (2 to 16 players)" }
+                p { "Teams of two, each on an island with a bed. Stand on the forge for iron and gold; go to the other islands for diamonds and the middle for emeralds. The shopkeeper on your island sells wool to bridge with, blocks to wall your bed in, swords, armor and tools; the quartermaster sells upgrades for the whole team. Break the other teams' beds, and knock them into the void. After 25 minutes every bed goes." }
+                p { b { "Try: " } "walling in your bed, bridging to the middle, buying a team upgrade, using the shop with a controller." }
+                p { b { "Most useful feedback: " } "was it clear what to buy, how long a round felt, and whether getting stuck as a spectator (after a final fall) was boring." }
+            }
+            details {
+                summary { "Sky Wars (2 to 16 players)" }
+                p { "Teams of two start in cages on an island each. Five seconds after the countdown the cages open. Loot your crates (every island's are the same), bridge to the middle for better ones, and knock the other teams into the void. The middle's crates fill again every three minutes." }
+                p { b { "Try: " } "sky apples and the blink pearl, and a bridge to an island that isn't next to yours." }
+                p { b { "Most useful feedback: " } "was your start fair compared with others', was fighting at the middle too decisive, and did it end in a reasonable time?" }
+            }
+            details {
+                summary { "Build Battle (2 to 12 players)" }
+                p { "Vote for one of three themes, then build it on your own plot for five minutes, in creative. Then you fly round each plot in turn and rate it from Super poor to Legendary, without knowing whose it is. Choose Not OK for something off the theme or not fine for everyone. The builders are named at the end." }
+                p { b { "Try: " } "building to the theme, building something off it, rating your own plot's neighbors fairly." }
+                p { b { "Most useful feedback: " } "was five minutes enough, was judging each plot long enough, and was it easy to rate with a controller?" }
+            }
         }
     }
 }
@@ -212,8 +305,8 @@ pub fn controls() -> Markup {
         ("Pause", "Esc", "Start"),
     ];
     html! {
-        div.box id="play" {
-            h2 { "Controls" }
+        details.box.sec id="play" open {
+            summary { h2 { "Controls" } }
             div.scroll {
                 table {
                     tr { th { "To" } th { "Keyboard and mouse" } th { "Controller" } }
@@ -227,8 +320,8 @@ pub fn controls() -> Markup {
 
 pub fn testing() -> Markup {
     html! {
-        div.box id="testing" {
-            h2 { "How to test well" }
+        details.box.sec id="testing" open {
+            summary { h2 { "How to test well" } }
             p { "Play as you normally would, and notice where you get stuck, annoyed, lost or delighted. Some things worth trying:" }
             ul {
                 li { "Your first half hour: was it clear what to do?" }
