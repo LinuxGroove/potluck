@@ -72,6 +72,16 @@ pub enum State {
 pub const NODE: Vec2 = Vec2::new(176.0, 54.0);
 pub const PITCH: Vec2 = Vec2::new(216.0, 68.0);
 
+/// What the screen says in a world that lists no goals, as a mini game's does
+/// (goals come from the creations a world runs, and each world keeps its own).
+pub fn no_goals() -> Vec<Item> {
+    vec![
+        note("This world has no goals."),
+        note("Goals come from the creations a world runs, and each world keeps its own. Mini games run only their own game."),
+        button("Back", Act::Back),
+    ]
+}
+
 /// The screen's items: a line on how far along, the tab's web, and Back.
 pub fn items(tab: usize, done: &BTreeSet<String>) -> Vec<Item> {
     let all = crate::goals::all();
@@ -79,6 +89,9 @@ pub fn items(tab: usize, done: &BTreeSet<String>) -> Vec<Item> {
     let mine: Vec<&Listed> = all.iter().filter(|l| tab_of(&l.goal.group) == tab).collect();
     let did = |list: &[&Listed]| list.iter().filter(|l| done.contains(&l.key)).count();
     let everything: Vec<&Listed> = all.iter().collect();
+    if all.is_empty() {
+        return no_goals();
+    }
     let mut v = vec![note(format!("{} of {} done here, {} of {} in all.", did(&mine), mine.len(), did(&everything), everything.len()))];
     if mine.is_empty() {
         v.push(note("No goals here yet. Creations can list their own."));
@@ -189,6 +202,13 @@ pub fn middle(items: &[Item], anchor: usize, view: Vec2, pan: Vec2) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_world_with_no_goals_says_so() {
+        let v = no_goals();
+        assert_eq!(v[0].label, "This world has no goals.");
+        assert!(matches!(v.last().map(|i| &i.kind), Some(Kind::Button(_))));
+    }
 
     #[test]
     fn goals_make_a_web_the_arrows_go_about() {
