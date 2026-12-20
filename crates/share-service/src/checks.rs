@@ -3,7 +3,7 @@
 //! maker sees it, with the reason); a warning lets it through but puts it in
 //! front of a person.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -557,74 +557,10 @@ pub fn safe_name(name: &str) -> bool {
         && name.chars().all(|c| c.is_alphanumeric() || "._-/".contains(c))
 }
 
-/// Words to look for in names, descriptions and the strings in code. A
-/// line `word*` matches any word starting with it; `#` starts a comment.
-#[derive(Default)]
-pub struct Words {
-    whole: HashSet<String>,
-    starts: Vec<String>,
-}
-
-impl Words {
-    pub fn parse(text: &str) -> Words {
-        let mut w = Words::default();
-        for line in text.lines() {
-            let l = line.split('#').next().unwrap_or("").trim().to_lowercase();
-            if l.is_empty() {
-                continue;
-            }
-            match l.strip_suffix('*') {
-                Some(p) => w.starts.push(fold(p)),
-                None => {
-                    w.whole.insert(fold(&l));
-                }
-            }
-        }
-        w
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.whole.is_empty() && self.starts.is_empty()
-    }
-
-    /// The listed words found in some text, folding look-alike spellings.
-    pub fn find(&self, text: &str) -> Vec<String> {
-        let mut found = Vec::new();
-        for word in text.split(|c: char| !(c.is_alphanumeric() || "@$".contains(c))) {
-            if word.is_empty() {
-                continue;
-            }
-            let f = fold(word);
-            // the listed word itself, so a moderator sees which one matched
-            let hit = if self.whole.contains(&f) { Some(f.clone()) } else { self.starts.iter().find(|s| f.starts_with(s.as_str())).cloned() };
-            if let Some(hit) = hit.filter(|h| !found.contains(h)) {
-                found.push(hit);
-            }
-        }
-        found
-    }
-}
-
-/// Lower case with number and symbol stand-ins turned back into letters and
-/// runs of a letter squashed: "B4DDD w0rd" reads as "bad word".
-fn fold(s: &str) -> String {
-    let mut out = String::new();
-    for c in s.to_lowercase().chars() {
-        let c = match c {
-            '0' => 'o',
-            '1' | '!' => 'i',
-            '3' => 'e',
-            '4' | '@' => 'a',
-            '5' | '$' => 's',
-            '7' => 't',
-            c => c,
-        };
-        if out.chars().last() != Some(c) {
-            out.push(c);
-        }
-    }
-    out
-}
+/// Words to look for in names, descriptions and the strings in code: the
+/// creation kit's filter, read as the game reads it. A line `word*` matches
+/// any word starting with it; `#` starts a comment.
+pub use ck_text::Words;
 
 /// The strings and comments in Luau code: where words players see live.
 pub fn strings_in(code: &str) -> String {
@@ -648,18 +584,9 @@ fn compiles(name: &str, code: &str) -> Result<(), String> {
     }
 }
 
-fn version_ok(want: &str, have: &str) -> bool {
-    let p = |s: &str| -> Option<(u32, u32)> {
-        let mut it = s.trim().split('.');
-        Some((it.next()?.parse().ok()?, it.next().unwrap_or("0").parse().ok()?))
-    };
-    match (p(want), p(have)) {
-        // the same major, and any minor up to ours: minors only add, in 0.x
-        // as from 1.0 (docs/api.md), as the game's require() checks it
-        (Some((wm, wn)), Some((hm, hn))) => wm == hm && wn <= hn,
-        _ => false,
-    }
-}
+/// Made for `want`, runs on `have`: the same major, and any minor up to
+/// ours, as the game's require() checks it (the creation kit's rule).
+use ck_runtime::version_ok;
 
 /// Runs every check on a creation's files.
 pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str) -> bool) -> (Option<Toml>, Vec<Check>) {

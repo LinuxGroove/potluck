@@ -2516,6 +2516,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "ck-check"
+version = "0.1.0"
+source = "git+https://github.com/LinuxGroove/creation-kit?rev=bf881b876f5ec48f7431ebe45415ef370e784f2b#bf881b876f5ec48f7431ebe45415ef370e784f2b"
+dependencies = [
+ "luau-analysis",
+ "luau-common",
+ "luau-config",
+ "luau-syntax",
+ "mlua",
+ "strsim",
+]
+
+[[package]]
+name = "ck-net"
+version = "0.1.0"
+source = "git+https://github.com/LinuxGroove/creation-kit?rev=bf881b876f5ec48f7431ebe45415ef370e784f2b#bf881b876f5ec48f7431ebe45415ef370e784f2b"
+dependencies = [
+ "js-sys",
+ "rustls",
+ "serde_json",
+ "tungstenite",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
+name = "ck-runtime"
+version = "0.1.0"
+source = "git+https://github.com/LinuxGroove/creation-kit?rev=bf881b876f5ec48f7431ebe45415ef370e784f2b#bf881b876f5ec48f7431ebe45415ef370e784f2b"
+dependencies = [
+ "libc",
+ "mlua",
+ "web-time",
+]
+
+[[package]]
+name = "ck-text"
+version = "0.1.0"
+source = "git+https://github.com/LinuxGroove/creation-kit?rev=bf881b876f5ec48f7431ebe45415ef370e784f2b#bf881b876f5ec48f7431ebe45415ef370e784f2b"
+
+[[package]]
 name = "clap"
 version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6776,6 +6817,10 @@ dependencies = [
  "arboard",
  "base64 0.22.1",
  "bevy",
+ "ck-check",
+ "ck-net",
+ "ck-runtime",
+ "ck-text",
  "ctrlc",
  "ed25519-dalek",
  "flate2",
@@ -6787,10 +6832,6 @@ dependencies = [
  "iroh-relay",
  "js-sys",
  "libc",
- "luau-analysis",
- "luau-common",
- "luau-config",
- "luau-syntax",
  "mlua",
  "potluck-pieces",
  "potluck-share",
@@ -6800,7 +6841,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "strsim",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
  "tungstenite",
@@ -6829,6 +6869,8 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
+ "ck-runtime",
+ "ck-text",
  "deadpool-postgres",
  "ed25519-dalek",
  "futures-util",

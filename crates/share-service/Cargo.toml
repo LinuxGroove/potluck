@@ -7,6 +7,9 @@ repository.workspace = true
 description = "Potluck's share service and web market: creations in git, files by hash, checks, reports and the review queue"
 
 [dependencies]
+# the creation kit: the word filter and module versions, as the game reads them
+ck-text = { git = "https://github.com/LinuxGroove/creation-kit", rev = "bf881b876f5ec48f7431ebe45415ef370e784f2b" }
+ck-runtime = { git = "https://github.com/LinuxGroove/creation-kit", rev = "bf881b876f5ec48f7431ebe45415ef370e784f2b" }
 axum = { version = "0.8", features = ["macros", "multipart"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs", "process"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls", "query"] }
