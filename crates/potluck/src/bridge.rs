@@ -66,11 +66,16 @@ pub struct Publishing {
     pub until: crate::time::Instant,
     /// The player said yes and the market has it.
     pub sharing: bool,
+    /// Save a new version though nothing changed.
+    pub force: bool,
+    /// The helper says the player said yes in its own chat, and the player
+    /// let helpers publish that way: the game doesn't ask again.
+    pub confirmed: bool,
 }
 
 /// What a `publish` call asks for: the creation's id and whether to share it
 /// to Everyone, or why not.
-fn publish_request(args: &Value, lib: &Library, young: bool, sharing: bool, busy: bool) -> Result<(String, bool), String> {
+fn publish_request(args: &Value, lib: &Library, young: bool, sharing: bool, busy: bool) -> Result<(String, bool, bool), String> {
     let id = arg(args, "creation")?;
     if busy {
         return Err("the player hasn't answered the last share yet".into());
@@ -90,7 +95,7 @@ fn publish_request(args: &Value, lib: &Library, young: bool, sharing: bool, busy
     if everyone && young {
         return Err("this player shares by code only".into());
     }
-    Ok((id.to_string(), everyone))
+    Ok((id.to_string(), everyone, args.get("force").and_then(Value::as_bool).unwrap_or(false)))
 }
 
 /// Something a helper asked of the game.
@@ -463,8 +468,8 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
     (
         "publish",
         "Share a creation on the market",
-        "Shares one of the player's own creations on the market, as the signed-in player: by its code (only people who have it can load it) or to Everyone (listed once a moderator has looked at it). Sharing again makes the next version. The game asks the player first, with the creation's name and who can see it, and this answers when they choose (give them a minute): nothing is shared without their yes. A cover.png (or .jpg) in the creation's folder goes with it as the picture on its card (screenshot with cover saves one). Say what changed to the player yourself; run test and check first.",
-        r#"{"type":"object","properties":{"creation":{"type":"string","description":"Its id: the folder's name"},"to":{"type":"string","enum":["code","everyone"],"description":"code (the default) or everyone"}},"required":["creation"]}"#,
+        "Shares one of the player's own creations on the market, as the signed-in player: by its code (only people who have it can load it) or to Everyone (listed once a moderator has looked at it). Sharing again makes the next version (it says if nothing changed; force saves one anyway). Nothing is shared without the player's yes, every time: by default the game asks them on its screen with the creation's name and who can see it, and this answers when they choose (give them a minute). If the player has allowed helpers to publish without that (Settings, under the dev bridge), you must first ask them yourself in your chat, saying what is being published and who can see it, wait for a clear yes to that publish, and only then call this with confirmed true. Never publish on your own, in an automatic or unattended run, or on an earlier yes. A cover.png (or .jpg) in the creation's folder goes with it as the picture on its card (screenshot with cover saves one). Say what changed to the player yourself; run test and check first.",
+        r#"{"type":"object","properties":{"creation":{"type":"string","description":"Its id: the folder's name"},"to":{"type":"string","enum":["code","everyone"],"description":"code (the default) or everyone"},"confirmed":{"type":"boolean","description":"true only when the player has just said yes to this exact publish in your chat with them. Ask them every time, saying what it is and who can see it; never decide for them, never reuse an earlier yes, never set it in an unattended or automatic run. Without it (or if the player hasn't allowed this in the game's settings) the game asks them on screen instead"},"force":{"type":"boolean","description":"Save a new version even though nothing changed since the last (only after the market said nothing changed)"}},"required":["creation"]}"#,
     ),
     (
         "tweak",
@@ -928,11 +933,14 @@ fn serve(
                 let young = settings.as_ref().is_some_and(|s| s.young);
                 let sharing = settings.as_ref().is_none_or(|s| s.sharing);
                 match publish_request(&args, &lib, young, sharing, focus.agent_share.is_some()) {
-                    Ok((id, everyone)) => {
+                    Ok((id, everyone, force)) => {
                         let from = focus.screen.clone();
-                        focus.agent_share = Some(Publishing { id: id.clone(), everyone, reply, from, until: crate::time::Instant::now() + (ASK_FOR - Duration::from_secs(10)), sharing: false });
+                        let confirmed = settings.as_ref().is_some_and(|s| s.dev_bridge_publish) && args.get("confirmed").and_then(Value::as_bool).unwrap_or(false);
+                        focus.agent_share = Some(Publishing { id: id.clone(), everyone, force, confirmed, reply, from, until: crate::time::Instant::now() + (ASK_FOR - Duration::from_secs(10)), sharing: false });
                         focus.status.clear();
-                        focus.go(crate::ui::Screen::AgentShare(id, everyone));
+                        if !confirmed {
+                            focus.go(crate::ui::Screen::AgentShare(id, everyone));
+                        }
                     }
                     Err(e) => {
                         let _ = reply.send(Err(e));

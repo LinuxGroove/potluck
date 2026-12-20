@@ -240,6 +240,8 @@ pub enum Act {
     Vitals,
     /// Share to the market: to Everyone (true) or by code only.
     ShareTo(String, bool),
+    /// The same, again, though the market says nothing has changed.
+    ShareForce(String, bool),
     Suggest(String),
     SendSuggestion(String),
     /// The pause menu's Send feedback, for play testers, and sending it.
@@ -664,6 +666,9 @@ pub struct Focus {
     pub bridge: Option<String>,
     /// A coding helper's request to share a creation, waiting for the player.
     pub agent_share: Option<crate::bridge::Publishing>,
+    /// A creation the market says hasn't changed since its last version, and
+    /// whether it was going to Everyone: Share again anyway is offered.
+    pub unchanged: Option<(String, bool)>,
     /// The keyboard on the screen, when a pad is typing into a field.
     pub keyboard: Option<crate::keyboard::Keys>,
     /// The title and items of the screens other modules make: the map's
@@ -801,6 +806,7 @@ impl Default for Focus {
             panel: None,
             bridge: None,
             agent_share: None,
+            unchanged: None,
             keyboard: None,
             made: (String::new(), vec![]),
             settings_page: 0,
@@ -1485,7 +1491,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             } else if c.is_some_and(|c| c.editable()) {
                 if !settings.young {
                     let everyone = lib.marks.get(id).is_some_and(|m| m.everyone);
-                    v.push(button(if everyone { "Share this version to Everyone" } else { "Share to Everyone" }, Act::ShareTo(id.clone(), true)));
+                    v.push(button(if everyone { "Publish this version to Everyone" } else { "Publish to Everyone" }, Act::ShareTo(id.clone(), true)));
                     v.push(note("On the market for anyone to find, once a moderator has looked at it."));
                 }
                 if let Some(j) = focus.jam.as_ref().filter(|_| !settings.young) {
@@ -1496,12 +1502,15 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                         v.push(note(format!("This week's jam is \u{201c}{}\u{201d}: share it to Everyone to enter it.", j.theme)));
                     }
                 }
-                v.push(button("Share by code only", Act::ShareTo(id.clone(), false)));
+                v.push(button("Share with friends by code", Act::ShareTo(id.clone(), false)));
                 v.push(note(if settings.young { "Give the code to your friends: only people who have it can load it." } else { "Only people you give the code to can load it." }));
             } else {
                 v.push(note("Remix it to share a version of your own."));
             }
             v.push(note(focus.status.clone()));
+            if let Some((_, everyone)) = focus.unchanged.as_ref().filter(|(u, _)| u == id) {
+                v.push(button(if *everyone { "Publish again anyway" } else { "Share again anyway" }, Act::ShareForce(id.clone(), *everyone)));
+            }
             v.push(button("Back", Act::Inside(id.clone())));
             (format!("Share {name}"), v)
         }
@@ -1517,7 +1526,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(note("Its cover picture goes with it."));
             }
             v.push(note("Nothing is shared unless you say yes."));
-            v.push(button(if *everyone { "Share to Everyone" } else { "Share by code" }, Act::AgentShare(true)));
+            v.push(button(if *everyone { "Publish to Everyone" } else { "Share by code" }, Act::AgentShare(true)));
             v.push(button("Not now", Act::AgentShare(false)));
             if !focus.status.is_empty() {
                 v.push(note(focus.status.clone()));
@@ -2586,6 +2595,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                         "For worlds shared from home: friends never see your address. It can be a little slower."
                     }),
                     Item { label: "Dev bridge for coding helpers on this computer".into(), kind: Kind::Toggle { key: "bridge".into(), value: settings.dev_bridge } },
+                    Item { label: "Helpers publish without the game asking again".into(), kind: Kind::Toggle { key: "bridge_publish".into(), value: settings.dev_bridge_publish } },
+                    note("The helper must ask you itself before every publish. Off: the game asks, and you answer here."),
                 ],
                 _ => {
                     let on = |b: bool| if b { "on" } else { "off" };
@@ -3326,6 +3337,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("vitals_shake", KnobValue::Toggle(b)) => settings.vitals_shake = b,
         ("fullscreen", KnobValue::Toggle(b)) => settings.fullscreen = b,
         ("bridge", KnobValue::Toggle(b)) => settings.dev_bridge = b,
+        ("bridge_publish", KnobValue::Toggle(b)) => settings.dev_bridge_publish = b,
         ("minimap_turns", KnobValue::Toggle(b)) => settings.minimap_turns = b,
         ("waypoint_labels", KnobValue::Toggle(b)) => settings.waypoint_labels = b,
         ("chat", KnobValue::Toggle(b)) if focus.parents_open => settings.chat = b,

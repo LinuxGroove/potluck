@@ -58,6 +58,9 @@ pub enum Done {
     TagPass { pass: String },
     /// Shared: on the market (`version` 1 or more), or as a game server code (0).
     Shared { id: String, code: String, version: u32, everyone: bool, message: String },
+    /// The market has these very files as `version` already: the player may
+    /// share them again anyway.
+    Unchanged { id: String, everyone: bool, version: u32 },
     Loaded { code: String, version: u32, payload: Payload },
     /// A one-time sign-in link to the market, to show as a QR code.
     Link { url: String, title: String },
@@ -314,6 +317,23 @@ pub struct Listed {
     /// Open to players of every age, under 13 too.
     #[serde(default)]
     pub all_ages: bool,
+}
+
+/// The version the market says it already has, from its "nothing has changed
+/// since version N" answer.
+pub fn already_version(message: &str) -> Option<u32> {
+    message.strip_prefix("nothing has changed since version ")?.trim().trim_end_matches('.').parse().ok().filter(|v| *v > 0)
+}
+
+/// One line in the game's log for a share: what was sent, then what the
+/// market said (its code, version and state, or why not).
+pub fn share_log_line(id: &str, code: Option<&str>, remix: bool, everyone: bool, files: usize, result: Option<Result<(&str, u64, &str), &str>>) -> String {
+    let what = format!("share {id}: {} files, {}{}{}", files, if everyone { "to Everyone" } else { "by code" }, code.map(|c| format!(", next version of {c}")).unwrap_or_default(), if remix { ", a remix" } else { "" });
+    match result {
+        None => format!("{what}: sending"),
+        Some(Ok((code, version, state))) => format!("{what}: the market took it as {code} version {version} ({state})"),
+        Some(Err(why)) => format!("{what}: the market said no: {why}"),
+    }
 }
 
 /// Where to and as whom: the game server, the market, this device's id and
@@ -783,15 +803,29 @@ impl ShareJobs {
     /// this the next version. With the market out of reach, sharing by code
     /// still works through the game server.
     pub fn share(&self, who: &Who, payload: Payload, everyone: bool, code: Option<String>, from: Option<FromRef>) {
-        self.share_with_cover(who, payload, everyone, code, from, None);
+        self.share_with_cover(who, payload, everyone, code, from, None, false);
     }
 
     /// `share` with a picture for its card (base64 of a PNG, JPEG or WebP),
     /// which the market checks and shrinks.
-    pub fn share_with_cover(&self, who: &Who, payload: Payload, everyone: bool, code: Option<String>, from: Option<FromRef>, cover: Option<String>) {
+    pub fn share_with_cover(&self, who: &Who, payload: Payload, everyone: bool, code: Option<String>, from: Option<FromRef>, cover: Option<String>, force: bool) {
         self.run(who, move |c| {
-            let req = json!({ "code": code, "files": payload.files, "visibility": if everyone { "everyone" } else { "code" }, "from": from, "cover": cover });
-            match c.market("POST", "/api/share", Some(req)) {
+            let req = json!({ "code": code, "files": payload.files, "visibility": if everyone { "everyone" } else { "code" }, "from": from, "cover": cover, "force": force });
+            let sent = share_log_line(&payload.id, code.as_deref(), from.is_some(), everyone, payload.files.len(), None) + if force { " (forced)" } else { "" };
+            bevy::log::info!("{sent}");
+            let answer = c.market("POST", "/api/share", Some(req));
+            match &answer {
+                Ok(v) => bevy::log::info!("{}", share_log_line(&payload.id, code.as_deref(), from.is_some(), everyone, payload.files.len(), Some(Ok((v["code"].as_str().unwrap_or(""), v["version"].as_u64().unwrap_or(0), v["state"].as_str().unwrap_or("")))))),
+                Err(e) => bevy::log::warn!("{}", share_log_line(&payload.id, code.as_deref(), from.is_some(), everyone, payload.files.len(), Some(Err(&match e { Fail::Offline(x) => format!("couldn't reach the market: {}", plain(x)), Fail::Said(_, m) => m.clone() })))),
+            }
+            // The market already has these very files as that version: the
+            // player decides whether to share them again anyway.
+            if let (Err(Fail::Said(409, m)), Some(_)) = (&answer, &code) {
+                if let Some(version) = already_version(m) {
+                    return Done::Unchanged { id: payload.id.clone(), everyone, version };
+                }
+            }
+            match answer {
                 Ok(v) => Done::Shared {
                     id: payload.id.clone(),
                     code: v["code"].as_str().unwrap_or("").to_string(),
@@ -1373,4 +1407,24 @@ pub fn launch_ping(server: &str) {
         let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().into();
         let _ = agent.post(&url).header("Content-Type", "application/json").send(body.to_string());
     });
+}
+
+
+#[cfg(test)]
+mod share_log_tests {
+    use super::*;
+
+    #[test]
+    fn the_markets_nothing_changed_answer_names_its_version() {
+        assert_eq!(already_version("nothing has changed since version 2"), Some(2));
+        assert_eq!(already_version("Change something first, then remix it"), None);
+        assert_eq!(already_version("nothing has changed since version 0"), None);
+    }
+
+    #[test]
+    fn a_share_is_logged_going_out_and_coming_back() {
+        assert_eq!(share_log_line("stockings", None, false, true, 5, None), "share stockings: 5 files, to Everyone: sending");
+        assert_eq!(share_log_line("stockings", Some("RPTF35SP"), false, true, 5, Some(Ok(("RPTF35SP", 2, "held")))), "share stockings: 5 files, to Everyone, next version of RPTF35SP: the market took it as RPTF35SP version 2 (held)");
+        assert!(share_log_line("roast_beast", None, true, false, 4, Some(Err("Change something first"))).ends_with("a remix: the market said no: Change something first"));
+    }
 }

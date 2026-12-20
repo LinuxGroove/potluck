@@ -94,6 +94,9 @@ pub struct Settings {
     /// The dev bridge: coding helpers on this computer can reload, test and
     /// look at creations (`bridge.rs`). Off unless turned on.
     pub dev_bridge: bool,
+    /// A coding helper may publish without the game asking again, once it
+    /// has asked the player itself, each time (`bridge.rs`). Off unless turned on.
+    pub dev_bridge_publish: bool,
     /// The minimap in the corner: "off", "near", "middle" or "far".
     pub minimap: String,
     /// The minimap turns with you (true) or keeps north up.
@@ -184,6 +187,7 @@ impl Default for Settings {
             vitals_shake: true,
             fullscreen: true,
             dev_bridge: false,
+            dev_bridge_publish: false,
             minimap: "middle".into(),
             minimap_turns: false,
             waypoint_labels: true,

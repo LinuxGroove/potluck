@@ -213,24 +213,63 @@ async fn base(State(app): State<Shared>) -> R<Json<Value>> {
 
 async fn share(State(app): State<Shared>, h: HeaderMap, Json(req): Json<ShareReq>) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
-    let s = app.share(&a, req).await?;
+    // every attempt is logged, in the market's log and in the service's output
+    let what = format!("{} files, {}{}{}{}", req.files.len(), if req.visibility == "everyone" { "to everyone" } else { "by code" }, req.code.as_deref().map(|c| format!(", next version of {c}")).unwrap_or_default(), if req.from.is_some() { ", a remix" } else { "" }, if req.force { ", forced" } else { "" });
+    let target = req.code.clone().unwrap_or_default();
+    let done = app.share(&a, req).await;
+    let note = match &done {
+        Ok(s) => format!("{what}: {} version {} ({}, {})", s.code, s.version, s.state, s.listing),
+        Err(e) => format!("{what}: refused {}: {}", e.status, e.message),
+    };
+    eprintln!("potluck-share: share by {}: {note}", a.handle);
+    let (action, target) = match &done {
+        Ok(s) => ("share", s.code.clone()),
+        Err(_) => ("share.refused", target),
+    };
+    db::log(&app.db(), &a.user_id, action, &target, &note);
+    let s = done?;
     Ok(Json(serde_json::to_value(s).unwrap_or_default()))
 }
 
-async fn mine(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+#[derive(Deserialize)]
+struct MineQ {
+    /// Only what changed after this time (a creation's `updated`).
+    #[serde(default)]
+    since: i64,
+    #[serde(default)]
+    offset: i64,
+    #[serde(default)]
+    limit: i64,
+}
+
+/// The signed-in player's own creations, for the website and for the game on
+/// a device that hasn't got them: every state (private and by-code, held and
+/// waiting versions), with removed ones as tombstones so a game can tell
+/// they've gone. Paged like the friends' list, and `since` keeps a poll small.
+async fn mine(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MineQ>) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
     let db = app.db();
-    let list = db::creations_where(&db, "WHERE c.owner = ?1 AND c.listing != 'removed' ORDER BY c.updated DESC", &[&a.user_id])?;
+    let limit = if q.limit <= 0 { crate::friends::FRIENDS_PAGE } else { q.limit.min(200) };
+    let list = db::creations_where(
+        &db,
+        "WHERE c.owner = ?1 AND c.base IS NULL AND c.updated > ?2 ORDER BY c.updated ASC, c.id ASC LIMIT ?3 OFFSET ?4",
+        &[&a.user_id, &q.since.max(0), &(limit + 1), &q.offset.max(0)],
+    )?;
+    let more = list.len() as i64 > limit;
     let mut out = Vec::new();
-    for c in list {
+    for c in list.iter().take(limit as usize) {
         let open: i64 = db.query_row("SELECT COUNT(*) FROM suggestions WHERE creation = ?1 AND state = 'open'", [c.id], |r| r.get(0))?;
-        let state: String = db.query_row("SELECT state FROM versions WHERE creation = ?1 AND n = ?2", crate::sql::params![c.id, c.latest], |r| r.get(0)).unwrap_or_default();
+        let mut st = db.prepare("SELECT n, state FROM versions WHERE creation = ?1 ORDER BY n")?;
+        let versions: Vec<Value> = st.query_map([c.id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.filter_map(|r| r.ok()).map(|(n, s)| json!({ "n": n, "state": s })).collect();
+        let state = versions.iter().find(|v| v["n"] == c.latest).and_then(|v| v["state"].as_str()).unwrap_or("").to_string();
         out.push(json!({
-            "code": c.code, "name": c.name, "version": c.latest, "listing": c.listing, "state": state,
-            "suggestions": open, "stars": c.stars, "plays": c.plays, "remixes": c.remixes, "url": app.url(&c),
+            "code": c.code, "name": c.name, "kind": c.kind, "about": c.about, "version": c.latest, "listing": c.listing,
+            "visibility": c.visibility, "state": state, "versions": versions, "removed": c.listing == "removed",
+            "cover": !c.cover.is_empty(), "all_ages": c.all_ages, "updated": c.updated,
+            "suggestions": open, "stars": c.stars, "plays": c.plays, "remixes": c.remixes, "url": app.url(c),
         }));
     }
-    Ok(Json(json!({ "creations": out })))
+    Ok(Json(json!({ "creations": out, "more": more })))
 }
 
 #[derive(Deserialize)]

@@ -1339,6 +1339,10 @@ pub fn do_acts(
         }
     }
     let mut later = vec![];
+    // a helper's publish the player already said yes to, in the helper's chat
+    if focus.agent_share.as_ref().is_some_and(|a| a.confirmed && !a.sharing) {
+        acts.0.push(Act::AgentShare(true));
+    }
     for act in std::mem::take(&mut acts.0) {
         // the first time anything goes online, ask who's playing
         if !settings.age_asked && goes_online(&act) {
@@ -2007,7 +2011,17 @@ pub fn do_acts(
                 } else if let Some(c) = lib.list.get(&id).filter(|c| c.editable()) {
                     focus.status = "Sharing...".into();
                     let code = lib.marks.get(&id).filter(|m| m.version > 0).map(|m| m.code.clone());
-                    shares.share_with_cover(&Who::of(&settings), c.payload(), everyone, code, c.manifest.from.clone(), c.cover());
+                    focus.unchanged = None;
+                    shares.share_with_cover(&Who::of(&settings), c.payload(), everyone, code, c.manifest.from.clone(), c.cover(), false);
+                }
+            }
+            Act::ShareForce(id, everyone) => {
+                let everyone = everyone && !settings.young;
+                if let (true, Some(c)) = (settings.sharing, lib.list.get(&id).filter(|c| c.editable())) {
+                    focus.status = "Sharing...".into();
+                    focus.unchanged = None;
+                    let code = lib.marks.get(&id).filter(|m| m.version > 0).map(|m| m.code.clone());
+                    shares.share_with_cover(&Who::of(&settings), c.payload(), everyone, code, c.manifest.from.clone(), c.cover(), true);
                 }
             }
             Act::AgentShare(yes) => {
@@ -2031,7 +2045,7 @@ pub fn do_acts(
                 } else if let Some(c) = lib.list.get(&ask.id).filter(|c| c.editable()) {
                     focus.status = "Sharing...".into();
                     let code = lib.marks.get(&ask.id).filter(|m| m.version > 0).map(|m| m.code.clone());
-                    shares.share_with_cover(&Who::of(&settings), c.payload(), ask.everyone && !settings.young, code, c.manifest.from.clone(), c.cover());
+                    shares.share_with_cover(&Who::of(&settings), c.payload(), ask.everyone && !settings.young, code, c.manifest.from.clone(), c.cover(), ask.force);
                     focus.agent_share = Some(crate::bridge::Publishing { sharing: true, ..ask });
                 } else {
                     let from = ask.from.clone();
@@ -2671,7 +2685,7 @@ pub fn today() -> (i32, i32) {
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::OpenFriendsMade | Act::AddMade(_)
     )
 }
 
@@ -3059,6 +3073,15 @@ pub fn share_results(
                 }
             }
             Done::Worlds(list) => focus.open_worlds = list,
+            Done::Unchanged { id, everyone, version } => {
+                focus.status = format!("Nothing has changed since version {version}, so the market has it already.");
+                focus.unchanged = Some((id, everyone));
+                toasts.push(focus.status.clone());
+                if let Some(ask) = focus.agent_share.take_if(|a| a.sharing) {
+                    let _ = ask.reply.send(Err(format!("Nothing has changed since version {version}, so nothing new was shared. Change something, or call publish again with force set to true to save a new version anyway.")));
+                    focus.go(ask.from);
+                }
+            }
             Done::Failed(e) => {
                 // a code fetched for an arch: say so in the world
                 if green.fetching.take().is_some() && focus.screen == Screen::Playing {

@@ -327,7 +327,7 @@ pub(super) async fn publish(State(app): State<Shared>, h: HeaderMap, Path(id): P
             Err(e) => return error_page(&app, &s.page, 500, &e.to_string()),
         }
     };
-    let req = crate::market::ShareReq { code, files, visibility: "everyone".into(), note: Some(format!("Published from the console by {}", s.name)), from: None, cover: None };
+    let req = crate::market::ShareReq { code, files, visibility: "everyone".into(), note: Some(format!("Published from the console by {}", s.name)), from: None, cover: None, force: false };
     let shared = match app.share(&me, req).await {
         Ok(r) => r,
         Err(e) => return oops(&app, &s.page, e),

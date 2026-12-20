@@ -305,6 +305,12 @@ impl App {
     /// the one a merge just made), a tag, the files in the store, a signed
     /// manifest, and what happens to its listing.
     async fn publish(&self, me: &Account, c: &Creation, files: BTreeMap<String, String>, note: &str, merged: Option<String>) -> R<Shared> {
+        self.publish_with(me, c, files, note, merged, false).await
+    }
+
+    /// `publish`, and with `force` the files may be the very ones the last
+    /// version has: a new version is saved on the same commit.
+    async fn publish_with(&self, me: &Account, c: &Creation, files: BTreeMap<String, String>, note: &str, merged: Option<String>, force: bool) -> R<Shared> {
         let banned = |h: &str| db::is_banned_file(&self.db(), h);
         let (toml, results) = checks::run(&files, &self.words, &banned);
         let toml = toml.unwrap_or_default();
@@ -316,7 +322,7 @@ impl App {
             None => match self.git.commit(&repo, &me.handle, &me.name, &message, &files).await? {
                 Some(sha) => sha,
                 // A remix shared with nothing changed yet: its history is its parent's.
-                None if c.latest == 0 => self.git.head(&repo).await?,
+                None if c.latest == 0 || force => self.git.head(&repo).await?,
                 None => return fail(409, format!("nothing has changed since version {}", c.latest)),
             },
         };
@@ -468,7 +474,7 @@ impl App {
         if total > if toml.is_world() { checks::MAX_WORLD_SIZE * 2 } else { checks::MAX_SIZE * 2 } || files.len() > checks::MAX_FILES * 2 {
             return fail(413, "that creation is far too big");
         }
-        let mut shared = self.publish(me, &c, files, req.note.as_deref().unwrap_or(""), None).await?;
+        let mut shared = self.publish_with(me, &c, files, req.note.as_deref().unwrap_or(""), None, req.force).await?;
         if let Some(cover) = req.cover.as_deref().filter(|c| !c.is_empty()) {
             if let Err(why) = self.set_cover(&c, cover).await {
                 shared.message = format!("{}. The cover picture wasn't used: {why}", shared.message);
@@ -1071,6 +1077,9 @@ pub struct ShareReq {
     /// A picture for its card, as base64 of a PNG, JPEG or WebP.
     #[serde(default)]
     pub cover: Option<String>,
+    /// Save a new version even when nothing changed since the last.
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]

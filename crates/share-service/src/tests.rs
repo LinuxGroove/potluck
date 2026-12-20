@@ -170,6 +170,31 @@ fn mossback_with(name: &str, by: &str, main_extra: &str) -> BTreeMap<String, Str
     files
 }
 
+/// Sharing the same files again says nothing changed; sharing with force
+/// saves the next version anyway, and every attempt is in the market's log.
+#[tokio::test]
+async fn a_forced_share_saves_a_version_when_nothing_changed() {
+    let Some(m) = start().await else { return };
+    m.app.seed_base().await.expect("the base creations");
+    let ada = m.player("Force");
+    let files = mossback_with(&format!("Forced {}", m.run), &ada.name, "\n-- first\n");
+    let from = json!({ "base": "mossback", "version": 1 });
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(json!({ "files": files, "visibility": "code", "from": from }))).await;
+    assert_eq!(status, 200, "{s}");
+    let code = s["code"].as_str().unwrap().to_string();
+    let again = json!({ "code": code, "files": files, "visibility": "code" });
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(again.clone())).await;
+    assert_eq!(status, 409, "{s}");
+    assert!(s.to_string().contains("nothing has changed since version 1"), "{s}");
+    let mut forced = again;
+    forced["force"] = json!(true);
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(forced)).await;
+    assert_eq!(status, 200, "{s}");
+    assert_eq!(s["version"], 2, "{s}");
+    let tries: i64 = m.app.db().query_row("SELECT count(*) FROM log WHERE actor = ?1 AND action IN ('share', 'share.refused')", [format!("dev-Force-{}", m.run)], |r| r.get(0)).unwrap();
+    assert_eq!(tries, 3, "the two that worked and the one turned away are all logged");
+}
+
 #[tokio::test]
 async fn the_market_end_to_end() {
     let Some(m) = start().await else { return };
