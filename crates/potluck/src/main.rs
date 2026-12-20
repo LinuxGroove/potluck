@@ -367,7 +367,14 @@ fn main() {
     }
     if let Some(game) = opt("autoplay") {
         // a window that plays a mini game by itself: --autoplay=bedwars --name=Ada --join=ws://host:port
-        autoplay::add(&mut app, &game, opt("name").unwrap_or_else(|| "Player".into()), opt("record"));
+        let opts = autoplay::Options {
+            goals: opt("goals"),
+            control: opt("control"),
+            groups: opt("groups").map(|g| g.split(',').map(str::to_string).collect()).unwrap_or_default(),
+            world: opt("world"),
+            fps: opt("fps").and_then(|f| f.parse().ok()),
+        };
+        autoplay::add(&mut app, &game, opt("name").unwrap_or_else(|| "Player".into()), opt("record"), opts);
     }
     // --code=N8GT-3WFA, or a potluck://c/CODE or potluck://join/ADDRESS link (the website's Open in Potluck buttons)
     if opt("join").is_none() && !args.iter().any(|a| a == "--play") {
