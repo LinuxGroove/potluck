@@ -1517,6 +1517,19 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             if let Some(mk) = mark {
                 v.push(button("See it on the market", Act::Market(format!("/c/{}", mk.code), m.name.clone())));
+                // what the market says of it now, once it has been asked
+                match focus.my_made.as_ref().and_then(|l| l.iter().find(|x| x.code == mk.code)) {
+                    Some(x) if x.removed || x.listing == "removed" => {
+                        v.push(note("It's no longer on the market. Sharing it again makes a new code."));
+                    }
+                    Some(x) if x.version > mk.version => {
+                        v.push(note(format!(
+                            "The market has version {} and this copy is from version {}, maybe with changes of yours. Sharing from here would make version {}.",
+                            x.version, mk.version, x.version + 1
+                        )));
+                    }
+                    _ => {}
+                }
             }
             if !c.editable() && matches!(c.origin, Origin::Code(_)) {
                 v.push(button("Report it", Act::Report(id.clone())));
@@ -2084,6 +2097,11 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             let mut v = vec![note("Codes are 8 letters and numbers, like N8GT-3WFA.")];
             v.push(Item { label: "Code".into(), kind: Kind::Field { key: "code".into(), value: code.clone() } });
             v.push(button("Load it", Act::LoadCode(code)));
+            // the player's own on the market that this device hasn't got
+            let cloud = cloud_made(focus, lib).len();
+            if cloud > 0 {
+                v.push(button(format!("My creations on the market ({cloud})"), Act::OpenLibrary));
+            }
             if !focus.status.is_empty() {
                 v.push(note(focus.status.clone()));
             }
