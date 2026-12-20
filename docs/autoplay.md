@@ -23,6 +23,8 @@ echo '{"to":"Ada","goal":"hunt","player":"Bo"}' >> /tmp/say
 | `--control=FILE` | Read instructions added to this file while it plays |
 | `--groups=a,b` | Groups this player is in, for instructions sent to a group |
 | `--fps=N` | Draw N frames a second (or `POTLUCK_FPS=N`): about a dozen clients fit on one machine at 12 |
+| `--clean` | Hide the HUD, minimap, toasts, chat and held item, so a film is the world and nothing else |
+| `--size=WxH` | Window size (film from one big window, not the small tiled ones) |
 | `--record=FILE.mp4` | Film the window |
 
 On a machine shared with other things, start each client under
