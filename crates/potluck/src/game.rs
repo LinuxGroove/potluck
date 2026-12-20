@@ -1589,6 +1589,44 @@ pub fn do_acts(
                     shares.worlds(&Who::of(&settings));
                 }
             }
+            Act::OpenFriendsMade => {
+                focus.status.clear();
+                focus.made_at = 0;
+                focus.go(Screen::FriendsMade);
+                // what's here stays while the market is asked again
+                shares.friends_made(&Who::of(&settings), 0);
+                if focus.friends.is_none() {
+                    shares.friends(&Who::of(&settings));
+                }
+            }
+            Act::OpenFriendMade(code) => {
+                focus.status.clear();
+                focus.go(Screen::FriendMade(code));
+            }
+            Act::MadeWho(way) => {
+                let makers = focus.friends_made.as_deref().map(crate::ui::made_makers).map_or(0, |m| m.len());
+                focus.made_who = (focus.made_who as i64 + way as i64).rem_euclid(makers as i64 + 1) as usize;
+                focus.made_at = 0;
+            }
+            Act::MadePage(way) => {
+                let shown = crate::ui::made_shown(&focus).len();
+                let step = crate::ui::MADE_PER_SCREEN;
+                let to = if way < 0 { focus.made_at.saturating_sub(step) } else { focus.made_at + step };
+                if to < shown {
+                    focus.made_at = to;
+                }
+            }
+            Act::MadeMore => {
+                let have = focus.friends_made.as_ref().map_or(0, |l| l.len());
+                focus.status = "Asking the market...".into();
+                shares.friends_made(&Who::of(&settings), have);
+            }
+            Act::AddMade(code) => {
+                let code = crate::share::clean_code(&code);
+                focus.status = "Adding...".into();
+                focus.quiet.push(code.clone());
+                shares.load(&Who::of(&settings), &code, None);
+            }
             Act::AddFriend(code) => {
                 if crate::share::clean_code(&code).len() != 8 {
                     focus.status = "A friend code is 8 letters and numbers, like N8GT-3WFA.".into();
@@ -2880,6 +2918,23 @@ pub fn share_results(
                     }
                 }
             }
+            // added from a friend's listing: kept, not brought into the world
+            Done::Loaded { code, version, payload } if focus.quiet.contains(&code) => {
+                focus.quiet.retain(|c| *c != code);
+                match Creation::from_payload(payload, Origin::Code(code.clone())) {
+                    Ok(mut c) => {
+                        c.code = Some(code.clone());
+                        let name = c.manifest.name.clone();
+                        let id = lib.add(c);
+                        if version > 0 {
+                            lib.marks.insert(id, Mark { code: code.clone(), version, everyone: false });
+                        }
+                        focus.status = format!("Added {name} to your creations.");
+                        toasts.push(format!("{name} is in your creations"));
+                    }
+                    Err(e) => focus.status = format!("Couldn't add it: {e}"),
+                }
+            }
             Done::Loaded { code, version, payload } => match Creation::from_payload(payload, Origin::Code(code.clone())) {
                 Ok(mut c) => {
                     c.code = Some(code.clone());
@@ -3046,6 +3101,15 @@ pub fn share_results(
             Done::Entered { theme } => {
                 focus.status = format!("Entered in the {theme} jam. Stars it gets until the jam ends count.");
                 toasts.push(format!("Entered in the {theme} jam"));
+            }
+            Done::FriendsMade { list, more, offset } => {
+                focus.status.clear();
+                let mut all = if offset == 0 { vec![] } else { focus.friends_made.take().unwrap_or_default() };
+                // a page asked twice adds nothing twice
+                all.truncate(offset);
+                all.extend(list);
+                focus.friends_made = Some(all);
+                focus.made_more = more;
             }
             Done::Friends { page, said } => {
                 focus.friends = Some(page);

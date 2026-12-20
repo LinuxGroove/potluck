@@ -51,7 +51,7 @@ pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::ShareWorld | Screen::About | Screen::Goals => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::FriendsMade | Screen::FriendMade(_) | Screen::ShareWorld | Screen::About | Screen::Goals => Look::Sheet,
         _ => Look::Air,
     }
 }
@@ -304,7 +304,7 @@ fn prompts(screen: &Screen, item: Option<&Item>, info: &WorldInfo, moving: bool)
     }
     match screen {
         Screen::Title => return v,
-        Screen::Settings | Screen::Library | Screen::Blocks | Screen::NewWorld(_) | Screen::Forget(_) => v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages")),
+        Screen::Settings | Screen::Library | Screen::FriendsMade | Screen::Blocks | Screen::NewWorld(_) | Screen::Forget(_) => v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages")),
         Screen::Tweak(_) => v.push((MenuPrompt::Accept, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn")),
         Screen::Look => v.push((MenuPrompt::Turn, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn around")),
         Screen::Maker => {
@@ -1284,8 +1284,17 @@ fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, 
                 left.spawn((Text::new(format!("Row {} of {}", m.first / grid.cols + 1, rows.max(1))), ctx.plain(12.0), TextColor(FAINT)));
             }
         });
-        if let Some(c) = chosen {
-            detail(body, ctx, c, lib.running.contains(&c.id), photos.get(&c.id), made_icon(atlas, c));
+        // the friends' market above the chosen creation's page, so the cards keep their room
+        let market = m.items.iter().position(|it| it.kind == Kind::Button(Act::OpenFriendsMade));
+        if market.is_some() || chosen.is_some() {
+            body.spawn(Node { flex_direction: FlexDirection::Column, width: ctx.u(Grid::DETAIL), flex_shrink: 0.0, row_gap: ctx.u(10.0), ..default() }).with_children(|right| {
+                if let Some(n) = market {
+                    item(right, ctx, n, &m.items[n], n == m.sel, m.rows, false);
+                }
+                if let Some(c) = chosen {
+                    detail(right, ctx, c, lib.running.contains(&c.id), photos.get(&c.id), made_icon(atlas, c));
+                }
+            });
         }
     });
     let _ = focus;

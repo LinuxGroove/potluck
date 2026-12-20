@@ -98,6 +98,10 @@ pub enum Screen {
     Invite,
     /// Friends: your friend code, requests, friends and blocks.
     Friends,
+    /// What friends made on the market, to look through and add.
+    FriendsMade,
+    /// One of them, by code: add it, bring it into this world.
+    FriendMade(String),
     /// One friend, by handle: their world, removing or blocking them.
     Friend(String),
     /// A parent's PIN before a younger player's new friend; then the act.
@@ -397,6 +401,18 @@ pub enum Act {
     /// Join a world shared from home by its code.
     JoinCode(String),
     OpenFriends,
+    /// What friends made on the market.
+    OpenFriendsMade,
+    /// One of those, by code.
+    OpenFriendMade(String),
+    /// Whose creations the friends' market shows: everyone's, or one friend's (the way round).
+    MadeWho(i8),
+    /// The next (1) or last (-1) few of the friends' market's list.
+    MadePage(i8),
+    /// Asks the market for more of what friends made.
+    MadeMore,
+    /// Adds a friend's creation to the player's own, by code, without bringing it into a world.
+    AddMade(String),
     /// Send a friend request to whoever's code this is.
     AddFriend(String),
     /// Yes or no to a friend request, by its id.
@@ -735,6 +751,18 @@ pub struct Focus {
     qr: Option<(String, Handle<Image>)>,
     /// The player's friends, once the market's said.
     pub friends: Option<crate::share::Friends>,
+    /// What friends made, as far as the market's been asked, newest first.
+    pub friends_made: Option<Vec<crate::share::FriendMade>>,
+    /// The market has more of it than is here.
+    pub made_more: bool,
+    /// Whose creations the friends' market shows (0 is everyone's, then makers in `made_makers`' order).
+    pub made_who: usize,
+    /// The kind page of the friends' market (`MADE_PAGES`).
+    pub made_page: usize,
+    /// How far down its list the screen is, in creations.
+    pub made_at: usize,
+    /// Codes being added to the library quietly: not brought into the world on arriving.
+    pub quiet: Vec<String>,
     /// Friends' worlds open now, for Join a world.
     pub open_worlds: Vec<crate::share::OpenWorld>,
     /// This world, while it's shared from home.
@@ -843,6 +871,12 @@ impl Default for Focus {
             first: 0,
             qr: None,
             friends: None,
+            friends_made: None,
+            made_more: false,
+            made_who: 0,
+            made_page: 0,
+            made_at: 0,
+            quiet: vec![],
             open_worlds: vec![],
             shared: None,
         }
@@ -985,6 +1019,7 @@ impl Focus {
         match self.screen {
             Screen::Settings => Some(&mut self.settings_page),
             Screen::Library => Some(&mut self.shelf),
+            Screen::FriendsMade => Some(&mut self.made_page),
             Screen::Blocks => Some(&mut self.blocks_page),
             Screen::Maker => Some(&mut self.maker_page),
             Screen::Goals => Some(&mut self.goals_group),
@@ -1024,6 +1059,33 @@ pub fn shelves(in_world: bool) -> &'static [&'static str] {
     } else {
         &["Everything", "Made by me", "From friends", "Made by Potluck"]
     }
+}
+
+/// The friends' market's pages: everything, then one kind of creation each.
+pub const MADE_PAGES: &[&str] = &["Everything", "Creatures", "Blocks", "Items", "Food", "Tools", "Games", "Changes", "Things"];
+/// The kind each of `MADE_PAGES` shows ("" is all of them).
+const MADE_KINDS: &[&str] = &["", "creature", "block", "item", "food", "tool", "game", "mod", "thing"];
+/// Creations on one screen of the friends' market.
+pub const MADE_PER_SCREEN: usize = 5;
+
+/// The makers in what's loaded from friends, by name: (handle, name).
+pub fn made_makers(list: &[crate::share::FriendMade]) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = vec![];
+    for m in list {
+        if !v.iter().any(|(h, _)| *h == m.handle) {
+            v.push((m.handle.clone(), m.by.clone()));
+        }
+    }
+    v.sort_by_key(|(_, n)| n.to_lowercase());
+    v
+}
+
+/// What the friends' market shows now: the page's kind, and one friend's if chosen.
+pub fn made_shown(focus: &Focus) -> Vec<&crate::share::FriendMade> {
+    let Some(all) = &focus.friends_made else { return vec![] };
+    let kind = MADE_KINDS[focus.made_page.min(MADE_KINDS.len() - 1)];
+    let who = made_makers(all).get(focus.made_who.wrapping_sub(1)).map(|(h, _)| h.clone());
+    all.iter().filter(|m| kind.is_empty() || m.kind == kind).filter(|m| who.as_ref().is_none_or(|h| *h == m.handle)).collect()
 }
 
 /// The pages of Blocks.
@@ -1238,6 +1300,7 @@ pub fn pages(focus: &Focus, info: &WorldInfo) -> Option<(&'static [&'static str]
             Some((list, focus.shelf.min(list.len() - 1)))
         }
         Screen::Blocks => Some((BLOCK_PAGES, focus.blocks_page.min(BLOCK_PAGES.len() - 1))),
+        Screen::FriendsMade => Some((MADE_PAGES, focus.made_page.min(MADE_PAGES.len() - 1))),
         Screen::Goals => Some((goalweb::tabs(), focus.goals_group.min(goalweb::tabs().len() - 1))),
         Screen::Maker => Some((crate::skins::MAKER_PAGES, focus.maker_page.min(crate::skins::MAKER_PAGES.len() - 1))),
         Screen::Parents if focus.parents_open => Some((PARENT_PAGES, focus.parents_page.min(PARENT_PAGES.len() - 1))),
@@ -1387,7 +1450,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Goals", Act::OpenGoals));
             v.push(button("Friends", Act::OpenFriends));
             v.extend([button("Creations in this world", Act::OpenLibrary), button("Enter a code", Act::OpenCode)]);
-            v.push(button("The market", Act::Market("/".into(), "The market".into())));
+            v.push(button("Friends' creations", Act::OpenFriendsMade));
             // a play tester's feedback takes the jam's line, so the menu still fits
             if focus.account.as_ref().is_some_and(|a| a.tester) {
                 v.push(button("Send feedback", Act::OpenFeedback));
@@ -2033,9 +2096,12 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(note(match shelf {
                     "In this world" => "Nothing from here runs in this world yet. Choose one on another shelf and bring it in.",
                     "Made by me" => "Nothing yet. Look inside any creation and Remix it to make one of your own.",
-                    "From friends" => "Nothing yet. When a friend gives you a code, load it from Enter a code.",
+                    "From friends" => "Nothing yet. Browse Friends' creations to add what your friends made, or load a code from Enter a code.",
                     _ => "Nothing here yet.",
                 }));
+            }
+            if matches!(shelf, "Everything" | "From friends") {
+                v.push(button("Friends' creations", Act::OpenFriendsMade));
             }
             ("Creations".into(), v)
         }
@@ -2374,6 +2440,76 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             v.push(button("Back", Act::Back));
             ("Friends".into(), v)
+        }
+        Screen::FriendsMade => {
+            let mut v = vec![];
+            match &focus.friends_made {
+                None => v.push(note(if focus.status.is_empty() { "Asking the market...".to_string() } else { focus.status.clone() })),
+                Some(all) if all.is_empty() => {
+                    v.push(note("Nothing yet. What your friends share shows up here, so you can add it without leaving the game."));
+                    v.push(button("Friends", Act::OpenFriends));
+                }
+                Some(all) => {
+                    let makers = made_makers(all);
+                    let who = focus.made_who.min(makers.len());
+                    let value = if who == 0 { "All my friends".to_string() } else { makers[who - 1].1.clone() };
+                    v.push(Item { label: "From".into(), kind: Kind::Choice { act: Act::MadeWho(1), value, colour: None } });
+                    let shown = made_shown(focus);
+                    let at = focus.made_at.min(shown.len().saturating_sub(1) / MADE_PER_SCREEN * MADE_PER_SCREEN);
+                    for m in shown.iter().skip(at).take(MADE_PER_SCREEN) {
+                        v.push(button(format!("{}  ·  by {}  ·  version {}", m.name, m.by, m.version), Act::OpenFriendMade(m.code.clone())));
+                    }
+                    if shown.is_empty() {
+                        v.push(note(if focus.made_more { "None of these yet in what's here." } else { "Nothing of this kind from your friends yet." }));
+                    }
+                    let (newer, older) = (at > 0, at + MADE_PER_SCREEN < shown.len());
+                    if newer {
+                        v.push(Item { label: "Newer".into(), kind: Kind::Chip(Act::MadePage(-1)) });
+                    }
+                    if older {
+                        v.push(Item { label: "Older".into(), kind: Kind::Chip(Act::MadePage(1)) });
+                    } else if focus.made_more {
+                        v.push(Item { label: "Look further back".into(), kind: Kind::Chip(Act::MadeMore) });
+                    }
+                }
+            }
+            if !focus.status.is_empty() && focus.friends_made.is_some() {
+                v.push(note(focus.status.clone()));
+            }
+            v.push(button("See the whole market on the web", Act::Market("/".into(), "The market".into())));
+            v.push(button("Back", Act::Back));
+            ("Friends' creations".into(), v)
+        }
+        Screen::FriendMade(code) => {
+            let Some(m) = focus.friends_made.as_ref().and_then(|l| l.iter().find(|m| m.code == *code)) else {
+                return ("Gone".into(), vec![button("Back", Act::OpenFriendsMade)]);
+            };
+            let mut v = vec![note(format!("{} by {}", kind_name(&m.kind), m.by))];
+            if !m.about.is_empty() {
+                v.push(note(m.about.clone()));
+            }
+            v.push(note(format!("Version {}  ·  {} {}", m.version, m.remixes, if m.remixes == 1 { "remix" } else { "remixes" })));
+            let had = lib.list.values().find(|c| c.code.as_deref() == Some(m.code.as_str()));
+            match had {
+                Some(c) => {
+                    v.push(button("Look inside", Act::Inside(c.id.clone())));
+                    if info.in_world && !c.manifest.on_screen_only() && !lib.running.contains(&c.id) {
+                        v.push(button("Bring into this world", Act::Run(c.id.clone())));
+                    }
+                    v.push(note("It's in your creations."));
+                }
+                None => {
+                    v.push(button("Add to my creations", Act::AddMade(m.code.clone())));
+                    if info.in_world {
+                        v.push(button("Add and bring into this world", Act::LoadCode(m.code.clone())));
+                    }
+                }
+            }
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
+            v.push(button("Back", Act::OpenFriendsMade));
+            (m.name.clone(), v)
         }
         Screen::Friend(handle) => {
             let name = focus.friends.as_ref().and_then(|f| f.friends.iter().find(|p| p.handle == *handle)).map(|p| p.name.clone()).unwrap_or_else(|| handle.clone());
@@ -2793,6 +2929,7 @@ pub fn menu_input(
             if let Some(p) = focus.page_mut() {
                 *p = to;
             }
+            focus.made_at = 0;
             focus.sel = 0;
             focus.first = 0;
             // the first thing you can choose on it, not a note
@@ -3056,6 +3193,7 @@ pub fn menu_input(
                     Act::BoxSize(a, _) => Act::BoxSize(*a, if step < 0.0 { -1 } else { 1 }),
                     Act::Birth(f, _) => Act::Birth(*f, if step < 0.0 { -1 } else { 1 }),
                     Act::NewOpt(k, _) => Act::NewOpt(k.clone(), if step < 0.0 { -1 } else { 1 }),
+                    Act::MadeWho(_) => Act::MadeWho(if step < 0.0 { -1 } else { 1 }),
                     a => a.clone(),
                 });
             }
@@ -3168,6 +3306,7 @@ pub fn menu_input(
             Screen::Invite => Some(Act::OpenShareWorld),
             Screen::NewWorld(host) => Some(Act::NewWorldCancel(*host)),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
+            Screen::FriendMade(_) => Some(Act::OpenFriendsMade),
             Screen::Panel => Some(Act::Answer(None)),
             Screen::AgentShare(..) => Some(Act::AgentShare(false)),
             // putting back what's on the cursor, then away

@@ -336,4 +336,54 @@ mod tests {
         assert!(robots.contains("Sitemap:") && robots.contains("Disallow: /me"));
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    fn viewer(app: &App, id: &str, young: i64) -> db::Account {
+        let db = app.db();
+        db.execute("INSERT INTO accounts (user_id, handle, name, created, young) VALUES (?1, ?1, ?1, 0, ?2)", params![id, young]).unwrap();
+        db::account(&db, id).unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn friends_see_what_friends_made() {
+        let (app, dir) = market();
+        add(&app, "AAAAAAA2", "listed", "ok", 1, 0, 0); // a friend's, checked for all ages
+        add(&app, "BBBBBBB3", "unlisted", "ok", 0, 0, 0); // a friend's, by code, never checked
+        add(&app, "CCCCCCC4", "hidden", "ok", 1, 0, 0); // a friend's, hidden by a moderator
+        add(&app, "DDDDDDD5", "listed", "held", 1, 0, 0); // a friend's, held
+        add(&app, "EEEEEEE6", "listed", "ok", 1, 0, 0); // not a friend's
+        add(&app, "FFFFFFF7", "listed", "ok", 1, 1, 0); // a banned friend's
+        let me = viewer(&app, "me", 0);
+        let kid = viewer(&app, "kid", 1);
+        for who in [&me.user_id, &kid.user_id] {
+            for code in ["AAAAAAA2", "BBBBBBB3", "CCCCCCC4", "DDDDDDD5", "FFFFFFF7"] {
+                crate::friends::befriend(&app.db(), who, &format!("u-{code}")).unwrap();
+            }
+        }
+        let codes_of = |v: &[Value]| v.iter().map(|c| c["code"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+        let (list, more) = app.friends_creations(&me, "", "", 0, 40).unwrap();
+        let got = codes_of(&list);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!(got.contains(&"AAAAAAA2".to_string()) && got.contains(&"BBBBBBB3".to_string()), "{got:?}");
+        assert!(!more);
+        assert_eq!(list[0]["pretty"].as_str().unwrap().len(), 9);
+
+        // a younger player sees only what was checked for all ages
+        let (list, _) = app.friends_creations(&kid, "", "", 0, 40).unwrap();
+        assert_eq!(codes_of(&list), ["AAAAAAA2"]);
+
+        // filters: a friend, a kind, and a page at a time
+        let (list, _) = app.friends_creations(&me, "", "u-BBBBBBB3", 0, 40).unwrap();
+        assert_eq!(codes_of(&list), ["BBBBBBB3"]);
+        assert!(app.friends_creations(&me, "world", "", 0, 40).unwrap().0.is_empty());
+        let (first, more) = app.friends_creations(&me, "", "", 0, 1).unwrap();
+        let (second, more2) = app.friends_creations(&me, "", "", 1, 1).unwrap();
+        assert!(more && !more2);
+        assert_ne!(codes_of(&first), codes_of(&second));
+
+        // ending the friendship ends the list
+        app.db().execute("DELETE FROM friends WHERE a = 'me' OR b = 'me'", params![]).unwrap();
+        assert!(app.friends_creations(&me, "", "", 0, 40).unwrap().0.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

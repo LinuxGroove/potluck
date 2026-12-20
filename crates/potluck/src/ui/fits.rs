@@ -47,6 +47,31 @@ fn jam(w: &mut World) {
     focus(w).jam = Some(crate::share::JamNow { slug: "tiny-towns".into(), theme: "Tiny towns".into(), ends: 0 });
 }
 
+/// What friends made: long names and kinds, enough to fill a screen and more.
+fn friends_made() -> Vec<crate::share::FriendMade> {
+    let m = |n: usize, name: &str, kind: &str, by: &str| crate::share::FriendMade {
+        code: format!("ABCD{n:04}"),
+        name: name.into(),
+        kind: kind.into(),
+        by: by.into(),
+        handle: by.to_lowercase(),
+        about: "A gentle one that follows you home and sleeps by the fire, and shares its berries.".into(),
+        version: 3,
+        remixes: 2,
+        all_ages: true,
+        ..default()
+    };
+    vec![
+        m(1, "Moss Mole", "creature", "Drew"),
+        m(2, "A very long name for a lantern block that wraps", "block", "Kaden"),
+        m(3, "Pie", "food", "Sam"),
+        m(4, "Rope Swing", "item", "Robin"),
+        m(5, "Hot air balloon with a basket", "creature", "Drew"),
+        m(6, "Zone Rush remix", "game", "Kaden"),
+        m(7, "Spoon", "tool", "Sam"),
+    ]
+}
+
 fn friends() -> crate::share::Friends {
     use crate::share::{Asking, Friend};
     let f = |n: &str| Friend { handle: n.to_lowercase(), name: n.into() };
@@ -546,6 +571,13 @@ pub fn cases() -> Vec<Case> {
         Case { long: false, name: "invite a friend", set: |w| { go(w, Screen::Invite); focus(w).friends = Some(friends()) } },
         Case { long: false, name: "friends", set: |w| { go(w, Screen::Friends); focus(w).friends = Some(friends()) } },
         Case { long: false, name: "a friend", set: |w| { focus(w).friends = Some(friends()); go(w, Screen::Friend("drew".into())) } },
+        Case { long: false, name: "friends' creations", set: |w| { go(w, Screen::FriendsMade); focus(w).friends_made = Some(friends_made()); focus(w).made_more = true } },
+        Case { long: false, name: "friends' creations, the last few", set: |w| { go(w, Screen::FriendsMade); focus(w).friends_made = Some(friends_made()); focus(w).made_at = 5 } },
+        Case { long: false, name: "friends' creations, one friend", set: |w| { go(w, Screen::FriendsMade); focus(w).friends_made = Some(friends_made()); focus(w).made_who = 2 } },
+        Case { long: false, name: "friends' creations, none of a kind", set: |w| { go(w, Screen::FriendsMade); focus(w).friends_made = Some(friends_made()); focus(w).made_page = 8; focus(w).made_more = true } },
+        Case { long: false, name: "friends' creations, asking", set: |w| go(w, Screen::FriendsMade) },
+        Case { long: false, name: "friends' creations, none yet", set: |w| { go(w, Screen::FriendsMade); focus(w).friends_made = Some(vec![]) } },
+        Case { long: false, name: "a friend's creation", set: |w| { focus(w).friends_made = Some(friends_made()); go(w, Screen::FriendMade("ABCD0002".into())); focus(w).status = "Added A very long name for a lantern block that wraps to your creations.".into() } },
         Case { long: false, name: "a sign", set: |w| { focus(w).fields.insert("sign1".into(), "Ken's farm".into()); go(w, Screen::Sign([0, 0, 0])) } },
         Case { long: false, name: "a parent's OK", set: |w| go(w, Screen::ParentOk(Box::new(Act::OpenFriends))) },
         Case {
@@ -954,5 +986,29 @@ fn page_tabs_stay_on_one_line() {
             let least = tabs.iter().copied().fold(f32::MAX, f32::min);
             assert!(!tabs.is_empty() && tabs.iter().all(|h| *h < least * 1.5), "{} at {size:?}: a page name breaks over lines {tabs:?}", case.name);
         }
+    }
+}
+
+#[cfg(test)]
+mod friends_market {
+    use super::*;
+
+    #[test]
+    fn the_friends_market_filters_by_kind_and_by_friend() {
+        let mut f = Focus { friends_made: Some(friends_made()), ..Focus::default() };
+        assert_eq!(super::super::made_shown(&f).len(), 7, "everything");
+        f.made_page = 1; // creatures
+        assert_eq!(super::super::made_shown(&f).iter().map(|m| m.code.as_str()).collect::<Vec<_>>(), ["ABCD0001", "ABCD0005"]);
+        // makers by name: Drew, Kaden, Robin, Sam
+        let makers = super::super::made_makers(f.friends_made.as_ref().unwrap());
+        assert_eq!(makers.iter().map(|(h, _)| h.as_str()).collect::<Vec<_>>(), ["drew", "kaden", "robin", "sam"]);
+        f.made_who = 1; // Drew's creatures
+        assert_eq!(super::super::made_shown(&f).len(), 2);
+        f.made_who = 2; // Kaden has no creatures
+        assert!(super::super::made_shown(&f).is_empty());
+        f.made_page = 0;
+        assert_eq!(super::super::made_shown(&f).len(), 2, "Kaden's block and game");
+        f.made_who = 99; // a friend that went away shows everyone's rather than nothing
+        assert_eq!(super::super::made_shown(&f).len(), 7);
     }
 }

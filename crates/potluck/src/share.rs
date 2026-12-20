@@ -92,6 +92,8 @@ pub enum Done {
     Entered { theme: String },
     /// The player's friends page, and what the last change to it did.
     Friends { page: Friends, said: String },
+    /// A page of what friends made (from `offset`), and whether there's more.
+    FriendsMade { list: Vec<FriendMade>, more: bool, offset: usize },
     /// A world shared from home is open on the market: the first time with
     /// the key to share it with, then on each heartbeat.
     WorldShared(WorldOpen),
@@ -158,6 +160,24 @@ pub struct Friends {
     pub asked: Vec<Friend>,
     #[serde(default)]
     pub blocked: Vec<Friend>,
+}
+
+/// A creation one of the player's friends made, as the market lists it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FriendMade {
+    pub code: String,
+    pub name: String,
+    pub kind: String,
+    /// The maker's name, and the handle that tells two of the same name apart.
+    pub by: String,
+    pub handle: String,
+    pub about: String,
+    pub version: u32,
+    pub stars: i64,
+    pub remixes: i64,
+    pub all_ages: bool,
+    pub cover: bool,
 }
 
 /// A world shared from home that the player may join.
@@ -1210,6 +1230,18 @@ impl ShareJobs {
     /// The player's friends page: their code, friends, requests and blocks.
     pub fn friends(&self, who: &Who) {
         self.run(who, |c| friends_after(c, Ok(String::new())));
+    }
+
+    /// What the player's friends have made, newest first, 40 from `offset`.
+    /// The market leaves out what a younger player may not see.
+    pub fn friends_made(&self, who: &Who, offset: usize) {
+        self.run(who, move |c| match c.market("GET", &format!("/api/friends/creations?offset={offset}"), None) {
+            Ok(v) => {
+                let list = serde_json::from_value(v["creations"].clone()).unwrap_or_default();
+                Done::FriendsMade { list, more: v["more"].as_bool().unwrap_or(false), offset }
+            }
+            Err(e) => Done::Failed(e.text()),
+        });
     }
 
     /// A new friend code for the player: the old one stops working.

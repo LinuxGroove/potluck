@@ -22,6 +22,8 @@ pub const LENGTH: usize = 8;
 const MAX_FRIENDS: i64 = 200;
 /// Requests one account may have waiting for an answer.
 const MAX_WAITING: i64 = 50;
+/// Most creations one page of the friends' market holds.
+pub const FRIENDS_PAGE: i64 = 40;
 /// Codes that aren't anyone's one account may type in an hour.
 const TRIES: u32 = 20;
 
@@ -166,6 +168,41 @@ impl App {
         Ok(Page { code, friends, asking, asked, blocked })
     }
 
+    /// What this player's friends have made, newest first: the market in
+    /// the game. A creation shows while it's loadable and not taken down,
+    /// whether it's listed to everyone or shared by code, since friends are
+    /// who the code goes to. A younger player sees only what a moderator
+    /// checked for all ages (the rest still loads by its code). Filters:
+    /// `kind` and a friend's `handle`; pages by `offset`.
+    pub fn friends_creations(&self, me: &Account, kind: &str, handle: &str, offset: i64, limit: i64) -> R<(Vec<serde_json::Value>, bool)> {
+        let kind = if crate::checks::KINDS.contains(&kind) { kind } else { "" };
+        let limit = limit.clamp(1, FRIENDS_PAGE);
+        let db = self.db();
+        let young = me.young as i64;
+        let list = db::creations_where(
+            &db,
+            "WHERE c.owner IN (SELECT b FROM friends WHERE a = ?1) AND a.banned = 0 AND c.listing IN ('listed', 'unlisted', 'waiting') AND c.base IS NULL \
+             AND (?2 = '' OR c.kind = ?2) AND (?3 = '' OR a.handle = ?3) \
+             AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.state != 'held') \
+             AND (?4 = 0 OR EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.n = c.latest AND v.all_ages = 1 AND v.state = 'ok')) \
+             ORDER BY c.updated DESC, c.id DESC LIMIT ?5 OFFSET ?6",
+            &[&me.user_id, &kind, &handle, &young, &(limit + 1), &offset.max(0)],
+        )?;
+        let more = list.len() as i64 > limit;
+        let out = list
+            .iter()
+            .take(limit as usize)
+            .map(|c| {
+                serde_json::json!({
+                    "code": c.code, "pretty": codes::pretty(&c.code), "name": c.name, "kind": c.kind, "about": c.about,
+                    "by": c.maker, "handle": c.handle, "version": c.latest, "stars": c.stars, "remixes": c.remixes,
+                    "cover": !c.cover.is_empty(), "all_ages": c.all_ages, "updated": c.updated,
+                })
+            })
+            .collect();
+        Ok((out, more))
+    }
+
     /// Someone's friend code, typed: a request to them, or friends at once
     /// when they'd already asked.
     pub fn add_friend(&self, me: &Account, code: &str) -> R<Added> {
@@ -269,7 +306,7 @@ impl App {
     }
 }
 
-fn befriend(db: &Connection, a: &str, b: &str) -> R<()> {
+pub(crate) fn befriend(db: &Connection, a: &str, b: &str) -> R<()> {
     for who in [a, b] {
         let n: i64 = db.query_row("SELECT COUNT(*) FROM friends WHERE a = ?1", [who], |r| r.get(0))?;
         if n >= MAX_FRIENDS {

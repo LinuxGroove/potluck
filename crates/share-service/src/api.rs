@@ -68,6 +68,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/servers/boards", post(boards_post))
         .route("/api/c/{code}/boards", get(boards))
         .route("/api/friends", get(friends))
+        .route("/api/friends/creations", get(friends_creations))
         .route("/api/friends/code", post(friend_code))
         .route("/api/friends/add", post(add_friend))
         .route("/api/friends/answer", post(answer_friend))
@@ -653,6 +654,23 @@ async fn friends(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
     let mut v = serde_json::to_value(&page).unwrap_or_default();
     v["pretty"] = json!(codes::pretty(&page.code));
     Ok(Json(v))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct FriendsMadeQ {
+    kind: String,
+    handle: String,
+    offset: i64,
+    limit: i64,
+}
+
+/// What the player's friends have made, for the game's market screen.
+async fn friends_creations(State(app): State<Shared>, h: HeaderMap, Query(q): Query<FriendsMadeQ>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    let limit = if q.limit <= 0 { crate::friends::FRIENDS_PAGE } else { q.limit };
+    let (list, more) = app.friends_creations(&a, &q.kind, &q.handle, q.offset, limit)?;
+    Ok(Json(json!({ "creations": list, "more": more })))
 }
 
 async fn friend_code(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
