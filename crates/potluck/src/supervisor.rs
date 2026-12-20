@@ -771,23 +771,39 @@ impl Supervisor {
         crate::fleet::keep_given(&self.data, &sh.given);
     }
 
-    /// A new world, made from the console. Returns its address.
+    /// A new world, made from the console. Returns its address. A game with
+    /// `copies` is made as a pool: each copy is a world of its own, and the
+    /// address is the first one's.
     fn create(&mut self, a: &crate::fleet::Action) -> Result<String, String> {
         let entry = crate::fleet::accept_world(&self.data, a)?;
-        if self.multi().local().iter().chain(self.multi().worlds.iter()).any(|w| w.id == entry.id) {
-            return Err(format!("this server has a world called {} already", entry.id));
+        let (copies, _) = crate::portals::Multi::expand_pool(entry.clone())?;
+        for c in &copies {
+            if self.multi().local().iter().chain(self.multi().worlds.iter()).any(|w| w.id == c.id) {
+                return Err(format!("this server has a world called {} already", c.id));
+            }
         }
-        let entry = self.settle(entry)?;
-        let own = entry.table.contains_key("address");
-        if !own && (!self.base.multi.world_paths || self.base.address.is_empty()) {
-            return Err("this server can't reach a world without a name of its own: set address and world_paths = true in its server.toml".into());
+        let mut first = String::new();
+        let mut made = vec![];
+        for c in copies {
+            let c = self.settle(c)?;
+            let own = c.table.contains_key("address");
+            if !own && (!self.base.multi.world_paths || self.base.address.is_empty()) {
+                return Err("this server can't reach a world without a name of its own: set address and world_paths = true in its server.toml".into());
+            }
+            self.check_with(&c)?;
+            self.keep(&c);
+            made.push(c.id.clone());
+            if first.is_empty() {
+                first = c.id.clone();
+            }
         }
-        self.check_with(&entry)?;
-        self.keep(&entry);
         self.plan();
         self.name_worlds();
-        self.start(&entry.id);
-        Ok(self.multi().address_of(&self.base, &entry.id))
+        self.portals = self.multi().portal_list(&self.base);
+        for id in &made {
+            self.start(id);
+        }
+        Ok(self.multi().address_of(&self.base, &first))
     }
 
     /// New settings for a world here, from the console: kept, and the world
