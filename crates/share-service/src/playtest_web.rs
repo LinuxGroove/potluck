@@ -29,6 +29,15 @@ pub fn routes() -> Router<Shared> {
         .route("/playtest-shots/{file}", get(shot))
 }
 
+/// Every guide section starts open, so a first visit shows everything. The
+/// page notes in this browser that it has been seen, and later visits start
+/// with the sections closed so the form is near the top. A chip or link to
+/// a section opens it.
+const SECTIONS_JS: &str = r#"<script>(function(){var k='potluck-playtest-seen',s=document.querySelectorAll('.pt details.sec');
+try{if(localStorage.getItem(k)){s.forEach(function(d){d.open=false})}localStorage.setItem(k,'1')}catch(e){}
+function go(){var d=document.getElementById(location.hash.slice(1));if(d&&d.tagName=='DETAILS'){d.open=true;d.scrollIntoView()}}
+addEventListener('hashchange',go);if(location.hash)go()})()</script>"#;
+
 const STYLE: &str = r#"
 .pt{max-width:720px;margin:0 auto}
 .pt.wide{max-width:none;margin:0}
@@ -43,6 +52,8 @@ const STYLE: &str = r#"
 .pt form .btn{min-height:44px}
 .pt select{width:100%;min-height:44px;font:inherit}
 .pt .box{scroll-margin-top:8px}
+.pt details.sec>summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.pt details.sec>summary h2{margin:0;display:inline}
 .pt .toc{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
 .pt h3{margin:16px 0 6px}
 .pt ul{padding-left:22px;display:grid;gap:6px}
@@ -190,11 +201,11 @@ fn render(app: &App, h: &HeaderMap, worlds: &[World], t: &Tester, secret: Option
             (guide::install(app, platform))
             (guide::first_launch())
             @if let Some(a) = &linked {
-                div.box id="link" { h2 { "Your game account" } p { "Linked to " @if !a.name.is_empty() { b { (a.name) } " (" } a href={ "/@" (a.handle) } { "@" (a.handle) } @if !a.name.is_empty() { ")" } ". Your player name above is only for the testers board. You're in the closed beta, and " a href="/me" { "your player page" } " shows your testing too." } }
+                details.box.sec id="link" open { summary { h2 { "Your game account" } } p { "Linked to " @if !a.name.is_empty() { b { (a.name) } " (" } a href={ "/@" (a.handle) } { "@" (a.handle) } @if !a.name.is_empty() { ")" } ". Your player name above is only for the testers board. You're in the closed beta, and " a href="/me" { "your player page" } " shows your testing too." } }
             } @else if let Some(code) = &code {
                 (link_box(code))
             } @else {
-                div.box id="link" { h2 { "Link your account" } p { @if health.open { "Pick your player name at the top of this page first; your code then shows here." } @else { "Linking opens again when testing does." } } }
+                details.box.sec id="link" open { summary { h2 { "Link your account" } } p { @if health.open { "Pick your player name at the top of this page first; your code then shows here." } @else { "Linking opens again when testing does." } } }
             }
             (guide::servers(worlds))
             (guide::minigames())
@@ -212,6 +223,7 @@ fn render(app: &App, h: &HeaderMap, worlds: &[World], t: &Tester, secret: Option
                     " " button.btn type="submit" { "Save" }
                 }
             }
+            (PreEscaped(SECTIONS_JS))
         }
     };
     let status = wrong.and_then(|f| StatusCode::from_u16(f.status).ok()).unwrap_or(StatusCode::OK);
@@ -220,8 +232,8 @@ fn render(app: &App, h: &HeaderMap, worlds: &[World], t: &Tester, secret: Option
 
 fn link_box(code: &str) -> Markup {
     html! {
-        div.box id="link" {
-            h2 { "Link your game account" }
+        details.box.sec id="link" open {
+            summary { h2 { "Link your game account" } }
             p { span.bigcode { (pretty(code)) (copy_btn(&pretty(code), "link code")) } }
             ol {
                 li { "Open Potluck, go to " b { "Settings" } ", the " b { "You" } " page, and choose " b { "Link a device" } "." }

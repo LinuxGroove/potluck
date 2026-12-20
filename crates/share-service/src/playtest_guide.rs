@@ -102,8 +102,8 @@ pub const CONTENTS: [(&str, &str); 8] = [("about", "What Potluck is"), ("install
 
 pub fn about() -> Markup {
     html! {
-        div.box id="about" {
-            h2 { "What Potluck is" }
+        details.box.sec id="about" open {
+            summary { h2 { "What Potluck is" } }
             p { "A world of blocks where you build, explore and play, alone or with others. What makes it different: every creature, block and mini game is a small creation that you can look inside, tweak with sliders, remix into your own and share with friends by a code." }
             h3 { "What to expect" }
             ul {
@@ -122,8 +122,8 @@ pub fn install(app: &App, platform: Platform) -> Markup {
     let releases = format!("https://github.com/{}/releases", app.cfg.playtest_repo);
     let download = html! { a href=(releases) rel="noreferrer" { "the releases page" } };
     html! {
-        div.box id="install" {
-            h2 { "Get the game" }
+        details.box.sec id="install" open {
+            summary { h2 { "Get the game" } }
             p { "Downloads are on " (download) ". Take the newest one at the top, including ones marked " b { "Pre-release" } ". Open the steps for your computer." }
             details open[platform == Platform::Windows] {
                 summary { "Windows" }
@@ -162,8 +162,8 @@ pub fn install(app: &App, platform: Platform) -> Markup {
 
 pub fn first_launch() -> Markup {
     html! {
-        div.box id="first" {
-            h2 { "The first time you start it" }
+        details.box.sec id="first" open {
+            summary { h2 { "The first time you start it" } }
             ol {
                 li { "Give your birthday when asked. It only sets what you can do online, and isn't kept." }
                 li { "At " b { "Played Potluck before?" } ", choose " b { "No, I'm new here" } " and pick a name (not your real one). If you already play Potluck on another device, link to that account instead." }
@@ -177,8 +177,8 @@ pub fn first_launch() -> Markup {
 
 pub fn servers(worlds: &[World]) -> Markup {
     html! {
-        div.box id="servers" {
-            h2 { "Join the servers" }
+        details.box.sec id="servers" open {
+            summary { h2 { "Join the servers" } }
             ol {
                 li { "On the title screen, choose " b { "Play online" } ". You arrive in the Lobby." }
                 li { "Walk through an arch to go to that world. The Lobby has a way into each of the worlds below." }
@@ -199,8 +199,8 @@ pub fn servers(worlds: &[World]) -> Markup {
 
 pub fn minigames() -> Markup {
     html! {
-        div.box id="minigames" {
-            h2 { "Mini games" }
+        details.box.sec id="minigames" open {
+            summary { h2 { "Mini games" } }
             p { "Every mini game is played in rounds. You wait in a glass room over the map until enough players have arrived, a countdown starts, and when the round ends the map is put back. If a round is on when you come in you watch it, and play the next. Each round needs at least two players, so arrange a time with other testers. All of them work with a controller: menus use the stick and A." }
             details open {
                 summary { "Trapsmith (2 to 8 players, about ten minutes)" }
@@ -305,8 +305,8 @@ pub fn controls() -> Markup {
         ("Pause", "Esc", "Start"),
     ];
     html! {
-        div.box id="play" {
-            h2 { "Controls" }
+        details.box.sec id="play" open {
+            summary { h2 { "Controls" } }
             div.scroll {
                 table {
                     tr { th { "To" } th { "Keyboard and mouse" } th { "Controller" } }
@@ -320,8 +320,8 @@ pub fn controls() -> Markup {
 
 pub fn testing() -> Markup {
     html! {
-        div.box id="testing" {
-            h2 { "How to test well" }
+        details.box.sec id="testing" open {
+            summary { h2 { "How to test well" } }
             p { "Play as you normally would, and notice where you get stuck, annoyed, lost or delighted. Some things worth trying:" }
             ul {
                 li { "Your first half hour: was it clear what to do?" }
