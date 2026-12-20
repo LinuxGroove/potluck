@@ -26,6 +26,7 @@ KINDS = {
     "block": ("Blocks", "New blocks to build with."),
     "item": ("Things", "Tools, materials and gear."),
     "food": ("Food", "Things to eat and cook."),
+    "vehicle": ("Vehicles", "Boats, carts, sleighs and other things to ride."),
     "sky": ("Skies", "Weather and light."),
 }
 PER_PAGE = 48

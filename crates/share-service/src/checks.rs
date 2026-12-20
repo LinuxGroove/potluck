@@ -515,8 +515,8 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.48"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.6"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.15"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.1")];
-pub const KINDS: &[&str] = &["creature", "block", "item", "food", "tool", "game", "mod", "world", "thing"];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.49"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.6"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.15"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.1")];
+pub const KINDS: &[&str] = &["creature", "block", "item", "food", "vehicle", "sky", "tool", "game", "mod", "world", "thing"];
 pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 
 pub const MAX_FILES: usize = 64;
@@ -971,7 +971,7 @@ mod tests {
         // foods and gear aren't "ways to play"; the market has kinds for them
         let words = Words::parse("grumble\n");
         let mut f = creation("local world = require(\"@potluck/world\")\n");
-        for kind in ["food", "item"] {
+        for kind in ["food", "item", "vehicle", "sky"] {
             f.insert("potluck.toml".into(), format!("name = \"Cookies\"\nby = \"jo\"\nkind = \"{kind}\"\nmain = \"main.luau\"\n[needs]\nworld = \"0.25\"\n[items.cookie]\nname = \"Cookie\"\nkind = \"food\"\nfood = 4\n"));
             let (_, checks) = run(&f, &words, &|_| false);
             assert_eq!(checks.iter().find(|c| c.name == "Made for Potluck").unwrap().result, "pass", "{kind}: {checks:?}");
