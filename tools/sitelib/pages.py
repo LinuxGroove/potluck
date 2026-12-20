@@ -7,6 +7,7 @@ import html
 import json
 import re
 import shlex
+import shutil
 from pathlib import Path
 
 from . import markup
@@ -876,6 +877,48 @@ class Pages:
         body = "\n".join(f'<span class="ln" aria-hidden="true">{i}</span>{line}' for i, line in enumerate(lines, 1))
         return head.replace('<pre class="code"', '<pre class="code lines"', 1) + "<code>" + body + "</code>" + tail
 
+    # ---------- the tutorials ----------
+    def tutorial_pages(self):
+        """docs/tutorials/*.md as pages under make/tutorials/: the same files
+        read on GitHub. tools/tutorial-check.py follows them step by step."""
+        root = self.site.ROOT
+        src = root / "docs" / "tutorials"
+        if not src.exists():
+            return
+        base = (self.site.config.get("url") or "").rstrip("/") + "/"
+        docs = sorted(src.glob("[0-9][0-9]-*.md"))
+        series = []
+        for md in docs:
+            title = re.match(r"#\s+(?:Tutorial \d+:\s*)?(.*)", md.read_text()).group(1).strip()
+            series.append((md, md.stem + ".html", title))
+        if (src / "img").exists():
+            shutil.copytree(src / "img", self.site.out / "make" / "tutorials" / "img", dirs_exist_ok=True)
+
+        def render(md, page, title):
+            def link(url):
+                if url.startswith(base):
+                    return self.site.rel(page, url[len(base):])
+                if re.match(r"[0-9][0-9]-[\w-]+\.md", url):
+                    return url.replace(".md", ".html")
+                if url == "README.md":
+                    return "index.html"
+                return url
+            toc = []
+            text = re.sub(r"\A#\s+.*\n", "", md.read_text())
+            prose = markup.markdown(text, link=link, toc=toc)
+            rail = [(f"#{hid}", content, "") for level, hid, content in toc if level == 2]
+            groups = [(title, rail), ("The series", [(f, f"{i}. {t}", "") for i, (_, f, t) in enumerate(series, 1)])]
+            head = f'<p class="kicker"><a href="index.html">Make, step by step</a></p><h1>{esc(title)}</h1>'
+            body = f'<div class="page wrap">{self.site.rail(page, groups, on=page.rsplit("/", 1)[-1])}<div class="prose">{head}{prose}</div></div>'
+            first = re.search(r"\*\*You'll end up with:\*\*\s*(.+)", md.read_text())
+            desc = re.sub(r"[*`]", "", first.group(1)) if first else title
+            self.site.write(page, title, desc, body, "make")
+
+        for i, (md, f, title) in enumerate(series, 1):
+            render(md, "make/tutorials/" + f, f"Tutorial {i}: {title}")
+        if (src / "README.md").exists():
+            render(src / "README.md", "make/tutorials/index.html", "Make, step by step")
+
     # ---------- the creation API ----------
     def api_pages(self):
         root = self.site.ROOT
@@ -902,3 +945,4 @@ def build(site):
     p.hand_written()
     p.field_guide()
     p.api_pages()
+    p.tutorial_pages()

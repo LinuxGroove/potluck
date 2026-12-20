@@ -35,6 +35,14 @@ def inline(text, link=None):
         s = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", s)
         s = re.sub(r"(?<![\w])_(?!\s)(.+?)(?<!\s)_(?![\w])", r"<em>\1</em>", s)
 
+        def pic(m):
+            src = html.unescape(m.group(2))
+            if link:
+                src = link(src)
+            return f'<img src="{html.escape(src)}" alt="{m.group(1)}" loading="lazy">'
+
+        s = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", pic, s)
+
         def a(m):
             href = html.unescape(m.group(2))
             if link:
@@ -42,7 +50,7 @@ def inline(text, link=None):
             ext = ' rel="noopener"' if href.startswith("http") else ""
             return f'<a href="{html.escape(href)}"{ext}>{m.group(1)}</a>'
 
-        s = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", a, s)
+        s = re.sub(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)", a, s)
         out.append(s)
     joined = "".join(out)
     # links whose text is code: [`x`](url)
@@ -155,6 +163,9 @@ def markdown(text, link=None, shift=0, toc=None):
             while i < len(lines) and not re.match(r"^\s*```\s*$", lines[i]):
                 code.append(lines[i][indent:] if lines[i][:indent].strip() == "" else lines[i])
                 i += 1
+            title = re.search(r"title=(\S+)", line)
+            if title:
+                out.append(f'<p class="file">Save as <code>{html.escape(title.group(1))}</code></p>')
             out.append(code_block("\n".join(code), fence.group(2)))
             i += 1
             continue
