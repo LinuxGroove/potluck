@@ -8,6 +8,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex, Once};
 use std::time::{Duration, Instant};
 
+use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 
 use crate::creations::{Creation, Library, Manifest, Origin};
@@ -14095,4 +14096,88 @@ fn my_creations_from_the_market_are_offered_until_they_are_here_and_then_keep_th
     assert_eq!(lib.marks[&id].version, 2);
     assert!(codes(&focus, &lib).is_empty(), "once it's here it isn't offered again");
     let _ = std::fs::remove_dir_all(crate::settings::data_dir().join("creations").join(&id));
+}
+
+#[test]
+fn back_from_a_creations_page_and_its_screens_returns_to_the_list_it_came_from() {
+    use crate::settings::Settings;
+    use crate::ui::{Act, Acts, Focus, Screen, WorldInfo};
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { age_asked: true, ..Settings::default() }).insert_resource(crate::player::Me::default());
+    app.world_mut().resource_mut::<WorldInfo>().in_world = true;
+    let run = |app: &mut App, a: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(a);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    let screen = |app: &App| app.world().resource::<Focus>().screen.clone();
+
+    // Creations, a card, share, share again, and back out
+    {
+        let mut f = app.world_mut().resource_mut::<Focus>();
+        f.go(Screen::Library);
+        f.shelf = 2;
+        f.sel = 3;
+    }
+    run(&mut app, Act::Inside("mossback".into()));
+    assert_eq!(screen(&app), Screen::Inside("mossback".into()));
+    run(&mut app, Act::Share("mossback".into()));
+    assert_eq!(screen(&app), Screen::Share("mossback".into()));
+    // Back and Esc on Share are Act::Inside, and the page's own Back is Act::Back
+    run(&mut app, Act::Inside("mossback".into()));
+    run(&mut app, Act::Tweak("mossback".into()));
+    run(&mut app, Act::Inside("mossback".into()));
+    run(&mut app, Act::Back);
+    assert_eq!(screen(&app), Screen::Library, "Back goes to the list, not the game");
+    let f = app.world().resource::<Focus>();
+    assert_eq!((f.shelf, f.sel), (2, 3), "same shelf and place");
+    assert!(f.inside_from.is_none());
+
+    // a creation looked at from the world still goes back to the game
+    run(&mut app, Act::Resume);
+    run(&mut app, Act::Inside("mossback".into()));
+    run(&mut app, Act::Back);
+    assert_eq!(screen(&app), Screen::Playing);
+
+    // a friend's creations and a market row come back to theirs
+    for from in [Screen::FriendMade("ABCD".into()), Screen::MyMade("EFGH".into())] {
+        app.world_mut().resource_mut::<Focus>().go(from.clone());
+        run(&mut app, Act::Inside("mossback".into()));
+        run(&mut app, Act::Share("mossback".into()));
+        run(&mut app, Act::Inside("mossback".into()));
+        run(&mut app, Act::Back);
+        assert_eq!(screen(&app), from);
+    }
+}
+
+#[test]
+fn a_confirmed_helper_publish_goes_to_the_market_without_the_screen() {
+    use crate::bridge::Publishing;
+    use crate::settings::Settings;
+    use crate::ui::{Focus, Screen};
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(Settings { age_asked: true, dev_bridge_publish: true, ..Settings::default() }).insert_resource(crate::player::Me::default());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut lib = Library::load();
+    let id = lib.remix("mossback", "Ada").unwrap();
+    *app.world_mut().resource_mut::<Library>() = lib;
+    app.world_mut().resource_mut::<Focus>().agent_share = Some(Publishing {
+        id,
+        everyone: false,
+        force: false,
+        confirmed: true,
+        reply: tx,
+        from: Screen::Playing,
+        until: crate::time::Instant::now() + Duration::from_secs(100),
+        sharing: false,
+    });
+    app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    let f = app.world().resource::<Focus>();
+    assert!(f.agent_share.as_ref().is_some_and(|a| a.sharing), "the share was sent without asking");
+    assert!(!matches!(f.screen, Screen::AgentShare(..)), "and the player wasn't asked");
+    assert!(rx.try_recv().is_err(), "no answer until the market has answered");
 }

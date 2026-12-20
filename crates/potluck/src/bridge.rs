@@ -932,6 +932,15 @@ fn serve(
                 // never shared until the player says yes on the game's screen
                 let young = settings.as_ref().is_some_and(|s| s.young);
                 let sharing = settings.as_ref().is_none_or(|s| s.sharing);
+                // an earlier ask the player never answered has run out: it
+                // mustn't keep every later publish "busy"
+                if let Some(old) = focus.agent_share.take_if(|a| !a.sharing && a.until < crate::time::Instant::now()) {
+                    let from = old.from.clone();
+                    let _ = old.reply.send(Err("The player took too long, so nothing was shared. Try again.".into()));
+                    if matches!(focus.screen, crate::ui::Screen::AgentShare(..)) {
+                        focus.go(from);
+                    }
+                }
                 match publish_request(&args, &lib, young, sharing, focus.agent_share.is_some()) {
                     Ok((id, everyone, force)) => {
                         let from = focus.screen.clone();

@@ -434,7 +434,8 @@ impl App {
             visibility = "code";
         }
         let files = req.files;
-        let toml: Toml = files.get("potluck.toml").and_then(|t| toml::from_str(t).ok()).unwrap_or_default();
+        let mut toml: Toml = files.get("potluck.toml").and_then(|t| toml::from_str(t).ok()).unwrap_or_default();
+        toml.kind = checks::normal_kind(&toml.kind);
         let c = match req.code.as_deref().map(codes::clean).filter(|c| !c.is_empty()) {
             Some(code) => {
                 let Some(c) = db::creation_by_code(&self.db(), &code)? else { return fail(404, "no creation has that code") };

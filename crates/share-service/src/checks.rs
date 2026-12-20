@@ -516,6 +516,25 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
 pub const MODULES: &[(&str, &str)] = &[("world", "0.49"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.6"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.15"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.1")];
+/// A kind as the market knows it: "blocks", "Block" and " creatures " are
+/// "block" and "creature", so a plural or a capital doesn't stop a share.
+/// Anything else comes back as written, trimmed and lowercased, for the check
+/// to name.
+pub fn normal_kind(kind: &str) -> String {
+    let k = kind.trim().to_lowercase();
+    if KINDS.contains(&k.as_str()) {
+        return k;
+    }
+    for suffix in ["es", "s"] {
+        if let Some(one) = k.strip_suffix(suffix) {
+            if KINDS.contains(&one) {
+                return one.to_string();
+            }
+        }
+    }
+    k
+}
+
 pub const KINDS: &[&str] = &["creature", "block", "item", "food", "vehicle", "sky", "building", "music", "npc", "tool", "game", "mod", "world", "thing"];
 pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 
@@ -709,6 +728,7 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
             if m.kind.is_empty() {
                 m.kind = "creature".into();
             }
+            m.kind = normal_kind(&m.kind);
             if m.license.is_empty() {
                 m.license = "CC-BY-4.0".into();
             }
@@ -1129,6 +1149,21 @@ mod tests {
         ] {
             assert_eq!(find(&with(&bad), "Items").result, "fail", "{bad}");
         }
+    }
+
+    #[test]
+    fn plural_and_capitalized_kinds_pass_as_the_kind() {
+        let words = Words::parse("grumble\n");
+        for (given, kind) in [("blocks", "block"), ("Creatures", "creature"), ("items", "item"), ("mods", "mod"), ("block", "block")] {
+            let mut f = creation("");
+            let toml = f["potluck.toml"].replace("kind = \"creature\"", &format!("kind = \"{given}\""));
+            f.insert("potluck.toml".into(), toml);
+            let (m, checks) = run(&f, &words, &|_| false);
+            assert_eq!(m.unwrap().kind, kind, "{given}");
+            let made = checks.iter().find(|c| c.name == "Made for Potluck").unwrap();
+            assert_eq!(made.result, "pass", "{given}: {made:?}");
+        }
+        assert_eq!(normal_kind("blorp"), "blorp");
     }
 
     #[test]

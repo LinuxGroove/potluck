@@ -2045,7 +2045,7 @@ pub fn do_acts(
                 focus.goals_at = focus.sel;
             }
             Act::GoalInfo => {}
-            Act::Inside(id) => focus.go(Screen::Inside(id)),
+            Act::Inside(id) => focus.enter_inside(id),
             Act::Tweak(id) => focus.go(Screen::Tweak(id)),
             Act::Remix(id) => match lib.remix(&id, &settings.name) {
                 Ok(new_id) => {
@@ -2062,7 +2062,7 @@ pub fn do_acts(
                         toasts.push(format!("Your remix is in {}. Change main.luau in any editor and save: the world reloads it.", short_path(&dir)));
                         open_folder(&dir);
                     }
-                    focus.go(Screen::Inside(new_id));
+                    focus.enter_inside(new_id);
                 }
                 Err(e) => toasts.push(format!("Couldn't remix it: {e}")),
             },
@@ -2629,6 +2629,7 @@ pub fn do_acts(
                 }
                 focus.reload_at = Some((id, 0.0));
             }
+            Act::Back if matches!(focus.screen, Screen::Inside(_)) && focus.leave_inside() => settings.save(),
             Act::Back => {
                 let to = match &focus.screen {
                     Screen::Servers => Screen::Join,
@@ -2988,7 +2989,7 @@ pub fn share_results(
                     if green.fetching.as_ref() == Some(&code) && info.in_world {
                         green.fetching = None;
                     } else {
-                        focus.go(Screen::Inside(id));
+                        focus.enter_inside(id);
                     }
                 }
                 Err(e) => {

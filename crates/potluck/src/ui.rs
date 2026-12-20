@@ -700,6 +700,11 @@ pub struct Focus {
     pub settings_page: usize,
     /// The shelf of Creations open (`shelves`).
     pub shelf: usize,
+    /// The browse screen (Creations, a friend's or my market creation) that a
+    /// creation's page was opened from, with where its list was, so Back and
+    /// Esc go there and not into the game, from the page and from the screens
+    /// off it (share, tweak, report).
+    pub inside_from: Option<(Screen, usize, i32, usize)>,
     /// The page of Blocks open (`BLOCK_PAGES`).
     pub blocks_page: usize,
     /// The thing the item guide shows, and whether it's the recipes that use it.
@@ -849,6 +854,7 @@ impl Default for Focus {
             made: (String::new(), vec![]),
             settings_page: 0,
             shelf: 0,
+            inside_from: None,
             blocks_page: 0,
             guide: None,
             guide_page: 0,
@@ -943,7 +949,29 @@ impl Focus {
     pub fn playing(&self) -> bool {
         self.screen == Screen::Playing
     }
+    /// Opens a creation's page, remembering the list it was chosen from.
+    pub fn enter_inside(&mut self, id: String) {
+        let from = match &self.screen {
+            Screen::Library | Screen::MyMade(_) | Screen::FriendMade(_) => Some((self.screen.clone(), self.sel, self.scroll, self.first)),
+            Screen::Inside(_) | Screen::Tweak(_) | Screen::Share(_) | Screen::Suggest(_) | Screen::Suggestions(_) | Screen::Report(_) | Screen::AgentShare(..) => self.inside_from.take(),
+            _ => None,
+        };
+        self.go(Screen::Inside(id));
+        self.inside_from = from;
+    }
+    /// Back from a creation's page to the list it was opened from.
+    pub fn leave_inside(&mut self) -> bool {
+        let Some((screen, sel, scroll, first)) = self.inside_from.take() else { return false };
+        self.go(screen);
+        self.sel = sel;
+        self.scroll = scroll;
+        self.first = first;
+        true
+    }
     pub fn go(&mut self, s: Screen) {
+        if !matches!(s, Screen::Inside(_) | Screen::Tweak(_) | Screen::Share(_) | Screen::Suggest(_) | Screen::Suggestions(_) | Screen::Report(_) | Screen::AgentShare(..)) {
+            self.inside_from = None;
+        }
         // leaving the backpack takes the grid's things back (they never left)
         if self.screen == Screen::Backpack && s != Screen::Backpack {
             self.shut_grid();
