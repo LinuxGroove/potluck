@@ -98,6 +98,7 @@ pub fn routes() -> Router<Shared> {
         .route("/avatar/{file}", get(avatar))
         .route("/review", get(review))
         .route("/review/{id}", get(review_item).post(decide))
+        .route("/review/piece/{id}", post(decide_piece))
         .route("/review/maker", post(maker_flag))
         .route("/review/invites", post(make_invites))
         .route("/git/{owner}/{repo}/{*rest}", get(git).post(git))
@@ -1319,9 +1320,11 @@ struct ReviewQ {
 
 async fn review(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ReviewQ>) -> Response {
     let p = page(&app, &h);
-    if let Err(r) = moderator(&app, &p) {
-        return r;
-    }
+    let me = match moderator(&app, &p) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let pieces = app.piece_queue(&me).unwrap_or_default();
     let items: Vec<(i64, Creation, i64, String, String, i64)> = {
         let db = app.db();
         let mut st = match db.prepare("SELECT id, creation, version, why, detail, created FROM queue WHERE open = 1 ORDER BY CASE why WHEN 'reports' THEN 0 ELSE 1 END, created LIMIT 200") {
@@ -1352,9 +1355,11 @@ async fn review(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ReviewQ
         }
         div.two {
             div {
-                @if groups.is_empty() {
+                @if groups.is_empty() && pieces.is_empty() {
                     div.empty { "Nothing waiting. Nice." }
-                } @else {
+                }
+                (piece_rows(&pieces))
+                @if !groups.is_empty() {
                     ul.rows {
                         @for (id, c, v, whys, t) in &groups {
                             li {
@@ -1505,6 +1510,53 @@ async fn review_item(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i64
         }
     };
     layout(&app, &p, "Review", "", body).into_response()
+}
+
+/// Pieces waiting for a person, or reported, each with its decision. They
+/// aren't creations, so the queue table doesn't hold them.
+pub fn piece_rows(pieces: &[crate::pieces::Listed]) -> Markup {
+    html! {
+        @if !pieces.is_empty() {
+            h2 { "Pieces" }
+            ul.rows {
+                @for l in pieces {
+                    li {
+                        a href={ "/pieces/" (l.id) } { b { (l.name) } }
+                        span { (l.slot) " by " (if l.by.is_empty() { "someone" } else { l.by.as_str() }) }
+                        span.tag.warn { (if l.status == "waiting" { "a piece waiting for a person" } else { "players reported it" }) }
+                        @if !l.why.is_empty() { span.sub { (l.why) } }
+                        span.when { (ago(l.created)) }
+                        form method="post" action={ "/review/piece/" (l.id) } {
+                            input name="note" placeholder="note (for turning it down)";
+                            @if l.status == "waiting" {
+                                button.btn name="decision" value="list_all" type="submit" { "List for all ages" }
+                                button.btn name="decision" value="list" type="submit" { "List for 13 and up" }
+                                button.btn name="decision" value="reject" type="submit" { "Turn down" }
+                            } @else {
+                                button.btn name="decision" value="dismiss" type="submit" { "Keep it" }
+                                button.btn name="decision" value="remove" type="submit" { "Take down" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn decide_piece(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>, Form(f): Form<DecideForm>) -> Response {
+    let p = page(&app, &h);
+    if let Err(r) = same_site(&app, &h) {
+        return r;
+    }
+    let m = match moderator(&app, &p) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    match app.piece_decide(&m, &id, &f.decision, &f.note) {
+        Ok(_) => Redirect::to("/review").into_response(),
+        Err(e) => fail_page(&app, &p, e),
+    }
 }
 
 #[derive(Deserialize)]
@@ -2471,4 +2523,24 @@ async fn sitemap(State(app): State<Shared>) -> Response {
     }
     let body: String = urls.iter().map(|u| format!("<url><loc>{u}</loc></url>")).collect();
     ([(header::CONTENT_TYPE, "application/xml"), (header::CACHE_CONTROL, "public, max-age=3600")], format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">{body}</urlset>")).into_response()
+}
+
+
+#[cfg(test)]
+mod piece_review_tests {
+    use super::*;
+
+    fn listed(status: &str) -> crate::pieces::Listed {
+        crate::pieces::Listed { id: "abc".into(), slot: "legs".into(), name: "Stockings".into(), tags: vec![], by: "Mythology_geek".into(), stars: 0, status: status.into(), all_ages: false, why: String::new(), created: 0 }
+    }
+
+    #[test]
+    fn the_review_page_shows_waiting_pieces_with_their_decisions() {
+        let html = piece_rows(&[listed("waiting")]).into_string();
+        assert!(html.contains("Stockings") && html.contains("Mythology_geek") && html.contains("/review/piece/abc"), "{html}");
+        assert!(html.contains("list_all") && html.contains("reject"), "{html}");
+        let reported = piece_rows(&[listed("listed")]).into_string();
+        assert!(reported.contains("dismiss") && reported.contains("remove") && !reported.contains("list_all"), "{reported}");
+        assert!(piece_rows(&[]).into_string().is_empty());
+    }
 }
