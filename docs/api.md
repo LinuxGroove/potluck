@@ -86,7 +86,7 @@ Each creation runs in its own sandbox. These are its limits, per creation, per w
 | Lines on screens (`ui.show`) | 8 at once (different ids, meters among them), each up to 60 letters |
 | Meters (`ui.meter`) | 3 on a screen, from every creation together |
 | Effect chips (`ui.effect`) | 6 on a screen, from every creation together |
-| Questions (`ui.ask`) | One waiting for each player; 64 waiting over every player; a title of 40 letters, text of 300 and 8 choices of 30. After a player closes one, the creation's questions to them get nil for 10 seconds, until they use one of its creatures or a block it hears `block_used` for |
+| Questions (`ui.ask`) | One waiting for each player; 64 waiting over every player; a title of 40 letters, text of 800 and 8 choices of 30. After a player closes one, the creation's questions to them get nil for 10 seconds, until they use one of its creatures or a block it hears `block_used` for |
 | Sounds | 10 a second; heard within 40 blocks |
 | Blocks of its own (`[blocks]`) | 32 (16 before 0.23), each with up to 24 colors, pictures 8 to 64 pixels square and up to 16 boxes; 512 (768 and then 1024 earlier on 29 November 2026, 128 before) from every creation in a world together (a block that turns takes four), and as many pictures as the block atlas holds, which run out first |
 | Items of its own (`[items]`) | 32, each with up to 24 colors and a picture 8 to 64 pixels square, a recipe of up to 6 things; 256 from every creation in a world together, and as many pictures as the block atlas holds |

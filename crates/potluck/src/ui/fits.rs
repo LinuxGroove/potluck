@@ -567,6 +567,24 @@ pub fn cases() -> Vec<Case> {
             },
         },
         Case {
+            long: false,
+            name: "a creation's long question",
+            set: |w| {
+                go(w, Screen::Panel);
+                focus(w).panel = Some(crate::script::Panel {
+                    creation: "gnome".into(),
+                    ask: 6,
+                    title: "Welcome to the Green".into(),
+                    text: "This island had greens like this one once, warm with hearths and full of neighbors. Three of them went cold long ago: one by the shore, one in the woods and one up on the heights.\n\nLight them again and the island starts telling its secrets. Hazel keeps the relics you find, and something under the deepest vaults keeps the dark.\n\nStart small: break a tree for wood, make tools at a workbench, and keep a light by you at night. Your goals (J, or Pause then Goals) say what's next.".into(),
+                    choices: vec!["Ask the gardeners more".into(), "Let's go".into()],
+                    things: vec![],
+                    slots: 0,
+                    find: false,
+                    places: vec![],
+                });
+            },
+        },
+        Case {
             long: true,
             name: "the workbench by hand",
             set: |w| {

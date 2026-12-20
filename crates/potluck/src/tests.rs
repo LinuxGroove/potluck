@@ -6434,6 +6434,9 @@ fn gnomes_tell_survival_players_how_to_get_by() {
     run(&mut scripts, &mut voxels, &mut herd, 7.0);
     let welcomed = |scripts: &Scripts, pid: u32| scripts.shared.lock().unwrap().ui.panels.get(&pid).map(|q| q.iter().filter(|p| p.title == "Welcome to the Green").count()).unwrap_or(0);
     assert_eq!(welcomed(&scripts, 8), 1, "Bo is welcomed");
+    // the whole welcome arrives, not its first 300 letters
+    let whole = scripts.shared.lock().unwrap().ui.panels.get(&8).and_then(|q| q.iter().find(|p| p.title == "Welcome to the Green").map(|p| p.text.clone())).unwrap_or_default();
+    assert!(whole.chars().count() > 300 && whole.contains("something under the deepest vaults keeps the dark.") && whole.ends_with("say what's next."), "{whole}");
     let greeted = scripts.shared.lock().unwrap().store.get("gnome", "greeted").cloned().unwrap_or_default();
     assert!(greeted.get("Ada").is_some() && greeted.get("Bo").is_some(), "{greeted}");
     assert_eq!(scripts.vms["gnome"].error, None);
