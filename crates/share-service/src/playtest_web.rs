@@ -197,6 +197,7 @@ fn render(app: &App, h: &HeaderMap, worlds: &[World], t: &Tester, secret: Option
                 div.box id="link" { h2 { "Link your account" } p { @if health.open { "Pick your player name at the top of this page first; your code then shows here." } @else { "Linking opens again when testing does." } } }
             }
             (guide::servers(worlds))
+            (guide::minigames())
             (guide::controls())
             (guide::testing())
             @if !t.name.is_empty() && health.open {
