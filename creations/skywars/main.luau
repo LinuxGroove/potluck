@@ -1,8 +1,9 @@
 --!strict
--- Sky Wars: up to eight players, each starting in a glass cage on an island
--- of their own in a ring round a bigger middle island. The cages open, and
+-- Sky Wars: up to eight teams of two (or solo, by the team size knob), each
+-- starting in glass cages on an island of their own in a ring round a bigger
+-- middle island. The cages open, and
 -- everyone loots their crates, bridges, fights and knocks the others into
--- the void: the last one standing wins.
+-- the void: the last team standing wins. Teammates can't hurt each other.
 --
 -- Every island's crates hold the same as every other's in a round, so
 -- nobody's start is luckier than anyone's; the middle's crates hold
@@ -24,8 +25,9 @@ local holo = require("@potluck/holo@0.1")
 local round = require("./round")
 
 local knobs = tweak {
-	min = { 2, min = 2, max = 8, label = "Players needed to start", order = 1 },
-	max = { 8, min = 2, max = 8, label = "Most players in a round", order = 2 },
+	min = { 2, min = 2, max = 24, label = "Players needed to start", order = 1 },
+	max = { 16, min = 2, max = 24, label = "Most players in a round", order = 2 },
+	size = { 2, min = 1, max = 3, label = "Players on a team", order = 7 },
 	wait = { 30, min = 5, max = 120, label = "Countdown, seconds", order = 3 },
 	refill = { 180, min = 60, max = 600, label = "Seconds between middle refills", order = 4 },
 	rising = { 0, min = 0, max = 1200, label = "Seconds before the void rises (0: never)", order = 5 },
@@ -49,22 +51,52 @@ local VOID = C.y - 26
 local CRATE = "Loot crate"
 local OPENED = "Opened crate"
 
+-- the eight islands, clockwise from the north: Okabe-Ito colors, picked to
+-- stay apart for colorblind players (a team's name is on its island and in
+-- every line about it as well)
+local TEAM_LOOKS = {
+	{ "Orange", "#e69f00" },
+	{ "Light blue", "#56b4e9" },
+	{ "Yellow", "#f0e442" },
+	{ "Blue", "#2f7fd0" },
+	{ "White", "#f2f2f2" },
+	{ "Magenta", "#cc79a7" },
+	{ "Green", "#00a97f" },
+	{ "Black", "#555555" },
+}
+
+-- which islands a round of `n` teams uses, spread evenly round the ring
+local function slots_for(n: number): { number }
+	local out = {}
+	for k = 1, n do
+		table.insert(out, math.floor((k - 1) * SEATS / n) + 1)
+	end
+	return out
+end
+
 local seats: { vector } = {}
 for i = 1, SEATS do
 	local a = (i - 1) / SEATS * math.pi * 2
 	table.insert(seats, C + vector.create(math.floor(math.sin(a) * RING + 0.5), 0, math.floor(-math.cos(a) * RING + 0.5)))
 end
 
--- where crates stand: two on each island (toward and away from the
--- middle's side), four in the middle
-local function crates_of(at: vector): { vector }
-	local out = {}
+-- toward the middle from an island, and across it
+local function axes(at: vector): (vector, vector)
 	local d = C - at
 	local inward = if math.abs(d.x) > math.abs(d.z) then vector.create(math.sign(d.x), 0, 0) else vector.create(0, 0, math.sign(d.z))
-	local side = vector.create(inward.z, 0, -inward.x)
-	table.insert(out, at + side * 3 + vector.create(0, 1, 0))
-	table.insert(out, at - side * 3 + vector.create(0, 1, 0))
-	return out
+	return inward, vector.create(inward.z, 0, -inward.x)
+end
+
+-- where crates stand: two on each island, toward the middle
+local function crates_of(at: vector): { vector }
+	local inward, side = axes(at)
+	return { at + inward * 3 + side + vector.create(0, 1, 0), at + inward * 3 - side + vector.create(0, 1, 0) }
+end
+
+-- where a team's cages stand: across the island, then its middle
+local function cage_spots(at: vector): { vector }
+	local _, side = axes(at)
+	return { at + side * 3, at - side * 3, at }
 end
 local MIDDLE_CRATES = { C + vector.create(3, 3, 3), C + vector.create(-3, 3, 3), C + vector.create(3, 3, -3), C + vector.create(-3, 3, -3) }
 
@@ -232,7 +264,8 @@ end
 -- ---- the round's state ----
 
 local alive: { [number]: boolean } = {}
-local seat_of: { [number]: number } = {}
+local slot_of: { [number]: number } = {} -- player -> island
+local members: { [number]: { number } } = {} -- island -> players
 local last_hit: { [number]: { by: number, at: number } } = {}
 local safe_until: { [number]: number } = {}
 local kills: { [number]: number } = {}
@@ -261,12 +294,41 @@ local function left_alive(): { number }
 	return out
 end
 
+-- the islands that still have someone alive
+local function teams_left(): { number }
+	local seen: { [number]: boolean } = {}
+	local out = {}
+	for id in alive do
+		local slot = slot_of[id]
+		if slot and not seen[slot] then
+			seen[slot] = true
+			table.insert(out, slot)
+		end
+	end
+	return out
+end
+
+local function team_text(slot: number): string
+	local names = {}
+	for _, id in members[slot] or {} do
+		table.insert(names, r.names[id] or "?")
+	end
+	return table.concat(names, ", ")
+end
+
 local function check_end()
-	local left = left_alive()
+	local left = teams_left()
 	if #left == 1 then
-		local id = left[1]
-		stat(id, "wins", 1)
-		round.finish(r, (r.names[id] or "Someone") .. " wins Sky Wars!")
+		local slot = left[1]
+		for _, id in members[slot] do
+			stat(id, "wins", 1)
+		end
+		local who = TEAM_LOOKS[slot][1]
+		if #members[slot] == 1 then
+			round.finish(r, (r.names[members[slot][1]] or "Someone") .. " wins Sky Wars!")
+		else
+			round.finish(r, who .. " wins Sky Wars! " .. team_text(slot))
+		end
 		sound.play("fanfare")
 	elseif #left == 0 then
 		round.finish(r, "Nobody's left: a draw.")
@@ -307,6 +369,9 @@ end)
 
 world.on("player_hit", function(attacker, victim)
 	if r.phase ~= "playing" or not cages_open or not alive[attacker.id] or not alive[victim.id] then
+		return
+	end
+	if slot_of[attacker.id] == slot_of[victim.id] then
 		return
 	end
 	local now = world.time()
@@ -391,26 +456,53 @@ end)
 -- ---- the round ----
 
 local function start(ids: { number })
-	alive, seat_of, last_hit, kills, worn, opened = {}, {}, {}, {}, {}, {}
+	alive, slot_of, members, last_hit, kills, worn, opened = {}, {}, {}, {}, {}, {}, {}
 	cages_open = false
 	refills = 0
 	rising_at = knobs.rising
 	island_loot = roll(POOL_ISLAND, 2)
+	-- shuffle, then deal into as many teams as make sense
+	for i = #ids, 2, -1 do
+		local j = math.floor(world.random(1, i + 0.999))
+		ids[i], ids[j] = ids[j], ids[i]
+	end
+	local n_teams = math.clamp(math.ceil(#ids / math.max(1, knobs.size)), 2, SEATS)
+	local used = slots_for(n_teams)
 	for i, id in ids do
+		local slot = used[(i - 1) % n_teams + 1]
+		local team = members[slot] or {}
+		members[slot] = team
+		table.insert(team, id)
 		alive[id] = true
-		seat_of[id] = i
-		local s = seats[i]
-		cage(s, "Glass")
+		slot_of[id] = slot
+		local s = seats[slot]
+		local spot = cage_spots(s)[#team]
+		-- a pad in the team's color under the cage, and the cage itself
+		arena.fill(spot + vector.create(-1, 0, -1), spot + vector.create(1, 0, 1), TEAM_LOOKS[slot][1] .. " concrete")
+		cage(spot, TEAM_LOOKS[slot][1] .. " stained glass")
 		arena.mode(id, "survival")
 		world.heal(id, 20)
-		world.send(id, s + vector.create(0, 1, 0), "Your island")
+		world.send(id, spot + vector.create(0, 1, 0), "Your island")
 		stat(id, "played", 1)
+	end
+	for _, slot in used do
+		local s = seats[slot]
+		holo.title("team " .. slot, { style = "voxel", text = TEAM_LOOKS[slot][1], at = s + vector.create(0, 8, 0), width = 8, color = TEAM_LOOKS[slot][2] })
+	end
+	for _, id in ids do
+		local slot = slot_of[id]
+		if #members[slot] > 1 then
+			ui.show(id, "note", string.format("You're on %s with %s. Last team standing wins!", TEAM_LOOKS[slot][1], team_text(slot)), { at = "bottom" })
+		end
 	end
 	world.say("Sky Wars! The cages open in 5 seconds.")
 end
 
 local function lines(): { string }
 	local out = { string.format("Players left: %d", #left_alive()) }
+	if knobs.size > 1 then
+		table.insert(out, 1, string.format("Teams left: %d", #teams_left()))
+	end
 	local played = world.time() - r.started
 	if refills < 2 then
 		table.insert(out, "Middle refill in " .. round.clock(knobs.refill * (refills + 1) - played))
@@ -433,8 +525,10 @@ local function tick(_dt: number)
 	local played = now - r.started
 	if not cages_open and played >= 5 then
 		cages_open = true
-		for i = 1, SEATS do
-			cage(seats[i], "Air")
+		for slot, team in members do
+			for k = 1, #team do
+				cage(cage_spots(seats[slot])[k], "Air")
+			end
 		end
 		sound.play("shatter", { volume = 0.6 })
 		world.say("Go!")
@@ -468,8 +562,10 @@ end
 
 local function reset()
 	arena.reset("map")
-	for i = 1, SEATS do
-		cage(seats[i], "Air")
+	for _, s in seats do
+		for _, spot in cage_spots(s) do
+			cage(spot, "Air")
+		end
 	end
 	for _, s in seats do
 		for _, c in crates_of(s) do

@@ -54,7 +54,8 @@ test.case("the last one standing wins", function()
 	ready()
 	local a, b = two()
 	test.wait(37)
-	test.same(test.shown(a, "line3"), "Players left: 2")
+	test.same(test.shown(a, "line3"), "Teams left: 2")
+	test.same(test.shown(a, "line4"), "Players left: 2")
 	world.hurt(b, 20, { guarded = false })
 	test.wait(1)
 	test.check(string.find(test.shown(a, "line2") or "", "wins", 1, true) ~= nil, "a winner: " .. tostring(test.shown(a, "line2")))
@@ -67,4 +68,43 @@ test.case("nobody gets hurt in the cages", function()
 	test.hit(a, b)
 	test.wait(0.5)
 	test.same(test.health(b), 20)
+end)
+
+local function four()
+	local out = {}
+	for i = 1, 4 do
+		table.insert(out, test.player("P" .. i, { at = LOBBY + vector.create(i - 2, 1, 0), survival = true }))
+	end
+	return out
+end
+
+test.case("four players make two teams of two and teammates can't hurt each other", function()
+	ready()
+	local p = four()
+	test.wait(37)
+	test.same(test.shown(p[1], "line3"), "Teams left: 2")
+	-- the three others: one is on my team and takes nothing, the other two do
+	local unhurt = 0
+	for i = 2, 4 do
+		test.hit(p[1], p[i])
+		test.wait(0.6)
+		if test.health(p[i]) == 20 then
+			unhurt += 1
+		end
+	end
+	test.same(unhurt, 1, "exactly one teammate")
+end)
+
+test.case("a team wins when the other has nobody left", function()
+	ready()
+	local p = four()
+	test.wait(37)
+	world.hurt(p[2], 20, { guarded = false })
+	test.wait(1)
+	world.hurt(p[3], 20, { guarded = false })
+	test.wait(1)
+	world.hurt(p[4], 20, { guarded = false })
+	test.wait(1)
+	local l = test.shown(p[1], "line2") or ""
+	test.check(string.find(l, "wins", 1, true) ~= nil, "someone wins: " .. l)
 end)

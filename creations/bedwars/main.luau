@@ -24,8 +24,9 @@ local holo = require("@potluck/holo@0.1")
 local round = require("./round")
 
 local knobs = tweak {
-	min = { 2, min = 2, max = 16, label = "Players needed to start", order = 1 },
-	max = { 16, min = 2, max = 16, label = "Most players in a round", order = 2 },
+	min = { 2, min = 2, max = 32, label = "Players needed to start", order = 1 },
+	max = { 16, min = 2, max = 32, label = "Most players in a round", order = 2 },
+	size = { 2, min = 1, max = 4, label = "Players on a team", order = 7 },
 	wait = { 30, min = 5, max = 120, label = "Countdown, seconds", order = 3 },
 	respawn = { 5, min = 1, max = 15, label = "Seconds before coming back", order = 4 },
 	beds_go = { 25, min = 5, max = 60, label = "Minutes before every bed goes", order = 5 },
@@ -43,7 +44,7 @@ world.digging("Shears", { soft = 5, level = 1 })
 
 local C = vector.create(192, 76, -560) -- the middle island's floor
 local BASE_OUT = 46 -- from the middle to each team's island
-local GEM_OUT = 30 -- to each diamond island, on the diagonals
+local GEM_OUT = 30 -- to each diamond island, between two team islands
 local VOID = C.y - 28 -- below this you've fallen out
 local LOBBY = C + vector.create(0, 38, 0)
 local WATCH = C + vector.create(0, 22, 0)
@@ -75,8 +76,13 @@ export type Team = {
 	gold_at: number,
 }
 
+-- a spot in whole blocks (islands sit on the grid, whatever way they face)
+local function snap(v: vector): vector
+	return vector.create(math.floor(v.x + 0.5), math.floor(v.y + 0.5), math.floor(v.z + 0.5))
+end
+
 local function team(name: string, color: string, hex: string, dir: vector): Team
-	local center = C + dir * BASE_OUT
+	local center = snap(C + dir * BASE_OUT)
 	local side = vector.create(dir.z, 0, -dir.x) -- to the island's left, facing in
 	return {
 		name = name,
@@ -85,10 +91,10 @@ local function team(name: string, color: string, hex: string, dir: vector): Team
 		dir = dir,
 		center = center,
 		spawn = center + vector.create(0, 1, 0),
-		bed = center - dir * 4 + vector.create(0, 1, 0),
-		forge = center + dir * 5 + vector.create(0, 1, 0),
-		shop = center + side * 4 + vector.create(0, 1, 0),
-		upgrades = center - side * 4 + vector.create(0, 1, 0),
+		bed = snap(center - dir * 4 + vector.create(0, 1, 0)),
+		forge = snap(center + dir * 5 + vector.create(0, 1, 0)),
+		shop = snap(center + side * 4 + vector.create(0, 1, 0)),
+		upgrades = snap(center - side * 4 + vector.create(0, 1, 0)),
 		members = {},
 		bed_alive = true,
 		out = false,
@@ -105,16 +111,43 @@ local function team(name: string, color: string, hex: string, dir: vector): Team
 	}
 end
 
-local TEAMS: { Team } = {
-	team("Red", "Red", "#e0443a", vector.create(0, 0, -1)),
-	team("Blue", "Blue", "#3a6ee0", vector.create(1, 0, 0)),
-	team("Green", "Lime", "#5ad04a", vector.create(0, 0, 1)),
-	team("Yellow", "Yellow", "#f0c830", vector.create(-1, 0, 0)),
+-- the eight islands round the middle, clockwise from the north. Neighbors
+-- differ, and so do the ones that are used when there are fewer teams (two:
+-- Orange and White; four: Orange, Yellow, White and Green). The colors are
+-- Okabe-Ito's, picked to stay apart for colorblind players; every team's
+-- name is on its island, in notes and on the scoreboard too.
+local SLOTS = 8
+local TEAM_LOOKS = {
+	{ "Orange", "Orange", "#e69f00" },
+	{ "Light blue", "Light blue", "#56b4e9" },
+	{ "Yellow", "Yellow", "#f0e442" },
+	{ "Blue", "Blue", "#2f7fd0" },
+	{ "White", "White", "#f2f2f2" },
+	{ "Magenta", "Magenta", "#cc79a7" },
+	{ "Green", "Green", "#00a97f" },
+	{ "Black", "Black", "#555555" },
 }
+local function ring_dir(i: number, offset: number): vector
+	local a = ((i - 1) + offset) / SLOTS * math.pi * 2
+	return vector.create(math.sin(a), 0, -math.cos(a))
+end
+local TEAMS: { Team } = {}
+for i, l in TEAM_LOOKS do
+	table.insert(TEAMS, team(l[1], l[2], l[3], ring_dir(i, 0)))
+end
+
+-- which islands a round of `n` teams uses, spread evenly round the ring
+local function slots_for(n: number): { number }
+	local out = {}
+	for k = 1, n do
+		table.insert(out, math.floor((k - 1) * SLOTS / n) + 1)
+	end
+	return out
+end
 
 local GEMS: { { at: vector, kind: string, pile: number, next: number } } = {}
-for _, d in { vector.create(1, 0, 1), vector.create(1, 0, -1), vector.create(-1, 0, 1), vector.create(-1, 0, -1) } do
-	table.insert(GEMS, { at = C + d * (GEM_OUT * 0.7071) + vector.create(0, 1, 0), kind = "Diamond", pile = 0, next = 0 })
+for i = 1, SLOTS do
+	table.insert(GEMS, { at = snap(C + ring_dir(i, 0.5) * GEM_OUT + vector.create(0, 1, 0)), kind = "Diamond", pile = 0, next = 0 })
 end
 table.insert(GEMS, { at = C + vector.create(3, 4, 0), kind = "Emerald", pile = 0, next = 0 })
 table.insert(GEMS, { at = C + vector.create(-3, 4, 0), kind = "Emerald", pile = 0, next = 0 })
@@ -123,15 +156,12 @@ local function bed_name(t: Team): string
 	return t.color .. " bed"
 end
 
+-- the way a bed faces: the side of the compass the direction leans to
 local function facing_of(d: vector): string
-	if d.z < 0 then
-		return "north"
-	elseif d.x > 0 then
-		return "east"
-	elseif d.z > 0 then
-		return "south"
+	if math.abs(d.z) >= math.abs(d.x) - 0.01 then
+		return if d.z < 0 then "north" else "south"
 	end
-	return "west"
+	return if d.x > 0 then "east" else "west"
 end
 
 -- a round island: `r` blocks out at the top, narrowing as it goes down
@@ -158,7 +188,7 @@ local function build_team(t: Team)
 	world.set_block(t.bed, bed_name(t), facing_of(-t.dir))
 	-- a tree at the back corner, for cover
 	local side = vector.create(t.dir.z, 0, -t.dir.x)
-	local tree = t.center - t.dir * 4 + side * 4
+	local tree = snap(t.center - t.dir * 4 + side * 4)
 	arena.fill(tree + vector.create(-2, 3, -2), tree + vector.create(2, 4, 2), "Oak leaves")
 	arena.fill(tree + vector.create(-1, 5, -1), tree + vector.create(1, 5, 1), "Oak leaves")
 	arena.fill(tree + vector.create(0, 1, 0), tree + vector.create(0, 4, 0), "Oak log")
@@ -174,7 +204,7 @@ local function room()
 end
 
 local function build_map(done: () -> ())
-	arena.area("map", { min = C + vector.create(-70, -30, -70), max = C + vector.create(70, 30, 70), rule = "placed", breaks = (function()
+	arena.area("map", { min = C + vector.create(-76, -30, -76), max = C + vector.create(76, 30, 76), rule = "placed", breaks = (function()
 		local out = {}
 		for _, t in TEAMS do
 			table.insert(out, bed_name(t))
@@ -183,7 +213,7 @@ local function build_map(done: () -> ())
 	end)() })
 	arena.area("waiting", { min = LOBBY + vector.create(-8, -1, -8), max = LOBBY + vector.create(8, 7, 8), rule = "all" })
 	-- clear the sky first, a piece a tick (in case a round was cut short)
-	round.clear(C + vector.create(-70, -30, -70), C + vector.create(70, 39, 70), LOBBY, function()
+	round.clear(C + vector.create(-76, -30, -76), C + vector.create(76, 39, 76), LOBBY, function()
 		for _, t in TEAMS do
 			build_team(t)
 		end
@@ -260,12 +290,15 @@ local LUMPS: { [string]: any } = {
 }
 local LUMP_AT = { vector.create(-0.5, 0, -0.3), vector.create(0.1, 0, 0.5), vector.create(0.5, 0, -0.2), vector.create(-0.2, 0, 0.1), vector.create(0.3, 0, 0.2), vector.create(-0.4, 0, 0.5) }
 local lumps: { [string]: { number } } = {}
+local forge_lumps = 2 -- one when eight teams play
 
 -- shows `n` of what lies at `at` (the floor there), under the name `key`
 local function show_lumps(key: string, kind: string, at: vector, n: number)
 	local list = lumps[key] or {}
 	lumps[key] = list
-	n = math.min(n, #LUMP_AT)
+	-- a creation holds 64 creatures: eight teams share what is left after the
+	-- shopkeepers, so each pile shows two at most, a diamond island one
+	n = math.min(n, if kind == "Diamond" then 1 elseif kind == "Emerald" then 2 else forge_lumps)
 	while #list > n do
 		local id = table.remove(list)
 		if id then
@@ -288,12 +321,17 @@ end
 -- they stand by their tables for good (and come back if the server
 -- restarted, since creatures aren't kept)
 local function bring_people()
-	if #world.creatures(Shopkeeper) >= #TEAMS and #world.creatures(Quartermaster) >= #TEAMS then
-		return
+	-- only teams in the round get a shop, so the last round's go first
+	for _, kind in { Shopkeeper, Quartermaster } do
+		for _, c in world.creatures(kind) do
+			c:remove()
+		end
 	end
 	for _, t in TEAMS do
-		world.spawn(Shopkeeper, t.shop)
-		world.spawn(Quartermaster, t.upgrades)
+		if #t.members > 0 then
+			world.spawn(Shopkeeper, t.shop)
+			world.spawn(Quartermaster, t.upgrades)
+		end
 	end
 end
 
@@ -851,6 +889,7 @@ local function lines(): { string }
 	if nxt and r.phase == "playing" then
 		table.insert(out, nxt)
 	end
+	local marks: { string } = {}
 	for _, t in TEAMS do
 		if #t.members > 0 then
 			local mark = if t.out then "out" elseif t.bed_alive then "bed" else string.format("%d left", (function()
@@ -862,8 +901,12 @@ local function lines(): { string }
 				end
 				return n
 			end)())
-			table.insert(out, string.format("%s: %s", t.name, mark))
+			table.insert(marks, string.format("%s: %s", t.name, mark))
 		end
+	end
+	-- a player's screen holds eight pieces: teams share lines, two to a line
+	for i = 1, #marks, 2 do
+		table.insert(out, if marks[i + 1] then marks[i] .. " | " .. marks[i + 1] else marks[i])
 	end
 	return out
 end
@@ -874,7 +917,8 @@ local function start(ids: { number })
 		local j = math.floor(world.random(1, i + 0.999))
 		ids[i], ids[j] = ids[j], ids[i]
 	end
-	local n_teams = math.clamp(#ids, 2, 4)
+	local n_teams = math.clamp(math.ceil(#ids / math.max(1, knobs.size)), 2, SLOTS)
+	local used = slots_for(n_teams)
 	for _, t in TEAMS do
 		t.members = {}
 		t.bed_alive = true
@@ -884,7 +928,7 @@ local function start(ids: { number })
 	end
 	team_of, alive, final, back_at, last_hit, gear, kills, finals, beds, eggs = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 	for i, id in ids do
-		local t = TEAMS[(i - 1) % n_teams + 1]
+		local t = TEAMS[used[(i - 1) % n_teams + 1]]
 		table.insert(t.members, id)
 		team_of[id] = t
 		gear[id] = { armor = 1, pick = 0, axe = 0, shears = false }
@@ -901,6 +945,7 @@ local function start(ids: { number })
 	for _, g in GEMS do
 		g.pile, g.next = 0, world.time() + (if g.kind == "Diamond" then 30 else 60)
 	end
+	forge_lumps = if n_teams > 4 then 1 else 2
 	bring_people()
 	for _, id in ids do
 		local t = team_of[id]
