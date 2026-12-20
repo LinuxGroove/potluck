@@ -13,6 +13,7 @@
 mod picker;
 mod schedule;
 mod templates;
+mod games;
 mod testing;
 mod worlds;
 
@@ -45,6 +46,11 @@ pub fn routes() -> Router<Shared> {
         .route("/fleet/w/{id}/settings", get(worlds::settings_page).post(worlds::save_settings))
         .route("/fleet/new", get(worlds::new_page).post(worlds::new_world))
         .route("/fleet/creations", get(picker::page))
+        .route("/fleet/games", get(games::page))
+        .route("/fleet/games/new", get(games::new_page))
+        .route("/fleet/games/{id}/edit", get(games::edit_page))
+        .route("/fleet/games/save", post(games::save))
+        .route("/fleet/games/deploy", post(games::deploy))
         .route("/fleet/schedule", get(schedule::page))
         .route("/fleet/schedule/add", post(schedule::add))
         .route("/fleet/templates", get(templates::list_page))
@@ -606,7 +612,7 @@ async fn overview_body(s: &Staff) -> Result<Markup, Fail> {
             p.note { "Average players by day and hour over the last 8 weeks, in " span.tz { "your time zone" } "." }
             (heatmap(&heat))
             h2 { "Worlds" }
-            @if s.role == Role::Admin { p { a.btn href="/fleet/new" { "New world" } " " a href="/fleet/templates" { "Templates" } } }
+            @if s.role == Role::Admin { p { a.btn href="/fleet/new" { "New world" } " " a href="/fleet/templates" { "Templates" } " " a href="/fleet/games" { "Mini games" } " " a href="/fleet/schedule" { "Schedule" } } }
             table {
                 tr { th { "World" } th { "Node" } th { "State" } th { "Players" } th { "Tick" } th { "Memory" } }
                 @for w in &worlds {
@@ -869,6 +875,8 @@ pub struct Plan {
     pub id: i64,
     pub starts_in: i64,
     pub minutes: i64,
+    /// For a deploy at a time: when, in UTC seconds (0: now).
+    pub at: i64,
     /// For a new world or new settings: its `[[world]]` table. Only the
     /// forms in `console/worlds.rs` fill it, after checking it.
     pub settings: String,
@@ -877,7 +885,7 @@ pub struct Plan {
 impl Plan {
     fn needs(&self) -> Role {
         match self.what.as_str() {
-            "stop" | "move" | "forget" | "retire" | "create" | "configure" | "schedule-add" | "schedule-cancel" | "game-mode" | "live-cap" => Role::Admin,
+            "stop" | "move" | "forget" | "retire" | "create" | "configure" | "schedule-add" | "schedule-cancel" | "game-mode" | "live-cap" | "game-save" | "game-deploy" | "deploy-cancel" => Role::Admin,
             _ => Role::Operator,
         }
     }
@@ -894,7 +902,12 @@ impl Plan {
 impl Plan {
     /// Whether it's about the mini game schedule, whose page it goes back to.
     fn is_schedule(&self) -> bool {
-        matches!(self.what.as_str(), "schedule-add" | "schedule-cancel" | "game-mode" | "live-cap")
+        matches!(self.what.as_str(), "schedule-add" | "schedule-cancel" | "game-mode" | "live-cap" | "deploy-cancel")
+    }
+
+    /// Whether it's about the game catalog, whose page it goes back to.
+    fn is_game(&self) -> bool {
+        matches!(self.what.as_str(), "game-save" | "game-deploy")
     }
 }
 
@@ -910,6 +923,7 @@ async fn describe(f: &Fleet, p: &Plan) -> Result<String, Fail> {
             })
         }
         "live-cap" => return Ok(format!("At most {} mini games are open at once.", p.minutes)),
+        "game-save" | "game-deploy" | "deploy-cancel" => return crate::games::describe(f, p.what.as_str(), &p.world, &p.to, p.at, &p.settings, p.id).await,
         _ => {}
     }
     let c = f.pool.get().await?;
@@ -964,7 +978,7 @@ async fn plan(State(app): State<Shared>, h: HeaderMap, Form(p): Form<Plan>) -> R
         return error_page(&app, &s.page, 400, "Say what first.");
     }
     // these two come from their own forms, which check them
-    if matches!(p.what.as_str(), "create" | "configure") {
+    if matches!(p.what.as_str(), "create" | "configure" | "game-save") {
         return error_page(&app, &s.page, 400, "Use the world's own form for that.");
     }
     if !p.interrupts() {
@@ -992,7 +1006,9 @@ async fn ask(app: &App, s: &Staff, p: Plan) -> Response {
     if let Err(e) = saved {
         return oops(app, &s.page, e);
     }
-    let back = if p.is_schedule() {
+    let back = if p.is_game() {
+        "/fleet/games".to_string()
+    } else if p.is_schedule() {
         "/fleet/schedule".to_string()
     } else if p.what == "retire" || p.world.is_empty() { "/fleet".to_string() } else { format!("/fleet/w/{}", p.world) };
     layout(
@@ -1058,7 +1074,9 @@ async fn confirm(State(app): State<Shared>, h: HeaderMap, Form(cf): Form<Confirm
         }
     }
     match execute(&s.fleet, &p, &s.name).await {
-        Ok(_) => Redirect::to(if p.is_schedule() {
+        Ok(_) => Redirect::to(if p.is_game() {
+            "/fleet/games".to_string()
+        } else if p.is_schedule() {
             "/fleet/schedule".to_string()
         } else if p.world.is_empty() || p.what == "retire" || p.what == "forget" { "/fleet".to_string() } else { format!("/fleet/w/{}", p.world) }.as_str()).into_response(),
         Err(e) => oops(&app, &s.page, e),
@@ -1115,6 +1133,13 @@ pub async fn execute(f: &Fleet, p: &Plan, by: &str) -> Result<(), Fail> {
             f.add_entry(&e, by).await?;
         }
         "schedule-cancel" => f.cancel_entry(p.id).await?,
+        "game-save" => {
+            let t: toml::Table = toml::from_str(&p.settings).map_err(|e| Fail { status: 400, message: format!("that game doesn't read: {e}") })?;
+            f.save_def(&t, by).await?;
+        }
+        "game-deploy" if p.at > t => drop(f.plan_deploy(w, &p.to, p.at, by).await?),
+        "game-deploy" => drop(f.deploy(w, &p.to, by).await?),
+        "deploy-cancel" => f.cancel_deploy(p.id).await?,
         "game-mode" => f.set_game_mode(w, p.text.trim()).await?,
         "live-cap" => {
             f.set_max_live(p.minutes.max(0) as usize).await?;

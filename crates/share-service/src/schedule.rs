@@ -247,6 +247,11 @@ impl Fleet {
             let g = out.entry(key.clone()).or_insert_with(|| Game { game: key.clone(), name: if name.is_empty() { title_of(&key) } else { name }, members: vec![] });
             g.members.push(Member { id: r.get(0), state: r.get(2), draining: status["draining"].as_bool().unwrap_or(false) });
         }
+        // a game defined in the catalog is known before any copy runs, so the
+        // plan can name it and the deploy can come first
+        for (id, _, name, _) in self.defs().await? {
+            out.entry(id.clone()).or_insert_with(|| Game { game: id.clone(), name: if name.is_empty() { title_of(&id) } else { name }, members: vec![] });
+        }
         Ok(out)
     }
 
@@ -389,6 +394,7 @@ impl Fleet {
     }
 
     pub async fn run_schedule_at(&self, t: i64) -> R<()> {
+        self.run_deploys_at(t).await?;
         let entries = self.entries_at(t).await?;
         let cap = self.max_live().await?;
         let games = self.games().await?;
@@ -462,6 +468,8 @@ impl Fleet {
         let live: Vec<Value> = live_at(&entries, t, cap)
             .into_iter()
             .filter(|(g, _)| modes.get(g).is_some_and(|m| m.0 == "schedule"))
+            // nothing to open until a copy runs
+            .filter(|(g, _)| games.get(g).is_some_and(|g| !g.members.is_empty()))
             .filter_map(|(g, id)| {
                 let (_, from, until) = by_id.get(&id)?.picks(t)?;
                 Some(json!({ "game": g, "name": name(&g), "since": from, "until": until }))

@@ -154,6 +154,15 @@ CREATE TABLE IF NOT EXISTS fleet_games (
     warned BIGINT NOT NULL DEFAULT 0, asserted BIGINT NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS fleet_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS fleet_game_defs (
+    id TEXT NOT NULL, version INT NOT NULL, name TEXT NOT NULL DEFAULT '', tbl TEXT NOT NULL DEFAULT '',
+    by_staff TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL, PRIMARY KEY (id, version)
+);
+CREATE TABLE IF NOT EXISTS fleet_deploys (
+    id BIGSERIAL PRIMARY KEY, game TEXT NOT NULL, node TEXT NOT NULL, version INT NOT NULL DEFAULT 0, at BIGINT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'planned', note TEXT NOT NULL DEFAULT '', action BIGINT NOT NULL DEFAULT 0,
+    cancelled BOOL NOT NULL DEFAULT false, by_staff TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL
+);
 "#;
 
 /// The registry: a pool of connections and the salt for counting players.

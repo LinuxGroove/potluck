@@ -58,6 +58,45 @@ Nothing is sent to the nodes until an entry's time comes; adding an entry
 that changes something *right now* goes through the console's usual preview
 and confirm, with the games that would close and the people in them.
 
+## The game catalog and deploying a game
+
+A game is defined once in the console (`/fleet/games`, Define a game), like a
+world but with only the settings a game has:
+
+* what it plays: a base game's id (`bedwars`, `skywars`, `buildbattle`,
+  `wrangle`, `trapsmith`, `zone-rush`) or a creation's market code (`CODE`, or
+  `CODE@3` to hold a version);
+* copies (rounds at once) and warm copies (kept awake), and how many players a
+  copy takes;
+* fewest and most players in a round (the base game's `min` and `max` knobs),
+  and any other knob as `creation.knob = value`;
+* the world it plays in (land, the time held), whether it's for all ages, and
+  its place and color in the Lobby.
+
+Each save is a new version of the definition, kept like a template's. A game's
+id is its pool's id (`bedwars` makes `bedwars-1` to `bedwars-3`), so the
+schedule, the Lobby and the market already know it by that name. Defining a
+game changes nothing that runs, and the schedule can name a defined game
+before any copy exists.
+
+**Deploying is a separate step.** Pick a game and a node: the node makes the
+pool as it does for a `[[world]]` with `copies` in its `server.toml` (each
+copy a world of its own on a port of its own, one gate in the Lobby), keeps it
+in `fleet-worlds.toml`, and starts the warm copies. A deployed game follows the
+plan from the start (or keeps whatever mode it had), so it stays closed, with
+no gate and no row on the Servers page, until an entry opens it or staff switch
+it to always on. A mystery stays one. A game can run on one node at a time; to
+change nodes, take its copies off the list first.
+
+**Deploys can be planned.** Give a time and the market asks the node at that
+time (`Fleet::run_deploys_at`, every pass of the schedule chores). A planned
+deploy shows under Deploys on the schedule page and on the Mini games page,
+where it can be removed until it happens. A node that isn't answering gets ten
+minutes before the deploy is given up and marked as failed with the reason.
+Planned deploys never show on the public schedule, so a launch can be prepared
+ahead of a mystery slot without giving it away; the public schedule lists a
+game as live only once a copy of it runs.
+
 ## Time zones
 
 Everything stored and sent is UTC seconds. The console form takes a local

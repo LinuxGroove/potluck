@@ -11,6 +11,7 @@ pub mod console;
 pub mod db;
 pub mod devices;
 pub mod fleet;
+pub mod games;
 pub mod forgejo;
 pub mod friends;
 pub mod groups;
