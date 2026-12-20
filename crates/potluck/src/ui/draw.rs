@@ -51,7 +51,7 @@ pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::FriendsMade | Screen::FriendMade(_) | Screen::ShareWorld | Screen::About | Screen::Goals => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::ShareWorld | Screen::About | Screen::Goals => Look::Sheet,
         _ => Look::Air,
     }
 }
@@ -494,7 +494,7 @@ pub fn draw_menu(
             + if kicker.is_some() { 12.5 * LINE + 6.0 } else { 0.0 }
             + if title_screen { 24.0 } else if sheet { 16.0 } else { 18.0 }
             // the maker's pages, across the top of its list
-            + if focus.screen == Screen::Maker { ACROSS_TABS + ACROSS_GAP + row_gap(rows) } else { 0.0 };
+            + if matches!(focus.screen, Screen::Maker | Screen::FriendsMade) { ACROSS_TABS + ACROSS_GAP + row_gap(rows) } else { 0.0 };
         // a sheet's padding and its prompts; for Look inside, the sheet fills the screen
         let room = match look {
             Look::Map => win.y - 40.0 - 52.0 - 52.0 - 26.0 - 60.0,
@@ -1095,6 +1095,10 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
                 inside(sh, ctx, m, side, focus.scroll);
             } else {
                 sh.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::bottom(ctx.u(16.0)), flex_shrink: 0.0, ..default() }).with_children(|h| head(h, ctx, m, false, SHEET_TITLE));
+                // the friends' market's kinds, across the top as the maker's pages are
+                if let (Some((pages, on)), Screen::FriendsMade) = (m.pages, &focus.screen) {
+                    sh.spawn(Node { margin: UiRect::bottom(ctx.u(ACROSS_GAP)), flex_shrink: 0.0, ..default() }).with_children(|t| tabs_across(t, ctx, pages, on));
+                }
                 sh.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::left(ctx.u(4.0)), flex_shrink: 1.0, overflow: Overflow::clip(), ..default() }).with_children(|l| {
                     // the market's QR code beside what it's for
                     if let Some(q) = m.items.iter().position(|i| i.kind == Kind::Qr) {

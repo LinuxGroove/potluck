@@ -850,6 +850,7 @@ fn shot(
                 "question" => ui::Screen::Panel,
                 "share" => ui::Screen::ShareWorld,
                 "friends" => ui::Screen::Friends,
+                "friendsmade" => ui::Screen::FriendsMade,
                 "worlds" => ui::Screen::Worlds(false),
                 "backpack" | "workbench" => ui::Screen::Backpack,
                 "chest" => ui::Screen::Chest,
@@ -1018,6 +1019,11 @@ fn shot(
                     blocked: vec![],
                 });
                 focus.open_worlds = vec![share::OpenWorld { code: "K7FQ2M".into(), name: "Kaden's world".into(), by: "Kaden".into(), handle: "kaden".into(), players: 3, max_players: 9, invited: true }];
+            }
+            if sc == "friendsmade" {
+                let made = |n: usize, name: &str, kind: &str, by: &str| share::FriendMade { code: format!("ABCD{n:04}"), name: name.into(), kind: kind.into(), by: by.into(), handle: by.to_lowercase(), version: 2 + n as u32 % 3, ..Default::default() };
+                focus.friends_made = Some(vec![made(1, "Moss Mole", "creature", "Drew"), made(2, "Lantern block", "block", "Kaden"), made(3, "Berry pie", "food", "Drew"), made(4, "Rope swing", "item", "Kaden"), made(5, "Hot air balloon", "creature", "Drew"), made(6, "Zone Rush remix", "game", "Kaden")]);
+                focus.made_more = true;
             }
             if sc == "keyboard" {
                 // a pad typing a line
