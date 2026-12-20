@@ -11,6 +11,7 @@
 //! because the server does it, not the page.
 
 mod picker;
+mod schedule;
 mod templates;
 mod testing;
 mod worlds;
@@ -44,6 +45,8 @@ pub fn routes() -> Router<Shared> {
         .route("/fleet/w/{id}/settings", get(worlds::settings_page).post(worlds::save_settings))
         .route("/fleet/new", get(worlds::new_page).post(worlds::new_world))
         .route("/fleet/creations", get(picker::page))
+        .route("/fleet/schedule", get(schedule::page))
+        .route("/fleet/schedule/add", post(schedule::add))
         .route("/fleet/templates", get(templates::list_page))
         .route("/fleet/templates/save", post(templates::save))
         .route("/fleet/templates/import", post(templates::import))
@@ -874,7 +877,7 @@ pub struct Plan {
 impl Plan {
     fn needs(&self) -> Role {
         match self.what.as_str() {
-            "stop" | "move" | "forget" | "retire" | "create" | "configure" => Role::Admin,
+            "stop" | "move" | "forget" | "retire" | "create" | "configure" | "schedule-add" | "schedule-cancel" | "game-mode" | "live-cap" => Role::Admin,
             _ => Role::Operator,
         }
     }
@@ -888,8 +891,27 @@ impl Plan {
     }
 }
 
+impl Plan {
+    /// Whether it's about the mini game schedule, whose page it goes back to.
+    fn is_schedule(&self) -> bool {
+        matches!(self.what.as_str(), "schedule-add" | "schedule-cancel" | "game-mode" | "live-cap")
+    }
+}
+
 /// What a plan will do, in words, with how many players it reaches.
 async fn describe(f: &Fleet, p: &Plan) -> Result<String, Fail> {
+    match p.what.as_str() {
+        "schedule-add" | "schedule-cancel" => return crate::schedule::describe(f, &p.what, &p.settings, p.id).await,
+        "game-mode" => {
+            return Ok(match p.text.as_str() {
+                "schedule" => format!("{} follows the schedule from now on: it's open only when an entry opens it, and closed otherwise (rounds under way finish first).", p.world),
+                "off" => format!("Closes {} and keeps it closed until someone opens it. Rounds under way finish first.", p.world),
+                _ => format!("{} goes back to being always open, whatever the schedule says.", p.world),
+            })
+        }
+        "live-cap" => return Ok(format!("At most {} mini games are open at once.", p.minutes)),
+        _ => {}
+    }
     let c = f.pool.get().await?;
     let (name, players) = match c.query_opt("SELECT name, players FROM fleet_worlds WHERE id = $1", &[&p.world]).await? {
         Some(r) => (r.get::<_, String>(0), r.get::<_, i32>(1) as i64),
@@ -970,7 +992,9 @@ async fn ask(app: &App, s: &Staff, p: Plan) -> Response {
     if let Err(e) = saved {
         return oops(app, &s.page, e);
     }
-    let back = if p.what == "retire" || p.world.is_empty() { "/fleet".to_string() } else { format!("/fleet/w/{}", p.world) };
+    let back = if p.is_schedule() {
+        "/fleet/schedule".to_string()
+    } else if p.what == "retire" || p.world.is_empty() { "/fleet".to_string() } else { format!("/fleet/w/{}", p.world) };
     layout(
         app,
         &s.page,
@@ -1034,7 +1058,9 @@ async fn confirm(State(app): State<Shared>, h: HeaderMap, Form(cf): Form<Confirm
         }
     }
     match execute(&s.fleet, &p, &s.name).await {
-        Ok(_) => Redirect::to(if p.world.is_empty() || p.what == "retire" || p.what == "forget" { "/fleet".to_string() } else { format!("/fleet/w/{}", p.world) }.as_str()).into_response(),
+        Ok(_) => Redirect::to(if p.is_schedule() {
+            "/fleet/schedule".to_string()
+        } else if p.world.is_empty() || p.what == "retire" || p.what == "forget" { "/fleet".to_string() } else { format!("/fleet/w/{}", p.world) }.as_str()).into_response(),
         Err(e) => oops(&app, &s.page, e),
     }
 }
@@ -1084,6 +1110,16 @@ pub async fn execute(f: &Fleet, p: &Plan, by: &str) -> Result<(), Fail> {
         "move" => f.start_move(w, &p.to, by).await?,
         "create" => f.create_world(&p.to, w, &p.settings, by).await?,
         "configure" => drop(f.queue("configure", w, "", 0, &p.settings, by).await?),
+        "schedule-add" => {
+            let e: crate::schedule::Entry = serde_json::from_str(&p.settings).map_err(|e| Fail { status: 400, message: format!("that entry doesn't read: {e}") })?;
+            f.add_entry(&e, by).await?;
+        }
+        "schedule-cancel" => f.cancel_entry(p.id).await?,
+        "game-mode" => f.set_game_mode(w, p.text.trim()).await?,
+        "live-cap" => {
+            f.set_max_live(p.minutes.max(0) as usize).await?;
+            f.run_schedule().await?;
+        }
         "forget" => {
             let c = f.pool.get().await?;
             c.execute("UPDATE fleet_worlds SET removed = true WHERE id = $1", &[&w]).await?;

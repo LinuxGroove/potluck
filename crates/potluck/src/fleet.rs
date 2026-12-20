@@ -41,6 +41,11 @@ pub enum ActionKind {
     Configure,
     /// A world moves away from this node: save, stop, back it up.
     Release,
+    /// The schedule closed a mini game (a world or a pool): it takes no
+    /// newcomers, lets the round it's in finish, then saves and stops.
+    Drain,
+    /// The schedule opened a mini game again.
+    Open,
 }
 
 /// Something the console asked a node to do.
@@ -191,7 +196,7 @@ impl Node {
                     serde_json::json!({
                         "id": id, "name": cfg.name, "state": state, "address": cfg.address, "max": cfg.max_players,
                         "all_ages": cfg.all_ages, "mode": crate::portals::mode_word(cfg.mode), "status": st,
-                        "table": sh.tables.get(id).cloned().unwrap_or_default(),
+                        "table": sh.tables.get(id).cloned().unwrap_or_default(), "draining": sh.draining.contains(id),
                     })
                 })
                 .collect();

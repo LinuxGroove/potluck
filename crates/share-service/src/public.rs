@@ -42,6 +42,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/public/boards", get(boards))
         .route("/api/public/servers", get(servers))
         .route("/api/public/jams", get(jams))
+        .route("/api/public/schedule", get(schedule))
         .route("/api/public/removed", get(removed))
 }
 
@@ -182,6 +183,25 @@ async fn servers(State(app): State<Shared>) -> Response {
     .map(|w| json!({ "id": w["id"], "name": w["name"], "about": w["about"], "state": w["state"], "players": w["players"], "max_players": w["max"], "game": w["game"], "group": w["group"] }))
     .collect();
     open(json!({ "servers": servers, "official": official }), 60)
+}
+
+/// Which mini games are open and which open next. Mystery entries are
+/// "???" with their time and hint (`schedule::public_schedule`).
+async fn schedule(State(app): State<Shared>, Query(q): Query<ScheduleQ>) -> Response {
+    let f = match crate::fleet::fleet(&app) {
+        Ok(f) => f,
+        // a market with no fleet has nothing planned
+        Err(_) => return open(json!({ "now": crate::db::now(), "live": [], "upcoming": [] }), 60),
+    };
+    match f.public_schedule(q.days.unwrap_or(crate::schedule::DAYS)).await {
+        Ok(v) => open(v, 60),
+        Err(e) => failed(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ScheduleQ {
+    days: Option<i64>,
 }
 
 async fn jams(State(app): State<Shared>) -> Response {
