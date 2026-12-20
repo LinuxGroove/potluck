@@ -714,6 +714,39 @@ impl Library {
         Ok(new_id)
     }
 
+    /// Keeps a creation of the player's own that the market had and this
+    /// device hadn't: its files go in their folder like any they made, and the
+    /// mark says it's already on the market, so sharing again makes its next
+    /// version and not a second code.
+    pub fn install_mine(&mut self, p: Payload, code: &str, version: u32, everyone: bool) -> Result<String, String> {
+        let base = slug(&p.id);
+        let mut id = base.clone();
+        let mut n = 2;
+        while self.list.contains_key(&id) || mine_dir().join(&id).exists() {
+            id = format!("{base}-{n}");
+            n += 1;
+        }
+        let mut c = Creation::from_payload(p, Origin::Mine)?;
+        let dir = mine_dir().join(&id);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
+        let mut files = c.files.clone();
+        files.entry("AGENTS.md".into()).or_insert_with(|| AGENTS_MD.into());
+        files.entry("types/potluck.d.luau".into()).or_insert_with(|| TYPES.into());
+        for (name, text) in &files {
+            let p = dir.join(name);
+            if let Some(parent) = p.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
+        }
+        let knobs = std::mem::take(&mut c.knobs);
+        let mut c = load_dir(&id, &dir).ok_or("couldn't read it back")?;
+        c.knobs = knobs;
+        self.list.insert(id.clone(), c);
+        self.mark(&id, Mark { code: code.to_string(), version, everyone });
+        Ok(id)
+    }
+
     /// Adds (or updates) a creation that arrived from a friend or a code.
     pub fn add(&mut self, mut c: Creation) -> String {
         // never let one from outside overwrite one of mine or the base game's

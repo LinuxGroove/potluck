@@ -578,6 +578,7 @@ pub fn cases() -> Vec<Case> {
         Case { long: false, name: "friends' creations, asking", set: |w| go(w, Screen::FriendsMade) },
         Case { long: false, name: "friends' creations, none yet", set: |w| { go(w, Screen::FriendsMade); focus(w).friends_made = Some(vec![]) } },
         Case { long: false, name: "a friend's creation", set: |w| { focus(w).friends_made = Some(friends_made()); go(w, Screen::FriendMade("ABCD0002".into())); focus(w).status = "Added A very long name for a lantern block that wraps to your creations.".into() } },
+        Case { long: false, name: "one of mine on the market", set: |w| { focus(w).my_made = Some(vec![crate::share::MyMade { code: "ABCD0009".into(), name: "A very long name for a creature that lives only on the market".into(), kind: "creature".into(), about: "Wanders the meadow and hums a long tune to anyone who stands still.".into(), version: 3, listing: "listed".into(), visibility: "everyone".into(), state: "held".into(), ..Default::default() }]); go(w, Screen::MyMade("ABCD0009".into())); focus(w).status = "Getting it...".into() } },
         Case { long: false, name: "a sign", set: |w| { focus(w).fields.insert("sign1".into(), "Ken's farm".into()); go(w, Screen::Sign([0, 0, 0])) } },
         Case { long: false, name: "a parent's OK", set: |w| go(w, Screen::ParentOk(Box::new(Act::OpenFriends))) },
         Case {

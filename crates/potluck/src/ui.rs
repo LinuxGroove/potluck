@@ -102,6 +102,8 @@ pub enum Screen {
     FriendsMade,
     /// One of them, by code: add it, bring it into this world.
     FriendMade(String),
+    /// One of the player's own on the market that this device hasn't got.
+    MyMade(String),
     /// One friend, by handle: their world, removing or blocking them.
     Friend(String),
     /// A parent's PIN before a younger player's new friend; then the act.
@@ -405,6 +407,10 @@ pub enum Act {
     OpenFriendsMade,
     /// One of those, by code.
     OpenFriendMade(String),
+    /// One of the player's own creations from the market, by code.
+    OpenMyMade(String),
+    /// Get one of them onto this device (and bring it into this world if true).
+    GetMine(String, bool),
     /// Whose creations the friends' market shows: everyone's, or one friend's (the way round).
     MadeWho(i8),
     /// The next (1) or last (-1) few of the friends' market's list.
@@ -753,6 +759,10 @@ pub struct Focus {
     pub friends: Option<crate::share::Friends>,
     /// What friends made, as far as the market's been asked, newest first.
     pub friends_made: Option<Vec<crate::share::FriendMade>>,
+    /// The player's own creations on the market, as last asked or kept.
+    pub my_made: Option<Vec<crate::share::MyMade>>,
+    /// Codes being fetched as the player's own: (code, bring into the world).
+    pub mine_get: Vec<(String, bool)>,
     /// The market has more of it than is here.
     pub made_more: bool,
     /// Whose creations the friends' market shows (0 is everyone's, then makers in `made_makers`' order).
@@ -872,6 +882,8 @@ impl Default for Focus {
             qr: None,
             friends: None,
             friends_made: None,
+            my_made: None,
+            mine_get: vec![],
             made_more: false,
             made_who: 0,
             made_page: 0,
@@ -1077,6 +1089,19 @@ pub fn made_makers(list: &[crate::share::FriendMade]) -> Vec<(String, String)> {
         }
     }
     v.sort_by_key(|(_, n)| n.to_lowercase());
+    v
+}
+
+/// The player's own creations the market has and this device hasn't: none
+/// that's gone from the market, none whose code a local creation already has.
+pub fn cloud_made<'a>(focus: &'a Focus, lib: &crate::creations::Library) -> Vec<&'a crate::share::MyMade> {
+    let Some(all) = &focus.my_made else { return vec![] };
+    let mut v: Vec<&crate::share::MyMade> = all
+        .iter()
+        .filter(|m| !m.removed && m.listing != "removed")
+        .filter(|m| !lib.marks.values().any(|k| k.code == m.code) && !lib.list.values().any(|c| c.code.as_deref() == Some(m.code.as_str())))
+        .collect();
+    v.sort_by_key(|m| std::cmp::Reverse(m.updated));
     v
 }
 
@@ -2092,7 +2117,12 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             for c in &list {
                 v.push(Item { label: c.manifest.name.clone(), kind: Kind::Card(Act::Inside(c.id.clone())) });
             }
-            if list.is_empty() {
+            // the player's own on the market that this device hasn't got yet
+            let cloud = if matches!(shelf, "Everything" | "Made by me") { cloud_made(focus, lib) } else { vec![] };
+            for m in &cloud {
+                v.push(button(format!("{}  ·  on the market", m.name), Act::OpenMyMade(m.code.clone())));
+            }
+            if list.is_empty() && cloud.is_empty() {
                 v.push(note(match shelf {
                     "In this world" => "Nothing from here runs in this world yet. Choose one on another shelf and bring it in.",
                     "Made by me" => "Nothing yet. Look inside any creation and Remix it to make one of your own.",
@@ -2509,6 +2539,42 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(note(focus.status.clone()));
             }
             v.push(button("Back", Act::OpenFriendsMade));
+            (m.name.clone(), v)
+        }
+        Screen::MyMade(code) => {
+            let Some(m) = focus.my_made.as_ref().and_then(|l| l.iter().find(|m| m.code == *code)) else {
+                return ("Gone".into(), vec![button("Back", Act::OpenLibrary)]);
+            };
+            let mut v = vec![note(format!("{} of yours, on the market", kind_name(&m.kind)))];
+            if !m.about.is_empty() {
+                v.push(note(m.about.clone()));
+            }
+            let who = match (m.visibility.as_str(), m.listing.as_str()) {
+                ("everyone", "listed") => "Shared to Everyone.",
+                ("everyone", _) => "Shared to Everyone, waiting for a moderator.",
+                _ => "Shared by code only.",
+            };
+            v.push(note(format!("Version {}  ·  {}", m.version, who)));
+            if m.state == "held" {
+                v.push(note("A moderator is looking at this version. You can still get it and change it."));
+            }
+            let had = lib.list.values().find(|c| c.code.as_deref() == Some(m.code.as_str()));
+            match had {
+                Some(c) => {
+                    v.push(button("Look inside", Act::Inside(c.id.clone())));
+                    v.push(note("It's on this computer now."));
+                }
+                None => {
+                    v.push(button("Get it", Act::GetMine(m.code.clone(), false)));
+                    if info.in_world {
+                        v.push(button("Get it and bring into this world", Act::GetMine(m.code.clone(), true)));
+                    }
+                }
+            }
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
+            v.push(button("Back", Act::OpenLibrary));
             (m.name.clone(), v)
         }
         Screen::Friend(handle) => {
@@ -3307,6 +3373,7 @@ pub fn menu_input(
             Screen::NewWorld(host) => Some(Act::NewWorldCancel(*host)),
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::FriendMade(_) => Some(Act::OpenFriendsMade),
+            Screen::MyMade(_) => Some(Act::OpenLibrary),
             Screen::Panel => Some(Act::Answer(None)),
             Screen::AgentShare(..) => Some(Act::AgentShare(false)),
             // putting back what's on the cursor, then away

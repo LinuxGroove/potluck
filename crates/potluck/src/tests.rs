@@ -14073,3 +14073,26 @@ fn a_hitch_lets_go_when_its_puller_goes_or_they_part() {
     creatures::step(&mut herd, &w, 0.05, &mut rng);
     assert!(herd.bodies[&2].hitch.is_none(), "pulled apart");
 }
+
+#[test]
+fn my_creations_from_the_market_are_offered_until_they_are_here_and_then_keep_their_code() {
+    use crate::creations::{Library, Origin};
+    use crate::share::MyMade;
+    home();
+    let mut lib = Library::load();
+    let c = lib.list["zone-rush"].clone();
+    let mut m = c.manifest.clone();
+    m.name = "Market Only Tag".into();
+    let payload = crate::creations::Payload { format: 1, id: "market-only-tag".into(), manifest: m, files: c.files.clone(), knobs: Default::default(), code: Some("MINE0001".into()), all_ages: true };
+    let mut focus = crate::ui::Focus::default();
+    let made = |code: &str, removed: bool| MyMade { code: code.into(), name: code.into(), version: 2, removed, ..Default::default() };
+    focus.my_made = Some(vec![made("MINE0001", false), made("MINE0002", true)]);
+    let codes = |f: &crate::ui::Focus, l: &Library| crate::ui::cloud_made(f, l).iter().map(|m| m.code.clone()).collect::<Vec<_>>();
+    assert_eq!(codes(&focus, &lib), vec!["MINE0001"], "what the market still has and this device hasn't, not what's gone");
+    let id = lib.install_mine(payload, "MINE0001", 2, true).unwrap();
+    assert_eq!(lib.list[&id].origin, Origin::Mine, "it's the player's own, so it can be edited and shared again");
+    assert_eq!(lib.marks[&id].code, "MINE0001", "and sharing it again makes its next version, not a second code");
+    assert_eq!(lib.marks[&id].version, 2);
+    assert!(codes(&focus, &lib).is_empty(), "once it's here it isn't offered again");
+    let _ = std::fs::remove_dir_all(crate::settings::data_dir().join("creations").join(&id));
+}

@@ -1711,7 +1711,25 @@ pub fn do_acts(
             Act::OpenLibrary => {
                 // creations made by a tool since the game started
                 lib.rescan_mine();
+                // the player's own on the market: what was kept shows at once,
+                // and the market is asked again (only once anything has gone online)
+                if focus.my_made.is_none() {
+                    focus.my_made = crate::share::cached_mine(&Who::of(&settings));
+                }
+                if settings.age_asked {
+                    shares.my_made(&Who::of(&settings));
+                }
                 focus.go(Screen::Library)
+            }
+            Act::OpenMyMade(code) => {
+                focus.status.clear();
+                focus.go(Screen::MyMade(code));
+            }
+            Act::GetMine(code, bring) => {
+                let code = crate::share::clean_code(&code);
+                focus.status = "Getting it...".into();
+                focus.mine_get.push((code.clone(), bring));
+                shares.load(&Who::of(&settings), &code, None);
             }
             Act::OpenBlocks if settings.survival => {
                 // in survival, the backpack: on the slot in hand
@@ -2740,7 +2758,7 @@ pub fn today() -> (i32, i32) {
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::OpenFriendsMade | Act::AddMade(_)
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..)
     )
 }
 
@@ -2916,6 +2934,24 @@ pub fn share_results(
                         ))]));
                         focus.go(ask.from);
                     }
+                }
+            }
+            // one of the player's own from the market, onto this device
+            Done::Loaded { code, version, payload } if focus.mine_get.iter().any(|(c, _)| *c == crate::share::clean_code(&code)) => {
+                let key = crate::share::clean_code(&code);
+                let bring_it = focus.mine_get.iter().any(|(c, b)| *c == key && *b);
+                focus.mine_get.retain(|(c, _)| *c != key);
+                let everyone = focus.my_made.as_ref().and_then(|l| l.iter().find(|m| m.code == key)).is_some_and(|m| m.visibility == "everyone");
+                match lib.install_mine(payload, &code, version, everyone) {
+                    Ok(id) => {
+                        let name = lib.list.get(&id).map(|c| c.manifest.name.clone()).unwrap_or_default();
+                        focus.status = format!("{name} is on this computer now.");
+                        toasts.push(format!("{name} is in your creations"));
+                        if bring_it && info.in_world {
+                            bring(&id, &mut lib, &mut scripts, &mut herd, &mut net, &mut toasts);
+                        }
+                    }
+                    Err(e) => focus.status = format!("Couldn't get it: {e}"),
                 }
             }
             // added from a friend's listing: kept, not brought into the world
@@ -3101,6 +3137,10 @@ pub fn share_results(
             Done::Entered { theme } => {
                 focus.status = format!("Entered in the {theme} jam. Stars it gets until the jam ends count.");
                 toasts.push(format!("Entered in the {theme} jam"));
+            }
+            Done::MyMade { list } => {
+                crate::share::cache_mine(&Who::of(&settings), &list);
+                focus.my_made = Some(list);
             }
             Done::FriendsMade { list, more, offset } => {
                 focus.status.clear();

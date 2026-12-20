@@ -94,6 +94,8 @@ pub enum Done {
     Friends { page: Friends, said: String },
     /// A page of what friends made (from `offset`), and whether there's more.
     FriendsMade { list: Vec<FriendMade>, more: bool, offset: usize },
+    /// All the player's own creations on the market.
+    MyMade { list: Vec<MyMade> },
     /// A world shared from home is open on the market: the first time with
     /// the key to share it with, then on each heartbeat.
     WorldShared(WorldOpen),
@@ -178,6 +180,27 @@ pub struct FriendMade {
     pub remixes: i64,
     pub all_ages: bool,
     pub cover: bool,
+}
+
+/// One of the player's own creations on the market, as `/api/mine` lists it:
+/// every state of it, so a device that hasn't got it can offer it.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct MyMade {
+    pub code: String,
+    pub name: String,
+    pub kind: String,
+    pub about: String,
+    pub version: u32,
+    /// "listed", "unlisted", "waiting", "hidden" or "removed".
+    pub listing: String,
+    /// "everyone" or "code".
+    pub visibility: String,
+    /// The newest version's: "ok", "waiting" or "held".
+    pub state: String,
+    pub removed: bool,
+    pub all_ages: bool,
+    pub updated: i64,
 }
 
 /// A world shared from home that the player may join.
@@ -733,6 +756,27 @@ fn trusted_key(market: &str, shown: &str) -> Result<String, String> {
     }
 }
 
+fn mine_cache_path() -> std::path::PathBuf {
+    crate::settings::data_dir().join("market-mine.json")
+}
+
+/// The last list of the player's own creations the market gave, kept for
+/// offline and only for the market and device that asked, so another account
+/// on this computer never sees it.
+pub fn cached_mine(who: &Who) -> Option<Vec<MyMade>> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(mine_cache_path()).ok()?).ok()?;
+    if v["market"].as_str()? != who.market || v["device"].as_str()? != who.device {
+        return None;
+    }
+    serde_json::from_value(v["list"].clone()).ok()
+}
+
+pub fn cache_mine(who: &Who, list: &[MyMade]) {
+    let _ = std::fs::create_dir_all(crate::settings::data_dir());
+    let v = json!({ "market": who.market, "device": who.device, "list": list });
+    let _ = std::fs::write(mine_cache_path(), serde_json::to_string(&v).unwrap_or_default());
+}
+
 fn cache_dir() -> std::path::PathBuf {
     crate::settings::data_dir().join("cache").join("files")
 }
@@ -1241,6 +1285,29 @@ impl ShareJobs {
                 Done::FriendsMade { list, more: v["more"].as_bool().unwrap_or(false), offset }
             }
             Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    /// The player's own creations on the market, every state of them. Only
+    /// the list: nothing is fetched until the player picks one.
+    pub fn my_made(&self, who: &Who) {
+        self.run(who, |c| {
+            let mut all: Vec<MyMade> = vec![];
+            // a page is 40; a few hundred creations is a lot for one player
+            for _ in 0..10 {
+                match c.market("GET", &format!("/api/mine?offset={}", all.len()), None) {
+                    Ok(v) => {
+                        let page: Vec<MyMade> = serde_json::from_value(v["creations"].clone()).unwrap_or_default();
+                        let more = v["more"].as_bool().unwrap_or(false) && !page.is_empty();
+                        all.extend(page);
+                        if !more {
+                            break;
+                        }
+                    }
+                    Err(e) => return Done::Failed(e.text()),
+                }
+            }
+            Done::MyMade { list: all }
         });
     }
 
