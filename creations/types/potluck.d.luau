@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.52, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.1
+-- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.1
 
 export type Position = vector | { number }
 
@@ -198,7 +198,7 @@ export type World = {
 	-- 0.33: "home" or "dusk" (the Long Dusk, past the wild)
 	place: (pos: Position) -> "home" | "dusk",
 	-- 0.33: sends a player there at once, through the dark, saying the place's name
-	send: (player: Player | number, pos: Position, name: string?) -> boolean,
+	send: (player: Player | number, pos: Position, name: string?, opts: { facing: Position? }?) -> boolean, -- facing: 0.53
 	-- 0.22
 	reward: (player: Player | number, xp: number) -> number,
 	xp: (player: Player | number) -> (number, number),

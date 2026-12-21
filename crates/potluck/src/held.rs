@@ -776,7 +776,8 @@ pub fn mine(
     unders: Query<(), With<UnderArm>>,
 ) {
     let carried = net.as_ref().and_then(|n| n.carried.get(&n.my_id)).map(|b| making.carried(b));
-    let held = carried.unwrap_or_else(|| me.held(settings.survival));
+    // a spectator holds nothing, and shows no hand
+    let held = if settings.spectator { 0 } else { carried.unwrap_or_else(|| me.held(settings.survival)) };
     if let Ok(mut h) = body.single_mut() {
         // empty hands in Your look's mirror, so nothing hides the look
         h.set_if_neq(Holds(if focus.screen.mirror() { 0 } else { held }));
@@ -787,7 +788,7 @@ pub fn mine(
         commands.entity(cam).with_child((InView { shown: None, grip: Grip::Arm, dip: 1.0, swing: Swinging::default(), pump: 0.0, phase: 0.0 }, Transform::default(), Visibility::Hidden));
         return;
     };
-    let show = me.first_person() && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen);
+    let show = !settings.spectator && me.first_person() && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen);
     vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
     if let Some(s) = swung.filter(|_| show) {
         v.swing.ask(s);
@@ -978,7 +979,7 @@ pub fn hand_light(
     mut meshes: ResMut<Assets<Mesh>>,
     mut light: Query<(Entity, &HandLight, &mut Transform, &mut PointLight, &mut LanternLight)>,
 ) {
-    let flame = items::block(me.held(settings.survival)).filter(|b| blocks::block(*b).light);
+    let flame = items::block(me.held(settings.survival)).filter(|_| !settings.spectator).filter(|b| blocks::block(*b).light);
     for (e, h, ..) in &light {
         if Some(h.0) != flame {
             commands.entity(e).despawn();

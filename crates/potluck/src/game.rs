@@ -1020,11 +1020,11 @@ pub fn host_step(
         }
     }
     // players creations sent somewhere (`world.send`)
-    for (pid, to, name) in scripts.send_changes() {
+    for (pid, to, name, facing) in scripts.send_changes() {
         if pid == my_id && me.is_some() {
-            me.as_mut().unwrap().sent = Some((to, name));
+            me.as_mut().unwrap().sent = Some((to, name, facing));
         } else {
-            net.send_to(pid, crate::net::Msg::Sent { at: to.to_array(), name });
+            net.send_to(pid, crate::net::Msg::Sent { at: to.to_array(), name, facing: facing.map(|f| f.to_array()) });
         }
     }
     // how fast creations let players heal by themselves

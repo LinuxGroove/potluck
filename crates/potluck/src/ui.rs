@@ -4296,7 +4296,7 @@ pub fn update_hud(
         // a menu is open: what pressing would do in the world doesn't apply
         prompt.clear();
     }
-    let held = if focus.screen == Screen::Playing && me.riding.is_none() && show {
+    let held = if focus.screen == Screen::Playing && me.riding.is_none() && show && !bare && !settings.spectator {
         match me.held(settings.survival) {
             0 => String::new(),
             t => crate::items::name(t).to_string(),
