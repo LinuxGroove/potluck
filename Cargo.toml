@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/potluck", "crates/share-service", "crates/pieces", "crates/wasm-libc"]
+members = ["crates/potluck", "crates/share-service", "crates/pieces"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,10 +19,3 @@ opt-level = 3
 codegen-units = 4
 lto = "thin"
 
-# The web build (tools/web.sh): small, since the page has to download it
-[profile.web]
-inherits = "release"
-opt-level = "s"
-lto = "thin"
-codegen-units = 16
-strip = "debuginfo"

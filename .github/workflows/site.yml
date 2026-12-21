@@ -61,13 +61,6 @@ jobs:
         # a dead link fails a pull request; on main it's a warning, so it never holds the site back
         continue-on-error: ${{ github.event_name != 'pull_request' }}
         run: python3 tools/linkcheck.py
-      - name: Put the browser build back at /play, if there is one
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release download web-latest -p play.tar.gz -D build 2>/dev/null; then
-            mkdir -p build/site/play && tar xzf build/play.tar.gz -C build/site/play
-          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/site

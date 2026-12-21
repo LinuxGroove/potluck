@@ -68,7 +68,6 @@ picture = """
 ## main.luau
 
 ```luau title=go-kart/main.luau
---!strict
 -- Go-kart: a rideable little car. Use the Go-kart item to set one down,
 -- Interact to climb in, steer with your movement and press Horn to beep.
 -- Bop an empty kart to pick it up again.
@@ -158,7 +157,6 @@ Points worth reading slowly:
 ## Tests
 
 ```luau title=go-kart/test.luau
---!strict
 local test = require("@potluck/test@0.8")
 local world = require("@potluck/world@0.25")
 

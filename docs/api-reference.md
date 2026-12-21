@@ -33,12 +33,12 @@ end)
 
 | Module | Version | Functions |
 |---|---|---|
-| [`@potluck/world`](#world) | 0.49 | 70 |
+| [`@potluck/world`](#world) | 0.50 | 71 |
 | [`@potluck/tweak`](#tweak) | 0.1 | 1 |
 | [`@potluck/game`](#game) | 0.2 | 6 |
 | [`@potluck/store`](#store) | 0.1 | 4 |
 | [`@potluck/input`](#input) | 0.1 | 4 |
-| [`@potluck/ui`](#ui) | 0.6 | 7 |
+| [`@potluck/ui`](#ui) | 0.7 | 8 |
 | [`@potluck/sound`](#sound) | 0.3 | 3 |
 | [`@potluck/net`](#net) | 0.2 | 2 |
 | [`@potluck/test`](#test) | 0.15 | 35 |
@@ -50,10 +50,12 @@ end)
 
 ## world
 
-`local world = require("@potluck/world@0.49")`
+`local world = require("@potluck/world@0.50")`
 
 ```luau
 world.creature: (def: CreatureDef) -> any
+-- 0.50: a creature of a creation under `[uses]` in potluck.toml, as a fresh table to change and give to `world.creature`
+world.borrow: (name: string, creature: string) -> CreatureDef
 -- (0.49) the same as the creature's own hitch, unhitch and hitched, by id
 world.hitch: (follower: number, leader: number, opts: { slack: number?, rigid: boolean? }?) -> (boolean, string?)
 world.unhitch: (id: number) -> boolean
@@ -137,7 +139,7 @@ world.biome: (pos: Position) -> string
 -- 0.33: "home" or "dusk" (the Long Dusk, past the wild)
 world.place: (pos: Position) -> "home" | "dusk"
 -- 0.33: sends a player there at once, through the dark, saying the place's name
-world.send: (player: Player, pos: Position, name: string?) -> boolean
+world.send: (player: Player | number, pos: Position, name: string?) -> boolean
 -- 0.22
 world.reward: (player: Player | number, xp: number) -> number
 world.xp: (player: Player | number) -> (number, number)
@@ -201,11 +203,13 @@ input.focused: (player: Player | number) -> boolean
 
 ## ui
 
-`local ui = require("@potluck/ui@0.6")`
+`local ui = require("@potluck/ui@0.7")`
 
 ```luau
 ui.show: (player: Player | number | nil, id: string, text: string, opts: { at: ("right" | "left" | "bottom" | "center")? }?) -> ()
 ui.hide: (player: Player | number | nil, id: string) -> ()
+-- 0.7: false takes the hotbar, health and backpack away, with what they carry in hand
+ui.hotbar: (player: Player | number | nil, shown: boolean) -> ()
 -- 0.2
 ui.meter: (player: Player | number | nil, id: string, value: number?, opts: { color: string? }?) -> ()
 ui.effect: (player: Player | number | nil, id: string, icon: string?, text: string?) -> ()

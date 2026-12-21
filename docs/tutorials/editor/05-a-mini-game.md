@@ -29,7 +29,6 @@ arena = "0.1"
 ## main.luau
 
 ```luau title=hot-spot/main.luau
---!strict
 -- Hot Spot: a small mini game. A glowing yellow spot sits on a platform and
 -- hops to a new place every few seconds. Stand on it alone and your score
 -- ticks up, a second at a time; share it and nobody scores. First to the
@@ -237,7 +236,6 @@ Your game gives `round.new` these: `room` (builds the waiting room), `build(done
 ## test.luau
 
 ```luau title=hot-spot/test.luau
---!strict
 local test = require("@potluck/test@0.15")
 local world = require("@potluck/world@0.44")
 

@@ -64,7 +64,6 @@ Open **Creations**, pick Honey Sandwich and **Bring in** (F). Open **Blocks** (E
 ## test.luau
 
 ```luau title=honey-sandwich/test.luau
---!strict
 local test = require("@potluck/test@0.8")
 local world = require("@potluck/world@0.27")
 

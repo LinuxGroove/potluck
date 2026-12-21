@@ -1044,13 +1044,11 @@ impl Signer {
 
     pub fn new() -> Signer {
         let mut b = [0u8; 32];
-        #[cfg(not(target_arch = "wasm32"))]
         getrandom::fill(&mut b).expect("random bytes");
         Signer { key: ed25519_dalek::SigningKey::from_bytes(&b) }
     }
 
     /// The one in `dir/fleet.key`, made the first time.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn load_or_make(dir: &std::path::Path) -> std::io::Result<Signer> {
         use base64::Engine;
         let path = dir.join("fleet.key");
@@ -1111,7 +1109,6 @@ impl Default for Signer {
 
 fn nonce() -> String {
     let mut b = [0u8; 16];
-    #[cfg(not(target_arch = "wasm32"))]
     let _ = getrandom::fill(&mut b);
     b.iter().map(|x| format!("{x:02x}")).collect()
 }

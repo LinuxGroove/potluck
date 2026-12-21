@@ -28,9 +28,6 @@ pub fn path() -> PathBuf {
 /// Starts this run's log, keeping the last run's beside it, and hooks
 /// crashes. Call once, first thing.
 pub fn start() {
-    if cfg!(target_arch = "wasm32") {
-        return;
-    }
     let dir = folder();
     let _ = std::fs::create_dir_all(&dir);
     let _ = std::fs::rename(path(), dir.join("potluck.previous.log"));

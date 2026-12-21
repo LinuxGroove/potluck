@@ -24,7 +24,6 @@ world = "0.11"
 and this `main.luau`:
 
 ```luau title=pocket-cat/main.luau
---!strict
 -- Pocket Cat: a small cat.
 
 local world = require("@potluck/world@0.11")
@@ -87,7 +86,6 @@ rough = 0.8
 ```
 
 ```luau title=pocket-cat/main.luau
---!strict
 -- Pocket Cat: a small cat that follows fish, purrs when it's patted and
 -- runs off when it's bopped.
 
@@ -163,7 +161,6 @@ The full lists are under **`@potluck/world`** and **`@potluck/sound`** on [the A
 ## Tests
 
 ```luau title=pocket-cat/test.luau
---!strict
 local test = require("@potluck/test@0.8")
 local world = require("@potluck/world@0.11")
 

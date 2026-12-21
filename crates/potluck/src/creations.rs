@@ -506,6 +506,9 @@ impl Library {
             let manifest: Manifest = toml::from_str(&files["potluck.toml"]).expect("base creation manifest");
             lib.list.insert(id.to_string(), Creation { id: id.to_string(), manifest, files, dir: None, origin: Origin::Base, stamp: 0, knobs: BTreeMap::new(), code: None, all_ages: true });
         }
+        if mine_dir().is_dir() {
+            crate::editor::write(&mine_dir());
+        }
         if let Ok(rd) = std::fs::read_dir(mine_dir()) {
             for e in rd.flatten() {
                 if e.path().is_dir() {
@@ -677,6 +680,7 @@ impl Library {
             }
         }
         let mut c = load_dir(id, &dir).ok_or_else(|| format!("couldn't read {}", dir.display()))?;
+        crate::editor::write(&mine_dir());
         let changed = match self.list.get(id) {
             Some(old) => {
                 c.knobs = old.knobs.clone();
@@ -724,6 +728,7 @@ impl Library {
             }
             std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
         }
+        crate::editor::write(&mine_dir());
         let mut c = load_dir(&new_id, &dir).ok_or("couldn't read the remix back")?;
         c.knobs = src.knobs.clone();
         self.list.insert(new_id.clone(), c);
@@ -755,6 +760,7 @@ impl Library {
             }
             std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
         }
+        crate::editor::write(&mine_dir());
         let knobs = std::mem::take(&mut c.knobs);
         let mut c = load_dir(&id, &dir).ok_or("couldn't read it back")?;
         c.knobs = knobs;
