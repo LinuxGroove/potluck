@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 86;
+pub const PROTOCOL: u32 = 87;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -294,6 +294,9 @@ pub enum Msg {
     /// What each thing held does to blocks now (`world.digging`): how much
     /// faster it digs each kind and its level, all of it.
     Digging(Vec<(crate::items::Thing, crate::items::Digging)>),
+    /// What creations have players carry (`world.carry`), all of it, by
+    /// player (PROTOCOL 87).
+    Carried(Vec<(u32, Vec<crate::held::CarryBox>)>),
     /// What breaking each block gives now (`world.drops`), all of it.
     Drops(Vec<(crate::blocks::BlockId, crate::items::Drop)>),
     /// The weather and the season now (`@potluck/sky`).
@@ -614,6 +617,8 @@ pub struct Net {
     since_send: f32,
     /// Messages to send at the next chance (host: to everyone).
     pending: Vec<Msg>,
+    /// What creations have players carry (`world.carry`), by player.
+    pub carried: std::collections::BTreeMap<u32, Vec<crate::held::CarryBox>>,
     /// What this player wears (`world.wear`), for drawing them from behind.
     pub worn: [Thing; 5],
     /// This player's skin, as settings say (`skins::keep`): sent with the
@@ -647,7 +652,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), cheats: true, going: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), cheats: true, going: None, portal_asks: vec![] }
     }
 }
 
@@ -889,6 +894,7 @@ impl Net {
     }
 
     pub fn leave(&mut self) {
+        self.carried.clear();
         if let Role::Host(h) = &self.role {
             *h.stop_beacon.lock().unwrap() = true;
         }
@@ -953,6 +959,10 @@ impl Net {
     }
     pub fn broadcast_digging(&mut self, digging: Vec<(crate::items::Thing, crate::items::Digging)>) {
         self.pending.push(Msg::Digging(digging));
+    }
+    pub fn broadcast_carried(&mut self, list: Vec<(u32, Vec<crate::held::CarryBox>)>) {
+        self.carried = list.iter().cloned().collect();
+        self.pending.push(Msg::Carried(list));
     }
     pub fn broadcast_drops(&mut self, drops: Vec<(crate::blocks::BlockId, crate::items::Drop)>) {
         self.pending.push(Msg::Drops(drops));
@@ -1383,6 +1393,10 @@ pub fn host_net(
                     let digging = scripts.digging();
                     if !digging.is_empty() {
                         let _ = out.send(frame_msg(&Msg::Digging(digging)));
+                    }
+                    let carried = scripts.carry_list();
+                    if !carried.is_empty() {
+                        let _ = out.send(frame_msg(&Msg::Carried(carried)));
                     }
                     let drops = scripts.drops();
                     if !drops.is_empty() {
@@ -3008,6 +3022,13 @@ pub fn client_net(
                         })
                         .collect();
                 }
+                Msg::Carried(list) => {
+                    net.carried = list.into_iter().take(64).map(|(p, mut b)| {
+                        b.truncate(crate::held::CARRY_BOXES);
+                        b.retain(|b| b.size.iter().chain(&b.at).chain(&b.color).all(|v| v.is_finite()));
+                        (p, b)
+                    }).collect();
+                }
                 Msg::Drops(list) => {
                     let most = crate::script::MAX_GIVE;
                     me.rules.drops = list
@@ -3201,7 +3222,8 @@ pub fn draw_players(
                 let lift = mount.and_then(|b| bounce.as_ref().and_then(|x| x.0.get(&b.id))).copied().unwrap_or(0.0);
                 t.translation = t.translation.lerp(p.pos + Vec3::Y * lift, 0.4);
                 t.rotation = Quat::from_rotation_y(p.yaw);
-                holds.set_if_neq(crate::held::Holds(p.held));
+                let carried = net.carried.get(&p.id).map(|b| crate::held::carry_thing(b));
+                holds.set_if_neq(crate::held::Holds(carried.unwrap_or(p.held)));
                 wears.set_if_neq(crate::worn::Wears(p.worn));
                 let look = look_of_player(p, settings.young);
                 if person.look() != look.key {

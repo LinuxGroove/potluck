@@ -14184,3 +14184,33 @@ fn a_confirmed_helper_publish_goes_to_the_market_without_the_screen() {
     assert!(!matches!(f.screen, Screen::AgentShare(..)), "and the player wasn't asked");
     assert!(rx.try_recv().is_err(), "no answer until the market has answered");
 }
+
+#[test]
+fn a_creation_has_a_player_carry_a_thing() {
+    home();
+    let mut voxels = world();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }];
+    let code = r##"
+        local world = require("@potluck/world@0.52")
+        local t = 0
+        world.every(0.05, function()
+            t += 1
+            if t == 1 then world.carry(7, { { size = { 0.5, 0.5, 0.5 }, at = { 0, 0.25, 0 }, color = "#ff0000" } }) end
+            if t == 3 then world.carry(7, nil) end
+        end)
+    "##;
+    scripts.start(&creation(code), &mut herd).unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        scripts.tick(&mut voxels, &mut herd, 0.05);
+        if let Some(list) = scripts.carried_changes() {
+            seen.push(list);
+        }
+    }
+    assert_eq!(seen.len(), 2, "told when picked up and when put down: {seen:?}");
+    assert_eq!((seen[0][0].0, seen[0][0].1.len()), (7, 1));
+    assert_eq!(seen[1], vec![]);
+    assert!(crate::held::carry_thing(&seen[0][0].1) >= 0xF000, "numbered past every block and item");
+}

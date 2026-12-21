@@ -375,7 +375,11 @@ pub fn interact(
     // when there's nothing to use
     let go = c.interact || (c.place_pressed && !c.crouch);
     let go_item = c.interact || (c.place_pressed && !c.crouch && me.held(settings.survival) != 0 && crate::items::block(me.pockets.0[me.slot].thing).is_none());
-    if let Some(id) = me.aim_player {
+    // carrying something (`world.carry`), Interact uses it, whatever's aimed at
+    if go && net.carried.contains_key(&pid) {
+        me.swing(crate::held::Swing::Use);
+        actions.0.push((pid, Action::UseItem(dir.to_array())));
+    } else if let Some(id) = me.aim_player {
         // Interact on an AI player starts talking to it: chat opens with its name typed
         if go {
             if let Some(p) = net.remote_players().into_iter().find(|p| p.id == id && p.ai) {
@@ -1068,6 +1072,10 @@ pub fn host_step(
         } else {
             net.send_to(pid, crate::net::Msg::Perks(perks.to_vec()));
         }
+    }
+    // what creations have players carry, for every game here
+    if let Some(carried) = scripts.carried_changes() {
+        net.broadcast_carried(carried);
     }
     // what tools dig faster and what blocks give, for every game here
     if let Some(digging) = scripts.digging_changes() {

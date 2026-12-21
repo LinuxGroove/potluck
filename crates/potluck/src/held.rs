@@ -22,6 +22,8 @@ use bevy::prelude::*;
 
 use crate::blocks::{self, Shape};
 use models::{Finish, Hold};
+use serde::{Deserialize, Serialize};
+
 use crate::items::{self, Thing};
 use crate::player::{MainCamera, Me};
 use crate::render::{Clock, Eye, LanternLight, NotRaytraced};
@@ -30,6 +32,35 @@ use crate::textures::{BlockAtlas, Outline};
 /// What a person holds (`items::Thing`, 0 for nothing).
 #[derive(Component, Default, Clone, Copy, PartialEq, Debug)]
 pub struct Holds(pub Thing);
+
+/// One box of something a creation has a player carry (`world.carry`), in
+/// the space of a creature's body: blocks, `at` its middle.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub struct CarryBox {
+    pub size: [f32; 3],
+    pub at: [f32; 3],
+    pub color: [f32; 3],
+}
+
+/// The most boxes a carried thing has.
+pub const CARRY_BOXES: usize = crate::model::MAX_PARTS;
+
+/// Numbers past every block and item, standing for carried things in
+/// `Holds` and `InHand`.
+const CARRIED: Thing = 0xF000;
+
+/// The number a carried thing goes by while it's drawn: the same boxes
+/// always give the same one.
+pub fn carry_thing(boxes: &[CarryBox]) -> Thing {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    for b in boxes {
+        for v in b.size.iter().chain(&b.at).chain(&b.color) {
+            v.to_bits().hash(&mut h);
+        }
+    }
+    CARRIED + (h.finish() % 0x0fff) as Thing
+}
 
 /// A thing drawn in a hand, and what it is.
 #[derive(Component)]
@@ -85,6 +116,8 @@ enum Grip {
     Picture,
     /// A tool or a weapon's model, in the arm's hand.
     Model(Hold),
+    /// Something a creation has them carry, on top of the hand.
+    Carried,
 }
 
 /// A swing of what's in hand.
@@ -219,6 +252,8 @@ pub struct HeldLooks {
     /// (None for things that have none).
     models: HashMap<Thing, (u64, Option<Look>)>,
     model_mats: HashMap<bool, Handle<StandardMaterial>>,
+    /// Carried things' looks, by what they go by (`carry_thing`).
+    carried: HashMap<Thing, Look>,
     /// The first person view's own copies of a flame's materials
     /// (`Making::for_view`).
     view: HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>,
@@ -300,6 +335,9 @@ impl Making<'_> {
     /// in three dimensions, and anything else is as `look` draws it (as
     /// frames and shelves show everything).
     pub fn hand_look(&mut self, thing: Thing) -> Option<Look> {
+        if thing >= CARRIED {
+            return self.looks.carried.get(&thing).cloned();
+        }
         let list = if thing >= items::FIRST_MADE_ITEM { crate::made::items::generation() } else { 0 };
         let model = match self.looks.models.get(&thing) {
             Some((from, look)) if *from == list => look.clone(),
@@ -312,6 +350,44 @@ impl Making<'_> {
         model.or_else(|| self.look(thing))
     }
 
+    /// Makes the look of a carried thing, once, and says what it goes by.
+    fn carried(&mut self, boxes: &[CarryBox]) -> Thing {
+        let thing = carry_thing(boxes);
+        if self.looks.carried.contains_key(&thing) {
+            return thing;
+        }
+        // round its own middle, and no bigger than a block in the hand
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for b in boxes {
+            let (size, at) = (Vec3::from_array(b.size), Vec3::from_array(b.at));
+            lo = lo.min(at - size / 2.0);
+            hi = hi.max(at + size / 2.0);
+        }
+        let fit = (1.0 / (hi - lo).max_element().max(0.01)).min(1.0);
+        let bits: Vec<models::Bit> = boxes
+            .iter()
+            .map(|b| {
+                let [r, g, bl] = b.color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+                models::Bit { at: (Vec3::from_array(b.at) - (lo + hi) / 2.0) * fit, size: Vec3::from_array(b.size) * fit, color: u32::from_be_bytes([0, r, g, bl]), finish: Finish::Matte, lean: 0.0 }
+            })
+            .collect();
+        if let Some(mesh) = models::mesh(&bits, Finish::Matte) {
+            let part = (self.meshes.add(mesh), self.model_material(false));
+            self.looks.carried.insert(thing, Look { parts: vec![part], cube: true, hold: None, stamp: 0 });
+        }
+        thing
+    }
+
+    /// Flat colors (the mesh's own), metal catching more light.
+    fn model_material(&mut self, metal: bool) -> Handle<StandardMaterial> {
+        if let Some(m) = self.looks.model_mats.get(&metal) {
+            return m.clone();
+        }
+        let m = self.mats.add(StandardMaterial { perceptual_roughness: if metal { 0.38 } else { 0.85 }, metallic: if metal { 0.35 } else { 0.0 }, reflectance: if metal { 0.5 } else { 0.25 }, ..default() });
+        self.looks.model_mats.insert(metal, m.clone());
+        m
+    }
+
     fn model(&mut self, thing: Thing) -> Option<Look> {
         let model = match crate::made::items::tool(thing) {
             Some((name, picture)) => models::of_made(name, &picture),
@@ -321,15 +397,7 @@ impl Making<'_> {
         for finish in [Finish::Matte, Finish::Metal] {
             if let Some(mesh) = models::mesh(&model.bits, finish) {
                 let metal = finish == Finish::Metal;
-                let material = match self.looks.model_mats.get(&metal) {
-                    Some(m) => m.clone(),
-                    None => {
-                        // flat colors (the mesh's own), metal catching more light
-                        let m = self.mats.add(StandardMaterial { perceptual_roughness: if metal { 0.38 } else { 0.85 }, metallic: if metal { 0.35 } else { 0.0 }, reflectance: if metal { 0.5 } else { 0.25 }, ..default() });
-                        self.looks.model_mats.insert(metal, m.clone());
-                        m
-                    }
-                };
+                let material = self.model_material(metal);
                 parts.push((self.meshes.add(mesh), material));
             }
         }
@@ -560,6 +628,8 @@ fn in_view(grip: Grip) -> Transform {
         // forward, up and a little in, so the hand shows (smaller than
         // life, as the other things are, so it doesn't fill the corner)
         Grip::Arm => Transform::from_xyz(0.44, -0.33, -0.08).with_rotation(Quat::from_rotation_y(0.35) * Quat::from_rotation_x(1.95)).with_scale(Vec3::splat(0.55)),
+        // out in front and a little to the right, big enough to see it's round
+        Grip::Carried => Transform::from_xyz(0.3, -0.27, -0.72).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(0.15)).with_scale(Vec3::splat(0.36)),
         // the grip at the bottom right, the rest leaning up, ahead and in:
         // `roll` toward the middle, `tip` away from the eye, and `turn`
         // about the handle, so what works faces ahead, the way it strikes,
@@ -598,6 +668,8 @@ fn posed(grip: Grip, swing: Option<(Swing, f32)>) -> Transform {
         (Grip::Cube, Swing::Strike) => (Vec3::ZERO, Quat::from_rotation_x(-0.6 * over), Vec3::new(-0.15, 0.03, -0.12)),
         (Grip::Cube, Swing::Use) => (Vec3::ZERO, Quat::from_rotation_x(-0.2 * over), Vec3::new(-0.05, 0.03, -0.1)),
         (Grip::Arm, Swing::Strike) => (Vec3::ZERO, Quat::from_rotation_y(0.2 * over) * Quat::from_rotation_x(0.1 * over), Vec3::new(-0.07, 0.05, -0.14)),
+        (Grip::Carried, Swing::Strike) => (Vec3::ZERO, Quat::from_rotation_x(-0.6 * over), Vec3::new(-0.15, 0.03, -0.12)),
+        (Grip::Carried, Swing::Use) => (Vec3::ZERO, Quat::from_rotation_x(-0.3 * over), Vec3::new(-0.08, 0.05, -0.2)),
         (Grip::Arm, Swing::Use) => (Vec3::ZERO, Quat::from_rotation_y(0.08 * over), Vec3::new(-0.03, 0.02, -0.08)),
     };
     let g = rest.transform_point(at);
@@ -700,8 +772,11 @@ pub fn mine(
     mut arms: Query<(&HoldingArm, &mut Transform), (Without<InHand>, Without<InView>)>,
     mut left: Query<(Entity, &LeftArm, &mut Transform, &mut Visibility), (Without<InHand>, Without<InView>, Without<HoldingArm>)>,
     mut body: Query<&mut Holds, With<crate::net::MyView>>,
+    net: Option<Res<crate::net::Net>>,
+    unders: Query<(), With<UnderArm>>,
 ) {
-    let held = me.held(settings.survival);
+    let carried = net.as_ref().and_then(|n| n.carried.get(&n.my_id)).map(|b| making.carried(b));
+    let held = carried.unwrap_or_else(|| me.held(settings.survival));
     if let Ok(mut h) = body.single_mut() {
         // empty hands in Your look's mirror, so nothing hides the look
         h.set_if_neq(Holds(if focus.screen.mirror() { 0 } else { held }));
@@ -724,13 +799,14 @@ pub fn mine(
     let look = (held == 0).then(|| settings.look());
     // (the look too: the arm's drawn in it, empty or holding a tool)
     let want = (held, settings.look().key.to_string());
+    let under: Vec<Entity> = children.map(|c| c.iter().filter(|c| unders.contains(*c)).collect()).unwrap_or_default();
     let drawn: Vec<Entity> = children.map(|c| c.iter().filter(|c| things.contains(*c)).collect()).unwrap_or_default();
     let holding: Vec<Entity> = children.map(|c| c.iter().filter(|c| arms.contains(*c)).collect()).unwrap_or_default();
     if v.shown.as_ref() != Some(&want) || (held != 0 && drawn.is_empty()) {
         // dip out, change, come back
         v.dip = (v.dip + step).min(1.0);
         if v.dip >= 1.0 || !show {
-            for c in drawn.iter().chain(&holding) {
+            for c in drawn.iter().chain(&holding).chain(&under) {
                 commands.entity(*c).despawn();
             }
             v.shown = Some(want);
@@ -741,12 +817,19 @@ pub fn mine(
             } else if let Some(l) = making.hand_look(held) {
                 let l = making.for_view(&l);
                 v.grip = match l.hold {
+                    _ if carried.is_some() => Grip::Carried,
                     Some(hold) => Grip::Model(hold),
                     None if l.cube => Grip::Cube,
                     None => Grip::Picture,
                 };
                 let thing = commands.spawn((posed(v.grip, swing), Visibility::Inherited, InHand(held), ChildOf(e))).id();
                 draw(&mut commands, thing, &l, true);
+                // your arm reaches under what you carry
+                if carried.is_some() {
+                    let arm = draw_arm_under(Grip::Carried, &making.arm(&settings.look()));
+                    let on = commands.spawn((arm, Visibility::Inherited, ChildOf(e), UnderArm)).id();
+                    draw_arm(&mut commands, on, making.arm(&settings.look()));
+                }
                 // your arm holds a tool or weapon
                 if let Some(hold) = l.hold {
                     let arm = making.arm(&settings.look());
@@ -805,6 +888,18 @@ pub fn mine(
     }
 }
 
+/// The view's arm under something carried.
+#[derive(Component)]
+pub struct UnderArm;
+
+/// Where the arm goes so its hand is just under what `grip` holds.
+fn draw_arm_under(grip: Grip, arm: &[(Handle<Mesh>, Handle<StandardMaterial>, Vec3)]) -> Transform {
+    let hand = arm.iter().map(|a| a.2).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_default();
+    let (thing, rest) = (in_view(grip), in_view(Grip::Arm));
+    let palm = thing.translation + Vec3::new(0.03, -0.55 * thing.scale.y, 0.03 * CLOSE);
+    Transform { translation: palm - rest.rotation * (hand * rest.scale), rotation: rest.rotation, scale: rest.scale }
+}
+
 /// Hangs the view's arm (`Making::arm`) on `on`.
 fn draw_arm(commands: &mut Commands, on: Entity, arm: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Vec3)>) {
     for (mesh, mat, at) in arm {
@@ -832,7 +927,11 @@ pub fn hands(
     parts: Query<(&crate::creatures::PartView, Option<&Children>, &Transform), Without<Upright>>,
     things: Query<&InHand>,
     mut upright: Query<(&Upright, &mut Transform)>,
+    net: Option<Res<crate::net::Net>>,
 ) {
+    for boxes in net.iter().flat_map(|n| n.carried.values()) {
+        making.carried(boxes);
+    }
     for (person, holds, children) in &people {
         let Some(hand) = children.iter().find(|c| parts.get(*c).is_ok_and(|(p, ..)| person.is_right_hand(p))) else { continue };
         let Ok((_, inside, arm)) = parts.get(hand) else { continue };
@@ -849,7 +948,12 @@ pub fn hands(
             commands.entity(c).despawn();
         }
         if let Some(l) = making.hand_look(holds.0) {
-            let at = l.hold.map_or_else(|| in_a_hand(l.cube), |h| model_in_a_hand(h, arm.rotation));
+            let at = match l.hold {
+                Some(h) => model_in_a_hand(h, arm.rotation),
+                // something carried hangs from the hand at its own size
+                None if holds.0 >= CARRIED => Transform::from_xyz(0.0, -0.22, -0.12).with_scale(Vec3::splat(0.6)),
+                None => in_a_hand(l.cube),
+            };
             let thing = commands.spawn((at, Visibility::Inherited, InHand(holds.0), ChildOf(hand))).id();
             if let Some(hold) = l.hold.filter(|h| stays_upright(*h)) {
                 commands.entity(thing).insert(Upright(hold));

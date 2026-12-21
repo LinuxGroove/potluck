@@ -99,6 +99,8 @@ function test.rule(name, on) ask("rule", name, on) end
 function test.daytime(time) ask("daytime", time) end
 -- 0.16: the host opens or closes the share screen (`world.sharing`)
 function test.sharing(on) ask("sharing", on) end
+-- 0.17: whether a creation has a player carry something (`world.carry`)
+function test.carrying(player) return ask("carrying", player) end
 -- 0.11: a player types a command creations answer ("home"), heard as `command`
 function test.command(player, name) ask("command", player, name) end
 -- 0.10: a player exerts themselves (what sprinting, jumping and fighting add up to)
@@ -898,6 +900,11 @@ impl Harness {
                 let on = arg(1).and_then(|v| v.as_boolean()).unwrap_or(false);
                 self.scripts.set_sharing(on);
                 nothing
+            }
+            "carrying" => {
+                let p = self.player(arg(1), "carrying")?;
+                let carrying = self.scripts.carrying(p.id);
+                one(Value::Boolean(carrying))
             }
             "get_off" => {
                 let p = self.player(arg(1), "get_off")?;

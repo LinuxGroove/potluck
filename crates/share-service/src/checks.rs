@@ -542,7 +542,7 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.51"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.7"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.16"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.1")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.52"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.7"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.17"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.1")];
 /// A kind as the market knows it: "blocks", "Block" and " creatures " are
 /// "block" and "creature", so a plural or a capital doesn't stop a share.
 /// Anything else comes back as written, trimmed and lowercased, for the check

@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.51, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.7, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.16, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.1
+-- @potluck/world 0.52, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.7, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.1
 
 export type Position = vector | { number }
 
@@ -126,6 +126,7 @@ export type World = {
 	say: (text: string) -> (),
 	time: () -> number,
 	sharing: () -> boolean, -- 0.51: the host is on the share screen
+	carry: (player: Player | number, body: { any }?) -> (), -- 0.52: something in their hand, drawn from boxes
 	random: (a: number?, b: number?) -> number,
 	-- 0.2
 	after: (seconds: number, fn: () -> ()) -> number,
@@ -365,6 +366,7 @@ export type Test = {
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory", on: boolean) -> (), -- 0.9: the world's, for this case
 	daytime: (time: number) -> (), -- 0.8: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset; it stays there
 	sharing: (on: boolean) -> (), -- 0.16
+	carrying: (player: Player | number) -> boolean, -- 0.17
 	-- 0.11: a player types a command creations answer ("home"), heard as `command`
 	command: (player: Player, name: string) -> (),
 	-- 0.10: a player exerts themselves, as sprinting, jumping and fighting do

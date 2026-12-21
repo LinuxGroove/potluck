@@ -33,7 +33,7 @@ end)
 
 | Module | Version | Functions |
 |---|---|---|
-| [`@potluck/world`](#world) | 0.51 | 72 |
+| [`@potluck/world`](#world) | 0.52 | 73 |
 | [`@potluck/tweak`](#tweak) | 0.1 | 1 |
 | [`@potluck/game`](#game) | 0.2 | 6 |
 | [`@potluck/store`](#store) | 0.1 | 4 |
@@ -41,7 +41,7 @@ end)
 | [`@potluck/ui`](#ui) | 0.7 | 8 |
 | [`@potluck/sound`](#sound) | 0.3 | 3 |
 | [`@potluck/net`](#net) | 0.2 | 2 |
-| [`@potluck/test`](#test) | 0.16 | 36 |
+| [`@potluck/test`](#test) | 0.17 | 37 |
 | [`@potluck/sky`](#sky) | 0.2 | 8 |
 | [`@potluck/power`](#power) | 0.1 | 5 |
 | [`@potluck/portals`](#portals) | 0.3 | 4 |
@@ -50,7 +50,7 @@ end)
 
 ## world
 
-`local world = require("@potluck/world@0.51")`
+`local world = require("@potluck/world@0.52")`
 
 ```luau
 world.creature: (def: CreatureDef) -> any
@@ -80,6 +80,8 @@ world.say: (text: string) -> ()
 world.time: () -> number
 -- 0.51: the host is on the share screen
 world.sharing: () -> boolean
+-- 0.52: something in their hand, drawn from boxes
+world.carry: (player: Player | number, body: { any }?) -> ()
 world.random: (a: number?, b: number?) -> number
 -- 0.2
 world.after: (seconds: number, fn: () -> ()) -> number
@@ -243,7 +245,7 @@ net.on: (topic: string, fn: (player: Player, value: Stored) -> ()) -> ()
 
 ## test
 
-`local test = require("@potluck/test@0.16")`
+`local test = require("@potluck/test@0.17")`
 
 ```luau
 test.case: (name: string, fn: () -> ()) -> ()
@@ -278,6 +280,8 @@ test.rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory", on
 test.daytime: (time: number) -> ()
 -- 0.16
 test.sharing: (on: boolean) -> ()
+-- 0.17
+test.carrying: (player: Player | number) -> boolean
 -- 0.11: a player types a command creations answer ("home"), heard as `command`
 test.command: (player: Player, name: string) -> ()
 -- 0.10: a player exerts themselves, as sprinting, jumping and fighting do

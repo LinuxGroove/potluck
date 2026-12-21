@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 51), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 7), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 16), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 52), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 7), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -441,6 +441,10 @@ pub struct GameShared {
     /// The host is on the share screen, so games hold their countdowns
     /// (`world.sharing`, world 0.51).
     pub sharing: bool,
+    /// What players are made to carry (`world.carry`, world 0.52), by
+    /// player: the creation and its boxes.
+    pub carried: BTreeMap<u32, (String, Vec<crate::held::CarryBox>)>,
+    pub carried_changed: bool,
     pub boards: crate::hosting::Boards,
     /// Scores kept here, for a server of many worlds' supervisor (`travel`
     /// makes it `Some` there; nothing is kept otherwise).
@@ -1815,6 +1819,26 @@ fn model_body(lua: &Lua, models: &BTreeMap<String, String>, file: &str, scale: f
     Ok(body)
 }
 
+/// The boxes of something to carry (`world.carry`): a body as a creature's,
+/// of which only each box's size, place and color show.
+fn carry_boxes(body: &Table) -> mlua::Result<Vec<crate::held::CarryBox>> {
+    let mut boxes = Vec::new();
+    for part in body.sequence_values::<Table>() {
+        let part = part?;
+        let size = vec_of(&part.get::<Value>("size")?).unwrap_or(Vec3::splat(0.5)).clamp(Vec3::splat(0.02), Vec3::splat(6.0));
+        let at = vec_of(&part.get::<Value>("at")?).unwrap_or(Vec3::ZERO).clamp(Vec3::splat(-8.0), Vec3::splat(8.0));
+        let color = part.get::<Option<String>>("color")?.and_then(|c| parse_color(&c)).unwrap_or(Color::srgb(0.6, 0.6, 0.6));
+        boxes.push(crate::held::CarryBox { size: size.to_array(), at: at.to_array(), color: color.to_srgba().to_f32_array_no_alpha() });
+        if boxes.len() >= crate::held::CARRY_BOXES {
+            break;
+        }
+    }
+    if boxes.is_empty() {
+        return Err(bad("world.carry: there's nothing to carry in an empty body (nil puts it down)"));
+    }
+    Ok(boxes)
+}
+
 fn parse_kind(def: &Table, own: &crate::sound::Own) -> mlua::Result<KindDef> {
     let name: String = def.get::<Option<String>>("name")?.ok_or_else(|| bad("a creature needs a name"))?;
     let mut parts = Vec::new();
@@ -2560,6 +2584,24 @@ impl Vm {
             // they point at
             {
                 let (sh, me) = (shared.clone(), creation.id.clone());
+                world.set(
+                    "carry",
+                    lua.create_function({
+                        let (sh, me) = (shared.clone(), creation.id.clone());
+                        move |_, (player, body): (Value, Option<Table>)| {
+                            let pid = pid_of(&player)?;
+                            let boxes = body.map(|b| carry_boxes(&b)).transpose()?;
+                            let mut sh = sh.lock().unwrap();
+                            let changed = match boxes {
+                                Some(b) => sh.carried.insert(pid, (me.clone(), b.clone())).is_none_or(|old| old.1 != b),
+                                // only what this creation gave
+                                None => sh.carried.get(&pid).is_some_and(|c| c.0 == me) && sh.carried.remove(&pid).is_some(),
+                            };
+                            sh.carried_changed |= changed;
+                            Ok(())
+                        }
+                    })?,
+                )?;
                 world.set(
                     "aims",
                     lua.create_function(move |_, (item, on): (String, Option<bool>)| {
@@ -4759,6 +4801,9 @@ impl Scripts {
         sh.perks_changed.extend(gifted);
         sh.xp_left.retain(|k, _| k.1 != id);
         sh.aims.retain(|k| k.1 != id);
+        let before = sh.carried.len();
+        sh.carried.retain(|_, c| c.0 != id);
+        sh.carried_changed |= sh.carried.len() != before;
         crate::recipes::forget(id);
         crate::goals::forget(id);
         // and its tools dig as usual, and its blocks give themselves
@@ -5463,6 +5508,24 @@ impl Scripts {
 
     /// Time passes for an op's weather: when it's over, the weather creations
     /// asked for comes back.
+    /// What every player carries, when that's changed (`world.carry`).
+    pub fn carried_changes(&mut self) -> Option<Vec<(u32, Vec<crate::held::CarryBox>)>> {
+        let mut sh = self.shared.lock().unwrap();
+        let changed = std::mem::take(&mut sh.carried_changed);
+        drop(sh);
+        changed.then(|| self.carry_list())
+    }
+
+    /// What every player carries now.
+    pub fn carry_list(&self) -> Vec<(u32, Vec<crate::held::CarryBox>)> {
+        self.shared.lock().unwrap().carried.iter().map(|(p, (_, b))| (*p, b.clone())).collect()
+    }
+
+    /// Whether a creation has this player carry something.
+    pub fn carrying(&self, player: u32) -> bool {
+        self.shared.lock().unwrap().carried.contains_key(&player)
+    }
+
     /// Says whether the host is on the share screen (`world.sharing`).
     pub fn set_sharing(&mut self, on: bool) {
         self.shared.lock().unwrap().sharing = on;
@@ -5839,6 +5902,7 @@ impl Scripts {
                 sh.vitals.remove(&p.id);
                 sh.effort.remove(&p.id);
                 sh.held.remove(&p.id);
+                sh.carried_changed |= sh.carried.remove(&p.id).is_some();
                 sh.worn.remove(&p.id);
                 sh.names.remove(&p.id);
                 sh.haste.retain(|k, _| k.0 != p.id);
