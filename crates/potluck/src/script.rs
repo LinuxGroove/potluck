@@ -1960,13 +1960,13 @@ impl Vm {
         // their code never runs in this world, and theirs aren't followed
         let mut borrowed = BTreeMap::new();
         for (name, used) in crate::uses::resolve(creation)? {
-            let vm = Vm::load_with(&used, &used.knobs, Default::default(), Default::default()).map_err(|e| format!("{} ({name}) didn't load: {e}", used.manifest.name))?;
+            let vm = Vm::load_with(&used, &used.knobs, Default::default(), Default::default(), true).map_err(|e| format!("{} ({name}) didn't load: {e}", used.manifest.name))?;
             borrowed.insert(name, vm.shapes);
         }
-        Vm::load_with(creation, saved, shared, borrowed)
+        Vm::load_with(creation, saved, shared, borrowed, false)
     }
 
-    fn load_with(creation: &Creation, saved: &BTreeMap<String, KnobValue>, shared: Arc<Mutex<GameShared>>, borrowed: BTreeMap<String, BTreeMap<String, serde_json::Value>>) -> Result<Vm, String> {
+    fn load_with(creation: &Creation, saved: &BTreeMap<String, KnobValue>, shared: Arc<Mutex<GameShared>>, borrowed: BTreeMap<String, BTreeMap<String, serde_json::Value>>, borrowing: bool) -> Result<Vm, String> {
         let started = Instant::now();
         let lua = Lua::new();
         lua.set_memory_limit(MEMORY_LIMIT).map_err(|e| e.to_string())?;
@@ -2006,6 +2006,10 @@ impl Vm {
                         if let Value::String(file) = def.get::<Value>("body")? {
                             let body = model_body(lua, &models, &file.to_str()?, 1.0)?;
                             def.set("body", body)?;
+                        }
+                        // read for its looks alone, what it does by itself may name things that aren't here
+                        if borrowing {
+                            def.set("behaviors", Value::Nil)?;
                         }
                         let kind = parse_kind(&def, &own)?;
                         def.set_metatable(Some(base_mt.clone()))?;
@@ -3604,8 +3608,12 @@ impl Vm {
         let r = vm.session(&mut scratch_vox, &mut scratch_herd, &[], &mut out, &creation.id, 0.0, &mut log, |lua, _| {
             lua.load(src.as_str()).set_name(format!("@{main}")).exec()
         });
-        r?;
         let mut s = state.lock().unwrap();
+        // one being borrowed from may trip over something this world hasn't
+        // got: the creatures it had defined by then will do
+        if !borrowing || s.kinds.is_empty() {
+            r?;
+        }
         vm.shapes = std::mem::take(&mut s.shapes);
         for (k, t) in s.kinds.drain(..) {
             if let Some(t) = t {

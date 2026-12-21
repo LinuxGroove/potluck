@@ -111,7 +111,7 @@ mod tests {
         let theirs = creation(
             "used-elves",
             "[blocks.used_snow]\nname = \"Borrowed test snow\"\ncolors = { w = \"#ffffff\" }\npicture = \"\"\"\nwwwwwwww\nwwwwwwww\nwwwwwwww\nwwwwwwww\nwwwwwwww\nwwwwwwww\nwwwwwwww\nwwwwwwww\n\"\"\"\n",
-            "local world = require('@potluck/world')\nlocal k = world.creature { name = 'Elf', speed = 3, count = 5, body = { { 'body', size = { 0.5, 0.5, 0.5 }, at = { 0, 0.25, 0 }, color = '#ff0000' } } }\nfunction k:used() end\n",
+            "local world = require('@potluck/world')\nlocal k = world.creature { name = 'Elf', speed = 3, count = 5, behaviors = { wander = true, follow_food = 'Nothing by this name' }, body = { { 'body', size = { 0.5, 0.5, 0.5 }, at = { 0, 0.25, 0 }, color = '#ff0000' } } }\nfunction k:used() end\nworld.drops('Nothing by this name', {})\n",
         );
         let at = UseRef { code: "TESTUSES".into(), version: 2 };
         let user = creation(
