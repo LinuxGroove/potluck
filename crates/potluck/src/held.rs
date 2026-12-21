@@ -629,7 +629,7 @@ fn in_view(grip: Grip) -> Transform {
         // life, as the other things are, so it doesn't fill the corner)
         Grip::Arm => Transform::from_xyz(0.44, -0.33, -0.08).with_rotation(Quat::from_rotation_y(0.35) * Quat::from_rotation_x(1.95)).with_scale(Vec3::splat(0.55)),
         // out in front and a little to the right, big enough to see it's round
-        Grip::Carried => Transform::from_xyz(0.3, -0.27, -0.72).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(0.15)).with_scale(Vec3::splat(0.36)),
+        Grip::Carried => Transform::from_xyz(0.34, -0.215, -0.74).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_x(0.15)).with_scale(Vec3::splat(0.25)),
         // the grip at the bottom right, the rest leaning up, ahead and in:
         // `roll` toward the middle, `tip` away from the eye, and `turn`
         // about the handle, so what works faces ahead, the way it strikes,
