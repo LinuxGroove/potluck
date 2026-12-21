@@ -51,7 +51,7 @@ pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::ShareWorld | Screen::About | Screen::Goals => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Games | Screen::GamePage(_) => Look::Sheet,
         _ => Look::Air,
     }
 }
@@ -255,6 +255,15 @@ fn prompts(screen: &Screen, item: Option<&Item>, info: &WorldInfo, moving: bool)
         _ => "Choose",
     };
     let mut v = vec![(MenuPrompt::Accept, "A", "Enter", choose)];
+    if *screen == Screen::Games {
+        if matches!(item.map(|i| &i.kind), Some(Kind::Card(_))) {
+            v[0].3 = "Open";
+            v.push((MenuPrompt::Interact, "X", "F", "Search"));
+        }
+        v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages"));
+        v.push((MenuPrompt::Back, "B", "Esc", "Back"));
+        return v;
+    }
     if *screen == Screen::Guide {
         if matches!(item.map(|i| &i.kind), Some(Kind::Tile(_))) {
             v[0].3 = "What makes it";
@@ -389,6 +398,7 @@ pub fn draw_menu(
         (Look::Chat, _) => crate::chat::WIDTH,
         (_, Screen::Settings | Screen::NewWorld(_) | Screen::Forget(_)) => 1020.0 * s,
         (Look::Sheet, Screen::Inside(_)) => 470.0 * s,
+        (Look::Sheet, Screen::GamePage(_)) => 860.0 * s,
         (Look::Sheet, _) => 700.0 * s,
         // the look maker stays clear of the mirror on the right
         (_, Screen::Maker) => 560.0 * s,
@@ -1056,7 +1066,7 @@ fn prompt_bar(p: &mut ChildSpawnerCommands, ctx: &Ctx, prompts: &[(MenuPrompt, &
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
 fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus, lib: &Library, photos: &crate::photos::Photos, side: Option<Side>, grid: &Grid, cards: &[usize], atlas: Option<&BlockAtlas>) {
-    let full = grid.on || side.is_some() || matches!(focus.screen, Screen::Library | Screen::Goals);
+    let full = grid.on || side.is_some() || matches!(focus.screen, Screen::Library | Screen::Goals | Screen::Games);
     let mut r = root(commands);
     r.insert((BackgroundColor(slate(0.32)), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
     r.with_children(|root| {
@@ -1083,6 +1093,10 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
                 web(sh, ctx, m, focus, win);
             } else if focus.screen == Screen::Library {
                 creations(sh, ctx, m, focus, lib, photos, grid, cards, atlas);
+            } else if focus.screen == Screen::Games {
+                games(sh, ctx, m, focus, lib, grid, cards, atlas);
+            } else if let Screen::GamePage(key) = &focus.screen {
+                game_page(sh, ctx, m, focus, lib, key, atlas);
             } else if focus.screen == Screen::Blocks {
                 block_sheet(sh, ctx, m, lib, grid, cards, atlas);
             } else if focus.screen == Screen::Guide {
@@ -2106,7 +2120,12 @@ fn made_icon(atlas: Option<&BlockAtlas>, c: &crate::creations::Creation) -> Opti
 
 /// A creation's picture, or its kind's colours and its first letter.
 fn picture(p: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Creation, photo: Option<Handle<Image>>, icon: Option<Handle<Image>>, here: bool, letter: f32) {
-    let (a, b) = kind_colours(&c.manifest.kind);
+    picture_of(p, ctx, &c.manifest.kind, &c.manifest.name, photo, icon, here, letter)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn picture_of(p: &mut ChildSpawnerCommands, ctx: &Ctx, kind: &str, name: &str, photo: Option<Handle<Image>>, icon: Option<Handle<Image>>, here: bool, letter: f32) {
+    let (a, b) = kind_colours(kind);
     let mut pic = p.spawn((
         Node { width: percent(100), aspect_ratio: Some(PICTURE), justify_content: JustifyContent::Center, align_items: AlignItems::Center, flex_shrink: 0.0, overflow: Overflow::clip(), ..default() },
         BackgroundGradient(vec![LinearGradient::to_bottom_right(vec![ColorStop::percent(a, 0.0), ColorStop::percent(b, 100.0)]).into()]),
@@ -2121,7 +2140,7 @@ fn picture(p: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Creati
                 pic.spawn((ImageNode::new(icon.unwrap()), Node { height: percent(58), aspect_ratio: Some(1.0), ..default() }));
             }
             None => {
-                let first: String = c.manifest.name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+                let first: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
                 pic.spawn((Text::new(first), ctx.heading(letter), TextColor(Color::srgba(0.98, 0.96, 0.9, 0.85)), TextShadow { offset: Vec2::splat(4.0 * ctx.s), color: Color::srgba(0.0, 0.0, 0.0, 0.25) }));
             }
         }
@@ -2211,5 +2230,111 @@ fn panel(commands: &mut Commands, ctx: &Ctx, m: &Menu, look: Look) {
                 prompt_bar(p, ctx, &m.prompts, None);
             }
         });
+    });
+}
+
+/// A game's badge in the corner of its picture: who's playing on the
+/// official servers, or that it's on the market.
+fn game_badge(p: &mut ChildSpawnerCommands, ctx: &Ctx, g: &crate::games::Game) {
+    let Some((text, live)) = g.badge() else { return };
+    p.spawn((
+        Node { position_type: PositionType::Absolute, left: ctx.u(8.0), top: ctx.u(8.0), padding: UiRect::axes(ctx.u(7.0), ctx.u(3.0)), border_radius: BorderRadius::all(ctx.u(5.0)), ..default() },
+        BackgroundColor(if live { MINT } else { amber(1.0) }),
+    ))
+    .with_child((Text::new(text), ctx.kicker(10.5, 0.6), TextColor(Color::srgb(0.05, 0.16, 0.14))));
+}
+
+fn game_picture(p: &mut ChildSpawnerCommands, ctx: &Ctx, g: &crate::games::Game, lib: &Library, atlas: Option<&BlockAtlas>, letter: f32) {
+    let icon = g.here.as_ref().and_then(|id| lib.list.get(id)).and_then(|c| made_icon(atlas, c));
+    p.spawn(Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..default() }).with_children(|w| {
+        picture_of(w, ctx, "game", &g.name, None, icon, false, letter);
+        game_badge(w, ctx, g);
+    });
+}
+
+/// The chosen game, described.
+fn game_detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, g: &crate::games::Game, lib: &Library, atlas: Option<&BlockAtlas>, wide: f32) {
+    body.spawn((
+        Node { flex_direction: FlexDirection::Column, width: ctx.u(wide), flex_shrink: 0.0, align_self: AlignSelf::FlexStart, border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
+        BackgroundColor(white(0.05)),
+    ))
+    .with_children(|d| {
+        game_picture(d, ctx, g, lib, atlas, 96.0);
+        d.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::all(ctx.u(18.0)), row_gap: ctx.u(10.0), ..default() }).with_children(|t| {
+            t.spawn((Text::new(format!("Mini game by {}", g.by).to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(MINT)));
+            t.spawn((Text::new(g.name.clone()), ctx.heading(26.0), TextColor(INK)));
+            t.spawn((Text::new(g.about.clone()), ctx.plain(14.0), TextColor(SOFT)));
+            t.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: ctx.u(6.0), row_gap: ctx.u(6.0), ..default() }).with_children(|f| {
+                for fact in g.facts() {
+                    f.spawn((Node { padding: UiRect::axes(ctx.u(8.0), ctx.u(4.0)), border_radius: BorderRadius::all(ctx.u(6.0)), ..default() }, BackgroundColor(white(0.08)))).with_child((Text::new(fact), ctx.plain(12.0), TextColor(SOFT)));
+                }
+            });
+        });
+    });
+}
+
+/// The Games sheet: pages across the top, a card for each game, the chosen
+/// one beside them and the search under them.
+#[allow(clippy::too_many_arguments)]
+fn games(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Library, grid: &Grid, cards: &[usize], atlas: Option<&BlockAtlas>) {
+    sh.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, column_gap: ctx.u(20.0), flex_shrink: 0.0, ..default() }).with_children(|top| {
+        top.spawn((Text::new(m.title.clone()), ctx.heading(36.0), TextColor(INK), ctx.shadow(3.0, 0.28)));
+        if let Some((pages, on)) = m.pages {
+            tabs_across(top, ctx, pages, on);
+        }
+    });
+    let all = games_shown(focus, lib);
+    let of = |n: usize| match m.items.get(n).map(|i| &i.kind) {
+        Some(Kind::Card(Act::GamePage(key))) => all.iter().find(|g| g.key == *key),
+        _ => None,
+    };
+    // the search keeps the last card described
+    let chosen = of(m.sel).or_else(|| cards.first().and_then(|&n| of(n)));
+    sh.spawn(Node { column_gap: ctx.u(24.0), flex_grow: 1.0, min_height: px(0), margin: UiRect::top(ctx.u(16.0)), ..default() }).with_children(|body| {
+        body.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), row_gap: ctx.u(12.0), ..default() }).with_children(|left| {
+            for it in m.items.iter().filter(|i| i.kind == Kind::Note) {
+                left.spawn((Node { padding: UiRect::axes(ctx.u(14.0), ctx.u(10.0)), border_radius: BorderRadius::all(ctx.u(10.0)), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgba(1.0, 0.77, 0.36, 0.12))))
+                    .with_child((Text::new(it.label.clone()), ctx.plain(14.5), TextColor(SOFT)));
+            }
+            left.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(grid.cols as u16, 1.0), column_gap: ctx.u(14.0), row_gap: ctx.u(14.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), ..default() }).with_children(|g| {
+                for k in m.first..m.end {
+                    let Some(&n) = cards.get(k) else { continue };
+                    let Some(game) = of(n) else { continue };
+                    let picked = n == m.sel;
+                    let mut e = g.spawn((Interaction::default(), MenuButton(n), Node { flex_direction: FlexDirection::Column, border_radius: BorderRadius::all(ctx.u(14.0)), overflow: Overflow::clip(), min_width: px(0), ..default() }, BackgroundColor(white(0.05))));
+                    if picked {
+                        e.insert((Outline::new(ctx.u(3.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.35), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(24.0) }])));
+                    }
+                    e.with_children(|card| {
+                        game_picture(card, ctx, game, lib, atlas, 64.0);
+                        card.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::new(ctx.u(12.0), ctx.u(12.0), ctx.u(8.0), ctx.u(9.0)), row_gap: ctx.u(1.0), ..default() }).with_children(|meta| {
+                            meta.spawn((Text::new(game.name.clone()), ctx.round(17.0, 600), TextColor(if picked { WHITE } else { INK }), TextLayout::no_wrap()));
+                            meta.spawn((Text::new(format!("by {}", game.by)), ctx.plain(12.5), TextColor(FAINT), TextLayout::no_wrap()));
+                        });
+                    });
+                }
+            });
+            if m.first > 0 || m.end < cards.len() {
+                left.spawn((Text::new(format!("Row {} of {}", m.first / grid.cols + 1, cards.len().div_ceil(grid.cols).max(1))), ctx.plain(12.0), TextColor(FAINT)));
+            }
+            search_row(left, ctx, m, "a game or its maker");
+        });
+        if let Some(g) = chosen {
+            game_detail(body, ctx, g, lib, atlas, Grid::DETAIL);
+        }
+    });
+}
+
+/// One game's page: what to do with it, and what it is.
+fn game_page(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Library, key: &str, atlas: Option<&BlockAtlas>) {
+    let all = crate::games::all(lib, &focus.games_worlds, &focus.games_heard);
+    sh.spawn(Node { column_gap: ctx.u(40.0), min_height: px(0), ..default() }).with_children(|body| {
+        body.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::left(ctx.u(26.0)), ..default() }).with_children(|left| {
+            left.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(INK), ctx.shadow(3.0, 0.28), Node { margin: UiRect::bottom(ctx.u(16.0)), ..default() }));
+            list(left, ctx, m);
+        });
+        if let Some(g) = all.iter().find(|g| g.key == key) {
+            game_detail(body, ctx, g, lib, atlas, 380.0);
+        }
     });
 }

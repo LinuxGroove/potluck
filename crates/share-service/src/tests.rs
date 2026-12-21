@@ -566,6 +566,34 @@ async fn younger_players_and_checked_for_all_ages() {
     assert!(db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap().all_ages);
 }
 
+/// The game's Games screen: mini games others made, once a moderator has
+/// checked them for all ages.
+#[tokio::test]
+async fn mini_games_are_offered_to_the_game() {
+    let Some(m) = start().await else { return };
+    m.app.seed_base().await.expect("the base creations");
+    let (bo, mo) = (m.player("Bo"), m.player("Mo"));
+    m.call(Some(&bo), "GET", "/api/me", None).await;
+    m.call(Some(&mo), "GET", "/api/me", None).await;
+    m.app.db().execute("UPDATE accounts SET beta = 1 WHERE user_id = ?1", [format!("dev-Bo-{}", m.run)]).unwrap();
+    m.app.db().execute("UPDATE accounts SET moderator = 1 WHERE user_id = ?1", [format!("dev-Mo-{}", m.run)]).unwrap();
+    let mo_acct = db::account(&m.app.db(), &format!("dev-Mo-{}", m.run)).unwrap().unwrap();
+    let name = format!("Moss chase {}", m.run);
+    let mut files = mossback_with(&name, &bo.name, "\n-- chase\n");
+    let mut toml: toml::Table = files["potluck.toml"].parse().unwrap();
+    toml.insert("minigame".into(), true.into());
+    files.insert("potluck.toml".into(), toml::to_string_pretty(&toml).unwrap());
+    let (status, s) = m.call(Some(&bo), "POST", "/api/share", Some(json!({ "files": files, "visibility": "everyone", "from": { "base": "mossback", "version": 1 } }))).await;
+    assert_eq!(status, 200, "{s}");
+    let code = s["code"].as_str().unwrap().to_string();
+    let offered = |v: &Value| v["games"].as_array().unwrap().iter().any(|g| g["code"] == code.as_str());
+    let (_, v) = m.call(None, "GET", "/api/public/games", None).await;
+    assert!(!offered(&v), "not before someone has looked: {v}");
+    m.app.decide(&mo_acct, m.queue_item(&code), "list_all", "sweet").unwrap();
+    let (_, v) = m.call(None, "GET", "/api/public/games", None).await;
+    assert!(offered(&v), "{v}");
+}
+
 /// A moderator starts a jam, a maker enters a creation shared to Everyone,
 /// players star it while it runs, and once it's over it's a favourite on
 /// the Green's arches: for younger players only once it's checked for all

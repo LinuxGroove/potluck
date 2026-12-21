@@ -828,6 +828,8 @@ fn shot(
                 "friends" => ui::Screen::Friends,
                 "friendsmade" => ui::Screen::FriendsMade,
                 "worlds" => ui::Screen::Worlds(false),
+                "games" => ui::Screen::Games,
+                "game" => ui::Screen::GamePage("bedwars".into()),
                 "backpack" | "workbench" => ui::Screen::Backpack,
                 "chest" => ui::Screen::Chest,
                 "find" => ui::Screen::Find,

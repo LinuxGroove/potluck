@@ -30,6 +30,8 @@ type R<T> = Result<T, Fail>;
 pub const PAGE_MAX: i64 = 100;
 /// How long a takedown stays in `removed`: more than two refreshes of the website.
 const REMOVED_DAYS: i64 = 3;
+/// Mini games the game is offered at once.
+const GAMES_MAX: i64 = 60;
 
 /// What a creation must be to show here: listed, its newest version looked
 /// at and checked for all ages, and its maker neither banned nor younger.
@@ -41,6 +43,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/public/creations/{code}", get(creation))
         .route("/api/public/boards", get(boards))
         .route("/api/public/servers", get(servers))
+        .route("/api/public/games", get(games))
         .route("/api/public/jams", get(jams))
         .route("/api/public/schedule", get(schedule))
         .route("/api/public/removed", get(removed))
@@ -101,6 +104,14 @@ impl App {
         view(c, files, from)
     }
 
+    /// Mini games other players made, the most played first: what the
+    /// game's Games screen offers beside the ones built in.
+    pub fn public_games(&self) -> R<Vec<Value>> {
+        let db = self.db();
+        let list = db::creations_where(&db, &format!("WHERE {PUBLIC} AND c.minigame = 1 AND c.base IS NULL ORDER BY c.plays DESC, c.stars DESC, c.id LIMIT {GAMES_MAX}"), &[])?;
+        Ok(list.iter().map(|c| json!({ "code": c.code, "name": c.name, "about": c.about, "by": c.maker, "plays": c.plays, "stars": c.stars })).collect())
+    }
+
     /// Codes taken down in the last few days: a page built before then should hide itself.
     /// A code counts when the log has touched it and it isn't public now.
     pub fn public_removed(&self) -> R<Vec<String>> {
@@ -142,6 +153,13 @@ async fn creation(State(app): State<Shared>, Path(code): Path<String>) -> Respon
 #[serde(default)]
 struct BoardQ {
     group: String,
+}
+
+async fn games(State(app): State<Shared>) -> Response {
+    match app.public_games() {
+        Ok(list) => open(json!({ "games": list }), 60),
+        Err(e) => failed(e),
+    }
 }
 
 async fn boards(State(app): State<Shared>, Query(q): Query<BoardQ>) -> Response {

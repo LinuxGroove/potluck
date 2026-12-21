@@ -865,7 +865,7 @@ if arena.placed(at) then ... end -- a player put that block there since
 
 ### Making a mini game
 
-A mini game is a creation with `minigame = true` in its potluck.toml. It takes a whole world over, so it runs only where it's asked for: **Host a game** on the title menu (a private world for your friends, with a code, a waiting room and teams), a kept world that enables it, or a server's `[[world]] game = "CODE"` (a pool of copies behind the Lobby, always day, no land).
+A mini game is a creation with `minigame = true` in its potluck.toml. It takes a whole world over, so it runs only where it's asked for: **Games** on the title screen, or **Host a game** under Host a world (a private world for your friends, with a code, a waiting room and teams), a kept world that enables it, or a server's `[[world]] game = "CODE"` (a pool of copies behind the Lobby, always day, no land).
 
 The quickest start is to Remix **Zone Rush**, the smallest whole mini game. Keep its `round.luau`, the same file in every mini game: it makes the waiting room, the countdown, rounds, spectators for late joiners, the clock and lines on the left, and putting the map back. You give `round.new` the game's `room` (the waiting room's title), `build` (the map, made a piece at a time), `start(ids)`, `tick(dt)`, `reset`, and optionally `lines`, `joined` and `left`; call `round.finish(r, "Red wins")` when it's over. Everyone in a round is in survival with empty pockets, and the host who is playing is held to it as a guest is. Count wins and plays with `game.add(board, player, n)`, so they add up across copies and on a server's boards. Set `min`, `max`, `wait` and `length` as `tweak` knobs, so a host can change them.
 
