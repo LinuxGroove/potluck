@@ -477,6 +477,10 @@ fn main() {
             let kind = if kind == "use" { held::Swing::Use } else { held::Swing::Strike };
             app.insert_resource(held::StillSwing(kind, p.parse::<f32>().unwrap_or(0.3).clamp(0.0, 1.0)));
         }
+        // --pump=0.25 holds the view's arms that far through a sprint's pump
+        if let Some(p) = opt("pump") {
+            app.insert_resource(held::StillPump(p.parse::<f32>().unwrap_or(0.25).clamp(0.0, 1.0)));
+        }
         // --clip=run:0.4 holds every person that far through a clip
         if let Some(c) = opt("clip") {
             let (name, at) = c.split_once(':').unwrap_or((c.as_str(), "0"));

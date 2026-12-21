@@ -10772,11 +10772,11 @@ fn sprinting_pumps_the_arms_one_against_the_other() {
     assert!(still.rotation.abs_diff_eq(Quat::IDENTITY, 1e-6));
     let quarter = std::f32::consts::FRAC_PI_2;
     let (right, left) = (pump(quarter, 1.0, 1.0), pump(quarter, 1.0, -1.0));
-    // turned about the shoulder: the right arm's hand reaches forward and up
+    // the right arm's hand reaches forward as the left draws back
     let hand = Vec3::new(0.15, -0.1, -0.2);
     let (r, l) = (right.transform_point(hand) - hand, left.transform_point(hand) - hand);
-    assert!(r.y > 0.0 && l.y < 0.0, "the right arm up and the left down: {r:?} {l:?}");
-    assert!((r.z - l.z).abs() > 0.0 && r.length() < 0.2, "a pump, not a lurch: {r:?}");
+    assert!(r.z < 0.0 && l.z > 0.0, "the right arm forward and the left back: {r:?} {l:?}");
+    assert!(r.length() < 0.1, "a pump, not a lurch: {r:?}");
 }
 
 /// Flat grass to y 20 over 64 x 64 blocks, with a wall round it when asked.
@@ -14310,15 +14310,27 @@ fn the_friends_list_has_requests_at_the_top_with_accept_and_decline() {
     assert!(matches!(&list[3].kind, Kind::Button(Act::OpenFriend(h)) if h == "drew"));
 }
 
-/// The arms pump about the shoulder, which never leaves its place, so the
-/// arm never comes away from the edge of the screen.
+/// The arms pump forward and up, then back and down, and the shoulder only
+/// slides along the arm, staying out of sight below the edge of the view
+/// at every field of view, so the arm never comes away from the screen's edge.
 #[test]
-fn the_arms_pump_about_the_shoulder() {
-    let shoulder = Vec3::new(0.44, -0.33, -0.08) * 0.35;
-    for phase in [0.4, 1.3, 2.0, 4.0] {
-        for side in [1.0, -1.0] {
-            let at = crate::held::pump(phase, 1.0, side).transform_point(shoulder);
-            assert!(at.distance(shoulder) < 1e-5, "{phase} {side}: {at}");
+fn the_arms_pump_forward_and_up_and_stay_at_the_edge() {
+    use crate::held::{pump, shoulder_in_view};
+    let shoulder = shoulder_in_view();
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let moved = pump(quarter, 1.0, 1.0).transform_point(shoulder) - shoulder;
+    assert!(moved.z < 0.0 && moved.y > 0.0, "forward and up: {moved}");
+    let back = pump(3.0 * quarter, 1.0, 1.0).transform_point(shoulder) - shoulder;
+    assert!(back.z > 0.0 && back.y < 0.0, "back and down: {back}");
+    for setting in [70.0f32, 90.0, 110.0] {
+        let half = (setting.to_radians() * 0.75 / 2.0).tan();
+        for k in 0..16 {
+            let phase = k as f32 / 16.0 * std::f32::consts::TAU;
+            for side in [1.0, -1.0] {
+                let at = pump(phase, 1.0, side).transform_point(shoulder);
+                let depth = (-at.z).max(0.05);
+                assert!(at.y < -depth * half, "{setting} {phase} {side}: the shoulder shows at {at}");
+            }
         }
     }
     assert!(!crate::settings::Settings::default().left_handed, "the main arm is the right one until changed");
