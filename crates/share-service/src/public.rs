@@ -163,19 +163,19 @@ async fn games(State(app): State<Shared>) -> Response {
         Err(_) => vec![],
     };
     match app.public_games() {
-        Ok(list) => open(json!({ "games": list, "hosted": hosted(&worlds, &app.cfg.official) }), 30),
+        Ok(list) => open(json!({ "games": list, "hosted": hosted(&worlds, &app.cfg.official, true) }), 30),
         Err(e) => failed(e),
     }
 }
 
-/// The official worlds that are mini games, a pool's copies as one, as far
-/// as they're checked for all ages. `address` is where to connect and
+/// The official worlds that are mini games, a pool's copies as one, only the
+/// all-ages ones when `young`. `address` is where to connect and
 /// `world` the name to ask for there: a copy that's up sends players on to
 /// whichever copy takes them. With none up, the Lobby wakes one.
-fn hosted(worlds: &[Value], lobby: &str) -> Vec<Value> {
+pub(crate) fn hosted(worlds: &[Value], lobby: &str, young: bool) -> Vec<Value> {
     let text = |w: &Value, k: &str| w[k].as_str().unwrap_or("").to_string();
     let mut pools: Vec<(String, Vec<&Value>)> = vec![];
-    for w in worlds.iter().filter(|w| w["game"] == true && w["all_ages"] == true) {
+    for w in worlds.iter().filter(|w| w["game"] == true && (!young || w["all_ages"] == true)) {
         let group = text(w, "group");
         let key = if group.is_empty() { text(w, "id") } else { group };
         match pools.iter_mut().find(|p| p.0 == key) {
@@ -196,6 +196,7 @@ fn hosted(worlds: &[Value], lobby: &str) -> Vec<Value> {
             let first = copies[0];
             Some(json!({
                 "id": key, "name": first["name"], "about": first["about"], "code": first["plays_code"], "base": first["plays_base"],
+                "all_ages": copies.iter().all(|w| w["all_ages"] == true),
                 "state": state, "players": sum("players"), "max_players": sum("max"), "address": address, "world": key,
             }))
         })
@@ -454,11 +455,17 @@ mod hosted_tests {
     fn a_pool_is_one_game_with_an_address_to_join() {
         let copy = |id: &str, state: &str, players: i64| json!({ "id": id, "group": "wrangle", "name": "Wrangle Wars", "game": true, "all_ages": true, "state": state, "players": players, "max": 50, "address": format!("wss://pot.example.org/w/{id}"), "plays_base": "wrangle", "plays_code": "" });
         let worlds = [copy("wrangle-1", "open", 1), copy("wrangle-2", "open", 3), copy("wrangle-3", "asleep", 0), json!({ "id": "meadow", "game": false, "all_ages": true })];
-        let v = hosted(&worlds, "wss://lobby.example.org");
+        let v = hosted(&worlds, "wss://lobby.example.org", true);
         assert_eq!(v.len(), 1);
         assert_eq!((v[0]["world"].as_str(), v[0]["players"].as_i64(), v[0]["address"].as_str()), (Some("wrangle"), Some(4), Some("wss://pot.example.org/w/wrangle-2")));
         // nobody up: the Lobby wakes a copy
-        let v = hosted(&[copy("wrangle-3", "asleep", 0)], "wss://lobby.example.org");
+        let v = hosted(&[copy("wrangle-3", "asleep", 0)], "wss://lobby.example.org", true);
         assert_eq!(v[0]["address"], "wss://lobby.example.org");
+        // a game for 13 and up is there for everyone but younger players
+        let mut older = copy("bedwars-1", "open", 0);
+        older["all_ages"] = json!(false);
+        older["group"] = json!("bedwars");
+        assert!(hosted(&[older.clone()], "", true).is_empty());
+        assert_eq!(hosted(&[older], "", false)[0]["world"], "bedwars");
     }
 }

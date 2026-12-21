@@ -1179,10 +1179,13 @@ impl ShareJobs {
         self.run(who, |c| {
             let get = |path: &str| c.market.call("GET", path, None, "", None);
             let Ok(games) = get("/api/public/games") else { return Done::Games(crate::games::Heard::Offline) };
+            // games for 13 and up too, for those who are; a market from before
+            // has only the all-ages ones
+            let hosted = get("/api/games/hosted").map(|v| v["hosted"].clone()).unwrap_or_else(|_| games["hosted"].clone());
             // a market from before the schedule has none, which isn't a fault
             let schedule = get("/api/public/schedule").unwrap_or_default();
             Done::Games(crate::games::Heard::Said(crate::games::Listing {
-                hosted: serde_json::from_value(games["hosted"].clone()).unwrap_or_default(),
+                hosted: serde_json::from_value(hosted).unwrap_or_default(),
                 market: serde_json::from_value(games["games"].clone()).unwrap_or_default(),
                 coming: schedule["upcoming"].as_array().into_iter().flatten().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect(),
                 now: schedule["now"].as_i64().unwrap_or(0),
