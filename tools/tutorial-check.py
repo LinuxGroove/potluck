@@ -57,14 +57,14 @@ def main():
     ap.add_argument("--keep")
     ap.add_argument("pages", nargs="*")
     a = ap.parse_args()
-    pages = [Path(p) for p in a.pages] or sorted((ROOT / "docs" / "tutorials").glob("[0-9][0-9]-*.md"))
+    pages = [Path(p) for p in a.pages] or sorted((ROOT / "docs" / "tutorials").glob("[0-9][0-9]-*.md")) + sorted((ROOT / "docs" / "tutorials" / "editor").glob("[0-9][0-9]-*.md"))
     server = Path(a.bin) / "potluck-server"
     share = Path(a.bin) / "potluck-share"
     home = tempfile.mkdtemp(prefix="tutorial-home-")
     env = dict(os.environ, POTLUCK_HOME=home)
     bad = 0
     for md in pages:
-        work = Path(a.keep or tempfile.mkdtemp(prefix="tutorial-")) / md.stem
+        work = Path(a.keep or tempfile.mkdtemp(prefix="tutorial-")) / md.parent.name / md.stem
         work.mkdir(parents=True, exist_ok=True)
         made = files_in(md)
         folders = sorted({path.split("/")[0] for path, _ in made})

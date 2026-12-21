@@ -15,4 +15,6 @@ You don't need to know how to program. A coding helper can type for you, but you
 
 Everything you make can go on the market: each tutorial ends by sharing what you made, by code for your friends or to everyone.
 
+Rather write it all yourself? [Make, in your own editor](editor/README.md) builds the same creations in VS Code with no coding helper.
+
 Looking for the whole API instead? It's [The creation API](https://linuxgroove.github.io/potluck/make/api.html). Want a helper to do more of the work? [Make with a coding helper](https://linuxgroove.github.io/potluck/make/index.html).

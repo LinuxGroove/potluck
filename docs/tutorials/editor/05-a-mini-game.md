@@ -1,0 +1,344 @@
+# Tutorial 5: A mini game
+
+**You'll end up with:** **Hot Spot**, hosted on your computer for friends.
+**Time:** about 40 minutes.
+**You need:** [Tutorial 4](04-a-vehicle.md).
+
+Every mini game carries the same `round.luau`, which runs the waiting room, countdown, rounds and the clock. In the game **Remix Zone Rush**, then copy its `round.luau` into a new folder `hot-spot`. Don't edit it.
+
+## potluck.toml
+
+```toml title=hot-spot/potluck.toml
+name = "Hot Spot"
+by = "You"
+kind = "game"
+minigame = true
+about = "Everyone races to stand alone on the glowing yellow spot. It hops to a new place every few seconds. Stand on it alone and your score ticks up; share it and nobody scores. First to the goal wins. No fighting, for everyone."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.44"
+tweak = "0.1"
+game = "0.2"
+ui = "0.3"
+arena = "0.1"
+```
+
+## main.luau
+
+```luau title=hot-spot/main.luau
+--!strict
+-- Hot Spot: a small mini game. A glowing yellow spot sits on a platform and
+-- hops to a new place every few seconds. Stand on it alone and your score
+-- ticks up, a second at a time; share it and nobody scores. First to the
+-- goal wins, or the most when time runs out. Nobody can hurt anyone.
+--
+-- round.luau does the rest: the waiting room, the countdown, rounds, the
+-- clock and putting the map back. This file says what the map is and what
+-- happens in a round.
+
+local world = require("@potluck/world@0.44")
+local ui = require("@potluck/ui@0.3")
+local game = require("@potluck/game@0.2")
+local tweak = require("@potluck/tweak")
+local arena = require("@potluck/arena@0.1")
+local round = require("./round")
+
+local knobs = tweak {
+	min = { 2, min = 2, max = 16, label = "Players needed to start", order = 1 },
+	max = { 12, min = 2, max = 16, label = "Most players in a round", order = 2 },
+	wait = { 30, min = 5, max = 120, label = "Countdown, seconds", order = 3 },
+	length = { 120, min = 30, max = 600, label = "Seconds a round lasts", order = 4 },
+	hop = { 12, min = 4, max = 60, label = "Seconds before the spot hops", order = 5 },
+	goal = { 30, min = 5, max = 120, label = "Seconds on the spot that win", order = 6 },
+}
+
+-- ---- the map ----
+
+-- Keep a mini game's map in the sky near here, away from the island
+local C = vector.create(192, 70, -560) -- the platform's top, in its middle
+local SIZE = 8 -- it runs from -SIZE to SIZE each way
+local LOBBY = C + vector.create(0, 40, 0) -- the waiting room, high above
+local WATCH = C + vector.create(0, 16, 0) -- where latecomers float
+
+local spot = C -- the middle of the yellow spot, a 3 by 3 of wool
+
+local function paint(at: vector, block: string)
+	arena.fill(at + vector.create(-1, 0, -1), at + vector.create(1, 0, 1), block)
+end
+
+local function room()
+	arena.area("waiting", { min = LOBBY + vector.create(-8, -1, -8), max = LOBBY + vector.create(8, 7, 8), rule = "all" })
+	round.waiting_room(LOBBY, round.ROOM, "Lime wool", "Glass")
+	arena.keep("waiting")
+end
+
+local function build_map(done: () -> ())
+	local lo, hi = C + vector.create(-SIZE - 4, -6, -SIZE - 4), C + vector.create(SIZE + 4, 12, SIZE + 4)
+	-- nobody changes the map while a round is on
+	arena.area("map", { min = lo, max = hi, rule = "all" })
+	round.clear(lo, hi, LOBBY, function()
+		arena.fill(C + vector.create(-SIZE, -2, -SIZE), C + vector.create(SIZE, 0, SIZE), "Stone")
+		arena.keep("map")
+		done()
+	end)
+end
+
+-- ---- the round ----
+
+local r: round.Round
+local score: { [number]: number } = {}
+local names: { [number]: string } = {}
+local hop_at = 0
+local ends = 0
+local playing = false
+
+local function pick_spot()
+	paint(spot, "Stone")
+	spot = C + vector.create(math.floor(world.random(-SIZE + 2, SIZE - 1)), 0, math.floor(world.random(-SIZE + 2, SIZE - 1)))
+	paint(spot, "Yellow wool")
+end
+
+local function on_spot(at: vector): boolean
+	local d = at - spot
+	return math.abs(d.x) <= 1.5 and math.abs(d.z) <= 1.5 and d.y >= -1 and d.y <= 4
+end
+
+local function start(ids: { number })
+	playing = true
+	score, names = {}, {}
+	for n, id in ids do
+		score[id] = 0
+		local p = round.player(id)
+		if p then
+			names[id] = p.name
+			game.add("Games played", p, 1)
+		end
+		-- spread out round the middle
+		local angle = n * 2.4
+		world.send(id, C + vector.create(math.floor(math.cos(angle) * 5), 1, math.floor(math.sin(angle) * 5)), "Hot Spot")
+		ui.show(id, "tip", "Stand alone on the yellow spot.", { at = "bottom" })
+	end
+	spot = C
+	pick_spot()
+	hop_at = world.time() + knobs.hop
+	ends = world.time() + knobs.length
+	world.say("Hot Spot! Stand alone on the yellow spot.")
+end
+
+local function best(): (number?, number)
+	local who, most = nil, 0
+	for id, s in score do
+		if s > most then
+			who, most = id, s
+		end
+	end
+	return who, most
+end
+
+local function lines(): { string }
+	local out: { string } = {}
+	local who, most = best()
+	if who then
+		table.insert(out, string.format("Ahead: %s, %d s", names[who] or "someone", most))
+	end
+	table.insert(out, string.format("Win at %d seconds", knobs.goal))
+	return out
+end
+
+local function finish()
+	local who, most = best()
+	if who then
+		local p = round.player(who)
+		if p then
+			game.add("Wins", p, 1)
+		end
+		round.finish(r, string.format("%s wins with %d seconds on the spot!", names[who] or "Someone", math.floor(most)))
+	else
+		round.finish(r, "Nobody held the spot!")
+	end
+end
+
+local function round_tick(dt: number)
+	if world.time() >= hop_at then
+		hop_at = world.time() + knobs.hop
+		pick_spot()
+	end
+	local holders: { any } = {}
+	for _, p in world.players() do
+		if score[p.id] then
+			if on_spot(p.position) then
+				table.insert(holders, p)
+			elseif p.position.y < C.y - 6 then
+				-- fell off: back to the middle
+				world.send(p.id, C + vector.create(0, 1, 0), "Hot Spot")
+			end
+		end
+	end
+	if #holders == 1 then
+		local id = holders[1].id
+		score[id] += dt
+		if score[id] >= knobs.goal then
+			finish()
+			return
+		end
+	end
+	if world.time() >= ends then
+		finish()
+	end
+end
+
+local function reset()
+	playing = false
+	for id in round.here() do
+		ui.hide(id, "tip")
+	end
+	arena.reset("map")
+	arena.keep("map")
+end
+
+r = round.new {
+	name = "Hot Spot",
+	min = math.min(knobs.min, knobs.max),
+	max = knobs.max,
+	wait = knobs.wait,
+	full_wait = 10,
+	ending = 10,
+	lobby = LOBBY,
+	room = room,
+	watch = WATCH,
+	build = build_map,
+	start = start,
+	tick = round_tick,
+	reset = reset,
+	lines = lines,
+	joined = function(p)
+		ui.show(p.id, "tip", "A round is on: you're watching until the next.", { at = "bottom" })
+	end,
+	left = function(id)
+		score[id] = nil
+		if playing then
+			local n = 0
+			for _ in score do
+				n += 1
+			end
+			if n == 0 then
+				round.finish(r, "Everyone left.")
+			end
+		end
+	end,
+}
+```
+
+Your game gives `round.new` these: `room` (builds the waiting room), `build(done)` (the map, then call `done`), `start(ids)`, `tick(dt)` (twice a second), `reset`, and optionally `lines`, `joined` and `left`. Call `round.finish(r, message)` to end a round. `arena.area` says what players may change, `arena.keep` remembers the map and `arena.reset` puts it back. See **Arenas for mini games** on [the API page](https://linuxgroove.github.io/potluck/make/api.html).
+
+## test.luau
+
+```luau title=hot-spot/test.luau
+--!strict
+local test = require("@potluck/test@0.15")
+local world = require("@potluck/world@0.44")
+
+local C = vector.create(192, 70, -560)
+local LOBBY = C + vector.create(0, 40, 0)
+
+-- the map is built a piece a tick from the first tick
+local function ready()
+	for _ = 1, 60 do
+		if world.block(LOBBY) == "Lime wool" and world.block(C + vector.create(5, 0, 5)) == "Stone" then
+			return
+		end
+		test.wait(0.5)
+	end
+end
+
+local function two()
+	local a = test.player("Ada", { at = LOBBY + vector.create(0, 1, 0), survival = true })
+	local b = test.player("Bo", { at = LOBBY + vector.create(2, 1, 0), survival = true })
+	return a, b
+end
+
+-- where the yellow spot is, from the blocks
+local function spot(): vector?
+	for x = -6, 6 do
+		for z = -6, 6 do
+			local at = C + vector.create(x, 0, z)
+			if world.block(at) == "Yellow wool" then
+				return at + vector.create(1, 0, 1)
+			end
+		end
+	end
+	return nil
+end
+
+test.case("the platform and the waiting room are built", function()
+	ready()
+	test.same(world.block(C + vector.create(5, 0, 5)), "Stone", "the platform")
+	test.same(world.block(LOBBY), "Lime wool", "the waiting room's floor")
+end)
+
+test.case("nobody can change the map", function()
+	ready()
+	local a, b = two()
+	test.wait(33)
+	test.check(test.place(a, C + vector.create(0, 1, 0), "Stone") == false, "nobody changes the platform")
+	test.check(b ~= nil)
+end)
+
+test.case("alone on the spot scores; sharing it scores nothing", function()
+	ready()
+	local a, b = two()
+	test.wait(33)
+	local at = spot()
+	test.check(at ~= nil, "there is a yellow spot")
+	test.move(a, (at :: vector) + vector.create(0, 1, 0))
+	test.move(b, C + vector.create(-7, 1, -7))
+	test.wait(4)
+	local line = test.shown(a, "line3") or ""
+	test.check(string.find(line, "Ahead: Ada", 1, true) ~= nil, "Ada is ahead: " .. line)
+	-- Bo joins her on the spot: nobody scores any more
+	test.move(b, (at :: vector) + vector.create(1, 1, 0))
+	test.wait(1)
+	local before = test.shown(a, "line3")
+	test.wait(3)
+	test.same(test.shown(a, "line3"), before, "sharing the spot scores nothing")
+end)
+
+test.case("the spot hops", function()
+	ready()
+	local a, b = two()
+	test.wait(33)
+	local first = spot()
+	test.wait(13)
+	local second = spot()
+	test.check(first ~= nil and second ~= nil and first ~= second, "the spot moved")
+	test.check(a ~= nil and b ~= nil)
+end)
+```
+
+```bash
+target/release/potluck-server --typecheck=/path/to/creations/hot-spot
+target/release/potluck-server --test=/path/to/creations/hot-spot
+```
+
+**You should see:** `4 of 4 cases passed`.
+
+## Host it
+
+Title screen: **Host a world**, **Host a game**, **Hot Spot**. Then **Share this world** shows a code; friends use **Join a world**. [The mini game tutorial](../05-a-mini-game.md) has the screens step by step.
+
+## Publish it
+
+Check it with `target/release/potluck-share check /path/to/creations/hot-spot` (from source), then in the game: **Creations in this world**, Hot Spot, **Look inside**, **Share**, then **Share by code only** or **Share to Everyone**. Sharing again later makes a new version.
+
+## Troubleshooting
+
+> **It isn't listed under Host a game.** Open **Creations** once, and check `minigame = true`.
+>
+> **The test harness passes but the game doesn't start.** It needs `min` players. Lower the knob to 1 to try alone.
+
+## Next
+
+[Tutorial 6: Your own world](06-your-own-world.md).

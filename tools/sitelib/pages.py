@@ -878,11 +878,13 @@ class Pages:
         return head.replace('<pre class="code"', '<pre class="code lines"', 1) + "<code>" + body + "</code>" + tail
 
     # ---------- the tutorials ----------
-    def tutorial_pages(self):
-        """docs/tutorials/*.md as pages under make/tutorials/: the same files
-        read on GitHub. tools/tutorial-check.py follows them step by step."""
+    def tutorial_pages(self, sub="", name="Make, step by step"):
+        """docs/tutorials/*.md as pages under make/tutorials/ (and editor/
+        under it): the same files read on GitHub. tools/tutorial-check.py
+        follows them step by step."""
         root = self.site.ROOT
-        src = root / "docs" / "tutorials"
+        src = root / "docs" / "tutorials" / sub
+        out = "make/tutorials/" + (sub + "/" if sub else "")
         if not src.exists():
             return
         base = (self.site.config.get("url") or "").rstrip("/") + "/"
@@ -892,12 +894,14 @@ class Pages:
             title = re.match(r"#\s+(?:Tutorial \d+:\s*)?(.*)", md.read_text()).group(1).strip()
             series.append((md, md.stem + ".html", title))
         if (src / "img").exists():
-            shutil.copytree(src / "img", self.site.out / "make" / "tutorials" / "img", dirs_exist_ok=True)
+            shutil.copytree(src / "img", self.site.out / out / "img", dirs_exist_ok=True)
 
         def render(md, page, title):
             def link(url):
                 if url.startswith(base):
                     return self.site.rel(page, url[len(base):])
+                if re.match(r"(?:\.\./|editor/)?(?:[0-9][0-9]-[\w-]+|README)\.md", url):
+                    return url.replace("README.md", "index.html").replace(".md", ".html")
                 if re.match(r"[0-9][0-9]-[\w-]+\.md", url):
                     return url.replace(".md", ".html")
                 if url == "README.md":
@@ -908,16 +912,18 @@ class Pages:
             prose = markup.markdown(text, link=link, toc=toc)
             rail = [(f"#{hid}", content, "") for level, hid, content in toc if level == 2]
             groups = [(title, rail), ("The series", [(f, f"{i}. {t}", "") for i, (_, f, t) in enumerate(series, 1)])]
-            head = f'<p class="kicker"><a href="index.html">Make, step by step</a></p><h1>{esc(title)}</h1>'
+            head = f'<p class="kicker"><a href="index.html">{name}</a></p><h1>{esc(title)}</h1>'
             body = f'<div class="page wrap">{self.site.rail(page, groups, on=page.rsplit("/", 1)[-1])}<div class="prose">{head}{prose}</div></div>'
             first = re.search(r"\*\*You'll end up with:\*\*\s*(.+)", md.read_text())
             desc = re.sub(r"[*`]", "", first.group(1)) if first else title
             self.site.write(page, title, desc, body, "make")
 
         for i, (md, f, title) in enumerate(series, 1):
-            render(md, "make/tutorials/" + f, f"Tutorial {i}: {title}")
+            render(md, out + f, f"Tutorial {i}: {title}")
         if (src / "README.md").exists():
-            render(src / "README.md", "make/tutorials/index.html", "Make, step by step")
+            render(src / "README.md", out + "index.html", name)
+        if not sub:
+            self.tutorial_pages("editor", "Make, in your own editor")
 
     # ---------- links between documents ----------
     DOC_PAGES = {
