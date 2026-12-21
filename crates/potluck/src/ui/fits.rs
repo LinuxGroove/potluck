@@ -572,6 +572,19 @@ pub fn cases() -> Vec<Case> {
         Case { long: false, name: "invite a friend", set: |w| { go(w, Screen::Invite); focus(w).friends = Some(friends()) } },
         Case { long: false, name: "friends", set: |w| { go(w, Screen::Friends); focus(w).friends = Some(friends()) } },
         Case { long: false, name: "a friend", set: |w| { focus(w).friends = Some(friends()); go(w, Screen::Friend("drew".into())) } },
+        Case {
+            long: true,
+            name: "friends, a long list",
+            set: |w| {
+                go(w, Screen::Friends);
+                let mut f = friends();
+                for i in 0..14 {
+                    f.friends.push(crate::share::Friend { handle: format!("friend{i}"), name: format!("Friend number {i}") });
+                }
+                focus(w).friends = Some(f);
+                focus(w).sel = 12;
+            },
+        },
         Case { long: false, name: "friends' creations", set: |w| { go(w, Screen::FriendsMade); focus(w).friends_made = Some(friends_made()); focus(w).made_more = true } },
         Case { long: false, name: "friends' creations, the last few", set: |w| { go(w, Screen::FriendsMade); focus(w).friends_made = Some(friends_made()); focus(w).made_at = 5 } },
         Case { long: false, name: "friends' creations, one friend", set: |w| { go(w, Screen::FriendsMade); focus(w).friends_made = Some(friends_made()); focus(w).made_who = 2 } },

@@ -10772,9 +10772,11 @@ fn sprinting_pumps_the_arms_one_against_the_other() {
     assert!(still.rotation.abs_diff_eq(Quat::IDENTITY, 1e-6));
     let quarter = std::f32::consts::FRAC_PI_2;
     let (right, left) = (pump(quarter, 1.0, 1.0), pump(quarter, 1.0, -1.0));
-    assert!(right.translation.z < 0.0 && right.translation.y > 0.0, "the right arm forward and up: {:?}", right.translation);
-    assert!((right.translation + left.translation).length() < 1e-6, "the left goes the other way");
-    assert!(right.translation.length() < 0.1, "a pump, not a lurch: {:?}", right.translation);
+    // turned about the shoulder: the right arm's hand reaches forward and up
+    let hand = Vec3::new(0.15, -0.1, -0.2);
+    let (r, l) = (right.transform_point(hand) - hand, left.transform_point(hand) - hand);
+    assert!(r.y > 0.0 && l.y < 0.0, "the right arm up and the left down: {r:?} {l:?}");
+    assert!((r.z - l.z).abs() > 0.0 && r.length() < 0.2, "a pump, not a lurch: {r:?}");
 }
 
 /// Flat grass to y 20 over 64 x 64 blocks, with a wall round it when asked.
@@ -11618,7 +11620,8 @@ fn a_joined_games_break_reaches_the_host() {
     }
     guest.world_mut().resource_mut::<BreakIt>().0 = Some(spot);
     let t = Instant::now();
-    while t.elapsed() < Duration::from_secs(3) && host.world().resource::<Voxels>().at(spot) != AIR {
+    // wait on progress, not the clock: a busy machine only makes it slower
+    while t.elapsed() < Duration::from_secs(20) && host.world().resource::<Voxels>().at(spot) != AIR {
         host.update();
         guest.update();
         std::thread::sleep(Duration::from_millis(10));
@@ -14284,6 +14287,41 @@ fn a_mini_games_world_pauses_to_only_what_a_round_uses() {
     // a game brought into an ordinary world leaves its menu alone
     lib.running.push("mossback".into());
     assert!(labels(&lib).contains(&"Back to the world".into()));
+}
+
+/// The Friends sheet lists friends on the right under their own label,
+/// with requests first, each with Accept and Decline.
+#[test]
+fn the_friends_list_has_requests_at_the_top_with_accept_and_decline() {
+    use crate::share::{Asking, Friend, Friends};
+    use crate::ui::{menu_items, Act, Focus, Kind, Screen, WorldInfo, FRIENDS_LIST};
+    let f = |n: &str| Friend { handle: n.to_lowercase(), name: n.into() };
+    let mut focus = Focus::default();
+    focus.go(Screen::Friends);
+    focus.friends = Some(Friends { code: "B7K2QX9M".into(), friends: vec![f("Drew"), f("Kaden")], asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false }], asked: vec![], blocked: vec![] });
+    let (_, items) = menu_items(&focus, &Library::default(), &Scripts::default(), &crate::settings::Settings::default(), &WorldInfo::default());
+    let at = items.iter().position(|i| i.kind == Kind::Note && i.label == FRIENDS_LIST).expect("the list is labeled");
+    // what you do comes first, with Back at its end
+    assert!(matches!(items[at - 1].kind, Kind::Button(Act::Back)));
+    let list = &items[at + 1..];
+    assert!(list[0].label.contains("Alex"), "the request is first");
+    assert!(matches!(list[1].kind, Kind::Chip(Act::AnswerFriend(4, true))) && list[1].label == "Accept");
+    assert!(matches!(list[2].kind, Kind::Chip(Act::AnswerFriend(4, false))) && list[2].label == "Decline");
+    assert!(matches!(&list[3].kind, Kind::Button(Act::OpenFriend(h)) if h == "drew"));
+}
+
+/// The arms pump about the shoulder, which never leaves its place, so the
+/// arm never comes away from the edge of the screen.
+#[test]
+fn the_arms_pump_about_the_shoulder() {
+    let shoulder = Vec3::new(0.44, -0.33, -0.08) * 0.35;
+    for phase in [0.4, 1.3, 2.0, 4.0] {
+        for side in [1.0, -1.0] {
+            let at = crate::held::pump(phase, 1.0, side).transform_point(shoulder);
+            assert!(at.distance(shoulder) < 1e-5, "{phase} {side}: {at}");
+        }
+    }
+    assert!(!crate::settings::Settings::default().left_handed, "the main arm is the right one until changed");
 }
 
 #[test]

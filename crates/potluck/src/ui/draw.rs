@@ -51,7 +51,7 @@ pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Games | Screen::GamePage(_) => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Games | Screen::GamePage(_) => Look::Sheet,
         _ => Look::Air,
     }
 }
@@ -1072,7 +1072,7 @@ fn prompt_bar(p: &mut ChildSpawnerCommands, ctx: &Ctx, prompts: &[(MenuPrompt, &
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
 fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus, lib: &Library, photos: &crate::photos::Photos, side: Option<Side>, grid: &Grid, cards: &[usize], atlas: Option<&BlockAtlas>) {
-    let full = grid.on || side.is_some() || matches!(focus.screen, Screen::Library | Screen::Goals | Screen::Games);
+    let full = grid.on || side.is_some() || matches!(focus.screen, Screen::Library | Screen::Goals | Screen::Games | Screen::Friends);
     let mut r = root(commands);
     r.insert((BackgroundColor(slate(0.32)), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
     r.with_children(|root| {
@@ -1099,6 +1099,8 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
                 web(sh, ctx, m, focus, win);
             } else if focus.screen == Screen::Library {
                 creations(sh, ctx, m, focus, lib, photos, grid, cards, atlas);
+            } else if focus.screen == Screen::Friends && m.items.iter().any(|i| i.kind == Kind::Note && i.label == crate::ui::FRIENDS_LIST) {
+                friends_sheet(sh, ctx, m, win);
             } else if focus.screen == Screen::Games {
                 games(sh, ctx, m, focus, lib, grid, cards, atlas);
             } else if let Screen::GamePage(key) = &focus.screen {
@@ -1144,6 +1146,35 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
                 });
             }
             prompt_bar(sh, ctx, &m.prompts, None);
+        });
+    });
+}
+
+/// The Friends sheet: what you do on the left, and on the right a panel
+/// that says it's your list of friends, with requests at the top to accept
+/// or decline.
+fn friends_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, win: Vec2) {
+    let at = m.items.iter().position(|i| i.kind == Kind::Note && i.label == crate::ui::FRIENDS_LIST).unwrap_or(m.items.len());
+    sh.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::bottom(ctx.u(14.0)), flex_shrink: 0.0, ..default() }).with_children(|h| head(h, ctx, m, false, SHEET_TITLE));
+    // as many of the right-hand rows as fit, with the chosen one among them
+    let from = at + 1;
+    let wide = (win.x - 2.0 * 70.0 * ctx.s) * 0.5 - 90.0 * ctx.s;
+    let h: Vec<f32> = (from..m.items.len())
+        .map(|n| if n > from && beside(m.items, n - 1) > 0 && matches!(m.items[n].kind, Kind::Chip(_)) { 0.0 } else { item_height(&m.items[n], wide / ctx.s, m.rows, false) * ctx.s })
+        .collect();
+    let room = (win.y - (2.0 * 24.0 + 22.0 + 18.0 + 120.0 + 26.0 + 60.0) * ctx.s).max(200.0 * ctx.s);
+    let (a, b) = fit(&m.items[from..], &h, m.sel.saturating_sub(from), 0, room);
+    sh.spawn(Node { column_gap: ctx.u(28.0), flex_grow: 1.0, flex_shrink: 1.0, min_height: px(0), ..default() }).with_children(|cols| {
+        cols.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.5, flex_basis: px(0), min_width: px(0), row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::left(ctx.u(4.0)), overflow: Overflow::clip(), ..default() }).with_children(|l| {
+            list(l, ctx, &Menu { items: &m.items[..at], first: 0, skip: 0, end: at, ..clone_menu(m) });
+        });
+        cols.spawn((
+            Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), min_width: px(0), row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::new(ctx.u(30.0), ctx.u(16.0), ctx.u(16.0), ctx.u(14.0)), border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
+            BackgroundColor(white(0.06)),
+        ))
+        .with_children(|r| {
+            r.spawn((Text::new("YOUR FRIENDS"), ctx.kicker(12.5, 1.4), TextColor(MINT), Node { margin: UiRect::bottom(ctx.u(4.0)), ..default() }));
+            list(r, ctx, &Menu { first: from + a, skip: from, end: from + b, ..clone_menu(m) });
         });
     });
 }

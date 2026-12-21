@@ -77,6 +77,8 @@ pub struct Settings {
     pub reduce_flashing: bool,
     /// The screen's edges go red for a moment when you're hurt.
     pub hurt_flash: bool,
+    /// The arm you see holding things on your screen is the left one.
+    pub left_handed: bool,
     /// Names over players and words over creatures (never through walls).
     pub name_tags: bool,
     /// The next goal to do, at the top left while playing.
@@ -180,6 +182,7 @@ impl Default for Settings {
             subtitles: false,
             reduce_flashing: false,
             hurt_flash: true,
+            left_handed: false,
             name_tags: false,
             next_goal: true,
             knockback: true,
