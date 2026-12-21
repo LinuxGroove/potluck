@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 50), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 7), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 51), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 7), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 16), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -438,6 +438,9 @@ pub struct PowerLoad {
 
 #[derive(Default)]
 pub struct GameShared {
+    /// The host is on the share screen, so games hold their countdowns
+    /// (`world.sharing`, world 0.51).
+    pub sharing: bool,
     pub boards: crate::hosting::Boards,
     /// Scores kept here, for a server of many worlds' supervisor (`travel`
     /// makes it `Some` there; nothing is kept otherwise).
@@ -4170,6 +4173,8 @@ impl Vm {
                 c.borrow_mut().out.toasts.push(text.chars().take(120).collect());
                 Ok(())
             })?)?;
+            let sh = shared.clone();
+            world.set("sharing", s.create_function(move |_, ()| Ok(sh.lock().unwrap().sharing))?)?;
             world.set("time", s.create_function(move |_, ()| Ok(c.borrow().time))?)?;
             world.set("random", s.create_function(move |_, (lo, hi): (Option<f64>, Option<f64>)| {
                 let r = c.borrow_mut().rng.next() as f64;
@@ -5458,6 +5463,11 @@ impl Scripts {
 
     /// Time passes for an op's weather: when it's over, the weather creations
     /// asked for comes back.
+    /// Says whether the host is on the share screen (`world.sharing`).
+    pub fn set_sharing(&mut self, on: bool) {
+        self.shared.lock().unwrap().sharing = on;
+    }
+
     pub fn tick_weather(&mut self, dt: f32) {
         let mut sh = self.shared.lock().unwrap();
         if sh.weather_hold <= 0.0 {

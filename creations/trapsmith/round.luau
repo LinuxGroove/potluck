@@ -9,7 +9,7 @@
 -- until the next. Health, pockets and modes are the round's: everyone in
 -- the waiting room is in survival with empty pockets.
 
-local world = require("@potluck/world@0.44")
+local world = require("@potluck/world@0.51")
 local game = require("@potluck/game@0.2")
 local ui = require("@potluck/ui@0.3")
 local arena = require("@potluck/arena@0.1")
@@ -102,7 +102,7 @@ end
 -- the left column: the game's name, then the clock, then the game's lines
 function M.show(r: Round, to: any?)
 	local lines: { string } = { string.upper(r.spec.name) }
-	if r.phase ~= "starting" then
+	if r.phase ~= "starting" or world.sharing() then
 		ui.hide(to, "countdown")
 	end
 	local now = world.time()
@@ -114,6 +114,8 @@ function M.show(r: Round, to: any?)
 			n += 1
 		end
 		table.insert(lines, string.format("Waiting for players: %d/%d", n, r.spec.min))
+	elseif r.phase == "starting" and world.sharing() then
+		table.insert(lines, "Waiting while the host shares")
 	elseif r.phase == "starting" then
 		table.insert(lines, "Starting in " .. M.clock(r.ends - now))
 		local left = math.ceil(r.ends - now)
@@ -305,6 +307,9 @@ function M.new(spec: Spec): Round
 			if n < spec.min then
 				r.phase = "waiting"
 				world.say("Not enough players to start: waiting for more.")
+			elseif world.sharing() then
+				-- the host is still inviting people: the count starts over after
+				r.ends = now + spec.wait
 			elseif n >= spec.max and r.ends - now > spec.full_wait then
 				r.ends = now + spec.full_wait
 			elseif now >= r.ends then

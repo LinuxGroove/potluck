@@ -1008,14 +1008,17 @@ pub fn acts(
 ) {
     use crate::ui::Act;
     // a mini game has this player watching, or lets them play again
-    if net.watching() != *watching {
+    let turned = net.watching() != *watching;
+    if turned {
         *watching = net.watching();
         settings.spectator = *watching;
         toasts.push(if *watching { "You're watching: you float, and nobody sees you." } else { "You're back in the game." });
     }
     let kept = net.kept();
     if kept.map_or(settings.own_survival.is_some(), |s| s != settings.survival) {
-        keep_mode(kept, &mut settings, &mut toasts);
+        // going to watch or coming back has said so already
+        let mut unsaid = crate::ui::Toasts::default();
+        keep_mode(kept, &mut settings, if turned || *watching { &mut unsaid } else { &mut toasts });
     }
     let trips = net.trip_rules(settings.survival);
     let fly = net.may_fly(settings.survival);

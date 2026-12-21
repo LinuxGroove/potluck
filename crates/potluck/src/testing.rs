@@ -97,6 +97,8 @@ function test.from_half(player, topic, value) ask("from_half", player, topic, va
 function test.danger(level) ask("danger", level) end
 function test.rule(name, on) ask("rule", name, on) end
 function test.daytime(time) ask("daytime", time) end
+-- 0.16: the host opens or closes the share screen (`world.sharing`)
+function test.sharing(on) ask("sharing", on) end
 -- 0.11: a player types a command creations answer ("home"), heard as `command`
 function test.command(player, name) ask("command", player, name) end
 -- 0.10: a player exerts themselves (what sprinting, jumping and fighting add up to)
@@ -890,6 +892,11 @@ impl Harness {
                 let level = arg(1).and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap_or_default();
                 let d = script::Danger::parse(&level).ok_or_else(|| Stop::Problem(format!("test.danger: \"{level}\" isn't a danger (peaceful, gentle, normal or hard)")))?;
                 self.scripts.set_danger(d);
+                nothing
+            }
+            "sharing" => {
+                let on = arg(1).and_then(|v| v.as_boolean()).unwrap_or(false);
+                self.scripts.set_sharing(on);
                 nothing
             }
             "get_off" => {

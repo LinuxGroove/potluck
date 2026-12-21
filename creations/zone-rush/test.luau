@@ -1,4 +1,4 @@
-local test = require("@potluck/test@0.15")
+local test = require("@potluck/test@0.16")
 local world = require("@potluck/world@0.44")
 
 local C = vector.create(192, 70, -560)
@@ -26,6 +26,17 @@ test.case("the platform, the zone and the waiting room are built", function()
 	test.same(world.block(C + vector.create(-14, 0, 0)), "Red wool", "red's end")
 	test.same(world.block(C + vector.create(14, 0, 0)), "Blue wool", "blue's end")
 	test.same(world.block(LOBBY), "Lime wool", "the waiting room's floor")
+end)
+
+test.case("the countdown waits while the host is sharing", function()
+	ready()
+	test.sharing(true)
+	local a = two()
+	test.wait(33)
+	test.same(test.shown(a, "team"), nil, "nothing has started")
+	test.sharing(false)
+	test.wait(33)
+	test.check(test.shown(a, "team") ~= nil, "it starts once the host is done")
 end)
 
 test.case("two players are split into teams, and holding the zone alone scores", function()

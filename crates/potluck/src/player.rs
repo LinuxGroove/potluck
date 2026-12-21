@@ -1283,7 +1283,8 @@ pub fn build(
     // riding, you still choose what's in hand and place blocks; digging and
     // striking wait until you get off
     let riding = me.riding.is_some();
-    if c.drop {
+    // nothing is thrown away where a game has taken the hotbar
+    if c.drop && !me.no_hotbar() {
         let (said, toss) = me.throw_away(c.sprint, settings.survival);
         toasts.push(said);
         if let Some(slot) = toss {
