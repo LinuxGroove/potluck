@@ -227,6 +227,8 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("creations", "cover", "TEXT NOT NULL DEFAULT ''"),
     // one of the market's own fleet nodes (listed from the fleet instead)
     ("servers", "official", "BIGINT NOT NULL DEFAULT 0"),
+    // its newest version's manifest says it's a mini game
+    ("creations", "minigame", "BIGINT NOT NULL DEFAULT 0"),
 ];
 
 fn add_columns(conn: &Connection) -> crate::sql::Result<()> {

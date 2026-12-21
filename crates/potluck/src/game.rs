@@ -1484,8 +1484,16 @@ pub fn do_acts(
                 }
             }
             Act::PlayOfficial => {
+                net.going = None;
                 focus.status = "Finding the official server...".into();
                 shares.official(&Who::of(&settings));
+            }
+            Act::JoinOfficialGame(address, world) => {
+                // the server there sends a player on to a copy by the game's name
+                net.going = Some((world, None));
+                focus.status = "Joining...".into();
+                toasts.push("The official worlds are being play tested: they may be reset now and then.".to_string());
+                shares.pass(&Who::of(&settings), &address);
             }
             Act::OpenPortals => {
                 focus.status.clear();
@@ -2052,6 +2060,11 @@ pub fn do_acts(
                 focus.go(Screen::Settings);
             }
             Act::OpenAbout => focus.go(Screen::About),
+            Act::GetGame(code) => {
+                focus.status = "Getting it...".into();
+                focus.games_wanted = Some(code.clone());
+                shares.load(&Who::of(&settings), &code, None);
+            }
             Act::OpenGoals => {
                 focus.goals_done = me.done.clone().unwrap_or_default();
                 focus.goals_group = 0;
@@ -2650,12 +2663,17 @@ pub fn do_acts(
             Act::Back => {
                 let to = match &focus.screen {
                     Screen::Servers => Screen::Join,
+                    Screen::GamePage(_) => Screen::Games,
                     Screen::Inside(_) | Screen::Library if info.in_world => Screen::Playing,
                     _ if info.in_world => Screen::Pause,
                     _ => Screen::Title,
                 };
                 settings.save();
+                let card = (to == Screen::Games).then_some(focus.games_sel);
                 focus.go(to);
+                if let Some(card) = card {
+                    focus.sel = card;
+                }
             }
             Act::Answer(choice) => {
                 // the one on the screen; the host says what's next
@@ -2776,7 +2794,7 @@ pub fn today() -> (i32, i32) {
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..)
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::GetGame(_) | Act::JoinOfficialGame(..) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..)
     )
 }
 
@@ -2912,6 +2930,31 @@ pub fn share_results(
     for done in shares.poll() {
         match done {
             Done::Quiet => {}
+            Done::Games(heard) => {
+                // the card that was chosen stays chosen as the market's come in
+                let shown = |focus: &Focus| crate::ui::games_shown(focus, &lib).into_iter().map(|g| g.key).collect::<Vec<_>>();
+                let chosen = (focus.screen == Screen::Games).then(|| shown(&focus).into_iter().nth(focus.sel.saturating_sub(matches!(focus.games_heard, crate::games::Heard::Offline) as usize))).flatten();
+                focus.games_heard = heard;
+                if let Some(at) = chosen.and_then(|key| shown(&focus).iter().position(|k| *k == key)) {
+                    focus.sel = at + matches!(focus.games_heard, crate::games::Heard::Offline) as usize;
+                }
+            }
+            // a game to play: kept, and loaded in its own world
+            Done::Loaded { code, version, payload } if focus.games_wanted.as_ref() == Some(&code) => {
+                focus.games_wanted = None;
+                match Creation::from_payload(payload, Origin::Code(code.clone())) {
+                    Ok(mut c) => {
+                        c.code = Some(code.clone());
+                        let id = lib.add(c);
+                        if version > 0 {
+                            lib.marks.insert(id.clone(), Mark { code, version, everyone: false });
+                        }
+                        focus.status.clear();
+                        acts.0.push(Act::HostGame(id));
+                    }
+                    Err(e) => focus.status = format!("Couldn't load it: {e}"),
+                }
+            }
             Done::Used(Some(e)) => {
                 focus.status = format!("Sorry: {e}.");
                 toasts.push(focus.status.clone());
@@ -3268,6 +3311,14 @@ pub fn share_results(
                 }
             }
             Done::Failed(e) => {
+                // the market's out of reach: play the copy that's here
+                if let Some(code) = focus.games_wanted.take() {
+                    if let Some(c) = lib.list.values().find(|c| c.code.as_deref() == Some(code.as_str())) {
+                        focus.status.clear();
+                        acts.0.push(Act::HostGame(c.id.clone()));
+                        continue;
+                    }
+                }
                 // a code fetched for an arch: say so in the world
                 if green.fetching.take().is_some() && focus.screen == Screen::Playing {
                     toasts.push(format!("Couldn't fetch it: {e}"));

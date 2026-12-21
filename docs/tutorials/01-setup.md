@@ -59,7 +59,7 @@ cd ~/snap/potluck/common/creations
 
 (From source, use `~/.local/share/potluck/creations` instead.)
 
-You can also ask the game: **About** on the title screen says where its log folder is, and that's right beside `creations`.
+You can also ask the game: **Settings**, **About Potluck** says where its log folder is, and that's right beside `creations`.
 
 **You should see:** your terminal in the creations folder. It may be empty, or hold creations you've already remixed.
 

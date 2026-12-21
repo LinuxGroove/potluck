@@ -13943,6 +13943,32 @@ fn a_mini_game_from_the_market_is_treated_as_one_and_can_be_hosted() {
 }
 
 #[test]
+fn each_game_keeps_one_saved_world_of_its_own() {
+    home();
+    use crate::creations::{Creation, Library, Origin};
+    use crate::worlds;
+    let mut lib = Library::load();
+    let c = lib.list["zone-rush"].clone();
+    let mut m = c.manifest.clone();
+    m.name = "Lantern Chase".into();
+    let payload = crate::creations::Payload { format: 1, id: "lantern-chase".into(), manifest: m, files: c.files.clone(), knobs: Default::default(), code: Some("WXYZ6789".into()), all_ages: true };
+    let id = lib.add(Creation::from_payload(payload, Origin::Code("WXYZ6789".into())).unwrap());
+    let world = worlds::game_world(&id, &lib).unwrap();
+    assert_eq!(worlds::game_world(&id, &lib).unwrap(), world, "used again, not copied");
+    assert!(worlds::list().iter().all(|k| k.id != world), "not among the player's worlds");
+    // nor are the ones an earlier Host a game left behind
+    let old = worlds::create(&worlds::game_config(&id, &lib).unwrap()).unwrap().id;
+    assert!(worlds::list().iter().all(|k| k.id != old));
+    let kept = worlds::list_games().into_iter().find(|k| k.id == world).unwrap();
+    assert!(kept.game, "it starts fresh every time");
+    assert_eq!(kept.minigame.as_deref(), Some("WXYZ6789"));
+    // after a restart, the market's game is still on this computer
+    let mut again = Library::load();
+    worlds::remember_games(&mut again);
+    assert!(again.list.values().any(|c| c.code.as_deref() == Some("WXYZ6789") && c.manifest.name == "Lantern Chase"));
+}
+
+#[test]
 fn links_and_codes_on_the_command_line_open_a_creation_or_the_join_screen() {
     use crate::ui::Act;
     let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();

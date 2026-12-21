@@ -401,8 +401,8 @@ impl App {
             db.execute("INSERT INTO files (creation, n, path, sha256, size) VALUES (?1, ?2, ?3, ?4, ?5)", params![c.id, n, path, f.sha256, f.size as i64])?;
         }
         db.execute(
-            "UPDATE creations SET latest = ?2, name = ?3, kind = ?4, about = ?5, licence = ?6, listing = ?7, updated = ?8 WHERE id = ?1",
-            params![c.id, n, if toml.name.is_empty() { c.name.clone() } else { toml.name.clone() }, toml.kind, toml.about, toml.license, listing, t],
+            "UPDATE creations SET latest = ?2, name = ?3, kind = ?4, about = ?5, licence = ?6, listing = ?7, updated = ?8, minigame = ?9 WHERE id = ?1",
+            params![c.id, n, if toml.name.is_empty() { c.name.clone() } else { toml.name.clone() }, toml.kind, toml.about, toml.license, listing, t, toml.minigame as i64],
         )?;
         if state == "waiting" {
             let why = if c.listing == "listed" { "update" } else { "new_maker" };
