@@ -5,10 +5,6 @@
 //! codes made before the market. Network calls run on their own thread and
 //! report back by channel.
 
-// the browser has no blocking HTTP: a stand-in that is always offline
-#[cfg(target_arch = "wasm32")]
-#[path = "ureq_web.rs"]
-mod ureq;
 use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -428,8 +424,8 @@ pub fn clean_code(s: &str) -> String {
 }
 
 /// What a link or `--code=` on the command line asks the game to do on
-/// start: load a creation by its code (`potluck://c/N8GT-3WFA`, `--code=`, or
-/// `?code=` in the browser build) or open the Join screen with an address
+/// start: load a creation by its code (`potluck://c/N8GT-3WFA` or `--code=`) or
+/// open the Join screen with an address
 /// filled in (`potluck://join/host:port`). A join never connects by itself: a
 /// link from a web page shouldn't send anyone into a server unasked.
 pub fn link_act(args: &[String]) -> Option<crate::ui::Act> {
@@ -1521,10 +1517,6 @@ fn install_id() -> String {
 /// "Launch pings"). It never signs in, never waits and never retries. Builds
 /// from source (no POTLUCK_VERSION) and DO_NOT_TRACK skip it.
 pub fn launch_ping(server: &str) {
-    // the web build can't send it from a thread (and the server doesn't answer pages yet)
-    if cfg!(target_arch = "wasm32") {
-        return;
-    }
     if option_env!("POTLUCK_VERSION").is_none() || opted_out(&std::env::var("DO_NOT_TRACK").unwrap_or_default()) {
         return;
     }

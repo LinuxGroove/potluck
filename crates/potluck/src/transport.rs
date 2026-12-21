@@ -5,8 +5,6 @@
 //! Worlds shared from home come in peer to peer instead (`p2p.rs`), as the
 //! same events.
 
-#[cfg(target_arch = "wasm32")]
-use std::sync::mpsc::channel;
 use std::sync::mpsc::Sender;
 
 
@@ -29,7 +27,6 @@ pub struct Link {
     pub relayed: bool,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 mod native {
     use super::{split_host, Link, Wire};
     use std::io::{self, Read, Write};
@@ -297,9 +294,7 @@ pub(super) fn connect_url(url: &str, default_port: u16, tx: Sender<Wire>) -> Res
     Ok(otx)
 }
 }
-#[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
-#[cfg(not(target_arch = "wasm32"))]
 use native::connect_url;
 
 /// Turns what a player typed into the WebSocket addresses to try, best first:
@@ -375,83 +370,3 @@ pub fn connect(addr: &str, default_port: u16, tx: Sender<Wire>) -> Result<Sender
     let host = addr.trim().split("://").last().unwrap_or("").trim_end_matches('/');
     Err(format!("Couldn't reach {host}: {first}"))
 }
-
-
-/// In the browser a world is joined through the page's own WebSocket (the
-/// browser only allows wss:// from an https page). A timer on the page hands
-/// the game's outgoing messages to it, since there are no threads to wait on.
-#[cfg(target_arch = "wasm32")]
-fn connect_url(url: &str, _default_port: u16, tx: Sender<Wire>) -> Result<Sender<Vec<u8>>, String> {
-    use std::cell::Cell;
-    use std::rc::Rc;
-    use wasm_bindgen::prelude::*;
-    use wasm_bindgen::JsCast;
-    use web_sys::{BinaryType, CloseEvent, Event, MessageEvent, WebSocket};
-
-    let ws = WebSocket::new(url).map_err(|e| format!("{e:?}"))?;
-    ws.set_binary_type(BinaryType::Arraybuffer);
-    let (otx, orx) = channel::<Vec<u8>>();
-    let gone = Rc::new(Cell::new(false));
-
-    let t = tx.clone();
-    let onmessage = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
-        if let Ok(buf) = e.data().dyn_into::<js_sys::ArrayBuffer>() {
-            let _ = t.send(Wire::Data(1, js_sys::Uint8Array::new(&buf).to_vec()));
-        }
-    });
-    ws.set_onmessage(Some(onmessage.as_ref().unchecked_ref()));
-    onmessage.forget();
-
-    let (t, g) = (tx.clone(), gone.clone());
-    let onclose = Closure::<dyn FnMut(CloseEvent)>::new(move |_| {
-        if !g.replace(true) {
-            let _ = t.send(Wire::Gone(1));
-        }
-    });
-    ws.set_onclose(Some(onclose.as_ref().unchecked_ref()));
-    onclose.forget();
-
-    let (t, g) = (tx, gone.clone());
-    let onerror = Closure::<dyn FnMut(Event)>::new(move |_| {
-        if !g.replace(true) {
-            let _ = t.send(Wire::Gone(1));
-        }
-    });
-    ws.set_onerror(Some(onerror.as_ref().unchecked_ref()));
-    onerror.forget();
-
-    let sock = ws.clone();
-    let pump = Closure::<dyn FnMut()>::new(move || {
-        // anything sent before the socket opens waits in the queue
-        if sock.ready_state() == WebSocket::OPEN {
-            for f in orx.try_iter() {
-                let _ = sock.send_with_u8_array(&f);
-            }
-        }
-    });
-    let window = web_sys::window().ok_or("no window")?;
-    window.set_interval_with_callback_and_timeout_and_arguments_0(pump.as_ref().unchecked_ref(), 8).map_err(|e| format!("{e:?}"))?;
-    pump.forget();
-    Ok(otx)
-}
-
-/// A server's certificate and key.
-#[cfg(target_arch = "wasm32")]
-pub struct TlsFiles<'a> {
-    pub cert: &'a std::path::Path,
-    pub key: &'a std::path::Path,
-}
-
-/// Servers can't run in a browser: these say so.
-#[cfg(target_arch = "wasm32")]
-pub fn tls_config(_files: &TlsFiles) -> Result<(), String> {
-    Err(NO_SERVER.into())
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn listen(_port: u16, _tls: Option<()>, _tx: Sender<Wire>, _status: std::sync::Arc<std::sync::Mutex<String>>, _next: std::sync::Arc<std::sync::Mutex<u32>>) -> Result<(), String> {
-    Err(NO_SERVER.into())
-}
-
-#[cfg(target_arch = "wasm32")]
-const NO_SERVER: &str = "A browser can't host a world: other players can't connect to a web page. Join one by its address instead.";

@@ -18,11 +18,6 @@ pub mod editor;
 pub mod commands;
 pub mod breath;
 pub mod hitfx;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod check;
-// the type checker is Rust but heavy, and the browser has no creations to check
-#[cfg(target_arch = "wasm32")]
-#[path = "check_web.rs"]
 pub mod check;
 pub mod crashlog;
 pub mod creations;
@@ -51,19 +46,11 @@ pub mod mesh;
 pub mod model;
 pub mod net;
 pub mod noise;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod p2p;
-// worlds shared from home need QUIC, which the browser can't open
-#[cfg(target_arch = "wasm32")]
-#[path = "p2p_web.rs"]
 pub mod p2p;
 pub mod portals;
 pub mod travel;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod supervisor;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod names;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod fleet;
 pub mod goals;
 pub mod recipes;

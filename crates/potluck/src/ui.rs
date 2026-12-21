@@ -1480,7 +1480,6 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             }
             v.push(note("Animations: KayKit Character Animations by Kay Lousberg, CC0."));
             v.push(note("Fonts: Bungee by David Jonathan Ross and Barlow by Jeremy Tribby, under the SIL Open Font License."));
-            #[cfg(not(target_arch = "wasm32"))]
             v.push(note(format!("If something goes wrong, the game's log is in {}.", crate::crashlog::folder().display())));
             v.push(note("The code is free software under the GNU AGPL, version 3 or later, the base game's creations are CC BY 4.0, and every other creation carries its maker's own license."));
             ("About".into(), v)
