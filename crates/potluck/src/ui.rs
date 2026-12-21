@@ -2607,23 +2607,35 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             ("Invite a friend".into(), v)
         }
         Screen::Friends => {
+            // two columns on the sheet: what you do on the left, and on the
+            // right the list of your friends, labeled, with requests on top
+            // (`FRIENDS_LIST` marks where the right one starts)
             let mut v = vec![];
             match &focus.friends {
-                None => v.push(note(if focus.status.is_empty() { "Asking the market...".to_string() } else { focus.status.clone() })),
+                None => {
+                    v.push(note(if focus.status.is_empty() { "Asking the market...".to_string() } else { focus.status.clone() }));
+                    v.push(button("Back", Act::Back));
+                }
                 Some(f) => {
                     v.push(Item { label: pretty_code(&f.code), kind: Kind::Big });
                     v.push(note(if settings.young {
-                        "Your friend code. Give it to friends you know, in person: they type it here, and a parent says OK."
+                        "Your friend code. Give it to friends you know, in person. A parent says OK."
                     } else {
-                        "Your friend code. Give it to a friend in person or in a message: they type it here, and you're friends once you say yes."
+                        "Your friend code. Give it to a friend. They type it here, and you're friends once you say yes."
                     }));
                     let typed = focus.fields.get("friendcode").cloned().unwrap_or_default();
                     v.push(Item { label: "A friend's code".into(), kind: Kind::Field { key: "friendcode".into(), value: typed.clone() } });
                     v.push(button("Send a friend request", Act::AddFriend(typed)));
+                    v.push(button("New friend code", Act::NewFriendCode));
+                    if !focus.status.is_empty() {
+                        v.push(note(focus.status.clone()));
+                    }
+                    v.push(button("Back", Act::Back));
+                    v.push(Item { label: FRIENDS_LIST.into(), kind: Kind::Note });
                     for a in &f.asking {
                         v.push(note(format!("{} wants to be friends", a.name)));
-                        v.push(Item { label: "Yes".into(), kind: Kind::Chip(Act::AnswerFriend(a.id, true)) });
-                        v.push(Item { label: "No".into(), kind: Kind::Chip(Act::AnswerFriend(a.id, false)) });
+                        v.push(Item { label: "Accept".into(), kind: Kind::Chip(Act::AnswerFriend(a.id, true)) });
+                        v.push(Item { label: "Decline".into(), kind: Kind::Chip(Act::AnswerFriend(a.id, false)) });
                     }
                     if f.friends.is_empty() && f.asking.is_empty() {
                         v.push(note("No friends here yet."));
@@ -2638,13 +2650,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     for p in &f.blocked {
                         v.push(button(format!("Unblock {}", p.name), Act::Unblock(p.handle.clone())));
                     }
-                    v.push(button("New friend code", Act::NewFriendCode));
-                    if !focus.status.is_empty() {
-                        v.push(note(focus.status.clone()));
-                    }
                 }
             }
-            v.push(button("Back", Act::Back));
             ("Friends".into(), v)
         }
         Screen::FriendsMade => {
@@ -2978,6 +2985,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     },
                     Item { label: "Inverted Y-Axis".into(), kind: Kind::Toggle { key: "invert".into(), value: settings.invert_y } },
                     Item { label: "Toggle sprint (off: hold)".into(), kind: Kind::Toggle { key: "sprint_toggle".into(), value: !settings.sprint_hold } },
+                    Item { label: "Main arm on the left".into(), kind: Kind::Toggle { key: "left_handed".into(), value: settings.left_handed } },
                     button(if settings_pad { "Pad buttons" } else { "Keys and mouse" }, Act::OpenKeys),
                     Item { label: "Red edges when hurt".into(), kind: Kind::Toggle { key: "hurt_flash".into(), value: settings.hurt_flash } },
                     Item { label: "Pushed back when hurt".into(), kind: Kind::Toggle { key: "knockback".into(), value: settings.knockback } },
@@ -3093,6 +3101,9 @@ pub fn qr_image(text: &str) -> Option<Image> {
     image.sampler = ImageSampler::nearest();
     Some(image)
 }
+
+/// The note that starts the right-hand list on the Friends sheet.
+pub const FRIENDS_LIST: &str = "Your friends";
 
 pub fn pretty_code(code: &str) -> String {
     if code.len() == 8 { format!("{}-{}", &code[..4], &code[4..]) } else { code.to_string() }
@@ -3238,6 +3249,9 @@ pub fn menu_input(
         return;
     }
     let mut pos = selectable.iter().position(|&i| i == focus.sel).unwrap_or(0);
+    // a field being typed in keeps the keys while the pointer rests over
+    // other buttons; clicking one, or the keys and pad, still moves on
+    let typing = matches!(items.get(focus.sel).map(|i| &i.kind), Some(Kind::Field { .. }));
     // mouse
     let mut clicked = false;
     let mut click_back = false;
@@ -3258,7 +3272,7 @@ pub fn menu_input(
                     });
                 }
             }
-            Interaction::Hovered if moved => {
+            Interaction::Hovered if moved && !typing => {
                 if let Some(p) = selectable.iter().position(|&i| i == b.0) {
                     pos = p;
                 }
@@ -3761,6 +3775,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("next_goal", KnobValue::Toggle(b)) => settings.next_goal = b,
         ("reduce_flashing", KnobValue::Toggle(b)) => settings.reduce_flashing = b,
         ("hurt_flash", KnobValue::Toggle(b)) => settings.hurt_flash = b,
+        ("left_handed", KnobValue::Toggle(b)) => settings.left_handed = b,
         ("knockback", KnobValue::Toggle(b)) => settings.knockback = b,
         ("vitals_shake", KnobValue::Toggle(b)) => settings.vitals_shake = b,
         ("fullscreen", KnobValue::Toggle(b)) => settings.fullscreen = b,

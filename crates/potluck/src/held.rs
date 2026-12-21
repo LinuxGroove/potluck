@@ -94,7 +94,16 @@ const PUMP_STRIDE: f32 = 4.8;
 /// camera never does.
 pub fn pump(phase: f32, w: f32, side: f32) -> Transform {
     let s = phase.sin() * side * w;
-    Transform::from_translation(Vec3::new(0.0, 0.07 * s, -0.12 * s) * CLOSE).with_rotation(Quat::from_rotation_x(0.22 * s))
+    // a turn about the shoulder, which stays where it is, so the arm swings
+    // forward and back without ever coming away from the edge of the screen
+    let (shoulder, turn) = (in_view(Grip::Arm).translation, Quat::from_rotation_x(0.3 * s));
+    Transform { translation: shoulder - turn * shoulder, rotation: turn, scale: Vec3::ONE }
+}
+
+/// The sign of the view's x for the player's main arm: 1 on the right, -1 on
+/// the left (`Settings::left_handed`).
+fn handed(left: bool) -> f32 {
+    if left { -1.0 } else { 1.0 }
 }
 
 /// The empty arm's place in the view, mirrored to the left.
@@ -768,12 +777,12 @@ pub fn mine(
     mut making: Making,
     cam: Query<Entity, With<MainCamera>>,
     mut view: Query<(Entity, &mut InView, &mut Transform, &mut Visibility, Option<&Children>)>,
-    mut things: Query<&mut Transform, (With<InHand>, Without<InView>)>,
-    mut arms: Query<(&HoldingArm, &mut Transform), (Without<InHand>, Without<InView>)>,
-    mut left: Query<(Entity, &LeftArm, &mut Transform, &mut Visibility), (Without<InHand>, Without<InView>, Without<HoldingArm>)>,
+    mut things: Query<&mut Transform, (With<InHand>, Without<InView>, Without<UnderArm>)>,
+    mut arms: Query<(&HoldingArm, &mut Transform), (Without<InHand>, Without<InView>, Without<UnderArm>)>,
+    mut left: Query<(Entity, &LeftArm, &mut Transform, &mut Visibility), (Without<InHand>, Without<InView>, Without<HoldingArm>, Without<UnderArm>)>,
     mut body: Query<&mut Holds, With<crate::net::MyView>>,
     net: Option<Res<crate::net::Net>>,
-    unders: Query<(), With<UnderArm>>,
+    mut unders: Query<(&UnderArm, &mut Transform), (Without<InHand>, Without<InView>, Without<HoldingArm>, Without<LeftArm>)>,
 ) {
     let carried = net.as_ref().and_then(|n| n.carried.get(&n.my_id)).map(|b| making.carried(b));
     // a spectator holds nothing, and shows no hand
@@ -825,11 +834,13 @@ pub fn mine(
                 };
                 let thing = commands.spawn((posed(v.grip, swing), Visibility::Inherited, InHand(held), ChildOf(e))).id();
                 draw(&mut commands, thing, &l, true);
-                // your arm reaches under what you carry
-                if carried.is_some() {
-                    let arm = draw_arm_under(Grip::Carried, &making.arm(&settings.look()));
-                    let on = commands.spawn((arm, Visibility::Inherited, ChildOf(e), UnderArm)).id();
-                    draw_arm(&mut commands, on, making.arm(&settings.look()));
+                // your arm reaches under what you carry, and under a block or
+                // an item in your hand
+                if matches!(v.grip, Grip::Carried | Grip::Cube | Grip::Picture) {
+                    let arm = making.arm(&settings.look());
+                    let under = UnderArm::new(v.grip, &arm);
+                    let on = commands.spawn((under.posed(swing), Visibility::Inherited, ChildOf(e), under)).id();
+                    draw_arm(&mut commands, on, arm);
                 }
                 // your arm holds a tool or weapon
                 if let Some(hold) = l.hold {
@@ -859,8 +870,13 @@ pub fn mine(
     let k = v.dip * v.dip * (3.0 - 2.0 * v.dip);
     t.translation = Vec3::new(0.0, -0.35 * CLOSE * k, 0.0) + pumped.translation;
     t.rotation = pumped.rotation;
+    // the main arm is the other side's, turned about the middle of the view
+    let side = handed(settings.left_handed);
+    t.scale = Vec3::new(side, 1.0, 1.0);
     // the left arm, while they pump
-    let key = settings.look().key.to_string();
+    // (the other arm, which is on the right when the main one is on the left)
+    let key = format!("{}{}", settings.look().key, settings.left_handed as u8);
+    let offhand = if settings.left_handed { in_view(Grip::Arm) } else { left_in_view() };
     match left.single_mut() {
         Ok((le, l, mut lt, mut lv)) => {
             if l.0 != key {
@@ -868,11 +884,11 @@ pub fn mine(
             } else {
                 lv.set_if_neq(if show && v.pump > 0.02 { Visibility::Inherited } else { Visibility::Hidden });
                 let p = pump(v.phase, v.pump, -1.0);
-                *lt = Transform { translation: left_in_view().translation + p.translation, rotation: p.rotation * left_in_view().rotation, scale: left_in_view().scale };
+                *lt = p.mul_transform(offhand);
             }
         }
         Err(_) if show => {
-            let on = commands.spawn((left_in_view(), Visibility::Hidden, LeftArm(key), ChildOf(cam))).id();
+            let on = commands.spawn((offhand, Visibility::Hidden, LeftArm(key), ChildOf(cam))).id();
             draw_arm(&mut commands, on, making.arm(&settings.look()));
         }
         Err(_) => {}
@@ -887,18 +903,38 @@ pub fn mine(
             *at = a.posed(swing);
         }
     }
+    for c in &under {
+        if let Ok((a, mut at)) = unders.get_mut(*c) {
+            *at = a.posed(swing);
+        }
+    }
 }
 
-/// The view's arm under something carried.
+/// The view's arm under something carried, a block or a picture held: it
+/// goes where the thing goes, through a swing and while the arms pump.
 #[derive(Component)]
-pub struct UnderArm;
+pub struct UnderArm {
+    grip: Grip,
+    hand: Vec3,
+}
 
-/// Where the arm goes so its hand is just under what `grip` holds.
-fn draw_arm_under(grip: Grip, arm: &[(Handle<Mesh>, Handle<StandardMaterial>, Vec3)]) -> Transform {
-    let hand = arm.iter().map(|a| a.2).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_default();
-    let (thing, rest) = (in_view(grip), in_view(Grip::Arm));
-    let palm = thing.translation + Vec3::new(0.03, -0.55 * thing.scale.y, 0.03 * CLOSE);
-    Transform { translation: palm - rest.rotation * (hand * rest.scale), rotation: rest.rotation, scale: rest.scale }
+impl UnderArm {
+    fn new(grip: Grip, arm: &[(Handle<Mesh>, Handle<StandardMaterial>, Vec3)]) -> Self {
+        let hand = arm.iter().map(|a| a.2).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_default();
+        UnderArm { grip, hand }
+    }
+
+    /// Where the arm goes so its hand is just under what the grip holds,
+    /// resting or `p` through a swing.
+    fn posed(&self, swing: Option<(Swing, f32)>) -> Transform {
+        let (thing, rest) = (posed(self.grip, swing), in_view(Grip::Arm));
+        let palm = match self.grip {
+            // a picture is held by its bottom corner
+            Grip::Picture => thing.translation + Vec3::new(0.0, -0.01, 0.03 * CLOSE),
+            _ => thing.translation + Vec3::new(0.03, -0.55 * thing.scale.y, 0.03 * CLOSE),
+        };
+        Transform { translation: palm - rest.rotation * (self.hand * rest.scale), rotation: rest.rotation, scale: rest.scale }
+    }
 }
 
 /// Hangs the view's arm (`Making::arm`) on `on`.
