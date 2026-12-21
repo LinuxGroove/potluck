@@ -25,6 +25,7 @@ pub mod creatures;
 pub mod autoplay;
 pub mod demo;
 pub mod game;
+pub mod games;
 pub mod gear;
 pub mod green;
 pub mod halves;

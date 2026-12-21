@@ -373,7 +373,7 @@ Hot Spot: 4 of 4 cases passed
 ## Step 5: Host it
 
 1. On the title screen choose **Host a world**.
-2. Choose **Host a game**.
+2. Choose **Host a game**, then your game, then **Play**.
 3. **You should see** a list of mini games. Hot Spot is in it (your own creations show up here as soon as the game has seen the folder; **Creations** finds new folders when you open it). Choose **Hot Spot**.
 4. **You should see** a waiting room with a lime-colored floor and glass walls, floating in empty sky, and a line on the left that says "Waiting for players: 1/2".
 

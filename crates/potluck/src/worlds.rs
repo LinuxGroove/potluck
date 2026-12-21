@@ -56,6 +56,10 @@ pub struct Kept {
     /// keeps only its boards.
     #[serde(default)]
     pub game: bool,
+    /// The mini game this world is kept for (`games::world_key`): Games
+    /// makes one for each, and it's left out of the player's worlds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minigame: Option<String>,
     /// The market code it's shared as, once it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared: Option<String>,
@@ -108,6 +112,7 @@ impl Default for Kept {
             rules: Default::default(),
             mode: None,
             game: false,
+            minigame: None,
             shared: None,
             from: None,
             wants: vec![],
@@ -383,6 +388,25 @@ fn read_json<T: for<'a> Deserialize<'a>>(path: &Path) -> Option<T> {
 
 /// The kept worlds, last played first.
 pub fn list() -> Vec<Kept> {
+    let mut out = every();
+    out.retain(|k| k.minigame.is_none() && !hosted_before(k));
+    out
+}
+
+/// A world an earlier Host a game made, a new one every time: nothing in it
+/// lasts, so it isn't one of the player's worlds either. It stays on disk.
+fn hosted_before(k: &Kept) -> bool {
+    k.seed == crate::world::VOID_SEED && k.from.is_none() && !k.cheats && k.enable.len() == 1 && k.disable.len() > 1 && !k.daylight && k.time_start == "noon"
+}
+
+/// The worlds kept for mini games, played lately first.
+pub fn list_games() -> Vec<Kept> {
+    let mut out = every();
+    out.retain(|k| k.minigame.is_some());
+    out
+}
+
+fn every() -> Vec<Kept> {
     let mut out = vec![];
     for entry in std::fs::read_dir(root()).into_iter().flatten().flatten() {
         let id = entry.file_name().to_string_lossy().to_string();
@@ -920,21 +944,31 @@ pub fn acts(
                 focus.status.clear();
                 focus.go(Screen::Worlds(host));
             }
-            Act::OpenHostGame => {
+            Act::OpenGames(page) => {
+                // creations made by a tool since the game started
+                lib.rescan_mine();
+                remember_games(&mut lib);
+                focus.games_worlds = list_games();
+                focus.games_page = page;
+                focus.games_wanted = None;
+                focus.fields.remove("games_search");
                 focus.status.clear();
-                focus.go(Screen::HostGame);
+                focus.go(Screen::Games);
+                shares.games(&crate::share::Who::of(&settings));
             }
-            Act::HostGame(id) => {
-                let made = game_config(&id, &lib).and_then(|cfg| check_draft(&cfg, &lib).and_then(|_| create(&cfg)));
-                match made {
-                    Ok(k) => {
-                        queue.push_front(Act::PlayWorld(k.id, false));
-                        // then the page that shares it with a code
-                        queue.push_back(Act::OpenShareWorld);
-                    }
-                    Err(e) => focus.status = e,
+            Act::GamePage(key) => {
+                focus.games_sel = focus.sel;
+                focus.status.clear();
+                focus.go(Screen::GamePage(key));
+            }
+            Act::HostGame(id) => match game_world(&id, &lib) {
+                Ok(world) => {
+                    queue.push_front(Act::PlayWorld(world, false));
+                    // then the page that shares it with a code
+                    queue.push_back(Act::OpenShareWorld);
                 }
-            }
+                Err(e) => focus.status = e,
+            },
             Act::QuickWorld(host, survival) => {
                 // the first world: one choice, then straight in
                 let mut cfg = WorldConfig { name: next_name(), ..Default::default() };
@@ -1270,6 +1304,51 @@ pub fn game_config(id: &str, lib: &Library) -> Result<WorldConfig, String> {
     // nothing else of the base game runs in a round
     cfg.creations.disable = lib.list.values().filter(|b| b.origin == Origin::Base && b.id != id && !crate::creations::ENGINE_BASE.contains(&b.id.as_str())).map(|b| b.id.clone()).collect();
     Ok(cfg)
+}
+
+/// The saved world a mini game is played in: one for each game, made the
+/// first time and used again, starting fresh every time.
+pub fn game_world(id: &str, lib: &Library) -> Result<String, String> {
+    let cfg = game_config(id, lib)?;
+    check_draft(&cfg, lib)?;
+    let c = &lib.list[id];
+    let key = crate::games::world_key(c);
+    let world = match list_games().into_iter().find(|k| k.minigame.as_deref() == Some(key.as_str())) {
+        Some(k) => {
+            update_draft(&k.id, &cfg)?;
+            k.id
+        }
+        None => {
+            let k = create(&cfg)?;
+            change(&k.id, |k| {
+                k.game = true;
+                k.minigame = Some(key);
+            })?;
+            k.id
+        }
+    };
+    // one from the market is kept with its world, to be here next time
+    if !matches!(c.origin, Origin::Base | Origin::Mine) {
+        fetched(&world, &c.payload())?;
+    }
+    Ok(world)
+}
+
+/// Puts the market's games that were played before back in the library.
+pub fn remember_games(lib: &mut Library) {
+    for k in list_games() {
+        let Some(key) = k.minigame else { continue };
+        if lib.list.values().any(|c| c.id == key || c.code.as_deref() == Some(key.as_str())) {
+            continue;
+        }
+        let Some(d) = dir(&k.id) else { continue };
+        let ran: Vec<Ran> = read_json(&d.join("creations.json")).unwrap_or_default();
+        for p in ran.into_iter().filter_map(|r| r.payload).filter(|p| p.code.as_deref() == Some(key.as_str())) {
+            if let Ok(c) = Creation::from_payload(p, Origin::Code(key.clone())) {
+                lib.add(c);
+            }
+        }
+    }
 }
 
 /// Checks a world's settings, and that the creations they name are here.

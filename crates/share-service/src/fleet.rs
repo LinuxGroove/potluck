@@ -526,7 +526,12 @@ impl Fleet {
                     state = "down".into();
                 }
                 let address: String = r.get(3);
+                // what it plays: a creation from the market, or a base game
+                let code = s("game");
+                let base = ["base_only"].iter().find_map(|k| t_.get(*k).and_then(|v| v.as_array())).and_then(|a| a.first()).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let base = if base.is_empty() && code.is_empty() && crate::games::BASE_GAMES.contains(&s("group").as_str()) { s("group") } else { base };
                 json!({
+                    "plays_code": code.split('@').next().unwrap_or(""), "plays_base": base,
                     "id": r.get::<_, String>(0), "name": r.get::<_, String>(1), "about": s("about"),
                     "to": { "remote": address }, "address": address, "state": state,
                     "players": r.get::<_, i32>(4).max(0), "max": r.get::<_, i32>(5).max(0), "mode": r.get::<_, String>(6),
