@@ -29,4 +29,7 @@ for name, major, minor in re.findall(r'\("(\w+)", (\d+), (\d+)\)', table):
         bad.append(f"creations/types/potluck.d.luau: header doesn't say @potluck/{name} {major}.{minor}")
 
 print("\n".join(bad) or "the API's docs match the game")
+import subprocess
+if subprocess.run([sys.executable, ROOT / "tools/api-reference.py", "--check"]).returncode:
+    bad.append("")
 sys.exit(1 if bad else 0)

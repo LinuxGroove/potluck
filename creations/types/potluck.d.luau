@@ -431,19 +431,6 @@ export type Sky = {
 export type Knob = { [number]: any, min: number?, max: number?, label: string?, order: number? }
 export type Tweak = (spec: { [string]: Knob }) -> { [string]: any }
 
-return {}
-
--- @potluck/power 0.1: loads other creations put on the Power creation's
--- grids. `consume` says a block at a place wants watts (class 1 lights, 2
--- farm, 3 machines, 4 heavy: the last classes go without first), `got` says
--- how many it was given a moment ago, and `release` takes it away.
-export type Power = {
-	consume: (at: Position, watts: number, class: number?) -> (),
-	release: (at: Position) -> (),
-	got: (at: Position) -> number,
-	loads: () -> { { at: vector, watts: number, class: number, by: string } },
-	deliver: (at: Position, watts: number) -> (),
-}
 
 -- @potluck/power 0.1: loads other creations put on the Power creation's
 -- grids. `consume` says a block at a place wants watts (class 1 lights, 2
@@ -506,3 +493,5 @@ export type Arena = {
 	fill: (a: Position, b: Position, block: string) -> number,
 	mode: (player: Player | number, mode: string?) -> boolean,
 }
+
+return {}

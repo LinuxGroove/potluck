@@ -216,8 +216,8 @@ end)
 ```
 
 ```bash
-target/release/potluck-server --typecheck=/path/to/creations/pocket-cat
-target/release/potluck-server --test=/path/to/creations/pocket-cat
+potluck --typecheck=pocket-cat
+potluck --test=pocket-cat
 ```
 
 **You should see:** `4 of 4 cases passed`.

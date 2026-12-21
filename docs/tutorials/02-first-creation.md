@@ -170,7 +170,7 @@ end)
 Each `test.case` plays in a world of its own, with a made-up player named Ada, so nothing you try there reaches your real world. Run the tests:
 
 - **With your helper:** ask *"Run the tests for honey-sandwich."* (the bridge's `test` tool)
-- **From source:** in the `potluck` folder, `target/release/potluck-server --test=/path/to/creations/honey-sandwich`
+- **In a terminal:** `potluck --test=honey-sandwich` (from source, `target/release/potluck`)
 
 **You should see:**
 
@@ -186,7 +186,7 @@ Change `food = 9` to `food = 8`, save, and run the tests again. **You should see
 
 ## Step 7: Check the code
 
-The **type checker** reads your files and tells you what it's sure is wrong: a misspelled name, text where a number goes. Look inside shows what it found, and your helper's `check` tool (or `target/release/potluck-server --typecheck=/path/to/honey-sandwich`) runs it too.
+The **type checker** reads your files and tells you what it's sure is wrong: a misspelled name, text where a number goes. Look inside shows what it found, and your helper's `check` tool (or `potluck --typecheck=honey-sandwich`) runs it too.
 
 **You should see:** `Honey Sandwich: nothing the type checker is sure is wrong`.
 

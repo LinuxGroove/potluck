@@ -929,6 +929,7 @@ class Pages:
     DOC_PAGES = {
         "creations/AGENTS.md": "make/api.html",
         "docs/api.md": "make/promise.html",
+        "docs/api-reference.md": "make/reference.html",
         "docs/hosting.md": "docs/hosting.html",
         "docs/portals.md": "docs/portals.html",
     }
@@ -971,6 +972,7 @@ class Pages:
         root = self.site.ROOT
         for src, page, title, desc, kicker in (
             (root / "creations" / "AGENTS.md", "make/api.html", "The creation API", "Every module of Potluck's creation API, as the game copies it into every remix for you and your coding helper.", "AGENTS.md"),
+            (root / "docs" / "api-reference.md", "make/reference.html", "API quick reference", "Every function of Potluck's creation API with its signature, module by module.", "docs/api-reference.md"),
             (root / "docs" / "api.md", "make/promise.html", "The API's promise", "What stays working in Potluck's creation API as it grows, and the sandbox's limits.", "docs/api.md"),
         ):
             toc = []

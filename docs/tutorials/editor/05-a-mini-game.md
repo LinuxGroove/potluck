@@ -319,8 +319,8 @@ end)
 ```
 
 ```bash
-target/release/potluck-server --typecheck=/path/to/creations/hot-spot
-target/release/potluck-server --test=/path/to/creations/hot-spot
+potluck --typecheck=hot-spot
+potluck --test=hot-spot
 ```
 
 **You should see:** `4 of 4 cases passed`.

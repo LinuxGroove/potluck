@@ -355,7 +355,7 @@ end)
 
 Each case sets up a player (Ada), does what a player would (`test.hold`, `test.use`, `test.hit`), lets time pass (`test.wait`) and checks what happened. `test.wait(8)` means eight seconds of *play*, not of waiting: the tests run much faster than that.
 
-Run the tests (the helper's `test` tool, or `target/release/potluck-server --test=/path/to/pocket-cat`). **You should see:**
+Run the tests (the helper's `test` tool, or `potluck --test=pocket-cat`). **You should see:**
 
 ```
 Pocket Cat: 4 of 4 cases passed

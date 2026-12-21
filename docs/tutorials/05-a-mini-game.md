@@ -274,7 +274,7 @@ What the parts do:
 - **`round.finish`** ends the round with a message. The helper shows it to everyone, waits a few seconds, puts the map back and starts waiting for the next round.
 - **`game.add("Wins", p, 1)`** adds to a board. When your game runs on a server, boards go to the market.
 
-Run the type checker (the helper's `check` tool, or `target/release/potluck-server --typecheck=/path/to/hot-spot`). **You should see** `Hot Spot: nothing the type checker is sure is wrong`.
+Run the type checker (the helper's `check` tool, or `potluck --typecheck=hot-spot`). **You should see** `Hot Spot: nothing the type checker is sure is wrong`.
 
 ## Step 4: Tests
 

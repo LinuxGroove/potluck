@@ -11,6 +11,7 @@ pub mod behaviours;
 pub mod blocks;
 pub mod bridge;
 pub mod chat;
+pub mod cli;
 pub mod clipboard;
 pub mod cube_icon;
 pub mod commands;

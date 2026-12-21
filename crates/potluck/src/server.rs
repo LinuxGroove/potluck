@@ -92,70 +92,6 @@ const HELP: &str = "Options (or the POTLUCK_* environment variables; these win o
                        say what's sure to be wrong: an id, a folder, or all.
                        It ends with 1 if anything was, for scripts and CI";
 
-/// `--test`: runs creations' own tests, each case in a fresh copy of the
-/// world from the seed, and says how they went.
-fn test(what: &str, args: &[String]) -> i32 {
-    let lib = Library::load();
-    let creations: Vec<Creation> = if what == "all" {
-        lib.list.values().filter(|c| c.files.contains_key(testing::FILE)).cloned().map(|mut c| {
-            c.knobs.clear();
-            c
-        }).collect()
-    } else {
-        match lib.to_test(what) {
-            Ok(c) => vec![c],
-            Err(e) => {
-                eprintln!("potluck-server: {e}");
-                return 2;
-            }
-        }
-    };
-    let seed = arg(args, "seed", "POTLUCK_SEED").and_then(|s| s.parse().ok()).unwrap_or(SEED);
-    let world = world::generate(seed);
-    let mut failed = 0;
-    for c in &creations {
-        let report = testing::run(c, &world);
-        println!("{}", report.text());
-        if !report.passed() {
-            failed += 1;
-        }
-    }
-    if creations.len() > 1 {
-        println!("{} of {} creations passed their tests", creations.len() - failed, creations.len());
-    }
-    if failed > 0 { 1 } else { 0 }
-}
-
-/// `--typecheck`: what Luau's type checker is sure is wrong in creations.
-fn typecheck(what: &str) -> i32 {
-    let lib = Library::load();
-    let creations: Vec<Creation> = if what == "all" {
-        lib.list.values().cloned().collect()
-    } else {
-        match lib.to_test(what) {
-            Ok(c) => vec![c],
-            Err(e) => {
-                eprintln!("potluck-server: {e}");
-                return 2;
-            }
-        }
-    };
-    let mut found = 0;
-    for c in &creations {
-        let hints = potluck::check::check(c);
-        if hints.is_empty() {
-            println!("{}: nothing the type checker is sure is wrong", c.manifest.name);
-        } else {
-            found += 1;
-            println!("{}:", c.manifest.name);
-            for h in &hints {
-                println!("  {h}");
-            }
-        }
-    }
-    if found > 0 { 1 } else { 0 }
-}
-
 /// The settings: server.toml, then the environment and command line over it.
 /// This server's ores key, made the first time and kept beside the world,
 /// so its ores stay where they were.
@@ -262,10 +198,11 @@ fn main() {
     }
     let _ = std::fs::create_dir_all(settings::data_dir());
     if let Some(what) = args.iter().find_map(|a| a.strip_prefix("--test=")) {
-        std::process::exit(test(what, &args));
+        let seed = arg(&args, "seed", "POTLUCK_SEED").and_then(|s| s.parse().ok()).unwrap_or(SEED);
+        std::process::exit(potluck::cli::test("potluck-server", what, seed));
     }
     if let Some(what) = args.iter().find_map(|a| a.strip_prefix("--typecheck=")) {
-        std::process::exit(typecheck(what));
+        std::process::exit(potluck::cli::typecheck("potluck-server", what));
     }
     if args.iter().any(|a| a == "--ai-key-rotate") {
         match crate::ai::rotate_key(&settings::data_dir()) {

@@ -47,15 +47,16 @@ Try it: in your Hedgehog copy's `potluck.toml`, change the `about` line and save
 
 ## Step 5: Tests from a terminal
 
-A creation's tests are in `test.luau`. Without a coding helper, running them from a terminal needs Potluck built from source:
+A creation's tests are in `test.luau`. The game runs them, and the type checker, with no window:
 
 ```bash
-cargo build --release --bin potluck-server --bin potluck-share
-target/release/potluck-server --typecheck=/path/to/your/creation
-target/release/potluck-server --test=/path/to/your/creation
+potluck --typecheck=hedgehog
+potluck --test=hedgehog
 ```
 
-With only the snap, you can do everything in these tutorials except run tests: try the creation in your world instead.
+Each takes a creation's folder name, a folder, or `all`. With the snap, use the folder's name: the snap can't read folders outside its own. Built from source, the command is `target/release/potluck`.
+
+**You should see:** `nothing the type checker is sure is wrong`, then `3 of 3 cases passed` (your remix has its own name in front). If the game opens a window instead, your Potluck is older than these commands: update it.
 
 ## Troubleshooting
 

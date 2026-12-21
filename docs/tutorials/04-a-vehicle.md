@@ -399,7 +399,7 @@ end)
 
 The first case checks the free kart at the start. The second gives Ada one Go-kart, has her hold it and use it, and checks that a second kart exists and the item is gone. The third checks that in creative, items aren't used up. The fourth rides and presses the horn (`test.press(p, "horn")` is the same as pressing it in the game) and checks that the sound played. The last sets a kart down and bops it back into the pockets.
 
-Run them (the helper's `test` tool, or `target/release/potluck-server --test=/path/to/go-kart`). **You should see:**
+Run them (the helper's `test` tool, or `potluck --test=go-kart`). **You should see:**
 
 ```
 Go-kart: 5 of 5 cases passed

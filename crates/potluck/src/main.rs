@@ -130,6 +130,16 @@ fn web_args() -> Vec<String> {
 }
 
 fn main() {
+    // `--test=` and `--typecheck=` check a creation in the terminal and stop,
+    // with no window, so anyone with only the game can run them
+    for a in std::env::args() {
+        if let Some(what) = a.strip_prefix("--test=") {
+            std::process::exit(potluck::cli::test("potluck", what, potluck::SEED));
+        }
+        if let Some(what) = a.strip_prefix("--typecheck=") {
+            std::process::exit(potluck::cli::typecheck("potluck", what));
+        }
+    }
     // a log file and a crash report in the data folder, before anything can go wrong
     crashlog::start();
     // NVIDIA's driver on Wayland can lose the window a few seconds in with

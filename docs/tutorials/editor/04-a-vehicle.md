@@ -218,8 +218,8 @@ end)
 ```
 
 ```bash
-target/release/potluck-server --typecheck=/path/to/creations/go-kart
-target/release/potluck-server --test=/path/to/creations/go-kart
+potluck --typecheck=go-kart
+potluck --test=go-kart
 ```
 
 **You should see:** `5 of 5 cases passed`.

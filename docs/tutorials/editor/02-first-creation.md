@@ -85,8 +85,8 @@ end)
 `test.case` runs in a fresh copy of the world with only your creation. `world.item(name)` reads an item back, and `test.player` makes a player.
 
 ```bash
-target/release/potluck-server --typecheck=/path/to/creations/honey-sandwich
-target/release/potluck-server --test=/path/to/creations/honey-sandwich
+potluck --typecheck=honey-sandwich
+potluck --test=honey-sandwich
 ```
 
 **You should see:** `2 of 2 cases passed`.

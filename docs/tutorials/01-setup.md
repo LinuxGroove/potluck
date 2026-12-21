@@ -134,12 +134,14 @@ Two checks that every later tutorial uses: the **type checker** (it catches typo
 
 > Use the potluck check and test tools on the hedgehog creation.
 
-**From source,** in the `potluck` folder you cloned:
+**In a terminal.** The game itself runs both, with no window:
 
 ```bash
-target/release/potluck-server --typecheck=hedgehog
-target/release/potluck-server --test=hedgehog
+potluck --typecheck=hedgehog
+potluck --test=hedgehog
 ```
+
+Built from source, the command is `target/release/potluck`. If the game opens a window instead, your Potluck is older than these commands: update it.
 
 **You should see:** `Hedgehog: nothing the type checker is sure is wrong`, and then `Hedgehog: 3 of 3 cases passed` with a `pass` line for each case.
 
