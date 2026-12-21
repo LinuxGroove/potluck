@@ -32,7 +32,7 @@ store = "0.1"
 | `@potluck/portals` | 0.3 | The worlds a server of several worlds leads to, and sending a player to one (a Lobby's own design) |
 | `@potluck/holo` | 0.2 | Glowing gates (Rift veil, Glyph arch, Voxel blocks) and titles (Rift, Glyph, Voxel, Graffiti with a plaque for a second line) drawn in the world, the same for everyone and saved with it, and a sign's lines |
 | `@potluck/input` | 0.1 | Actions of its own, on pad buttons and keys players can move, while a player rides its creature or it has their controls |
-| `@potluck/ui` | 0.7 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, taking the hotbar away for a game played with one thing in hand, and questions with choices, or a container's squares with the backpack beside |
+| `@potluck/ui` | 0.8 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, taking the hotbar away for a game played with one thing in hand, hiding the map, and questions with choices, or a container's squares with the backpack beside |
 | `@potluck/sound` | 0.3 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
 | `@potluck/arena` | 0.1 | Mini games' areas, where the host decides what players may change, putting a map back as it was after a round, and keeping players in survival, creative or watching |
@@ -220,6 +220,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 
 ### `@potluck/ui`
 
+- **0.8**: `ui.map(player, false)` takes the minimap, coordinates, waypoints and map screen away.
 - **0.7**: `ui.hotbar(player, false)` takes the hotbar, the health, hunger and XP bars, the next goal and the backpack away, for a game with one thing in hand: the player holds what they're given and can't choose slots or drop it. `true` puts it back.
 - **0.6**: `ui.ask` can show a search: `find = true`, with `things` as `{ name, count, where }` (what was found, and where in words), and `choices` the names of what the player could put away. The player can narrow it by typing. The answers are a container's (`10000 + row * 100 + n` takes `n` out of a row, from 0; `20000 + choice * 100 + n` puts `n` of that choice away, 0 for all), and `30000` puts away everything that already has a home. At most 96 rows. Storage's `/find` is the example.
 - **0.5**: `ui.ask` can show a container: `slots` squares holding `things` (`{ name, count }`), with the player's backpack beside them, like a chest in Minecraft. Clicking a square takes a stack out, a right click or X half, Shift-click moves at once, and clicking a backpack slot then a square puts it in. `choices` are then the names of what could go in, and the answer is a number: `10000 + square * 100 + n` takes `n` out of a square (from 0), `20000 + choice * 100 + n` puts `n` of that choice in (the callback's choice is one more, as always). At most 54 squares.

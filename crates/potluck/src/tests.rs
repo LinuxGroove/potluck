@@ -14240,3 +14240,19 @@ fn a_creation_has_a_player_carry_a_thing() {
     assert_eq!(seen[1], vec![]);
     assert!(crate::held::carry_thing(&seen[0][0].1) >= 0xF000, "numbered past every block and item");
 }
+
+#[test]
+fn a_creation_takes_the_map_away() {
+    home();
+    let mut herd = Herd::default();
+    let mut scripts = Scripts::default();
+    scripts.players = vec![PlayerInfo { id: 7, name: "Ada".into(), pos: Vec3::ZERO }];
+    scripts.start(&creation("require(\"@potluck/ui@0.8\").map(nil, false)"), &mut herd).unwrap();
+    let mut me = crate::player::Me::default();
+    for (pid, change) in scripts.ui_changes(&[7]) {
+        if pid == 7 {
+            me.show(change);
+        }
+    }
+    assert!(me.map_hidden() && !me.no_hotbar());
+}

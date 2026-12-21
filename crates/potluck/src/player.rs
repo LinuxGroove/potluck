@@ -343,6 +343,11 @@ impl Me {
         self.pieces.values().any(|p| p.at == crate::script::NO_HOTBAR)
     }
 
+    /// Whether a creation has taken this player's map away (`ui.map`).
+    pub fn map_hidden(&self) -> bool {
+        self.pieces.values().any(|p| p.at == crate::script::NO_MAP)
+    }
+
     /// What a creation shows this player, or asks them, from the host.
     pub fn show(&mut self, change: crate::script::UiChange) {
         match change {

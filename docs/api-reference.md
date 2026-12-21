@@ -38,7 +38,7 @@ end)
 | [`@potluck/game`](#game) | 0.2 | 6 |
 | [`@potluck/store`](#store) | 0.1 | 4 |
 | [`@potluck/input`](#input) | 0.1 | 4 |
-| [`@potluck/ui`](#ui) | 0.7 | 8 |
+| [`@potluck/ui`](#ui) | 0.8 | 9 |
 | [`@potluck/sound`](#sound) | 0.3 | 3 |
 | [`@potluck/net`](#net) | 0.2 | 2 |
 | [`@potluck/test`](#test) | 0.17 | 37 |
@@ -207,13 +207,15 @@ input.focused: (player: Player | number) -> boolean
 
 ## ui
 
-`local ui = require("@potluck/ui@0.7")`
+`local ui = require("@potluck/ui@0.8")`
 
 ```luau
 ui.show: (player: Player | number | nil, id: string, text: string, opts: { at: ("right" | "left" | "bottom" | "center")? }?) -> ()
 ui.hide: (player: Player | number | nil, id: string) -> ()
 -- 0.7: false takes the hotbar, health and backpack away, with what they carry in hand
 ui.hotbar: (player: Player | number | nil, shown: boolean) -> ()
+-- 0.8: false takes the minimap and map away
+ui.map: (player: Player | number | nil, shown: boolean) -> ()
 -- 0.2
 ui.meter: (player: Player | number | nil, id: string, value: number?, opts: { color: string? }?) -> ()
 ui.effect: (player: Player | number | nil, id: string, icon: string?, text: string?) -> ()

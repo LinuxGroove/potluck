@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.52, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.7, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.1
+-- @potluck/world 0.52, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.1
 
 export type Position = vector | { number }
 
@@ -292,6 +292,7 @@ export type UI = {
 	hide: (player: Player | number | nil, id: string) -> (),
 	-- 0.7: false takes the hotbar, health and backpack away, with what they carry in hand
 	hotbar: (player: Player | number | nil, shown: boolean) -> (),
+	map: (player: Player | number | nil, shown: boolean) -> (), -- 0.8: false takes the minimap and map away
 	-- 0.2
 	meter: (player: Player | number | nil, id: string, value: number?, opts: { color: string? }?) -> (),
 	effect: (player: Player | number | nil, id: string, icon: string?, text: string?) -> (),

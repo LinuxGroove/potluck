@@ -1107,7 +1107,7 @@ pub fn host_net(
         info.quiet = false;
     }
     info.portals = net.portals().cloned();
-    info.no_map = matches!(&net.role, Role::Client(c) if c.no_map);
+    info.no_map = matches!(&net.role, Role::Client(c) if c.no_map) || me.as_ref().is_some_and(|m| m.map_hidden());
     if !info.joined {
         // alone or hosting, what you wear is what creations say
         net.worn = scripts.worn(net.my_id);

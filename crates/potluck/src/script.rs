@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 52), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 7), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 52), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -227,6 +227,8 @@ pub const FOOD: &str = "food";
 pub const METER: &str = "meter";
 /// Where the piece sits that takes a player's hotbar away (`ui.hotbar`).
 pub const NO_HOTBAR: &str = "no-hotbar";
+/// The same for the map (`ui.map`).
+pub const NO_MAP: &str = "no-map";
 /// Meters a player's screen shows, from every creation together.
 pub const MAX_METERS: usize = 3;
 /// An effect's place: an icon and a line in the column at the bottom left
@@ -3013,6 +3015,16 @@ impl Vm {
                         let who = who_of(&player)?;
                         let piece = (!shown).then(|| Piece { text: String::new(), at: NO_HOTBAR.into(), meter: None, icon: None, food: None });
                         sh.lock().unwrap().ui.set_piece(who, &me, NO_HOTBAR, piece).map_err(bad)
+                    })?,
+                )?;
+                // ui 0.8: no minimap, coordinates, waypoints or map screen
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                ui.set(
+                    "map",
+                    lua.create_function(move |_, (player, shown): (Value, bool)| {
+                        let who = who_of(&player)?;
+                        let piece = (!shown).then(|| Piece { text: String::new(), at: NO_MAP.into(), meter: None, icon: None, food: None });
+                        sh.lock().unwrap().ui.set_piece(who, &me, NO_MAP, piece).map_err(bad)
                     })?,
                 )?;
                 // ui 0.4: the hunger bar beside the hotbar
