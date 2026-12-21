@@ -67,6 +67,22 @@ pub struct Config {
     /// (another address only in tests). The token is entered on the console.
     pub playtest_repo: String,
     pub github_api: String,
+    /// Automated first-pass reviews of the review queue, by Lumo: an
+    /// OpenAI-compatible chat completions URL and its token, or
+    /// `LUMO_URL` and `LUMO_TOKEN`. Empty: no automated reviews, and
+    /// moderators decide as before.
+    pub review: Review,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Review {
+    /// Such as `https://api.lumo.proton.me/v1/chat/completions`.
+    pub url: String,
+    /// Or `LUMO_TOKEN`.
+    pub token: String,
+    /// The model to ask, when the endpoint wants one named.
+    pub model: String,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -122,7 +138,14 @@ impl Default for Config {
             github_client_secret: String::new(),
             playtest_repo: "LinuxGroove/potluck".into(),
             github_api: "https://api.github.com".into(),
+            review: Review::default(),
         }
+    }
+}
+
+impl Default for Review {
+    fn default() -> Self {
+        Self { url: String::new(), token: String::new(), model: String::new() }
     }
 }
 
@@ -186,6 +209,9 @@ impl Config {
         }
         if let Some(v) = env("RELAY_TOKEN") {
             c.relay_token = v;
+        }
+        if let Some(v) = env("LUMO_TOKEN") {
+            c.review.token = v;
         }
         c.public_url = c.public_url.trim_end_matches('/').to_string();
         c.forgejo.url = c.forgejo.url.trim_end_matches('/').to_string();

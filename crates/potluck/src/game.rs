@@ -910,7 +910,15 @@ pub fn host_step(
     creatures::step(&mut herd, w, dt, &mut rng.0);
     // players a mini game confines don't push creatures about: the canes and
     // the ball stay where they are whoever walks into them
-    let people: Vec<Vec3> = players.iter().filter(|p| net.confine_of(p.id).is_none()).map(|p| p.pos).collect();
+    let people: Vec<Vec3> = players
+        .iter()
+        .filter(|p| {
+            // nor does anyone standing in an area where nothing may change
+            let held = voxels.arena.deciding(p.pos.floor().as_ivec3()).is_some_and(|a| matches!(a.rule, crate::arena::Rule::All));
+            net.confine_of(p.id).is_none() && !held
+        })
+        .map(|p| p.pos)
+        .collect();
     // the host's own player stays in the box a mini game gives them
     if let (Some(me), Some((lo, hi))) = (me.as_mut(), net.confine_of(my_id)) {
         let to = me.pos.clamp(lo, hi);

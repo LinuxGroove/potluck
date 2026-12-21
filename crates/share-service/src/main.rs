@@ -235,6 +235,18 @@ async fn serve(cfg: config::Config) {
 
     potluck_share::playtest::chores(app.clone());
 
+    // Automated first-pass reviews of the review queue, one a minute.
+    if !app.cfg.review.url.is_empty() && !app.cfg.review.token.is_empty() {
+        let reviewing = app.clone();
+        tokio::spawn(async move {
+            loop {
+                potluck_share::review::one(reviewing.clone()).await;
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+        println!("potluck-share: automated reviews by Lumo are on ({})", app.cfg.review.url);
+    }
+
     // The base game's creations go up as soon as Forgejo answers.
     let seeding = app.clone();
     tokio::spawn(async move {
