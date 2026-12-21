@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.25, @potluck/tweak 0.1, @potluck/game 0.1, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.6, @potluck/sound 0.2, @potluck/net 0.2, @potluck/test 0.13, @potluck/sky 0.1, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.1
+-- @potluck/world 0.49, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.6, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.15, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.1
 
 export type Position = vector | { number }
 

@@ -17,7 +17,7 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.34")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.34. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
-### `@potluck/world` 0.44
+### `@potluck/world` 0.49
 
 Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` working on them, `.x`, `.y` and `.z` to read them. A table `{ x, y, z }` works too. y is up; one block is 1.
 
@@ -31,6 +31,7 @@ Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` work
 - `world.block(pos)` is the name of the block there (`"Grass"`, `"Air"`, ...). `world.set_block(pos, name, facing?)` changes it; a block that turns (0.15) faces `facing` (`"north"`, `"east"`, `"south"` or `"west"`), or the way the block it replaces faced, or north. `world.facing(pos)` is the way a block that turns faces, or nil for one that doesn't (0.15).
 - Doors, trapdoors and beds (0.32): every wood has a door (`"Oak door"`, `"Pine door"`, ...) and a trapdoor (`"Oak trapdoor"`), and every color a bed (`"Red bed"`, `"Light blue bed"`, ...). A door is two blocks high and a bed two long, and `world.set_block` puts either down whole, the door's upper half above it and the bed's head the way it faces, and taking away either half takes both. `world.is_open(pos)` says whether the door or trapdoor there is open (nil for anything else), and `world.set_open(pos, open)` opens or shuts it, both halves of a door, saying whether it changed. Players open and shut them with Interact, creations hear `block_used` as usual, and a player who uses a bed wakes by it from then on; at night, once everyone in the world is in bed, it's morning. Wool, plaster and rugs come in the same sixteen colors (`"Light blue wool"`, `"Pink plaster"`, `"Red rug"`; white wool is `"Cream wool"`), and each color has a dye (`"Red dye"`), an item.
 - The game's own blocks come in shapes too: stairs, slabs and walls of its stones and woods (`"Stone brick stairs"`, `"Pine slab"`, `"Granite wall"`; every wood has stairs and slabs, every stone walls as well). Stairs turn with `facing` as a creation's turning blocks do (north is the way up), a slab named so lies on the bottom half of its block, and players and creatures walk up both. A wall joins to the walls and blocks beside it.
+- `world.break_block(player, pos)` breaks the block there as if that player had, for a vein miner or a drill: a survival player gets what it drops (`world.drops`) into their pockets. It returns false, breaking nothing, for air, water and blocks that can't be broken. It doesn't check what they hold or fire `block_broken`.
 - `world.top(x, z)` is the height of the highest solid block. `world.find_block(pos, radius, name)` is the nearest block of that name within `radius` (up to 16), or nil.
 - `world.biome(pos)` (new in 0.30) is the kind of land the world's seed makes there: `"island"` (the island itself), `"sea"`, `"beach"`, `"meadow"`, `"forest"`, `"birchwood"`, `"pinewood"`, `"snowfield"`, `"desert"`, `"savanna"`, `"marsh"`, `"mountain"`, `"maplewood"`, `"redwoods"`, `"badlands"`, `"flower_fields"`, `"heath"`, `"rainforest"`, `"swamp"`, `"blossom_grove"`, `"deep_ocean"` or `"coral_reef"`. It reads the seed, so it knows land nobody has come near yet. The Villagers build their villages to suit it.
 - The world goes on past the island in every direction and down to bedrock at y = -128 (it's 128 at the top). Land is made as players come near it, so far from everyone `world.block` says `"Air"` and `world.top` says where the ground will be (before trees); `world.set_block` there makes the land first. Keep what a creation builds near players, or near the island (0 to 384 each way), which is always there.
@@ -540,7 +541,7 @@ end)
 - `input.focus(player)` takes a player's controls, so its actions are live wherever they are; `input.focus(player, false)` gives them back. One creation has a player's controls at a time: the last to ask. `input.focused(player)` says whether this one has them.
 - Players can move any action to other buttons (Settings, Controls, Keys and mouse, Ride and mini game buttons), so say what an action does by its name, never by a button. A creation has at most 8 actions. One with a pad button for every action is **pad friendly** on the market.
 
-### `@potluck/ui` 0.2
+### `@potluck/ui` 0.6
 
 Lines on a player's screen, meters beside the health bar (new in 0.2), and questions with choices.
 
@@ -572,7 +573,7 @@ end)
 - The panel opens when the player isn't in a menu, and the game always adds who it's from and a Close button. One question from each creation waits for a player at a time. After a player closes one, the creation's questions to them get nil at once for 10 seconds, so ask again only when they come back to it (using one of its creatures, or a block it hears `block_used` for, lets it ask at once).
 - Lines and questions go when the creation stops, and a reload takes its questions away (its lines stay until it shows them again). A player who leaves takes theirs with them, and their `fn` isn't called.
 
-### `@potluck/sound` 0.2
+### `@potluck/sound` 0.3
 
 The game's sounds by name, and sounds of the creation's own. Every one is made from numbers on each player's game, so there are no sound files.
 
@@ -720,7 +721,7 @@ sky.set_rainbow(vector.create(120, 66, 40), { facing = 1.2, strength = 1 })   --
 
 Loads on the Power creation's grids. `power.consume(at, watts, class?)` says the block at `at` wants `watts` while it works (class 1 lights, 2 farm, 3 machines, 4 heavy; the higher goes without first). `power.got(at)` is how many watts it was given a moment ago. `power.release(at)` takes it away. A load is on a grid when it touches Power cable or another powered part.
 
-### `@potluck/portals` 0.1
+### `@potluck/portals` 0.3
 
 - `portals.list()` is the worlds a server of several worlds leads to, as they stand: each `{ id, name, about, state, players, max, mode, all_ages, color, here, lobby, plaza }`. `state` is `"open"`, `"full"`, `"asleep"` (it wakes when someone goes), `"waking"`, `"down"`, `"maintenance"`, `"mismatch"` (another version of Potluck) or `"unknown"`; `here` is the world this creation runs in, `lobby` the Lobby, and `plaza` a Lobby the server made itself. It's empty on a world that's alone.
 - `portals.send(player, id)` takes a player (by id) to that world, checked by the host as the Worlds menu is: younger players only to worlds for all ages, nobody into a full or closed world but ops, an asleep world woken first. It's false when there's no such player, and an error for a world that isn't in the list. `portals.here()` is this world's id, or nil.
@@ -749,7 +750,7 @@ end
 - `game.links()` is the names of the other servers this one can send players to (its `[links]`, set by whoever runs it). Alone or hosting from the game it's empty.
 - `game.send(player, link, note?)` sends a player to one of those servers, showing them `note`. The player at the keyboard of a hosted world stays: they are the world.
 
-### `@potluck/test` 0.8
+### `@potluck/test` 0.15
 
 A creation's own tests, in `test.luau` beside `main.luau`. They run only when asked for: the dev bridge's `test` tool, or `potluck-server --test=balloon` (an id or a folder, or `all` for every creation that has tests; it ends with 1 if any failed, for scripts). Each case plays in a world of its own: a copy of the world with only this creation in it, its knobs as its code sets them, and players made for the test. Nothing a test does reaches the world anyone plays in. It needn't be in `[needs]`. The base game's balloon and woolly have tests to read.
 
@@ -825,7 +826,7 @@ A coding helper on the same computer can work with the game while you play: turn
 - `look_around`: where you are and what's near you: the block you look at, creatures with their creation, kind, rider and the fields their code keeps, other players, the blocks about and the time of day.
 - `screenshot`: the screen as it is, as a picture. With `cover` set to one of your creations' ids it also keeps the picture as that creation's `cover.png`, for `publish` to send.
 
-## Gates and titles (`@potluck/holo` 0.1)
+## Gates and titles (`@potluck/holo` 0.2)
 
 `holo.gate(key, spec)` places a glowing gate (`style` `"rift"`, `"glyph"` or `"voxel"`, `at` the bottom middle of the opening, `facing`, `width`, `height`, `color`, `color2`, `frame`), `holo.title(key, spec)` a title (`style` `"rift"`, `"glyph"`, `"voxel"` or `"graffiti"`, `text`, `line2`, `at`, `width` in blocks from 20 blocks away, `color`). `holo.remove(key)`, `holo.clear()` and `holo.list()` manage them, and `holo.sign(at, lines?)` reads or writes a Sign block's lines. They are the same for everyone and saved with the world. Add `holo = "0.1"` to `[needs]`. See docs/portals.md.
 
