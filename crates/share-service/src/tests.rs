@@ -464,6 +464,28 @@ async fn my_creations_list_for_a_new_device() {
     let bo = m.player("Bo");
     let (_, theirs) = m.call(Some(&bo), "GET", "/api/mine", None).await;
     assert!(theirs["creations"].as_array().is_some_and(|l| l.iter().all(|c| c["code"] != code.as_str())));
+
+    // withdrawing it takes it off every list but never breaks what pinned it
+    let (status, _) = m.call(Some(&bo), "POST", &format!("/api/c/{code}/unpublish"), Some(json!({ "mode": "withdraw" }))).await;
+    assert_eq!(status, 403, "only its maker");
+    let (status, uses) = m.call(Some(&ada), "GET", &format!("/api/c/{code}/uses"), None).await;
+    assert_eq!(status, 200, "{uses}");
+    assert_eq!(uses["worlds"], 0);
+    let (status, said) = m.call(Some(&ada), "POST", &format!("/api/c/{code}/unpublish"), Some(json!({ "mode": "withdraw" }))).await;
+    assert_eq!(status, 200, "{said}");
+    let (_, list) = m.call(Some(&ada), "GET", "/api/mine", None).await;
+    let one = list["creations"].as_array().unwrap().iter().find(|c| c["code"] == code.as_str()).expect("still in my list");
+    assert_eq!(one["withdrawn"], true);
+    assert_eq!(one["removed"], false);
+    let (status, loaded) = m.call(Some(&bo), "GET", &format!("/api/c/{code}?v=1"), None).await;
+    assert_eq!(status, 200, "a world that pinned version 1 still loads it: {loaded}");
+    let (status, _) = m.call(None, "GET", &format!("/api/c/{code}"), None).await;
+    assert_eq!(status, 200, "and so does anyone with the code");
+    // sharing it again lists it anew under the same code
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(json!({ "code": code, "files": mossback_with(&format!("Hushbox {}", m.run), &ada.name, "\n-- hush again\n"), "visibility": "code" }))).await;
+    assert_eq!(status, 200, "{s}");
+    assert_eq!(s["code"], code.as_str());
+    assert_eq!(s["listing"], "unlisted");
 }
 
 #[tokio::test]

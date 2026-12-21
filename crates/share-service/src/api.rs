@@ -41,6 +41,8 @@ pub fn routes() -> Router<Shared> {
         .route("/api/boards", get(boards_get))
         .route("/api/c/{code}/report", post(report))
         .route("/api/c/{code}/star", post(star))
+        .route("/api/c/{code}/uses", get(uses))
+        .route("/api/c/{code}/unpublish", post(unpublish))
         .route("/api/c/{code}/suggest", post(suggest))
         .route("/api/c/{code}/suggestions", get(suggestions))
         .route("/api/suggestions/{id}", get(suggestion))
@@ -265,7 +267,7 @@ async fn mine(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MineQ>) -
         let state = versions.iter().find(|v| v["n"] == c.latest).and_then(|v| v["state"].as_str()).unwrap_or("").to_string();
         out.push(json!({
             "code": c.code, "name": c.name, "kind": c.kind, "about": c.about, "version": c.latest, "listing": c.listing,
-            "visibility": c.visibility, "state": state, "versions": versions, "removed": c.listing == "removed",
+            "visibility": c.visibility, "state": state, "versions": versions, "removed": c.listing == "removed", "withdrawn": c.listing == "withdrawn",
             "cover": !c.cover.is_empty(), "all_ages": c.all_ages, "updated": c.updated,
             "suggestions": open, "stars": c.stars, "plays": c.plays, "remixes": c.remixes, "url": app.url(c),
         }));
@@ -344,6 +346,25 @@ async fn star(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>,
     let a = who(&app, &h).await?;
     let n = app.star(&a, &code, r.on)?;
     Ok(Json(json!({ "stars": n })))
+}
+
+/// What worlds, games and remixes of other players use one of the maker's own.
+async fn uses(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    let (worlds, remixes) = app.uses(&a, &code)?;
+    Ok(Json(json!({ "worlds": worlds, "remixes": remixes })))
+}
+
+#[derive(Deserialize)]
+struct UnpublishReq {
+    /// "withdraw" or "code".
+    mode: String,
+}
+
+async fn unpublish(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<UnpublishReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    let said = app.unpublish(&a, &code, &r.mode)?;
+    Ok(Json(json!({ "ok": true, "message": said })))
 }
 
 #[derive(Deserialize)]

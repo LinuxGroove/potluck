@@ -1721,6 +1721,20 @@ pub fn do_acts(
                 }
                 focus.go(Screen::Library)
             }
+            Act::OpenUnpublish(id) => {
+                focus.status.clear();
+                focus.uses = None;
+                if let Some(m) = lib.marks.get(&id) {
+                    shares.uses(&Who::of(&settings), &m.code);
+                }
+                focus.go(Screen::Unpublish(id));
+            }
+            Act::UnpublishDo(id, mode) => {
+                if let Some(m) = lib.marks.get(&id) {
+                    focus.status = "Asking the market...".into();
+                    shares.unpublish(&Who::of(&settings), &m.code, &mode);
+                }
+            }
             Act::OpenMyMade(code) => {
                 focus.status.clear();
                 focus.go(Screen::MyMade(code));
@@ -2759,7 +2773,7 @@ pub fn today() -> (i32, i32) {
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..)
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..)
     )
 }
 
@@ -3142,6 +3156,20 @@ pub fn share_results(
             Done::MyMade { list } => {
                 crate::share::cache_mine(&Who::of(&settings), &list);
                 focus.my_made = Some(list);
+                focus.market_offline = false;
+            }
+            Done::MyMadeOffline => focus.market_offline = true,
+            Done::Uses { code, worlds, remixes } => focus.uses = Some((code, worlds, remixes)),
+            Done::Unpublished { code, message } => {
+                // the mark stays: sharing it again lists it anew under the same code
+                focus.status = format!("Done: {message}.");
+                toasts.push("Taken off the market".to_string());
+                if let Some(l) = focus.my_made.as_mut() {
+                    for m in l.iter_mut().filter(|m| m.code == code) {
+                        m.withdrawn = true;
+                    }
+                }
+                shares.my_made(&Who::of(&settings));
             }
             Done::FriendsMade { list, more, offset } => {
                 focus.status.clear();

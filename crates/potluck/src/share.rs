@@ -96,6 +96,12 @@ pub enum Done {
     FriendsMade { list: Vec<FriendMade>, more: bool, offset: usize },
     /// All the player's own creations on the market.
     MyMade { list: Vec<MyMade> },
+    /// The market couldn't be asked for them: nothing to say, they work offline.
+    MyMadeOffline,
+    /// What uses one of the player's creations: worlds and games, and remixes.
+    Uses { code: String, worlds: i64, remixes: i64 },
+    /// One of the player's creations was taken off the market (or off Everyone).
+    Unpublished { code: String, message: String },
     /// A world shared from home is open on the market: the first time with
     /// the key to share it with, then on each heartbeat.
     WorldShared(WorldOpen),
@@ -199,6 +205,7 @@ pub struct MyMade {
     /// The newest version's: "ok", "waiting" or "held".
     pub state: String,
     pub removed: bool,
+    pub withdrawn: bool,
     pub all_ages: bool,
     pub updated: i64,
 }
@@ -1304,10 +1311,31 @@ impl ShareJobs {
                             break;
                         }
                     }
-                    Err(e) => return Done::Failed(e.text()),
+                    // offline or the market's down: not an error, just no news
+                    Err(_) => return Done::MyMadeOffline,
                 }
             }
             Done::MyMade { list: all }
+        });
+    }
+
+    /// What depends on one of the player's creations, before they take it off.
+    pub fn uses(&self, who: &Who, code: &str) {
+        let code = clean_code(code);
+        self.run(who, move |c| match c.market("GET", &format!("/api/c/{code}/uses"), None) {
+            Ok(v) => Done::Uses { code, worlds: v["worlds"].as_i64().unwrap_or(0), remixes: v["remixes"].as_i64().unwrap_or(0) },
+            Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    /// Takes one of the player's creations off the market: "withdraw" keeps
+    /// every version loading by code for what uses it, "code" only stops
+    /// sharing it to Everyone.
+    pub fn unpublish(&self, who: &Who, code: &str, mode: &str) {
+        let (code, mode) = (clean_code(code), mode.to_string());
+        self.run(who, move |c| match c.market("POST", &format!("/api/c/{code}/unpublish"), Some(json!({ "mode": mode }))) {
+            Ok(v) => Done::Unpublished { code, message: v["message"].as_str().unwrap_or("it's off the market").to_string() },
+            Err(e) => Done::Failed(e.text()),
         });
     }
 

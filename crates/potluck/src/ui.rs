@@ -104,6 +104,8 @@ pub enum Screen {
     FriendMade(String),
     /// One of the player's own on the market that this device hasn't got.
     MyMade(String),
+    /// Taking one of the player's creations (by id) off the market.
+    Unpublish(String),
     /// One friend, by handle: their world, removing or blocking them.
     Friend(String),
     /// A parent's PIN before a younger player's new friend; then the act.
@@ -411,6 +413,10 @@ pub enum Act {
     OpenMyMade(String),
     /// Get one of them onto this device (and bring it into this world if true).
     GetMine(String, bool),
+    /// Ask what uses a creation of the player's (by id), then offer to take it off.
+    OpenUnpublish(String),
+    /// Take it off the market: "withdraw", or "code" to keep it by code only.
+    UnpublishDo(String, String),
     /// Whose creations the friends' market shows: everyone's, or one friend's (the way round).
     MadeWho(i8),
     /// The next (1) or last (-1) few of the friends' market's list.
@@ -768,6 +774,10 @@ pub struct Focus {
     pub my_made: Option<Vec<crate::share::MyMade>>,
     /// Codes being fetched as the player's own: (code, bring into the world).
     pub mine_get: Vec<(String, bool)>,
+    /// The market couldn't be reached for the player's list: what's here is the last kept.
+    pub market_offline: bool,
+    /// What uses the creation being taken off: (code, worlds and games, remixes).
+    pub uses: Option<(String, i64, i64)>,
     /// The market has more of it than is here.
     pub made_more: bool,
     /// Whose creations the friends' market shows (0 is everyone's, then makers in `made_makers`' order).
@@ -890,6 +900,8 @@ impl Default for Focus {
             friends_made: None,
             my_made: None,
             mine_get: vec![],
+            market_offline: false,
+            uses: None,
             made_more: false,
             made_who: 0,
             made_page: 0,
@@ -1547,6 +1559,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(button("See it on the market", Act::Market(format!("/c/{}", mk.code), m.name.clone())));
                 // what the market says of it now, once it has been asked
                 match focus.my_made.as_ref().and_then(|l| l.iter().find(|x| x.code == mk.code)) {
+                    Some(x) if x.withdrawn || x.listing == "withdrawn" => {
+                        v.push(note("It's off the market. What uses it keeps working, and anyone with its code can load it. Sharing it again lists it again under the same code."));
+                    }
                     Some(x) if x.removed || x.listing == "removed" => {
                         v.push(note("It's no longer on the market. Sharing it again makes a new code."));
                     }
@@ -1633,6 +1648,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 }
                 v.push(button("Share with friends by code", Act::ShareTo(id.clone(), false)));
                 v.push(note(if settings.young { "Give the code to your friends: only people who have it can load it." } else { "Only people you give the code to can load it." }));
+                if lib.marks.get(id).is_some_and(|m| m.version > 0) {
+                    v.push(button("Take it off the market", Act::OpenUnpublish(id.clone())));
+                }
             } else {
                 v.push(note("Remix it to share a version of your own."));
             }
@@ -2166,7 +2184,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             // the player's own on the market that this device hasn't got yet
             let cloud = if matches!(shelf, "Everything" | "Made by me") { cloud_made(focus, lib) } else { vec![] };
             for m in &cloud {
-                v.push(button(format!("{}  ·  on the market", m.name), Act::OpenMyMade(m.code.clone())));
+                v.push(button(format!("{}  ·  {}", m.name, if focus.market_offline { "needs internet" } else { "on the market" }), Act::OpenMyMade(m.code.clone())));
             }
             if list.is_empty() && cloud.is_empty() {
                 v.push(note(match shelf {
@@ -2587,6 +2605,37 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Back", Act::OpenFriendsMade));
             (m.name.clone(), v)
         }
+        Screen::Unpublish(id) => {
+            let Some(c) = lib.list.get(id) else { return ("Gone".into(), vec![button("Back", Act::Back)]) };
+            let mark = lib.marks.get(id);
+            let mut v = vec![note(format!(
+                "{} stays on this computer. Take it off the market and nobody new can find it. What already uses it keeps working, and anyone with its code can still load it.",
+                c.manifest.name
+            ))];
+            match (&focus.uses, mark) {
+                (Some((code, worlds, remixes)), Some(m)) if *code == m.code => {
+                    if worlds + remixes > 0 {
+                        v.push(note(format!(
+                            "{} {} and {} {} by other players use it. They keep loading the versions they use.",
+                            worlds, if *worlds == 1 { "world or game" } else { "worlds and games" }, remixes, if *remixes == 1 { "remix" } else { "remixes" }
+                        )));
+                    } else {
+                        v.push(note("Nobody else's worlds or remixes use it."));
+                    }
+                    if m.everyone {
+                        v.push(button("Only share it by code", Act::UnpublishDo(id.clone(), "code".into())));
+                    }
+                    v.push(button("Take it off the market", Act::UnpublishDo(id.clone(), "withdraw".into())));
+                }
+                _ if focus.market_offline => v.push(note("Needs internet. Nothing changes until you're online.")),
+                _ => v.push(note("Asking the market what uses it...")),
+            }
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
+            v.push(button("Back", Act::Inside(id.clone())));
+            ("Take it off the market".into(), v)
+        }
         Screen::MyMade(code) => {
             let Some(m) = focus.my_made.as_ref().and_then(|l| l.iter().find(|m| m.code == *code)) else {
                 return ("Gone".into(), vec![button("Back", Act::OpenLibrary)]);
@@ -2596,6 +2645,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(note(m.about.clone()));
             }
             let who = match (m.visibility.as_str(), m.listing.as_str()) {
+                (_, "withdrawn") => "Off the market, by code only.",
                 ("everyone", "listed") => "Shared to Everyone.",
                 ("everyone", _) => "Shared to Everyone, waiting for a moderator.",
                 _ => "Shared by code only.",
@@ -2609,6 +2659,10 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 Some(c) => {
                     v.push(button("Look inside", Act::Inside(c.id.clone())));
                     v.push(note("It's on this computer now."));
+                }
+                None if focus.market_offline => {
+                    v.push(note("Needs internet to get it. Everything on this computer works as it always does."));
+                    v.push(button("Try again", Act::GetMine(m.code.clone(), false)));
                 }
                 None => {
                     v.push(button("Get it", Act::GetMine(m.code.clone(), false)));
@@ -3420,6 +3474,7 @@ pub fn menu_input(
             Screen::Friend(_) | Screen::ParentOk(_) => Some(Act::OpenFriends),
             Screen::FriendMade(_) => Some(Act::OpenFriendsMade),
             Screen::MyMade(_) => Some(Act::OpenLibrary),
+            Screen::Unpublish(id) => Some(Act::Inside(id.clone())),
             Screen::Panel => Some(Act::Answer(None)),
             Screen::AgentShare(..) => Some(Act::AgentShare(false)),
             // putting back what's on the cursor, then away

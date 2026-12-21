@@ -247,7 +247,8 @@ impl App {
             _ => return Ok(None),
         };
         let Some(c) = c else { return Ok(None) };
-        if !c.visible_to_all() {
+        // a withdrawn creation still loads by code, so a remix of it keeps its lineage
+        if !c.visible_to_all() && c.listing != "withdrawn" {
             return Ok(None);
         }
         let v = if from.version > 0 && db::version(&db, c.id, from.version)?.is_some() { from.version } else { c.latest };
@@ -569,6 +570,50 @@ impl App {
         Ok(db.query_row("SELECT stars FROM creations WHERE id = ?1", [c.id], |r| r.get(0))?)
     }
 
+    /// What depends on one of the maker's creations: worlds and games that run
+    /// it, and remixes of it. Told before anything is withdrawn.
+    pub fn uses(&self, me: &Account, code: &str) -> R<(i64, i64)> {
+        let db = self.db();
+        let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
+        if c.owner != me.user_id {
+            return fail(403, "that's someone else's creation");
+        }
+        let worlds: i64 = db.query_row("SELECT COUNT(*) FROM includes i JOIN creations w ON w.id = i.world WHERE i.creation = ?1 AND w.listing != 'removed' AND w.owner != ?2", params![c.id, me.user_id], |r| r.get(0))?;
+        let remixes: i64 = db.query_row("SELECT COUNT(*) FROM creations WHERE parent = ?1 AND listing != 'removed' AND owner != ?2", params![c.id, me.user_id], |r| r.get(0))?;
+        Ok((worlds, remixes))
+    }
+
+    /// A maker takes their creation off the market without breaking anything
+    /// that uses it. `"withdraw"`: gone from every list, search, board and
+    /// friend's page, but every version still loads by its code, so worlds and
+    /// remixes that pinned one keep pulling it in. `"code"`: no longer shared to
+    /// Everyone, still by code. Sharing again lists it anew under the same
+    /// code. A moderator's `removed` and `hidden` are theirs to lift.
+    pub fn unpublish(&self, me: &Account, code: &str, mode: &str) -> R<&'static str> {
+        let db = self.db();
+        let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
+        if c.owner != me.user_id {
+            return fail(403, "that's someone else's creation");
+        }
+        if c.base.is_some() {
+            return fail(403, "the game's own creations stay");
+        }
+        if matches!(c.listing.as_str(), "removed" | "hidden") {
+            return fail(409, "a moderator has this one, so only they can change it");
+        }
+        let (listing, visibility, said) = match mode {
+            "withdraw" => ("withdrawn", c.visibility.as_str(), "it's off the market; worlds and remixes that use it still load it, and anyone with the code can too"),
+            "code" => ("unlisted", "code", "it's not shared to Everyone any more; anyone with the code can still load it"),
+            _ => return fail(400, "withdraw it, or share it by code only"),
+        };
+        db.execute("UPDATE creations SET listing = ?2, visibility = ?3, hidden_from = NULL WHERE id = ?1", params![c.id, listing, visibility])?;
+        db.execute("DELETE FROM search WHERE code = ?1", [&c.code])?;
+        // nothing is left for a moderator to look at before listing
+        db.execute("UPDATE queue SET open = 0, decided_by = ?2, decision = 'withdrawn', decided_at = ?3 WHERE creation = ?1 AND open = 1", params![c.id, me.user_id, now()])?;
+        db::log(&db, &me.user_id, "unpublish", &c.code, mode);
+        Ok(said)
+    }
+
     pub fn starred(&self, me: &Account, c: &Creation) -> bool {
         self.db().query_row("SELECT 1 FROM stars WHERE user_id = ?1 AND creation = ?2", params![me.user_id, c.id], |_| Ok(())).optional().ok().flatten().is_some()
     }
@@ -596,7 +641,7 @@ impl App {
         )?;
         let open: i64 = db.query_row("SELECT COUNT(*) FROM reports WHERE creation = ?1 AND open = 1", [c.id], |r| r.get(0))?;
         db::enqueue(&db, c.id, c.latest, "reports", &format!("{open} open"))?;
-        if open >= self.cfg.hide_after_reports as i64 && matches!(c.listing.as_str(), "listed" | "unlisted" | "waiting") {
+        if open >= self.cfg.hide_after_reports as i64 && matches!(c.listing.as_str(), "listed" | "unlisted" | "waiting" | "withdrawn") {
             db.execute("UPDATE creations SET hidden_from = listing, listing = 'hidden' WHERE id = ?1", [c.id])?;
             if let Some(c) = db::creation(&db, c.id)? {
                 db::index_search(&db, &c, "")?;
@@ -879,7 +924,7 @@ impl App {
             // looked at and fine: the waiting versions are ok, and it's listed if its maker asked
             "list" => {
                 db.execute("UPDATE versions SET state = 'ok' WHERE creation = ?1 AND state = 'waiting' AND n <= ?2", params![creation, version])?;
-                let listing = if c.visibility == "everyone" { "listed" } else { "unlisted" };
+                let listing = if c.listing == "withdrawn" { "withdrawn" } else if c.visibility == "everyone" { "listed" } else { "unlisted" };
                 db.execute("UPDATE creations SET listing = ?2, hidden_from = NULL WHERE id = ?1", params![creation, listing])?;
                 db.execute("UPDATE reports SET open = 0 WHERE creation = ?1", [creation])?;
                 close_all("list")?;
@@ -887,7 +932,7 @@ impl App {
             // looked at, fine for everyone, and fine for the youngest players too
             "list_all" => {
                 db.execute("UPDATE versions SET state = 'ok', all_ages = 1 WHERE creation = ?1 AND ((state = 'waiting' AND n <= ?2) OR n = ?2)", params![creation, version])?;
-                let listing = if c.visibility == "everyone" { "listed" } else { "unlisted" };
+                let listing = if c.listing == "withdrawn" { "withdrawn" } else if c.visibility == "everyone" { "listed" } else { "unlisted" };
                 db.execute("UPDATE creations SET listing = ?2, hidden_from = NULL WHERE id = ?1", params![creation, listing])?;
                 db.execute("UPDATE reports SET open = 0 WHERE creation = ?1", [creation])?;
                 close_all("list_all")?;
