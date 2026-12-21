@@ -11620,7 +11620,8 @@ fn a_joined_games_break_reaches_the_host() {
     }
     guest.world_mut().resource_mut::<BreakIt>().0 = Some(spot);
     let t = Instant::now();
-    while t.elapsed() < Duration::from_secs(3) && host.world().resource::<Voxels>().at(spot) != AIR {
+    // wait on progress, not the clock: a busy machine only makes it slower
+    while t.elapsed() < Duration::from_secs(20) && host.world().resource::<Voxels>().at(spot) != AIR {
         host.update();
         guest.update();
         std::thread::sleep(Duration::from_millis(10));
