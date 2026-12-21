@@ -3763,7 +3763,7 @@ impl Vm {
                     })?,
                 )?;
             }
-            // arena 0.1: mini games' areas, putting maps back, players' modes
+            // arena 0.1 and on: mini games' areas, putting maps back, players' modes
             {
                 use crate::arena::{Area, Rule};
                 let creation = c.borrow().creation.to_string();

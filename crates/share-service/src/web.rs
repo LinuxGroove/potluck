@@ -1312,8 +1312,8 @@ fn why_text(why: &str) -> &'static str {
     }
 }
 
-/// The automated review of this version, if it's done yet. A moderator
-/// decides nothing until it is (when Lumo is set up).
+/// The automated review of this version, if it's done yet. It is advice:
+/// a moderator may decide at any time.
 fn ai_review_box(db: &crate::sql::Connection, cid: i64, n: i64) -> Markup {
     let row: Option<String> = db.query_row("SELECT review FROM ai_reviews WHERE creation = ?1 AND version = ?2", params![cid, n], |r| r.get(0)).optional().ok().flatten();
     html! {
@@ -1326,7 +1326,7 @@ fn ai_review_box(db: &crate::sql::Connection, cid: i64, n: i64) -> Markup {
                     @if !r.notes.is_empty() { p.sub { (r.notes) } }
                     p.sub.xs { "Suggested by the automated reviewer. A person still decides." }
                 }
-                Err(_) => p.sub { "Lumo hasn't reviewed it yet; decide once it has." },
+                Err(_) => p.sub { "No automated review yet. You can decide without it." },
             }
         }
     }

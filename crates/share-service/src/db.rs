@@ -154,6 +154,13 @@ CREATE TABLE IF NOT EXISTS ai_reviews (
     created BIGINT NOT NULL,
     PRIMARY KEY (creation, version)
 );
+CREATE TABLE IF NOT EXISTS ai_review_failures (
+    creation BIGINT NOT NULL,
+    version BIGINT NOT NULL,
+    tries BIGINT NOT NULL,
+    last BIGINT NOT NULL,
+    PRIMARY KEY (creation, version)
+);
 CREATE TABLE IF NOT EXISTS suggestions (
     id BIGSERIAL PRIMARY KEY,
     creation BIGINT NOT NULL,
