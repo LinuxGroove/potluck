@@ -55,7 +55,7 @@ async fn start() -> Option<Market> {
     let ids = identity::Identity::new(&cfg.nakama, true, http.clone());
     let key = codes::signing_key(&dir).unwrap();
     let words = Words::parse("grumbleweed\nsnark*\n");
-    let app = Arc::new(App::new(cfg, conn, git, st, ids, key, words));
+    let app = Arc::new(App::new(cfg, conn, git, st, ids, key, words, reqwest::Client::new()));
     // The base game's creations belong to Potluck's own account: each run
     // gets one of its own in git hosting.
     app.db().execute("INSERT INTO accounts (user_id, handle, name, created, beta, trusted) VALUES ('potluck', ?1, 'Potluck', 0, 1, 1)", [format!("potluck-{run}")]).unwrap();

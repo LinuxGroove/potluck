@@ -240,8 +240,9 @@ async fn serve(cfg: config::Config) {
         let reviewing = app.clone();
         tokio::spawn(async move {
             loop {
-                potluck_share::review::one(reviewing.clone()).await;
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                // straight on to the next while there's a queue, a minute's rest when not
+                let wait = if potluck_share::review::one(reviewing.clone()).await { 5 } else { 60 };
+                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
             }
         });
         println!("potluck-share: automated reviews by Lumo are on ({})", app.cfg.review.url);
