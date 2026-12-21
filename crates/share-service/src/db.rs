@@ -580,6 +580,8 @@ mod tests {
             ("friends.rs", include_str!("friends.rs")),
             ("groups.rs", include_str!("groups.rs")),
             ("jams.rs", include_str!("jams.rs")),
+            ("public.rs", include_str!("public.rs")),
+            ("review.rs", include_str!("review.rs")),
             ("market.rs", include_str!("market.rs")),
             ("pieces.rs", include_str!("pieces.rs")),
             ("servers.rs", include_str!("servers.rs")),
