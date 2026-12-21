@@ -180,7 +180,12 @@ fn item_height(item: &Item, wide: f32, rows: Rows, after_row: bool) -> f32 {
             };
             let text = lines(&item.label, size, wide - 44.0 - value) * size * LINE;
             // a field's box is taller than a line
-            let inner = if matches!(kind, Kind::Field { .. }) { text.max(16.0 * LINE + 14.0) } else { text };
+            let inner = match kind {
+                // the feedback description is a tall box
+                Kind::Field { key, .. } if key == "fb_body" => text.max(7.0 * 16.0 * LINE + 14.0),
+                Kind::Field { .. } => text.max(16.0 * LINE + 14.0),
+                _ => text,
+            };
             inner + 2.0 * pad + gap
         }
     }
@@ -996,8 +1001,9 @@ fn value(b: &mut ChildSpawnerCommands, ctx: &Ctx, item: &Item, picked: bool) {
         Kind::Field { key, value } => {
             // a PIN shows as dots
             let shown = if key.ends_with("pin") { "\u{2022}".repeat(value.chars().count()) } else { value.clone() };
+            let tall = key == "fb_body";
             b.spawn((
-                Node { padding: UiRect::axes(ctx.u(12.0), ctx.u(6.0)), min_width: ctx.u(200.0), max_width: ctx.u(380.0), border_radius: BorderRadius::all(ctx.u(6.0)), border: UiRect::bottom(ctx.u(2.0)), flex_shrink: 0.0, ..default() },
+                Node { padding: UiRect::axes(ctx.u(12.0), ctx.u(6.0)), min_width: ctx.u(if tall { 380.0 } else { 200.0 }), max_width: ctx.u(380.0), min_height: if tall { ctx.u(7.0 * 16.0 * LINE + 14.0) } else { Val::Auto }, border_radius: BorderRadius::all(ctx.u(6.0)), border: UiRect::bottom(ctx.u(2.0)), flex_shrink: 0.0, ..default() },
                 BackgroundColor(white(if picked { 0.12 } else { 0.07 })),
                 BorderColor::all(if picked { MINT } else { white(0.14) }),
             ))
