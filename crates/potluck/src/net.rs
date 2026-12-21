@@ -446,6 +446,8 @@ pub struct Remote {
     pub kept: Option<bool>,
     /// A mini game has them watching (`arena.mode`): they change nothing,
     /// and nobody else hears of them.
+    /// A mini game keeps them inside this box (`arena.confine`).
+    pub confine: Option<(Vec3, Vec3)>,
     pub watch: bool,
     /// Whether an op lets them fly: None leaves it to their mode.
     pub fly: Option<bool>,
@@ -510,7 +512,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, link: None, op: false, kept: None, watch: false, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, link: None, op: false, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -645,6 +647,8 @@ pub struct Net {
     /// What a mini game keeps this game's own player to when it hosts or
     /// plays alone (`arena.mode`): the mode, and whether they only watch.
     pub own_arena: (Option<bool>, bool),
+    /// The box a mini game keeps this game's own player in.
+    pub own_confine: Option<(Vec3, Vec3)>,
     /// Whether this world has cheats: ops (the host's own player among them)
     /// have their commands. Off in a world that says so (`cheats = false`
     /// in a world's world.toml or a server's server.toml).
@@ -658,7 +662,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), cheats: true, going: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, portal_asks: vec![] }
     }
 }
 
@@ -1147,6 +1151,11 @@ pub fn host_net(
     for (pid, kept, watch) in modes {
         net.set_arena_mode(pid, kept, watch);
     }
+    // and where they may be (`arena.confine`)
+    let confines = std::mem::take(&mut scripts.shared.lock().unwrap().arena_confines);
+    for (pid, to) in confines {
+        net.set_confine(pid, to);
+    }
     // guests in survival carry what the host keeps for them here
     if let Role::Host(h) = &mut net.role {
         for p in h.players.values_mut().filter(|p| p.welcomed) {
@@ -1523,7 +1532,10 @@ pub fn host_net(
                     let riding = herd.bodies.values().any(|b| b.rider == Some(id));
                     let survival = net.kept_of(id).unwrap_or_else(|| scripts.in_survival(id));
                     let to = Vec3::from_array(pos);
-                    let ok = net.may_move(id, to, jumped, riding, survival);
+                    let mut ok = net.may_move(id, to, jumped, riding, survival);
+                    if ok && !net.inside_confine(id, to) {
+                        ok = false;
+                    }
                     if let Role::Host(h) = &mut net.role {
                         if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
                             if ok {
@@ -2394,6 +2406,36 @@ impl Net {
 
     /// Makes a player here an op, or not, and keeps them in a mode (the
     /// host), telling their game.
+    /// Whether `pos` is where a mini game lets this player be (always, with
+    /// no `arena.confine`).
+    pub fn inside_confine(&self, pid: u32, pos: Vec3) -> bool {
+        match self.confine_of(pid) {
+            Some((lo, hi)) => pos.cmpge(lo).all() && pos.cmple(hi).all(),
+            None => true,
+        }
+    }
+
+    /// The box a mini game keeps a player in, if it does.
+    pub fn confine_of(&self, pid: u32) -> Option<(Vec3, Vec3)> {
+        match &self.role {
+            Role::Host(h) if pid != self.my_id => h.players.get(&pid).and_then(|p| p.confine),
+            Role::Client(_) => None,
+            _ => self.own_confine,
+        }
+    }
+
+    /// Sets or clears a player's `arena.confine` box.
+    pub fn set_confine(&mut self, pid: u32, to: Option<(Vec3, Vec3)>) {
+        if pid == self.my_id && !matches!(self.role, Role::Client(_)) {
+            self.own_confine = to;
+        }
+        if let Role::Host(h) = &mut self.role {
+            if let Some(p) = h.players.get_mut(&pid) {
+                p.confine = to;
+            }
+        }
+    }
+
     /// Whether a mini game has this game's player watching.
     pub fn watching(&self) -> bool {
         match &self.role {

@@ -908,7 +908,17 @@ pub fn host_step(
     }
     let w = &*voxels;
     creatures::step(&mut herd, w, dt, &mut rng.0);
-    let people: Vec<Vec3> = players.iter().map(|p| p.pos).collect();
+    // players a mini game confines don't push creatures about: the canes and
+    // the ball stay where they are whoever walks into them
+    let people: Vec<Vec3> = players.iter().filter(|p| net.confine_of(p.id).is_none()).map(|p| p.pos).collect();
+    // the host's own player stays in the box a mini game gives them
+    if let (Some(me), Some((lo, hi))) = (me.as_mut(), net.confine_of(my_id)) {
+        let to = me.pos.clamp(lo, hi);
+        if to != me.pos {
+            me.pos = to;
+            me.vel = Vec3::ZERO;
+        }
+    }
     // doors open for folk who open them, and shut behind them
     for (at, was, now) in creatures::doors(&mut herd, &mut voxels, &people, dt) {
         crate::net::block_sound(&mut heard, at, was, now);

@@ -46,7 +46,7 @@ end)
 | [`@potluck/power`](#power) | 0.1 | 5 |
 | [`@potluck/portals`](#portals) | 0.3 | 4 |
 | [`@potluck/holo`](#holo) | 0.2 | 6 |
-| [`@potluck/arena`](#arena) | 0.1 | 7 |
+| [`@potluck/arena`](#arena) | 0.1 | 8 |
 
 ## world
 
@@ -374,6 +374,7 @@ arena.keep: (key: string) -> ()
 arena.placed: (at: Position) -> boolean
 arena.fill: (a: Position, b: Position, block: string) -> number
 arena.mode: (player: Player | number, mode: string?) -> boolean
+arena.confine: (player: Player | number, min: Position?, max: Position?) -> boolean
 ```
 
 ## A creature

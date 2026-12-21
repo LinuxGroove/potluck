@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 2)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -590,6 +590,9 @@ pub struct GameShared {
     /// What mini games said about players' modes since the host last looked
     /// (`arena.mode`): (player, the mode kept, None for the world's; watching).
     pub arena_modes: Vec<(u32, Option<bool>, bool)>,
+    /// Boxes mini games keep players in since the host last looked
+    /// (`arena.confine`): None lets them go.
+    pub arena_confines: Vec<(u32, Option<(Vec3, Vec3)>)>,
 }
 
 /// A world a portal leads to, for creations (`portals.list`).
@@ -3868,6 +3871,28 @@ impl Vm {
                         }
                     }
                     Ok(n)
+                })?)?;
+                let sh = shared.clone();
+                arena.set("confine", s.create_function(move |_, (player, lo, hi): (Value, Option<Value>, Option<Value>)| {
+                    let player = pid_of(&player)?;
+                    let to = match (lo, hi) {
+                        (Some(Value::Vector(a)), Some(Value::Vector(b))) => {
+                            let (a, b) = (Vec3::new(a.x(), a.y(), a.z()), Vec3::new(b.x(), b.y(), b.z()));
+                            if !a.is_finite() || !b.is_finite() {
+                                return Err(bad("arena.confine wants finite corners"));
+                            }
+                            Some((a.min(b), a.max(b)))
+                        }
+                        (None, None) => None,
+                        _ => return Err(bad("arena.confine(player, min, max) takes two vectors, or none to let them go")),
+                    };
+                    let mut s = sh.lock().unwrap();
+                    if !s.names.contains_key(&player) {
+                        return Ok(false);
+                    }
+                    s.arena_confines.retain(|m| m.0 != player);
+                    s.arena_confines.push((player, to));
+                    Ok(true)
                 })?)?;
                 let sh = shared.clone();
                 arena.set("mode", s.create_function(move |_, (player, mode): (Value, Option<String>)| {

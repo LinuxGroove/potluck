@@ -14313,3 +14313,19 @@ fn a_mini_games_areas_hold_the_hosts_own_player() {
     app.world_mut().resource_mut::<crate::world::Voxels>().arena.remove("rink");
     assert_eq!(dig(&mut app), crate::blocks::AIR, "and digs as ever outside a game");
 }
+
+/// A mini game's `arena.confine` keeps this game's own player in its box and
+/// lets them go again.
+#[test]
+fn a_mini_games_box_keeps_a_player_in() {
+    let mut net = crate::net::Net::default();
+    let me = net.my_id;
+    let (lo, hi) = (Vec3::new(0.0, 10.0, 0.0), Vec3::new(10.0, 20.0, 10.0));
+    assert!(net.inside_confine(me, Vec3::new(99.0, 0.0, 0.0)), "free with no box");
+    net.set_confine(me, Some((lo, hi)));
+    assert!(net.inside_confine(me, Vec3::new(5.0, 12.0, 5.0)));
+    assert!(!net.inside_confine(me, Vec3::new(5.0, 9.0, 5.0)), "not through the floor");
+    assert!(!net.inside_confine(me, Vec3::new(11.0, 12.0, 5.0)), "nor out of its side");
+    net.set_confine(me, None);
+    assert!(net.inside_confine(me, Vec3::new(99.0, 0.0, 0.0)));
+}

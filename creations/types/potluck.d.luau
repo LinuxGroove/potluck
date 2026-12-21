@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.1
+-- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.2
 
 export type Position = vector | { number }
 
@@ -483,7 +483,7 @@ export type Holo = {
 	sign: (at: vector, lines: { string }?) -> { string }?,
 }
 
--- @potluck/arena 0.1: areas for mini games. In an area the host decides
+-- @potluck/arena 0.2: areas for mini games. In an area the host decides
 -- what players may change: "all" nothing, "placed" (the default) only
 -- what players put down since, "open" anything; `players` lets only
 -- them change anything there, `breaks` names blocks anyone let in may
@@ -491,7 +491,8 @@ export type Holo = {
 -- changed in an area is remembered, so `reset` puts it back; `keep`
 -- forgets that after building. `mode` keeps a player in "survival",
 -- "creative" or "spectator" (floating, unseen, changing nothing), nil for
--- the world's own.
+-- the world's own. `confine` keeps a player inside a box (and stops them
+-- pushing creatures about); nil lets them go.
 export type ArenaArea = { min: Position, max: Position, rule: string?, players: { number }?, breaks: { string }? }
 export type Arena = {
 	area: (key: string, spec: ArenaArea) -> boolean,
@@ -501,6 +502,7 @@ export type Arena = {
 	placed: (at: Position) -> boolean,
 	fill: (a: Position, b: Position, block: string) -> number,
 	mode: (player: Player | number, mode: string?) -> boolean,
+	confine: (player: Player | number, min: Position?, max: Position?) -> boolean,
 }
 
 return {}

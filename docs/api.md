@@ -35,7 +35,7 @@ store = "0.1"
 | `@potluck/ui` | 0.8 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, taking the hotbar away for a game played with one thing in hand, hiding the map, and questions with choices, or a container's squares with the backpack beside |
 | `@potluck/sound` | 0.3 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
-| `@potluck/arena` | 0.1 | Mini games' areas, where the host decides what players may change, putting a map back as it was after a round, and keeping players in survival, creative or watching |
+| `@potluck/arena` | 0.2 | Mini games' areas, where the host decides what players may change, putting a map back as it was after a round, and keeping players in survival, creative or watching |
 | `@potluck/test` | 0.17 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
 
 Every module planned for the API is here, and client halves read the world as well as hear their creation.
@@ -263,7 +263,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 - **0.16**: `test.sharing(on)` opens or closes the host's share screen.
 - **0.15**: `test.place` and `test.dig` return false, changing nothing, where an arena's area (`@potluck/arena`) doesn't let that player.
 
-### `@potluck/arena` 0.1
+### `@potluck/arena` 0.2
 
 For mini games that take a world over: Bed Wars, Sky Wars, Build Battle, Wrangle Wars and Trapsmith are the examples.
 
@@ -271,6 +271,7 @@ For mini games that take a world over: Bed Wars, Sky Wars, Build Battle, Wrangle
 - Every block changed inside an area, by anyone, is remembered with what it was before (up to 400,000 in a world). `arena.reset(key)` puts every one inside that area back and returns how many; `arena.keep(key)` forgets them, so what's there now is what `reset` goes back to (call it after building the map). `arena.placed(at)` is whether the block there was put where there was air or water.
 - `arena.fill(a, b, block)` fills the box between two corners with one block, up to 262,144 blocks a call, and returns how many changed.
 - `arena.mode(player, mode)` keeps a player in `"survival"`, `"creative"` or `"spectator"`, as a server's `mode` does; nil gives them back to the world's. A spectator floats through everything, changes nothing, and other players don't see them. It's false for a player who isn't here, and applies to guests (alone, the player at the keyboard keeps their own mode).
+- `arena.confine(player, min, max)` (0.2) keeps a player inside the box between two corners: a guest's moves out of it are refused and put back, the host's own player is held in it, and a confined player pushes no creatures, so nobody shoves a game's pieces by walking into them. `arena.confine(player)` lets them go. It is false for a player who isn't here. Pair it with a box whose floor is at their feet to keep a watcher above the ground.
 
 ### `@potluck/power` 0.1
 
