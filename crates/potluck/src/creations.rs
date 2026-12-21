@@ -603,20 +603,31 @@ impl Library {
         }
         self.since_scan = 0.0;
         for id in self.running.clone() {
-            let Some(c) = self.list.get_mut(&id) else { continue };
-            let Some(dir) = c.dir.clone() else { continue };
-            let (files, stamp) = read_dir_files(&dir);
-            if stamp != c.stamp && files.contains_key("potluck.toml") {
-                c.stamp = stamp;
-                if let Ok(m) = toml::from_str::<Manifest>(&files["potluck.toml"]) {
-                    c.manifest = m;
-                }
-                if c.files != files {
-                    c.files = files;
-                    self.changed.push(id);
-                }
+            if self.refresh(&id) {
+                self.changed.push(id);
             }
         }
+    }
+
+    /// Reads one of the player's creations from its folder again if it has
+    /// been edited: only running ones are watched, so whatever starts one
+    /// asks for this first. True when its files changed.
+    pub fn refresh(&mut self, id: &str) -> bool {
+        let Some(c) = self.list.get_mut(id) else { return false };
+        let Some(dir) = c.dir.clone() else { return false };
+        let (files, stamp) = read_dir_files(&dir);
+        if stamp == c.stamp || !files.contains_key("potluck.toml") {
+            return false;
+        }
+        c.stamp = stamp;
+        if let Ok(m) = toml::from_str::<Manifest>(&files["potluck.toml"]) {
+            c.manifest = m;
+        }
+        if c.files == files {
+            return false;
+        }
+        c.files = files;
+        true
     }
 
     /// Finds folders of the player's own that arrived since the game
@@ -822,5 +833,26 @@ mod rescan_tests {
         assert_eq!((c.origin.clone(), c.manifest.name.as_str()), (Origin::Mine, "Toy sack"));
         assert_eq!(lib.rescan_in(&dir), 0, "found once, then left alone");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod refresh_tests {
+    use super::*;
+
+    #[test]
+    fn a_creation_edited_while_it_isnt_running_starts_as_it_is_on_disk() {
+        let dir = std::env::temp_dir().join(format!("potluck-refresh-{}", std::process::id()));
+        let thing = dir.join("half-written");
+        std::fs::create_dir_all(&thing).unwrap();
+        std::fs::write(thing.join("potluck.toml"), "name = \"Half\"\n").unwrap();
+        std::fs::write(thing.join("main.luau"), "local x = (\n").unwrap();
+        let mut lib = Library::default();
+        assert_eq!(lib.rescan_in(&dir), 1);
+        std::fs::write(thing.join("main.luau"), "local x = 1 -- finished\n").unwrap();
+        assert!(lib.refresh("half-written"));
+        assert_eq!(lib.list["half-written"].files["main.luau"], "local x = 1 -- finished\n");
+        assert!(!lib.refresh("half-written"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

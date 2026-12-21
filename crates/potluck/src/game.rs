@@ -1203,6 +1203,8 @@ pub fn bring(id: &str, lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd
 /// As `bring`, saying why a creation didn't start (it keeps the last
 /// version that did).
 pub fn bring_checked(id: &str, lib: &mut Library, scripts: &mut Scripts, herd: &mut Herd, net: &mut Net, toasts: &mut Toasts) -> Result<(), String> {
+    // as it is on disk now: it may have been edited while it wasn't running
+    lib.refresh(id);
     let Some(c) = lib.list.get(id).cloned() else { return Err(format!("there's no creation called {id}")) };
     // a screen creation runs here alone, in any world: it never goes to the host
     if c.manifest.on_screen_only() {
