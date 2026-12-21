@@ -73,6 +73,10 @@ pub struct Manifest {
     /// asked for (a kept world's `enable`, a server's `creations`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub minigame: bool,
+    /// Other creations it's built from, by the name it gives them:
+    /// `[uses]`, each a market code and a version (`crate::uses`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub uses: BTreeMap<String, crate::uses::UseRef>,
 }
 
 impl Manifest {
@@ -147,6 +151,7 @@ impl Default for Manifest {
             items: BTreeMap::new(),
             side: String::new(),
             minigame: false,
+            uses: BTreeMap::new(),
         }
     }
 }

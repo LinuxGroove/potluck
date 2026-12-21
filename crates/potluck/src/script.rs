@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 49), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 50), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 6), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 15), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -1169,10 +1169,16 @@ struct Ctx<'a> {
 #[derive(Default)]
 struct LoadState {
     kinds: Vec<(KindDef, Option<Table>)>,
+    /// How each kind looks and moves, for a creation that uses this one.
+    shapes: BTreeMap<String, serde_json::Value>,
     knobs: Vec<Knob>,
     saved: BTreeMap<String, KnobValue>,
     log: Vec<String>,
 }
+
+/// The fields of a creature's kind that another creation can borrow: how it
+/// looks and moves, never what it does.
+const BORROWED: [&str; 12] = ["name", "body", "size", "speed", "rideable", "seat", "flies", "swims", "floats", "steer", "doors", "clip"];
 
 pub struct Vm {
     pub(crate) lua: Lua,
@@ -1192,6 +1198,8 @@ pub struct Vm {
     /// Where `print` writes, read after every call into the creation.
     state: Arc<Mutex<LoadState>>,
     pub kinds: Vec<KindDef>,
+    /// What `world.borrow` gives of each kind.
+    shapes: BTreeMap<String, serde_json::Value>,
     pub(crate) kind_tables: HashMap<String, Table>,
     instances: HashMap<u64, Table>,
     /// What `@potluck/test` shares with the harness: the cases its
@@ -1948,6 +1956,17 @@ impl Vm {
     /// Starts a creation in a new sandbox. An error leaves no VM, and the
     /// caller keeps the last good one running.
     pub fn load(creation: &Creation, saved: &BTreeMap<String, KnobValue>, shared: Arc<Mutex<GameShared>>) -> Result<Vm, String> {
+        // what it uses is read in sandboxes of their own, thrown away after:
+        // their code never runs in this world, and theirs aren't followed
+        let mut borrowed = BTreeMap::new();
+        for (name, used) in crate::uses::resolve(creation)? {
+            let vm = Vm::load_with(&used, &used.knobs, Default::default(), Default::default()).map_err(|e| format!("{} ({name}) didn't load: {e}", used.manifest.name))?;
+            borrowed.insert(name, vm.shapes);
+        }
+        Vm::load_with(creation, saved, shared, borrowed)
+    }
+
+    fn load_with(creation: &Creation, saved: &BTreeMap<String, KnobValue>, shared: Arc<Mutex<GameShared>>, borrowed: BTreeMap<String, BTreeMap<String, serde_json::Value>>) -> Result<Vm, String> {
         let started = Instant::now();
         let lua = Lua::new();
         lua.set_memory_limit(MEMORY_LIMIT).map_err(|e| e.to_string())?;
@@ -1997,7 +2016,31 @@ impl Vm {
                         if s.kinds.len() >= 28 {
                             return Err(bad("a creation can define at most 28 creatures"));
                         }
+                        let mut shape = serde_json::Map::new();
+                        for field in BORROWED {
+                            if let Some(v) = to_json(&def.raw_get::<Value>(field)?, 0).filter(|v| !v.is_null()) {
+                                shape.insert(field.to_string(), v);
+                            }
+                        }
+                        s.shapes.insert(kind.name.clone(), serde_json::Value::Object(shape));
                         s.kinds.push((kind, Some(def.clone())));
+                        Ok(def)
+                    })?,
+                )?;
+            }
+            // world 0.50: a creature of a creation it uses, to make its own from
+            {
+                let borrowed = borrowed.clone();
+                world.set(
+                    "borrow",
+                    lua.create_function(move |lua, (name, kind): (String, String)| {
+                        let theirs = borrowed.get(&name).ok_or_else(|| bad(format!("there's no \"{name}\" under [uses] in potluck.toml")))?;
+                        let shape = theirs.get(&kind).ok_or_else(|| {
+                            let has = theirs.keys().cloned().collect::<Vec<_>>().join(", ");
+                            bad(format!("{name} has no creature called \"{kind}\" (it has: {has})"))
+                        })?;
+                        let Value::Table(def) = from_json(lua, shape)? else { return Err(bad("that creature can't be borrowed")) };
+                        def.set("count", 0)?;
                         Ok(def)
                     })?,
                 )?;
@@ -3534,6 +3577,7 @@ impl Vm {
             actions: creation.manifest.actions.clone(),
             state: state.clone(),
             kinds: vec![],
+            shapes: BTreeMap::new(),
             kind_tables: HashMap::new(),
             test_harness,
             instances: HashMap::new(),
@@ -3562,6 +3606,7 @@ impl Vm {
         });
         r?;
         let mut s = state.lock().unwrap();
+        vm.shapes = std::mem::take(&mut s.shapes);
         for (k, t) in s.kinds.drain(..) {
             if let Some(t) = t {
                 vm.kind_tables.insert(k.name.clone(), t);
@@ -4632,6 +4677,10 @@ impl Scripts {
 
     pub fn start(&mut self, creation: &Creation, herd: &mut Herd) -> Result<(), String> {
         // its own blocks first, so its code can use them by name
+        for used in crate::uses::resolve(creation)?.values() {
+            crate::made::register(&used.id, &used.manifest.blocks)?;
+            crate::made::items::register(&used.id, &used.manifest.items)?;
+        }
         crate::made::register(&creation.id, &creation.manifest.blocks)?;
         crate::made::items::register(&creation.id, &creation.manifest.items)?;
         {

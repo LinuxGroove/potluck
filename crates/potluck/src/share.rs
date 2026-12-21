@@ -54,6 +54,8 @@ pub struct Suggestion {
 }
 
 pub enum Done {
+    /// What a creation uses was fetched (or why it couldn't be).
+    Used(Option<String>),
     /// The market's tag pass for this player (empty when they have no right to a tag), and the market's key to check passes with.
     TagPass { pass: String },
     /// Shared: on the market (`version` 1 or more), or as a game server code (0).
@@ -676,7 +678,39 @@ impl Ctx {
 
     /// A creation from the market: its manifest must carry the market's
     /// signature, and every file must match the hash the manifest gives.
+    /// A creation, and everything it uses fetched and kept beside it.
     fn load(&self, code: &str, version: Option<u32>) -> Result<(u32, Payload), Fail> {
+        let (version, mut payload) = self.load_one(code, version)?;
+        // for all ages only if everything in it is
+        for all_ages in self.fetch_uses(&payload.manifest)? {
+            payload.all_ages &= all_ages;
+        }
+        Ok((version, payload))
+    }
+
+    /// Fetches what a creation uses (one deep: theirs aren't followed),
+    /// saying whether each is for all ages.
+    fn fetch_uses(&self, manifest: &Manifest) -> Result<Vec<bool>, Fail> {
+        if let Some(e) = crate::uses::problem(manifest) {
+            return Err(Fail::Said(0, e));
+        }
+        let mut out = vec![];
+        for (name, u) in &manifest.uses {
+            if let Some(kept) = crate::uses::kept(u) {
+                out.push(kept.all_ages);
+                continue;
+            }
+            let (_, p) = self.load_one(&clean_code(&u.code), Some(u.version)).map_err(|e| match e {
+                Fail::Said(s, m) => Fail::Said(s, format!("it uses {name} ({}): {m}", u.label())),
+                offline => offline,
+            })?;
+            crate::uses::keep(u, &p).map_err(|e| Fail::Said(0, e))?;
+            out.push(p.all_ages);
+        }
+        Ok(out)
+    }
+
+    fn load_one(&self, code: &str, version: Option<u32>) -> Result<(u32, Payload), Fail> {
         let path = match version {
             Some(n) => format!("/api/c/{code}?v={n}"),
             None => format!("/api/c/{code}"),
@@ -928,6 +962,11 @@ impl ShareJobs {
                 Err(e) => Done::Failed(e.text()),
             }
         });
+    }
+
+    /// Fetches what one of the player's creations uses, so it can start.
+    pub fn fetch_used(&self, who: &Who, manifest: Manifest) {
+        self.run(who, move |c| Done::Used(c.fetch_uses(&manifest).err().map(Fail::text)));
     }
 
     /// Loads a code: from the market, or from the game server for the codes

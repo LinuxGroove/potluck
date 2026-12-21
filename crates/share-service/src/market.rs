@@ -313,8 +313,16 @@ impl App {
     /// version has: a new version is saved on the same commit.
     async fn publish_with(&self, me: &Account, c: &Creation, files: BTreeMap<String, String>, note: &str, merged: Option<String>, force: bool) -> R<Shared> {
         let banned = |h: &str| db::is_banned_file(&self.db(), h);
-        let (toml, results) = checks::run(&files, &self.words, &banned);
+        let (toml, mut results) = checks::run(&files, &self.words, &banned);
         let toml = toml.unwrap_or_default();
+        // what it uses has to be here for others to fetch
+        if !toml.uses.is_empty() && checks::use_problems(&toml.uses).is_empty() {
+            let (used, problems) = self.used(c.id, &toml)?;
+            results.push(match problems.is_empty() {
+                true => checks::Check::new("Uses", "pass", format!("uses {}", used.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", "))),
+                false => checks::Check::new("Uses", "fail", problems.join("; ")),
+            });
+        }
         let n = c.latest + 1;
         let repo = c.path();
         let message = if note.trim().is_empty() { format!("Version {n}") } else { note.trim().chars().take(200).collect() };
@@ -407,6 +415,15 @@ impl App {
         }
         let updated = db::creation(&db, c.id)?.expect("still there");
         db::index_search(&db, &updated, &search_text)?;
+        // and which a creation is built from
+        if !toml.is_world() {
+            db.execute("DELETE FROM includes WHERE world = ?1", [c.id])?;
+            for u in toml.uses.values().take(8) {
+                if let Some(inc) = db::creation_by_code(&db, &codes::clean(&u.code))? {
+                    db.execute("INSERT INTO includes (world, creation) VALUES (?1, ?2) ON CONFLICT DO NOTHING", params![c.id, inc.id])?;
+                }
+            }
+        }
         // which creations a world or game runs, for "in N worlds"
         if toml.is_world() {
             db.execute("DELETE FROM includes WHERE world = ?1", [c.id])?;
@@ -417,6 +434,29 @@ impl App {
             }
         }
         Ok(Shared { code: c.code.clone(), version: n, url: self.url(c), listing, state: state.into(), checks: results, message: msg })
+    }
+
+    /// The creations a `[uses]` names, as (id, "Name by maker"), and what's
+    /// wrong with any that others couldn't fetch.
+    fn used(&self, this: i64, toml: &Toml) -> R<(Vec<(i64, String)>, Vec<String>)> {
+        let db = self.db();
+        let (mut used, mut problems) = (vec![], vec![]);
+        for (name, u) in &toml.uses {
+            let Some(c) = db::creation_by_code(&db, &codes::clean(&u.code))? else {
+                problems.push(format!("uses.{name}: no creation has the code {}", u.code));
+                continue;
+            };
+            if c.id == this {
+                problems.push(format!("uses.{name}: it can't use itself"));
+            } else if c.listing == "removed" || c.listing == "hidden" {
+                problems.push(format!("uses.{name}: {} isn't on the market any more", c.name));
+            } else if db::version(&db, c.id, u.version as i64)?.is_none_or(|v| v.state == "held") {
+                problems.push(format!("uses.{name}: {} has no version {} others can load", c.name, u.version));
+            } else {
+                used.push((c.id, c.name.clone()));
+            }
+        }
+        Ok((used, problems))
     }
 
     /// Share from the game: a new creation (or a remix), or the next version

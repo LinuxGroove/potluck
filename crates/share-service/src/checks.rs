@@ -42,6 +42,33 @@ pub struct Toml {
     /// A mini game that takes a world over (the game's `Manifest::minigame`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub minigame: bool,
+    /// Creations it's built from (the game's `uses::UseRef`): `[uses]`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub uses: BTreeMap<String, Use>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Use {
+    pub code: String,
+    pub version: u32,
+}
+
+/// What's wrong with a creation's `[uses]`. Keep in step with the game's
+/// uses.rs.
+pub fn use_problems(uses: &BTreeMap<String, Use>) -> Vec<String> {
+    let mut problems = vec![];
+    if uses.len() > 8 {
+        problems.push(format!("it uses {} creations, and the most is 8", uses.len()));
+    }
+    for (name, u) in uses {
+        if name.is_empty() || name.len() > 24 || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+            problems.push(format!("a name under [uses] is 1 to 24 small letters, numbers or _ (not \"{name}\")"));
+        } else if u.code.trim().is_empty() || u.code.len() > 16 || u.version == 0 {
+            problems.push(format!("uses.{name} needs a code and a version"));
+        }
+    }
+    problems
 }
 
 impl Toml {
@@ -515,7 +542,7 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.49"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.6"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.15"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.1")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.50"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.6"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.15"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.1")];
 /// A kind as the market knows it: "blocks", "Block" and " creatures " are
 /// "block" and "creature", so a plural or a capital doesn't stop a share.
 /// Anything else comes back as written, trimmed and lowercased, for the check
@@ -554,7 +581,7 @@ pub struct Check {
 }
 
 impl Check {
-    fn new(name: &str, result: &str, note: impl Into<String>) -> Check {
+    pub(crate) fn new(name: &str, result: &str, note: impl Into<String>) -> Check {
         Check { name: name.into(), result: result.into(), note: note.into() }
     }
 }
@@ -832,6 +859,14 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
             true => Check::new("Blocks", "pass", format!("makes {} block{} of its own", m.blocks.len(), if m.blocks.len() == 1 { "" } else { "s" })),
             false => Check::new("Blocks", "fail", problems.join("; ")),
         });
+    }
+
+    // What it uses; that the market has it is checked as it's saved
+    if let Some(m) = manifest.as_ref().filter(|m| !m.uses.is_empty()) {
+        let problems = use_problems(&m.uses);
+        if !problems.is_empty() {
+            out.push(Check::new("Uses", "fail", problems.join("; ")));
+        }
     }
 
     // Its own items (world 0.25)

@@ -58,6 +58,7 @@ pub mod p2p;
 pub mod p2p;
 pub mod portals;
 pub mod travel;
+pub mod uses;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod supervisor;
 #[cfg(not(target_arch = "wasm32"))]
@@ -140,7 +141,7 @@ pub fn sim(app: &mut App, seed: u32) {
         .add_systems(Update, (world::stream::stream, halves::run, player::report_pockets, skins::keep).before(Sim))
         .add_systems(
             Update,
-            (game::host_step, game::chest_lids, net::host_net, game::reloads, game::share_results, game::share_heartbeat).chain().in_set(Sim),
+            (game::host_step, game::chest_lids, net::host_net, game::reloads, game::fetch_uses, game::share_results, game::share_heartbeat).chain().in_set(Sim),
         )
         .add_systems(Update, chat::run.after(Sim))
         .add_plugins(sky::SkyPlugin);

@@ -2871,6 +2871,19 @@ pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut 
     }
 }
 
+/// Fetches what creations that couldn't start use (`[uses]`), once each.
+pub fn fetch_uses(settings: Res<Settings>, shares: Res<ShareJobs>, lib: Res<Library>, mut asked: Local<std::collections::HashSet<String>>) {
+    if !settings.age_asked {
+        return;
+    }
+    let waiting: Vec<String> = crate::uses::waiting().lock().unwrap().iter().filter(|id| !asked.contains(*id)).cloned().collect();
+    for id in waiting {
+        let Some(c) = lib.list.get(&id) else { continue };
+        shares.fetch_used(&crate::share::Who::of(&settings), c.manifest.clone());
+        asked.insert(id);
+    }
+}
+
 /// Finished share jobs: a code to show, or a creation to bring in.
 #[allow(clippy::too_many_arguments)]
 pub fn share_results(
@@ -2890,6 +2903,19 @@ pub fn share_results(
     for done in shares.poll() {
         match done {
             Done::Quiet => {}
+            Done::Used(Some(e)) => {
+                focus.status = format!("Sorry: {e}.");
+                toasts.push(focus.status.clone());
+            }
+            Done::Used(None) => {
+                // whatever couldn't start for want of them starts now
+                let waiting: Vec<String> = crate::uses::waiting().lock().unwrap().drain().collect();
+                for id in waiting {
+                    if info.in_world && lib.list.contains_key(&id) {
+                        bring(&id, &mut lib, &mut scripts, &mut herd, &mut net, &mut toasts);
+                    }
+                }
+            }
             Done::Shared { id, code, message, .. } if id.starts_with("world:") => {
                 let world = &id["world:".len()..];
                 if let Err(e) = crate::worlds::set_shared(world, &code) {
