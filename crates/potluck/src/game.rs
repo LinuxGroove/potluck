@@ -521,6 +521,14 @@ pub fn chest_lids(time: Res<Time>, net: Res<Net>, mut voxels: ResMut<Voxels>, mu
     }
 }
 
+/// Whether this frame is one to tell friends a held time of day again.
+fn held_now(elapsed: f32, delta: f32) -> bool {
+    (elapsed / HELD_TIME_EVERY).floor() != ((elapsed - delta) / HELD_TIME_EVERY).floor()
+}
+
+/// Seconds between those: their sun moves too little in it to see.
+const HELD_TIME_EVERY: f32 = 2.0;
+
 /// On the host (or alone): creatures move, actions happen, creations tick.
 #[allow(clippy::too_many_arguments)]
 pub fn host_step(
@@ -550,6 +558,10 @@ pub fn host_step(
     }
     let dt = time.delta_secs().min(0.05);
     scripts.set_day(clock.time);
+    // a held day is held for friends too: their clocks run on by themselves
+    if !clock.running && held_now(time.elapsed_secs(), time.delta_secs()) {
+        net.broadcast_time(clock.time);
+    }
     scripts.tick_weather(dt);
     let my_id = net.my_id;
     let mut players = vec![];
