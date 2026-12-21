@@ -1745,6 +1745,7 @@ pub fn do_acts(
                 focus.mine_get.push((code.clone(), bring));
                 shares.load(&Who::of(&settings), &code, None);
             }
+            Act::OpenBlocks if me.no_hotbar() => {}
             Act::OpenBlocks if settings.survival => {
                 // in survival, the backpack: on the slot in hand
                 focus.pockets = me.pockets;

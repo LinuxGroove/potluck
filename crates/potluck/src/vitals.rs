@@ -362,7 +362,7 @@ pub fn update(
     mut texts: Query<(&VitalText, &mut Text, &mut Node), (Without<VitalGroup>, Without<GoldRow>, Without<VitalIcon>)>,
 ) {
     let Some(icons) = icons else { return };
-    let survival = settings.survival && info.in_world;
+    let survival = settings.survival && info.in_world && !me.no_hotbar();
     let style = settings.vitals.as_str();
     let food = food_of(&me).filter(|_| survival);
     let on = |right: bool, style_wanted: &str| survival && style == style_wanted && (!right || food.is_some());

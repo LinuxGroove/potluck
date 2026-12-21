@@ -337,6 +337,12 @@ impl Default for Me {
 }
 
 impl Me {
+    /// A creation has taken the hotbar away (`ui.hotbar`): no slots to
+    /// choose, nothing dropped, no backpack.
+    pub fn no_hotbar(&self) -> bool {
+        self.pieces.values().any(|p| p.at == crate::script::NO_HOTBAR)
+    }
+
     /// What a creation shows this player, or asks them, from the host.
     pub fn show(&mut self, change: crate::script::UiChange) {
         match change {
@@ -1291,10 +1297,17 @@ pub fn build(
             ));
         }
     }
-    if c.hotbar_step != 0 {
+    if me.no_hotbar() {
+        // whatever they've been handed is what's in their hand
+        if me.pockets.0[me.slot].empty() {
+            if let Some(i) = (0..HOTBAR).find(|i| !me.pockets.0[*i].empty()) {
+                me.slot = i;
+            }
+        }
+    } else if c.hotbar_step != 0 {
         me.slot = (me.slot as i32 + c.hotbar_step).rem_euclid(HOTBAR as i32) as usize;
     }
-    if let Some(s) = c.hotbar_slot {
+    if let Some(s) = c.hotbar_slot.filter(|_| !me.no_hotbar()) {
         me.slot = s;
     }
     let Some(hit) = me.target else {

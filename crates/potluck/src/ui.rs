@@ -3716,6 +3716,9 @@ pub enum MenuPrompt {
 pub struct Hud;
 #[derive(Component)]
 pub struct HotbarSlot(usize);
+/// The row the hotbar's slots sit in.
+#[derive(Component)]
+pub struct HotbarRow;
 
 /// The picture inside a hotbar slot: a block's little cube or an item's
 /// flat tile. The chosen slot's lifts a little, as one step with no ease, so
@@ -3900,7 +3903,7 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 Node { position_type: PositionType::Absolute, bottom: px(70), left: percent(50), margin: UiRect::left(px(-296)), width: px(48), ..default() },
                 Visibility::Hidden,
             ));
-            h.spawn(Node { position_type: PositionType::Absolute, bottom: px(16), width: percent(100), justify_content: JustifyContent::Center, column_gap: px(6), ..default() }).with_children(|bar| {
+            h.spawn((HotbarRow, Node { position_type: PositionType::Absolute, bottom: px(16), width: percent(100), justify_content: JustifyContent::Center, column_gap: px(6), ..default() })).with_children(|bar| {
                 for i in 0..9 {
                     bar.spawn((
                         HotbarSlot(i),
@@ -4029,7 +4032,7 @@ pub struct Labels(pub Vec<(Vec3, String)>);
 /// playing, with the setting on and some goal still to do.
 pub fn next_goal(me: Res<Me>, focus: Res<Focus>, settings: Res<Settings>, info: Res<WorldInfo>, mut text: Query<(&mut Text, &mut Visibility), With<NextGoalText>>, mut seen: Local<(u64, Option<std::collections::BTreeSet<String>>, String)>) {
     let Ok((mut t, mut v)) = text.single_mut() else { return };
-    let show = settings.next_goal && settings.survival && info.in_world && focus.screen == Screen::Playing;
+    let show = settings.next_goal && settings.survival && !me.no_hotbar() && info.in_world && focus.screen == Screen::Playing;
     // worked out again only when the book or what's done changes
     let generation = crate::goals::generation();
     if seen.0 != generation || seen.1 != me.done {
@@ -4079,6 +4082,7 @@ pub fn update_hud(
         Query<&mut Node, (With<XpTrack>, Without<LabelText>)>,
         Query<&mut Node, (With<XpFill>, Without<LabelText>)>,
         Query<(&HotbarWear, &mut Node, &mut BackgroundColor), Without<LabelText>>,
+        Query<&mut Node, (With<HotbarRow>, Without<LabelText>)>,
     )>,
     cam: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
 ) {
@@ -4087,6 +4091,12 @@ pub fn update_hud(
     let show = focus.screen != Screen::Title && !focus.screen.mirror() && info.in_world && !draw::blurs(&focus.screen);
     for mut v in &mut hud {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
+    }
+    let bare = me.no_hotbar();
+    // health, hunger and XP are survival's, and go with the hotbar
+    let survival = settings.survival && !bare;
+    if let Ok(mut n) = bars.p7().single_mut() {
+        n.display = if bare { Display::None } else { Display::Flex };
     }
     for (s, mut border) in &mut slots.p0() {
         *border = BorderColor::all(if s.0 == me.slot { Color::srgb(1.0, 1.0, 1.0) } else { Color::srgba(0.0, 0.0, 0.0, 0.5) });
@@ -4202,19 +4212,19 @@ pub fn update_hud(
     if let Ok((mut n, mut bg)) = bars.p0().single_mut() {
         n.width = percent((me.health / MAX_HEALTH * 100.0).max(0.0));
         let flash = (me.hurt < 0.4) as i32 as f32;
-        bg.0 = if settings.survival { RED.mix(&INK, flash) } else { Color::NONE };
+        bg.0 = if survival { RED.mix(&INK, flash) } else { Color::NONE };
     }
     // creations' meters share the row with it (health only in survival)
     let mut meters: Vec<(f32, [u8; 3])> = me.pieces.iter().filter(|(k, p)| p.at == crate::script::METER && !k.1.starts_with("wear:")).filter_map(|(_, p)| p.meter).take(crate::script::MAX_METERS).collect();
     // the plain bars style shows hunger as one of them too
-    if settings.survival && settings.vitals == "bars" {
+    if survival && settings.vitals == "bars" {
         if let Some((food, _)) = crate::vitals::food_of(&me) {
             meters.insert(0, (food / 20.0, [224, 160, 64]));
             meters.truncate(crate::script::MAX_METERS);
         }
     }
     if let Ok(mut n) = bars.p1().single_mut() {
-        n.display = if settings.survival && settings.vitals == "bars" { Display::Flex } else { Display::None };
+        n.display = if survival && settings.vitals == "bars" { Display::Flex } else { Display::None };
     }
     for (t, mut n) in &mut bars.p2() {
         n.display = if t.0 < meters.len() { Display::Flex } else { Display::None };
@@ -4226,7 +4236,7 @@ pub fn update_hud(
         }
     }
     // XP, in survival once there's some (`world.reward`)
-    let xp = me.xp.filter(|x| *x > 0 && settings.survival).map(crate::script::xp_level);
+    let xp = me.xp.filter(|x| *x > 0 && survival).map(crate::script::xp_level);
     if let Ok(mut n) = bars.p4().single_mut() {
         n.display = if xp.is_some() { Display::Flex } else { Display::None };
     }
