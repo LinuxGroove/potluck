@@ -19,7 +19,7 @@ For every function's signature on one page, see the [API quick reference](https:
 
 Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.34")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.34. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
-### `@potluck/world` 0.50
+### `@potluck/world` 0.51
 
 Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` working on them, `.x`, `.y` and `.z` to read them. A table `{ x, y, z }` works too. y is up; one block is 1.
 
@@ -50,7 +50,7 @@ Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` work
 - `world.players()` is a list of players; `world.nearest_player(pos, radius?)` is the nearest one, or nil. A player is `{ id, name, position }`.
 - `world.spawn(kind, pos)` adds a creature; `world.creatures(kind?)` lists this creation's creatures by id.
 - `world.spot(name)` is a named place: `"green"`, `"paddock"`, `"creek"` (north-east of the Green), `"start"`.
-- `world.say(text)` shows a message to everyone. `world.time()` is seconds since the world started. `world.random()` is 0 to 1; `world.random(a, b)` is between a and b.
+- `world.say(text)` shows a message to everyone. `world.time()` is seconds since the world started. `world.sharing()` (new in 0.51) is true while the host has the Share this world screen open, so a game can hold its countdown until they're done. `world.random()` is 0 to 1; `world.random(a, b)` is between a and b.
 - `print(...)` writes to the creation's log, shown in Look inside.
 
 Timers and world events (new in 0.2), for code that isn't one creature's:
@@ -762,7 +762,7 @@ end
 - `game.links()` is the names of the other servers this one can send players to (its `[links]`, set by whoever runs it). Alone or hosting from the game it's empty.
 - `game.send(player, link, note?)` sends a player to one of those servers, showing them `note`. The player at the keyboard of a hosted world stays: they are the world.
 
-### `@potluck/test` 0.15
+### `@potluck/test` 0.16
 
 A creation's own tests, in `test.luau` beside `main.luau`. They run only when asked for: the dev bridge's `test` tool, or `potluck-server --test=balloon` (an id or a folder, or `all` for every creation that has tests; it ends with 1 if any failed, for scripts). Each case plays in a world of its own: a copy of the world with only this creation in it, its knobs as its code sets them, and players made for the test. Nothing a test does reaches the world anyone plays in. It needn't be in `[needs]`. The base game's balloon and woolly have tests to read.
 
@@ -794,6 +794,7 @@ end)
 - Looking: `test.kind(name)` is one of its kinds, for `world.creatures` and `world.spawn`. `test.creature(id)` is a creature's table (`position`, `kind`, `rider` and the fields its code keeps), or nil once it's gone; it's the same table from one moment to the next. `test.health(player)` is their health (20 is full), `test.shown(player, id)` the text of one of its pieces on their screen, or nil, `test.asked(player)` the question in front of them (`title`, `text`, `choices`), or nil, and `test.heard(name)` how many times the creation has played that sound (its own or the game's, by the name it plays) since the case began (0.2). `test.sent(player, topic)` is the last value the creation sent that player's client half on that topic (true for a message with no value), and how many times it has since the case began: `nil, 0` if it hasn't (0.3). The half itself doesn't run in a case.
 - `test.rule(name, on)` (0.9) sets one of the world's rules for the case (`world.rule`; fire spreads and creatures change the world, players can't hurt each other, until it's set).
 - `test.danger(level)` (0.7) sets the world's danger for the case (`"peaceful"`, `"gentle"`, `"normal"` or `"hard"`; Gentle until it's set). A survival player whose health runs out in a case is heard as `player_fell` where they stand, and is whole again.
+- `test.sharing(on)` (0.16) opens or closes the host's share screen, for `world.sharing`.
 - `test.daytime(time)` (0.8) sets the time of day for the case, 0 to 1 (0 midnight, 0.25 sunrise, 0.5 noon), and it stays there: the sun doesn't go around in a case. Set it past 0.5 and then back near 0 to have a day go by. The sky starts clear, in spring after the thaw (0.3 of the way through), and `sky.set_weather` and `sky.set_season` set it for the case.
 - The rest of the API works in a case as in `main.luau`: `world.block`, `world.pockets`, `store.get` and so on. `main.luau`'s locals aren't reachable: use `test.kind` and `test.creature`.
 - `wait`, `player`, `move` and what players do hand over to the game, so give each a line of its own rather than putting one inside a call to `world` or a creature: `local p = test.player()` and then `world.spawn(kind, p.position)`, not `world.spawn(kind, test.player().position)`.

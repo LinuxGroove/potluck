@@ -2787,6 +2787,12 @@ pub const HOME_PLAYERS: usize = 9;
 /// (the market forgets it after two and a half minutes).
 const BEAT_EVERY: f32 = 60.0;
 
+/// Games hold their countdowns while the host is on the share screen.
+pub fn share_hold(focus: Option<Res<Focus>>, net: Res<Net>, mut scripts: ResMut<Scripts>) {
+    let on = !matches!(net.role, Role::Client(_)) && focus.is_some_and(|f| f.screen == Screen::ShareWorld);
+    scripts.set_sharing(on);
+}
+
 /// While the world's shared from home: who's here and which way they
 /// came, a heartbeat to the market every minute, and closing it on the
 /// market once it's no longer shared (the player left the world).
