@@ -14322,3 +14322,31 @@ fn the_arms_pump_about_the_shoulder() {
     }
     assert!(!crate::settings::Settings::default().left_handed, "the main arm is the right one until changed");
 }
+
+#[test]
+fn a_mini_games_areas_hold_the_hosts_own_player() {
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { survival: false, ..Default::default() }).insert_resource(crate::player::Me::default()).init_resource::<crate::input::Controls>().init_resource::<crate::ui::Focus>().init_resource::<crate::ui::Toasts>().init_resource::<crate::render::Clock>();
+    app.world_mut().resource_mut::<crate::ui::Focus>().screen = crate::ui::Screen::Playing;
+    let at = IVec3::new(0, 100, 0);
+    let mut v = app.world_mut().resource_mut::<crate::world::Voxels>();
+    v.set(at, crate::blocks::by_name("Snow").unwrap());
+    v.arena.put(crate::arena::Area { key: "rink".into(), min: at - IVec3::splat(4), max: at + IVec3::splat(4), rule: crate::arena::Rule::All, players: None, breaks: Default::default() }).unwrap();
+    let dig = |app: &mut App| {
+        // standing on it, looking straight down
+        let mut me = crate::player::Me::default();
+        (me.pos, me.pitch) = (at.as_vec3() + Vec3::new(0.5, 1.0, 0.5), -1.55);
+        app.insert_resource(me);
+        let mut c = app.world_mut().resource_mut::<crate::input::Controls>();
+        (c.break_held, c.break_pressed) = (true, true);
+        app.world_mut().run_system_once(crate::player::build).unwrap();
+        app.world().resource::<crate::world::Voxels>().at(at)
+    };
+    assert_eq!(dig(&mut app), crate::blocks::by_name("Snow").unwrap(), "the game's floor stays");
+    app.world_mut().resource_mut::<crate::world::Voxels>().arena.remove("rink");
+    assert_eq!(dig(&mut app), crate::blocks::AIR, "and digs as ever outside a game");
+}

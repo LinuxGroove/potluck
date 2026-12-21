@@ -954,7 +954,8 @@ pub fn acts(
                 focus.fields.remove("games_search");
                 focus.status.clear();
                 focus.go(Screen::Games);
-                shares.games(&crate::share::Who::of(&settings));
+                // until the player says their age, only all-ages games are asked for
+                shares.games(&crate::share::Who { young: settings.young || !settings.age_asked, ..crate::share::Who::of(&settings) });
             }
             Act::GamePage(key) => {
                 focus.games_sel = focus.sel;

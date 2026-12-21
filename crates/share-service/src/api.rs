@@ -58,6 +58,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/jams", get(jams))
         .route("/api/jams/{slug}/enter", post(enter_jam))
         .route("/api/green", get(green))
+        .route("/api/games/hosted", get(hosted_games))
         .route("/api/pieces", get(pieces_list).post(pieces_share))
         .route("/api/pieces/queue", get(pieces_queue))
         .route("/api/pieces/{id}", get(piece_file))
@@ -500,6 +501,16 @@ async fn pass(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) 
     let a = who(&app, &h).await?;
     let server = serde_json::from_slice::<PassReq>(&body).unwrap_or_default().server;
     Ok(Json(json!({ "pass": app.pass(&a, &server)?, "expires_in": crate::servers::PASS_SECONDS })))
+}
+
+/// The mini games the official servers run, for the game's Games screen:
+/// those for 13 and up too, unless the player is younger or hasn't said.
+async fn hosted_games(State(app): State<Shared>, h: HeaderMap) -> Json<Value> {
+    let worlds = match crate::fleet::fleet(&app) {
+        Ok(f) => f.official_worlds().await.unwrap_or_default(),
+        Err(_) => vec![],
+    };
+    Json(json!({ "hosted": crate::public::hosted(&worlds, &app.cfg.official, young(&h).unwrap_or(true)) }))
 }
 
 /// Where this market's own official server is, for the game's title.
