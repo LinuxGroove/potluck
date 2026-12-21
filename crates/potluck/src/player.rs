@@ -246,7 +246,7 @@ pub struct Me {
     pub woke: bool,
     /// Where a creation sent this player (`world.send`), and what it called
     /// the place, for `waypoints::travel` to go at once.
-    pub sent: Option<(Vec3, String)>,
+    pub sent: Option<(Vec3, String, Option<Vec3>)>,
     /// The swing asked for since the view last looked (`held::mine`): a
     /// blow wins over a push.
     pub swung: Option<crate::held::Swing>,

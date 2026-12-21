@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 87;
+pub const PROTOCOL: u32 = 88;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -341,7 +341,13 @@ pub enum Msg {
     },
     /// A creation sends you there (`world.send`, PROTOCOL 43): go at once,
     /// through the dark, and say you're at the place it names.
-    Sent { at: [f32; 3], name: String },
+    Sent {
+        at: [f32; 3],
+        name: String,
+        /// Where to look on arriving (world 0.53, PROTOCOL 88).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facing: Option<[f32; 3]>,
+    },
     /// What you may do here: whether you're an op, and the mode the world
     /// keeps you in (Some(true) survival), if it does. Sent when either
     /// changes, and after the welcome if you're an op or kept.
@@ -3004,7 +3010,7 @@ pub fn client_net(
                 Msg::Healing(rate) if rate.is_finite() => me.healing = rate.clamp(0.0, crate::script::MAX_HEALING as f32),
                 Msg::Absorb(points, seconds) if points.is_finite() && seconds.is_finite() => me.absorbing(points, seconds),
                 Msg::Xp(xp) => me.xp = Some(xp),
-                Msg::Sent { at, name } => me.sent = Some((Vec3::from_array(at), name.chars().take(40).collect())),
+                Msg::Sent { at, name, facing } => me.sent = Some((Vec3::from_array(at), name.chars().take(40).collect(), facing.map(Vec3::from_array))),
                 Msg::Haste(n) if n.is_finite() => me.haste = n.clamp(1.0 / crate::script::MAX_KNACK as f32, crate::script::MAX_KNACK as f32),
                 Msg::Perks(list) => {
                     for (mine, level) in me.perks.iter_mut().zip(list) {

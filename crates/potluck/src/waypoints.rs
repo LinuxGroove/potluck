@@ -331,6 +331,10 @@ pub struct Trip {
 /// next one in survival.
 #[derive(Resource, Default)]
 pub struct Travel {
+    /// Where this trip's player looks on arriving (`world.send`'s `facing`).
+    facing: Option<Vec3>,
+    /// The player only watches, so trips don't land them on anything.
+    float: bool,
     pub trip: Option<Trip>,
     /// Seconds before survival lets the player go again.
     pub rest: f32,
@@ -353,6 +357,7 @@ impl Travel {
     pub fn start(&mut self, me: &Me, to: Vec3, exact: bool, name: &str, wait: f32) {
         let stage = if wait > 0.0 { Stage::Waiting(wait) } else { Stage::Leaving };
         self.trip = Some(Trip { to, exact, name: name.to_string(), stage, from: me.pos, health: me.health });
+        self.facing = None;
     }
 
     pub fn going(&self) -> bool {
@@ -385,8 +390,15 @@ impl Travel {
                 self.line.clear();
                 self.dark = (self.dark + dt / DARKEN).min(1.0);
                 if self.dark >= 1.0 {
-                    let at = landing(v, trip.to, trip.exact);
+                    let at = if self.float { trip.to } else { landing(v, trip.to, trip.exact) };
                     me.place(at);
+                    if let Some(f) = self.facing {
+                        let d = f - me.eye();
+                        if d.length_squared() > 0.01 {
+                            me.yaw = (-d.x).atan2(-d.z);
+                            me.pitch = (d.y / d.length()).asin();
+                        }
+                    }
                     if survival {
                         self.rest = REST;
                     }
@@ -447,15 +459,18 @@ pub fn travel(
 ) {
     let dt = time.delta_secs().min(0.05);
     // a creation sent this player somewhere (`world.send`): at once
-    if let Some((to, name)) = me.sent.take() {
+    // a spectator arrives where they're sent, in the air if that's where it is
+    travel.float = settings.spectator;
+    if let Some((to, name, facing)) = me.sent.take() {
         if me.riding.is_some() {
             toasts.push("Get off first, then go.");
         } else if to.is_finite() && travel.going() {
             // a trip under way (arriving in this world, say) finishes first:
             // dropping the send left players where they arrived
-            me.sent = Some((to, name));
+            me.sent = Some((to, name, facing));
         } else if to.is_finite() {
             travel.start(&me, to, true, &name, 0.0);
+            travel.facing = facing;
         }
     }
     // morning, after everyone slept: the screen comes up from dark

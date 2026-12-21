@@ -965,6 +965,34 @@ fn every_menu_fits_on_the_screen() {
 }
 
 #[test]
+fn only_the_chosen_square_is_marked_on_a_backpack_with_equipment() {
+    crate::tests::home();
+    let mut a = app(SIZES[0]);
+    let case = cases().into_iter().find(|c| c.name == "backpack with equipment beside crafting").unwrap();
+    draw(&mut a, &case, false);
+    let kinds: Vec<Kind> = {
+        let w = a.world_mut();
+        menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>()).1.into_iter().map(|i| i.kind).collect()
+    };
+    for (n, kind) in kinds.iter().enumerate() {
+        if !matches!(kind, Kind::Gear(_) | Kind::Cell(_) | Kind::Result | Kind::Slot(_)) {
+            continue;
+        }
+        {
+            let mut f = focus(a.world_mut());
+            f.sel = n;
+            f.sig.clear();
+        }
+        for _ in 0..3 {
+            a.update();
+        }
+        let w = a.world_mut();
+        let marked: Vec<usize> = w.query::<(&crate::ui::MenuButton, &Outline)>().iter(w).map(|(b, _)| b.0).collect();
+        assert_eq!(marked, vec![n], "choosing {kind:?} (item {n}) marks only its own square");
+    }
+}
+
+#[test]
 fn a_world_with_no_map_offers_none_in_its_pause_menu() {
     crate::tests::home();
     let mut a = app(SIZES[0]);

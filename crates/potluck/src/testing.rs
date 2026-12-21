@@ -580,7 +580,7 @@ impl Harness {
                 }
             }
             // a player sent somewhere lands there, as their game would
-            for (pid, to, _) in self.scripts.send_changes() {
+            for (pid, to, _, _) in self.scripts.send_changes() {
                 self.make_land_round(to);
                 let at = crate::waypoints::landing(&self.voxels, to, true);
                 if let Some(p) = self.scripts.players.iter_mut().find(|p| p.id == pid) {

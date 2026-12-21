@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 52), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -580,7 +580,7 @@ pub struct GameShared {
     pub strikes: Vec<Vec3>,
     /// Players creations sent somewhere since the host last looked
     /// (`world.send`): (player, where, what the place is called).
-    pub sends: Vec<(u32, Vec3, String)>,
+    pub sends: Vec<(u32, Vec3, String, Option<Vec3>)>,
     /// The worlds this server's portals lead to, as `@potluck/portals` reads
     /// them (filled by `travel.rs` on a server of several worlds; empty
     /// elsewhere), and players creations sent through one since the host
@@ -2409,7 +2409,7 @@ impl Vm {
                 let sh = shared.clone();
                 world.set(
                     "send",
-                    lua.create_function(move |_, (player, to, name): (Value, Value, Option<String>)| {
+                    lua.create_function(move |_, (player, to, name, opts): (Value, Value, Option<String>, Option<Table>)| {
                         let pid = pid_of(&player)?;
                         let to = vec_of(&to).filter(|v| v.is_finite()).ok_or_else(|| bad("world.send needs a player and a position"))?;
                         if !(world::MIN_Y as f32..world::WY as f32).contains(&to.y) || to.x.abs() > world::BORDER as f32 || to.z.abs() > world::BORDER as f32 {
@@ -2422,7 +2422,9 @@ impl Vm {
                         }
                         // one trip a player at a time: the last one said wins
                         sh.sends.retain(|s| s.0 != pid);
-                        sh.sends.push((pid, to, name));
+                        // world 0.53: which way they look on arriving
+                        let facing = opts.map(|o| o.get::<Value>("facing")).transpose()?.and_then(|v| vec_of(&v)).filter(|v| v.is_finite());
+                        sh.sends.push((pid, to, name, facing));
                         Ok(true)
                     })?,
                 )?;
@@ -5625,7 +5627,7 @@ impl Scripts {
 
     /// Players creations sent somewhere (`world.send`): (player, where, what
     /// it's called).
-    pub fn send_changes(&mut self) -> Vec<(u32, Vec3, String)> {
+    pub fn send_changes(&mut self) -> Vec<(u32, Vec3, String, Option<Vec3>)> {
         std::mem::take(&mut self.shared.lock().unwrap().sends)
     }
 

@@ -33,7 +33,7 @@ end)
 
 | Module | Version | Functions |
 |---|---|---|
-| [`@potluck/world`](#world) | 0.52 | 73 |
+| [`@potluck/world`](#world) | 0.53 | 73 |
 | [`@potluck/tweak`](#tweak) | 0.1 | 1 |
 | [`@potluck/game`](#game) | 0.2 | 6 |
 | [`@potluck/store`](#store) | 0.1 | 4 |
@@ -50,7 +50,7 @@ end)
 
 ## world
 
-`local world = require("@potluck/world@0.52")`
+`local world = require("@potluck/world@0.53")`
 
 ```luau
 world.creature: (def: CreatureDef) -> any
@@ -142,8 +142,8 @@ world.achieved: (player: Player, id: string) -> boolean
 world.biome: (pos: Position) -> string
 -- 0.33: "home" or "dusk" (the Long Dusk, past the wild)
 world.place: (pos: Position) -> "home" | "dusk"
--- 0.33: sends a player there at once, through the dark, saying the place's name
-world.send: (player: Player | number, pos: Position, name: string?) -> boolean
+-- 0.33: sends a player there at once, through the dark, saying the place's name facing: 0.53
+world.send: (player: Player | number, pos: Position, name: string?, opts: { facing: Position? }?) -> boolean
 -- 0.22
 world.reward: (player: Player | number, xp: number) -> number
 world.xp: (player: Player | number) -> (number, number)

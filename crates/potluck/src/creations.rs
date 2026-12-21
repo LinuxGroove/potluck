@@ -420,6 +420,14 @@ impl Library {
         self.running.iter().any(|id| self.is_minigame(id))
     }
 
+    /// Whether this world is there to play a mini game: one is running, and
+    /// nothing else of the base game is (as Host a game and a server's
+    /// games are set up, on every player's screen).
+    pub fn game_world(&self) -> bool {
+        self.minigame_running()
+            && self.running.iter().all(|id| self.is_minigame(id) || ENGINE_BASE.contains(&id.as_str()) || !BASE.iter().any(|b| b.0 == id))
+    }
+
     /// Turns one of the player's screen creations on or off, and keeps it so.
     pub fn set_screen(&mut self, id: &str, on: bool) {
         self.screens.retain(|s| s != id);

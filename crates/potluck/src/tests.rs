@@ -1171,6 +1171,19 @@ fn a_friend_joins_a_hosted_world_and_gets_it_with_its_creations() {
     assert_eq!(herd.len(), 3, "and so do its creatures: the three mossbacks");
     // with how fast they go, so a friend's game animates them
     assert!(herd.iter().all(|id| speeds.get(id).is_some_and(|s| *s > 0.0)), "{speeds:?}");
+
+    // a held day is said again and again: a friend's clock runs on by itself
+    app.insert_resource(crate::render::Clock { time: 0.5, running: false, here: None });
+    let (mut said, t) = (None, Instant::now());
+    while t.elapsed() < Duration::from_secs(10) && said.is_none() {
+        app.update();
+        std::thread::sleep(Duration::from_millis(10));
+        said = rx.try_iter().find_map(|w| match net::decode(w) {
+            Some(Event::Msg(_, Msg::Time(t))) => Some(t),
+            _ => None,
+        });
+    }
+    assert_eq!(said, Some(0.5));
 }
 
 #[test]
@@ -14255,4 +14268,20 @@ fn a_creation_takes_the_map_away() {
         }
     }
     assert!(me.map_hidden() && !me.no_hotbar());
+}
+
+#[test]
+fn a_mini_games_world_pauses_to_only_what_a_round_uses() {
+    home();
+    let mut lib = Library::load();
+    let mut focus = crate::ui::Focus::default();
+    focus.screen = crate::ui::Screen::Pause;
+    let labels = |lib: &Library| crate::ui::menu_items(&focus, lib, &Scripts::default(), &Default::default(), &crate::ui::WorldInfo { in_world: true, ..Default::default() }).1.into_iter().map(|i| i.label).collect::<Vec<_>>();
+    lib.running = vec!["gates".into(), "hearths".into(), "zone-rush".into()];
+    let round = labels(&lib);
+    assert!(round.contains(&"Back to the game".into()) && round.contains(&"Leave the game".into()), "{round:?}");
+    assert!(!round.iter().any(|l| l == "Goals" || l == "Map" || l == "Enter a code"), "{round:?}");
+    // a game brought into an ordinary world leaves its menu alone
+    lib.running.push("mossback".into());
+    assert!(labels(&lib).contains(&"Back to the world".into()));
 }

@@ -180,7 +180,12 @@ fn item_height(item: &Item, wide: f32, rows: Rows, after_row: bool) -> f32 {
             };
             let text = lines(&item.label, size, wide - 44.0 - value) * size * LINE;
             // a field's box is taller than a line
-            let inner = if matches!(kind, Kind::Field { .. }) { text.max(16.0 * LINE + 14.0) } else { text };
+            let inner = match kind {
+                // the feedback description is a tall box
+                Kind::Field { key, .. } if key == "fb_body" => text.max(7.0 * 16.0 * LINE + 14.0),
+                Kind::Field { .. } => text.max(16.0 * LINE + 14.0),
+                _ => text,
+            };
             inner + 2.0 * pad + gap
         }
     }
@@ -996,8 +1001,9 @@ fn value(b: &mut ChildSpawnerCommands, ctx: &Ctx, item: &Item, picked: bool) {
         Kind::Field { key, value } => {
             // a PIN shows as dots
             let shown = if key.ends_with("pin") { "\u{2022}".repeat(value.chars().count()) } else { value.clone() };
+            let tall = key == "fb_body";
             b.spawn((
-                Node { padding: UiRect::axes(ctx.u(12.0), ctx.u(6.0)), min_width: ctx.u(200.0), max_width: ctx.u(380.0), border_radius: BorderRadius::all(ctx.u(6.0)), border: UiRect::bottom(ctx.u(2.0)), flex_shrink: 0.0, ..default() },
+                Node { padding: UiRect::axes(ctx.u(12.0), ctx.u(6.0)), min_width: ctx.u(if tall { 380.0 } else { 200.0 }), max_width: ctx.u(380.0), min_height: if tall { ctx.u(7.0 * 16.0 * LINE + 14.0) } else { Val::Auto }, border_radius: BorderRadius::all(ctx.u(6.0)), border: UiRect::bottom(ctx.u(2.0)), flex_shrink: 0.0, ..default() },
                 BackgroundColor(white(if picked { 0.12 } else { 0.07 })),
                 BorderColor::all(if picked { MINT } else { white(0.14) }),
             ))
@@ -1634,6 +1640,8 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
     // in survival the equipment stands to the left of the pack
     let page = m.items.iter().any(|it| matches!(it.kind, Kind::Gear(_)));
     let size = focus.craft_size as usize;
+    // the equipment squares come first in the menu's items, then the grid's
+    let lead = if page { 5 } else { 0 };
     let matches = if size > 0 { focus.grid_matches() } else { vec![] };
     let made = matches.get(focus.grid_pick % matches.len().max(1)).and_then(|mt| items::by_name(&mt.row.give).map(|t| (t, mt.row.n)));
     // a square of the crafting grid, or what it makes (bigger)
@@ -1718,7 +1726,7 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
         let each = 76.0;
         let wide = ctx.u(HOTBAR as f32 * each + (HOTBAR as f32 - 1.0) * 8.0);
         body.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), max_width: wide, row_gap: ctx.u(8.0), ..default() }).with_children(|left| {
-            let base = if size > 0 { size * size + 1 } else { 0 } + if page { 5 } else { 0 };
+            let base = if size > 0 { size * size + 1 } else { 0 } + lead;
             let grid = |left: &mut ChildSpawnerCommands, range: std::ops::Range<usize>| {
                 left.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(HOTBAR as u16, 1.0), column_gap: ctx.u(8.0), row_gap: ctx.u(8.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), flex_shrink: 0.0, ..default() }).with_children(|g| {
                     for n in range {
@@ -1766,12 +1774,12 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
                     row.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::auto(size as u16), column_gap: ctx.u(6.0), row_gap: ctx.u(6.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), flex_shrink: 0.0, ..default() }).with_children(|g| {
                         for k in 0..size * size {
                             let (t, count) = focus.cells[focus.cell_of(k)];
-                            tile(g, k, (count > 0).then_some((t, count)), false);
+                            tile(g, lead + k, (count > 0).then_some((t, count)), false);
                         }
                     });
                     // an arrow, as a bar with a head, since the fonts have none
                     row.spawn(Node { width: ctx.u(22.0), height: ctx.u(6.0), border_radius: BorderRadius::all(ctx.u(3.0)), flex_shrink: 0.0, ..default() }).insert(BackgroundColor(mint(0.6)));
-                    tile(row, size * size, made, true);
+                    tile(row, lead + size * size, made, true);
                 });
                 d.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(2.0), flex_shrink: 0.0, ..default() }).with_children(|t| {
                     match matches.get(focus.grid_pick % matches.len().max(1)) {
