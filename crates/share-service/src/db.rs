@@ -145,6 +145,15 @@ CREATE TABLE IF NOT EXISTS queue (
     decision TEXT,
     decided_at BIGINT
 );
+CREATE TABLE IF NOT EXISTS ai_reviews (
+    creation BIGINT NOT NULL,
+    version BIGINT NOT NULL,
+    -- JSON: verdict ('approve', 'reject', 'feedback'), rating ('all_ages'
+    -- or 'thirteen_up') and notes, from the automated reviewer
+    review TEXT NOT NULL,
+    created BIGINT NOT NULL,
+    PRIMARY KEY (creation, version)
+);
 CREATE TABLE IF NOT EXISTS suggestions (
     id BIGSERIAL PRIMARY KEY,
     creation BIGINT NOT NULL,
