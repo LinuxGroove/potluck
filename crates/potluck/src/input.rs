@@ -183,6 +183,7 @@ pub fn read(
     pads: Query<&Gamepad>,
     touches: Option<Res<bevy::input::touch::Touches>>,
     mut typed: MessageReader<KeyboardInput>,
+    mut back_held: Local<f32>,
     settings: Res<Settings>,
     time: Res<Time>,
     mut c: ResMut<Controls>,
@@ -262,7 +263,17 @@ pub fn read(
     c.right = kp(KeyCode::ArrowRight);
     c.accept = kp(KeyCode::Enter) || kp(KeyCode::NumpadEnter);
     c.back = kp(KeyCode::Escape);
+    // holding Backspace repeats after a short wait
     c.backspace = kp(KeyCode::Backspace);
+    if keys.pressed(KeyCode::Backspace) {
+        *back_held += dt;
+        if *back_held > 0.45 {
+            *back_held -= 0.04;
+            c.backspace = true;
+        }
+    } else {
+        *back_held = 0.0;
+    }
     if kp(KeyCode::Tab) {
         c.page += if c.crouch { -1 } else { 1 };
     }

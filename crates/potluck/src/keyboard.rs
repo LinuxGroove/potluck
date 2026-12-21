@@ -102,6 +102,8 @@ pub fn max_len(field: &str) -> usize {
         "name" => 20,
         "waypoint" => 32,
         "worldcode" | "friendcode" => 12,
+        "fb_title" => 100,
+        "fb_body" => 5000,
         "okpin" => 8,
         "birthyear" => 4,
         _ => 64,
