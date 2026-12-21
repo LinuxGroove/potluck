@@ -61,7 +61,6 @@ arena = "0.1"
 Make `main.luau`. It's long, so read the notes under it.
 
 ```luau title=hot-spot/main.luau
---!strict
 -- Hot Spot: a small mini game. A glowing yellow spot sits on a platform and
 -- hops to a new place every few seconds. Stand on it alone and your score
 -- ticks up, a second at a time; share it and nobody scores. First to the
@@ -281,7 +280,6 @@ Run the type checker (the helper's `check` tool, or `potluck --typecheck=hot-spo
 Tests can play a whole round in a world of their own. Make `test.luau`:
 
 ```luau title=hot-spot/test.luau
---!strict
 local test = require("@potluck/test@0.15")
 local world = require("@potluck/world@0.44")
 

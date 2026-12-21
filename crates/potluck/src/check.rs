@@ -25,7 +25,7 @@ use crate::creations::{Creation, Library, Origin, TYPES};
 
 /// Each `@potluck` module, and the type in the types file that stands for
 /// it (a client half's `net` is `ClientNet`).
-const MODULE_TYPES: &[(&str, &str)] = &[("world", "World"), ("tweak", "Tweak"), ("game", "Game"), ("store", "Store"), ("input", "Input"), ("ui", "UI"), ("sound", "Sound"), ("net", "Net"), ("test", "Test"), ("sky", "Sky"), ("power", "Power"), ("portals", "Portals"), ("holo", "Holo"), ("arena", "Arena")];
+pub(crate) const MODULE_TYPES: &[(&str, &str)] = &[("world", "World"), ("tweak", "Tweak"), ("game", "Game"), ("store", "Store"), ("input", "Input"), ("ui", "UI"), ("sound", "Sound"), ("net", "Net"), ("test", "Test"), ("sky", "Sky"), ("power", "Power"), ("portals", "Portals"), ("holo", "Holo"), ("arena", "Arena")];
 
 /// The name the types file is checked under.
 const TYPES_MODULE: &str = "@potluck/types";

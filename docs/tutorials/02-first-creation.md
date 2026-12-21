@@ -149,7 +149,6 @@ The **Item guide** (the button on the backpack and Workbench screens) lists your
 A test checks your creation still does what it should, every time you change it. Make `test.luau`:
 
 ```luau title=honey-sandwich/test.luau
---!strict
 local test = require("@potluck/test@0.8")
 local world = require("@potluck/world@0.27")
 

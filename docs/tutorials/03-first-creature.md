@@ -43,7 +43,6 @@ A body is a list of boxes. Each box has a `name`, a `size` (`{ width, height, de
 Make `main.luau`:
 
 ```luau title=pocket-cat/main.luau
---!strict
 -- Pocket Cat: a small cat.
 
 local world = require("@potluck/world@0.11")
@@ -84,7 +83,6 @@ Now get it into the game. Open **Creations** once so the game finds the new fold
 Behaviors are things the game already knows how to do, so you don't write any code for them. Add a `behaviors` table to the creature, after `home = "start",`:
 
 ```luau title=pocket-cat/main.luau
---!strict
 -- Pocket Cat: a small cat that follows fish and runs off when it's bopped.
 
 local world = require("@potluck/world@0.11")
@@ -149,7 +147,6 @@ tweak = "0.1"
 Then in `main.luau`, make a `knobs` table with `tweak`, and use `knobs.fur` where the fur color was. Replace the whole file:
 
 ```luau title=pocket-cat/main.luau
---!strict
 -- Pocket Cat: a small cat that follows fish and runs off when it's bopped.
 
 local world = require("@potluck/world@0.11")
@@ -228,7 +225,6 @@ rough = 0.8
 Now the code. A creature's code is a few functions on the kind you made: `spawned` runs once when it appears, `tick` runs every tick, `used` runs when a player pats it (Interact), and `hit` when it's bopped. Replace `main.luau` one last time. It's the whole creation:
 
 ```luau title=pocket-cat/main.luau
---!strict
 -- Pocket Cat: a small cat that follows fish, purrs when it's patted and
 -- runs off when it's bopped.
 
@@ -301,7 +297,6 @@ Things to notice: `self` is the one cat. A field you give it, like `self.sit`, i
 Make `test.luau`:
 
 ```luau title=pocket-cat/test.luau
---!strict
 local test = require("@potluck/test@0.8")
 local world = require("@potluck/world@0.11")
 

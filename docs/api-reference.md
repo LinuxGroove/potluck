@@ -137,7 +137,7 @@ world.biome: (pos: Position) -> string
 -- 0.33: "home" or "dusk" (the Long Dusk, past the wild)
 world.place: (pos: Position) -> "home" | "dusk"
 -- 0.33: sends a player there at once, through the dark, saying the place's name
-world.send: (player: Player, pos: Position, name: string?) -> boolean
+world.send: (player: Player | number, pos: Position, name: string?) -> boolean
 -- 0.22
 world.reward: (player: Player | number, xp: number) -> number
 world.xp: (player: Player | number) -> (number, number)

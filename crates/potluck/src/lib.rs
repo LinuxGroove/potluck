@@ -14,6 +14,7 @@ pub mod chat;
 pub mod cli;
 pub mod clipboard;
 pub mod cube_icon;
+pub mod editor;
 pub mod commands;
 pub mod breath;
 pub mod hitfx;

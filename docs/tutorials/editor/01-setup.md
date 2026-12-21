@@ -21,7 +21,19 @@ code ~/snap/potluck/common/creations
 
 From source the folder is `~/.local/share/potluck/creations`.
 
-Two VS Code extensions help: **Luau Language Server** (`JohnnyMorganz.luau-lsp`) colors and formats Luau, and **Even Better TOML** (`tamasfe.even-better-toml`) does the same for `potluck.toml`. The editor doesn't know Potluck's modules by itself, so don't rely on its completions or warnings about `@potluck/...`. The game's own type checker (Step 4) does know them.
+Two VS Code extensions help: **Luau Language Server** (`JohnnyMorganz.luau-lsp`) for completion, hovering over a call to see what it takes, and catching typos, and **Even Better TOML** (`tamasfe.even-better-toml`) for `potluck.toml`.
+
+The game sets your creations folder up for the first one. It writes these beside your creations when it starts, and when you remix:
+
+| File | What it's for |
+|---|---|
+| `.potluck/` | One small file for each module and version, so `require("@potluck/world@0.25")` completes. The game keeps these up to date |
+| `.luaurc` | Says where `@potluck` is. Yours to change |
+| `.vscode/settings.json` | Tells the extension this isn't a Roblox project. Yours to change |
+
+Open the whole creations folder, not one creation inside it. To check it works, finish Step 3, open the Hedgehog copy's folder in the file list, and in any `.luau` file type `local world = require("@potluck/world")` and then `world.` on the next line: a list of functions appears.
+
+> **Red underlines in a remixed creation?** The base creations start with `--!strict`, and the editor's strict mode complains about much that runs perfectly well. Change that first line to `--!nonstrict` in your copy. The game's checker behaves the same either way.
 
 ## Step 3: Get the reference into your folder
 
@@ -62,7 +74,9 @@ Each takes a creation's folder name, a folder, or `all`. With the snap, use the 
 
 > **Nothing reloads when I save.** The creation has to be running: pick it in **Creations in this world** and **Bring in** (F).
 >
-> **My editor underlines `require("@potluck/world")`.** That's the editor, not the game. Trust the message in the game and **Look inside**.
+> **No completions.** Start the game once so it writes `.potluck/`, open the creations folder itself in VS Code, and run **Developer: Reload Window**. If your Potluck is older than this feature, update it.
+>
+> **The editor and the game disagree.** Trust the message in the game and **Look inside**.
 
 ## Next
 

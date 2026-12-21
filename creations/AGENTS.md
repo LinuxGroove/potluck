@@ -15,7 +15,7 @@ This folder is a Potluck creation: plain text that the game runs in a sandbox. E
 
 ## The API
 
-For every function's signature on one page, see the [API quick reference](https://linuxgroove.github.io/potluck/make/reference.html), or `types/potluck.d.luau` beside this file.
+For every function's signature on one page, see the [API quick reference](https://linuxgroove.github.io/potluck/make/reference.html), or `types/potluck.d.luau` beside this file. Editors with the Luau language server complete `@potluck/...` from the files the game writes in the creations folder (`.luaurc`, `.potluck/`).
 
 Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.34")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.34. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 

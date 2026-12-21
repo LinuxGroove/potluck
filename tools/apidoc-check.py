@@ -31,5 +31,5 @@ for name, major, minor in re.findall(r'\("(\w+)", (\d+), (\d+)\)', table):
 print("\n".join(bad) or "the API's docs match the game")
 import subprocess
 if subprocess.run([sys.executable, ROOT / "tools/api-reference.py", "--check"]).returncode:
-    bad.append("")
+    bad.append("docs/api-reference.md is out of date")
 sys.exit(1 if bad else 0)

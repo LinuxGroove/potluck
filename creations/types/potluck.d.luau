@@ -194,7 +194,7 @@ export type World = {
 	-- 0.33: "home" or "dusk" (the Long Dusk, past the wild)
 	place: (pos: Position) -> "home" | "dusk",
 	-- 0.33: sends a player there at once, through the dark, saying the place's name
-	send: (player: Player, pos: Position, name: string?) -> boolean,
+	send: (player: Player | number, pos: Position, name: string?) -> boolean,
 	-- 0.22
 	reward: (player: Player | number, xp: number) -> number,
 	xp: (player: Player | number) -> (number, number),
