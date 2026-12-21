@@ -1523,6 +1523,33 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Done", Act::WriteSign));
             ("Sign".into(), v)
         }
+        Screen::Pause if lib.game_world() => {
+            // only what a round has use for
+            let mut v = vec![note(info.line.clone()), button("Back to the game", Act::Resume)];
+            if let Some((_, lobby, back)) = &info.portals {
+                if *back && !*lobby {
+                    v.push(button("Back to the Lobby", Act::Portal(crate::portals::LOBBY.into())));
+                }
+                v.push(button("Worlds", Act::OpenPortals));
+            }
+            if settings.chat {
+                v.push(button("Chat", Act::OpenChat));
+            }
+            if !info.joined {
+                v.push(button(if focus.shared.is_some() { "This game is shared" } else { "Share this game" }, Act::OpenShareWorld));
+                // the game's knobs are the host's to set
+                if let Some(id) = lib.running.iter().find(|id| lib.is_minigame(id) && scripts.vms.get(*id).is_some_and(|vm| !vm.knobs.is_empty())) {
+                    v.push(button("Game settings", Act::Tweak(id.clone())));
+                }
+            }
+            v.push(button("Friends", Act::OpenFriends));
+            if focus.account.as_ref().is_some_and(|a| a.tester) {
+                v.push(button("Send feedback", Act::OpenFeedback));
+            }
+            v.push(button("Settings", Act::OpenSettings));
+            v.push(button("Leave the game", Act::Leave));
+            ("Paused".into(), v)
+        }
         Screen::Pause => {
             let mut v = vec![note(info.line.clone()), button("Back to the world", Act::Resume)];
             if !info.no_map {
@@ -1642,7 +1669,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     v.push(Item { label: k.label.clone(), kind });
                 }
             }
-            v.push(button("Back to the code", Act::Inside(id.clone())));
+            if !lib.game_world() {
+                v.push(button("Back to the code", Act::Inside(id.clone())));
+            }
             v.push(button("Put the knobs back", Act::ResetKnobs(id.clone())));
             v.push(button("Done", Act::Resume));
             (format!("Tweak {name}"), v)
@@ -2524,6 +2553,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                             v.push(Item { label: "Who can join".into(), kind: Kind::Choice { act: Act::WorldWho, value: who(&settings.world_who).into(), colour: None } });
                         }
                         v.push(button("Share it", Act::ShareWorld));
+                        v.push(button("Play", Act::Resume));
                     }
                     Some(w) => {
                         // the QR code first, so the sheet puts it beside what it's for
@@ -2533,6 +2563,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                         }
                         v.push(Item { label: pretty_world_code(&w.code), kind: Kind::Big });
                         v.push(note("Friends type it under Join a world."));
+                        v.push(button("Play", Act::Resume));
                         if settings.young {
                             v.push(note("Who can join: your friends."));
                         } else {
@@ -2551,7 +2582,10 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             if !focus.status.is_empty() {
                 v.push(note(focus.status.clone()));
             }
-            v.push(button("Back", Act::Back));
+            // Play takes Back's place (Esc and B still go back to the pause menu)
+            if !v.iter().any(|i| i.label == "Play") {
+                v.push(button("Back", Act::Back));
+            }
             ("Share this world".into(), v)
         }
         Screen::Invite => {
@@ -3543,6 +3577,7 @@ pub fn menu_input(
         let back = match &focus.screen {
             Screen::Title => None,
             Screen::Pause => Some(Act::Resume),
+            Screen::Tweak(_) if lib.game_world() => Some(Act::Resume),
             Screen::Tweak(id) | Screen::Share(id) | Screen::Suggest(id) | Screen::Suggestions(id) | Screen::Report(id) => Some(Act::Inside(id.clone())),
             // the first time, a look is chosen before anything else
             Screen::Look if focus.first_look => None,

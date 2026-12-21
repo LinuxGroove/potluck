@@ -14256,3 +14256,19 @@ fn a_creation_takes_the_map_away() {
     }
     assert!(me.map_hidden() && !me.no_hotbar());
 }
+
+#[test]
+fn a_mini_games_world_pauses_to_only_what_a_round_uses() {
+    home();
+    let mut lib = Library::load();
+    let mut focus = crate::ui::Focus::default();
+    focus.screen = crate::ui::Screen::Pause;
+    let labels = |lib: &Library| crate::ui::menu_items(&focus, lib, &Scripts::default(), &Default::default(), &crate::ui::WorldInfo { in_world: true, ..Default::default() }).1.into_iter().map(|i| i.label).collect::<Vec<_>>();
+    lib.running = vec!["gates".into(), "hearths".into(), "zone-rush".into()];
+    let round = labels(&lib);
+    assert!(round.contains(&"Back to the game".into()) && round.contains(&"Leave the game".into()), "{round:?}");
+    assert!(!round.iter().any(|l| l == "Goals" || l == "Map" || l == "Enter a code"), "{round:?}");
+    // a game brought into an ordinary world leaves its menu alone
+    lib.running.push("mossback".into());
+    assert!(labels(&lib).contains(&"Back to the world".into()));
+}
