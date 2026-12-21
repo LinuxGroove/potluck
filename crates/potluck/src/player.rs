@@ -1331,8 +1331,19 @@ pub fn build(
     // breaking
     let centre = hit.block.as_vec3() + Vec3::splat(0.5);
     let stuff = crate::sound::material(hit.id);
+    // a mini game's areas hold the host's own player as they do its guests
+    // (`arena.area`; a guest's game has no areas, and hears from the host)
+    let kept = voxels.arena.may(net.my_id, hit.block, hit.id, AIR).err();
     if riding {
         me.breaking = None;
+    } else if let Some(why) = kept.filter(|_| c.break_held || c.break_pressed) {
+        me.breaking = None;
+        if c.break_pressed {
+            toasts.push(why);
+        }
+        if me.knock(dt, KNOCK) {
+            me.swing(Swing::Strike);
+        }
     } else if c.break_held && hit.normal.y == 1 && hit.id == blocks::GRASS && !crate::mesh::is_bare(&voxels, hit.block) && voxels.at(hit.block + IVec3::Y) == AIR && crate::mesh::tuft_here(hit.block.x, hit.block.y, hit.block.z) {
         // the grass and snow lying on top break at once, and the block under
         // them takes another go; the tuft now and then gives a seed
@@ -1507,6 +1518,12 @@ pub fn build(
         }
         // plants need ground under them
         if blocks::shape(id) == Shape::Cross && !blocks::is_opaque(voxels.at(at - IVec3::Y)) {
+            return;
+        }
+        if let Err(why) = voxels.arena.may(net.my_id, at, voxels.at(at), id) {
+            if c.place_pressed {
+                toasts.push(why);
+            }
             return;
         }
         if put(&mut voxels, &mut me, at, id) {
