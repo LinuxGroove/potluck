@@ -57,6 +57,10 @@ jobs:
           python3 tools/market_snapshot.py --delay 1.0 || { code=$?; [ "$code" = 3 ] || exit "$code"; echo "::warning::The market did not answer; the pages use the last copy."; }
       - name: Build the pages
         run: python3 tools/website.py
+      - name: Check the pages' links
+        # a dead link fails a pull request; on main it's a warning, so it never holds the site back
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
+        run: python3 tools/linkcheck.py
       - name: Put the browser build back at /play, if there is one
         env:
           GH_TOKEN: ${{ github.token }}

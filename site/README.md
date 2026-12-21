@@ -18,7 +18,8 @@ python3 -m http.server -d build/site                             # look at it on
 | `tools/website.py` | The frame round every page (bar, footer, rail), the pictures (block and item icons, creatures drawn from their boxes) and the order of the build |
 | `tools/sitelib/pages.py` | Every page: the hand-written ones' slots, the field guide, each creation's page, the API pages |
 | `tools/sitelib/markup.py`, `pictures.py`, `shots.py` | Markdown and Luau to HTML; icons and creature pictures; screenshots made into JPEGs |
-| `site/pages/` | The hand-written pages: `index.html`, `guide.html`, `make/index.html`, `share.html`, `get.html` |
+| `site/pages/` | The hand-written pages: `index.html`, `guide.html`, `make/index.html`, `share.html`, `get.html`, the player guides in `guides/`, and the docs hub in `docs/` (link a new guide or doc there) |
+| `tools/linkcheck.py` | After a build, finds dead links and anchors |
 | `site/static/` | `site.css`, `site.js` (the field guide's filters and the front page's Tweak), the fonts (Bungee and Barlow, OFL) |
 | `site/img/shots/` | Screenshots from the game, at 1600 and 800 pixels wide |
 | `site/site.json` | What's live: `url` (for link previews), `snap_published`, `releases`, `market_live`. Change these as each goes live, and the Get and Share pages follow |

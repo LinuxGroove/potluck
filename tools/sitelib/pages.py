@@ -919,6 +919,47 @@ class Pages:
         if (src / "README.md").exists():
             render(src / "README.md", "make/tutorials/index.html", "Make, step by step")
 
+    # ---------- links between documents ----------
+    DOC_PAGES = {
+        "creations/AGENTS.md": "make/api.html",
+        "docs/api.md": "make/promise.html",
+        "docs/hosting.md": "docs/hosting.html",
+        "docs/portals.md": "docs/portals.html",
+    }
+
+    def doc_link(self, src, page):
+        """A Markdown document's relative links, as the site has them: its
+        own pages where there is one, the source on GitHub otherwise."""
+        def link(url):
+            if url.startswith("#") or re.match(r"[a-z][a-z0-9+.-]*:", url):
+                return url
+            path, _, frag = url.partition("#")
+            root = self.site.ROOT.resolve()
+            target = (src.parent / path).resolve()
+            if not target.is_relative_to(root):
+                return url
+            name = target.relative_to(root).as_posix()
+            tail = "#" + frag if frag else ""
+            if name in self.DOC_PAGES:
+                return self.site.rel(page, self.DOC_PAGES[name]) + tail
+            return self.site.source + name + tail
+        return link
+
+    # ---------- the guides for people who host ----------
+    def host_pages(self):
+        root = self.site.ROOT
+        for src, page, title, desc in (
+            (root / "docs" / "hosting.md", "docs/hosting.html", "Hosting Potluck", "Running Potluck online: a world for friends, always-on servers and the market."),
+            (root / "docs" / "portals.md", "docs/portals.html", "Gates and titles", "The glowing gates and big titles Potluck draws, and the portals between worlds."),
+        ):
+            toc = []
+            text = re.sub(r"\A#\s+.*\n", "", src.read_text())
+            prose = markup.markdown(text, link=self.doc_link(src, page), toc=toc)
+            rail = [(f"#{hid}", content, "" if level <= 2 else "sub") for level, hid, content in toc if level <= 3]
+            head = f'<p class="kicker"><a href="index.html">Docs</a></p><h1>{esc(title)}</h1>'
+            body = f'<div class="page wrap">{self.site.rail(page, [(title, rail)])}<div class="prose">{head}{prose}</div></div>'
+            self.site.write(page, title, desc, body, "docs")
+
     # ---------- the creation API ----------
     def api_pages(self):
         root = self.site.ROOT
@@ -930,7 +971,7 @@ class Pages:
             text = src.read_text()
             # the document's own title is the page's
             text = re.sub(r"\A#\s+.*\n", "", text)
-            prose = markup.markdown(text, toc=toc)
+            prose = markup.markdown(text, link=self.doc_link(src, page), toc=toc)
             rail = [(f"#{hid}", content, "" if level <= 2 else "sub") for level, hid, content in toc if level <= 3]
             head = (f'<p class="kicker"><a href="index.html">Make</a></p><h1>{esc(title)}</h1>'
                     f'<p class="lead">This page is <a href="{self.site.source}{src.relative_to(root).as_posix()}" rel="noopener">{kicker}</a> from the game, whole. '
@@ -945,4 +986,5 @@ def build(site):
     p.hand_written()
     p.field_guide()
     p.api_pages()
+    p.host_pages()
     p.tutorial_pages()

@@ -132,7 +132,7 @@ class Site:
         ("field-guide/index.html", "Field guide"),
         ("minigames.html", "Mini games"),
         ("market/index.html", "Market"),
-        ("play/index.html", "Guides"),
+        ("docs/index.html", "Docs"),
         ("make/index.html", "Make"),
         ("share.html", "Share"),
     ]
@@ -180,8 +180,9 @@ class Site:
 <div class="lip" aria-hidden="true"></div>
 <footer class="foot"><div class="wrap">
   <div><b>Potluck</b><p>A block sandbox where everything is made by someone you know. Free and open source: the code is under the GNU AGPL, the base game's creations CC-BY-4.0.</p><p style="margin-top:.6rem">© The LinuxGroove team</p></div>
-  <div><b>Play</b><a href="{r('get.html')}">Get Potluck</a><a href="{r('guide.html')}">How to play</a><a href="{r('field-guide/index.html')}">Field guide</a><a href="{r('minigames.html')}">Mini games</a></div>
+  <div><b>Play</b><a href="{r('get.html')}">Get Potluck</a><a href="{r('guide.html')}">How to play</a><a href="{r('field-guide/index.html')}">Field guide</a><a href="{r('minigames.html')}">Mini games</a><a href="{r('guides/index.html')}">Player guides</a></div>
   <div><b>Make</b><a href="{r('make/index.html')}">Make with a coding helper</a><a href="{r('make/tutorials/index.html')}">Make, step by step</a><a href="{r('make/api.html')}">The creation API</a><a href="{r('make/promise.html')}">The API's promise</a><a href="{r('share.html')}">Share</a></div>
+  <div><b>Docs</b><a href="{r('docs/index.html')}">All docs</a><a href="{r('docs/hosting.html')}">Hosting</a><a href="{r('docs/parents.html')}">Parents</a><a href="{r('docs/contributing.html')}">Contributing</a></div>
   <div><b>LinuxGroove</b><a href="https://linuxgroove.com/">LinuxGroove Games</a><a href="{REPO}">Source on GitHub</a><a href="{REPO}/issues">Report a problem</a></div>
   <div><b>Market</b><a href="{r('market/index.html')}">Browse the market</a>{self.market_link()}</div>
 </div></footer>
