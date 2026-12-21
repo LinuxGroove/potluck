@@ -416,7 +416,6 @@ impl App {
                 }
             }
         }
-        db::log(&db, &me.user_id, "share", &c.code, &format!("version {n}, {state}"));
         Ok(Shared { code: c.code.clone(), version: n, url: self.url(c), listing, state: state.into(), checks: results, message: msg })
     }
 

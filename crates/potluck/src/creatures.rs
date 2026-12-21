@@ -428,7 +428,7 @@ impl Herd {
                     format!("{name} picked. Crouch and Interact on what it hitches to")
                 }
             }
-            Some(first) if first == id => "Hitching cancelled".into(),
+            Some(first) if first == id => "Hitching canceled".into(),
             Some(first) => {
                 let Some(a) = self.bodies.get(&first) else { return "That's gone".into() };
                 let a_follows = a.hitch_front.is_some() && self.bodies[&id].hitch_back.is_some();
