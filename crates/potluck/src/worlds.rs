@@ -872,6 +872,10 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
         }
     }
     me.bed = None;
+    // the title island's creations run too, so what they showed or asked
+    // there (the gardeners' welcome) doesn't come along
+    me.pieces.clear();
+    me.panel = None;
     // where it starts players, when it's not the hill
     me.spawn = worldcfg::biome_of(&kept.start_biome).ok().flatten().and_then(|b| worldcfg::find_start(kept.seed, b));
     match &loaded.stood {

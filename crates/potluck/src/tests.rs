@@ -454,9 +454,12 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         assert!(labels.iter().any(|l| l.starts_with(&format!("{}  \u{b7}  ", kept.name))), "{labels:?}");
         assert!(labels.contains(&"Back"));
     }
+    // the title island's gardeners asked something while the menu was up
+    app.world_mut().resource_mut::<crate::player::Me>().panel = Some(crate::script::Panel { creation: "gnome".into(), ask: 1, title: "Welcome to the Green".into(), text: String::new(), choices: vec![], things: vec![], slots: 0, find: false, places: vec![] });
     act(&mut app, Act::PlayWorld(id.clone(), false));
     {
         let w = app.world();
+        assert!(w.resource::<crate::player::Me>().panel.is_none(), "the title's welcome doesn't follow into a world");
         assert_eq!(w.resource::<Voxels>().at(spot), planks, "what was built is still there");
         let me = w.resource::<crate::player::Me>();
         assert_eq!((me.pockets.0[2], me.slot), (crate::items::Slot { thing: planks.into(), count: 17 }, 2), "and what was carried");
