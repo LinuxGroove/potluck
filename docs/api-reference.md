@@ -46,7 +46,7 @@ end)
 | [`@potluck/power`](#power) | 0.1 | 5 |
 | [`@potluck/portals`](#portals) | 0.3 | 4 |
 | [`@potluck/holo`](#holo) | 0.2 | 6 |
-| [`@potluck/arena`](#arena) | 0.1 | 8 |
+| [`@potluck/arena`](#arena) | 0.3 | 8 |
 
 ## world
 
@@ -364,7 +364,7 @@ holo.sign: (at: vector, lines: { string }?) -> { string }?
 
 ## arena
 
-`local arena = require("@potluck/arena@0.1")`
+`local arena = require("@potluck/arena@0.3")`
 
 ```luau
 arena.area: (key: string, spec: ArenaArea) -> boolean

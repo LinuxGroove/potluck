@@ -8,7 +8,7 @@
 //! aren't saved: a creation says them again when it starts.
 
 use crate::blocks::{self, BlockId, AIR};
-use bevy::math::IVec3;
+use bevy::math::{IVec3, Vec3};
 use std::collections::{HashMap, HashSet};
 
 /// Most areas a world keeps at once (a Build Battle has one per plot).
@@ -55,6 +55,10 @@ pub struct Area {
     pub players: Option<HashSet<u32>>,
     /// Blocks anyone let in may break whatever the rule says (by base).
     pub breaks: HashSet<BlockId>,
+    /// The world's own fighting (Sparring, Ranged) reaches players here
+    /// when the world has pvp on (arena 0.3); off, only the game that made
+    /// the area hears players hit each other here.
+    pub pvp: bool,
 }
 
 impl Area {
@@ -123,6 +127,19 @@ impl Arena {
         self.areas.iter().filter(|a| a.holds(p)).min_by_key(|a| a.volume())
     }
 
+    /// The creation whose area (a mini game's map or waiting room) holds
+    /// the spot a player stands at, if any: there only that creation hears
+    /// players hit each other, and only its shots hit them, so the world's
+    /// own fighting (Sparring, Ranged) stays out of mini games. None where
+    /// no area holds it, or the area deciding it lets the world's pvp in.
+    pub fn owner_at(&self, at: Vec3) -> Option<&str> {
+        if self.areas.is_empty() || !at.is_finite() {
+            return None;
+        }
+        let a = self.deciding(at.floor().as_ivec3()).filter(|a| !a.pvp)?;
+        Some(a.key.split_once('/').map_or(a.key.as_str(), |(c, _)| c))
+    }
+
     /// Whether player `pid` may change `p` from `old` to `new`, and why not.
     pub fn may(&self, pid: u32, p: IVec3, old: BlockId, new: BlockId) -> Result<(), &'static str> {
         let Some(a) = self.deciding(p) else { return Ok(()) };
@@ -170,7 +187,7 @@ mod tests {
     use super::*;
 
     fn area(key: &str, min: IVec3, max: IVec3, rule: Rule) -> Area {
-        Area { key: key.into(), min, max, rule, players: None, breaks: HashSet::new() }
+        Area { key: key.into(), min, max, rule, players: None, breaks: HashSet::new(), pvp: false }
     }
 
     #[test]

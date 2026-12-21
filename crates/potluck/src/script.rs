@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 2)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -3797,7 +3797,8 @@ impl Vm {
                         let id = blocks::by_name(&n).ok_or_else(|| bad(format!("arena.area's breaks: there's no block called \"{n}\"")))?;
                         breaks.insert(blocks::base(id));
                     }
-                    c.borrow_mut().voxels.arena.put(Area { key, min, max, rule, players, breaks }).map_err(bad)?;
+                    let pvp = spec.get::<Option<bool>>("pvp")?.unwrap_or(false);
+                    c.borrow_mut().voxels.arena.put(Area { key, min, max, rule, players, breaks, pvp }).map_err(bad)?;
                     Ok(true)
                 })?)?;
                 let kf = key_of.clone();
@@ -5799,7 +5800,9 @@ impl Scripts {
             let targets: &[PlayerInfo] = if self.shots[i].by.is_some() {
                 players
             } else if pvp {
-                others = players.iter().filter(|p| p.id != self.shots[i].shooter).cloned().collect();
+                // never a player in another creation's mini game
+                let by = self.shots[i].creation.as_str();
+                others = players.iter().filter(|p| p.id != self.shots[i].shooter && voxels.arena.owner_at(p.pos).is_none_or(|o| o == by)).cloned().collect();
                 &others
             } else {
                 &[]
@@ -5914,6 +5917,12 @@ impl Scripts {
         // and who fell
         let fell_events = std::mem::take(&mut self.fell_events);
         let hit_events = std::mem::take(&mut self.hit_events);
+        // inside a mini game's area only the mini game hears players hit
+        // each other: the creation that owns where either of them stands
+        let hit_owners: Vec<Vec<String>> = hit_events
+            .iter()
+            .map(|(by, to)| [by, to].iter().filter_map(|id| players.iter().find(|p| p.id == **id)).filter_map(|p| voxels.arena.owner_at(p.pos)).map(str::to_string).collect())
+            .collect();
         let command_events = std::mem::take(&mut self.command_events);
         // recipes: the fetch now, the craft a tick after it
         let craft_events = std::mem::take(&mut self.craft_events);
@@ -6112,7 +6121,10 @@ impl Scripts {
                 // players hitting players (world 0.28): who hit, and who
                 if !hit_events.is_empty() {
                     let on = waiting.lock().unwrap().on.clone();
-                    for (by, to) in &hit_events {
+                    for ((by, to), owners) in hit_events.iter().zip(&hit_owners) {
+                        if owners.iter().any(|o| o != id) {
+                            continue;
+                        }
                         let (Some(a), Some(v)) = (players.iter().find(|p| p.id == *by), players.iter().find(|p| p.id == *to)) else { continue };
                         for (_, f) in on.iter().filter(|(e, _)| e == "player_hit") {
                             f.call::<()>((player_table(lua, a)?, player_table(lua, v)?))?;
