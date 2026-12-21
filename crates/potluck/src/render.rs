@@ -861,6 +861,34 @@ pub fn underground(voxels: &Voxels, p: Vec3) -> f32 {
     roof.map_or(0.0, |r| crate::noise::smooth(5.0, 15.0, r as f32 - p.y))
 }
 
+/// How narrow the view gets while Zoom is held: the field of view times this.
+pub const ZOOM: f32 = 0.3;
+
+/// How far into a zoom the view is, 0 to 1.
+#[derive(Resource, Default)]
+pub struct Zoom(pub f32);
+
+/// Holding Zoom narrows the view to see far, easing in and out quickly; it
+/// only changes the field of view, and never in a menu or the mirror.
+pub fn zoom(time: Res<Time>, controls: Res<crate::input::Controls>, focus: Res<crate::ui::Focus>, mut z: ResMut<Zoom>, mut cam: Query<&mut Projection, With<MainCamera>>) {
+    let on = controls.zoom && focus.playing() && !focus.screen.mirror();
+    z.0 += (if on { 1.0 } else { 0.0 } - z.0) * (time.delta_secs() * 14.0).min(1.0);
+    if z.0 < 0.001 {
+        z.0 = 0.0;
+        return;
+    }
+    if let Ok(mut proj) = cam.single_mut() {
+        if let Projection::Perspective(p) = &mut *proj {
+            p.fov *= zoomed(z.0);
+        }
+    }
+}
+
+/// What the field of view is multiplied by, `z` (0 to 1) of the way into a zoom.
+pub fn zoomed(z: f32) -> f32 {
+    1.0 + (ZOOM - 1.0) * z.clamp(0.0, 1.0)
+}
+
 pub fn sky(
     time: Res<Time>,
     mut clock: ResMut<Clock>,

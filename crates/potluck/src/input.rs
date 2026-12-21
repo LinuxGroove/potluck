@@ -119,6 +119,8 @@ pub struct Controls {
     pub pause: bool,
     pub share: bool,
     pub camera: bool,
+    /// Zoom held (C): the view narrows to see far (`render::zoom`).
+    pub zoom: bool,
     /// The map (M, View), a waypoint where you are (B, D-pad down), the
     /// minimap's zoom (N, D-pad right) and chat (T or Enter, D-pad up).
     pub map: bool,
@@ -251,6 +253,7 @@ pub fn read(
     c.share = just_key("share");
     c.drop = just_key("drop");
     c.camera = just_key("camera");
+    c.zoom = held_key("zoom");
     c.map = just_key("map");
     c.goals = just_key("goals");
     c.mark = just_key("mark");
@@ -350,6 +353,7 @@ pub fn read(
         c.interact |= just_pad("interact");
         c.pause |= jp(GamepadButton::Start);
         c.camera |= just_pad("camera");
+        c.zoom |= held_pad("zoom");
         c.share |= just_pad("share");
         c.map |= just_pad("map");
         c.chat |= just_pad("chat");
@@ -513,6 +517,7 @@ pub fn claim(c: &mut Controls, live: Option<String>, lib: &Library, settings: &S
                 "pick" => c.pick = false,
                 "drop" => c.drop = false,
                 "camera" => c.camera = false,
+                "zoom" => c.zoom = false,
                 "crouch" => c.crouch = false,
                 "sprint" => (c.sprint, c.sprint_pressed) = (false, false),
                 _ => {}
