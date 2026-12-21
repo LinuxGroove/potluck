@@ -23,17 +23,22 @@ pub struct MarketGame {
     pub by: String,
 }
 
-/// One of the official servers' worlds that's a mini game.
+/// A mini game the official servers are running, as the market lists it.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
-pub struct OfficialWorld {
+pub struct Hosted {
+    /// The pool's id on the official servers.
     pub id: String,
     pub name: String,
-    /// The pool it's a copy in, or empty.
-    pub group: String,
-    pub game: bool,
-    pub state: String,
+    pub about: String,
+    /// The market code of the creation it plays, or
+    pub code: String,
+    /// the game's own it plays.
+    pub base: String,
     pub players: u32,
+    /// Where to connect, and the world to ask for there.
+    pub address: String,
+    pub world: String,
 }
 
 /// A mini game the schedule opens later.
@@ -47,7 +52,7 @@ pub struct Coming {
 /// What the market said when Games asked.
 #[derive(Clone, Debug, Default)]
 pub struct Listing {
-    pub official: Vec<OfficialWorld>,
+    pub hosted: Vec<Hosted>,
     pub market: Vec<MarketGame>,
     pub coming: Vec<Coming>,
     /// The market's own clock, for how long until something opens.
@@ -64,11 +69,11 @@ pub enum Heard {
     Offline,
 }
 
-/// An official game with every copy of it added up.
+/// Where to join an official game.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Official {
-    /// What to ask the server for when joining.
-    pub key: String,
+    pub address: String,
+    pub world: String,
     pub players: u32,
 }
 
@@ -90,7 +95,7 @@ pub struct Game {
     pub opens_in: Option<i64>,
     /// Came from the market, whether or not it's here yet.
     pub from_market: bool,
-    /// One of Potluck's own, which the official servers may run.
+    /// One of Potluck's own.
     pub ours: bool,
     /// When it was last played here, in seconds since 1970.
     pub played: u64,
@@ -108,7 +113,12 @@ impl Game {
     }
 
     pub fn facts(&self) -> Vec<String> {
-        let mut v = vec![if self.here.is_some() { "On this computer" } else { "From the market" }.to_string()];
+        let mut v = vec![];
+        if self.here.is_some() {
+            v.push("On this computer".to_string());
+        } else if self.from_market {
+            v.push("From the market".into());
+        }
         if self.official.is_some() {
             v.push("On the official servers".into());
         }
@@ -123,8 +133,8 @@ pub fn opens(seconds: i64) -> String {
     format!("Opens in {n} {unit}{}", if n == 1 { "" } else { "s" })
 }
 
-/// Whether an official world or scheduled entry called `name` is this game:
-/// the server's ids don't always spell it as the creation does.
+/// Whether a scheduled entry called `name` is this game: the server's ids
+/// don't always spell it as the creation does.
 fn same(name: &str, id: &str, title: &str) -> bool {
     let plain = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
     !name.is_empty() && (plain(name) == plain(id) || plain(name) == plain(title))
@@ -169,16 +179,21 @@ pub fn all(lib: &Library, worlds: &[Kept], heard: &Heard) -> Vec<Game> {
             }
             games.push(Game { key: m.code.clone(), name: m.name.clone(), by: m.by.clone(), about: m.about.clone(), code: Some(m.code.clone()), from_market: true, ..Default::default() });
         }
-        for g in &mut games {
-            // only Potluck's own run on the official servers
-            if !g.ours {
-                continue;
+        // what the official servers run is the market's word, so games can
+        // rotate in that this computer hasn't got
+        for h in &l.hosted {
+            let official = Some(Official { address: h.address.clone(), world: h.world.clone(), players: h.players });
+            let mine = games.iter_mut().find(|g| if h.code.is_empty() { g.ours && g.key == h.base } else { g.code.as_deref() == Some(h.code.as_str()) });
+            match mine {
+                Some(g) => g.official = official,
+                None => {
+                    let code = Some(h.code.clone()).filter(|c| !c.is_empty());
+                    games.push(Game { key: code.clone().unwrap_or_else(|| format!("hosted:{}", h.id)), name: h.name.clone(), about: h.about.clone(), from_market: code.is_some(), code, official, ..Default::default() });
+                }
             }
-            let mine: Vec<&OfficialWorld> = l.official.iter().filter(|w| w.game && (same(&w.group, &g.key, &g.name) || same(&w.id, &g.key, &g.name) || same(&w.name, &g.key, &g.name))).collect();
-            if let Some(first) = mine.first() {
-                let key = if first.group.is_empty() { first.id.clone() } else { first.group.clone() };
-                g.official = Some(Official { key, players: mine.iter().map(|w| w.players).sum() });
-            } else {
+        }
+        for g in &mut games {
+            if g.ours && g.official.is_none() {
                 g.opens_in = l.coming.iter().filter(|c| same(&c.game, &g.key, &g.name)).map(|c| c.starts - l.now).filter(|s| *s > 0).min();
             }
         }
@@ -218,24 +233,25 @@ mod tests {
     }
 
     #[test]
-    fn official_copies_add_up_and_the_busiest_game_is_first() {
+    fn what_the_official_servers_run_is_the_markets_word() {
         let lib = lib();
-        let world = |id: &str, group: &str, players| OfficialWorld { id: id.into(), group: group.into(), game: true, players, name: String::new(), state: "open".into() };
+        let hosted = |id: &str, base: &str, code: &str, players| Hosted { id: id.into(), name: "Sky Race".into(), base: base.into(), code: code.into(), players, address: format!("wss://pot.example.org/w/{id}"), world: id.into(), about: String::new() };
         let heard = Heard::Said(Listing {
-            official: vec![world("trapsmith-1", "trapsmith", 2), world("trapsmith-2", "trapsmith", 3), world("zonerush", "", 0)],
+            // a pool named its own way, and a game this computer has never had
+            hosted: vec![hosted("traps", "trapsmith", "", 5), hosted("race", "", "WXYZ6789", 0)],
             market: vec![MarketGame { code: "ABCD1234".into(), name: "Lantern Tag".into(), by: "mossfern".into(), about: String::new() }],
             coming: vec![Coming { game: "bedwars".into(), starts: 7200 }],
             now: 0,
         });
         let games = all(&lib, &[], &heard);
         assert_eq!(games[0].key, "trapsmith");
-        assert_eq!(games[0].official, Some(Official { key: "trapsmith".into(), players: 5 }));
+        assert_eq!(games[0].official, Some(Official { address: "wss://pot.example.org/w/traps".into(), world: "traps".into(), players: 5 }));
         let find = |k: &str| games.iter().find(|g| g.key == k).unwrap().clone();
-        assert_eq!(find("zone-rush").official.map(|o| o.key), Some("zonerush".into()), "spelled the server's way");
+        assert_eq!(find("WXYZ6789").official.map(|o| o.world), Some("race".into()), "rotated in");
         assert_eq!(find("bedwars").badge(), Some(("OPENS IN 2 HOURS".into(), true)));
         assert_eq!(find("ABCD1234").badge(), Some(("ON THE MARKET".into(), false)));
         assert_eq!(page(games.clone(), OFFICIAL_PAGE, "").len(), 2);
-        assert_eq!(page(games.clone(), MARKET_PAGE, "").len(), 1);
+        assert_eq!(page(games.clone(), MARKET_PAGE, "").len(), 2);
         assert_eq!(page(games.clone(), 0, "moss").len(), 1, "search by maker");
         assert!(page(games, HERE_PAGE, "").iter().all(|g| g.here.is_some()));
     }

@@ -176,7 +176,7 @@ pub enum Act {
     /// Get a mini game from the market (by code), then load it.
     GetGame(String),
     /// Join a game on the official servers, by what they call it.
-    JoinOfficialGame(String),
+    JoinOfficialGame(String, String),
     /// The new-world screen, with the usual settings, to change before it's made.
     NewWorld(bool),
     /// Makes a new world with the usual settings in survival (true) or
@@ -2050,7 +2050,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             let Some(g) = games.into_iter().find(|g| g.key == *key) else { return ("Gone".into(), vec![button("Back", Act::Back)]) };
             let mut v = vec![];
             if let Some(o) = &g.official {
-                v.push(button("Join the official game", Act::JoinOfficialGame(o.key.clone())));
+                v.push(button("Join the official game", Act::JoinOfficialGame(o.address.clone(), o.world.clone())));
                 v.push(note(if o.players > 0 { format!("{} playing now", o.players) } else { "Open now: be the first in.".to_string() }));
             }
             let act = match (&g.here, &g.code) {
@@ -2064,8 +2064,11 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 (None, Some(_)) => "Play",
                 (None, None) => "Get it and play",
             };
-            v.push(button(words, act));
-            v.push(note("Loads it on this computer, then you invite friends with a code."));
+            // a game only the official servers have can't be started here
+            if g.here.is_some() || g.code.is_some() {
+                v.push(button(words, act));
+                v.push(note("Loads it on this computer, then you invite friends with a code."));
+            }
             if let Some(s) = g.opens_in {
                 v.push(note(format!("{} on the official servers.", crate::games::opens(s))));
             }

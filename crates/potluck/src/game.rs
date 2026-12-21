@@ -1488,11 +1488,12 @@ pub fn do_acts(
                 focus.status = "Finding the official server...".into();
                 shares.official(&Who::of(&settings));
             }
-            Act::JoinOfficialGame(world) => {
-                // the Lobby's server sends a player on to the game by name
+            Act::JoinOfficialGame(address, world) => {
+                // the server there sends a player on to a copy by the game's name
                 net.going = Some((world, None));
-                focus.status = "Finding the official server...".into();
-                shares.official(&Who::of(&settings));
+                focus.status = "Joining...".into();
+                toasts.push("The official worlds are being play tested: they may be reset now and then.".to_string());
+                shares.pass(&Who::of(&settings), &address);
             }
             Act::OpenPortals => {
                 focus.status.clear();
@@ -2793,7 +2794,7 @@ pub fn today() -> (i32, i32) {
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::GetGame(_) | Act::JoinOfficialGame(_) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..)
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::GetGame(_) | Act::JoinOfficialGame(..) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..)
     )
 }
 

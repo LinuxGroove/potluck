@@ -155,11 +155,51 @@ struct BoardQ {
     group: String,
 }
 
+/// The mini games other players share, and `hosted`: the ones the official
+/// servers run right now, each with where to connect.
 async fn games(State(app): State<Shared>) -> Response {
+    let worlds = match crate::fleet::fleet(&app) {
+        Ok(f) => f.official_worlds().await.unwrap_or_default(),
+        Err(_) => vec![],
+    };
     match app.public_games() {
-        Ok(list) => open(json!({ "games": list }), 60),
+        Ok(list) => open(json!({ "games": list, "hosted": hosted(&worlds, &app.cfg.official) }), 30),
         Err(e) => failed(e),
     }
+}
+
+/// The official worlds that are mini games, a pool's copies as one, as far
+/// as they're checked for all ages. `address` is where to connect and
+/// `world` the name to ask for there: a copy that's up sends players on to
+/// whichever copy takes them. With none up, the Lobby wakes one.
+fn hosted(worlds: &[Value], lobby: &str) -> Vec<Value> {
+    let text = |w: &Value, k: &str| w[k].as_str().unwrap_or("").to_string();
+    let mut pools: Vec<(String, Vec<&Value>)> = vec![];
+    for w in worlds.iter().filter(|w| w["game"] == true && w["all_ages"] == true) {
+        let group = text(w, "group");
+        let key = if group.is_empty() { text(w, "id") } else { group };
+        match pools.iter_mut().find(|p| p.0 == key) {
+            Some(p) => p.1.push(w),
+            None => pools.push((key, vec![w])),
+        }
+    }
+    pools
+        .into_iter()
+        .filter_map(|(key, copies)| {
+            let door = copies.iter().filter(|w| w["state"] == "open").max_by_key(|w| w["players"].as_i64());
+            let address = door.map(|w| text(w, "address")).filter(|a| a.contains("://")).unwrap_or_else(|| lobby.to_string());
+            if address.is_empty() {
+                return None;
+            }
+            let state = if door.is_some() { "open".to_string() } else { text(copies[0], "state") };
+            let sum = |k: &str| copies.iter().filter_map(|w| w[k].as_i64()).sum::<i64>();
+            let first = copies[0];
+            Some(json!({
+                "id": key, "name": first["name"], "about": first["about"], "code": first["plays_code"], "base": first["plays_base"],
+                "state": state, "players": sum("players"), "max_players": sum("max"), "address": address, "world": key,
+            }))
+        })
+        .collect()
 }
 
 async fn boards(State(app): State<Shared>, Query(q): Query<BoardQ>) -> Response {
@@ -180,8 +220,8 @@ async fn boards(State(app): State<Shared>, Query(q): Query<BoardQ>) -> Response 
 }
 
 /// Servers players listed and the market's own fleet, as far as they're
-/// checked for all ages. Official worlds carry no address: everyone goes
-/// in through the Lobby.
+/// checked for all ages. Official mini games and their addresses are in
+/// `/api/public/games`.
 async fn servers(State(app): State<Shared>) -> Response {
     let listed = match app.listed_servers() {
         Ok(l) => l,
@@ -403,5 +443,22 @@ mod tests {
         app.db().execute("DELETE FROM friends WHERE a = 'me' OR b = 'me'", params![]).unwrap();
         assert!(app.friends_creations(&me, "", "", 0, 40).unwrap().0.is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod hosted_tests {
+    use super::*;
+
+    #[test]
+    fn a_pool_is_one_game_with_an_address_to_join() {
+        let copy = |id: &str, state: &str, players: i64| json!({ "id": id, "group": "wrangle", "name": "Wrangle Wars", "game": true, "all_ages": true, "state": state, "players": players, "max": 50, "address": format!("wss://pot.example.org/w/{id}"), "plays_base": "wrangle", "plays_code": "" });
+        let worlds = [copy("wrangle-1", "open", 1), copy("wrangle-2", "open", 3), copy("wrangle-3", "asleep", 0), json!({ "id": "meadow", "game": false, "all_ages": true })];
+        let v = hosted(&worlds, "wss://lobby.example.org");
+        assert_eq!(v.len(), 1);
+        assert_eq!((v[0]["world"].as_str(), v[0]["players"].as_i64(), v[0]["address"].as_str()), (Some("wrangle"), Some(4), Some("wss://pot.example.org/w/wrangle-2")));
+        // nobody up: the Lobby wakes a copy
+        let v = hosted(&[copy("wrangle-3", "asleep", 0)], "wss://lobby.example.org");
+        assert_eq!(v[0]["address"], "wss://lobby.example.org");
     }
 }

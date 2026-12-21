@@ -389,8 +389,14 @@ fn read_json<T: for<'a> Deserialize<'a>>(path: &Path) -> Option<T> {
 /// The kept worlds, last played first.
 pub fn list() -> Vec<Kept> {
     let mut out = every();
-    out.retain(|k| k.minigame.is_none());
+    out.retain(|k| k.minigame.is_none() && !hosted_before(k));
     out
+}
+
+/// A world an earlier Host a game made, a new one every time: nothing in it
+/// lasts, so it isn't one of the player's worlds either. It stays on disk.
+fn hosted_before(k: &Kept) -> bool {
+    k.seed == crate::world::VOID_SEED && k.from.is_none() && !k.cheats && k.enable.len() == 1 && k.disable.len() > 1 && !k.daylight && k.time_start == "noon"
 }
 
 /// The worlds kept for mini games, played lately first.

@@ -2261,7 +2261,7 @@ fn game_detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, g: &crate::games::Gam
     .with_children(|d| {
         game_picture(d, ctx, g, lib, atlas, 96.0);
         d.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::all(ctx.u(18.0)), row_gap: ctx.u(10.0), ..default() }).with_children(|t| {
-            t.spawn((Text::new(format!("Mini game by {}", g.by).to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(MINT)));
+            t.spawn((Text::new(if g.by.is_empty() { "Mini game".to_string() } else { format!("Mini game by {}", g.by) }.to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(MINT)));
             t.spawn((Text::new(g.name.clone()), ctx.heading(26.0), TextColor(INK)));
             t.spawn((Text::new(g.about.clone()), ctx.plain(14.0), TextColor(SOFT)));
             t.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: ctx.u(6.0), row_gap: ctx.u(6.0), ..default() }).with_children(|f| {
@@ -2309,7 +2309,7 @@ fn games(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, lib:
                         game_picture(card, ctx, game, lib, atlas, 64.0);
                         card.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::new(ctx.u(12.0), ctx.u(12.0), ctx.u(8.0), ctx.u(9.0)), row_gap: ctx.u(1.0), ..default() }).with_children(|meta| {
                             meta.spawn((Text::new(game.name.clone()), ctx.round(17.0, 600), TextColor(if picked { WHITE } else { INK }), TextLayout::no_wrap()));
-                            meta.spawn((Text::new(format!("by {}", game.by)), ctx.plain(12.5), TextColor(FAINT), TextLayout::no_wrap()));
+                            meta.spawn((Text::new(if game.by.is_empty() { "Official servers".to_string() } else { format!("by {}", game.by) }), ctx.plain(12.5), TextColor(FAINT), TextLayout::no_wrap()));
                         });
                     });
                 }

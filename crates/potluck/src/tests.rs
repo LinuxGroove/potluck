@@ -13956,6 +13956,9 @@ fn each_game_keeps_one_saved_world_of_its_own() {
     let world = worlds::game_world(&id, &lib).unwrap();
     assert_eq!(worlds::game_world(&id, &lib).unwrap(), world, "used again, not copied");
     assert!(worlds::list().iter().all(|k| k.id != world), "not among the player's worlds");
+    // nor are the ones an earlier Host a game left behind
+    let old = worlds::create(&worlds::game_config(&id, &lib).unwrap()).unwrap().id;
+    assert!(worlds::list().iter().all(|k| k.id != old));
     let kept = worlds::list_games().into_iter().find(|k| k.id == world).unwrap();
     assert!(kept.game, "it starts fresh every time");
     assert_eq!(kept.minigame.as_deref(), Some("WXYZ6789"));
