@@ -113,11 +113,11 @@ Today's title menu is ten lines: Play alone, Play online, Games, Host a world, J
 
 | New line | Replaces | Opens |
 |---|---|---|
-| **Play** (default focus; right side says "3 friends playing") | Play online, Games, Join a world, The market's play side | Discover, Play tab. Enter a code and Join by address sit on the Search tab and under Friends. |
+| **Play** (default focus; right side says "3 friends playing") | Play online, Games, Join a world, The market's play side | Discover, Play tab. Enter a code and Join by address sit on the Search tab and under Social. |
 | **Continue** (right side: last world and when) | part of Play alone | The last world or game, straight in. Hidden on a first run. |
 | **Make and collect** | The market's creations side | Discover, Make and collect tab. |
 | **My worlds** | Play alone, Host a world | The worlds list, with Host and Share as today. |
-| **Friends** | Friends, today under Pause and Settings | Friends list, presence, Join, friend codes, requests. |
+| **Social** | Friends, today under Pause and Settings | Party, friends and who's playing, Join, requests, adding friends, makers you follow, blocked. |
 | **Workshop** | Creations | Your own creations: Look inside, Tweak, Remix, Share, suggestions, My creations on any device. |
 | Settings, Quit | same | |
 
@@ -127,9 +127,9 @@ Today's title menu is ten lines: Play alone, Play online, Games, Host a world, J
 * **Controller:** up and down on the list, right moves into the strip, B returns; Y searches from anywhere, LB and RB don't apply here.
 * `ui/fits.rs` gets the new Title at its thirteen sizes; on small screens the strip drops to three tiles before anything scrolls.
 
-### Friends screen (`friends-screen.png`)
+### Social screen (`friends-screen.png`)
 
-Tabs: Party (section 7), Friends, Requests (with a count), Add friend (by username or code, section 6), Blocked. The list groups **Playing now** (with Join and Invite), **Online** (Invite) and **Offline** (last seen and what they played, if they allow it). The right side shows the focused friend: Join, Invite to my world, Her games (opens their maker page), and what they like (their favorites, a row of tiles). Your **friend code** sits at the bottom. Everything uses the existing friend codes, requests and blocks; new are asking by username, presence and the likes row. Under 13: each new friend needs the parent PIN (`Screen::ParentOk`), presence is off by default, and only friends approved that way appear.
+One place for everything about people. Tabs: **Party** (section 7), **Friends**, **Requests** (with a count), **Add friend** (by username or code, and people you just played with, section 6), **Following** (makers), **Blocked**. It opens on Friends, or on Party while you're in one. The menu line says what's new, such as "2 requests" or "Party of 5". Discover keeps a tab called Friends, because it shows what friends are playing. On Friends, the list groups **Playing now** (with Join and Invite), **Online** (Invite) and **Offline** (last seen and what they played, if they allow it). The right side shows the focused friend: Join, Invite to my world, Mara's games (opens their maker page), and what they like (their favorites, a row of tiles). Your **friend code** sits at the bottom. Everything uses the existing friend codes, requests and blocks; new are asking by username, presence and the likes row. Under 13: each new friend needs the parent PIN (`Screen::ParentOk`), presence is off by default, and only friends approved that way appear.
 
 ### Workshop screen (`workshop-screen.png`)
 
@@ -222,7 +222,7 @@ Hard rules: a game under review or older than its checks never ranks; hosted-and
 
 **The plan.** Add friend takes a username (`@name`) or a code. It shows the person's picture and name first, then Ask. The player list in a world, and a "Played with" list afterward, offer the same button, so on a pad there's often nothing to type. A request carries no message, so there is nothing to abuse in the words.
 
-* **Who can ask me** (in Friends): Anyone, People I've played with, or Only with my code. Anyone is the default for players 13 and up.
+* **Who can ask me** (in Social): Anyone, People I've played with, or Only with my code. Anyone is the default for players 13 and up.
 * **Under 13: codes only, both ways.** A younger player can't be asked by username and can't ask by username. Their new friends still need the parent PIN. Today the game alone checks that PIN; the market should hold a younger account's request until the parent has answered.
 * **Nothing leaks.** If someone is under 13, has blocked you or doesn't take requests, the answer looks the same as for anyone: "Asked". The request sits in your list and runs out quietly. Otherwise the button would tell people who is a child, or who blocked them.
 * **Not a pile-up.** After 10 new requests in a day the rest wait behind one line, "More requests", with No to all. A popular player isn't buried, and a group can't swamp one person.
@@ -341,7 +341,7 @@ Four tiers, all shown as a badge on the tile:
 * **Under 13:** in a party only when every member is a friend their parent approved, with quick lines only, and only into all-ages games. An invite that would break this isn't offered.
 * **Blocks:** you're told before joining if someone you blocked is in it.
 * **Invites** go through the shared limiter (section 6).
-* **On a pad:** Party is the first tab of Friends, one press from Pause, and Invite is on every friend's line.
+* **On a pad:** Party is the first tab of Social, one press from Pause, and Invite is on every friend's line.
 
 **What has to be built.** The party itself in the market, kept in memory like presence. A steady connection from each game to the market, since an invite can't wait for a check once a minute. Holding seats in the server that runs the copies (`supervisor.rs`, `travel::pick`) and a party mark on tickets, which changes the protocol. A way for a game to ask who came together (`game.party(player)`). It works with today's official games first, so it needn't wait for Arcade.
 

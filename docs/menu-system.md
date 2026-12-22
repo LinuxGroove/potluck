@@ -54,14 +54,14 @@ I read parts of the menu code (`ui.rs`: the list of about 55 `Screen` variants, 
 | **Creations** | the things themselves (a creature, a block, a game) | |
 | **This world** | what's in the world you're in (share, rules, creations here) | Creations in this world |
 | **Make and collect** | the market's things to add | The market |
-| **Friends** | people, presence, codes | |
+| **Social** | Everything about people: party, friends, requests, following, blocked (Ken, 2026-12-22) | Friends (as a menu line; it's now a tab inside) |
 | **Family** | parent settings | Parents |
 
 ## 5. The screens
 
 | Picture | Screen | Shape |
 |---|---|---|
-| `title-menu.png` | Title: Play, Continue, Make and collect, My worlds, Friends, Workshop, Settings, Quit, and the Right now strip | open air list plus strip |
+| `title-menu.png` | Title: Play, Continue, Make and collect, My worlds, Social, Workshop, Settings, Quit, and the Right now strip | open air list plus strip |
 | `m-my-worlds.png` | My worlds (replaces Worlds(false), Worlds(true), Join): list, with a preview, Host and Change | open air list plus preview |
 | `m-new-world.png` | New world and Change: pages World, Rules, Day and start, Creations, Settings file | sheet |
 | `m-share-world.png` | Share this world: code, QR, who may join, Invite, Stop sharing | open air list plus card |
@@ -73,7 +73,7 @@ I read parts of the menu code (`ui.rs`: the list of about 55 `Screen` variants, 
 | `m-first-run.png` | First run: who's playing (then PIN, link, name, look) | open air list plus note |
 | `m-code.png` | Discover › Search: Enter a code, Join by address, recent codes | sheet |
 | `m-look.png` | Your look, in the mirror | open air list |
-| `friends-screen.png`, `workshop-screen.png` | Friends, Workshop | sheet |
+| `friends-screen.png`, `workshop-screen.png` | Social (Friends tab), Workshop | sheet |
 | `discover-home.png`, `game-page.png`, `make-and-collect.png`, `thing-page.png` | Discover | sheet |
 | `m-parts.png` | The parts: row types, tabs, tile, buttons, chips, dialog, toast, prompts | reference |
 
@@ -85,7 +85,7 @@ I read parts of the menu code (`ui.rs`: the list of about 55 `Screen` variants, 
 | Worlds(false/true), NewWorld, Forget, PublishWorld | My worlds, New world, Change (pages), Share on the market |
 | Join, Code, Servers, Portals, Games, GamePage | Discover: Search (codes, addresses), Worlds tab (servers and Lobby), Games tab, game page |
 | Pause, Map, Waypoint, Shared, Chat, Goals | Pause and its lines; Map and Chat and Goals stay overlays in the world |
-| ShareWorld, Invite, Friends, Friend, FriendsMade, FriendMade, ParentOk | Share this world, Friends (list and one friend), Friends' creations (under This world and on a friend's page), parent dialog |
+| ShareWorld, Invite, Friends, Friend, FriendsMade, FriendMade, ParentOk | Share this world, Social (Friends tab and one friend), Friends' creations (under This world and on a friend's page), parent dialog |
 | Library, Inside, Tweak, Share, Suggest, Suggestions, Report, Unpublish, MyMade, AgentShare, Feedback | Workshop (rows and the focused row's menu), Report and Unpublish and AgentShare as the one dialog, Feedback under Settings › You when testing |
 | Settings, Controls, Keys, Parents, About, Devices, Link | Settings pages (You, Controls, Picture and sound, Online, Family), About under You, Devices and market sign-in under You |
 | Backpack, Chest, Find, Guide, Blocks, Sign, Panel | The in-world sheets: same sheet style and prompts, B closes to the world |
@@ -100,14 +100,14 @@ I read parts of the menu code (`ui.rs`: the list of about 55 `Screen` variants, 
 | Step | What | Notes |
 |---|---|---|
 | **U0 Foundations** | The back stack, one dialog component, the glossary applied to every string, the two unscaled panels scaled, `fits.rs` cases for each new screen | No look changes yet; makes everything else cheaper. |
-| **U1 Title and Pause** | New title lines and Continue, My worlds, Friends and Workshop entries, Pause cut to 8 lines with This world, the Right now strip (empty until the market data exists) | Small and visible. |
+| **U1 Title and Pause** | New title lines and Continue, My worlds, Social and Workshop entries, Pause cut to 8 lines with This world, the Right now strip (empty until the market data exists) | Small and visible. |
 | **U2 Discover** | The Play tab and the game page from the discovery plan D1, and the Make and collect tab | Shares the tile and row parts. |
-| **U3 Sheets** | Friends and Workshop in the new layout, New world and Change check against the rules, Settings pages renamed and tidied | |
+| **U3 Sheets** | Social and Workshop in the new layout, New world and Change check against the rules, Settings pages renamed and tidied | |
 | **U4 Screenshot pass** | `tools/screenshot` gets a group for menus; a README of every screen, as the other games have | Also makes regressions visible. |
 
 U0 and U1 can start before the market work. A visual review on a real GPU happens at the end of U1 and U3.
 
 ## 8. Decisions (Ken approved both, 2026-12-22)
 
-1. Approve the glossary and the new title lines (Play, Continue, Make and collect, My worlds, Friends, Workshop).
+1. Approve the glossary and the new title lines (Play, Continue, Make and collect, My worlds, Social, Workshop).
 2. Approve one back stack and one dialog component as the first build step (U0).
