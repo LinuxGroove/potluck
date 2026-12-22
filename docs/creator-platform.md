@@ -205,6 +205,7 @@ Two things stand up well: friends-only presence, and free products before any mo
 | Step | What | Why here |
 |---|---|---|
 | **C0** | Every HUD part on, off, moved and restyled on its own (level 1). The all-ages update fix and the cover fix. The Make with an AI helper page. | Small, and makers feel it at once |
+| **S1** | Friend requests by username, with limits and cool-offs for everything that can be abused ([market-discovery.md](market-discovery.md), section 6) | Depends on nothing else, and the limits should exist before crowds do |
 | **D0** | Genres, live counts, votes, `/api/discover` | As planned |
 | **C1** | `@potluck/hud` levels 2 and 3, the checks, and two official games rebuilt with looks of their own. `hud_preview` and `play` for helpers | So the first tiles open onto games that differ |
 | **D1** | Discover in the game, small-catalog layout first | Now there's something worth showing |

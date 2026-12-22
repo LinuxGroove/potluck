@@ -129,7 +129,7 @@ Today's title menu is ten lines: Play alone, Play online, Games, Host a world, J
 
 ### Friends screen (`friends-screen.png`)
 
-Tabs: Friends, Requests (with a count), Add friend, Blocked. The list groups **Playing now** (with Join and Invite), **Online** (Invite) and **Offline** (last seen and what they played, if they allow it). The right side shows the focused friend: Join, Invite to my world, Her games (opens their maker page), and what they like (their favorites, a row of tiles). Your **friend code** sits at the bottom. Everything uses the existing friend codes, requests and blocks; new are presence and the likes row. Under 13: each new friend needs the parent PIN (`Screen::ParentOk`), presence is off by default, and only friends approved that way appear.
+Tabs: Friends, Requests (with a count), Add friend (by username or code, section 6), Blocked. The list groups **Playing now** (with Join and Invite), **Online** (Invite) and **Offline** (last seen and what they played, if they allow it). The right side shows the focused friend: Join, Invite to my world, Her games (opens their maker page), and what they like (their favorites, a row of tiles). Your **friend code** sits at the bottom. Everything uses the existing friend codes, requests and blocks; new are asking by username, presence and the likes row. Under 13: each new friend needs the parent PIN (`Screen::ParentOk`), presence is off by default, and only friends approved that way appear.
 
 ### Workshop screen (`workshop-screen.png`)
 
@@ -194,6 +194,68 @@ Hard rules: a game under review or older than its checks never ranks; hosted-and
 * **Kid rules.** Presence is off for `young` accounts unless a parent turns it on; a younger player is never shown to non-friends; a younger player's new friends already need the parent PIN. "Join friend" only into worlds the market lists as all-ages.
 * **Follow** a maker (no counts shown publicly for under 13 profiles). A follow feeds the "From makers you follow" row and a small "new from" mark. No messages.
 * **Invites.** "Invite friend" on the game page uses the existing `worlds/invite`.
+
+### Asking to be friends by username
+
+**Today** (`friends.rs`) a friend code is the only way in. You can have 50 requests waiting, and 20 wrong codes in an hour stops you for a while. Two gaps matter once anyone can be asked by name: saying no deletes the request, so the same person can ask again at once, and nothing limits how many you send in a day.
+
+**The plan.** Add friend takes a username (`@name`) or a code. It shows the person's picture and name first, then Ask. The player list in a world, and a "Played with" list afterward, offer the same button, so on a pad there's often nothing to type. A request carries no message, so there is nothing to abuse in the words.
+
+* **Who can ask me** (in Friends): Anyone, People I've played with, or Only with my code. Anyone is the default for players 13 and up.
+* **Under 13: codes only, both ways.** A younger player can't be asked by username and can't ask by username. Their new friends still need the parent PIN. Today the game alone checks that PIN; the market should hold a younger account's request until the parent has answered.
+* **Nothing leaks.** If someone is under 13, has blocked you or doesn't take requests, the answer looks the same as for anyone: "Asked". The request sits in your list and runs out quietly. Otherwise the button would tell people who is a child, or who blocked them.
+* **Not a pile-up.** After 10 new requests in a day the rest wait behind one line, "More requests", with No to all. A popular player isn't buried, and a group can't swamp one person.
+
+### Limits that grow with trust
+
+Starting numbers, to tune once there are real ones:
+
+| Standing | How you get it | Requests a day by username | Waiting at once |
+|---|---|---|---|
+| **New** | First 7 days, or under 3 hours played on servers we measure | 5 | 10 |
+| **Regular** | Everyone after that | 20 | 30 |
+| **Trusted** | Earned: time played, requests that get accepted, creations people keep, no upheld reports | 40 | 50 |
+| **Bought rank** (later) | A purchase or membership | 10 more on top of the standing you earned | 10 more |
+
+No one may send more than 5 in 10 minutes. A request made with someone's code doesn't use up the day's allowance, because they gave you the code.
+
+**Money buys a little more room, never a way around the rules.** A bought rank can't shorten a cool-off, reach someone who said no, or reach a younger player, and it stops counting while an account is in trouble. If it did more, spammers would simply pay.
+
+**Limits shrink too.** If fewer than 1 in 5 of your last 20 requests were accepted, the day's allowance halves until that recovers.
+
+### Cool-offs
+
+| What happened | What follows |
+|---|---|
+| They said no | You can't ask them again for 30 days. After a second no, never, unless they ask you |
+| No answer | The request runs out after 30 days, then 30 days before another |
+| You took a request back | 1 day before asking the same person again |
+| They removed you as a friend | 30 days before you can ask. They can ask you at any time |
+| They blocked you | Never, while it lasts, and 7 days after it's lifted |
+| Three people block or report you within a week of your asking them | No requests for 1 day, then 3 days, then 7, then a moderator looks. Each step is forgotten after 90 days without trouble |
+
+The other person asking you always clears the wait. A code doesn't, or an old code would undo a no. The game says plainly what's happening and when it ends ("You can ask more people tomorrow"), except where that would reveal a block.
+
+### One limiter for everything that can be abused
+
+Limits today are written separately in each place, some are kept only in memory and forgotten on a restart, and invites to a world have none. Build one (`limits.rs` in the market) that every action goes through: an allowance by standing, a short burst limit, a wait for the same person, and the growing pauses above. It keeps its counts in PostgreSQL.
+
+| Action | Limit to start with (Regular) |
+|---|---|
+| World and party invites | 30 a day; the same friend once in 10 minutes; two ignored, then wait a day |
+| Follows and unfollows | 60 a day; the same maker once a day |
+| Votes and favorites | Change your mind once a day for each game |
+| Reports | 10 a day; many wrong ones lower how much yours count, and never stop you reporting harm |
+| Suggestions to other makers | 10 a day; 3 open with one maker |
+| New listings | 3 a day (New: 1) |
+| Changing your shown name or picture | 3 a day |
+| New friend code | 3 a day |
+| Starting an on-demand game copy | 1 at a time; leaving three straight away means a 5 minute wait |
+
+* **Many accounts, one person.** An account costs nothing to make, so New is deliberately tight. A higher shared ceiling for each device and home network catches the rest, set loosely because families and schools share one. Network addresses are kept only as hashes, for a day.
+* **Blocking, reporting someone in danger, and leaving are never limited** in a way that stops them working.
+* **The console** shows who is paused and why. A moderator can lift or lengthen a pause, and every change is logged.
+* **Standing is worked out on the server** from what it measured, never from what the game says.
 
 ## 7. Play now: who runs a market game
 
@@ -295,13 +357,14 @@ New surfaces and how each is kept safe:
 
 ## 10. Roadmap
 
-**The order changed in the review:** C0, D0, C1, D1, C2, C3, D2, D3, C4, D4, D5, M0 (see [creator-platform.md](creator-platform.md), section 9, for the C steps). The table below still says what each D and M phase holds.
+**The order changed in the review:** C0, S1, D0, C1, D1, C2, C3, D2, D3, C4, D4, D5, M0 (see [creator-platform.md](creator-platform.md), section 9, for the C steps). The table below still says what each D and M phase holds.
 
 Each phase ships on its own and is gated by Potluck's full `cargo test` and `deploy/market/test.sh`, plus a kid-safety checklist. Thread-weeks are rough, from earlier plans of this size.
 
 | Phase | What ships | Weeks |
 |---|---|---|
 | **D0 Foundations** | `[game]` table, genres, covers via photo mode, `live` counts for every pool and server, `play_sessions`, votes, `/api/discover` v0 (Continue, Official now, Trending, New, Staff picks, genres) built from existing data. Web home shows the rows. | 2 to 3 |
+| **S1 Asking friends by username** | Username requests, who can ask me, the shared limiter with standings and cool-offs, console page for pauses. Bought standing is only a slot until M0. | 1 to 2 |
 | **D1 Discover in game** | `Screen::Discover` and the game page, Lobby kiosk, search with filters, controller pass, `fits.rs` cases, screenshots in `docs/screenshots/discover`. Host with friends and Community tiers on the page. | 3 |
 | **D2 Social** | Presence, Friends are playing, Join friend, follows, favorites row, row counters. COPPA and parent settings review first. | 2 |
 | **D3 Arcade** | On-demand pools for market games, admission checks and trial, queue UI, console page for Arcade (capacity, drain, remove), schedule "Coming up" tiles. | 4 |
@@ -372,6 +435,7 @@ Not for now, but several early choices decide whether it can ever be done cleanl
 * **Cold catalog**: few games means thin rows. Seed with the five base games, Zone Rush remixes, jam entries and staff picks; make the first rows about quality, not volume.
 * **Gaming the rating**: section 5; plan to tune after real data.
 * **Kids and presence or votes**: defaults off, lawyer review before D2.
+* **Paid reach**: a bought standing must never become a way to pay to bother people. It adds a little allowance and skips no cool-off (section 6).
 * **Complexity**: ship D0 and D1 first; most of the rest is optional until players are there.
 * **Fragmentation across worlds and games**: the kind chip, one page layout, one set of rows.
 
@@ -383,6 +447,7 @@ Not for now, but several early choices decide whether it can ever be done cleanl
 4. Closed-source paid games: **decide when money is closer**.
 5. First money step: **tips and cosmetics, adults only**.
 6. Creators can **replace the map, hotbar, health, XP and the rest** in their own games and worlds ([creator-platform.md](creator-platform.md)).
+7. Friends can be asked **by username**, with limits that grow with an earned or bought standing, and cool-offs for anything that can be abused (section 6).
 
 ## 14. Success measures
 
