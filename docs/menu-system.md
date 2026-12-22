@@ -35,7 +35,7 @@ I read the menu code (`ui.rs`: the 60 `Screen` variants, the title and pause ite
 4. **A trail on deep screens.** Anything two levels down shows a small mint line above its title (`Pause › This world`), so you always know where B goes.
 5. **Focus is remembered.** A list returns to the line you left, and a row of tiles remembers its place.
 6. **Destructive means red and last,** never focused first. Dialogs focus the safe choice (Stay) and B always means the safe choice.
-7. **Hide, don't grey.** For a younger player or a missing option, the line isn't there (the exception: a line that needs the internet says "needs internet").
+7. **Hide, don't gray.** For a younger player or a missing option, the line isn't there (the exception: a line that needs the internet says "needs internet").
 8. **Notes on the right of a line say state, not instructions** ("Mara is here", "3 new", "Meadow · 2 days ago"). Errors and confirmations that need no answer are **toasts**, not screens.
 9. **Pages** are at most five per sheet, the first one opens first, LB and RB move between them, and a page title is a noun ("Rules", not "Change the rules").
 10. **No motion** except the 2 px focus lift on tiles; no blur on Low; Reduce flashing drops every glow animation. Never camera movement.

@@ -263,7 +263,7 @@ Each phase ships on its own and is gated by Potluck's full `cargo test` and `dep
 | **D3 Arcade** | On-demand pools for market games, admission checks and trial, queue UI, console page for Arcade (capacity, drain, remove), schedule "Coming up" tiles. | 4 |
 | **D4 Better ranking** | Wilson plus retention score, exploration quota, co-play recommendations, anti-gaming flags in the console, Because you played. | 2 |
 | **D5 Makers' tools** | Maker dashboard (players, retention, funnel by row, rating, reports), update notes, scheduled feature requests, jam integration. | 2 to 3 |
-| **M0 Money groundwork** | Entitlements model, `@potluck/shop` API with free products only, creator terms, licence rules (section 11). Build before any payment. | 2 |
+| **M0 Money groundwork** | Entitlements model, `@potluck/shop` API with free products only, creator terms, license rules (section 11). Build before any payment. | 2 |
 | **M1+** | Pilots in section 11, only after the legal and processor decisions. | later |
 
 D0 and D1 together are the minimum that already changes how Potluck feels.
@@ -280,7 +280,7 @@ Not for now, but several early choices decide whether it can ever be done cleanl
 | **Cosmetic items** | Pieces (hair, hats, back), tags, skins the maker sells; the pieces and tag-pass systems already exist | Safe category (no gameplay advantage). Pieces already have a market and checks. |
 | **Game passes** | One-time unlock inside one game (an extra map, a private room), recorded as an entitlement | Fits Roblox's most used model. Needs the shop API and entitlement checks on the host. |
 | **Consumables (developer products)** | Buy a thing again and again | Highest risk with children. Allow only for adults or with parent approval and caps, or not at all. |
-| **Paid games** | A price to play | Conflicts with Look inside and Remix: the files are served to anyone with the code. Either licence-open games sold as hosted access, or a closed kind. A decision for Ken (card). |
+| **Paid games** | A price to play | Conflicts with Look inside and Remix: the files are served to anyone with the code. Either license-open games sold as hosted access, or a closed kind. A decision for Ken (card). |
 | **Revenue share pool** | A share of what a subscription or the platform earns paid by engagement | Needs a subscription product first. Far off. |
 | **Commissions** | A player pays a maker to build or fix something; the suggestion flow merges it | Interesting and unique to Potluck. Payment and dispute handling make it later. |
 | **Ads** | Never. Not for kids, and not Potluck's feel. | Rejected. |
@@ -304,7 +304,7 @@ Not for now, but several early choices decide whether it can ever be done cleanl
 1. **Identity**: keep accounts keyed by device with no email, and add an optional **creator link** later that points at the processor's account. Nothing about payout identity enters our database. Don't add emails or birthdays now.
 2. **Entitlements table** `entitlements(user_id, creation, product, source, at)` and a read-only API `shop.owns(player, product)` in a new `@potluck/shop` module that creations can already code against. Ship it with **free products only** (a free pass is a real entitlement), so the code path is tested before any money exists.
 3. **Product declarations** in `potluck.toml` (`[products.id]`: name, kind pass/item/tip, picture). Price is **not** in the manifest; it is set on the market page and can change without a new version.
-4. **Licence field** (already on creations): define which licences may sell what (a CC-BY creation can't be sold without credit and remains remixable; a closed kind needs a decision).
+4. **License field** (already on creations): define which licenses may sell what (a CC-BY creation can't be sold without credit and remains remixable; a closed kind needs a decision).
 5. **Append-only event log** for plays, sessions and votes (the tables in section 8 are the start). Revenue share, fraud checks and disputes all need history.
 6. **Creator terms and a clear rights statement** (who owns a game, what a remix may do with an item, takedowns).
 7. **Age gates and parent approvals** reuse `Settings::young` and the PIN, with a purchase approval screen built and tested with free items.
