@@ -647,6 +647,10 @@ The parts: `hotbar`, `health`, `hunger`, `armor`, `air`, `xp`, `effects`, `meter
 
 **The fonts**, for `font` here or on any piece: `Plain`, `Bold` and `Block` are Potluck's own; `Round` (friendly), `Old book`, `Carved` (stone and legends), `Handwritten`, `Cartoon`, `Spooky`, `Terminal` (an old computer), `Space` and `Stencil` (army crates). `Space`, `Stencil` and `Block` are wide, so keep them for titles and numbers. There are no fonts of your own.
 
+The same without typing: with your creation running, open its page and choose **Arrange the HUD** to move, restyle, recolor or turn off each part in the running game. It writes these same lines and leaves the rest of the file alone.
+
+Potluck's own screen is made this way too, as the creation **Potluck's HUD** (`potluck-hud`, kind `hud`): Remix it to start from a whole screen. A creation of kind `hud` changes the screen of any world it's brought into.
+
 **Your own pieces, in the client half** (`client = "client.luau"`):
 
 ```luau

@@ -2821,6 +2821,7 @@ pub fn do_acts(
                     None => focus.go_back(to),
                 }
             }
+            act @ (Act::Arrange(_) | Act::ArrangeTurn(..) | Act::ArrangeMove | Act::ArrangePut(_) | Act::ArrangeUndo) => crate::arrange::act(&act, &mut focus, &mut lib),
             act @ (Act::OpenNewGame | Act::PickShape(_) | Act::MakeGame(..)) => {
                 let mut next = vec![];
                 crate::shapes::acts(&act, &mut focus, &mut lib, &settings.name, info.in_world, &mut toasts, &mut next);
@@ -3096,7 +3097,7 @@ pub fn start_world_without(lib: &mut Library, scripts: &mut Scripts, herd: &mut 
         sh.sky_changed = true;
         sh.strikes.clear();
     }
-    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base && !disabled.contains(&c.id) && (!lib.is_minigame(&c.id) || wanted.contains(&c.id))).map(|c| c.id.clone()).collect();
+    let base: Vec<String> = lib.list.values().filter(|c| c.origin == Origin::Base && !disabled.contains(&c.id) && (!lib.waits(&c.id) || wanted.contains(&c.id))).map(|c| c.id.clone()).collect();
     for id in base {
         bring(&id, lib, scripts, herd, net, toasts);
     }

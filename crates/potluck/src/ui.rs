@@ -86,6 +86,8 @@ pub enum Screen {
     /// New game's list of starting shapes, and naming a game made from one.
     NewGame,
     NameGame(String),
+    /// Arrange the HUD of one of the player's own creations (`arrange`).
+    Arrange,
     Panel,
     /// The whole map, with its list on the right (`map`).
     Map,
@@ -201,6 +203,13 @@ pub enum Act {
     OpenNewGame,
     PickShape(String),
     MakeGame(String, bool),
+    /// Arrange the HUD: opening it for a creation, turning one of its
+    /// choices, carrying the part, putting it down (or back), and undoing.
+    Arrange(String),
+    ArrangeTurn(&'static str, i32),
+    ArrangeMove,
+    ArrangePut(bool),
+    ArrangeUndo,
     HelperOn(bool),
     CopyText(String),
     HudClose,
@@ -758,7 +767,7 @@ pub fn back_default(screen: &Screen, in_world: bool) -> Screen {
         Screen::Invite => Screen::ShareWorld,
         Screen::Friend(_) | Screen::ParentOk(_) | Screen::PartyInvite | Screen::PartyMember(_) => Screen::Friends,
         Screen::FriendMade(_) => Screen::FriendsMade,
-        Screen::MyMade(_) | Screen::Helper | Screen::NewGame => Screen::Library,
+        Screen::MyMade(_) | Screen::Helper | Screen::NewGame | Screen::Arrange => Screen::Library,
         Screen::NameGame(_) => Screen::NewGame,
         Screen::Waypoint(_) | Screen::Shared(_) => Screen::Map,
         Screen::Inside(_) | Screen::Library if in_world => Screen::Playing,
@@ -794,6 +803,8 @@ pub struct Crumb {
 
 #[derive(Resource)]
 pub struct Focus {
+    /// What Arrange the HUD is changing (`arrange`).
+    pub arrange: crate::arrange::State,
     pub screen: Screen,
     /// The creation's own screen that's open (`Screen::Own`), and where its
     /// buttons are.
@@ -1048,6 +1059,7 @@ pub struct SharedWorld {
 impl Default for Focus {
     fn default() -> Self {
         Self {
+            arrange: Default::default(),
             seat: None,
             stands: None,
             video: None,
@@ -1222,7 +1234,7 @@ impl Focus {
     pub fn enter_inside(&mut self, id: String) {
         let from = match &self.screen {
             Screen::Library | Screen::MyMade(_) | Screen::FriendMade(_) | Screen::GamePage(_) => Some((self.screen.clone(), self.sel, self.scroll, self.first)),
-            Screen::Inside(_) | Screen::Tweak(_) | Screen::Share(_) | Screen::TestDraft(_) | Screen::Undo(_) | Screen::GoBack(_) | Screen::Unpublish(_) | Screen::Suggest(_) | Screen::Suggestions(_) | Screen::Report(_) | Screen::AgentShare(..) => self.inside_from.take(),
+            Screen::Inside(_) | Screen::Tweak(_) | Screen::Share(_) | Screen::TestDraft(_) | Screen::Undo(_) | Screen::GoBack(_) | Screen::Unpublish(_) | Screen::Suggest(_) | Screen::Suggestions(_) | Screen::Report(_) | Screen::AgentShare(..) | Screen::Arrange => self.inside_from.take(),
             _ => None,
         };
         self.go(Screen::Inside(id));
@@ -1279,7 +1291,7 @@ impl Focus {
         self.trail.pop()
     }
     fn go_to(&mut self, s: Screen) {
-        if !matches!(s, Screen::Inside(_) | Screen::Tweak(_) | Screen::Share(_) | Screen::TestDraft(_) | Screen::Undo(_) | Screen::GoBack(_) | Screen::Unpublish(_) | Screen::Suggest(_) | Screen::Suggestions(_) | Screen::Report(_) | Screen::AgentShare(..)) {
+        if !matches!(s, Screen::Inside(_) | Screen::Tweak(_) | Screen::Share(_) | Screen::TestDraft(_) | Screen::Undo(_) | Screen::GoBack(_) | Screen::Unpublish(_) | Screen::Suggest(_) | Screen::Suggestions(_) | Screen::Report(_) | Screen::AgentShare(..) | Screen::Arrange) {
             self.inside_from = None;
         }
         // leaving the backpack takes the grid's things back (they never left)
@@ -1967,6 +1979,10 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             }
             if c.editable() {
                 v.push(button("Edit in my editor", Act::EditFolder(id.clone())));
+                // where its screen is up, so every change is seen in the game
+                if info.in_world && lib.running.contains(id) && settings.game_huds && (lib.is_minigame(id) || !m.hud.is_empty()) {
+                    v.push(button("Arrange the HUD", Act::Arrange(id.clone())));
+                }
             } else {
                 v.push(button("Remix (make my own copy)", Act::Remix(id.clone())));
             }
@@ -3308,6 +3324,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             v.push(button("Back", Act::Back));
             ("Make with an AI helper".into(), v)
         }
+        Screen::Arrange => crate::arrange::page(focus, lib),
         Screen::NewGame => crate::shapes::list_page(),
         Screen::NameGame(id) => crate::shapes::name_page(focus, id, info.in_world),
         Screen::ParentOk(next) => {
@@ -3651,6 +3668,14 @@ pub fn menu_input(
     }
     // the color picker has the keys while it's open (`ui::draw::picker::input`)
     if focus.playing() || focus.keyboard.is_some() || (focus.screen == Screen::Maker && focus.picking.is_some()) {
+        return;
+    }
+    // a part of the HUD is being carried (`arrange::carry`): only putting it down is chosen here
+    if focus.screen == Screen::Arrange && focus.arrange.moving.is_some() {
+        let click = c.break_pressed || c.raw.iter().any(|k| k == "Mouse left");
+        if c.accept || click || c.back {
+            acts.0.push(Act::ArrangePut(!c.back));
+        }
         return;
     }
     // the next key or mouse button for one of the game's own controls
@@ -4064,6 +4089,7 @@ pub fn menu_input(
                     Act::BoxSize(a, _) => Act::BoxSize(*a, if step < 0.0 { -1 } else { 1 }),
                     Act::Birth(f, _) => Act::Birth(*f, if step < 0.0 { -1 } else { 1 }),
                     Act::NewOpt(k, _) => Act::NewOpt(k.clone(), if step < 0.0 { -1 } else { 1 }),
+                    Act::ArrangeTurn(k, _) => Act::ArrangeTurn(k, if step < 0.0 { -1 } else { 1 }),
                     Act::MadeWho(_) => Act::MadeWho(if step < 0.0 { -1 } else { 1 }),
                     a => a.clone(),
                 });

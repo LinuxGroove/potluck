@@ -7,6 +7,7 @@ pub mod ai;
 pub mod ai_talk;
 pub mod anim;
 pub mod arena;
+pub mod arrange;
 pub mod behaviours;
 pub mod blocks;
 pub mod bridge;

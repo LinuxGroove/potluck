@@ -133,6 +133,8 @@ pub struct Screens {
     /// The game's own, worked out each frame.
     pub game: HashMap<&'static str, Json>,
     pub open: Option<Own>,
+    /// The part being arranged (`arrange`), shown whatever the game is doing.
+    arranging: Option<String>,
     /// The host's last ask to open one, by creation, so each is heard once.
     asked: BTreeMap<String, String>,
     /// For the halves, on their next frame.
@@ -269,7 +271,10 @@ impl Screens {
         let mut out = vec![];
         if let Some(owner) = &self.owner {
             // a piece under a part's name takes that part's place
-            for (part, p) in self.def.pieces() {
+            for (part, mut p) in self.def.pieces() {
+                if self.arranging.as_ref() == Some(&part) {
+                    p.show = None;
+                }
                 if !self.roots.contains_key(&(owner.clone(), part.clone())) {
                     out.push((owner.clone(), part, Arc::new(p)));
                 }
@@ -393,6 +398,15 @@ pub fn decide(
     s.game.insert("armor", if survival { armor } else { Json::from(0) });
     // whose screen it is
     s.owner = if settings.game_huds && info.in_world { owner(&lib, s) } else { None };
+    s.arranging = None;
+    if let (Some((id, _)), true) = (&focus.arrange.on, focus.screen == Screen::Arrange) {
+        s.owner = Some(id.clone());
+        s.arranging = focus.arrange.part().map(String::from);
+        let drawn: BTreeSet<String> = s.roots.keys().filter(|k| k.0 == *id).map(|k| k.1.clone()).collect();
+        if focus.arrange.drawn != drawn {
+            focus.arrange.drawn = drawn;
+        }
+    }
     let table = s.owner.as_ref().and_then(|id| lib.list.get(id)).map(|c| c.manifest.hud.clone()).unwrap_or_default();
     if read.0 != s.owner || read.1 != table {
         // a mistake in it was told when it was loaded (`script`): nothing changes then

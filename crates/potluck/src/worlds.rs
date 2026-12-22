@@ -1456,7 +1456,7 @@ pub fn remember_games(lib: &mut Library) {
 fn check_draft(cfg: &WorldConfig, lib: &Library) -> Result<(), String> {
     cfg.check()?;
     // the player's own, ones brought from the market, and the base mini games
-    let own: Vec<String> = lib.list.values().filter(|c| c.origin != Origin::Base || lib.is_minigame(&c.id)).map(|c| c.id.clone()).collect();
+    let own: Vec<String> = lib.list.values().filter(|c| c.origin != Origin::Base || lib.waits(&c.id)).map(|c| c.id.clone()).collect();
     let all: Vec<String> = lib.list.keys().cloned().collect();
     cfg.check_creations(&own, &all)
 }

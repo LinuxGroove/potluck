@@ -1,0 +1,7 @@
+--!strict
+-- A HUD needs nothing on the host: everything it shows is a value the game
+-- already keeps for each player (health, food, xp...). To show one of your
+-- own, set it here for every player and bind a piece to it in client.luau:
+--
+--   local hud = require("@potluck/hud")
+--   hud.set(nil, "weather", "Rain by evening")

@@ -212,3 +212,39 @@ fn a_games_screens_stay_on_every_window() {
         }
     }
 }
+
+/// Potluck's own HUD made with a maker's pieces: it takes each part's place,
+/// says what the player has, and overlaps nothing on any window.
+#[test]
+fn potlucks_hud_is_a_creation_anyone_can_remix() {
+    for size in [(960, 540), (1280, 800), (1280, 1024), (3440, 1440)] {
+        let mut app = app(size);
+        app.world_mut().resource_mut::<Library>().running = vec!["potluck-hud".into()];
+        app.world_mut().resource_mut::<Settings>().survival = true;
+        {
+            let mut me = app.world_mut().resource_mut::<Me>();
+            (me.health, me.air, me.xp) = (13.0, crate::player::BREATH * 0.35, Some(70));
+        }
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Halves>().list["potluck-hud"].error, None);
+        let info = app.world().resource::<WorldInfo>();
+        for part in ["health", "hunger", "armor", "air", "xp", "hotbar", "held", "minimap", "coordinates", "crosshair"] {
+            assert!(info.hides(part), "{part} is the creation's");
+        }
+        assert!(!info.hides("messages") && !info.hides("goal"));
+        assert!(says(&mut app, "13") && says(&mut app, "7"), "{:?}", words(&mut app));
+        let mut on: Vec<(String, Rect)> = words(&mut app);
+        on.retain(|w| w.0 != "+");
+        for (i, (what, r)) in on.iter().enumerate() {
+            assert!(r.min.x >= -1.0 && r.max.x <= size.0 as f32 + 1.0 && r.max.y <= size.1 as f32 + 1.0, "{size:?}: {what} at {r:?}");
+            for (other, o) in &on[i + 1..] {
+                assert!(r.intersect(*o).is_empty(), "{size:?}: {what} over {other}");
+            }
+        }
+        let screens = app.world().resource::<Screens>();
+        let stands = screens.standing();
+        assert_eq!(potluck_hud::problems(&stands.iter().map(|(_, n, p)| (n.clone(), &**p)).collect::<Vec<_>>()), Vec::<String>::new());
+    }
+}

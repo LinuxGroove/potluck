@@ -587,6 +587,20 @@ pub fn cases() -> Vec<Case> {
             },
         },
         Case { long: false, name: "load a code", set: |w| { go(w, Screen::Code); focus(w).status = "No creation has that code. Check it and try again.".into() } },
+        Case {
+            long: false,
+            name: "arranging the hud",
+            set: |w| {
+                let id = mine(w);
+                let mut f = std::mem::take(&mut *focus(w));
+                let lib = &mut *w.resource_mut::<Library>();
+                crate::arrange::act(&Act::Arrange(id), &mut f, lib);
+                for key in ["part", "part", "size"] {
+                    crate::arrange::act(&Act::ArrangeTurn(key, 1), &mut f, lib);
+                }
+                *focus(w) = f;
+            },
+        },
         Case { long: false, name: "new game", set: |w| go(w, Screen::NewGame) },
         Case {
             long: false,

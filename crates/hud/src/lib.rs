@@ -564,6 +564,40 @@ impl Change {
         Ok(c)
     }
 
+    /// The change as a maker writes it in `[hud]`, only what it says. None:
+    /// nothing, so the part needs no line.
+    pub fn write(&self) -> Option<Json> {
+        if self.untouched() {
+            return None;
+        }
+        let hex = |c: [u8; 4]| if c[3] == 255 { format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]) } else { format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3]) };
+        // whole numbers read better, and a pixel's part is nothing to see
+        let whole = |n: f32| Json::from(n.round() as i64);
+        let mut t = serde_json::Map::new();
+        if let Some(s) = &self.style {
+            t.insert("style".into(), s.clone().into());
+        }
+        if let Some(p) = self.at {
+            t.insert("at".into(), p.name().into());
+        }
+        if let Some([x, y]) = self.offset.filter(|o| o.iter().any(|n| n.round() != 0.0)) {
+            t.insert("offset".into(), Json::Array(vec![whole(x), whole(y)]));
+        }
+        if let Some(n) = self.size {
+            t.insert("size".into(), whole(n));
+        }
+        if let Some(c) = self.color {
+            t.insert("color".into(), hex(c).into());
+        }
+        if let Some(c) = self.back {
+            t.insert("back".into(), hex(c).into());
+        }
+        if let Some(l) = self.label {
+            t.insert("label".into(), l.into());
+        }
+        Some(if self.off || t.is_empty() { "off".into() } else { Json::Object(t) })
+    }
+
     /// Whether Potluck's own drawing of it stays: nothing about it changed.
     pub fn untouched(&self) -> bool {
         *self == Change::default()
