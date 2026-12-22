@@ -264,7 +264,7 @@ Between stations, players walk the ship over the shoulder. With two players, eac
 
 * **Dollhouse** (new). One player is a giant looking down into a dollhouse with the lid off, moving furniture and dropping toys. Up to four others are an inch tall inside it, in first person, trying to get from the attic to the front door. Two games in one, seen from both ends, and easy to explain in one picture.
 * **Last Light** (new). Side-on, at night, on a mountain railway. The only thing on the screen is your lantern: its flame is your health, and the map is whatever it has lit. Up to four carry one light between them.
-* **His own.** The feature table above is the test: at least three HUD parts replaced, two cameras, one screen of its own, and saves.
+* **Something of Kaden's own.** The feature table above is the test: at least three HUD parts replaced, two cameras, one screen of its own, and saves.
 
 ### When
 
