@@ -65,7 +65,7 @@ pub fn scale(window_height: f32) -> f32 {
 /// not on the title, where the island is the picture, nor where you watch
 /// the world change (Tweak), talk over it or see yourself in it (Your look).
 pub fn blurs(s: &Screen) -> bool {
-    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look | Screen::Maker)
+    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Own | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look | Screen::Maker)
 }
 
 /// Rows with something to change on the right (settings) draw smaller and
@@ -362,6 +362,13 @@ pub fn draw_menu(
     atlas: Option<Res<BlockAtlas>>,
     hints: Res<crate::check::Hints>,
 ) {
+    // a creation's own screen is drawn by `hud::draw`
+    if focus.screen == Screen::Own {
+        for e in &roots {
+            commands.entity(e).despawn();
+        }
+        return;
+    }
     let (title, items) = menu_items(&focus, &lib, &scripts, &settings, &info);
     if let Some(url) = items.iter().find(|i| i.kind == Kind::Qr).map(|i| i.label.clone()) {
         if focus.qr.as_ref().map(|q| &q.0) != Some(&url) {

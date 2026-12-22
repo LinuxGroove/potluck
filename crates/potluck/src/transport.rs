@@ -191,7 +191,8 @@ fn serve(mut s: Stream, id: u32, tx: Sender<Wire>, status: Arc<Mutex<String>>) {
 fn status_page(json: &str) -> String {
     let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
     let name = v.get("name").and_then(|n| n.as_str()).unwrap_or("Potluck server");
-    let players: Vec<String> = v.get("players").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|p| p.as_str().map(html)).collect()).unwrap_or_default();
+    // how many, never who: anyone with the address can read this page
+    let players = players_in(&v);
     let creations: Vec<String> = v.get("creations").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|p| p.as_str().map(html)).collect()).unwrap_or_default();
     format!(
         "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>{n}</title>\
@@ -201,13 +202,19 @@ img{{width:240px;max-width:70%;display:block;margin:0 0 1em}}h1{{font:400 1.6rem
 code{{background:#261e49;padding:.1em .4em;border-radius:6px}}b{{color:#ff86cf}}@media(prefers-color-scheme:light){{body{{background:#fff6ea;color:#251639}}h1{{color:#a3125f}}b{{color:#7b2fb0}}code{{background:#f4e9fb}}}}</style>\
 <img src=/potluck.png alt=Potluck width=240 height=92>\
 <h1>{n}</h1><p>A Potluck world. In Potluck, choose <b>Join a world</b> and type this page's address.</p>\
-<p><b>{np} playing</b>: {pl}</p><p><b>Creations</b>: {cr}</p><p>Version <code>{ver}</code></p>",
+<p><b>{np} playing</b></p><p><b>Creations</b>: {cr}</p><p>Version <code>{ver}</code></p>",
         n = html(name),
-        np = players.len(),
-        pl = if players.is_empty() { "nobody yet".into() } else { players.join(", ") },
+        np = if players == 0 { "Nobody".to_string() } else { players.to_string() },
         cr = creations.join(", "),
         ver = html(v.get("version").and_then(|n| n.as_str()).unwrap_or("")),
     )
+}
+
+/// How many players a world's status page says are in: a number, or a list of
+/// names from a world of an older version.
+pub fn players_in(status: &serde_json::Value) -> usize {
+    let p = &status["players"];
+    p.as_u64().map(|n| n as usize).or_else(|| p.as_array().map(|a| a.len())).unwrap_or(0)
 }
 
 fn html(s: &str) -> String {

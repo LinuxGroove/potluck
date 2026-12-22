@@ -807,7 +807,7 @@ pub fn mine(
 ) {
     let carried = net.as_ref().and_then(|n| n.carried.get(&n.my_id)).map(|b| making.carried(b));
     // a spectator holds nothing, and shows no hand
-    let held = if settings.spectator { 0 } else { carried.unwrap_or_else(|| me.held(settings.survival)) };
+    let held = if settings.spectator || info.hides("hand") { 0 } else { carried.unwrap_or_else(|| me.held(settings.survival)) };
     if let Ok(mut h) = body.single_mut() {
         // empty hands in Your look's mirror, so nothing hides the look
         h.set_if_neq(Holds(if focus.screen.mirror() { 0 } else { held }));

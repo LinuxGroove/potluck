@@ -388,6 +388,7 @@ impl Fleet {
             }
         }
         let minute = t / 60 * 60;
+        let before: std::collections::HashMap<String, i64> = c.query("SELECT id, seen FROM fleet_worlds WHERE node = $1", &[&node]).await?.iter().map(|r| (r.get(0), r.get(1))).collect();
         for w in &b.worlds {
             let mut status = w.status.clone();
             if let Some(o) = status.as_object_mut() {
@@ -450,6 +451,15 @@ impl Fleet {
                 ],
             )
             .await?;
+            // how long each signed-in player played, since the last heartbeat:
+            // what counts for thumbs and standing, as it can't be made up
+            let handles: Vec<String> = s["handles"].as_array().into_iter().flatten().filter_map(|h| h.as_str()).map(|h| h.to_string()).collect();
+            let secs = (t - before.get(&w.id).copied().unwrap_or(t)).clamp(0, 60);
+            if !handles.is_empty() && secs > 0 {
+                if let Err(e) = self.measure(&c, &handles, crate::discover::plays(&w.table), secs, t).await {
+                    eprintln!("potluck-share: measuring play in {}: {e}", w.id);
+                }
+            }
             let day = t / 86400 * 86400;
             for handle in s["handles"].as_array().into_iter().flatten().filter_map(|h| h.as_str()) {
                 let hash = self.player_hash(handle);
@@ -477,6 +487,30 @@ impl Fleet {
         drop(c);
         let portals = self.portals(Some(node)).await?;
         Ok(json!({ "actions": actions, "leases": leases, "portals": portals, "keys": keys }))
+    }
+
+    /// Adds a few seconds' play to everyone in a world, and to the game it
+    /// plays; now and then, notes who's playing together, so they can ask to
+    /// be friends.
+    async fn measure(&self, c: &tokio_postgres::Client, handles: &[String], game: Option<String>, secs: i64, t: i64) -> Result<(), tokio_postgres::Error> {
+        c.execute("UPDATE accounts SET measured = measured + $1 WHERE handle = ANY($2)", &[&secs, &handles]).await?;
+        if let Some(g) = &game {
+            c.execute(
+                "INSERT INTO play_time (game, who, day, seconds) SELECT $1, user_id, $2, $3 FROM accounts WHERE handle = ANY($4)
+                 ON CONFLICT (game, who, day) DO UPDATE SET seconds = LEAST(play_time.seconds + EXCLUDED.seconds, $5)",
+                &[g, &(t / 86400), &secs, &handles, &crate::discover::DAY_MOST],
+            )
+            .await?;
+        }
+        if (2..=40).contains(&handles.len()) && t % 300 < secs {
+            c.execute(
+                "INSERT INTO played_with (a, b, at) SELECT x.user_id, y.user_id, $1 FROM accounts x, accounts y WHERE x.handle = ANY($2) AND y.handle = ANY($2) AND x.user_id <> y.user_id
+                 ON CONFLICT (a, b) DO UPDATE SET at = EXCLUDED.at",
+                &[&t, &handles],
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// Every world of the fleet as a portal (`crate::portals::Portal` in
@@ -1080,6 +1114,33 @@ mod tests {
         let hours: i64 = c.query_one("SELECT count(*) FROM metrics_hour", &[]).await.unwrap().get(0);
         assert!(hours >= 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn play_is_measured_between_heartbeats() {
+        let dir = std::env::temp_dir().join(format!("potluck-fleet-{}", new_token(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = crate::testpg::database();
+        let db = crate::db::open(&at).unwrap();
+        for who in ["ada", "bob"] {
+            db.execute("INSERT INTO accounts (user_id, handle, name, created) VALUES (?1, ?1, ?1, 0)", [who]).unwrap();
+        }
+        let f = Fleet::open(&at, &dir).await.unwrap();
+        f.add_node("pot1").await.unwrap();
+        let mut b = beat(&[("bedwars-1", "open", 2)], vec![]);
+        b.worlds[0].status = json!({ "players": 2, "handles": ["ada", "bob"] });
+        b.worlds[0].table = "id = \"bedwars-1\"\nbase_only = [\"bedwars\"]".into();
+        f.heartbeat("pot1", &b).await.unwrap();
+        let secs = |sql: &str| db.query_row::<_, i64>(sql, (), |r| r.get(0)).unwrap();
+        assert_eq!(secs("SELECT SUM(measured)::BIGINT FROM accounts"), 0, "nothing's known before the first heartbeat");
+        for (ago, total) in [(15, 15), (4000, 75)] {
+            db.execute("UPDATE fleet_worlds SET seen = seen - ?1", [ago]).unwrap();
+            f.heartbeat("pot1", &b).await.unwrap();
+            let got = secs("SELECT measured FROM accounts WHERE handle = 'ada'");
+            assert!((total..=total + 3).contains(&got), "{got}: a node that was away counts a minute at most");
+        }
+        assert!(secs("SELECT seconds FROM play_time WHERE game = 'base:bedwars' AND who = 'bob'") >= 75);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

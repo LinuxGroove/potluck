@@ -234,6 +234,7 @@ async fn serve(cfg: config::Config) {
     }
 
     potluck_share::playtest::chores(app.clone());
+    potluck_share::discover::chores(app.clone());
 
     // Automated first-pass reviews of the review queue, one a minute.
     if !app.cfg.review.url.is_empty() && !app.cfg.review.token.is_empty() {

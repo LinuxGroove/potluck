@@ -83,6 +83,9 @@ pub struct Settings {
     pub name_tags: bool,
     /// The next goal to do, at the top left while playing.
     pub next_goal: bool,
+    /// Whether a game may move, restyle or replace parts of the HUD; off
+    /// keeps Potluck's own.
+    pub game_huds: bool,
     /// A hurt pushes you back a little.
     pub knockback: bool,
     /// How health and hunger show: "icons" (hearts and drumsticks),
@@ -185,6 +188,7 @@ impl Default for Settings {
             left_handed: false,
             name_tags: false,
             next_goal: true,
+            game_huds: true,
             knockback: true,
             vitals: "icons".into(),
             vitals_shake: true,

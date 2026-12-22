@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3
+-- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1
 
 export type Position = vector | { number }
 
@@ -505,6 +505,55 @@ export type Arena = {
 	fill: (a: Position, b: Position, block: string) -> number,
 	mode: (player: Player | number, mode: string?) -> boolean,
 	confine: (player: Player | number, min: Position?, max: Position?) -> boolean,
+}
+
+-- @potluck/hud 0.1: a player's screen made the game's own. In the main file
+-- `set` gives a value the pieces show (player nil is everyone), `part`
+-- changes one of Potluck's own parts as [hud] does, and `open` shows a
+-- screen the client half made; `closed` hears when a player closes it.
+export type Hud = {
+	set: (player: Player | number | nil, name: string, value: any, max: number?) -> (),
+	part: (player: Player | number | nil, name: string, change: any) -> (),
+	open: (player: Player | number, screen: string) -> (),
+	close: (player: Player | number | nil) -> (),
+	closed: (fn: (player: Player) -> ()) -> (),
+}
+
+-- In a client half: the pieces themselves. Sizes are for a screen 720 lines
+-- tall and scale with it. A value is a number, words, or hud.bind("name").
+export type HudBind = { bind: string, words: string? }
+export type HudPiece = { kind: string, [string]: any }
+export type HudMaker = (spec: any) -> HudPiece
+export type ClientHud = {
+	bind: (name: string, words: string?) -> HudBind,
+	add: (name: string, piece: HudPiece) -> (),
+	remove: (name: string) -> (),
+	set: (name: string, value: any, max: number?) -> (),
+	get: (name: string) -> any,
+	part: (name: string, change: any) -> (),
+	screen: (name: string, piece: any) -> (),
+	open: (name: string) -> (),
+	refresh: () -> (),
+	close: () -> (),
+	opened: () -> string?,
+	closed: (fn: (name: string) -> ()) -> (),
+	box: HudMaker,
+	row: HudMaker,
+	column: HudMaker,
+	grid: HudMaker,
+	text: HudMaker,
+	picture: HudMaker,
+	item: HudMaker,
+	creature: HudMaker,
+	bar: HudMaker,
+	ring: HudMaker,
+	orb: HudMaker,
+	segments: HudMaker,
+	timer: HudMaker,
+	slots: HudMaker,
+	map: HudMaker,
+	button: HudMaker,
+	space: HudMaker,
 }
 
 return {}

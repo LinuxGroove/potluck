@@ -1825,7 +1825,7 @@ pub fn host_net(
             h.since_status = 0.0;
             let ais = h.players.values().filter(|p| p.welcomed && p.ai).count();
             *h.status.lock().unwrap() = serde_json::json!({
-                "name": h.name, "players": all, "humans": all.len().saturating_sub(ais), "ai_players": ais, "ai_max": h.rules.ai_players, "max_players": h.rules.max_players, "creations": creations,
+                "name": h.name, "players": all.len(), "humans": all.len().saturating_sub(ais), "ai_players": ais, "ai_max": h.rules.ai_players, "max_players": h.rules.max_players, "creations": creations,
                 "creatures": herd.bodies.len(), "version": crate::share::version(), "protocol": PROTOCOL,
                 "tick_ms": ticks.average_ms(), "tick_ms_max": ticks.max_ms(), "bytes_per_second": h.sent.1,
                 "up_seconds": ticks.up_seconds(),

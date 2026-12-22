@@ -577,6 +577,9 @@ pub fn chores(app: std::sync::Arc<App>) {
             file_waiting(&app).await;
             if n % 10 == 0 {
                 sync(&app, false).await;
+                if let Err(e) = crate::limits::sweep(&app.db()) {
+                    eprintln!("potluck-share: old requests: {}", e.message);
+                }
             }
             n += 1;
             tokio::time::sleep(Duration::from_secs(60)).await;

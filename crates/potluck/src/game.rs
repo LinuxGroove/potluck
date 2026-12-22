@@ -1346,7 +1346,7 @@ pub fn do_acts(
     mut green: ResMut<Green>,
     mut actions: ResMut<Actions>,
     mut exit: MessageWriter<AppExit>,
-    (mut boxes, mut shots): (Option<ResMut<crate::hitfx::HitBoxes>>, Option<ResMut<crate::shots::Shots>>),
+    (mut boxes, mut shots, mut huds): (Option<ResMut<crate::hitfx::HitBoxes>>, Option<ResMut<crate::shots::Shots>>, Option<ResMut<crate::hud::Screens>>),
 ) {
     // what the Green's arches can offer, asked for now and then while playing
     if info.in_world && green.asked.is_none_or(|t| t.elapsed().as_secs_f32() > green::ASK_EVERY) {
@@ -1415,6 +1415,16 @@ pub fn do_acts(
         if !approved && settings.young && settings.friends_ok && matches!(act, Act::AddFriend(_) | Act::AnswerFriend(_, true)) {
             if settings.parent_pin.is_empty() {
                 focus.status = "New friends need a parent's OK: ask a parent to set a PIN, under Settings, Family.".into();
+            } else {
+                focus.fields.remove("okpin");
+                focus.status.clear();
+                focus.go(Screen::ParentOk(Box::new(act)));
+            }
+            continue;
+        }
+        if !approved && settings.young && act == Act::HelperOn(true) {
+            if settings.parent_pin.is_empty() {
+                focus.status = "This needs a parent's OK: ask a parent to set a PIN, under Settings, Family.".into();
             } else {
                 focus.fields.remove("okpin");
                 focus.status.clear();
@@ -1631,6 +1641,7 @@ pub fn do_acts(
             Act::OpenFriends => {
                 focus.status.clear();
                 focus.fields.remove("friendcode");
+                focus.more_asking = false;
                 focus.go(Screen::Friends);
                 shares.friends(&Who::of(&settings));
                 if settings.join_worlds {
@@ -1676,8 +1687,12 @@ pub fn do_acts(
                 shares.load(&Who::of(&settings), &code, None);
             }
             Act::AddFriend(code) => {
-                if crate::share::clean_code(&code).len() != 8 {
+                if settings.young && crate::share::clean_code(&code).len() != 8 {
                     focus.status = "A friend code is 8 letters and numbers, like N8GT-3WFA.".into();
+                    continue;
+                }
+                if code.trim().is_empty() {
+                    focus.status = "Type their username, like @sam, or their friend code.".into();
                     continue;
                 }
                 focus.fields.remove("friendcode");
@@ -1687,6 +1702,8 @@ pub fn do_acts(
                     focus.go(Screen::Friends);
                 }
             }
+            Act::MoreAsking => focus.more_asking = true,
+            Act::NoToMore => shares.no_to_more(&Who::of(&settings)),
             Act::AnswerFriend(id, yes) => {
                 shares.answer_friend(&Who::of(&settings), id, yes);
                 if focus.screen != Screen::Friends {
@@ -1793,7 +1810,7 @@ pub fn do_acts(
                 focus.mine_get.push((code.clone(), bring));
                 shares.load(&Who::of(&settings), &code, None);
             }
-            Act::OpenBlocks if me.no_hotbar() => {}
+            Act::OpenBlocks if me.no_hotbar() || info.backpack_off => {}
             Act::OpenBlocks if settings.survival => {
                 // in survival, the backpack: on the slot in hand
                 focus.pockets = me.pockets;
@@ -2715,6 +2732,36 @@ pub fn do_acts(
                     }
                     None => focus.go_back(to),
                 }
+            }
+            Act::OpenHelper => {
+                focus.status.clear();
+                focus.go(Screen::Helper);
+            }
+            Act::HelperOn(on) => {
+                settings.dev_bridge = on;
+                settings.save();
+                focus.helper = None;
+                focus.status.clear();
+                if focus.screen != Screen::Helper {
+                    focus.go(Screen::Helper);
+                }
+                // its lines changed: start at the first of them
+                focus.sel = 0;
+            }
+            Act::CopyText(text) => {
+                focus.status = if crate::clipboard::copy(&text) { "Copied.".into() } else { format!("This computer has nowhere to copy to. Type it: {text}") };
+            }
+            Act::HudPress(id) => {
+                if let Some(s) = huds.as_mut() {
+                    s.press(id);
+                }
+            }
+            Act::HudClose => {
+                if let Some(s) = huds.as_mut() {
+                    s.close();
+                }
+                focus.own = None;
+                focus.go(Screen::Playing);
             }
             Act::Answer(choice) => {
                 // the one on the screen; the host says what's next

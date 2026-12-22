@@ -60,6 +60,13 @@ pub struct Manifest {
     /// kind, colours and a picture (`made::items::read` reads them).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, serde_json::Value>,
+    /// What it changes about the player's screen: `[hud]`, a part of
+    /// Potluck's own at a time (`potluck_hud::Def` reads it).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hud: BTreeMap<String, serde_json::Value>,
+    /// Pictures for its screens, drawn in letters: `[pictures.shield]`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pictures: BTreeMap<String, serde_json::Value>,
     /// Where it runs: "world" (or nothing), on the world's host, changing
     /// play for everyone; or "player", a screen creation: only its client
     /// half, on the player's own game in any world, seeing nothing of the
@@ -73,6 +80,13 @@ pub struct Manifest {
     /// asked for (a kept world's `enable`, a server's `creations`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub minigame: bool,
+    /// How a game plays, for people looking for one: `[game]`, its genres,
+    /// how many players and about how long (`potluck_catalog`).
+    #[serde(skip_serializing_if = "potluck_catalog::Game::is_empty")]
+    pub game: potluck_catalog::Game,
+    /// What it feels like or when it fits, up to three from the list.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub themes: Vec<String>,
     /// Other creations it's built from, by the name it gives them:
     /// `[uses]`, each a market code and a version (`crate::uses`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -151,6 +165,10 @@ impl Default for Manifest {
             items: BTreeMap::new(),
             side: String::new(),
             minigame: false,
+            hud: BTreeMap::new(),
+            pictures: BTreeMap::new(),
+            game: Default::default(),
+            themes: vec![],
             uses: BTreeMap::new(),
         }
     }
@@ -223,9 +241,10 @@ impl Creation {
         if self.origin == Origin::Base { self.manifest.name.clone() } else { format!("{} by {}", self.manifest.name, self.manifest.by) }
     }
 
-    /// The picture for its card on the market, as base64: `cover.png` (or
-    /// `.jpg`, `.jpeg`, `.webp`) in its folder, else the card picture the
-    /// game took of it. The market checks and shrinks it.
+    /// The picture for its card on the market, as base64: the one its
+    /// maker took of the game's screen, else the card picture the game took of
+    /// it. Only pictures the game takes are covers, so files in the creation's
+    /// folder are never used. The market checks and shrinks it.
     pub fn cover(&self) -> Option<String> {
         use base64::Engine;
         let bytes = std::fs::read(self.cover_path()?).ok()?;
@@ -234,8 +253,7 @@ impl Creation {
 
     /// Where that picture is, without reading it.
     pub fn cover_path(&self) -> Option<PathBuf> {
-        let own = self.dir.iter().flat_map(|d| ["png", "jpg", "jpeg", "webp"].map(|e| d.join(format!("cover.{e}"))));
-        own.chain(std::iter::once(crate::photos::file(&self.id))).find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= 4 * 1024 * 1024))
+        [crate::photos::taken(&self.id), crate::photos::file(&self.id)].into_iter().find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= 4 * 1024 * 1024))
     }
 
     pub fn payload(&self) -> Payload {
@@ -703,8 +721,13 @@ impl Library {
 
     /// Copies a creation into the player's folder to change as their own.
     pub fn remix(&mut self, id: &str, me: &str) -> Result<String, String> {
+        self.remix_as(id, me, None)
+    }
+
+    /// A remix under a name of its own: a new game started from another.
+    pub fn remix_as(&mut self, id: &str, me: &str, name: Option<&str>) -> Result<String, String> {
         let src = self.list.get(id).ok_or("that creation isn't here")?.clone();
-        let base = slug(&format!("{}-{}", src.manifest.name, me));
+        let base = slug(&name.map_or_else(|| format!("{}-{}", src.manifest.name, me), String::from));
         let mut new_id = base.clone();
         let mut n = 2;
         while self.list.contains_key(&new_id) || mine_dir().join(&new_id).exists() {
@@ -718,6 +741,10 @@ impl Library {
             Some(code) => format!("{} ({code})", src.manifest.name),
             None => format!("{} by {}", src.manifest.name, src.manifest.by),
         });
+        if let Some(n) = name {
+            manifest.name = n.to_string();
+            manifest.about = String::new();
+        }
         manifest.by = me.to_string();
         manifest.version = 1;
         manifest.from = match (&src.origin, self.marks.get(id)) {

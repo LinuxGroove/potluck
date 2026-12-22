@@ -283,6 +283,9 @@ fn main() {
         .add_systems(PostStartup, map::palette)
         .add_systems(Update, ui::drop_outside.after(ui::menu_input).before(game::do_acts))
         .add_systems(Update, input::trace_pointer)
+        // whose screen it is, before any of Potluck's parts draw (which are `after(Sim)`)
+        .add_systems(Update, hud::decide.after(Sim).before(ui::update_hud).before(ui::next_goal).before(ui::update_effects).before(vitals::update).before(held::mine).before(map::draw_hud))
+        .add_systems(Update, (hud::draw::standing, hud::draw::own_screen, hud::draw::update).chain().after(hud::decide).after(map::refresh))
         .add_systems(
             Update,
             (
@@ -997,7 +1000,7 @@ fn shot(
                 focus.friends = Some(share::Friends {
                     code: "N8GT3WFA".into(),
                     friends: vec![friend("drew", "Drew"), friend("kaden", "Kaden")],
-                    asking: vec![share::Asking { id: 1, handle: "cy".into(), name: "Cy".into(), young: false }],
+                    asking: vec![share::Asking { id: 1, handle: "cy".into(), name: "Cy".into(), young: false, more: false }],
                     asked: vec![friend("bo", "Bo")],
                     blocked: vec![],
                 });

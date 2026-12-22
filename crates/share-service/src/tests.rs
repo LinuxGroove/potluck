@@ -508,8 +508,8 @@ async fn keep_identity_puts_the_makers_name_back() {
 
 /// Younger players share by code, send no suggestions to strangers and have
 /// no line about them on their profile. A moderator checks a creation for
-/// all ages, Explore's filter finds it (and the base game), and a new
-/// version starts without the mark.
+/// all ages, Explore's filter finds it (and the base game), and while a new
+/// version waits to be looked at, younger players stay on the checked one.
 #[tokio::test]
 async fn younger_players_and_checked_for_all_ages() {
     let Some(m) = start().await else { return };
@@ -558,12 +558,39 @@ async fn younger_players_and_checked_for_all_ages() {
     let (_, page) = m.page(&format!("/?ages=all&q=Kid+{}", m.run), None).await;
     assert!(!page.contains(&codes::pretty(&kid_code)));
 
-    // a new version starts without the mark until someone looks again
+    // a new version waits, and the checked one stays where it was
     let (_, s) = m.call(Some(&bo), "POST", "/api/share", Some(json!({ "code": bo_code, "files": mossback_with(&name, &bo.name, "\n-- gentle\n-- and new\n"), "visibility": "everyone" }))).await;
     assert_eq!(s["version"], 2, "{s}");
-    assert!(!db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap().all_ages);
+    let c = db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap();
+    assert_eq!((c.all_ages, c.approved, c.latest), (true, 1, 2), "still there for younger players");
+    let manifest = |v: &serde_json::Value| serde_json::from_str::<serde_json::Value>(v["manifest"].as_str().unwrap_or("{}")).unwrap();
+    let (_, v) = m.call(None, "GET", &format!("/api/public/creations/{bo_code}"), None).await;
+    assert_eq!(v["version"], 1, "the website shows the one that was checked");
+    let (_, v) = m.call(Some(&kid), "GET", &format!("/api/c/{bo_code}"), None).await;
+    assert_eq!((manifest(&v)["version"].as_i64(), v["all_ages"].as_bool()), (Some(1), Some(true)), "{v}");
+    // a trusted maker's update is out at once for everyone else
+    m.app.db().execute("UPDATE accounts SET trusted = 1 WHERE user_id = ?1", [format!("dev-Bo-{}", m.run)]).unwrap();
+    let newer = format!("Bo's new name {}", m.run);
+    let (_, s) = m.call(Some(&bo), "POST", "/api/share", Some(json!({ "code": bo_code, "files": mossback_with(&newer, &bo.name, "\n-- gentle\n-- and newer\n"), "visibility": "everyone" }))).await;
+    assert_eq!(s["version"], 3, "{s}");
+    let (_, v) = m.call(Some(&bo), "GET", &format!("/api/c/{bo_code}"), None).await;
+    assert_eq!((manifest(&v)["version"].as_i64(), v["all_ages"].as_bool()), (Some(3), Some(false)), "{v}");
+    let (_, v) = m.call(Some(&kid), "GET", &format!("/api/c/{bo_code}"), None).await;
+    assert_eq!(manifest(&v)["version"], 1, "{v}");
+    let (_, v) = m.call(None, "GET", &format!("/api/public/creations/{bo_code}"), None).await;
+    assert_eq!(v["version"], 1);
+    let c = db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap();
+    assert_eq!(c.name, newer);
+    assert_eq!(c.checked().name, name, "the name younger players see is the one that was looked at");
+    // looked at: everyone is on the newest
     m.app.set_all_ages(&mo_acct, &bo_code, true).unwrap();
-    assert!(db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap().all_ages);
+    let c = db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap();
+    assert_eq!((c.approved, c.latest), (3, 3));
+    let (_, v) = m.call(Some(&kid), "GET", &format!("/api/c/{bo_code}"), None).await;
+    assert_eq!(manifest(&v)["version"], 3, "{v}");
+    // and a moderator can take the mark off altogether
+    m.app.set_all_ages(&mo_acct, &bo_code, false).unwrap();
+    assert!(!db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap().all_ages);
 }
 
 /// The game's Games screen: mini games others made, once a moderator has

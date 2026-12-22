@@ -101,7 +101,9 @@ pub fn max_len(field: &str) -> usize {
         "say" => crate::chat::MAX_LEN,
         "name" => 20,
         "waypoint" => 32,
-        "worldcode" | "friendcode" => 12,
+        "worldcode" => 12,
+        // a username, or a code
+        "friendcode" => 32,
         "fb_title" => 100,
         "fb_body" => 5000,
         "okpin" => 8,

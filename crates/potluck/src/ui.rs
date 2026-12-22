@@ -21,7 +21,7 @@ pub mod goalweb;
 pub mod draw;
 pub use draw::draw_menu;
 #[cfg(test)]
-mod fits;
+pub(crate) mod fits;
 
 pub const INK: Color = Color::srgb(0.98, 0.96, 0.9);
 pub const DIM: Color = Color::srgba(0.98, 0.96, 0.9, 0.62);
@@ -79,6 +79,10 @@ pub enum Screen {
     /// The game's own controls, and the keys and mouse buttons they're on.
     Keys,
     /// A creation's question (`ui.ask`), with its choices.
+    /// A creation's own screen (`hud.open`).
+    Own,
+    /// Make with an AI helper.
+    Helper,
     Panel,
     /// The whole map, with its list on the right (`map`).
     Map,
@@ -159,6 +163,14 @@ impl Screen {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
+    /// A button on a creation's own screen, by its number; and leaving it.
+    HudPress(u32),
+    /// Make with an AI helper: the page, its switch, and copying something
+    /// for the helper.
+    OpenHelper,
+    HelperOn(bool),
+    CopyText(String),
+    HudClose,
     Resume,
     /// Pause menu: throw away one of what's in hand.
     ThrowAway,
@@ -441,6 +453,10 @@ pub enum Act {
     AddMade(String),
     /// Send a friend request to whoever's code this is.
     AddFriend(String),
+    /// Show the requests past the first ten of a day.
+    MoreAsking,
+    /// No to all of those at once.
+    NoToMore,
     /// Yes or no to a friend request, by its id.
     AnswerFriend(i64, bool),
     OpenFriend(String),
@@ -634,6 +650,16 @@ impl Item {
 /// `Focus::picking` when the color being picked is the piece painter's brush.
 pub const BRUSH_ROW: u8 = 255;
 
+/// The line that adds Potluck to a helper, by the helper's name; `{}` is
+/// the dev bridge's address.
+pub const HELPERS: &[(&str, &str)] = &[
+    ("Claude Code", "claude mcp add --transport http potluck {}"),
+    ("Codex", "codex mcp add potluck --url {}"),
+    ("Gemini CLI", "gemini mcp add --transport http potluck {}"),
+];
+/// First things to ask one.
+pub const ASKS: &[&str] = &["Make a Potluck game like Zone Rush where the floor melts", "Make a creature that follows me and digs up treasure", "Give my game a screen of its own: round health, no hotbar"];
+
 /// Where B goes from a screen when the trail has nothing (it was opened by
 /// a test, a link or a restart): up one level, never anywhere odd.
 pub fn back_default(screen: &Screen, in_world: bool) -> Screen {
@@ -645,7 +671,7 @@ pub fn back_default(screen: &Screen, in_world: bool) -> Screen {
         Screen::Invite => Screen::ShareWorld,
         Screen::Friend(_) | Screen::ParentOk(_) => Screen::Friends,
         Screen::FriendMade(_) => Screen::FriendsMade,
-        Screen::MyMade(_) => Screen::Library,
+        Screen::MyMade(_) | Screen::Helper => Screen::Library,
         Screen::Waypoint(_) | Screen::Shared(_) => Screen::Map,
         Screen::Inside(_) | Screen::Library if in_world => Screen::Playing,
         _ if in_world => Screen::Pause,
@@ -680,6 +706,12 @@ pub struct Crumb {
 #[derive(Resource)]
 pub struct Focus {
     pub screen: Screen,
+    /// The creation's own screen that's open (`Screen::Own`), and where its
+    /// buttons are.
+    pub own: Option<crate::hud::Own>,
+    pub own_spots: Vec<(usize, Rect)>,
+    /// The AI helper that last connected, by the name it gave.
+    pub helper: Option<String>,
     pub sel: usize,
     pub scroll: i32,
     /// Text fields' contents, by key.
@@ -769,6 +801,8 @@ pub struct Focus {
     /// What Settings says under the dev bridge: its address, or why it
     /// couldn't start.
     pub bridge: Option<String>,
+    /// Its address alone, while it's on.
+    pub bridge_address: Option<String>,
     /// A coding helper's request to share a creation, waiting for the player.
     pub agent_share: Option<crate::bridge::Publishing>,
     /// A creation the market says hasn't changed since its last version, and
@@ -850,6 +884,8 @@ pub struct Focus {
     qr: Option<(String, Handle<Image>)>,
     /// The player's friends, once the market's said.
     pub friends: Option<crate::share::Friends>,
+    /// The requests past the first ten of a day are shown too.
+    pub more_asking: bool,
     /// What friends made, as far as the market's been asked, newest first.
     pub friends_made: Option<Vec<crate::share::FriendMade>>,
     /// The player's own creations on the market, as last asked or kept.
@@ -945,6 +981,10 @@ impl Default for Focus {
             pin_misses: vec![],
             panel: None,
             bridge: None,
+            bridge_address: None,
+            helper: None,
+            own: None,
+            own_spots: vec![],
             agent_share: None,
             unchanged: None,
             keyboard: None,
@@ -986,6 +1026,7 @@ impl Default for Focus {
             first: 0,
             qr: None,
             friends: None,
+            more_asking: false,
             friends_made: None,
             my_made: None,
             mine_get: vec![],
@@ -1247,7 +1288,7 @@ pub fn shelves(in_world: bool) -> &'static [&'static str] {
 /// The friends' market's pages: everything, then one kind of creation each.
 pub const MADE_PAGES: &[&str] = &["Everything", "Creatures", "Blocks", "Items", "Food", "Tools", "Games", "Changes", "Things"];
 /// The kind each of `MADE_PAGES` shows ("" is all of them).
-const MADE_KINDS: &[&str] = &["", "creature", "block", "item", "food", "tool", "game", "mod", "thing"];
+const MADE_KINDS: &[&str] = &["", "creature", "block", "item", "food", "tool", "game", "mod", "hud", "thing"];
 /// Creations on one screen of the friends' market.
 pub const MADE_PER_SCREEN: usize = 5;
 
@@ -1566,6 +1607,19 @@ pub struct WorldInfo {
     pub portals: Option<(Vec<crate::portals::View>, bool, bool)>,
     /// This world has no map, minimap or waypoints (a Lobby's).
     pub no_map: bool,
+    /// Potluck's parts a game took off the screen or drew its own way
+    /// (`hud::decide`), by their names in `potluck_hud::PARTS`.
+    pub hidden: std::collections::BTreeSet<&'static str>,
+    /// It took the full map's or the backpack's screen away.
+    pub map_off: bool,
+    pub backpack_off: bool,
+}
+
+impl WorldInfo {
+    /// Whether Potluck leaves this part of the HUD undrawn.
+    pub fn hides(&self, part: &str) -> bool {
+        self.hidden.contains(part)
+    }
 }
 
 // ---------- the menus' contents ----------
@@ -2413,6 +2467,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     _ => "Nothing here yet.",
                 }));
             }
+            if matches!(shelf, "Everything" | "Made by me") {
+                v.push(button("Make with an AI helper", Act::OpenHelper));
+            }
             if matches!(shelf, "Everything" | "From friends") {
                 v.push(button("Friends' creations", Act::OpenFriendsMade));
             }
@@ -2633,6 +2690,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Back", Act::OpenKeys));
             ("Ride and game buttons".into(), v)
         }
+        // a game's own screen: its buttons, which `hud::draw` puts where the game did
+        Screen::Own => (String::new(), focus.own.iter().flat_map(|o| o.buttons()).map(|(l, id)| button(l, Act::HudPress(id))).collect()),
         Screen::Panel => {
             let Some(p) = &focus.panel else { return (String::new(), vec![button("Close", Act::Answer(None))]) };
             // always says whose question it is
@@ -2733,10 +2792,10 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     v.push(note(if settings.young {
                         "Your friend code. Give it to friends you know, in person. A parent says OK."
                     } else {
-                        "Your friend code. Give it to a friend. They type it here, and you're friends once you say yes."
+                        "Your friend code. Friends can type it, or your username, and you're friends once you say yes."
                     }));
                     let typed = focus.fields.get("friendcode").cloned().unwrap_or_default();
-                    v.push(Item { label: "A friend's code".into(), kind: Kind::Field { key: "friendcode".into(), value: typed.clone() } });
+                    v.push(Item { label: if settings.young { "A friend's code" } else { "A friend's username or code" }.into(), kind: Kind::Field { key: "friendcode".into(), value: typed.clone() } });
                     v.push(button("Send a friend request", Act::AddFriend(typed)));
                     v.push(button("New friend code", Act::NewFriendCode));
                     if !focus.status.is_empty() {
@@ -2744,10 +2803,15 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     }
                     v.push(button("Back", Act::Back));
                     v.push(Item { label: FRIENDS_LIST.into(), kind: Kind::Note });
-                    for a in &f.asking {
+                    let more = f.asking.iter().filter(|a| a.more).count();
+                    for a in f.asking.iter().filter(|a| !a.more || focus.more_asking) {
                         v.push(note(format!("{} wants to be friends", a.name)));
                         v.push(Item { label: "Accept".into(), kind: Kind::Chip(Act::AnswerFriend(a.id, true)) });
                         v.push(Item { label: "Decline".into(), kind: Kind::Chip(Act::AnswerFriend(a.id, false)) });
+                    }
+                    if more > 0 && !focus.more_asking {
+                        v.push(button(format!("More requests: {more}"), Act::MoreAsking));
+                        v.push(button("No to all of those", Act::NoToMore));
                     }
                     if f.friends.is_empty() && f.asking.is_empty() {
                         v.push(note("No friends here yet."));
@@ -2920,12 +2984,42 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Back", Act::OpenFriends));
             (name, v)
         }
-        Screen::ParentOk(_) => {
+        Screen::Helper => {
+            let mut v = vec![note("An AI helper can write a creation with you: you say what you want, it writes the code, tries it here and shows you. Use any helper that speaks MCP, on this computer. It can't share anything unless you say yes.")];
+            if settings.dev_bridge {
+                v.push(Item { label: match &focus.helper { Some(h) => format!("{h} is connected"), None => "Waiting for a helper".into() }, kind: Kind::Big });
+                let address = focus.bridge_address.clone().unwrap_or_else(|| "http://127.0.0.1:47130/mcp".into());
+                if focus.helper.is_none() {
+                    v.push(note("Copy the line for your helper and run it in a terminal, then start the helper."));
+                    for (name, line) in HELPERS {
+                        v.push(button(format!("Copy the line for {name}"), Act::CopyText(line.replace("{}", &address))));
+                    }
+                    v.push(button("Copy the address, for any other helper", Act::CopyText(address)));
+                }
+                v.push(note("Something to ask it first:"));
+                for ask in ASKS {
+                    v.push(button(format!("\u{201c}{ask}\u{201d}"), Act::CopyText(ask.to_string())));
+                }
+                v.push(button("Turn it off", Act::HelperOn(false)));
+            } else {
+                v.push(button("Turn it on", Act::HelperOn(true)));
+                v.push(note(if settings.young { "A parent types their PIN to turn it on." } else { "Only programs on this computer can reach it, and only while it's on." }));
+            }
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
+            v.push(button("Back", Act::Back));
+            ("Make with an AI helper".into(), v)
+        }
+        Screen::ParentOk(next) => {
             let pin = focus.fields.get("okpin").cloned().unwrap_or_default();
             dialog(
                 "A parent's OK",
                 vec![
-                    note("New friends for a player under 13 need a parent's OK. A parent types the PIN here."),
+                    note(match **next {
+                        Act::HelperOn(_) => "An AI helper is another program on this computer that can write creations here. A parent types the PIN to turn it on.",
+                        _ => "New friends for a player under 13 need a parent's OK. A parent types the PIN here.",
+                    }),
                     Item { label: "PIN".into(), kind: Kind::Field { key: "okpin".into(), value: pin.clone() } },
                 ],
                 button("Back", Act::Back),
@@ -3079,10 +3173,9 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     button(format!("Your look: {}", settings.look().name), Act::OpenLook),
                     Item { label: "Game mode".into(), kind: Kind::Choice { act: Act::CycleMode, value: crate::commands::mode_name(&settings).into(), colour: None } },
                     note("Survival has health and blocks that run out. Creative builds with everything. Spectator floats and watches."),
+                    Item { label: "Games may change the screen".into(), kind: Kind::Toggle { key: "game_huds".into(), value: settings.game_huds } },
                     Item { label: "Health and hunger".into(), kind: Kind::Choice { act: Act::Vitals, value: crate::vitals::style_name(&settings.vitals).into(), colour: None } },
-                    Item { label: "Shake when low".into(), kind: Kind::Toggle { key: "vitals_shake".into(), value: settings.vitals_shake } },
                     button("Your profile on the market", Act::Market("/me/profile".into(), "Your profile".into())),
-                    button("Friends", Act::OpenFriends),
                     button("Link a device", Act::OpenDevices),
                     button("About Potluck", Act::OpenAbout),
                 ],
@@ -3096,6 +3189,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     Item { label: "Toggle sprint (off: hold)".into(), kind: Kind::Toggle { key: "sprint_toggle".into(), value: !settings.sprint_hold } },
                     Item { label: "Main arm on the left".into(), kind: Kind::Toggle { key: "left_handed".into(), value: settings.left_handed } },
                     button(if settings_pad { "Pad buttons" } else { "Keys and mouse" }, Act::OpenKeys),
+                    Item { label: "Hearts shake when low".into(), kind: Kind::Toggle { key: "vitals_shake".into(), value: settings.vitals_shake } },
                     Item { label: "Red edges when hurt".into(), kind: Kind::Toggle { key: "hurt_flash".into(), value: settings.hurt_flash } },
                     Item { label: "Pushed back when hurt".into(), kind: Kind::Toggle { key: "knockback".into(), value: settings.knockback } },
                     Item { label: "Names over players and animals".into(), kind: Kind::Toggle { key: "name_tags".into(), value: settings.name_tags } },
@@ -3126,7 +3220,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     } else {
                         "For worlds shared from home: friends never see your address. It can be a little slower."
                     }),
-                    Item { label: "Dev bridge for coding helpers on this computer".into(), kind: Kind::Toggle { key: "bridge".into(), value: settings.dev_bridge } },
+                    if settings.young { button("Make with an AI helper", Act::OpenHelper) } else { toggle("Dev bridge for coding helpers on this computer", "bridge", settings.dev_bridge) },
                     Item { label: "Helpers publish without the game asking again".into(), kind: Kind::Toggle { key: "bridge_publish".into(), value: settings.dev_bridge_publish } },
                     note("The helper must ask you itself before every publish. Off: the game asks, and you answer here."),
                 ],
@@ -3352,6 +3446,8 @@ pub fn menu_input(
         // an empty shelf still goes back
         if matches!(focus.screen, Screen::Blocks | Screen::Guide) && (c.back || c.blocks || prompt == Some(MenuPrompt::Back)) {
             acts.0.push(Act::Resume);
+        } else if focus.screen == Screen::Own && (c.back || c.pause) {
+            acts.0.push(Act::HudClose);
         } else if c.back || prompt == Some(MenuPrompt::Back) {
             acts.0.push(Act::Back);
         }
@@ -3401,7 +3497,13 @@ pub fn menu_input(
     }
     // small buttons side by side: left and right go along them too
     let chip = matches!(items.get(focus.sel).map(|i| &i.kind), Some(Kind::Chip(_)));
-    if focus.screen == Screen::Goals {
+    if focus.screen == Screen::Own {
+        let way = IVec2::new(c.right as i32 - c.left as i32, c.down as i32 - c.up as i32 + c.wheel);
+        if way != IVec2::ZERO {
+            let to = crate::hud::draw::step(&focus.own_spots, selectable[pos], way.signum());
+            pos = selectable.iter().position(|&i| i == to).unwrap_or(pos);
+        }
+    } else if focus.screen == Screen::Goals {
         let way = IVec2::new(c.right as i32 - c.left as i32, c.down as i32 - c.up as i32);
         if way != IVec2::ZERO {
             let to = goalweb::step(&items, selectable[pos], way);
@@ -3717,6 +3819,7 @@ pub fn menu_input(
             Screen::Friend(_) | Screen::ParentOk(_) | Screen::FriendMade(_) | Screen::MyMade(_) => Some(Act::Back),
             Screen::Unpublish(id) => Some(Act::Inside(id.clone())),
             Screen::Panel => Some(Act::Answer(None)),
+            Screen::Own => Some(Act::HudClose),
             Screen::AgentShare(..) => Some(Act::AgentShare(false)),
             // putting back what's on the cursor, then away
             Screen::Chest | Screen::Backpack if focus.cursor.is_some() && !shut => Some(Act::PutAway),
@@ -3879,13 +3982,14 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("subtitles", KnobValue::Toggle(b)) => settings.subtitles = b,
         ("name_tags", KnobValue::Toggle(b)) => settings.name_tags = b,
         ("next_goal", KnobValue::Toggle(b)) => settings.next_goal = b,
+        ("game_huds", KnobValue::Toggle(b)) => settings.game_huds = b,
         ("reduce_flashing", KnobValue::Toggle(b)) => settings.reduce_flashing = b,
         ("hurt_flash", KnobValue::Toggle(b)) => settings.hurt_flash = b,
         ("left_handed", KnobValue::Toggle(b)) => settings.left_handed = b,
         ("knockback", KnobValue::Toggle(b)) => settings.knockback = b,
         ("vitals_shake", KnobValue::Toggle(b)) => settings.vitals_shake = b,
         ("fullscreen", KnobValue::Toggle(b)) => settings.fullscreen = b,
-        ("bridge", KnobValue::Toggle(b)) => settings.dev_bridge = b,
+        ("bridge", KnobValue::Toggle(b)) if !settings.young => settings.dev_bridge = b,
         ("bridge_publish", KnobValue::Toggle(b)) => settings.dev_bridge_publish = b,
         ("minimap_turns", KnobValue::Toggle(b)) => settings.minimap_turns = b,
         ("waypoint_labels", KnobValue::Toggle(b)) => settings.waypoint_labels = b,
@@ -3896,6 +4000,8 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
             // younger players' friends never see their address
             if b {
                 settings.through_relay = true;
+                // and a helper waits for a parent's PIN
+                settings.dev_bridge = false;
             }
         }
         ("sharing", KnobValue::Toggle(b)) if focus.parents_open => settings.sharing = b,
@@ -4235,12 +4341,14 @@ pub fn spawn_effects(mut commands: Commands, fonts: Res<Fonts>) {
 pub fn update_effects(
     me: Res<Me>,
     settings: Res<Settings>,
+    info: Res<WorldInfo>,
+    mut cross: Query<&mut Visibility, With<Crosshair>>,
     atlas: Res<BlockAtlas>,
     mut nodes: ParamSet<(Query<(&EffectChip, &mut Node)>, Query<&mut Node, With<AirTrack>>, Query<&mut Node, With<AirFill>>)>,
     mut icons: Query<(&EffectIcon, &mut ImageNode)>,
     mut texts: Query<(&EffectText, &mut Text)>,
 ) {
-    let effects: Vec<(&str, Option<&str>)> = me.pieces.values().filter(|p| p.at == crate::script::EFFECT).map(|p| (p.text.as_str(), p.icon.as_deref())).take(crate::script::MAX_EFFECTS).collect();
+    let effects: Vec<(&str, Option<&str>)> = me.pieces.values().filter(|p| p.at == crate::script::EFFECT && !info.hides("effects")).map(|p| (p.text.as_str(), p.icon.as_deref())).take(crate::script::MAX_EFFECTS).collect();
     for (chip, mut n) in &mut nodes.p0() {
         n.display = if chip.0 < effects.len() { Display::Flex } else { Display::None };
     }
@@ -4255,7 +4363,13 @@ pub fn update_effects(
         }
     }
     // breath: only in survival, and only once some of it has gone
-    let thirsty = settings.survival && me.air < crate::player::BREATH - 0.01;
+    for mut v in &mut cross {
+        let want = if info.hides("crosshair") { Visibility::Hidden } else { Visibility::Inherited };
+        if *v != want {
+            *v = want;
+        }
+    }
+    let thirsty = settings.survival && !info.hides("air") && me.air < crate::player::BREATH - 0.01;
     for mut n in &mut nodes.p1() {
         n.display = if thirsty { Display::Flex } else { Display::None };
     }
@@ -4274,7 +4388,7 @@ pub struct Labels(pub Vec<(Vec3, String)>);
 /// playing, with the setting on and some goal still to do.
 pub fn next_goal(me: Res<Me>, focus: Res<Focus>, settings: Res<Settings>, info: Res<WorldInfo>, mut text: Query<(&mut Text, &mut Visibility), With<NextGoalText>>, mut seen: Local<(u64, Option<std::collections::BTreeSet<String>>, String)>) {
     let Ok((mut t, mut v)) = text.single_mut() else { return };
-    let show = settings.next_goal && settings.survival && !me.no_hotbar() && info.in_world && focus.screen == Screen::Playing;
+    let show = settings.next_goal && settings.survival && !me.no_hotbar() && info.in_world && !info.hides("goal") && focus.screen == Screen::Playing;
     // worked out again only when the book or what's done changes
     let generation = crate::goals::generation();
     if seen.0 != generation || seen.1 != me.done {
@@ -4338,7 +4452,7 @@ pub fn update_hud(
     // health, hunger and XP are survival's, and go with the hotbar
     let survival = settings.survival && !bare;
     if let Ok(mut n) = bars.p7().single_mut() {
-        n.display = if bare { Display::None } else { Display::Flex };
+        n.display = if bare || info.hides("hotbar") { Display::None } else { Display::Flex };
     }
     for (s, mut border) in &mut slots.p0() {
         *border = BorderColor::all(if s.0 == me.slot { Color::srgb(1.0, 1.0, 1.0) } else { Color::srgba(0.0, 0.0, 0.0, 0.5) });
@@ -4413,11 +4527,11 @@ pub fn update_hud(
             let _ = p;
         }
     }
-    if focus.screen != Screen::Playing {
+    if focus.screen != Screen::Playing || info.hides("prompts") {
         // a menu is open: what pressing would do in the world doesn't apply
         prompt.clear();
     }
-    let held = if focus.screen == Screen::Playing && me.riding.is_none() && show && !bare && !settings.spectator {
+    let held = if focus.screen == Screen::Playing && me.riding.is_none() && show && !bare && !settings.spectator && !info.hides("held") {
         match me.held(settings.survival) {
             0 => String::new(),
             t => crate::items::name(t).to_string(),
@@ -4433,12 +4547,14 @@ pub fn update_hud(
         t.1 -= time.delta_secs();
     }
     toasts.0.retain(|t| t.1 > 0.0);
+    // over Potluck's menus they always show: a code or an error may be there
+    let quiet = info.hides("messages") && matches!(focus.screen, Screen::Playing | Screen::Own);
     if let Ok((mut t, mut v)) = texts.p2().single_mut() {
-        t.0 = toasts.0.iter().map(|t| t.0.clone()).collect::<Vec<_>>().join("\n");
+        t.0 = if quiet { String::new() } else { toasts.0.iter().map(|t| t.0.clone()).collect::<Vec<_>>().join("\n") };
         *v = if t.0.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
     }
     if let Ok(mut t) = texts.p3().single_mut() {
-        t.0 = if info.quiet { String::new() } else { info.line.clone() };
+        t.0 = if info.quiet || info.hides("world") { String::new() } else { info.line.clone() };
     }
     // subtitles, newest at the bottom
     if let Ok((mut t, mut v)) = texts.p6().single_mut() {
@@ -4459,14 +4575,17 @@ pub fn update_hud(
     // creations' meters share the row with it (health only in survival)
     let mut meters: Vec<(f32, [u8; 3])> = me.pieces.iter().filter(|(k, p)| p.at == crate::script::METER && !k.1.starts_with("wear:")).filter_map(|(_, p)| p.meter).take(crate::script::MAX_METERS).collect();
     // the plain bars style shows hunger as one of them too
-    if survival && settings.vitals == "bars" {
+    if info.hides("meters") {
+        meters.clear();
+    }
+    if survival && settings.vitals == "bars" && !info.hides("hunger") {
         if let Some((food, _)) = crate::vitals::food_of(&me) {
             meters.insert(0, (food / 20.0, [224, 160, 64]));
             meters.truncate(crate::script::MAX_METERS);
         }
     }
     if let Ok(mut n) = bars.p1().single_mut() {
-        n.display = if survival && settings.vitals == "bars" { Display::Flex } else { Display::None };
+        n.display = if survival && settings.vitals == "bars" && !info.hides("health") { Display::Flex } else { Display::None };
     }
     for (t, mut n) in &mut bars.p2() {
         n.display = if t.0 < meters.len() { Display::Flex } else { Display::None };
@@ -4478,7 +4597,7 @@ pub fn update_hud(
         }
     }
     // XP, in survival once there's some (`world.reward`)
-    let xp = me.xp.filter(|x| *x > 0 && survival).map(crate::script::xp_level);
+    let xp = me.xp.filter(|x| *x > 0 && survival && !info.hides("xp")).map(crate::script::xp_level);
     if let Ok(mut n) = bars.p4().single_mut() {
         n.display = if xp.is_some() { Display::Flex } else { Display::None };
     }
@@ -4497,7 +4616,7 @@ pub fn update_hud(
     let Ok((camera, ct)) = cam.single() else { return };
     let mut q = texts.p4();
     let mut list: Vec<(Vec2, &String)> = vec![];
-    for (p, text) in &labels.0 {
+    for (p, text) in labels.0.iter().filter(|_| !info.hides("names")) {
         if (ct.translation() - *p).length() > 40.0 {
             continue;
         }

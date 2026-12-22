@@ -29,6 +29,7 @@ pub mod games;
 pub mod gear;
 pub mod green;
 pub mod halves;
+pub mod hud;
 pub mod held;
 pub mod loot;
 pub mod trunk;
@@ -119,6 +120,8 @@ pub fn sim(app: &mut App, seed: u32) {
         .init_resource::<hosting::TickTimes>()
         .init_resource::<sound::Heard>()
         .init_resource::<halves::Halves>()
+        .init_resource::<hud::Screens>()
+        .init_resource::<hud::draw::Pictures>()
         .init_resource::<chat::Chat>()
         .init_resource::<photos::Photos>()
         .init_resource::<check::Hints>()

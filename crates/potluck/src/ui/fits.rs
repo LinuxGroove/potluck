@@ -78,7 +78,7 @@ fn friends() -> crate::share::Friends {
     crate::share::Friends {
         code: "B7K2QX9M".into(),
         friends: vec![f("Drew"), f("Kaden"), f("Sam"), f("Robin")],
-        asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false }],
+        asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false, more: false }],
         asked: vec![f("Jo")],
         blocked: vec![f("Pat")],
     }
@@ -495,6 +495,15 @@ pub fn cases() -> Vec<Case> {
             },
         },
         Case { long: false, name: "load a code", set: |w| { go(w, Screen::Code); focus(w).status = "No creation has that code. Check it and try again.".into() } },
+        Case { long: false, name: "an AI helper, off", set: |w| go(w, Screen::Helper) },
+        Case {
+            long: true,
+            name: "an AI helper, waiting",
+            set: |w| {
+                w.resource_mut::<Settings>().dev_bridge = true;
+                go(w, Screen::Helper);
+            },
+        },
         Case { long: false, name: "look inside", set: |w| go(w, Screen::Inside("mossback".into())) },
         Case {
             long: false,

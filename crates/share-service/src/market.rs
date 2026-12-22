@@ -38,6 +38,8 @@ pub struct App {
     pub playtest_sync: tokio::sync::Mutex<()>,
     /// The shared HTTP client, also the automated reviewer's.
     pub http: reqwest::Client,
+    /// Discover's pages, kept a minute (`discover::Page`).
+    pub discovered: crate::discover::Kept,
 }
 
 #[derive(Debug)]
@@ -149,7 +151,7 @@ pub const POTLUCK: &str = "potluck";
 
 impl App {
     pub fn new(cfg: Config, conn: Connection, git: Forgejo, store: Store, ids: Identity, key: SigningKey, words: Words, http: reqwest::Client) -> App {
-        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new(), playtest_submit: Default::default(), playtest_filing: Default::default(), playtest_sync: Default::default(), http }
+        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new(), playtest_submit: Default::default(), playtest_filing: Default::default(), playtest_sync: Default::default(), http, discovered: Default::default() }
     }
 
     /// The index, for a moment: never held across an await.
@@ -408,12 +410,16 @@ impl App {
             db.execute("INSERT INTO files (creation, n, path, sha256, size) VALUES (?1, ?2, ?3, ?4, ?5)", params![c.id, n, path, f.sha256, f.size as i64])?;
         }
         db.execute(
-            "UPDATE creations SET latest = ?2, name = ?3, kind = ?4, about = ?5, licence = ?6, listing = ?7, updated = ?8, minigame = ?9 WHERE id = ?1",
-            params![c.id, n, if toml.name.is_empty() { c.name.clone() } else { toml.name.clone() }, toml.kind, toml.about, toml.license, listing, t, toml.minigame as i64],
+            "UPDATE creations SET latest = ?2, name = ?3, kind = ?4, about = ?5, licence = ?6, listing = ?7, updated = ?8, minigame = ?9, genres = ?10, themes = ?11, players_min = ?12, players_max = ?13, minutes = ?14, pad = ?15 WHERE id = ?1",
+            params![c.id, n, if toml.name.is_empty() { c.name.clone() } else { toml.name.clone() }, toml.kind, toml.about, toml.license, listing, t, toml.minigame as i64, db::kept_words(&toml.game.genres), db::kept_words(&toml.themes), toml.game.players.map_or(0, |p| p.0 as i64), toml.game.players.map_or(0, |p| p.1 as i64), toml.game.minutes.unwrap_or(0) as i64, toml.game.pad.unwrap_or(true) as i64],
         )?;
         if state == "waiting" {
             let why = if c.listing == "listed" { "update" } else { "new_maker" };
             db::enqueue(&db, c.id, n, why, "")?;
+        } else if state == "ok" && c.all_ages && c.base.is_none() {
+            // a trusted maker's update is out at once, but younger players
+            // stay on the checked version until someone looks at this one
+            db::enqueue(&db, c.id, n, "ages", "")?;
         }
         // The game's own creations aren't a stranger's code: no person needs to look.
         if !held && c.base.is_none() && checks::warned(&results) {
@@ -574,7 +580,7 @@ impl App {
 
     /// What a code loads: the signed manifest of the newest version anyone
     /// may load (or its maker's newest), counting a play.
-    pub fn load(&self, code: &str, version: Option<i64>, who: Option<&Account>, anon: &str) -> R<(Creation, db::Version)> {
+    pub fn load(&self, code: &str, version: Option<i64>, who: Option<&Account>, young: bool, anon: &str) -> R<(Creation, db::Version)> {
         let code = codes::clean(code);
         let db = self.db();
         let Some(c) = db::creation_by_code(&db, &code)? else { return fail(404, "no creation has that code") };
@@ -588,7 +594,11 @@ impl App {
         let v = match version {
             Some(n) => db::version(&db, c.id, n)?.filter(|v| mine || v.state != "held"),
             None if mine => db::version(&db, c.id, c.latest)?,
-            None => db::loadable(&db, c.id)?,
+            // younger players stay on the version that was checked for them
+            None => match if young { db::approved(&db, c.id)? } else { None } {
+                Some(v) => Some(v),
+                None => db::loadable(&db, c.id)?,
+            },
         };
         let Some(v) = v else { return fail(404, "that creation has no version you can load yet") };
         count_play(&db, &c, who, anon)?;
@@ -611,6 +621,7 @@ impl App {
     pub fn star(&self, me: &Account, code: &str, on: bool) -> R<i64> {
         let db = self.db();
         let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
+        crate::limits::take(&db, me, crate::limits::Doing::Favorite, &c.code)?;
         let changed = if on {
             db.execute("INSERT INTO stars (user_id, creation, created) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![me.user_id, c.id, now()])?
         } else {
@@ -682,10 +693,11 @@ impl App {
         if c.owner == me.user_id {
             return fail(400, "you can't report your own creation");
         }
-        let recent: i64 = db.query_row("SELECT COUNT(*) FROM reports WHERE reporter = ?1 AND created > ?2", params![me.user_id, now() - 3600], |r| r.get(0))?;
-        if recent >= 10 {
-            return fail(429, "that's a lot of reports in an hour; a moderator will get to them");
+        // danger is always heard; other reasons have a day's limit
+        if reason != "unsafe" {
+            crate::limits::take(&db, me, crate::limits::Doing::Report, &c.code)?;
         }
+        crate::limits::complaint(&db, &me.user_id, &c.owner)?;
         let note: String = note.chars().take(500).collect();
         db.execute(
             "INSERT INTO reports (creation, version, reporter, reason, note, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (creation, reporter) DO UPDATE SET reason = ?4, note = ?5, open = 1",
@@ -744,6 +756,7 @@ impl App {
             None => {
                 let id: i64 = {
                     let db = self.db();
+                    crate::limits::take(&db, me, crate::limits::Doing::Suggest, &parent.owner)?;
                     db.query_row(
                         "INSERT INTO suggestions (creation, from_creation, from_version, pull, by_user, title, body, state, created) VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, 'opening', ?7) RETURNING id",
                         params![parent.id, remix.id, remix.latest, me.user_id, title, body, now()],
@@ -943,14 +956,21 @@ impl App {
     }
 
     /// A moderator marks a creation's newest version checked for all ages,
-    /// or takes the mark off. A new version starts without it.
+    /// or takes the mark off every version. A new version starts without it,
+    /// and younger players stay on the last one checked until it's looked at.
     pub fn set_all_ages(&self, moderator: &Account, code: &str, on: bool) -> R<()> {
         if !moderator.moderator {
             return fail(403, "only moderators can do that");
         }
         let db = self.db();
         let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
-        db.execute("UPDATE versions SET all_ages = ?3 WHERE creation = ?1 AND n = ?2", params![c.id, c.latest, on])?;
+        if on {
+            db.execute("UPDATE versions SET all_ages = 1, state = CASE state WHEN 'waiting' THEN 'ok' ELSE state END WHERE creation = ?1 AND n = ?2", params![c.id, c.latest])?;
+            db::keep_checked(&db, c.id, c.latest)?;
+            db.execute("UPDATE queue SET open = 0, decided_by = ?2, decision = 'list_all', decided_at = ?3 WHERE creation = ?1 AND why = 'ages' AND open = 1", params![c.id, moderator.user_id, now()])?;
+        } else {
+            db.execute("UPDATE versions SET all_ages = 0 WHERE creation = ?1", [c.id])?;
+        }
         db::log(&db, &moderator.user_id, if on { "all_ages" } else { "not_all_ages" }, &c.code, "");
         Ok(())
     }
@@ -973,8 +993,9 @@ impl App {
             Ok(())
         };
         match decision {
-            // looked at and fine: the waiting versions are ok, and it's listed if its maker asked
+            // looked at and fine, though not for the youngest: the waiting versions are ok, and it's listed if its maker asked
             "list" => {
+                db.execute("UPDATE versions SET all_ages = 0 WHERE creation = ?1", [creation])?;
                 db.execute("UPDATE versions SET state = 'ok' WHERE creation = ?1 AND state = 'waiting' AND n <= ?2", params![creation, version])?;
                 let listing = if c.listing == "withdrawn" { "withdrawn" } else if c.visibility == "everyone" { "listed" } else { "unlisted" };
                 db.execute("UPDATE creations SET listing = ?2, hidden_from = NULL WHERE id = ?1", params![creation, listing])?;
@@ -984,6 +1005,7 @@ impl App {
             // looked at, fine for everyone, and fine for the youngest players too
             "list_all" => {
                 db.execute("UPDATE versions SET state = 'ok', all_ages = 1 WHERE creation = ?1 AND ((state = 'waiting' AND n <= ?2) OR n = ?2)", params![creation, version])?;
+                db::keep_checked(&db, creation, version)?;
                 let listing = if c.listing == "withdrawn" { "withdrawn" } else if c.visibility == "everyone" { "listed" } else { "unlisted" };
                 db.execute("UPDATE creations SET listing = ?2, hidden_from = NULL WHERE id = ?1", params![creation, listing])?;
                 db.execute("UPDATE reports SET open = 0 WHERE creation = ?1", [creation])?;
@@ -1121,6 +1143,9 @@ impl App {
         }
         let avatar = avatar.map(|a| a.encode()).unwrap_or_else(|| me.avatar.clone());
         let db = self.db();
+        if name != me.name || avatar != me.avatar {
+            crate::limits::take(&db, me, crate::limits::Doing::Rename, "")?;
+        }
         db.execute("UPDATE accounts SET name = ?2, about = ?3, avatar = ?4, named_on_web = 1 WHERE user_id = ?1", params![me.user_id, name, about, avatar])?;
         db::log(&db, &me.user_id, "profile", &me.handle, "");
         // Search finds creations by their maker's name too.

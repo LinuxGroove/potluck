@@ -368,7 +368,7 @@ Run the market's checks first (from source: `target/release/potluck-share check 
 
 Then, as in Tutorial 2: **Esc**, **Creations in this world**, Pocket Cat, **Look inside**, **Share**, and choose **Share by code only** or **Share to Everyone**. **You should see** a code your friends can type into **Enter a code**. Their world gets your cats, with your fur color knob and all.
 
-> A **cover picture** makes your creation's card nicer: put a `cover.png` in the folder. Your helper's `screenshot` tool can take one with the cat in it.
+> A **cover picture** makes your creation's card nicer: frame the cat in the world and ask your helper to take one with its `screenshot` tool.
 
 ## You did it!
 

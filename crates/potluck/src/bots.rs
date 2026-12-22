@@ -205,7 +205,7 @@ fn main() {
             let line = json!({
                 "minutes": (mins * 10.0).round() / 10.0,
                 "connected": bots.iter().filter(|b| b.welcomed).count(),
-                "server_players": s["players"].as_array().map(|a| a.len()),
+                "server_players": transport::players_in(&s),
                 "creatures": s["creatures"], "creations": s["creations"].as_array().map(|a| a.len()),
                 "tick_ms": s["tick_ms"], "tick_ms_max": s["tick_ms_max"],
                 "server_bytes_per_second": s["bytes_per_second"], "up_seconds": s["up_seconds"],

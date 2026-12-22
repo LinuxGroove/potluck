@@ -300,6 +300,7 @@ impl App {
         self.may_join(&db, me, &w)?;
         let host = db::account(&db, &w.owner)?.ok_or(Fail { status: 404, message: "that world's host has gone".into() })?;
         allow_relay(&db, peer, now() + PLAYER_RELAY)?;
+        crate::privacy::met(&db, &me.user_id, &w.owner)?;
         db.execute("DELETE FROM world_invites WHERE world = ?1 AND friend = ?2", params![w.code, me.user_id])?;
         drop(db);
         let pass = self.peer_pass(me, &w.key, peer)?;
@@ -318,6 +319,7 @@ impl App {
         if friend.young && w.who != "friends" {
             return fail(403, format!("{} is under 13, so they can join when your world is set to Friends", friend.name));
         }
+        crate::limits::take(&db, me, crate::limits::Doing::Invite, &friend.user_id)?;
         db.execute("INSERT INTO world_invites (world, friend, sent) VALUES (?1, ?2, ?3) ON CONFLICT(world, friend) DO UPDATE SET sent = excluded.sent", params![w.code, friend.user_id, now()])?;
         Ok(friend.name)
     }

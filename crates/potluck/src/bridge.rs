@@ -436,6 +436,12 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
         r#"{"type":"object","properties":{"types":{"type":"boolean","description":"The API's Luau types (types/potluck.d.luau) instead"}}}"#,
     ),
     (
+        "new_game",
+        "Start a new game",
+        "Makes a new creation of the player's own from one that already works, in a folder of its own, and says where. It starts from Zone Rush, a small team game with a waiting room, rounds, scores and tests, unless `from` names another. Then edit its files, reload and test it. It isn't started in the world: the player hosts a mini game from Games.",
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"What the game is called, 2 to 40 letters"},"about":{"type":"string","description":"One or two sentences about it for its page"},"from":{"type":"string","description":"The id of the creation to start from (zone-rush unless said)"}},"required":["name"]}"#,
+    ),
+    (
         "reload",
         "Reload a creation",
         "Reads one of the player's creations from its folder again (or finds a new folder) and starts or restarts it in the world, keeping its creatures and what they remember. Says what went wrong, with the line, if it can't start; the last version that started keeps running.",
@@ -468,7 +474,7 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
     (
         "publish",
         "Share a creation on the market",
-        "Shares one of the player's own creations on the market, as the signed-in player: by its code (only people who have it can load it) or to Everyone (listed once a moderator has looked at it). Sharing again makes the next version (it says if nothing changed; force saves one anyway). Nothing is shared without the player's yes, every time: by default the game asks them on its screen with the creation's name and who can see it, and this answers when they choose (give them a minute). If the player has allowed helpers to publish without that (Settings, under the dev bridge), you must first ask them yourself in your chat, saying what is being published and who can see it, wait for a clear yes to that publish, and only then call this with confirmed true. Never publish on your own, in an automatic or unattended run, or on an earlier yes. A cover.png (or .jpg) in the creation's folder goes with it as the picture on its card (screenshot with cover saves one). Say what changed to the player yourself; run test and check first.",
+        "Shares one of the player's own creations on the market, as the signed-in player: by its code (only people who have it can load it) or to Everyone (listed once a moderator has looked at it). Sharing again makes the next version (it says if nothing changed; force saves one anyway). Nothing is shared without the player's yes, every time: by default the game asks them on its screen with the creation's name and who can see it, and this answers when they choose (give them a minute). If the player has allowed helpers to publish without that (Settings, under the dev bridge), you must first ask them yourself in your chat, saying what is being published and who can see it, wait for a clear yes to that publish, and only then call this with confirmed true. Never publish on your own, in an automatic or unattended run, or on an earlier yes. The picture on its card is one the game took: screenshot with cover takes one on purpose, else it's the game's own picture of the creation (picture files in the folder are never used). Say what changed to the player yourself; run test and check first.",
         r#"{"type":"object","properties":{"creation":{"type":"string","description":"Its id: the folder's name"},"to":{"type":"string","enum":["code","everyone"],"description":"code (the default) or everyone"},"confirmed":{"type":"boolean","description":"true only when the player has just said yes to this exact publish in your chat with them. Ask them every time, saying what it is and who can see it; never decide for them, never reuse an earlier yes, never set it in an unattended or automatic run. Without it (or if the player hasn't allowed this in the game's settings) the game asks them on screen instead"},"force":{"type":"boolean","description":"Save a new version even though nothing changed since the last (only after the market said nothing changed)"}},"required":["creation"]}"#,
     ),
     (
@@ -486,7 +492,7 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
     (
         "screenshot",
         "Take a screenshot",
-        "A picture of the game's screen as it is now, as PNG. With cover set to one of the player's creations, it's also kept as cover.png in that creation's folder (replacing any there), the picture publish sends with it: frame the creation in the world first.",
+        "A picture of the game's screen as it is now, as PNG. With cover set to one of the player's creations, the game also keeps it as that creation's cover (replacing the last one), the picture publish sends with it: frame the creation in the world first.",
         r#"{"type":"object","properties":{"width":{"type":"integer","minimum":256,"maximum":1920,"description":"Scaled down to at most this wide (1024 unless asked)"},"cover":{"type":"string","description":"A creation's id: keep the picture as its cover"}}}"#,
     ),
 ];
@@ -522,6 +528,8 @@ pub struct Cx<'a> {
     pub halves: Option<&'a crate::halves::Halves>,
     pub in_world: bool,
     pub survival: bool,
+    /// The player's name, for what a helper makes for them.
+    pub maker: String,
     /// 0 is midnight, 0.5 noon.
     pub day: f32,
 }
@@ -538,12 +546,36 @@ fn known(cx: &Cx, id: &str) -> Result<(), String> {
     }
 }
 
+/// Starts a game from another creation, under its own name.
+fn new_game(args: &Value, cx: &mut Cx) -> Result<String, String> {
+    let name = arg(args, "name")?.trim();
+    if !(2..=40).contains(&name.chars().count()) || name.chars().any(char::is_control) {
+        return Err("a game's name is 2 to 40 letters".into());
+    }
+    let from = args.get("from").and_then(Value::as_str).unwrap_or("zone-rush");
+    known(cx, from)?;
+    let maker = if cx.maker.is_empty() { "Me" } else { &cx.maker };
+    let id = cx.lib.remix_as(from, maker, Some(name))?;
+    let about: String = args.get("about").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control()).take(300).collect();
+    let c = cx.lib.list.get_mut(&id).ok_or("it was made, but couldn't be read back")?;
+    let dir = c.dir.clone().unwrap_or_default();
+    if !about.is_empty() {
+        c.manifest.about = about;
+        let text = toml::to_string_pretty(&c.manifest).unwrap_or_default();
+        std::fs::write(dir.join("potluck.toml"), &text).map_err(|e| format!("couldn't write potluck.toml: {e}"))?;
+        c.files.insert("potluck.toml".into(), text);
+    }
+    let files: Vec<&String> = c.files.keys().filter(|f| !f.starts_with("types/")).collect();
+    Ok(format!("Made {name}, a remix of {from}, with the id {id}, in {}. Its files: {}. Read them and the guide, change them, then test it.", dir.display(), files.iter().map(|f| f.as_str()).collect::<Vec<_>>().join(", ")))
+}
+
 /// Runs a tool, but for the screenshot, which needs a frame drawn.
 pub fn answer(name: &str, args: &Value, cx: &mut Cx) -> Answer {
     let one = |s: String| Ok(vec![Part::Text(s)]);
     match name {
         "creations" => one(pretty(&list(cx))),
         "guide" => one(if args.get("types").and_then(Value::as_bool) == Some(true) { creations::TYPES.into() } else { creations::AGENTS_MD.into() }),
+        "new_game" => one(new_game(args, cx)?),
         "reload" => one(reload(arg(args, "creation")?, cx)?),
         "log" => one(log(arg(args, "creation")?, args.get("lines").and_then(Value::as_u64).unwrap_or(50).clamp(1, 200) as usize, cx)?),
         "run" => {
@@ -874,6 +906,8 @@ fn serve(
         bridge.problem = None;
         if focus.bridge.is_some() {
             focus.bridge = None;
+            focus.bridge_address = None;
+            focus.helper = None;
         }
         return;
     }
@@ -891,19 +925,26 @@ fn serve(
         (Some(o), _) => Some(format!("Add http://127.0.0.1:{}/mcp to your coding helper as an MCP server", o.port)),
         (None, p) => p.clone(),
     };
+    let address = bridge.address();
+    if focus.bridge_address != address {
+        focus.bridge_address = address;
+    }
     if focus.bridge != says {
         focus.bridge = says;
     }
     let Some(open) = &bridge.open else { return };
     for call in open.calls() {
         match call {
-            Call::Hello(who) => toasts.push(format!("{who} connected through the dev bridge")),
+            Call::Hello(who) => {
+                toasts.push(format!("{who} connected through the dev bridge"));
+                focus.helper = Some(who);
+            }
             Call::Tool { name, args, reply } if name == "screenshot" => {
                 let width = args.get("width").and_then(Value::as_u64).unwrap_or(1024).clamp(256, 1920) as u32;
-                // for a creation's cover: kept as cover.png in its folder, which a share sends with it
+                // for a creation's cover: kept with the game's own pictures, and a share sends it
                 let cover = match args.get("cover").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                     None => Ok(None),
-                    Some(id) => lib.list.get(id).filter(|c| c.editable()).and_then(|c| c.dir.clone()).map(|d| Some((id.to_string(), d.join("cover.png")))).ok_or_else(|| format!("\"{id}\" isn't one of the player's own creations with a folder (creations lists them)")),
+                    Some(id) => lib.list.get(id).filter(|c| c.editable() && c.dir.is_some()).map(|_| Some((id.to_string(), crate::photos::taken(id)))).ok_or_else(|| format!("\"{id}\" isn't one of the player's own creations with a folder (creations lists them)")),
                 };
                 let cover = match cover {
                     Ok(c) => c,
@@ -918,8 +959,8 @@ fn serve(
                         let mut out = png_of(&shot.image, if cover.is_some() { width.min(960) } else { width }).map(|png| vec![Part::Png(png)]);
                         if let (Ok(parts), Some((id, path))) = (&mut out, &cover) {
                             if let Some(Part::Png(png)) = parts.first() {
-                                match std::fs::write(path, png) {
-                                    Ok(()) => parts.push(Part::Text(format!("Saved as {}: it's {id}'s cover picture when you publish it.", path.display()))),
+                                match path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(path, png)) {
+                                    Ok(()) => parts.push(Part::Text(format!("Kept: it's {id}'s cover picture when you publish it."))),
                                     Err(e) => out = Err(format!("couldn't save the cover: {e}")),
                                 }
                             }
@@ -982,6 +1023,7 @@ fn serve(
                     halves: halves.as_deref(),
                     in_world: info.in_world,
                     survival: settings.as_ref().is_some_and(|s| s.survival),
+                    maker: settings.as_ref().map(|s| s.name.clone()).unwrap_or_default(),
                     day: clock.time,
                 };
                 let _ = reply.send(answer(&name, &args, &mut cx));

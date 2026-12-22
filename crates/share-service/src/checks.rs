@@ -35,6 +35,12 @@ pub struct Toml {
     /// Items of its own (world 0.25): `[items.lamp_oil]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, toml::Value>,
+    /// What it changes about the player's screen (hud 0.1): `[hud]`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hud: BTreeMap<String, serde_json::Value>,
+    /// Pictures for its screens: `[pictures.shield]`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pictures: BTreeMap<String, serde_json::Value>,
     /// "player" for a screen creation: its client half alone, on the
     /// player's own game (the game's `Manifest::on_screen_only`).
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -42,6 +48,12 @@ pub struct Toml {
     /// A mini game that takes a world over (the game's `Manifest::minigame`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub minigame: bool,
+    /// How a game plays: `[game]`.
+    #[serde(skip_serializing_if = "potluck_catalog::Game::is_empty")]
+    pub game: potluck_catalog::Game,
+    /// What it feels like or when it fits.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub themes: Vec<String>,
     /// Creations it's built from (the game's `uses::UseRef`): `[uses]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub uses: BTreeMap<String, Use>,
@@ -537,12 +549,38 @@ pub fn item_problems(items: &BTreeMap<String, toml::Value>) -> Vec<String> {
     out
 }
 
+/// What a creation's `[hud]` and `[pictures]` come to: whether the game can
+/// read them, and whether it all fits the screens people play on. What its
+/// client half draws is checked by the dev bridge, which runs it.
+fn hud_check(hud: &BTreeMap<String, serde_json::Value>, pictures: &BTreeMap<String, serde_json::Value>) -> Check {
+    let mut problems: Vec<String> = pictures.iter().filter_map(|(n, v)| potluck_hud::Picture::read(n, v).err()).collect();
+    if pictures.len() > potluck_hud::MAX_PICTURES {
+        problems.push(format!("{} pictures, and the most is {}", pictures.len(), potluck_hud::MAX_PICTURES));
+    }
+    match potluck_hud::Def::read(hud) {
+        Err(e) => problems.push(e),
+        Ok(d) => {
+            let list = d.pieces();
+            let roots: Vec<(String, &potluck_hud::Piece)> = list.iter().map(|(n, p)| (n.clone(), p)).collect();
+            problems.extend(potluck_hud::problems(&roots));
+            let over = potluck_hud::overlaps(&roots);
+            if problems.is_empty() && !over.is_empty() {
+                return Check::new("Screen", "warn", over.join("; "));
+            }
+        }
+    }
+    match problems.is_empty() {
+        true => Check::new("Screen", "pass", "its screen fits every size people play at"),
+        false => Check::new("Screen", "fail", problems.join("; ")),
+    }
+}
+
 /// The sides a box can join toward (the game's `made::SIDE_NAMES`).
 const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.53"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.8"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.17"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.3")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.53"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.8"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.17"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.3"), ("hud", "0.1")];
 /// A kind as the market knows it: "blocks", "Block" and " creatures " are
 /// "block" and "creature", so a plural or a capital doesn't stop a share.
 /// Anything else comes back as written, trimmed and lowercased, for the check
@@ -562,7 +600,7 @@ pub fn normal_kind(kind: &str) -> String {
     k
 }
 
-pub const KINDS: &[&str] = &["creature", "block", "item", "food", "vehicle", "sky", "building", "music", "npc", "tool", "game", "mod", "world", "thing"];
+pub const KINDS: &[&str] = &["creature", "block", "item", "food", "vehicle", "sky", "building", "music", "npc", "tool", "game", "mod", "world", "hud", "thing"];
 pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 
 pub const MAX_FILES: usize = 64;
@@ -763,6 +801,7 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
             if m.name.trim().is_empty() || m.name.chars().count() > 48 {
                 problems.push("its name must be 1 to 48 letters".to_string());
             }
+            problems.extend(potluck_catalog::problems(&m.game, &m.themes));
             if m.about.chars().count() > 500 {
                 problems.push("its about is over 500 letters".into());
             }
@@ -878,6 +917,11 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
         });
     }
 
+    // What it does to the screen (hud 0.1), read as the game reads it
+    if let Some(m) = manifest.as_ref().filter(|m| !m.hud.is_empty() || !m.pictures.is_empty()) {
+        out.push(hud_check(&m.hud, &m.pictures));
+    }
+
     // Its Blockbench models (world 0.11), read as the game reads them
     let models: Vec<_> = files.iter().filter(|(n, _)| n.ends_with(".bbmodel")).collect();
     if !models.is_empty() {
@@ -928,6 +972,9 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
         let mut in_code = Vec::new();
         // what players see its blocks called
         if let Some(m) = &manifest {
+            for key in m.pictures.keys() {
+                in_code.extend(words.find(key));
+            }
             for (key, b) in m.blocks.iter().chain(&m.items) {
                 in_code.extend(words.find(key));
                 for said in ["name", "says", "relic", "card"] {

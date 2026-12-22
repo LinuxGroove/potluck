@@ -33,9 +33,9 @@ const REMOVED_DAYS: i64 = 3;
 /// Mini games the game is offered at once.
 const GAMES_MAX: i64 = 60;
 
-/// What a creation must be to show here: listed, its newest version looked
-/// at and checked for all ages, and its maker neither banned nor younger.
-const PUBLIC: &str = "c.listing = 'listed' AND a.banned = 0 AND a.young = 0 AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.n = c.latest AND v.all_ages = 1 AND v.state = 'ok')";
+/// What a creation must be to show here: listed, a version of it looked at
+/// and checked for all ages (that one is what shows), and its maker neither banned nor younger.
+const PUBLIC: &str = "c.listing = 'listed' AND a.banned = 0 AND a.young = 0 AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.all_ages = 1 AND v.state = 'ok')";
 
 pub fn routes() -> Router<Shared> {
     Router::new()
@@ -65,6 +65,7 @@ fn failed(f: Fail) -> Response {
     r
 }
 
+/// What the public sees is the version that was checked (`Creation::checked`).
 fn view(c: &Creation, files: Vec<Value>, from: Option<String>) -> Value {
     json!({
         "code": c.code, "pretty": codes::pretty(&c.code), "name": c.name, "kind": c.kind, "about": c.about,
@@ -95,6 +96,7 @@ impl App {
     }
 
     fn public_view(&self, db: &crate::sql::Connection, c: &Creation) -> Value {
+        let c = &c.clone().checked();
         let files: Vec<Value> = db
             .prepare("SELECT path, size FROM files WHERE creation = ?1 AND n = ?2 ORDER BY path LIMIT 200")
             .and_then(|mut st| st.query_map(params![c.id, c.latest], |r| Ok(json!({ "path": r.get::<_, String>(0)?, "size": r.get::<_, i64>(1)? }))).map(|rows| rows.flatten().collect()))
@@ -109,7 +111,7 @@ impl App {
     pub fn public_games(&self) -> R<Vec<Value>> {
         let db = self.db();
         let list = db::creations_where(&db, &format!("WHERE {PUBLIC} AND c.minigame = 1 AND c.base IS NULL ORDER BY c.plays DESC, c.stars DESC, c.id LIMIT {GAMES_MAX}"), &[])?;
-        Ok(list.iter().map(|c| json!({ "code": c.code, "name": c.name, "about": c.about, "by": c.maker, "plays": c.plays, "stars": c.stars })).collect())
+        Ok(list.into_iter().map(|c| c.checked()).map(|c| json!({ "code": c.code, "name": c.name, "about": c.about, "by": c.maker, "plays": c.plays, "stars": c.stars })).collect())
     }
 
     /// Codes taken down in the last few days: a page built before then should hide itself.

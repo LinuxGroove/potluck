@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use mlua::{Function, Lua, Table, Value, VmState};
 
 use crate::creations::{Creation, Library};
+use crate::hud::lua::{Desk, Said};
 use crate::noise::Rng;
 use crate::script::{self, bad, Note, Piece, PlayerInfo, Slice, Waiting, MAX_HANDLERS, MAX_PIECES, NOTES_UP_A_SECOND, SOUNDS_A_SECOND};
 use crate::sound::Play;
@@ -58,6 +59,15 @@ struct Out {
     log: Vec<String>,
 }
 
+/// What the player did with a creation's screen, for its half.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Did {
+    Pressed(u32),
+    Closed,
+    /// The host opened one.
+    Opened(String),
+}
+
 /// One creation's client half on this game.
 pub struct Half {
     /// What it started from: a change to any file starts it again.
@@ -87,6 +97,8 @@ struct Running {
     /// A screen creation's (`side = "player"`): the player's own, run in
     /// any world, seeing nothing of the world but the block they aim at.
     own: bool,
+    /// Its player's screen (`@potluck/hud`).
+    desk: Arc<Mutex<Desk>>,
 }
 
 /// What every half did since it was last asked, for the game to show,
@@ -96,6 +108,10 @@ pub struct HalfOutput {
     /// (creation, id, piece or None): lines on this player's screen.
     pub pieces: Vec<(String, String, Option<Piece>)>,
     pub sounds: Vec<Play>,
+    /// What changed about the player's HUD and screens.
+    pub said: Vec<(String, Said)>,
+    /// Halves that stopped: all of theirs goes.
+    pub gone: Vec<String>,
     /// Messages to their creations on the host.
     pub notes: Vec<Note>,
 }
@@ -106,6 +122,7 @@ pub struct Halves {
     pub list: BTreeMap<String, Half>,
     /// Pieces of halves that stopped, to take off the screen.
     hide: Vec<(String, String)>,
+    gone: Vec<String>,
     /// The time of day halves see, from this game's clock.
     pub day: Option<f32>,
 }
@@ -137,6 +154,7 @@ impl Running {
         let out = Arc::new(Mutex::new(Out { sound_budget: SOUNDS_A_SECOND, note_budget: NOTES_UP_A_SECOND, ..default() }));
         let rng = Arc::new(Mutex::new(Rng::new(crate::noise::seed_of(&creation.id) ^ me.id.wrapping_mul(0x9e37_79b9))));
         let me = Arc::new(Mutex::new(me));
+        let desk: Arc<Mutex<Desk>> = Arc::default();
         let clock = Arc::new(Mutex::new(0.0f64));
         let day = Arc::new(Mutex::new(crate::render::Clock::default().time));
         let eyes: Arc<Mutex<(Vec3, Option<IVec3>)>> = Arc::new(Mutex::new((seen.map_or(Vec3::NEG_Z, |s| s.look), seen.and_then(|s| s.aim))));
@@ -334,7 +352,8 @@ impl Running {
                 })?,
             )?;
             sound.set("names", lua.create_function(move |_, ()| Ok(own.names()))?)?;
-            // require: these four, or another of the creation's files
+            let hud = crate::hud::lua::half(&lua, &desk)?;
+            // require: these five, or another of the creation's files
             let files = creation.files.clone();
             let cache = lua.create_table()?;
             let req = lua.create_function(move |lua, name: String| {
@@ -344,7 +363,8 @@ impl Running {
                         "net" => Ok(Value::Table(net.clone())),
                         "ui" => Ok(Value::Table(ui.clone())),
                         "sound" => Ok(Value::Table(sound.clone())),
-                        m => Err(bad(format!("@potluck/{m} works in the creation's main file, on the world's host; a client half has net, ui, sound and world's timers"))),
+                        "hud" => Ok(Value::Table(hud.clone())),
+                        m => Err(bad(format!("@potluck/{m} works in the creation's main file, on the world's host; a client half has net, ui, hud, sound and world's timers"))),
                     };
                 }
                 script::own_file(lua, &files, &cache, &name)
@@ -361,7 +381,7 @@ impl Running {
         };
         setup(&mut unbound).map_err(|e| e.to_string())?;
         let src = creation.files.get(file).ok_or_else(|| format!("{} has no {file} for its client half", creation.manifest.name))?;
-        let r = Running { lua, world, unbound, eyes, waiting, on, out, me, clock, day, deadline, own: screen_only };
+        let r = Running { lua, world, unbound, eyes, waiting, on, out, me, clock, day, deadline, own: screen_only, desk };
         r.seeing(seen, || r.lua.load(src.as_str()).set_name(format!("@{file}")).exec()).map_err(|e| tidy(&e))?;
         Ok(r)
     }
@@ -436,7 +456,7 @@ impl Running {
     }
 
     /// One frame: what its creation sent, then its timers.
-    fn frame(&self, dt: f32, me: &PlayerInfo, notes: Vec<Note>, seen: Option<&Seen>) -> Result<(), String> {
+    fn frame(&self, dt: f32, me: &PlayerInfo, notes: Vec<Note>, did: Vec<Did>, seen: Option<&Seen>) -> Result<(), String> {
         *self.me.lock().unwrap() = me.clone();
         *self.clock.lock().unwrap() += dt as f64;
         {
@@ -452,6 +472,13 @@ impl Running {
                     for (_, f) in on.iter().filter(|(t, _)| *t == n.topic) {
                         f.call::<()>(script::from_json(&self.lua, &n.value)?)?;
                     }
+                }
+            }
+            for d in did {
+                match d {
+                    Did::Pressed(id) => crate::hud::lua::press(&self.desk, id)?,
+                    Did::Closed => crate::hud::lua::close(&self.desk, false)?,
+                    Did::Opened(name) => crate::hud::lua::open_for_host(&self.desk, &name)?,
                 }
             }
             script::run_timers(&self.waiting, dt as f64)
@@ -504,6 +531,7 @@ impl Halves {
 
     fn stop(&mut self, id: &str) {
         if let Some(h) = self.list.remove(id) {
+            self.gone.push(id.to_string());
             if let Some(r) = h.run {
                 let o = r.out.lock().unwrap();
                 self.hide.extend(o.shown.iter().map(|p| (id.to_string(), p.clone())));
@@ -514,6 +542,16 @@ impl Halves {
     /// Gives each half what its creation sent this frame, and runs its
     /// timers. A half that fails stops, and says why in Look inside.
     pub fn frame(&mut self, dt: f32, me: &PlayerInfo, notes: Vec<Note>, seen: Option<&Seen>) {
+        self.frame_with(dt, me, notes, vec![], None, seen)
+    }
+
+    /// The same, with what the player did on creations' screens and the
+    /// values those show.
+    pub fn frame_with(&mut self, dt: f32, me: &PlayerInfo, notes: Vec<Note>, did: Vec<(String, Did)>, values: Option<&crate::hud::Screens>, seen: Option<&Seen>) {
+        let mut done: BTreeMap<String, Vec<Did>> = BTreeMap::new();
+        for (c, d) in did {
+            done.entry(c).or_default().push(d);
+        }
         let mut by: BTreeMap<String, Vec<Note>> = BTreeMap::new();
         for n in notes {
             by.entry(n.creation.clone()).or_default().push(n);
@@ -523,12 +561,16 @@ impl Halves {
             if let Some(d) = self.day {
                 *r.day.lock().unwrap() = d;
             }
-            if let Err(e) = r.frame(dt, me, by.remove(id).unwrap_or_default(), seen) {
+            if let Some(v) = values {
+                v.tell(id, &r.desk);
+            }
+            if let Err(e) = r.frame(dt, me, by.remove(id).unwrap_or_default(), done.remove(id).unwrap_or_default(), seen) {
                 warn!("{id}'s client half stopped: {e}");
                 h.error = Some(e);
                 let r = h.run.take().unwrap();
                 let mut o = r.out.lock().unwrap();
                 h.log.append(&mut o.log);
+                self.gone.push(id.clone());
                 self.hide.extend(o.shown.iter().map(|p| (id.clone(), p.clone())));
             }
         }
@@ -536,12 +578,13 @@ impl Halves {
 
     /// What the halves showed, played and sent since last asked.
     pub fn take(&mut self) -> HalfOutput {
-        let mut out = HalfOutput { pieces: self.hide.drain(..).map(|(c, id)| (c, id, None)).collect(), ..default() };
+        let mut out = HalfOutput { pieces: self.hide.drain(..).map(|(c, id)| (c, id, None)).collect(), gone: std::mem::take(&mut self.gone), ..default() };
         for (id, h) in self.list.iter_mut() {
             let Some(r) = &h.run else { continue };
             let mut o = r.out.lock().unwrap();
             out.pieces.extend(o.pieces.drain(..).map(|(p, piece)| (id.clone(), p, piece)));
             out.sounds.append(&mut o.sounds);
+            out.said.extend(r.desk.lock().unwrap().said.drain(..).map(|s| (id.clone(), s)));
             out.notes.extend(o.notes.drain(..).map(|(topic, value)| Note { creation: id.clone(), topic, value }));
             h.log.append(&mut o.log);
             if h.log.len() > 200 {
@@ -568,6 +611,7 @@ pub fn run(
     mut heard: ResMut<crate::sound::Heard>,
     clock: Res<crate::render::Clock>,
     voxels: Res<Voxels>,
+    screens: Option<ResMut<crate::hud::Screens>>,
 ) {
     let Some(mut me) = me else { return };
     halves.day = Some(clock.time);
@@ -578,8 +622,21 @@ pub fn run(
     // a world's host can turn screen creations off (a mini game, say)
     halves.sync(info.in_world.then_some(&*lib), &mine, Some(&seen), net.screens_allowed());
     let notes = std::mem::take(&mut me.notes);
-    halves.frame(time.delta_secs().min(0.25), &mine, notes, Some(&seen));
+    let mut screens = screens;
+    let did = screens.as_mut().map(|s| std::mem::take(&mut s.did)).unwrap_or_default();
+    halves.frame_with(time.delta_secs().min(0.25), &mine, notes, did, screens.as_deref(), Some(&seen));
     let out = halves.take();
+    if let Some(s) = screens.as_mut() {
+        for c in &out.gone {
+            s.forget(c);
+        }
+        for (c, said) in out.said {
+            s.hear(&c, said);
+        }
+        for c in std::mem::take(&mut s.closed) {
+            actions.0.push((net.my_id, crate::game::Action::Net(Note { creation: c, topic: crate::hud::CLOSED.into(), value: serde_json::Value::Null })));
+        }
+    }
     for (creation, id, piece) in out.pieces {
         me.show(script::UiChange::Piece { creation, id, piece });
     }

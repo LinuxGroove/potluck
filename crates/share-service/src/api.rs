@@ -42,6 +42,12 @@ pub fn routes() -> Router<Shared> {
         .route("/api/c/{code}/report", post(report))
         .route("/api/c/{code}/star", post(star))
         .route("/api/c/{code}/uses", get(uses))
+        .route("/api/c/{code}/page", get(thing))
+        .route("/api/c/{code}/vote", post(vote))
+        .route("/api/discover", get(discover))
+        .route("/api/discover/saw", post(saw))
+        .route("/api/items", post(items))
+        .route("/api/search", get(search))
         .route("/api/c/{code}/unpublish", post(unpublish))
         .route("/api/c/{code}/suggest", post(suggest))
         .route("/api/c/{code}/suggestions", get(suggestions))
@@ -75,6 +81,8 @@ pub fn routes() -> Router<Shared> {
         .route("/api/friends/code", post(friend_code))
         .route("/api/friends/add", post(add_friend))
         .route("/api/friends/answer", post(answer_friend))
+        .route("/api/friends/no_to_more", post(no_to_more))
+        .route("/api/privacy", get(privacy).post(set_privacy))
         .route("/api/friends/remove", post(remove_friend))
         .route("/api/friends/block", post(block))
         .route("/api/friends/unblock", post(unblock))
@@ -284,11 +292,13 @@ struct LoadQ {
 async fn load(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Query(q): Query<LoadQ>) -> R<Json<Value>> {
     let a = maybe_who(&app, &h).await;
     let anon = h.get("x-forwarded-for").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let (c, v) = app.load(&code, q.v, a.as_ref(), &anon)?;
+    let kid = young(&h).unwrap_or_else(|| a.as_ref().is_some_and(|a| a.young));
+    let (c, v) = app.load(&code, q.v, a.as_ref(), kid, &anon)?;
+    let latest = if kid && c.approved > 0 { c.approved } else { c.latest };
     Ok(Json(json!({
         "manifest": v.manifest, "signature": v.signature, "key": codes::public_key(&app.key),
-        "listing": c.listing, "latest": c.latest, "state": v.state, "url": app.url(&c),
-        "all_ages": c.all_ages && v.n == c.latest,
+        "listing": c.listing, "latest": latest, "state": v.state, "url": app.url(&c),
+        "all_ages": v.all_ages && v.state == "ok",
     })))
 }
 
@@ -513,6 +523,83 @@ async fn hosted_games(State(app): State<Shared>, h: HeaderMap) -> Json<Value> {
     Json(json!({ "hosted": crate::public::hosted(&worlds, &app.cfg.official, young(&h).unwrap_or(true)) }))
 }
 
+/// Who's in the official worlds and games now, for Discover.
+pub async fn live(app: &App, young: bool) -> crate::discover::Now {
+    let worlds = match crate::fleet::fleet(app) {
+        Ok(f) => f.official_worlds().await.unwrap_or_default(),
+        Err(_) => vec![],
+    };
+    let pools = crate::public::hosted(&worlds, &app.cfg.official, young);
+    crate::discover::Now { pools, worlds: worlds.into_iter().filter(|w| w["game"] != true).collect() }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TabQ {
+    tab: String,
+}
+
+/// What there is to play, or (`?tab=make`) to make with, in rows. Anyone may
+/// ask; a game that doesn't say its player's age gets what's for all ages.
+async fn discover(State(app): State<Shared>, h: HeaderMap, Query(q): Query<TabQ>) -> R<Json<crate::discover::Page>> {
+    let young = young(&h).unwrap_or(true);
+    Ok(Json(app.discover(young, &q.tab, &live(&app, young).await)?))
+}
+
+async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<crate::discover::Look>) -> R<Json<Value>> {
+    let young = young(&h).unwrap_or(true);
+    let (list, more) = app.look(young, &q, &live(&app, young).await)?;
+    Ok(Json(json!({ "items": list, "more": more })))
+}
+
+#[derive(Deserialize)]
+struct KeysReq {
+    keys: Vec<String>,
+}
+
+/// Things by their codes, as they are now: a game's own Continue row.
+async fn items(State(app): State<Shared>, h: HeaderMap, Json(r): Json<KeysReq>) -> R<Json<Value>> {
+    let young = young(&h).unwrap_or(true);
+    let keys: Vec<String> = r.keys.iter().take(48).map(|k| crate::discover::key_of(k)).collect();
+    Ok(Json(json!({ "items": app.items(young, &keys, &live(&app, young).await)? })))
+}
+
+async fn thing(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> R<Json<Value>> {
+    let me = maybe_who(&app, &h).await;
+    let young = young(&h).unwrap_or(me.as_ref().is_none_or(|m| m.young));
+    Ok(Json(app.thing(me.as_ref(), young, &code, &live(&app, young).await)?))
+}
+
+#[derive(Deserialize)]
+struct VoteReq {
+    /// true, false, or null for neither.
+    up: Option<bool>,
+    #[serde(default)]
+    says: Vec<String>,
+}
+
+async fn vote(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<VoteReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.vote(&a, &code, r.up, &r.says)?))
+}
+
+#[derive(Deserialize)]
+struct SawReq {
+    seen: Vec<crate::discover::Saw>,
+}
+
+/// How a visit to Discover went, as counts: signed in, so one account can't
+/// be a crowd, and not kept with who it was.
+async fn saw(State(app): State<Shared>, h: HeaderMap, Json(r): Json<SawReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    {
+        let db = app.db();
+        crate::limits::take(&db, &a, crate::limits::Doing::Saw, "")?;
+    }
+    app.saw(&r.seen)?;
+    Ok(Json(json!({})))
+}
+
 /// Where this market's own official server is, for the game's title.
 async fn official(State(app): State<Shared>) -> Json<Value> {
     Json(json!({ "address": app.cfg.official, "name": app.cfg.official_name }))
@@ -587,12 +674,17 @@ async fn file(State(app): State<Shared>, Path(sha): Path<String>) -> Response {
 }
 
 /// A creation's cover picture: for anyone who may see the creation.
+///
+/// While a newer version of something checked for all ages waits to be looked
+/// at, everyone but its maker and the moderators gets the checked picture.
 async fn cover(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> Response {
     let me = crate::web::page(&app, &h).me;
     let found = db::creation_by_code(&app.db(), &crate::codes::clean(code.trim_end_matches(".jpg"))).ok().flatten();
     let Some(c) = found.filter(|c| !c.cover.is_empty() && (c.visible_to_all() || me.as_ref().is_some_and(|m| m.user_id == c.owner || m.moderator))) else {
         return (StatusCode::NOT_FOUND, "no cover").into_response();
     };
+    let own = me.as_ref().is_some_and(|m| m.user_id == c.owner || m.moderator);
+    let c = if own { c } else { c.checked() };
     if db::is_banned_file(&app.db(), &c.cover) {
         return (StatusCode::GONE, "that picture was taken down").into_response();
     }
@@ -731,6 +823,21 @@ async fn answer_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<An
     let a = who(&app, &h).await?;
     let friend = app.answer_friend(&a, r.id, r.yes)?;
     Ok(Json(json!({ "friend": friend })))
+}
+
+async fn no_to_more(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "answered": app.no_to_more(&a)? })))
+}
+
+async fn privacy(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!(app.privacy(&a)?)))
+}
+
+async fn set_privacy(State(app): State<Shared>, h: HeaderMap, Json(p): Json<crate::privacy::Privacy>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!(app.set_privacy(&a, &p)?)))
 }
 
 #[derive(Deserialize)]

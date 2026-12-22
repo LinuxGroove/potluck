@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -498,6 +498,8 @@ pub struct GameShared {
     /// How much of each hurt each creation lets through to each player
     /// (`world.guard`, armor), where it isn't 1: (player, creation).
     pub guard: BTreeMap<(u32, String), f32>,
+    /// What each player's game was last told it comes to, of 20.
+    pub armor_told: BTreeMap<u32, i32>,
     /// What each player has in hand, as their game last said (`world.held`).
     pub held: HashMap<u32, Thing>,
     /// How much faster holding something digs each kind of block, and how
@@ -876,8 +878,14 @@ impl UiState {
         let key = (who, creation.to_string(), id.to_string());
         match piece {
             Some(p) => {
-                let ids: BTreeSet<&String> = self.pieces.keys().filter(|k| k.1 == creation).map(|k| &k.2).collect();
-                if !ids.contains(&key.2) && ids.len() >= MAX_PIECES {
+                // a HUD's values are counted apart from lines and meters
+                let hud = id.starts_with(crate::hud::ID);
+                let most = if hud { crate::hud::lua::MAX_VALUES } else { MAX_PIECES };
+                let ids: BTreeSet<&String> = self.pieces.keys().filter(|k| k.1 == creation && k.2.starts_with(crate::hud::ID) == hud).map(|k| &k.2).collect();
+                if !ids.contains(&key.2) && ids.len() >= most {
+                    if hud {
+                        return Err(format!("a creation keeps at most {most} values on a screen"));
+                    }
                     return Err(format!("a creation can show at most {MAX_PIECES} pieces: ui.hide one first, or show it again with the same id"));
                 }
                 if self.pieces.get(&key) != Some(&p) {
@@ -2013,6 +2021,14 @@ impl Vm {
             Ok(VmState::Continue)
         });
         let own = crate::sound::Own::of(&creation.id, &creation.manifest.sounds)?;
+        // a mistake in what it does to the screen is told here, as one in a sound is
+        potluck_hud::Def::read(&creation.manifest.hud)?;
+        if creation.manifest.pictures.len() > potluck_hud::MAX_PICTURES {
+            return Err(format!("a creation has at most {} [pictures]", potluck_hud::MAX_PICTURES));
+        }
+        for (name, v) in &creation.manifest.pictures {
+            potluck_hud::Picture::read(name, v)?;
+        }
         let state = Arc::new(Mutex::new(LoadState { saved: saved.clone(), ..default() }));
         let waiting = Arc::new(Mutex::new(Waiting { sound_budget: SOUNDS_A_SECOND, note_budget: NOTES_A_SECOND, strike_budget: crate::sky::STRIKES_AT_ONCE, ..default() }));
         let setup = || -> mlua::Result<(Table, Table, Table, Table, Table, Table, Table)> {
@@ -3409,6 +3425,76 @@ impl Vm {
                 )?;
                 net.set("me", lua.create_function(|_, ()| -> mlua::Result<()> { Err(bad("net.me is for a client half, which runs on one player's game")) })?)?;
             }
+            // hud 0.1: the values a player's own HUD shows, and its screens
+            let hud = lua.create_table()?;
+            {
+                let who_of = |v: &Value| -> mlua::Result<Option<u32>> { if v.is_nil() { Ok(None) } else { pid_of(v).map(Some) } };
+                let said = |at: &str, text: String| Piece { text, at: at.into(), meter: None, icon: None, food: None };
+                let name_of = |s: &str| if potluck_hud::name_ok(s) { Ok(format!("{}{s}", crate::hud::ID)) } else { Err(bad(format!("a value's or a screen's name is 1 to 32 letters, numbers, _ or - (not \"{s}\")"))) };
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                hud.set(
+                    "set",
+                    lua.create_function(move |_, (player, name, value, max): (Value, String, Value, Option<f64>)| {
+                        let who = who_of(&player)?;
+                        let id = name_of(&name)?;
+                        let v = crate::hud::lua::plain(&value)?;
+                        let piece = (!v.is_null()).then(|| said(crate::hud::VALUE, serde_json::json!([v, max.filter(|m| m.is_finite() && *m > 0.0)]).to_string()));
+                        sh.lock().unwrap().ui.set_piece(who, &me, &id, piece).map_err(bad)
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                hud.set(
+                    "part",
+                    lua.create_function(move |_, (player, name, change): (Value, String, Value)| {
+                        let who = who_of(&player)?;
+                        let v = crate::hud::lua::plain(&change)?;
+                        if !v.is_null() || potluck_hud::part(&name).is_none() {
+                            potluck_hud::Change::read(&name, &v).map_err(bad)?;
+                        }
+                        let piece = (!v.is_null()).then(|| said(crate::hud::PART, v.to_string()));
+                        sh.lock().unwrap().ui.set_piece(who, &me, &format!("{}part:{name}", crate::hud::ID), piece).map_err(bad)
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                let opened = std::cell::Cell::new(0u32);
+                let client = creation.manifest.client.is_some();
+                hud.set(
+                    "open",
+                    lua.create_function(move |_, (player, name): (Value, String)| {
+                        let pid = pid_of(&player)?;
+                        name_of(&name)?;
+                        if !client {
+                            return Err(bad("hud.open opens a screen this creation's client half made with hud.screen: add client = \"client.luau\" to potluck.toml"));
+                        }
+                        // the number makes opening the same one again heard
+                        opened.set(opened.get().wrapping_add(1));
+                        sh.lock().unwrap().ui.set_piece(Some(pid), &me, &format!("{}open:", crate::hud::ID), Some(said(crate::hud::OPEN, format!("{name}#{}", opened.get())))).map_err(bad)
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                hud.set(
+                    "close",
+                    lua.create_function(move |_, player: Value| {
+                        let who = who_of(&player)?;
+                        sh.lock().unwrap().ui.set_piece(who, &me, &format!("{}open:", crate::hud::ID), None).map_err(bad)
+                    })?,
+                )?;
+                let w = waiting.clone();
+                hud.set(
+                    "closed",
+                    lua.create_function(move |_, f: Function| {
+                        let mut w = w.lock().unwrap();
+                        if w.handlers() >= MAX_HANDLERS {
+                            return Err(too_many_handlers());
+                        }
+                        w.net_on.push((crate::hud::CLOSED.into(), f));
+                        Ok(())
+                    })?,
+                )?;
+                for name in ["add", "remove", "screen", "bind", "get", "refresh"].into_iter().chain(potluck_hud::KINDS.iter().map(|k| k.0)) {
+                    hud.set(name, lua.create_function(move |_, _: mlua::Variadic<Value>| -> mlua::Result<()> { Err(bad(format!("hud.{name} works in the creation's client half, which draws on the player's own screen: name one with client = \"client.luau\" in potluck.toml"))) })?)?;
+                }
+            }
             // store 0.1: what this creation keeps in this world
             let store = lua.create_table()?;
             {
@@ -3616,6 +3702,7 @@ impl Vm {
                         "ui" => Value::Table(ui.clone()),
                         "sound" => Value::Table(sound.clone()),
                         "net" => Value::Table(net.clone()),
+                        "hud" => Value::Table(hud.clone()),
                         "test" => Value::Table(t2.clone()),
                         "sky" => Value::Table(sky.clone()),
                         "power" => Value::Table(power.clone()),
@@ -4931,8 +5018,20 @@ impl Scripts {
     /// or hidden, and the panel each should see now. `players` is who's here.
     pub fn ui_changes(&mut self, players: &[u32]) -> Vec<(u32, UiChange)> {
         let mut sh = self.shared.lock().unwrap();
-        let ui = &mut sh.ui;
         let mut out = vec![];
+        // how well armor guards each player, out of 20, for games' own HUDs:
+        // only the host knows it. It goes as a value of no creation's.
+        for p in players {
+            let share: f32 = sh.guard.iter().filter(|(k, _)| k.0 == *p).map(|(_, g)| *g).product();
+            let armor = ((1.0 - share) * 20.0).round() as i32;
+            if sh.armor_told.get(p).copied().unwrap_or(0) != armor {
+                sh.armor_told.insert(*p, armor);
+                let piece = Piece { text: format!("[{armor},20]"), at: crate::hud::VALUE.into(), meter: None, icon: None, food: None };
+                out.push((*p, UiChange::Piece { creation: String::new(), id: format!("{}armor", crate::hud::ID), piece: Some(piece) }));
+            }
+        }
+        sh.armor_told.retain(|p, _| players.contains(p));
+        let ui = &mut sh.ui;
         let mut told: BTreeSet<(u32, String, String)> = BTreeSet::new();
         let mut keys: Vec<(u32, String, String)> = vec![];
         for (who, c, id) in std::mem::take(&mut ui.changed) {
@@ -4988,6 +5087,10 @@ impl Scripts {
     /// player's half sent too many this second; its handlers run on the
     /// next tick.
     pub fn hear(&mut self, player: u32, note: Note) {
+        if note.topic == crate::hud::CLOSED {
+            // they closed the screen the creation had open for them
+            let _ = self.shared.lock().unwrap().ui.set_piece(Some(player), &note.creation, &format!("{}open:", crate::hud::ID), None);
+        }
         let Some(vm) = self.vms.get(&note.creation) else { return };
         if vm.paused || note.topic.is_empty() || note.topic.chars().count() > 32 || serde_json::to_vec(&note.value).map_or(true, |b| b.len() > MAX_NOTE) {
             return;

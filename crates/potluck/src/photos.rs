@@ -66,9 +66,20 @@ fn folder() -> PathBuf {
 }
 
 /// A file name safe for any creation's id.
-pub(crate) fn file(id: &str) -> PathBuf {
+fn safe(id: &str) -> String {
     let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-    folder().join(format!("{safe}.png"))
+    format!("{safe}.png")
+}
+
+/// Where the card picture the game takes of a creation is kept.
+pub(crate) fn file(id: &str) -> PathBuf {
+    folder().join(safe(id))
+}
+
+/// Where a cover its maker framed and took themselves is kept: the game's
+/// screen as it was, never a file from somewhere else.
+pub(crate) fn taken(id: &str) -> PathBuf {
+    crate::settings::data_dir().join("pictures").join("covers").join(safe(id))
 }
 
 fn load(path: &std::path::Path) -> Option<Image> {

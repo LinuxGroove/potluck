@@ -33,6 +33,7 @@ store = "0.1"
 | `@potluck/holo` | 0.2 | Glowing gates (Rift veil, Glyph arch, Voxel blocks) and titles (Rift, Glyph, Voxel, Graffiti with a plaque for a second line) drawn in the world, the same for everyone and saved with it, and a sign's lines |
 | `@potluck/input` | 0.1 | Actions of its own, on pad buttons and keys players can move, while a player rides its creature or it has their controls |
 | `@potluck/ui` | 0.8 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, taking the hotbar away for a game played with one thing in hand, hiding the map, and questions with choices, or a container's squares with the backpack beside |
+| `@potluck/hud` | 0.1 | The player's screen as the game's own: turning off, moving or restyling each part of Potluck's HUD, pieces to build others from, tied to values, and whole screens with buttons that work on a pad |
 | `@potluck/sound` | 0.3 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
 | `@potluck/arena` | 0.3 | Mini games' areas, where the host decides what players may change, putting a map back as it was after a round, and keeping players in survival, creative or watching |
@@ -87,6 +88,7 @@ Each creation runs in its own sandbox. These are its limits, per creation, per w
 | Meters (`ui.meter`) | 3 on a screen, from every creation together |
 | Effect chips (`ui.effect`) | 6 on a screen, from every creation together |
 | Questions (`ui.ask`) | One waiting for each player; 64 waiting over every player; a title of 40 letters, text of 800 and 8 choices of 30. After a player closes one, the creation's questions to them get nil for 10 seconds, until they use one of its creatures or a block it hears `block_used` for |
+| The screen (`@potluck/hud`) | 400 pieces, 24 standing on their own, 10 deep, 16 screens, 32 pictures of up to 64 pixels a side, and 64 values a player, each up to 4 KB. A creation that doesn't have the screen shows 3 pieces, up to 260 by 120 |
 | Sounds | 10 a second; heard within 40 blocks |
 | Blocks of its own (`[blocks]`) | 32 (16 before 0.23), each with up to 24 colors, pictures 8 to 64 pixels square and up to 16 boxes; 512 (768 and then 1024 earlier on 29 November 2026, 128 before) from every creation in a world together (a block that turns takes four), and as many pictures as the block atlas holds, which run out first |
 | Items of its own (`[items]`) | 32, each with up to 24 colors and a picture 8 to 64 pixels square, a recipe of up to 6 things; 256 from every creation in a world together, and as many pictures as the block atlas holds |
@@ -109,7 +111,7 @@ Each creation runs in its own sandbox. These are its limits, per creation, per w
 
 A creation over a time limit stops with an error, and the world carries on. After about 30 errors close together it's paused, and Look inside says why.
 
-What a creation can never do, at any version: read or write files, reach the network, see another creation's memory, load code from anything but its own files, shake, roll or zoom the player's camera, or put anything over the game's own menus. Its questions always say whose they are and can always be closed.
+What a creation can never do, at any version: read or write files, reach the network, see another creation's memory, load code from anything but its own files, shake, roll or zoom the player's camera, or put anything over the game's own menus. Its questions and screens always say whose they are and can always be closed, and a player can keep Potluck's own HUD.
 
 ## How creatures move
 
@@ -218,6 +220,10 @@ Give each part a side by putting it left or right of the middle (`x`).
 - **0.1**: the first version: `sound.play`, `sound.play_for` and `sound.names`, with the game's own sounds.
 - **0.2**: sounds of the creation's own, made from numbers in `potluck.toml` (`[sounds.moo]`: a wave, a pitch or notes, a length, how it rises and fades, wobble, pulse, filters, and up to 3 layers). `play`, `play_for`, `names` and behaviors' `sound` find them first. Client halves play them too.
 - **0.3**: more lifelike voices in `[sounds]`: `wave = "voice"` and `"click"`, `formants` and `formants_to`, `breath`, `rough`, and a `pitch` that slides through up to 8 points. The game's own animal sounds are made this way.
+
+### `@potluck/hud`
+
+- **0.1**: the first version: `[hud]` and `[pictures]` in `potluck.toml`, `set`, `part`, `open`, `close` and `closed` in the main file, and in a client half the pieces (`row`, `column`, `grid`, `box`, `text`, `bar`, `ring`, `orb`, `segments`, `timer`, `item`, `picture`, `creature`, `slots`, `map`, `button`, `space`), `bind`, `add`, `remove`, `set`, `get`, `part`, `screen`, `open`, `refresh`, `close`, `opened` and `closed`. The waiting room and the results of a mini game are its own `round.luau`'s, so they aren't parts here.
 
 ### `@potluck/ui`
 

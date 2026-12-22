@@ -151,6 +151,9 @@ pub struct Asking {
     /// Under 13.
     #[serde(default)]
     pub young: bool,
+    /// Past the first ten that day: behind "More requests".
+    #[serde(default)]
+    pub more: bool,
 }
 
 /// The player's friends page on the market.
@@ -1404,15 +1407,23 @@ impl ShareJobs {
         });
     }
 
-    /// Someone's friend code, typed: a request to them, or friends at once
+    /// Someone's username or friend code, typed: a request to them, or friends at once
     /// when they'd asked first.
     pub fn add_friend(&self, who: &Who, code: &str) {
-        let code = clean_code(code);
+        let code = code.trim().to_string();
         self.run(who, move |c| {
             let r = c.market("POST", "/api/friends/add", Some(json!({ "code": code }))).map(|v| {
                 let name = v["name"].as_str().unwrap_or("them");
                 if v["friends"].as_bool().unwrap_or(false) { format!("You and {name} are friends now.") } else { format!("Sent. You'll be friends when {name} says yes.") }
             });
+            friends_after(c, r)
+        });
+    }
+
+    /// No to every request behind "More requests".
+    pub fn no_to_more(&self, who: &Who) {
+        self.run(who, |c| {
+            let r = c.market("POST", "/api/friends/no_to_more", None).map(|_| "Done. They can't ask again for a while.".to_string());
             friends_after(c, r)
         });
     }

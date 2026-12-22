@@ -1,7 +1,7 @@
 //! potluck-server: a Potluck world that runs with nobody at the keyboard,
 //! for friends to join at any time. It serves plain WebSockets on one port
 //! and, given a certificate, TLS on another, so it can live at an https
-//! address. A web browser pointed at either port sees who's playing.
+//! address. A web browser pointed at either port sees how many are playing.
 //!
 //! Its settings are in server.toml in its data folder (an example is
 //! written there on the first run), or the file --config names:

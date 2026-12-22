@@ -100,6 +100,7 @@ pub fn routes() -> Router<Shared> {
         .route("/review/{id}", get(review_item).post(decide))
         .route("/review/piece/{id}", post(decide_piece))
         .route("/review/maker", post(maker_flag))
+        .route("/review/pause", post(pause_account))
         .route("/review/invites", post(make_invites))
         .route("/git/{owner}/{repo}/{*rest}", get(git).post(git))
         .route("/robots.txt", get(robots))
@@ -333,13 +334,14 @@ async fn explore(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Explor
         };
         let kind = if crate::checks::KINDS.contains(&q.kind.as_str()) { q.kind.clone() } else { String::new() };
         let fts = db::search_query(&q.q);
-        let ages = if q.ages == "all" { "AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.n = c.latest AND v.all_ages = 1)" } else { "" };
+        let ages = if q.ages == "all" { "AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.all_ages = 1 AND v.state = 'ok')" } else { "" };
         let r = if !fts.is_empty() {
             db::creations_where(&db, &format!("JOIN search s ON s.code = c.code WHERE c.listing = 'listed' AND s.doc @@ to_tsquery('simple', ?1) AND (?2 = '' OR c.kind = ?2) {ages} ORDER BY ts_rank(s.doc, to_tsquery('simple', ?1)) DESC LIMIT 60"), &[&fts, &kind])
         } else {
             db::creations_where(&db, &format!("WHERE c.listing = 'listed' AND (?1 = '' OR c.kind = ?1) {ages} ORDER BY {order} LIMIT 60"), &[&kind])
         };
         match r {
+            Ok(l) if q.ages == "all" => l.into_iter().map(|c| c.checked()).collect(),
             Ok(l) => l,
             Err(e) => return fail_page(&app, &p, e.into()),
         }
@@ -606,7 +608,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
 fn contents(toml: &crate::checks::Toml, files: &BTreeMap<String, String>) -> Markup {
     let models: Vec<(&String, usize)> = files.iter().filter(|(n, _)| n.ends_with(".bbmodel")).map(|(n, t)| (n, crate::checks::model_cubes(t).unwrap_or(0))).collect();
     let tests = files.contains_key("test.luau");
-    if toml.actions.is_empty() && toml.sounds.is_empty() && toml.blocks.is_empty() && toml.items.is_empty() && models.is_empty() && toml.client.is_none() && !tests {
+    if toml.actions.is_empty() && toml.sounds.is_empty() && toml.blocks.is_empty() && toml.items.is_empty() && models.is_empty() && toml.hud.is_empty() && toml.client.is_none() && !tests {
         return html! {};
     }
     html! {
@@ -635,6 +637,9 @@ fn contents(toml: &crate::checks::Toml, files: &BTreeMap<String, String>) -> Mar
                 }
                 @for (file, cubes) in &models {
                     li { "A Blockbench model, " b { (file) } span.sub { " · " (count(*cubes as i64, "cube")) } }
+                }
+                @if !toml.hud.is_empty() {
+                    li { "A screen of its own" span.sub { " · changes " (toml.hud.keys().filter(|k| potluck_hud::part(k).is_some()).cloned().collect::<Vec<_>>().join(", ")) } }
                 }
                 @if let Some(client) = &toml.client {
                     li { "A client half, " b { (client) } span.sub { " · runs on each player's own game" } }
@@ -1306,6 +1311,7 @@ fn why_text(why: &str) -> &'static str {
     match why {
         "new_maker" => "a new maker's first share to Everyone",
         "update" => "a new version from a maker who isn't trusted yet",
+        "ages" => "a new version of something checked for all ages (younger players keep the last one until you look)",
         "reports" => "players reported it",
         "checks" => "a check wants a person to look",
         _ => "to look at",
@@ -1359,6 +1365,7 @@ async fn review(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ReviewQ
         let mut st = db.prepare("SELECT l.at, COALESCE(a.handle, l.actor), l.action, l.target, l.note FROM log l LEFT JOIN accounts a ON a.user_id = l.actor WHERE l.action IN ('list','unlist','hide','remove','dismiss','hide','trusted=true','trusted=false','beta=true','banned=true','moderator=true') ORDER BY l.id DESC LIMIT 30").unwrap();
         st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map(|r| r.flatten().collect()).unwrap_or_default()
     };
+    let pauses = crate::limits::all_paused(&app.db()).unwrap_or_default();
     // One row per version, with every reason it's waiting.
     let mut groups: Vec<(i64, Creation, i64, Vec<(String, String)>, i64)> = Vec::new();
     for (id, c, v, why, detail, t) in items {
@@ -1420,6 +1427,23 @@ async fn review(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ReviewQ
                         }
                         select name="on" { option value="1" { "Yes" } option value="0" { "No" } }
                         button.btn type="submit" { "Change" }
+                    }
+                }
+                div.box {
+                    h4 { "Can't ask or invite anyone" }
+                    @if pauses.is_empty() { p.sub { "Nobody is paused." } }
+                    @for x in &pauses {
+                        form.inline method="post" action="/review/pause" {
+                            input type="hidden" name="handle" value=(x.handle);
+                            input type="hidden" name="days" value="0";
+                            span { b { "@" (x.handle) } " " span.sub { (x.why) ", " (if x.until >= crate::limits::FOREVER { "until you decide".to_string() } else { format!("ends {}", crate::limits::when(x.until - now())) }) } }
+                            button.btn type="submit" { "Lift" }
+                        }
+                    }
+                    form.stack method="post" action="/review/pause" {
+                        input name="handle" placeholder="handle" required;
+                        input name="days" type="number" min="0" max="365" value="7" aria-label="Days";
+                        button.btn type="submit" { "Pause for these days" }
                     }
                 }
                 div.box {
@@ -1619,6 +1643,32 @@ async fn maker_flag(State(app): State<Shared>, h: HeaderMap, Form(f): Form<FlagF
         Err(r) => return r,
     };
     match app.set_flag(&m, f.handle.trim().trim_start_matches('@'), &f.flag, f.on == "1") {
+        Ok(()) => Redirect::to("/review").into_response(),
+        Err(e) => fail_page(&app, &p, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct PauseForm {
+    handle: String,
+    days: i64,
+}
+
+async fn pause_account(State(app): State<Shared>, h: HeaderMap, Form(f): Form<PauseForm>) -> Response {
+    let p = page(&app, &h);
+    if let Err(r) = same_site(&app, &h) {
+        return r;
+    }
+    let m = match moderator(&app, &p) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let done = (|| {
+        let db = app.db();
+        let Some(who) = db::account_by_handle(&db, f.handle.trim().trim_start_matches('@'))? else { return crate::market::fail(404, "nobody has that handle") };
+        crate::limits::set_pause(&db, &m, &who, f.days)
+    })();
+    match done {
         Ok(()) => Redirect::to("/review").into_response(),
         Err(e) => fail_page(&app, &p, e),
     }

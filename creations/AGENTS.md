@@ -587,6 +587,78 @@ end)
 - The panel opens when the player isn't in a menu, and the game always adds who it's from and a Close button. One question from each creation waits for a player at a time. After a player closes one, the creation's questions to them get nil at once for 10 seconds, so ask again only when they come back to it (using one of its creatures, or a block it hears `block_used` for, lets it ask at once).
 - Lines and questions go when the creation stops, and a reload takes its questions away (its lines stay until it shows them again). A player who leaves takes theirs with them, and their `fn` isn't called.
 
+### `@potluck/hud` 0.1
+
+Your game's screen, made your own: turn off, move or restyle any part of Potluck's HUD, draw your own in its place, and open whole screens of your own (a shop, a map, an inventory). Nothing here is all or nothing: change one part and the rest stay as they are.
+
+**The quick way, in `potluck.toml`.** No code needed:
+
+```toml
+[hud]
+accent = "#ffb454"                                   # what pieces are drawn in unless they say
+font = "Block"                                       # Plain, Bold or Block
+hunger = "off"                                       # this part is gone
+health = { style = "orb", at = "bottom left", size = 110, color = "#c62f3b" }
+minimap = { style = "parchment", at = "top right" }
+hotbar = { style = "held", at = "bottom right" }
+```
+
+The parts: `hotbar`, `health`, `hunger`, `armor`, `air`, `xp`, `effects`, `meters`, `minimap`, `coordinates`, `waypoints`, `map`, `crosshair`, `held`, `prompts`, `goal`, `world`, `names`, `messages`, `backpack` and `hand`. Each takes `"off"`, or (for those that can move) a table of `at`, `offset`, `size`, `style`, `color`, `back` and `label` (true or false). Health, hunger, armor, air and xp are drawn as a `bar`, an `orb`, a `ring`, `segments` or a `number`; the minimap is `round`, `square` or `parchment`; the crosshair a `plus`, a `dot` or a `circle`.
+
+**Your own pieces, in the client half** (`client = "client.luau"`):
+
+```luau
+local hud = require("@potluck/hud")
+hud.add("purse", hud.row {
+	at = "top left", pad = 10, gap = 8, back = "#1b1430c0", round = 12,
+	hud.item { name = "Gold ingot", size = 28 },
+	hud.text { text = hud.bind("gold", "{} gold"), size = 22 },
+})
+```
+
+and in the main file, on the host:
+
+```luau
+local hud = require("@potluck/hud")
+hud.set(player, "gold", 25)            -- every piece tied to "gold" follows
+hud.set(nil, "wave", 3, 10)            -- nil: everyone; 10 is the most it can be, for a bar
+```
+
+- Pieces that hold others: `row`, `column`, `grid` (`columns`), `box` (on top of each other). What they show: `text`, `bar`, `ring`, `orb`, `segments`, `timer` (seconds as 1:05), `item` (by its name), `picture` (yours, below), `creature` (a creation's picture, by its id), `slots` (the hotbar), `map` (`style`, `zoom`, `marks`, and `players = true` to show who's near, which a hiding game leaves out), `button` (in screens only) and `space`.
+- What any of them takes: `at` (`"top left"`, `"top"`, `"center"`, `"bottom right"`...), `offset = { x, y }` in from there, `width`, `height`, `size`, `pad`, `gap`, `back`, `border`, `border_color`, `round`, `color`, `align`, `font`, and `show` (there only while that value isn't 0 or empty).
+- `hud.bind(name, words?)` ties to a value: one you `set` (in either half), else one of the game's: `health`, `max_health`, `food`, `armor`, `air`, `xp` (0 to 1 toward the next level), `level`, `held`, `held_count`, `slot`, `aim`, `x`, `y`, `z`, `coordinates`, `facing`, `speed`, `players`, `daytime`, `survival`. `words` puts it in a sentence, `{}` where it goes and `{max}` for its most.
+- A piece added under a part's name (`hud.add("health", ...)`) takes that part's place.
+- `hud.set` is cheap: only what shows it changes. Adding the same piece again does nothing, so there's no harm in calling `hud.add` often.
+- `hud.part(player, "minimap", "off")` changes a part while the game runs, from either half (without `player` in the client half); nil puts it back.
+
+**Screens of your own**, which the player works with a pad, keys or a mouse with nothing more from you:
+
+```luau
+-- client.luau
+hud.screen("shop", function()
+	return hud.column {
+		pad = 24, gap = 12, back = "#1b1430f0", round = 16,
+		hud.text { text = "Pick your gear", size = 30, font = "Block" },
+		hud.button { text = "Wool, 4 gold", press = function() net.send("buy", "wool") end },
+	}
+end)
+-- main.luau
+hud.open(player, "shop")
+hud.closed(function(player) print(player.name .. " left the shop") end)
+```
+
+A function screen is asked again after each press (and by `hud.refresh()`), so it shows what changed. Potluck adds a thin strip saying whose screen it is; Back closes it, always, and Potluck's own menus can always be opened. The host decides what a press does: treat what a client half sends as a wish, and check it.
+
+Pictures are drawn in letters, up to 64 each way, 32 of them:
+
+```toml
+[pictures.shield]
+colors = { b = "#3b6fd4", w = "#f4f1e8" }
+rows = ["bbwbb", "bbwbb", "wwwww", ".bwb.", "..w.."]
+```
+
+One creation has the screen at a time: the mini game being played, or else one of kind `hud`. Others' pieces show small, three at most. Players can turn games' changes off for themselves (Settings), so say anything that matters in the world too. The market checks that everything fits screens from 5:4 to 21:9 and that words are 12 or bigger; keep every button and word readable on a handheld.
+
 ### `@potluck/sound` 0.3
 
 The game's sounds by name, and sounds of the creation's own. Every one is made from numbers on each player's game, so there are no sound files.
@@ -691,7 +763,7 @@ net.send("ready", { name = net.me().name })
 - In the client half: `net.send(topic, value?)` sends a message to the main file, `net.on(topic, fn(value))` is called for each message the main file sends this player, and `net.me()` is this player (`id`, `name` and where they stand, and from 0.2 `look`, which way they look, and `aim`, the middle of the block they aim at, or nil).
 - A topic is 1 to 32 letters. A value is what the store keeps (numbers, strings, true or false, vectors, and tables of those), at most 4 KB as JSON.
 - The main file sends at most 30 messages a second, and each player's half 10; past that, `send` returns false and the message isn't sent. The host drops what a half sends beyond that too.
-- What a client half has: `@potluck/net`; `@potluck/ui`'s `show` and `hide`, for this player only (`player` is nil, or `net.me()`), at most 8 lines; `@potluck/sound`'s `play`, heard only by this player; and from `@potluck/world` its timers (`after`, `every`, `cancel`), `time` (seconds since this half started, so send it lengths of time rather than the host's times), `random`, `spot`, `daytime` and `daylight` (this game's clock). The rest of the API is the main file's, and says so if a half calls it.
+- What a client half has: `@potluck/net`; `@potluck/hud`, all of it; `@potluck/ui`'s `show` and `hide`, for this player only (`player` is nil, or `net.me()`), at most 8 lines; `@potluck/sound`'s `play`, heard only by this player; and from `@potluck/world` its timers (`after`, `every`, `cancel`), `time` (seconds since this half started, so send it lengths of time rather than the host's times), `random`, `spot`, `daytime` and `daylight` (this game's clock). The rest of the API is the main file's, and says so if a half calls it.
 - From net 0.2 a client half reads too: `world.block`, `world.top`, `world.find_block` and `world.kind` from this game's copy of the world, and `world.players` and `world.nearest_player` for the players it knows of (this player first, then those near enough to see). A guest's copy is the host's as it last heard, so it can be a moment behind; anything that matters (who won, what's in a chest) stays the main file's to decide and send.
 - A half starts when its player arrives or the creation loads, and starts again, fresh, whenever any of the creation's files change. If it needs to know what's going on, have it say hello (`net.send("hello")`) and answer that from the main file.
 - Its lines share ids with the main file's lines for that player, so the last to show one wins. Its lines go when it stops.
@@ -828,19 +900,20 @@ Everything it can only guess at stays quiet, so no hints doesn't mean the code i
 
 ### With a coding helper: the dev bridge
 
-A coding helper on the same computer can work with the game while you play: turn on **Settings, Dev bridge for coding helpers on this computer** (or start the game with `--bridge`) and add `http://127.0.0.1:47130/mcp` to the helper as an MCP server over HTTP (in Claude Code, `claude mcp add --transport http potluck http://127.0.0.1:47130/mcp`). It answers only programs on this computer, and it's off until you turn it on. Its tools:
+A coding helper on the same computer can work with the game while you play: choose **Workshop, Make with an AI helper** and turn it on (or turn on **Settings, Online, Dev bridge for coding helpers on this computer**, or start the game with `--bridge`) and add `http://127.0.0.1:47130/mcp` to the helper as an MCP server over HTTP (in Claude Code, `claude mcp add --transport http potluck http://127.0.0.1:47130/mcp`). It answers only programs on this computer, and it's off until you turn it on. Its tools:
 
 - `creations`: every creation in the game, which are running, the folder each of yours is in, their errors, knobs, actions, creatures, memory and load time.
 - `guide`: this file (or, with `types`, the API's types).
+- `new_game`: starts a game of the player's own from one that works (Zone Rush, or the one you name), in a new folder.
 - `reload`: reads a creation's folder again and starts or restarts it, keeping its creatures; an error says which file and line, and the last good version keeps running. A new folder in your creations folder is a new creation: give it a `potluck.toml` and `main.luau` and reload it by the folder's name (it gets this file and the types).
 - `log`: what it printed, its last error, and its client half's lines.
 - `run`: a few lines of Luau inside a running creation, as if they were part of its code (`return #require("@potluck/world").creatures()`), with what they printed and returned. Its files' locals aren't reachable, and it has one tick's time.
 - `test`: runs its own tests (`test.luau`, as saved in its folder) in a copy of the world, and says which cases passed and why the others failed, with the line and what it printed. Nothing it does reaches the world.
 - `check`: runs the type checker over its files as saved, and lists what it's sure is wrong, with the file and line (see The type checker above).
-- `publish`: shares one of your own creations on the market as you, by its code (`to` is `code`, the default) or to Everyone (`everyone`, listed once a moderator has looked at it). The game asks you first, naming the creation and who can see it, and nothing is shared unless you say yes; the helper waits up to two minutes for your answer. Sharing again makes the next version. A `cover.png` (or `.jpg`, `.webp`) in the creation's folder goes with it as the picture on its card; the market checks it and shrinks it to fit 960 by 540. Run `test` and `check` before it.
+- `publish`: shares one of your own creations on the market as you, by its code (`to` is `code`, the default) or to Everyone (`everyone`, listed once a moderator has looked at it). The game asks you first, naming the creation and who can see it, and nothing is shared unless you say yes; the helper waits up to two minutes for your answer. Sharing again makes the next version. The picture on its card is always one the game took: the last `screenshot` with `cover`, or else the game's own picture of the creation. Picture files in the folder aren't used. Run `test` and `check` before it.
 - `tweak`: turns one of its knobs, as Tweak does.
 - `look_around`: where you are and what's near you: the block you look at, creatures with their creation, kind, rider and the fields their code keeps, other players, the blocks about and the time of day.
-- `screenshot`: the screen as it is, as a picture. With `cover` set to one of your creations' ids it also keeps the picture as that creation's `cover.png`, for `publish` to send.
+- `screenshot`: the screen as it is, as a picture. With `cover` set to one of your creations' ids the game also keeps the picture as that creation's cover, for `publish` to send.
 
 ## Gates and titles (`@potluck/holo` 0.2)
 

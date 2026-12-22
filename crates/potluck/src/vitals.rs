@@ -365,7 +365,7 @@ pub fn update(
     let survival = settings.survival && info.in_world && !me.no_hotbar();
     let style = settings.vitals.as_str();
     let food = food_of(&me).filter(|_| survival);
-    let on = |right: bool, style_wanted: &str| survival && style == style_wanted && (!right || food.is_some());
+    let on = |right: bool, style_wanted: &str| survival && !info.hides(if right { "hunger" } else { "health" }) && style == style_wanted && (!right || food.is_some());
     for (g, mut n) in &mut groups {
         n.display = if on(g.0, "icons") { Display::Flex } else { Display::None };
     }

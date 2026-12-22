@@ -1075,6 +1075,11 @@ fn games_join_a_server_and_browsers_see_its_status() {
     s.read_to_string(&mut page).unwrap();
     assert!(page.starts_with("HTTP/1.1 200"), "{page}");
     assert!(page.contains("Test &lt;world&gt;") && page.contains("1 playing"), "{page}");
+    // anyone can open it, so it never says who
+    assert!(!page.contains("Ken"), "{page}");
+    assert_eq!(transport::players_in(&serde_json::json!({ "players": 3 })), 3);
+    assert_eq!(transport::players_in(&serde_json::json!({ "players": ["Ken"] })), 1, "an older world lists them");
+    assert_eq!(transport::players_in(&serde_json::json!({})), 0);
 }
 
 #[test]
@@ -6532,7 +6537,7 @@ fn a_coding_helper_works_on_creations_through_the_dev_bridge() {
     let (mut toasts, mut edits) = (crate::ui::Toasts::default(), crate::KnobEdits::default());
     let mut me = crate::player::Me::default();
     me.pos = mid.as_vec3() + Vec3::new(3.0, 0.0, 0.0);
-    let mut cx = Cx { lib: &mut lib, scripts: &mut scripts, herd: &mut herd, net: &mut net, toasts: &mut toasts, voxels: &mut voxels, edits: &mut edits, me: Some(&me), halves: None, in_world: true, survival: false, day: 0.5 };
+    let mut cx = Cx { lib: &mut lib, scripts: &mut scripts, herd: &mut herd, net: &mut net, toasts: &mut toasts, voxels: &mut voxels, edits: &mut edits, me: Some(&me), halves: None, in_world: true, survival: false, maker: "Ada".into(), day: 0.5 };
 
     // the handshake
     let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test helper", "version": "1" } } }).to_string();
@@ -6554,7 +6559,7 @@ fn a_coding_helper_works_on_creations_through_the_dev_bridge() {
     let (_, body, _) = bridge_post(&open, &mut cx, "POST", "", &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }).to_string());
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     let names: Vec<&str> = v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["creations", "guide", "reload", "log", "run", "test", "check", "publish", "tweak", "look_around", "screenshot"]);
+    assert_eq!(names, ["creations", "guide", "new_game", "reload", "log", "run", "test", "check", "publish", "tweak", "look_around", "screenshot"]);
     let (_, body, _) = bridge_post(&open, &mut cx, "POST", "", &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "fly" } }).to_string());
     assert!(body.contains("-32602"), "an unknown tool is a protocol error: {body}");
 
@@ -6751,14 +6756,14 @@ fn the_minimap_is_round_with_you_in_the_middle() {
     let mut out = vec![0u8; size * size * 4];
     let me = Vec2::new(world::START.x, world::START.z);
     let friend = Dot { at: me + Vec2::new(10.0, 0.0), rgb: [255, 0, 255], r: 3.0 };
-    map::draw_minimap(&mut out, size, &m, me, map::facing(0.0), false, 1.0, &[friend]);
+    map::draw_minimap(&mut out, size, &m, me, map::facing(0.0), false, 1.0, &[friend], map::Frame::Round);
     let px = |x: usize, y: usize| &out[(y * size + x) * 4..(y * size + x) * 4 + 4];
     assert_eq!(px(0, 0)[3], 0, "outside the circle is clear");
     assert_eq!(px(32, 30), &[255, 255, 255, 255][..], "the arrow is in the middle");
     assert!(px(42, 32)[0] > 200 && px(42, 32)[1] < 80, "a friend ten blocks east is ten pixels right: {:?}", px(42, 32));
     // turned with you, facing east: the friend is straight up
     let mut out2 = vec![0u8; size * size * 4];
-    map::draw_minimap(&mut out2, size, &m, me, Vec2::X, true, 1.0, &[Dot { at: me + Vec2::new(20.0, 0.0), rgb: [255, 0, 255], r: 3.0 }]);
+    map::draw_minimap(&mut out2, size, &m, me, Vec2::X, true, 1.0, &[Dot { at: me + Vec2::new(20.0, 0.0), rgb: [255, 0, 255], r: 3.0 }], map::Frame::Round);
     let p = &out2[(12 * size + 32) * 4..(12 * size + 32) * 4 + 4];
     assert!(p[0] > 200 && p[1] < 80, "ahead is up: {p:?}");
     assert_eq!(map::next_zoom("far"), "off");
@@ -14350,6 +14355,71 @@ fn a_mini_games_world_pauses_to_only_what_a_round_uses() {
     assert!(labels(&lib).contains(&"Back to the world".into()));
 }
 
+/// Make with an AI helper: a younger player needs a parent's PIN to turn it
+/// on, it comes on once the PIN is right, and turning it off needs nobody.
+#[test]
+fn an_ai_helper_needs_a_parents_yes_for_a_younger_player() {
+    use crate::ui::{menu_items, Act, Acts, Focus, Kind, Screen, WorldInfo};
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { age_asked: true, young: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.init_resource::<crate::input::Controls>().init_resource::<Focus>().init_resource::<crate::ui::Toasts>().init_resource::<crate::render::Clock>();
+    let run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    let on = |app: &App| app.world().resource::<crate::settings::Settings>().dev_bridge;
+    run(&mut app, Act::OpenHelper);
+    assert!(app.world().resource::<Focus>().screen == Screen::Helper);
+    run(&mut app, Act::HelperOn(true));
+    assert!(!on(&app) && app.world().resource::<Focus>().status.contains("PIN"), "no PIN yet: a parent sets one first");
+    let mut settings = app.world_mut().resource_mut::<crate::settings::Settings>();
+    settings.parent_pin = settings.pin_hash("2468");
+    run(&mut app, Act::HelperOn(true));
+    assert!(matches!(&app.world().resource::<Focus>().screen, Screen::ParentOk(a) if **a == Act::HelperOn(true)));
+    run(&mut app, Act::ParentOk("1357".into()));
+    assert!(!on(&app), "not with the wrong PIN");
+    run(&mut app, Act::ParentOk("2468".into()));
+    assert!(on(&app) && app.world().resource::<Focus>().screen == Screen::Helper);
+    // each helper's line has the address in it, and goes once one is connected
+    let mut focus = Focus::default();
+    focus.go(Screen::Helper);
+    let settings = app.world().resource::<crate::settings::Settings>().clone();
+    let copies = |focus: &Focus| menu_items(focus, &Library::default(), &Scripts::default(), &settings, &WorldInfo::default()).1.iter().filter_map(|i| match &i.kind { Kind::Button(Act::CopyText(t)) if t.contains("127.0.0.1") => Some(t.clone()), _ => None }).collect::<Vec<_>>();
+    assert!(copies(&focus).len() >= 3 && copies(&focus).iter().all(|t| !t.contains("{}")), "{:?}", copies(&focus));
+    focus.helper = Some("Claude Code".into());
+    assert!(copies(&focus).is_empty());
+    run(&mut app, Act::HelperOn(false));
+    assert!(!on(&app));
+}
+
+/// `new_game` gives a helper a game of the player's own to change: a copy of
+/// Zone Rush with its own name and words, whose tests still pass.
+#[test]
+fn an_ai_helper_starts_a_game_from_one_that_works() {
+    use crate::bridge::{self, Cx};
+    use serde_json::json;
+    home();
+    let open = bridge::listen(0).unwrap();
+    let mut voxels = world();
+    let mut lib = Library::load();
+    let (mut scripts, mut herd, mut net) = (Scripts::default(), Herd::default(), crate::net::Net::default());
+    let (mut toasts, mut edits) = (crate::ui::Toasts::default(), crate::KnobEdits::default());
+    let mut cx = Cx { lib: &mut lib, scripts: &mut scripts, herd: &mut herd, net: &mut net, toasts: &mut toasts, voxels: &mut voxels, edits: &mut edits, me: None, halves: None, in_world: true, survival: false, maker: "Ada".into(), day: 0.5 };
+    assert!(bridge_tool(&open, &mut cx, "new_game", json!({ "name": "x" })).1, "a name is 2 letters at least");
+    let (text, err) = bridge_tool(&open, &mut cx, "new_game", json!({ "name": "Melting Floor", "about": "The floor melts under you." }));
+    assert!(!err && text.contains("Made Melting Floor"), "{text}");
+    let (id, dir) = cx.lib.list.iter().find(|(_, c)| c.manifest.name == "Melting Floor").map(|(id, c)| (id.clone(), c.dir.clone().unwrap())).unwrap();
+    let toml = std::fs::read_to_string(dir.join("potluck.toml")).unwrap();
+    assert!(toml.contains("The floor melts under you.") && toml.contains("minigame = true") && toml.contains("[from]"), "{toml}");
+    assert!(!cx.lib.running.contains(&id), "a mini game isn't started in the world it's made in");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The Friends sheet lists friends on the right under their own label,
 /// with requests first, each with Accept and Decline.
 #[test]
@@ -14359,7 +14429,7 @@ fn the_friends_list_has_requests_at_the_top_with_accept_and_decline() {
     let f = |n: &str| Friend { handle: n.to_lowercase(), name: n.into() };
     let mut focus = Focus::default();
     focus.go(Screen::Friends);
-    focus.friends = Some(Friends { code: "B7K2QX9M".into(), friends: vec![f("Drew"), f("Kaden")], asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false }], asked: vec![], blocked: vec![] });
+    focus.friends = Some(Friends { code: "B7K2QX9M".into(), friends: vec![f("Drew"), f("Kaden")], asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false, more: false }], asked: vec![], blocked: vec![] });
     let (_, items) = menu_items(&focus, &Library::default(), &Scripts::default(), &crate::settings::Settings::default(), &WorldInfo::default());
     let at = items.iter().position(|i| i.kind == Kind::Note && i.label == FRIENDS_LIST).expect("the list is labeled");
     // what you do comes first, with Back at its end

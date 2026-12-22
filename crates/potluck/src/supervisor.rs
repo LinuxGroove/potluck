@@ -1101,7 +1101,7 @@ pub fn probe(address: &str) -> (State, usize, usize, u32) {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().into();
     let Ok(mut r) = agent.get(&url).call() else { return (State::Down, 0, 0, 0) };
     let Ok(v) = r.body_mut().read_to_string().ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).ok_or(()) else { return (State::Down, 0, 0, 0) };
-    let players = v["players"].as_array().map(|a| a.len()).unwrap_or(0);
+    let players = crate::transport::players_in(&v);
     let max = v["max_players"].as_u64().unwrap_or(0) as usize;
     let protocol = v["protocol"].as_u64().unwrap_or(0) as u32;
     let state = if protocol != 0 && protocol != crate::net::PROTOCOL {
