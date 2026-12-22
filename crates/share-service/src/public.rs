@@ -318,7 +318,7 @@ mod tests {
         let git = crate::forgejo::Forgejo::new(&cfg.forgejo, http.clone());
         let ids = crate::identity::Identity::new(&cfg.nakama, true, http);
         let key = codes::signing_key(&dir).unwrap();
-        let app = Arc::new(App::new(cfg, conn, git, st, ids, key, crate::checks::Words::parse("")));
+        let app = Arc::new(App::new(cfg, conn, git, st, ids, key, crate::checks::Words::parse(""), reqwest::Client::new()));
         (app, dir)
     }
 

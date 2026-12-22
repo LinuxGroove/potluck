@@ -968,13 +968,6 @@ impl App {
             None => return fail(404, "that's not in the queue"),
         };
         let Some(c) = db::creation(&db, creation)? else { return fail(404, "gone") };
-        // The automated review goes first: nothing is decided until it's done.
-        let reviewed: Option<i64> = db.query_row("SELECT 1 FROM ai_reviews WHERE creation = ?1 AND version = ?2", params![creation, version], |_| Ok(1)).optional()?;
-        if reviewed.is_none() {
-            if crate::review::Lumo::from_app(self).is_some() {
-                return fail(423, "the automated review hasn't finished; decide once Lumo has looked at it");
-            }
-        }
         let close_all = |what: &str| -> crate::sql::Result<()> {
             db.execute("UPDATE queue SET open = 0, decided_by = ?2, decision = ?3, decided_at = ?4 WHERE creation = ?1 AND open = 1", params![creation, moderator.user_id, what, now()])?;
             Ok(())

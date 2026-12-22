@@ -110,7 +110,7 @@ async fn start() -> Site {
     let git = forgejo::Forgejo::new(&cfg.forgejo, http.clone());
     let ids = identity::Identity::new(&cfg.nakama, true, http.clone());
     let key = codes::signing_key(&dir).unwrap();
-    let app = Arc::new(App::new(cfg, conn, git, st, ids, key, Words::parse("grumbleweed\n")));
+    let app = Arc::new(App::new(cfg, conn, git, st, ids, key, Words::parse("grumbleweed\n"), reqwest::Client::new()));
     let fleet = crate::fleet::Fleet::open(&database, &dir).await.unwrap();
     let _ = app.fleet.set(Arc::new(fleet));
     let router = crate::router(app.clone());

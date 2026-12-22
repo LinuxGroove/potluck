@@ -42,7 +42,9 @@ description: |
   github.client-secret (signing in to the console with GitHub),
   metrics.token (Prometheus), and for the relay relay.mode (here, elsewhere or off),
   relay.port (8443), relay.rate (KB a second each game may send through it,
-  192), relay.url and relay.token.
+  192), relay.url and relay.token. Automated first-pass reviews of the
+  review queue by Lumo: lumo.url (an OpenAI-compatible chat completions
+  endpoint, empty to turn them off), lumo.token and lumo.model.
 
   Docs: https://github.com/LinuxGroove/potluck/blob/main/docs/hosting.md
 license: AGPL-3.0-or-later AND MIT AND Apache-2.0 AND GPL-3.0-or-later
