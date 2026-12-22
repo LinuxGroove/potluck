@@ -1,12 +1,12 @@
 # One menu system for all of Potluck
 
-Status: plan only (2026-12-22). Companion to [market-discovery.md](market-discovery.md). Ken's ask: the feel and usability must be the same on every screen, so review all the menus, refresh them where it helps, and mock everything including the flows.
+Status: plan only (2026-12-22), except U0, which is built in pull request 211 and waiting for review. These rules are for Potluck's own menus. Inside a game its maker owns the screen: see [creator-platform.md](creator-platform.md). Companion to [market-discovery.md](market-discovery.md). Ken's ask: the feel and usability must be the same on every screen, so review all the menus, refresh them where it helps, and mock everything including the flows.
 
 Pictures are in [market-discovery/](market-discovery/): `m-*.png` (screens), `m-parts.png` (the parts every screen is built from), `f-*.png` (flows). They use the game's real fonts (Bungee and Barlow) and its open air and sheet styles from `docs/` and `ui/draw.rs`.
 
 ## 1. What I reviewed, and what I couldn't
 
-I read the menu code (`ui.rs`: the 60 `Screen` variants, the title and pause item lists, the `Back` rules, the page lists) and the earlier built shots and notes on the open air restyle and `fits.rs`. I did **not** run a build for a fresh set of screenshots; a build takes about 35 minutes here and has no real GPU. Before any of this is built, one pass on the p16g3 with `--screen=` for each screen (`docs/screenshots` has none for menus yet) should confirm the findings that are about looks.
+I read parts of the menu code (`ui.rs`: the list of about 55 `Screen` variants, the title and pause item lists, the `Back` rules, the page lists), not every screen's contents, and the earlier built shots and notes on the open air restyle and `fits.rs`. I did **not** run a build for a fresh set of screenshots; a build takes about 35 minutes here and has no real GPU. Before any of this is built, one pass on the p16g3 with `--screen=` for each screen (`docs/screenshots` has none for menus yet) should confirm the findings that are about looks.
 
 ## 2. What is already good, and stays
 
@@ -18,13 +18,13 @@ I read the menu code (`ui.rs`: the 60 `Screen` variants, the title and pause ite
 ## 3. Findings
 
 1. **Pause is too long.** Up to 15 lines (Back, Map, Worlds, Chat, Share, Goals, Friends, Creations in this world, Enter a code, Friends' creations, jam or feedback, Settings, Leave). The code even says a tester's feedback "takes the jam's line, so the menu still fits": the list is squeezed to fit, not designed.
-2. **One thing, several doors.** Enter a code is on the title and in Pause; Friends only in Pause and the title has none; "Creations" is the title's own library, Pause's "Creations in this world" and the Blocks sheet's "From creations"; "Friends' creations" is separate from Creations.
+2. **One thing, several doors.** Enter a code is on the title and in Pause; Friends is in Pause and Settings but not on the title; "Creations" is the title's own library, Pause's "Creations in this world" and the Blocks sheet's "From creations"; "Friends' creations" is separate from Creations.
 3. **The market is a web page.** The title's "The market" opens a link and QR (`Act::Market`), so browsing, the thing the market is for, is not in the game. That is what the discovery plan fixes.
 4. **Words mean two things.** "Worlds" is the player's kept worlds on the title and the server's worlds in Pause. "Games", "mini game" and "game" are mixed. "Play online", "Join a world" and "Enter a code" overlap. "Look", "Your look" and "Maker".
 5. **Back is a special case per screen.** The back rule is a long `match` of about 25 screens saying where B goes; some go to a parent, some to Settings, some to Resume. That is where "B went somewhere odd" bugs come from.
 6. **Dialogs are screens.** Report, Unpublish, Forget (delete a world), ParentOk, Age, AgentShare and Panel each draw their own way, with different default focus.
 7. **Two panels don't scale.** The map list and chat panels are drawn at fixed size (the notes say scale 1), so they look different from the rest on 4K and small screens.
-8. **Family and Friends are buried.** Parent settings are a page of Settings, and Friends is reachable only through Pause.
+8. **Family and Friends are buried.** Parent settings are a page of Settings, and Friends is only in Pause and Settings.
 9. **Titles of screens say what they are, not where you are.** Deep screens (a game's page, a suggestion) don't say how you got there.
 
 ## 4. The rules (these are the consistency)
@@ -107,7 +107,7 @@ I read the menu code (`ui.rs`: the 60 `Screen` variants, the title and pause ite
 
 U0 and U1 can start before the market work. A visual review on a real GPU happens at the end of U1 and U3.
 
-## 8. Decisions
+## 8. Decisions (Ken approved both, 2026-12-22)
 
 1. Approve the glossary and the new title lines (Play, Continue, Make and collect, My worlds, Friends, Workshop).
 2. Approve one back stack and one dialog component as the first build step (U0).

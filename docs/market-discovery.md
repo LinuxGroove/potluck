@@ -1,6 +1,6 @@
 # Discovery: finding games and worlds in Potluck
 
-Status: plan only (2026-12-22). Nothing here is built. Ken's framing: play inside a world stays Minecraft-like, but **finding** something to play should feel like Roblox: open the game, see rows of things worth playing, press Play, and be in a round with friends in seconds. Aim for at least as compelling, and more interesting, so people want to make games for it.
+Status: plan only, reviewed 2026-12-22. Nothing here is built. The review, the creator side (own HUD, map, menus, camera, music, saves) and the **current build order** are in [creator-platform.md](creator-platform.md); where the two differ, that page wins. Ken's framing: play inside a world stays Minecraft-like, but **finding** something to play should feel like Roblox: open the game, see rows of things worth playing, press Play, and be in a round with friends in seconds. Aim for at least as compelling, and more interesting, so people want to make games for it.
 
 Mockups (1280 x 720, controller layout shown): [docs/market-discovery/](market-discovery/). The menu review, rules and all other screens are in [menu-system.md](menu-system.md).
 
@@ -51,7 +51,7 @@ One catalog, one API, four surfaces, all driven by the same rows:
 
 ### Rows (home)
 
-For a signed-in player, in this order; empty rows hide.
+For a signed-in player, in this order. A row appears once it has at least four things not already shown above it. **While there are fewer than about 30 games,** Home is Continue, Friends are playing and one big grid of everything to play with genre chips; the full set of rows comes as the catalog grows.
 
 | Row | Source | Notes |
 |---|---|---|
@@ -117,7 +117,7 @@ Today's title menu is ten lines: Play alone, Play online, Games, Host a world, J
 | **Continue** (right side: last world and when) | part of Play alone | The last world or game, straight in. Hidden on a first run. |
 | **Make and collect** | The market's creations side | Discover, Make and collect tab. |
 | **My worlds** | Play alone, Host a world | The worlds list, with Host and Share as today. |
-| **Friends** | Friends buried in Settings | Friends list, presence, Join, friend codes, requests. |
+| **Friends** | Friends, today under Pause and Settings | Friends list, presence, Join, friend codes, requests. |
 | **Workshop** | Creations | Your own creations: Look inside, Tweak, Remix, Share, suggestions, My creations on any device. |
 | Settings, Quit | same | |
 
@@ -167,7 +167,7 @@ Roadmap: themes ship with genres in D0 (the list and the manifest field), the da
 
 Today's trending is `(stars * 3 + plays + remixes * 5 + 1) / (age_days + 2)`. It rewards old popular things and ignores whether anyone enjoyed them.
 
-**Rating.** Add a thumb (up or down) alongside stars, which stay as **Favorite**. The shown number is the thumbs-up percent. Only a player who has played at least N minutes of that version (from telemetry) can vote, and one vote per account per game (changeable). Ranking uses the Wilson lower bound so 3 of 3 doesn't beat 900 of 1,000.
+**Rating.** Add a thumb (up or down) alongside stars, which stay as **Favorite**. The shown number is the thumbs-up percent. Only a player who has played at least N minutes of that version can vote, and one vote per account per game (changeable). Ranking uses the Wilson lower bound so 3 of 3 doesn't beat 900 of 1,000. Play time told by the player's own game (`/api/played`) can be faked, so only time measured on LinuxGroove's machines counts toward the public percent.
 
 **Trending score** (computed every 10 minutes by a fleet chore, cached per ages filter):
 
@@ -177,6 +177,8 @@ score = wilson(up, up + down)
       * (0.5 + 0.5 * d1_return_rate)      // came back the next day
       * freshness(last_update)            // mild bonus for an update in the last 14 days
 ```
+
+Also measured, and better signals than clicks: how many who see a tile play it, how many leave within the first minute, on how many days people come back, and how often they come back with a friend. Money spent never counts, and time played is capped a day so long sessions don't win.
 
 Hard rules: a game under review or older than its checks never ranks; hosted-and-stable beats unreachable; a game with a report spike is held for a person to look at before it moves. The exact weights are tuned from boards on pot1 after launch, not guessed now.
 
@@ -208,6 +210,8 @@ Four tiers, all shown as a badge on the tile:
 
 **Arcade admission.** A market game earns an Arcade pool when: its version passed checks and all-ages review; its own tests pass (`potluck-server --test`); it stays under tick and memory budgets in a measured trial on a staging node; it has N unique players over 7 days through the other tiers (so we host what people already want); and the maker agrees to the Arcade terms. A game can lose it (report spike, budget breach, pulled by maker). Capacity is capped by the fleet (`max_live` style): when full, the least played Arcade games queue ("Waiting for a seat"), official games never queue. The first cost estimate has to be **measured** on pot2 with the bots (`potluck-bots`) before any promise: docs/hosting.md has the per-world and per-player costs to start from.
 
+**Needs saves first.** What a creation keeps today belongs to one world, so a player's progress would be lost between copies of an Arcade game. `@potluck/saves` (creator-platform.md, section 4) comes before Arcade.
+
 **Fast start.** For the first player, a copy from a warm template starts in seconds (the game creation set and a void world are small). The game page shows "Starting" with the same loading card the Lobby gates use. If it fails, the page says so and offers Host with friends.
 
 **Matchmaking.** `travel::pick` already sends a player to the fullest copy still waiting. Discovery adds **Play with friends** (party goes to the same copy) and **Quick play** (fullest waiting copy, else start one).
@@ -220,7 +224,7 @@ All additive (a minor-version promise like `docs/api.md`); new market columns go
 |---|---|
 | `[game]` table in `potluck.toml` (genres, players, pad, teams, session_minutes), checked | `checks.rs`, `creations.rs`, `docs/api.md` |
 | `creations.genres TEXT`, `players_min`, `players_max`, `pad` columns, filled from the latest ok version | `db.rs` ADDED |
-| **Cover**: a picture the game takes of the maker's own world (see section 9), stored with the version, `/cover/{code}` already exists | `photos.rs`, `market.rs`, `web.rs` |
+| **Cover**: a picture the game takes of the maker's own world (see section 9). Covers exist already, one for each creation, but a `cover.png` in the creation's folder is used first, so "game-taken only" has to be made true | `photos.rs`, `market.rs`, `web.rs` |
 | `votes(user_id, creation, value, version, at)` | new table |
 | `play_sessions(creation, who, day, seconds, rounds)` (extends `plays`; one row a player a day) | new table, fed by `/api/played` |
 | `live(creation, node, copy, players, at)`: in memory, from heartbeats (servers and fleet nodes already say which creation codes they run) | `servers.rs`, `fleet.rs` |
@@ -253,6 +257,8 @@ New surfaces and how each is kept safe:
 
 ## 10. Roadmap
 
+**The order changed in the review:** C0, D0, C1, D1, C2, C3, D2, D3, C4, D4, D5, M0 (see [creator-platform.md](creator-platform.md), section 9, for the C steps). The table below still says what each D and M phase holds.
+
 Each phase ships on its own and is gated by Potluck's full `cargo test` and `deploy/market/test.sh`, plus a kid-safety checklist. Thread-weeks are rough, from earlier plans of this size.
 
 | Phase | What ships | Weeks |
@@ -266,7 +272,7 @@ Each phase ships on its own and is gated by Potluck's full `cargo test` and `dep
 | **M0 Money groundwork** | Entitlements model, `@potluck/shop` API with free products only, creator terms, license rules (section 11). Build before any payment. | 2 |
 | **M1+** | Pilots in section 11, only after the legal and processor decisions. | later |
 
-D0 and D1 together are the minimum that already changes how Potluck feels.
+C0, D0, C1 and D1 together are the minimum that already changes how Potluck feels.
 
 ## 11. Future: creators earning through Potluck
 
@@ -324,19 +330,21 @@ Not for now, but several early choices decide whether it can ever be done cleanl
 ## 12. Risks
 
 * **Hosting cost and abuse** of Arcade: caps, admission, kill switch, and measured numbers first.
+* **Updates hide a game** (true today): each version's all-ages mark is set by a person, so a new version drops its game from the website and younger players' lists until it's looked at. Keep serving the last approved version. Fix in C0.
 * **Cold catalog**: few games means thin rows. Seed with the five base games, Zone Rush remixes, jam entries and staff picks; make the first rows about quality, not volume.
 * **Gaming the rating**: section 5; plan to tune after real data.
 * **Kids and presence or votes**: defaults off, lawyer review before D2.
 * **Complexity**: ship D0 and D1 first; most of the rest is optional until players are there.
 * **Fragmentation across worlds and games**: the kind chip, one page layout, one set of rows.
 
-## 13. Decisions needed (asked as cards in the thread)
+## 13. Decisions (Ken, 2026-12-22)
 
-1. Who runs market games for Play now (Arcade on our fleet, community only, or both tiers).
-2. Covers: game-taken photos only, or also uploaded pictures with review.
-3. Rating: thumbs-up percent plus Favorite, or keep stars only.
-4. Closed-source paid games: never, hosted-only, or later.
-5. First money step (tips and cosmetics for adults, a wider set, or defer all of it).
+1. Market games are run by **both** Arcade on our fleet and community hosts.
+2. Covers are **game-taken photos only**.
+3. Ratings are a **thumbs-up percent plus Favorite**.
+4. Closed-source paid games: **decide when money is closer**.
+5. First money step: **tips and cosmetics, adults only**.
+6. Creators can **replace the map, hotbar, health, XP and the rest** in their own games and worlds ([creator-platform.md](creator-platform.md)).
 
 ## 14. Success measures
 
