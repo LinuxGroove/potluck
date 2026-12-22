@@ -165,18 +165,39 @@ Roadmap: themes ship with genres in D0 (the list and the manifest field), the da
 
 ## 5. Ranking, ratings and recommendations
 
-Today's trending is `(stars * 3 + plays + remixes * 5 + 1) / (age_days + 2)`. It rewards old popular things and ignores whether anyone enjoyed them.
+Today's trending is `(stars * 3 + plays + remixes * 5 + 1) / (age_days + 2)`. It counts everything since the first day, sinks good games as they age, and ignores whether anyone enjoyed them.
 
 **Rating.** Add a thumb (up or down) alongside stars, which stay as **Favorite**. The shown number is the thumbs-up percent. Only a player who has played at least N minutes of that version can vote, and one vote per account per game (changeable). Ranking uses the Wilson lower bound so 3 of 3 doesn't beat 900 of 1,000. Play time told by the player's own game (`/api/played`) can be faked, so only time measured on LinuxGroove's machines counts toward the public percent.
 
 **Trending score** (computed every 10 minutes by a fleet chore, cached per ages filter):
 
 ```
-score = wilson(up, up + down)
-      * log(1 + unique_players_7d)
-      * (0.5 + 0.5 * d1_return_rate)      // came back the next day
+score = wilson(up, up + down)             // do players like it
+      * log(1 + unique_players_7d)        // is it busy now
+      * (0.5 + 0.5 * d1_return_rate)      // did they come back the next day
+      * love                              // share of its players who made it a Favorite: 0.75 to 1.25
+      * remixed                           // 1 + 0.1 * log2(1 + remixes), at most 1.4
+      * age                               // 1 + 0.8 * exp(-days / 21): 1.8 new, 1.3 at three weeks, 1 for good after about three months
       * freshness(last_update)            // mild bonus for an update in the last 14 days
+
+love = 0.75 + 0.5 * min(1, ((favorites + 2) / (players + 20)) / 0.25)
 ```
+
+**Tried and true games can trend, and new ones keep an edge** (Ken, 2026-12-22). Today's formula divides by age, so an old game sinks however good it is. Here age only ever helps: a new game starts with a bonus that fades, and an old one is never marked down. What lifts an old game is what it has earned: the share of its players who favorite it, and how often it's remixed. It still has to be busy this week, so nothing trends on its past alone.
+
+| Example, 300 players this week unless noted | Score |
+|---|---|
+| Classic, 400 days old, much loved, 120 remixes, 900 players this week | 6.5 |
+| New, 5 days old, well liked, 2 remixes | 6.1 |
+| The same classic with 300 players this week | 5.5 |
+| Old and only fairly liked, 3 remixes | 2.1 |
+| New and not much liked | 1.7 |
+
+(Made-up games, with no update bonus, to show how the parts balance.)
+
+* **Favorite share, not a count,** so a big old game doesn't win by size. The two added numbers stop a game with four players and three favorites from topping the list.
+* **A remix counts** when it's by another maker, really changed, shared, and played by at least five people. One maker counts once for each game. Each extra remix adds less than the last.
+* **Age runs from the first listing.** A new version doesn't make a game new, and neither does taking it down and listing it again. A remix starts its own age.
 
 Also measured, and better signals than clicks: how many who see a tile play it, how many leave within the first minute, on how many days people come back, and how often they come back with a friend. Money spent never counts, and time played is capped a day so long sessions don't win.
 
