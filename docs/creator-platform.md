@@ -144,6 +144,46 @@ Freedom is no use if the first hour is hard. Today a maker starts by remixing so
 5. **Update without breaking a round.** Rounds under way finish on the version they started; new rounds get the new one. One button goes back to the last good version.
 6. **See how it's doing:** where people leave in the first minute, whether they come back, errors by version.
 
+### Making with an AI helper
+
+Most people with a great idea for a game can't write one. An AI helper closes that gap, so it should be a front door to making, not a switch for experts. It stays a choice: everything can still be made by hand.
+
+**What's there today.** The game has its own MCP server, the dev bridge (`bridge.rs`). Any helper on the same computer that speaks MCP can use it: Claude Code, Codex, OpenCode, Lumo Code and others. It has 11 tools: list creations, read the API guide, reload, read the log, run a few lines, run tests, check types, turn knobs, look around, take a screenshot and publish. It answers only programs on that computer, and by default the game asks the player before anything is published.
+
+**What's missing.**
+
+* It's hard to find: two switches at the bottom of Settings, Online, then a command to paste in a terminal.
+* A helper can look, but not play. It can't press a button, finish a round or see the screen at a handheld's size, so it can't tell whether a game works.
+* It knows none of what this plan adds: HUDs, saves, cameras, starting shapes.
+* A helper can't share a younger player's work with Everyone, but nothing asks a parent before the bridge is turned on.
+
+**The plan.**
+
+1. **A way in from the Workshop: Make with an AI helper.** One page turns the bridge on, shows the line to copy for each helper, says when one connects, and offers first things to ask ("Make a Zone Rush where the floor melts"). New game offers it beside the starting shapes. The page works on a pad; the typing happens in the helper.
+2. **Tools for each new part of the platform:**
+
+| Tool (working name) | What the helper can do | Arrives with |
+|---|---|---|
+| `new_game` | Start from a shape, in its own folder | C4, first with Zone Rush in C0 |
+| `hud_preview` | See its HUD at handheld, desktop and 4K sizes, with what runs off the screen | C1 |
+| `play` | Press the game's buttons, or run a round with bots, and get pictures and a report back | C1 |
+| `saves` | Look at and reset a test player's progress, never a real player's | C3 |
+| `find_parts` | Search the market for creatures, items and HUD packs to use, with licenses and credit filled in | D1 |
+| `numbers` | Read how the maker's own game is doing and suggest a fix | D5 |
+
+3. **Ready-made requests.** MCP servers can offer prompts as well as tools. Offer a few: make a mini game, give my game its own look, find out why it's slow, get it ready to share.
+4. **A guide helpers can use well.** `creations/AGENTS.md` is one long file. Split it into a short start and a page for each subject, so a helper reads only what it needs, and keep small, complete example games beside it.
+
+**The rule for every step from here:** a new part of the platform isn't finished until a helper can use it, test it and see the result through the bridge.
+
+**What keeps it safe and fair.**
+
+* **Bring your own.** Makers use whichever helper they like, on their own account or a model on their own computer. Potluck favors none and pays for none. Help built into the game would cost LinuxGroove for every request, so that waits.
+* **The person publishes.** Keep the game's question on by default. Work made with a helper goes through the same checks and review as any other.
+* **Other people's creations are not instructions.** A downloaded creation could hide text meant to steer a helper that can also change files on the maker's computer. The bridge should label names, code and logs from others as untrusted, and `find_parts` should return plain facts.
+* **Younger players** need a parent to turn the bridge on, in Parent settings.
+* **More games, not more noise.** Helpers will bring many quick copies. Limit new listings a day for each maker, flag near copies in review, and let ranking go by whether people play and come back.
+
 ## 8. Holes found in the plan, and the fixes
 
 | Hole | Evidence | Fix |
@@ -164,22 +204,23 @@ Two things stand up well: friends-only presence, and free products before any mo
 
 | Step | What | Why here |
 |---|---|---|
-| **C0** | Every HUD part on, off, moved and restyled on its own (level 1). The all-ages update fix and the cover fix. | Small, and makers feel it at once |
+| **C0** | Every HUD part on, off, moved and restyled on its own (level 1). The all-ages update fix and the cover fix. The Make with an AI helper page. | Small, and makers feel it at once |
 | **D0** | Genres, live counts, votes, `/api/discover` | As planned |
-| **C1** | `@potluck/hud` levels 2 and 3, the checks, and two official games rebuilt with looks of their own | So the first tiles open onto games that differ |
+| **C1** | `@potluck/hud` levels 2 and 3, the checks, and two official games rebuilt with looks of their own. `hud_preview` and `play` for helpers | So the first tiles open onto games that differ |
 | **D1** | Discover in the game, small-catalog layout first | Now there's something worth showing |
 | **C2** | Camera, music, world look, uniforms, title card | Completes the signature |
 | **C3** | `@potluck/saves`, friends-only drafts, safe updates and going back | Needed by Arcade |
 | **D2, D3** | Friends and follows, then Arcade hosting | As planned, now that progress can follow a player |
-| **C4** | New game shapes, Arrange the HUD, Potluck's own HUD as a creation | Opens making to people who don't code |
+| **C4** | New game shapes, ready-made requests for helpers, Arrange the HUD, Potluck's own HUD as a creation | Opens making to people who don't code |
 | **D4, D5, M0** | Better ranking, makers' numbers, then the money groundwork | As planned |
 
 The menu work (U1 to U4) runs alongside. C1 is the biggest single piece of work here.
 
-**How we'll know it worked:** show someone four screenshots of four Potluck games and they think they're four different games. And a new maker has something of their own running, with a friend in it, the same evening.
+**How we'll know it worked:** show someone four screenshots of four Potluck games and they think they're four different games. And a new maker has something of their own running, with a friend in it, the same evening, whether they wrote it or described it to a helper.
 
 ## 10. Still open
 
+* Whether a game made with an AI helper should say so on its page. The plan leaves it to the maker for code, and asks for the source and license of pictures and music however they were made.
 * Whether pictures for screens can be small image files, or only pixel art drawn in letters as blocks are. Files look better and need reviewing. The plan assumes small files, looked at in review.
 * Limits (size of a game, pieces on a screen, saves for each player) are starting guesses until measured on a Steam Deck and on the p16g3.
 * How far Potluck's own HUD can move onto the module without costing frames.
