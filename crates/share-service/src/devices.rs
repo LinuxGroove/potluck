@@ -306,6 +306,9 @@ impl App {
                 tx.execute("UPDATE creations SET stars = stars - 1 WHERE id IN (SELECT creation FROM stars WHERE user_id = ?1) AND id IN (SELECT creation FROM stars WHERE user_id = ?2)", params![device, account])?;
                 tx.execute("INSERT INTO stars (user_id, creation, created) SELECT ?2, creation, created FROM stars WHERE user_id = ?1 ON CONFLICT DO NOTHING", params![device, account])?;
                 tx.execute("DELETE FROM stars WHERE user_id = ?1", [device])?;
+                // and so do the makers it follows
+                tx.execute("INSERT INTO follows (follower, maker, since) SELECT ?2, maker, since FROM follows WHERE follower = ?1 AND maker != ?2 ON CONFLICT DO NOTHING", params![device, account])?;
+                tx.execute("DELETE FROM follows WHERE follower = ?1 OR maker = ?1", [device])?;
                 if own.beta {
                     tx.execute("UPDATE accounts SET beta = 1 WHERE user_id = ?1", [&account])?;
                 }

@@ -12,6 +12,7 @@ pub mod db;
 pub mod devices;
 pub mod discover;
 pub mod fleet;
+pub mod follows;
 pub mod games;
 pub mod forgejo;
 pub mod friends;

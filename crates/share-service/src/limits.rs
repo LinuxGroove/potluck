@@ -118,7 +118,7 @@ impl Doing {
             Doing::Favorite => r("favorite", [60, 200, 400], (40, 600), (4, DAY), "change this favorite"),
             Doing::Report => r("report", [10, 10, 20], (10, 3600), NONE, "report more"),
             Doing::Suggest => r("suggest", [3, 10, 20], (5, 600), (3, DAY), "suggest more changes"),
-            Doing::List => r("list", [1, 3, 10], NONE, NONE, "share something new to Everyone"),
+            Doing::List => r("list", [3, 5, 20], NONE, NONE, "share something new to Everyone"),
             Doing::Rename => r("rename", [3, 3, 3], NONE, NONE, "change your name or picture"),
             Doing::Saw => r("saw", [60, 60, 60], (6, 600), NONE, "tell us more"),
             Doing::FriendCode => r("friend_code", [3, 3, 3], NONE, NONE, "make a new friend code"),

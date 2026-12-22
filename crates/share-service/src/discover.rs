@@ -110,7 +110,7 @@ pub const DAY_MOST: i64 = 4 * 3600;
 const FEW: usize = 30;
 /// A row needs this many things not shown above it.
 const ROW_LEAST: usize = 4;
-const ROW_MOST: usize = 24;
+pub const ROW_MOST: usize = 24;
 /// Reports in a week that take a game out of the rankings till a person looks.
 const SPIKE: i64 = 3;
 /// How long a game is new.
@@ -719,6 +719,7 @@ impl App {
                 && (!q.pad || i.pad)
                 && (!q.ages || i.all_ages)
                 && (q.by.is_empty() || i.handle == q.by)
+                && (q.keys.is_empty() || q.keys.split(',').any(|k| i.key == k))
         });
         match q.sort.as_str() {
             "new" => all.sort_by_key(|i| std::cmp::Reverse(i.updated)),
@@ -823,6 +824,8 @@ impl App {
             v["me"] = json!({
                 "vote": vote.map(|x| x == 1), "favorite": favorite, "played": self.played_it(&db, me, &key)?.0,
                 "mine": c.as_ref().is_some_and(|c| c.owner == me.user_id),
+                // absent when it isn't anyone's to follow
+                "following": c.as_ref().map(|c| crate::follows::on_page(&db, me, &c.owner)).transpose()?.flatten(),
             });
         }
         Ok(v)
@@ -934,6 +937,8 @@ pub struct Look {
     /// Only what's checked for all ages.
     pub ages: bool,
     pub by: String,
+    /// Only these, by their keys: where friends are, as a game that knows asks.
+    pub keys: String,
     pub sort: String,
     pub after: i64,
 }

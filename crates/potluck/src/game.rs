@@ -1672,6 +1672,7 @@ pub fn do_acts(
                 focus.more_asking = false;
                 focus.go(Screen::Friends);
                 shares.friends(&Who::of(&settings));
+                shares.follows(&Who::of(&settings));
                 if settings.join_worlds {
                     shares.worlds(&Who::of(&settings));
                 }
@@ -2181,6 +2182,11 @@ pub fn do_acts(
                 focus.go(Screen::Settings);
             }
             Act::OpenAbout => focus.go(Screen::About),
+            Act::Follow(handle, on) => shares.follow(&Who::of(&settings), &handle, on),
+            Act::OpenFollowing(handle) => {
+                focus.status.clear();
+                focus.go(Screen::Following(handle));
+            }
             Act::Favorite(key, on) => shares.favorite(&Who::of(&settings), &key, on),
             Act::Vote(key, up, says) => {
                 focus.fields.insert("says".into(), says.join(" "));
@@ -2883,6 +2889,9 @@ pub fn do_acts(
                 focus.go(Screen::Title);
             }
             Act::Quit => {
+                if settings.age_asked && !focus.live.friends.is_empty() {
+                    shares.leaving(&Who::of(&settings));
+                }
                 exit.write(AppExit::Success);
             }
             Act::WriteSign => {
@@ -2979,7 +2988,7 @@ fn keep_choice(focus: &mut Focus, change: impl FnOnce(&mut Focus)) {
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::GetGame(..) | Act::Favorite(..) | Act::Vote(..) | Act::OpenReportCode(_) | Act::JoinOfficialGame(..) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::Video(_) | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..) | Act::DraftOut(_) | Act::DraftEnd(_) | Act::GoBackDo(_)
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::GetGame(..) | Act::Favorite(..) | Act::Follow(..) | Act::Vote(..) | Act::OpenReportCode(_) | Act::JoinOfficialGame(..) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::Video(_) | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..) | Act::DraftOut(_) | Act::DraftEnd(_) | Act::GoBackDo(_)
     )
 }
 
@@ -3121,6 +3130,21 @@ pub fn share_results(
             }
             // what was chosen stays chosen as the market's things come in
             Done::Looked(path, answer) => keep_choice(&mut focus, |f| crate::discover::heard(&mut f.discover, path, answer)),
+            Done::Follows(l, n) => {
+                focus.makers = Some(l);
+                focus.followers = n;
+            }
+            Done::Followed(handle, on) => {
+                focus.discover.follow(&handle, on);
+                if !on {
+                    if let Some(l) = &mut focus.makers {
+                        l.retain(|m| m.handle != handle);
+                    }
+                    if focus.screen == Screen::Following(handle) {
+                        focus.go(Screen::Friends);
+                    }
+                }
+            }
             Done::Favorited(key, on) => {
                 if let Some(t) = focus.discover.thing_mut(&key) {
                     t.me.favorite = on;

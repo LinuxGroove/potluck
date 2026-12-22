@@ -1009,6 +1009,22 @@ pub fn acts(
                 d.further = 0;
             }
             Act::DiscoverMore => focus.discover.further += 1,
+            Act::DiscoverFriends => {
+                focus.discover.friends = match focus.discover.friends {
+                    Some(_) => None,
+                    None => Some(focus.live.games_friends_are_in().join(",")),
+                };
+                focus.discover.further = 0;
+            }
+            Act::DiscoverMaker(make, handle) => {
+                let typed = format!("@{handle}");
+                focus.fields.insert("discover".into(), typed.clone());
+                let d = &mut focus.discover;
+                (d.genre, d.theme, d.players, d.friends, d.further) = (String::new(), String::new(), 0, None, 0);
+                d.typed = typed;
+                d.pages[make as usize] = crate::discover::SEARCH;
+                focus.go(Screen::Discover(make));
+            }
             Act::DiscoverSearch(make) => {
                 focus.discover.pages[make as usize] = crate::discover::SEARCH;
                 focus.sel = 0;

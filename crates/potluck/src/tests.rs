@@ -14448,7 +14448,10 @@ fn social_has_friends_requests_adding_and_privacy() {
     assert!(matches!(v[2].kind, Kind::Chip(Act::AnswerFriend(4, false))) && v[2].label == "Decline");
     let v = on(&mut focus, 3);
     assert!(v.iter().any(|i| i.kind == Kind::Big && i.label == "B7K2-QX9M"));
+    focus.makers = Some(vec![crate::share::Maker { handle: "lin".into(), name: "Lin".into(), things: 2, newest: "Moss Kart".into(), newest_key: "ABCD2345".into(), newest_at: 1 }]);
     let v = on(&mut focus, 4);
+    assert!(matches!(&v[0].kind, Kind::Go(Act::OpenFollowing(h), s) if h == "lin" && s.starts_with("Moss Kart")));
+    let v = on(&mut focus, 5);
     assert!(v.iter().any(|i| matches!(&i.kind, Kind::Button(Act::Unblock(h)) if h == "pat")));
 }
 

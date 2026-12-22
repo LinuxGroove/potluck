@@ -153,6 +153,11 @@ impl View {
         self.party.as_ref().filter(|p| p.members.len() > 1)
     }
 
+    /// What friends are in now, by key, each once.
+    pub fn games_friends_are_in(&self) -> Vec<String> {
+        self.friends.iter().filter_map(|f| f.playing.as_ref()).map(|p| p.key.clone()).filter(|k| !k.is_empty()).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+    }
+
     /// Friends in this game now, by its key in Discover.
     pub fn friends_in(&self, key: &str) -> usize {
         self.friends.iter().filter(|f| f.playing.as_ref().is_some_and(|p| p.key == key)).count()

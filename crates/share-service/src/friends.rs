@@ -404,6 +404,7 @@ impl App {
         tx.execute("DELETE FROM friends WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)", params![me.user_id, other.user_id])?;
         tx.execute("DELETE FROM friend_requests WHERE (sender = ?1 AND receiver = ?2) OR (sender = ?2 AND receiver = ?1)", params![me.user_id, other.user_id])?;
         tx.execute("DELETE FROM world_invites WHERE (friend = ?2 AND world IN (SELECT code FROM worlds WHERE owner = ?1)) OR (friend = ?1 AND world IN (SELECT code FROM worlds WHERE owner = ?2))", params![me.user_id, other.user_id])?;
+        crate::follows::part(&tx, &me.user_id, &other.user_id)?;
         limits::complaint(&tx, &me.user_id, &other.user_id)?;
         tx.execute("INSERT INTO blocks (account, blocked, created, seen_as) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING", params![me.user_id, other.user_id, now(), seen_as])?;
         db::log(&tx, &me.user_id, "block", &other.handle, "");

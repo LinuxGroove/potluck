@@ -115,6 +115,8 @@ pub struct Mine {
     pub favorite: bool,
     pub played: bool,
     pub mine: bool,
+    /// Follows its maker; nothing when they aren't anyone's to follow.
+    pub following: Option<bool>,
 }
 
 /// Everything on one thing's page.
@@ -210,6 +212,9 @@ pub struct State {
     pub genre: String,
     pub theme: String,
     pub players: i64,
+    /// Search only where friends are: what they're in, by key, as the market
+    /// is asked ("" when nobody's in anything).
+    pub friends: Option<String>,
     /// More of a long shelf has been asked for: pages of it so far.
     pub further: usize,
     /// The column each row was left on, by the row's name.
@@ -300,6 +305,19 @@ impl State {
         }
     }
 
+    /// A maker is followed, or isn't any more: every page of theirs says so,
+    /// and the row of what they make is asked for again.
+    pub fn follow(&mut self, handle: &str, on: bool) {
+        for (_, a) in self.got.values_mut() {
+            if let Answer::Thing(t) = a {
+                if t.item.handle == handle && t.me.following.is_some() {
+                    t.me.following = Some(on);
+                }
+            }
+        }
+        self.got.retain(|p, _| !p.starts_with("/api/discover/mine"));
+    }
+
     /// People in every game and world the market knows of.
     pub fn playing(&self) -> i64 {
         let mut seen = std::collections::HashSet::new();
@@ -311,6 +329,11 @@ impl State {
             self.saw.entry((row.into(), key.into())).or_default()[what] += 1;
         }
     }
+}
+
+/// The rows that are this player's own, asked for signed in.
+fn mine(make: bool) -> &'static str {
+    if make { "/api/discover/mine?tab=make" } else { "/api/discover/mine?tab=play" }
 }
 
 fn home(make: bool) -> &'static str {
@@ -357,8 +380,13 @@ fn looks(s: &State, make: bool) -> Vec<String> {
         }
     }
     if page == SEARCH {
-        if s.typed.trim().is_empty() && s.genre.is_empty() && s.theme.is_empty() && s.players == 0 {
+        if s.typed.trim().is_empty() && s.genre.is_empty() && s.theme.is_empty() && s.players == 0 && s.friends.is_none() {
             return vec![];
+        }
+        match s.friends.as_deref() {
+            Some("") => return vec![],
+            Some(keys) => q.push_str(&format!("&keys={}", enc(keys))),
+            None => {}
         }
         if !s.typed.trim().is_empty() {
             q.push_str(&format!("&q={}", enc(s.typed.trim())));
@@ -372,9 +400,12 @@ fn looks(s: &State, make: bool) -> Vec<String> {
 
 /// Every address a page is made from.
 pub fn paths(s: &State, make: bool, page: usize) -> Vec<String> {
-    let mut s = State { genre: s.genre.clone(), theme: s.theme.clone(), players: s.players, typed: s.typed.clone(), further: s.further, ..default() };
+    let mut s = State { genre: s.genre.clone(), theme: s.theme.clone(), players: s.players, typed: s.typed.clone(), further: s.further, friends: s.friends.clone(), ..default() };
     s.pages[make as usize] = page;
     let mut v = vec![home(make).to_string()];
+    if page == 0 {
+        v.push(mine(make).into());
+    }
     v.extend(looks(&s, make));
     v
 }
@@ -448,6 +479,12 @@ pub fn ask(time: Res<Time<Real>>, mut focus: ResMut<Focus>, settings: Res<Settin
     }
     let dt = time.delta_secs();
     let typed = focus.fields.get("discover").cloned().unwrap_or_default();
+    if focus.discover.friends.is_some() {
+        let now = focus.live.games_friends_are_in().join(",");
+        if focus.discover.friends.as_ref() != Some(&now) {
+            focus.discover.friends = Some(now);
+        }
+    }
     let s = &mut focus.discover;
     s.clock += dt as f64;
     if typed != s.typed {
@@ -462,6 +499,9 @@ pub fn ask(time: Res<Time<Real>>, mut focus: ResMut<Focus>, settings: Res<Settin
     }
     let who = crate::share::Who { young: settings.young || !settings.age_asked, ..crate::share::Who::of(&settings) };
     for path in wants(&focus) {
+        if !settings.age_asked && path.starts_with("/api/discover/mine") {
+            continue;
+        }
         let s = &mut focus.discover;
         let old = match s.got.get(&path) {
             Some((_, Answer::Asking)) => continue,
@@ -547,6 +587,11 @@ fn facts(i: &Item) -> Vec<String> {
 }
 
 fn badge(i: &Item, focus: &Focus) -> Option<(String, bool)> {
+    match focus.live.friends_in(&i.key) {
+        0 => {}
+        1 => return Some(("1 FRIEND IN".into(), true)),
+        n => return Some((format!("{n} FRIENDS IN"), true)),
+    }
     if i.playing > 0 {
         return Some((format!("{} PLAYING", i.playing), true));
     }
@@ -727,6 +772,7 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
         (false, 0) => {
             row(&mut v, "Continue", s.recent.iter().map(|r| recent_tile(r, focus, lib)).collect());
             friends(&mut v);
+            own_rows(&mut v, focus, lib, make);
             market_rows(&mut v, focus, lib, make);
             genres(&mut v, focus, make);
             if s.page(false).is_none() || info.in_world {
@@ -737,11 +783,14 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
             }
         }
         (true, 0) => {
+            own_rows(&mut v, focus, lib, make);
             market_rows(&mut v, focus, lib, make);
             genres(&mut v, focus, make);
-            let mine = lib.list.values().filter(|c| !matches!(c.origin, Origin::Base) && !lib.is_minigame(&c.id)).map(|c| local_thing(c, lib)).collect::<Vec<_>>();
             if s.page(true).is_none() {
-                row(&mut v, "On this computer", mine);
+                // the player's own first, then what comes with Potluck
+                let mut here: Vec<_> = lib.list.values().filter(|c| !lib.is_minigame(&c.id)).collect();
+                here.sort_by_key(|c| matches!(c.origin, Origin::Base));
+                row(&mut v, "On this computer", here.into_iter().take(PER_LOOK).map(|c| local_thing(c, lib)).collect());
             }
             // younger players see what's checked for all ages only, here
             if !settings.young && s.page(true).is_some() {
@@ -787,6 +836,16 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
     ((if make { "Make and collect" } else { "Play" }).into(), v)
 }
 
+/// This player's own rows: friends, makers they follow, favorites. They come
+/// when they come: nothing is said while they're missing.
+fn own_rows(v: &mut Vec<Line>, focus: &Focus, lib: &Library, make: bool) {
+    if let Some((_, Answer::Page(p))) = focus.discover.got.get(mine(make)) {
+        for r in &p.rows {
+            row(v, &r.title, r.items.iter().map(|i| tile(i, &r.id, focus, lib)).collect());
+        }
+    }
+}
+
 /// The rows the market put together.
 fn market_rows(v: &mut Vec<Line>, focus: &Focus, lib: &Library, make: bool) {
     match focus.discover.got.get(home(make)).map(|a| &a.1) {
@@ -826,6 +885,11 @@ fn genres(v: &mut Vec<Line>, focus: &Focus, make: bool) {
     if page == SEARCH && !make {
         let label = if s.players == 0 { "Any number of players".to_string() } else if s.players == 1 { "For 1 player  \u{d7}".into() } else { format!("For {} players  \u{d7}", s.players) };
         v.push(chip(label, Act::DiscoverPlayers));
+        if s.friends.is_some() {
+            v.push(chip("Friends are in  \u{d7}", Act::DiscoverFriends));
+        } else if !focus.live.games_friends_are_in().is_empty() {
+            v.push(chip("Friends are in", Act::DiscoverFriends));
+        }
     }
     let most = if page == 0 { 14 } else { 10 };
     for (theme, (key, name)) in all.iter().take(most) {
@@ -841,7 +905,7 @@ fn results(v: &mut Vec<Line>, focus: &Focus, lib: &Library, make: bool, page: us
     let s = &focus.discover;
     let paths = looks(s, make);
     if paths.is_empty() {
-        v.push(note(if make { "Type what you're after: a creature, a maker, a kind of block." } else { "Type a game, a world or who made it, or choose a kind above." }));
+        v.push(note(if s.friends.is_some() { "None of your friends is in a game just now." } else if make { "Type what you're after: a creature, a maker, a kind of block." } else { "Type a game, a world or who made it, or choose a kind above." }));
         return;
     }
     let name = if page == SEARCH { "search".to_string() } else { format!("all-{}", if make { MAKE[page] } else { PLAY[page] }.to_lowercase().replace(' ', "-")) };
@@ -1015,6 +1079,9 @@ pub fn thing_items(key: &str, focus: &Focus, lib: &Library, settings: &Settings,
                     if !i.code.is_empty() {
                         v.push(chip(if t.me.favorite { "Favorite  \u{d7}" } else { "Favorite" }, Act::Favorite(i.key.clone(), !t.me.favorite)));
                     }
+                    if let Some(on) = t.me.following.filter(|_| !i.handle.is_empty()) {
+                        v.push(chip(if on { format!("Following {}  \u{d7}", i.by) } else { format!("Follow {}", i.by) }, Act::Follow(i.handle.clone(), !on)));
+                    }
                     if t.me.played || t.me.vote.is_some() {
                         v.push(chip(if t.me.vote == Some(true) { "I like it  \u{d7}" } else { "I like it" }, Act::Vote(i.key.clone(), (t.me.vote != Some(true)).then_some(true), vec![])));
                         v.push(chip(if t.me.vote == Some(false) { "Not for me  \u{d7}" } else { "Not for me" }, Act::Vote(i.key.clone(), (t.me.vote != Some(false)).then_some(false), vec![])));
@@ -1034,6 +1101,9 @@ pub fn thing_items(key: &str, focus: &Focus, lib: &Library, settings: &Settings,
                         }
                     }
                 }
+            }
+            if !i.handle.is_empty() {
+                v.push(button(format!("More by {}", i.by), Act::DiscoverMaker(i.play.is_empty(), i.handle.clone())));
             }
             if let Some(id) = &a.here {
                 v.push(button("Look inside", Act::Inside(id.clone())));
@@ -1056,7 +1126,10 @@ pub fn thing_items(key: &str, focus: &Focus, lib: &Library, settings: &Settings,
 /// The ways to play something, or to get it.
 fn play_lines(v: &mut Vec<Line>, a: &About, focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo) {
     let i = &a.item;
-    let _ = focus;
+    // friends first: where they are is where this player most likely wants to be
+    for f in focus.live.friends.iter().filter(|f| f.join && f.playing.as_ref().is_some_and(|p| p.key == i.key)).take(3) {
+        v.push(button(if f.ask { format!("Ask to join {}", f.name) } else { format!("Join {}", f.name) }, Act::Social(crate::party::Ask::Join(f.handle.clone()))));
+    }
     match i.play.as_str() {
         "round" => {
             if let Some((address, world)) = &a.official {
@@ -1387,6 +1460,40 @@ mod tests {
         assert_eq!(slid(6, 9, 5), 2);
         assert_eq!(slid(0, 9, 5), 0);
         assert_eq!(slid(8, 9, 5), 4);
+    }
+
+    #[test]
+    fn friends_and_followed_makers_show_in_play() {
+        let mut focus = play();
+        focus.live.friends = vec![crate::party::Friend { handle: "drew".into(), name: "Drew".into(), on: true, playing: Some(crate::party::Doing { name: "Game 3".into(), key: "ABCD0003".into() }), join: true, ..default() }];
+        let path = mine(false).to_string();
+        assert!(wants(&focus).contains(&path));
+        let a = read(&path, serde_json::json!({ "rows": [{ "id": "follows", "title": "From makers you follow", "items": items_of(1, 60) }] }));
+        heard(&mut focus.discover, path, a);
+        let v = all(&focus);
+        assert!(v.iter().position(|i| i.label == "Game 60").unwrap() < v.iter().position(|i| i.label == "Popular").unwrap());
+        let tile = v.iter().find(|i| i.label == "Game 3").unwrap();
+        assert!(matches!(&tile.kind, Kind::Place(_, t) if t.badge.as_ref().is_some_and(|b| b.0 == "1 FRIEND IN")));
+        // the search can be kept to where they are
+        focus.discover.pages[0] = SEARCH;
+        assert!(all(&focus).iter().any(|i| i.kind == Kind::Chip(Act::DiscoverFriends)));
+        focus.discover.friends = Some("ABCD0003".into());
+        assert_eq!(paths(&focus.discover, false, SEARCH).pop().unwrap(), "/api/search?tab=play&keys=ABCD0003");
+        // its page offers to join them, and to follow whoever made it
+        let path = thing("ABCD0003");
+        let mut item = items_of(4, 0)[3].clone();
+        item["by"] = "Lin".into();
+        item["handle"] = "lin".into();
+        let a = read(&path, serde_json::json!({ "item": item, "me": { "following": false } }));
+        heard(&mut focus.discover, path, a);
+        focus.go(Screen::GamePage("ABCD0003".into()));
+        let settings = Settings { age_asked: true, ..Settings::default() };
+        let page = |f: &Focus| menu_items(f, &Library::default(), &default(), &settings, &default()).1;
+        let v = page(&focus);
+        assert_eq!(v[0].label, "Join Drew");
+        assert!(v.iter().any(|i| i.kind == Kind::Chip(Act::Follow("lin".into(), true))));
+        focus.discover.follow("lin", true);
+        assert!(page(&focus).iter().any(|i| i.kind == Kind::Chip(Act::Follow("lin".into(), false))));
     }
 
     #[test]

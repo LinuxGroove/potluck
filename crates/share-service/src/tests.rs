@@ -828,3 +828,46 @@ async fn a_maker_goes_back_to_a_version_that_worked() {
     let open: i64 = m.app.db().query_row("SELECT COUNT(*) FROM queue WHERE open = 1 AND creation = (SELECT id FROM creations WHERE code = ?1)", [&code], |r| r.get(0)).unwrap();
     assert_eq!(open, 0, "nobody has to look at it twice");
 }
+
+#[tokio::test]
+async fn follows_and_favorites_have_rows_of_their_own() {
+    let Some(m) = start().await else { return };
+    let (ada, bo) = (m.player("ada"), m.player("bo"));
+    let share = |name: &str| json!({ "files": { "potluck.toml": format!("name = \"{name}\"\nkind = \"creature\"\nabout = \"A small one.\"\nlicense = \"CC-BY-4.0\"\n"), "main.luau": "print(1)\n" }, "visibility": "everyone" });
+    let (_, me) = m.call(Some(&ada), "GET", "/api/me", None).await;
+    let handle = me["handle"].as_str().unwrap().to_string();
+    m.app.db().execute("UPDATE accounts SET trusted = 1, beta = 1 WHERE handle = ?1", [&handle]).unwrap();
+    let (s, a) = m.call(Some(&ada), "POST", "/api/share", Some(share("Pebble"))).await;
+    assert_eq!(s, 200, "{a}");
+    let code = a["code"].as_str().unwrap().to_string();
+    // its page says the maker can be followed, and then that they are
+    let (_, t) = m.call(Some(&bo), "GET", &format!("/api/c/{code}/page"), None).await;
+    assert_eq!(t["me"]["following"], false, "{t}");
+    let (s, v) = m.call(Some(&bo), "POST", "/api/follow", Some(json!({ "handle": handle, "on": true }))).await;
+    assert_eq!((s, &v["following"]), (200, &json!(true)));
+    m.call(Some(&bo), "POST", &format!("/api/c/{code}/star"), Some(json!({ "on": true }))).await;
+    let (_, t) = m.call(Some(&bo), "GET", &format!("/api/c/{code}/page"), None).await;
+    assert_eq!(t["me"]["following"], true);
+    let (_, l) = m.call(Some(&bo), "GET", "/api/follows", None).await;
+    assert_eq!((&l["makers"][0]["newest"], &l["makers"][0]["things"]), (&json!("Pebble"), &json!(1)));
+    let (_, page) = m.call(Some(&bo), "GET", "/api/discover/mine?tab=make", None).await;
+    let rows: Vec<&str> = page["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert_eq!(rows, ["follows", "favorites"], "{page}");
+    let (_, play) = m.call(Some(&bo), "GET", "/api/discover/mine?tab=play", None).await;
+    assert_eq!(play["rows"], json!([]), "a creature is nothing to play");
+    assert_eq!(m.call(None, "GET", "/api/discover/mine", None).await.0, 401);
+    // a younger player sees only what's been checked for all ages
+    let mut kid = m.player("kid");
+    kid.young = true;
+    m.call(Some(&kid), "POST", "/api/follow", Some(json!({ "handle": handle, "on": true }))).await;
+    let (_, page) = m.call(Some(&kid), "GET", "/api/discover/mine?tab=make", None).await;
+    assert_eq!(page["rows"], json!([]));
+    // only what's asked for, where friends are
+    let (_, found) = m.call(None, "GET", "/api/search?keys=NOTHERE1", None).await;
+    assert_eq!(found["items"], json!([]));
+    // a kid's new friend needs their parent's word
+    let (_, f) = m.call(Some(&ada), "GET", "/api/friends", None).await;
+    let fcode = f["code"].as_str().unwrap();
+    assert_eq!(m.call(Some(&kid), "POST", "/api/friends/add", Some(json!({ "code": fcode }))).await.0, 403);
+    assert_eq!(m.call(Some(&kid), "POST", "/api/friends/add", Some(json!({ "code": fcode, "parent": true }))).await.0, 200);
+}

@@ -517,6 +517,18 @@ impl App {
         let files = req.files;
         let mut toml: Toml = files.get("potluck.toml").and_then(|t| toml::from_str(t).ok()).unwrap_or_default();
         toml.kind = checks::normal_kind(&toml.kind);
+        // new to Everyone: a few a day, so one account can't fill the queue
+        let mut first = false;
+        if visibility == "everyone" {
+            let db = self.db();
+            first = match req.code.as_deref().map(codes::clean).filter(|c| !c.is_empty()) {
+                Some(code) => db::any_by_code(&db, &code)?.is_some_and(|c| c.owner == me.user_id && c.visibility != "everyone" && c.listed_at == 0),
+                None => true,
+            };
+            if first {
+                crate::limits::may(&db, me, crate::limits::Doing::List, "")?;
+            }
+        }
         let c = match req.code.as_deref().map(codes::clean).filter(|c| !c.is_empty()) {
             Some(code) => {
                 let Some(c) = db::any_by_code(&self.db(), &code)? else { return fail(404, "no creation has that code") };
@@ -564,6 +576,9 @@ impl App {
         }
         // a draft shared again with nothing new just runs longer
         let mut shared = self.publish_with(me, &c, files, req.note.as_deref().unwrap_or(""), None, req.force || c.draft()).await?;
+        if first {
+            crate::limits::did(&self.db(), me, crate::limits::Doing::List, &c.code)?;
+        }
         if c.draft() {
             self.db().execute("UPDATE creations SET expires = ?2 WHERE id = ?1", params![c.id, now() + DRAFT_FOR])?;
         }

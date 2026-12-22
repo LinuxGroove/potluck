@@ -75,6 +75,7 @@ pub fn routes() -> Router<Shared> {
         .route("/c/{code}/s/{id}/merge", post(merge))
         .route("/c/{code}/s/{id}/close", post(close))
         .route("/{who}", get(maker))
+        .route("/{who}/follow", post(follow))
         .route("/signin", get(signin_help))
         .route("/signin/{ticket}", get(signin))
         .route("/signout", post(signout))
@@ -965,6 +966,22 @@ async fn star(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>,
     }
 }
 
+async fn follow(State(app): State<Shared>, h: HeaderMap, Path(who): Path<String>, Form(f): Form<StarForm>) -> Response {
+    let p = page(&app, &h);
+    if let Err(r) = same_site(&app, &h) {
+        return r;
+    }
+    let me = match need_me(&app, &p) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let handle = who.trim_start_matches('@');
+    match app.follow(&me, handle, f.on == "1") {
+        Ok(_) => Redirect::to(&format!("/@{handle}")).into_response(),
+        Err(e) => fail_page(&app, &p, e),
+    }
+}
+
 #[derive(Deserialize)]
 struct BackForm {
     version: i64,
@@ -1077,6 +1094,8 @@ async fn maker(State(app): State<Shared>, h: HeaderMap, Path(who): Path<String>)
     let Ok(Some(a)) = db::account_by_handle(&app.db(), handle) else { return error_page(&app, &p, 404, "There's no maker with that name.") };
     let me_too = p.me.as_ref().is_some_and(|m| m.user_id == a.user_id);
     let list = db::creations_where(&app.db(), "WHERE c.owner = ?1 AND c.listing = 'listed' ORDER BY c.updated DESC", &[&a.user_id]).unwrap_or_default();
+    // absent for the maker themselves, and for anyone who can't be followed
+    let follows = p.me.as_ref().and_then(|m| crate::follows::on_page(&app.db(), m, &a.user_id).ok().flatten());
     let body = html! {
         div.maker {
             (head(&a.handle, 72))
@@ -1084,6 +1103,11 @@ async fn maker(State(app): State<Shared>, h: HeaderMap, Path(who): Path<String>)
                 h1 { (a.name) }
                 p.sub { "@" (a.handle) (copy_btn(&a.handle, "handle")) " · making things since " (ago(a.created)) @if me_too { " · " a href="/me/profile" { "edit your profile" } } }
                 @if !a.about.is_empty() { p.about { (a.about) } }
+                @if let Some(on) = follows {
+                    form.inline method="post" action={ "/@" (a.handle) "/follow" } {
+                        button.btn type="submit" name="on" value=(if on { "0" } else { "1" }) { @if on { "Following" } @else { "Follow" } }
+                    }
+                }
             }
         }
         @if list.is_empty() { div.empty { "Nothing on the market yet." } } @else { div.grid { @for c in &list { (card(c)) } } }

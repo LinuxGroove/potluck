@@ -128,7 +128,7 @@ fn found(w: &mut World) {
     };
     let more = |v: Vec<serde_json::Value>| serde_json::json!({ "items": v, "more": true });
     let one = serde_json::json!({ "item": item(0, "Lantern Relay", "game", "round"), "news": [{ "version": 3, "note": "A new map, the Harbor, and the beam no longer gets stuck in the bridge.", "at": 1_700_000_000 }, { "version": 2, "note": "", "at": 1_690_000_000 }],
-        "license": "CC-BY-4.0", "made_with": list("creature", "", 40), "used_by": [], "remixes": list("game", "round", 50), "chips": { "friends": 9, "maps": 4, "funny": 2 }, "also": list("game", "round", 60), "me": { "vote": true, "favorite": true, "played": true, "mine": false } });
+        "license": "CC-BY-4.0", "made_with": list("creature", "", 40), "used_by": [], "remixes": list("game", "round", 50), "chips": { "friends": 9, "maps": 4, "funny": 2 }, "also": list("game", "round", 60), "me": { "vote": true, "favorite": true, "played": true, "mine": false, "following": true } });
     let mut f = focus(w);
     f.worlds = kept(3);
     f.open_worlds = vec![crate::share::OpenWorld { code: "K7FQ2M".into(), name: "Moss Valley".into(), by: "Drew".into(), handle: "drew".into(), players: 3, ..default() }];
@@ -152,6 +152,13 @@ fn found(w: &mut World) {
     let path = crate::discover::thing("K7M2QX4P");
     let answer = read(&path, one);
     heard(s, path, answer);
+}
+
+fn makers(w: &mut World) {
+    let mut f = focus(w);
+    f.friends = Some(friends());
+    f.followers = 12;
+    f.makers = Some((1..=8).map(|n| crate::share::Maker { handle: format!("m{n}"), name: if n == 1 { "Kaden the Magnificent".into() } else { format!("Maker {n}") }, things: n, newest: "A game with a really long name that goes on".into(), newest_key: "K7M2QX4P".into(), newest_at: 1_700_000_000 }).collect());
 }
 
 fn offline(w: &mut World) {
@@ -447,6 +454,9 @@ pub fn cases() -> Vec<Case> {
         Case { long: true, name: "discover, worlds", set: |w| { found(w); focus(w).discover.pages[0] = 2; go(w, Screen::Discover(false)) } },
         Case { long: true, name: "discover, friends", set: |w| { found(w); focus(w).discover.pages[0] = 3; go(w, Screen::Discover(false)) } },
         Case { long: true, name: "discover, search", set: |w| { found(w); focus(w).discover.pages[0] = 4; go(w, Screen::Discover(false)) } },
+        Case { long: true, name: "discover, search where friends are", set: |w| { found(w); let mut f = focus(w); f.live = crate::party::sample(); f.discover.friends = Some(f.live.games_friends_are_in().join(",")); f.discover.pages[0] = 4; drop(f); go(w, Screen::Discover(false)) } },
+        Case { long: false, name: "a maker you follow", set: |w| { makers(w); go(w, Screen::Following("m1".into())) } },
+        Case { long: true, name: "makers you follow", set: |w| { makers(w); go(w, Screen::Friends); focus(w).social = SOCIAL_PAGES.len() - 2 } },
         Case { long: true, name: "make and collect", set: |w| { found(w); go(w, Screen::Discover(true)) } },
         Case { long: true, name: "make and collect, creatures", set: |w| { found(w); focus(w).discover.pages[1] = 1; go(w, Screen::Discover(true)) } },
         Case { long: false, name: "title, with everything", set: |w| { found(w); jam(w); focus(w).friends = Some(friends()); go(w, Screen::Title) } },

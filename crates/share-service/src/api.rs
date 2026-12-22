@@ -81,6 +81,9 @@ pub fn routes() -> Router<Shared> {
         .route("/api/friends", get(friends))
         .route("/api/friends/creations", get(friends_creations))
         .route("/api/friends/code", post(friend_code))
+        .route("/api/follow", post(follow))
+        .route("/api/follows", get(follows))
+        .route("/api/discover/mine", get(discover_mine))
         .route("/api/friends/add", post(add_friend))
         .route("/api/friends/answer", post(answer_friend))
         .route("/api/friends/no_to_more", post(no_to_more))
@@ -576,6 +579,29 @@ async fn discover(State(app): State<Shared>, h: HeaderMap, Query(q): Query<TabQ>
     Ok(Json(app.discover(young, &q.tab, &live(&app, young).await)?))
 }
 
+/// The rows that are this player's own, for the top of the same page.
+async fn discover_mine(State(app): State<Shared>, h: HeaderMap, Query(q): Query<TabQ>) -> R<Json<crate::discover::Page>> {
+    let a = who(&app, &h).await?;
+    let live = live(&app, a.young).await;
+    Ok(Json(app.discover_mine(&a, q.tab == "make", &live)?))
+}
+
+#[derive(Deserialize)]
+struct FollowReq {
+    handle: String,
+    on: bool,
+}
+
+async fn follow(State(app): State<Shared>, h: HeaderMap, Json(r): Json<FollowReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "following": app.follow(&a, &r.handle, r.on)? })))
+}
+
+async fn follows(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.follows(&a)?))
+}
+
 async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<crate::discover::Look>) -> R<Json<Value>> {
     let young = young(&h).unwrap_or(true);
     let (list, more) = app.look(young, &q, &live(&app, young).await)?;
@@ -847,10 +873,24 @@ async fn friend_code(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> 
 #[derive(Deserialize)]
 struct CodeReq {
     code: String,
+    /// A younger player's game asked their parent first (or the parent said
+    /// it needn't).
+    #[serde(default)]
+    parent: bool,
+}
+
+/// A younger player's new friend is their parent's to say yes to: a game
+/// that didn't ask can't add one.
+fn parent_said(a: &Account, parent: bool) -> R<()> {
+    if a.young && !parent {
+        return Err(Fail { status: 403, message: "a parent has to say yes to new friends: update Potluck and try again".into() });
+    }
+    Ok(())
 }
 
 async fn add_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<CodeReq>) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
+    parent_said(&a, r.parent)?;
     Ok(Json(serde_json::to_value(app.add_friend(&a, &r.code)?).unwrap_or_default()))
 }
 
@@ -858,10 +898,15 @@ async fn add_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<CodeR
 struct AnswerReq {
     id: i64,
     yes: bool,
+    #[serde(default)]
+    parent: bool,
 }
 
 async fn answer_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<AnswerReq>) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
+    if r.yes {
+        parent_said(&a, r.parent)?;
+    }
     let friend = app.answer_friend(&a, r.id, r.yes)?;
     Ok(Json(json!({ "friend": friend })))
 }

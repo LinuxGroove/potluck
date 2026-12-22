@@ -114,6 +114,8 @@ pub enum Screen {
     GoBack(String),
     /// A draft for the player's friends to try.
     TestDraft(String),
+    /// A maker the player follows, by handle.
+    Following(String),
     /// Going back a version, or taking a creation off the market.
     Undo(String),
     /// One friend, by handle: their world, removing or blocking them.
@@ -210,6 +212,14 @@ pub enum Act {
     DiscoverPlayers,
     /// More of a long shelf.
     DiscoverMore,
+    /// Search only where friends are, or everywhere again.
+    DiscoverFriends,
+    /// What one maker made: in Make and collect (true) or Play.
+    DiscoverMaker(bool, String),
+    /// Follows a maker, or stops.
+    Follow(String, bool),
+    /// A maker the player follows.
+    OpenFollowing(String),
     /// Discover's search.
     DiscoverSearch(bool),
     /// A game's, world's or thing's page, by its key.
@@ -954,6 +964,10 @@ pub struct Focus {
     /// The first item drawn, when a menu is taller than the window.
     first: usize,
     qr: Option<(String, Handle<Image>)>,
+    /// The makers this player follows, once the market said, and how many
+    /// follow them.
+    pub makers: Option<Vec<crate::share::Maker>>,
+    pub followers: i64,
     /// The page of Social open (`SOCIAL_PAGES`).
     pub social: usize,
     /// The player's friends, once the market's said.
@@ -1111,6 +1125,8 @@ impl Default for Focus {
             first: 0,
             qr: None,
             social: 0,
+            makers: None,
+            followers: 0,
             friends: None,
             live: Default::default(),
             live_news: vec![],
@@ -2991,6 +3007,21 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                     }));
                     v.push(button("New friend code", Act::NewFriendCode));
                 }
+                "Following" => {
+                    match &focus.makers {
+                        None => v.push(note("Asking the market...")),
+                        Some(l) if l.is_empty() => v.push(note("You don't follow anyone yet. Follow a maker from the page of something they made, and what they make next shows up in Play.")),
+                        Some(l) => {
+                            for m in l {
+                                let new = if m.newest.is_empty() { String::new() } else { format!("{}, {}", m.newest, crate::worlds::ago(m.newest_at.max(0) as u64)) };
+                                v.push(go(m.name.clone(), Act::OpenFollowing(m.handle.clone()), new));
+                            }
+                        }
+                    }
+                    if focus.followers > 0 && !settings.young {
+                        v.push(note(if focus.followers == 1 { "1 player follows you. Only you see this.".to_string() } else { format!("{} players follow you. Only you see this.", focus.followers) }));
+                    }
+                }
                 _ => {
                     v.extend(crate::party::privacy_page(focus, settings));
                     for p in &f.blocked {
@@ -3197,6 +3228,28 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             }
             v.push(button("Back", Act::OpenFriends));
             (name, v)
+        }
+        Screen::Following(handle) => {
+            let m = focus.makers.iter().flatten().find(|m| m.handle == *handle);
+            let mut v = vec![];
+            if let Some(m) = m {
+                v.push(note(match m.things {
+                    0 => format!("@{handle} has nothing on the market just now."),
+                    1 => format!("@{handle} has 1 thing on the market."),
+                    n => format!("@{handle} has {n} things on the market."),
+                }));
+                if m.things > 0 {
+                    v.push(go(m.newest.clone(), Act::GamePage(m.newest_key.clone()), "the newest"));
+                    v.push(button("Games and worlds they made", Act::DiscoverMaker(false, handle.clone())));
+                    v.push(button("Everything else they made", Act::DiscoverMaker(true, handle.clone())));
+                }
+            }
+            v.push(button("Stop following", Act::Follow(handle.clone(), false)));
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
+            v.push(button("Back", Act::OpenFriends));
+            (m.map(|m| m.name.clone()).unwrap_or_else(|| handle.clone()), v)
         }
         Screen::PartyInvite => crate::party::invite_page(focus),
         Screen::PartyMember(h) => crate::party::member_page(focus, h),
@@ -3530,7 +3583,7 @@ pub fn qr_image(text: &str) -> Option<Image> {
 const REPORTS: &[(&str, &str)] = &[("unkind", "It's unkind or rude"), ("unsafe", "It isn't safe"), ("broken", "It's broken"), ("copied", "It's copied from someone"), ("other", "Something else")];
 
 /// Social's pages.
-pub const SOCIAL_PAGES: &[&str] = &["Party", "Friends", "Requests", "Add friend", "Privacy"];
+pub const SOCIAL_PAGES: &[&str] = &["Party", "Friends", "Requests", "Add friend", "Following", "Privacy"];
 
 pub fn pretty_code(code: &str) -> String {
     if code.len() == 8 { format!("{}-{}", &code[..4], &code[4..]) } else { code.to_string() }

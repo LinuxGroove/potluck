@@ -102,6 +102,10 @@ pub enum Done {
     Friends { page: Friends, said: String },
     /// A page of what friends made (from `offset`), and whether there's more.
     FriendsMade { list: Vec<FriendMade>, more: bool, offset: usize },
+    /// A maker is followed now, or isn't any more.
+    Followed(String, bool),
+    /// The makers this player follows, and how many follow them.
+    Follows(Vec<Maker>, i64),
     /// All the player's own creations on the market.
     MyMade { list: Vec<MyMade> },
     /// The market couldn't be asked for them: nothing to say, they work offline.
@@ -185,6 +189,18 @@ pub struct Friends {
     pub asked: Vec<Friend>,
     #[serde(default)]
     pub blocked: Vec<Friend>,
+}
+
+/// A maker this player follows, with the newest thing of theirs.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Maker {
+    pub handle: String,
+    pub name: String,
+    pub things: i64,
+    pub newest: String,
+    pub newest_key: String,
+    pub newest_at: i64,
 }
 
 /// A creation one of the player's friends made, as the market lists it.
@@ -1300,7 +1316,7 @@ impl ShareJobs {
     /// asks as this player (their votes and favorites come too).
     pub fn look(&self, who: &Who, path: String, signed: bool) {
         self.run(who, move |c| {
-            let said = if signed && path.starts_with("/api/c/") { c.market_get(&path) } else { c.market.call("GET", &path, None, "", None) };
+            let said = if signed && (path.starts_with("/api/c/") || path.starts_with("/api/discover/mine")) { c.market_get(&path) } else { c.market.call("GET", &path, None, "", None) };
             let answer = match said {
                 Ok(v) => crate::discover::read(&path, v),
                 Err(Fail::Offline(e)) => crate::discover::Answer::No(true, plain(&e)),
@@ -1533,12 +1549,16 @@ impl ShareJobs {
         });
     }
 
-    /// This player's gone: their friends hear it now rather than in a while.
-    pub fn live_gone(&self, who: &Who) {
-        self.run(who, |c| {
+    /// The game closes: the player's friends hear it now rather than in a
+    /// while. Waits a moment for the word to be on its way.
+    pub fn leaving(&self, who: &Who) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.run(who, move |c| {
             let _ = c.market("POST", "/api/live/gone", Some(json!({})));
+            let _ = tx.send(());
             Done::Social(crate::party::News::Nothing)
         });
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(600));
     }
 
     pub fn party(&self, who: &Who, what: crate::party::Do) {
@@ -1657,11 +1677,28 @@ impl ShareJobs {
     pub fn add_friend(&self, who: &Who, code: &str) {
         let code = code.trim().to_string();
         self.run(who, move |c| {
-            let r = c.market("POST", "/api/friends/add", Some(json!({ "code": code }))).map(|v| {
+            let r = c.market("POST", "/api/friends/add", Some(json!({ "code": code, "parent": true }))).map(|v| {
                 let name = v["name"].as_str().unwrap_or("them");
                 if v["friends"].as_bool().unwrap_or(false) { format!("You and {name} are friends now.") } else { format!("Sent. You'll be friends when {name} says yes.") }
             });
             friends_after(c, r)
+        });
+    }
+
+    /// Follows a maker, or stops.
+    pub fn follow(&self, who: &Who, handle: &str, on: bool) {
+        let handle = handle.to_string();
+        self.run(who, move |c| match c.market("POST", "/api/follow", Some(json!({ "handle": handle, "on": on }))) {
+            Ok(_) => Done::Followed(handle, on),
+            Err(e) => Done::Failed(sentence(&e.text())),
+        });
+    }
+
+    /// The makers this player follows.
+    pub fn follows(&self, who: &Who) {
+        self.run(who, |c| match c.market("GET", "/api/follows", None) {
+            Ok(v) => Done::Follows(serde_json::from_value(v["makers"].clone()).unwrap_or_default(), v["followers"].as_i64().unwrap_or(0)),
+            Err(e) => Done::Failed(e.text()),
         });
     }
 
@@ -1676,7 +1713,7 @@ impl ShareJobs {
     /// Yes or no to a friend request.
     pub fn answer_friend(&self, who: &Who, id: i64, yes: bool) {
         self.run(who, move |c| {
-            let r = c.market("POST", "/api/friends/answer", Some(json!({ "id": id, "yes": yes }))).map(|v| match v["friend"]["name"].as_str() {
+            let r = c.market("POST", "/api/friends/answer", Some(json!({ "id": id, "yes": yes, "parent": true }))).map(|v| match v["friend"]["name"].as_str() {
                 Some(name) => format!("You and {name} are friends now."),
                 None => String::new(),
             });

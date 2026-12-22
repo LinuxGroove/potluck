@@ -210,6 +210,7 @@ pub fn open(conn: &str) -> crate::sql::Result<Connection> {
     conn.execute_batch(crate::devices::SCHEMA)?;
     conn.execute_batch(crate::jams::SCHEMA)?;
     conn.execute_batch(crate::friends::SCHEMA)?;
+    conn.execute_batch(crate::follows::SCHEMA)?;
     conn.execute_batch(crate::limits::SCHEMA)?;
     conn.execute_batch(crate::privacy::SCHEMA)?;
     conn.execute_batch(crate::live::SCHEMA)?;
