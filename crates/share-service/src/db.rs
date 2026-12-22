@@ -145,6 +145,22 @@ CREATE TABLE IF NOT EXISTS queue (
     decision TEXT,
     decided_at BIGINT
 );
+CREATE TABLE IF NOT EXISTS ai_reviews (
+    creation BIGINT NOT NULL,
+    version BIGINT NOT NULL,
+    -- JSON: verdict ('approve', 'reject', 'feedback'), rating ('all_ages'
+    -- or 'thirteen_up') and notes, from the automated reviewer
+    review TEXT NOT NULL,
+    created BIGINT NOT NULL,
+    PRIMARY KEY (creation, version)
+);
+CREATE TABLE IF NOT EXISTS ai_review_failures (
+    creation BIGINT NOT NULL,
+    version BIGINT NOT NULL,
+    tries BIGINT NOT NULL,
+    last BIGINT NOT NULL,
+    PRIMARY KEY (creation, version)
+);
 CREATE TABLE IF NOT EXISTS suggestions (
     id BIGSERIAL PRIMARY KEY,
     creation BIGINT NOT NULL,
@@ -571,6 +587,8 @@ mod tests {
             ("friends.rs", include_str!("friends.rs")),
             ("groups.rs", include_str!("groups.rs")),
             ("jams.rs", include_str!("jams.rs")),
+            ("public.rs", include_str!("public.rs")),
+            ("review.rs", include_str!("review.rs")),
             ("market.rs", include_str!("market.rs")),
             ("pieces.rs", include_str!("pieces.rs")),
             ("servers.rs", include_str!("servers.rs")),

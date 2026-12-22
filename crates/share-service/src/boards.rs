@@ -96,7 +96,7 @@ mod tests {
         let git = forgejo::Forgejo::new(&cfg.forgejo, http.clone());
         let ids = identity::Identity::new(&cfg.nakama, true, http.clone());
         let key = codes::signing_key(&dir).unwrap();
-        (App::new(cfg, conn, git, st, ids, key, Words::parse("x")), dir)
+        (App::new(cfg, conn, git, st, ids, key, Words::parse("x"), reqwest::Client::new()), dir)
     }
 
     /// A listed creation of a kind, straight into the index.

@@ -1312,6 +1312,26 @@ fn why_text(why: &str) -> &'static str {
     }
 }
 
+/// The automated review of this version, if it's done yet. It is advice:
+/// a moderator may decide at any time.
+fn ai_review_box(db: &crate::sql::Connection, cid: i64, n: i64) -> Markup {
+    let row: Option<String> = db.query_row("SELECT review FROM ai_reviews WHERE creation = ?1 AND version = ?2", params![cid, n], |r| r.get(0)).optional().ok().flatten();
+    html! {
+        div.box {
+            h4 { "Automated review" }
+            @match serde_json::from_str::<crate::review::Review>(&row.unwrap_or_default()) {
+                Ok(r) => {
+                    p { b { (match r.verdict.as_str() { "approve" => "Nothing wrong", "reject" => "Reject it", _ => "Feedback for the maker" }) } }
+                    p { "Age: " b { (if r.rating == "all_ages" { "all ages" } else { "13 and over" }) } }
+                    @if !r.notes.is_empty() { p.sub { (r.notes) } }
+                    p.sub.xs { "Suggested by the automated reviewer. A person still decides." }
+                }
+                Err(_) => p.sub { "No automated review yet. You can decide without it." },
+            }
+        }
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct ReviewQ {
     #[serde(default)]
@@ -1477,6 +1497,7 @@ async fn review_item(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i64
                     }
                 }
                 div.box { h4 { "Checks" } (checks_list(&checks)) }
+                (ai_review_box(&app.db(), cid, n))
                 @if let Some(m) = &maker {
                     div.box {
                         h4 { "The maker" }
