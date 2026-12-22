@@ -234,6 +234,15 @@ async fn serve(cfg: config::Config) {
     }
 
     potluck_share::playtest::chores(app.clone());
+    let video = app.clone();
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = video.video_chores() {
+                eprintln!("potluck-share: video creators: {}", e.message);
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    });
     potluck_share::discover::chores(app.clone());
 
     // Automated first-pass reviews of the review queue, one a minute.

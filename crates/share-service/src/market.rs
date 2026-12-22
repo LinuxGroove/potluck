@@ -40,6 +40,8 @@ pub struct App {
     pub http: reqwest::Client,
     /// Discover's pages, kept a minute (`discover::Page`).
     pub discovered: crate::discover::Kept,
+    /// Who's on, where, and their parties (`live.rs`).
+    pub live: crate::live::Live,
 }
 
 #[derive(Debug)]
@@ -151,7 +153,7 @@ pub const POTLUCK: &str = "potluck";
 
 impl App {
     pub fn new(cfg: Config, conn: Connection, git: Forgejo, store: Store, ids: Identity, key: SigningKey, words: Words, http: reqwest::Client) -> App {
-        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new(), playtest_submit: Default::default(), playtest_filing: Default::default(), playtest_sync: Default::default(), http, discovered: Default::default() }
+        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new(), playtest_submit: Default::default(), playtest_filing: Default::default(), playtest_sync: Default::default(), http, discovered: Default::default(), live: Default::default() }
     }
 
     /// The index, for a moment: never held across an await.

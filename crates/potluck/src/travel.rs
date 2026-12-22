@@ -11,6 +11,7 @@ use bevy::prelude::*;
 
 use crate::net::{Msg, Net, Role};
 use crate::portals::{Dest, Link, Portal, State, Up, View, WorldStatus};
+use crate::seats::{self, Party};
 
 /// How often a world says how it is.
 const STATUS_EVERY: f32 = 2.0;
@@ -47,40 +48,13 @@ impl Travel {
     }
 }
 
-/// A group's portal stands for one of its worlds: for a pool of mini game
-/// worlds (any member says where its round is), the fullest one still
-/// filling a round, else one already waking, else one asleep to wake, else
-/// the least busy (to watch a round); for other groups, the least busy open
-/// world, or one asleep. Any other portal stands for itself.
-pub fn pick(list: &[Portal], p: &Portal) -> Option<Portal> {
-    let Dest::Group(g) = &p.to else { return Some(p.clone()) };
-    let mut members: Vec<&Portal> = list.iter().filter(|q| &q.group == g && !matches!(q.to, Dest::Group(_))).collect();
-    members.sort_by(|a, b| a.id.cmp(&b.id));
-    let load = |q: &&Portal| if q.max == 0 { 0.0 } else { q.players as f32 / q.max as f32 };
-    let least_busy = |ms: &[&Portal]| ms.iter().filter(|q| q.state == State::Open).min_by(|a, b| load(a).total_cmp(&load(b))).map(|q| (*q).clone());
-    let asleep = |ms: &[&Portal]| ms.iter().find(|q| q.state == State::Asleep).map(|q| (*q).clone());
-    if members.iter().any(|q| !q.round.is_empty()) {
-        let filling = members.iter().filter(|q| q.state == State::Open && matches!(q.round.as_str(), "waiting" | "starting")).max_by(|a, b| a.players.cmp(&b.players).then_with(|| b.id.cmp(&a.id)));
-        if let Some(q) = filling {
-            return Some((*q).clone());
-        }
-        // a copy waking (or just woken, with no round yet) takes the next players
-        if let Some(q) = members.iter().find(|q| q.state == State::Waking || (q.state == State::Open && q.round.is_empty())) {
-            return Some((*q).clone());
-        }
-        return asleep(&members).or_else(|| least_busy(&members));
-    }
-    least_busy(&members).or_else(|| asleep(&members))
-}
-
 /// Sends a player through a portal: a ticket signed by this server for the
 /// world (or remote server) it goes to, and where that is.
-pub fn go_msg(link: &Link, to: &Portal, name: &str, handle: Option<&str>, young: bool, op: bool) -> Result<Msg, String> {
+pub fn go_msg(link: &Link, to: &Portal, name: &str, handle: Option<&str>, young: bool, op: bool, party: Option<&Party>) -> Result<Msg, String> {
     if let Some(why) = crate::portals::why_not(to, young, op) {
         return Err(why);
     }
-    let list = link.state.lock().unwrap().portals.clone();
-    let to = pick(&list, to).ok_or_else(|| format!("None of {}'s worlds is open just now.", to.name))?;
+    let to = link.choose(to, party)?;
     if let Some(why) = crate::portals::why_not(&to, young, op) {
         return Err(why);
     }
@@ -94,7 +68,13 @@ pub fn go_msg(link: &Link, to: &Portal, name: &str, handle: Option<&str>, young:
         }
         Dest::Group(_) => return Err("That portal goes nowhere.".into()),
     };
-    let ticket = signer.ticket(&aud, name, handle, young, &link.here());
+    if let Some(party) = party {
+        let mut s = link.state.lock().unwrap();
+        if let Some(h) = seats::hold(&mut s.holds, party, &to.id, Some(name), crate::hosting::now()) {
+            s.outbox.push(Up::Hold(h));
+        }
+    }
+    let ticket = signer.ticket(&aud, name, handle, young, &link.here(), party);
     let address = match &to.to {
         Dest::Remote(a) => crate::portals::remote_parts(a).0.to_string(),
         _ => to.address.clone(),
@@ -198,6 +178,18 @@ pub fn travel(
             sh.portal_list = list;
         }
         net.portal_asks.append(&mut sh.portal_sends);
+        // and who came together, and how many are still on their way
+        let now = crate::hosting::now();
+        sh.coming = link.state.lock().unwrap().holds.iter().filter(|h| h.to == here && h.good(now)).map(seats::Hold::left).sum();
+        let mut ids: Vec<&str> = vec![];
+        sh.parties.clear();
+        for (pid, party) in net.parties() {
+            let n = ids.iter().position(|i| *i == party).unwrap_or_else(|| {
+                ids.push(party);
+                ids.len() - 1
+            });
+            sh.parties.insert(pid, n as u32 + 1);
+        }
     }
 
     // scores creations kept here go to the supervisor, which keeps the
@@ -237,13 +229,24 @@ pub fn travel(
             net.tell(pid, &why);
             continue;
         }
-        let list = link.state.lock().unwrap().portals.clone();
-        let Some(to) = pick(&list, &p) else {
-            net.tell(pid, &format!("None of {}'s worlds is open just now.", p.name));
-            continue;
+        let party = net.trip_of(pid);
+        let to = match link.choose(&p, party.as_ref()) {
+            Ok(to) => to,
+            Err(why) => {
+                net.tell(pid, &why);
+                net.trip_done(pid);
+                continue;
+            }
         };
         if matches!(to.state, State::Asleep | State::Waking) {
-            link.state.lock().unwrap().outbox.push(Up::Wake(to.id.clone()));
+            {
+                let mut s = link.state.lock().unwrap();
+                s.outbox.push(Up::Wake(to.id.clone()));
+                // the others wait for the same one; its clock starts once it's up
+                if let Some(party) = &party {
+                    seats::hold(&mut s.holds, party, &to.id, None, crate::hosting::now());
+                }
+            }
             net.tell(pid, &format!("{} is waking up...", to.name));
             t.waiting.retain(|w| w.0 != pid);
             t.waiting.push((pid, to.id.clone(), 0.0));
@@ -256,6 +259,11 @@ pub fn travel(
     for (pid, id, waited) in std::mem::take(&mut t.waiting) {
         let Some((_, name, handle, young, op, _)) = players.iter().find(|p| p.0 == pid).cloned() else { continue };
         let Some(to) = link.find(&id) else { continue };
+        // seats keep for as long as the world takes to wake
+        if let (Some(party), true) = (net.trip_of(pid), matches!(to.state, State::Asleep | State::Waking)) {
+            let now = crate::hosting::now();
+            link.state.lock().unwrap().holds.iter_mut().filter(|h| h.party.id == party.id).for_each(|h| h.at = now);
+        }
         match to.state {
             State::Open => send(&mut net, &link, &to, pid, &name, handle.as_deref(), young, op, &group, dir.as_deref(), &scripts),
             State::Asleep | State::Waking | State::Unknown if waited + dt < WAKE_WAIT => still.push((pid, id, waited + dt)),
@@ -283,7 +291,10 @@ pub fn travel(
     if t.since >= STATUS_EVERY {
         t.since = 0.0;
         let humans = players.iter().filter(|p| !p.5).count();
-        let round = scripts.shared.lock().unwrap().round.clone();
+        let (round, seats) = {
+            let sh = scripts.shared.lock().unwrap();
+            (sh.round.clone(), sh.round_max)
+        };
         let status = {
             let s = link.state.lock().unwrap();
             WorldStatus {
@@ -302,6 +313,7 @@ pub fn travel(
                 came: s.came,
                 went: s.went,
                 round,
+                seats,
             }
         };
         t.frames = (0.0, 0.0, 0);
@@ -328,7 +340,9 @@ pub fn travel(
 
 #[allow(clippy::too_many_arguments)]
 fn send(net: &mut Net, link: &Link, to: &Portal, pid: u32, name: &str, handle: Option<&str>, young: bool, op: bool, group: &str, dir: Option<&std::path::Path>, scripts: &crate::script::Scripts) {
-    match go_msg(link, to, name, handle, young, op) {
+    let party = net.trip_of(pid);
+    net.trip_done(pid);
+    match go_msg(link, to, name, handle, young, op, party.as_ref()) {
         Ok(go) => {
             // what they carry goes ahead of them to the group's next world
             if let (false, Some(dir)) = (group.is_empty(), dir) {

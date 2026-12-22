@@ -82,6 +82,16 @@ pub fn routes() -> Router<Shared> {
         .route("/api/friends/add", post(add_friend))
         .route("/api/friends/answer", post(answer_friend))
         .route("/api/friends/no_to_more", post(no_to_more))
+        .route("/api/video", get(video))
+        .route("/api/video/mask", post(video_mask))
+        .route("/api/video/from/{slug}", post(video_from))
+        .route("/api/live", post(live_now))
+        .route("/api/live/gone", post(live_gone))
+        .route("/api/party", post(party))
+        .route("/api/friends/close", post(close_friend))
+        .route("/api/friends/hide", post(hide_from))
+        .route("/api/friends/join", post(join_friend))
+        .route("/api/friends/let", post(let_join))
         .route("/api/privacy", get(privacy).post(set_privacy))
         .route("/api/friends/remove", post(remove_friend))
         .route("/api/friends/block", post(block))
@@ -504,12 +514,18 @@ async fn invite(State(app): State<Shared>, h: HeaderMap, Json(r): Json<InviteReq
 struct PassReq {
     #[serde(default)]
     server: String,
+    /// Incognito, and fine with this server hearing who they are.
+    #[serde(default)]
+    own_name: bool,
 }
 
 /// A pass for joining a server: who the market says this player is.
 async fn pass(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
-    let server = serde_json::from_slice::<PassReq>(&body).unwrap_or_default().server;
+    let PassReq { server, own_name } = serde_json::from_slice(&body).unwrap_or_default();
+    if !own_name && app.ask_first(&a, &server)? {
+        return Ok(Json(json!({ "own_name": true })));
+    }
     Ok(Json(json!({ "pass": app.pass(&a, &server)?, "expires_in": crate::servers::PASS_SECONDS })))
 }
 
@@ -843,6 +859,77 @@ async fn set_privacy(State(app): State<Shared>, h: HeaderMap, Json(p): Json<crat
 #[derive(Deserialize)]
 struct HandleReq {
     handle: String,
+}
+
+/// What a video creator's game shows: their place in the program, whether
+/// they may play incognito and as whom, and what came of their link.
+async fn video(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.video_state(&a)?))
+}
+
+#[derive(Deserialize)]
+struct MaskReq {
+    on: bool,
+    #[serde(default)]
+    new: bool,
+}
+
+async fn video_mask(State(app): State<Shared>, h: HeaderMap, Json(r): Json<MaskReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.video_mask(&a, r.on, r.new)?))
+}
+
+async fn video_from(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<String>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.video_came(&a, &slug)?))
+}
+
+/// Who's on and where, this player's party and what they're asked: answers
+/// when there's news, or after a while (`live::WAIT`).
+async fn live_now(State(app): State<Shared>, h: HeaderMap, Json(r): Json<crate::live::Ask>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.live(&a, &r).await?))
+}
+
+async fn live_gone(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.gone(&a)?;
+    Ok(Json(json!({})))
+}
+
+async fn party(State(app): State<Shared>, h: HeaderMap, Json(r): Json<crate::live::Do>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.party(&a, r).await?))
+}
+
+#[derive(Deserialize)]
+struct HandleOnReq {
+    handle: String,
+    on: bool,
+}
+
+async fn close_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleOnReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.set_close(&a, &r.handle, r.on)?;
+    Ok(Json(json!({})))
+}
+
+async fn hide_from(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleOnReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.set_hidden(&a, &r.handle, r.on)?;
+    Ok(Json(json!({})))
+}
+
+async fn join_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.join_friend(&a, &r.handle)?))
+}
+
+async fn let_join(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleOnReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.let_join(&a, &r.handle, r.on)?;
+    Ok(Json(json!({})))
 }
 
 async fn remove_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleReq>) -> R<Json<Value>> {

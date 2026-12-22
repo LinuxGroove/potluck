@@ -201,7 +201,7 @@ pub(crate) fn hosted(worlds: &[Value], lobby: &str, young: bool) -> Vec<Value> {
             Some(json!({
                 "id": key, "name": first["name"], "about": first["about"], "code": first["plays_code"], "base": first["plays_base"],
                 "all_ages": copies.iter().all(|w| w["all_ages"] == true),
-                "state": state, "players": sum("players"), "max_players": sum("max"), "address": address, "world": key,
+                "state": state, "players": sum("players"), "max_players": sum("max"), "each": first["max"], "address": address, "world": key,
             }))
         })
         .collect()

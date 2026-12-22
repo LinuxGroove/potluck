@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -453,6 +453,12 @@ pub struct GameShared {
     pub scores_out: Option<Vec<crate::portals::Scored>>,
     /// Where a mini game's round is (`game.round`), "" with none.
     pub round: String,
+    /// How many a round takes (`game.round`'s `max`), 0 when it hasn't said.
+    pub round_max: usize,
+    /// Players who came as a party, by a number each party here has
+    /// (`game.party`), and how many of any party are still on their way.
+    pub parties: BTreeMap<u32, u32>,
+    pub coming: usize,
     pub links: Vec<String>,
     pub store: Store,
     /// The server turned teleporting off (`world.may_travel`), and who it
@@ -542,6 +548,8 @@ pub struct GameShared {
     pub haste: BTreeMap<(u32, String), f32>,
     /// Players whose haste changed since the host last looked.
     pub haste_changed: BTreeSet<u32>,
+    /// What games change besides the screen (`stage`).
+    pub stages: crate::stage::Stages,
     /// What each creation grants each player (`world.perk`), where it isn't
     /// 0: (player, creation, index into `PERKS`).
     pub perks: BTreeMap<(u32, String, usize), f32>,
@@ -2023,6 +2031,7 @@ impl Vm {
         let own = crate::sound::Own::of(&creation.id, &creation.manifest.sounds)?;
         // a mistake in what it does to the screen is told here, as one in a sound is
         potluck_hud::Def::read(&creation.manifest.hud)?;
+        let tunes = potluck_hud::tunes::read(&creation.manifest.tunes)?;
         if creation.manifest.pictures.len() > potluck_hud::MAX_PICTURES {
             return Err(format!("a creation has at most {} [pictures]", potluck_hud::MAX_PICTURES));
         }
@@ -3427,6 +3436,7 @@ impl Vm {
             }
             // hud 0.1: the values a player's own HUD shows, and its screens
             let hud = lua.create_table()?;
+            let stage = crate::stage::bind(&lua, &shared, &creation.id, &tunes)?;
             {
                 let who_of = |v: &Value| -> mlua::Result<Option<u32>> { if v.is_nil() { Ok(None) } else { pid_of(v).map(Some) } };
                 let said = |at: &str, text: String| Piece { text, at: at.into(), meter: None, icon: None, food: None };
@@ -3661,7 +3671,6 @@ impl Vm {
                     })?,
                 )?;
                 let sh = shared.clone();
-                let sh = shared.clone();
                 portals.set("here", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().portal_list.iter().find(|p| p.here).map(|p| p.id.clone())))?)?;
             }
             let holo = lua.create_table()?;
@@ -3703,6 +3712,7 @@ impl Vm {
                         "sound" => Value::Table(sound.clone()),
                         "net" => Value::Table(net.clone()),
                         "hud" => Value::Table(hud.clone()),
+                        "stage" => Value::Table(stage.clone()),
                         "test" => Value::Table(t2.clone()),
                         "sky" => Value::Table(sky.clone()),
                         "power" => Value::Table(power.clone()),
@@ -4695,13 +4705,27 @@ impl Vm {
                 Ok(())
             })?)?;
             let sh = shared.clone();
-            game.set("round", s.create_function(move |_, phase: String| {
+            game.set("round", s.create_function(move |_, (phase, opts): (String, Option<Table>)| {
                 if !matches!(phase.as_str(), "waiting" | "starting" | "playing" | "ending" | "") {
                     return Err(bad("a round is \"waiting\", \"starting\", \"playing\" or \"ending\""));
                 }
-                sh.lock().unwrap().round = phase;
+                // game 0.3: how many it takes, so a party is only sent where all of it plays
+                let max = match opts {
+                    Some(o) => o.get::<Option<usize>>("max")?.unwrap_or(0).min(256),
+                    None => 0,
+                };
+                let mut sh = sh.lock().unwrap();
+                sh.round = phase;
+                sh.round_max = max;
                 Ok(())
             })?)?;
+            let sh = shared.clone();
+            game.set("party", s.create_function(move |_, player: Value| {
+                let pid = player_id(&player)?;
+                Ok(sh.lock().unwrap().parties.get(&pid).copied())
+            })?)?;
+            let sh = shared.clone();
+            game.set("coming", s.create_function(move |_, ()| Ok(sh.lock().unwrap().coming))?)?;
             let sh = shared.clone();
             game.set("board", s.create_function(move |lua, (board, n): (String, Option<usize>)| {
                 let creation = c.borrow().creation.to_string();
@@ -4922,6 +4946,7 @@ impl Scripts {
         sh.haste.retain(|k, _| k.1 != id);
         sh.power_loads.retain(|_, l| l.by != id);
         sh.haste_changed.extend(hasted);
+        sh.stages.forget_creation(id);
         sh.might.retain(|k, _| k.1 != id);
         let gifted: Vec<u32> = sh.perks.keys().filter(|k| k.1 == id).map(|k| k.0).collect();
         sh.perks.retain(|k, _| k.1 != id);
@@ -5421,6 +5446,15 @@ impl Scripts {
         let mut sh = self.shared.lock().unwrap();
         let changed = std::mem::take(&mut sh.healing_changed);
         changed.into_iter().map(|pid| (pid, sh.healing.iter().filter(|(k, _)| k.0 == pid).map(|(_, r)| *r).product::<f32>().clamp(0.0, MAX_HEALING as f32))).collect()
+    }
+
+    /// What games change for the players they changed it for (`stage`).
+    pub fn stage_changes(&mut self) -> Vec<(u32, crate::stage::Stage)> {
+        self.shared.lock().unwrap().stages.changes()
+    }
+
+    pub fn pushes(&mut self) -> Vec<crate::stage::Push> {
+        std::mem::take(&mut self.shared.lock().unwrap().stages.pushes)
     }
 
     /// How much faster than usual players dig now, for those it changed for:
@@ -6058,6 +6092,7 @@ impl Scripts {
                 sh.names.remove(&p.id);
                 sh.haste.retain(|k, _| k.0 != p.id);
                 sh.haste_changed.remove(&p.id);
+                sh.stages.forget_player(p.id);
                 sh.might.retain(|k, _| k.0 != p.id);
                 sh.perks.retain(|k, _| k.0 != p.id);
                 sh.perks_changed.remove(&p.id);
@@ -6070,6 +6105,7 @@ impl Scripts {
                 // their XP from before, if they've played here
                 sh.xp_changed.insert(p.id);
                 sh.goals_changed.insert(p.id);
+                sh.stages.tell(p.id);
             }
             sh.ui.joined.extend(joined.iter().map(|p| p.id));
             sh.ui.time = time;

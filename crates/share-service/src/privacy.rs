@@ -118,6 +118,7 @@ impl App {
         p.asked = true;
         db.execute("INSERT INTO privacy (account, says) VALUES (?1, ?2) ON CONFLICT (account) DO UPDATE SET says = excluded.says", params![me.user_id, serde_json::to_string(&p).unwrap_or_default()])?;
         db::log(&db, &me.user_id, "privacy", "", "");
+        self.privacy_changed(&db, me)?;
         of(&db, me)
     }
 }

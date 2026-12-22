@@ -8,7 +8,7 @@
 -- a waiting room, a countdown, the round, the result and putting the map
 -- back, over and over. A game gives `round.new` its map and what to do when
 -- the round starts, ticks and ends; everything else is here to read and
--- change. It runs only in a world that asks for it (Host a game, or a
+-- change. It runs only in a world that asks for it (its page under Play, or a
 -- server's `game = "CODE"`), and takes that world over.
 
 local world = require("@potluck/world@0.44")

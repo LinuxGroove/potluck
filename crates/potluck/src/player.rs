@@ -142,6 +142,14 @@ pub struct Me {
     pub seat: Option<IVec3>,
     /// Where the camera is: F5 (the right stick) cycles it, as Minecraft does.
     pub view: View,
+    /// What games change besides the screen (`stage`), as the host says.
+    pub stage: crate::stage::Stage,
+    /// Its camera, when it holds (`stage::view::settle`).
+    pub shot: Option<crate::stage::Camera>,
+    /// Its colors, when they hold.
+    pub air_now: Option<crate::stage::Air>,
+    /// Jumps taken since the ground.
+    pub hops: u8,
     pub target: Option<Hit>,
     /// Water in the crosshair, nearer than any block: Interact with an
     /// item in hand uses it (a bucket filling, a rod cast).
@@ -287,6 +295,10 @@ impl Default for Me {
             riding: None,
             seat: None,
             view: View::First,
+            stage: Default::default(),
+            shot: None,
+            air_now: None,
+            hops: 0,
             target: None,
             water: None,
             aim_body: None,
@@ -860,6 +872,13 @@ pub fn look(c: Res<Controls>, focus: Res<Focus>, mut me: ResMut<Me>, zoom: Optio
     // zoomed in, the same turn of the mouse or stick moves the view as far
     // across the picture as it does out (the field of view's share)
     let k = zoom.map_or(1.0, |z| crate::render::zoomed(z.0));
+    // a game's top, side or fixed view: the picture stands still, and looking
+    // round turns the player in it
+    if me.shot.as_ref().is_some_and(|s| s.steers()) {
+        me.yaw -= c.look.x * k;
+        me.pitch = (me.pitch - c.look.y * k).clamp(-1.2, 0.6);
+        return;
+    }
     me.yaw -= c.look.x * k;
     me.pitch = (me.pitch - c.look.y * k).clamp(-1.55, 1.55);
 }
@@ -869,6 +888,13 @@ pub const TOTEM: &str = "Totem of undying";
 const TOTEM_HEALTH: f32 = 2.0;
 const TOTEM_GOLD: f32 = 4.0;
 const TOTEM_SECONDS: f32 = 8.0;
+
+/// `from` turned toward `to` by at most a share of the way, the short way
+/// round.
+pub fn turned(from: f32, to: f32, share: f32) -> f32 {
+    let d = (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    from + d * share.clamp(0.0, 1.0)
+}
 
 pub fn walk(
     c: Res<Controls>,
@@ -964,9 +990,18 @@ pub fn walk(
     }
     let playing = focus.playing();
     let mv = if playing { c.mv } else { Vec2::ZERO };
-    let fwd = Vec3::new(-me.yaw.sin(), 0.0, -me.yaw.cos());
+    // a game's own camera that stands still: up on the stick is up the
+    // picture, and the player turns to where they walk
+    let steer = me.shot.as_ref().filter(|s| s.steers()).map(|s| (s.heading(me.pos), s.lane && s.view == crate::stage::View::Side));
+    let mv = if steer.is_some_and(|s| s.1) { Vec2::new(mv.x, 0.0) } else { mv };
+    let way = steer.map_or(me.yaw, |s| s.0);
+    let fwd = Vec3::new(-way.sin(), 0.0, -way.cos());
     let right = Vec3::new(fwd.z * -1.0, 0.0, fwd.x);
     let wish = (fwd * mv.y + right * mv.x).clamp_length_max(1.0);
+    if steer.is_some() && wish.length() > 0.2 && c.look.length() < 0.002 {
+        me.yaw = turned(me.yaw, (-wish.x).atan2(-wish.z), dt * 12.0);
+    }
+    let moves = me.stage.moves();
 
     if settings.sprint_hold {
         me.sprint = playing && c.sprint;
@@ -976,10 +1011,10 @@ pub fn walk(
     // a spectator floats through everything
     if settings.spectator {
         me.flying = true;
-    } else if !me.can_fly {
+    } else if !me.can_fly && !moves.fly {
         me.flying = false;
     }
-    if mv.y <= 0.1 {
+    if steer.map_or(mv.y <= 0.1, |_| wish.length() <= 0.1) {
         me.sprint = false;
     }
     // too hungry to run
@@ -987,7 +1022,7 @@ pub fn walk(
         me.sprint = false;
     }
     if playing && c.jump_pressed {
-        if me.can_fly && now - me.last_jump < 0.3 {
+        if (me.can_fly || moves.fly) && now - me.last_jump < 0.3 && moves.jumps < 2 {
             me.flying = !me.flying;
             me.vel.y = 0.0;
             me.last_jump = -10.0;
@@ -1030,7 +1065,7 @@ pub fn walk(
     let mut vel = me.vel;
     let climbing = !me.flying && !settings.spectator && !me.in_water && on_ladder(&voxels, me.pos);
     if me.flying {
-        let speed = if me.sprint { FLY * 1.8 } else { FLY };
+        let speed = if me.sprint { FLY * 1.8 } else { FLY } * moves.speed;
         let target = wish * speed;
         vel.x += (target.x - vel.x) * (dt * 10.0).min(1.0);
         vel.z += (target.z - vel.z) * (dt * 10.0).min(1.0);
@@ -1050,7 +1085,7 @@ pub fn walk(
         // in the air a sprint jump is a little quicker than running
         let speed = if me.sprint && !me.on_ground { speed * 1.1 } else { speed };
         let speed = if me.in_water { speed * 0.6 } else { speed };
-        let speed = speed * (1.0 + STRIDE_STEP * me.perks[STRIDE].min(3.0));
+        let speed = speed * (1.0 + STRIDE_STEP * me.perks[STRIDE].min(3.0)) * moves.speed;
         let target = wish * speed;
         let grip = ground_grip(me.on_ground, Vec2::new(vel.x, vel.z), Vec2::new(target.x, target.z));
         vel.x += (target.x - vel.x) * (dt * grip).min(1.0);
@@ -1067,10 +1102,13 @@ pub fn walk(
             };
             vel.y += (target - vel.y) * (dt * 12.0).min(1.0);
         } else {
-            vel.y -= GRAVITY * dt;
+            vel.y -= GRAVITY * moves.gravity * dt;
             vel.y = vel.y.max(if me.perks[FEATHER] > 0.0 { -SLOW_FALL } else { -60.0 });
-            if playing && c.jump && me.on_ground {
-                vel.y = JUMP * (1.0 + LEAP_STEP * me.perks[LEAP].min(3.0));
+            // a second jump in the air, where a game gives one
+            let again = !me.on_ground && playing && c.jump_pressed && me.hops < moves.jumps && moves.jumps > 1;
+            if (playing && c.jump && me.on_ground || again) && moves.jump > 0.0 {
+                vel.y = JUMP * (1.0 + LEAP_STEP * me.perks[LEAP].min(3.0)) * moves.jump;
+                me.hops = if me.on_ground { 1 } else { me.hops.max(1) + 1 };
                 if me.sprint {
                     me.hop = (me.hop + HOP_ADD).min(HOP_MAX);
                 }
@@ -1150,7 +1188,12 @@ pub fn walk(
             }
         }
         if settings.survival && !wet_now && fell >= 4.0 && me.perks[FEATHER] <= 0.0 {
-            me.hurt((fell - 3.0).floor());
+            // no one's hurt by landing their own jump
+            let own = (JUMP * moves.jump).powi(2) / (2.0 * GRAVITY * moves.gravity) * moves.jumps as f32;
+            let past = (fell - own.max(3.0)).floor();
+            if past > 0.0 {
+                me.hurt(past);
+            }
         }
     }
     // sprinting and swimming tire, in survival
@@ -1165,6 +1208,9 @@ pub fn walk(
         }
     }
     me.on_ground = landed;
+    if landed || me.in_water || me.flying {
+        me.hops = 0;
+    }
     if landed && me.flying && !settings.spectator {
         me.flying = false;
     }
@@ -1619,6 +1665,8 @@ pub fn place_camera(
     voxels: Res<Voxels>,
     focus: Res<crate::ui::Focus>,
     mut mirror: ResMut<crate::skins::Mirror>,
+    mut blend: ResMut<crate::stage::view::Blend>,
+    time: Res<Time>,
     mut cam: Query<(&mut Transform, &Projection), With<MainCamera>>,
 ) {
     let Ok((mut t, proj)) = cam.single_mut() else { return };
@@ -1634,7 +1682,11 @@ pub fn place_camera(
         return;
     }
     let eye = me.eye() - Vec3::Y * me.step_lag;
-    let (pos, rotation) = third_camera(&voxels, eye, me.yaw, me.pitch, me.view);
+    let goal = match &me.shot {
+        Some(s) => crate::stage::view::place(s, &voxels, me.pos - Vec3::Y * me.step_lag, eye, me.yaw, me.pitch),
+        None => third_camera(&voxels, eye, me.yaw, me.pitch, me.view),
+    };
+    let (pos, rotation) = crate::stage::view::shoot(&mut blend, me.shot.as_ref(), goal, (t.translation, t.rotation), time.delta_secs().min(0.1));
     t.translation = pos;
     t.rotation = rotation;
 }
@@ -1666,10 +1718,20 @@ impl View {
 impl Me {
     /// Seen through the player's own eyes (what's in hand is drawn, the body is hidden).
     pub fn first_person(&self) -> bool {
-        self.view == View::First
+        self.shot.as_ref().map_or(self.view == View::First, |s| !s.shows_body())
+    }
+    /// A game's push (`stage.push`): off the ground, unless it's flat.
+    pub fn pushed(&mut self, by: Vec3) {
+        if by.is_finite() && self.riding.is_none() && self.seat.is_none() {
+            self.vel += by.clamp_length_max(crate::stage::PUSH_MOST);
+            if by.y > 0.0 {
+                self.on_ground = false;
+                self.fall_from = self.pos.y;
+            }
+        }
     }
     pub fn third_person(&self) -> bool {
-        self.view != View::First
+        !self.first_person()
     }
 }
 

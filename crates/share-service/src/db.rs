@@ -212,6 +212,8 @@ pub fn open(conn: &str) -> crate::sql::Result<Connection> {
     conn.execute_batch(crate::friends::SCHEMA)?;
     conn.execute_batch(crate::limits::SCHEMA)?;
     conn.execute_batch(crate::privacy::SCHEMA)?;
+    conn.execute_batch(crate::live::SCHEMA)?;
+    conn.execute_batch(crate::video::SCHEMA)?;
     conn.execute_batch(crate::discover::SCHEMA)?;
     conn.execute_batch(crate::groups::SCHEMA)?;
     conn.execute_batch(crate::tags::SCHEMA)?;
@@ -275,6 +277,9 @@ const ADDED: &[(&str, &str, &str)] = &[
     // one that was never going to arrive (a block, a child, their privacy):
     // the sender's list shows it as any other
     ("friend_requests", "unseen", "BIGINT NOT NULL DEFAULT 0"),
+    // someone blocked while they played under a made-up name: what the
+    // player's list calls them
+    ("blocks", "seen_as", "TEXT NOT NULL DEFAULT ''"),
 ];
 
 /// Something done once to a market that was running before this version, in
@@ -352,7 +357,7 @@ pub fn account_by_handle(db: &Connection, handle: &str) -> crate::sql::Result<Op
 
 /// Names Forgejo or the market keep for themselves.
 const RESERVED: &[&str] = &[
-    "actions", "admin", "api", "assets", "avatar", "avatars", "forgejo", "ghost", "gitea", "profile", "root", "c", "explore", "git", "issues", "login", "market", "moderator", "new", "notifications", "org", "potluck", "pulls", "repo", "review", "search", "signin", "signout", "static", "user", "users", "f", "me", "help", "about", "servers", "jams", "groups", "tags",
+    "actions", "admin", "api", "assets", "avatar", "avatars", "forgejo", "ghost", "gitea", "profile", "root", "c", "explore", "git", "issues", "login", "market", "moderator", "new", "notifications", "org", "potluck", "pulls", "repo", "review", "search", "signin", "signout", "static", "user", "users", "f", "me", "help", "about", "servers", "jams", "groups", "tags", "v", "w",
 ];
 
 /// Whether a handle may be taken as it is: 2 to 24 of lowercase letters,
@@ -392,7 +397,7 @@ pub fn free_handle(db: &Connection, name: &str) -> crate::sql::Result<String> {
     }
     let mut handle = base.clone();
     let mut n = 2;
-    while RESERVED.contains(&handle.as_str()) || account_by_handle(db, &handle)?.is_some() {
+    while RESERVED.contains(&handle.as_str()) || account_by_handle(db, &handle)?.is_some() || crate::video::is_mask(db, &handle)? {
         handle = format!("{base}{n}");
         n += 1;
     }

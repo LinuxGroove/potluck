@@ -7,6 +7,8 @@
 //! Sizes are for a screen 720 lines tall and scale with its height, as the
 //! game's menus do, so a piece takes the same share of a handheld as of 4K.
 
+pub mod tunes;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -69,7 +71,20 @@ pub const MAX_PICTURES: usize = 32;
 pub const MAX_PICTURE: usize = 64;
 
 /// The fonts a game can use, by the name makers write.
-pub const FONTS: &[&str] = &["Plain", "Bold", "Block"];
+pub const FONTS: &[&str] = &["Plain", "Bold", "Block", "Round", "Old book", "Carved", "Handwritten", "Cartoon", "Spooky", "Terminal", "Space", "Stencil"];
+
+/// How wide a font's letters are for their size: a little over, since what
+/// fits is worked out from it.
+pub fn letters(font: Option<&str>) -> f32 {
+    match font {
+        Some("Block") => 0.68,
+        Some("Space") => 0.67,
+        Some("Stencil") => 0.64,
+        Some("Round") => 0.58,
+        Some("Handwritten" | "Cartoon" | "Spooky" | "Terminal") => 0.45,
+        _ => 0.55,
+    }
+}
 
 /// How wide a screen is for its height, narrowest first: 5:4, 4:3, 16:10
 /// (handhelds and laptops), 16:9 and 21:9.
@@ -419,7 +434,7 @@ impl Piece {
     pub fn measure(&self) -> [f32; 2] {
         let words = |s: &str, size: f32| -> [f32; 2] {
             let wide = s.lines().map(|l| l.chars().count()).max().unwrap_or(0);
-            [wide as f32 * size * 0.55, s.lines().count().max(1) as f32 * size * 1.25]
+            [wide as f32 * size * letters(self.font.as_deref()), s.lines().count().max(1) as f32 * size * 1.25]
         };
         let said = |s: &Option<Shown>| match s {
             Some(Shown::Words(w)) => w.clone(),

@@ -12,7 +12,7 @@ The concept is idea 26 in [game-ideas](https://github.com/LinuxGroove/game-ideas
 
 ## Playing
 
-The first time, the game asks your birthday (it sets what you can do online and isn't kept), a name and a look. **Play alone** makes a world: choose **Survival** to gather, craft, eat and get through the night, or **Creative** to build with every block and fly. **Play online** takes you to the official server's Lobby, where arches lead to always-on worlds and mini games. The Gnome Gardeners on the Green tell you the island's story (its old greens went cold long ago; light them again) and answer questions, the next goal shows at the top left in survival, and **Goals** (J, or the pause menu) lists them all.
+The first time, the game asks your birthday (it sets what you can do online and isn't kept), a name and a look. **My worlds** makes a world: choose **Survival** to gather, craft, eat and get through the night, or **Creative** to build with every block and fly. **Play** has every game and world, and the way to the official server's Lobby, where arches lead to always-on worlds and mini games. The Gnome Gardeners on the Green tell you the island's story (its old greens went cold long ago; light them again) and answer questions, the next goal shows at the top left in survival, and **Goals** (J, or the pause menu) lists them all.
 
 | | Keyboard and mouse | Controller |
 |---|---|---|
@@ -39,7 +39,7 @@ If the game closes by itself, it leaves a crash report and its log in the `logs`
 
 ### Playing with friends
 
-- **On the same network:** one player chooses Host a world; the others choose Join a world, where the world shows up by itself.
+- **On the same network:** one player hosts a world from My worlds (X, or F); the others choose Join a world, where the world shows up by itself.
 - **Over the internet:** run `potluck-server` somewhere friends can reach (below), and everyone joins by its address: `192.168.1.20`, `potluck.example.org:47126` or `https://potluck.example.org`. Servers listed on the market show under **Servers on the market** in Join a world.
 
 Creations the host or anyone else brings into a world are sent to everyone who joins, and Tweak changes show for everyone at once.

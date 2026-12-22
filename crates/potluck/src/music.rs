@@ -490,6 +490,7 @@ fn play(
     voxels: Res<crate::world::Voxels>,
     herd: Res<crate::creatures::Herd>,
     windows: Query<&Window>,
+    own: Option<Res<crate::stage::tune::Playing>>,
     mut sinks: Query<(Entity, &MusicVoice, Option<&mut AudioSink>)>,
 ) {
     let Some(tracks) = tracks else { return };
@@ -518,7 +519,8 @@ fn play(
     if (want - m.duck).abs() < 0.002 {
         m.duck = want;
     }
-    let level = (settings.volume * settings.music).clamp(0.0, 1.0);
+    // a game's own music plays instead of Potluck's
+    let level = (settings.volume * settings.music).clamp(0.0, 1.0) * own.map_or(1.0, |o| 1.0 - o.over);
     // pieces that finished (or never started)
     let mut ended = Vec::new();
     let here: Vec<u64> = sinks.iter().map(|(_, v, _)| v.0).collect();

@@ -373,7 +373,7 @@ fn dir(id: &str) -> Option<PathBuf> {
     plain.then(|| root().join(id))
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
@@ -605,6 +605,15 @@ pub fn mode_label(mode: Option<bool>) -> &'static str {
         None => "Each player's own",
         Some(true) => "Survival",
         Some(false) => "Creative",
+    }
+}
+
+/// The mode a world is mostly played in, in a word.
+pub fn mode_word(k: &Kept) -> &'static str {
+    match k.mode.or(k.start_mode) {
+        Some(true) => "survival",
+        Some(false) => "creative",
+        None => "your own mode",
     }
 }
 
@@ -944,22 +953,83 @@ pub fn acts(
                 focus.status.clear();
                 focus.go(Screen::Worlds(host));
             }
-            Act::OpenGames(page) => {
+            Act::Discover(make) => {
                 // creations made by a tool since the game started
                 lib.rescan_mine();
                 remember_games(&mut lib);
                 focus.games_worlds = list_games();
-                focus.games_page = page;
                 focus.games_wanted = None;
-                focus.fields.remove("games_search");
+                focus.discover.open();
                 focus.status.clear();
-                focus.go(Screen::Games);
+                focus.go(Screen::Discover(make));
                 // until the player says their age, only all-ages games are asked for
-                shares.games(&crate::share::Who { young: settings.young || !settings.age_asked, ..crate::share::Who::of(&settings) });
+                let who = crate::share::Who { young: settings.young || !settings.age_asked, ..crate::share::Who::of(&settings) };
+                shares.games(&who);
+                if settings.servers {
+                    shares.servers(&who);
+                }
+                if settings.age_asked {
+                    if settings.join_worlds {
+                        shares.worlds(&who);
+                    }
+                    if focus.friends_made.is_none() {
+                        shares.friends_made(&who, 0);
+                    }
+                }
+            }
+            Act::DiscoverBy(theme, key) => {
+                if !matches!(focus.screen, Screen::Discover(_)) {
+                    // from the title: Play opens at it
+                    focus.discover.pages[0] = 0;
+                    queue.push_front(Act::DiscoverBy(theme, key));
+                    queue.push_front(Act::Discover(false));
+                    continue;
+                }
+                let make = focus.screen == Screen::Discover(true);
+                let page = focus.discover.pages[make as usize];
+                let d = &mut focus.discover;
+                (*if theme { &mut d.theme } else { &mut d.genre }) = key;
+                d.further = 0;
+                // from the front page, to where what's of that kind is
+                if page == 0 {
+                    d.pages[make as usize] = if make || theme { crate::discover::SEARCH } else { 1 };
+                }
+                focus.sel = if page == 0 { 1 } else { focus.sel.min(3) };
+            }
+            Act::DiscoverPlayers => {
+                let d = &mut focus.discover;
+                d.players = match d.players {
+                    0 => 1,
+                    1 => 2,
+                    2 => 4,
+                    4 => 8,
+                    8 => 16,
+                    _ => 0,
+                };
+                d.further = 0;
+            }
+            Act::DiscoverMore => focus.discover.further += 1,
+            Act::DiscoverSearch(make) => {
+                focus.discover.pages[make as usize] = crate::discover::SEARCH;
+                focus.sel = 0;
+                // onto the field itself
+                focus.to_field = true;
+            }
+            Act::Continue => {
+                if let Some(r) = focus.discover.recent.first().cloned() {
+                    queue.push_front(r.act());
+                }
+            }
+            Act::OpenThisWorld => {
+                focus.this_world = current.id.clone();
+                focus.worlds = list();
+                focus.status.clear();
+                focus.go(Screen::ThisWorld);
             }
             Act::GamePage(key) => {
-                focus.games_sel = focus.sel;
                 focus.status.clear();
+                focus.fields.remove("says");
+                focus.discover.part = 0;
                 focus.go(Screen::GamePage(key));
             }
             Act::HostGame(id) => match game_world(&id, &lib) {
@@ -969,6 +1039,13 @@ pub fn acts(
                     queue.push_back(Act::OpenShareWorld);
                 }
                 Err(e) => focus.status = e,
+            },
+            Act::SoloGame(id) => match game_world(&id, &lib) {
+                Ok(world) => queue.push_front(Act::PlayWorld(world, false)),
+                Err(e) => {
+                    toasts.push(e.clone());
+                    focus.status = e;
+                }
             },
             Act::QuickWorld(host, survival) => {
                 // the first world: one choice, then straight in
@@ -1087,6 +1164,7 @@ pub fn acts(
             Act::PlayWorld(id, host) => match load(&id) {
                 Ok(loaded) => {
                     let name = loaded.kept.name.clone();
+                    let loaded_game = loaded.kept.minigame.clone();
                     // a world or game from the market: count a play, and fetch
                     // what's still missing (it comes in as it arrives)
                     if let Some(from) = loaded.kept.from.clone() {
@@ -1100,6 +1178,12 @@ pub fn acts(
                     enter(loaded, &mut lib, &mut scripts, &mut herd, &mut net, &mut toasts, &mut me, &mut voxels, &mut clock, &mut settings);
                     current.id = Some(id.clone());
                     current.since = 0.0;
+                    // for Continue: a mini game by its creation, a world by itself
+                    let game = loaded_game.and_then(|key| lib.list.values().find(|c| crate::games::world_key(c) == key));
+                    focus.discover.played(match game {
+                        Some(c) => crate::discover::Recent { what: "game".into(), id: c.id.clone(), name: c.manifest.name.clone(), key: c.code.clone().unwrap_or_else(|| format!("base:{}", c.id)), ..Default::default() },
+                        None => crate::discover::Recent { what: "world".into(), id: id.clone(), name: name.clone(), ..Default::default() },
+                    });
                     // played now, so it's first in the list
                     let _ = save(&id, &voxels, &lib, &scripts, &me);
                     if host {

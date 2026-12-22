@@ -141,6 +141,31 @@ pub struct Screens {
     pub closed: Vec<String>,
 }
 
+/// Words with the ones chat hides starred out, remembered since the same
+/// ones are asked for every frame.
+fn clean(w: String) -> String {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static LIST: crate::chat::Words = crate::chat::Words::default();
+        static SEEN: RefCell<HashMap<String, String>> = RefCell::default();
+    }
+    if !w.chars().any(char::is_alphabetic) {
+        return w;
+    }
+    SEEN.with_borrow_mut(|seen| {
+        if let Some(c) = seen.get(&w) {
+            return c.clone();
+        }
+        if seen.len() > 512 {
+            seen.clear();
+        }
+        let c = LIST.with(|l| l.mask(&w));
+        seen.insert(w, c.clone());
+        c
+    })
+}
+
 impl Screens {
     /// What a client half said (`lua::Said`).
     pub fn hear(&mut self, creation: &str, said: lua::Said) {
@@ -216,7 +241,16 @@ impl Screens {
         (self.game.get(name).map_or(Now::Nothing, Now::of), None)
     }
 
+    /// What a piece shows now. Words are a stranger's, made as the game runs,
+    /// so they pass the same list chat's do.
     pub fn now(&self, creation: &str, s: &Shown) -> (Now, Option<f64>) {
+        match self.raw(creation, s) {
+            (Now::Words(w), max) => (Now::Words(clean(w)), max),
+            n => n,
+        }
+    }
+
+    fn raw(&self, creation: &str, s: &Shown) -> (Now, Option<f64>) {
         match s {
             Shown::Number(n) => (Now::Number(*n), None),
             Shown::Words(w) => (Now::Words(w.clone()), None),

@@ -25,7 +25,7 @@ store = "0.1"
 |---|---|---|
 | `@potluck/world` | 0.53 | Blocks (the game's and the creation's own, drawn in `potluck.toml`, still or moving, turning to face the way they're put down, with boxes that join their neighbors) and lights, items of its own (food, tools, weapons, armor and materials, with recipes, dishes for the cooking pot and relics with their stories), creatures (walking, flying or swimming, lighting what's around them, changing kind, behaviors that need no code, and bodies from Blockbench models), players, their health (and how fast it comes back), the blocks they carry and what's in their hand, tools that dig faster and how hard a block each reaches, what breaking a block gives, what they build and use (and use in hand on nothing), how much of a hurt reaches them, what they're seen wearing, their XP and charms, perks (night sight, higher jumps, breathing under water, slow falls, fire resistance, luck, speed), how fast they dig and how hard they hit, things shot and thrown, named spots, messages, the time of day, random numbers, timers, world events, things carried in 3D, the world's rules, the recipe book, goals, the kind of land somewhere, doors and beds, hitching creatures together, the Long Dusk (which place a spot is in, and sending players there and back), and creatures borrowed from creations it uses |
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
-| `@potluck/game` | 0.2 | Boards of players' bests and counts, where a mini game's round is, and sending players on to other servers |
+| `@potluck/game` | 0.3 | Boards of players' bests and counts, where a mini game's round is, who came as a party, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
 | `@potluck/sky` | 0.2 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
 | `@potluck/power` | 0.1 | Loads on the Power creation's grids: a creation says a block somewhere wants watts (lights go last), and how many it was given a moment ago |
@@ -34,10 +34,11 @@ store = "0.1"
 | `@potluck/input` | 0.1 | Actions of its own, on pad buttons and keys players can move, while a player rides its creature or it has their controls |
 | `@potluck/ui` | 0.8 | Lines on players' screens, meters beside the health bar, effect chips with a picture and a timer, taking the hotbar away for a game played with one thing in hand, hiding the map, and questions with choices, or a container's squares with the backpack beside |
 | `@potluck/hud` | 0.1 | The player's screen as the game's own: turning off, moving or restyling each part of Potluck's HUD, pieces to build others from, tied to values, and whole screens with buttons that work on a pad |
+| `@potluck/stage` | 0.1 | Everything else about how a game feels: where the camera stands, the colors of the sky, fog and light, its own music, what players wear, how they move, pushes and title cards |
 | `@potluck/sound` | 0.3 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
 | `@potluck/arena` | 0.3 | Mini games' areas, where the host decides what players may change, putting a map back as it was after a round, and keeping players in survival, creative or watching |
-| `@potluck/test` | 0.17 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
+| `@potluck/test` | 0.18 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
 
 Every module planned for the API is here, and client halves read the world as well as hear their creation.
 
@@ -89,6 +90,8 @@ Each creation runs in its own sandbox. These are its limits, per creation, per w
 | Effect chips (`ui.effect`) | 6 on a screen, from every creation together |
 | Questions (`ui.ask`) | One waiting for each player; 64 waiting over every player; a title of 40 letters, text of 800 and 8 choices of 30. After a player closes one, the creation's questions to them get nil for 10 seconds, until they use one of its creatures or a block it hears `block_used` for |
 | The screen (`@potluck/hud`) | 400 pieces, 24 standing on their own, 10 deep, 16 screens, 32 pictures of up to 64 pixels a side, and 64 values a player, each up to 4 KB. A creation that doesn't have the screen shows 3 pieces, up to 260 by 120 |
+| Music of its own (`[tunes]`) | 8 tunes of up to 6 parts, 256 steps a part, a minute before one comes round, and 10 minutes counting every part of every tune |
+| The stage (`@potluck/stage`) | A camera 2 to 40 blocks away (a fixed one within 96), speed 0.25 to 3 times, jumps up to 3 times as high and 5 before landing, gravity 0.2 to 3 times, pushes up to 40 blocks a second, titles of 40 letters with a line of 80 for up to 8 s |
 | Sounds | 10 a second; heard within 40 blocks |
 | Blocks of its own (`[blocks]`) | 32 (16 before 0.23), each with up to 24 colors, pictures 8 to 64 pixels square and up to 16 boxes; 512 (768 and then 1024 earlier on 29 November 2026, 128 before) from every creation in a world together (a block that turns takes four), and as many pictures as the block atlas holds, which run out first |
 | Items of its own (`[items]`) | 32, each with up to 24 colors and a picture 8 to 64 pixels square, a recipe of up to 6 things; 256 from every creation in a world together, and as many pictures as the block atlas holds |
@@ -225,6 +228,10 @@ Give each part a side by putting it left or right of the middle (`x`).
 
 - `[game]` (`genres`, `players`, `minutes`, `teams`, `pad`) and `themes`: what a creation says about itself so players find it. Fixed lists, all optional; older games and creations go on without them.
 
+### `@potluck/stage`
+
+- **0.1**: the first version: `camera`, `world`, `dress`, `moves`, `music`, `title` and `push`, and `[tunes]` in `potluck.toml`. How blocks look can't be changed for one game yet.
+
 ### `@potluck/hud`
 
 - **0.1**: the first version: `[hud]` and `[pictures]` in `potluck.toml`, `set`, `part`, `open`, `close` and `closed` in the main file, and in a client half the pieces (`row`, `column`, `grid`, `box`, `text`, `bar`, `ring`, `orb`, `segments`, `timer`, `item`, `picture`, `creature`, `slots`, `map`, `button`, `space`), `bind`, `add`, `remove`, `set`, `get`, `part`, `screen`, `open`, `refresh`, `close`, `opened` and `closed`. The waiting room and the results of a mini game are its own `round.luau`'s, so they aren't parts here.
@@ -248,6 +255,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 
 - **0.1**: the first version: boards and links to other servers.
 - **0.2**: `game.add(board, player, amount?)` adds to a player's count (wins, kills), which adds up across a server's worlds; `game.round(phase)` says where a mini game's round is ("waiting", "starting", "playing", "ending"), so a server running copies of the world sends players to one still filling a round.
+- **0.3**: `game.party(player)`, a number shared by players who came together; `game.coming()`, how many of a party are still on their way; and `game.round(phase, { max = n })`, how many a round takes.
 
 ### `@potluck/tweak`
 
@@ -269,6 +277,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 - **0.12**: `test.asked` also gives a container's `slots` and `things` (ui 0.5).
 - **0.14**: `test.sow(player, at)`: Place on a block with a seed in hand.
 - **0.13**: `test.asked` also gives a search's `find` and each thing's `where` (ui 0.6).
+- **0.18**: `test.stage(player)`, what `@potluck/stage` has a player see.
 - **0.17**: `test.carrying(player)`.
 - **0.16**: `test.sharing(on)` opens or closes the host's share screen.
 - **0.15**: `test.place` and `test.dig` return false, changing nothing, where an arena's area (`@potluck/arena`) doesn't let that player.

@@ -449,9 +449,9 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         let w = app.world();
         let (title, items) = crate::ui::menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<crate::settings::Settings>(), w.resource::<WorldInfo>());
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
-        assert_eq!(title, "Your worlds");
-        assert_eq!(labels[0], "A new world");
-        assert!(labels.iter().any(|l| l.starts_with(&format!("{}  \u{b7}  ", kept.name))), "{labels:?}");
+        assert_eq!(title, "My worlds");
+        assert_eq!(labels[0], "New world");
+        assert!(labels.contains(&kept.name.as_str()), "{labels:?}");
         assert!(labels.contains(&"Back"));
     }
     // the title island's gardeners asked something while the menu was up
@@ -3332,8 +3332,9 @@ fn the_greens_arches_and_this_weeks_jam() {
     lib.marks.insert(id.clone(), Mark { code: codes[2].clone(), version: 1, everyone: true });
     assert!(acts(&focus, &lib, &settings).contains(&Act::EnterJam(id.clone())));
     assert!(!acts(&focus, &lib, &Settings { young: true, ..settings.clone() }).contains(&Act::EnterJam(id.clone())), "younger players share by code only");
-    focus.go(Screen::Pause);
-    assert!(acts(&focus, &lib, &settings).contains(&Act::Market("/jams/things-that-float".into(), "Things that float".into())));
+    focus.go(Screen::ThisWorld);
+    let v = menu_items(&focus, &lib, &scripts, &settings, &info).1;
+    assert!(v.iter().any(|i| matches!(&i.kind, Kind::Go(Act::Market(at, _), _) if at == "/jams/things-that-float")), "This world has the jam");
 
     // entering: the kite goes in; someone else's creation doesn't
     jobs.enter_jam(&who, &jam, &codes[2]);
@@ -6559,7 +6560,7 @@ fn a_coding_helper_works_on_creations_through_the_dev_bridge() {
     let (_, body, _) = bridge_post(&open, &mut cx, "POST", "", &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }).to_string());
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     let names: Vec<&str> = v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["creations", "guide", "new_game", "reload", "log", "run", "test", "check", "publish", "tweak", "look_around", "screenshot"]);
+    assert_eq!(names, ["creations", "guide", "new_game", "reload", "log", "run", "test", "check", "publish", "tweak", "look_around", "find_parts", "hud_preview", "play", "screenshot"]);
     let (_, body, _) = bridge_post(&open, &mut cx, "POST", "", &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "fly" } }).to_string());
     assert!(body.contains("-32602"), "an unknown tool is a protocol error: {body}");
 
@@ -14420,25 +14421,35 @@ fn an_ai_helper_starts_a_game_from_one_that_works() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The Friends sheet lists friends on the right under their own label,
-/// with requests first, each with Accept and Decline.
+/// Social's pages: who's playing first under Friends, requests with their
+/// answers under Requests, and the code to give out under Add friend.
 #[test]
-fn the_friends_list_has_requests_at_the_top_with_accept_and_decline() {
-    use crate::share::{Asking, Friend, Friends};
-    use crate::ui::{menu_items, Act, Focus, Kind, Screen, WorldInfo, FRIENDS_LIST};
+fn social_has_friends_requests_adding_and_privacy() {
+    use crate::share::{Asking, Friend, Friends, OpenWorld};
+    use crate::ui::{menu_items, Act, Focus, Kind, Screen, WorldInfo};
     let f = |n: &str| Friend { handle: n.to_lowercase(), name: n.into() };
     let mut focus = Focus::default();
     focus.go(Screen::Friends);
-    focus.friends = Some(Friends { code: "B7K2QX9M".into(), friends: vec![f("Drew"), f("Kaden")], asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false, more: false }], asked: vec![], blocked: vec![] });
-    let (_, items) = menu_items(&focus, &Library::default(), &Scripts::default(), &crate::settings::Settings::default(), &WorldInfo::default());
-    let at = items.iter().position(|i| i.kind == Kind::Note && i.label == FRIENDS_LIST).expect("the list is labeled");
-    // what you do comes first, with Back at its end
-    assert!(matches!(items[at - 1].kind, Kind::Button(Act::Back)));
-    let list = &items[at + 1..];
-    assert!(list[0].label.contains("Alex"), "the request is first");
-    assert!(matches!(list[1].kind, Kind::Chip(Act::AnswerFriend(4, true))) && list[1].label == "Accept");
-    assert!(matches!(list[2].kind, Kind::Chip(Act::AnswerFriend(4, false))) && list[2].label == "Decline");
-    assert!(matches!(&list[3].kind, Kind::Button(Act::OpenFriend(h)) if h == "drew"));
+    focus.friends = Some(Friends { code: "B7K2QX9M".into(), friends: vec![f("Drew"), f("Kaden")], asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false, more: false }], asked: vec![], blocked: vec![f("Pat")] });
+    focus.open_worlds = vec![OpenWorld { handle: "kaden".into(), name: "Moss Valley".into(), ..Default::default() }];
+    let on = |focus: &mut Focus, page: usize| {
+        focus.social = page;
+        menu_items(focus, &Library::default(), &Scripts::default(), &crate::settings::Settings::default(), &WorldInfo::default()).1
+    };
+    let v = on(&mut focus, 0);
+    assert!(v.iter().any(|i| i.label == "Invite friends"), "the party comes first");
+    let v = on(&mut focus, 1);
+    assert!(v[0].label.contains("see Requests"), "someone waiting is said first");
+    assert!(matches!(&v[1].kind, Kind::Go(Act::OpenFriend(h), s) if h == "kaden" && s == "in Moss Valley"));
+    assert!(matches!(&v[2].kind, Kind::Go(Act::OpenFriend(h), s) if h == "drew" && s.is_empty()));
+    let v = on(&mut focus, 2);
+    assert!(v[0].label.contains("Alex"));
+    assert!(matches!(v[1].kind, Kind::Chip(Act::AnswerFriend(4, true))) && v[1].label == "Accept");
+    assert!(matches!(v[2].kind, Kind::Chip(Act::AnswerFriend(4, false))) && v[2].label == "Decline");
+    let v = on(&mut focus, 3);
+    assert!(v.iter().any(|i| i.kind == Kind::Big && i.label == "B7K2-QX9M"));
+    let v = on(&mut focus, 4);
+    assert!(v.iter().any(|i| matches!(&i.kind, Kind::Button(Act::Unblock(h)) if h == "pat")));
 }
 
 /// The arms pump forward and up, then back and down, and the shoulder only

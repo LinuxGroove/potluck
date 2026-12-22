@@ -10,7 +10,7 @@
 -- the waiting room is in survival with empty pockets.
 
 local world = require("@potluck/world@0.51")
-local game = require("@potluck/game@0.2")
+local game = require("@potluck/game@0.3")
 local ui = require("@potluck/ui@0.3")
 local arena = require("@potluck/arena@0.1")
 
@@ -117,7 +117,11 @@ function M.show(r: Round, to: any?)
 	elseif r.phase == "starting" and world.sharing() then
 		table.insert(lines, "Waiting while the host shares")
 	elseif r.phase == "starting" then
-		table.insert(lines, "Starting in " .. M.clock(r.ends - now))
+		if game.coming() > 0 then
+			table.insert(lines, string.format("A party is on its way: %d more", game.coming()))
+		else
+			table.insert(lines, "Starting in " .. M.clock(r.ends - now))
+		end
 		local left = math.ceil(r.ends - now)
 		if left <= 10 and left >= 0 then
 			ui.show(to, "countdown", tostring(left), { at = "center" })
@@ -312,6 +316,10 @@ function M.new(spec: Spec): Round
 				r.ends = now + spec.wait
 			elseif n >= spec.max and r.ends - now > spec.full_wait then
 				r.ends = now + spec.full_wait
+			elseif game.coming() > 0 and r.ends - now < 5 then
+				-- seats are kept for the rest of a party: it starts with them
+				-- (they're only kept a short while)
+				r.ends = now + 5
 			elseif now >= r.ends then
 				local ids = {}
 				for id in M.here() do
@@ -339,9 +347,49 @@ function M.new(spec: Spec): Round
 		end
 		M.show(r)
 		-- the server sends players to a copy of this world still filling a round
-		game.round(if r.phase == "building" then "waiting" else r.phase)
+		game.round(if r.phase == "building" then "waiting" else r.phase, { max = spec.max })
 	end)
 	return r
+end
+
+-- shares players out over `n` teams as evenly as they go, keeping those
+-- who came together (`game.party`) on one team where it fits: each player's
+-- team, by id
+function M.share_out(ids: { number }, n: number): { [number]: number }
+	local most = math.ceil(#ids / n)
+	local groups: { { number } } = {}
+	local of: { [number]: { number } } = {}
+	for _, id in ids do
+		local party = game.party(id)
+		local g = if party then of[party] else nil
+		if not g or #g >= most then
+			g = {}
+			table.insert(groups, g)
+			if party then
+				of[party] = g
+			end
+		end
+		table.insert(g, id)
+	end
+	-- the biggest first, each to the emptiest team
+	table.sort(groups, function(a, b)
+		return #a > #b
+	end)
+	local size = table.create(n, 0)
+	local out = {}
+	for _, g in groups do
+		local best = 1
+		for t = 2, n do
+			if size[t] < size[best] then
+				best = t
+			end
+		end
+		size[best] += #g
+		for _, id in g do
+			out[id] = best
+		end
+	end
+	return out
 end
 
 -- the round's over: `result` is its line (who won)

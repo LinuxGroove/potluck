@@ -69,6 +69,19 @@ struct PassBody {
     /// only the device that asked can use it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     peer: String,
+    /// On its way with a party: the party's name for this trip and how many
+    /// seats it needs, so a server keeps it together (`live.rs`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    party: String,
+    #[serde(default, skip_serializing_if = "is_none")]
+    seats: u32,
+    /// No private messages to them or from them, as with a younger player.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    quiet: bool,
+}
+
+fn is_none(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -220,13 +233,25 @@ impl App {
     /// A pass for one server (or any, with an empty address): the market's
     /// signature over who this is, for a few minutes.
     pub fn pass(&self, me: &Account, server: &str) -> R<String> {
-        self.sign_pass(PassBody { handle: me.handle.clone(), name: me.name.clone(), aud: clip(server, 200), exp: now() + PASS_SECONDS, young: me.young, peer: String::new() })
+        let (party, seats) = self.party_pass(me, server).unwrap_or_default();
+        // a video creator playing incognito goes by the name made for them,
+        // and only on our own servers: `ask_first` says so before any other
+        let mask = if self.is_ours(server)? { crate::video::mask_of(&self.db(), &me.user_id)? } else { None };
+        let quiet = mask.is_some();
+        let (handle, name) = mask.map_or((me.handle.clone(), me.name.clone()), |m| (m.handle, m.name));
+        self.sign_pass(PassBody { quiet, handle, name, aud: clip(server, 200), exp: now() + PASS_SECONDS, young: me.young, peer: String::new(), party, seats })
+    }
+
+    /// Whether a server would hear a video creator's own name while they're
+    /// incognito: their game asks them before joining.
+    pub fn ask_first(&self, me: &Account, server: &str) -> R<bool> {
+        Ok(crate::video::mask_of(&self.db(), &me.user_id)?.is_some() && !self.is_ours(server)?)
     }
 
     /// A pass into a world shared from home: for the host with key `host`
     /// (`aud` is `p2p:<host>`), and only for the player whose key is `peer`.
     pub fn peer_pass(&self, me: &Account, host: &str, peer: &str) -> R<String> {
-        self.sign_pass(PassBody { handle: me.handle.clone(), name: me.name.clone(), aud: format!("p2p:{host}"), exp: now() + PASS_SECONDS, young: me.young, peer: peer.to_string() })
+        self.sign_pass(PassBody { handle: me.handle.clone(), name: me.name.clone(), aud: format!("p2p:{host}"), exp: now() + PASS_SECONDS, young: me.young, peer: peer.to_string(), party: String::new(), seats: 0, quiet: false })
     }
 
     fn sign_pass(&self, body: PassBody) -> R<String> {
@@ -359,7 +384,8 @@ impl App {
                 continue;
             }
             for s in b.scores.into_iter().take(100) {
-                if !s.value.is_finite() {
+                // a made-up name's scores would give them away, or bury others'
+                if !s.value.is_finite() || s.handle.as_deref().is_some_and(|h| crate::video::is_mask(&db, h).unwrap_or(false)) {
                     continue;
                 }
                 let who = s.handle.clone().map(|h| format!("@{h}")).unwrap_or_else(|| clip(&s.name, 32));

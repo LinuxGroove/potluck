@@ -15,6 +15,7 @@ mod schedule;
 mod templates;
 mod games;
 mod testing;
+mod video;
 mod worlds;
 
 use std::sync::Arc;
@@ -63,6 +64,10 @@ pub fn routes() -> Router<Shared> {
         .route("/fleet/nodes", post(add_node))
         .route("/fleet/staff", post(set_staff))
         .route("/fleet/audit", get(audit_page))
+        .route("/fleet/video", get(video::page))
+        .route("/fleet/video/decide", post(video::decide))
+        .route("/fleet/video/end", post(video::stop))
+        .route("/fleet/video/who", post(video::who))
         .route("/fleet/testing", get(testing::testing_page))
         .route("/fleet/testing/add", post(testing::add))
         .route("/fleet/testing/tester", post(testing::change_tester))

@@ -173,7 +173,7 @@ impl App {
         let mut st = db.prepare("SELECT r.id, a.handle, a.name, r.created, a.young, ROW_NUMBER() OVER (PARTITION BY r.created / 86400 ORDER BY r.created, r.id) FROM friend_requests r JOIN accounts a ON a.user_id = r.sender WHERE r.receiver = ?1 AND r.unseen = 0 AND a.banned = 0 ORDER BY r.created")?;
         let asking = st.query_map([&me.user_id], |r| Ok(Request { id: r.get(0)?, handle: r.get(1)?, name: r.get(2)?, sent: r.get(3)?, young: r.get(4)?, more: r.get::<_, i64>(5)? > SEEN_A_DAY }))?.collect::<Result<Vec<_>, _>>()?;
         let asked = people(&db, "SELECT a.handle, CASE WHEN r.by_name = 1 THEN '@' || a.handle ELSE a.name END, r.created FROM friend_requests r JOIN accounts a ON a.user_id = r.receiver WHERE r.sender = ?1 ORDER BY r.created", &me.user_id)?;
-        let blocked = people(&db, "SELECT a.handle, a.name, b.created FROM blocks b JOIN accounts a ON a.user_id = b.blocked WHERE b.account = ?1 ORDER BY lower(a.name)", &me.user_id)?;
+        let blocked = people(&db, "SELECT CASE WHEN b.seen_as = '' THEN a.handle ELSE lower(b.seen_as) END, CASE WHEN b.seen_as = '' THEN a.name ELSE b.seen_as END, b.created FROM blocks b JOIN accounts a ON a.user_id = b.blocked WHERE b.account = ?1 ORDER BY lower(a.name)", &me.user_id)?;
         Ok(Page { code, friends, asking, asked, blocked })
     }
 
@@ -286,6 +286,12 @@ impl App {
         }
         let handle = handle.trim().trim_start_matches('@').to_lowercase();
         let db = self.db();
+        crate::video::not_hidden(&db, me)?;
+        // a made-up name looks like anyone else's: asked, and never answered
+        if let Some((_, mask)) = crate::video::behind(&db, &handle)? {
+            limits::take(&db, me, Doing::Ask, &mask.handle)?;
+            return Ok(Added { handle: mask.handle.clone(), name: mask.handle, friends: false });
+        }
         let Some(other) = db::account_by_handle(&db, &handle)?.filter(|a| !a.banned) else {
             missed(&me.user_id);
             return fail(404, "nobody has that username or friend code: check it with them");
@@ -390,7 +396,7 @@ impl App {
     /// joining this player's worlds.
     pub fn block(&self, me: &Account, handle: &str) -> R<()> {
         let db = self.db();
-        let Some(other) = db::account_by_handle(&db, handle.trim_start_matches('@'))? else { return fail(404, "nobody has that name on the market") };
+        let (other, seen_as) = someone(&db, handle)?;
         if other.user_id == me.user_id {
             return fail(409, "that's you");
         }
@@ -399,19 +405,36 @@ impl App {
         tx.execute("DELETE FROM friend_requests WHERE (sender = ?1 AND receiver = ?2) OR (sender = ?2 AND receiver = ?1)", params![me.user_id, other.user_id])?;
         tx.execute("DELETE FROM world_invites WHERE (friend = ?2 AND world IN (SELECT code FROM worlds WHERE owner = ?1)) OR (friend = ?1 AND world IN (SELECT code FROM worlds WHERE owner = ?2))", params![me.user_id, other.user_id])?;
         limits::complaint(&tx, &me.user_id, &other.user_id)?;
-        tx.execute("INSERT INTO blocks (account, blocked, created) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![me.user_id, other.user_id, now()])?;
+        tx.execute("INSERT INTO blocks (account, blocked, created, seen_as) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING", params![me.user_id, other.user_id, now(), seen_as])?;
         db::log(&tx, &me.user_id, "block", &other.handle, "");
         tx.commit()?;
+        drop(db);
+        self.parted(me, &other.user_id);
         Ok(())
     }
 
     pub fn unblock(&self, me: &Account, handle: &str) -> R<()> {
         let db = self.db();
-        let Some(other) = db::account_by_handle(&db, handle.trim_start_matches('@'))? else { return fail(404, "nobody has that name on the market") };
+        let (other, _) = someone(&db, handle)?;
         if db.execute("DELETE FROM blocks WHERE account = ?1 AND blocked = ?2", params![me.user_id, other.user_id])? > 0 {
             limits::wait(&db, &other.user_id, &me.user_id, 7 * DAY)?;
         }
         Ok(())
+    }
+}
+
+/// Whoever has a handle, or plays under it (then with the name they go by):
+/// blocking a made-up name blocks who's behind it, and says nothing more.
+fn someone(db: &Connection, handle: &str) -> R<(Account, String)> {
+    let handle = handle.trim_start_matches('@');
+    if let Some((account, mask)) = crate::video::behind(db, handle)? {
+        if let Some(a) = db::account(db, &account)? {
+            return Ok((a, mask.name));
+        }
+    }
+    match db::account_by_handle(db, handle)? {
+        Some(a) => Ok((a, String::new())),
+        None => fail(404, "nobody has that name on the market"),
     }
 }
 

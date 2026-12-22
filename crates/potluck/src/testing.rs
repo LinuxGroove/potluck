@@ -41,7 +41,7 @@ pub const TEST_MODULE: &str = r#"
 local test = {}
 -- what the harness and the module share: the cases, and what the harness
 -- says about the world before each part of a case runs
-local h = { cases = {}, running = false, kinds = {}, bodies = {}, health = {}, absorb = {}, foods = {}, shown = {}, asked = {}, heard = {}, sent = {} }
+local h = { cases = {}, running = false, kinds = {}, bodies = {}, health = {}, absorb = {}, foods = {}, shown = {}, asked = {}, heard = {}, sent = {}, stage = {} }
 local function ask(op, ...)
 	if not h.running or not coroutine.isyieldable() then
 		error("test." .. op .. " works only in a case, while the creation's tests run", 3)
@@ -146,6 +146,11 @@ function test.shown(player, id)
 	seen("shown")
 	local s = h.shown[pid(player, "shown")]
 	return s and s[id]
+end
+-- 0.18: what `@potluck/stage` has a player see: camera, world, music, dress, moves, title
+function test.stage(player)
+	seen("stage")
+	return h.stage[pid(player, "stage")] or {}
 end
 function test.asked(player)
 	seen("asked")
@@ -263,6 +268,31 @@ pub fn run_in(creation: &Creation, seed: u32, bytes: &[u8]) -> Report {
     Report { name, problem: None, cases }
 }
 
+/// Plays a creation with bots in a copy of the world for a while, and says
+/// what one of them saw, what it printed and what went wrong: the dev
+/// bridge's `play` with `bots`.
+pub fn rehearse(creation: &Creation, seed: u32, bytes: &[u8], bots: usize, seconds: u32) -> Result<String, String> {
+    let actions: Vec<String> = creation.manifest.actions.keys().map(|a| format!("{a:?}")).collect();
+    let src = format!("local BOTS, SECONDS, ACTIONS = {bots}, {seconds}, {{{}}} {}", actions.join(", "), include_str!("testing/bots.luau"));
+    let world = Voxels::decode(seed, bytes).unwrap_or_else(|| Voxels::empty(seed));
+    let started = Instant::now();
+    let mut h = Harness::new(creation, world, &src)?;
+    h.sent_on = true;
+    let case = h.case(0, "bots");
+    let vm = &h.scripts.vms[&h.id];
+    let mut s = format!("{}: {bots} bots played {:.0} s (worked out in {:.0} s). What the first of them saw, as it changed, and what the creation printed:\n", creation.manifest.name, case.played, started.elapsed().as_secs_f32());
+    for l in &vm.log {
+        s.push_str(l);
+        s.push('\n');
+    }
+    match case.problem {
+        Some(p) => s.push_str(&format!("It stopped: {p}\n")),
+        None => s.push_str("Nothing went wrong.\n"),
+    }
+    s.push_str(&vm.budget());
+    Ok(s)
+}
+
 /// One case's world: the creation running alone, with its test file loaded.
 struct Harness {
     id: String,
@@ -287,6 +317,9 @@ struct Harness {
     sent: BTreeMap<u32, BTreeMap<String, (serde_json::Value, u32)>>,
     /// Trees falling (`world.fell`), as the host would fall them.
     trunks: crate::trunk::Trunks,
+    /// Players go where `world.send` says, as their games would take them
+    /// (tests put players where they want them themselves).
+    sent_on: bool,
 }
 
 /// Why a case stops early.
@@ -297,13 +330,13 @@ enum Stop {
 
 impl Harness {
     fn new(creation: &Creation, voxels: Voxels, src: &str) -> Result<Harness, String> {
-        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default() };
+        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default(), sent_on: false };
         h.scripts.start(creation, &mut h.herd).map_err(|e| format!("it didn't start: {e}"))?;
         let Harness { scripts, voxels, herd, id, .. } = &mut h;
         let vm = scripts.vms.get_mut(id.as_str()).ok_or("it didn't start")?;
         let mut log = Vec::new();
         // the top level runs with a load's time, as main.luau's does
-        vm.session(voxels, herd, &[], &mut scripts.out, id, 0.0, &mut log, |lua, _| lua.load(src).set_name(format!("@{FILE}")).exec()).map_err(|e| format!("{FILE} didn't load: {e}"))?;
+        vm.session(voxels, herd, &[], &mut scripts.out, id, 0.0, &mut log, |lua, vm| lua.load(src).set_name(format!("@{FILE}")).call::<()>(vm.test_harness.clone())).map_err(|e| format!("{FILE} didn't load: {e}"))?;
         Ok(h)
     }
 
@@ -485,6 +518,11 @@ impl Harness {
             s.set(pid, lua.create_table_from(pieces)?)?;
         }
         h.set("shown", s)?;
+        let s = lua.create_table()?;
+        for p in &players {
+            s.set(p.id, scripts.shared.lock().unwrap().stages.of(p.id).to_lua(lua)?)?;
+        }
+        h.set("stage", s)?;
         let a = lua.create_table()?;
         for (pid, panel) in asked {
             let t = lua.create_table()?;
@@ -553,6 +591,15 @@ impl Harness {
                 self.scripts.hurt_player(pid, amount);
             }
             self.scripts.mark_fallen(&landed.lying);
+            if self.sent_on {
+                let sends = std::mem::take(&mut self.scripts.shared.lock().unwrap().sends);
+                for (pid, to, _, _) in sends {
+                    self.make_land_round(to);
+                    if let Some(p) = self.scripts.players.iter_mut().find(|p| p.id == pid) {
+                        p.pos = to;
+                    }
+                }
+            }
             let _ = self.scripts.pocket_changes();
             for (pid, points, _) in self.scripts.absorb_changes() {
                 let a = self.absorb.entry(pid).or_insert(0.0);

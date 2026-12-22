@@ -18,6 +18,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod names;
+
 /// How a game plays: (key, what players see).
 pub const GENRES: &[(&str, &str)] = &[
     ("party", "Party"),
@@ -181,3 +183,20 @@ mod tests {
         assert_eq!(players_text((2, 16)), "2 to 16 players");
     }
 }
+
+/// The lines younger players talk in, and a pad says with one press.
+pub const QUICK: &[&str] = &[
+    "Hi!",
+    "Over here!",
+    "Follow me",
+    "Wait for me",
+    "Look at this!",
+    "Nice build!",
+    "Want to play?",
+    "Thanks!",
+    "Help!",
+    "Yes",
+    "No",
+    "Be right back",
+    "Bye!",
+];

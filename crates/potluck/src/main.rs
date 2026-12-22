@@ -251,6 +251,7 @@ fn main() {
     let skin_sync = settings.skin_sync;
     app.insert_resource(music_tracks())
         .insert_resource(settings.clone())
+        .init_resource::<discover::Covers>()
         .init_resource::<input::Controls>()
         .init_resource::<player::Me>()
         .init_resource::<hitfx::HitBoxes>()
@@ -282,6 +283,9 @@ fn main() {
         .add_systems(PreUpdate, input::touch_moves_cursor.after(bevy::input::InputSystems).before(bevy::ui::UiSystems::Focus))
         .add_systems(PostStartup, map::palette)
         .add_systems(Update, ui::drop_outside.after(ui::menu_input).before(game::do_acts))
+        .add_plugins((stage::view::add, stage::tune::add))
+        .init_resource::<party::Line>()
+        .add_systems(Update, (party::tick.after(chat::acts).before(worlds::acts), (video::keep, video::acts).chain().after(party::tick).before(worlds::acts), party::acts.after(worlds::acts).before(game::do_acts), party::corner))
         .add_systems(Update, input::trace_pointer)
         // whose screen it is, before any of Potluck's parts draw (which are `after(Sim)`)
         .add_systems(Update, hud::decide.after(Sim).before(ui::update_hud).before(ui::next_goal).before(ui::update_effects).before(vitals::update).before(held::mine).before(map::draw_hud))
@@ -305,7 +309,7 @@ fn main() {
                     ui::draw_menu,
                     ui::draw::cursor_stack,
                     ui::draw::picker::draw,
-                    photos::take,
+                    (photos::take, discover::ask, discover::covers, streamer::keep).chain(),
                     game::title_view,
                     skins::mirror,
                     painter::paint,
@@ -836,7 +840,9 @@ fn shot(
                 "friends" => ui::Screen::Friends,
                 "friendsmade" => ui::Screen::FriendsMade,
                 "worlds" => ui::Screen::Worlds(false),
-                "games" => ui::Screen::Games,
+                "games" | "discover" => ui::Screen::Discover(false),
+                "collect" => ui::Screen::Discover(true),
+                "thisworld" => ui::Screen::ThisWorld,
                 "game" => ui::Screen::GamePage("bedwars".into()),
                 "backpack" | "workbench" => ui::Screen::Backpack,
                 "chest" => ui::Screen::Chest,

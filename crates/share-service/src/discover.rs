@@ -357,7 +357,16 @@ pub fn rank(db: &Connection) -> R<usize> {
     // people who played, counted once however they did: signed in on their
     // own computer, or on a server that's measured
     const PEOPLE: &str = "(SELECT c.code AS game, p.who, p.day FROM plays p JOIN creations c ON c.id = p.creation WHERE p.who NOT LIKE 'anon:%' UNION SELECT game, who, day FROM play_time WHERE seconds >= 60) x";
-    let week = counts(db, &format!("SELECT game, COUNT(DISTINCT who) FROM {PEOPLE} WHERE day > ?1 GROUP BY game"), &[&(today - 7)])?;
+    let mut week = counts(db, &format!("SELECT game, COUNT(DISTINCT who) FROM {PEOPLE} WHERE day > ?1 GROUP BY game"), &[&(today - 7)])?;
+    // players who just came by a video creator's link count, but never as
+    // more than a third: a big channel introduces a game, it can't buy a place
+    let led = counts(db, &format!("SELECT game, COUNT(DISTINCT who) FROM {PEOPLE} JOIN video_came v ON v.account = x.who AND v.at > ?2 WHERE day > ?1 GROUP BY game"), &[&(today - 7), &(t - 14 * DAY)])?;
+    for (game, n) in led {
+        if let Some(w) = week.get_mut(&game) {
+            let others = *w - n;
+            *w = others + n.min(others / 2 + 5);
+        }
+    }
     let players = counts(db, &format!("SELECT game, COUNT(DISTINCT who) FROM {PEOPLE} WHERE day > ?1 GROUP BY game"), &[&(today - 60)])?;
     // whose first day was long enough ago to have come back since, and who did
     let first = format!("SELECT game, who, MIN(day) AS first FROM {PEOPLE} WHERE day > ?1 GROUP BY game, who");
@@ -745,6 +754,7 @@ impl App {
         if me.banned {
             return fail(403, "you can't vote just now");
         }
+        crate::video::not_hidden(&db, me)?;
         if let Some(b) = key.strip_prefix("base:") {
             if !crate::games::BASE_GAMES.contains(&b) {
                 return fail(404, "there's no game by that name");

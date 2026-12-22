@@ -414,7 +414,7 @@ impl Multi {
     /// `<id>-1` to `<id>-N`, in one group named for it, with their own
     /// folders and ports; the first `warm` of them never sleep. Each pool
     /// gets one portal (`group:<id>`), which sends players to the copy whose
-    /// round is filling, or wakes another (`travel::pick`).
+    /// round is filling, or wakes another (`seats::choose`).
     fn expand_copies(&mut self) -> Result<Vec<PortalEntry>, String> {
         let mut out = vec![];
         let mut portals = vec![];
@@ -774,6 +774,7 @@ impl Multi {
                 protocol: if w.is_remote() { 0 } else { crate::net::PROTOCOL },
                 plaza: is_lobby && self.lobby.mode == LobbyMode::Auto,
                 round: String::new(),
+                seats: 0,
                 // a copy in a pool is a mini game's
                 game: !w.group.is_empty(),
             });
@@ -927,6 +928,9 @@ pub struct Portal {
     /// Where its mini game's round is, "" when it has none (`game.round`).
     #[serde(default)]
     pub round: String,
+    /// How many one round takes (`game.round`'s `max`), 0 when not known.
+    #[serde(default)]
+    pub seats: usize,
     /// A mini game (`PortalEntry::game`), stood apart from the worlds.
     #[serde(default)]
     pub game: bool,
@@ -1006,6 +1010,9 @@ pub struct Ticket {
     /// The world they came from.
     #[serde(default)]
     pub from: String,
+    /// The party they're with, whose seats are held where they go.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<crate::seats::Party>,
     pub exp: i64,
     pub nonce: String,
     /// The signer's public key, which the receiver must trust.
@@ -1082,7 +1089,7 @@ impl Signer {
     }
 
     /// A ticket for a player, good for `TICKET_SECONDS`.
-    pub fn ticket(&self, to: &str, name: &str, handle: Option<&str>, young: bool, from: &str) -> String {
+    pub fn ticket(&self, to: &str, name: &str, handle: Option<&str>, young: bool, from: &str, party: Option<&crate::seats::Party>) -> String {
         use base64::Engine;
         let t = Ticket {
             to: to.into(),
@@ -1090,6 +1097,7 @@ impl Signer {
             handle: handle.map(|h| h.to_string()),
             young,
             from: from.into(),
+            party: party.cloned(),
             exp: now() + TICKET_SECONDS,
             nonce: nonce(),
             key: self.public(),
@@ -1162,6 +1170,8 @@ pub enum Up {
     Status(WorldStatus),
     /// A player wants to go to a world that's asleep.
     Wake(String),
+    /// Seats kept in another world for a party on its way there.
+    Hold(crate::seats::Hold),
     /// What a console command said.
     Reply { id: u64, text: String },
     /// The world saved (after an autosave or before stopping).
@@ -1196,6 +1206,8 @@ pub enum Down {
     Command { id: u64, line: String },
     /// Send this player away (they're in another world of this server now).
     Kick { name: String, why: String },
+    /// Seats to keep here for a party on its way.
+    Hold(crate::seats::Hold),
     /// Closed for maintenance until a time (0: open again), with a note.
     Maintenance { until: i64, note: String },
 }
@@ -1226,6 +1238,9 @@ pub struct WorldStatus {
     /// "starting", "playing" or "ending", "" with none.
     #[serde(default)]
     pub round: String,
+    /// How many one round takes, 0 when it hasn't said.
+    #[serde(default)]
+    pub seats: usize,
 }
 
 /// What a world's worker knows of the others, shared with its `Rules`.
@@ -1247,6 +1262,9 @@ pub struct LinkState {
     pub outbox: Vec<Up>,
     /// Players waiting for a world to wake: (player, portal, since).
     pub waiting: Vec<(u32, String, f64)>,
+    /// Seats kept for parties: in the worlds this one sent them to, and
+    /// here for those sent here (`to` is this world).
+    pub holds: Vec<crate::seats::Hold>,
     /// Closed for maintenance until (unix seconds), and why.
     pub maintenance: Option<(i64, String)>,
     /// Lines from staff for every player.
@@ -1292,6 +1310,22 @@ impl Link {
             return s.portals.iter().find(|p| p.id == l || p.lobby).cloned();
         }
         s.portals.iter().find(|p| p.id.to_lowercase() == what).or_else(|| s.portals.iter().find(|p| p.name.to_lowercase() == what)).cloned()
+    }
+
+    /// Which world a portal leads to now, for a player or their whole party.
+    pub fn choose(&self, to: &Portal, party: Option<&crate::seats::Party>) -> Result<Portal, String> {
+        let s = self.state.lock().unwrap();
+        crate::seats::choose(&s.portals, to, &s.holds, party, now())
+    }
+
+    /// Someone of a party came into this world: one seat less to keep.
+    pub fn seated(&self, party: Option<&crate::seats::Party>, name: &str) {
+        let Some(party) = party else { return };
+        let mut s = self.state.lock().unwrap();
+        let here = s.here.clone();
+        s.holds.iter_mut().filter(|h| h.to == here && h.party.id == party.id).for_each(|h| {
+            h.who.insert(name.to_lowercase());
+        });
     }
 
     pub fn here(&self) -> String {
@@ -1539,7 +1573,7 @@ sleep_after = "5m"
     fn a_pool_fills_one_round_before_waking_another() {
         let member = |id: &str, state: State, players: usize, round: &str| Portal { id: id.into(), name: id.into(), to: Dest::Local(id.into()), group: "bw".into(), state, players, max: 16, round: round.into(), ..Default::default() };
         let door = Portal { id: "bw".into(), name: "Bed Wars".into(), to: Dest::Group("bw".into()), ..Default::default() };
-        let pick = |list: Vec<Portal>| crate::travel::pick(&list, &door).map(|p| p.id);
+        let pick = |list: Vec<Portal>| crate::seats::choose(&list, &door, &[], None, 0).ok().map(|p| p.id);
         // the fullest copy still waiting or counting down
         assert_eq!(pick(vec![member("bw-1", State::Open, 2, "waiting"), member("bw-2", State::Open, 5, "starting"), member("bw-3", State::Asleep, 0, "")]).as_deref(), Some("bw-2"));
         // every copy playing: one waking takes the next, else one asleep wakes
@@ -1669,7 +1703,7 @@ sleep_after = "5m"
         let signer = Signer::new();
         let public = signer.public();
         let link = Link { state: Arc::new(Mutex::new(LinkState { here: "meadow".into(), portals: list, ..Default::default() })), signer: Some(signer) };
-        let crate::net::Msg::Go { address, world, ticket, .. } = crate::travel::go_msg(&link, &p, "Pip", None, false, false).unwrap() else { panic!("not a go") };
+        let crate::net::Msg::Go { address, world, ticket, .. } = crate::travel::go_msg(&link, &p, "Pip", None, false, false, None).unwrap() else { panic!("not a go") };
         assert_eq!((address.as_str(), world.as_str()), ("wss://games.other.org", "bedwars"));
         // the other server's front takes the ticket as its own, then sends them on
         let mut seen = BTreeMap::new();
@@ -1702,21 +1736,21 @@ sleep_after = "5m"
         let other = Signer::new();
         let trusted = vec![s.public()];
         let mut seen = BTreeMap::new();
-        let t = s.ticket("meadow", "Drew", Some("drew"), false, "lobby");
+        let t = s.ticket("meadow", "Drew", Some("drew"), false, "lobby", None);
         let ok = open_ticket(&t, &trusted, &["meadow".into()], &mut seen).unwrap();
         assert_eq!((ok.name.as_str(), ok.handle.as_deref(), ok.from.as_str()), ("Drew", Some("drew"), "lobby"));
         assert!(open_ticket(&t, &trusted, &["meadow".into()], &mut seen).is_err(), "used once");
-        let t = s.ticket("meadow", "Drew", None, false, "lobby");
+        let t = s.ticket("meadow", "Drew", None, false, "lobby", None);
         assert!(open_ticket(&t, &trusted, &["wilds".into()], &mut seen).is_err(), "for another world");
-        let t = other.ticket("meadow", "Drew", None, false, "lobby");
+        let t = other.ticket("meadow", "Drew", None, false, "lobby", None);
         assert!(open_ticket(&t, &trusted, &["meadow".into()], &mut seen).is_err(), "from a server not trusted");
         // a ticket changed on the way doesn't open
-        let t = s.ticket("meadow", "Drew", None, false, "lobby");
+        let t = s.ticket("meadow", "Drew", None, false, "lobby", None);
         let (body, sig) = t.rsplit_once('.').unwrap();
         let forged = format!("{}.{sig}", body.replacen('e', "f", 1));
         assert!(open_ticket(&forged, &trusted, &["meadow".into()], &mut seen).is_err());
         // a remote server's address counts as it
-        let t = s.ticket("wss://lobby.example.org", "Drew", None, true, "meadow");
+        let t = s.ticket("wss://lobby.example.org", "Drew", None, true, "meadow", None);
         assert!(open_ticket(&t, &trusted, &["lobby".into(), "wss://lobby.example.org/".into()], &mut seen).unwrap().young);
     }
 

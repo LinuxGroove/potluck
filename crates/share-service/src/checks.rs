@@ -29,6 +29,9 @@ pub struct Toml {
     /// Sounds of its own (`@potluck/sound` 0.2): `[sounds.moo]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub sounds: BTreeMap<String, toml::Value>,
+    /// Music of its own (stage 0.1): `[tunes.chase]`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tunes: BTreeMap<String, serde_json::Value>,
     /// Blocks of its own (world 0.12): `[blocks.marble]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub blocks: BTreeMap<String, toml::Value>,
@@ -580,7 +583,7 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.53"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.8"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.17"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.3"), ("hud", "0.1")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.53"), ("tweak", "0.1"), ("game", "0.3"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.8"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.18"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.3"), ("hud", "0.1"), ("stage", "0.1")];
 /// A kind as the market knows it: "blocks", "Block" and " creatures " are
 /// "block" and "creature", so a plural or a capital doesn't stop a share.
 /// Anything else comes back as written, trimmed and lowercased, for the check
@@ -888,6 +891,14 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
         out.push(match problems.is_empty() {
             true => Check::new("Sounds", "pass", format!("makes {} sound{} of its own", m.sounds.len(), if m.sounds.len() == 1 { "" } else { "s" })),
             false => Check::new("Sounds", "fail", problems.join("; ")),
+        });
+    }
+
+    // Its own music (stage 0.1)
+    if let Some(m) = manifest.as_ref().filter(|m| !m.tunes.is_empty()) {
+        out.push(match potluck_hud::tunes::read(&m.tunes) {
+            Ok(t) => Check::new("Music", "pass", format!("has {} tune{} of its own", t.len(), if t.len() == 1 { "" } else { "s" })),
+            Err(e) => Check::new("Music", "fail", e),
         });
     }
 

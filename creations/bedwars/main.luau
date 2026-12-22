@@ -931,8 +931,9 @@ local function start(ids: { number })
 		t.iron, t.gold, t.iron_at, t.gold_at = 0, 0, 0, 0
 	end
 	team_of, alive, final, back_at, last_hit, gear, kills, finals, beds, eggs = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
-	for i, id in ids do
-		local t = TEAMS[used[(i - 1) % n_teams + 1]]
+	local side = round.share_out(ids, n_teams)
+	for _, id in ids do
+		local t = TEAMS[used[side[id]]]
 		table.insert(t.members, id)
 		team_of[id] = t
 		gear[id] = { armor = 1, pick = 0, axe = 0, shears = false }

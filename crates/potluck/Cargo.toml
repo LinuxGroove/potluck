@@ -21,7 +21,7 @@ base64 = "0.22"
 flate2 = "1"
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
 # the dev bridge's screenshots, as PNG (the same image crate Bevy uses)
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # sharing a world from home: QUIC dialled by key, through NATs, with our relay as the fallback
 # type checking creations as they're made: Luau's own checker, in Rust (MIT)
 strsim = "0.11"

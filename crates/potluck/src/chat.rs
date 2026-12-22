@@ -45,21 +45,7 @@ const FEED: usize = 6;
 const FEED_SECS: f64 = 12.0;
 
 /// What younger players say (and anyone can, with a pad and no typing).
-pub const QUICK: &[&str] = &[
-    "Hi!",
-    "Over here!",
-    "Follow me",
-    "Wait for me",
-    "Look at this!",
-    "Nice build!",
-    "Want to play?",
-    "Thanks!",
-    "Help!",
-    "Yes",
-    "No",
-    "Be right back",
-    "Bye!",
-];
+pub use potluck_catalog::QUICK;
 
 /// A place shared in chat.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -264,6 +250,8 @@ pub struct Chat {
     pub lines: VecDeque<(Line, f64)>,
     /// What this game's own player said, for the host.
     pub out: Vec<Say>,
+    /// What this player said to their party, for `party::tick`.
+    pub party: Vec<String>,
     /// Lines from outside the world (a bridge), for the host to pass on.
     pub inbox: Vec<Line>,
     /// Lines that may leave the world, for a bridge to take, oldest first.
@@ -310,6 +298,7 @@ impl Default for Chat {
         Chat {
             lines: VecDeque::new(),
             out: vec![],
+            party: vec![],
             inbox: vec![],
             outbox: VecDeque::new(),
             log: None,
@@ -531,7 +520,7 @@ pub fn run(
             let owner = me.as_ref().map(|_| net.my_id).or(console.as_ref().map(|_| CONSOLE));
             // everyone here, for commands that name someone
             let here: Vec<crate::commands::Player> = if says.iter().any(|(_, s)| s.text.trim_start().starts_with('/')) {
-                let mut all: Vec<_> = net.remote_players().iter().map(|p| crate::commands::Player { id: p.id, name: p.name.clone(), young: p.young, pos: p.pos, op: net.op_of(p.id), ai: p.ai.then(|| p.ai_goal.clone()) }).collect();
+                let mut all: Vec<_> = net.remote_players().iter().map(|p| crate::commands::Player { id: p.id, name: p.name.clone(), young: p.young || p.quiet, pos: p.pos, op: net.op_of(p.id), ai: p.ai.then(|| p.ai_goal.clone()) }).collect();
                 if let Some(me) = &me {
                     all.push(crate::commands::Player { id: net.my_id, name: name.chars().take(20).collect(), young, pos: me.pos, op: true, ai: None });
                 }
@@ -549,7 +538,10 @@ pub fn run(
                 let own = owner == Some(pid);
                 let (who, is_young) = if pid == CONSOLE { ("Console".to_string(), false) } else if own { (name.clone(), young) } else { (net.name_of(pid).unwrap_or_default(), net.young_of(pid)) };
                 let who = Speaker { id: pid, name: &who, young: is_young };
-                let said = if say.text.trim_start().starts_with('/') {
+                let private = say.text.split_whitespace().next().is_some_and(|w| matches!(w.to_ascii_lowercase().as_str(), "/msg" | "/r"));
+                let said = if private && net.quiet_of(pid) {
+                    Err("Private messages are off while you're incognito.".into())
+                } else if say.text.trim_start().starts_with('/') {
                     let kept = |id: u32| net.kept_of(id);
                     let can_fly = |id: u32| net.op_of(id) || net.fly_of(id).unwrap_or_else(|| !net.kept_of(id).unwrap_or_else(|| scripts.in_survival(id)));
                     crate::commands::host(&mut chat, who, &say.text, &here, owner, &kept, &can_fly, allowed, now).map(|a| answers.extend(a))
@@ -824,7 +816,7 @@ pub fn draw_feed(
     time: Res<Time>,
     chat: Res<Chat>,
     focus: Res<Focus>,
-    info: Res<WorldInfo>,
+    (info, settings): (Res<WorldInfo>, Res<Settings>),
     fonts: Res<Fonts>,
     mut feed: Query<(Entity, &mut Visibility), With<Feed>>,
     rows: Query<(Entity, &FeedLine, &Children)>,
@@ -832,7 +824,7 @@ pub fn draw_feed(
     mut colors: Query<(&FeedSpan, Option<&mut TextColor>, Option<&mut BackgroundColor>)>,
 ) {
     let Ok((root, mut vis)) = feed.single_mut() else { return };
-    let show = info.in_world && matches!(focus.screen, Screen::Playing | Screen::Panel);
+    let show = info.in_world && !settings.streamer && matches!(focus.screen, Screen::Playing | Screen::Panel);
     *vis = if show { Visibility::Inherited } else { Visibility::Hidden };
     let now = time.elapsed_secs_f64();
     let fresh: Vec<&(Line, f64)> = chat.seen().filter(|(_, t)| now - t < FEED_SECS + 2.0).collect();
@@ -952,8 +944,11 @@ pub fn items(focus: &Focus, chat: &Chat, allowed: bool, settings: &Settings) -> 
     } else if !allowed {
         v.push(note("Chat is off in this world."));
     } else {
-        let lines = screen_lines(&chat, SCREEN_LINES);
-        if lines.is_empty() {
+        // while others watch, what people say stays off the screen
+        let lines = if settings.streamer { vec![] } else { screen_lines(&chat, SCREEN_LINES) };
+        if settings.streamer {
+            v.push(note("Streamer mode hides what's said. Yours still goes to everyone in this world."));
+        } else if lines.is_empty() {
             v.push(note("Nobody's said anything yet. Lines go to everyone in this world."));
         }
         for (who, color, words) in lines {

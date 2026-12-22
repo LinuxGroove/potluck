@@ -531,6 +531,19 @@ impl Supervisor {
                     self.start(&to);
                 }
             }
+            // the world with the seats: its round waits, and nobody else sits
+            Up::Hold(mut h) => {
+                let to = self.portals.iter().find(|p| p.id == h.to).and_then(|p| match &p.to {
+                    crate::portals::Dest::Local(w) => Some(w.clone()),
+                    _ => None,
+                }).unwrap_or(h.to.clone());
+                if let Some(w) = self.workers.get(&to) {
+                    if let Some(o) = &w.out {
+                        h.to = to;
+                        let _ = o.send(Down::Hold(h));
+                    }
+                }
+            }
             Up::Reply { id: n, text } => self.shared.lock().unwrap().done.push((n, true, text)),
             Up::Saved => self.shared.lock().unwrap().saved.push(id.to_string()),
             Up::Scores(list) => {
@@ -886,6 +899,7 @@ impl Supervisor {
                         p.round = w.status.as_ref().map(|s| s.round.clone()).unwrap_or_default();
                         if let Some(st) = &w.status {
                             p.max = st.max;
+                            p.seats = st.seats;
                         }
                     }
                 }
@@ -1243,6 +1257,11 @@ pub fn hear_down(state: &Mutex<LinkState>, d: Down) {
         Down::Stop => s.stop = true,
         Down::Broadcast(text) => s.broadcasts.push(text),
         Down::Command { id, line } => s.commands.push((id, line)),
+        Down::Hold(h) => {
+            let now = crate::hosting::now();
+            s.holds.retain(|o| o.good(now) && o.party.id != h.party.id);
+            s.holds.push(h);
+        }
         Down::Kick { name, why } => s.kicks.push((name, why)),
         Down::Maintenance { until, note } => {
             s.maintenance = if until > 0 { Some((until, note)) } else { None };

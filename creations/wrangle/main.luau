@@ -407,8 +407,9 @@ local function start(ids: { number })
 	playing = true
 	beasts, team_of, penned_by = {}, {}, {}
 	roped, holding, thrown = {}, {}, {}
-	for n, id in ids do
-		local t = TEAMS[(n - 1) % #TEAMS + 1]
+	local side = round.share_out(ids, #TEAMS)
+	for _, id in ids do
+		local t = TEAMS[side[id]]
 		team_of[id] = t
 		stat(id, "Games played", 1)
 		if world.has(id, LASSO) == 0 then

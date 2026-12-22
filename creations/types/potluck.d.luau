@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1
+-- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1
 
 export type Position = vector | { number }
 
@@ -251,7 +251,11 @@ export type Game = {
 	-- 0.2: adds to a player's count on a board (1 when no amount is given)
 	add: (board: string, player: Player | number, amount: number?) -> (),
 	-- 0.2: where a mini game's round is, so a server sends players to a copy still filling one
-	round: (phase: "waiting" | "starting" | "playing" | "ending" | "") -> (),
+	round: (phase: "waiting" | "starting" | "playing" | "ending" | "", opts: { max: number? }?) -> (),
+	-- 0.3: a number each party of players here has (players who came together share it), or nil
+	party: (player: Player | number) -> number?,
+	-- 0.3: how many players of a party are still on their way, their seats kept for a short while
+	coming: () -> number,
 	board: (board: string, n: number?) -> { Score },
 	links: () -> { string },
 	send: (player: Player | number, link: string, note: string?) -> (),
@@ -382,6 +386,8 @@ export type Test = {
 	creature: (id: number | Creature) -> Creature?,
 	health: (player: Player | number) -> number?,
 	shown: (player: Player | number, id: string) -> string?,
+	-- 0.18: what @potluck/stage has them see: camera, world, music, dress, moves and title, each nil when it's Potluck's own
+	stage: (player: Player | number) -> { [string]: any },
 	asked: (player: Player | number) -> { title: string, text: string, choices: { string }, slots: number, things: { { name: string, count: number } } }?, -- 0.12: a container's slots and things
 	-- 0.2
 	heard: (name: string) -> number,
@@ -505,6 +511,55 @@ export type Arena = {
 	fill: (a: Position, b: Position, block: string) -> number,
 	mode: (player: Player | number, mode: string?) -> boolean,
 	confine: (player: Player | number, min: Position?, max: Position?) -> boolean,
+}
+
+-- @potluck/stage 0.1: what else a game makes its own. For every call,
+-- player nil is everyone here now, and no table gives the thing back.
+export type StageCamera = {
+	view: "first" | "behind" | "shoulder" | "top" | "side" | "fixed",
+	-- blocks from the player, 2 to 40
+	distance: number?,
+	-- how far over their feet it looks
+	height: number?,
+	-- the way a top or side view looks, in radians, as a creature's facing (0 is north)
+	facing: number?,
+	-- how steeply a top view looks down, 0.3 to 1.55
+	tilt: number?,
+	-- where a fixed camera stands, and what it looks at (the player when left out)
+	at: Position?,
+	look: Position?,
+	-- a side view where players walk only along the picture
+	lane: boolean?,
+	-- seconds a change of view takes, 0.4 to 5
+	blend: number?,
+}
+export type StageWorld = {
+	sky: string?,
+	horizon: string?,
+	fog: string?,
+	-- how far the fog lets anyone see, 16 to 520 blocks
+	reach: number?,
+	light: string?,
+	-- cooler (-1) to warmer (1)
+	warmth: number?,
+	-- how rich the colors are, 0 to 2
+	color: number?,
+	-- darker (-1) to brighter (1)
+	bright: number?,
+	-- the time of day the sky shows, 0 to 1
+	time: number?,
+}
+export type StageDress = { look: string?, top: string?, trim: string?, pants: string?, shoes: string?, hair: string? }
+export type StageMoves = { speed: number?, jump: number?, gravity: number?, jumps: number?, fly: boolean? }
+export type Stage = {
+	camera: (player: Player | number | nil, camera: StageCamera?) -> (),
+	world: (player: Player | number | nil, look: StageWorld?) -> (),
+	dress: (player: Player | number | nil, clothes: StageDress?) -> (),
+	moves: (player: Player | number | nil, moves: StageMoves?) -> (),
+	-- one of its own [tunes]; "" is quiet, nil gives Potluck's music back
+	music: (player: Player | number | nil, tune: string?, options: { parts: { string }?, volume: number? }?) -> (),
+	title: (player: Player | number | nil, title: string, options: { line: string?, color: string?, seconds: number? }?) -> (),
+	push: (player: Player | number, speed: Position) -> (),
 }
 
 -- @potluck/hud 0.1: a player's screen made the game's own. In the main file

@@ -112,15 +112,28 @@ pub enum Screen {
     Unpublish(String),
     /// One friend, by handle: their world, removing or blocking them.
     Friend(String),
+    /// Who to invite to the party, one of the party, and the party leaving
+    /// for somewhere (`party`).
+    PartyInvite,
+    PartyMember(String),
+    Trip,
+    /// The market's program for video creators, and incognito (`video`).
+    Video,
+    /// Before a server that isn't LinuxGroove's hears a hidden player's name.
+    OwnName(String),
     /// A parent's PIN before a younger player's new friend; then the act.
     ParentOk(Box<Act>),
     /// The worlds the player keeps, to play (or host, when true).
     Worlds(bool),
-    /// Host a mini game: the games to pick from.
-    /// Every mini game: on this computer, official and on the market.
-    Games,
-    /// One game's page, by `games::Game::key`.
+    /// Everything there is to play, or (true) to make with (`discover`).
+    Discover(bool),
+    /// The page of one game, world or thing to make with, by its key: a
+    /// creation's id here, a code, or what the market calls it.
     GamePage(String),
+    /// Reporting something on the market, by its code.
+    ReportCode(String),
+    /// This world: sharing it, its creations, its rules (from the pause menu).
+    ThisWorld,
     /// One kept world: rename it or delete it.
     Forget(String),
     /// Setting up a new world (or, when true, one to host): its seed, mode,
@@ -153,7 +166,7 @@ impl Screen {
     /// A question or a step of the first run: opened over what asked it, and
     /// never come back to (B answers it, or isn't there).
     pub fn is_question(&self) -> bool {
-        matches!(self, Screen::Age(_) | Screen::ParentOk(_) | Screen::FirstName | Screen::FirstLink | Screen::Report(_) | Screen::Unpublish(_) | Screen::AgentShare(..) | Screen::Panel)
+        matches!(self, Screen::Age(_) | Screen::ParentOk(_) | Screen::FirstName | Screen::FirstLink | Screen::Report(_) | Screen::ReportCode(_) | Screen::Unpublish(_) | Screen::AgentShare(..) | Screen::Panel | Screen::Trip)
     }
     /// Whether the player sees themselves in the mirror here (`skins::Mirror`).
     pub fn mirror(&self) -> bool {
@@ -183,15 +196,37 @@ pub enum Act {
     PlayAlone,
     /// The kept worlds, to play alone or (true) to host for friends.
     OpenWorlds(bool),
-    /// The Games screen, on one of `games::PAGES`.
-    OpenGames(usize),
-    /// A game's page, by `games::Game::key`.
+    /// Discover: Play, or (true) Make and collect.
+    Discover(bool),
+    /// Look by a genre, or (true) a theme; empty to look by none.
+    DiscoverBy(bool, String),
+    /// Look for games for a number of players: the next one round.
+    DiscoverPlayers,
+    /// More of a long shelf.
+    DiscoverMore,
+    /// Discover's search.
+    DiscoverSearch(bool),
+    /// A game's, world's or thing's page, by its key.
     GamePage(String),
+    /// Make something on the market a favorite, or not.
+    Favorite(String, bool),
+    /// A thumb up or down (or neither) for something, with what's good about it.
+    Vote(String, Option<bool>, Vec<String>),
+    /// Something on the market to report, by its code; and reporting it.
+    OpenReportCode(String),
+    ReportCode(String, String),
+    /// The last thing played, again.
+    Continue,
+    /// The pause menu's page about this world.
+    OpenThisWorld,
     /// Load this mini game (by creation id) in its own world, and open the
     /// page that invites friends.
     HostGame(String),
-    /// Get a mini game from the market (by code), then load it.
-    GetGame(String),
+    /// The same, to play alone: straight in.
+    SoloGame(String),
+    /// Get a mini game from the market (by code), then load it (true: to
+    /// host it for friends).
+    GetGame(String, bool),
     /// Join a game on the official servers, by what they call it.
     JoinOfficialGame(String, String),
     /// The new-world screen, with the usual settings, to change before it's made.
@@ -460,6 +495,9 @@ pub enum Act {
     /// Yes or no to a friend request, by its id.
     AnswerFriend(i64, bool),
     OpenFriend(String),
+    /// Friends' whereabouts, the party and privacy (`party::acts`).
+    Social(crate::party::Ask),
+    Video(crate::video::Ask),
     RemoveFriend(String),
     BlockFriend(String),
     Unblock(String),
@@ -571,6 +609,12 @@ pub struct Drag {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Button(Act),
+    /// A place to go, with how things are there on the right ("3 worlds").
+    Go(Act, String),
+    /// The heading over a row or a shelf of tiles.
+    Head,
+    /// Something to open, with its picture (`discover`).
+    Place(Act, Box<crate::discover::Tile>),
     Slider { key: String, value: f64, min: f64, max: f64 },
     Toggle { key: String, value: bool },
     Swatch { key: String, value: String },
@@ -618,6 +662,10 @@ pub struct Item {
 pub fn button(label: impl Into<String>, act: Act) -> Item {
     Item { label: label.into(), kind: Kind::Button(act) }
 }
+/// A place to go, with how things are there on the right.
+pub fn go(label: impl Into<String>, act: Act, state: impl Into<String>) -> Item {
+    Item { label: label.into(), kind: Kind::Go(act, state.into()) }
+}
 /// The one shape of a question (a dialog): what it asks (words, and a field
 /// when it needs typing), then the safe choice, which is the one B takes and
 /// where the focus starts, then the other choices, the ones that can't be
@@ -642,8 +690,8 @@ pub fn field(label: impl Into<String>, key: &str, value: String) -> Item {
 }
 
 impl Item {
-    fn selectable(&self) -> bool {
-        !matches!(self.kind, Kind::Note | Kind::Big | Kind::Qr | Kind::Line { .. } | Kind::Node(goalweb::Node { state: goalweb::State::Hub, .. }))
+    pub fn selectable(&self) -> bool {
+        !matches!(self.kind, Kind::Note | Kind::Head | Kind::Big | Kind::Qr | Kind::Line { .. } | Kind::Node(goalweb::Node { state: goalweb::State::Hub, .. }))
     }
 }
 
@@ -664,12 +712,14 @@ pub const ASKS: &[&str] = &["Make a Potluck game like Zone Rush where the floor 
 /// a test, a link or a restart): up one level, never anywhere odd.
 pub fn back_default(screen: &Screen, in_world: bool) -> Screen {
     match screen {
-        Screen::Servers => Screen::Join,
-        Screen::GamePage(_) => Screen::Games,
+        Screen::Servers | Screen::OwnName(_) => Screen::Join,
+        Screen::GamePage(_) => Screen::Discover(false),
+        Screen::ReportCode(k) => Screen::GamePage(k.clone()),
         Screen::Controls => Screen::Keys,
         Screen::Devices | Screen::Parents | Screen::Keys | Screen::Look => Screen::Settings,
+        Screen::Video => Screen::About,
         Screen::Invite => Screen::ShareWorld,
-        Screen::Friend(_) | Screen::ParentOk(_) => Screen::Friends,
+        Screen::Friend(_) | Screen::ParentOk(_) | Screen::PartyInvite | Screen::PartyMember(_) => Screen::Friends,
         Screen::FriendMade(_) => Screen::FriendsMade,
         Screen::MyMade(_) | Screen::Helper => Screen::Library,
         Screen::Waypoint(_) | Screen::Shared(_) => Screen::Map,
@@ -684,6 +734,7 @@ pub fn back_default(screen: &Screen, in_world: bool) -> Screen {
 pub fn reopen(screen: &Screen) -> Option<Act> {
     Some(match screen {
         Screen::Settings => Act::OpenSettings,
+        Screen::Discover(make) => Act::Discover(*make),
         Screen::Friends => Act::OpenFriends,
         Screen::FriendsMade => Act::OpenFriendsMade,
         Screen::Library => Act::OpenLibrary,
@@ -729,14 +780,22 @@ pub struct Focus {
     pub link: Option<(String, String)>,
     /// Servers listed on the market.
     pub servers: Vec<crate::share::Listed>,
-    /// The kept worlds, as the Worlds screen lists them.
-    /// Games: its page, the card to come back to, the worlds kept for
-    /// games, what the market said and the code being fetched to play.
-    pub games_page: usize,
-    pub games_sel: usize,
+    /// Discover: its pages and what the market said (`discover::ask`).
+    pub discover: crate::discover::State,
+    /// The worlds kept for mini games, what the market said of which the
+    /// official servers run, and the code being fetched to play (and whether
+    /// to host it).
     pub games_worlds: Vec<crate::worlds::Kept>,
+    /// What was chosen before the market's answer changed the menu: chosen
+    /// again on the next frame, wherever it is by then.
+    pub hold: Option<Item>,
+    /// The next menu drawn puts the choice on its first field.
+    pub to_field: bool,
+    /// The kept world that's open, for This world.
+    pub this_world: Option<String>,
     pub games_heard: crate::games::Heard,
-    pub games_wanted: Option<String>,
+    pub games_wanted: Option<(String, bool)>,
+    /// The kept worlds, as the Worlds screen lists them.
     pub worlds: Vec<crate::worlds::Kept>,
     /// The new world being set up (`Screen::NewWorld`), its settings file's
     /// folder once one's been made, and the page open.
@@ -882,8 +941,18 @@ pub struct Focus {
     /// The first item drawn, when a menu is taller than the window.
     first: usize,
     qr: Option<(String, Handle<Image>)>,
+    /// The page of Social open (`SOCIAL_PAGES`).
+    pub social: usize,
     /// The player's friends, once the market's said.
     pub friends: Option<crate::share::Friends>,
+    /// Friends' whereabouts and the party, as the market last said, what it
+    /// said since `party::tick` looked, who may see what, and the seconds
+    /// until the party goes.
+    pub live: crate::party::View,
+    pub video: Option<crate::video::State>,
+    pub live_news: Vec<crate::party::News>,
+    pub privacy: Option<serde_json::Map<String, serde_json::Value>>,
+    pub trip_left: f32,
     /// The requests past the first ten of a day are shown too.
     pub more_asking: bool,
     /// What friends made, as far as the market's been asked, newest first.
@@ -933,6 +1002,7 @@ pub struct SharedWorld {
 impl Default for Focus {
     fn default() -> Self {
         Self {
+            video: None,
             screen: Screen::Title,
             sel: 0,
             scroll: 0,
@@ -945,9 +1015,11 @@ impl Default for Focus {
             suggestions: vec![],
             link: None,
             servers: vec![],
-            games_page: 0,
-            games_sel: 0,
+            discover: Default::default(),
             games_worlds: vec![],
+            hold: None,
+            to_field: false,
+            this_world: None,
             games_heard: Default::default(),
             games_wanted: None,
             worlds: vec![],
@@ -1025,7 +1097,12 @@ impl Default for Focus {
             cols: 4,
             first: 0,
             qr: None,
+            social: 0,
             friends: None,
+            live: Default::default(),
+            live_news: vec![],
+            privacy: None,
+            trip_left: 0.0,
             more_asking: false,
             friends_made: None,
             my_made: None,
@@ -1242,7 +1319,9 @@ impl Focus {
         match self.screen {
             Screen::Settings => Some(&mut self.settings_page),
             Screen::Library => Some(&mut self.shelf),
-            Screen::Games => Some(&mut self.games_page),
+            Screen::Discover(make) => Some(&mut self.discover.pages[make as usize]),
+            Screen::GamePage(_) => Some(&mut self.discover.part),
+            Screen::Friends => Some(&mut self.social),
             Screen::FriendsMade => Some(&mut self.made_page),
             Screen::Blocks => Some(&mut self.blocks_page),
             Screen::Maker => Some(&mut self.maker_page),
@@ -1538,8 +1617,13 @@ pub fn pages(focus: &Focus, info: &WorldInfo) -> Option<(&'static [&'static str]
         }
         Screen::Blocks => Some((BLOCK_PAGES, focus.blocks_page.min(BLOCK_PAGES.len() - 1))),
         Screen::FriendsMade => Some((MADE_PAGES, focus.made_page.min(MADE_PAGES.len() - 1))),
+        Screen::Friends => Some((SOCIAL_PAGES, focus.social.min(SOCIAL_PAGES.len() - 1))),
         Screen::Goals => Some((goalweb::tabs(), focus.goals_group.min(goalweb::tabs().len() - 1))),
-        Screen::Games => Some((crate::games::PAGES, focus.games_page.min(crate::games::PAGES.len() - 1))),
+        Screen::Discover(make) => {
+            let list = if make { crate::discover::MAKE } else { crate::discover::PLAY };
+            Some((list, focus.discover.pages[make as usize].min(list.len() - 1)))
+        }
+        Screen::GamePage(_) => Some((crate::discover::PARTS, focus.discover.part.min(crate::discover::PARTS.len() - 1))),
         Screen::Maker => Some((crate::skins::MAKER_PAGES, focus.maker_page.min(crate::skins::MAKER_PAGES.len() - 1))),
         Screen::Parents if focus.parents_open => Some((PARENT_PAGES, focus.parents_page.min(PARENT_PAGES.len() - 1))),
         Screen::NewWorld(_) => Some((NEW_WORLD_PAGES, focus.new_page.min(NEW_WORLD_PAGES.len() - 1))),
@@ -1576,9 +1660,25 @@ pub struct Fonts {
     /// Screen titles and the little capitals over them (Bungee, which is all capitals).
     pub heading: Handle<Font>,
     pub code: Handle<Font>,
+    /// The fonts creations' screens can be in besides those, by the names
+    /// they call them (`potluck_hud::FONTS`).
+    pub moods: std::collections::HashMap<&'static str, Handle<Font>>,
     /// The game's name as a picture for the title screen: the colored block letters (assets/title/potluck.png, trimmed from assets/title/source/).
     pub logo: Handle<Image>,
 }
+
+/// Creations' fonts, all under the SIL Open Font License (`assets/fonts/hud`).
+const MOODS: &[(&str, &[u8])] = &[
+    ("Round", include_bytes!("../../../assets/fonts/hud/VarelaRound-Regular.ttf")),
+    ("Old book", include_bytes!("../../../assets/fonts/hud/IMFellDWPica-Regular.ttf")),
+    ("Carved", include_bytes!("../../../assets/fonts/hud/MarcellusSC-Regular.ttf")),
+    ("Handwritten", include_bytes!("../../../assets/fonts/hud/PatrickHand-Regular.ttf")),
+    ("Cartoon", include_bytes!("../../../assets/fonts/hud/BubblegumSans-Regular.ttf")),
+    ("Spooky", include_bytes!("../../../assets/fonts/hud/Creepster-Regular.ttf")),
+    ("Terminal", include_bytes!("../../../assets/fonts/hud/VT323-Regular.ttf")),
+    ("Space", include_bytes!("../../../assets/fonts/hud/Audiowide-Regular.ttf")),
+    ("Stencil", include_bytes!("../../../assets/fonts/hud/BlackOpsOne-Regular.ttf")),
+];
 
 pub fn fonts(mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>, mut commands: Commands) {
     use bevy::asset::RenderAssetUsages;
@@ -1590,7 +1690,8 @@ pub fn fonts(mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>,
     let logo = Image::from_buffer(png, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::linear(), RenderAssetUsages::RENDER_WORLD)
         .map(|img| images.add(img))
         .unwrap_or_default();
-    commands.insert_resource(Fonts { ui, lines, heading, code: Handle::default(), logo });
+    let moods = MOODS.iter().map(|(name, bytes)| (*name, fonts.add(Font::from_bytes(bytes.to_vec())))).collect();
+    commands.insert_resource(Fonts { ui, lines, heading, code: Handle::default(), moods, logo });
 }
 
 /// What the world shows in the top corner and the title.
@@ -1600,6 +1701,8 @@ pub struct WorldInfo {
     /// The line is off the screen for now (still on the pause menu).
     pub quiet: bool,
     pub in_world: bool,
+    /// The other players here, for streamer mode to cover (`streamer::names`).
+    pub names: Vec<(String, u32)>,
     /// In someone else's world, rather than one this game runs.
     pub joined: bool,
     /// One of a server of many worlds: its portals as this player sees them,
@@ -1633,32 +1736,69 @@ fn info_survival(settings: &Settings) -> bool {
     settings.survival
 }
 
-/// The cards on the page of Games that's open.
-pub fn games_shown(focus: &Focus, lib: &Library) -> Vec<crate::games::Game> {
-    let typed = focus.fields.get("games_search").cloned().unwrap_or_default();
-    crate::games::page(crate::games::all(lib, &focus.games_worlds, &focus.games_heard), focus.games_page, &typed)
+/// What's waiting under Social, in a word or two.
+fn social_state(focus: &Focus) -> String {
+    if !focus.live.invites.is_empty() {
+        return "a party invites you".into();
+    }
+    if let Some(a) = focus.live.asks.first() {
+        return format!("{} asks to join you", a.name);
+    }
+    if let Some(p) = focus.live.with_others() {
+        return format!("party of {}", p.members.len());
+    }
+    let asks = focus.friends.as_ref().map_or(0, |f| f.asking.len());
+    if asks > 0 {
+        return if asks == 1 { "1 request".into() } else { format!("{asks} requests") };
+    }
+    match focus.open_worlds.len().max(focus.live.friends.iter().filter(|f| f.playing.is_some()).count()) {
+        0 => String::new(),
+        1 => "1 friend playing".into(),
+        n => format!("{n} friends playing"),
+    }
+}
+
+/// The title: where to go, with how things are there, then what's going on
+/// right now, as tiles.
+fn title_items(focus: &Focus, lib: &Library, settings: &Settings) -> Vec<Item> {
+    let d = &focus.discover;
+    let mut v = vec![note(if focus.status.is_empty() { "Everything here is made by someone you know.".to_string() } else { focus.status.clone() })];
+    if let Some(r) = d.recent.first() {
+        v.push(go("Continue", Act::Continue, r.name.clone()));
+    }
+    let playing = d.playing();
+    v.push(go("Play", Act::Discover(false), if playing > 0 { format!("{playing} playing now") } else { String::new() }));
+    v.push(button("Make and collect", Act::Discover(true)));
+    v.push(go("My worlds", Act::OpenWorlds(false), match d.worlds.len() {
+        0 => String::new(),
+        1 => "1 world".into(),
+        n => format!("{n} worlds"),
+    }));
+    v.push(go("Social", Act::OpenFriends, social_state(focus)));
+    v.push(button("Workshop", Act::OpenLibrary));
+    v.push(button("Settings", Act::OpenSettings));
+    v.push(button("Quit", Act::Quit));
+    let strip = crate::discover::strip(focus, lib, settings);
+    if !strip.is_empty() {
+        v.push(Item { label: "Right now".into(), kind: Kind::Head });
+        v.extend(strip);
+    }
+    v
 }
 
 pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Settings, info: &WorldInfo) -> (String, Vec<Item>) {
+    let (title, items) = all_items(focus, lib, scripts, settings, info);
+    if settings.streamer {
+        return (crate::streamer::cover(&title, &info.names), crate::streamer::menu(items, focus, &info.names));
+    }
+    (title, items)
+}
+
+/// What's on the screen that's open, before streamer mode covers any of it.
+fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Settings, info: &WorldInfo) -> (String, Vec<Item>) {
     let settings_pad = focus.keys_pad;
     match &focus.screen {
-        Screen::Title => (
-            "Potluck".into(),
-            vec![
-                // what the official server button is doing, or why it couldn't
-                note(if focus.status.is_empty() { "A block world where everything is made by someone you know.".to_string() } else { focus.status.clone() }),
-                button("Play alone", Act::OpenWorlds(false)),
-                button("Play online", Act::PlayOfficial),
-                button("Games", Act::OpenGames(0)),
-                button("Host a world", Act::OpenWorlds(true)),
-                button("Join a world", Act::OpenJoin),
-                button("Enter a code", Act::OpenCode),
-                button("Workshop", Act::OpenLibrary),
-                button("Make and collect", Act::Market("/".into(), "Make and collect".into())),
-                button("Settings", Act::OpenSettings),
-                button("Quit", Act::Quit),
-            ],
-        ),
+        Screen::Title => ("Potluck".into(), title_items(focus, lib, settings)),
         Screen::Playing => (String::new(), vec![]),
         Screen::Goals => ("Goals".into(), goalweb::items(focus.goals_group, &focus.goals_done)),
         Screen::About => {
@@ -1666,12 +1806,19 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 note(format!("Potluck {}, a LinuxGroove game.", crate::share::version())),
                 note("Created by Drew VanDine, Kaden VanDine and Ken VanDine."),
             ];
+            if !settings.young {
+                v.push(button("I make videos", Act::Video(crate::video::Ask::Open)));
+            }
             if !focus.music_credits.is_empty() {
                 v.push(note("Music"));
                 v.extend(focus.music_credits.iter().map(|c| note(c.clone())));
+                v.push(button("Copy the music credits, for a video", Act::CopyText(format!("Music in Potluck: {}", focus.music_credits.join("; ")))));
+                if !focus.status.is_empty() {
+                    v.push(note(focus.status.clone()));
+                }
             }
             v.push(note("Animations: KayKit Character Animations by Kay Lousberg, CC0."));
-            v.push(note("Fonts: Bungee by David Jonathan Ross and Barlow by Jeremy Tribby, under the SIL Open Font License."));
+            v.push(note("Fonts: Bungee by David Jonathan Ross and Barlow by Jeremy Tribby. For games of players' own: Varela Round, IM Fell DW Pica by Igino Marini, Marcellus SC and Audiowide by Astigmatic, Patrick Hand by Patrick Wagesreiter, Bubblegum Sans by Sudtipos, Creepster by Font Diner, VT323 by Peter Hull and Black Ops One. All under the SIL Open Font License."));
             v.push(note(format!("If something goes wrong, the game's log is in {}.", crate::crashlog::folder().display())));
             v.push(note("The code is free software under the GNU AGPL, version 3 or later, the base game's creations are CC BY 4.0, and every other creation carries its maker's own license."));
             ("About".into(), v)
@@ -1693,7 +1840,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 if *back && !*lobby {
                     v.push(button("Back to the Lobby", Act::Portal(crate::portals::LOBBY.into())));
                 }
-                v.push(button("Worlds", Act::OpenPortals));
+                v.push(button("Other worlds here", Act::OpenPortals));
             }
             if settings.chat {
                 v.push(button("Chat", Act::OpenChat));
@@ -1705,7 +1852,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                     v.push(button("Game settings", Act::Tweak(id.clone())));
                 }
             }
-            v.push(button("Friends", Act::OpenFriends));
+            v.push(go("Social", Act::OpenFriends, social_state(focus)));
             if focus.account.as_ref().is_some_and(|a| a.tester) {
                 v.push(button("Send feedback", Act::OpenFeedback));
             }
@@ -1715,30 +1862,23 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         }
         Screen::Pause => {
             let mut v = vec![note(info.line.clone()), button("Back to the world", Act::Resume)];
-            if !info.no_map {
-                v.push(button("Map", Act::OpenMap));
-            }
             if let Some((_, lobby, back)) = &info.portals {
                 if *back && !*lobby {
                     v.push(button("Back to the Lobby", Act::Portal(crate::portals::LOBBY.into())));
                 }
-                v.push(button("Worlds", Act::OpenPortals));
+                v.push(button("Other worlds here", Act::OpenPortals));
+            }
+            if !info.no_map {
+                v.push(button("Map", Act::OpenMap));
             }
             if settings.chat {
                 v.push(button("Chat", Act::OpenChat));
             }
-            if !info.joined {
-                v.push(button(if focus.shared.is_some() { "This world is shared" } else { "Share this world" }, Act::OpenShareWorld));
-            }
             v.push(button("Goals", Act::OpenGoals));
-            v.push(button("Friends", Act::OpenFriends));
-            v.extend([button("Creations in this world", Act::OpenLibrary), button("Enter a code", Act::OpenCode)]);
-            v.push(button("Friends' creations", Act::OpenFriendsMade));
-            // a play tester's feedback takes the jam's line, so the menu still fits
+            v.push(go("Social", Act::OpenFriends, social_state(focus)));
+            v.push(go("This world", Act::OpenThisWorld, focus.shared.as_ref().map(|_| "shared".to_string()).unwrap_or_default()));
             if focus.account.as_ref().is_some_and(|a| a.tester) {
                 v.push(button("Send feedback", Act::OpenFeedback));
-            } else if let Some(j) = &focus.jam {
-                v.push(button(format!("This week's jam: {}", j.theme), Act::Market(format!("/jams/{}", j.slug), j.theme.clone())));
             }
             v.push(button("Settings", Act::OpenSettings));
             v.push(button("Leave this world", Act::Leave));
@@ -1940,12 +2080,11 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             ("Suggested changes".into(), v)
         }
         Screen::Report(id) => {
-            let reasons = [("unkind", "It's unkind or rude"), ("unsafe", "It isn't safe"), ("broken", "It's broken"), ("copied", "It's copied from someone"), ("other", "Something else")];
             dialog(
                 "Report it",
                 vec![note("What's wrong with it? A moderator looks at every report, and enough of them hide it until then.")],
                 button("Back", Act::Inside(id.clone())),
-                reasons.iter().map(|(reason, label)| button(*label, Act::SendReport(id.clone(), (*reason).into()))).collect(),
+                REPORTS.iter().map(|(reason, label)| button(*label, Act::SendReport(id.clone(), (*reason).into()))).collect(),
                 "",
             )
         }
@@ -2187,9 +2326,6 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             if host {
                 v.push(note("Friends on this network can join, or anyone you give the address to."));
             }
-            if host {
-                v.push(button("Host a game", Act::OpenGames(crate::games::HERE_PAGE)));
-            }
             if focus.worlds.is_empty() {
                 // a first world is one choice away
                 v.push(button("A new survival world", Act::QuickWorld(host, true)));
@@ -2198,83 +2334,56 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 v.push(note("Every block, no danger: build anything."));
                 v.push(button("Choose everything about a new world", Act::NewWorld(host)));
             } else {
-                v.push(button("A new world", Act::NewWorld(host)));
+                v.push(button("New world", Act::NewWorld(host)));
             }
             if !host {
-                v.push(button("Play a game", Act::OpenGames(crate::games::HERE_PAGE)));
+                v.push(button("Join a world", Act::OpenJoin));
             }
             for k in &focus.worlds {
-                let game = if k.game { "  \u{b7}  a game" } else { "" };
-                v.push(button(format!("{}{game}  \u{b7}  {}", k.name, crate::worlds::ago(k.played)), Act::PlayWorld(k.id.clone(), host)));
+                let mode = if k.game { "a game" } else { crate::worlds::mode_word(k) };
+                v.push(go(k.name.clone(), Act::PlayWorld(k.id.clone(), host), format!("{mode}  \u{b7}  {}", crate::worlds::ago(k.played))));
             }
             if !focus.worlds.is_empty() {
-                v.push(note("Each world saves as you play."));
                 v.push(button("Change or delete a world", Act::OpenForget(String::new())));
             }
             if !focus.status.is_empty() {
                 v.push(note(focus.status.clone()));
             }
             v.push(button("Back", Act::Back));
-            ((if host { "Host a world" } else { "Your worlds" }).into(), v)
+            ((if host { "Host a world" } else { "My worlds" }).into(), v)
         }
-        Screen::Games => {
-            let typed = focus.fields.get("games_search").cloned().unwrap_or_default();
-            let games = games_shown(focus, lib);
+        Screen::Discover(make) => crate::discover::items(focus, lib, settings, info, *make),
+        Screen::GamePage(key) => crate::discover::thing_items(key, focus, lib, settings, info),
+        Screen::ReportCode(code) => {
+            let name = focus.discover.item(code).map(|i| i.name.clone()).unwrap_or_else(|| pretty_code(code));
+            let choices = REPORTS.iter().map(|(reason, label)| button(*label, Act::ReportCode(code.clone(), reason.to_string()))).collect();
+            dialog(format!("Report {name}"), vec![note("What's wrong with it? A moderator will look. Who made it isn't told who reported it.")], button("Back", Act::Back), choices, &focus.status)
+        }
+        Screen::ThisWorld => {
             let mut v = vec![];
-            if matches!(focus.games_heard, crate::games::Heard::Offline) {
-                v.push(note("No internet: showing the games on this computer."));
-            }
-            if games.is_empty() {
-                v.push(note(match focus.games_page {
-                    _ if !typed.trim().is_empty() => "No game or maker has that in its name.",
-                    crate::games::OFFICIAL_PAGE => "No games are open on the official servers right now.",
-                    crate::games::MARKET_PAGE => "Nobody has shared a game on the market yet. Make one: remix Zone Rush.",
-                    _ => "No games here yet.",
-                }));
-            }
-            v.extend(games.into_iter().map(|g| Item { label: g.name, kind: Kind::Card(Act::GamePage(g.key)) }));
-            // last, so down from the cards reaches it
-            v.push(field("Search", "games_search", typed));
             if !focus.status.is_empty() {
                 v.push(note(focus.status.clone()));
             }
-            ("Games".into(), v)
-        }
-        Screen::GamePage(key) => {
-            let games = crate::games::all(lib, &focus.games_worlds, &focus.games_heard);
-            let Some(g) = games.into_iter().find(|g| g.key == *key) else { return ("Gone".into(), vec![button("Back", Act::Back)]) };
-            let mut v = vec![];
-            if let Some(o) = &g.official {
-                v.push(button("Join the official game", Act::JoinOfficialGame(o.address.clone(), o.world.clone())));
-                v.push(note(if o.players > 0 { format!("{} playing now", o.players) } else { "Open now: be the first in.".to_string() }));
+            if !info.joined {
+                let state = match &focus.shared {
+                    Some(sh) => pretty_world_code(&sh.code),
+                    None => String::new(),
+                };
+                v.push(go("Share this world", Act::OpenShareWorld, state));
             }
-            let act = match (&g.here, &g.code) {
-                // the newest version, when the market can be reached
-                (_, Some(code)) if g.from_market => Act::GetGame(code.clone()),
-                (Some(id), _) => Act::HostGame(id.clone()),
-                (None, code) => Act::GetGame(code.clone().unwrap_or_default()),
-            };
-            let words = match (&g.official, &g.here) {
-                (Some(_), _) => "Start my own",
-                (None, Some(_)) => "Play",
-                (None, None) => "Get it and play",
-            };
-            // a game only the official servers have can't be started here
-            if g.here.is_some() || g.code.is_some() {
-                v.push(button(words, act));
-                v.push(note("Loads it on this computer, then you invite friends with a code."));
+            let n = lib.running.len();
+            v.push(go("Creations here", Act::OpenLibrary, if n == 1 { "1 running".into() } else { format!("{n} running") }));
+            v.push(button("Enter a code", Act::OpenCode));
+            v.push(button("Friends' creations", Act::OpenFriendsMade));
+            if let Some(id) = focus.this_world.clone().filter(|_| !info.joined) {
+                v.push(button("Its name, rules and settings", Act::OpenForget(id)));
             }
-            if let Some(s) = g.opens_in {
-                v.push(note(format!("{} on the official servers.", crate::games::opens(s))));
+            if let Some(j) = &focus.jam {
+                v.push(go("This week's jam", Act::Market(format!("/jams/{}", j.slug), j.theme.clone()), j.theme.clone()));
             }
-            if let Some(id) = &g.here {
-                v.push(button("Look inside", Act::Inside(id.clone())));
-            }
+            v.push(toggle("Streamer mode", "streamer", settings.streamer));
             v.push(button("Back", Act::Back));
-            if !focus.status.is_empty() {
-                v.push(note(focus.status.clone()));
-            }
-            (g.name, v)
+            ("This world".into(), v)
         }
         Screen::Forget(id) if id.is_empty() => {
             let mut v: Vec<Item> = focus.worlds.iter().map(|k| button(k.name.clone(), Act::OpenForget(k.id.clone()))).collect();
@@ -2709,7 +2818,11 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
         }
         Screen::ShareWorld => {
             let mut v = vec![];
-            let who = |w: &str| if w == "code" { "Anyone with the code" } else { "Your friends" };
+            let who = |w: &str| match w {
+                "code" => "Anyone with the code",
+                "party" => "Your party",
+                _ => "Your friends",
+            };
             if !settings.share_worlds {
                 v.push(note("A parent turned off sharing worlds. It's under Settings, Family."));
             } else if info.joined {
@@ -2763,7 +2876,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             let mut v = vec![];
             match &focus.friends {
                 None => v.push(note("Asking the market...")),
-                Some(f) if f.friends.is_empty() => v.push(note("Your friends show here. Swap friend codes under Friends first.")),
+                Some(f) if f.friends.is_empty() => v.push(note("Your friends show here. Add them under Social first.")),
                 Some(f) => {
                     v.push(note("They'll see it at the top of Join a world."));
                     for p in &f.friends {
@@ -2778,31 +2891,43 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             ("Invite a friend".into(), v)
         }
         Screen::Friends => {
-            // two columns on the sheet: what you do on the left, and on the
-            // right the list of your friends, labeled, with requests on top
-            // (`FRIENDS_LIST` marks where the right one starts)
             let mut v = vec![];
-            match &focus.friends {
-                None => {
-                    v.push(note(if focus.status.is_empty() { "Asking the market...".to_string() } else { focus.status.clone() }));
-                    v.push(button("Back", Act::Back));
+            if !focus.status.is_empty() {
+                v.push(note(focus.status.clone()));
+            }
+            if SOCIAL_PAGES[focus.social.min(SOCIAL_PAGES.len() - 1)] == "Party" {
+                v.extend(crate::party::page(focus, settings, info));
+                v.push(button("Back", Act::Back));
+                return ("Social".into(), v);
+            }
+            let Some(f) = &focus.friends else {
+                if focus.status.is_empty() {
+                    v.push(note("Asking the market..."));
                 }
-                Some(f) => {
-                    v.push(Item { label: pretty_code(&f.code), kind: Kind::Big });
-                    v.push(note(if settings.young {
-                        "Your friend code. Give it to friends you know, in person. A parent says OK."
-                    } else {
-                        "Your friend code. Friends can type it, or your username, and you're friends once you say yes."
-                    }));
-                    let typed = focus.fields.get("friendcode").cloned().unwrap_or_default();
-                    v.push(Item { label: if settings.young { "A friend's code" } else { "A friend's username or code" }.into(), kind: Kind::Field { key: "friendcode".into(), value: typed.clone() } });
-                    v.push(button("Send a friend request", Act::AddFriend(typed)));
-                    v.push(button("New friend code", Act::NewFriendCode));
-                    if !focus.status.is_empty() {
-                        v.push(note(focus.status.clone()));
+                v.push(button("Back", Act::Back));
+                return ("Social".into(), v);
+            };
+            match SOCIAL_PAGES[focus.social.min(SOCIAL_PAGES.len() - 1)] {
+                "Friends" => {
+                    if !f.asking.is_empty() {
+                        v.push(note(if f.asking.len() == 1 { "Someone wants to be friends: see Requests.".to_string() } else { format!("{} people want to be friends: see Requests.", f.asking.len()) }));
                     }
-                    v.push(button("Back", Act::Back));
-                    v.push(Item { label: FRIENDS_LIST.into(), kind: Kind::Note });
+                    if f.friends.is_empty() {
+                        v.push(note("No friends here yet. Add one by their username or their friend code."));
+                    }
+                    // whoever's playing comes first
+                    let open = |p: &crate::share::Friend| focus.open_worlds.iter().find(|w| w.handle == p.handle);
+                    let mut list: Vec<&crate::share::Friend> = f.friends.iter().collect();
+                    let live = |p: &crate::share::Friend| focus.live.friend(&p.handle);
+                    list.sort_by_key(|p| (open(p).is_none() && live(p).is_none_or(|l| l.playing.is_none()), live(p).is_none_or(|l| !l.on)));
+                    for p in list {
+                        v.push(go(p.name.clone(), Act::OpenFriend(p.handle.clone()), live(p).map(crate::party::doing).filter(|d| !d.is_empty()).or(open(p).map(|w| format!("in {}", w.name))).unwrap_or_default()));
+                    }
+                    if !f.friends.is_empty() {
+                        v.push(button("What your friends made", Act::OpenFriendsMade));
+                    }
+                }
+                "Requests" => {
                     let more = f.asking.iter().filter(|a| a.more).count();
                     for a in f.asking.iter().filter(|a| !a.more || focus.more_asking) {
                         v.push(note(format!("{} wants to be friends", a.name)));
@@ -2813,22 +2938,37 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                         v.push(button(format!("More requests: {more}"), Act::MoreAsking));
                         v.push(button("No to all of those", Act::NoToMore));
                     }
-                    if f.friends.is_empty() && f.asking.is_empty() {
-                        v.push(note("No friends here yet."));
-                    }
-                    for p in &f.friends {
-                        let playing = focus.open_worlds.iter().any(|w| w.handle == p.handle);
-                        v.push(button(if playing { format!("{}  ·  playing now", p.name) } else { p.name.clone() }, Act::OpenFriend(p.handle.clone())));
+                    if f.asking.is_empty() {
+                        v.push(note("Nobody's waiting for an answer."));
                     }
                     for p in &f.asked {
                         v.push(note(format!("Waiting for {} to say yes", p.name)));
                     }
+                }
+                "Add friend" => {
+                    let typed = focus.fields.get("friendcode").cloned().unwrap_or_default();
+                    v.push(Item { label: if settings.young { "A friend's code" } else { "Their username or friend code" }.into(), kind: Kind::Field { key: "friendcode".into(), value: typed.clone() } });
+                    v.push(button("Send a friend request", Act::AddFriend(typed)));
+                    v.push(Item { label: pretty_code(&f.code), kind: Kind::Big });
+                    v.push(note(if settings.young {
+                        "Your friend code. Give it to friends you know, in person. A parent says OK."
+                    } else {
+                        "Your friend code. Friends can type it, or your username, and you're friends once you say yes."
+                    }));
+                    v.push(button("New friend code", Act::NewFriendCode));
+                }
+                _ => {
+                    v.extend(crate::party::privacy_page(focus, settings));
                     for p in &f.blocked {
                         v.push(button(format!("Unblock {}", p.name), Act::Unblock(p.handle.clone())));
                     }
+                    if f.blocked.is_empty() {
+                        v.push(note("You haven't blocked anyone. You can from a friend's page."));
+                    }
                 }
             }
-            ("Friends".into(), v)
+            v.push(button("Back", Act::Back));
+            ("Social".into(), v)
         }
         Screen::FriendsMade => {
             let mut v = vec![];
@@ -2975,6 +3115,7 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             if let Some(w) = focus.open_worlds.iter().find(|w| w.handle == *handle).filter(|_| settings.join_worlds) {
                 v.push(button(format!("Join {}", w.name), Act::JoinCode(w.code.clone())));
             }
+            v.extend(crate::party::friend_items(focus, handle));
             v.push(button("Remove friend", Act::RemoveFriend(handle.clone())));
             v.push(button("Block", Act::BlockFriend(handle.clone())));
             v.push(note("Blocking ends the friendship. They can't send you a request or join your worlds."));
@@ -2984,6 +3125,11 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
             v.push(button("Back", Act::OpenFriends));
             (name, v)
         }
+        Screen::PartyInvite => crate::party::invite_page(focus),
+        Screen::PartyMember(h) => crate::party::member_page(focus, h),
+        Screen::Trip => crate::party::trip_page(focus),
+        Screen::Video => ("Video creator".into(), crate::video::page(focus, settings)),
+        Screen::OwnName(address) => crate::video::own_name_page(address, settings),
         Screen::Helper => {
             let mut v = vec![note("An AI helper can write a creation with you: you say what you want, it writes the code, tries it here and shows you. Use any helper that speaks MCP, on this computer. It can't share anything unless you say yes.")];
             if settings.dev_bridge {
@@ -3214,6 +3360,8 @@ pub fn menu_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Se
                 "Online" => vec![
                     Item { label: "Game server".into(), kind: Kind::Field { key: "server".into(), value: field_of("server", &settings.server) } },
                     Item { label: "Market".into(), kind: Kind::Field { key: "market".into(), value: field_of("market", &settings.market) } },
+                    toggle("Streamer mode", "streamer", settings.streamer),
+                    note("Players show as numbers, chat is hidden and codes are covered."),
                     toggle("Always connect through LinuxGroove", "through_relay", settings.through_relay),
                     note(if settings.young {
                         "For worlds shared from home. A parent decides this, in Family."
@@ -3305,8 +3453,11 @@ pub fn qr_image(text: &str) -> Option<Image> {
     Some(image)
 }
 
-/// The note that starts the right-hand list on the Friends sheet.
-pub const FRIENDS_LIST: &str = "Your friends";
+/// Why something is reported: the market's word, and what the player reads.
+const REPORTS: &[(&str, &str)] = &[("unkind", "It's unkind or rude"), ("unsafe", "It isn't safe"), ("broken", "It's broken"), ("copied", "It's copied from someone"), ("other", "Something else")];
+
+/// Social's pages.
+pub const SOCIAL_PAGES: &[&str] = &["Party", "Friends", "Requests", "Add friend", "Privacy"];
 
 pub fn pretty_code(code: &str) -> String {
     if code.len() == 8 { format!("{}-{}", &code[..4], &code[4..]) } else { code.to_string() }
@@ -3440,6 +3591,20 @@ pub fn menu_input(
             focus.sel = n;
         }
     }
+    if let Some(was) = focus.hold.take() {
+        let same = |i: &Item| match (&i.kind, &was.kind) {
+            (Kind::Place(a, x), Kind::Place(b, y)) => a == b && x.row == y.row,
+            (Kind::Go(a, _), Kind::Go(b, _)) => a == b,
+            _ => *i == was,
+        };
+        let now = focus.sel;
+        if !items.get(now).is_some_and(same) {
+            focus.sel = items.iter().position(same).unwrap_or(now);
+        }
+    }
+    if std::mem::take(&mut focus.to_field) {
+        focus.sel = items.iter().position(|i| matches!(i.kind, Kind::Field { .. })).unwrap_or(focus.sel);
+    }
     let find = Search::new(focus.fields.get("pack_search").map(String::as_str).unwrap_or(""));
     let selectable: Vec<usize> = items.iter().enumerate().filter(|(_, i)| i.selectable() && !hidden_by_search(&find, &focus, &i.kind)).map(|(n, _)| n).collect();
     if selectable.is_empty() {
@@ -3521,6 +3686,28 @@ pub fn menu_input(
         let coords = craft_coords(&items, focus.craft_size as usize);
         let to = craft_step(&coords, &selectable, selectable[pos], c.down as i32 - c.up as i32, c.right as i32 - c.left as i32);
         pos = selectable.iter().position(|&i| i == to).unwrap_or(pos);
+    } else if tiled(&focus.screen) {
+        // rows of tiles: along a row and between them, back to where each was left
+        let can = |i: usize| items[i].selectable();
+        let (dx, dy) = (c.right as i32 - c.left as i32, c.down as i32 - c.up as i32 + c.wheel);
+        let now = selectable[pos];
+        let mut to = crate::discover::step(&items, now, focus.cols.max(1), &focus.discover.at, dx, dy, can);
+        if focus.screen == Screen::Title && to == now {
+            // the title goes round, and right from its list is the strip
+            let place = |i: &usize| matches!(items[*i].kind, Kind::Place(..));
+            if dx > 0 && !place(&now) {
+                to = selectable.iter().copied().find(place).unwrap_or(now);
+            } else if dy > 0 {
+                to = selectable[0];
+            } else if dy < 0 && now == selectable[0] {
+                to = selectable.iter().rev().copied().find(|i| !place(i)).unwrap_or(now);
+            }
+        }
+        pos = selectable.iter().position(|&i| i == to).unwrap_or(pos);
+        // a sliding row stays where it was left
+        if let Some(sp) = crate::discover::lines(&items, focus.cols.max(1)).into_iter().find(|s| s.slides && to >= s.start && to < s.end) {
+            focus.discover.at.insert(crate::discover::row_name(&items, sp.start), to - sp.start);
+        }
     } else if matches!(items.get(selectable[pos]).map(|i| &i.kind), Some(Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_) | Kind::Stash(_))) {
         // cards in rows: left and right along a row, up and down a row at a time
         let cols = focus.cols.max(1) as i32;
@@ -3589,9 +3776,20 @@ pub fn menu_input(
         }
     }
     match &item.kind {
-        Kind::Button(act) | Kind::Chip(act) => {
+        Kind::Button(act) | Kind::Chip(act) | Kind::Go(act, _) => {
             if accept {
                 heard.click();
+                acts.0.push(act.clone());
+            } else if let (Act::PlayWorld(id, false), true, Screen::Worlds(_)) = (act, interact, &focus.screen) {
+                // X or F opens it to friends too
+                heard.click();
+                acts.0.push(Act::PlayWorld(id.clone(), true));
+            }
+        }
+        Kind::Place(act, tile) => {
+            if accept {
+                heard.click();
+                crate::discover::opened(&mut focus, &tile.row, &tile.key);
                 acts.0.push(act.clone());
             }
         }
@@ -3599,13 +3797,6 @@ pub fn menu_input(
             if accept {
                 heard.click();
                 acts.0.push(act.clone());
-            }
-            // on Games, X or F goes to the search
-            if let (Act::GamePage(_), true) = (act, interact) {
-                if let Some(n) = items.iter().position(|i| matches!(i.kind, Kind::Field { .. })) {
-                    heard.click();
-                    focus.sel = n;
-                }
             }
             // X or F brings it into this world, or takes it out
             if let (Act::Inside(id), true) = (act, interact) {
@@ -3796,6 +3987,11 @@ pub fn menu_input(
         }
         _ => {}
     }
+    // on Discover, X or F goes to the search
+    if let (Screen::Discover(make), true, false) = (&focus.screen, interact, matches!(item.kind, Kind::Field { .. })) {
+        heard.click();
+        acts.0.push(Act::DiscoverSearch(*make));
+    }
     // the key that opened Blocks closes it
     let shut = matches!(focus.screen, Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Chest) && c.blocks && !matches!(item.kind, Kind::Field { .. });
     if (c.back || shut || prompt == Some(MenuPrompt::Back)) && !matches!(item.kind, Kind::Field { .. } if c.backspace) {
@@ -3816,7 +4012,8 @@ pub fn menu_input(
             Screen::Maker => Some(Act::OpenLook),
             Screen::Invite => Some(Act::Back),
             Screen::NewWorld(host) => Some(Act::NewWorldCancel(*host)),
-            Screen::Friend(_) | Screen::ParentOk(_) | Screen::FriendMade(_) | Screen::MyMade(_) => Some(Act::Back),
+            Screen::Trip => Some(Act::Social(crate::party::Ask::Stay)),
+            Screen::Friend(_) | Screen::ParentOk(_) | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::PartyInvite | Screen::PartyMember(_) | Screen::Video | Screen::OwnName(_) => Some(Act::Back),
             Screen::Unpublish(id) => Some(Act::Inside(id.clone())),
             Screen::Panel => Some(Act::Answer(None)),
             Screen::Own => Some(Act::HudClose),
@@ -3835,6 +4032,11 @@ pub fn menu_input(
             acts.0.push(a);
         }
     }
+}
+
+/// Whether a screen is made of rows of tiles (`discover::lines`).
+pub fn tiled(s: &Screen) -> bool {
+    matches!(s, Screen::Title | Screen::Discover(_) | Screen::GamePage(_))
 }
 
 /// Where each item sits on a backpack with a crafting grid, as (row, column),
@@ -3938,6 +4140,7 @@ pub fn set_field(focus: &mut Focus, settings: &mut Settings, key: &str, v: &str)
 pub fn with_value(mut a: Act, v: &str) -> Act {
     match &mut a {
         Act::JoinAddress(s) | Act::LoadCode(s) | Act::LinkDevice(s) | Act::UnlockParents(s) | Act::SetPin(s) | Act::Say(s) | Act::RenameWaypoint(_, s) | Act::JoinCode(s) | Act::AddFriend(s) | Act::ParentOk(s) | Act::UseLookCode(s) => *s = v.to_string(),
+        Act::Social(crate::party::Ask::Do(crate::party::Do::Say { text })) => *text = v.to_string(),
         _ => {}
     }
     a
@@ -3993,6 +4196,7 @@ fn set_value(focus: &Focus, key: &str, v: KnobValue, settings: &mut Settings, ed
         ("bridge_publish", KnobValue::Toggle(b)) => settings.dev_bridge_publish = b,
         ("minimap_turns", KnobValue::Toggle(b)) => settings.minimap_turns = b,
         ("waypoint_labels", KnobValue::Toggle(b)) => settings.waypoint_labels = b,
+        ("streamer", KnobValue::Toggle(b)) => settings.streamer = b,
         ("chat", KnobValue::Toggle(b)) if focus.parents_open => settings.chat = b,
         // a parent's, once unlocked
         ("young", KnobValue::Toggle(b)) if focus.parents_open => {
@@ -4547,14 +4751,15 @@ pub fn update_hud(
         t.1 -= time.delta_secs();
     }
     toasts.0.retain(|t| t.1 > 0.0);
+    let covered = |t: &str| if settings.streamer { crate::streamer::cover(t, &info.names) } else { t.to_string() };
     // over Potluck's menus they always show: a code or an error may be there
     let quiet = info.hides("messages") && matches!(focus.screen, Screen::Playing | Screen::Own);
     if let Ok((mut t, mut v)) = texts.p2().single_mut() {
-        t.0 = if quiet { String::new() } else { toasts.0.iter().map(|t| t.0.clone()).collect::<Vec<_>>().join("\n") };
+        t.0 = if quiet { String::new() } else { toasts.0.iter().map(|t| covered(&t.0)).collect::<Vec<_>>().join("\n") };
         *v = if t.0.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
     }
     if let Ok(mut t) = texts.p3().single_mut() {
-        t.0 = if info.quiet || info.hides("world") { String::new() } else { info.line.clone() };
+        t.0 = if info.quiet || info.hides("world") { String::new() } else { covered(&info.line) };
     }
     // subtitles, newest at the bottom
     if let Ok((mut t, mut v)) = texts.p6().single_mut() {

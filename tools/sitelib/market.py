@@ -169,7 +169,7 @@ class Market:
         play = ""
         if official:
             rows = "".join(f'<li><b>{esc(w["name"])}</b> <span class="muted">{esc(w.get("about") or "")}</span></li>' for w in official[:8])
-            play = f'<h2>Play with others</h2><p>In Potluck, choose Play online: the Lobby has a gate to each of these.</p><ul class="rows">{rows}</ul><p><a href="{r("market/servers.html")}">All servers and mini games</a></p>'
+            play = f'<h2>Play with others</h2><p>In Potluck, choose Play: each of these is there, and the Lobby has a gate to each.</p><ul class="rows">{rows}</ul><p><a href="{r("market/servers.html")}">All servers and mini games</a></p>'
         # the market's own rows, of what has a page here
         shelves, on_rows = "", set()
         for tab in ("play", "make"):
@@ -284,7 +284,7 @@ class Market:
             return f'<ul class="rows servers">{"".join(out)}</ul>'
 
         body = (self.head(page, "Servers", "Official worlds and mini games, and servers players listed. These numbers refresh while this page is open.") +
-                f'<div data-servers><h2>Official worlds</h2><p>In Potluck, choose Play online: it opens the Lobby, with a gate to each of these.</p>{rows(worlds, "official")}'
+                f'<div data-servers><h2>Official worlds</h2><p>In Potluck, choose Play: each of these is there, and the Lobby has a gate to each.</p>{rows(worlds, "official")}'
                 f'<h2>Mini games</h2>{rows(games, "official")}<h2>Servers players run</h2>{rows(listed, "listed")}</div>'
                 f'<p class="muted fine">Taken {when(self.snap["taken"])}. Only servers that say they are for all ages are here.</p>')
         self.shell(page, "Servers", "Official worlds, mini games and community servers for Potluck.", body)

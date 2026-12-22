@@ -90,7 +90,8 @@ impl Ctx<'_> {
         match p.font.as_ref().or(self.font).map(String::as_str) {
             Some("Bold") => self.fonts.lines.clone(),
             Some("Block") => self.fonts.heading.clone(),
-            _ => self.fonts.ui.clone(),
+            Some(f) => self.fonts.moods.get(f).unwrap_or(&self.fonts.ui).clone(),
+            None => self.fonts.ui.clone(),
         }
     }
 
@@ -364,6 +365,24 @@ pub fn standing(mut commands: Commands, screens: Res<Screens>, fonts: Res<Fonts>
         let e = commands.spawn((Hud, Root, hang(p.at, p.offset, s), Pickable::IGNORE)).with_children(|c| build(c, &mut ctx, &p)).id();
         up.2.insert(k.clone(), (p, e));
     }
+}
+
+/// A creation's pieces put up again on another picture this big (the dev
+/// bridge's `hud_preview`), its open screen over them: what to take down.
+pub fn put_up(commands: &mut Commands, screens: &Screens, fonts: &Fonts, creation: &str, size: Vec2, camera: Entity) -> Vec<Entity> {
+    let s = crate::ui::draw::scale(size.y);
+    let owned = screens.owner.as_deref() == Some(creation);
+    let mut stands: Vec<(Place, [f32; 2], Arc<Piece>)> = screens.standing().into_iter().filter(|p| p.0 == creation).map(|(_, _, p)| (p.at, p.offset, p)).collect();
+    if let Some(o) = screens.open.as_ref().filter(|o| o.creation == creation) {
+        stands.push((o.piece.at, o.piece.offset, o.piece.clone()));
+    }
+    stands
+        .into_iter()
+        .map(|(at, offset, p)| {
+            let mut ctx = Ctx { s, fonts, creation, font: screens.def.font.as_ref().filter(|_| owned), accent: screens.def.accent.filter(|_| owned), button: 0, chosen: None };
+            commands.spawn((hang(at, offset, s), UiTargetCamera(camera), Pickable::IGNORE)).with_children(|c| build(c, &mut ctx, &p)).id()
+        })
+        .collect()
 }
 
 /// The creation's screen that's open, with Potluck's strip along the bottom

@@ -52,6 +52,10 @@ pub struct Manifest {
     /// pitch and a length (`sound::recipe` reads them).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub sounds: BTreeMap<String, serde_json::Value>,
+    /// Music of its own, as notes: `[tunes.chase]` with a tempo and its
+    /// parts (`potluck_hud::tunes` reads them, `@potluck/stage` plays them).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tunes: BTreeMap<String, serde_json::Value>,
     /// Blocks of its own, drawn in letters: `[blocks.marble]` with its
     /// colours and pictures (`made::read` reads them).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -161,6 +165,7 @@ impl Default for Manifest {
             actions: BTreeMap::new(),
             client: None,
             sounds: BTreeMap::new(),
+            tunes: BTreeMap::new(),
             blocks: BTreeMap::new(),
             items: BTreeMap::new(),
             side: String::new(),

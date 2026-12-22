@@ -20,6 +20,7 @@ pub mod highlight;
 pub mod identity;
 pub mod jams;
 pub mod limits;
+pub mod live;
 pub mod market;
 pub mod pieces;
 pub mod playtest;
@@ -34,6 +35,8 @@ pub mod sql;
 pub mod store;
 pub mod tags;
 pub mod testpg;
+pub mod video;
+pub mod video_web;
 pub mod web;
 pub mod web_discover;
 pub mod worlds;
@@ -56,6 +59,7 @@ pub fn router(app: std::sync::Arc<market::App>) -> axum::Router {
         .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
         // apart from the rest: a screenshot is bigger than anything else sent
         .merge(playtest_web::routes())
+        .merge(video_web::routes())
         .with_state(app)
 }
 

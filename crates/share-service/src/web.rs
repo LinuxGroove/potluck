@@ -182,6 +182,7 @@ pub(crate) fn layout_with(app: &App, p: &Page, title: &str, q: &str, social: Opt
                             nav.top {
                                 a href="/fleet" { "Fleet" }
                                 a href="/fleet/testing" { "Testing" }
+                                a href="/fleet/video" { "Video creators" }
                                 a href="/fleet/audit" { "Who did what" }
                                 a href=(app.cfg.public_url) { "Market" }
                             }
@@ -1078,7 +1079,7 @@ async fn world_page(State(app): State<Shared>, h: HeaderMap, Path(code): Path<St
             h1 { (name) }
             p.code style="font-size:2.4em;letter-spacing:.12em;margin:.3em 0" { b { (crate::worlds::pretty(&clean)) } (copy_btn(&crate::worlds::pretty(&clean), "world code")) }
             p { "In Potluck, choose " b { "Join a world" } " and type this code. You play straight from their computer: the market only introduces you." }
-            @if who == "friends" { p.sub { "It's for its host's friends: swap friend codes with them first, under Friends." } }
+            @if who == "friends" { p.sub { "It's for its host's friends: add them first, under Social." } }
             p.sub { @if open { "It's open now." } @else { "It isn't open right now. It works again when its host shares it." } }
         }
     };
@@ -1155,6 +1156,7 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
                 a.btn.pri href="/me/profile" { "Edit your profile" }
                 a.btn href="/me/devices" { "Your devices" }
                 a.btn href="/me/servers" { "Your servers" }
+                @if !me.young { a.btn href="/me/video" { "Video creators" } }
                 form.inline method="post" action="/signout" { button.btn type="submit" { "Sign out" } }
             }
         }
