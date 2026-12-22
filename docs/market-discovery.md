@@ -2,7 +2,7 @@
 
 Status: plan only (2026-12-22). Nothing here is built. Ken's framing: play inside a world stays Minecraft-like, but **finding** something to play should feel like Roblox: open the game, see rows of things worth playing, press Play, and be in a round with friends in seconds. Aim for at least as compelling, and more interesting, so people want to make games for it.
 
-Mockups (1280 x 720, controller layout shown): [docs/market-discovery/](market-discovery/) (`discover-home.png`, `game-page.png`, `web-home.png`, `friends-and-lobby.png`, `creator-page.png`, `maker-dashboard.png`, `make-and-collect.png`, `thing-page.png`, `title-menu.png`).
+Mockups (1280 x 720, controller layout shown): [docs/market-discovery/](market-discovery/) (`discover-home.png`, `game-page.png`, `web-home.png`, `friends-and-lobby.png`, `creator-page.png`, `maker-dashboard.png`, `make-and-collect.png`, `thing-page.png`, `title-menu.png`, `friends-screen.png`, `workshop-screen.png`).
 
 ## 1. What a player does today
 
@@ -109,7 +109,7 @@ Roadmap: D1 ships the Play tab; the Make and collect tab arrives with D1 as a re
 
 ## 3c. The main menu
 
-Today's title menu is ten lines: Play alone, Play online, Games, Host a world, Join a world, Enter a code, Creations, The market, Settings, Quit (`ui.rs`, `Screen::Title`). The new one is eight, in the same open-air style, with a live strip along the bottom (`title-menu.png`).
+Today's title menu is ten lines: Play alone, Play online, Games, Host a world, Join a world, Enter a code, Creations, The market, Settings, Quit (`ui.rs`, `Screen::Title`). The new one is eight, in the same open-air style, with a live strip along the bottom (`title-menu.png`, `friends-screen.png`, `workshop-screen.png`).
 
 | New line | Replaces | Opens |
 |---|---|---|
@@ -126,6 +126,14 @@ Today's title menu is ten lines: Play alone, Play online, Games, Host a world, J
 * **First run** keeps the existing order (birthday, link, name, look) and then lands on this menu with Play focused.
 * **Controller:** up and down on the list, right moves into the strip, B returns; Y searches from anywhere, LB and RB don't apply here.
 * `ui/fits.rs` gets the new Title at its thirteen sizes; on small screens the strip drops to three tiles before anything scrolls.
+
+### Friends screen (`friends-screen.png`)
+
+Tabs: Friends, Requests (with a count), Add friend, Blocked. The list groups **Playing now** (with Join and Invite), **Online** (Invite) and **Offline** (last seen and what they played, if they allow it). The right side shows the focused friend: Join, Invite to my world, Her games (opens their maker page), and what they like (their favorites, a row of tiles). Your **friend code** sits at the bottom. Everything uses the existing friend codes, requests and blocks; new are presence and the likes row. Under 13: each new friend needs the parent PIN (`Screen::ParentOk`), presence is off by default, and only friends approved that way appear.
+
+### Workshop screen (`workshop-screen.png`)
+
+Tabs: Mine, On the market, Suggestions (count), Remixed, Drafts, plus New creation. The list is the player's own creations of every kind with a type filter (All, Games, Worlds, Creatures, Items, Blocks, Food, Looks, Packs), each row with its cover, state (draft, on this computer, waiting for review, listed with its version) and a line of results (players this week, worlds using it, suggestions). The right side is a menu for the focused row in the open-air style: Play it in a test world, Tweak, Look inside, Run its tests, Share a new version, **Cover and details** (take the cover photo, pick genres and themes), Suggestions, Make a remix, Take it off the market. A **listing checklist** shows what's missing before a game can be listed and when it becomes eligible for Arcade hosting, and a small "this week" strip leads to the full dashboard on the web. This is today's Creations screen, grown by the market states, the cover and genres step, and the numbers.
 
 ## 4. Search and genres
 
