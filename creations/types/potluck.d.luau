@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1
+-- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.18, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.1
 
 export type Position = vector | { number }
 
@@ -270,6 +270,21 @@ export type Store = {
 	used: () -> number,
 }
 
+-- @potluck/saves 0.1: what a game keeps for each player, wherever and
+-- whenever they play it, up to 64 KB each. Wait for `ready`: it's called once
+-- for each player when their progress is here. `kept` is false when nothing
+-- can be kept this time (they aren't signed in, or it couldn't be reached):
+-- `set` still works, until they leave.
+export type Saves = {
+	ready: (fn: (player: Player, kept: boolean) -> ()) -> (),
+	get: (player: Player | number, key: string) -> Stored,
+	set: (player: Player | number, key: string, value: Stored) -> (),
+	keys: (player: Player | number) -> { string },
+	used: (player: Player | number) -> number,
+	-- "official" with their account, "here" on the host's computer, "nowhere", or nil until it's ready
+	kind: (player: Player | number) -> string?,
+}
+
 export type Input = {
 	on: (action: string, fn: (player: Player) -> ()) -> (),
 	held: (action: string, player: Player | number) -> boolean,
@@ -343,6 +358,7 @@ export type TestPlayerOptions = {
 	at: Position?,
 	survival: boolean?,
 	carrying: { [string]: number }?,
+	saved: ({ [string]: any } | boolean)?, -- 0.18
 }
 
 export type Test = {
@@ -388,6 +404,10 @@ export type Test = {
 	shown: (player: Player | number, id: string) -> string?,
 	-- 0.18: what @potluck/stage has them see: camera, world, music, dress, moves and title, each nil when it's Potluck's own
 	stage: (player: Player | number) -> { [string]: any },
+	-- 0.18: what @potluck/saves keeps for them, by key, also once they've left
+	saved: (player: Player | number) -> { [string]: any },
+	-- 0.18: they go; test.player with the same name brings them back
+	leave: (player: Player | number) -> (),
 	asked: (player: Player | number) -> { title: string, text: string, choices: { string }, slots: number, things: { { name: string, count: number } } }?, -- 0.12: a container's slots and things
 	-- 0.2
 	heard: (name: string) -> number,

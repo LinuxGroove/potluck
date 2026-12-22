@@ -612,6 +612,19 @@ pub fn cases() -> Vec<Case> {
                 focus(w).status = "Shared. It's on the market as N8GT-3WFA.".into();
             },
         },
+        Case {
+            long: false,
+            name: "a draft out with friends",
+            set: |w| {
+                let id = mine(w);
+                w.resource_mut::<Library>().drafts.insert(id.clone(), crate::creations::Draft { code: "Q8RT2PXA".into(), sent: crate::ui::now_unix() });
+                go(w, Screen::TestDraft(id));
+                focus(w).status = "Your friends can load it with its code until this day next week.".into();
+            },
+        },
+        Case { long: false, name: "test with friends", set: |w| { let id = mine(w); go(w, Screen::TestDraft(id)); focus(w).status = "Sending it...".into() } },
+        Case { long: false, name: "go back or take it down", set: |w| { let id = mine(w); go(w, Screen::Undo(id)) } },
+        Case { long: false, name: "go back a version", set: |w| { let id = mine(w); go(w, Screen::GoBack(id)); focus(w).status = "Asking the market...".into() } },
         Case { long: false, name: "suggest a change", set: |w| { let id = mine(w); go(w, Screen::Suggest(id)) } },
         Case {
             long: false,

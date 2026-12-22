@@ -110,6 +110,10 @@ pub enum Done {
     Uses { code: String, worlds: i64, remixes: i64 },
     /// One of the player's creations was taken off the market (or off Everyone).
     Unpublished { code: String, message: String },
+    /// A draft went out to the player's friends.
+    Drafted { id: String, code: String, message: String },
+    /// An earlier version is the newest again, as `version`.
+    WentBack { code: String, version: u32, message: String },
     /// A world shared from home is open on the market: the first time with
     /// the key to share it with, then on each heartbeat.
     WorldShared(WorldOpen),
@@ -213,8 +217,10 @@ pub struct MyMade {
     pub version: u32,
     /// "listed", "unlisted", "waiting", "hidden" or "removed".
     pub listing: String,
-    /// "everyone" or "code".
+    /// "everyone", "code" or "draft".
     pub visibility: String,
+    /// When a draft stops loading for friends (Unix time).
+    pub expires: i64,
     /// The newest version's: "ok", "waiting" or "held".
     pub state: String,
     pub removed: bool,
@@ -854,7 +860,7 @@ fn cache_file(sha: &str, bytes: &[u8]) {
 }
 
 /// The market says things in lower case for the game to put in a sentence.
-fn sentence(s: &str) -> String {
+pub fn sentence(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
@@ -900,6 +906,16 @@ impl MarketLink {
     /// Tells the market this server is up, for its server list.
     pub fn heartbeat(&self, body: &Value) -> Result<Value, String> {
         self.ctx.market.as_server("/api/servers/heartbeat", &self.token, body).map_err(Fail::text)
+    }
+
+    /// Opens, keeps and gives back players' progress (`saves.rs`).
+    pub fn saves(&self, asks: &[crate::saves::Ask]) -> Result<Vec<crate::saves::Answer>, crate::saves::Refused> {
+        use crate::saves::Refused;
+        match self.ctx.market.as_server("/api/servers/saves", &self.token, &json!({ "asks": asks })) {
+            Ok(v) => serde_json::from_value(v["answers"].clone()).map_err(|e| Refused::Later(e.to_string())),
+            Err(Fail::Said(s, why)) if (400..500).contains(&s) && ![404, 408, 429].contains(&s) => Err(Refused::No(why)),
+            Err(e) => Err(Refused::Later(e.text())),
+        }
     }
 
     /// Sends boards that changed.
@@ -989,6 +1005,32 @@ impl ShareJobs {
                 }
                 Err(e) => Done::Failed(e.text()),
             }
+        });
+    }
+
+    /// Sends a draft out: a code only the player's friends can load, for a
+    /// week from now. `code` is the one it went out under before.
+    pub fn draft(&self, who: &Who, payload: Payload, code: Option<String>, from: Option<FromRef>, cover: Option<String>) {
+        self.run(who, move |c| {
+            let send = |code: &Option<String>| c.market("POST", "/api/share", Some(json!({ "code": code, "files": payload.files, "visibility": "draft", "from": from, "cover": cover })));
+            let answer = match send(&code) {
+                // the old draft is gone from the market: this one gets a new code
+                Err(Fail::Said(404, _)) if code.is_some() => send(&None),
+                a => a,
+            };
+            match answer {
+                Ok(v) => Done::Drafted { id: payload.id.clone(), code: v["code"].as_str().unwrap_or("").to_string(), message: sentence(v["message"].as_str().unwrap_or("")) },
+                Err(e) => Done::Failed(e.text()),
+            }
+        });
+    }
+
+    /// Puts the last good version before the newest back out, as the next.
+    pub fn go_back(&self, who: &Who, code: &str) {
+        let code = clean_code(code);
+        self.run(who, move |c| match c.market("POST", &format!("/api/c/{code}/back"), Some(json!({}))) {
+            Ok(v) => Done::WentBack { code, version: v["version"].as_u64().unwrap_or(0) as u32, message: sentence(v["message"].as_str().unwrap_or("")) },
+            Err(e) => Done::Failed(e.text()),
         });
     }
 

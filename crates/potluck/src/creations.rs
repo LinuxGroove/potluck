@@ -14,6 +14,13 @@ use crate::settings::data_dir;
 const MAX_FILE: u64 = 128 * 1024;
 const MAX_FILES: usize = 64;
 pub const MAX_SIZE: usize = 384 * 1024;
+
+/// Files Potluck puts in every creation's folder: they grow with the API,
+/// so they don't count against what a maker may share. In step with the
+/// market's `checks::ours`.
+pub fn ours(name: &str) -> bool {
+    matches!(name, "AGENTS.md" | "types/potluck.d.luau")
+}
 /// How big a shared world or game can be: its blocks come along, packed.
 pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
 
@@ -149,6 +156,16 @@ pub struct Mark {
     pub everyone: bool,
 }
 
+/// A draft of one of the player's creations out with their friends: a code
+/// of its own that only friends can load, for a while. The market says until
+/// when (`MyMade.expires`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Draft {
+    pub code: String,
+    /// Unix time it was last sent out.
+    pub sent: i64,
+}
+
 impl Default for Manifest {
     fn default() -> Self {
         Self {
@@ -274,7 +291,7 @@ impl Creation {
     }
 
     pub fn from_payload(p: Payload, origin: Origin) -> Result<Creation, String> {
-        let size: usize = p.files.iter().map(|(k, v)| k.len() + v.len()).sum();
+        let size: usize = p.files.iter().filter(|(k, _)| !ours(k)).map(|(k, v)| k.len() + v.len()).sum();
         let most = if p.manifest.is_world() { MAX_WORLD_SIZE } else { MAX_SIZE };
         if size > most || p.files.len() > MAX_FILES {
             return Err("that creation is too big".into());
@@ -374,6 +391,8 @@ pub struct Library {
     pub changed: Vec<String>,
     /// The market's codes for creations, by id (market.json).
     pub marks: BTreeMap<String, Mark>,
+    /// Drafts out with friends, by creation id (drafts.json).
+    pub drafts: BTreeMap<String, Draft>,
     /// Counts the worlds started or joined, so client halves start afresh
     /// in each.
     pub world: u32,
@@ -459,6 +478,10 @@ impl Library {
         }
         let _ = std::fs::write(screens_path(), serde_json::to_string(&self.screens).unwrap_or_default());
     }
+}
+
+fn drafts_path() -> PathBuf {
+    data_dir().join("drafts.json")
 }
 
 fn marks_path() -> PathBuf {
@@ -551,6 +574,7 @@ impl Library {
             }
         }
         lib.marks = std::fs::read_to_string(marks_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        lib.drafts = std::fs::read_to_string(drafts_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         // the screen creations the player keeps on
         let on: Vec<String> = std::fs::read_to_string(screens_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         lib.screens = on.into_iter().filter(|id| lib.list.get(id).is_some_and(|c| c.manifest.on_screen_only())).collect();
@@ -582,6 +606,18 @@ impl Library {
         let _ = std::fs::create_dir_all(data_dir());
         if let Ok(t) = serde_json::to_string_pretty(&m) {
             let _ = std::fs::write(tweaks_path(), t);
+        }
+    }
+
+    /// Remembers the code a creation's draft is out under, or that it has none.
+    pub fn draft(&mut self, id: &str, draft: Option<Draft>) {
+        match draft {
+            Some(d) => self.drafts.insert(id.to_string(), d),
+            None => self.drafts.remove(id),
+        };
+        let _ = std::fs::create_dir_all(data_dir());
+        if let Ok(t) = serde_json::to_string_pretty(&self.drafts) {
+            let _ = std::fs::write(drafts_path(), t);
         }
     }
 
@@ -779,7 +815,7 @@ impl Library {
     /// device hadn't: its files go in their folder like any they made, and the
     /// mark says it's already on the market, so sharing again makes its next
     /// version and not a second code.
-    pub fn install_mine(&mut self, p: Payload, code: &str, version: u32, everyone: bool) -> Result<String, String> {
+    pub fn install_mine(&mut self, p: Payload, code: &str, version: u32, everyone: bool, draft: bool) -> Result<String, String> {
         let base = slug(&p.id);
         let mut id = base.clone();
         let mut n = 2;
@@ -805,7 +841,11 @@ impl Library {
         let mut c = load_dir(&id, &dir).ok_or("couldn't read it back")?;
         c.knobs = knobs;
         self.list.insert(id.clone(), c);
-        self.mark(&id, Mark { code: code.to_string(), version, everyone });
+        if draft {
+            self.draft(&id, Some(Draft { code: code.to_string(), sent: crate::ui::now_unix() }));
+        } else {
+            self.mark(&id, Mark { code: code.to_string(), version, everyone });
+        }
         Ok(id)
     }
 

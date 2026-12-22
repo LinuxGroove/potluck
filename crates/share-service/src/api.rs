@@ -49,6 +49,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/items", post(items))
         .route("/api/search", get(search))
         .route("/api/c/{code}/unpublish", post(unpublish))
+        .route("/api/c/{code}/back", post(go_back))
         .route("/api/c/{code}/suggest", post(suggest))
         .route("/api/c/{code}/suggestions", get(suggestions))
         .route("/api/suggestions/{id}", get(suggestion))
@@ -75,6 +76,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/official", get(official))
         .route("/api/servers/heartbeat", post(heartbeat))
         .route("/api/servers/boards", post(boards_post))
+        .route("/api/servers/saves", post(saves))
         .route("/api/c/{code}/boards", get(boards))
         .route("/api/friends", get(friends))
         .route("/api/friends/creations", get(friends_creations))
@@ -286,7 +288,7 @@ async fn mine(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MineQ>) -
         let state = versions.iter().find(|v| v["n"] == c.latest).and_then(|v| v["state"].as_str()).unwrap_or("").to_string();
         out.push(json!({
             "code": c.code, "name": c.name, "kind": c.kind, "about": c.about, "version": c.latest, "listing": c.listing,
-            "visibility": c.visibility, "state": state, "versions": versions, "removed": c.listing == "removed", "withdrawn": c.listing == "withdrawn",
+            "visibility": c.visibility, "state": state, "versions": versions, "removed": c.listing == "removed", "expires": c.expires, "withdrawn": c.listing == "withdrawn",
             "cover": !c.cover.is_empty(), "all_ages": c.all_ages, "updated": c.updated,
             "suggestions": open, "stars": c.stars, "plays": c.plays, "remixes": c.remixes, "url": app.url(c),
         }));
@@ -386,6 +388,18 @@ async fn unpublish(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Str
     let a = who(&app, &h).await?;
     let said = app.unpublish(&a, &code, &r.mode)?;
     Ok(Json(json!({ "ok": true, "message": said })))
+}
+
+#[derive(Deserialize)]
+struct BackReq {
+    #[serde(default)]
+    version: Option<i64>,
+}
+
+/// An earlier version put back as the next one.
+async fn go_back(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<BackReq>) -> R<Json<crate::market::Shared>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.go_back(&a, &code, r.version).await?))
 }
 
 #[derive(Deserialize)]
@@ -647,6 +661,17 @@ fn server_token(h: &HeaderMap) -> R<String> {
 async fn heartbeat(State(app): State<Shared>, h: HeaderMap, Json(hb): Json<crate::servers::Heartbeat>) -> R<Json<Value>> {
     let t = server_token(&h)?;
     Ok(Json(app.heartbeat(&t, hb).await?))
+}
+
+#[derive(Deserialize)]
+struct SavesReq {
+    asks: Vec<crate::saves::Ask>,
+}
+
+/// Our own servers opening, keeping and giving back players' progress.
+async fn saves(State(app): State<Shared>, h: HeaderMap, Json(b): Json<SavesReq>) -> R<Json<Value>> {
+    let t = server_token(&h)?;
+    Ok(Json(json!({ "answers": app.saves(&t, b.asks)? })))
 }
 
 #[derive(Deserialize)]

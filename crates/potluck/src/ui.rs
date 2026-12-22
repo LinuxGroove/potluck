@@ -110,6 +110,12 @@ pub enum Screen {
     MyMade(String),
     /// Taking one of the player's creations (by id) off the market.
     Unpublish(String),
+    /// Putting the version before the newest back on the market.
+    GoBack(String),
+    /// A draft for the player's friends to try.
+    TestDraft(String),
+    /// Going back a version, or taking a creation off the market.
+    Undo(String),
     /// One friend, by handle: their world, removing or blocking them.
     Friend(String),
     /// Who to invite to the party, one of the party, and the party leaving
@@ -166,7 +172,7 @@ impl Screen {
     /// A question or a step of the first run: opened over what asked it, and
     /// never come back to (B answers it, or isn't there).
     pub fn is_question(&self) -> bool {
-        matches!(self, Screen::Age(_) | Screen::ParentOk(_) | Screen::FirstName | Screen::FirstLink | Screen::Report(_) | Screen::ReportCode(_) | Screen::Unpublish(_) | Screen::AgentShare(..) | Screen::Panel | Screen::Trip)
+        matches!(self, Screen::Age(_) | Screen::ParentOk(_) | Screen::FirstName | Screen::FirstLink | Screen::Report(_) | Screen::ReportCode(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::AgentShare(..) | Screen::Panel | Screen::Trip)
     }
     /// Whether the player sees themselves in the mirror here (`skins::Mirror`).
     pub fn mirror(&self) -> bool {
@@ -478,6 +484,13 @@ pub enum Act {
     OpenUnpublish(String),
     /// Take it off the market: "withdraw", or "code" to keep it by code only.
     UnpublishDo(String, String),
+    /// Sends a draft to the player's friends, or ends the one that's out.
+    DraftOut(String),
+    DraftEnd(String),
+    OpenGoBack(String),
+    OpenDraft(String),
+    OpenUndo(String),
+    GoBackDo(String),
     /// Whose creations the friends' market shows: everyone's, or one friend's (the way round).
     MadeWho(i8),
     /// The next (1) or last (-1) few of the friends' market's list.
@@ -1172,7 +1185,7 @@ impl Focus {
     pub fn enter_inside(&mut self, id: String) {
         let from = match &self.screen {
             Screen::Library | Screen::MyMade(_) | Screen::FriendMade(_) | Screen::GamePage(_) => Some((self.screen.clone(), self.sel, self.scroll, self.first)),
-            Screen::Inside(_) | Screen::Tweak(_) | Screen::Share(_) | Screen::Suggest(_) | Screen::Suggestions(_) | Screen::Report(_) | Screen::AgentShare(..) => self.inside_from.take(),
+            Screen::Inside(_) | Screen::Tweak(_) | Screen::Share(_) | Screen::TestDraft(_) | Screen::Undo(_) | Screen::GoBack(_) | Screen::Unpublish(_) | Screen::Suggest(_) | Screen::Suggestions(_) | Screen::Report(_) | Screen::AgentShare(..) => self.inside_from.take(),
             _ => None,
         };
         self.go(Screen::Inside(id));
@@ -1229,7 +1242,7 @@ impl Focus {
         self.trail.pop()
     }
     fn go_to(&mut self, s: Screen) {
-        if !matches!(s, Screen::Inside(_) | Screen::Tweak(_) | Screen::Share(_) | Screen::Suggest(_) | Screen::Suggestions(_) | Screen::Report(_) | Screen::AgentShare(..)) {
+        if !matches!(s, Screen::Inside(_) | Screen::Tweak(_) | Screen::Share(_) | Screen::TestDraft(_) | Screen::Undo(_) | Screen::GoBack(_) | Screen::Unpublish(_) | Screen::Suggest(_) | Screen::Suggestions(_) | Screen::Report(_) | Screen::AgentShare(..)) {
             self.inside_from = None;
         }
         // leaving the backpack takes the grid's things back (they never left)
@@ -1390,10 +1403,27 @@ pub fn cloud_made<'a>(focus: &'a Focus, lib: &crate::creations::Library) -> Vec<
     let mut v: Vec<&crate::share::MyMade> = all
         .iter()
         .filter(|m| !m.removed && m.listing != "removed")
-        .filter(|m| !lib.marks.values().any(|k| k.code == m.code) && !lib.list.values().any(|c| c.code.as_deref() == Some(m.code.as_str())))
+        .filter(|m| !lib.marks.values().any(|k| k.code == m.code) && !lib.drafts.values().any(|d| d.code == m.code) && !lib.list.values().any(|c| c.code.as_deref() == Some(m.code.as_str())))
         .collect();
     v.sort_by_key(|m| std::cmp::Reverse(m.updated));
     v
+}
+
+/// Now, in Unix seconds.
+pub fn now_unix() -> i64 {
+    crate::time::SystemTime::now().duration_since(crate::time::SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// How long friends can still load a draft, in words.
+pub fn draft_left(focus: &Focus, d: &crate::creations::Draft, now: i64) -> String {
+    // what the market says, or a week from when it was sent
+    let until = focus.my_made.as_ref().and_then(|l| l.iter().find(|m| m.code == d.code)).map(|m| m.expires).filter(|e| *e > 0).unwrap_or(d.sent + 7 * 86400);
+    match (until - now).max(0) {
+        0 => "It has run out.".into(),
+        s if s < 86400 => "It runs out today.".into(),
+        s if s < 2 * 86400 => "Friends can load it for one more day.".into(),
+        s => format!("Friends can load it for {} more days.", s / 86400),
+    }
 }
 
 /// What the friends' market shows now: the page's kind, and one friend's if chosen.
@@ -2008,8 +2038,12 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 }
                 v.push(button("Share with friends by code", Act::ShareTo(id.clone(), false)));
                 v.push(note(if settings.young { "Give the code to your friends: only people who have it can load it." } else { "Only people you give the code to can load it." }));
-                if lib.marks.get(id).is_some_and(|m| m.version > 0) {
-                    v.push(button("Take it off the market", Act::OpenUnpublish(id.clone())));
+                v.push(button(if lib.drafts.contains_key(id) { "Your draft, out with friends" } else { "Test with friends" }, Act::OpenDraft(id.clone())));
+                match lib.marks.get(id).map_or(0, |m| m.version) {
+                    0 => {}
+                    // nothing before the first to go back to
+                    1 => v.push(button("Take it off the market", Act::OpenUnpublish(id.clone()))),
+                    _ => v.push(button("Go back a version or take it down", Act::OpenUndo(id.clone()))),
                 }
             } else {
                 v.push(note("Remix it to share a version of your own."));
@@ -3068,6 +3102,43 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             }
             dialog("Take it off the market", asks, button("Back", Act::Inside(id.clone())), choices, &focus.status)
         }
+        Screen::TestDraft(id) => {
+            let mut v = vec![];
+            match lib.drafts.get(id) {
+                Some(d) => {
+                    v.push(Item { label: pretty_code(&d.code), kind: Kind::Big });
+                    v.push(note(format!("Friends type it in Enter a code. {}", draft_left(focus, d, now_unix()))));
+                    v.push(button("Send them the version I have now", Act::DraftOut(id.clone())));
+                    v.push(button("End the draft", Act::DraftEnd(id.clone())));
+                }
+                None => {
+                    v.push(note("Your friends get to try it before anyone else. A draft has a code of its own that only they can load, for a week, and it's never listed."));
+                    v.push(button("Make a draft", Act::DraftOut(id.clone())));
+                }
+            }
+            v.push(note(focus.status.clone()));
+            v.push(button("Back", Act::Share(id.clone())));
+            ("Test with friends".into(), v)
+        }
+        Screen::Undo(id) => (
+            "On the market".into(),
+            vec![
+                button("Go back a version", Act::OpenGoBack(id.clone())),
+                note("The one before goes out again, when the newest is broken."),
+                button("Take it off the market", Act::OpenUnpublish(id.clone())),
+                note("Nobody new finds it. What uses it keeps working."),
+                button("Back", Act::Share(id.clone())),
+            ],
+        ),
+        Screen::GoBack(id) => {
+            let Some(c) = lib.list.get(id) else { return ("Gone".into(), vec![button("Back", Act::Back)]) };
+            let asks = vec![
+                note(format!("If the newest version of {} is broken, this puts the one before it back out as a new version. Players get it the next time they play.", c.manifest.name)),
+                note("Your copy on this computer doesn't change, so you can fix it and share again."),
+            ];
+            let choices = if focus.market_offline { vec![] } else { vec![button("Go back a version", Act::GoBackDo(id.clone()))] };
+            dialog("Go back a version?", asks, button("Not now", Act::OpenUndo(id.clone())), choices, if focus.market_offline { "Needs internet." } else { &focus.status })
+        }
         Screen::MyMade(code) => {
             let Some(m) = focus.my_made.as_ref().and_then(|l| l.iter().find(|m| m.code == *code)) else {
                 return ("Gone".into(), vec![button("Back", Act::OpenLibrary)]);
@@ -3078,6 +3149,8 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             }
             let who = match (m.visibility.as_str(), m.listing.as_str()) {
                 (_, "withdrawn") => "Off the market, by code only.",
+                ("draft", _) if m.expires <= now_unix() => "A draft that has run out.",
+                ("draft", _) => "A draft your friends can test.",
                 ("everyone", "listed") => "Shared to Everyone.",
                 ("everyone", _) => "Shared to Everyone, waiting for a moderator.",
                 _ => "Shared by code only.",
@@ -4015,6 +4088,8 @@ pub fn menu_input(
             Screen::Trip => Some(Act::Social(crate::party::Ask::Stay)),
             Screen::Friend(_) | Screen::ParentOk(_) | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::PartyInvite | Screen::PartyMember(_) | Screen::Video | Screen::OwnName(_) => Some(Act::Back),
             Screen::Unpublish(id) => Some(Act::Inside(id.clone())),
+            Screen::GoBack(id) => Some(Act::OpenUndo(id.clone())),
+            Screen::TestDraft(id) | Screen::Undo(id) => Some(Act::Share(id.clone())),
             Screen::Panel => Some(Act::Answer(None)),
             Screen::Own => Some(Act::HudClose),
             Screen::AgentShare(..) => Some(Act::AgentShare(false)),

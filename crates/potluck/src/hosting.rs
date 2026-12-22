@@ -172,6 +172,14 @@ pub struct ServerConfig {
     pub official: bool,
 }
 
+impl ServerConfig {
+    /// Whether this is one of LinuxGroove's own servers, which the market
+    /// keeps players' progress for (it checks the token too).
+    pub fn ours(&self) -> bool {
+        (self.official || !self.multi.fleet.token.trim().is_empty()) && !self.market_token.trim().is_empty()
+    }
+}
+
 /// The `[ai]` table of server.toml.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]

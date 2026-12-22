@@ -46,7 +46,7 @@ Creations the host or anyone else brings into a world are sent to everyone who j
 
 ## The market
 
-Share something you made from Look inside: **Share to Everyone** puts it on the market at [market.potluck.linuxgroove.com](https://market.potluck.linuxgroove.com) once a moderator has looked at it, and **Share by code only** gives it a code for the people you tell. Each creation keeps one code, and sharing it again makes its next version. On the web anyone can read its code, its versions and what changed in each, and its family tree of remixes.
+Share something you made from Look inside: **Share to Everyone** puts it on the market at [market.potluck.linuxgroove.com](https://market.potluck.linuxgroove.com) once a moderator has looked at it, and **Share by code only** gives it a code for the people you tell. Each creation keeps one code, and sharing it again makes its next version. **Test with friends** makes a draft first: a code of its own that only your friends can load, for a week. If a new version turns out broken, **Go back a version** puts the one before it out again. On the web anyone can read its code, its versions and what changed in each, and its family tree of remixes.
 
 Remix something from the market and change it, and **Suggest my change to the original** sends your change to its maker. They see it under **Changes others suggested**, can try your remix in their world, and merge it into theirs from the game, with your name on the change.
 

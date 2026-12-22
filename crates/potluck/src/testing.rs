@@ -41,7 +41,7 @@ pub const TEST_MODULE: &str = r#"
 local test = {}
 -- what the harness and the module share: the cases, and what the harness
 -- says about the world before each part of a case runs
-local h = { cases = {}, running = false, kinds = {}, bodies = {}, health = {}, absorb = {}, foods = {}, shown = {}, asked = {}, heard = {}, sent = {}, stage = {} }
+local h = { cases = {}, running = false, kinds = {}, bodies = {}, health = {}, absorb = {}, foods = {}, shown = {}, asked = {}, heard = {}, sent = {}, stage = {}, saved = {} }
 local function ask(op, ...)
 	if not h.running or not coroutine.isyieldable() then
 		error("test." .. op .. " works only in a case, while the creation's tests run", 3)
@@ -72,6 +72,8 @@ end
 -- what a player does, and time passing: these hand over to the game
 function test.wait(seconds) ask("wait", seconds) end
 function test.player(name, opts) return ask("player", name, opts) end
+-- 0.18: a player goes; test.player with the same name brings them back
+function test.leave(player) ask("leave", player) end
 function test.move(player, at) return ask("move", player, at) end
 function test.place(player, at, block, facing) return ask("place", player, at, block, facing) end
 function test.dig(player, at) return ask("dig", player, at) end
@@ -151,6 +153,11 @@ end
 function test.stage(player)
 	seen("stage")
 	return h.stage[pid(player, "stage")] or {}
+end
+-- 0.18: what `@potluck/saves` keeps for a player, here or gone
+function test.saved(player)
+	seen("saved")
+	return h.saved[pid(player, "saved")] or {}
 end
 function test.asked(player)
 	seen("asked")
@@ -320,6 +327,11 @@ struct Harness {
     /// Players go where `world.send` says, as their games would take them
     /// (tests put players where they want them themselves).
     sent_on: bool,
+    /// What the creation keeps for each player (`test.saved`), by name,
+    /// those it can't keep anything for, and everyone who ever came.
+    saved: BTreeMap<String, serde_json::Value>,
+    unsaved: std::collections::BTreeSet<String>,
+    came: Vec<(u32, String)>,
 }
 
 /// Why a case stops early.
@@ -330,7 +342,7 @@ enum Stop {
 
 impl Harness {
     fn new(creation: &Creation, voxels: Voxels, src: &str) -> Result<Harness, String> {
-        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default(), sent_on: false };
+        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default(), sent_on: false, saved: BTreeMap::new(), unsaved: Default::default(), came: vec![] };
         h.scripts.start(creation, &mut h.herd).map_err(|e| format!("it didn't start: {e}"))?;
         let Harness { scripts, voxels, herd, id, .. } = &mut h;
         let vm = scripts.vms.get_mut(id.as_str()).ok_or("it didn't start")?;
@@ -451,6 +463,7 @@ impl Harness {
 
     fn tell(&mut self) -> mlua::Result<()> {
         self.listen();
+        self.scripts.shared.lock().unwrap().saves.note(&self.came, &mut self.saved);
         let players = self.scripts.players.clone();
         let (shown, asked) = {
             let sh = self.scripts.shared.lock().unwrap();
@@ -478,7 +491,7 @@ impl Harness {
                 }
             }
         }
-        let Harness { scripts, herd, id, health, absorb, heard, sent, .. } = self;
+        let Harness { scripts, herd, id, health, absorb, heard, sent, saved, came, .. } = self;
         let vm = scripts.vms.get_mut(id.as_str()).expect("the creation runs");
         let lua = &vm.lua;
         let h = vm.test_harness.clone();
@@ -523,6 +536,13 @@ impl Harness {
             s.set(p.id, scripts.shared.lock().unwrap().stages.of(p.id).to_lua(lua)?)?;
         }
         h.set("stage", s)?;
+        let s = lua.create_table()?;
+        for (pid, name) in came.iter() {
+            if let Some(v) = saved.get(name) {
+                s.set(*pid, script::from_json(lua, v)?)?;
+            }
+        }
+        h.set("saved", s)?;
         let a = lua.create_table()?;
         for (pid, panel) in asked {
             let t = lua.create_table()?;
@@ -567,6 +587,12 @@ impl Harness {
         }
     }
 
+    /// Players' progress, as a host would open and keep it.
+    fn keep_saves(&mut self) {
+        let here: Vec<u32> = self.came.iter().map(|p| p.0).filter(|&p| self.scripts.players.iter().any(|q| q.id == p) || self.scripts.leaving(p)).collect();
+        self.scripts.shared.lock().unwrap().saves.pretend(&self.came, &here, &mut self.saved, &self.unsaved);
+    }
+
     /// World time passing, as the game passes it.
     fn pass(&mut self, secs: f32) {
         let steps = (secs.max(0.0) / STEP).round() as usize;
@@ -575,6 +601,7 @@ impl Harness {
             let people: Vec<Vec3> = self.scripts.players.iter().map(|p| p.pos).collect();
             creatures::doors(&mut self.herd, &mut self.voxels, &people, STEP);
             self.scripts.tick(&mut self.voxels, &mut self.herd, STEP);
+            self.keep_saves();
             creatures::separate(&mut self.herd, &self.voxels, &people);
             // what play would send to players' games, done here; and what
             // lay on the ground is picked up at once
@@ -725,7 +752,7 @@ impl Harness {
                 nothing
             }
             "player" => {
-                let n = self.scripts.players.len() as u32;
+                let n = self.came.len() as u32;
                 let name = arg(1).and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap_or_else(|| format!("Tester {}", n + 1));
                 let opts = match arg(2) {
                     Some(Value::Table(t)) => Some(t.clone()),
@@ -736,6 +763,18 @@ impl Harness {
                     Vec3::new(g.x, self.voxels.top(g.x as i32, g.z as i32) as f32 + 1.0, g.z)
                 });
                 self.make_land_round(at);
+                // what they come with from before (`saved`), or false for a
+                // player nothing can be kept for
+                match opts.as_ref().and_then(|o| o.get::<Value>("saved").ok()) {
+                    Some(Value::Boolean(false)) => {
+                        self.unsaved.insert(name.clone());
+                    }
+                    Some(v @ Value::Table(_)) => {
+                        let j = script::to_json(&v, 0).filter(|j| j.is_object()).ok_or_else(|| Stop::Problem("test.player: saved is a table of what saves.set would keep, by key".into()))?;
+                        self.saved.insert(name.clone(), j);
+                    }
+                    _ => {}
+                }
                 let survival = opts.as_ref().and_then(|o| o.get::<Option<bool>>("survival").ok().flatten()).unwrap_or(false);
                 // what they carry, put in their pockets as the game would
                 let mut pockets = crate::items::Slots::default();
@@ -747,11 +786,18 @@ impl Harness {
                 }
                 let p = PlayerInfo { id: FIRST_PLAYER + n, name, pos: at };
                 self.scripts.players.push(p.clone());
+                self.came.push((p.id, p.name.clone()));
                 self.scripts.set_pockets(p.id, survival, &pockets.filled(), 0, None);
                 // known by name at once, for their XP and charms
                 self.scripts.shared.lock().unwrap().names.insert(p.id, p.name.clone());
                 self.health.insert(p.id, 20.0);
                 one(Value::Table(script::player_table(self.lua(), &p).map_err(fail)?))
+            }
+            "leave" => {
+                let p = self.player(arg(1), "leave")?;
+                self.scripts.players.retain(|q| q.id != p.id);
+                self.health.remove(&p.id);
+                nothing
             }
             "move" => {
                 let p = self.player(arg(1), "move")?;

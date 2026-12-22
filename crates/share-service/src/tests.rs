@@ -759,3 +759,72 @@ fn a_copy_is_not_a_remix() {
     extra.insert("new.txt".into(), "hi".into());
     assert!(!crate::market::same_but_identity(&original, &extra), "and a new file");
 }
+
+/// A draft is for its maker's friends, for a while, and is nowhere else.
+#[tokio::test]
+async fn drafts_are_for_friends_and_run_out() {
+    let Some(m) = start().await else { return };
+    let (ada, bo, cy) = (m.player("Ada"), m.player("Bo"), m.player("Cy"));
+    let share = |code: Option<&str>, more: &str, visibility: &str| json!({ "code": code, "files": mossback_with(&format!("Rough {}", m.run), &ada.name, more), "visibility": visibility });
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(share(None, "\n-- one\n", "draft"))).await;
+    assert_eq!(status, 200, "{s}");
+    assert_eq!(s["listing"], "draft");
+    let code = s["code"].as_str().unwrap().to_string();
+    for p in [&bo, &cy] {
+        m.call(Some(p), "GET", "/api/me", None).await;
+    }
+    m.app.db().execute("INSERT INTO friends (a, b, since) VALUES (?1, ?2, 0), (?2, ?1, 0)", crate::sql::params![format!("dev-Ada-{}", m.run), format!("dev-Bo-{}", m.run)]).unwrap();
+    assert_eq!(m.load(Some(&bo), &code).await.0, 200);
+    assert_eq!(m.load(Some(&cy), &code).await.0, 403);
+    assert_eq!(m.load(None, &code).await.0, 403, "servers load as nobody");
+    assert_eq!(m.page(&format!("/c/{code}"), None).await.0, 403);
+    assert!(!m.page("/", None).await.1.contains(&format!("Rough {}", m.run)));
+    let (status, _) = m.call(Some(&ada), "POST", "/api/share", Some(share(Some(&code), "\n-- two\n", "code"))).await;
+    assert_eq!(status, 409, "what's shared for real has a code of its own");
+    // nothing new: it only runs longer
+    m.app.db().execute("UPDATE creations SET expires = 5 WHERE code = ?1", [&code]).unwrap();
+    assert_eq!(m.load(Some(&bo), &code).await.0, 410);
+    assert_eq!(m.load(Some(&ada), &code).await.0, 200, "it's still its maker's");
+    assert_eq!(m.call(Some(&ada), "POST", "/api/share", Some(share(Some(&code), "\n-- one\n", "draft"))).await.0, 200);
+    assert_eq!(m.load(Some(&bo), &code).await.0, 200);
+    let (_, list) = m.call(Some(&ada), "GET", "/api/mine", None).await;
+    let one = list["creations"].as_array().unwrap().iter().find(|c| c["code"] == code.as_str()).unwrap();
+    assert!(one["visibility"] == "draft" && one["expires"].as_i64() > Some(db::now()));
+    // and its maker can end it before then
+    assert_eq!(m.call(Some(&ada), "POST", &format!("/api/c/{code}/unpublish"), Some(json!({ "mode": "withdraw" }))).await.0, 200);
+    assert_eq!(m.load(Some(&bo), &code).await.0, 410);
+}
+
+/// Going back puts an earlier version's files out again as the next one,
+/// with what a moderator said of it.
+#[tokio::test]
+async fn a_maker_goes_back_to_a_version_that_worked() {
+    let Some(m) = start().await else { return };
+    let (ada, bo) = (m.player("Ada"), m.player("Bo"));
+    let share = |code: Option<&str>, more: &str| json!({ "code": code, "files": mossback_with(&format!("Steady {}", m.run), &ada.name, more), "visibility": "everyone" });
+    m.call(Some(&ada), "GET", "/api/me", None).await;
+    m.app.db().execute("UPDATE accounts SET beta = 1 WHERE handle LIKE ?1", [format!("%{}", m.run)]).unwrap();
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(share(None, "\n-- good\n"))).await;
+    assert_eq!(status, 200, "{s}");
+    let code = s["code"].as_str().unwrap().to_string();
+    let back = |v: Option<i64>| json!({ "version": v });
+    assert_eq!(m.call(Some(&ada), "POST", &format!("/api/c/{code}/back"), Some(back(None))).await.0, 404, "nothing before the first");
+    m.app.db().execute("UPDATE versions SET state = 'ok', all_ages = 1 WHERE n = 1 AND creation = (SELECT id FROM creations WHERE code = ?1)", [&code]).unwrap();
+    m.app.db().execute("UPDATE creations SET listing = 'listed' WHERE code = ?1", [&code]).unwrap();
+    m.app.db().execute("UPDATE queue SET open = 0", crate::sql::params![]).unwrap();
+    assert_eq!(m.call(Some(&ada), "POST", "/api/share", Some(share(Some(&code), "\n-- broken\n"))).await.0, 200);
+    m.call(Some(&bo), "GET", "/api/me", None).await;
+    assert_eq!(m.call(Some(&bo), "POST", &format!("/api/c/{code}/back"), Some(back(None))).await.0, 403);
+    let (status, s) = m.call(Some(&ada), "POST", &format!("/api/c/{code}/back"), Some(back(None))).await;
+    assert_eq!((status, s["version"].as_i64(), s["state"].as_str()), (200, Some(3), Some("ok")), "{s}");
+    let (status, _, v) = m.load(None, &code).await;
+    assert_eq!(status, 200);
+    assert!(m.app.db().query_row("SELECT all_ages FROM versions WHERE n = 3 AND creation = (SELECT id FROM creations WHERE code = ?1)", [&code], |r| r.get::<_, bool>(0)).unwrap());
+    assert_eq!(v["version"].as_i64(), Some(3), "{v}");
+    let files = |n: i64| -> Vec<(String, String)> {
+        m.app.db().prepare("SELECT path, sha256 FROM files WHERE n = ?1 AND creation = (SELECT id FROM creations WHERE code = ?2) ORDER BY path").unwrap().query_map(crate::sql::params![n, code], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().flatten().collect()
+    };
+    assert!(files(1) == files(3) && files(1) != files(2));
+    let open: i64 = m.app.db().query_row("SELECT COUNT(*) FROM queue WHERE open = 1 AND creation = (SELECT id FROM creations WHERE code = ?1)", [&code], |r| r.get(0)).unwrap();
+    assert_eq!(open, 0, "nobody has to look at it twice");
+}

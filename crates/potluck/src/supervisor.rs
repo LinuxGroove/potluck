@@ -140,6 +140,8 @@ pub struct Supervisor {
     boards: crate::hosting::Boards,
     boards_sent: Instant,
     boards_busy: Arc<std::sync::atomic::AtomicBool>,
+    /// Players' progress on its way to the market, on our own servers.
+    desk: Option<crate::saves::Desk>,
 }
 
 /// How often changed boards go to the market.
@@ -186,7 +188,12 @@ impl Supervisor {
             boards: crate::hosting::Boards::default(),
             boards_sent: Instant::now(),
             boards_busy: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            desk: None,
         };
+        if s.base.ours() {
+            let link = crate::share::MarketLink::new(&s.base.market, &s.base.market_token);
+            s.desk = Some(crate::saves::Desk::market(link, s.data.join("saves-waiting.json")));
+        }
         s.boards = crate::hosting::Boards::load(&s.data.join("boards.json"));
         s.shared.lock().unwrap().given = crate::fleet::given_worlds(&s.data);
         s.plan();
@@ -358,6 +365,13 @@ impl Supervisor {
                 let _ = c.wait();
             }
         }
+        // the last of what they said: scores, and players' progress
+        while let Ok((id, up)) = self.up_rx.recv_timeout(Duration::from_millis(200)) {
+            self.hear(&id, up);
+        }
+        if let Some(d) = &self.desk {
+            d.drain(Duration::from_secs(10));
+        }
         self.boards.save(&self.data.join("boards.json"));
         let _ = std::fs::remove_file(self.data.join(SOCKET));
     }
@@ -367,6 +381,7 @@ impl Supervisor {
         while let Ok((id, up)) = self.up_rx.try_recv() {
             self.hear(&id, up);
         }
+        self.tell_saves();
         let links = self.links.lock().unwrap().clone();
         let now = Instant::now();
         let mut restart = vec![];
@@ -505,6 +520,21 @@ impl Supervisor {
         });
     }
 
+    /// What the market said about players' progress, to the worlds they're in.
+    fn tell_saves(&mut self) {
+        let Some(d) = &self.desk else { return };
+        let mut each: BTreeMap<String, Vec<crate::saves::Answer>> = BTreeMap::new();
+        for a in d.answers() {
+            each.entry(a.place.clone()).or_default().push(a);
+        }
+        let links = self.links.lock().unwrap();
+        for (id, list) in each {
+            if let Some(o) = links.get(&id) {
+                let _ = o.send(Down::Saves(list));
+            }
+        }
+    }
+
     fn hear(&mut self, id: &str, up: Up) {
         match up {
             Up::Hello { .. } => {
@@ -545,6 +575,12 @@ impl Supervisor {
                 }
             }
             Up::Reply { id: n, text } => self.shared.lock().unwrap().done.push((n, true, text)),
+            Up::Saves(asks) => {
+                if let Some(d) = &self.desk {
+                    // a world only asks as itself
+                    d.send(asks.into_iter().map(|a| crate::saves::Ask { place: id.to_string(), ..a }).collect());
+                }
+            }
             Up::Saved => self.shared.lock().unwrap().saved.push(id.to_string()),
             Up::Scores(list) => {
                 for k in list.iter().take(1024) {
@@ -1255,6 +1291,7 @@ pub fn hear_down(state: &Mutex<LinkState>, d: Down) {
             s.changed = true;
         }
         Down::Stop => s.stop = true,
+        Down::Saves(mut list) => s.saves.append(&mut list),
         Down::Broadcast(text) => s.broadcasts.push(text),
         Down::Command { id, line } => s.commands.push((id, line)),
         Down::Hold(h) => {

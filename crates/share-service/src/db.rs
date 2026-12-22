@@ -214,6 +214,7 @@ pub fn open(conn: &str) -> crate::sql::Result<Connection> {
     conn.execute_batch(crate::privacy::SCHEMA)?;
     conn.execute_batch(crate::live::SCHEMA)?;
     conn.execute_batch(crate::video::SCHEMA)?;
+    conn.execute_batch(crate::saves::SCHEMA)?;
     conn.execute_batch(crate::discover::SCHEMA)?;
     conn.execute_batch(crate::groups::SCHEMA)?;
     conn.execute_batch(crate::tags::SCHEMA)?;
@@ -251,6 +252,9 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("creations", "cover", "TEXT NOT NULL DEFAULT ''"),
     // one of the market's own fleet nodes (listed from the fleet instead)
     ("servers", "official", "BIGINT NOT NULL DEFAULT 0"),
+    // its token was made on the market's own machine: only then does the
+    // market believe it's official, and let it keep players' progress
+    ("servers", "ours", "BIGINT NOT NULL DEFAULT 0"),
     // its newest version's manifest says it's a mini game
     ("creations", "minigame", "BIGINT NOT NULL DEFAULT 0"),
     // what a moderator saw when they last checked it for all ages
@@ -268,6 +272,8 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("creations", "pad", "BIGINT NOT NULL DEFAULT 1"),
     // when it was first listed for everyone, which its age counts from
     ("creations", "listed_at", "BIGINT NOT NULL DEFAULT 0"),
+    // a draft for friends stops loading then (unix seconds)
+    ("creations", "expires", "BIGINT NOT NULL DEFAULT 0"),
     // seconds played on servers the market measures (its own), and the few
     // more requests a day a rank may one day give
     ("accounts", "measured", "BIGINT NOT NULL DEFAULT 0"),
@@ -287,6 +293,8 @@ const ADDED: &[(&str, &str, &str)] = &[
 const ONCE: &[(&str, &str)] = &[
     // things already listed have been since about when they were made
     ("listed_at", "UPDATE creations SET listed_at = created WHERE listing = 'listed' AND listed_at = 0"),
+    // the official servers from before the market asked for more than their word
+    ("servers_ours", "UPDATE servers SET ours = 1 WHERE official = 1"),
 ];
 
 fn do_once(conn: &Connection) -> crate::sql::Result<()> {
@@ -464,6 +472,8 @@ pub struct Creation {
     pub pad: bool,
     /// When it was first listed; 0 for never.
     pub listed_at: i64,
+    /// When a draft stops loading for friends.
+    pub expires: i64,
 }
 
 impl Creation {
@@ -481,12 +491,16 @@ impl Creation {
         }
         self
     }
+    /// Something only its maker's friends can load, for a while.
+    pub fn draft(&self) -> bool {
+        self.visibility == "draft"
+    }
     pub fn visible_to_all(&self) -> bool {
-        matches!(self.listing.as_str(), "listed" | "unlisted" | "waiting")
+        !self.draft() && matches!(self.listing.as_str(), "listed" | "unlisted" | "waiting")
     }
 }
 
-pub const CREATION: &str = "SELECT c.id, c.code, c.owner, a.handle, a.name, c.slug, c.name, c.kind, c.about, c.licence, c.visibility, c.listing, c.parent, c.parent_version, c.base, c.latest, c.stars, c.plays, c.remixes, c.created, c.updated, COALESCE((SELECT MAX(v.n) FROM versions v WHERE v.creation = c.id AND v.all_ages = 1 AND v.state = 'ok'), 0), c.cover, c.checked_name, c.checked_about, c.checked_cover, c.minigame, c.genres, c.themes, c.players_min, c.players_max, c.minutes, c.pad, c.listed_at FROM creations c JOIN accounts a ON a.user_id = c.owner";
+pub const CREATION: &str = "SELECT c.id, c.code, c.owner, a.handle, a.name, c.slug, c.name, c.kind, c.about, c.licence, c.visibility, c.listing, c.parent, c.parent_version, c.base, c.latest, c.stars, c.plays, c.remixes, c.created, c.updated, COALESCE((SELECT MAX(v.n) FROM versions v WHERE v.creation = c.id AND v.all_ages = 1 AND v.state = 'ok'), 0), c.cover, c.checked_name, c.checked_about, c.checked_cover, c.minigame, c.genres, c.themes, c.players_min, c.players_max, c.minutes, c.pad, c.listed_at, c.expires FROM creations c JOIN accounts a ON a.user_id = c.owner";
 
 pub fn creation_row(r: &Row) -> crate::sql::Result<Creation> {
     Ok(Creation {
@@ -524,6 +538,7 @@ pub fn creation_row(r: &Row) -> crate::sql::Result<Creation> {
         minutes: r.get(31)?,
         pad: r.get(32)?,
         listed_at: r.get(33)?,
+        expires: r.get(34)?,
     })
 }
 
@@ -541,7 +556,13 @@ pub fn creation(db: &Connection, id: i64) -> crate::sql::Result<Option<Creation>
     db.query_row(&format!("{CREATION} WHERE c.id = ?1"), [id], creation_row).optional()
 }
 
+/// A creation by its code. A draft isn't one yet to anything but sharing,
+/// loading and reporting (`any_by_code`).
 pub fn creation_by_code(db: &Connection, code: &str) -> crate::sql::Result<Option<Creation>> {
+    Ok(any_by_code(db, code)?.filter(|c| !c.draft()))
+}
+
+pub fn any_by_code(db: &Connection, code: &str) -> crate::sql::Result<Option<Creation>> {
     db.query_row(&format!("{CREATION} WHERE c.code = ?1"), [code], creation_row).optional()
 }
 

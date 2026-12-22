@@ -27,6 +27,7 @@ store = "0.1"
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
 | `@potluck/game` | 0.3 | Boards of players' bests and counts, where a mini game's round is, who came as a party, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
+| `@potluck/saves` | 0.1 | What a game keeps for each player, which follows them to the next round, copy and version |
 | `@potluck/sky` | 0.2 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
 | `@potluck/power` | 0.1 | Loads on the Power creation's grids: a creation says a block somewhere wants watts (lights go last), and how many it was given a moment ago |
 | `@potluck/portals` | 0.3 | The worlds a server of several worlds leads to, and sending a player to one (a Lobby's own design) |
@@ -75,6 +76,7 @@ Each creation runs in its own sandbox. These are its limits, per creation, per w
 | Limit | Now |
 |---|---|
 | Memory | 32 MB |
+| Its files | 384 KB in all (1.5 MB for a packed world), 128 KB a file and 64 files; AGENTS.md and the types Potluck puts in the folder don't count |
 | Running its top level when it loads | 300 ms |
 | Each tick (ten a second): its timers, world events and every creature's handlers together | 15 ms (when every creation together passes 25 ms in a tick, the rest still hear their events and timers, but their creatures' `tick` waits for the next tick and gets the time it missed added to `dt`) |
 | Creatures at once | 64 |
@@ -92,6 +94,7 @@ Each creation runs in its own sandbox. These are its limits, per creation, per w
 | The screen (`@potluck/hud`) | 400 pieces, 24 standing on their own, 10 deep, 16 screens, 32 pictures of up to 64 pixels a side, and 64 values a player, each up to 4 KB. A creation that doesn't have the screen shows 3 pieces, up to 260 by 120 |
 | Music of its own (`[tunes]`) | 8 tunes of up to 6 parts, 256 steps a part, a minute before one comes round, and 10 minutes counting every part of every tune |
 | The stage (`@potluck/stage`) | A camera 2 to 40 blocks away (a fixed one within 96), speed 0.25 to 3 times, jumps up to 3 times as high and 5 before landing, gravity 0.2 to 3 times, pushes up to 40 blocks a second, titles of 40 letters with a line of 80 for up to 8 s |
+| A player's progress (`@potluck/saves`) | 64 KB for each player in each game, as JSON; kept every 10 s while it changes, and as they leave |
 | Sounds | 10 a second; heard within 40 blocks |
 | Blocks of its own (`[blocks]`) | 32 (16 before 0.23), each with up to 24 colors, pictures 8 to 64 pixels square and up to 16 boxes; 512 (768 and then 1024 earlier on 29 November 2026, 128 before) from every creation in a world together (a block that turns takes four), and as many pictures as the block atlas holds, which run out first |
 | Items of its own (`[items]`) | 32, each with up to 24 colors and a picture 8 to 64 pixels square, a recipe of up to 6 things; 256 from every creation in a world together, and as many pictures as the block atlas holds |
@@ -251,6 +254,10 @@ Give each part a side by putting it left or right of the middle (`x`).
 
 - **0.1**: the first version: `store.get`, `store.set`, `store.keys` and `store.used`.
 
+### `@potluck/saves`
+
+- **0.1**: the first version: `ready`, `get`, `set`, `keys`, `used` and `kind`.
+
 ### `@potluck/game`
 
 - **0.1**: the first version: boards and links to other servers.
@@ -277,7 +284,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 - **0.12**: `test.asked` also gives a container's `slots` and `things` (ui 0.5).
 - **0.14**: `test.sow(player, at)`: Place on a block with a seed in hand.
 - **0.13**: `test.asked` also gives a search's `find` and each thing's `where` (ui 0.6).
-- **0.18**: `test.stage(player)`, what `@potluck/stage` has a player see.
+- **0.18**: `test.stage(player)`, what `@potluck/stage` has a player see; `test.saved(player)`, `test.leave(player)` and `test.player`'s `saved`, for `@potluck/saves`.
 - **0.17**: `test.carrying(player)`.
 - **0.16**: `test.sharing(on)` opens or closes the host's share screen.
 - **0.15**: `test.place` and `test.dig` return false, changing nothing, where an arena's area (`@potluck/arena`) doesn't let that player.

@@ -156,7 +156,7 @@ fn main() {
             let token = codes::token();
             let name: String = name.chars().take(40).collect();
             match conn.query_row(
-                "INSERT INTO servers (owner, token_hash, name, created) VALUES (?1, ?2, ?3, ?4) RETURNING id",
+                "INSERT INTO servers (owner, token_hash, name, ours, created) VALUES (?1, ?2, ?3, 1, ?4) RETURNING id",
                 potluck_share::sql::params![owner, codes::sha256_hex(token.as_bytes()), name, db::now()],
                 |r| r.get::<_, i64>(0),
             ) {

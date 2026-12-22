@@ -19,7 +19,7 @@ For every function's signature on one page, see the [API quick reference](https:
 
 Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.34")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.34. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
-### `@potluck/world` 0.51
+### `@potluck/world` 0.53
 
 Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` working on them, `.x`, `.y` and `.z` to read them. A table `{ x, y, z }` works too. y is up; one block is 1.
 
@@ -520,6 +520,26 @@ print(store.used() .. " bytes of 65536")
 - `store.keys()` lists the keys; `store.used()` is the bytes they take as JSON. Each creation has 64 KB in each world, and `store.set` fails with an error past it.
 - Each world keeps its own: a server saves it with the world (`store.json`), and so does each world a player keeps in the game (My worlds). A friend's world keeps it on the friend's game.
 
+### `@potluck/saves` 0.1
+
+What your game keeps for each player, up to 64 KB each: coins, levels, what they unlocked. Unlike `store`, which belongs to one world, it follows the player to the next round, another copy of your game and your next version.
+
+```luau
+local saves = require("@potluck/saves")
+saves.ready(function(player, kept)              -- their progress is here
+	local coins = saves.get(player, "coins") or 0
+	saves.set(player, "coins", coins + 1)       -- kept by itself, a few seconds later and as they leave
+	print(player.name .. " has " .. coins + 1 .. " coins, kept " .. (saves.kind(player) or "?"))
+end)
+```
+
+- `saves.ready(fn)` calls `fn(player, kept)` once for each player, when their progress is here (a moment after `player_joined`, up to 20 seconds when the market is slow), and again for everyone after a reload. Give it one function, and start everything that needs their progress there: `get` and `set` before it are errors. `kept` is false when nothing can be kept this time, because they aren't signed in on Potluck's servers or it couldn't be reached. Your game still works: `set` and `get` last until they leave, and the player has been told.
+- `saves.get(player, key)` is what was kept, or nil. `saves.set(player, key, value)` keeps it; nil forgets it. Keys and values are as `store`'s. It's kept every 10 seconds while it changes, and as they leave (in `player_left` you can still `set`).
+- `saves.keys(player)` lists the keys and `saves.used(player)` is the bytes they take of 65536. Past that `set` is an error.
+- `saves.kind(player)` is `"official"` on Potluck's own servers, where it's kept with the player's account; `"here"` when somebody hosts your game, whose computer keeps its own (a host could change it, so it never mixes with the real one); `"nowhere"`, or nil before it's ready.
+- Players start over themselves, on the market's website. Never make them lose something because a key is missing: a new version of your game meets old progress, so give every `get` an `or`. If you change what a key means, keep a `version` key and bring old progress up to date in `ready`. If an update does spoil someone's progress, they can go back to how it was before it.
+- Tests: `test.player("Ada", { saved = { coins = 5 } })` comes with progress, `test.saved(player)` is what's kept, and `test.leave(player)` followed by `test.player` with the same name is the next round.
+
 ### `@potluck/input` 0.1
 
 Buttons of a creation's own. Name them in `potluck.toml`, each with a pad button and a key:
@@ -886,7 +906,7 @@ end
 - `game.links()` is the names of the other servers this one can send players to (its `[links]`, set by whoever runs it). Alone or hosting from the game it's empty.
 - `game.send(player, link, note?)` sends a player to one of those servers, showing them `note`. The player at the keyboard of a hosted world stays: they are the world.
 
-### `@potluck/test` 0.16
+### `@potluck/test` 0.18
 
 A creation's own tests, in `test.luau` beside `main.luau`. They run only when asked for: the dev bridge's `test` tool, or `potluck-server --test=balloon` (an id or a folder, or `all` for every creation that has tests; it ends with 1 if any failed, for scripts). Each case plays in a world of its own: a copy of the world with only this creation in it, its knobs as its code sets them, and players made for the test. Nothing a test does reaches the world anyone plays in. It needn't be in `[needs]`. The base game's balloon and woolly have tests to read.
 
@@ -919,6 +939,7 @@ end)
 - `test.rule(name, on)` (0.9) sets one of the world's rules for the case (`world.rule`; fire spreads and creatures change the world, players can't hurt each other, until it's set).
 - `test.danger(level)` (0.7) sets the world's danger for the case (`"peaceful"`, `"gentle"`, `"normal"` or `"hard"`; Gentle until it's set). A survival player whose health runs out in a case is heard as `player_fell` where they stand, and is whole again.
 - `test.stage(player)` (0.18) is what `@potluck/stage` has them see now: `camera`, `world`, `music`, `dress`, `moves` and `title`, each with what you set, or nil when it's Potluck's own.
+- `test.saved(player)` (0.18) is what `@potluck/saves` keeps for them, by key, also once they've left. `test.player`'s `saved = { coins = 5 }` is what they come with, and `saved = false` is a player nothing can be kept for. `test.leave(player)` (0.18) has them go, and `test.player` with the same name brings them back.
 - `test.carrying(player)` (0.17) says whether `world.carry` has them carry something.
 - `test.sharing(on)` (0.16) opens or closes the host's share screen, for `world.sharing`.
 - `test.daytime(time)` (0.8) sets the time of day for the case, 0 to 1 (0 midnight, 0.25 sunrise, 0.5 noon), and it stays there: the sun doesn't go around in a case. Set it past 0.5 and then back near 0 to have a day go by. The sky starts clear, in spring after the thaw (0.3 of the way through), and `sky.set_weather` and `sky.set_season` set it for the case.
@@ -980,9 +1001,10 @@ A coding helper on the same computer can work with the game while you play: choo
 - `run`: a few lines of Luau inside a running creation, as if they were part of its code (`return #require("@potluck/world").creatures()`), with what they printed and returned. Its files' locals aren't reachable, and it has one tick's time.
 - `test`: runs its own tests (`test.luau`, as saved in its folder) in a copy of the world, and says which cases passed and why the others failed, with the line and what it printed. Nothing it does reaches the world.
 - `check`: runs the type checker over its files as saved, and lists what it's sure is wrong, with the file and line (see The type checker above).
-- `publish`: shares one of your own creations on the market as you, by its code (`to` is `code`, the default) or to Everyone (`everyone`, listed once a moderator has looked at it). The game asks you first, naming the creation and who can see it, and nothing is shared unless you say yes; the helper waits up to two minutes for your answer. Sharing again makes the next version. The picture on its card is always one the game took: the last `screenshot` with `cover`, or else the game's own picture of the creation. Picture files in the folder aren't used. Run `test` and `check` before it.
+- `publish`: shares one of your own creations on the market as you, by its code (`to` is `code`, the default) or to Everyone (`everyone`, listed once a moderator has looked at it). The game asks you first, naming the creation and who can see it, and nothing is shared unless you say yes; the helper waits up to two minutes for your answer. Sharing again makes the next version. The picture on its card is always one the game took: the last `screenshot` with `cover`, or else the game's own picture of the creation. Picture files in the folder aren't used. Run `test` and `check` before it. The maker can also do two things under Share: **Test with friends** makes a draft code only their friends can load, for a week, with no review and no listing, and **Go back a version** puts the version before a broken one out again.
 - `tweak`: turns one of its knobs, as Tweak does.
 - `look_around`: where you are and what's near you: the block you look at, creatures with their creation, kind, rider and the fields their code keeps, other players, the blocks about and the time of day.
+- `saves`: what one of your own running creations keeps for the players in this world (`@potluck/saves`), and how much of the 64 KB each uses. With `start_over` and a `player` it empties theirs first and `saves.ready` calls again, to try the first time someone plays. It never touches progress on LinuxGroove's servers.
 - `hud_preview`: a running creation's HUD, and its screen if one is open, drawn by itself at a handheld's, a desktop's and a 4K screen's size, with what runs off which screen, words too small and what overlaps. `reload` first.
 - `play`: tries what you made. With `steps` it presses the game's buttons in your world for up to 20 s (`[{ "walk": [0, 1], "seconds": 2 }, { "press": ["dash"] }, { "picture": true }]`) and says where you ended up, what creations printed and what's on the screen; it works creations' own screens and questions, never Potluck's menus. With `creation` and `bots` it has bots play that creation in a copy of the world for `seconds` of the game's time, and says what the first of them saw, what was printed, what went wrong and how long the ticks took.
 - `find_parts`: looks on the market for creatures, items, blocks and HUDs of others' you may use, with the code and version for `[uses]`, the license and the credit to give.

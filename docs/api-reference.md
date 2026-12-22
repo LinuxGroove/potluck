@@ -35,18 +35,21 @@ end)
 |---|---|---|
 | [`@potluck/world`](#world) | 0.53 | 73 |
 | [`@potluck/tweak`](#tweak) | 0.1 | 1 |
-| [`@potluck/game`](#game) | 0.2 | 6 |
+| [`@potluck/game`](#game) | 0.3 | 8 |
 | [`@potluck/store`](#store) | 0.1 | 4 |
 | [`@potluck/input`](#input) | 0.1 | 4 |
 | [`@potluck/ui`](#ui) | 0.8 | 9 |
 | [`@potluck/sound`](#sound) | 0.3 | 3 |
 | [`@potluck/net`](#net) | 0.2 | 2 |
-| [`@potluck/test`](#test) | 0.17 | 37 |
+| [`@potluck/test`](#test) | 0.18 | 40 |
 | [`@potluck/sky`](#sky) | 0.2 | 8 |
 | [`@potluck/power`](#power) | 0.1 | 5 |
 | [`@potluck/portals`](#portals) | 0.3 | 4 |
 | [`@potluck/holo`](#holo) | 0.2 | 6 |
 | [`@potluck/arena`](#arena) | 0.3 | 8 |
+| [`@potluck/hud`](#hud) | 0.1 | 5 |
+| [`@potluck/stage`](#stage) | 0.1 | 7 |
+| [`@potluck/saves`](#saves) | 0.1 | 6 |
 
 ## world
 
@@ -170,14 +173,18 @@ tweak: (spec: { [string]: Knob }) -> { [string]: any }
 
 ## game
 
-`local game = require("@potluck/game@0.2")`
+`local game = require("@potluck/game@0.3")`
 
 ```luau
 game.score: (board: string, player: Player | number, value: number, opts: { lower: boolean? }?) -> ()
 -- 0.2: adds to a player's count on a board (1 when no amount is given)
 game.add: (board: string, player: Player | number, amount: number?) -> ()
 -- 0.2: where a mini game's round is, so a server sends players to a copy still filling one
-game.round: (phase: "waiting" | "starting" | "playing" | "ending" | "") -> ()
+game.round: (phase: "waiting" | "starting" | "playing" | "ending" | "", opts: { max: number? }?) -> ()
+-- 0.3: a number each party of players here has (players who came together share it), or nil
+game.party: (player: Player | number) -> number?
+-- 0.3: how many players of a party are still on their way, their seats kept for a short while
+game.coming: () -> number
 game.board: (board: string, n: number?) -> { Score }
 game.links: () -> { string }
 game.send: (player: Player | number, link: string, note: string?) -> ()
@@ -247,7 +254,7 @@ net.on: (topic: string, fn: (player: Player, value: Stored) -> ()) -> ()
 
 ## test
 
-`local test = require("@potluck/test@0.17")`
+`local test = require("@potluck/test@0.18")`
 
 ```luau
 test.case: (name: string, fn: () -> ()) -> ()
@@ -298,6 +305,12 @@ test.food: (player: Player | number) -> (number?, number?)
 test.creature: (id: number | Creature) -> Creature?
 test.health: (player: Player | number) -> number?
 test.shown: (player: Player | number, id: string) -> string?
+-- 0.18: what @potluck/stage has them see: camera, world, music, dress, moves and title, each nil when it's Potluck's own
+test.stage: (player: Player | number) -> { [string]: any }
+-- 0.18: what @potluck/saves keeps for them, by key, also once they've left
+test.saved: (player: Player | number) -> { [string]: any }
+-- 0.18: they go; test.player with the same name brings them back
+test.leave: (player: Player | number) -> ()
 -- 0.12: a container's slots and things
 test.asked: (player: Player | number) -> { title: string, text: string, choices: { string }, slots: number, things: { { name: string, count: number } } }?
 -- 0.2
@@ -375,6 +388,47 @@ arena.placed: (at: Position) -> boolean
 arena.fill: (a: Position, b: Position, block: string) -> number
 arena.mode: (player: Player | number, mode: string?) -> boolean
 arena.confine: (player: Player | number, min: Position?, max: Position?) -> boolean
+```
+
+## hud
+
+`local hud = require("@potluck/hud@0.1")`
+
+```luau
+hud.set: (player: Player | number | nil, name: string, value: any, max: number?) -> ()
+hud.part: (player: Player | number | nil, name: string, change: any) -> ()
+hud.open: (player: Player | number, screen: string) -> ()
+hud.close: (player: Player | number | nil) -> ()
+hud.closed: (fn: (player: Player) -> ()) -> ()
+```
+
+## stage
+
+`local stage = require("@potluck/stage@0.1")`
+
+```luau
+stage.camera: (player: Player | number | nil, camera: StageCamera?) -> ()
+stage.world: (player: Player | number | nil, look: StageWorld?) -> ()
+stage.dress: (player: Player | number | nil, clothes: StageDress?) -> ()
+stage.moves: (player: Player | number | nil, moves: StageMoves?) -> ()
+-- one of its own [tunes]; "" is quiet, nil gives Potluck's music back
+stage.music: (player: Player | number | nil, tune: string?, options: { parts: { string }?, volume: number? }?) -> ()
+stage.title: (player: Player | number | nil, title: string, options: { line: string?, color: string?, seconds: number? }?) -> ()
+stage.push: (player: Player | number, speed: Position) -> ()
+```
+
+## saves
+
+`local saves = require("@potluck/saves@0.1")`
+
+```luau
+saves.ready: (fn: (player: Player, kept: boolean) -> ()) -> ()
+saves.get: (player: Player | number, key: string) -> Stored
+saves.set: (player: Player | number, key: string, value: Stored) -> ()
+saves.keys: (player: Player | number) -> { string }
+saves.used: (player: Player | number) -> number
+-- "official" with their account, "here" on the host's computer, "nowhere", or nil until it's ready
+saves.kind: (player: Player | number) -> string?
 ```
 
 ## A creature

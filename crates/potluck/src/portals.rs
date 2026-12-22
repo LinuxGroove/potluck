@@ -1179,6 +1179,8 @@ pub enum Up {
     /// Scores creations kept since the last word (`game.score`, `game.add`):
     /// the supervisor keeps the server's boards and sends them to the market.
     Scores(Vec<Scored>),
+    /// Players' progress to open, keep or give back (`saves.rs`).
+    Saves(Vec<crate::saves::Ask>),
 }
 
 /// One score a creation kept in a world, for the server's boards.
@@ -1208,6 +1210,8 @@ pub enum Down {
     Kick { name: String, why: String },
     /// Seats to keep here for a party on its way.
     Hold(crate::seats::Hold),
+    /// What the market said about players' progress.
+    Saves(Vec<crate::saves::Answer>),
     /// Closed for maintenance until a time (0: open again), with a note.
     Maintenance { until: i64, note: String },
 }
@@ -1265,6 +1269,10 @@ pub struct LinkState {
     /// Seats kept for parties: in the worlds this one sent them to, and
     /// here for those sent here (`to` is this world).
     pub holds: Vec<crate::seats::Hold>,
+    /// What the market said about players' progress.
+    pub saves: Vec<crate::saves::Answer>,
+    /// The market keeps players' progress for this server (it's one of ours).
+    pub ours: bool,
     /// Closed for maintenance until (unix seconds), and why.
     pub maintenance: Option<(i64, String)>,
     /// Lines from staff for every player.

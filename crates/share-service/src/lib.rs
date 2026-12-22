@@ -35,6 +35,8 @@ pub mod sql;
 pub mod store;
 pub mod tags;
 pub mod testpg;
+pub mod saves;
+pub mod saves_web;
 pub mod video;
 pub mod video_web;
 pub mod web;
@@ -59,6 +61,7 @@ pub fn router(app: std::sync::Arc<market::App>) -> axum::Router {
         .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
         // apart from the rest: a screenshot is bigger than anything else sent
         .merge(playtest_web::routes())
+        .merge(saves_web::routes())
         .merge(video_web::routes())
         .with_state(app)
 }

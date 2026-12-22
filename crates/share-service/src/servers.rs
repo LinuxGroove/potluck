@@ -307,6 +307,15 @@ impl App {
         found.ok_or(crate::market::Fail { status: 401, message: "that server token isn't one the market made, or it was removed".into() })
     }
 
+    /// A server LinuxGroove runs, by its token.
+    pub(crate) fn our_server(&self, token: &str) -> R<i64> {
+        let (id, _) = self.server_by_token(token)?;
+        if !self.db().prepare_cached("SELECT 1 FROM servers WHERE id = ?1 AND ours = 1")?.exists([id])? {
+            return fail(403, "only the market's own servers keep players' progress");
+        }
+        Ok(id)
+    }
+
     /// A server saying it's up. It's listed once the market has reached its
     /// status page at the address it gives.
     pub async fn heartbeat(&self, token: &str, hb: Heartbeat) -> R<Value> {
@@ -338,7 +347,8 @@ impl App {
             "UPDATE servers SET name = ?2, about = ?3, address = ?4, players = ?5, max_players = ?6, join_rule = ?7, creations = ?8, version = ?9, last_seen = ?10, all_ages = ?11 WHERE id = ?1",
             params![id, name, about, address, hb.players.clamp(0, 10_000), hb.max_players.clamp(0, 10_000), join, Value::Array(creations).to_string(), clip(&hb.version, 40), now(), hb.all_ages],
         )?;
-        db.execute("UPDATE servers SET official = ?2 WHERE id = ?1", params![id, hb.official])?;
+        // its own word isn't enough to be one of ours
+        db.execute("UPDATE servers SET official = CASE WHEN ?2 THEN ours ELSE 0 END WHERE id = ?1", params![id, hb.official])?;
         if let Some(ok) = reachable {
             db.execute("UPDATE servers SET probed = ?2, reachable = ?3 WHERE id = ?1", params![id, now(), ok])?;
         }

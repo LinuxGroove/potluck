@@ -6560,7 +6560,7 @@ fn a_coding_helper_works_on_creations_through_the_dev_bridge() {
     let (_, body, _) = bridge_post(&open, &mut cx, "POST", "", &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }).to_string());
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     let names: Vec<&str> = v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["creations", "guide", "new_game", "reload", "log", "run", "test", "check", "publish", "tweak", "look_around", "find_parts", "hud_preview", "play", "screenshot"]);
+    assert_eq!(names, ["creations", "guide", "new_game", "reload", "log", "run", "test", "check", "publish", "tweak", "look_around", "find_parts", "saves", "hud_preview", "play", "screenshot"]);
     let (_, body, _) = bridge_post(&open, &mut cx, "POST", "", &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "fly" } }).to_string());
     assert!(body.contains("-32602"), "an unknown tool is a protocol error: {body}");
 
@@ -14202,7 +14202,7 @@ fn my_creations_from_the_market_are_offered_until_they_are_here_and_then_keep_th
     focus.my_made = Some(vec![made("MINE0001", false), made("MINE0002", true)]);
     let codes = |f: &crate::ui::Focus, l: &Library| crate::ui::cloud_made(f, l).iter().map(|m| m.code.clone()).collect::<Vec<_>>();
     assert_eq!(codes(&focus, &lib), vec!["MINE0001"], "what the market still has and this device hasn't, not what's gone");
-    let id = lib.install_mine(payload, "MINE0001", 2, true).unwrap();
+    let id = lib.install_mine(payload, "MINE0001", 2, true, false).unwrap();
     assert_eq!(lib.list[&id].origin, Origin::Mine, "it's the player's own, so it can be edited and shared again");
     assert_eq!(lib.marks[&id].code, "MINE0001", "and sharing it again makes its next version, not a second code");
     assert_eq!(lib.marks[&id].version, 2);
@@ -14574,4 +14574,47 @@ fn the_map_and_chat_panels_scale_like_every_menu() {
     assert_eq!(crate::map::panel(1440.0), 2.0 * crate::map::PANEL);
     assert_eq!(crate::chat::width(2160.0), 2.5 * crate::chat::WIDTH, "scaled no further than the rest");
     assert_eq!(crate::chat::width(360.0), 0.75 * crate::chat::WIDTH);
+}
+
+#[test]
+fn a_draft_goes_out_to_friends_and_a_shared_creation_goes_back_a_version() {
+    use crate::creations::{Draft, Library, Mark};
+    use crate::settings::Settings;
+    use crate::ui::{draft_left, menu_items, now_unix, Act, Focus, Kind, Screen, WorldInfo};
+    home();
+    let mut lib = Library::load();
+    let id = lib.remix("mossback", "Ada").unwrap();
+    let scripts = Scripts::default();
+    let settings = Settings { age_asked: true, ..Default::default() };
+    let mut focus = Focus::default();
+    focus.go(Screen::Share(id.clone()));
+    let acts = |lib: &Library, focus: &Focus| -> Vec<Act> { menu_items(focus, lib, &scripts, &settings, &WorldInfo::default()).1.into_iter().filter_map(|i| if let Kind::Button(a) = i.kind { Some(a) } else { None }).collect() };
+    let share = acts(&lib, &focus);
+    assert!(share.contains(&Act::OpenDraft(id.clone())) && !share.contains(&Act::OpenUndo(id.clone())), "{share:?}");
+    focus.go(Screen::TestDraft(id.clone()));
+    let first = acts(&lib, &focus);
+    assert!(first.contains(&Act::DraftOut(id.clone())) && !first.contains(&Act::DraftEnd(id.clone())), "{first:?}");
+    // a draft out can be sent again or ended, and isn't its market code
+    let now = now_unix();
+    lib.draft(&id, Some(Draft { code: "DRAF0001".into(), sent: now }));
+    assert!(acts(&lib, &focus).contains(&Act::DraftEnd(id.clone())));
+    assert!(lib.list[&id].code.is_none() && !lib.marks.contains_key(&id));
+    assert_eq!(Library::load().drafts[&id].code, "DRAF0001", "it's remembered");
+    let d = lib.drafts[&id].clone();
+    assert_eq!(draft_left(&focus, &d, now), "Friends can load it for 7 more days.");
+    assert_eq!(draft_left(&focus, &d, now + 8 * 86400), "It has run out.");
+    // the market's word on when wins, and it isn't offered as one this device lacks
+    focus.my_made = Some(vec![crate::share::MyMade { code: "DRAF0001".into(), visibility: "draft".into(), expires: now + 100, ..Default::default() }]);
+    assert_eq!(draft_left(&focus, &d, now), "It runs out today.");
+    assert!(crate::ui::cloud_made(&focus, &lib).is_empty());
+    lib.draft(&id, None);
+    // going back needs a version to go back to
+    focus.go(Screen::Share(id.clone()));
+    lib.mark(&id, Mark { code: "LIVE0001".into(), version: 1, everyone: true });
+    assert!(!acts(&lib, &focus).contains(&Act::OpenUndo(id.clone())));
+    lib.mark(&id, Mark { code: "LIVE0001".into(), version: 2, everyone: true });
+    assert!(acts(&lib, &focus).contains(&Act::OpenUndo(id.clone())));
+    focus.go(Screen::GoBack(id.clone()));
+    assert!(acts(&lib, &focus).contains(&Act::GoBackDo(id.clone())));
+    let _ = std::fs::remove_dir_all(crate::settings::data_dir().join("creations").join(&id));
 }

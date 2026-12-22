@@ -151,6 +151,28 @@ pub const BASE: &[(&str, &[(&str, &str)])] = base!["mossback", "woolly" + "test.
 
 pub const POTLUCK: &str = "potluck";
 
+/// How long a draft loads for its maker's friends, and how many a maker has out.
+const DRAFT_FOR: i64 = 7 * 86400;
+const DRAFTS: i64 = 10;
+
+/// Whether someone may see a creation that's a draft: its maker, their
+/// friends while it lasts, and moderators.
+pub(crate) fn may_try(db: &Connection, c: &Creation, who: Option<&Account>) -> R<()> {
+    if !c.draft() || who.is_some_and(|w| w.user_id == c.owner || w.moderator) {
+        return Ok(());
+    }
+    if !match who {
+        Some(w) => crate::friends::are_friends(db, &w.user_id, &c.owner)?,
+        None => false,
+    } {
+        return fail(403, "that's a draft, which only its maker's friends can try");
+    }
+    if c.expires <= now() {
+        return fail(410, "that draft has run out: ask its maker to share it again");
+    }
+    Ok(())
+}
+
 impl App {
     pub fn new(cfg: Config, conn: Connection, git: Forgejo, store: Store, ids: Identity, key: SigningKey, words: Words, http: reqwest::Client) -> App {
         App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new(), playtest_submit: Default::default(), playtest_filing: Default::default(), playtest_sync: Default::default(), http, discovered: Default::default(), live: Default::default() }
@@ -306,11 +328,11 @@ impl App {
             "INSERT INTO creations (code, owner, slug, name, kind, about, licence, visibility, listing, parent, parent_version, base, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'unlisted', ?9, ?10, ?11, ?12, ?12)",
             params![code, me.user_id, slug, toml.name, toml.kind, toml.about, toml.license, visibility, parent.as_ref().map(|p| p.0.id), parent.as_ref().map(|p| p.1), base, t],
         )?;
-        if let Some((p, _)) = &parent {
+        if let Some((p, _)) = parent.as_ref().filter(|_| visibility != "draft") {
             db.execute("UPDATE creations SET remixes = remixes + 1 WHERE id = ?1", [p.id])?;
             db::log(&db, &me.user_id, "remix", &p.code, &code);
         }
-        Ok(db::creation_by_code(&db, &code)?.expect("just made"))
+        Ok(db::any_by_code(&db, &code)?.expect("just made"))
     }
 
     /// Saves files as the next version of a creation: checks, a commit (or
@@ -388,6 +410,9 @@ impl App {
             msg = "saved, but it's hidden while a moderator looks at it".to_string();
         } else if held {
             msg = format!("version {n} is saved for you, but nobody else can load it yet: {}", results.iter().filter(|c| c.result == "fail").map(|c| format!("{} ({})", c.name.to_lowercase(), c.note)).collect::<Vec<_>>().join("; "));
+        } else if c.draft() {
+            listing = "draft".into();
+            msg = "your friends can load it for a week; nobody else can".into();
         } else if !wants_everyone {
             listing = "unlisted".into();
             msg = "anyone with the code can load it".into();
@@ -424,7 +449,7 @@ impl App {
             db::enqueue(&db, c.id, n, "ages", "")?;
         }
         // The game's own creations aren't a stranger's code: no person needs to look.
-        if !held && c.base.is_none() && checks::warned(&results) {
+        if !held && c.base.is_none() && !c.draft() && checks::warned(&results) {
             let notes: Vec<String> = results.iter().filter(|c| c.result == "warn").map(|c| format!("{}: {}", c.name, c.note)).collect();
             db::enqueue(&db, c.id, n, "checks", &notes.join("; "))?;
         }
@@ -480,6 +505,7 @@ impl App {
         let _w = self.writing.lock().await;
         let mut visibility = match req.visibility.as_str() {
             "everyone" => "everyone",
+            "draft" => "draft",
             _ => "code",
         };
         let not_yet = visibility == "everyone" && self.cfg.invite_only && !me.beta;
@@ -493,12 +519,15 @@ impl App {
         toml.kind = checks::normal_kind(&toml.kind);
         let c = match req.code.as_deref().map(codes::clean).filter(|c| !c.is_empty()) {
             Some(code) => {
-                let Some(c) = db::creation_by_code(&self.db(), &code)? else { return fail(404, "no creation has that code") };
+                let Some(c) = db::any_by_code(&self.db(), &code)? else { return fail(404, "no creation has that code") };
                 if c.owner != me.user_id {
                     return fail(403, "that's someone else's creation: remix it to share your own");
                 }
                 if c.listing == "removed" {
                     return fail(410, "that creation was taken down");
+                }
+                if c.draft() != (visibility == "draft") {
+                    return fail(409, "a draft has a code of its own: share this one without a code");
                 }
                 if c.visibility != visibility {
                     let db = self.db();
@@ -523,14 +552,21 @@ impl App {
                         return fail(409, NOTHING_CHANGED);
                     }
                 }
+                if visibility == "draft" && self.db().query_row("SELECT COUNT(*) FROM creations WHERE owner = ?1 AND visibility = 'draft' AND expires > ?2", params![me.user_id, now()], |r| r.get::<_, i64>(0))? >= DRAFTS {
+                    return fail(429, &format!("you have {DRAFTS} drafts out: wait for one to run out, or share one of them again"));
+                }
                 self.new_creation(me, &toml, visibility, parent, None).await?
             }
         };
-        let total: usize = files.iter().map(|(k, v)| k.len() + v.len()).sum();
+        let total = checks::size(&files);
         if total > if toml.is_world() { checks::MAX_WORLD_SIZE * 2 } else { checks::MAX_SIZE * 2 } || files.len() > checks::MAX_FILES * 2 {
             return fail(413, "that creation is far too big");
         }
-        let mut shared = self.publish_with(me, &c, files, req.note.as_deref().unwrap_or(""), None, req.force).await?;
+        // a draft shared again with nothing new just runs longer
+        let mut shared = self.publish_with(me, &c, files, req.note.as_deref().unwrap_or(""), None, req.force || c.draft()).await?;
+        if c.draft() {
+            self.db().execute("UPDATE creations SET expires = ?2 WHERE id = ?1", params![c.id, now() + DRAFT_FOR])?;
+        }
         if let Some(cover) = req.cover.as_deref().filter(|c| !c.is_empty()) {
             if let Err(why) = self.set_cover(&c, cover).await {
                 shared.message = format!("{}. The cover picture wasn't used: {why}", shared.message);
@@ -585,7 +621,7 @@ impl App {
     pub fn load(&self, code: &str, version: Option<i64>, who: Option<&Account>, young: bool, anon: &str) -> R<(Creation, db::Version)> {
         let code = codes::clean(code);
         let db = self.db();
-        let Some(c) = db::creation_by_code(&db, &code)? else { return fail(404, "no creation has that code") };
+        let Some(c) = db::any_by_code(&db, &code)? else { return fail(404, "no creation has that code") };
         let mine = who.is_some_and(|w| w.user_id == c.owner || w.moderator);
         if c.listing == "removed" && !mine {
             return fail(410, "that creation was taken down");
@@ -593,9 +629,11 @@ impl App {
         if c.listing == "hidden" && !mine {
             return fail(451, "that creation is hidden while a moderator looks at it");
         }
+        may_try(&db, &c, who)?;
         let v = match version {
             Some(n) => db::version(&db, c.id, n)?.filter(|v| mine || v.state != "held"),
             None if mine => db::version(&db, c.id, c.latest)?,
+            None if c.draft() => db::loadable(&db, c.id)?,
             // younger players stay on the version that was checked for them
             None => match if young { db::approved(&db, c.id)? } else { None } {
                 Some(v) => Some(v),
@@ -603,7 +641,9 @@ impl App {
             },
         };
         let Some(v) = v else { return fail(404, "that creation has no version you can load yet") };
-        count_play(&db, &c, who, anon)?;
+        if !c.draft() {
+            count_play(&db, &c, who, anon)?;
+        }
         Ok((c, v))
     }
 
@@ -656,7 +696,7 @@ impl App {
     /// code. A moderator's `removed` and `hidden` are theirs to lift.
     pub fn unpublish(&self, me: &Account, code: &str, mode: &str) -> R<&'static str> {
         let db = self.db();
-        let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
+        let Some(c) = db::any_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
         if c.owner != me.user_id {
             return fail(403, "that's someone else's creation");
         }
@@ -665,6 +705,11 @@ impl App {
         }
         if matches!(c.listing.as_str(), "removed" | "hidden") {
             return fail(409, "a moderator has this one, so only they can change it");
+        }
+        // a draft just ends early: nothing of anyone else's can be built on one
+        if c.draft() {
+            db.execute("UPDATE creations SET expires = ?2 WHERE id = ?1", params![c.id, now()])?;
+            return Ok("friends can't load it any more");
         }
         let (listing, visibility, said) = match mode {
             "withdraw" => ("withdrawn", c.visibility.as_str(), "it's off the market; worlds and remixes that use it still load it, and anyone with the code can too"),
@@ -683,6 +728,54 @@ impl App {
         self.db().query_row("SELECT 1 FROM stars WHERE user_id = ?1 AND creation = ?2", params![me.user_id, c.id], |_| Ok(())).optional().ok().flatten().is_some()
     }
 
+    /// Puts an earlier version back: its files as the next version, with the
+    /// say a moderator had on it then. Rounds under way finish on what they
+    /// started. With no version, the last good one before this.
+    pub async fn go_back(&self, me: &Account, code: &str, to: Option<i64>) -> R<Shared> {
+        let _w = self.writing.lock().await;
+        let (c, v) = {
+            let db = self.db();
+            let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
+            if c.owner != me.user_id {
+                return fail(403, "that's someone else's creation");
+            }
+            if matches!(c.listing.as_str(), "removed" | "hidden") {
+                return fail(409, "a moderator has this one, so only they can change it");
+            }
+            let to = match to {
+                Some(n) => Some(n),
+                None => db.query_row("SELECT MAX(n) FROM versions WHERE creation = ?1 AND n < ?2 AND state <> 'held'", params![c.id, c.latest], |r| r.get(0))?,
+            };
+            let v = match to {
+                Some(n) if n < c.latest => db::version(&db, c.id, n)?.filter(|v| v.state != "held"),
+                _ => None,
+            };
+            let Some(v) = v else { return fail(404, "there's no earlier version to go back to") };
+            (c, v)
+        };
+        let files = self.version_files(&c, v.n).await?;
+        let mut shared = self.publish_with(me, &c, files, &format!("Back to version {}", v.n), None, true).await?;
+        if shared.state == "held" {
+            return Ok(shared);
+        }
+        let db = self.db();
+        // a moderator saw exactly this before
+        if v.state == "ok" && shared.state == "waiting" {
+            db.execute("UPDATE versions SET state = 'ok' WHERE creation = ?1 AND n = ?2", params![c.id, shared.version])?;
+            shared.state = "ok".into();
+        }
+        if v.all_ages {
+            db.execute("UPDATE versions SET all_ages = 1 WHERE creation = ?1 AND n = ?2", params![c.id, shared.version])?;
+            db::keep_checked(&db, c.id, shared.version)?;
+        }
+        if v.state == "ok" {
+            let left = if v.all_ages { "" } else { " AND why <> 'ages'" };
+            db.execute(&format!("UPDATE queue SET open = 0, decided_by = ?3, decision = 'went_back', decided_at = ?4 WHERE creation = ?1 AND version = ?2 AND open = 1{left}"), params![c.id, shared.version, me.user_id, now()])?;
+        }
+        shared.message = format!("version {} is version {} again; rounds under way finish on what they started", shared.version, v.n);
+        Ok(shared)
+    }
+
     /// A player's report. Every report puts the creation in front of a
     /// moderator; enough different players hide it until one decides.
     pub fn report(&self, me: &Account, code: &str, reason: &str, note: &str) -> R<()> {
@@ -691,7 +784,7 @@ impl App {
             _ => return fail(400, "pick a reason: unkind, unsafe, broken, copied or other"),
         };
         let db = self.db();
-        let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
+        let Some(c) = db::any_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
         if c.owner == me.user_id {
             return fail(400, "you can't report your own creation");
         }
@@ -707,7 +800,7 @@ impl App {
         )?;
         let open: i64 = db.query_row("SELECT COUNT(*) FROM reports WHERE creation = ?1 AND open = 1", [c.id], |r| r.get(0))?;
         db::enqueue(&db, c.id, c.latest, "reports", &format!("{open} open"))?;
-        if open >= self.cfg.hide_after_reports as i64 && matches!(c.listing.as_str(), "listed" | "unlisted" | "waiting" | "withdrawn") {
+        if open >= self.cfg.hide_after_reports as i64 && matches!(c.listing.as_str(), "listed" | "unlisted" | "waiting" | "withdrawn" | "draft") {
             db.execute("UPDATE creations SET hidden_from = listing, listing = 'hidden' WHERE id = ?1", [c.id])?;
             if let Some(c) = db::creation(&db, c.id)? {
                 db::index_search(&db, &c, "")?;

@@ -1834,6 +1834,38 @@ pub fn do_acts(
                     shares.unpublish(&Who::of(&settings), &m.code, &mode);
                 }
             }
+            Act::DraftOut(id) => {
+                if !settings.sharing {
+                    focus.status = "A parent turned sharing off.".into();
+                } else if let Some(c) = lib.list.get(&id).filter(|c| c.editable()) {
+                    focus.status = "Sending it...".into();
+                    shares.draft(&Who::of(&settings), c.payload(), lib.drafts.get(&id).map(|d| d.code.clone()), c.manifest.from.clone(), c.cover());
+                }
+            }
+            Act::DraftEnd(id) => {
+                if let Some(d) = lib.drafts.get(&id) {
+                    focus.status = "Asking the market...".into();
+                    shares.unpublish(&Who::of(&settings), &d.code, "withdraw");
+                }
+            }
+            Act::OpenGoBack(id) => {
+                focus.status.clear();
+                focus.go(Screen::GoBack(id));
+            }
+            Act::OpenDraft(id) => {
+                focus.status.clear();
+                focus.go(Screen::TestDraft(id));
+            }
+            Act::OpenUndo(id) => {
+                focus.status.clear();
+                focus.go(Screen::Undo(id));
+            }
+            Act::GoBackDo(id) => {
+                if let Some(m) = lib.marks.get(&id) {
+                    focus.status = "Asking the market...".into();
+                    shares.go_back(&Who::of(&settings), &m.code);
+                }
+            }
             Act::OpenMyMade(code) => {
                 focus.status.clear();
                 focus.go(Screen::MyMade(code));
@@ -2947,7 +2979,7 @@ fn keep_choice(focus: &mut Focus, change: impl FnOnce(&mut Focus)) {
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::GetGame(..) | Act::Favorite(..) | Act::Vote(..) | Act::OpenReportCode(_) | Act::JoinOfficialGame(..) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::Video(_) | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..)
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::GetGame(..) | Act::Favorite(..) | Act::Vote(..) | Act::OpenReportCode(_) | Act::JoinOfficialGame(..) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::Video(_) | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..) | Act::DraftOut(_) | Act::DraftEnd(_) | Act::GoBackDo(_)
     )
 }
 
@@ -3198,8 +3230,8 @@ pub fn share_results(
                 let key = crate::share::clean_code(&code);
                 let bring_it = focus.mine_get.iter().any(|(c, b)| *c == key && *b);
                 focus.mine_get.retain(|(c, _)| *c != key);
-                let everyone = focus.my_made.as_ref().and_then(|l| l.iter().find(|m| m.code == key)).is_some_and(|m| m.visibility == "everyone");
-                match lib.install_mine(payload, &code, version, everyone) {
+                let shared = focus.my_made.as_ref().and_then(|l| l.iter().find(|m| m.code == key)).map(|m| m.visibility.clone()).unwrap_or_default();
+                match lib.install_mine(payload, &code, version, shared == "everyone", shared == "draft") {
                     Ok(id) => {
                         let name = lib.list.get(&id).map(|c| c.manifest.name.clone()).unwrap_or_default();
                         focus.status = format!("{name} is on this computer now.");
@@ -3419,6 +3451,25 @@ pub fn share_results(
             }
             Done::MyMadeOffline => focus.market_offline = true,
             Done::Uses { code, worlds, remixes } => focus.uses = Some((code, worlds, remixes)),
+            Done::Drafted { id, code, message } => {
+                focus.status = message;
+                toasts.push(format!("Your friends can load {}", crate::ui::pretty_code(&code)));
+                lib.draft(&id, Some(crate::creations::Draft { code, sent: crate::ui::now_unix() }));
+                shares.my_made(&Who::of(&settings));
+            }
+            // the mark keeps the version this copy came from, so its page
+            // still says the market has moved on from it
+            Done::WentBack { code, version, message } => {
+                focus.status = if message.is_empty() { format!("Version {version} is out, the same as the one before.") } else { message };
+                toasts.push(format!("Went back: {} is at version {version}", crate::ui::pretty_code(&code)));
+                shares.my_made(&Who::of(&settings));
+            }
+            Done::Unpublished { code, message } if lib.drafts.values().any(|d| d.code == code) => {
+                let id = lib.drafts.iter().find(|(_, d)| d.code == code).map(|(id, _)| id.clone()).unwrap_or_default();
+                lib.draft(&id, None);
+                focus.status = crate::share::sentence(&message);
+                shares.my_made(&Who::of(&settings));
+            }
             Done::Unpublished { code, message } => {
                 // the mark stays: sharing it again lists it anew under the same code
                 focus.status = format!("Done: {message}.");

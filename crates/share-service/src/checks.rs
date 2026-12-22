@@ -583,7 +583,7 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.53"), ("tweak", "0.1"), ("game", "0.3"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.8"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.18"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.3"), ("hud", "0.1"), ("stage", "0.1")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.53"), ("tweak", "0.1"), ("game", "0.3"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.8"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.18"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.3"), ("hud", "0.1"), ("stage", "0.1"), ("saves", "0.1")];
 /// A kind as the market knows it: "blocks", "Block" and " creatures " are
 /// "block" and "creature", so a plural or a capital doesn't stop a share.
 /// Anything else comes back as written, trimmed and lowercased, for the check
@@ -608,6 +608,20 @@ pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 
 pub const MAX_FILES: usize = 64;
 pub const MAX_FILE: usize = 128 * 1024;
+/// The most one of Potluck's own files may be.
+pub const MAX_OURS: usize = 512 * 1024;
+
+/// Files Potluck puts in every creation's folder: they grow with the API,
+/// so they don't count against what a maker may share. In step with
+/// `creations::ours` in the game.
+pub fn ours(name: &str) -> bool {
+    matches!(name, "AGENTS.md" | "types/potluck.d.luau")
+}
+
+/// How much of its size limit a creation uses.
+pub fn size(files: &BTreeMap<String, String>) -> usize {
+    files.iter().filter(|(k, _)| !ours(k)).map(|(k, v)| k.len() + v.len()).sum()
+}
 pub const MAX_SIZE: usize = 384 * 1024;
 /// A shared world or game, packed (the game's `creations::MAX_WORLD_SIZE`).
 pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
@@ -755,7 +769,7 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
     // Size and file names
     let world = files.get("potluck.toml").and_then(|t| toml::from_str::<Toml>(t).ok()).is_some_and(|t| t.is_world());
     let most = if world { MAX_WORLD_SIZE } else { MAX_SIZE };
-    let total: usize = files.iter().map(|(k, v)| k.len() + v.len()).sum();
+    let total = size(files);
     let mut size_problems = Vec::new();
     if files.len() > MAX_FILES {
         size_problems.push(format!("it has {} files, and the most is {MAX_FILES}", files.len()));
@@ -769,8 +783,8 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
             size_problems.push(format!("{name} has a name that isn't allowed"));
         } else if !TEXT.contains(&ext) {
             size_problems.push(format!("{name} isn't a kind of file creations can have yet"));
-        } else if text.len() > MAX_FILE {
-            size_problems.push(format!("{name} is over {} KB", MAX_FILE / 1024));
+        } else if text.len() > if ours(name) { MAX_OURS } else { MAX_FILE } {
+            size_problems.push(format!("{name} is over {} KB", if ours(name) { MAX_OURS } else { MAX_FILE } / 1024));
         }
     }
     out.push(match size_problems.is_empty() {

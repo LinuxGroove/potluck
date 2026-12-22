@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -550,6 +550,8 @@ pub struct GameShared {
     pub haste_changed: BTreeSet<u32>,
     /// What games change besides the screen (`stage`).
     pub stages: crate::stage::Stages,
+    /// What games keep for the players here (`saves`).
+    pub saves: crate::saves::Saves,
     /// What each creation grants each player (`world.perk`), where it isn't
     /// 0: (player, creation, index into `PERKS`).
     pub perks: BTreeMap<(u32, String, usize), f32>,
@@ -1102,6 +1104,8 @@ pub(crate) struct Waiting {
     strike_budget: f32,
     /// Messages each player's client half may still send it.
     heard_from: HashMap<u32, f32>,
+    /// What `saves.ready` calls.
+    saves_ready: Option<Function>,
 }
 
 impl Waiting {
@@ -3535,6 +3539,63 @@ impl Vm {
                 let (sh, me) = (shared.clone(), creation.id.clone());
                 store.set("used", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().store.used(&me)))?)?;
             }
+            // saves 0.1: what this game keeps for each player, wherever and
+            // whenever they play it (`crate::saves`)
+            let saves = lua.create_table()?;
+            {
+                let (sh, me, w) = (shared.clone(), creation.id.clone(), waiting.clone());
+                saves.set(
+                    "ready",
+                    lua.create_function(move |_, f: Function| {
+                        let mut w = w.lock().unwrap();
+                        if w.saves_ready.replace(f).is_some() {
+                            return Err(bad("saves.ready takes one function: do everything a player's progress starts in it"));
+                        }
+                        sh.lock().unwrap().saves.want(&me);
+                        Ok(())
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set(
+                    "get",
+                    lua.create_function(move |lua, (player, key): (Value, String)| {
+                        let pid = pid_of(&player)?;
+                        let kept = sh.lock().unwrap().saves.sheet(&me, pid).map_err(bad)?.get(&key).cloned();
+                        kept.map_or(Ok(Value::Nil), |j| from_json(lua, &j))
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set(
+                    "set",
+                    lua.create_function(move |_, (player, key, value): (Value, String, Value)| {
+                        let pid = pid_of(&player)?;
+                        if key.is_empty() || key.chars().count() > 64 {
+                            return Err(bad("a saves key is 1 to 64 letters"));
+                        }
+                        let j = match &value {
+                            Value::Nil => None,
+                            v => Some(to_json(v, 0).ok_or_else(|| bad("saves keep numbers, strings, true or false, vectors, and tables of those"))?),
+                        };
+                        sh.lock().unwrap().saves.sheet(&me, pid).and_then(|s| s.set(&key, j)).map_err(bad)
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set("keys", lua.create_function(move |_, player: Value| sh.lock().unwrap().saves.sheet(&me, pid_of(&player)?).map(|s| s.keys()).map_err(bad))?)?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set("used", lua.create_function(move |_, player: Value| sh.lock().unwrap().saves.sheet(&me, pid_of(&player)?).map(|s| s.used()).map_err(bad))?)?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set(
+                    "kind",
+                    lua.create_function(move |_, player: Value| {
+                        let at = sh.lock().unwrap().saves.sheet(&me, pid_of(&player)?).ok().map(|s| s.at);
+                        Ok(at.map(|a| match a {
+                            crate::saves::At::Official => "official",
+                            crate::saves::At::Here => "here",
+                            _ => "nowhere",
+                        }))
+                    })?,
+                )?;
+            }
             // power 0.1: loads other creations register with the grids the
             // Power creation works out
             let power = lua.create_table()?;
@@ -3713,6 +3774,7 @@ impl Vm {
                         "net" => Value::Table(net.clone()),
                         "hud" => Value::Table(hud.clone()),
                         "stage" => Value::Table(stage.clone()),
+                        "saves" => Value::Table(saves.clone()),
                         "test" => Value::Table(t2.clone()),
                         "sky" => Value::Table(sky.clone()),
                         "power" => Value::Table(power.clone()),
@@ -4947,6 +5009,7 @@ impl Scripts {
         sh.power_loads.retain(|_, l| l.by != id);
         sh.haste_changed.extend(hasted);
         sh.stages.forget_creation(id);
+        sh.saves.wants.remove(id);
         sh.might.retain(|k, _| k.1 != id);
         let gifted: Vec<u32> = sh.perks.keys().filter(|k| k.1 == id).map(|k| k.0).collect();
         sh.perks.retain(|k, _| k.1 != id);
@@ -5230,6 +5293,12 @@ impl Scripts {
         while sh.fallen.len() > 4000 {
             sh.fallen.pop_front();
         }
+    }
+
+    /// Whether a player who has gone is still to be told of (`player_left`):
+    /// what's kept for them stays open until creations have heard.
+    pub fn leaving(&self, pid: u32) -> bool {
+        self.seen.iter().any(|p| p.id == pid) && !self.players.iter().any(|p| p.id == pid)
     }
 
     pub fn take_trunks(&mut self) -> Vec<(Vec3, Vec3, Vec<(IVec3, blocks::BlockId)>, f32)> {
@@ -6204,6 +6273,15 @@ impl Scripts {
                                 f.call::<()>(player_table(lua, p)?)?;
                             }
                         }
+                    }
+                }
+                // whose progress is here (saves 0.1), and after a reload
+                // everyone's again
+                if let Some(f) = { let g = waiting.lock().unwrap().saves_ready.clone(); g } {
+                    let settled = drop_shared.lock().unwrap().saves.settled(id);
+                    for (pid, kept) in settled {
+                        let Some(p) = players.iter().find(|p| p.id == pid) else { continue };
+                        f.call::<()>((player_table(lua, p)?, kept))?;
                     }
                 }
                 // what players did to blocks

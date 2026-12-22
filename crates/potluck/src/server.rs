@@ -136,6 +136,7 @@ fn worker_link(base: &ServerConfig, id: &str, args: &[String]) -> potluck::porta
         back: m.lobby.back,
         no_map: m.lobby_id().as_deref() == Some(id) && !m.lobby_has_map(),
         portals: m.portal_list(base),
+        ours: base.ours(),
         trusted,
         me,
         tick_budget_ms: entry.as_ref().map(|e| e.tick_budget_ms).unwrap_or(0.0),
@@ -452,6 +453,23 @@ fn main() {
     let listing = (cfg.list && worker.as_ref().is_none_or(|id| cfg.multi.front().as_deref() == Some(id.as_str()) || !cfg.multi.many())).then(|| (cfg.clone(), Arc::new(market)));
     // a world of many hands its scores to the supervisor, which sends the boards
     let own_boards = link.is_none();
+    // players' progress is kept with their accounts on our own servers, and
+    // in files here on anyone else's
+    {
+        use potluck::saves::{Desk, Keeper, Way};
+        let mut keeper = app.world_mut().resource_mut::<Keeper>();
+        match (&link, &worker) {
+            (Some(l), Some(id)) if l.state.lock().unwrap().ours => {
+                keeper.place = id.clone();
+                keeper.way = Way::Supervisor(l.clone());
+            }
+            (None, _) if cfg.ours() => {
+                keeper.place = "world".into();
+                keeper.way = Way::Desk(Desk::market(share::MarketLink::new(&cfg.market, &cfg.market_token), settings::data_dir().join("saves-waiting.json")));
+            }
+            _ => {}
+        }
+    }
     if let Some(l) = &link {
         app.insert_resource(travel::Travel::new(l.clone(), cfg.max_players)).add_systems(Update, travel::travel.after(Sim));
     }
@@ -626,7 +644,7 @@ fn log_toasts(mut toasts: ResMut<ui::Toasts>) {
 /// Set by Ctrl-C, or by systemd (or snapd) stopping the service.
 static STOP: AtomicBool = AtomicBool::new(false);
 
-fn autosave(time: Res<Time>, mut saving: ResMut<Saving>, voxels: Res<world::Voxels>, lib: Res<Library>, scripts: Res<script::Scripts>, travel: Option<Res<travel::Travel>>, mut exit: MessageWriter<AppExit>) {
+fn autosave(time: Res<Time>, mut saving: ResMut<Saving>, voxels: Res<world::Voxels>, lib: Res<Library>, scripts: Res<script::Scripts>, travel: Option<Res<travel::Travel>>, mut keeper: ResMut<potluck::saves::Keeper>, mut exit: MessageWriter<AppExit>) {
     saving.since += time.delta_secs();
     let stopping = STOP.load(Ordering::SeqCst) || travel.as_ref().is_some_and(|t| t.stopping());
     if saving.since < SAVE_EVERY && !stopping {
@@ -638,6 +656,9 @@ fn autosave(time: Res<Time>, mut saving: ResMut<Saving>, voxels: Res<world::Voxe
         let mut shared = scripts.shared.lock().unwrap();
         shared.boards.save(&boards_file());
         shared.store.save(&store_file());
+        if stopping {
+            keeper.close_all(&mut shared.saves);
+        }
     }
     // the fleet backs up what was saved
     if let Some(t) = &travel {

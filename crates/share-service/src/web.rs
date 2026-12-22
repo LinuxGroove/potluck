@@ -69,6 +69,7 @@ pub fn routes() -> Router<Shared> {
         .route("/c/{code}/s/{id}", get(suggestion))
         .route("/c/{code}/star", post(star))
         .route("/c/{code}/all-ages", post(all_ages))
+        .route("/c/{code}/back", post(go_back))
         .route("/c/{code}/remix", post(remix))
         .route("/c/{code}/report", post(report))
         .route("/c/{code}/s/{id}/merge", post(merge))
@@ -301,6 +302,7 @@ fn listing_note(c: &Creation, latest_state: &str, mine: bool) -> Markup {
     html! {
         @match (c.listing.as_str(), latest_state) {
             ("removed", _) => div.note.bad { "This creation was taken down." },
+            ("draft", s) if s != "held" => div.note.warn { "A draft: only its maker's friends can load it, until " (crate::console::utc(c.expires).chars().take(10).collect::<String>()) "." },
             ("hidden", _) => div.note.bad { "Hidden while a moderator looks at reports about it." },
             (_, "held") if mine => div.note.bad { "Your newest version didn't pass its checks, so nobody else can load it yet. See Checks below." },
             ("waiting", _) if mine => div.note.warn { "A moderator will look at this before it's listed on the market. Anyone with the code can load it now." },
@@ -424,8 +426,12 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
     if clean != code {
         return Redirect::permanent(&format!("/c/{clean}")).into_response();
     }
-    let Ok(Some(c)) = db::creation_by_code(&app.db(), &clean) else { return error_page(&app, &p, 404, "No creation has that code. Codes are eight letters and numbers, like N8GT-3WFA.") };
-    if !can_see(&c, &p.me) {
+    let Ok(Some(c)) = db::any_by_code(&app.db(), &clean) else { return error_page(&app, &p, 404, "No creation has that code. Codes are eight letters and numbers, like N8GT-3WFA.") };
+    if c.draft() {
+        if let Err(e) = crate::market::may_try(&app.db(), &c, p.me.as_ref()) {
+            return error_page(&app, &p, e.status, &e.message);
+        }
+    } else if !can_see(&c, &p.me) {
         return error_page(&app, &p, if c.listing == "removed" { 410 } else { 451 }, if c.listing == "removed" { "That creation was taken down." } else { "That creation is hidden while a moderator looks at it." });
     }
     let mine = p.me.as_ref().is_some_and(|m| m.user_id == c.owner);
@@ -761,6 +767,12 @@ fn versions_tab(c: &Creation, versions: &[db::Version], mine: bool) -> Markup {
                     (state_tag(&v.state))
                     @if v.n > 1 { a href={ "/c/" (c.code) "/v/" (v.n) } { "what changed" } }
                     a href={ "/c/" (c.code) "?v=" (v.n) } { "code" }
+                    @if mine && !c.draft() && v.n < c.latest && v.state != "held" {
+                        form.inline method="post" action={ "/c/" (c.code) "/back" } {
+                            input type="hidden" name="version" value=(v.n);
+                            button.btn type="submit" { "Go back to this one" }
+                        }
+                    }
                     span.mono.when { (&v.git_commit[..v.git_commit.len().min(10)]) " · " (ago(v.created)) }
                 }
             }
@@ -949,6 +961,27 @@ async fn star(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>,
     };
     match app.star(&me, &code, f.on == "1") {
         Ok(_) => Redirect::to(&format!("/c/{}", codes::clean(&code))).into_response(),
+        Err(e) => fail_page(&app, &p, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct BackForm {
+    version: i64,
+}
+
+/// A maker puts an earlier version back.
+async fn go_back(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Form(f): Form<BackForm>) -> Response {
+    let p = page(&app, &h);
+    if let Err(r) = same_site(&app, &h) {
+        return r;
+    }
+    let me = match need_me(&app, &p) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    match app.go_back(&me, &code, Some(f.version)).await {
+        Ok(_) => Redirect::to(&format!("/c/{}?tab=versions", codes::clean(&code))).into_response(),
         Err(e) => fail_page(&app, &p, e),
     }
 }
@@ -1156,6 +1189,7 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
                 a.btn.pri href="/me/profile" { "Edit your profile" }
                 a.btn href="/me/devices" { "Your devices" }
                 a.btn href="/me/servers" { "Your servers" }
+                a.btn href="/me/saves" { "Your progress in games" }
                 @if !me.young { a.btn href="/me/video" { "Video creators" } }
                 form.inline method="post" action="/signout" { button.btn type="submit" { "Sign out" } }
             }

@@ -505,6 +505,12 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
         r#"{"type":"object","properties":{"words":{"type":"string","description":"What to look for, such as \"horse\""},"kind":{"type":"string","enum":["creature","block","item","vehicle","food","tool","npc","building","sky","music","hud"],"description":"Only this kind"}}}"#,
     ),
     (
+        "saves",
+        "Look at a game's saves",
+        "What one of the player's own running creations keeps for the players in this world (@potluck/saves), with how much of the 64 KB each uses. With start_over it empties a player's first and the creation hears them come in as new (saves.ready calls again), to try the first time someone plays. Only what's kept on this computer: never anyone's progress on LinuxGroove's servers.",
+        r#"{"type":"object","properties":{"creation":{"type":"string"},"player":{"type":"string","description":"Only this player, by name"},"start_over":{"type":"boolean","description":"Empty it first (say which player)"}},"required":["creation"]}"#,
+    ),
+    (
         "hud_preview",
         "Preview a creation's HUD",
         "A running creation's own HUD (the pieces it stands on the screen, and its own screen if one is open) drawn by itself at a handheld's, a desktop's and a 4K screen's size, with where each piece is, what runs off which screen, words too small and what overlaps. Reload the creation first, so what shows is what's in its files.",
@@ -623,6 +629,7 @@ pub fn answer(name: &str, args: &Value, cx: &mut Cx) -> Answer {
         "test" => tests_of(arg(args, "creation")?, cx.lib, cx.voxels)?(),
         "check" => one(check(arg(args, "creation")?, cx.lib)?),
         "tweak" => one(tweak(arg(args, "creation")?, arg(args, "knob")?, args.get("value").unwrap_or(&Value::Null), cx)?),
+        "saves" => one(saves(arg(args, "creation")?, args.get("player").and_then(Value::as_str), args.get("start_over").and_then(Value::as_bool).unwrap_or(false), cx)?),
         "look_around" => one(pretty(&look_around(args.get("radius").and_then(Value::as_f64).unwrap_or(24.0).clamp(1.0, 64.0) as f32, cx))),
         "screenshot" => Err("there's no screen here to take a picture of".into()),
         _ => Err(format!("there's no tool called {name}")),
@@ -819,6 +826,26 @@ fn tweak(id: &str, key: &str, value: &Value, cx: &mut Cx) -> Result<String, Stri
     let label = k.label.clone();
     cx.edits.0.push((id.to_string(), key.to_string(), v));
     Ok(format!("{label} is set; {id} reloads with it in a moment."))
+}
+
+/// What the player's own game keeps for whoever is here, emptied first when
+/// asked.
+fn saves(id: &str, player: Option<&str>, again: bool, cx: &mut Cx) -> Result<String, String> {
+    known(cx, id)?;
+    if matches!(cx.net.role, Role::Client(_)) {
+        return Err("saves are the host's: try this in a world of your own".into());
+    }
+    if !cx.lib.list.get(id).is_some_and(|c| c.editable()) {
+        return Err(format!("{id} isn't one of the player's own creations: its saves are its maker's to look at"));
+    }
+    if again && player.is_none() {
+        return Err("say which player starts over".into());
+    }
+    let shared = &mut *cx.scripts.shared.lock().unwrap();
+    let names = shared.names.iter().map(|(p, n)| (*p, n.clone())).collect();
+    let kept = shared.saves.look(id, &names, player, again)?;
+    let lines: Vec<String> = kept.iter().map(|(name, used, data)| format!("{name} ({used} of {} bytes): {}", crate::saves::MOST, pretty(data))).collect();
+    Ok(format!("{}{}", if again { "Started over; the creation hears of them again on its next tick.\n" } else { "" }, lines.join("\n")))
 }
 
 fn look_around(radius: f32, cx: &Cx) -> Value {
