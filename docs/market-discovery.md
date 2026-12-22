@@ -113,6 +113,28 @@ Roadmap: D1 ships the Play tab; the Make and collect tab arrives with D1 as a re
 * **Genres** are a fixed list a maker picks up to three from (no free-form tags): Party, Survival, Co-op, Versus, Racing and parkour, Building and contests, Puzzle, Roleplay and social, Minigame collection, Creative and showcase. New genres are added by staff. This keeps kid-safe names, avoids tag spam and lets rows be designed.
 * **Declared play facts** live in the manifest as a checked `[game]` table: `genres`, `players = [min, max]`, `session_minutes` (a hint), `pad = true|false`, `teams`. The market's `checks.rs` verifies it, and the game already reads min and max for pools. Facts a maker can't fake (real session length, real player counts) come from telemetry.
 
+## 4b. Themes: seasons, holidays and styles
+
+Genres say how a game plays. **Themes** say what it feels like or when it fits, and a game has both. A maker picks up to three themes from a fixed list (same safety reasoning as genres: no free-typed tags).
+
+| Kind of theme | Examples | How it shows up |
+|---|---|---|
+| **Seasonal** | Winter, Spring, Summer, Autumn | Rows rotate with the calendar by default. |
+| **Holiday** | Christmas (elves, candy canes, Elf Bowling), Halloween, Lunar New Year, Easter, Thanksgiving, Valentine's, 4th of July, Diwali, and others staff add | Each holiday has a **date window** (`shelves.from` and `to`, already planned) with a lead time, so Christmas starts in mid November and ends in early January. Inside the window a Discover **banner row** goes to the top, the Lobby kiosk and web home show it, and a small badge appears on matching tiles. Outside it the themed games are still findable by search and the theme chip, just not promoted. |
+| **Style** | Cozy, Spooky, Cute, Retro, Sci-fi, Fantasy, Western, Underwater, Space, Farm | Permanent rows and chips, like genres. |
+
+Details:
+
+* **Holiday mixes everything.** A Christmas shelf holds games (Elf Bowling), worlds (a snowy village), creatures (elves, reindeer), food (candy canes), pieces and looks (elf hats) and packs ("Christmas pack"). That is the main reason themes sit on every kind, not only on games.
+* **Declared in the manifest** next to genres (`[game] themes = ["christmas", "cozy"]`, and a `[themes]` list on other kinds), checked against the fixed list in `checks.rs`. Staff can add a theme without a release, and a holiday's dates live on the market (`holidays` table), not in the game, so dates can change.
+* **Seasonal events are the biggest reason for people to come back.** Staff schedule an event with the existing schedule tools (Arcade pools for themed games open for the window, mystery tiles beforehand: "Something is coming in December"). A game that fits the holiday gets a visible **Holiday jam** invitation (the jams system): a theme and dates, with winners promoted in the Green and the banner row.
+* **Hemisphere and taste.** The player's own clock picks the season; a toggle "Hide holiday rows" and "Only holidays I choose" in Settings so that a holiday the family doesn't celebrate is not pushed (some players don't want Christmas or Halloween). Defaults show the main US holidays, and staff choose which holidays get banners.
+* **Kid safety.** All themes are plain words; moderation checks that a game labeled Christmas is about it (the AI review includes the theme labels), so a theme can't be used as a hook for bait.
+* **Optional visual theme.** The Discover screen can wear the season (snow along the edge, a different header glyph) as pure decoration that never moves the camera and turns off with Reduce flashing; art is a later nicety, not in D1.
+* **Ranking.** A matching theme in its window gives a modest boost inside the banner row only; it does not change the global trending score.
+
+Roadmap: themes ship with genres in D0 (the list and the manifest field), the date-window banner in D1, event scheduling and jam tie-in in D4 and D5.
+
 ## 5. Ranking, ratings and recommendations
 
 Today's trending is `(stars * 3 + plays + remixes * 5 + 1) / (age_days + 2)`. It rewards old popular things and ignores whether anyone enjoyed them.
