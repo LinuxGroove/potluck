@@ -105,6 +105,7 @@ pub enum Done {
     /// A maker is followed now, or isn't any more.
     Followed(String, bool),
     Arcade(crate::arcade::News),
+    Numbers(crate::numbers::News),
     /// The makers this player follows, and how many follow them.
     Follows(Vec<Maker>, i64),
     /// All the player's own creations on the market.
@@ -1717,6 +1718,33 @@ impl ShareJobs {
             };
             let r = r.map_err(|e| sentence(&e.text())).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
             Done::Arcade(crate::arcade::News::Stands(code, r))
+        });
+    }
+
+    /// How one of the player's own is doing.
+    pub fn numbers(&self, who: &Who, code: &str) {
+        let code = code.to_string();
+        self.run(who, move |c| {
+            let r = c.market("GET", &format!("/api/c/{code}/numbers"), None).map_err(|e| sentence(&e.text())).and_then(|v| serde_json::from_value(v).map_err(|_| "This needs a newer Potluck.".into()));
+            Done::Numbers(crate::numbers::News::Here(code, r))
+        });
+    }
+
+    /// The same for a coding helper, by the creation's code.
+    pub fn numbers_for(&self, who: &Who, code: String, reply: std::sync::mpsc::Sender<crate::bridge::Answer>) {
+        self.run(who, move |c| {
+            let r = c.market("GET", &format!("/api/c/{code}/numbers"), None).map_err(|e| sentence(&e.text()));
+            let _ = reply.send(r.map(|v| vec![crate::bridge::Part::Text(serde_json::to_string_pretty(&v).unwrap_or_default())]));
+            Done::Quiet
+        });
+    }
+
+    /// Asks for something about one of the player's own.
+    pub fn numbers_ask(&self, who: &Who, code: &str, path: String, what: Value, said: &'static str) {
+        let code = code.to_string();
+        self.run(who, move |c| {
+            let r = c.market("POST", &path, Some(what)).map(|_| said).map_err(|e| sentence(&e.text()));
+            Done::Numbers(crate::numbers::News::Asked(code, r))
         });
     }
 

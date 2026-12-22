@@ -58,6 +58,7 @@ async fn mine(State(app): State<Shared>, h: HeaderMap) -> Response {
                 }
             }
             (promises())
+            (crate::makers_web::filming(&app, &me))
         }
         @if asked["state"] == "waiting" {
             div.box style="max-width:640px" {

@@ -448,12 +448,12 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
         "guide",
         "The creation API",
         "How to make creations. Without arguments: what a creation is, the sandbox's rules and the list of the guide's pages. With `page`, one page (hud, stage, games, creatures and so on), so you read only what the job needs. With `example`, every file of a small finished game. Read the start before writing a creation.",
-        r#"{"type":"object","properties":{"page":{"type":"string","description":"One of the pages the start lists, or all"},"example":{"type":"string","description":"team-arena, obstacle-run, gem-garden, lantern-watch, hush-hour or lost-kite"},"types":{"type":"boolean","description":"The API's Luau types (types/potluck.d.luau) instead"}}}"#,
+        r#"{"type":"object","properties":{"page":{"type":"string","description":"One of the pages the start lists, or all"},"example":{"type":"string","description":"team-arena, obstacle-run, gem-garden, lantern-watch, hush-hour, holiday-hunt or lost-kite"},"types":{"type":"boolean","description":"The API's Luau types (types/potluck.d.luau) instead"}}}"#,
     ),
     (
         "new_game",
         "Start a new game",
-        "Makes a new creation of the player's own from one that already works, in a folder of its own, and says where. `from` is a starting shape, each a small whole game with its own screen and tests: team-arena (two teams, rounds, a score), obstacle-run (a course against the clock), gem-garden (collect and upgrade, with a shop and saves), lantern-watch (everyone against waves), hush-hour (hide and seek) or lost-kite (a story walk). Or the id of any creation here, which makes a remix of it. Then edit its files, reload and test it. It isn't started in the world: the player hosts a mini game from Games.",
+        "Makes a new creation of the player's own from one that already works, in a folder of its own, and says where. `from` is a starting shape, each a small whole game with its own screen and tests: team-arena (two teams, rounds, a score), obstacle-run (a course against the clock), gem-garden (collect and upgrade, with a shop and saves), lantern-watch (everyone against waves), hush-hour (hide and seek), holiday-hunt (find hidden treats together, dressed for the holiday) or lost-kite (a story walk). Or the id of any creation here, which makes a remix of it. Then edit its files, reload and test it. It isn't started in the world: the player hosts a mini game from Games.",
         r#"{"type":"object","properties":{"name":{"type":"string","description":"What the game is called, 2 to 40 letters"},"about":{"type":"string","description":"One or two sentences about it for its page"},"from":{"type":"string","description":"A starting shape, or the id of a creation to remix (team-arena unless said)"}},"required":["name"]}"#,
     ),
     (
@@ -511,6 +511,12 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
         r#"{"type":"object","properties":{"words":{"type":"string","description":"What to look for, such as \"horse\""},"kind":{"type":"string","enum":["creature","block","item","vehicle","food","tool","npc","building","sky","music","hud"],"description":"Only this kind"}}}"#,
     ),
     (
+        "numbers",
+        "See how a shared creation is doing",
+        "How one of the player's own creations is doing on the market, in totals: players each day for four weeks, minutes played, how many come back or leave within a minute, which rows people find it in, thumbs and what players say, favorites, remixes and reports by reason. Read the notes first, then suggest one change that could help most.",
+        r#"{"type":"object","properties":{"creation":{"type":"string","description":"The id of one of the player's own creations that they shared"}},"required":["creation"]}"#,
+    ),
+    (
         "saves",
         "Look at a game's saves",
         "What one of the player's own running creations keeps for the players in this world (@potluck/saves), with how much of the 64 KB each uses. With start_over it empties a player's first and the creation hears them come in as new (saves.ready calls again), to try the first time someone plays. Only what's kept on this computer: never anyone's progress on LinuxGroove's servers.",
@@ -540,13 +546,13 @@ fn tools() -> Vec<Value> {
     TOOLS
         .iter()
         .map(|(name, title, about, schema)| {
-            let read_only = matches!(*name, "creations" | "guide" | "log" | "check" | "look_around" | "screenshot" | "hud_preview" | "find_parts");
+            let read_only = matches!(*name, "creations" | "guide" | "log" | "check" | "look_around" | "screenshot" | "hud_preview" | "find_parts" | "numbers");
             json!({
                 "name": name,
                 "title": title,
                 "description": about,
                 "inputSchema": serde_json::from_str::<Value>(schema).unwrap_or(json!({"type":"object"})),
-                "annotations": { "readOnlyHint": read_only, "openWorldHint": matches!(*name, "publish" | "find_parts") },
+                "annotations": { "readOnlyHint": read_only, "openWorldHint": matches!(*name, "publish" | "find_parts" | "numbers") },
             })
         })
         .collect()
@@ -1111,6 +1117,22 @@ fn serve(
                 let said = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").trim().chars().take(60).collect::<String>();
                 match (&jobs, &settings) {
                     (Some(jobs), Some(settings)) => jobs.find_parts(&crate::share::Who { young: settings.young || !settings.age_asked, ..crate::share::Who::of(settings) }, said("words"), said("kind"), reply),
+                    _ => {
+                        let _ = reply.send(Err("the market can't be reached from here".into()));
+                    }
+                }
+            }
+            Call::Tool { name, args, reply } if name == "numbers" => {
+                let own = arg(&args, "creation").and_then(|id| match lib.list.get(id) {
+                    Some(c) if c.origin == Origin::Mine => c.code.clone().ok_or_else(|| "it isn't shared yet, so there's nothing to count: publish it first".to_string()),
+                    Some(_) => Err("only the player's own creations have numbers here".into()),
+                    None => Err(format!("there's no creation \"{id}\"")),
+                });
+                match (own, &jobs, &settings) {
+                    (Ok(code), Some(jobs), Some(settings)) if settings.age_asked => jobs.numbers_for(&crate::share::Who::of(settings), code, reply),
+                    (Err(why), ..) => {
+                        let _ = reply.send(Err(why));
+                    }
                     _ => {
                         let _ = reply.send(Err("the market can't be reached from here".into()));
                     }

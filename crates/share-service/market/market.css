@@ -184,3 +184,12 @@ section.row h2 { margin: 0 0 10px; }
 .tile .badge { position: absolute; top: 22px; left: 24px; background: var(--ink); color: var(--bg); }
 span.cover.none { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; margin: 0 0 8px; background: var(--chip); color: var(--dim); font-family: var(--display); font-size: 34px; }
 form.vote { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0 16px; font-weight: 700; }
+
+/* how a creation is doing */
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding: 8px 0 0; border-bottom: 1px solid var(--line); }
+.bars span { flex: 1; min-width: 2px; background: var(--mint); border-radius: 3px 3px 0 0; }
+.scroll { overflow-x: auto; }
+table.nums { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.nums th { text-align: left; color: var(--dim); font-weight: 700; padding: 6px 10px 6px 0; }
+table.nums td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); }
+table.nums td + td, table.nums th + th { text-align: right; font-variant-numeric: tabular-nums; }

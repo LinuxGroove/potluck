@@ -146,6 +146,8 @@ pub struct Me {
     pub stage: crate::stage::Stage,
     /// Its camera, when it holds (`stage::view::settle`).
     pub shot: Option<crate::stage::Camera>,
+    /// The free camera, while filming (`film`).
+    pub film: Option<crate::film::Eye>,
     /// Its colors, when they hold.
     pub air_now: Option<crate::stage::Air>,
     /// Jumps taken since the ground.
@@ -297,6 +299,7 @@ impl Default for Me {
             view: View::First,
             stage: Default::default(),
             shot: None,
+            film: None,
             air_now: None,
             hops: 0,
             target: None,
@@ -1681,6 +1684,11 @@ pub fn place_camera(
         *t = crate::skins::mirror_camera(me.pos, way, far, aspect, mirror.zoom);
         return;
     }
+    // filming: the camera is where the player flew it
+    if let Some(eye) = me.film {
+        *t = Transform::from_translation(eye.at).with_rotation(Quat::from_euler(EulerRot::YXZ, eye.yaw, eye.pitch, 0.0));
+        return;
+    }
     let eye = me.eye() - Vec3::Y * me.step_lag;
     let goal = match &me.shot {
         Some(s) => crate::stage::view::place(s, &voxels, me.pos - Vec3::Y * me.step_lag, eye, me.yaw, me.pitch),
@@ -1718,7 +1726,7 @@ impl View {
 impl Me {
     /// Seen through the player's own eyes (what's in hand is drawn, the body is hidden).
     pub fn first_person(&self) -> bool {
-        self.shot.as_ref().map_or(self.view == View::First, |s| !s.shows_body())
+        self.film.is_none() && self.shot.as_ref().map_or(self.view == View::First, |s| !s.shows_body())
     }
     /// A game's push (`stage.push`): off the ground, unless it's flat.
     pub fn pushed(&mut self, by: Vec3) {

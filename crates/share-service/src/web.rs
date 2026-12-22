@@ -447,7 +447,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
     };
     let boards = app.boards_for(&c.code).unwrap_or_default();
     let in_jams = app.jams_of(&c).unwrap_or_default();
-    let can_enter = app.current_jam().ok().flatten().filter(|_| mine).filter(|j| !in_jams.iter().any(|i| i.id == j.id) && c.visibility == "everyone" && matches!(c.listing.as_str(), "listed" | "waiting") && c.base.is_none());
+    let can_enter: Vec<crate::jams::Jam> = if mine { app.running_jams().unwrap_or_default().into_iter().filter(|j| !in_jams.iter().any(|i| i.id == j.id) && j.takes(&c)).collect() } else { vec![] };
     let shown = q.v.and_then(|n| versions.iter().find(|v| v.n == n && (mine || v.state != "held"))).or_else(|| if mine { versions.first() } else { versions.iter().find(|v| v.state != "held") });
     let Some(shown) = shown.cloned() else { return error_page(&app, &p, 404, "This creation has no version you can see yet.") };
     let manifest: Option<Manifest> = serde_json::from_str(&shown.manifest).ok();
@@ -496,12 +496,13 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                     @if c.all_ages { " · " span.tag.ok { "Checked for all ages" } }
                     @for j in &in_jams { " · " a.tag href={ "/jams/" (j.slug) } { "In the " (j.theme) " jam" } }
                 }
-                @if let Some(j) = &can_enter {
+                @for j in &can_enter {
                     form.inline method="post" action={ "/jams/" (j.slug) "/enter" } {
                         input type="hidden" name="code" value=(c.code);
-                        button.btn type="submit" { "Enter it in this week's jam: " (j.theme) }
+                        button.btn type="submit" { @if j.holiday.is_empty() { "Enter it in this week's jam: " (j.theme) } @else { "Enter it in the " (j.theme) " jam" } }
                     }
                 }
+                @if mine && !c.draft() { a.btn href={ "/c/" (c.code) "/numbers" } { "How it's doing" } " " }
                 @if mine && c.minigame && c.visible_to_all() { a.btn href={ "/c/" (c.code) "/arcade" } { "The Arcade" } }
                 @if p.me.as_ref().is_some_and(|m| m.moderator) && c.latest > 0 {
                     form.inline method="post" action={ "/c/" (c.code) "/all-ages" } {
@@ -528,6 +529,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
         }
         @if !c.about.is_empty() { p { (c.about) } }
         (facts)
+        (crate::makers_web::videos(&app, &p, &c))
         nav.tabs {
             a.on[tab == "code"] href=(tab_link("code")) { "Code" }
             a.on[tab == "versions"] href=(tab_link("versions")) { "Versions" i { (versions.iter().filter(|v| mine || v.state != "held").count()) } }
@@ -1104,6 +1106,7 @@ async fn maker(State(app): State<Shared>, h: HeaderMap, Path(who): Path<String>)
                 h1 { (a.name) }
                 p.sub { "@" (a.handle) (copy_btn(&a.handle, "handle")) " · making things since " (ago(a.created)) @if me_too { " · " a href="/me/profile" { "edit your profile" } } }
                 @if !a.about.is_empty() { p.about { (a.about) } }
+                (crate::makers_web::badges(&app, &a, "made"))
                 @if let Some(on) = follows {
                     form.inline method="post" action={ "/@" (a.handle) "/follow" } {
                         button.btn type="submit" name="on" value=(if on { "0" } else { "1" }) { @if on { "Following" } @else { "Follow" } }
@@ -1208,6 +1211,8 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
                         p { @if app.cfg.invite_only && me.beta { span.tag.ok { "In the closed beta" } " " } @if testing.is_some() { span.tag.ok { "Play tester" } } }
                     }
                     @if !me.about.is_empty() { p.about { (me.about) } }
+                    (crate::makers_web::badges(&app, &me, "made"))
+                    (crate::makers_web::badges(&app, &me, "played"))
                 }
             }
             div.acts {
@@ -1240,6 +1245,7 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
                         a href={ "/c/" (c.code) } { b { (c.name) } }
                         span.codechip { (pretty(&c.code)) }
                         span.tag { (c.listing) }
+                        a href={ "/c/" (c.code) "/numbers" } { "How it's doing" }
                         span.when { "version " (c.latest) " · " (ago(c.updated)) }
                     }
                 }
@@ -1441,9 +1447,15 @@ async fn review(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ReviewQ
             None => groups.push((id, c, v, vec![(why, detail)], t)),
         }
     }
+    // a holiday won't wait: what's for one that's near is next after reports
+    let near: Vec<&str> = {
+        let t = now();
+        potluck_catalog::THEMES.iter().map(|x| x.0).filter(|h| (0..4).any(|w| potluck_catalog::calendar::is_on(h, t + w * 14 * crate::limits::DAY))).collect()
+    };
+    groups.sort_by_key(|g| (!g.3.iter().any(|w| w.0 == "reports"), !g.1.themes.iter().any(|x| near.contains(&x.as_str()))));
     let body = html! {
         h1 { "Review queue" }
-        p { a href="/review/rows" { "Rows and holidays on the front page" } }
+        p { a href="/review/rows" { "Rows and holidays on the front page" } " · " a href="/review/makers" { "Featuring, videos and votes" } }
         p.sub { "Creations wait here before they're listed for Everyone, when players report them, and when a check wants a person to look. Reported ones come first." }
         @if !q.invites.is_empty() {
             div.note.ok { "New invite codes: " span.mono { (q.invites.replace(',', ", ")) } (copy_btn(&q.invites.replace(',', ", "), "invite codes")) }
@@ -2367,10 +2379,15 @@ async fn jams_page(State(app): State<Shared>, h: HeaderMap) -> Response {
         Ok(l) => l,
         Err(e) => return fail_page(&app, &p, e),
     };
-    let current = all.iter().find(|j| j.running()).cloned();
+    let current = all.iter().find(|j| j.running() && j.holiday.is_empty()).cloned();
+    let holidays: Vec<(&crate::jams::Jam, usize, Vec<Creation>)> = all
+        .iter()
+        .filter(|j| j.running() && !j.holiday.is_empty())
+        .map(|j| (j, app.jam_entries(j).map_or(0, |e| e.len()), p.me.as_ref().and_then(|m| app.could_enter(m, j).ok()).unwrap_or_default()))
+        .collect();
     let entries = current.as_ref().map(|j| app.jam_entries(j).unwrap_or_default()).unwrap_or_default();
     let mine = match (&p.me, &current) {
-        (Some(me), Some(_)) => app.could_enter(me).unwrap_or_default(),
+        (Some(me), Some(j)) => app.could_enter(me, j).unwrap_or_default(),
         _ => vec![],
     };
     let past: Vec<(crate::jams::Jam, Vec<crate::jams::Entry>)> = all.iter().filter(|j| j.over()).take(12).map(|j| (j.clone(), app.favourites(j).unwrap_or_default())).collect();
@@ -2393,7 +2410,16 @@ async fn jams_page(State(app): State<Shared>, h: HeaderMap) -> Response {
                     div.grid { @for e in &entries { (card(&e.creation)) } }
                 }
             }
-            None => { div.empty { "No jam is running just now." } }
+            None => { @if holidays.is_empty() { div.empty { "No jam is running just now." } } }
+        }
+        @for (j, n, mine) in &holidays {
+            div.jam {
+                span.kind { "Holiday jam" }
+                h2 { a href={ "/jams/" (j.slug) } { (j.theme) } }
+                @if !j.about.is_empty() { p { (j.about) } }
+                p.sub { (jam_dates(j)) " · " (entries_count(*n)) }
+                (enter_form(j, mine))
+            }
         }
         @if !coming.is_empty() {
             h2 { "Coming up" }
@@ -2440,7 +2466,7 @@ async fn jam_page(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<Stri
     };
     let entries = app.jam_entries(&j).unwrap_or_default();
     let mine = match &p.me {
-        Some(me) if j.running() => app.could_enter(me).unwrap_or_default(),
+        Some(me) if j.running() => app.could_enter(me, &j).unwrap_or_default(),
         _ => vec![],
     };
     let me = p.me.as_ref().map(|m| m.user_id.clone()).unwrap_or_default();

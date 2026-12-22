@@ -101,6 +101,7 @@ function test.answer(player, choice) ask("answer", player, choice) end
 function test.hold(player, block) ask("hold", player, block) end
 function test.from_half(player, topic, value) ask("from_half", player, topic, value) end
 function test.danger(level) ask("danger", level) end
+function test.holiday(name) ask("holiday", name) end
 function test.rule(name, on) ask("rule", name, on) end
 function test.daytime(time) ask("daytime", time) end
 -- 0.16: the host opens or closes the share screen (`world.sharing`)
@@ -1047,6 +1048,14 @@ impl Harness {
                     rules.flip(&name);
                 }
                 self.scripts.set_rules(rules);
+                nothing
+            }
+            "holiday" => {
+                let name = arg(1).and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap_or_default();
+                if !name.is_empty() && !potluck_catalog::theme(&name).is_some_and(|t| t.1 == potluck_catalog::Sort::Holiday) {
+                    return Err(Stop::Problem(format!("test.holiday: \"{name}\" isn't a holiday (christmas, halloween and the others in the list of themes)")));
+                }
+                self.scripts.set_holiday(Some(name));
                 nothing
             }
             "danger" => {

@@ -188,6 +188,7 @@ export type World = {
 	aims: (item: string, on: boolean?) -> (),
 	-- 0.21
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
+	holiday: (name: string?) -> any, -- 0.54: with a name, whether it's that holiday's time of year; with none, the one on now, or nil
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory") -> boolean, -- 0.28: what the world allows (keep_inventory: 0.45)
 	-- 0.29: for the item guide. 0.42: a recipe may have a `shape` (rows of up to 3 letters, a space for an empty square, with a `key` from letters to names), `cut` (takes exactly the named blocks, not any planks) and `hand` (fits the backpack's 2 by 2); a station's `block` makes it a crafting grid opened by using that block
 	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string?, shape: { string }?, key: { [string]: string }?, cut: boolean?, hand: boolean? } }, options: { block: string? }?) -> (),
@@ -385,6 +386,7 @@ export type Test = {
 	hold: (player: Player, block: string?) -> (),
 	from_half: (player: Player, topic: string, value: Stored?) -> (), -- 0.3
 	danger: (level: "peaceful" | "gentle" | "normal" | "hard") -> (), -- 0.7: the world's, for this case
+	holiday: (name: string) -> (), -- 0.18: makes it that holiday, for this case ("" for an ordinary day)
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory", on: boolean) -> (), -- 0.9: the world's, for this case
 	daytime: (time: number) -> (), -- 0.8: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset; it stays there
 	sharing: (on: boolean) -> (), -- 0.16

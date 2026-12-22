@@ -1114,6 +1114,9 @@ pub fn thing_items(key: &str, focus: &Focus, lib: &Library, settings: &Settings,
                     }
                 }
             }
+            if !i.code.is_empty() && page.is_some_and(|t| t.me.mine) {
+                v.push(button("How it's doing", Act::Numbers(crate::numbers::Ask::Open(i.code.clone()))));
+            }
             if i.play == "round" && !i.code.is_empty() && !settings.young && page.is_some_and(|t| t.me.mine) {
                 v.push(button("The Arcade", Act::Arcade(crate::arcade::Ask::Open(i.code.clone()))));
             }

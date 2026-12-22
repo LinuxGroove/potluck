@@ -36,6 +36,7 @@ pub const SHAPES: &[Shape] = &[
     Shape { id: "gem-garden", name: "Collect and upgrade", game: "Gem Garden", about: "Pick gems, sell them, buy upgrades. It has a shop, and keeps what each player earned.", files: files!("shapes/gem-garden") },
     Shape { id: "lantern-watch", name: "Co-op defense", game: "Lantern Watch", about: "Everyone on one side against waves of gloops. The waves are a list, one line each.", files: files!("shapes/lantern-watch") },
     Shape { id: "hush-hour", name: "Hide and seek", game: "Hush Hour", about: "Some hide in a garden, some seek. The garden is a map drawn in letters.", files: files!("shapes/hush-hour") },
+    Shape { id: "holiday-hunt", name: "Holiday hunt", game: "Holiday Hunt", about: "Everyone finds the hidden treats together. The village dresses up for the holiday by itself, and holiday games get a row and a jam of their own.", files: files!("shapes/holiday-hunt") },
     Shape { id: "lost-kite", name: "Story walk", game: "The Lost Kite", about: "People to talk to, a path to follow and a story told in pages, with a camera for each scene.", files: files!("shapes/lost-kite") },
 ];
 

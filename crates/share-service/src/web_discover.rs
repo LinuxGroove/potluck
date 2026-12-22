@@ -66,11 +66,11 @@ pub(crate) async fn home(app: &App, p: &Page, tab: &str) -> Response {
         Err(e) => return fail_page(app, p, e),
     };
     let making = tab == "make";
-    let jam = app.current_jam().ok().flatten();
+    let jams = app.running_jams().unwrap_or_default();
     let body = html! {
-        @if let Some(j) = &jam {
+        @for j in &jams {
             a.jamband href={ "/jams/" (j.slug) } {
-                span.kind { "This week's jam" } " " b { (j.theme) } " " span.sub { "ends " (until(j.ends)) }
+                span.kind { @if j.holiday.is_empty() { "This week's jam" } @else { "Holiday jam" } } " " b { (j.theme) } " " span.sub { "ends " (until(j.ends)) }
             }
         }
         @if let Some(hol) = got.holiday.as_ref().filter(|_| !making) {

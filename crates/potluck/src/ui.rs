@@ -125,6 +125,11 @@ pub enum Screen {
     Seat,
     /// A game of the player's own, by its code: in the Arcade or not.
     Offer(String),
+    /// How a game of the player's own is doing on the market.
+    Numbers(String),
+    /// Streamer mode and the camera tools; and the free camera, with nothing drawn.
+    Film,
+    Shooting,
     /// Going back a version, or taking a creation off the market.
     Undo(String),
     /// One friend, by handle: their world, removing or blocking them.
@@ -241,6 +246,10 @@ pub enum Act {
     Follow(String, bool),
     /// Players' games on our servers (`arcade::acts`).
     Arcade(crate::arcade::Ask),
+    /// How the player's own game is doing (`numbers::acts`).
+    Numbers(crate::numbers::Ask),
+    /// Filming (`film::acts`).
+    Film(crate::film::Ask),
     /// A maker the player follows.
     OpenFollowing(String),
     /// Discover's search.
@@ -835,6 +844,7 @@ pub struct Focus {
     /// player's own stands with it.
     pub seat: Option<crate::arcade::Seat>,
     pub stands: Option<crate::arcade::Stands>,
+    pub numbers: Option<crate::numbers::Numbers>,
     /// The worlds kept for mini games, what the market said of which the
     /// official servers run, and the code being fetched to play (and whether
     /// to host it).
@@ -1062,6 +1072,7 @@ impl Default for Focus {
             arrange: Default::default(),
             seat: None,
             stands: None,
+            numbers: None,
             video: None,
             screen: Screen::Title,
             sel: 0,
@@ -2468,7 +2479,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             if let Some(j) = &focus.jam {
                 v.push(go("This week's jam", Act::Market(format!("/jams/{}", j.slug), j.theme.clone()), j.theme.clone()));
             }
-            v.push(toggle("Streamer mode", "streamer", settings.streamer));
+            v.push(go("Stream and film", Act::Film(crate::film::Ask::Open), if settings.streamer { "Streamer mode on" } else { "" }));
             v.push(button("Back", Act::Back));
             ("This world".into(), v)
         }
@@ -3292,6 +3303,9 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
         }
         Screen::Seat => crate::arcade::seat_page(focus, settings),
         Screen::Offer(code) => crate::arcade::offer_page(focus, code),
+        Screen::Numbers(code) => crate::numbers::page(focus, code),
+        Screen::Film => crate::film::page(focus, settings),
+        Screen::Shooting => (String::new(), vec![]),
         Screen::PartyInvite => crate::party::invite_page(focus),
         Screen::PartyMember(h) => crate::party::member_page(focus, h),
         Screen::Trip => crate::party::trip_page(focus),
@@ -3667,7 +3681,7 @@ pub fn menu_input(
         focus.keys_pad = c.pad;
     }
     // the color picker has the keys while it's open (`ui::draw::picker::input`)
-    if focus.playing() || focus.keyboard.is_some() || (focus.screen == Screen::Maker && focus.picking.is_some()) {
+    if focus.playing() || focus.screen == Screen::Shooting || focus.keyboard.is_some() || (focus.screen == Screen::Maker && focus.picking.is_some()) {
         return;
     }
     // a part of the HUD is being carried (`arrange::carry`): only putting it down is chosen here
@@ -4208,7 +4222,7 @@ pub fn menu_input(
             Screen::Invite => Some(Act::Back),
             Screen::NewWorld(host) => Some(Act::NewWorldCancel(*host)),
             Screen::Trip => Some(Act::Social(crate::party::Ask::Stay)),
-            Screen::Seat | Screen::Offer(_) => Some(Act::Back),
+            Screen::Seat | Screen::Offer(_) | Screen::Numbers(_) | Screen::Film => Some(Act::Back),
             Screen::Friend(_) | Screen::ParentOk(_) | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::PartyInvite | Screen::PartyMember(_) | Screen::Video | Screen::OwnName(_) => Some(Act::Back),
             Screen::Unpublish(id) => Some(Act::Inside(id.clone())),
             Screen::GoBack(id) => Some(Act::OpenUndo(id.clone())),
@@ -5051,7 +5065,7 @@ pub fn cursor(
     mut was: Local<(bool, bool)>,
 ) {
     let Ok((window, mut opts)) = windows.single_mut() else { return };
-    let grab = focus.playing();
+    let grab = focus.playing() || focus.screen == Screen::Shooting;
     let ask = grab != was.0 || (window.focused && !was.1) || mouse.just_pressed(MouseButton::Left);
     *was = (grab, window.focused);
     let mode = if grab { CursorGrabMode::Locked } else { CursorGrabMode::None };

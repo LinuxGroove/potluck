@@ -18,6 +18,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod calendar;
 pub mod names;
 
 /// How a game plays: (key, what players see).
@@ -95,6 +96,9 @@ pub struct Game {
     /// Everything in it works on a controller; said only when it isn't so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pad: Option<bool>,
+    /// Players may use the free camera in it anywhere, for filming.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub film: bool,
 }
 
 impl Game {

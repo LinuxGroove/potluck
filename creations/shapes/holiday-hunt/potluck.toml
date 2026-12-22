@@ -1,0 +1,54 @@
+name = "Holiday Hunt"
+by = "Potluck"
+kind = "game"
+minigame = true
+about = "Treats are hidden all over a little village. Find every one together before the clock runs out. The village dresses up for whatever holiday it is."
+main = "main.luau"
+client = "client.luau"
+version = 1
+license = "CC-BY-4.0"
+# name your holiday here too, such as themes = ["christmas", "cozy"], and the
+# game gets into that holiday's row and jam every year
+themes = ["cozy"]
+
+[game]
+genres = ["coop", "party"]
+players = [1, 12]
+minutes = 4
+film = true
+
+[needs]
+world = "0.54"
+tweak = "0.1"
+game = "0.3"
+arena = "0.3"
+sound = "0.3"
+hud = "0.1"
+stage = "0.1"
+
+[hud]
+accent = "#ffd36a"
+font = "Round"
+hotbar = "off"
+health = "off"
+hunger = "off"
+armor = "off"
+xp = "off"
+minimap = "off"
+coordinates = "off"
+goal = "off"
+hand = "off"
+
+[tunes.hunt]
+tempo = 108
+step = 0.5
+
+[tunes.hunt.parts.bells]
+wave = "triangle"
+notes = "E5 . G5 . | C5 . E5 . | D5 . F5 . | B4 . D5 ."
+gain = 0.3
+
+[tunes.hunt.parts.steps]
+wave = "sine"
+notes = "C3 . G3 . | A2 . E3 . | F2 . C3 . | G2 . D3 ."
+gain = 0.45

@@ -464,6 +464,8 @@ pub fn cases() -> Vec<Case> {
         Case { long: false, name: "report by code", set: |w| go(w, Screen::ReportCode("K7M2QX4P".into())) },
         Case { long: true, name: "a market game's page", set: |w| { found(w); go(w, Screen::GamePage("K7M2QX4P".into())) } },
         Case { long: false, name: "waiting for a seat", set: |w| { focus(w).seat = Some(crate::arcade::Seat { name: "Sky golf with friends".into(), said: Some(crate::arcade::Go::Waiting { place: 12 }), ..Default::default() }); go(w, Screen::Seat) } },
+        Case { long: false, name: "stream and film", set: |w| { focus(w).status = "The free camera is for your own worlds, for watching a round, and for games that allow it.".into(); go(w, Screen::Film) } },
+        Case { long: true, name: "how a game is doing", set: |w| { focus(w).numbers = Some(crate::numbers::sample()); go(w, Screen::Numbers("K7M2QX4P".into())) } },
         Case { long: false, name: "no seat came", set: |w| { focus(w).seat = Some(crate::arcade::Seat { name: "Sky golf with friends".into(), no: "That game doesn't have 8 seats, so your party can't stay together there.".into(), ..Default::default() }); go(w, Screen::Seat) } },
         Case {
             long: false,

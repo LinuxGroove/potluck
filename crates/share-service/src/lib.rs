@@ -24,6 +24,8 @@ pub mod identity;
 pub mod jams;
 pub mod limits;
 pub mod live;
+pub mod makers;
+pub mod makers_web;
 pub mod market;
 pub mod pieces;
 pub mod playtest;
@@ -67,6 +69,7 @@ pub fn router(app: std::sync::Arc<market::App>) -> axum::Router {
         .merge(saves_web::routes())
         .merge(arcade_web::routes())
         .merge(video_web::routes())
+        .merge(makers_web::routes())
         .with_state(app)
 }
 

@@ -3140,6 +3140,11 @@ pub fn share_results(
             }
             // what was chosen stays chosen as the market's things come in
             Done::Looked(path, answer) => keep_choice(&mut focus, |f| crate::discover::heard(&mut f.discover, path, answer)),
+            Done::Numbers(n) => {
+                if let Some(code) = crate::numbers::heard(n, &mut focus) {
+                    shares.numbers(&crate::share::Who::of(&settings), &code);
+                }
+            }
             Done::Arcade(n) => keep_choice(&mut focus, |f| crate::arcade::heard(n, f, &mut acts)),
             Done::Follows(l, n) => {
                 focus.makers = Some(l);

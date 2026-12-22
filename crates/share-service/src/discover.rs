@@ -10,7 +10,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
 
-use potluck_catalog::{Sort, GENRES, THEMES};
+pub use potluck_catalog::calendar::{days, year_of};
+use potluck_catalog::{calendar, Sort, GENRES, THEMES};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -113,6 +114,8 @@ const ROW_LEAST: usize = 4;
 pub const ROW_MOST: usize = 24;
 /// Reports in a week that take a game out of the rankings till a person looks.
 const SPIKE: i64 = 3;
+/// Times something new is sure to be shown before how it's liked decides.
+const QUOTA: i64 = 300;
 /// How long a game is new.
 const NEW_FOR: i64 = 30 * DAY;
 
@@ -176,6 +179,7 @@ pub struct Row {
 pub struct Holiday {
     pub theme: String,
     pub name: String,
+    pub starts: i64,
     pub ends: i64,
 }
 
@@ -195,77 +199,10 @@ pub struct Page {
 #[derive(Default)]
 pub struct Kept(Mutex<HashMap<(bool, String), (i64, i64, Page)>>);
 
-/// Days since 1970 of a date, and the date of such a day (Howard Hinnant's).
-pub fn days(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
-    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
-}
-
-pub fn year_of(t: i64) -> i64 {
-    let mut y = 1970 + t.div_euclid(DAY) * 400 / 146_097;
-    while days(y + 1, 1, 1) * DAY <= t {
-        y += 1;
-    }
-    while days(y, 1, 1) * DAY > t {
-        y -= 1;
-    }
-    y
-}
-
-/// A holiday's usual days in a year (the day itself), from the calendar or,
-/// for those that follow the moon, a short table.
-fn holiday_day(theme: &str, y: i64) -> Option<i64> {
-    let moon = |t: &[(i64, i64, i64)]| t.iter().find(|x| x.0 == y).map(|x| days(y, x.1, x.2));
-    Some(match theme {
-        "new-year" => days(y, 1, 1),
-        "valentines" => days(y, 2, 14),
-        "independence-day" => days(y, 7, 4),
-        "halloween" => days(y, 10, 31),
-        "christmas" => days(y, 12, 25),
-        // the fourth Thursday of November (1970 began on a Thursday)
-        "thanksgiving" => {
-            let first = days(y, 11, 1);
-            first + (-first).rem_euclid(7) + 21
-        }
-        // the anonymous Gregorian way of finding Easter
-        "easter" => {
-            let (a, b, c) = (y % 19, y / 100, y % 100);
-            let h = (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30;
-            let l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7;
-            let m = (a + 11 * h + 22 * l) / 451;
-            let n = h + l - 7 * m + 114;
-            days(y, n / 31, n % 31 + 1)
-        }
-        "lunar-new-year" => moon(&[(2027, 2, 6), (2028, 1, 26), (2029, 2, 13), (2030, 2, 3)])?,
-        "diwali" => moon(&[(2026, 11, 8), (2027, 10, 29), (2028, 10, 17), (2029, 11, 5), (2030, 10, 26)])?,
-        "hanukkah" => moon(&[(2026, 12, 4), (2027, 12, 24), (2028, 12, 12), (2029, 12, 1), (2030, 12, 20)])?,
-        _ => return None,
-    })
-}
-
-/// How many days before and after its day a holiday's games are promoted.
-fn holiday_span(theme: &str) -> (i64, i64) {
-    match theme {
-        "christmas" => (40, 11),
-        "halloween" => (30, 2),
-        "hanukkah" => (7, 9),
-        "new-year" => (4, 4),
-        "lunar-new-year" => (10, 15),
-        "easter" => (21, 2),
-        _ => (12, 2),
-    }
-}
-
 /// When a holiday's games are promoted in a year: (from, to).
 pub fn window(db: &Connection, theme: &str, year: i64) -> R<Option<(i64, i64)>> {
     let set: Option<(i64, i64)> = db.query_row("SELECT starts, ends FROM holidays WHERE theme = ?1 AND year = ?2", params![theme, year], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-    Ok(set.or_else(|| {
-        let (before, after) = holiday_span(theme);
-        holiday_day(theme, year).map(|d| ((d - before) * DAY, (d + after + 1) * DAY))
-    }))
+    Ok(set.or_else(|| calendar::usual(theme, year)))
 }
 
 /// The holidays on at a time, the one that ends first on top.
@@ -279,7 +216,7 @@ pub fn holidays_on(db: &Connection, t: i64) -> R<Vec<Holiday>> {
         for y in [year_of(t) - 1, year_of(t), year_of(t) + 1] {
             if let Some((a, b)) = window(db, theme, y)? {
                 if a <= t && t < b {
-                    on.push(Holiday { theme: theme.to_string(), name: name.to_string(), ends: b });
+                    on.push(Holiday { theme: theme.to_string(), name: name.to_string(), starts: a, ends: b });
                 }
             }
         }
@@ -375,9 +312,11 @@ pub fn rank(db: &Connection) -> R<usize> {
     let could = counts(db, &format!("SELECT f.game, COUNT(*) FROM ({first}) f WHERE f.first < ?2 GROUP BY f.game"), &[&(today - 30), &today])?;
     let back = counts(db, &format!("SELECT f.game, COUNT(*) FROM ({first}) f JOIN (SELECT game AS g, who AS w, day AS d FROM {PEOPLE}) n ON n.g = f.game AND n.w = f.who AND n.d = f.first + 1 WHERE f.first < ?2 GROUP BY f.game"), &[&(today - 30), &today])?;
     // thumbs from people who played it where it's measured
-    const COUNTED: &str = "votes v JOIN accounts a ON a.user_id = v.account WHERE a.banned = 0 AND (SELECT COALESCE(SUM(p.seconds), 0) FROM play_time p WHERE p.who = v.account AND p.game = v.game) >= 300";
-    let votes = counts(db, &format!("SELECT v.game, COUNT(*) FROM {COUNTED} GROUP BY v.game"), &[])?;
-    let up = counts(db, &format!("SELECT v.game, COUNT(*) FROM {COUNTED} AND v.up = 1 GROUP BY v.game"), &[])?;
+    // (an account made that day says half as much), as they were on the day
+    // staff held them, if they did
+    const COUNTED: &str = "votes v JOIN accounts a ON a.user_id = v.account LEFT JOIN vote_holds h ON h.game = v.game WHERE a.banned = 0 AND (h.since IS NULL OR v.at < h.since) AND (SELECT COALESCE(SUM(p.seconds), 0) FROM play_time p WHERE p.who = v.account AND p.game = v.game) >= 300";
+    let votes = counts(db, &format!("SELECT v.game, SUM(CASE WHEN a.created > v.at - 86400 THEN 1 ELSE 2 END)::BIGINT FROM {COUNTED} GROUP BY v.game"), &[])?;
+    let up = counts(db, &format!("SELECT v.game, SUM(CASE WHEN a.created > v.at - 86400 THEN 1 ELSE 2 END)::BIGINT FROM {COUNTED} AND v.up = 1 GROUP BY v.game"), &[])?;
     // remixes by someone else, really changed, listed, and that people played;
     // one maker counts once
     let remixes = counts(
@@ -389,9 +328,18 @@ pub fn rank(db: &Connection) -> R<usize> {
         &[],
     )?;
     let spikes: HashSet<String> = counts(db, "SELECT c.code, COUNT(*) FROM reports r JOIN creations c ON c.id = r.creation WHERE r.open = 1 AND r.created > ?1 GROUP BY c.code", &[&(t - 7 * DAY)])?.into_iter().filter(|x| x.1 >= SPIKE).map(|x| x.0).collect();
+    let on = holidays_on(db, t)?;
     let listed: Vec<(String, i64, i64, i64)> = {
-        let mut st = db.prepare("SELECT code, stars, listed_at, updated FROM creations WHERE listing = 'listed' AND base IS NULL")?;
-        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<Result<Vec<_>, _>>()?;
+        let mut st = db.prepare("SELECT code, stars, listed_at, updated, themes FROM creations WHERE listing = 'listed' AND base IS NULL")?;
+        let v = st.query_map([], |r| {
+            let (mut since, updated, themes): (i64, i64, String) = (r.get(2)?, r.get(3)?, r.get(4)?);
+            // something for a holiday that's on, made over for this year's,
+            // is new again while it lasts
+            if on.iter().any(|h| updated > h.starts - crate::jams::ANNOUNCED && themes.split(' ').any(|x| x == h.theme)) {
+                since = since.max(updated);
+            }
+            Ok((r.get(0)?, r.get(1)?, since, updated))
+        })?.collect::<Result<Vec<_>, _>>()?;
         v
     };
     let mut all: Vec<(String, i64, i64, i64)> = listed;
@@ -402,8 +350,8 @@ pub fn rank(db: &Connection) -> R<usize> {
     let n = |m: &HashMap<String, i64>, k: &str| m.get(k).copied().unwrap_or(0) as f64;
     for (key, stars, listed_at, updated) in &all {
         let e = Earned {
-            up: n(&up, key),
-            votes: n(&votes, key),
+            up: n(&up, key) / 2.0,
+            votes: n(&votes, key) / 2.0,
             week: n(&week, key),
             players: n(&players, key),
             back: if n(&could, key) >= 5.0 { n(&back, key) / n(&could, key) } else { 0.3 },
@@ -417,6 +365,9 @@ pub fn rank(db: &Connection) -> R<usize> {
         tx.execute("INSERT INTO ranks (game, score, up, votes, week, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![key, s, percent, e.votes as i64, e.week as i64, t])?;
     }
     tx.commit()?;
+    let mut reported: Vec<String> = spikes.into_iter().collect();
+    reported.sort();
+    crate::makers::look_for_trouble(db, &reported)?;
     Ok(all.len())
 }
 
@@ -451,6 +402,7 @@ pub fn chores(app: std::sync::Arc<App>) {
                 rank(&db)?;
                 if now() / DAY != night {
                     nightly(&db)?;
+                    crate::makers::keep(&db)?;
                 }
                 Ok::<_, crate::market::Fail>(now() / DAY)
             })
@@ -653,6 +605,15 @@ impl App {
         if !make {
             put(&mut page, "official", "On our servers", "", all.iter().filter(|x| x.1.official).map(|x| x.1.clone()).collect(), 1);
         }
+        for (slug, theme, holiday, codes) in crate::jams::in_jams(&db, t)? {
+            // while its holiday is on, that row has them
+            if !on.iter().any(|h| h.theme == holiday) {
+                let items = codes.iter().filter_map(|k| find(k)).collect();
+                put(&mut page, &format!("jam:{slug}"), &format!("Jam: {theme}"), "", self.turns(&db, items, t)?, 3);
+            }
+        }
+        let featured = self.featured(&db, t)?;
+        put(&mut page, "featured", "Featured", "", featured.iter().filter_map(|k| find(k)).map(|i| Item { badge: "pick".into(), ..i }).collect(), 1);
         for s in shelves(&db)?.into_iter().filter(|s| (s.tab == "make") == make && s.on(t)) {
             let items: Vec<Item> = s.keys().iter().filter_map(|k| find(k)).map(|i| if i.badge.is_empty() { Item { badge: "pick".into(), ..i } } else { i }).collect();
             put(&mut page, &format!("shelf:{}", s.slug), &s.title, &s.about, items, 1);
@@ -664,7 +625,7 @@ impl App {
         } else {
             put(&mut page, "trending", "Trending", "", all.iter().filter(|x| x.0 > 0.0).map(|x| x.1.clone()).collect(), ROW_LEAST);
             let new: Vec<Item> = all.iter().filter(|x| x.1.badge == "new").map(|x| x.1.clone()).collect();
-            put(&mut page, "new", "New and rising", "", self.turns(&db, new, t)?, ROW_LEAST);
+            put(&mut page, "new", "New and rising", "", self.found(&db, new)?, ROW_LEAST);
             let mut top: Vec<&(f64, Item)> = all.iter().filter(|x| x.1.liked.is_some()).collect();
             top.sort_by(|a, b| b.1.liked.cmp(&a.1.liked).then(b.0.total_cmp(&a.0)));
             put(&mut page, "liked", "Most liked", "", top.into_iter().map(|x| x.1.clone()).collect(), ROW_LEAST);
@@ -691,6 +652,25 @@ impl App {
         let seen = counts(db, "SELECT game, SUM(shown)::BIGINT FROM row_stats WHERE day > ?1 GROUP BY game", &[&(t / DAY - 7)])?;
         items.sort_by_key(|i| seen.get(&i.key).copied().unwrap_or(0));
         Ok(items)
+    }
+
+    /// New things, best first, with every other place for one that hasn't had
+    /// its showings yet: a first game by nobody anyone knows is seen, and one
+    /// that's doing well isn't pushed out by the newest.
+    fn found(&self, db: &Connection, items: Vec<Item>) -> R<Vec<Item>> {
+        let seen = counts(db, "SELECT game, SUM(shown)::BIGINT FROM row_stats GROUP BY game", &[])?;
+        let shown = |i: &Item| seen.get(&i.key).copied().unwrap_or(0);
+        let (mut owed, rising): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|i| shown(i) < QUOTA);
+        owed.sort_by_key(shown);
+        let (mut a, mut b) = (rising.into_iter(), owed.into_iter());
+        let mut out = vec![];
+        loop {
+            let (x, y) = (a.next(), b.next());
+            if x.is_none() && y.is_none() {
+                return Ok(out);
+            }
+            out.extend(x.into_iter().chain(y));
+        }
     }
 
     /// Looking for something: words, and what to narrow it to.
@@ -1006,12 +986,12 @@ fn chips(db: &Connection, key: &str) -> R<Value> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::groups::tests::{account, app};
 
     /// A listed game with its version looked at (for all ages or not).
-    fn game(app: &App, code: &str, all_ages: bool, days_old: i64, genres: &str, themes: &str) -> i64 {
+    pub(crate) fn game(app: &App, code: &str, all_ages: bool, days_old: i64, genres: &str, themes: &str) -> i64 {
         let db = app.db();
         let at = now() - days_old * DAY;
         let id: i64 = db
@@ -1025,7 +1005,7 @@ mod tests {
         id
     }
 
-    fn played(app: &App, key: &str, who: &str, days_ago: i64, secs: i64) {
+    pub(crate) fn played(app: &App, key: &str, who: &str, days_ago: i64, secs: i64) {
         app.db().execute("INSERT INTO play_time (game, who, day, seconds) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING", params![key, who, now() / DAY - days_ago, secs]).unwrap();
     }
 
@@ -1033,10 +1013,10 @@ mod tests {
     fn holidays_fall_on_their_days() {
         assert_eq!(days(1970, 1, 1), 0);
         assert_eq!(days(2026, 12, 25), 20_812);
-        assert_eq!(holiday_day("thanksgiving", 2026), Some(days(2026, 11, 26)));
-        assert_eq!(holiday_day("thanksgiving", 2027), Some(days(2027, 11, 25)));
-        assert_eq!(holiday_day("easter", 2027), Some(days(2027, 3, 28)));
-        assert_eq!(holiday_day("easter", 2030), Some(days(2030, 4, 21)));
+        assert_eq!(calendar::day_of("thanksgiving", 2026), Some(days(2026, 11, 26)));
+        assert_eq!(calendar::day_of("thanksgiving", 2027), Some(days(2027, 11, 25)));
+        assert_eq!(calendar::day_of("easter", 2027), Some(days(2027, 3, 28)));
+        assert_eq!(calendar::day_of("easter", 2030), Some(days(2030, 4, 21)));
         assert_eq!(year_of(days(2026, 12, 31) * DAY + 5), 2026);
         assert_eq!(year_of(days(2027, 1, 1) * DAY), 2027);
         let (app, dir) = app();

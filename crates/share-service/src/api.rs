@@ -44,6 +44,8 @@ pub fn routes() -> Router<Shared> {
         .route("/api/c/{code}/uses", get(uses))
         .route("/api/c/{code}/page", get(thing))
         .route("/api/c/{code}/vote", post(vote))
+        .route("/api/c/{code}/numbers", get(numbers))
+        .route("/api/c/{code}/feature", post(ask_feature))
         .route("/api/discover", get(discover))
         .route("/api/discover/saw", post(saw))
         .route("/api/items", post(items))
@@ -857,6 +859,25 @@ async fn jams(State(app): State<Shared>) -> R<Json<Value>> {
         None => Value::Null,
     };
     Ok(Json(json!({ "current": current, "last": last })))
+}
+
+/// How one of the player's own creations is doing.
+async fn numbers(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> R<Json<crate::makers::Numbers>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.numbers(&a, &code)?))
+}
+
+#[derive(Deserialize)]
+struct FeatureReq {
+    /// Days from now.
+    days: i64,
+    why: String,
+}
+
+async fn ask_feature(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<FeatureReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.ask_feature(&a, &code, db::now() + r.days.clamp(0, 90) * crate::limits::DAY, &r.why)?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]

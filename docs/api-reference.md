@@ -33,7 +33,7 @@ end)
 
 | Module | Version | Functions |
 |---|---|---|
-| [`@potluck/world`](#world) | 0.54 | 74 |
+| [`@potluck/world`](#world) | 0.54 | 75 |
 | [`@potluck/tweak`](#tweak) | 0.1 | 1 |
 | [`@potluck/game`](#game) | 0.3 | 8 |
 | [`@potluck/store`](#store) | 0.1 | 4 |
@@ -41,7 +41,7 @@ end)
 | [`@potluck/ui`](#ui) | 0.8 | 9 |
 | [`@potluck/sound`](#sound) | 0.3 | 3 |
 | [`@potluck/net`](#net) | 0.2 | 2 |
-| [`@potluck/test`](#test) | 0.18 | 40 |
+| [`@potluck/test`](#test) | 0.18 | 41 |
 | [`@potluck/sky`](#sky) | 0.2 | 8 |
 | [`@potluck/power`](#power) | 0.1 | 5 |
 | [`@potluck/portals`](#portals) | 0.3 | 4 |
@@ -135,6 +135,8 @@ world.shoot: (player: Player | number, opts: ShotOptions, landed: ((at: vector, 
 world.aims: (item: string, on: boolean?) -> ()
 -- 0.21
 world.danger: () -> "peaceful" | "gentle" | "normal" | "hard"
+-- 0.54: with a name, whether it's that holiday's time of year; with none, the one on now, or nil
+world.holiday: (name: string?) -> any
 -- 0.28: what the world allows (keep_inventory: 0.45)
 world.rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory") -> boolean
 -- 0.29: for the item guide. 0.42: a recipe may have a `shape` (rows of up to 3 letters, a space for an empty square, with a `key` from letters to names), `cut` (takes exactly the named blocks, not any planks) and `hand` (fits the backpack's 2 by 2); a station's `block` makes it a crafting grid opened by using that block
@@ -285,6 +287,8 @@ test.hold: (player: Player, block: string?) -> ()
 test.from_half: (player: Player, topic: string, value: Stored?) -> ()
 -- 0.7: the world's, for this case
 test.danger: (level: "peaceful" | "gentle" | "normal" | "hard") -> ()
+-- 0.18: makes it that holiday, for this case ("" for an ordinary day)
+test.holiday: (name: string) -> ()
 -- 0.9: the world's, for this case
 test.rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory", on: boolean) -> ()
 -- 0.8: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset; it stays there

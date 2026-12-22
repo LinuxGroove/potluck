@@ -217,6 +217,7 @@ pub fn open(conn: &str) -> crate::sql::Result<Connection> {
     conn.execute_batch(crate::video::SCHEMA)?;
     conn.execute_batch(crate::saves::SCHEMA)?;
     conn.execute_batch(crate::discover::SCHEMA)?;
+    conn.execute_batch(crate::makers::SCHEMA)?;
     conn.execute_batch(crate::groups::SCHEMA)?;
     conn.execute_batch(crate::tags::SCHEMA)?;
     conn.execute_batch(crate::worlds::SCHEMA)?;
@@ -287,6 +288,8 @@ const ADDED: &[(&str, &str, &str)] = &[
     // someone blocked while they played under a made-up name: what the
     // player's list calls them
     ("blocks", "seen_as", "TEXT NOT NULL DEFAULT ''"),
+    // the holiday a jam is for ('' for a week's jam); its entries say so too
+    ("jams", "holiday", "TEXT NOT NULL DEFAULT ''"),
 ];
 
 /// Something done once to a market that was running before this version, in

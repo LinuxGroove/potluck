@@ -480,6 +480,8 @@ pub struct GameShared {
     pub day: Option<f32>,
     /// How dangerous this world is (`world.danger`).
     pub danger: Danger,
+    /// The holiday a creation's test asks for, in place of the calendar's.
+    pub holiday: Option<String>,
     /// What this world allows (`world.rule`).
     pub rules: WorldRules,
     /// Hurts (less than 0) and heals creations gave players since the host
@@ -2244,6 +2246,23 @@ impl Vm {
                 // world 0.21: how dangerous the world is
                 let sh = shared.clone();
                 world.set("danger", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().danger.as_str()))?)?;
+                // world 0.54: whose time of year it is, by this computer's clock
+                let sh = shared.clone();
+                world.set("holiday", lua.create_function(move |lua, name: Option<String>| {
+                    let on: Vec<String> = match &sh.lock().unwrap().holiday {
+                        // a test may say it's an ordinary day
+                        Some(h) => Some(h.clone()).into_iter().filter(|h| !h.is_empty()).collect(),
+                        None => potluck_catalog::calendar::on(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)).into_iter().map(str::to_string).collect(),
+                    };
+                    match name {
+                        Some(n) if !potluck_catalog::theme(&n).is_some_and(|t| t.1 == potluck_catalog::Sort::Holiday) => {
+                            let all: Vec<&str> = potluck_catalog::THEMES.iter().filter(|t| t.2 == potluck_catalog::Sort::Holiday).map(|t| t.0).collect();
+                            Err(mlua::Error::runtime(format!("\"{n}\" isn't a holiday: pick from {}", all.join(", "))))
+                        }
+                        Some(n) => Ok(mlua::Value::Boolean(on.contains(&n))),
+                        None => on.first().map(|h| lua.create_string(h).map(mlua::Value::String)).unwrap_or(Ok(mlua::Value::Nil)),
+                    }
+                })?)?;
                 // world 0.28: what the world allows
                 let sh = shared.clone();
                 world.set(
@@ -5546,6 +5565,11 @@ impl Scripts {
 
     pub fn world_rules(&self) -> WorldRules {
         self.shared.lock().unwrap().rules
+    }
+
+    /// Makes it a holiday, whatever the calendar says: for tests.
+    pub fn set_holiday(&mut self, h: Option<String>) {
+        self.shared.lock().unwrap().holiday = h;
     }
 
     /// How dangerous the world is, for `world.danger`.

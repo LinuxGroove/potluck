@@ -152,7 +152,19 @@ impl App {
             )
         };
         let mut page = Page::default();
-        let all: Vec<String> = friends.iter().chain(&made).chain(&kept).cloned().collect::<HashSet<_>>().into_iter().collect();
+        let because = if make { vec![] } else { self.because(me, live)? };
+        // favorites made for a holiday that's come round again
+        let back: Vec<(String, Vec<String>)> = {
+            let db = self.db();
+            let mut v = vec![];
+            for h in crate::discover::holidays_on(&db, now())? {
+                let mut st = db.prepare("SELECT c.code FROM creations c JOIN stars s ON s.creation = c.id WHERE s.user_id = ?1 AND c.listing = 'listed' AND c.themes LIKE ?2 AND c.listed_at < ?3 AND s.created < ?3 ORDER BY c.updated DESC LIMIT 24")?;
+                let codes: Vec<String> = st.query_map(params![me.user_id, format!("% {} %", h.theme), h.starts], |r| r.get(0))?.collect::<Result<_, _>>()?;
+                v.push((h.name, codes));
+            }
+            v
+        };
+        let all: Vec<String> = friends.iter().chain(&made).chain(&kept).chain(because.iter().flat_map(|b| &b.1)).chain(back.iter().flat_map(|b| &b.1)).cloned().collect::<HashSet<_>>().into_iter().collect();
         if all.is_empty() {
             return Ok(page);
         }
@@ -164,9 +176,52 @@ impl App {
             }
         };
         put("friends-in", "Friends are playing", &friends);
+        for (name, codes) in &back {
+            put("back", &format!("Back for {name}"), codes);
+        }
         put("follows", "From makers you follow", &made);
         put("favorites", "Your favorites", &kept);
+        for (name, codes) in &because {
+            put("because", &format!("Because you played {name}"), codes);
+        }
         Ok(page)
+    }
+
+    /// For the two games this player played last: what others who played it
+    /// also play, or failing that its own genres, less what they've played.
+    fn because(&self, me: &Account, live: &Now) -> R<Vec<(String, Vec<String>)>> {
+        let (played, also) = {
+            let db = self.db();
+            let mut st = db.prepare("SELECT game FROM (SELECT c.code AS game, p.day FROM plays p JOIN creations c ON c.id = p.creation WHERE p.who = ?1 UNION ALL SELECT game, day FROM play_time WHERE who = ?1 AND seconds >= 60) x GROUP BY game ORDER BY MAX(day) DESC, COUNT(*) DESC, game")?;
+            let played: Vec<String> = st.query_map([&me.user_id], |r| r.get(0))?.collect::<Result<_, _>>()?;
+            let mut also = vec![];
+            for g in played.iter().take(6) {
+                let mut st = db.prepare("SELECT other FROM also_played WHERE game = ?1 ORDER BY score DESC LIMIT 40")?;
+                also.push(st.query_map([g], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?);
+            }
+            (played, also)
+        };
+        let known = self.items(me.young, &played, live)?;
+        let mut out: Vec<(String, Vec<String>)> = vec![];
+        let mut said: HashSet<String> = played.iter().cloned().collect();
+        for (g, others) in played.iter().zip(also) {
+            let Some(it) = known.iter().find(|i| i.key == *g && !i.play.is_empty()) else { continue };
+            let mut keys = others;
+            if keys.len() < 4 {
+                if let Some(genre) = it.genres.first() {
+                    keys.extend(self.look(me.young, &crate::discover::Look { tab: "play".into(), genre: genre.clone(), ..Default::default() }, live)?.0.into_iter().map(|i| i.key));
+                }
+            }
+            keys.retain(|k| said.insert(k.clone()));
+            // one or two more isn't a row to choose from
+            if keys.len() >= 3 {
+                out.push((it.name.clone(), keys));
+            }
+            if out.len() == 2 {
+                break;
+            }
+        }
+        Ok(out)
     }
 }
 

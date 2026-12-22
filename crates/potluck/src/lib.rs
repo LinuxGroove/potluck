@@ -53,6 +53,8 @@ pub mod net;
 pub mod noise;
 pub mod p2p;
 pub mod arcade;
+pub mod numbers;
+pub mod film;
 pub mod party;
 pub mod video;
 pub mod portals;
