@@ -2,6 +2,8 @@
 //! run it whole: see main.rs for the binary.
 
 pub mod api;
+pub mod arcade;
+pub mod arcade_web;
 pub mod avatar;
 pub mod boards;
 pub mod checks;
@@ -63,6 +65,7 @@ pub fn router(app: std::sync::Arc<market::App>) -> axum::Router {
         // apart from the rest: a screenshot is bigger than anything else sent
         .merge(playtest_web::routes())
         .merge(saves_web::routes())
+        .merge(arcade_web::routes())
         .merge(video_web::routes())
         .with_state(app)
 }

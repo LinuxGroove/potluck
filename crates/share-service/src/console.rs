@@ -10,6 +10,7 @@
 //! moving or forgetting one) makes it happen. A page can't skip that step,
 //! because the server does it, not the page.
 
+mod arcade;
 mod picker;
 mod schedule;
 mod templates;
@@ -68,6 +69,9 @@ pub fn routes() -> Router<Shared> {
         .route("/fleet/video/decide", post(video::decide))
         .route("/fleet/video/end", post(video::stop))
         .route("/fleet/video/who", post(video::who))
+        .route("/fleet/arcade", get(arcade::page))
+        .route("/fleet/arcade/limits", post(arcade::limits))
+        .route("/fleet/arcade/game", post(arcade::game))
         .route("/fleet/testing", get(testing::testing_page))
         .route("/fleet/testing/add", post(testing::add))
         .route("/fleet/testing/tester", post(testing::change_tester))
@@ -617,7 +621,7 @@ async fn overview_body(s: &Staff) -> Result<Markup, Fail> {
             p.note { "Average players by day and hour over the last 8 weeks, in " span.tz { "your time zone" } "." }
             (heatmap(&heat))
             h2 { "Worlds" }
-            @if s.role == Role::Admin { p { a.btn href="/fleet/new" { "New world" } " " a href="/fleet/templates" { "Templates" } " " a href="/fleet/games" { "Mini games" } " " a href="/fleet/schedule" { "Schedule" } } }
+            @if s.role == Role::Admin { p { a.btn href="/fleet/new" { "New world" } " " a href="/fleet/templates" { "Templates" } " " a href="/fleet/games" { "Mini games" } " " a href="/fleet/schedule" { "Schedule" } " " a href="/fleet/arcade" { "Arcade" } } }
             table {
                 tr { th { "World" } th { "Node" } th { "State" } th { "Players" } th { "Tick" } th { "Memory" } }
                 @for w in &worlds {

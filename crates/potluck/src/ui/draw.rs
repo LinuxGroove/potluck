@@ -52,7 +52,7 @@ pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::Offer(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) => Look::Sheet,
         _ => Look::Air,
     }
 }
@@ -1361,6 +1361,10 @@ fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, 
             left.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(grid.cols as u16, 1.0), column_gap: ctx.u(14.0), row_gap: ctx.u(14.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), ..default() }).with_children(|g| {
                 for k in m.first..m.end {
                     let Some(&n) = cards.get(k) else { continue };
+                    if let Kind::Card(Act::OpenMyMade(_)) = &m.items[n].kind {
+                        cloud_card(g, ctx, n, &m.items[n].label, n == m.sel);
+                        continue;
+                    }
                     let Kind::Card(Act::Inside(id)) = &m.items[n].kind else { continue };
                     let Some(c) = lib.list.get(id) else { continue };
                     card(g, ctx, n, c, n == m.sel, lib.running.contains(id), photos.get(id), made_icon(atlas, c));
@@ -1372,11 +1376,11 @@ fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, 
                 left.spawn((Text::new(format!("Row {} of {}", m.first / grid.cols + 1, rows.max(1))), ctx.plain(12.0), TextColor(FAINT)));
             }
         });
-        // the friends' market above the chosen creation's page, so the cards keep their room
-        let market = m.items.iter().position(|it| it.kind == Kind::Button(Act::OpenFriendsMade));
-        if market.is_some() || chosen.is_some() {
+        // making and finding more above the chosen creation's page, so the cards keep their room
+        let buttons: Vec<usize> = (0..m.items.len()).filter(|&n| matches!(m.items[n].kind, Kind::Button(_))).collect();
+        if !buttons.is_empty() || chosen.is_some() {
             body.spawn(Node { flex_direction: FlexDirection::Column, width: ctx.u(Grid::DETAIL), flex_shrink: 0.0, row_gap: ctx.u(10.0), ..default() }).with_children(|right| {
-                if let Some(n) = market {
+                for n in buttons {
                     item(right, ctx, n, &m.items[n], n == m.sel, m.rows, false);
                 }
                 if let Some(c) = chosen {
@@ -2242,6 +2246,29 @@ fn card(g: &mut ChildSpawnerCommands, ctx: &Ctx, n: usize, c: &crate::creations:
             meta.spawn((Text::new(c.manifest.name.clone()), ctx.round(17.0, 600), TextColor(if picked { WHITE } else { INK }), TextLayout::no_wrap()));
             meta.spawn((Text::new(format!("{} \u{b7} by {}", kind_name(&c.manifest.kind), c.manifest.by)), ctx.plain(12.5), TextColor(FAINT), TextLayout::no_wrap()));
         });
+    });
+}
+
+/// One of the player's own that's on the market and not here yet: its name
+/// and that, with no picture, since the game takes those from what it has.
+fn cloud_card(g: &mut ChildSpawnerCommands, ctx: &Ctx, n: usize, label: &str, picked: bool) {
+    let (name, state) = label.split_once("  \u{b7}  ").unwrap_or((label, ""));
+    let mut e = g.spawn((
+        Interaction::default(),
+        MenuButton(n),
+        Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::FlexEnd, border_radius: BorderRadius::all(ctx.u(14.0)), overflow: Overflow::clip(), min_width: px(0), padding: UiRect::new(ctx.u(12.0), ctx.u(12.0), ctx.u(8.0), ctx.u(9.0)), row_gap: ctx.u(1.0), ..default() },
+        BackgroundColor(white(0.05)),
+    ));
+    if picked {
+        e.insert(Outline::new(ctx.u(3.0), px(0), MINT));
+    }
+    e.with_children(|meta| {
+        meta.spawn((Text::new(name.to_string()), ctx.round(17.0, 600), TextColor(if picked { WHITE } else { INK }), TextLayout::no_wrap()));
+        let mut state = state.to_string();
+        if let Some(first) = state.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        meta.spawn((Text::new(state), ctx.plain(12.5), TextColor(FAINT), TextLayout::no_wrap()));
     });
 }
 

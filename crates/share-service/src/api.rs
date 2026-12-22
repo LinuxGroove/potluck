@@ -49,6 +49,9 @@ pub fn routes() -> Router<Shared> {
         .route("/api/items", post(items))
         .route("/api/search", get(search))
         .route("/api/c/{code}/unpublish", post(unpublish))
+        .route("/api/c/{code}/arcade", get(arcade_of).post(arcade_offer))
+        .route("/api/arcade/play", post(arcade_play))
+        .route("/api/arcade/leave", post(arcade_leave))
         .route("/api/c/{code}/back", post(go_back))
         .route("/api/c/{code}/suggest", post(suggest))
         .route("/api/c/{code}/suggestions", get(suggestions))
@@ -393,6 +396,47 @@ async fn unpublish(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Str
     Ok(Json(json!({ "ok": true, "message": said })))
 }
 
+/// Where a maker's own game stands in the Arcade.
+async fn arcade_of(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    let code = crate::codes::clean(&code);
+    if app.arcade_facts(&code)?.is_none_or(|f| f.1 != a.user_id) {
+        return crate::market::fail(403, "only its maker can see that");
+    }
+    Ok(Json(app.arcade_of(&code).await?))
+}
+
+#[derive(Deserialize)]
+struct OfferReq {
+    on: bool,
+    #[serde(default)]
+    terms: i32,
+}
+
+async fn arcade_offer(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<OfferReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.arcade_offer(&a, &code, r.on, r.terms).await?))
+}
+
+#[derive(Deserialize)]
+struct SeatReq {
+    code: String,
+    #[serde(default)]
+    seats: i64,
+}
+
+/// Play, and asked again every couple of seconds until there's a seat.
+async fn arcade_play(State(app): State<Shared>, h: HeaderMap, Json(r): Json<SeatReq>) -> R<Json<crate::arcade::Go>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.arcade_play(&a, &r.code, r.seats).await?))
+}
+
+async fn arcade_leave(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.arcade_leave(&a);
+    Ok(Json(json!({ "ok": true })))
+}
+
 #[derive(Deserialize)]
 struct BackReq {
     #[serde(default)]
@@ -562,7 +606,10 @@ pub async fn live(app: &App, young: bool) -> crate::discover::Now {
         Ok(f) => f.official_worlds().await.unwrap_or_default(),
         Err(_) => vec![],
     };
-    let pools = crate::public::hosted(&worlds, &app.cfg.official, young);
+    let mut pools = crate::public::hosted(&worlds, &app.cfg.official, young);
+    if let Ok(f) = crate::fleet::fleet(app) {
+        pools.extend(f.arcade_pools().await.unwrap_or_default());
+    }
     crate::discover::Now { pools, worlds: worlds.into_iter().filter(|w| w["game"] != true).collect() }
 }
 

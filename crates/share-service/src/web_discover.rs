@@ -30,6 +30,7 @@ pub fn routes() -> Router<Shared> {
 fn tile(i: &Item) -> Markup {
     let badge = match i.badge.as_str() {
         "official" => "On our servers",
+        "arcade" => "In the Arcade",
         "new" => "New",
         "updated" => "Updated",
         "pick" => "Staff pick",

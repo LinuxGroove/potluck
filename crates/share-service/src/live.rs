@@ -350,6 +350,13 @@ impl App {
         if place.kind == "server" && !self.cfg.official.is_empty() && host_of(&place.address) == host_of(&self.cfg.official) {
             place.kind = "official".into();
         }
+        // a player's game in the Arcade runs on a machine of its own
+        if place.kind == "server" && place.world.starts_with("a-") {
+            let now = crate::api::live(self, false).await;
+            if now.pools.iter().any(|g| g["arcade"] == true && copy_of(&place.world, g["id"].as_str().unwrap_or("")) && host_of(g["address"].as_str().unwrap_or("")) == host_of(&place.address)) {
+                place.kind = "official".into();
+            }
+        }
         match place.kind.as_str() {
             "official" => {
                 let now = crate::api::live(self, false).await;
@@ -357,7 +364,8 @@ impl App {
                 if let Some(g) = now.pools.iter().find(|g| copy_of(&place.world, g["id"].as_str().unwrap_or(""))) {
                     let key = if text(g, "code").is_empty() { format!("base:{}", text(g, "base")) } else { text(g, "code") };
                     // one door for everyone, so the seats are held in one place
-                    let address = if self.cfg.official.is_empty() { text(g, "address") } else { self.cfg.official.clone() };
+                    // (a player's game isn't behind the Lobby's)
+                    let address = if self.cfg.official.is_empty() || g["arcade"] == true { text(g, "address") } else { self.cfg.official.clone() };
                     let world = text(g, "id");
                     return Some(Seen { place: Place { address, world, code: String::new(), ..place }, name: text(g, "name"), key, all_ages: g["all_ages"] == true, max: g["each"].as_i64().unwrap_or(0), rounds: true });
                 }

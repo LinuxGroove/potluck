@@ -61,13 +61,16 @@ function M.here(): { [number]: any }
 	return out
 end
 
+-- one player, by id. Games ask this in loops, so everyone here is looked up
+-- once a tick and kept until the next
+local known: { [number]: any } = {}
+local known_at = -1
 function M.player(id: number): any?
-	for _, p in world.players() do
-		if p.id == id then
-			return p
-		end
+	local now = world.time()
+	if now ~= known_at or not known[id] then
+		known, known_at = M.here(), now
 	end
-	return nil
+	return known[id]
 end
 
 -- takes everything a survival player carries
@@ -268,6 +271,7 @@ function M.new(spec: Spec): Round
 	end)
 	world.on("player_left", function(p)
 		r.players[p.id] = nil
+		known[p.id] = nil
 		if spec.left then
 			spec.left(p.id)
 		end

@@ -463,6 +463,18 @@ pub fn cases() -> Vec<Case> {
         Case { long: false, name: "this world", set: |w| { jam(w); focus(w).this_world = Some("w0".into()); focus(w).status = "Saved.".into(); go(w, Screen::ThisWorld) } },
         Case { long: false, name: "report by code", set: |w| go(w, Screen::ReportCode("K7M2QX4P".into())) },
         Case { long: true, name: "a market game's page", set: |w| { found(w); go(w, Screen::GamePage("K7M2QX4P".into())) } },
+        Case { long: false, name: "waiting for a seat", set: |w| { focus(w).seat = Some(crate::arcade::Seat { name: "Sky golf with friends".into(), said: Some(crate::arcade::Go::Waiting { place: 12 }), ..Default::default() }); go(w, Screen::Seat) } },
+        Case { long: false, name: "no seat came", set: |w| { focus(w).seat = Some(crate::arcade::Seat { name: "Sky golf with friends".into(), no: "That game doesn't have 8 seats, so your party can't stay together there.".into(), ..Default::default() }); go(w, Screen::Seat) } },
+        Case {
+            long: false,
+            name: "a game's place in the arcade",
+            set: |w| {
+                // the market's own words (`TERMS_SAY`), so they're sure to fit
+                let say = include_str!("../../../share-service/src/arcade.rs").split_once("TERMS_SAY").unwrap().1.split_once("];").unwrap().0.lines().filter_map(|l| l.trim().strip_prefix('"')?.strip_suffix("\",").map(String::from)).collect();
+                focus(w).stands = Some(crate::arcade::Stands { state: "failed".into(), words: "With 16 players it takes 12.4 ms of every tick, and the Arcade allows 8.".into(), terms: 1, say });
+                go(w, Screen::Offer("K7M2QX4P".into()));
+            },
+        },
         Case { long: false, name: "a game's news", set: |w| { found(w); go(w, Screen::GamePage("K7M2QX4P".into())); focus(w).discover.part = 1 } },
         Case { long: true, name: "what goes with a game", set: |w| { found(w); go(w, Screen::GamePage("K7M2QX4P".into())); focus(w).discover.part = 2 } },
         Case { long: false, name: "a game's page", set: |w| go(w, Screen::GamePage("bedwars".into())) },
@@ -575,6 +587,16 @@ pub fn cases() -> Vec<Case> {
             },
         },
         Case { long: false, name: "load a code", set: |w| { go(w, Screen::Code); focus(w).status = "No creation has that code. Check it and try again.".into() } },
+        Case { long: false, name: "new game", set: |w| go(w, Screen::NewGame) },
+        Case {
+            long: false,
+            name: "naming a new game",
+            set: |w| {
+                go(w, Screen::NameGame("lost-kite".into()));
+                focus(w).fields.insert("game_name".into(), "The Longest Name A Game Can Have, Forty".into());
+                focus(w).status = "A game's name is 2 to 40 letters.".into();
+            },
+        },
         Case { long: false, name: "an AI helper, off", set: |w| go(w, Screen::Helper) },
         Case {
             long: true,
@@ -826,7 +848,17 @@ pub fn cases() -> Vec<Case> {
                 go(w, Screen::Find);
             },
         },
-        Case { long: false, name: "creations", set: |w| { jam(w); go(w, Screen::Library) } },
+        Case { long: false, name: "the workshop, nothing made yet", set: |w| { jam(w); go(w, Screen::Library) } },
+        Case {
+            long: false,
+            name: "the workshop",
+            set: |w| {
+                jam(w);
+                focus(w).my_made = Some((0..3).map(|i| crate::share::MyMade { code: format!("ABCD000{i}"), name: "A very long name for a creature that lives only on the market".into(), ..Default::default() }).collect());
+                go(w, Screen::Library);
+                focus(w).shelf = 1;
+            },
+        },
         Case { long: false, name: "blocks", set: |w| go(w, Screen::Blocks) },
         Case {
             long: false,

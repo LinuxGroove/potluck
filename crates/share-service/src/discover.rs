@@ -133,6 +133,8 @@ pub struct Item {
     pub by: String,
     pub handle: String,
     pub official: bool,
+    /// A player's game that runs on our servers (`arcade.rs`).
+    pub arcade: bool,
     pub genres: Vec<String>,
     pub themes: Vec<String>,
     pub players: (i64, i64),
@@ -151,7 +153,7 @@ pub struct Item {
     pub version: i64,
     pub updated: i64,
     pub cover: bool,
-    /// "official", "new", "updated", "pick" or a holiday's theme.
+    /// "official", "arcade", "new", "updated", "pick" or a holiday's theme.
     pub badge: String,
     /// Where to join it now, when a server runs it.
     pub address: String,
@@ -525,6 +527,11 @@ impl App {
                 let s = |k: &str| p[k].as_str().unwrap_or("").to_string();
                 let (code, base) = (codes::clean(&s("code")), s("base"));
                 let key = if code.is_empty() { format!("base:{base}") } else { code.clone() };
+                let arcade = p["arcade"] == true;
+                // a player's game is only there while the market lists it
+                if arcade && !list.iter().any(|c| c.code == code) {
+                    continue;
+                }
                 let mut it = match list.iter().find(|c| !code.is_empty() && c.code == code) {
                     Some(c) => item_of(&if young { c.clone().checked() } else { c.clone() }),
                     None => {
@@ -533,13 +540,14 @@ impl App {
                         Item { key, code, name: s("name"), kind: "game".into(), play: "round".into(), about: s("about"), by: "Potluck".into(), genres: g.genres, themes, players, minutes: g.minutes.unwrap_or(0) as i64, pad: g.pad != Some(false), base, ..Default::default() }
                     }
                 };
-                it.official = true;
+                it.official = !arcade;
+                it.arcade = arcade;
                 it.all_ages = p["all_ages"] == true;
                 it.playing = p["players"].as_i64().unwrap_or(0);
                 it.address = s("address");
                 it.world = s("world");
                 it.state = s("state");
-                it.badge = "official".into();
+                it.badge = if arcade { "arcade" } else { "official" }.into();
                 out.push((0.0, it));
             }
             for w in live.worlds.iter().filter(|w| !young || w["all_ages"] == true) {

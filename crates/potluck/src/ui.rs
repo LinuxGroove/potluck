@@ -83,6 +83,9 @@ pub enum Screen {
     Own,
     /// Make with an AI helper.
     Helper,
+    /// New game's list of starting shapes, and naming a game made from one.
+    NewGame,
+    NameGame(String),
     Panel,
     /// The whole map, with its list on the right (`map`).
     Map,
@@ -116,6 +119,10 @@ pub enum Screen {
     TestDraft(String),
     /// A maker the player follows, by handle.
     Following(String),
+    /// Waiting for a seat in the Arcade.
+    Seat,
+    /// A game of the player's own, by its code: in the Arcade or not.
+    Offer(String),
     /// Going back a version, or taking a creation off the market.
     Undo(String),
     /// One friend, by handle: their world, removing or blocking them.
@@ -174,7 +181,7 @@ impl Screen {
     /// A question or a step of the first run: opened over what asked it, and
     /// never come back to (B answers it, or isn't there).
     pub fn is_question(&self) -> bool {
-        matches!(self, Screen::Age(_) | Screen::ParentOk(_) | Screen::FirstName | Screen::FirstLink | Screen::Report(_) | Screen::ReportCode(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::AgentShare(..) | Screen::Panel | Screen::Trip)
+        matches!(self, Screen::Age(_) | Screen::ParentOk(_) | Screen::FirstName | Screen::FirstLink | Screen::Report(_) | Screen::ReportCode(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::AgentShare(..) | Screen::Panel | Screen::Trip | Screen::Seat)
     }
     /// Whether the player sees themselves in the mirror here (`skins::Mirror`).
     pub fn mirror(&self) -> bool {
@@ -189,6 +196,11 @@ pub enum Act {
     /// Make with an AI helper: the page, its switch, and copying something
     /// for the helper.
     OpenHelper,
+    /// New game: the starting shapes, one of them, and making it (and playing
+    /// it at once, or looking inside).
+    OpenNewGame,
+    PickShape(String),
+    MakeGame(String, bool),
     HelperOn(bool),
     CopyText(String),
     HudClose,
@@ -218,6 +230,8 @@ pub enum Act {
     DiscoverMaker(bool, String),
     /// Follows a maker, or stops.
     Follow(String, bool),
+    /// Players' games on our servers (`arcade::acts`).
+    Arcade(crate::arcade::Ask),
     /// A maker the player follows.
     OpenFollowing(String),
     /// Discover's search.
@@ -744,7 +758,8 @@ pub fn back_default(screen: &Screen, in_world: bool) -> Screen {
         Screen::Invite => Screen::ShareWorld,
         Screen::Friend(_) | Screen::ParentOk(_) | Screen::PartyInvite | Screen::PartyMember(_) => Screen::Friends,
         Screen::FriendMade(_) => Screen::FriendsMade,
-        Screen::MyMade(_) | Screen::Helper => Screen::Library,
+        Screen::MyMade(_) | Screen::Helper | Screen::NewGame => Screen::Library,
+        Screen::NameGame(_) => Screen::NewGame,
         Screen::Waypoint(_) | Screen::Shared(_) => Screen::Map,
         Screen::Inside(_) | Screen::Library if in_world => Screen::Playing,
         _ if in_world => Screen::Pause,
@@ -805,6 +820,10 @@ pub struct Focus {
     pub servers: Vec<crate::share::Listed>,
     /// Discover: its pages and what the market said (`discover::ask`).
     pub discover: crate::discover::State,
+    /// The seat in the Arcade being waited for, and where a game of the
+    /// player's own stands with it.
+    pub seat: Option<crate::arcade::Seat>,
+    pub stands: Option<crate::arcade::Stands>,
     /// The worlds kept for mini games, what the market said of which the
     /// official servers run, and the code being fetched to play (and whether
     /// to host it).
@@ -1029,6 +1048,8 @@ pub struct SharedWorld {
 impl Default for Focus {
     fn default() -> Self {
         Self {
+            seat: None,
+            stands: None,
             video: None,
             screen: Screen::Title,
             sel: 0,
@@ -1387,14 +1408,14 @@ pub const CHANGE_PAGES: &[&str] = &["World", "Rules", "Settings file"];
 /// The shelves of the Creations sheet: what's in this world only in one.
 pub fn shelves(in_world: bool) -> &'static [&'static str] {
     if in_world {
-        &["Everything", "In this world", "Made by me", "From friends", "Made by Potluck"]
+        &["My Creations", "In this world", "Everything", "From friends", "Made by Potluck"]
     } else {
-        &["Everything", "Made by me", "From friends", "Made by Potluck"]
+        &["My Creations", "Everything", "From friends", "Made by Potluck"]
     }
 }
 
 /// The friends' market's pages: everything, then one kind of creation each.
-pub const MADE_PAGES: &[&str] = &["Everything", "Creatures", "Blocks", "Items", "Food", "Tools", "Games", "Changes", "Things"];
+pub const MADE_PAGES: &[&str] = &["Everything", "Creatures", "Blocks", "Items", "Food", "Tools", "Games", "Changes", "HUDs", "Things"];
 /// The kind each of `MADE_PAGES` shows ("" is all of them).
 const MADE_KINDS: &[&str] = &["", "creature", "block", "item", "food", "tool", "game", "mod", "hud", "thing"];
 /// Creations on one screen of the friends' market.
@@ -2597,7 +2618,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 .values()
                 .filter(|c| match shelf {
                     "In this world" => lib.running.contains(&c.id),
-                    "Made by me" => c.origin == Origin::Mine,
+                    "My Creations" => c.origin == Origin::Mine,
                     "From friends" => matches!(c.origin, Origin::Friend(_) | Origin::Code(_)),
                     "Made by Potluck" => c.origin == Origin::Base,
                     _ => true,
@@ -2614,19 +2635,21 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 v.push(Item { label: c.manifest.name.clone(), kind: Kind::Card(Act::Inside(c.id.clone())) });
             }
             // the player's own on the market that this device hasn't got yet
-            let cloud = if matches!(shelf, "Everything" | "Made by me") { cloud_made(focus, lib) } else { vec![] };
+            let cloud = if matches!(shelf, "Everything" | "My Creations") { cloud_made(focus, lib) } else { vec![] };
             for m in &cloud {
-                v.push(button(format!("{}  ·  {}", m.name, if focus.market_offline { "needs internet" } else { "on the market" }), Act::OpenMyMade(m.code.clone())));
+                let state = if focus.market_offline { "needs internet" } else { "on the market" };
+                v.push(Item { label: format!("{}  ·  {state}", m.name), kind: Kind::Card(Act::OpenMyMade(m.code.clone())) });
             }
             if list.is_empty() && cloud.is_empty() {
                 v.push(note(match shelf {
                     "In this world" => "Nothing from here runs in this world yet. Choose one on another shelf and bring it in.",
-                    "Made by me" => "Nothing yet. Look inside any creation and Remix it to make one of your own.",
+                    "My Creations" => "Nothing yet. Start with New game, or look inside any creation and Remix it.",
                     "From friends" => "Nothing yet. Browse Friends' creations to add what your friends made, or load a code from Enter a code.",
                     _ => "Nothing here yet.",
                 }));
             }
-            if matches!(shelf, "Everything" | "Made by me") {
+            if matches!(shelf, "Everything" | "My Creations") {
+                v.push(button("New game", Act::OpenNewGame));
                 v.push(button("Make with an AI helper", Act::OpenHelper));
             }
             if matches!(shelf, "Everything" | "From friends") {
@@ -3251,6 +3274,8 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             v.push(button("Back", Act::OpenFriends));
             (m.map(|m| m.name.clone()).unwrap_or_else(|| handle.clone()), v)
         }
+        Screen::Seat => crate::arcade::seat_page(focus, settings),
+        Screen::Offer(code) => crate::arcade::offer_page(focus, code),
         Screen::PartyInvite => crate::party::invite_page(focus),
         Screen::PartyMember(h) => crate::party::member_page(focus, h),
         Screen::Trip => crate::party::trip_page(focus),
@@ -3283,6 +3308,8 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             v.push(button("Back", Act::Back));
             ("Make with an AI helper".into(), v)
         }
+        Screen::NewGame => crate::shapes::list_page(),
+        Screen::NameGame(id) => crate::shapes::name_page(focus, id, info.in_world),
         Screen::ParentOk(next) => {
             let pin = focus.fields.get("okpin").cloned().unwrap_or_default();
             dialog(
@@ -3834,6 +3861,22 @@ pub fn menu_input(
         if let Some(sp) = crate::discover::lines(&items, focus.cols.max(1)).into_iter().find(|s| s.slides && to >= s.start && to < s.end) {
             focus.discover.at.insert(crate::discover::row_name(&items, sp.start), to - sp.start);
         }
+    } else if focus.screen == Screen::Library {
+        // cards in rows, and the buttons in a column beside them
+        let cards = selectable.iter().filter(|&&i| matches!(items[i].kind, Kind::Card(_))).count() as i32;
+        let cols = focus.cols.max(1) as i32;
+        let last = selectable.len() as i32 - 1;
+        let p = pos as i32;
+        let (dx, dy) = (c.right as i32 - c.left as i32, c.down as i32 - c.up as i32 + c.wheel);
+        pos = if p >= cards {
+            if dx < 0 && cards > 0 { (focus.first as i32 + cols - 1).min(cards - 1) } else { (p + dy).clamp(cards, last) }
+        } else if dx > 0 && ((p + 1) % cols == 0 || p + 1 == cards) {
+            if last >= cards { cards } else { p }
+        } else if dy > 0 && p + cols >= cards {
+            if p / cols < (cards - 1) / cols { cards - 1 } else { p }
+        } else {
+            (p + dx + dy * cols).clamp(0, cards - 1)
+        } as usize;
     } else if matches!(items.get(selectable[pos]).map(|i| &i.kind), Some(Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_) | Kind::Stash(_))) {
         // cards in rows: left and right along a row, up and down a row at a time
         let cols = focus.cols.max(1) as i32;
@@ -4139,6 +4182,7 @@ pub fn menu_input(
             Screen::Invite => Some(Act::Back),
             Screen::NewWorld(host) => Some(Act::NewWorldCancel(*host)),
             Screen::Trip => Some(Act::Social(crate::party::Ask::Stay)),
+            Screen::Seat | Screen::Offer(_) => Some(Act::Back),
             Screen::Friend(_) | Screen::ParentOk(_) | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::PartyInvite | Screen::PartyMember(_) | Screen::Video | Screen::OwnName(_) => Some(Act::Back),
             Screen::Unpublish(id) => Some(Act::Inside(id.clone())),
             Screen::GoBack(id) => Some(Act::OpenUndo(id.clone())),

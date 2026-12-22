@@ -349,6 +349,19 @@ pub fn slug(s: &str) -> String {
     if out.is_empty() { "creation".into() } else { out }
 }
 
+/// Writes a creation's files into its folder, and what editors read beside it.
+fn write_files(dir: &Path, files: &BTreeMap<String, String>) -> Result<(), String> {
+    for (name, text) in files {
+        let p = dir.join(name);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("couldn't make {}: {e}", parent.display()))?;
+        }
+        std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
+    }
+    crate::editor::write(&mine_dir());
+    Ok(())
+}
+
 /// The base game's creations, built in: each one's potluck.toml and
 /// main.luau, the files after a `+`, and the API's notes and types.
 macro_rules! base {
@@ -376,7 +389,7 @@ pub const ENGINE_BASE: &[&str] = &["gates", "hearths"];
 /// which take a world over.
 pub const ON_REQUEST: &[&str] = &["bedwars", "skywars", "buildbattle", "wrangle", "trapsmith", "zone-rush"];
 
-const BASE: &[(&str, &[(&str, &str)])] = base!["mossback", "woolly" + "test.luau", "pebble-crab", "glowbug", "gnome", "duck", "frog", "mole", "pup", "rodeo-ram" + "client.luau", "jelly", "tag-bot", "villagers" + "trades.luau" + "looks.luau" + "villages.luau" + "test.luau", "gloomlings", "workbench", "farming" + "test.luau", "hunger" + "test.luau", "tools" + "test.luau", "balloon" + "client.luau" + "test.luau", "old-greens" + "test.luau", "hedgehog" + "hedgehog.bbmodel" + "test.luau", "storage" + "test.luau", "brickworks" + "test.luau", "mining" + "test.luau", "fire" + "test.luau", "furnace" + "test.luau", "circuits" + "test.luau", "power" + "test.luau", "water" + "test.luau", "armor" + "test.luau", "ranged" + "test.luau", "hens" + "test.luau", "goats" + "test.luau", "bees" + "test.luau", "lost-packs" + "test.luau", "crawlers" + "test.luau", "boars" + "test.luau", "imps" + "test.luau", "sentinels" + "test.luau", "charms" + "test.luau", "rails" + "test.luau", "weather" + "climate.luau" + "test.luau", "diggings" + "test.luau", "curator" + "test.luau", "gloom-hollow" + "test.luau", "crystal-grottos" + "test.luau", "lost-workshop" + "test.luau", "moonsilver-vault" + "test.luau", "mole-runs" + "test.luau", "deep-kitchen" + "test.luau", "music-boxes" + "test.luau", "glimmerfly" + "test.luau", "sparring" + "test.luau", "brewing" + "test.luau", "fish" + "test.luau", "sea-turtles" + "test.luau", "boats" + "test.luau", "sea-wrecks" + "test.luau", "moon-jellies" + "test.luau", "eels" + "test.luau", "bogles" + "test.luau", "puffcaps" + "test.luau", "rockjaws" + "test.luau", "ponies" + "test.luau", "alpacas" + "test.luau", "frostwisps" + "test.luau", "sandsnappers" + "test.luau", "duskwasps" + "test.luau", "fenlures" + "test.luau", "danglers" + "test.luau", "pilferlings" + "test.luau", "gloam" + "warden.bbmodel" + "sovereign.bbmodel" + "bellwright.bbmodel" + "test.luau", "long-dusk" + "test.luau", "hush" + "test.luau", "far-ruins" + "test.luau", "goals" + "goals.luau" + "test.luau", "rainbows" + "test.luau", "hearths" + "test.luau", "timber" + "test.luau", "songbirds" + "test.luau", "hybrids" + "test.luau", "griffin" + "test.luau", "phoenix" + "test.luau", "lobby", "gates" + "test.luau", "bedwars" + "round.luau" + "test.luau", "skywars" + "round.luau" + "test.luau", "buildbattle" + "round.luau" + "test.luau", "wrangle" + "round.luau" + "test.luau", "trapsmith" + "round.luau" + "test.luau", "zone-rush" + "round.luau" + "test.luau"];
+const BASE: &[(&str, &[(&str, &str)])] = base!["mossback", "woolly" + "test.luau", "pebble-crab", "glowbug", "gnome", "duck", "frog", "mole", "pup", "rodeo-ram" + "client.luau", "jelly", "tag-bot", "villagers" + "trades.luau" + "looks.luau" + "villages.luau" + "test.luau", "gloomlings", "workbench", "farming" + "test.luau", "hunger" + "test.luau", "tools" + "test.luau", "balloon" + "client.luau" + "test.luau", "old-greens" + "test.luau", "hedgehog" + "hedgehog.bbmodel" + "test.luau", "storage" + "test.luau", "brickworks" + "test.luau", "mining" + "test.luau", "fire" + "test.luau", "furnace" + "test.luau", "circuits" + "test.luau", "power" + "test.luau", "water" + "test.luau", "armor" + "test.luau", "ranged" + "test.luau", "hens" + "test.luau", "goats" + "test.luau", "bees" + "test.luau", "lost-packs" + "test.luau", "crawlers" + "test.luau", "boars" + "test.luau", "imps" + "test.luau", "sentinels" + "test.luau", "charms" + "test.luau", "rails" + "test.luau", "weather" + "climate.luau" + "test.luau", "diggings" + "test.luau", "curator" + "test.luau", "gloom-hollow" + "test.luau", "crystal-grottos" + "test.luau", "lost-workshop" + "test.luau", "moonsilver-vault" + "test.luau", "mole-runs" + "test.luau", "deep-kitchen" + "test.luau", "music-boxes" + "test.luau", "glimmerfly" + "test.luau", "sparring" + "test.luau", "brewing" + "test.luau", "fish" + "test.luau", "sea-turtles" + "test.luau", "boats" + "test.luau", "sea-wrecks" + "test.luau", "moon-jellies" + "test.luau", "eels" + "test.luau", "bogles" + "test.luau", "puffcaps" + "test.luau", "rockjaws" + "test.luau", "ponies" + "test.luau", "alpacas" + "test.luau", "frostwisps" + "test.luau", "sandsnappers" + "test.luau", "duskwasps" + "test.luau", "fenlures" + "test.luau", "danglers" + "test.luau", "pilferlings" + "test.luau", "gloam" + "warden.bbmodel" + "sovereign.bbmodel" + "bellwright.bbmodel" + "test.luau", "long-dusk" + "test.luau", "hush" + "test.luau", "far-ruins" + "test.luau", "goals" + "goals.luau" + "test.luau", "rainbows" + "test.luau", "hearths" + "test.luau", "timber" + "test.luau", "songbirds" + "test.luau", "hybrids" + "test.luau", "griffin" + "test.luau", "phoenix" + "test.luau", "lobby", "gates" + "test.luau", "bedwars" + "round.luau" + "test.luau", "skywars" + "round.luau" + "test.luau", "buildbattle" + "round.luau" + "test.luau", "wrangle" + "round.luau" + "test.luau", "trapsmith" + "round.luau" + "test.luau", "zone-rush" + "round.luau" + "client.luau" + "test.luau"];
 
 pub const AGENTS_MD: &str = include_str!("../../../creations/AGENTS.md");
 pub const TYPES: &str = include_str!("../../../creations/types/potluck.d.luau");
@@ -737,7 +750,7 @@ impl Library {
         if let Some(old) = self.list.get(id).filter(|c| !matches!(c.origin, Origin::Mine | Origin::Base)) {
             return Err(format!("{} from another world has that id: give the folder another name", old.manifest.name));
         }
-        for (name, text) in [("AGENTS.md", AGENTS_MD), ("types/potluck.d.luau", TYPES)] {
+        for (name, text) in [("AGENTS.md", crate::guide::for_folder()), ("types/potluck.d.luau", TYPES.to_string())] {
             let p = dir.join(name);
             if !p.exists() {
                 if let Some(parent) = p.parent() {
@@ -769,14 +782,8 @@ impl Library {
     pub fn remix_as(&mut self, id: &str, me: &str, name: Option<&str>) -> Result<String, String> {
         let src = self.list.get(id).ok_or("that creation isn't here")?.clone();
         let base = slug(&name.map_or_else(|| format!("{}-{}", src.manifest.name, me), String::from));
-        let mut new_id = base.clone();
-        let mut n = 2;
-        while self.list.contains_key(&new_id) || mine_dir().join(&new_id).exists() {
-            new_id = format!("{base}-{n}");
-            n += 1;
-        }
+        let new_id = self.free_id(&base);
         let dir = mine_dir().join(&new_id);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
         let mut manifest = src.manifest.clone();
         manifest.remix_of = Some(match &src.code {
             Some(code) => format!("{} ({code})", src.manifest.name),
@@ -795,20 +802,38 @@ impl Library {
         };
         let mut files = src.files.clone();
         files.insert("potluck.toml".into(), toml::to_string_pretty(&manifest).unwrap_or_default());
-        files.insert("AGENTS.md".into(), AGENTS_MD.into());
+        files.insert("AGENTS.md".into(), crate::guide::for_folder());
         files.insert("types/potluck.d.luau".into(), TYPES.into());
-        for (name, text) in &files {
-            let p = dir.join(name);
-            if let Some(parent) = p.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
-        }
-        crate::editor::write(&mine_dir());
+        write_files(&dir, &files)?;
         let mut c = load_dir(&new_id, &dir).ok_or("couldn't read the remix back")?;
         c.knobs = src.knobs.clone();
         self.list.insert(new_id.clone(), c);
         Ok(new_id)
+    }
+
+    /// A game of the player's own from a starting shape: theirs from the
+    /// first line, a remix of nothing.
+    pub fn start_from(&mut self, shape: &crate::shapes::Shape, name: &str, me: &str, about: &str) -> Result<String, String> {
+        let id = self.free_id(&slug(name));
+        let dir = mine_dir().join(&id);
+        let mut files = shape.files(name, me, about);
+        files.insert("AGENTS.md".into(), crate::guide::for_folder());
+        files.insert("types/potluck.d.luau".into(), TYPES.into());
+        write_files(&dir, &files)?;
+        let c = load_dir(&id, &dir).ok_or("couldn't read the new game back")?;
+        self.list.insert(id.clone(), c);
+        Ok(id)
+    }
+
+    /// A folder name nothing here has yet: `base`, or with a number after it.
+    fn free_id(&self, base: &str) -> String {
+        let mut id = base.to_string();
+        let mut n = 2;
+        while self.list.contains_key(&id) || mine_dir().join(&id).exists() {
+            id = format!("{base}-{n}");
+            n += 1;
+        }
+        id
     }
 
     /// Keeps a creation of the player's own that the market had and this
@@ -817,26 +842,13 @@ impl Library {
     /// version and not a second code.
     pub fn install_mine(&mut self, p: Payload, code: &str, version: u32, everyone: bool, draft: bool) -> Result<String, String> {
         let base = slug(&p.id);
-        let mut id = base.clone();
-        let mut n = 2;
-        while self.list.contains_key(&id) || mine_dir().join(&id).exists() {
-            id = format!("{base}-{n}");
-            n += 1;
-        }
+        let id = self.free_id(&base);
         let mut c = Creation::from_payload(p, Origin::Mine)?;
         let dir = mine_dir().join(&id);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
         let mut files = c.files.clone();
-        files.entry("AGENTS.md".into()).or_insert_with(|| AGENTS_MD.into());
+        files.entry("AGENTS.md".into()).or_insert_with(crate::guide::for_folder);
         files.entry("types/potluck.d.luau".into()).or_insert_with(|| TYPES.into());
-        for (name, text) in &files {
-            let p = dir.join(name);
-            if let Some(parent) = p.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
-        }
-        crate::editor::write(&mine_dir());
+        write_files(&dir, &files)?;
         let knobs = std::mem::take(&mut c.knobs);
         let mut c = load_dir(&id, &dir).ok_or("couldn't read it back")?;
         c.knobs = knobs;

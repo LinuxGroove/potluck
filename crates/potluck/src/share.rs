@@ -104,6 +104,7 @@ pub enum Done {
     FriendsMade { list: Vec<FriendMade>, more: bool, offset: usize },
     /// A maker is followed now, or isn't any more.
     Followed(String, bool),
+    Arcade(crate::arcade::News),
     /// The makers this player follows, and how many follow them.
     Follows(Vec<Maker>, i64),
     /// All the player's own creations on the market.
@@ -1682,6 +1683,40 @@ impl ShareJobs {
                 if v["friends"].as_bool().unwrap_or(false) { format!("You and {name} are friends now.") } else { format!("Sent. You'll be friends when {name} says yes.") }
             });
             friends_after(c, r)
+        });
+    }
+
+    /// Seats in the Arcade for this many, now or while waiting.
+    pub fn arcade_play(&self, who: &Who, code: &str, seats: usize) {
+        let code = code.to_string();
+        self.run(who, move |c| {
+            let r = match c.market("POST", "/api/arcade/play", Some(json!({ "code": code, "seats": seats }))) {
+                Ok(v) => serde_json::from_value(v).map_err(|_| (false, "This needs a newer Potluck.".to_string())),
+                Err(e) => Err((matches!(e, Fail::Offline(_)), sentence(&e.text()))),
+            };
+            Done::Arcade(crate::arcade::News::Seat(code, r))
+        });
+    }
+
+    pub fn arcade_leave(&self, who: &Who) {
+        self.run(who, |c| {
+            let _ = c.market("POST", "/api/arcade/leave", Some(json!({})));
+            Done::Quiet
+        });
+    }
+
+    /// Where a game of the player's own stands with the Arcade, once it has
+    /// been offered (with the terms agreed to) or taken out, if asked.
+    pub fn arcade_stands(&self, who: &Who, code: &str, change: Option<(bool, i32)>) {
+        let code = code.to_string();
+        self.run(who, move |c| {
+            let at = format!("/api/c/{code}/arcade");
+            let r = match change {
+                None => c.market("GET", &at, None),
+                Some((on, terms)) => c.market("POST", &at, Some(json!({ "on": on, "terms": terms }))),
+            };
+            let r = r.map_err(|e| sentence(&e.text())).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
+            Done::Arcade(crate::arcade::News::Stands(code, r))
         });
     }
 

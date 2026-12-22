@@ -285,7 +285,7 @@ fn main() {
         .add_systems(Update, ui::drop_outside.after(ui::menu_input).before(game::do_acts))
         .add_plugins((stage::view::add, stage::tune::add))
         .init_resource::<party::Line>()
-        .add_systems(Update, (party::tick.after(chat::acts).before(worlds::acts), (video::keep, video::acts).chain().after(party::tick).before(worlds::acts), party::acts.after(worlds::acts).before(game::do_acts), party::corner))
+        .add_systems(Update, (party::tick.after(chat::acts).before(worlds::acts), (video::keep, video::acts, arcade::acts, arcade::wait).chain().after(party::tick).before(worlds::acts), party::acts.after(worlds::acts).before(game::do_acts), party::corner))
         .add_systems(Update, input::trace_pointer)
         // whose screen it is, before any of Potluck's parts draw (which are `after(Sim)`)
         .add_systems(Update, hud::decide.after(Sim).before(ui::update_hud).before(ui::next_goal).before(ui::update_effects).before(vitals::update).before(held::mine).before(map::draw_hud))

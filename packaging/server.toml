@@ -272,3 +272,4 @@ all_ages = false
 # market = "https://market.example.org"
 # node = "pot2"
 # token = ""
+# arcade = false      # true takes players' games from the Arcade: never where the market or a Lobby runs

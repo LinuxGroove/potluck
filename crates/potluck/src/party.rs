@@ -256,7 +256,7 @@ pub fn here(net: &Net, focus: &Focus, info: &WorldInfo) -> Place {
     if let Some(code) = c.addr.strip_prefix("p2p:") {
         return Place { kind: "home".into(), code: crate::share::clean_code(code), ..default() };
     }
-    let world = info.portals.as_ref().and_then(|p| p.0.iter().find(|w| w.here)).map(|w| w.id.clone()).unwrap_or_default();
+    let world = info.portals.as_ref().and_then(|p| p.0.iter().find(|w| w.here)).map(|w| w.id.clone()).unwrap_or_else(|| net.went.clone());
     Place { kind: "server".into(), address: c.addr.clone(), world, code: String::new() }
 }
 

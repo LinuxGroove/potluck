@@ -13,6 +13,7 @@
 
 pub mod hands;
 pub mod preview;
+pub mod prompts;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -372,7 +373,7 @@ pub fn handle(msg: &Value, tx: &Sender<Call>) -> Option<Value> {
                 id,
                 json!({
                     "protocolVersion": version,
-                    "capabilities": { "tools": { "listChanged": false } },
+                    "capabilities": { "tools": { "listChanged": false }, "prompts": { "listChanged": false } },
                     "serverInfo": { "name": "potluck", "title": "Potluck", "version": env!("CARGO_PKG_VERSION") },
                     "instructions": instructions(),
                 }),
@@ -380,6 +381,11 @@ pub fn handle(msg: &Value, tx: &Sender<Call>) -> Option<Value> {
         }
         "ping" => ok(id, json!({})),
         "tools/list" => ok(id, json!({ "tools": tools() })),
+        "prompts/list" => ok(id, prompts::list()),
+        "prompts/get" => match prompts::get(params.get("name").and_then(Value::as_str).unwrap_or(""), params.get("arguments").unwrap_or(&Value::Null)) {
+            Ok(p) => ok(id, p),
+            Err(e) => error(id, -32602, &e),
+        },
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             if !TOOLS.iter().any(|t| t.0 == name) {
@@ -420,7 +426,7 @@ fn instructions() -> String {
     format!(
         "This is Potluck, a block sandbox whose creatures, blocks and mini games are creations: folders of Luau with a potluck.toml. \
          The player's own creations are folders in {}; edit their files there (a new folder with potluck.toml and main.luau is a new creation), \
-         then call reload, which starts or restarts it in the world and says what went wrong, with the line. guide gives the whole API (AGENTS.md); \
+         then call reload, which starts or restarts it in the world and says what went wrong, with the line. guide gives the API a page at a time; new_game starts a game from a finished small one; \
          log shows what a creation printed; run tries a few lines inside it; test runs its own tests (test.luau) in a copy of the world; \
          look_around and screenshot show the world near the player; hud_preview shows its HUD on several screens; play presses the game's buttons for a few seconds, \
          or has bots play a mini game, and says what happened. Test a change with those before saying it works. \
@@ -441,14 +447,14 @@ const TOOLS: &[(&str, &str, &str, &str)] = &[
     (
         "guide",
         "The creation API",
-        "How to make creations: AGENTS.md, the guide to every module of the API, its limits and examples. Read it before writing a creation.",
-        r#"{"type":"object","properties":{"types":{"type":"boolean","description":"The API's Luau types (types/potluck.d.luau) instead"}}}"#,
+        "How to make creations. Without arguments: what a creation is, the sandbox's rules and the list of the guide's pages. With `page`, one page (hud, stage, games, creatures and so on), so you read only what the job needs. With `example`, every file of a small finished game. Read the start before writing a creation.",
+        r#"{"type":"object","properties":{"page":{"type":"string","description":"One of the pages the start lists, or all"},"example":{"type":"string","description":"team-arena, obstacle-run, gem-garden, lantern-watch, hush-hour or lost-kite"},"types":{"type":"boolean","description":"The API's Luau types (types/potluck.d.luau) instead"}}}"#,
     ),
     (
         "new_game",
         "Start a new game",
-        "Makes a new creation of the player's own from one that already works, in a folder of its own, and says where. It starts from Zone Rush, a small team game with a waiting room, rounds, scores and tests, unless `from` names another. Then edit its files, reload and test it. It isn't started in the world: the player hosts a mini game from Games.",
-        r#"{"type":"object","properties":{"name":{"type":"string","description":"What the game is called, 2 to 40 letters"},"about":{"type":"string","description":"One or two sentences about it for its page"},"from":{"type":"string","description":"The id of the creation to start from (zone-rush unless said)"}},"required":["name"]}"#,
+        "Makes a new creation of the player's own from one that already works, in a folder of its own, and says where. `from` is a starting shape, each a small whole game with its own screen and tests: team-arena (two teams, rounds, a score), obstacle-run (a course against the clock), gem-garden (collect and upgrade, with a shop and saves), lantern-watch (everyone against waves), hush-hour (hide and seek) or lost-kite (a story walk). Or the id of any creation here, which makes a remix of it. Then edit its files, reload and test it. It isn't started in the world: the player hosts a mini game from Games.",
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"What the game is called, 2 to 40 letters"},"about":{"type":"string","description":"One or two sentences about it for its page"},"from":{"type":"string","description":"A starting shape, or the id of a creation to remix (team-arena unless said)"}},"required":["name"]}"#,
     ),
     (
         "reload",
@@ -581,25 +587,39 @@ fn known(cx: &Cx, id: &str) -> Result<(), String> {
 
 /// Starts a game from another creation, under its own name.
 fn new_game(args: &Value, cx: &mut Cx) -> Result<String, String> {
-    let name = arg(args, "name")?.trim();
-    if !(2..=40).contains(&name.chars().count()) || name.chars().any(char::is_control) {
-        return Err("a game's name is 2 to 40 letters".into());
-    }
-    let from = args.get("from").and_then(Value::as_str).unwrap_or("zone-rush");
-    known(cx, from)?;
+    let name = crate::shapes::name(arg(args, "name")?)?;
+    let from = args.get("from").and_then(Value::as_str).unwrap_or("team-arena");
     let maker = if cx.maker.is_empty() { "Me" } else { &cx.maker };
-    let id = cx.lib.remix_as(from, maker, Some(name))?;
     let about: String = args.get("about").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control()).take(300).collect();
+    let id = match crate::shapes::find(from) {
+        Some(shape) => cx.lib.start_from(shape, &name, maker, &about)?,
+        None => {
+            known(cx, from)?;
+            cx.lib.remix_as(from, maker, Some(&name))?
+        }
+    };
     let c = cx.lib.list.get_mut(&id).ok_or("it was made, but couldn't be read back")?;
     let dir = c.dir.clone().unwrap_or_default();
-    if !about.is_empty() {
+    if !about.is_empty() && c.manifest.about != about {
         c.manifest.about = about;
         let text = toml::to_string_pretty(&c.manifest).unwrap_or_default();
         std::fs::write(dir.join("potluck.toml"), &text).map_err(|e| format!("couldn't write potluck.toml: {e}"))?;
         c.files.insert("potluck.toml".into(), text);
     }
-    let files: Vec<&String> = c.files.keys().filter(|f| !f.starts_with("types/")).collect();
-    Ok(format!("Made {name}, a remix of {from}, with the id {id}, in {}. Its files: {}. Read them and the guide, change them, then test it.", dir.display(), files.iter().map(|f| f.as_str()).collect::<Vec<_>>().join(", ")))
+    let files: Vec<&str> = c.files.keys().map(String::as_str).filter(|f| !f.starts_with("types/")).collect();
+    Ok(format!("Made {name} from {from}, with the id {id}, in {}. Its files: {}. Read them and the guide, change them, then test it.", dir.display(), files.join(", ")))
+}
+
+/// The guide: its start, a page, the types, or a whole small game to read.
+fn guide(args: &Value) -> Result<String, String> {
+    if args.get("types").and_then(Value::as_bool) == Some(true) {
+        return Ok(creations::TYPES.into());
+    }
+    if let Some(id) = args.get("example").and_then(Value::as_str) {
+        let shape = crate::shapes::find(id).ok_or_else(|| format!("there's no example called \"{id}\". There's {}", crate::shapes::SHAPES.iter().map(|s| s.id).collect::<Vec<_>>().join(", ")))?;
+        return Ok(shape.creation().files.iter().map(|(n, t)| format!("===== {n} =====\n{t}\n")).collect());
+    }
+    crate::guide::page(args.get("page").and_then(Value::as_str).unwrap_or("start"))
 }
 
 /// Runs a tool, but for the screenshot, which needs a frame drawn.
@@ -607,7 +627,7 @@ pub fn answer(name: &str, args: &Value, cx: &mut Cx) -> Answer {
     let one = |s: String| Ok(vec![Part::Text(s)]);
     match name {
         "creations" => one(pretty(&list(cx))),
-        "guide" => one(if args.get("types").and_then(Value::as_bool) == Some(true) { creations::TYPES.into() } else { creations::AGENTS_MD.into() }),
+        "guide" => one(guide(args)?),
         "new_game" => one(new_game(args, cx)?),
         "reload" => one(reload(arg(args, "creation")?, cx)?),
         "log" => one(log(arg(args, "creation")?, args.get("lines").and_then(Value::as_u64).unwrap_or(50).clamp(1, 200) as usize, cx)?),

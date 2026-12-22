@@ -14,7 +14,7 @@
 -- over it, and after each round `arena.reset` puts back every block that
 -- was changed.
 
-local world = require("@potluck/world@0.44")
+local world = require("@potluck/world@0.54")
 local ui = require("@potluck/ui@0.3")
 local game = require("@potluck/game@0.2")
 local sound = require("@potluck/sound@0.2")
@@ -323,8 +323,11 @@ end
 local function bring_people()
 	-- only teams in the round get a shop, so the last round's go first
 	for _, kind in { Shopkeeper, Quartermaster } do
-		for _, c in world.creatures(kind) do
-			c:remove()
+		for _, id in world.creatures(kind) do
+			local c = world.get_creature(id)
+			if c then
+				c:remove()
+			end
 		end
 	end
 	for _, t in TEAMS do

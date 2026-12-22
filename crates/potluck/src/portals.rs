@@ -22,7 +22,7 @@ pub const LOBBY: &str = "lobby";
 pub const TICKET_SECONDS: i64 = 60;
 /// Keys in a `[[world]]` table that are about the world's place on the
 /// server, not its settings.
-const META_KEYS: &[&str] = &["id", "folder", "remote", "trust", "portal", "order", "sleep_after", "inventory_group", "memory", "tick_budget_ms", "creations_max", "bring_max_per_player", "color", "colour", "group", "ops_extra", "copies", "warm", "land", "game"]; // spelling-ok: "colour" still read
+const META_KEYS: &[&str] = &["id", "folder", "remote", "trust", "portal", "order", "sleep_after", "inventory_group", "memory", "tick_budget_ms", "creations_max", "bring_max_per_player", "color", "colour", "group", "ops_extra", "copies", "warm", "land", "game", "arcade"]; // spelling-ok: "colour" still read
 
 /// How the Lobby is made.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -157,6 +157,9 @@ pub struct WorldEntry {
     pub copies: u32,
     /// How many of those copies stay awake (`warm`).
     pub warm: u32,
+    /// A player's game in the Arcade: it sleeps until the market wakes it,
+    /// and is stopped for good when it breaks its budgets.
+    pub arcade: bool,
     /// The settings table as written, without the keys above.
     pub table: toml::Table,
     /// The whole table as written, to hand the world to another node.
@@ -201,11 +204,14 @@ pub struct FleetConfig {
     pub sync_minutes: u32,
     /// Back worlds up to the market's store.
     pub backups: bool,
+    /// Take players' games from the Arcade. Leave it off where the market
+    /// or anything else worth guarding runs.
+    pub arcade: bool,
 }
 
 impl Default for FleetConfig {
     fn default() -> Self {
-        FleetConfig { token: String::new(), market: String::new(), region: String::new(), node: String::new(), sync_minutes: 5, backups: true }
+        FleetConfig { token: String::new(), market: String::new(), region: String::new(), node: String::new(), sync_minutes: 5, backups: true, arcade: false }
     }
 }
 
@@ -290,7 +296,10 @@ impl WorldEntry {
                 Some(_) => return Err(at("creations is a list of market codes".into())),
                 None => vec![],
             };
-            pinned.push(toml::Value::String(code.trim().to_string()));
+            let code = toml::Value::String(code.trim().to_string());
+            if !pinned.contains(&code) {
+                pinned.push(code);
+            }
             t.insert("creations".into(), toml::Value::Array(pinned));
             for (k, v) in [("base", toml::Value::String("none".into())), ("time", toml::Value::String("noon".into())), ("copies", toml::Value::Integer(3))] {
                 t.entry(k).or_insert(v);
@@ -337,6 +346,7 @@ impl WorldEntry {
             creations_max: num_of(&t, "creations_max").map_err(at)?.max(0) as usize,
             bring_max_per_player: num_of(&t, "bring_max_per_player").map_err(at)?.max(0) as usize,
             copies: num_of(&t, "copies").map_err(at)?.clamp(0, 64) as u32,
+            arcade: t.get("arcade").and_then(|v| v.as_bool()).unwrap_or(false),
             warm: match t.get("warm") {
                 Some(toml::Value::Integer(i)) => (*i).clamp(0, 64) as u32,
                 None => 1,
@@ -450,7 +460,8 @@ impl Multi {
                     }
                 }
                 c.raw.insert("id".into(), c.id.clone().into());
-                c.raw.remove("copies");
+                // read again (a restart, the console), it's still one copy, not a pool
+                c.raw.insert("copies".into(), toml::Value::Integer(1));
                 c.raw.insert("group".into(), group.clone().into());
                 out.push(c);
             }

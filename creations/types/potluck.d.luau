@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.18, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.1
+-- @potluck/world 0.54, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.18, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.1
 
 export type Position = vector | { number }
 
@@ -122,6 +122,7 @@ export type World = {
 	nearest_player: (pos: Position, radius: number?) -> Player?,
 	spawn: (kind: any, pos: Position) -> number,
 	creatures: (kind: any?) -> { number },
+	get_creature: (id: number) -> any?, -- 0.54: its table, as its handlers have it
 	spot: (name: string) -> vector?,
 	say: (text: string) -> (),
 	time: () -> number,

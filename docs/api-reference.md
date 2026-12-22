@@ -33,7 +33,7 @@ end)
 
 | Module | Version | Functions |
 |---|---|---|
-| [`@potluck/world`](#world) | 0.53 | 73 |
+| [`@potluck/world`](#world) | 0.54 | 74 |
 | [`@potluck/tweak`](#tweak) | 0.1 | 1 |
 | [`@potluck/game`](#game) | 0.3 | 8 |
 | [`@potluck/store`](#store) | 0.1 | 4 |
@@ -53,7 +53,7 @@ end)
 
 ## world
 
-`local world = require("@potluck/world@0.53")`
+`local world = require("@potluck/world@0.54")`
 
 ```luau
 world.creature: (def: CreatureDef) -> any
@@ -78,6 +78,8 @@ world.players: () -> { Player }
 world.nearest_player: (pos: Position, radius: number?) -> Player?
 world.spawn: (kind: any, pos: Position) -> number
 world.creatures: (kind: any?) -> { number }
+-- 0.54: its table, as its handlers have it
+world.get_creature: (id: number) -> any?
 world.spot: (name: string) -> vector?
 world.say: (text: string) -> ()
 world.time: () -> number

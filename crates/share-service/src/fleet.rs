@@ -169,6 +169,8 @@ CREATE TABLE IF NOT EXISTS fleet_deploys (
 pub struct Fleet {
     pub pool: Pool,
     salt: Vec<u8>,
+    /// Told when a node should hear something at once (`arcade.rs`).
+    pub news: tokio::sync::Notify,
 }
 
 impl From<tokio_postgres::Error> for Fail {
@@ -202,7 +204,9 @@ impl Fleet {
         let mgr = Manager::from_config(pg, NoTls, ManagerConfig { recycling_method: RecyclingMethod::Fast });
         let pool = Pool::builder(mgr).max_size(12).build().map_err(|e| e.to_string())?;
         let c = pool.get().await.map_err(|e| format!("couldn't reach PostgreSQL: {e}"))?;
-        c.batch_execute(SCHEMA).await.map_err(|e| format!("couldn't make the fleet's tables: {e}"))?;
+        for tables in [SCHEMA, crate::arcade::SCHEMA] {
+            c.batch_execute(tables).await.map_err(|e| format!("couldn't make the fleet's tables: {e}"))?;
+        }
         drop(c);
         let path = data.join("fleet-salt");
         let salt = match std::fs::read_to_string(&path) {
@@ -213,7 +217,7 @@ impl Fleet {
                 s.into_bytes()
             }
         };
-        Ok(Fleet { pool, salt })
+        Ok(Fleet { pool, salt, news: Default::default() })
     }
 
     /// A player's market handle as the fleet counts it: never the handle.
@@ -279,6 +283,7 @@ impl Fleet {
                 .await?;
             ids.push(r.get(0));
         }
+        self.nudge();
         Ok(ids)
     }
 
@@ -393,6 +398,9 @@ impl Fleet {
             let mut status = w.status.clone();
             if let Some(o) = status.as_object_mut() {
                 o.insert("draining".into(), w.draining.into());
+                if !w.over.is_empty() {
+                    o.insert("over".into(), w.over.clone().into());
+                }
             }
             let s = &status;
             let players = s["players"].as_i64().unwrap_or(0) as i32;
@@ -544,8 +552,12 @@ impl Fleet {
         Ok(rows
             .iter()
             .filter(|r| {
-                // a game the schedule closed has no gate and no row
+                // a game the schedule closed has no gate and no row, and
+                // players' games are found in Discover (`arcade_pools`)
                 let t_: toml::Table = toml::from_str(&r.get::<_, String>(8)).unwrap_or_default();
+                if t_.get("arcade").and_then(|v| v.as_bool()) == Some(true) {
+                    return false;
+                }
                 let group = t_.get("group").and_then(|v| v.as_str()).unwrap_or("");
                 !closed.contains(if group.is_empty() { r.get::<_, &str>(0) } else { group })
             })
@@ -816,6 +828,8 @@ pub struct BeatWorld {
     pub table: String,
     /// The schedule closed it: it finishes its round and stops.
     pub draining: bool,
+    /// Why the node stopped it for good: a player's game past its budgets.
+    pub over: String,
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -838,6 +852,7 @@ pub struct FileRef {
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/fleet/heartbeat", post(heartbeat))
+        .route("/api/fleet/wait", get(wait))
         .route("/api/fleet/files/missing", post(missing))
         .route("/api/fleet/files/{sha}", put(put_file).get(get_file).layer(axum::extract::DefaultBodyLimit::max(MAX_FILE)))
         .route("/api/fleet/manifest", post(manifest))
@@ -864,6 +879,15 @@ async fn heartbeat(State(app): State<Shared>, h: HeaderMap, Json(b): Json<Beat>)
     let f = fleet(&app)?;
     let node = f.node_of(&h).await?;
     Ok(Json(f.heartbeat(&node, &b).await?))
+}
+
+/// Answers once there's something for the node to do, or after a while: a
+/// player waits for the copy that's woken for them, so it can't take a
+/// heartbeat's time.
+async fn wait(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let f = fleet(&app)?;
+    let node = f.node_of(&h).await?;
+    Ok(Json(json!({ "news": f.wait_for(&node, 20).await? })))
 }
 
 #[derive(Deserialize)]
@@ -1020,6 +1044,9 @@ pub fn chores(app: Shared, f: Arc<Fleet>) {
             }
             if let Err(e) = f.advance_moves().await {
                 eprintln!("potluck-share: moving worlds: {}", e.message);
+            }
+            if let Err(e) = app.arcade_tend(&f, now()).await {
+                eprintln!("potluck-share: the Arcade: {}", e.message);
             }
             if n % 10 == 0 {
                 if let Err(e) = f.roll_up().await {

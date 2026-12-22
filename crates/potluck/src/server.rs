@@ -88,6 +88,9 @@ const HELP: &str = "Options (or the POTLUCK_* environment variables; these win o
   --test=CREATION      run a creation's own tests (its test.luau) in a fresh world
                        and stop: an id, a folder, or all for every one that has
                        tests. It ends with 1 if any failed, for scripts and CI
+  --trial=CODE[@N]     try a game from the market for the Arcade: its own tests,
+                       then --bots=N bots playing it for a minute, and print how
+                       it went as JSON (the fleet's nodes run this themselves)
   --typecheck=CREATION type check a creation's files with the API's types and
                        say what's sure to be wrong: an id, a folder, or all.
                        It ends with 1 if anything was, for scripts and CI";
@@ -222,6 +225,12 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if let Some(what) = worker_arg(&args, "trial") {
+        let bots = worker_arg(&args, "bots").and_then(|b| b.parse().ok()).unwrap_or(8);
+        let t = trial(&cfg, &what, bots);
+        println!("{}", serde_json::to_string(&t).unwrap_or_default());
+        return;
+    }
     // save before going on Ctrl-C, SIGTERM or SIGHUP
     let stop = Arc::new(AtomicBool::new(false));
     {
@@ -536,6 +545,23 @@ fn bring_saved(mut lib: ResMut<Library>, mut scripts: ResMut<script::Scripts>, m
             let id = lib.add(c);
             game::bring(&id, &mut lib, &mut scripts, &mut herd, &mut net, &mut toasts);
         }
+    }
+}
+
+/// Fetches a game from the market, as an Arcade copy would, and tries it.
+fn trial(cfg: &ServerConfig, what: &str, bots: usize) -> potluck::testing::Trial {
+    let no = |problem: String| potluck::testing::Trial { problem, ..Default::default() };
+    let (code, version) = match what.split_once('@') {
+        Some((code, v)) => (code, v.parse().ok()),
+        None => (what, None),
+    };
+    let p = match share::MarketLink::new(&cfg.market, &cfg.market_token).load(code, version) {
+        Ok(p) => p,
+        Err(e) => return no(format!("It couldn't be loaded: {e}")),
+    };
+    match Creation::from_payload(p, Origin::Code(code.to_string())) {
+        Ok(c) => potluck::testing::trial(&c, &world::generate(SEED), bots.clamp(1, 32), 60),
+        Err(e) => no(format!("It couldn't be read: {e}")),
     }
 }
 

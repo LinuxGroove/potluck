@@ -40,6 +40,8 @@ pub struct Item {
     pub by: String,
     pub handle: String,
     pub official: bool,
+    /// A player's game that runs on our servers (`arcade.rs`).
+    pub arcade: bool,
     pub genres: Vec<String>,
     pub themes: Vec<String>,
     pub players: (i64, i64),
@@ -192,6 +194,9 @@ impl Recent {
         match self.what.as_str() {
             "world" => Act::PlayWorld(self.id.clone(), false),
             "game" => Act::SoloGame(self.id.clone()),
+            // a player's game goes through the market each time: which copy has
+            // a seat changes, and so do their names with each version
+            "official" if crate::arcade::code_of(&self.world).is_some() => Act::Arcade(crate::arcade::Ask::Play(crate::arcade::code_of(&self.world).unwrap_or_default(), self.name.clone())),
             "official" => Act::JoinOfficialGame(self.id.clone(), self.world.clone()),
             _ => Act::JoinAddress(self.id.clone()),
         }
@@ -256,7 +261,9 @@ impl State {
         if self.recent.is_empty() {
             self.recent = std::fs::read(recent_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         }
-        self.recent.retain(|x| !(x.what == r.what && x.id == r.id && x.world == r.world));
+        // a player's game goes by its code: its worlds' names change
+        let arcade = crate::arcade::code_of(&r.world);
+        self.recent.retain(|x| !(x.what == r.what && x.id == r.id && x.world == r.world) && (arcade.is_none() || crate::arcade::code_of(&x.world) != arcade));
         self.recent.insert(0, r);
         self.recent.truncate(RECENTS);
         let _ = std::fs::create_dir_all(crate::settings::data_dir());
@@ -599,6 +606,7 @@ fn badge(i: &Item, focus: &Focus) -> Option<(String, bool)> {
     match i.badge.as_str() {
         "" => None,
         "official" => Some(("OFFICIAL".into(), true)),
+        "arcade" => Some(("ARCADE".into(), true)),
         "new" => Some(("NEW".into(), false)),
         "updated" => Some(("UPDATED".into(), false)),
         "pick" => Some(("PICKED".into(), false)),
@@ -774,6 +782,10 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
             friends(&mut v);
             own_rows(&mut v, focus, lib, make);
             market_rows(&mut v, focus, lib, make);
+            // what the official servers open next, the soonest first
+            let mut soon: Vec<_> = crate::games::all(lib, &focus.games_worlds, &focus.games_heard).into_iter().filter(|g| g.official.is_none() && g.opens_in.is_some()).collect();
+            soon.sort_by_key(|g| g.opens_in);
+            row(&mut v, "Coming up", soon.iter().map(|g| local_tile(g, "coming")).collect());
             genres(&mut v, focus, make);
             if s.page(false).is_none() || info.in_world {
                 row(&mut v, "On this computer", locals());
@@ -1102,6 +1114,9 @@ pub fn thing_items(key: &str, focus: &Focus, lib: &Library, settings: &Settings,
                     }
                 }
             }
+            if i.play == "round" && !i.code.is_empty() && !settings.young && page.is_some_and(|t| t.me.mine) {
+                v.push(button("The Arcade", Act::Arcade(crate::arcade::Ask::Open(i.code.clone()))));
+            }
             if !i.handle.is_empty() {
                 v.push(button(format!("More by {}", i.by), Act::DiscoverMaker(i.play.is_empty(), i.handle.clone())));
             }
@@ -1135,6 +1150,9 @@ fn play_lines(v: &mut Vec<Line>, a: &About, focus: &Focus, lib: &Library, settin
             if let Some((address, world)) = &a.official {
                 v.push(button("Play", Act::JoinOfficialGame(address.clone(), world.clone())));
                 v.push(note(if i.playing > 0 { format!("{} playing now, on LinuxGroove's servers.", i.playing) } else { "On LinuxGroove's servers. Be the first in.".to_string() }));
+            } else if i.arcade {
+                v.push(button("Play", Act::Arcade(crate::arcade::Ask::Play(i.code.clone(), i.name.clone()))));
+                v.push(note(if i.playing > 0 { format!("{} playing now, on LinuxGroove's servers.", i.playing) } else { "On LinuxGroove's servers. A round starts when you come.".to_string() }));
             } else if !i.address.is_empty() && settings.servers {
                 v.push(button("Play", Act::JoinAddress(i.address.clone())));
                 v.push(note("On a players' server."));

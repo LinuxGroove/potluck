@@ -502,6 +502,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                         button.btn type="submit" { "Enter it in this week's jam: " (j.theme) }
                     }
                 }
+                @if mine && c.minigame && c.visible_to_all() { a.btn href={ "/c/" (c.code) "/arcade" } { "The Arcade" } }
                 @if p.me.as_ref().is_some_and(|m| m.moderator) && c.latest > 0 {
                     form.inline method="post" action={ "/c/" (c.code) "/all-ages" } {
                         button.btn type="submit" name="on" value=(if c.all_ages { "0" } else { "1" }) {

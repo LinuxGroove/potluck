@@ -347,6 +347,8 @@ Four tiers, all shown as a badge on the tile:
 
 **Arcade admission.** A market game earns an Arcade pool when: its version passed checks and all-ages review; its own tests pass (`potluck-server --test`); it stays under tick and memory budgets in a measured trial on a staging node; it has N unique players over 7 days through the other tiers (so we host what people already want); and the maker agrees to the Arcade terms. A game can lose it (report spike, budget breach, pulled by maker). Capacity is capped by the fleet (`max_live` style): when full, the least played Arcade games queue ("Waiting for a seat"), official games never queue. The first cost estimate has to be **measured** on pot2 with the bots (`potluck-bots`) before any promise: docs/hosting.md has the per-world and per-player costs to start from.
 
+**Built in PR 212** as this says, with the trial run by the node itself (`potluck-server --trial`) and staff's limits at `/fleet/arcade`; docs/hosting.md, "The Arcade", has how it runs.
+
 **Needs saves first.** What a creation keeps today belongs to one world, so a player's progress would be lost between copies of an Arcade game. `@potluck/saves` (creator-platform.md, section 4) comes before Arcade.
 
 **Fast start.** For the first player, a copy from a warm template starts in seconds (the game creation set and a void world are small). The game page shows "Starting" with the same loading card the Lobby gates use. If it fails, the page says so and offers Host with friends.

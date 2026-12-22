@@ -7721,6 +7721,7 @@ fn settings_come_in_pages_and_creations_on_shelves_of_cards() {
     assert_eq!(app.world().resource::<Focus>().settings_page, SETTINGS_PAGES.len() - 1, "round from the first to the last");
     app.world_mut().resource_mut::<Focus>().go(Screen::Library);
     app.world_mut().resource_mut::<Focus>().cols = 4;
+    app.world_mut().resource_mut::<Focus>().shelf = 2;
     press(&mut app, &|c| c.down = true);
     press(&mut app, &|c| c.right = true);
     let f = app.world().resource::<Focus>();
@@ -7728,6 +7729,19 @@ fn settings_come_in_pages_and_creations_on_shelves_of_cards() {
     let first = items.iter().position(|i| matches!(i.kind, Kind::Card(_))).unwrap();
     assert_eq!(f.sel, first + 5, "a row down and one along");
     let Kind::Card(Act::Inside(id)) = items[f.sel].kind.clone() else { panic!("a card") };
+    // right from the end of a row is the buttons beside the cards, and left goes back
+    for _ in 0..3 {
+        press(&mut app, &|c| c.right = true);
+    }
+    assert_eq!(items[app.world().resource::<Focus>().sel].kind, Kind::Button(Act::OpenNewGame));
+    press(&mut app, &|c| c.down = true);
+    assert_eq!(items[app.world().resource::<Focus>().sel].kind, Kind::Button(Act::OpenHelper));
+    press(&mut app, &|c| c.left = true);
+    assert_eq!(app.world().resource::<Focus>().sel, first + 3, "the end of the first row in view");
+    press(&mut app, &|c| c.down = true);
+    for _ in 0..2 {
+        press(&mut app, &|c| c.left = true);
+    }
     // X brings it in; A looks inside
     press(&mut app, &|c| c.interact = true);
     press(&mut app, &|c| c.accept = true);
@@ -14210,6 +14224,21 @@ fn my_creations_from_the_market_are_offered_until_they_are_here_and_then_keep_th
     let _ = std::fs::remove_dir_all(crate::settings::data_dir().join("creations").join(&id));
 }
 
+/// What the market asks a node to do before a game is let into the Arcade.
+#[test]
+fn a_game_has_its_trial_before_the_arcade() {
+    home();
+    let lib = crate::creations::Library::load();
+    let c = lib.list["zone-rush"].clone();
+    let world = crate::world::generate(crate::SEED);
+    let t = crate::testing::trial(&c, &world, 4, 15);
+    assert_eq!(t.problem, "");
+    assert!(t.cases > 0 && t.bots == 4 && t.tick_ms > 0.0 && t.peak_ms > 0.0 && t.memory_mb > 0.0, "{t:?}");
+    let mut plain = c.clone();
+    plain.files.remove("test.luau");
+    assert!(crate::testing::trial(&plain, &world, 4, 15).problem.contains("tests"), "a game without tests isn't let in");
+}
+
 #[test]
 fn back_from_a_creations_page_and_its_screens_returns_to_the_list_it_came_from() {
     use crate::settings::Settings;
@@ -14416,7 +14445,12 @@ fn an_ai_helper_starts_a_game_from_one_that_works() {
     assert!(!err && text.contains("Made Melting Floor"), "{text}");
     let (id, dir) = cx.lib.list.iter().find(|(_, c)| c.manifest.name == "Melting Floor").map(|(id, c)| (id.clone(), c.dir.clone().unwrap())).unwrap();
     let toml = std::fs::read_to_string(dir.join("potluck.toml")).unwrap();
-    assert!(toml.contains("The floor melts under you.") && toml.contains("minigame = true") && toml.contains("[from]"), "{toml}");
+    assert!(toml.contains("The floor melts under you.") && toml.contains("minigame = true") && !toml.contains("[from]") && toml.contains("# "), "a new game, with the notes in its files: {toml}");
+    assert!(dir.join("round.luau").exists() && dir.join("../.potluck/guide/hud.md").exists());
+    let (text, err) = bridge_tool(&open, &mut cx, "guide", json!({ "example": "obstacle-run" }));
+    assert!(!err && text.contains("===== main.luau ====="));
+    let (text, err) = bridge_tool(&open, &mut cx, "guide", json!({ "page": "stage" }));
+    assert!(!err && text.contains("@potluck/stage"));
     assert!(!cx.lib.running.contains(&id), "a mini game isn't started in the world it's made in");
     let _ = std::fs::remove_dir_all(dir);
 }

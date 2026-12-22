@@ -14,7 +14,7 @@ minutes = 15
 teams = true
 
 [needs]
-world = "0.51"
+world = "0.54"
 tweak = "0.1"
 game = "0.1"
 store = "0.1"

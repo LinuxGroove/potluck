@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 54), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -1236,6 +1236,9 @@ pub struct Vm {
     shapes: BTreeMap<String, serde_json::Value>,
     pub(crate) kind_tables: HashMap<String, Table>,
     instances: HashMap<u64, Table>,
+    /// The same tables by id in Lua, for `world.get_creature`, which may ask
+    /// for one before its first tick (it hears `spawned` then all the same).
+    by_id: Table,
     /// What `@potluck/test` shares with the harness: the cases its
     /// `test.luau` gave, and what the harness tells it (`testing.rs`).
     pub(crate) test_harness: Table,
@@ -2004,6 +2007,28 @@ fn parse_knobs(lua: &Lua, spec: &Table, saved: &BTreeMap<String, KnobValue>, out
     }
     out.sort_by(|a, b| a.order.cmp(&b.order).then(a.key.cmp(&b.key)));
     Ok(values)
+}
+
+/// A creature's table, which finds its handlers and methods in its kind's.
+fn creature_table(lua: &Lua, kind: &Table, id: u64) -> mlua::Result<Table> {
+    let t = lua.create_table()?;
+    let mt = lua.create_table()?;
+    mt.set("__index", kind.clone())?;
+    t.set_metatable(Some(mt))?;
+    t.raw_set("id", id)?;
+    Ok(t)
+}
+
+/// Where a creature is now and who's on it, in its table.
+fn fill_creature(lua: &Lua, t: &Table, b: &Body, players: &[PlayerInfo]) -> mlua::Result<()> {
+    t.raw_set("position", vector(b.pos))?;
+    t.raw_set("kind", b.kind.as_str())?;
+    t.raw_set("facing", vector(Quat::from_rotation_y(b.yaw) * Vec3::NEG_Z))?;
+    let rider = match b.rider.and_then(|r| players.iter().find(|p| p.id == r)) {
+        Some(p) => Value::Table(player_table(lua, p)?),
+        None => Value::Nil,
+    };
+    t.raw_set("rider", rider)
 }
 
 impl Vm {
@@ -3801,6 +3826,8 @@ impl Vm {
         let (world, base, game, test_harness, portals, holo, arena) = setup().map_err(|e| e.to_string())?;
         let main = creation.manifest.main.clone();
         let src = creation.files.get(&main).ok_or_else(|| format!("{} has no {main}", creation.manifest.name))?;
+        // creatures' tables by id, for world.get_creature
+        let by_id = lua.create_table().map_err(|e| e.to_string())?;
         let mut vm = Vm {
             lua,
             world,
@@ -3818,6 +3845,7 @@ impl Vm {
             kind_tables: HashMap::new(),
             test_harness,
             instances: HashMap::new(),
+            by_id,
             knobs: vec![],
             log: vec![],
             error: None,
@@ -4216,6 +4244,7 @@ impl Vm {
                 let p = vec_of(&p).ok_or_else(|| bad("world.block needs a position"))?;
                 Ok(blocks::block(c.borrow().voxels.at(p.floor().as_ivec3())).name)
             })?)?;
+            let dl = self.deadline.clone();
             world.set("set_block", s.create_function(move |_, (p, name, facing): (Value, String, Option<String>)| {
                 let p = vec_of(&p).ok_or_else(|| bad("world.set_block needs a position"))?.floor().as_ivec3();
                 let Some(id) = blocks::by_name(&name) else {
@@ -4225,6 +4254,13 @@ impl Vm {
                     return Err(bad(format!("there's no block called \"{name}\"")));
                 };
                 let mut ctx = c.borrow_mut();
+                // land made from the seed to put it on isn't the creation's time
+                let key = bevy::math::IVec2::new(p.x.div_euclid(32), p.z.div_euclid(32));
+                if !ctx.voxels.has(key) {
+                    let t = Instant::now();
+                    ctx.voxels.ensure(key);
+                    dl.lock().unwrap().grant(t.elapsed());
+                }
                 // a block that turns faces the way it's told, or the way
                 // the one it takes the place of faced (world 0.15)
                 let q = match facing {
@@ -4468,6 +4504,24 @@ impl Vm {
                 let ctx = c.borrow();
                 let ids: Vec<u64> = ctx.herd.bodies.values().filter(|b| b.creation == ctx.creation && name.as_ref().is_none_or(|n| *n == b.kind)).map(|b| b.id).collect();
                 Ok(ids)
+            })?)?;
+            // world 0.54: a creature's own table, from its id
+            let kt = self.kind_tables.clone();
+            let by_id = self.by_id.clone();
+            world.set("get_creature", s.create_function(move |lua, id: u64| {
+                let ctx = c.borrow();
+                let Some(b) = ctx.herd.bodies.get(&id).filter(|b| b.creation == ctx.creation) else { return Ok(None) };
+                let t = match by_id.raw_get::<Option<Table>>(id)? {
+                    Some(t) => t,
+                    None => {
+                        let Some(kind) = kt.get(&b.kind) else { return Ok(None) };
+                        let t = creature_table(lua, kind, id)?;
+                        by_id.raw_set(id, t.clone())?;
+                        t
+                    }
+                };
+                fill_creature(lua, &t, b, ctx.players)?;
+                Ok(Some(t))
             })?)?;
             // world 0.49: hitching by id, for creatures of this creation
             world.set("hitch", s.create_function(move |_, (follower, leader, opts): (u64, u64, Option<Table>)| {
@@ -4842,12 +4896,14 @@ impl Vm {
         if let Some(t) = self.instances.get(&b.id) {
             return Ok((t.clone(), false));
         }
-        let kind = self.kind_tables.get(&b.kind).ok_or_else(|| bad("no such kind"))?;
-        let t = self.lua.create_table()?;
-        let mt = self.lua.create_table()?;
-        mt.set("__index", kind.clone())?;
-        t.set_metatable(Some(mt))?;
-        t.raw_set("id", b.id)?;
+        let t = match self.by_id.raw_get::<Option<Table>>(b.id)? {
+            Some(t) => t,
+            None => {
+                let kind = self.kind_tables.get(&b.kind).ok_or_else(|| bad("no such kind"))?;
+                creature_table(&self.lua, kind, b.id)?
+            }
+        };
+        self.by_id.raw_set(b.id, t.clone())?;
         self.instances.insert(b.id, t.clone());
         Ok((t, true))
     }
@@ -4858,15 +4914,7 @@ impl Vm {
     }
 
     pub(crate) fn fill(&self, t: &Table, b: &Body, players: &[PlayerInfo]) -> mlua::Result<()> {
-        t.raw_set("position", vector(b.pos))?;
-        t.raw_set("kind", b.kind.as_str())?;
-        t.raw_set("facing", vector(Quat::from_rotation_y(b.yaw) * Vec3::NEG_Z))?;
-        let rider = match b.rider.and_then(|r| players.iter().find(|p| p.id == r)) {
-            Some(p) => Value::Table(player_table(&self.lua, p)?),
-            None => Value::Nil,
-        };
-        t.raw_set("rider", rider)?;
-        Ok(())
+        fill_creature(&self.lua, t, b, players)
     }
 
     fn failed(&mut self, name: &str, e: String, out: &mut Outbox) {
@@ -6214,7 +6262,14 @@ impl Scripts {
                     herd.spawn(id, &k, at);
                 }
             }
-            vm.instances.retain(|i, _| herd.bodies.contains_key(i));
+            let by_id = vm.by_id.clone();
+            vm.instances.retain(|i, _| {
+                let here = herd.bodies.contains_key(i);
+                if !here {
+                    let _ = by_id.raw_set(*i, Value::Nil);
+                }
+                here
+            });
             // what its creatures do by themselves, before its own code
             if vm.kinds.iter().any(|k| k.behaviours.is_some()) {
                 let held = self.shared.lock().unwrap().held.clone();

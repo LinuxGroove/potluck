@@ -684,6 +684,9 @@ pub struct Net {
     pub led: Option<(String, String, Option<String>)>,
     /// The world and ticket the next join asks for (a portal's `Msg::Go`).
     pub going: Option<(String, Option<String>)>,
+    /// The world of the server they asked for as they joined it, which its
+    /// portals may not list (a copy of a player's game).
+    pub went: String,
     /// Players asking to go through a portal, by its id or name (the
     /// pause menu, `/world`, creations' `portals.send`), for `travel`.
     pub portal_asks: Vec<(u32, String)>,
@@ -691,7 +694,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, leads: false, led: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, went: String::new(), leads: false, led: None, portal_asks: vec![] }
     }
 }
 
@@ -917,6 +920,7 @@ impl Net {
     pub fn join(&mut self, addr: &str, name: &str, pass: Option<String>, young: bool) -> Result<(), String> {
         let going = self.going.take().unwrap_or_default();
         self.leave();
+        self.went = going.0.clone();
         let (tx, rx) = channel();
         let out = transport::connect(addr, PORT, tx)?;
         let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone(), base: crate::creations::base_print().into() }));

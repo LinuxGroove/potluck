@@ -871,3 +871,118 @@ async fn follows_and_favorites_have_rows_of_their_own() {
     assert_eq!(m.call(Some(&kid), "POST", "/api/friends/add", Some(json!({ "code": fcode }))).await.0, 403);
     assert_eq!(m.call(Some(&kid), "POST", "/api/friends/add", Some(json!({ "code": fcode, "parent": true }))).await.0, 200);
 }
+
+/// A maker offers a game to the Arcade, a node tries it, its pool is made and
+/// woken for whoever presses Play, a new version takes over from the old one,
+/// and one that breaks its budgets is out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_players_game_goes_through_the_arcade() {
+    let Some(m) = start().await else { return };
+    m.app.seed_base().await.expect("the base creations");
+    let f = Arc::new(crate::fleet::Fleet::open(&crate::testpg::database(), &m.dir).await.unwrap());
+    assert!(m.app.fleet.set(f.clone()).is_ok());
+    f.add_node("pot2").await.unwrap();
+    let beat = |worlds: Vec<Value>, done: Value| {
+        let b: crate::fleet::Beat = serde_json::from_value(json!({ "key": "k", "revision": "1", "capacity": { "arcade": true, "cpus": 8, "load": 0.5, "memory_mb": 16000, "free_mb": 9000 }, "worlds": worlds, "done": done })).unwrap();
+        let f = f.clone();
+        async move { f.heartbeat("pot2", &b).await.unwrap()["actions"].as_array().unwrap().clone() }
+    };
+    let copy = |table: &str, id: &str, n: i64, state: &str, more: Value| {
+        let mut t: toml::Table = table.parse().unwrap();
+        t.insert("id".into(), format!("{id}-{n}").into());
+        let mut w = json!({ "id": format!("{id}-{n}"), "name": "Moss chase", "state": state, "address": format!("wss://pot2/w/{n}"), "max": 20, "status": { "players": 0, "round": "waiting" }, "table": t.to_string() });
+        for (k, v) in more.as_object().unwrap() {
+            w[k] = v.clone();
+        }
+        w
+    };
+    let (bo, mo, al) = (m.player("Bo"), m.player("Mo"), m.player("Al"));
+    for p in [&bo, &mo, &al] {
+        m.call(Some(p), "GET", "/api/me", None).await;
+    }
+    m.app.db().execute("UPDATE accounts SET beta = 1 WHERE user_id = ?1", [format!("dev-Bo-{}", m.run)]).unwrap();
+    m.app.db().execute("UPDATE accounts SET moderator = 1 WHERE user_id = ?1", [format!("dev-Mo-{}", m.run)]).unwrap();
+    let mo_acct = db::account(&m.app.db(), &format!("dev-Mo-{}", m.run)).unwrap().unwrap();
+    let files = |more: &str| {
+        let mut files = mossback_with(&format!("Moss chase {}", m.run), &bo.name, more);
+        let mut toml: toml::Table = files["potluck.toml"].parse().unwrap();
+        toml.insert("minigame".into(), true.into());
+        files.insert("potluck.toml".into(), toml::to_string_pretty(&toml).unwrap());
+        files
+    };
+    let (status, s) = m.call(Some(&bo), "POST", "/api/share", Some(json!({ "files": files("\n-- chase\n"), "visibility": "everyone", "from": { "base": "mossback", "version": 1 } }))).await;
+    assert_eq!(status, 200, "{s}");
+    let code = s["code"].as_str().unwrap().to_string();
+    let at = format!("/api/c/{code}/arcade");
+    let offer = json!({ "on": true, "terms": crate::arcade::TERMS });
+    assert_eq!(m.call(Some(&al), "POST", &at, Some(offer.clone())).await.0, 403, "only its maker");
+    assert_eq!(m.call(Some(&bo), "POST", &at, Some(offer.clone())).await.0, 409, "nobody has looked at it yet");
+    m.app.decide(&mo_acct, m.queue_item(&code), "list_all", "sweet").unwrap();
+    assert_eq!(m.call(Some(&bo), "POST", &at, Some(json!({ "on": true, "terms": 0 }))).await.0, 409, "without the terms");
+    let (s, v) = m.call(Some(&bo), "POST", &at, Some(offer.clone())).await;
+    assert_eq!((s, &v["state"]), (200, &json!("asked")), "{v}");
+    // nobody has played it: no trial yet
+    beat(vec![], json!([])).await;
+    let t = db::now();
+    m.app.arcade_tend(&f, t).await.unwrap();
+    assert!(!beat(vec![], json!([])).await.iter().any(|a| a["kind"] == "trial"));
+    f.arcade_waive(&code).await.unwrap();
+    m.app.arcade_tend(&f, t).await.unwrap();
+    let a = beat(vec![], json!([])).await;
+    let trial = a.iter().find(|a| a["kind"] == "trial").expect("a trial").clone();
+    assert_eq!(trial["text"], format!("{code}@1"));
+    let good = json!({ "problem": "", "bots": 8, "tick_ms": 1.5, "peak_ms": 12.0, "memory_mb": 3.0 }).to_string();
+    beat(vec![], json!([{ "id": trial["id"], "ok": true, "text": good }])).await;
+    m.app.arcade_tend(&f, t).await.unwrap();
+    let a = beat(vec![], json!([])).await;
+    let made = a.iter().find(|a| a["kind"] == "create").expect("its pool").clone();
+    let (pool, table) = (made["world"].as_str().unwrap().to_string(), made["table"].as_str().unwrap().to_string());
+    assert_eq!(pool, format!("a-{}-1", code.to_lowercase()));
+    assert!(table.contains(&format!("{code}@1")) && table.contains("arcade = true"), "{table}");
+    // its two copies sleep until somebody plays
+    let both = |a: &str, b: &str| vec![copy(&table, &pool, 1, a, json!({})), copy(&table, &pool, 2, b, json!({}))];
+    beat(both("asleep", "asleep"), json!([{ "id": made["id"], "ok": true, "text": "" }])).await;
+    let (_, d) = m.call(None, "GET", "/api/public/games", None).await;
+    assert!(d["games"].as_array().unwrap().iter().any(|g| g["code"] == code.as_str()), "{d}");
+    let play = || m.call(Some(&al), "POST", "/api/arcade/play", Some(json!({ "code": code, "seats": 2 })));
+    let (s, v) = play().await;
+    assert_eq!((s, &v["state"]), (200, &json!("starting")), "{v}");
+    let a = beat(both("asleep", "asleep"), json!([])).await;
+    let wake = a.iter().find(|a| a["kind"] == "wake").expect("one is woken")["world"].as_str().unwrap().to_string();
+    let first = wake.ends_with("-1");
+    beat(if first { both("open", "asleep") } else { both("asleep", "open") }, json!([])).await;
+    let (_, v) = play().await;
+    assert_eq!((&v["state"], &v["world"]), (&json!("ready"), &json!(wake)), "{v}");
+    let party = m.call(Some(&al), "POST", "/api/arcade/play", Some(json!({ "code": code, "seats": 3 }))).await;
+    assert_eq!(party.0, 200, "{}", party.1);
+    // a new version, checked, is tried and takes over; the old copies go
+    let (s, v) = m.call(Some(&bo), "POST", "/api/share", Some(json!({ "files": files("\n-- chase two\n"), "visibility": "everyone", "code": code }))).await;
+    assert_eq!((s, &v["version"]), (200, &json!(2)), "{v}");
+    m.app.set_all_ages(&mo_acct, &code, true).unwrap();
+    m.app.arcade_tend(&f, t).await.unwrap();
+    let a = beat(both("open", "asleep"), json!([])).await;
+    let trial = a.iter().find(|a| a["kind"] == "trial").expect("the new version's trial").clone();
+    assert_eq!(trial["text"], format!("{code}@2"));
+    beat(both("open", "asleep"), json!([{ "id": trial["id"], "ok": true, "text": good }])).await;
+    m.app.arcade_tend(&f, t).await.unwrap();
+    let a = beat(both("open", "asleep"), json!([])).await;
+    assert_eq!(a.iter().filter(|a| a["kind"] == "remove" && a["text"] == "").count(), 2, "{a:?}");
+    let made = a.iter().find(|a| a["kind"] == "create").expect("the new pool").clone();
+    let pool2 = made["world"].as_str().unwrap().to_string();
+    assert_eq!(pool2, format!("a-{}-2", code.to_lowercase()));
+    // one of its copies broke a budget: it's out, and its maker is told why
+    let table = made["table"].as_str().unwrap();
+    let why = "It kept a whole processor busy for a minute.";
+    beat(vec![copy(table, &pool2, 1, "down", json!({ "over": why })), copy(table, &pool2, 2, "asleep", json!({}))], json!([])).await;
+    m.app.arcade_tend(&f, t).await.unwrap();
+    let (_, v) = m.call(Some(&bo), "GET", &at, None).await;
+    assert_eq!((&v["state"], &v["words"]), (&json!("paused"), &json!(why)), "{v}");
+    assert_eq!(play().await.0, 409);
+    // taking it out doesn't get round the day's wait
+    m.call(Some(&bo), "POST", &at, Some(json!({ "on": false }))).await;
+    assert_eq!(m.call(Some(&bo), "POST", &at, Some(offer)).await.0, 409);
+    // the web says the same, with the terms
+    let (cookie, _) = m.web_session(&bo, "/").await;
+    let (s, page) = m.page(&format!("/c/{code}/arcade"), Some(&cookie)).await;
+    assert!(s == 200 && page.contains(why) && page.contains("What you agree to"), "{s}");
+}

@@ -32,13 +32,16 @@ pub fn files() -> Vec<(String, String)> {
             out.push((format!("{DIR}/{name}@{major}.{m}.luau"), text.clone()));
         }
     }
+    for p in crate::guide::pages() {
+        out.push((format!("{}/{}.md", crate::guide::DIR, p.id), p.text));
+    }
     out
 }
 
 /// Writes them into the creations folder, those that changed. A failure is
 /// only an editor without completions, so it says nothing.
 pub fn write(creations: &Path) {
-    let _ = std::fs::create_dir_all(creations.join(DIR));
+    let _ = std::fs::create_dir_all(creations.join(crate::guide::DIR));
     for (path, text) in files() {
         let p = creations.join(path);
         if std::fs::read_to_string(&p).ok().as_deref() != Some(text.as_str()) {

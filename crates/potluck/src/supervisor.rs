@@ -85,6 +85,10 @@ struct Worker {
     drain: Option<(Instant, Option<Instant>)>,
     /// Asked to restart: started again once it has stopped.
     again: bool,
+    /// An Arcade copy that goes for good once it has stopped.
+    gone: bool,
+    /// What an Arcade copy has used of a processor lately (`Usage`).
+    usage: Usage,
 }
 
 /// What the supervisor tells the fleet thread, and hears back.
@@ -93,6 +97,10 @@ pub struct Shared {
     pub worlds: BTreeMap<String, (State, Option<WorldStatus>, ServerConfig)>,
     /// Worlds the schedule closed, finishing their round.
     pub draining: Vec<String>,
+    /// Arcade copies stopped for good, and why.
+    pub over: BTreeMap<String, String>,
+    /// Something the market should hear before the next heartbeat's time.
+    pub beat_now: bool,
     /// From the fleet: actions to do.
     pub actions: Vec<crate::fleet::Action>,
     /// Results of actions and console commands, for the fleet.
@@ -247,6 +255,8 @@ impl Supervisor {
                 maintenance: None,
                 drain: None,
                 again: false,
+                gone: false,
+                usage: Usage::default(),
             });
         }
         self.portals = m.portal_list(&self.base);
@@ -308,7 +318,8 @@ impl Supervisor {
         cmd.args(worker_args(id, &self.config, &self.data, &w.entry.folder()));
         match cmd.spawn() {
             Ok(mut child) => {
-                limit(&mut child, w.entry.memory_mb);
+                limit(&mut child, w.entry.memory_mb, w.entry.arcade);
+                w.usage = Usage::default();
                 eprintln!("potluck-server: started {} ({}) on port {}", w.cfg.name, id, w.cfg.port);
                 w.child = Some(child);
                 w.state = State::Waking;
@@ -425,6 +436,18 @@ impl Supervisor {
                 if w.state != State::Waking && now.duration_since(w.heard) > QUIET {
                     w.state = State::Down;
                 }
+                // a player's game past its budgets stops for good: the market
+                // takes it out of the Arcade and tells its maker why
+                if w.entry.arcade && w.stopping.is_none() {
+                    if let Some(why) = w.usage.look(c.id(), w.entry.memory_mb, now) {
+                        eprintln!("potluck-server: {id} is stopped: {why}");
+                        w.held = true;
+                        let mut sh = self.shared.lock().unwrap();
+                        sh.over.insert(id.clone(), why);
+                        sh.beat_now = true;
+                        to_stop.push(id.clone());
+                    }
+                }
                 if let Some(t) = w.stopping {
                     if now.duration_since(t) > STOP_GRACE {
                         eprintln!("potluck-server: {id} didn't stop in time");
@@ -469,10 +492,57 @@ impl Supervisor {
         for id in restart {
             self.start(&id);
         }
+        self.let_go();
         self.one_world_each(now);
         self.send_boards(now);
         self.fleet_actions();
         self.publish();
+    }
+
+    /// Arcade copies that were asked to go, once they've stopped.
+    fn let_go(&mut self) {
+        let gone: Vec<String> = self.workers.iter().filter(|(_, w)| w.gone && w.child.is_none()).map(|(id, _)| id.clone()).collect();
+        if gone.is_empty() {
+            return;
+        }
+        for id in &gone {
+            if let Some(w) = self.workers.remove(id) {
+                // what it kept was only ever its own round's
+                let folder = self.data.join(w.entry.folder());
+                if w.entry.arcade && folder.starts_with(self.data.join("worlds")) {
+                    let _ = std::fs::remove_dir_all(folder);
+                }
+            }
+        }
+        {
+            let mut sh = self.shared.lock().unwrap();
+            sh.given.retain(|w| !gone.contains(&w.id));
+            sh.over.retain(|id, _| !gone.contains(id));
+            crate::fleet::keep_given(&self.data, &sh.given);
+        }
+        self.name_worlds();
+        self.portals = self.multi().portal_list(&self.base);
+    }
+
+    /// Tries a player's game out in a process of its own, off this thread,
+    /// one at a time: it can't touch a world here, and is stopped after a
+    /// few minutes whatever it does.
+    fn trial(&self, a: &crate::fleet::Action) {
+        static ONE: Mutex<()> = Mutex::new(());
+        let (shared, exe, config, data) = (self.shared.clone(), self.exe.clone(), self.config.clone(), self.data.join(format!("trial-{}", a.id)));
+        let (id, what, bots) = (a.id, a.text.clone(), a.until);
+        std::thread::spawn(move || {
+            let _one = ONE.lock();
+            let _ = std::fs::create_dir_all(&data);
+            let said = try_out(&exe, &config, &data, &what, bots);
+            let _ = std::fs::remove_dir_all(&data);
+            let mut sh = shared.lock().unwrap();
+            sh.done.push(match said {
+                Ok(json) => (id, true, json),
+                Err(e) => (id, false, e),
+            });
+            sh.beat_now = true;
+        });
     }
 
     /// Every minute, boards that changed: saved, and sent to the market
@@ -750,6 +820,25 @@ impl Supervisor {
                         ok(self, if a.kind == K::Drain { "closing after the round".into() } else { "open".into() });
                     }
                 }
+                K::Remove => {
+                    let now_ = a.text == "now";
+                    match self.workers.get_mut(&world) {
+                        Some(w) if w.entry.arcade => {
+                            w.held = true;
+                            w.gone = true;
+                            if w.drain.is_none() {
+                                w.drain = Some((Instant::now(), None));
+                            }
+                            if now_ {
+                                self.stop(&world);
+                            }
+                            ok(self, "going".into());
+                        }
+                        Some(_) => self.shared.lock().unwrap().done.push((a.id, false, format!("{world} isn't in the Arcade"))),
+                        None => ok(self, "gone already".into()),
+                    }
+                }
+                K::Trial => self.trial(&a),
                 K::Release => {
                     // a world moving away: save, stop, and let the fleet back it up
                     if let Some(w) = self.workers.get_mut(&world) {
@@ -780,7 +869,9 @@ impl Supervisor {
             let free = crate::portals::MADE_PORTS.clone().find(|p| !taken.contains(p)).ok_or("this server has no port left for another world")?;
             t.insert("port".into(), (free as i64).into());
         }
-        if m.lobby.mode == crate::portals::LobbyMode::Remote {
+        if entry.arcade {
+            // the market wakes these for whoever comes first
+        } else if m.lobby.mode == crate::portals::LobbyMode::Remote {
             t.insert("sleep_after".into(), 0i64.into());
         } else if t.contains_key("address") {
             // players can go straight to its name, which wouldn't wake it
@@ -849,7 +940,8 @@ impl Supervisor {
         self.plan();
         self.name_worlds();
         self.portals = self.multi().portal_list(&self.base);
-        for id in &made {
+        // an Arcade game's copies sleep until somebody plays
+        for id in made.iter().filter(|_| !entry.arcade) {
             self.start(id);
         }
         Ok(self.multi().address_of(&self.base, &first))
@@ -1027,6 +1119,10 @@ impl Supervisor {
         list.retain(|p| !(matches!(&p.to, crate::portals::Dest::Group(g) if closed_groups.contains(g)) && p.state == State::Down));
         {
             let mut sh = self.shared.lock().unwrap();
+            // the market seats Arcade players by these, so it hears at once
+            let said = |s: &Shared, id: &str| s.worlds.get(id).map(|(state, st, _)| (*state, st.as_ref().map(|s| (s.players, s.round.clone()))));
+            let changed = self.workers.iter().any(|(id, w)| w.entry.arcade && said(&sh, id) != Some((w.state, w.status.as_ref().map(|s| (s.players, s.round.clone())))));
+            sh.beat_now |= changed;
             sh.worlds = self.workers.iter().map(|(id, w)| (id.clone(), (if w.maintenance.is_some() || w.drain.is_some() { State::Maintenance } else { w.state }, w.status.clone(), w.cfg.clone()))).collect();
             sh.draining = self.workers.iter().filter(|(_, w)| w.drain.is_some()).map(|(id, _)| id.clone()).collect();
             sh.tables = self.workers.iter().map(|(id, w)| (id.clone(), toml::to_string(&w.entry.raw).unwrap_or_default())).collect();
@@ -1083,6 +1179,97 @@ impl Supervisor {
         }
         eprintln!("potluck-server: stopping every world");
         self.stop_all();
+    }
+}
+
+/// How long an Arcade copy may use more than a processor before it's stopped:
+/// making its map takes a while at first.
+const BUSY_MOST: Duration = Duration::from_secs(60);
+/// How often that's looked at.
+const LOOK_EVERY: Duration = Duration::from_secs(5);
+
+/// What an Arcade copy's process uses.
+#[derive(Default)]
+struct Usage {
+    last: Option<(Instant, f32)>,
+    busy: Duration,
+}
+
+impl Usage {
+    /// Looks at the process now and then; says why it has to stop, if it does.
+    fn look(&mut self, pid: u32, memory_mb: u64, now: Instant) -> Option<String> {
+        if self.last.is_some_and(|(t, _)| now.duration_since(t) < LOOK_EVERY) {
+            return None;
+        }
+        let (cpu, mb) = process(pid)?;
+        self.took(cpu, mb, memory_mb, now)
+    }
+
+    fn took(&mut self, cpu: f32, mb: u64, memory_mb: u64, now: Instant) -> Option<String> {
+        if let Some((t, before)) = self.last.replace((now, cpu)) {
+            let passed = now.duration_since(t);
+            if cpu - before > passed.as_secs_f32() {
+                self.busy += passed;
+            } else {
+                self.busy = Duration::ZERO;
+            }
+        }
+        if memory_mb > 0 && mb > memory_mb {
+            return Some(format!("It used {mb} MB of memory, and a game here may use {memory_mb}."));
+        }
+        (self.busy >= BUSY_MOST).then(|| "It kept a whole processor busy for a minute.".to_string())
+    }
+}
+
+/// Seconds of processor time a process has used, and its memory in MB.
+fn process(pid: u32) -> Option<(f32, u64)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // after the name, which may have spaces in it
+    let v: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+    let ticks: u64 = v.get(11)?.parse::<u64>().ok()? + v.get(12)?.parse::<u64>().ok()?;
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let kb: u64 = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?.split_whitespace().next()?.parse().ok()?;
+    // Linux counts these in hundredths of a second everywhere Potluck runs
+    Some((ticks as f32 / 100.0, kb / 1024))
+}
+
+/// How long a trial may take: a game's tests, and a minute's play with bots.
+const TRIAL_MOST: Duration = Duration::from_secs(300);
+
+/// Runs `potluck-server --trial` and gives back the JSON it prints.
+fn try_out(exe: &Path, config: &Path, data: &Path, what: &str, bots: i64) -> Result<String, String> {
+    let mut child = Command::new(exe)
+        .args([format!("--trial={what}"), format!("--bots={bots}"), format!("--config={}", config.display()), format!("--data={}", data.display())])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("The trial couldn't start: {e}"))?;
+    limit(&mut child, 1024, true);
+    let out = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut last = String::new();
+        for l in out.into_iter().flat_map(|o| BufReader::new(o).lines()).map_while(Result::ok) {
+            if l.starts_with('{') {
+                last = l;
+            }
+        }
+        last
+    });
+    let began = Instant::now();
+    let ended = loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break true,
+            Ok(None) if began.elapsed() < TRIAL_MOST => std::thread::sleep(Duration::from_millis(250)),
+            _ => break false,
+        }
+    };
+    if !ended {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("The trial took longer than five minutes.".into());
+    }
+    match reader.join() {
+        Ok(l) if !l.is_empty() => Ok(l),
+        _ => Err("It fell over in its trial.".into()),
     }
 }
 
@@ -1216,7 +1403,7 @@ fn serve_worker(conn: std::os::unix::net::UnixStream, tx: Sender<(String, Up)>, 
 /// renderer reserve far more than they use), and it runs a little nicer
 /// than the supervisor so a busy world can't starve the rest.
 #[cfg(unix)]
-fn limit(child: &mut Child, memory_mb: u64) {
+fn limit(child: &mut Child, memory_mb: u64, arcade: bool) {
     #[cfg(target_os = "linux")]
     unsafe {
         let pid = child.id() as libc::pid_t;
@@ -1225,13 +1412,14 @@ fn limit(child: &mut Child, memory_mb: u64) {
             let lim = libc::rlimit { rlim_cur: bytes, rlim_max: bytes };
             libc::prlimit(pid, libc::RLIMIT_AS, &lim, std::ptr::null_mut());
         }
-        libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, 2);
+        // players' games give way to everything else here
+        libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, if arcade { 10 } else { 2 });
     }
-    let _ = (child, memory_mb);
+    let _ = (child, memory_mb, arcade);
 }
 
 #[cfg(not(unix))]
-fn limit(_child: &mut Child, _memory_mb: u64) {}
+fn limit(_child: &mut Child, _memory_mb: u64, _arcade: bool) {}
 
 #[cfg(unix)]
 fn term(pid: u32) {
@@ -1480,6 +1668,57 @@ mod console_tests {
         assert_eq!(door.address, "wss://pot2.example.org/w/47121");
         assert_eq!((door.state, door.players, door.max), (State::Open, 3, 24));
         let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn an_arcade_games_copies_sleep_until_played_and_go_for_good() {
+        let (mut s, data) = server(POT2);
+        let table = "id = \"a-k7m2qx4p-1\"\nname = \"Sky golf\"\ngame = \"K7M2QX4P@3\"\ngroup = \"a-k7m2qx4p-1\"\ncopies = 2\nwarm = 0\narcade = true\nportal = false\nsleep_after = \"2m\"\nmemory = \"768M\"\nmax_players = 12\nall_ages = true\n";
+        s.create(&action(ActionKind::Create, table)).unwrap();
+        let ids = ["a-k7m2qx4p-1-1", "a-k7m2qx4p-1-2"];
+        for id in ids {
+            let w = &s.workers[id];
+            assert!(w.child.is_none() && !w.always && w.entry.arcade, "{id} sleeps");
+            assert_eq!((w.entry.sleep_after, w.entry.memory_mb), (120, 768));
+        }
+        s.publish();
+        assert!(s.portals().iter().filter(|p| p.id.starts_with("a-")).all(|p| p.hidden), "never an arch in a Lobby");
+        // kept over a restart, and gone with its folder once the market says so
+        assert_eq!(crate::fleet::given_worlds(&data).iter().filter(|w| w.arcade).count(), 2);
+        let folder = data.join(s.workers[ids[0]].entry.folder());
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut a = action(ActionKind::Remove, "id = \"x\"");
+        a.world = ids[0].into();
+        s.shared.lock().unwrap().actions.push(a);
+        s.fleet_actions();
+        s.let_go();
+        assert!(!s.workers.contains_key(ids[0]) && !folder.exists());
+        assert!(s.workers.contains_key(ids[1]));
+        assert_eq!(crate::fleet::given_worlds(&data).iter().map(|w| w.id.clone()).collect::<Vec<_>>(), [ids[1]]);
+        // nothing else goes that way
+        let front = s.workers.keys().find(|k| !k.starts_with("a-")).unwrap().clone();
+        let mut a = action(ActionKind::Remove, "id = \"x\"");
+        a.world = front.clone();
+        s.shared.lock().unwrap().actions.push(a);
+        s.fleet_actions();
+        s.let_go();
+        assert!(s.workers.contains_key(&front));
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn a_players_game_is_stopped_when_it_takes_too_much() {
+        let (mut u, t) = (Usage::default(), Instant::now());
+        let at = |s: u64| t + Duration::from_secs(s);
+        // busy while it makes its map, then quiet
+        for s in 0..8u64 {
+            assert_eq!(u.took(s as f32 * 9.0, 300, 768, at(s * 5)), None);
+        }
+        assert_eq!(u.took(64.0, 300, 768, at(40)), None);
+        assert_eq!(u.busy, Duration::ZERO);
+        let why = (9..30u64).find_map(|s| u.took(64.0 + (s - 8) as f32 * 9.0, 300, 768, at(s * 5)));
+        assert!(why.unwrap().contains("processor"));
+        assert!(Usage::default().took(1.0, 900, 768, t).unwrap().contains("900 MB"));
     }
 
     #[test]

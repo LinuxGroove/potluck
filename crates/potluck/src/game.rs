@@ -1555,10 +1555,14 @@ pub fn do_acts(
             }
             Act::JoinOfficialGame(address, world) => {
                 // the server there sends a player on to a copy by the game's name
-                focus.discover.going = Some(crate::discover::Recent { what: "official".into(), id: address.clone(), name: official_name(&focus, &address, &world), world: world.clone(), ..Default::default() });
+                let arcade = crate::arcade::code_of(&world);
+                let name = focus.seat.as_ref().filter(|s| Some(&s.code) == arcade.as_ref()).map(|s| s.name.clone()).unwrap_or_else(|| official_name(&focus, &address, &world));
+                focus.discover.going = Some(crate::discover::Recent { what: "official".into(), id: address.clone(), name, world: world.clone(), key: arcade.clone().unwrap_or_default(), ..Default::default() });
                 net.going = Some((world, None));
                 focus.status = "Joining...".into();
-                toasts.push("The official worlds are being play tested: they may be reset now and then.".to_string());
+                if arcade.is_none() {
+                    toasts.push("The official worlds are being play tested: they may be reset now and then.".to_string());
+                }
                 shares.pass(&Who::of(&settings), &address);
             }
             Act::OpenPortals => {
@@ -2817,6 +2821,11 @@ pub fn do_acts(
                     None => focus.go_back(to),
                 }
             }
+            act @ (Act::OpenNewGame | Act::PickShape(_) | Act::MakeGame(..)) => {
+                let mut next = vec![];
+                crate::shapes::acts(&act, &mut focus, &mut lib, &settings.name, info.in_world, &mut toasts, &mut next);
+                acts.0.extend(next);
+            }
             Act::OpenHelper => {
                 focus.status.clear();
                 focus.go(Screen::Helper);
@@ -2988,7 +2997,7 @@ fn keep_choice(focus: &mut Focus, change: impl FnOnce(&mut Focus)) {
 fn goes_online(act: &Act) -> bool {
     matches!(
         act,
-        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::GetGame(..) | Act::Favorite(..) | Act::Follow(..) | Act::Vote(..) | Act::OpenReportCode(_) | Act::JoinOfficialGame(..) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::Video(_) | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..) | Act::DraftOut(_) | Act::DraftEnd(_) | Act::GoBackDo(_)
+        Act::Share(_) | Act::SharePiece | Act::ShareDraft(_) | Act::LibraryFetch | Act::WearLibrary(_) | Act::StarLibrary | Act::ReportLibrary | Act::ShareTo(..) | Act::ShareForce(..) | Act::AgentShare(_) | Act::Suggest(_) | Act::OpenServers | Act::JoinAddress(_) | Act::JoinLink(_) | Act::LoadCode(_) | Act::PlayOfficial | Act::GetGame(..) | Act::Favorite(..) | Act::Follow(..) | Act::Arcade(_) | Act::Vote(..) | Act::OpenReportCode(_) | Act::JoinOfficialGame(..) | Act::Market(..) | Act::OpenDevices | Act::EnterJam(_) | Act::OpenShareWorld | Act::JoinCode(_) | Act::OpenFriends | Act::Video(_) | Act::OpenFriendsMade | Act::AddMade(_) | Act::GetMine(..) | Act::OpenUnpublish(_) | Act::UnpublishDo(..) | Act::DraftOut(_) | Act::DraftEnd(_) | Act::GoBackDo(_)
     )
 }
 
@@ -3130,6 +3139,7 @@ pub fn share_results(
             }
             // what was chosen stays chosen as the market's things come in
             Done::Looked(path, answer) => keep_choice(&mut focus, |f| crate::discover::heard(&mut f.discover, path, answer)),
+            Done::Arcade(n) => keep_choice(&mut focus, |f| crate::arcade::heard(n, f, &mut acts)),
             Done::Follows(l, n) => {
                 focus.makers = Some(l);
                 focus.followers = n;

@@ -41,7 +41,7 @@ pub const TEST_MODULE: &str = r#"
 local test = {}
 -- what the harness and the module share: the cases, and what the harness
 -- says about the world before each part of a case runs
-local h = { cases = {}, running = false, kinds = {}, bodies = {}, health = {}, absorb = {}, foods = {}, shown = {}, asked = {}, heard = {}, sent = {}, stage = {}, saved = {} }
+local h = { cases = {}, people = {}, running = false, kinds = {}, bodies = {}, health = {}, absorb = {}, foods = {}, shown = {}, asked = {}, heard = {}, sent = {}, stage = {}, saved = {} }
 local function ask(op, ...)
 	if not h.running or not coroutine.isyieldable() then
 		error("test." .. op .. " works only in a case, while the creation's tests run", 3)
@@ -71,7 +71,11 @@ function test.case(name, fn)
 end
 -- what a player does, and time passing: these hand over to the game
 function test.wait(seconds) ask("wait", seconds) end
-function test.player(name, opts) return ask("player", name, opts) end
+function test.player(name, opts)
+	local p = ask("player", name, opts)
+	h.people[p.id] = p
+	return p
+end
 -- 0.18: a player goes; test.player with the same name brings them back
 function test.leave(player) ask("leave", player) end
 function test.move(player, at) return ask("move", player, at) end
@@ -279,13 +283,9 @@ pub fn run_in(creation: &Creation, seed: u32, bytes: &[u8]) -> Report {
 /// what one of them saw, what it printed and what went wrong: the dev
 /// bridge's `play` with `bots`.
 pub fn rehearse(creation: &Creation, seed: u32, bytes: &[u8], bots: usize, seconds: u32) -> Result<String, String> {
-    let actions: Vec<String> = creation.manifest.actions.keys().map(|a| format!("{a:?}")).collect();
-    let src = format!("local BOTS, SECONDS, ACTIONS = {bots}, {seconds}, {{{}}} {}", actions.join(", "), include_str!("testing/bots.luau"));
     let world = Voxels::decode(seed, bytes).unwrap_or_else(|| Voxels::empty(seed));
     let started = Instant::now();
-    let mut h = Harness::new(creation, world, &src)?;
-    h.sent_on = true;
-    let case = h.case(0, "bots");
+    let (h, case) = play_bots(creation, world, bots, seconds)?;
     let vm = &h.scripts.vms[&h.id];
     let mut s = format!("{}: {bots} bots played {:.0} s (worked out in {:.0} s). What the first of them saw, as it changed, and what the creation printed:\n", creation.manifest.name, case.played, started.elapsed().as_secs_f32());
     for l in &vm.log {
@@ -298,6 +298,58 @@ pub fn rehearse(creation: &Creation, seed: u32, bytes: &[u8], bots: usize, secon
     }
     s.push_str(&vm.budget());
     Ok(s)
+}
+
+/// How a game's trial for the Arcade went (`potluck-server --trial`): the
+/// market judges the numbers (`arcade::judged` there).
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct Trial {
+    /// What went wrong, in words for its maker; empty when nothing did.
+    pub problem: String,
+    pub cases: usize,
+    pub bots: usize,
+    /// Real time its ticks took, in ms: for each tenth of a second of play,
+    /// and the longest.
+    pub tick_ms: f32,
+    pub peak_ms: f32,
+    pub memory_mb: f32,
+}
+
+/// Runs a game's own tests in `world`, then a room of bots playing it on
+/// empty land, as an Arcade copy would run it.
+pub fn trial(creation: &Creation, world: &Voxels, bots: usize, seconds: u32) -> Trial {
+    let mut t = Trial { bots, ..Default::default() };
+    let r = run(creation, world);
+    t.cases = r.cases.len();
+    if let Some(p) = &r.problem {
+        t.problem = format!("Its own tests have to pass, and {p}.");
+        return t;
+    }
+    if let Some(c) = r.cases.iter().find(|c| !c.passed) {
+        t.problem = format!("Its own test \"{}\" failed: {}", c.name, c.problem.as_deref().unwrap_or("it failed"));
+        return t;
+    }
+    match play_bots(creation, Voxels::empty(crate::world::VOID_SEED), bots, seconds) {
+        Err(e) => t.problem = format!("It didn't start: {e}"),
+        Ok((h, case)) => {
+            if let Some(p) = case.problem {
+                t.problem = format!("With {bots} bots playing it stopped: {p}");
+            }
+            t.tick_ms = h.spent.as_secs_f32() * 1000.0 / (case.played * 10.0).max(1.0);
+            t.peak_ms = h.longest.as_secs_f32() * 1000.0;
+            t.memory_mb = h.scripts.vms[&h.id].memory() as f32 / (1 << 20) as f32;
+        }
+    }
+    t
+}
+
+fn play_bots(creation: &Creation, world: Voxels, bots: usize, seconds: u32) -> Result<(Harness, Case), String> {
+    let actions: Vec<String> = creation.manifest.actions.keys().map(|a| format!("{a:?}")).collect();
+    let src = format!("local BOTS, SECONDS, ACTIONS = {bots}, {seconds}, {{{}}} {}", actions.join(", "), include_str!("testing/bots.luau"));
+    let mut h = Harness::new(creation, world, &src)?;
+    h.sent_on = true;
+    let case = h.case(0, "bots");
+    Ok((h, case))
 }
 
 /// One case's world: the creation running alone, with its test file loaded.
@@ -332,6 +384,9 @@ struct Harness {
     saved: BTreeMap<String, serde_json::Value>,
     unsaved: std::collections::BTreeSet<String>,
     came: Vec<(u32, String)>,
+    /// Real time the creation's ticks took, together and the longest.
+    spent: Duration,
+    longest: Duration,
 }
 
 /// Why a case stops early.
@@ -342,7 +397,7 @@ enum Stop {
 
 impl Harness {
     fn new(creation: &Creation, voxels: Voxels, src: &str) -> Result<Harness, String> {
-        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default(), sent_on: false, saved: BTreeMap::new(), unsaved: Default::default(), came: vec![] };
+        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default(), sent_on: false, saved: BTreeMap::new(), unsaved: Default::default(), came: vec![], spent: Duration::ZERO, longest: Duration::ZERO };
         h.scripts.start(creation, &mut h.herd).map_err(|e| format!("it didn't start: {e}"))?;
         let Harness { scripts, voxels, herd, id, .. } = &mut h;
         let vm = scripts.vms.get_mut(id.as_str()).ok_or("it didn't start")?;
@@ -512,6 +567,13 @@ impl Harness {
         }
         h.set("bodies", bodies)?;
         let healths = lua.create_table()?;
+        // where they are now, in the tables test.player gave
+        let people: Table = h.get("people")?;
+        for p in &players {
+            if let Some(t) = people.get::<Option<Table>>(p.id)? {
+                t.raw_set("position", script::vector(p.pos))?;
+            }
+        }
         for p in &players {
             healths.set(p.id, health.get(&p.id).copied().unwrap_or(20.0))?;
         }
@@ -600,7 +662,11 @@ impl Harness {
             creatures::step(&mut self.herd, &self.voxels, STEP, &mut self.rng);
             let people: Vec<Vec3> = self.scripts.players.iter().map(|p| p.pos).collect();
             creatures::doors(&mut self.herd, &mut self.voxels, &people, STEP);
+            let began = Instant::now();
             self.scripts.tick(&mut self.voxels, &mut self.herd, STEP);
+            let took = began.elapsed();
+            self.spent += took;
+            self.longest = self.longest.max(took);
             self.keep_saves();
             creatures::separate(&mut self.herd, &self.voxels, &people);
             // what play would send to players' games, done here; and what

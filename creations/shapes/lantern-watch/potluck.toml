@@ -1,0 +1,60 @@
+name = "Lantern Watch"
+by = "Potluck"
+kind = "game"
+minigame = true
+about = "Stand together round the last lantern while the gloops come out of the dark. Each wave is bigger than the one before. Hold on until morning."
+main = "main.luau"
+client = "client.luau"
+version = 1
+license = "CC-BY-4.0"
+themes = ["spooky"]
+
+[game]
+genres = ["coop", "survival"]
+players = [1, 8]
+minutes = 8
+teams = false
+
+[needs]
+world = "0.54"
+tweak = "0.1"
+game = "0.3"
+ui = "0.8"
+arena = "0.3"
+sound = "0.3"
+hud = "0.1"
+stage = "0.1"
+
+[hud]
+accent = "#ffb454"
+font = "Old book"
+hunger = "off"
+armor = "off"
+xp = "off"
+minimap = "off"
+coordinates = "off"
+goal = "off"
+health = { style = "orb", at = "bottom left", size = 90, color = "#d9483b" }
+
+# the drums and then the horn come in as the night goes on
+[tunes.watch]
+tempo = 100
+step = 0.5
+
+[tunes.watch.parts.low]
+wave = "saw"
+notes = "D2 . . . | D2 . F2 . | C2 . . . | A1 . C2 ."
+gain = 0.5
+lowpass = 500
+
+[tunes.watch.parts.drums]
+wave = "noise"
+notes = "x - - x - x - -"
+decay = 0.09
+lowpass = 1200
+gain = 0.7
+
+[tunes.watch.parts.horn]
+wave = "triangle"
+notes = "D4 . . F4 | . . E4 . | C4 . . E4 | . D4 . ."
+gain = 0.4

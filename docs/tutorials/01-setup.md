@@ -122,7 +122,7 @@ Then ask it to read the guide:
 
 > Read the potluck guide, so you know how creations work.
 
-The `guide` tool hands over `AGENTS.md`, the same guide every remix carries. A helper that has read it won't guess at the API.
+The `guide` tool hands over the start of the API's guide and the list of its pages (hud, stage, games, creatures and so on), then any page your helper asks for, or a whole small game to read. A helper that has read them won't guess at the API. Your helper may also list Potluck's ready-made requests: make a mini game, give my game its own look, find out why it's slow, get it ready to share.
 
 > **No helper?** No problem. Every step in the next tutorials works with just a text editor. The helper only saves typing.
 

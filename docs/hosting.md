@@ -344,6 +344,16 @@ Players should be able to press **Play online** and land in a busy world without
 
 A fleet scales with machines: ten thousand players online is two hundred worlds of fifty, or forty of two hundred and fifty once the network work below is done.
 
+### The Arcade: players' games on our servers
+
+A maker offers a game from its page, in the game or on the web (`/c/CODE/arcade`). It gets in once its newest version is checked for all ages, enough different people have played it in a week, and a node has tried it: the node runs `potluck-server --trial=CODE@N`, which plays the game's own tests and then a minute with a room of bots, and the market holds the numbers to its budgets (8 ms a tick on average, 60 ms at the longest, 24 MB). Each new version has a trial too, and its pool replaces the old one, whose rounds finish first.
+
+- **Which machines.** Only nodes whose `server.toml` says `[fleet] arcade = true` (with `world_paths = true` and an `address`). Leave it off on the machine with the market, its key and the Lobby: games strangers wrote never run there. Today that means pot2 only.
+- **What it costs.** Nothing while nobody plays: a game's copies are `[[world]]`s that sleep. Play wakes one, which takes a few seconds, and it sleeps again two minutes after the last player leaves. Staff set how many may be awake at once, how many copies a game has and how many games there are at `/fleet/arcade`; past that, players wait their turn. Official games never wait. Start with 8 rounds at once on a VPS-3 and measure before raising it.
+- **When one misbehaves.** A copy that uses more than its 768 MB, or a whole processor for a minute, is stopped for good; the game leaves the Arcade and its maker reads why. Three reports in a day do the same until somebody has looked. At `/fleet/arcade` staff can close a game (its rounds finish) or stop it at once. Their processes run at a lower priority than everything else on the machine.
+- **Limits to know.** All of a game's copies are on one machine. A node has room for 50 worlds made this way (ports 47130 to 47179), so 20 games of two copies fit with space for new versions to take over.
+- **Updating.** Update the nodes before the market, since an older node can't read the Arcade's requests. A market with no Arcade node just never tries a game.
+
 ### Stage 2: one big world across several servers
 
 A single world bigger than one process can hold (thousands of players on one continuous map) needs the world split into regions, each run by its own process, with players handed from one to the next as they walk:

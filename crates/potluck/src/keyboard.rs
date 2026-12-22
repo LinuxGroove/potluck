@@ -100,6 +100,7 @@ pub fn max_len(field: &str) -> usize {
     match field {
         "say" => crate::chat::MAX_LEN,
         "name" => 20,
+        "game_name" => 40,
         "waypoint" => 32,
         "worldcode" => 12,
         // a username, or a code
