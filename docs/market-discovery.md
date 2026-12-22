@@ -2,7 +2,7 @@
 
 Status: plan only (2026-12-22). Nothing here is built. Ken's framing: play inside a world stays Minecraft-like, but **finding** something to play should feel like Roblox: open the game, see rows of things worth playing, press Play, and be in a round with friends in seconds. Aim for at least as compelling, and more interesting, so people want to make games for it.
 
-Mockups (1280 x 720, controller layout shown): [docs/market-discovery/](market-discovery/) (`discover-home.png`, `game-page.png`, `web-home.png`, `friends-and-lobby.png`, `creator-page.png`, `maker-dashboard.png`).
+Mockups (1280 x 720, controller layout shown): [docs/market-discovery/](market-discovery/) (`discover-home.png`, `game-page.png`, `web-home.png`, `friends-and-lobby.png`, `creator-page.png`, `maker-dashboard.png`, `make-and-collect.png`, `thing-page.png`).
 
 ## 1. What a player does today
 
