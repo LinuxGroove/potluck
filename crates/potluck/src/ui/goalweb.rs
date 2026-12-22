@@ -77,7 +77,7 @@ pub const PITCH: Vec2 = Vec2::new(216.0, 68.0);
 pub fn no_goals() -> Vec<Item> {
     vec![
         note("This world has no goals."),
-        note("Goals come from the creations a world runs, and each world keeps its own. Mini games run only their own game."),
+        note("Goals come from the creations a world runs, and each world keeps its own. Games run only their own game."),
         button("Back", Act::Back),
     ]
 }

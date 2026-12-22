@@ -207,7 +207,7 @@ pub fn after(items: &[Item], field: &str, text: &str) -> Option<Act> {
 }
 
 /// Draws the keyboard when it's open, again whenever it changes.
-pub fn draw(mut commands: Commands, focus: Res<Focus>, fonts: Res<Fonts>, roots: Query<Entity, With<KeyboardRoot>>, mut was: Local<Option<Keys>>) {
+pub fn draw(mut commands: Commands, focus: Res<Focus>, fonts: Res<Fonts>, roots: Query<Entity, With<KeyboardRoot>>, windows: Query<&Window, With<bevy::window::PrimaryWindow>>, mut was: Local<Option<Keys>>) {
     if *was == focus.keyboard {
         return;
     }
@@ -228,7 +228,7 @@ pub fn draw(mut commands: Commands, focus: Res<Focus>, fonts: Res<Fonts>, roots:
                 height: percent(100),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::FlexEnd,
-                padding: UiRect { bottom: px(40), left: px(if focus.screen == Screen::Chat { crate::chat::WIDTH + 30.0 } else { 0.0 }), ..default() },
+                padding: UiRect { bottom: px(40), left: px(if focus.screen == Screen::Chat { crate::chat::width(windows.single().map_or(720.0, |w| w.height())) + 30.0 } else { 0.0 }), ..default() },
                 ..default()
             },
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),

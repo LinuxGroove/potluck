@@ -544,13 +544,37 @@ pub fn cases() -> Vec<Case> {
                 focus(w).suggestions = vec![s(1, "Faster walking and a bigger jump", "Drew"), s(2, "A hat", "Kaden")];
             },
         },
+        Case {
+            // a map with waypoints is a long list, paged by the map itself
+            long: true,
+            name: "map list",
+            set: |w| {
+                use crate::ui::{button, note, toggle};
+                go(w, Screen::Map);
+                let mut v = vec![
+                    button("Mark the spot you picked", Act::MarkCursor),
+                    button("Mark where I am", Act::MarkHere),
+                    button("Back to where I am", Act::MapHome),
+                    note("Waypoints, page 1 of 2"),
+                ];
+                for n in 0..2 {
+                    v.push(button(format!("Waypoint {n}  \u{b7}{} blocks  \u{b7}  not stood at yet", 100 * n), Act::OpenWaypoint(n)));
+                }
+                v.push(button("More waypoints", Act::MapPage));
+                v.push(button("Minimap: Medium", Act::MinimapZoom));
+                v.push(toggle("Minimap turns with you", "minimap_turns", true));
+                v.push(toggle("Waypoint names over the world", "waypoint_labels", true));
+                v.push(button("Close", Act::Resume));
+                focus(w).made = ("Map".into(), v);
+            },
+        },
         Case { long: false, name: "report it", set: |w| go(w, Screen::Report("mossback".into())) },
         Case {
             long: false,
             name: "the market",
             set: |w| {
                 go(w, Screen::Link);
-                focus(w).link = Some(("https://market.potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
+                focus(w).link = Some(("https://market.potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "Make and collect".into()));
             },
         },
         Case { long: false, name: "share this world", set: |w| go(w, Screen::ShareWorld) },

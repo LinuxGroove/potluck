@@ -1414,7 +1414,7 @@ pub fn do_acts(
         };
         if !approved && settings.young && settings.friends_ok && matches!(act, Act::AddFriend(_) | Act::AnswerFriend(_, true)) {
             if settings.parent_pin.is_empty() {
-                focus.status = "New friends need a parent's OK: ask a parent to set a PIN, under Settings, Family, Parent settings.".into();
+                focus.status = "New friends need a parent's OK: ask a parent to set a PIN, under Settings, Family.".into();
             } else {
                 focus.fields.remove("okpin");
                 focus.status.clear();
@@ -2699,18 +2699,21 @@ pub fn do_acts(
             }
             Act::Back if matches!(focus.screen, Screen::Inside(_)) && focus.leave_inside() => settings.save(),
             Act::Back => {
-                let to = match &focus.screen {
-                    Screen::Servers => Screen::Join,
-                    Screen::GamePage(_) => Screen::Games,
-                    Screen::Inside(_) | Screen::Library if info.in_world => Screen::Playing,
-                    _ if info.in_world => Screen::Pause,
-                    _ => Screen::Title,
-                };
                 settings.save();
-                let card = (to == Screen::Games).then_some(focus.games_sel);
-                focus.go(to);
-                if let Some(card) = card {
-                    focus.sel = card;
+                // up one level: the screen this one was opened from, at the line left
+                let was = focus.screen.clone();
+                let to = focus.up().unwrap_or_else(|| {
+                    let to = crate::ui::back_default(&was, info.in_world);
+                    let sel = if to == Screen::Games { focus.games_sel } else { 0 };
+                    crate::ui::Crumb { screen: to, sel, scroll: 0, first: 0 }
+                });
+                match crate::ui::reopen(&to.screen) {
+                    // opening it does more than show it: its own act, which finds it already on the trail
+                    Some(open) => {
+                        focus.restore_for(to);
+                        acts.0.push(open);
+                    }
+                    None => focus.go_back(to),
                 }
             }
             Act::Answer(choice) => {
