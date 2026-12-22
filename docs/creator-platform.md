@@ -213,12 +213,71 @@ Two things stand up well: friends-only presence, and free products before any mo
 | **D2, D3** | Friends and follows, then Arcade hosting | As planned, now that progress can follow a player |
 | **C4** | New game shapes, ready-made requests for helpers, Arrange the HUD, Potluck's own HUD as a creation | Opens making to people who don't code |
 | **D4, D5, M0** | Better ranking, makers' numbers, then the money groundwork | As planned |
+| **G1** | **The proof:** a new game, made and published by an ordinary maker (section 10) | Shows the whole road works, by walking it |
 
 The menu work (U1 to U4) runs alongside. C1 is the biggest single piece of work here.
 
 **How we'll know it worked:** show someone four screenshots of four Potluck games and they think they're four different games. And a new maker has something of their own running, with a friend in it, the same evening, whether they wrote it or described it to a helper.
 
-## 10. Still open
+## 10. The final stage: a game that proves it
+
+Build one new game that couldn't be mistaken for Potluck, and publish it on the market the way anyone would, ideally by Kaden. LinuxGroove's own games can't prove the platform, because we can always reach behind the curtain.
+
+### The rules
+
+* **An ordinary account, an ordinary install.** The released game, its tools and the public guide. No change to Potluck's code for this game, no place among the built-in creations, no raised limits.
+* **Same queue as everyone.** The usual checks and review, by someone who didn't work on it. No featured spot until it earns one.
+* **Stuck means a platform bug.** Anything that needs one of us to step in is written down and fixed for every maker, or the guide is.
+* **Made the way we tell people to make things:** from a starting shape, with an AI helper if the maker likes, tested with friends on a draft code, then listed.
+
+### The game: a pocket Starship Shift (recommended)
+
+[Starship Shift](https://github.com/LinuxGroove/game-ideas/blob/main/ideas/13-starship-shift.md) is already on the ideas list with Kaden down to make it: one ship, a station each, and nobody can win alone. It suits this job because **every player has a different screen and camera at the same moment.** The Potluck version is a small one, not a replacement for the full idea.
+
+Two to four players crew a ship built of blocks. The ship stays put and space comes to it, so nothing needs a moving world. A round is about ten minutes: three encounters, then a boss.
+
+| Station | Camera | Its screen |
+|---|---|---|
+| **Helm** | Behind the ship | Speed, heading and a ring of warnings; dodge to one of a few lanes |
+| **Tactical** | First person, in the turret | Crosshair, heat bar, and a color dial that must match the enemy's shield |
+| **Engineering** | Top-down on the ship, roof off | A plan of the ship for a map, with power to share out and fires to run to |
+| **Science** | Fixed on the scanner | A scope and a small puzzle that gives the shield color, to call out to Tactical |
+
+Between stations, players walk the ship over the shoulder. With two players, each covers two stations. Alone, the ship's computer runs the ones nobody is at, simply and a little slowly.
+
+| New feature | Where the game uses it |
+|---|---|
+| Replace the hotbar, health, XP and map | All off. One hull bar for the crew, and the map is the ship's plan |
+| Own widgets, different for each player | A console for each station |
+| Own screens | Route chart between encounters, upgrades, results |
+| Camera | Five views, changing as you take a station, always a slow blend |
+| Music in layers | Calm, danger, boss |
+| World look, uniforms, title card | Dark sky, red alert light, crew colors by station |
+| `@potluck/saves` | Ship upgrades and a crew rank that follow the player |
+| Pad, sizes, comfort | Every station on a pad, readable on a Steam Deck, no flashing in red alert with Reduce flashing on |
+| Play and Host for friends | Strangers on our servers, or your own crew at home |
+| Market parts with credit | At least one creature or item by another maker |
+
+**What it doesn't cover:** side-on view, and pop-up shops in an open world. The two official games rebuilt in C1 should take those.
+
+### Other ideas, if Kaden would rather
+
+* **Dollhouse** (new). One player is a giant looking down into a dollhouse with the lid off, moving furniture and dropping toys. Up to four others are an inch tall inside it, in first person, trying to get from the attic to the front door. Two games in one, seen from both ends, and easy to explain in one picture.
+* **Last Light** (new). Side-on, at night, on a mountain railway. The only thing on the screen is your lantern: its flame is your health, and the map is whatever it has lit. Up to four carry one light between them.
+* **His own.** The feature table above is the test: at least three HUD parts replaced, two cameras, one screen of its own, and saves.
+
+### When
+
+It ships last, but it should start sooner. A rough version with two stations as soon as C2 lands, on a draft code or a private copy, will find what's missing while it's still cheap to change. The published game waits for saves (C3) and hosting (D3).
+
+### How we'll know it worked
+
+* It went from an empty folder to the market with nobody touching Potluck's code for it, and the list of times the maker got stuck is short and fixed.
+* Someone shown a screenshot doesn't guess it's the same game as survival.
+* Four strangers can press Play and finish a round.
+* Its maker writes up how it was made, and that becomes the next tutorial. Anyone can Look inside and Remix a station.
+
+## 11. Still open
 
 * Whether a game made with an AI helper should say so on its page. The plan leaves it to the maker for code, and asks for the source and license of pictures and music however they were made.
 * Whether pictures for screens can be small image files, or only pixel art drawn in letters as blocks are. Files look better and need reviewing. The plan assumes small files, looked at in review.
