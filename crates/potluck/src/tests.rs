@@ -7426,6 +7426,28 @@ end)
     assert!(l.contains("pvp true fire true") && l.contains("other false"), "{l}");
     assert_eq!(l.matches("hit ").count(), 1, "nobody hits themselves: {l}");
     assert!(l.contains("hit Ada Bo"), "{l}");
+    // in another creation's mini game (its map or waiting room) the world's
+    // own fighting stays out: nobody else hears the hit there
+    let ring = |owner: &str, pvp: bool| crate::arena::Area { key: format!("{owner}/map"), min: IVec3::new(50, 30, 50), max: IVec3::new(70, 60, 70), rule: crate::arena::Rule::All, players: None, breaks: Default::default(), pvp };
+    voxels.arena.put(ring("bedwars", false)).unwrap();
+    scripts.player_hit(7, 8);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    let l = scripts.vms["test"].log.join("\n");
+    assert_eq!(l.matches("hit ").count(), 1, "a hit in a mini game isn't the world's: {l}");
+    // its own area is the creation's own to judge
+    voxels.arena.remove("bedwars/map");
+    voxels.arena.put(ring("test", false)).unwrap();
+    scripts.player_hit(8, 7);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    let l = scripts.vms["test"].log.join("\n");
+    assert!(l.contains("hit Bo Ada"), "{l}");
+    // a mini game that wants the world's fighting says pvp = true (arena 0.3)
+    voxels.arena.remove("test/map");
+    voxels.arena.put(ring("bedwars", true)).unwrap();
+    scripts.player_hit(7, 8);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    let l = scripts.vms["test"].log.join("\n");
+    assert_eq!(l.matches("hit Ada Bo").count(), 2, "a mini game with pvp on lets the world's fighting in: {l}");
 }
 
 /// Who a player's crosshair is on: another player's box, 0.8 across and
@@ -14336,7 +14358,7 @@ fn a_mini_games_areas_hold_the_hosts_own_player() {
     let at = IVec3::new(0, 100, 0);
     let mut v = app.world_mut().resource_mut::<crate::world::Voxels>();
     v.set(at, crate::blocks::by_name("Snow").unwrap());
-    v.arena.put(crate::arena::Area { key: "rink".into(), min: at - IVec3::splat(4), max: at + IVec3::splat(4), rule: crate::arena::Rule::All, players: None, breaks: Default::default() }).unwrap();
+    v.arena.put(crate::arena::Area { key: "rink".into(), min: at - IVec3::splat(4), max: at + IVec3::splat(4), rule: crate::arena::Rule::All, players: None, breaks: Default::default(), pvp: false }).unwrap();
     let dig = |app: &mut App| {
         // standing on it, looking straight down
         let mut me = crate::player::Me::default();
