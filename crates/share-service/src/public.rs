@@ -42,6 +42,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/public/creations", get(creations))
         .route("/api/public/creations/{code}", get(creation))
         .route("/api/public/boards", get(boards))
+        .route("/api/public/discover", get(discover))
         .route("/api/public/servers", get(servers))
         .route("/api/public/games", get(games))
         .route("/api/public/jams", get(jams))
@@ -70,6 +71,7 @@ fn view(c: &Creation, files: Vec<Value>, from: Option<String>) -> Value {
     json!({
         "code": c.code, "pretty": codes::pretty(&c.code), "name": c.name, "kind": c.kind, "about": c.about,
         "by": c.maker, "handle": c.handle, "license": c.license, "version": c.latest,
+        "genres": c.genres, "themes": c.themes, "players": c.players, "minutes": c.minutes,
         "stars": c.stars, "plays": c.plays, "remixes": c.remixes, "created": c.created, "updated": c.updated,
         "cover": !c.cover.is_empty(), "from": from, "files": files,
     })
@@ -203,6 +205,20 @@ pub(crate) fn hosted(worlds: &[Value], lobby: &str, young: bool) -> Vec<Value> {
             }))
         })
         .collect()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TabQ {
+    tab: String,
+}
+
+/// The front page's rows, as anyone of any age may see them.
+async fn discover(State(app): State<Shared>, Query(q): Query<TabQ>) -> Response {
+    match app.discover(true, &q.tab, &crate::api::live(&app, true).await) {
+        Ok(p) => open(json!(p), 60),
+        Err(e) => failed(e),
+    }
 }
 
 async fn boards(State(app): State<Shared>, Query(q): Query<BoardQ>) -> Response {

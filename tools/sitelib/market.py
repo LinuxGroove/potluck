@@ -36,6 +36,11 @@ PER_PAGE = 48
 COVER_WIDTH = 640
 
 
+# crates/catalog's genres whose names aren't their keys
+GENRES = {"coop": "Co-op", "racing": "Racing and parkour", "building": "Building and contests", "roleplay": "Roleplay and social",
+          "minigames": "Mini game collection", "showcase": "Creative and showcase"}
+
+
 def kind_label(kind):
     return KINDS.get(kind, (kind.title() + "s", ""))[0]
 
@@ -165,12 +170,20 @@ class Market:
         if official:
             rows = "".join(f'<li><b>{esc(w["name"])}</b> <span class="muted">{esc(w.get("about") or "")}</span></li>' for w in official[:8])
             play = f'<h2>Play with others</h2><p>In Potluck, choose Play online: the Lobby has a gate to each of these.</p><ul class="rows">{rows}</ul><p><a href="{r("market/servers.html")}">All servers and mini games</a></p>'
+        # the market's own rows, of what has a page here
+        shelves, on_rows = "", set()
+        for tab in ("play", "make"):
+            for row in self.load(f"discover-{tab}.json", {}).get("rows", []):
+                items = [self.by_code[i["code"]] for i in row.get("items", []) if i.get("code") in self.by_code and i["code"] not in on_rows][:8]
+                if len(items) >= 4 and row.get("id") not in ("new", "all", "everything"):
+                    on_rows.update(i["code"] for i in items)
+                    shelves += f'<h2>{esc(row["title"])}</h2><div class="mgrid">{"".join(self.card(page, c) for c in items)}</div>'
         jam = self.load("jams.json", {}).get("current")
         jamband = ""
         if jam:
             jamband = f'<div class="note"><p><b>This week\'s jam: {esc(jam["theme"])}.</b> {esc(jam.get("about") or "")} {self.full("/jams/" + jam["slug"], "See the jam on the market", "ext")}</p></div>'
         body = (self.head(page, "The market", f'{total} creations that players shared and a moderator checked for players of every age. Open one to see what it is, then load it in Potluck with its code.') +
-                f'{search}<p class="chips">{kinds}</p>{jamband}<h2>Popular</h2><div class="mgrid">{"".join(self.card(page, c) for c in popular)}</div>'
+                f'{search}<p class="chips">{kinds}</p>{jamband}{shelves}<h2>Popular</h2><div class="mgrid">{"".join(self.card(page, c) for c in popular)}</div>'
                 f'<h2>New</h2><div class="mgrid">{"".join(self.card(page, c) for c in newest)}</div>{play}'
                 f'<p class="muted fine">Updated {when(self.snap["taken"])}. This is a copy of the market made twice a day, and shows only what is checked for all ages. The full market has everything, and where you star, remix and share.</p>')
         self.shell(page, "The market", "Creatures, worlds and mini games that players made and shared in Potluck.", body)
@@ -200,6 +213,10 @@ class Market:
         image = f"{base}/market/covers/{c['code']}.jpg" if c.get("cover") and base else None
         parent = self.by_code.get(c.get("from") or "")
         facts = [("Made by", esc(c["by"])), ("Kind", esc(kind_label(c["kind"]).rstrip("s"))), ("Version", str(c["version"])), ("License", esc(c["license"] or "see its page"))]
+        if c.get("genres"):
+            facts.append(("Genres", esc(", ".join(GENRES.get(g, g.capitalize()) for g in c["genres"]))))
+        if (c.get("players") or [0, 0])[1] > 0:
+            facts.append(("Players", f'{c["players"][0]} to {c["players"][1]}'))
         if parent:
             facts.append(("Remix of", f'<a href="{c["from"]}.html">{esc(parent["name"])}</a>'))
         dl = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in facts)

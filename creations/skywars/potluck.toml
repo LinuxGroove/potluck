@@ -7,6 +7,12 @@ main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
 
+[game]
+genres = ["versus", "survival"]
+players = [2, 16]
+minutes = 8
+teams = true
+
 [needs]
 world = "0.51"
 tweak = "0.1"

@@ -874,6 +874,25 @@ end)
 - The rest of the API works in a case as in `main.luau`: `world.block`, `world.pockets`, `store.get` and so on. `main.luau`'s locals aren't reachable: use `test.kind` and `test.creature`.
 - `wait`, `player`, `move` and what players do hand over to the game, so give each a line of its own rather than putting one inside a call to `world` or a creature: `local p = test.player()` and then `world.spawn(kind, p.position)`, not `world.spawn(kind, test.player().position)`.
 
+## Being found: genres, themes and what a game says about itself
+
+Players look for something to play by genre, by theme and by how many of them there are. Say so in `potluck.toml` (all of it optional):
+
+```toml
+themes = ["cozy", "winter"]     # up to three, for any kind of creation
+
+[game]
+genres = ["party", "versus"]    # up to three
+players = [2, 16]               # the fewest and the most who can play
+minutes = 8                     # about how long one go takes
+teams = true
+```
+
+- Genres: `party`, `survival`, `coop`, `versus`, `racing`, `building`, `puzzle`, `roleplay`, `minigames`, `showcase`.
+- Themes: the seasons `winter`, `spring`, `summer`, `autumn`; one holiday from `new-year`, `lunar-new-year`, `valentines`, `easter`, `independence-day`, `halloween`, `diwali`, `thanksgiving`, `hanukkah`, `christmas`; and the styles `cozy`, `spooky`, `cute`, `retro`, `sci-fi`, `fantasy`, `western`, `underwater`, `space`, `farm`, `transport`. A holiday's games get a row of their own at the top while it's on, every year, so a holiday game is worth sharing a few weeks early.
+- `pad = false` in `[game]` only if something in it can't be done on a controller. Better: make it work.
+- Pick what's true. A person looks at it, and a game that's only labeled Christmas doesn't stay in the row.
+
 ## Rules of the sandbox
 
 - No files, no network, no other creation's memory. `os`, `io` and loading bytecode aren't there.

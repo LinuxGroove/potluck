@@ -35,6 +35,7 @@ pub mod store;
 pub mod tags;
 pub mod testpg;
 pub mod web;
+pub mod web_discover;
 pub mod worlds;
 
 #[cfg(test)]
@@ -51,6 +52,7 @@ pub fn router(app: std::sync::Arc<market::App>) -> axum::Router {
         r = r.merge(console::routes()).merge(console::signin_routes());
     }
     r.merge(web::routes())
+        .merge(web_discover::routes())
         .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
         // apart from the rest: a screenshot is bigger than anything else sent
         .merge(playtest_web::routes())

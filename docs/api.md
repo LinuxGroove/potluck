@@ -221,6 +221,10 @@ Give each part a side by putting it left or right of the middle (`x`).
 - **0.2**: sounds of the creation's own, made from numbers in `potluck.toml` (`[sounds.moo]`: a wave, a pitch or notes, a length, how it rises and fades, wobble, pulse, filters, and up to 3 layers). `play`, `play_for`, `names` and behaviors' `sound` find them first. Client halves play them too.
 - **0.3**: more lifelike voices in `[sounds]`: `wave = "voice"` and `"click"`, `formants` and `formants_to`, `breath`, `rough`, and a `pitch` that slides through up to 8 points. The game's own animal sounds are made this way.
 
+### `potluck.toml`
+
+- `[game]` (`genres`, `players`, `minutes`, `teams`, `pad`) and `themes`: what a creation says about itself so players find it. Fixed lists, all optional; older games and creations go on without them.
+
 ### `@potluck/hud`
 
 - **0.1**: the first version: `[hud]` and `[pictures]` in `potluck.toml`, `set`, `part`, `open`, `close` and `closed` in the main file, and in a client half the pieces (`row`, `column`, `grid`, `box`, `text`, `bar`, `ring`, `orb`, `segments`, `timer`, `item`, `picture`, `creature`, `slots`, `map`, `button`, `space`), `bind`, `add`, `remove`, `set`, `get`, `part`, `screen`, `open`, `refresh`, `close`, `opened` and `closed`. The waiting room and the results of a mini game are its own `round.luau`'s, so they aren't parts here.

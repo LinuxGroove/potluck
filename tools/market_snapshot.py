@@ -130,6 +130,10 @@ def main():
         (tmp / "creations.json").write_text(json.dumps(creations, separators=(",", ":")))
         for group in ("creations", "worlds", "games"):
             (tmp / f"boards-{group}.json").write_text(json.dumps(market.get(f"/api/public/boards?group={group}")))
+        for tab in ("play", "make"):
+            # a market from before it had rows hasn't got these
+            rows = market.get(f"/api/public/discover?tab={tab}", missing_ok=True)
+            (tmp / f"discover-{tab}.json").write_text(json.dumps(rows or {}))
         (tmp / "servers.json").write_text(json.dumps(market.get("/api/public/servers")))
         (tmp / "jams.json").write_text(json.dumps(market.get("/api/public/jams")))
     except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError) as e:

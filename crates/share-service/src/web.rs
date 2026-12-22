@@ -193,8 +193,9 @@ pub(crate) fn layout_with(app: &App, p: &Page, title: &str, q: &str, social: Opt
                             input type="search" name="q" value=(q) placeholder="Search creations, makers and code" aria-label="Search";
                         }
                         nav.top {
+                            a href="/" { "Play" }
+                            a href="/make" { "Make and collect" }
                             a href="/?sort=new" { "New" }
-                            a href="/?sort=remixed" { "Most remixed" }
                             a href="/pieces" { "Pieces" }
                             a href="/boards" { "Boards" }
                             a href="/jams" { "Jams" }
@@ -242,7 +243,7 @@ pub(crate) fn error_page(app: &App, p: &Page, status: u16, message: &str) -> Res
     (s, layout(app, p, "Not here", "", html! { div.empty { h1 { "Not here" } p { (message) } p { @if p.console { a.btn href="/fleet" { "Back to the fleet" } } @else { a.btn href="/" { "Back to Explore" } } } } })).into_response()
 }
 
-fn fail_page(app: &App, p: &Page, f: Fail) -> Response {
+pub(crate) fn fail_page(app: &App, p: &Page, f: Fail) -> Response {
     error_page(app, p, f.status, &f.message)
 }
 
@@ -281,7 +282,7 @@ fn card(c: &Creation) -> Markup {
 }
 
 /// A maker's block head, drawn by /avatar/HANDLE.svg.
-fn head(handle: &str, size: u32) -> Markup {
+pub(crate) fn head(handle: &str, size: u32) -> Markup {
     html! { img.face src={ "/avatar/" (handle) ".svg" } width=(size) height=(size) alt=""; }
 }
 
@@ -325,6 +326,9 @@ struct ExploreQ {
 
 async fn explore(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ExploreQ>) -> Response {
     let p = page(&app, &h);
+    if q.sort.is_empty() && q.kind.is_empty() && q.q.is_empty() && q.ages.is_empty() {
+        return crate::web_discover::home(&app, &p, "play").await;
+    }
     let list = {
         let db = app.db();
         let order = match q.sort.as_str() {
@@ -463,6 +467,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
         _ => code_tab(&c, &files, &q.file, shown.n),
     };
     let tab_link = |t: &str| format!("/c/{}?tab={t}", c.code);
+    let facts = crate::web_discover::facts(&app, &p, &c).await;
     let clone = format!("git clone {}/git/{}.git", app.cfg.public_url, c.path());
     let body = html! {
         @if q.done == "change" { div.note { "Change something first, then remix it. Open it in Potluck, make it your own, and share it from there." } }
@@ -502,17 +507,18 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                 a.btn.pri href={ "potluck://c/" (c.code) } { "Open in Potluck" }
                 @if p.me.is_some() && c.visible_to_all() {
                     form.inline method="post" action={ "/c/" (c.code) "/star" } {
-                        button.btn type="submit" name="on" value=(if starred { "0" } else { "1" }) { @if starred { "Starred" } @else { "Star" } " · " (c.stars) }
+                        button.btn type="submit" name="on" value=(if starred { "0" } else { "1" }) { @if starred { "Favorited" } @else { "Favorite" } " · " (c.stars) }
                     }
                     @if !mine {
                         form.inline method="post" action={ "/c/" (c.code) "/remix" } { button.btn type="submit" { "Remix" } }
                     }
                 } @else if p.me.is_none() {
-                    a.btn href="/signin" { "Star · " (c.stars) }
+                    a.btn href="/signin" { "Favorite · " (c.stars) }
                 }
             }
         }
         @if !c.about.is_empty() { p { (c.about) } }
+        (facts)
         nav.tabs {
             a.on[tab == "code"] href=(tab_link("code")) { "Code" }
             a.on[tab == "versions"] href=(tab_link("versions")) { "Versions" i { (versions.iter().filter(|v| mine || v.state != "held").count()) } }
@@ -1299,7 +1305,7 @@ async fn avatar(State(app): State<Shared>, Path(file): Path<String>, Query(q): Q
 
 // ---------- the review queue ----------
 
-fn moderator(app: &App, p: &Page) -> Result<Account, Response> {
+pub(crate) fn moderator(app: &App, p: &Page) -> Result<Account, Response> {
     match &p.me {
         Some(m) if m.moderator => Ok(m.clone()),
         Some(_) => Err(error_page(app, p, 403, "The review queue is for moderators.")),
@@ -1376,6 +1382,7 @@ async fn review(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ReviewQ
     }
     let body = html! {
         h1 { "Review queue" }
+        p { a href="/review/rows" { "Rows and holidays on the front page" } }
         p.sub { "Creations wait here before they're listed for Everyone, when players report them, and when a check wants a person to look. Reported ones come first." }
         @if !q.invites.is_empty() {
             div.note.ok { "New invite codes: " span.mono { (q.invites.replace(',', ", ")) } (copy_btn(&q.invites.replace(',', ", "), "invite codes")) }
@@ -2540,7 +2547,7 @@ async fn piece_page(State(app): State<Shared>, h: HeaderMap, Path(id): Path<Stri
         let db = app.db();
         crate::pieces::get(&db, &id).ok().flatten()
     };
-    let Some((l, hidden, owner)) = listed.filter(|(l, hidden, owner)| crate::pieces::visible(l, *hidden, owner, p.me.as_ref(), young)) else {
+    let Some((l, ..)) = listed.filter(|(l, hidden, owner)| crate::pieces::visible(l, *hidden, owner, p.me.as_ref(), young)) else {
         return error_page(&app, &p, 404, "No piece has that id, or it isn't shown yet.");
     };
     let bytes = match app.piece_file(p.me.as_ref(), young, &id).await {

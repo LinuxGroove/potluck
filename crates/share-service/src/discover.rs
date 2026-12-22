@@ -191,7 +191,7 @@ pub struct Page {
 
 /// Pages made lately, by who may see them and the tab.
 #[derive(Default)]
-pub struct Kept(Mutex<HashMap<(bool, String), (i64, Page)>>);
+pub struct Kept(Mutex<HashMap<(bool, String), (i64, i64, Page)>>);
 
 /// Days since 1970 of a date, and the date of such a day (Howard Hinnant's).
 pub fn days(y: i64, m: i64, d: i64) -> i64 {
@@ -488,18 +488,11 @@ fn item_of(c: &Creation) -> Item {
     }
 }
 
-/// The base games' facts, which have no maker's manifest here: what the
-/// game's own potluck.toml files say.
-fn base_facts(id: &str) -> (&'static [&'static str], (i64, i64), i64) {
-    match id {
-        "bedwars" => (&["versus", "building"], (2, 16), 15),
-        "skywars" => (&["versus", "survival"], (2, 12), 8),
-        "buildbattle" => (&["building", "party"], (2, 16), 10),
-        "wrangle" => (&["party", "versus"], (2, 16), 6),
-        "trapsmith" => (&["racing", "building"], (2, 12), 12),
-        "zone-rush" => (&["party", "versus"], (2, 16), 5),
-        _ => (&[], (0, 0), 0),
-    }
+/// What one of Potluck's own games says about itself in its potluck.toml.
+fn base_facts(id: &str) -> (potluck_catalog::Game, Vec<String>) {
+    let text = crate::market::BASE.iter().find(|b| b.0 == id).and_then(|b| b.1.iter().find(|f| f.0 == "potluck.toml")).map(|f| f.1).unwrap_or("");
+    let t: crate::checks::Toml = toml::from_str(text).unwrap_or_default();
+    (t.game, t.themes)
 }
 
 impl App {
@@ -526,8 +519,9 @@ impl App {
                 let mut it = match list.iter().find(|c| !code.is_empty() && c.code == code) {
                     Some(c) => item_of(&if young { c.clone().checked() } else { c.clone() }),
                     None => {
-                        let (genres, players, minutes) = base_facts(&base);
-                        Item { key, code, name: s("name"), kind: "game".into(), play: "round".into(), about: s("about"), by: "Potluck".into(), genres: genres.iter().map(|g| g.to_string()).collect(), players, minutes, pad: true, base, ..Default::default() }
+                        let (g, themes) = base_facts(&base);
+                        let players = g.players.map(|p| (p.0 as i64, p.1 as i64)).unwrap_or((0, 0));
+                        Item { key, code, name: s("name"), kind: "game".into(), play: "round".into(), about: s("about"), by: "Potluck".into(), genres: g.genres, themes, players, minutes: g.minutes.unwrap_or(0) as i64, pad: g.pad != Some(false), base, ..Default::default() }
                     }
                 };
                 it.official = true;
@@ -595,17 +589,20 @@ impl App {
     pub fn discover(&self, young: bool, tab: &str, live: &Now) -> R<Page> {
         let make = tab == "make";
         let kept = (young, if make { "make" } else { "play" }.to_string());
-        if let Some((at, p)) = self.discovered.0.lock().unwrap_or_else(|e| e.into_inner()).get(&kept) {
-            if now() - at < 60 {
+        // anything taken down, hidden or approved is in the log: a page from
+        // before it is out of date at once, whoever did it
+        let logged: i64 = self.db().query_row("SELECT COALESCE(MAX(id), 0)::BIGINT FROM log", [], |r| r.get(0))?;
+        if let Some((at, upto, p)) = self.discovered.0.lock().unwrap_or_else(|e| e.into_inner()).get(&kept) {
+            if now() - at < 60 && *upto == logged {
                 return Ok(p.clone());
             }
         }
         let page = self.make_page(young, make, live)?;
-        self.discovered.0.lock().unwrap_or_else(|e| e.into_inner()).insert(kept, (now(), page.clone()));
+        self.discovered.0.lock().unwrap_or_else(|e| e.into_inner()).insert(kept, (now(), logged, page.clone()));
         Ok(page)
     }
 
-    /// Lets kept pages go: something was taken down, or staff changed a row.
+    /// Lets kept pages go: staff changed a row.
     pub fn discover_again(&self) {
         self.discovered.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
@@ -706,7 +703,7 @@ impl App {
             all = found.into_iter().map(|x| x.1).collect();
         }
         all.retain(|i| {
-            (q.kind.is_empty() || i.kind == q.kind || (q.kind == "round" && i.play == "round"))
+            (q.kind.is_empty() || q.kind.split(',').any(|k| i.kind == k || (k == "round" && i.play == "round")))
                 && (q.genre.is_empty() || i.genres.contains(&q.genre))
                 && (q.theme.is_empty() || i.themes.contains(&q.theme))
                 && (q.players == 0 || (i.players.1 > 0 && i.players.0 <= q.players && i.players.1 >= q.players))
@@ -917,6 +914,7 @@ pub struct Look {
     pub q: String,
     /// "play", "make" or both.
     pub tab: String,
+    /// One kind or a few ("item,food,tool"); "round" is any game with rounds.
     pub kind: String,
     pub genre: String,
     pub theme: String,
