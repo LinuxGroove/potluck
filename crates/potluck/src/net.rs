@@ -2763,6 +2763,9 @@ pub fn client_net(
                     // nor are the old world's lines and panel
                     me.pieces.clear();
                     me.panel = None;
+                    // nor the buttons a creation there had claimed, or what it had us carry
+                    me.focus = None;
+                    net.carried.clear();
                     // the host's sky comes next, taken at once
                     weather.fresh = true;
                     weather.strikes.clear();
