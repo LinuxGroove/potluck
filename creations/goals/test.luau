@@ -37,6 +37,19 @@ test.case("what a survival player carries is looked at", function()
 	test.check(not world.achieved(p, "copper_ingot"), "no copper ingot")
 end)
 
+test.case("cutting down a tree and picking up a log is Timber", function()
+	local p = test.player("Gus", { survival = true })
+	local base = vector.create(p.position.x + 3, world.top(p.position.x + 3, p.position.z) + 1, p.position.z)
+	for i = 0, 3 do
+		world.set_block(base + vector.create(0, i, 0), "Oak log")
+	end
+	test.check(not world.achieved(p, "timber"), "not yet")
+	test.dig(p, base)
+	test.wait(6)
+	test.check(world.has(p, "Oak log", 1), "a log was picked up")
+	test.check(world.achieved(p, "timber"), "Timber is done")
+end)
+
 test.case("where a player is counts, and a goal is only done once", function()
 	local p = test.player("Di")
 	test.move(p, vector.create(p.position.x, -40, p.position.z))
