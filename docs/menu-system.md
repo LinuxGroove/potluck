@@ -61,7 +61,7 @@ I read parts of the menu code (`ui.rs`: the list of about 55 `Screen` variants, 
 
 | Picture | Screen | Shape |
 |---|---|---|
-| `title-menu.png` | Title: Play, Continue, Make and collect, My worlds, Social, Workshop, Settings, Quit, and the Right now strip | open air list plus strip |
+| `title-menu.png` | Title: Continue, Play, Make and collect, My worlds, Social, Workshop, Settings, Quit, and the Right now strip | open air list plus strip |
 | `m-my-worlds.png` | My worlds (replaces Worlds(false), Worlds(true), Join): list, with a preview, Host and Change | open air list plus preview |
 | `m-new-world.png` | New world and Change: pages World, Rules, Day and start, Creations, Settings file | sheet |
 | `m-share-world.png` | Share this world: code, QR, who may join, Invite, Stop sharing | open air list plus card |
@@ -109,5 +109,5 @@ U0 and U1 can start before the market work. A visual review on a real GPU happen
 
 ## 8. Decisions (Ken approved both, 2026-12-22)
 
-1. Approve the glossary and the new title lines (Play, Continue, Make and collect, My worlds, Social, Workshop).
+1. Approve the glossary and the new title lines (Continue, Play, Make and collect, My worlds, Social, Workshop).
 2. Approve one back stack and one dialog component as the first build step (U0).

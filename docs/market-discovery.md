@@ -113,8 +113,8 @@ Today's title menu is ten lines: Play alone, Play online, Games, Host a world, J
 
 | New line | Replaces | Opens |
 |---|---|---|
-| **Play** (default focus; right side says "3 friends playing") | Play online, Games, Join a world, The market's play side | Discover, Play tab. Enter a code and Join by address sit on the Search tab and under Social. |
-| **Continue** (right side: last world and when) | part of Play alone | The last world or game, straight in. Hidden on a first run. |
+| **Continue** (top of the list, and where the menu starts; right side: last world and when) | part of Play alone | The last world or game, straight in. Hidden until there is something to go back to, and then Play is on top. |
+| **Play** (right side says "3 friends playing") | Play online, Games, Join a world, The market's play side | Discover, Play tab. Enter a code and Join by address sit on the Search tab and under Social. |
 | **Make and collect** | The market's creations side | Discover, Make and collect tab. |
 | **My worlds** | Play alone, Host a world | The worlds list, with Host and Share as today. |
 | **Social** | Friends, today under Pause and Settings | Party, friends and who's playing, Join, requests, adding friends, makers you follow, privacy. |
@@ -143,7 +143,7 @@ Tabs: My Creations, On the market, Suggestions (count), Remixed, Drafts, plus Ne
 
 ## 4b. Themes: seasons, holidays and styles
 
-Genres say how a game plays. **Themes** say what it feels like or when it fits, and a game has both. A maker picks up to three themes from a fixed list (same safety reasoning as genres: no free-typed tags).
+Genres say how a game plays. **Themes** say what it feels like or when it fits, and a game can have both. **Themes are optional** (Ken, 2026-12-22): a maker picks none, or up to three, from a fixed list (same safety reasoning as genres: no free-typed tags).
 
 | Kind of theme | Examples | How it shows up |
 |---|---|---|
@@ -161,7 +161,27 @@ Details:
 * **Optional visual theme.** The Discover screen can wear the season (snow along the edge, a different header glyph) as pure decoration that never moves the camera and turns off with Reduce flashing; art is a later nicety, not in D1.
 * **Ranking.** A matching theme in its window gives a modest boost inside the banner row only; it does not change the global trending score.
 
-Roadmap: themes ship with genres in D0 (the list and the manifest field), the date-window banner in D1, event scheduling and jam tie-in in D4 and D5.
+### Making holiday games worth it
+
+*(Ken, 2026-12-22)* A holiday game has a few weeks a year when people want it, so making one has to pay off differently.
+
+**From the start, with no money involved**
+
+* **A guaranteed showing.** Every holiday game that passes review gets a fair number of showings in its holiday's row during the window, so a small maker's work is seen before the holiday is over.
+* **Time to be ready.** The dates and the Holiday jam are announced eight weeks ahead, and games sent in by two weeks before are reviewed first. A late review can cost a holiday game its whole year.
+* **It comes back every year.** The game keeps its rating, favorites and link, returns to the row by itself, and people who favorited it hear it's back. An update for the new year gets the new-game bonus again, during the window only.
+* **A head start.** A free holiday kit for each big holiday (blocks, creatures, music, a sample game to remix), so one can be made in a weekend.
+* **Dress up a game you already have.** A maker can add a holiday look to an existing game that turns on and off with the dates. It earns the holiday row without being thrown away in January.
+* **Something to keep.** A yearly badge for makers in the holiday row, and a small keepsake for players from each game they finish.
+
+**When makers can earn (after M1)**
+
+* **Makers keep more during the window.** LinuxGroove takes a smaller share of what a holiday game earns while its holiday is on. Halving our share is the starting idea, to be set once the real costs are known. Players pay the same price.
+* **A holiday fund**, if there's ever a shared pool: a set part goes to that holiday's games, by how many people played and liked them, and not by hours played.
+
+**Keeping it fair:** the bonus is the same for every holiday on the list, a game earns it for one holiday at a time, and a person checks that the game is really about it and not only relabeled. No countdown pressure on children to buy, as everywhere else.
+
+Roadmap: themes ship with genres in D0 (the list and the manifest field), the date-window banner, guaranteed showings and yearly return in D1, holiday looks with C2, event scheduling, kits and jam tie-in in D4 and D5, and the bigger share with M1.
 
 ## 5. Ranking, ratings and recommendations
 
@@ -525,7 +545,7 @@ Not for now, but several early choices decide whether it can ever be done cleanl
 | Step | What | Gate |
 |---|---|---|
 | M0 | Entitlements, shop API with free products, terms draft | Section 11 build-early list |
-| M1 | **Tips and Supporter** for adults, payout to verified makers | Legal entity, processor, tax review |
+| M1 | **Tips and Supporter** for adults, payout to verified makers, who keep more on holiday games during the holiday (section 4b) | Legal entity, processor, tax review |
 | M2 | Cosmetic items and game passes, parent approval for kids | Counsel on kids and payments |
 | M3 | Revenue share, only if a subscription exists | Business decision |
 | Later | Commissions, closed kind | Decisions |
@@ -553,6 +573,8 @@ Not for now, but several early choices decide whether it can ever be done cleanl
 8. **Parties** that always stay together, with a new copy started when no copy has room for all of them, and private games hosted by a member (section 7).
 9. **Privacy settings** for who can see, join and invite you, including hiding from one friend (section 6).
 10. A **program for video creators** (YouTubers, streamers), with an application, and playing under a made-up name when a staff member allows it ([video-creators.md](video-creators.md)).
+11. **Holiday games earn more**: guaranteed showings and a yearly return first, a bigger share for the maker when there's money (section 4b). Themes are **optional**.
+12. **Continue** is the top line of the main menu.
 
 ## 14. Success measures
 
