@@ -54,7 +54,7 @@ I read parts of the menu code (`ui.rs`: the list of about 55 `Screen` variants, 
 | **Creations** | the things themselves (a creature, a block, a game) | |
 | **This world** | what's in the world you're in (share, rules, creations here) | Creations in this world |
 | **Make and collect** | the market's things to add | The market |
-| **Social** | Everything about people: party, friends, requests, following, blocked (Ken, 2026-12-22) | Friends (as a menu line; it's now a tab inside) |
+| **Social** | Everything about people: party, friends, requests, following, privacy and blocked (Ken, 2026-12-22) | Friends (as a menu line; it's now a tab inside) |
 | **Family** | parent settings | Parents |
 
 ## 5. The screens

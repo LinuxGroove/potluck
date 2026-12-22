@@ -117,7 +117,7 @@ Today's title menu is ten lines: Play alone, Play online, Games, Host a world, J
 | **Continue** (right side: last world and when) | part of Play alone | The last world or game, straight in. Hidden on a first run. |
 | **Make and collect** | The market's creations side | Discover, Make and collect tab. |
 | **My worlds** | Play alone, Host a world | The worlds list, with Host and Share as today. |
-| **Social** | Friends, today under Pause and Settings | Party, friends and who's playing, Join, requests, adding friends, makers you follow, blocked. |
+| **Social** | Friends, today under Pause and Settings | Party, friends and who's playing, Join, requests, adding friends, makers you follow, privacy. |
 | **Workshop** | Creations | Your own creations: Look inside, Tweak, Remix, Share, suggestions, My creations on any device. |
 | Settings, Quit | same | |
 
@@ -129,7 +129,7 @@ Today's title menu is ten lines: Play alone, Play online, Games, Host a world, J
 
 ### Social screen (`friends-screen.png`)
 
-One place for everything about people. Tabs: **Party** (section 7), **Friends**, **Requests** (with a count), **Add friend** (by username or code, and people you just played with, section 6), **Following** (makers), **Blocked**. It opens on Friends, or on Party while you're in one. The menu line says what's new, such as "2 requests" or "Party of 5". Discover keeps a tab called Friends, because it shows what friends are playing. On Friends, the list groups **Playing now** (with Join and Invite), **Online** (Invite) and **Offline** (last seen and what they played, if they allow it). The right side shows the focused friend: Join, Invite to my world, Mara's games (opens their maker page), and what they like (their favorites, a row of tiles). Your **friend code** sits at the bottom. Everything uses the existing friend codes, requests and blocks; new are asking by username, presence and the likes row. Under 13: each new friend needs the parent PIN (`Screen::ParentOk`), presence is off by default, and only friends approved that way appear.
+One place for everything about people. Tabs: **Party** (section 7), **Friends**, **Requests** (with a count), **Add friend** (by username or code, and people you just played with, section 6), **Following** (makers), **Privacy** (who can see and join you, with Blocked inside, section 6). It opens on Friends, or on Party while you're in one. The menu line says what's new, such as "2 requests" or "Party of 5". Discover keeps a tab called Friends, because it shows what friends are playing. On Friends, the list groups **Playing now** (with Join and Invite), **Online** (Invite) and **Offline** (last seen and what they played, if they allow it). The right side shows the focused friend: Join, Invite to my world, Mara's games (opens their maker page), and what they like (their favorites, a row of tiles). Your **friend code** sits at the bottom. Everything uses the existing friend codes, requests and blocks; new are asking by username, presence and the likes row. Under 13: each new friend needs the parent PIN (`Screen::ParentOk`), presence is off by default, and only friends approved that way appear.
 
 ### Workshop screen (`workshop-screen.png`)
 
@@ -211,10 +211,44 @@ Hard rules: a game under review or older than its checks never ranks; hosted-and
 
 ## 6. Social: presence, friends, follows
 
-* **Presence** (new, opt-in per player, on for friends only): while playing, the game sends `POST /api/presence {code, world}` every 60 seconds; the market keeps it in memory with a 3 minute expiry (not in PostgreSQL). `GET /api/friends/presence` returns only mutual, unblocked friends. **Join friend** uses the existing `worlds/join` pass (aud and peer), so it goes through the same age and Friends/Anyone rules as sharing a world from home.
+* **Presence** (new, for friends only, and each player decides who sees it: see Privacy below): while playing, the game sends `POST /api/presence {code, world}` every 60 seconds; the market keeps it in memory with a 3 minute expiry (not in PostgreSQL). `GET /api/friends/presence` returns only mutual, unblocked friends. **Join friend** uses the existing `worlds/join` pass (aud and peer), so it goes through the same age and Friends/Anyone rules as sharing a world from home.
 * **Kid rules.** Presence is off for `young` accounts unless a parent turns it on; a younger player is never shown to non-friends; a younger player's new friends already need the parent PIN. "Join friend" only into worlds the market lists as all-ages.
 * **Follow** a maker (no counts shown publicly for under 13 profiles). A follow feeds the "From makers you follow" row and a small "new from" mark. No messages.
 * **Invites.** "Invite friend" on the game page uses the existing `worlds/invite`.
+
+### Privacy: being friends without being watched
+
+*(Ken, 2026-12-22)* Someone can want a friend and still not want them to know what they're doing.
+
+![The Privacy tab: who can see and join you, with a preview of what each person sees](market-discovery/social-privacy.png)
+
+| Setting | Choices | Starts as |
+|---|---|---|
+| **Appear offline** | On or off, one press, stays until turned off | Off |
+| Who sees that I'm online | Friends, Close friends, Nobody | Friends |
+| Who sees what I'm playing | Friends, Close friends, Nobody | Asked the first time, in plain words |
+| Who sees when I was last on | Friends, Close friends, Nobody | Nobody |
+| Who can join me | Friends, Close friends, Ask me first, Nobody | Ask me first |
+| Who can invite me | Friends, Close friends, Nobody | Friends |
+| Who can ask to be friends | Anyone, People I've played with, Only with my code | Anyone |
+
+* **Close friends** is a private list; nobody learns whether they're on it. **Hide from** covers one person without unfriending them: they see you as offline, always.
+* **"Others"**, meaning people who aren't friends, never see what you're in. That isn't a setting.
+* **Joining needs both.** Nobody can join a game they aren't allowed to see. "Ask me first" shows a small question in your game, and ignoring it looks the same as being busy.
+* **A preview** beside the settings shows exactly what a close friend, another friend and someone hidden would see.
+* **Under 13:** everything starts at Nobody, and only a parent can open it up.
+
+**Hiding has to be complete, or it's worse than none.** The server decides and sends nothing about a hidden player, rather than sending "hidden" for the game to respect. So:
+
+* Hidden and offline look exactly the same, including the last-on time, which stops where it was.
+* Friends are playing, "3 friends are in" on a game's page, the Right now strip and Join friend all leave you out.
+* An invite to someone hidden says "Sent", as it would for someone offline.
+* A refused join says "Can't join right now", whatever the reason.
+* Favorites and "likes" on your profile follow who sees what you're playing.
+
+**What it can't hide, said plainly on the page:** people in the same game see you there, your party sees where the party goes, and your name shows on a leaderboard if you set a score (with a choice to stay off boards).
+
+**A leak to fix now.** Every world's status page (`/status.json` and the page beside it) lists the shown names of everyone in it, younger players included, to anyone who opens the address (`net.rs`, `transport.rs`). It should give only a count. The game's own tools read this page only to count players, so a number is enough for them.
 
 ### Asking to be friends by username
 
@@ -222,7 +256,7 @@ Hard rules: a game under review or older than its checks never ranks; hosted-and
 
 **The plan.** Add friend takes a username (`@name`) or a code. It shows the person's picture and name first, then Ask. The player list in a world, and a "Played with" list afterward, offer the same button, so on a pad there's often nothing to type. A request carries no message, so there is nothing to abuse in the words.
 
-* **Who can ask me** (in Social): Anyone, People I've played with, or Only with my code. Anyone is the default for players 13 and up.
+* **Who can ask me** (under Privacy): Anyone, People I've played with, or Only with my code. Anyone is the default for players 13 and up.
 * **Under 13: codes only, both ways.** A younger player can't be asked by username and can't ask by username. Their new friends still need the parent PIN. Today the game alone checks that PIN; the market should hold a younger account's request until the parent has answered.
 * **Nothing leaks.** If someone is under 13, has blocked you or doesn't take requests, the answer looks the same as for anyone: "Asked". The request sits in your list and runs out quietly. Otherwise the button would tell people who is a child, or who blocked them.
 * **Not a pile-up.** After 10 new requests in a day the rest wait behind one line, "More requests", with No to all. A popular player isn't buried, and a group can't swamp one person.
@@ -434,7 +468,7 @@ Each phase ships on its own and is gated by Potluck's full `cargo test` and `dep
 | **S1 Asking friends by username** | Username requests, who can ask me, the shared limiter with standings and cool-offs, console page for pauses. Bought standing is only a slot until M0. | 1 to 2 |
 | **D1 Discover in game** | `Screen::Discover` and the game page, Lobby kiosk, search with filters, controller pass, `fits.rs` cases, screenshots in `docs/screenshots/discover`. Host with friends and Community tiers on the page. | 3 |
 | **S2 Parties** | The party, invites, going along together, seats held for the whole group, Host just for us, party chat, the live connection to the market that D2's presence also uses. | 2 to 3 |
-| **D2 Social** | Presence, Friends are playing, Join friend, follows, favorites row, row counters. COPPA and parent settings review first. | 2 |
+| **D2 Social** | Presence with the Privacy settings (never one without the other), Friends are playing, Join friend, follows, favorites row, row counters. COPPA and parent settings review first. | 2 |
 | **D3 Arcade** | On-demand pools for market games, admission checks and trial, queue UI, console page for Arcade (capacity, drain, remove), schedule "Coming up" tiles. | 4 |
 | **D4 Better ranking** | Wilson plus retention score, exploration quota, co-play recommendations, anti-gaming flags in the console, Because you played. | 2 |
 | **D5 Makers' tools** | Maker dashboard (players, retention, funnel by row, rating, reports), update notes, scheduled feature requests, jam integration. | 2 to 3 |
@@ -517,6 +551,7 @@ Not for now, but several early choices decide whether it can ever be done cleanl
 6. Creators can **replace the map, hotbar, health, XP and the rest** in their own games and worlds ([creator-platform.md](creator-platform.md)).
 7. Friends can be asked **by username**, with limits that grow with an earned or bought standing, and cool-offs for anything that can be abused (section 6).
 8. **Parties** that always stay together, with a new copy started when no copy has room for all of them, and private games hosted by a member (section 7).
+9. **Privacy settings** for who can see, join and invite you, including hiding from one friend (section 6).
 
 ## 14. Success measures
 

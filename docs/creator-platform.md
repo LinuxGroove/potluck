@@ -197,6 +197,7 @@ Most people with a great idea for a game can't write one. An AI helper closes th
 | **Ranking could reward the wrong thing.** Roblox [says](https://create.roblox.com/docs/discovery) its home page weighs money spent as well as play. | their docs | Copy the good half: how many who see it play it, who leaves in the first minute, who comes back, who plays with friends. Never money. Cap daily time so long sessions don't win. |
 | **Younger makers have no audience.** Under 13, sharing is by code with friends. That's the safe choice, but many of the keenest makers are that age. | `market.rs` (`share`) | Keep it. Later, a family-approved showcase with no name shown, after legal advice. |
 | **Remix credit stops at the parent.** Fine for credit; not enough once money is shared. | `creations.parent` | Keep the whole chain from now on, HUDs and music included, so a later split is possible. |
+| **Anyone can see who's in a world.** Each world's public status page lists its players' names, younger players included. | `net.rs`, `transport.rs` | Show a count only. Small, and worth doing first. |
 
 Two things stand up well: friends-only presence, and free products before any money.
 
@@ -204,7 +205,7 @@ Two things stand up well: friends-only presence, and free products before any mo
 
 | Step | What | Why here |
 |---|---|---|
-| **C0** | Every HUD part on, off, moved and restyled on its own (level 1). The all-ages update fix and the cover fix. The Make with an AI helper page. | Small, and makers feel it at once |
+| **C0** | Every HUD part on, off, moved and restyled on its own (level 1). The all-ages update fix, the cover fix, and taking players' names off worlds' public status pages. The Make with an AI helper page. | Small, and makers feel it at once |
 | **S1** | Friend requests by username, with limits and cool-offs for everything that can be abused ([market-discovery.md](market-discovery.md), section 6) | Depends on nothing else, and the limits should exist before crowds do |
 | **D0** | Genres, live counts, votes, `/api/discover` | As planned |
 | **C1** | `@potluck/hud` levels 2 and 3, the checks, and two official games rebuilt with looks of their own. `hud_preview` and `play` for helpers | So the first tiles open onto games that differ |
