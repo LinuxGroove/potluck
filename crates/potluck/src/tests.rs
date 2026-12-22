@@ -7450,6 +7450,45 @@ end)
     assert_eq!(l.matches("hit Ada Bo").count(), 2, "a mini game with pvp on lets the world's fighting in: {l}");
 }
 
+/// Holding Zoom narrows the view to see far, and letting go brings it back;
+/// in a menu it does nothing.
+#[test]
+fn holding_zoom_narrows_the_view() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::render::{zoomed, Zoom, ZOOM};
+    assert_eq!(zoomed(0.0), 1.0);
+    assert!((zoomed(1.0) - ZOOM).abs() < 1e-6 && ZOOM < 0.5, "a real zoom");
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    app.init_resource::<Zoom>().init_resource::<crate::input::Controls>().init_resource::<crate::ui::Focus>();
+    app.world_mut().resource_mut::<crate::ui::Focus>().screen = crate::ui::Screen::Playing;
+    let cam = app.world_mut().spawn((Projection::Perspective(PerspectiveProjection { fov: 1.0, ..default() }), crate::player::MainCamera)).id();
+    // a frame: the sky sets the field of view afresh, then zoom narrows it
+    let frame = |app: &mut App, held: bool| -> f32 {
+        app.world_mut().resource_mut::<crate::input::Controls>().zoom = held;
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(50));
+        *app.world_mut().get_mut::<Projection>(cam).unwrap() = Projection::Perspective(PerspectiveProjection { fov: 1.0, ..default() });
+        app.world_mut().run_system_once(crate::render::zoom).unwrap();
+        match app.world().get::<Projection>(cam).unwrap() {
+            Projection::Perspective(p) => p.fov,
+            _ => unreachable!(),
+        }
+    };
+    let mut fov = 1.0;
+    for _ in 0..20 {
+        let now = frame(&mut app, true);
+        assert!(now <= fov + 1e-6, "it only narrows while held");
+        fov = now;
+    }
+    assert!((fov - ZOOM).abs() < 0.02, "fully in: {fov}");
+    for _ in 0..20 {
+        fov = frame(&mut app, false);
+    }
+    assert!((fov - 1.0).abs() < 1e-3, "back out: {fov}");
+    app.world_mut().resource_mut::<crate::ui::Focus>().screen = crate::ui::Screen::Pause;
+    assert!((frame(&mut app, true) - 1.0).abs() < 1e-6, "not in a menu");
+}
+
 /// Who a player's crosshair is on: another player's box, 0.8 across and
 /// 1.9 high from their feet, along the way they look.
 #[test]

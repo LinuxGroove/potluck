@@ -39,6 +39,7 @@ pub const ACTIONS: &[GameAction] = &[
     GameAction { id: "chat", name: "Open chat", defaults: &["T", "Enter"] },
     GameAction { id: "share", name: "Share this world", defaults: &["P"] },
     GameAction { id: "camera", name: "Change the camera view", defaults: &["F5"] },
+    GameAction { id: "zoom", name: "Zoom in to see far (hold)", defaults: &["C"] },
 ];
 
 /// The keys that can be given to an action. Digits (the hotbar), the arrows,
@@ -208,7 +209,8 @@ pub const PAD_ACTIONS: &[(&str, &str)] = &[
     ("minimap", "D-pad right"),
     ("chat", "D-pad up"),
     ("share", ""),
-    ("camera", "Right stick click"),
+    ("camera", ""),
+    ("zoom", "Right stick click"),
 ];
 
 /// What a pad control has been moved to ("None" when its button went to another).
