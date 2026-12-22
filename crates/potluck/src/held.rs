@@ -89,16 +89,37 @@ pub struct LeftArm(String);
 const PUMP_STRIDE: f32 = 4.8;
 
 /// How far the view's things move as the arms pump, `w` (0 to 1) of the way
-/// in and at `phase` through a stride: forward and up, then back and down,
-/// the left arm (`side` -1) against the right (1). Only the arms move: the
-/// camera never does.
+/// in and at `phase` through a stride: the arm reaches forward and up, then
+/// draws back and down, the left arm (`side` -1) against the right (1),
+/// with a little turn at the shoulder. The shoulder moves only along the
+/// arm's own length (`PUMP_REACH`), so it stays below the bottom edge of the
+/// view and the arm never comes away from the screen's edge. Only the arms
+/// move: the camera never does.
 pub fn pump(phase: f32, w: f32, side: f32) -> Transform {
     let s = phase.sin() * side * w;
-    // a turn about the shoulder, which stays where it is, so the arm swings
-    // forward and back without ever coming away from the edge of the screen
-    let (shoulder, turn) = (in_view(Grip::Arm).translation, Quat::from_rotation_x(0.3 * s));
-    Transform { translation: shoulder - turn * shoulder, rotation: turn, scale: Vec3::ONE }
+    let rest = in_view(Grip::Arm);
+    let shoulder = rest.translation;
+    // along the arm, from the shoulder toward the hand (it hangs down -y
+    // from the shoulder on a body; the view turns it to reach ahead)
+    let along = (rest.rotation * Vec3::NEG_Y).normalize();
+    let turn = Quat::from_rotation_x(-0.12 * s);
+    Transform { translation: along * (PUMP_REACH * CLOSE * s) + shoulder - turn * shoulder, rotation: turn, scale: Vec3::ONE }
 }
+
+/// How far the arm reaches along itself at the height of a pump, before
+/// `CLOSE`.
+pub const PUMP_REACH: f32 = 0.11;
+
+/// Where the arm's shoulder is in the view (its rest place): below the
+/// bottom right corner.
+pub fn shoulder_in_view() -> Vec3 {
+    in_view(Grip::Arm).translation
+}
+
+/// Holds the arms that far (0 to 1) through a pump, for pictures
+/// (`--pump=0.25`), as if sprinting.
+#[derive(Resource, Clone, Copy)]
+pub struct StillPump(pub f32);
 
 /// The sign of the view's x for the player's main arm: 1 on the right, -1 on
 /// the left (`Settings::left_handed`).
@@ -773,7 +794,7 @@ pub fn mine(
     focus: Res<crate::ui::Focus>,
     info: Res<crate::ui::WorldInfo>,
     time: Res<Time>,
-    (still, zoom): (Option<Res<StillSwing>>, Option<Res<crate::render::Zoom>>),
+    (still, still_pump, zoom): (Option<Res<StillSwing>>, Option<Res<StillPump>>, Option<Res<crate::render::Zoom>>),
     mut making: Making,
     cam: Query<Entity, With<MainCamera>>,
     mut view: Query<(Entity, &mut InView, &mut Transform, &mut Visibility, Option<&Children>)>,
@@ -867,6 +888,9 @@ pub fn mine(
         v.phase = (v.phase + dt * speed / PUMP_STRIDE * std::f32::consts::TAU) % std::f32::consts::TAU;
     } else {
         v.phase = 0.0;
+    }
+    if let Some(p) = still_pump.filter(|_| show) {
+        (v.pump, v.phase) = (1.0, p.0 * std::f32::consts::TAU);
     }
     let pumped = pump(v.phase, v.pump, 1.0);
     let k = v.dip * v.dip * (3.0 - 2.0 * v.dip);
