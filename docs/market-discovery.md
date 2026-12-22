@@ -1,0 +1,269 @@
+# Discovery: finding games and worlds in Potluck
+
+Status: plan only (2026-12-22). Nothing here is built. Ken's framing: play inside a world stays Minecraft-like, but **finding** something to play should feel like Roblox: open the game, see rows of things worth playing, press Play, and be in a round with friends in seconds. Aim for at least as compelling, and more interesting, so people want to make games for it.
+
+Mockups (1280 x 720, controller layout shown): [docs/market-discovery/](market-discovery/) (`discover-home.png`, `game-page.png`, `web-home.png`, `friends-and-lobby.png`, `creator-page.png`, `maker-dashboard.png`).
+
+## 1. What a player does today
+
+| Where | What it gives | Gap |
+|---|---|---|
+| **Lobby** (3D plaza) | Gates on an arc: worlds ahead left, mini games ahead right, live player counts, signed ticket to the node | Only what staff put there. No search, no sorting, no market games, no reason to pick one. |
+| **Games screen** (`games.rs`: All, Official now, On this computer, From the market) | The official pools, games on disk, `/api/public/games` market list | A flat list. No picture, no player count for market games, no rating, no filter. |
+| **Servers page** (`servers.rs`) | Community servers (heartbeat, probed, `all_ages`), official worlds | Servers, not experiences. Nothing says why to join. |
+| **Explore** on the web (`web.rs::explore`) | Trending / new / remixed, kind filter, text search (tsvector), all ages filter | One grid. Trending is stars, plays and remixes over age. Same page for a mini game, a creature and a block. |
+| **Boards** (`boards.rs`) | Plays this week, stars, remixes, "worlds that run it", "days hosted" | Ranks creations; not shown as a way to find something to play. |
+| **The Green** (`jams.rs`, `green.rs`) | Four arches: players' own, jam winners, this week's entries, trending | Only reachable by walking to it. |
+| **Friends** (`friends.rs`) | Codes, requests, block; friends' creations | No presence, no "join a friend". |
+| **Safety** | `young` accounts, `versions.all_ages`, review queue and AI review, reports, tombstones, `/api/public/removed`, parent PIN | Good base. Needs to cover new surfaces (covers, tags, votes, presence). |
+| **Schedule** (`schedule.rs`) | Slots, rotations, mystery entries, public `/api/public/schedule` | Staff-only; not shown as "coming up" tiles in game. |
+
+What already makes Potluck different from Roblox and should be shown in discovery: every game is readable (**Look inside**), can be **remixed** with its lineage kept, takes **suggestions** the maker merges, is **signed** and **checked** (types, tests, all-ages review), and plays on a pad as well as a keyboard.
+
+### What makes Roblox's discovery work
+
+1. **Instant play.** The platform hosts the round; pressing Play is the whole job.
+2. **People.** Friends' presence, "join", and player counts on every tile tell you where the fun is right now.
+3. **Rows, not lists.** Home is a stack of short rows (continue, friends, trending, genres, for you), each a different reason to click.
+4. **Signals.** Thumbs-up percent, players now, favorites and a visit count are on every tile.
+5. **Creators are paid,** so a steady stream of new things arrives.
+
+Roblox also shows what to avoid: ranking that rewards engagement bait and pay-to-win, brigaded votes, clickbait covers, scams, and spending by children. Potluck can be more interesting by ranking on honest play (people who stay and come back), showing the maker and the remix lineage, and keeping the catalog reviewed.
+
+## 2. The model: three kinds of thing to play
+
+Discovery shows **experiences**, each one of:
+
+* **Game**: rounds with a start and end, min and max players, a pool of copies that fills (Bed Wars, Zone Rush, anything a maker marks `minigame = true`).
+* **World**: a persistent place (official worlds, community servers, worlds and games shared from the market, worlds a friend shares from home).
+* **Tool or toy** (creatures, blocks, items, pieces): these stay in Creations and the market's Make section. They appear in discovery only as "made with" and in maker pages, so the front door is about things to play.
+
+Every tile says its kind with a small chip, so a player knows if Play means "join a round" or "walk into a place".
+
+## 3. Where players find things
+
+One catalog, one API, four surfaces, all driven by the same rows:
+
+1. **Discover screen in the game** (`Screen::Discover`, new): reached from the title ("Play"), the pause menu and the Lobby's **kiosk** (a holo panel in the plaza: press Interact). Rows of tiles; this is the main door.
+2. **Lobby gates** keep working, but become the 3D view of the same data: the arc shows the top official and the friends' picks, and the kiosk opens Discover. Gates remain for official worlds, so a world feels like a place you walk into.
+3. **Web market** (`/`): `explore` becomes a Discover home with the same rows, plus a game page per creation; a visitor can read everything and press **Open in Potluck** (`potluck://c/CODE`, already in `deep_links`). Public pages show only what a moderator checked for all ages (existing `PUBLIC` rule).
+4. **Website** (`site/`): the 12-hourly snapshot already builds a page per creation; add the rows and tags to it.
+
+### Rows (home)
+
+For a signed-in player, in this order; empty rows hide.
+
+| Row | Source | Notes |
+|---|---|---|
+| Continue | last played, from the device | Needs no server. Works offline. |
+| Friends are playing | presence (section 6) | Shows who, with Join. Friends only. |
+| Official now | fleet heartbeats, schedule | Players now, "Starting soon", mystery tiles for the schedule. |
+| Trending | new ranking (section 5) | Per kind chip. |
+| New and rising | exploration quota | New games that got fair impressions and are retaining. |
+| Staff picks and jam winners | `shelves` table, jams | Curated, with a one-line reason. |
+| Because you played X | co-play (section 5) | Starts simple, no ML. |
+| Genres | tags | One row per genre the player has shown interest in, then a Browse all tile. |
+| From makers you follow | follows | |
+| Top rated | votes | |
+| Worlds to join | servers and shared worlds | Community servers with players now, all-ages first for kids. |
+
+A **kid profile** (`young`) sees only all-ages tiles, with no community servers that aren't all-ages, no presence from non-friends, and no free text anywhere.
+
+### Tile and game page
+
+A tile: cover picture, name, kind chip, thumbs-up percent, players now, one badge (Official, Hosted, New, Updated, Staff pick), a tiny pad icon if it supports a controller. Focus lifts the tile 2 px (no motion) and shows two lines of about.
+
+The **game page**: big **Play**, **Join friend** (when any are in), **Favorite**, thumbs up and down, genres, players now, copies with counts (join the fullest by default), what's new in this version, screenshots, maker with Follow, **Look inside**, **Remix**, "made with" ingredients, remix lineage ("remixed from"), boards, report. No free-text comments (kid safety, moderation cost); players react with a thumb and with a short list of chips ("Fun with friends", "Good for kids", "Great maps") that makers see in aggregate.
+
+### Controller first
+
+Everything is a focus grid. Left stick or D-pad moves in a row and between rows (a row remembers where you were); **LB/RB** switch top tabs (Home, Games, Worlds, Friends, Search); **A** plays the focused tile (or opens the page if the game has choices); **X** Favorite; **Y** Search (on-screen keyboard, already built); **B** back. Row scrolling never snaps the camera of the 3D world, the Discover screen sits on a near-solid sheet like Creations (no motion, no blur on Low). `ui/fits.rs` gets a case for Discover and the game page at its thirteen sizes.
+
+## 4. Search and genres
+
+* **Search** keeps the existing tsvector `search` table, adds tags and the maker's handle, and filters by kind, genre, ages, players (solo, 2 to 4, party 5+), controller supported, and "friends are in".
+* **Genres** are a fixed list a maker picks up to three from (no free-form tags): Party, Survival, Co-op, Versus, Racing and parkour, Building and contests, Puzzle, Roleplay and social, Minigame collection, Creative and showcase. New genres are added by staff. This keeps kid-safe names, avoids tag spam and lets rows be designed.
+* **Declared play facts** live in the manifest as a checked `[game]` table: `genres`, `players = [min, max]`, `session_minutes` (a hint), `pad = true|false`, `teams`. The market's `checks.rs` verifies it, and the game already reads min and max for pools. Facts a maker can't fake (real session length, real player counts) come from telemetry.
+
+## 5. Ranking, ratings and recommendations
+
+Today's trending is `(stars * 3 + plays + remixes * 5 + 1) / (age_days + 2)`. It rewards old popular things and ignores whether anyone enjoyed them.
+
+**Rating.** Add a thumb (up or down) alongside stars, which stay as **Favorite**. The shown number is the thumbs-up percent. Only a player who has played at least N minutes of that version (from telemetry) can vote, and one vote per account per game (changeable). Ranking uses the Wilson lower bound so 3 of 3 doesn't beat 900 of 1,000.
+
+**Trending score** (computed every 10 minutes by a fleet chore, cached per ages filter):
+
+```
+score = wilson(up, up + down)
+      * log(1 + unique_players_7d)
+      * (0.5 + 0.5 * d1_return_rate)      // came back the next day
+      * freshness(last_update)            // mild bonus for an update in the last 14 days
+```
+
+Hard rules: a game under review or older than its checks never ranks; hosted-and-stable beats unreachable; a game with a report spike is held for a person to look at before it moves. The exact weights are tuned from boards on pot1 after launch, not guessed now.
+
+**Fair start.** New games get an **exploration quota**: a small number of guaranteed impressions in New and rising, spread over time, so a good first game can be found without a following. Impressions and clicks are kept as **counters per game per row per day**, not per person.
+
+**Recommendations.** Phase 1: "players who played this also played" from co-occurrence in `plays` (who is already a hashed id per day), computed nightly, kids' and all-ages tables separate. Phase 2: per-player genre affinity from what they played for more than a few minutes. No model, no tracking beyond what `plays` already holds.
+
+**Anti-gaming.** Votes need real play time; votes and favorites from accounts created that day weigh less; devices linked to one account count once; a burst from one server's players is flagged by the console; vote counts are public only as a percent and a rounded count; moderators can freeze a game's votes.
+
+## 6. Social: presence, friends, follows
+
+* **Presence** (new, opt-in per player, on for friends only): while playing, the game sends `POST /api/presence {code, world}` every 60 seconds; the market keeps it in memory with a 3 minute expiry (not in PostgreSQL). `GET /api/friends/presence` returns only mutual, unblocked friends. **Join friend** uses the existing `worlds/join` pass (aud and peer), so it goes through the same age and Friends/Anyone rules as sharing a world from home.
+* **Kid rules.** Presence is off for `young` accounts unless a parent turns it on; a younger player is never shown to non-friends; a younger player's new friends already need the parent PIN. "Join friend" only into worlds the market lists as all-ages.
+* **Follow** a maker (no counts shown publicly for under 13 profiles). A follow feeds the "From makers you follow" row and a small "new from" mark. No messages.
+* **Invites.** "Invite friend" on the game page uses the existing `worlds/invite`.
+
+## 7. Play now: who runs a market game
+
+Pressing Play must start a round. Today only staff-chosen pools run on the fleet; a market game is loaded on the player's own computer (`Act::HostGame`) or hosted by whoever runs a server. That is the biggest gap against Roblox, and the one that decides cost and safety.
+
+Four tiers, all shown as a badge on the tile:
+
+| Tier | Who runs it | Play button | Cost | Exists |
+|---|---|---|---|---|
+| **Official** | LinuxGroove fleet, always warm or scheduled | Play | LinuxGroove | Yes |
+| **Arcade** (new) | LinuxGroove fleet, **on demand**: a pool with zero warm copies starts the first copy when the first player presses Play, sleeps when empty | Play ("Starting, about N seconds") | LinuxGroove, capped | Pieces exist (pools, `warm = 0`, wake on join, `drain`, schedule, `fleet.rs`, `games.rs` catalog) |
+| **Community** | Anyone's listed server | Join | the host | Yes |
+| **Host with friends** | The player, from home or LAN | Host (share code, QR) | none | Yes (`share_world`, p2p) |
+
+**Arcade admission.** A market game earns an Arcade pool when: its version passed checks and all-ages review; its own tests pass (`potluck-server --test`); it stays under tick and memory budgets in a measured trial on a staging node; it has N unique players over 7 days through the other tiers (so we host what people already want); and the maker agrees to the Arcade terms. A game can lose it (report spike, budget breach, pulled by maker). Capacity is capped by the fleet (`max_live` style): when full, the least played Arcade games queue ("Waiting for a seat"), official games never queue. The first cost estimate has to be **measured** on pot2 with the bots (`potluck-bots`) before any promise: docs/hosting.md has the per-world and per-player costs to start from.
+
+**Fast start.** For the first player, a copy from a warm template starts in seconds (the game creation set and a void world are small). The game page shows "Starting" with the same loading card the Lobby gates use. If it fails, the page says so and offers Host with friends.
+
+**Matchmaking.** `travel::pick` already sends a player to the fullest copy still waiting. Discovery adds **Play with friends** (party goes to the same copy) and **Quick play** (fullest waiting copy, else start one).
+
+## 8. Data and API changes
+
+All additive (a minor-version promise like `docs/api.md`); new market columns go in `db::ADDED`.
+
+| Change | Where |
+|---|---|
+| `[game]` table in `potluck.toml` (genres, players, pad, teams, session_minutes), checked | `checks.rs`, `creations.rs`, `docs/api.md` |
+| `creations.genres TEXT`, `players_min`, `players_max`, `pad` columns, filled from the latest ok version | `db.rs` ADDED |
+| **Cover**: a picture the game takes of the maker's own world (see section 9), stored with the version, `/cover/{code}` already exists | `photos.rs`, `market.rs`, `web.rs` |
+| `votes(user_id, creation, value, version, at)` | new table |
+| `play_sessions(creation, who, day, seconds, rounds)` (extends `plays`; one row a player a day) | new table, fed by `/api/played` |
+| `live(creation, node, copy, players, at)`: in memory, from heartbeats (servers and fleet nodes already say which creation codes they run) | `servers.rs`, `fleet.rs` |
+| `presence(user, creation, world, at)` in memory | new, `api.rs` |
+| `follows(user, maker)` | new |
+| `shelves(slug, title, items, from, to, ages)` staff-curated rows, sits beside jams and the Green | `jams.rs`, console |
+| `row_stats(creation, row, day, shown, opened, played)` counters | new |
+| `co_play(a, b, score)` nightly | fleet chore |
+| `GET /api/discover?young=` returns `rows[]` of `{id, title, items[]}` (anonymous parts cached 60 s; Continue, friends and follows are asked separately with the session) | `api.rs` |
+| `GET /api/search`, `GET /api/g/{code}` (page data: copies, friends in, rating, what's new), `POST /api/g/{code}/vote`, `POST /api/follow`, `POST /api/presence`, `GET /api/friends/presence` | `api.rs` |
+| `/api/public/discover` for the website: anonymous, all-ages only, one request at a time in the snapshot | `public.rs`, `tools/market_snapshot.py` |
+| `/api/games/hosted` stays for older games | |
+| `PROTOCOL` bump only if a world message changes; Discover uses the market API, not the world protocol | |
+| Game: `Screen::Discover`, `Screen::GamePage` reuse, Lobby kiosk (`holo` panel), Continue list in `Settings` or `worlds` | `ui.rs`, `games.rs`, `creations/lobby` |
+
+Offline stays quiet: Continue and On this computer work; the rest shows "needs internet" like My creations does.
+
+## 9. Moderation and kid safety
+
+New surfaces and how each is kept safe:
+
+* **Covers and names.** No uploads at launch: the cover is a picture the game itself takes in the maker's world (photo mode, `photos.rs` already makes pictures of creatures), signed in the version manifest. It is checked by the same AI review and queue as a first listing, and a moderator can swap it. Names and about lines pass the word list (`Words`) and the all-ages check; reserved names (Official, LinuxGroove, Potluck) are refused.
+* **Genres and chips** are fixed lists. No tags typed by makers, no comments, no usernames in public rows for under-13 viewers.
+* **Votes** only from players who played, throttled, public as percent. A report spike holds a game before it can trend.
+* **Presence** friends-only, off for younger players by default, never sent to non-friends, expiring in 3 minutes, not stored.
+* **Arcade games run our hardware.** They need the strongest bar: reviewed code, budgets (tick time, memory, network), the sandbox that already refuses files and network, no `world.send` abuse, and a kill switch in the console (drain, remove, ban the file hash via `banned_files`).
+* **Kid profile** sees all-ages only; discovery filters happen on the server (the `PUBLIC` rule) not just in the game. A game's all-ages mark can't be set by the maker alone.
+* **Takedowns** reuse tombstones and `/api/public/removed`; the Discover caches honor them within a minute.
+* **COPPA and similar**: the amended US rule's compliance date has passed (April 2026), and presence, votes, follows and later purchases all touch what it covers; a lawyer reviews this plan before P2 ships. Data kept stays as small as today: hashed ids, day counters, no emails.
+
+## 10. Roadmap
+
+Each phase ships on its own and is gated by Potluck's full `cargo test` and `deploy/market/test.sh`, plus a kid-safety checklist. Thread-weeks are rough, from earlier plans of this size.
+
+| Phase | What ships | Weeks |
+|---|---|---|
+| **D0 Foundations** | `[game]` table, genres, covers via photo mode, `live` counts for every pool and server, `play_sessions`, votes, `/api/discover` v0 (Continue, Official now, Trending, New, Staff picks, genres) built from existing data. Web home shows the rows. | 2 to 3 |
+| **D1 Discover in game** | `Screen::Discover` and the game page, Lobby kiosk, search with filters, controller pass, `fits.rs` cases, screenshots in `docs/screenshots/discover`. Host with friends and Community tiers on the page. | 3 |
+| **D2 Social** | Presence, Friends are playing, Join friend, follows, favorites row, row counters. COPPA and parent settings review first. | 2 |
+| **D3 Arcade** | On-demand pools for market games, admission checks and trial, queue UI, console page for Arcade (capacity, drain, remove), schedule "Coming up" tiles. | 4 |
+| **D4 Better ranking** | Wilson plus retention score, exploration quota, co-play recommendations, anti-gaming flags in the console, Because you played. | 2 |
+| **D5 Makers' tools** | Maker dashboard (players, retention, funnel by row, rating, reports), update notes, scheduled feature requests, jam integration. | 2 to 3 |
+| **M0 Money groundwork** | Entitlements model, `@potluck/shop` API with free products only, creator terms, licence rules (section 11). Build before any payment. | 2 |
+| **M1+** | Pilots in section 11, only after the legal and processor decisions. | later |
+
+D0 and D1 together are the minimum that already changes how Potluck feels.
+
+## 11. Future: creators earning through Potluck
+
+Not for now, but several early choices decide whether it can ever be done cleanly.
+
+### Options, safest first
+
+| Option | What it is | Fit |
+|---|---|---|
+| **Tips and Supporter** | A player gives a maker a one-time amount or a monthly one, for nothing or for a badge and a name in credits | Simplest. No goods, no refund of in-game items. Good first pilot. |
+| **Cosmetic items** | Pieces (hair, hats, back), tags, skins the maker sells; the pieces and tag-pass systems already exist | Safe category (no gameplay advantage). Pieces already have a market and checks. |
+| **Game passes** | One-time unlock inside one game (an extra map, a private room), recorded as an entitlement | Fits Roblox's most used model. Needs the shop API and entitlement checks on the host. |
+| **Consumables (developer products)** | Buy a thing again and again | Highest risk with children. Allow only for adults or with parent approval and caps, or not at all. |
+| **Paid games** | A price to play | Conflicts with Look inside and Remix: the files are served to anyone with the code. Either licence-open games sold as hosted access, or a closed kind. A decision for Ken (card). |
+| **Revenue share pool** | A share of what a subscription or the platform earns paid by engagement | Needs a subscription product first. Far off. |
+| **Commissions** | A player pays a maker to build or fix something; the suggestion flow merges it | Interesting and unique to Potluck. Payment and dispute handling make it later. |
+| **Ads** | Never. Not for kids, and not Potluck's feel. | Rejected. |
+
+### Who pays whom
+
+* Players pay in **real money through a payment processor**, not a Potluck coin, at first. A platform currency (Robux-style) brings money-transmitter, unclaimed-property, gift-card and EU e-money questions, and refund and fraud handling for a very young audience. If a currency is ever added, it comes after those are understood.
+* Creators are paid out to a **verified adult** (18 or older, or the processor's age for their country) through the processor's onboarding (identity, tax forms, bank). LinuxGroove never stores identity documents or bank details.
+* The processor choices (a marketplace product such as Stripe Connect with tax handling, or a merchant-of-record such as Paddle or FastSpring where the seller handles tax but creator payouts are separate) differ on who owns sales tax, VAT, chargebacks and 1099 reporting. This is the biggest early decision and needs the legal entity that will take payments.
+* The share to creators should be public and high (Roblox's published payout is a minority share of spend, see [its creator docs](https://create.roblox.com/docs/production/monetization/economics) for the current rate), because makers choosing a platform compare that number. Start with a flat, simple split and publish it; set it from the processor fees and costs measured in D3, not from a guess today.
+
+### Rules that keep it kid-safe
+
+* Under 13: **no purchases**, unless a parent approves each product or sets a monthly cap with the existing PIN, and the parent's own checkout is the consent step. Seen prices are real prices, no confusing currency.
+* No randomized paid items (no loot boxes), no pay-to-win in official games and in Arcade games (a policy the review checks), no countdown pressure, no real-money talk in free text (the word filter and the all-ages review).
+* Refunds: a clear window, handled by us, not the maker.
+* Everything a purchase unlocks is stored as an entitlement so a lost device gets it back.
+
+### Build early so it stays possible (M0, and some earlier)
+
+1. **Identity**: keep accounts keyed by device with no email, and add an optional **creator link** later that points at the processor's account. Nothing about payout identity enters our database. Don't add emails or birthdays now.
+2. **Entitlements table** `entitlements(user_id, creation, product, source, at)` and a read-only API `shop.owns(player, product)` in a new `@potluck/shop` module that creations can already code against. Ship it with **free products only** (a free pass is a real entitlement), so the code path is tested before any money exists.
+3. **Product declarations** in `potluck.toml` (`[products.id]`: name, kind pass/item/tip, picture). Price is **not** in the manifest; it is set on the market page and can change without a new version.
+4. **Licence field** (already on creations): define which licences may sell what (a CC-BY creation can't be sold without credit and remains remixable; a closed kind needs a decision).
+5. **Append-only event log** for plays, sessions and votes (the tables in section 8 are the start). Revenue share, fraud checks and disputes all need history.
+6. **Creator terms and a clear rights statement** (who owns a game, what a remix may do with an item, takedowns).
+7. **Age gates and parent approvals** reuse `Settings::young` and the PIN, with a purchase approval screen built and tested with free items.
+8. **Sandbox mode** with test keys so the whole flow runs in tests and on pot1 with no real money.
+9. **Governance**: a console page for refunds, freezes and payout holds, and the audit log that exists.
+
+### Phases
+
+| Step | What | Gate |
+|---|---|---|
+| M0 | Entitlements, shop API with free products, terms draft | Section 11 build-early list |
+| M1 | **Tips and Supporter** for adults, payout to verified makers | Legal entity, processor, tax review |
+| M2 | Cosmetic items and game passes, parent approval for kids | Counsel on kids and payments |
+| M3 | Revenue share, only if a subscription exists | Business decision |
+| Later | Commissions, closed kind | Decisions |
+
+## 12. Risks
+
+* **Hosting cost and abuse** of Arcade: caps, admission, kill switch, and measured numbers first.
+* **Cold catalog**: few games means thin rows. Seed with the five base games, Zone Rush remixes, jam entries and staff picks; make the first rows about quality, not volume.
+* **Gaming the rating**: section 5; plan to tune after real data.
+* **Kids and presence or votes**: defaults off, lawyer review before D2.
+* **Complexity**: ship D0 and D1 first; most of the rest is optional until players are there.
+* **Fragmentation across worlds and games**: the kind chip, one page layout, one set of rows.
+
+## 13. Decisions needed (asked as cards in the thread)
+
+1. Who runs market games for Play now (Arcade on our fleet, community only, or both tiers).
+2. Covers: game-taken photos only, or also uploaded pictures with review.
+3. Rating: thumbs-up percent plus Favorite, or keep stars only.
+4. Closed-source paid games: never, hosted-only, or later.
+5. First money step (tips and cosmetics for adults, a wider set, or defer all of it).
+
+## 14. Success measures
+
+* Time from title to being in a round: under 30 seconds with a friend, under 60 alone.
+* Share of rounds started from Discover (rather than walking to a gate).
+* Games with 10 or more unique players a week, and how many were made by someone new that month.
+* Day-1 and day-7 return of players who started from Discover.
+* Reports per 1,000 plays and median time to a decision.
