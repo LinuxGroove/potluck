@@ -216,6 +216,44 @@ Four tiers, all shown as a badge on the tile:
 
 **Matchmaking.** `travel::pick` already sends a player to the fullest copy still waiting. Discovery adds **Play with friends** (party goes to the same copy) and **Quick play** (fullest waiting copy, else start one).
 
+### Three ways to play any game
+
+Every game page offers the same three, and hosting it yourself never goes away, whatever happens to our servers:
+
+| Button | Who's in it | Who runs it | State |
+|---|---|---|---|
+| **Play** | Anyone: matched into a round that's filling | LinuxGroove | Works for official games. Any other game needs Arcade (C3, then D3) |
+| **Host for friends** | People you invite, by code or QR | Your computer, free | Built: you and up to 8 friends (`HOME_PLAYERS`), or your own server for more |
+| **Private room** | People you invite, no strangers | LinuxGroove | New, after Arcade: for when nobody can stay on as host, or the group is over nine |
+
+Hosting at home ends when the host leaves, and its saves stay with that host (creator-platform.md, section 4). Younger players get Play only in games checked for all ages, and may join friends' worlds only when they're set to Friends, as today.
+
+### What it means for hosting
+
+**What exists.** Staff can already define any game, a market one included, and deploy it to one machine with a fixed number of copies. Empty copies sleep and wake in about a quarter of a second. **What's missing** is doing that by itself: starting a copy of any approved game on whichever machine has room, and stopping when the machines are full.
+
+**What one machine holds** (6 cores, 12 GB, the VPS-3 pot1 and pot2 are). Working from docs/hosting.md: a world with 10 players measured 87 MB, 5% of a core and 2 Mbit/s in November. Keeping 30% of the CPU spare:
+
+| Kind of game | A round of 10 costs | Rounds on a machine | Players |
+|---|---|---|---|
+| Light (as measured) | 5% of a core | about 80 | about 800 |
+| Heavy (one creation using its whole 15 ms, ten times a second) | about 20% of a core | about 20 | about 200 |
+
+These are **estimates** from bot runs on other hardware. Plan on 200 to 300 players a machine until real games are measured on pot2. CPU runs out first, not memory or bandwidth. Full survival worlds have grown much heavier since November (an idle one now averages 5.5 ms a tick, from 1.0), so the older figure of 1,500 to 2,000 players a machine shouldn't be used for them until it's measured again.
+
+**Cost.** A machine like these lists at about $15 a month with traffic included (December 2026; check before buying). So money is small at first and grows in steps of one machine. Home hosting costs nothing but the relay, for the few connections that can't go direct.
+
+**Changes to the hosting plan:**
+
+1. **Players' games get machines of their own.** pot1 holds the market, its signing key and the Lobby, so games strangers wrote should never run there. Start Arcade on pot2, and add a third machine before opening it widely, so a bad game can't touch official ones.
+2. **Copies on demand, on any machine.** Today a game lives on one machine with a set number of copies. The market has to pick a machine with room, start a copy, and hand the player a pass.
+3. **Hard limits for each round** on CPU and memory. Today a round has a memory cap and a slightly lower priority, not a CPU cap.
+4. **A ceiling Ken sets:** so many rounds at once, so many for each game and each player. When it's full, people wait or host it themselves; it never buys machines by itself.
+5. **One region at first** (North America), Europe when players there show up.
+6. **Strangers together** need what friends don't: reporting and removing someone from a round, chat rules, and a person to act on it. That is running work, not only code, and it grows with players.
+
+**The harder problem is empty rooms.** With few players spread over many games, nobody meets anybody. So Play joins a round that's filling, says how many are waiting, and after about 30 seconds offers bots where the game has them, a busier game, or Host for friends. Open few games to strangers at once (the schedule already does this) and widen as numbers grow.
+
 ## 8. Data and API changes
 
 All additive (a minor-version promise like `docs/api.md`); new market columns go in `db::ADDED`.
