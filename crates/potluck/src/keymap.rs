@@ -209,8 +209,8 @@ pub const PAD_ACTIONS: &[(&str, &str)] = &[
     ("minimap", "D-pad right"),
     ("chat", "D-pad up"),
     ("share", ""),
-    ("camera", "Right stick click"),
-    ("zoom", ""),
+    ("camera", ""),
+    ("zoom", "Right stick click"),
 ];
 
 /// What a pad control has been moved to ("None" when its button went to another).

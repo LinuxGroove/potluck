@@ -853,12 +853,15 @@ fn ray(w: &Voxels, from: Vec3, dir: Vec3, reach: f32, stop: impl Fn(BlockId) -> 
     None
 }
 
-pub fn look(c: Res<Controls>, focus: Res<Focus>, mut me: ResMut<Me>) {
+pub fn look(c: Res<Controls>, focus: Res<Focus>, mut me: ResMut<Me>, zoom: Option<Res<crate::render::Zoom>>) {
     if !focus.playing() {
         return;
     }
-    me.yaw -= c.look.x;
-    me.pitch = (me.pitch - c.look.y).clamp(-1.55, 1.55);
+    // zoomed in, the same turn of the mouse or stick moves the view as far
+    // across the picture as it does out (the field of view's share)
+    let k = zoom.map_or(1.0, |z| crate::render::zoomed(z.0));
+    me.yaw -= c.look.x * k;
+    me.pitch = (me.pitch - c.look.y * k).clamp(-1.55, 1.55);
 }
 
 /// The item that stands in for dying when it's in hand, and what it leaves.
