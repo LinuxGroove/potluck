@@ -129,7 +129,7 @@ Today's title menu is ten lines: Play alone, Play online, Games, Host a world, J
 
 ### Friends screen (`friends-screen.png`)
 
-Tabs: Friends, Requests (with a count), Add friend (by username or code, section 6), Blocked. The list groups **Playing now** (with Join and Invite), **Online** (Invite) and **Offline** (last seen and what they played, if they allow it). The right side shows the focused friend: Join, Invite to my world, Her games (opens their maker page), and what they like (their favorites, a row of tiles). Your **friend code** sits at the bottom. Everything uses the existing friend codes, requests and blocks; new are asking by username, presence and the likes row. Under 13: each new friend needs the parent PIN (`Screen::ParentOk`), presence is off by default, and only friends approved that way appear.
+Tabs: Party (section 7), Friends, Requests (with a count), Add friend (by username or code, section 6), Blocked. The list groups **Playing now** (with Join and Invite), **Online** (Invite) and **Offline** (last seen and what they played, if they allow it). The right side shows the focused friend: Join, Invite to my world, Her games (opens their maker page), and what they like (their favorites, a row of tiles). Your **friend code** sits at the bottom. Everything uses the existing friend codes, requests and blocks; new are asking by username, presence and the likes row. Under 13: each new friend needs the parent PIN (`Screen::ParentOk`), presence is off by default, and only friends approved that way appear.
 
 ### Workshop screen (`workshop-screen.png`)
 
@@ -297,7 +297,53 @@ Four tiers, all shown as a badge on the tile:
 
 **Fast start.** For the first player, a copy from a warm template starts in seconds (the game creation set and a void world are small). The game page shows "Starting" with the same loading card the Lobby gates use. If it fails, the page says so and offers Host with friends.
 
-**Matchmaking.** `travel::pick` already sends a player to the fullest copy still waiting. Discovery adds **Play with friends** (party goes to the same copy) and **Quick play** (fullest waiting copy, else start one).
+**Matchmaking.** `travel::pick` already sends a player to the fullest copy still waiting. Discovery adds **Parties** (below: the whole group goes to the same copy) and **Quick play** (fullest waiting copy, else start one).
+
+### Parties
+
+*(Ken, 2026-12-22)* A party is a group for this evening: make one, invite friends, and wherever the leader goes, everyone goes together.
+
+![The Party tab: five friends, and a fresh room with five seats held for them](market-discovery/party.jpg)
+
+**Today** each player is sent on alone. `travel::pick` chooses the fullest copy still waiting that isn't full, with no idea who belongs together, so five friends pressing Play at the same moment can land in different copies.
+
+**The promise: a party is never split.** Seats are found for everyone before anyone moves.
+
+1. The leader presses Play. The market asks for a copy with enough room for the whole party.
+2. It takes the fullest copy still waiting that has that many free seats. Ken's example: 8 seats, 4 taken, a party of 5 doesn't fit, so it isn't used. With 3 taken, it fits exactly.
+3. If none has room, it wakes a sleeping copy or starts a new one.
+4. All the seats are held in one step, so two parties can't be promised the same ones. Each member's ticket carries the hold.
+5. Seats left over stay open to anyone, up to the game's limit. Solo players fill the fullest copies first, so half-empty ones don't linger.
+6. A held seat is let go after 45 seconds if its player hasn't arrived. The countdown waits that long too, so nobody turns up late and has to watch.
+
+| Case | What happens |
+|---|---|
+| The party is bigger than the game allows | Said on the game's page before anyone moves: "Up to 4 players, your party is 5". Filters can hide such games |
+| No server has room for another copy | The whole party waits in line as one, or picks Host just for us |
+| A world, not a game (one shared place, no copies) | Seats are held if they all fit; otherwise it says how many do, and nobody moves |
+| A community server | The same if it runs a version that can hold seats. If not, the party is told that staying together isn't certain |
+| Teams | The game is told who came together and puts them on one side when teams allow. A party of 5 in 4 against 4 has to split, and the page says so first |
+| Someone can't come (age, version) | Named only to that player; the leader sees "One of your party can't play this" and can pick again |
+| A crash or lost connection | The seat and the place in the party are kept for 2 minutes |
+
+**Going along.** When the leader picks a game, everyone sees "Kestrel is taking the party to Sky Wars" for 10 seconds, with **Go now** and **Stay here**. No answer means going, since they joined the party to do that; where they were is saved first. A setting makes it always ask. Staying doesn't remove you, and **Join the party** brings you along later if there's a seat.
+
+**Private: Host just for us.** One member runs the game on their own computer and the rest come straight in, with no code to type. Anyone in the party can offer, so it can be whoever has the best computer. Only the party gets in. Sharing a world from home needs one new choice for this, **My party**, beside Friends and Anyone with the code, since party members may not all be friends with the host. It ends when the host leaves, and the party stays together to pick what's next.
+
+**The rules of a party**
+
+* Up to 8, which also fits a game hosted at home (`HOME_PLAYERS`, 9).
+* You invite friends. The leader can let members invite their own friends.
+* The leader can hand over the lead or remove someone. If the leader leaves, the longest-standing member takes over.
+* One party at a time. It ends when one person is left, or 10 minutes after everyone has gone offline. Nothing about it is kept.
+* **Between games it stays together:** after a round, Play again keeps the party's seats, and a small party list shows in the corner. Games can move that list but not remove it.
+* **Party chat** goes only to the party, through the same filter as other chat.
+* **Under 13:** in a party only when every member is a friend their parent approved, with quick lines only, and only into all-ages games. An invite that would break this isn't offered.
+* **Blocks:** you're told before joining if someone you blocked is in it.
+* **Invites** go through the shared limiter (section 6).
+* **On a pad:** Party is the first tab of Friends, one press from Pause, and Invite is on every friend's line.
+
+**What has to be built.** The party itself in the market, kept in memory like presence. A steady connection from each game to the market, since an invite can't wait for a check once a minute. Holding seats in the server that runs the copies (`supervisor.rs`, `travel::pick`) and a party mark on tickets, which changes the protocol. A way for a game to ask who came together (`game.party(player)`). It works with today's official games first, so it needn't wait for Arcade.
 
 ### Three ways to play any game
 
@@ -378,7 +424,7 @@ New surfaces and how each is kept safe:
 
 ## 10. Roadmap
 
-**The order changed in the review:** C0, S1, D0, C1, D1, C2, C3, D2, D3, C4, D4, D5, M0 (see [creator-platform.md](creator-platform.md), section 9, for the C steps). The table below still says what each D and M phase holds.
+**The order changed in the review:** C0, S1, D0, C1, D1, S2, C2, C3, D2, D3, C4, D4, D5, M0 (see [creator-platform.md](creator-platform.md), section 9, for the C steps). The table below still says what each D and M phase holds.
 
 Each phase ships on its own and is gated by Potluck's full `cargo test` and `deploy/market/test.sh`, plus a kid-safety checklist. Thread-weeks are rough, from earlier plans of this size.
 
@@ -387,6 +433,7 @@ Each phase ships on its own and is gated by Potluck's full `cargo test` and `dep
 | **D0 Foundations** | `[game]` table, genres, covers via photo mode, `live` counts for every pool and server, `play_sessions`, votes, `/api/discover` v0 (Continue, Official now, Trending, New, Staff picks, genres) built from existing data. Web home shows the rows. | 2 to 3 |
 | **S1 Asking friends by username** | Username requests, who can ask me, the shared limiter with standings and cool-offs, console page for pauses. Bought standing is only a slot until M0. | 1 to 2 |
 | **D1 Discover in game** | `Screen::Discover` and the game page, Lobby kiosk, search with filters, controller pass, `fits.rs` cases, screenshots in `docs/screenshots/discover`. Host with friends and Community tiers on the page. | 3 |
+| **S2 Parties** | The party, invites, going along together, seats held for the whole group, Host just for us, party chat, the live connection to the market that D2's presence also uses. | 2 to 3 |
 | **D2 Social** | Presence, Friends are playing, Join friend, follows, favorites row, row counters. COPPA and parent settings review first. | 2 |
 | **D3 Arcade** | On-demand pools for market games, admission checks and trial, queue UI, console page for Arcade (capacity, drain, remove), schedule "Coming up" tiles. | 4 |
 | **D4 Better ranking** | Wilson plus retention score, exploration quota, co-play recommendations, anti-gaming flags in the console, Because you played. | 2 |
@@ -469,6 +516,7 @@ Not for now, but several early choices decide whether it can ever be done cleanl
 5. First money step: **tips and cosmetics, adults only**.
 6. Creators can **replace the map, hotbar, health, XP and the rest** in their own games and worlds ([creator-platform.md](creator-platform.md)).
 7. Friends can be asked **by username**, with limits that grow with an earned or bought standing, and cool-offs for anything that can be abused (section 6).
+8. **Parties** that always stay together, with a new copy started when no copy has room for all of them, and private games hosted by a member (section 7).
 
 ## 14. Success measures
 

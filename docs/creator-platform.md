@@ -209,6 +209,7 @@ Two things stand up well: friends-only presence, and free products before any mo
 | **D0** | Genres, live counts, votes, `/api/discover` | As planned |
 | **C1** | `@potluck/hud` levels 2 and 3, the checks, and two official games rebuilt with looks of their own. `hud_preview` and `play` for helpers | So the first tiles open onto games that differ |
 | **D1** | Discover in the game, small-catalog layout first | Now there's something worth showing |
+| **S2** | Parties that stay together ([market-discovery.md](market-discovery.md), section 7) | Works with today's official games, and brings groups before there are crowds |
 | **C2** | Camera, music, world look, uniforms, title card | Completes the signature |
 | **C3** | `@potluck/saves`, friends-only drafts, safe updates and going back | Needed by Arcade |
 | **D2, D3** | Friends and follows, then Arcade hosting | As planned, now that progress can follow a player |
