@@ -230,7 +230,19 @@ Build one new game that couldn't be mistaken for Potluck, and publish it on the 
 * **Stuck means a platform bug.** Anything that needs one of us to step in is written down and fixed for every maker, or the guide is.
 * **Made the way we tell people to make things:** from a starting shape, with an AI helper if the maker likes, tested with friends on a draft code, then listed.
 
-### The game: a pocket Starship Shift (recommended)
+### The game: Kaden chooses
+
+Ken decided on 2026-12-22 that the game is Kaden's choice. Any idea counts if it:
+
+* replaces at least three HUD parts, such as the hotbar, health and map;
+* uses at least two camera views;
+* has at least one screen of its own;
+* saves progress that follows the player;
+* works fully on a pad.
+
+The ideas below are only there to start from.
+
+### One idea: a pocket Starship Shift
 
 [Starship Shift](https://github.com/LinuxGroove/game-ideas/blob/main/ideas/13-starship-shift.md) is already on the ideas list with Kaden down to make it: one ship, a station each, and nobody can win alone. It suits this job because **every player has a different screen and camera at the same moment.** The Potluck version is a small one, not a replacement for the full idea.
 
@@ -260,22 +272,21 @@ Between stations, players walk the ship over the shoulder. With two players, eac
 
 **What it doesn't cover:** side-on view, and pop-up shops in an open world. The two official games rebuilt in C1 should take those.
 
-### Other ideas, if Kaden would rather
+### Two more ideas
 
 * **Dollhouse** (new). One player is a giant looking down into a dollhouse with the lid off, moving furniture and dropping toys. Up to four others are an inch tall inside it, in first person, trying to get from the attic to the front door. Two games in one, seen from both ends, and easy to explain in one picture.
 * **Last Light** (new). Side-on, at night, on a mountain railway. The only thing on the screen is your lantern: its flame is your health, and the map is whatever it has lit. Up to four carry one light between them.
-* **Something of Kaden's own.** The feature table above is the test: at least three HUD parts replaced, two cameras, one screen of its own, and saves.
 
 ### When
 
-It ships last, but it should start sooner. A rough version with two stations as soon as C2 lands, on a draft code or a private copy, will find what's missing while it's still cheap to change. The published game waits for saves (C3) and hosting (D3).
+It ships last, but it should start sooner. A rough version as soon as C2 lands, on a draft code or a private copy, will find what's missing while it's still cheap to change. The published game waits for saves (C3) and hosting (D3).
 
 ### How we'll know it worked
 
 * It went from an empty folder to the market with nobody touching Potluck's code for it, and the list of times the maker got stuck is short and fixed.
 * Someone shown a screenshot doesn't guess it's the same game as survival.
 * Four strangers can press Play and finish a round.
-* Its maker writes up how it was made, and that becomes the next tutorial. Anyone can Look inside and Remix a station.
+* Its maker writes up how it was made, and that becomes the next tutorial. Anyone can Look inside and Remix it.
 
 ## 11. Still open
 
