@@ -1033,8 +1033,9 @@ pub fn draw_hud(
     }
     let labels = settings.waypoint_labels && info.in_world && !info.no_map && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
     // with chat open, names that would sit behind it are left out
-    let clear_of = if focus.screen == Screen::Chat { crate::chat::WIDTH + 60.0 } else { 0.0 };
     let view = cam.single().ok();
+    let tall = view.and_then(|(c, _)| c.logical_viewport_size()).map_or(720.0, |v| v.y);
+    let clear_of = if focus.screen == Screen::Chat { crate::chat::width(tall) + 60.0 * crate::ui::draw::scale(tall) } else { 0.0 };
     // marked on the map, a waypoint stands on the ground there
     let spot_of = |w: &waypoints::Waypoint| if w.at[1] > 0 { w.pos() } else { w.pos().with_y(map.height(w.pos().x, w.pos().z) as f32 + 1.0) };
     for (pin, mut node, mut vis, kids) in &mut world_pins {
@@ -1110,10 +1111,15 @@ pub const MAX_ZOOM: f32 = 16.0;
 /// The menu's width on the right of the full map.
 pub const PANEL: f32 = 420.0;
 
+/// The menu's width at a window's height: it scales as every menu does.
+pub fn panel(window_height: f32) -> f32 {
+    PANEL * crate::ui::draw::scale(window_height)
+}
+
 impl MapView {
     /// The middle of the part of the screen the map has (left of the menu).
     pub fn middle(window: Vec2) -> Vec2 {
-        Vec2::new((window.x - PANEL).max(200.0) / 2.0, window.y / 2.0)
+        Vec2::new((window.x - panel(window.y)).max(200.0) / 2.0, window.y / 2.0)
     }
 
     pub fn to_screen(&self, window: Vec2, w: Vec2) -> Vec2 {
@@ -1491,7 +1497,7 @@ pub fn map_input(
         view.cursor = view.centre;
     }
     // the mouse, over the map (not the menu on the right)
-    let pointer = window.cursor_position().filter(|p| p.x < win.x - PANEL);
+    let pointer = window.cursor_position().filter(|p| p.x < win.x - panel(win.y));
     if let Some(p) = pointer {
         if scroll.delta.y != 0.0 {
             view.zoom_by(win, p, if scroll.delta.y > 0.0 { 1.25 } else { 0.8 });

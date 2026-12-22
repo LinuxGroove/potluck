@@ -99,7 +99,7 @@ I read the menu code (`ui.rs`: the 60 `Screen` variants, the title and pause ite
 
 | Step | What | Notes |
 |---|---|---|
-| **U0 Foundations** | The back stack, one dialog component, the glossary applied to every string, the two unscaled panels scaled, `fits.rs` cases for each new screen | No look changes yet; makes everything else cheaper. |
+| **U0 Foundations** (built) | The back stack, one dialog component, the glossary applied to every string, the two unscaled panels scaled, `fits.rs` cases for each new screen | No look changes yet; makes everything else cheaper. Done: `Focus::trail` (`go` pushes, B pops through `Act::Back`, remembers the line left; `back_default` when nothing is behind), `ui::dialog` (safe choice first, the others after, the last try's words last), the map list and chat scale with the window (`map::panel`, `chat::width`), glossary on menu names (Workshop, Make and collect, Family, games). Left for U1: the title's and Pause's new lines, This world, Play. |
 | **U1 Title and Pause** | New title lines and Continue, My worlds, Friends and Workshop entries, Pause cut to 8 lines with This world, the Right now strip (empty until the market data exists) | Small and visible. |
 | **U2 Discover** | The Play tab and the game page from the discovery plan D1, and the Make and collect tab | Shares the tile and row parts. |
 | **U3 Sheets** | Friends and Workshop in the new layout, New world and Change check against the rules, Settings pages renamed and tidied | |

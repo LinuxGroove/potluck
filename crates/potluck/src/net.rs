@@ -2793,7 +2793,7 @@ pub fn client_net(
                             lib.running.push(pid);
                         }
                     } else if careful && !p.all_ages {
-                        focus.status = format!("This world runs {}, which hasn't been checked for all ages yet. A parent can allow worlds like this in Parent settings.", p.manifest.name);
+                        focus.status = format!("This world runs {}, which hasn't been checked for all ages yet. A parent can allow worlds like this in Family.", p.manifest.name);
                         net.leave();
                         return;
                     } else if let Ok(c) = Creation::from_payload(p, Origin::Friend(host)) {

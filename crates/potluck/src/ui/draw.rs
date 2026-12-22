@@ -56,6 +56,11 @@ pub fn look(s: &Screen) -> Look {
     }
 }
 
+/// How much a menu is scaled at a window's height (a 720 line window is 1).
+pub fn scale(window_height: f32) -> f32 {
+    (window_height / 720.0).clamp(0.75, 2.5)
+}
+
 /// Whether the world behind a screen is softened (`render::MenuBlur`):
 /// not on the title, where the island is the picture, nor where you watch
 /// the world change (Tweak), talk over it or see yourself in it (Your look).
@@ -383,10 +388,7 @@ pub fn draw_menu(
     };
     let look = look(&focus.screen);
     let win = windows.single().map(|w| Vec2::new(w.width(), w.height())).unwrap_or(Vec2::new(1280.0, 720.0));
-    let s = match look {
-        Look::Map | Look::Chat => 1.0,
-        _ => (win.y / 720.0).clamp(0.75, 2.5),
-    };
+    let s = scale(win.y);
     let logo_aspect = images.get(&fonts.logo).map(|i| i.width() as f32 / i.height().max(1) as f32).unwrap_or(4.0);
     let ctx = Ctx { s, fonts: fonts.clone(), qr: focus.qr.as_ref().map(|q| q.1.clone()), pad: controls.pad, logo_aspect };
     let pages = pages(&focus, &info);
@@ -399,8 +401,8 @@ pub fn draw_menu(
         Rows::Menu
     };
     let width = match (look, &focus.screen) {
-        (Look::Map, _) => crate::map::PANEL - 20.0,
-        (Look::Chat, _) => crate::chat::WIDTH,
+        (Look::Map, _) => (crate::map::PANEL - 20.0) * s,
+        (Look::Chat, _) => crate::chat::WIDTH * s,
         (_, Screen::Settings | Screen::NewWorld(_) | Screen::Forget(_)) => 1020.0 * s,
         (Look::Sheet, Screen::Inside(_)) => 470.0 * s,
         (Look::Sheet, Screen::GamePage(_)) => 860.0 * s,
@@ -417,12 +419,11 @@ pub fn draw_menu(
         Look::Sheet => width.min(win.x - (2.0 * 30.0 + 24.0) * s),
         _ => width,
     };
-    // the list's own width, for wrapping (the map and chat are drawn unscaled)
-    let unscaled = look == Look::Map || look == Look::Chat;
+    // the list's own width, for wrapping
     let list_w = match focus.screen {
         Screen::Settings | Screen::NewWorld(_) | Screen::Forget(_) => width - 340.0 * s,
         _ => width,
-    } / if unscaled { 1.0 } else { s };
+    } / s;
     // what fits: cards (or blocks) by rows, anything else by height
     let cards: Vec<usize> = items.iter().enumerate().filter(|(_, i)| matches!(i.kind, Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_) | Kind::Stash(_))).map(|(n, _)| n).collect();
     let grid = match focus.screen {
@@ -449,14 +450,14 @@ pub fn draw_menu(
         (top * grid.cols, (top * grid.cols + grid.cols * grid.rows).min(cards.len()))
     } else {
         let list = &items[skip.min(items.len())..];
-        let mut h: Vec<f32> = list.iter().enumerate().map(|(n, i)| item_height(i, list_w - 30.0, rows, n > 0 && is_row(&list[n - 1])) * if unscaled { 1.0 } else { s }).collect();
+        let mut h: Vec<f32> = list.iter().enumerate().map(|(n, i)| item_height(i, list_w - 30.0, rows, n > 0 && is_row(&list[n - 1])) * s).collect();
         // what's drawn beside something takes no height of its own
         for n in 0..list.len() {
             let with = beside(list, n);
             if with == 0 {
                 continue;
             }
-            let k = if unscaled { 1.0 } else { s };
+            let k = s;
             h[n] = if list[n].kind == Kind::Big {
                 let code = list[n].label.chars().count() as f32 * BIG * HEADING_SCALE * 0.8;
                 let note = lines(&list[n + 1].label, 15.0, BESIDE_BIG.min(list_w - code - 26.0)) * 15.0 * LINE;
@@ -486,7 +487,7 @@ pub fn draw_menu(
                     x += w + if x > 0.0 { 8.0 } else { 0.0 };
                 }
             }
-            h[start] = (rows_n * (16.0 * LINE + 18.0) + (rows_n - 1.0) * 8.0 + 8.0) * if unscaled { 1.0 } else { s };
+            h[start] = (rows_n * (16.0 * LINE + 18.0) + (rows_n - 1.0) * 8.0 + 8.0) * s;
             h[start + 1..n].fill(0.0);
         }
         let sheet = look == Look::Sheet;
@@ -512,8 +513,8 @@ pub fn draw_menu(
             + if matches!(focus.screen, Screen::Maker | Screen::FriendsMade) { ACROSS_TABS + ACROSS_GAP + row_gap(rows) } else { 0.0 };
         // a sheet's padding and its prompts; for Look inside, the sheet fills the screen
         let room = match look {
-            Look::Map => win.y - 40.0 - 52.0 - 52.0 - 26.0 - 60.0,
-            Look::Chat => win.y - 80.0 - 52.0 - 26.0 - 60.0,
+            Look::Map => win.y - (40.0 + 52.0 + 52.0 + 26.0 + 60.0) * s,
+            Look::Chat => win.y - (80.0 + 52.0 + 26.0 + 60.0) * s,
             Look::Sheet if side.is_some() => win.y - (2.0 * 24.0 + 22.0 + 18.0 + head + 16.0 + 26.0) * s,
             Look::Sheet => win.y * 0.94 - (26.0 + 22.0 + head + 16.0 + 26.0) * s,
             Look::Air => win.y - (AIR_TOP + AIR_BOTTOM + head) * s,
@@ -531,7 +532,7 @@ pub fn draw_menu(
         }
         let (list, h, skip) = (&list[gone..], &h[gone..], skip + gone);
         // when it doesn't all fit, "More above" and "More below" take room too
-        let room = if total > room { room - 2.0 * (12.0 * LINE + 4.0) * if unscaled { 1.0 } else { s } } else { room };
+        let room = if total > room { room - 2.0 * (12.0 * LINE + 4.0) * s } else { room };
         let (a, b) = fit(list, h, focus.sel.saturating_sub(skip), focus.first.saturating_sub(skip), room);
         (a + skip, b + skip)
     };
@@ -2249,20 +2250,20 @@ fn detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Crea
 fn panel(commands: &mut Commands, ctx: &Ctx, m: &Menu, look: Look) {
     let on_map = look == Look::Map;
     let (justify, align, dim, pad) = if on_map {
-        (JustifyContent::FlexEnd, AlignItems::Center, Color::NONE, UiRect::all(px(20)))
+        (JustifyContent::FlexEnd, AlignItems::Center, Color::NONE, UiRect::all(ctx.u(20.0)))
     } else {
-        (JustifyContent::FlexStart, AlignItems::FlexEnd, Color::srgba(0.0, 0.0, 0.0, 0.15), UiRect::all(px(18)))
+        (JustifyContent::FlexStart, AlignItems::FlexEnd, Color::srgba(0.0, 0.0, 0.0, 0.15), UiRect::all(ctx.u(18.0)))
     };
     let mut r = root(commands);
     r.insert((Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: justify, align_items: align, padding: pad, ..default() }, BackgroundColor(dim)));
     r.with_children(|root| {
         root.spawn((
-            Node { flex_direction: FlexDirection::Column, width: px(m.width), max_height: percent(100), padding: UiRect::new(px(26), px(22), px(22), px(20)), row_gap: px(4), border_radius: BorderRadius::all(px(18)), overflow: Overflow::clip(), ..default() },
+            Node { flex_direction: FlexDirection::Column, width: px(m.width), max_height: percent(100), padding: UiRect::new(ctx.u(26.0), ctx.u(22.0), ctx.u(22.0), ctx.u(20.0)), row_gap: ctx.u(4.0), border_radius: BorderRadius::all(ctx.u(18.0)), overflow: Overflow::clip(), ..default() },
             BackgroundColor(slate(0.88)),
         ))
         .with_children(|p| {
             if !m.title.is_empty() {
-                p.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(INK), ctx.shadow(2.0, 0.28), Node { margin: UiRect::bottom(px(8)), ..default() }));
+                p.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(INK), ctx.shadow(2.0, 0.28), Node { margin: UiRect::bottom(ctx.u(8.0)), ..default() }));
             }
             list(p, ctx, m);
             if !on_map {
@@ -2300,7 +2301,7 @@ fn game_detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, g: &crate::games::Gam
     .with_children(|d| {
         game_picture(d, ctx, g, lib, atlas, 96.0);
         d.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::all(ctx.u(18.0)), row_gap: ctx.u(10.0), ..default() }).with_children(|t| {
-            t.spawn((Text::new(if g.by.is_empty() { "Mini game".to_string() } else { format!("Mini game by {}", g.by) }.to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(MINT)));
+            t.spawn((Text::new(if g.by.is_empty() { "Game".to_string() } else { format!("Game by {}", g.by) }.to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(MINT)));
             t.spawn((Text::new(g.name.clone()), ctx.heading(26.0), TextColor(INK)));
             t.spawn((Text::new(g.about.clone()), ctx.plain(14.0), TextColor(SOFT)));
             t.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: ctx.u(6.0), row_gap: ctx.u(6.0), ..default() }).with_children(|f| {

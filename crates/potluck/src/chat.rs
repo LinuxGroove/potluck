@@ -29,6 +29,11 @@ use crate::ui::{Fonts, Focus, Screen, WorldInfo, DIM, GOLD, INK, MINT};
 pub const MAX_LEN: usize = 160;
 /// How wide the chat screen is, at the bottom left over the world.
 pub const WIDTH: f32 = 600.0;
+
+/// The panel's width at a window's height: it scales as every menu does.
+pub fn width(window_height: f32) -> f32 {
+    WIDTH * crate::ui::draw::scale(window_height)
+}
 /// Lines each game keeps.
 const KEEP: usize = 100;
 /// Lines a player gets when they join.

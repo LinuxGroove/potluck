@@ -14440,3 +14440,57 @@ fn a_mini_games_box_keeps_a_player_in() {
     net.set_confine(me, None);
     assert!(net.inside_confine(me, Vec3::new(99.0, 0.0, 0.0)));
 }
+
+#[test]
+fn back_goes_up_one_level_to_the_line_left() {
+    use crate::ui::{back_default, Act, Focus, Screen};
+    let mut f = Focus::default();
+    f.go(Screen::Settings);
+    f.sel = 4;
+    f.go(Screen::Keys);
+    f.go(Screen::Controls);
+    assert_eq!(f.trail.len(), 3, "the title, Settings and Keys are behind Controls");
+    assert_eq!(f.up().unwrap().screen, Screen::Keys);
+    let c = f.up().unwrap();
+    assert_eq!((c.screen.clone(), c.sel), (Screen::Settings, 4));
+    f.go_back(c);
+    assert_eq!((f.screen.clone(), f.sel), (Screen::Settings, 4), "back to the line it was left on");
+    assert_eq!(f.trail.len(), 1, "going back puts nothing more on the trail");
+    // opening a screen that's already behind comes back to it
+    f.go(Screen::Keys);
+    f.go(Screen::Settings);
+    assert_eq!(f.trail.len(), 1);
+    // the roots start the trail again
+    f.go(Screen::Friends);
+    f.go(Screen::Pause);
+    assert!(f.trail.is_empty());
+    // a question is answered, never gone back to
+    f.go(Screen::Settings);
+    f.go(Screen::Age(Box::new(Act::AskLink)));
+    f.go(Screen::Friends);
+    assert!(f.trail.iter().all(|c| !c.screen.is_question()));
+    // with nothing behind it, up one level anyway
+    assert_eq!(back_default(&Screen::Controls, false), Screen::Keys);
+    assert_eq!(back_default(&Screen::Friend("ada".into()), true), Screen::Friends);
+    assert_eq!(back_default(&Screen::Waypoint(1), true), Screen::Map);
+    assert_eq!(back_default(&Screen::Settings, true), Screen::Pause);
+    assert_eq!(back_default(&Screen::Settings, false), Screen::Title);
+}
+
+#[test]
+fn a_dialog_puts_the_safe_choice_first_and_the_last_try_last() {
+    use crate::ui::{button, dialog, note, Act, Kind};
+    let (title, items) = dialog("Sure?", vec![note("Words.")], button("Stay", Act::Back), vec![button("Do it", Act::Leave)], "It failed.");
+    assert_eq!(title, "Sure?");
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, ["Words.", "Stay", "Do it", "It failed."]);
+    assert!(matches!(&items[1].kind, Kind::Button(Act::Back)));
+}
+
+#[test]
+fn the_map_and_chat_panels_scale_like_every_menu() {
+    assert_eq!(crate::map::panel(720.0), crate::map::PANEL);
+    assert_eq!(crate::map::panel(1440.0), 2.0 * crate::map::PANEL);
+    assert_eq!(crate::chat::width(2160.0), 2.5 * crate::chat::WIDTH, "scaled no further than the rest");
+    assert_eq!(crate::chat::width(360.0), 0.75 * crate::chat::WIDTH);
+}

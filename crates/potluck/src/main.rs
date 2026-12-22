@@ -913,7 +913,7 @@ fn shot(
             }
             if sc == "market" {
                 // what the market would send: a sign-in link for the phone
-                focus.link = Some(("https://market.potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
+                focus.link = Some(("https://market.potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "Make and collect".into()));
             }
             if sc == "backpack" || sc == "workbench" || sc == "chest" {
                 // a survival player's pockets, partly full, the second slot in hand
