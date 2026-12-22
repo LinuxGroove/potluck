@@ -29,6 +29,15 @@ dev_accounts = true
 # only reach each other on the same network
 relay = ""
 
+# Automated first-pass reviews of the review queue, by Lumo: an
+# OpenAI-compatible chat completions endpoint and its token (LUMO_TOKEN in
+# the environment), a model when the endpoint wants one named. Both empty:
+# no automated reviews, and moderators decide as before.
+[review]
+url = ""
+token = ""
+model = ""
+
 [forgejo]
 url = "http://127.0.0.1:3300"
 # makers' git addresses; nothing is ever sent there

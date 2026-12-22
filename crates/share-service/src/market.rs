@@ -36,6 +36,8 @@ pub struct App {
     pub playtest_submit: tokio::sync::Mutex<()>,
     pub playtest_filing: tokio::sync::Mutex<()>,
     pub playtest_sync: tokio::sync::Mutex<()>,
+    /// The shared HTTP client, also the automated reviewer's.
+    pub http: reqwest::Client,
 }
 
 #[derive(Debug)]
@@ -146,8 +148,8 @@ pub const BASE: &[(&str, &[(&str, &str)])] = base!["mossback", "woolly" + "test.
 pub const POTLUCK: &str = "potluck";
 
 impl App {
-    pub fn new(cfg: Config, conn: Connection, git: Forgejo, store: Store, ids: Identity, key: SigningKey, words: Words) -> App {
-        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new(), playtest_submit: Default::default(), playtest_filing: Default::default(), playtest_sync: Default::default() }
+    pub fn new(cfg: Config, conn: Connection, git: Forgejo, store: Store, ids: Identity, key: SigningKey, words: Words, http: reqwest::Client) -> App {
+        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new(), playtest_submit: Default::default(), playtest_filing: Default::default(), playtest_sync: Default::default(), http }
     }
 
     /// The index, for a moment: never held across an await.
@@ -155,6 +157,11 @@ impl App {
     /// the store, sign-in and the signing key in its data folder.
     pub fn open(cfg: Config, words: Words) -> Result<App, String> {
         let http = reqwest::Client::builder().user_agent(concat!("potluck-share/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+        let review_http = if cfg.review.url.is_empty() {
+            http.clone()
+        } else {
+            reqwest::Client::builder().user_agent(concat!("potluck-share/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(300)).build().map_err(|e| e.to_string())?
+        };
         std::fs::create_dir_all(&cfg.data).map_err(|e| format!("couldn't make {}: {e}", cfg.data.display()))?;
         if cfg.postgres.is_empty() {
             return Err("the market keeps its index in PostgreSQL: set postgres = ... in the config (or POSTGRES_URL)".into());
@@ -164,7 +171,7 @@ impl App {
         let key = codes::signing_key(&cfg.data).map_err(|e| format!("the signing key: {e}"))?;
         let git = Forgejo::new(&cfg.forgejo, http.clone());
         let ids = Identity::new(&cfg.nakama, cfg.dev_accounts, http);
-        Ok(App::new(cfg, conn, git, store, ids, key, words))
+        Ok(App::new(cfg, conn, git, store, ids, key, words, review_http))
     }
 
     pub fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -557,6 +564,12 @@ impl App {
             out.insert(path, String::from_utf8_lossy(&bytes).to_string());
         }
         Ok(out)
+    }
+
+    /// A version's files by creation id, for the automated reviewer.
+    pub async fn version_files_of(&self, creation: i64, n: i64) -> R<BTreeMap<String, String>> {
+        let c = db::creation(&self.db(), creation)?.ok_or(Fail { status: 404, message: "gone".into() })?;
+        self.version_files(&c, n).await
     }
 
     /// What a code loads: the signed manifest of the newest version anyone
