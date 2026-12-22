@@ -218,7 +218,7 @@ Two things stand up well: friends-only presence, and free products before any mo
 | **D4, D5, M0** | Better ranking, makers' numbers, then the money groundwork | As planned |
 | **G1** | **The proof:** two new games, by Kaden and Drew, made and published as ordinary makers (section 10) | Shows the whole road works, by walking it |
 
-The menu work (U1 to U4) runs alongside. C1 is the biggest single piece of work here.
+The menu work (U1 to U4) runs alongside, with streamer mode (V1). The video creator program (V2) follows D1, and its videos and suggestions (V3) come with D5 ([video-creators.md](video-creators.md)). C1 is the biggest single piece of work here.
 
 **How we'll know it worked:** show someone four screenshots of four Potluck games and they think they're four different games. And a new maker has something of their own running, with a friend in it, the same evening, whether they wrote it or described it to a helper.
 

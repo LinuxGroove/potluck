@@ -552,6 +552,7 @@ Not for now, but several early choices decide whether it can ever be done cleanl
 7. Friends can be asked **by username**, with limits that grow with an earned or bought standing, and cool-offs for anything that can be abused (section 6).
 8. **Parties** that always stay together, with a new copy started when no copy has room for all of them, and private games hosted by a member (section 7).
 9. **Privacy settings** for who can see, join and invite you, including hiding from one friend (section 6).
+10. A **program for video creators** (YouTubers, streamers), with an application, and playing under a made-up name when a staff member allows it ([video-creators.md](video-creators.md)).
 
 ## 14. Success measures
 
