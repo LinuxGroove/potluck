@@ -79,6 +79,34 @@ The **game page**: big **Play**, **Join friend** (when any are in), **Favorite**
 
 Everything is a focus grid. Left stick or D-pad moves in a row and between rows (a row remembers where you were); **LB/RB** switch top tabs (Home, Games, Worlds, Friends, Search); **A** plays the focused tile (or opens the page if the game has choices); **X** Favorite; **Y** Search (on-screen keyboard, already built); **B** back. Row scrolling never snaps the camera of the 3D world, the Discover screen sits on a near-solid sheet like Creations (no motion, no blur on Low). `ui/fits.rs` gets a case for Discover and the game page at its thirteen sizes.
 
+## 3b. Everything else on the market (creatures, blocks, items, vehicles, food, pieces)
+
+Same shell, same rows, a different **Play** button. Discover has two top tabs for two jobs:
+
+* **Play** (Home, Games, Worlds, Friends): things you join. The rows above.
+* **Make and collect** (Creatures, Blocks, Items, Vehicles, Food, Pieces and looks, Tools): things you **add to your world or a world you host**. Same tiles, same cover, thumbs percent, Favorite, maker, Look inside, Remix, Report, genres replaced by a small fixed set of themes (Farm, Cozy, Spooky, Tools, Transport, Food, Fantasy, Building).
+
+What changes is the primary button and the "players now" number:
+
+| Kind | Primary button | Tile shows instead of players now |
+|---|---|---|
+| Game, world | Play | players now |
+| Creature, vehicle (a creature you ride), food, item, block, tool | **Add to my worlds** (or **Try**: spawns it in a throwaway world with a picture taken by the game) | worlds using it this week (`includes` and `hosted` already count this) |
+| Pieces and looks | **Wear** (try on in the mirror) | wearing it |
+| Remix of any of these | **Remix** | remixes |
+
+How it fits:
+
+* **Try before you add.** Every tile can open a one-minute test room (the creation alone in a void world, the harness the creation tests already use), so a player sees a horse run before adding it. On Arcade this is a tiny on-demand pool; on a pad it is the same A button.
+* **Vehicles** are creatures with a rider, so they are "Creatures" with a Ride badge, and a vehicle that needs a track (rails, boats) lists what it needs.
+* **Collections.** Makers bundle things into a **pack** (a creation that only lists others in `[uses]`, which exists): "Farm pack: hens, goats, crops, food". A pack is one tile with Add all. Staff shelves ("Cozy farm") mix packs, games and worlds, so a farm world, its animals and its food sit in one row.
+* **Ingredients flow both ways.** A game page shows "made with" things (tap to open each); an item page shows "used by" games and worlds (`includes`). That cross-linking is what Roblox lacks and makes Potluck's catalog feel connected.
+* **Hosts and kids.** In a hosted world, only the host adds things (the existing who-changes-a-world rule), so for a guest the button reads **Ask the host** or **Suggest to host**. Younger players see only all-ages-checked things, as today.
+* **Ranking** uses the same score, with "worlds using it" standing in for unique players, so useful building blocks rise too.
+* **API** is the same `/api/discover` and `/api/search` with `kind=` and `type=play|make`; `/api/g/{code}` is renamed in practice to `/api/c/{code}/page` and serves every kind. One game-side `Screen::Discover` and page, two tabs.
+
+Roadmap: D1 ships the Play tab; the Make and collect tab arrives with D1 as a read-only version of today's creations browser inside the same layout, and its "Try" and packs follow in D4.
+
 ## 4. Search and genres
 
 * **Search** keeps the existing tsvector `search` table, adds tags and the maker's handle, and filters by kind, genre, ages, players (solo, 2 to 4, party 5+), controller supported, and "friends are in".
