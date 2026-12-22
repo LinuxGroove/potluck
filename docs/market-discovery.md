@@ -2,7 +2,7 @@
 
 Status: plan only (2026-12-22). Nothing here is built. Ken's framing: play inside a world stays Minecraft-like, but **finding** something to play should feel like Roblox: open the game, see rows of things worth playing, press Play, and be in a round with friends in seconds. Aim for at least as compelling, and more interesting, so people want to make games for it.
 
-Mockups (1280 x 720, controller layout shown): [docs/market-discovery/](market-discovery/) (`discover-home.png`, `game-page.png`, `web-home.png`, `friends-and-lobby.png`, `creator-page.png`, `maker-dashboard.png`, `make-and-collect.png`, `thing-page.png`).
+Mockups (1280 x 720, controller layout shown): [docs/market-discovery/](market-discovery/) (`discover-home.png`, `game-page.png`, `web-home.png`, `friends-and-lobby.png`, `creator-page.png`, `maker-dashboard.png`, `make-and-collect.png`, `thing-page.png`, `title-menu.png`).
 
 ## 1. What a player does today
 
@@ -106,6 +106,26 @@ How it fits:
 * **API** is the same `/api/discover` and `/api/search` with `kind=` and `type=play|make`; `/api/g/{code}` is renamed in practice to `/api/c/{code}/page` and serves every kind. One game-side `Screen::Discover` and page, two tabs.
 
 Roadmap: D1 ships the Play tab; the Make and collect tab arrives with D1 as a read-only version of today's creations browser inside the same layout, and its "Try" and packs follow in D4.
+
+## 3c. The main menu
+
+Today's title menu is ten lines: Play alone, Play online, Games, Host a world, Join a world, Enter a code, Creations, The market, Settings, Quit (`ui.rs`, `Screen::Title`). The new one is eight, in the same open-air style, with a live strip along the bottom (`title-menu.png`).
+
+| New line | Replaces | Opens |
+|---|---|---|
+| **Play** (default focus; right side says "3 friends playing") | Play online, Games, Join a world, The market's play side | Discover, Play tab. Enter a code and Join by address sit on the Search tab and under Friends. |
+| **Continue** (right side: last world and when) | part of Play alone | The last world or game, straight in. Hidden on a first run. |
+| **Make and collect** | The market's creations side | Discover, Make and collect tab. |
+| **My worlds** | Play alone, Host a world | The worlds list, with Host and Share as today. |
+| **Friends** | Friends buried in Settings | Friends list, presence, Join, friend codes, requests. |
+| **Workshop** | Creations | Your own creations: Look inside, Tweak, Remix, Share, suggestions, My creations on any device. |
+| Settings, Quit | same | |
+
+* **Right now strip:** five tiles from the same `/api/discover` call: the top Official or Trending game, a friend you can join, a staff pick, and the current holiday's tiles. Left and right move along it, A plays. When a holiday window is open, a banner card sits top right (`Christmas, until Jan 5`) and opens its shelf. Offline, the strip shows Continue and tiles on this computer; the lines still work.
+* **Kid profile:** friends line and strip show only all-ages tiles and friends approved by a parent; no holiday or community items beyond what the Family settings allow.
+* **First run** keeps the existing order (birthday, link, name, look) and then lands on this menu with Play focused.
+* **Controller:** up and down on the list, right moves into the strip, B returns; Y searches from anywhere, LB and RB don't apply here.
+* `ui/fits.rs` gets the new Title at its thirteen sizes; on small screens the strip drops to three tiles before anything scrolls.
 
 ## 4. Search and genres
 
