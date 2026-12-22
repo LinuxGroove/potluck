@@ -213,26 +213,26 @@ Two things stand up well: friends-only presence, and free products before any mo
 | **D2, D3** | Friends and follows, then Arcade hosting | As planned, now that progress can follow a player |
 | **C4** | New game shapes, ready-made requests for helpers, Arrange the HUD, Potluck's own HUD as a creation | Opens making to people who don't code |
 | **D4, D5, M0** | Better ranking, makers' numbers, then the money groundwork | As planned |
-| **G1** | **The proof:** a new game, made and published by an ordinary maker (section 10) | Shows the whole road works, by walking it |
+| **G1** | **The proof:** two new games, by Kaden and Drew, made and published as ordinary makers (section 10) | Shows the whole road works, by walking it |
 
 The menu work (U1 to U4) runs alongside. C1 is the biggest single piece of work here.
 
 **How we'll know it worked:** show someone four screenshots of four Potluck games and they think they're four different games. And a new maker has something of their own running, with a friend in it, the same evening, whether they wrote it or described it to a helper.
 
-## 10. The final stage: a game that proves it
+## 10. The final stage: two games that prove it
 
-Build one new game that couldn't be mistaken for Potluck, and publish it on the market the way anyone would, ideally by Kaden. LinuxGroove's own games can't prove the platform, because we can always reach behind the curtain.
+Build two new games that couldn't be mistaken for Potluck, or for each other, and publish them on the market the way anyone would: one by Kaden, one by Drew. LinuxGroove's own games can't prove the platform, because we can always reach behind the curtain.
 
 ### The rules
 
-* **An ordinary account, an ordinary install.** The released game, its tools and the public guide. No change to Potluck's code for this game, no place among the built-in creations, no raised limits.
+* **An ordinary account, an ordinary install.** The released game, its tools and the public guide. No change to Potluck's code for either game, no place among the built-in creations, no raised limits.
 * **Same queue as everyone.** The usual checks and review, by someone who didn't work on it. No featured spot until it earns one.
 * **Stuck means a platform bug.** Anything that needs one of us to step in is written down and fixed for every maker, or the guide is.
 * **Made the way we tell people to make things:** from a starting shape, with an AI helper if the maker likes, tested with friends on a draft code, then listed.
 
-### The game: Kaden chooses
+### The games: Kaden and Drew each choose
 
-Ken decided on 2026-12-22 that the game is Kaden's choice. Any idea counts if it:
+Ken decided on 2026-12-22 that Kaden and Drew each choose a game of their own. Any idea counts if it:
 
 * replaces at least three HUD parts, such as the hotbar, health and map;
 * uses at least two camera views;
@@ -240,7 +240,7 @@ Ken decided on 2026-12-22 that the game is Kaden's choice. Any idea counts if it
 * saves progress that follows the player;
 * works fully on a pad.
 
-The ideas below are only there to start from.
+The two should differ in camera and kind of play, so that together they cover more of the tools. It would also teach us most if one leaned on an AI helper and the other was made mostly by hand. The ideas below are only there to start from.
 
 ### One idea: a pocket Starship Shift
 
@@ -279,14 +279,14 @@ Between stations, players walk the ship over the shoulder. With two players, eac
 
 ### When
 
-It ships last, but it should start sooner. A rough version as soon as C2 lands, on a draft code or a private copy, will find what's missing while it's still cheap to change. The published game waits for saves (C3) and hosting (D3).
+They ship last, but they should start sooner. A rough version as soon as C2 lands, on a draft code or a private copy, will find what's missing while it's still cheap to change. The published games wait for saves (C3) and hosting (D3).
 
 ### How we'll know it worked
 
-* It went from an empty folder to the market with nobody touching Potluck's code for it, and the list of times the maker got stuck is short and fixed.
-* Someone shown a screenshot doesn't guess it's the same game as survival.
-* Four strangers can press Play and finish a round.
-* Its maker writes up how it was made, and that becomes the next tutorial. Anyone can Look inside and Remix it.
+* Each went from an empty folder to the market with nobody touching Potluck's code for it, and the list of times the maker got stuck is short and fixed.
+* Someone shown a screenshot doesn't guess it's the same game as survival, or that the two are related.
+* Strangers can press Play and finish a round of either.
+* Each maker writes up how it was made, and those become the next tutorials. Anyone can Look inside and Remix them.
 
 ## 11. Still open
 
