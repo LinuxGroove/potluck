@@ -794,7 +794,7 @@ pub fn mine(
     focus: Res<crate::ui::Focus>,
     info: Res<crate::ui::WorldInfo>,
     time: Res<Time>,
-    (still, still_pump): (Option<Res<StillSwing>>, Option<Res<StillPump>>),
+    (still, still_pump, zoom): (Option<Res<StillSwing>>, Option<Res<StillPump>>, Option<Res<crate::render::Zoom>>),
     mut making: Making,
     cam: Query<Entity, With<MainCamera>>,
     mut view: Query<(Entity, &mut InView, &mut Transform, &mut Visibility, Option<&Children>)>,
@@ -818,7 +818,9 @@ pub fn mine(
         commands.entity(cam).with_child((InView { shown: None, grip: Grip::Arm, dip: 1.0, swing: Swinging::default(), pump: 0.0, phase: 0.0 }, Transform::default(), Visibility::Hidden));
         return;
     };
-    let show = !settings.spectator && me.first_person() && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen);
+    let show = !settings.spectator && me.first_person() && focus.screen != crate::ui::Screen::Title && !focus.screen.mirror() && info.in_world && !crate::ui::draw::blurs(&focus.screen)
+        // the hand hangs off the camera, so a narrowed view would blow it up: it waits out a zoom
+        && zoom.is_none_or(|z| z.0 < 0.05);
     vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
     if let Some(s) = swung.filter(|_| show) {
         v.swing.ask(s);

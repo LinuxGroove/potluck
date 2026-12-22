@@ -7426,6 +7426,67 @@ end)
     assert!(l.contains("pvp true fire true") && l.contains("other false"), "{l}");
     assert_eq!(l.matches("hit ").count(), 1, "nobody hits themselves: {l}");
     assert!(l.contains("hit Ada Bo"), "{l}");
+    // in another creation's mini game (its map or waiting room) the world's
+    // own fighting stays out: nobody else hears the hit there
+    let ring = |owner: &str, pvp: bool| crate::arena::Area { key: format!("{owner}/map"), min: IVec3::new(50, 30, 50), max: IVec3::new(70, 60, 70), rule: crate::arena::Rule::All, players: None, breaks: Default::default(), pvp };
+    voxels.arena.put(ring("bedwars", false)).unwrap();
+    scripts.player_hit(7, 8);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    let l = scripts.vms["test"].log.join("\n");
+    assert_eq!(l.matches("hit ").count(), 1, "a hit in a mini game isn't the world's: {l}");
+    // its own area is the creation's own to judge
+    voxels.arena.remove("bedwars/map");
+    voxels.arena.put(ring("test", false)).unwrap();
+    scripts.player_hit(8, 7);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    let l = scripts.vms["test"].log.join("\n");
+    assert!(l.contains("hit Bo Ada"), "{l}");
+    // a mini game that wants the world's fighting says pvp = true (arena 0.3)
+    voxels.arena.remove("test/map");
+    voxels.arena.put(ring("bedwars", true)).unwrap();
+    scripts.player_hit(7, 8);
+    run(&mut scripts, &mut voxels, &mut herd, 0.2);
+    let l = scripts.vms["test"].log.join("\n");
+    assert_eq!(l.matches("hit Ada Bo").count(), 2, "a mini game with pvp on lets the world's fighting in: {l}");
+}
+
+/// Holding Zoom narrows the view to see far, and letting go brings it back;
+/// in a menu it does nothing.
+#[test]
+fn holding_zoom_narrows_the_view() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::render::{zoomed, Zoom, ZOOM};
+    assert_eq!(zoomed(0.0), 1.0);
+    assert!((zoomed(1.0) - ZOOM).abs() < 1e-6 && ZOOM < 0.5, "a real zoom");
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    app.init_resource::<Zoom>().init_resource::<crate::input::Controls>().init_resource::<crate::ui::Focus>();
+    app.world_mut().resource_mut::<crate::ui::Focus>().screen = crate::ui::Screen::Playing;
+    let cam = app.world_mut().spawn((Projection::Perspective(PerspectiveProjection { fov: 1.0, ..default() }), crate::player::MainCamera)).id();
+    // a frame: the sky sets the field of view afresh, then zoom narrows it
+    let frame = |app: &mut App, held: bool| -> f32 {
+        app.world_mut().resource_mut::<crate::input::Controls>().zoom = held;
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(50));
+        *app.world_mut().get_mut::<Projection>(cam).unwrap() = Projection::Perspective(PerspectiveProjection { fov: 1.0, ..default() });
+        app.world_mut().run_system_once(crate::render::zoom).unwrap();
+        match app.world().get::<Projection>(cam).unwrap() {
+            Projection::Perspective(p) => p.fov,
+            _ => unreachable!(),
+        }
+    };
+    let mut fov = 1.0;
+    for _ in 0..20 {
+        let now = frame(&mut app, true);
+        assert!(now <= fov + 1e-6, "it only narrows while held");
+        fov = now;
+    }
+    assert!((fov - ZOOM).abs() < 0.02, "fully in: {fov}");
+    for _ in 0..20 {
+        fov = frame(&mut app, false);
+    }
+    assert!((fov - 1.0).abs() < 1e-3, "back out: {fov}");
+    app.world_mut().resource_mut::<crate::ui::Focus>().screen = crate::ui::Screen::Pause;
+    assert!((frame(&mut app, true) - 1.0).abs() < 1e-6, "not in a menu");
 }
 
 /// Who a player's crosshair is on: another player's box, 0.8 across and
@@ -14348,7 +14409,7 @@ fn a_mini_games_areas_hold_the_hosts_own_player() {
     let at = IVec3::new(0, 100, 0);
     let mut v = app.world_mut().resource_mut::<crate::world::Voxels>();
     v.set(at, crate::blocks::by_name("Snow").unwrap());
-    v.arena.put(crate::arena::Area { key: "rink".into(), min: at - IVec3::splat(4), max: at + IVec3::splat(4), rule: crate::arena::Rule::All, players: None, breaks: Default::default() }).unwrap();
+    v.arena.put(crate::arena::Area { key: "rink".into(), min: at - IVec3::splat(4), max: at + IVec3::splat(4), rule: crate::arena::Rule::All, players: None, breaks: Default::default(), pvp: false }).unwrap();
     let dig = |app: &mut App| {
         // standing on it, looking straight down
         let mut me = crate::player::Me::default();
