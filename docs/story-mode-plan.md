@@ -458,6 +458,10 @@ market's listing checklist, which is the reason to have one.
 - **Where it runs:** a story always runs on the player's own computer. Inviting a friend
   or a party makes the player the host, on their system. No Arcade hosting, no
   LinuxGroove copies.
+- **No cheats:** a story world always has cheats off (`Net.cheats` false, as a kept
+  world's `cheats = false` does), so `/op`, `/gamemode`, `/tp`, `/kit` and the pause
+  menu's mode choices are refused in every story, the built-in one included, and for
+  guests too. The mode is the story's own (survival), locked.
 
 ### Also decided
 
