@@ -1231,6 +1231,37 @@ fn page_tabs_stay_on_one_line() {
     }
 }
 
+/// Every page tab sits inside the sheet it's drawn on: ten pages (what
+/// friends made) once ran past the sheet's edge, the last one cut off.
+#[test]
+fn page_tabs_stay_on_their_sheet() {
+    crate::tests::home();
+    let cases = cases();
+    for &size in SIZES {
+        let mut a = app(size);
+        for case in cases.iter().filter(|c| c.name.starts_with("friends' creations") || c.name.starts_with("look maker")) {
+            draw(&mut a, case, false);
+            let w = a.world_mut();
+            let win = w.query_filtered::<&Window, With<PrimaryWindow>>().single(w).map(|w| w.width()).unwrap();
+            let rect = |w: &World, e: Entity| Rect::from_center_size(w.get::<UiGlobalTransform>(e).unwrap().translation, w.get::<ComputedNode>(e).unwrap().size());
+            let tabs: Vec<Entity> = w.query_filtered::<Entity, With<MenuTab>>().iter(w).collect();
+            assert!(!tabs.is_empty(), "{} at {size:?} has page tabs", case.name);
+            for t in tabs {
+                // the sheet is the highest box above it that's narrower than the window
+                let (mut sheet, mut up) = (t, t);
+                while let Some(c) = w.get::<ChildOf>(up) {
+                    up = c.parent();
+                    if w.get::<ComputedNode>(up).is_some_and(|n| n.size().x < win * 0.99) {
+                        sheet = up;
+                    }
+                }
+                let (r, s) = (rect(w, t), rect(w, sheet));
+                assert!(r.max.x <= s.max.x + 1.0, "{} at {size:?}: a page tab ends at {:.0}, past its sheet's edge at {:.0}", case.name, r.max.x, s.max.x);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod friends_market {
     use super::*;
