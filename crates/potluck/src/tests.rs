@@ -1588,8 +1588,8 @@ fn start_market_with(run: &str, opts: MarketOpts) -> Option<(String, TestMarket)
 /// `/test/...` calls).
 impl TestMarket {
     fn call(&self, path: &str, body: serde_json::Value) -> serde_json::Value {
-        let mut answer = ureq::post(format!("{}/test/{path}", self.url)).send_json(&body).unwrap_or_else(|e| panic!("the market's test call {path}: {e}"));
-        answer.body_mut().read_json().expect("a JSON answer")
+        let mut answer = ureq::post(format!("{}/test/{path}", self.url)).header("content-type", "application/json").send(body.to_string()).unwrap_or_else(|e| panic!("the market's test call {path}: {e}"));
+        serde_json::from_str(&answer.body_mut().read_to_string().expect("an answer")).expect("a JSON answer")
     }
     /// An account for a device's id, made if it's new: its handle.
     fn ensure_account(&self, user_id: &str, name: &str) -> String {
