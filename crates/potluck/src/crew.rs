@@ -277,8 +277,6 @@ pub fn fit(voxels: &Voxels, head: Vec3, want: Vec3) -> Vec3 {
 /// crowded: the other side, nearer in, or higher up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Variant {
-    /// Another shot's spot in place of the director's.
-    pub shot: Option<Shot>,
     pub flip: bool,
     pub near: f32,
     pub up: f32,
@@ -286,7 +284,7 @@ pub struct Variant {
 
 impl Default for Variant {
     fn default() -> Self {
-        Variant { shot: None, flip: false, near: 1.0, up: 0.0 }
+        Variant { flip: false, near: 1.0, up: 0.0 }
     }
 }
 
@@ -348,7 +346,6 @@ pub struct Crew {
     orbit: f32,
     variant: Variant,
     recheck: f32,
-    since: f32,
     ready: bool,
     health: f32,
     place: Option<crate::world::Place>,
@@ -357,7 +354,7 @@ pub struct Crew {
 
 impl Default for Crew {
     fn default() -> Self {
-        Crew { on: false, style: Style::default(), keep_hud: false, dir: Director::new(Style::default()), pos: Vec3::ZERO, look: Vec3::ZERO, orbit: 0.0, variant: Variant::default(), recheck: 0.0, since: 0.0, ready: false, health: 0.0, place: None, feet: Vec3::ZERO }
+        Crew { on: false, style: Style::default(), keep_hud: false, dir: Director::new(Style::default()), pos: Vec3::ZERO, look: Vec3::ZERO, orbit: 0.0, variant: Variant::default(), recheck: 0.0, ready: false, health: 0.0, place: None, feet: Vec3::ZERO }
     }
 }
 
@@ -372,55 +369,38 @@ impl Crew {
         self.ready = false;
     }
 
-    /// The spot to head for and what to look at: the shot's own, or when that is
-    /// crowded (heavy forest, a wall of leaves, an animal in the lens, the player
-    /// hidden or filling the frame) the best of the other sides, distances,
-    /// heights and shots.
-    fn pick(&mut self, voxels: &Voxels, things: &[(Vec3, f32)], g: &Geo, head: Vec3, dt: f32) -> (Vec3, Vec3) {
-        let (dshot, dside, orbit) = (self.dir.shot, self.dir.side, self.orbit);
-        let spot = |v: Variant| -> (Vec3, Vec3) {
-            let (want, look) = frame(v.shot.unwrap_or(dshot), g, if v.flip { -dside } else { dside }, orbit);
-            (fit(voxels, head, head + (want - head) * v.near + Vec3::Y * v.up), look)
-        };
-        let score = |v: Variant| -> f32 {
-            let (at, look) = spot(v);
-            let mut c = crowd(voxels, things, at, look, head);
-            // so close the player fills the frame
-            if at.distance(head) < 1.4 {
-                c += 0.25;
-            }
-            c
+    /// The spot to head for: the shot's own, or when that is crowded (heavy
+    /// forest, a wall of leaves, an animal in the lens) the nearest one that isn't.
+    fn pick(&mut self, voxels: &Voxels, things: &[(Vec3, f32)], g: &Geo, head: Vec3, look: Vec3, dt: f32) -> Vec3 {
+        let spot = |v: Variant| -> Vec3 {
+            let (want, _) = frame(self.dir.shot, g, if v.flip { -self.dir.side } else { self.dir.side }, self.orbit);
+            fit(voxels, head, head + (want - head) * v.near + Vec3::Y * v.up)
         };
         self.recheck -= dt;
-        self.since += dt;
         if self.recheck <= 0.0 {
             self.recheck = 0.25;
-            let now = score(self.variant);
-            if now > 0.2 && (self.since > 0.8 || now > 0.5) {
+            let now = crowd(voxels, things, spot(self.variant), look, head);
+            if now > 0.2 {
                 let mut best = (now, self.variant);
-                for shot in [None, Some(Shot::Chase), Some(Shot::Lead), Some(Shot::Shoulder)] {
-                    for flip in [false, true] {
-                        for near in [1.0, 0.8, 0.6, 0.45] {
-                            for up in [-0.4, 0.0, 1.2, 2.5, 4.0] {
-                                let v = Variant { shot, flip, near, up };
-                                // the shot's own spot first, then the smallest changes
-                                let cost = shot.is_some() as u8 as f32 * 0.04 + flip as u8 as f32 * 0.03 + (1.0 - near) * 0.08 + up.abs() * 0.012;
-                                let c = score(v) + cost;
-                                if c < best.0 - 0.1 {
-                                    best = (c, v);
-                                }
+                for flip in [false, true] {
+                    for near in [1.0, 0.7, 0.45] {
+                        for up in [0.0, 2.5] {
+                            let v = Variant { flip, near, up };
+                            // the shot's own spot first, then the smallest changes
+                            let cost = (flip as u8 as f32) * 0.03 + (1.0 - near) * 0.08 + up * 0.012;
+                            let c = crowd(voxels, things, spot(v), look, head) + cost;
+                            if c < best.0 - 0.1 {
+                                best = (c, v);
                             }
                         }
                     }
                 }
-                if best.1 != self.variant {
-                    self.variant = best.1;
-                    self.since = 0.0;
+                self.variant = best.1;
+            } else if now < 0.05 && self.variant != Variant::default() {
+                // clear again: go back when the shot's own spot is clear too
+                if crowd(voxels, things, spot(Variant::default()), look, head) < 0.1 {
+                    self.variant = Variant::default();
                 }
-            } else if now < 0.05 && self.variant != Variant::default() && self.since > 0.8 && score(Variant::default()) < 0.1 {
-                // clear again: back to the shot's own spot
-                self.variant = Variant::default();
-                self.since = 0.0;
             }
         }
         spot(self.variant)
@@ -433,11 +413,11 @@ impl Crew {
         if cut.is_some() {
             self.variant = Variant::default();
             self.recheck = 0.0;
-            self.since = 0.0;
         }
         self.orbit += dt * 0.25;
         let head = g.feet + Vec3::Y * HEAD;
-        let (goal, look) = self.pick(voxels, things, g, head, dt);
+        let look = frame(self.dir.shot, g, self.dir.side, self.orbit).1;
+        let goal = self.pick(voxels, things, g, head, look, dt);
         let far = self.pos.distance(goal) > 60.0;
         if !self.ready || far || (cut.is_some() && !gentle) || !roomy(voxels, self.pos) {
             self.pos = goal;
