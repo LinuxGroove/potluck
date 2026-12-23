@@ -31,6 +31,9 @@ const STICK: f32 = 95.0;
 const SLOP: f32 = 18.0;
 /// A drag this long is one notch of the wheel.
 const NOTCH: f32 = 52.0;
+/// Set in the ids of the taps passed on to Bevy. They stay among the news for
+/// another frame, and without a mark each would be heard again as a new tap.
+const PASSED_ON: u64 = 1 << 63;
 /// Radians turned for each line dragged.
 const TURN: f32 = 0.0042;
 
@@ -247,7 +250,7 @@ impl Fingers {
                 if !scrolls {
                     self.tap = Some(from);
                 }
-                let tap = TouchInput { phase: TouchPhase::Started, position: from, ..*t };
+                let tap = TouchInput { phase: TouchPhase::Started, position: from, id: t.id | PASSED_ON, ..*t };
                 self.letting_go.push(TouchInput { phase: TouchPhase::Ended, ..tap });
                 Some(tap)
             }
@@ -275,7 +278,7 @@ impl Fingers {
 pub fn fingers(mut f: ResMut<Fingers>, mut news: ResMut<Messages<TouchInput>>, windows: Query<&Window, With<PrimaryWindow>>, focus: Res<Focus>) {
     f.turn_over(focus.playing());
     let Ok(win) = windows.single().map(|w| w.size()) else { return };
-    let heard: Vec<TouchInput> = news.drain().collect();
+    let heard: Vec<TouchInput> = news.drain().filter(|t| t.id & PASSED_ON == 0).collect();
     for t in std::mem::take(&mut f.letting_go) {
         news.write(t);
     }
@@ -579,6 +582,24 @@ mod tests {
         assert_eq!(f.turned.x, -30.0);
         f.hear(&touch(TouchPhase::Ended, 1, at.x, at.y), WIN, &Screen::Playing);
         assert!(!f.holds(Button::Break));
+    }
+
+    #[test]
+    fn one_tap_presses_a_menu_once() {
+        #[derive(Resource, Default)]
+        struct Said(Vec<TouchPhase>);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).add_message::<TouchInput>().init_resource::<Fingers>().init_resource::<Said>();
+        app.insert_resource(Focus { screen: Screen::Title, ..default() });
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.add_systems(PreUpdate, (fingers, |mut news: MessageReader<TouchInput>, mut said: ResMut<Said>| said.0.extend(news.read().map(|t| t.phase))).chain());
+        app.world_mut().write_message(touch(TouchPhase::Started, 0, 300.0, 400.0));
+        app.update();
+        app.world_mut().write_message(touch(TouchPhase::Ended, 0, 300.0, 400.0));
+        for _ in 0..20 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Said>().0, [TouchPhase::Started, TouchPhase::Ended]);
     }
 
     #[test]
