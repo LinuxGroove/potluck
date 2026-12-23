@@ -4620,7 +4620,7 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 Visibility::Hidden,
             ));
             // what you hold, above the hotbar, and what you look at, near the top
-            for (look, top, bottom) in [(false, None, Some(px(96))), (true, Some(px(74)), None)] {
+            for (look, top, bottom) in [(false, None, Some(px(96))), (true, Some(px(if crate::touch::on() { crate::touch::TOP } else { 74.0 })), None)] {
                 let mut row = Node { position_type: PositionType::Absolute, width: percent(100), justify_content: JustifyContent::Center, ..default() };
                 if let Some(t) = top {
                     row.top = t;
@@ -4922,20 +4922,27 @@ pub fn update_hud(
     }
     // what pressing would do
     let pad = c.pad;
+    let down = if pad {
+        "B"
+    } else if crate::touch::on() {
+        "Crouch"
+    } else {
+        "Shift"
+    };
     let mut prompt = String::new();
     if let Some(id) = me.riding {
         let kind = herd.bodies.get(&id).map(|b| b.kind.clone()).unwrap_or_default();
         prompt = match &me.live_prompt {
             // its own buttons, and B or Shift still gets you off
-            Some(live) => format!("Riding {kind}  ·  {live}  ·  {} to get off", if pad { "B" } else { "Shift" }),
-            None => format!("Riding {kind}  ·  {} or {} to get off", glyph(pad, "interact"), if pad { "B" } else { "Shift" }),
+            Some(live) => format!("Riding {kind}  ·  {live}  ·  {} to get off", down),
+            None => format!("Riding {kind}  ·  {} or {} to get off", glyph(pad, "interact"), down),
         };
     } else if let Some(b) = me.aim_body.and_then(|id| herd.bodies.get(&id)) {
         let name = lib.list.get(&b.creation).map(|c| c.credit()).unwrap_or(b.kind.clone());
         let verb = if b.rideable && b.rider.is_none() { "Ride" } else { "Use" };
         prompt = format!("{name}\n{} {verb}   {} Look inside", glyph(pad, "interact"), glyph(pad, "inside"));
         if b.hitch_front.is_some() || b.hitch_back.is_some() {
-            let hold = if pad { "B" } else { "Shift" };
+            let hold = down;
             let what = if b.hitch.is_some() { "Unhitch" } else { "Hitch" };
             prompt = format!("{prompt}\n{hold} + {} {what}", glyph(pad, "interact"));
         }
@@ -4959,6 +4966,10 @@ pub fn update_hud(
             // the cracks on the block show how far; the name stays
             let _ = p;
         }
+    }
+    if !pad && crate::touch::on() {
+        // the buttons on the screen already say what they do
+        prompt = prompt.replace("Use Use", "Use").replace("Inside Look inside", "Inside");
     }
     if focus.screen != Screen::Playing || info.hides("prompts") {
         // a menu is open: what pressing would do in the world doesn't apply

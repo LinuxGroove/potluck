@@ -34,6 +34,9 @@ const NOTCH: f32 = 52.0;
 /// Radians turned for each line dragged.
 const TURN: f32 = 0.0042;
 
+/// Where the name of what the player looks at goes, under the top buttons.
+pub const TOP: f32 = 94.0;
+
 static ON: AtomicBool = AtomicBool::new(cfg!(target_os = "android"));
 
 /// Whether the game is played by touch.

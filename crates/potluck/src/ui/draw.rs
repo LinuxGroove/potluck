@@ -622,6 +622,12 @@ pub fn draw_menu(
     if focus.first_look && focus.screen == Screen::Look {
         bottom.retain(|p| p.0 != MenuPrompt::Back);
     }
+    // by touch there are no keys to name: each of these is a button itself
+    if crate::touch::on() {
+        for p in &mut bottom {
+            p.2 = "Tap";
+        }
+    }
     let m = Menu { title, items: &items, skip, first, end, sel, kicker, sub, rows, width, pages, prompts: bottom };
     match look {
         Look::Air => air(&mut commands, &ctx, &m, &focus, strip.map(|_| (&shelf, &pics))),
