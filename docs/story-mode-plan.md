@@ -123,8 +123,8 @@ for `Goal.at`**. On `main`, `Goal` still has no `at` or `spread`. Resolution:
 
 | Story mode today | Conflict | What it becomes |
 |---|---|---|
-| Progress + 7 stats in per-creation `store` (64 KB per world) | `@potluck/saves` keeps progress per player, per game, following them between copies and rounds. Store dies with the world. | Beats, coins, XP, stats and the codex (section 6.3) move to `@potluck/saves`, keyed per story. Store keeps only per-world throwaway state. |
-| Objective text via `ui.show`/`ui.meter`/`ui.ask` | `@potluck/hud` levels 2 and 3 replace these: own screens, bindings, custom layouts. | Objective banner as a bound text piece; coins and XP as bars bound to saves; the stat screen, journal and errand board as own screens (`hud.open`), pad navigation included. |
+| Progress + 7 stats in per-creation `store` (64 KB per world) | `@potluck/saves` keeps progress per player, per game, following them between copies and rounds. Store dies with the world. | Beats, coins, XP, stats and the codex (section 6.3) stay in the story world's own store, but **keyed by player name** instead of one shared set (as XP and pockets already are), so each person in a co-op story has their own. No `@potluck/saves`: a story always runs on the host's computer (4.3), and saves are for games on our servers. |
+| Objective text via `ui.show`/`ui.meter`/`ui.ask` | `@potluck/hud` levels 2 and 3 replace these: own screens, bindings, custom layouts. | Objective banner as a bound text piece; coins and XP as bars bound to the player's values; the stat screen, journal and errand board as own screens (`hud.open`), pad navigation included. |
 | Ground arrows drawn by the engine (`story.rs`) + a Settings toggle | Screen ownership now belongs to the game; arrows are a maker concern. | The arrow becomes a HUD or map piece of the story. Check `potluck-hud`'s `KINDS` first: if no goal-pointer piece exists, add one there (the market checks pieces too) before retiring `story.rs` and the Settings entry. Until parity, the engine arrows stay. |
 | `Luck of the Pot` is a creation in an ordinary world | The platform's target is a packaged **game** with its own HUD, camera, music, title card and results. | A packaged **story** (section 4), a sibling of game and world. |
 | Default camera and soundtrack | `@potluck/stage` gives a title card, camera views, layered music, a world look. | Title card per act, results card at act end, a slow-blend camera moment or two, calm/chase/victory music layers. |
@@ -141,8 +141,9 @@ point and a path through it. Three things set it apart:
 | | World | Game | **Story** |
 |---|---|---|---|
 | Starts from | its seed and saved blocks | fresh every time, same seed | **its seed, every player's own copy**, same start |
-| Who keeps progress | the world's host | boards only | **each player, in `@potluck/saves`**, wherever they play |
-| Blocks the player changes | kept in the world | thrown away | **kept in their own copy** (My worlds), so a built house stays |
+| Who keeps progress | the world's host | boards only | **the story world's host's copy, one set per player in it** |
+| Blocks the player changes | kept in the world | thrown away | **kept in that player's own story world** (My worlds), so a built house stays, except in protected places |
+| Where it runs | anywhere | our servers or a host | **always the player's own computer**; friends join them there |
 | Shape of play | wander and build | rounds | **chapters, a journal and goals with places** |
 
 A story is neither of the others, so it gets a kind of its own, `story`, beside `world`
@@ -200,15 +201,32 @@ pad = true
   this for a world: a new `Kept` with the seed, fetching its creations) marked
   `Kept.story = CODE`. It appears in **My worlds** with the story's cover and name, and
   is also what **Continue** returns to.
-- Blocks and the player's own pockets are kept like any kept world. **Journal, stats,
-  coins, XP and the codex are in `@potluck/saves`** under the story's code. On
-  LinuxGroove's servers they follow the player; hosting at home keeps separate ones, as
-  everywhere else (`creator-platform.md`, section 4).
-- **Co-op:** the host runs it; guests bring their own saves where the host is on our
-  servers. A late guest gets a catch-up scene from the guild master (spec section 3.3).
-- **Retire a copy** from the Change page deletes the world but not the saves, so
-  beginning the story again offers "Start over" (clears the saves, after a confirm in
-  the one dialog) or "Keep my journal".
+- **Every player's story world is their own** (decided by Ken, 2026-12-23): unique to
+  that person, on their own computer, made from the story's seed. Blocks they place or
+  break, and their pockets, are kept in it like any kept world, so a house they build
+  stays. **Journal, stats, coins, XP and the codex are kept in that world by player
+  name** (the store pattern XP and pockets already use), not in `@potluck/saves`.
+- **Some places can't be broken.** Inside certain towns and at story-specific places
+  nothing changes: the story marks them with `arena.area(key, {min, max, rule = "all"})`
+  (`@potluck/arena`: nothing in it can change, and the story builds it again each start
+  because areas aren't saved) and, for single blocks like a vault door, `world.drops`
+  level 9 as the Lost Workshops do. A story draws the line itself, and the market
+  check (4.4) only wants the places to be given by area, never by hoping a player
+  won't.
+- **Always local, friends join the host.** A story never starts on a LinuxGroove
+  server or in the Arcade. To play with others the owner hosts their story world from
+  their own computer, with the tools that exist (host for friends on the LAN, or Share
+  this world from home with a code, and a party: `Net::share_from_home`). Friends join
+  **their** world: it has the owner's seed, blocks and story state.
+- **Co-op guests have no copy of their own in it.** A guest's story data (their
+  stats, journal and ledger) is kept **in the host's world under the guest's name**,
+  and comes back when they rejoin that world. A guest who wants a story of their own
+  begins it separately, in their own My worlds, and the two never mix. A late guest
+  gets a catch-up scene from the guild master (spec section 3.3), and act progress
+  that is the world's (a town rebuilt, a boss beaten) belongs to the host.
+- **Start over** (from the story's page, or by deleting the world in My worlds) makes
+  a fresh world from the seed after a confirm in the one dialog. There is nothing
+  else to clear.
 
 ### 4.4 Publishing a story
 
@@ -230,7 +248,8 @@ Market checks for a story, added to `checks.rs` (keep in step with the game's ow
 goals with a place (`at`) or an equivalent journal beat; every creation it wants is
 shared and loadable by others (as worlds already require); a title card (`@potluck/stage`);
 pad support stated; chapters 1 to 30; no free-typed player text (the platform's rule for
-game screens). The listing checklist in the Workshop says what is missing.
+game screens); no story data stored anywhere but the world's own store, and no
+request for a LinuxGroove copy (stories never run on our servers). The listing checklist in the Workshop says what is missing.
 
 ### 4.5 Where stories sit among the market's existing parts
 
@@ -252,7 +271,7 @@ moves into a **pack** creation, `creations/story-kit` (a creation whose users na
 `[uses]`, the way world 0.50 already allows), so the official story and any maker's
 story share it, each with its own acts. The kit is the "seven-stat/XP system generic and
 liftable" the platform asks for ("being readable is the edge"). It adds no new API
-module at first; `@potluck/world`, `hud`, `stage` and `saves` are enough.
+module at first; `@potluck/world`, `hud` and `stage` are enough.
 
 ---
 
@@ -278,7 +297,7 @@ Discover's Play side today has the tabs Home, Games, Worlds, Friends, Search (`P
   as Host for friends on games), Favorite, thumbs, chapter list (titles only, no
   spoilers beyond them), "Starts in the same world every time", cover and screenshots,
   maker with Follow, **Look inside**, **Remix**, "made with" things, remixes, report.
-  A story the player has begun shows its saves: chapter and last played.
+  A story the player has begun shows the chapter reached and when it was last played, read from their own story world on this computer.
 - **Rows** from the same `/api/discover` and `/api/search`: Trending stories, New and
   rising, Staff picks, From makers you follow, Top rated, "Story to play with friends",
   and genre rows when the catalog is large. While fewer than about 30 exist, one grid
@@ -369,8 +388,8 @@ guest at a potluck, the Closed Pantry that hoards recipes, and sharing as the co
 
 Unchanged from the spec (`story-mode.md`, sections 4 and 7): seven stats from level
 points, professions from play, respec at the Mirror of Intent. Only the storage changes:
-`@potluck/saves`, 64 KB per player in the story, so the journal is compact codes, stats are
-a few numbers, and the codex is a bitset by item and creature id kept by name (ids can
+the story world's store, one entry per player name (it is 64 KB for the world, with a few
+players: compact journal codes, stats a few numbers), and the codex is a bitset by item and creature id kept by name (ids can
 move; names don't, as pockets already do).
 
 ### 6.4 Camera, sound and the first minute
@@ -413,7 +432,7 @@ and keeps `main` working.
 | Step | Work | Notes |
 |---|---|---|
 | **S0** | Rebase `story-mode` onto `main`; `PROTOCOL` 90, world 0.55; re-run the checks (3.2) | Needed first; the branch does not merge today |
-| **S1** | Presentation on `@potluck/hud`, `stage` and `saves`: objective banner, coins/XP bars, stat screen and errand board as own screens, title and results cards, progress in saves | Moves `luck-of-the-pot` off `ui.*` and `store` |
+| **S1** | Presentation on `@potluck/hud` and `stage`: objective banner, coins/XP bars, stat screen and errand board as own screens, title and results cards, progress by player name in the world's store | Moves `luck-of-the-pot` off `ui.*` and `store` |
 | **S2** | The `story` kind, seed and `gen` in `Plan`, `Kept.story`, Begin/Continue/Start over, market checks, share as a story | Market deploys first (hosting.md order) |
 | **S3** | Official story's title line, its page, first-run focus, Journal; Act 1 as a packaged story on the story kit | The first visible thing; `fits.rs` for Title |
 | **S4** | Discover: Stories tab, tile, page, rows, web, website snapshot, Workshop filter and checklist | Shares the tile and page parts, so mostly data |
@@ -424,22 +443,30 @@ and keeps `main` working.
 **The bar to hold it to** is the platform's: "four screenshots that look like four
 different games". The official story must replace several HUD parts (objective, coins,
 XP, guidance), have screens of its own (stats, journal, ledger, errand board), keep
-progress in `@potluck/saves`, work fully on a pad, pass the `fits.rs` checks at every
+progress per player in the story world, work fully on a pad, pass the `fits.rs` checks at every
 size, and be readable enough to remix. Any maker's story is held to the same list by the
 market's listing checklist, which is the reason to have one.
 
-### Open questions for Ken
+### Decided (Ken, 2026-12-23)
 
-- **Name of the tab.** "Stories" as asked; the title line is "Story". OK to use both?
-- **Blocks players change** in a story copy: kept (as above) or thrown away at each
-  chapter? Kept makes it feel like a world but lets a story break itself; a story may
-  reset its own places from its code either way.
-- **Co-op saves at home:** a guest on a home host keeps separate saves (the platform's
-  rule against hosts writing their guests a million coins). OK for stories too?
-- **Arcade hosting for stories**: a long, persistent copy is not a round. Plan: stories
-  are played alone, hosted for friends, or hosted on a LinuxGroove copy kept for the
-  party only (the Private room, later), not started on demand for strangers.
-- **Seed and Terms:** are stories remixable by default like creations? Assumed yes.
+- **Names:** the Discover tab is **Stories**; the title line is **Story**.
+- **Blocks:** changes are kept in that player's own story world, unique to them, and
+  they can invite others in. Some places, such as the insides of certain towns and
+  story-specific locations, are unbreakable (4.3).
+- **Co-op:** guests don't have saves of their own in a host's story: their data is kept
+  with the host's world. They can still play their own story separately.
+- **Where it runs:** a story always runs on the player's own computer. Inviting a friend
+  or a party makes the player the host, on their system. No Arcade hosting, no
+  LinuxGroove copies.
+
+### Still open
+
+- **Terms:** are stories remixable by default like creations? Assumed yes (CC BY 4.0 for
+  the official one).
+- **Cheating at home:** because the host holds everyone's story data, a modified game
+  could write itself a million coins. That is harmless here (no boards, no money, no
+  shop), so stories offer none of those; a story that publishes boards would need the
+  platform's rule that only our servers make real ones.
 
 ---
 
