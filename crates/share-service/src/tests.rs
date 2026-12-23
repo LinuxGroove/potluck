@@ -676,6 +676,8 @@ async fn jams_and_the_green() {
     assert_eq!(jams["current"]["entries"][0]["code"], code.as_str(), "{jams}");
     let (_, page) = m.page(&to, None).await;
     assert!(page.contains(&codes::pretty(&code)), "the jam's page lists it");
+    // Potluck's own games have covers built in
+    assert_eq!((m.page("/cover/base:bedwars", None).await.0, m.page("/cover/base:nothing", None).await.0), (200, 404));
     let (_, page) = m.page("/", None).await;
     assert!(page.contains(&format!("/jams/{slug}")), "Explore shows the jam running now");
     let (_, page) = m.page(&format!("/c/{code}"), None).await;

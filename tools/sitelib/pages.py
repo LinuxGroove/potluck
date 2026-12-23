@@ -260,6 +260,12 @@ class Pages:
                 '<p class="muted">Times are in your time zone. A game shown as ??? is a surprise until it opens.</p></div>'
                 '<script src="' + self.site.rel(page, "static/schedule.js") + '" defer></script>')
 
+    def slot_cover(self, page, game, alt):
+        """The cover of one of Potluck's own games, from assets/covers."""
+        if not (self.site.out / "img" / "covers" / f"{game}.jpg").exists():
+            return ""
+        return f'<img class="cover" src="{self.site.rel(page, f"img/covers/{game}.jpg")}" alt="{esc(alt)}" loading="lazy" decoding="async" width="1280" height="720">'
+
     def slot_shot(self, page, name, alt, cls="", sizes="100vw"):
         return self.shot(page, name, alt, cls, sizes, eager=cls == "bg")
 

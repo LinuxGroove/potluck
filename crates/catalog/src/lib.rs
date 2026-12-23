@@ -19,6 +19,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod calendar;
+pub mod covers;
 pub mod products;
 pub mod names;
 

@@ -1380,7 +1380,12 @@ fn decode(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     limits.max_image_width = Some(COVER_WIDE);
     limits.max_image_height = Some(COVER_WIDE);
     r.limits(limits);
-    let img = r.decode().ok()?.to_rgba8();
+    let img = r.decode().ok()?;
+    // cut to the shape tiles show, so a 16:9 cover isn't squashed into it
+    let (w, h) = (img.width(), img.height());
+    let shape = crate::photos::SIZE;
+    let (tw, th) = if w * shape.y > h * shape.x { (h * shape.x / shape.y, h) } else { (w, w * shape.y / shape.x) };
+    let img = img.crop_imm((w - tw) / 2, (h - th) / 2, tw.max(1), th.max(1)).to_rgba8();
     Some((img.width(), img.height(), img.into_raw()))
 }
 

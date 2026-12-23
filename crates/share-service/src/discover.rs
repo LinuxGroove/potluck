@@ -489,7 +489,7 @@ impl App {
                     None => {
                         let (g, themes) = base_facts(&base);
                         let players = g.players.map(|p| (p.0 as i64, p.1 as i64)).unwrap_or((0, 0));
-                        Item { key, code, name: s("name"), kind: "game".into(), play: "round".into(), about: s("about"), by: "Potluck".into(), genres: g.genres, themes, players, minutes: g.minutes.unwrap_or(0) as i64, pad: g.pad != Some(false), base, ..Default::default() }
+                        Item { key, code, name: s("name"), kind: "game".into(), play: "round".into(), about: s("about"), by: "Potluck".into(), genres: g.genres, themes, players, minutes: g.minutes.unwrap_or(0) as i64, pad: g.pad != Some(false), cover: potluck_catalog::covers::of(&base).is_some(), base, ..Default::default() }
                     }
                 };
                 it.official = !arcade;

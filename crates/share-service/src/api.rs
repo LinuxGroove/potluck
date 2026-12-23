@@ -796,6 +796,13 @@ async fn file(State(app): State<Shared>, Path(sha): Path<String>) -> Response {
 /// While a newer version of something checked for all ages waits to be looked
 /// at, everyone but its maker and the moderators gets the checked picture.
 async fn cover(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> Response {
+    // one of Potluck's own games, by `base:ID`
+    if let Some(base) = code.strip_prefix("base:") {
+        return match potluck_catalog::covers::of(base.trim_end_matches(".jpg")) {
+            Some(bytes) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "public, max-age=3600"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
+            None => (StatusCode::NOT_FOUND, "no cover").into_response(),
+        };
+    }
     let me = crate::web::page(&app, &h).me;
     let found = db::creation_by_code(&app.db(), &crate::codes::clean(code.trim_end_matches(".jpg"))).ok().flatten();
     let Some(c) = found.filter(|c| !c.cover.is_empty() && (c.visible_to_all() || me.as_ref().is_some_and(|m| m.user_id == c.owner || m.moderator))) else {

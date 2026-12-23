@@ -37,7 +37,7 @@ fn tile(i: &Item) -> Markup {
         t => theme(t).map(|t| t.0).unwrap_or(""),
     };
     let inside = html! {
-        @if i.cover { img.cover src={ "/cover/" (i.code) "?v=" (i.updated) } alt="" loading="lazy"; }
+        @if i.cover { img.cover src={ "/cover/" (if i.code.is_empty() { &i.key } else { &i.code }) "?v=" (i.updated) } alt="" loading="lazy"; }
         @else { span.cover.none aria-hidden="true" { (i.name.chars().next().unwrap_or(' ')) } }
         @if !badge.is_empty() { span.tag.badge { (badge) } }
         h3 { (i.name) }
