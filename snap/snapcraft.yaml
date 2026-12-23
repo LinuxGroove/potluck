@@ -49,6 +49,8 @@ apps:
       - network
       # hosting a world, and hearing worlds announced on the local network
       - network-bind
+      # recordings are written to the player's Videos folder
+      - home
 
 layout:
   # where libasound looks for its plugins (the PulseAudio one, below)
@@ -56,6 +58,17 @@ layout:
     bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/alsa-lib
 
 parts:
+  # ffmpeg writes the recordings (`record.rs` looks in $SNAP/usr/bin). Ubuntu's
+  # build has libx264 (GPL, run as a separate program, which the AGPL game
+  # may do); the game falls back to openh264 or VP9 if a build lacks it.
+  ffmpeg:
+    plugin: nil
+    stage-packages:
+      - ffmpeg
+    stage:
+      - usr/bin/ffmpeg
+      - usr/lib/*/*.so*
+      - usr/share/alsa
   # libasound's PulseAudio plugin and the client library it loads (PipeWire
   # desktops answer as PulseAudio too). The plugins package brings ffmpeg's
   # codecs for its other plugins, so only these files go in the snap.

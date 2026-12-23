@@ -6,11 +6,13 @@
 use bevy::prelude::*;
 
 use crate::creations::Library;
+use crate::crew::Crew;
+use crate::record::Record;
 use crate::input::Controls;
 use crate::net::Net;
 use crate::player::Me;
 use crate::settings::Settings;
-use crate::ui::{button, note, toggle, Act, Acts, Focus, Item, Screen, WorldInfo};
+use crate::ui::{button, go, note, toggle, Act, Acts, Focus, Item, Screen, WorldInfo};
 
 /// What the menus ask of this file (`Act::Film`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,6 +22,19 @@ pub enum Ask {
     Hide,
     /// The free camera.
     Fly,
+    /// The camera crew's page.
+    Options,
+    /// The camera crew on or off.
+    Crew,
+    /// Start or stop recording.
+    Record,
+    /// The next style, the next size, the HUD in or out of the film, stepping
+    /// every frame or not, and the folder the videos are in.
+    Style,
+    Quality,
+    Hud,
+    Cinematic,
+    Folder,
 }
 
 /// Blocks from the player the camera may go: past that the land may not be here.
@@ -49,7 +64,7 @@ pub struct Film {
     from: Option<Eye>,
     flight: Option<(Eye, Eye, f32)>,
     /// What to say at the foot of the screen, and for how much longer.
-    says: (String, f32),
+    pub(crate) says: (String, f32),
 }
 
 /// Whether the free camera may be used here, or why not.
@@ -64,21 +79,84 @@ pub fn may(info: &WorldInfo, watching: bool, lib: &Library) -> Result<(), &'stat
     }
 }
 
-pub fn page(focus: &Focus, settings: &Settings) -> (String, Vec<Item>) {
-    let mut v = vec![
+/// What the camera crew and the recorder are doing, for the menus.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Panel {
+    pub crew: bool,
+    /// Seconds recorded and frames that came late.
+    pub recording: Option<(u32, u32)>,
+    pub style: &'static str,
+    pub quality: &'static str,
+    pub keep_hud: bool,
+    pub cinematic: bool,
+}
+
+/// Keeps `WorldInfo.film` up to date.
+pub fn sync(crew: Res<Crew>, rec: Res<Record>, mut info: ResMut<WorldInfo>) {
+    let now = Panel {
+        crew: crew.on,
+        recording: rec.progress().map(|(s, d)| (s as u32, d)),
+        style: crew.style.name(),
+        quality: rec.quality.name(),
+        keep_hud: crew.keep_hud,
+        cinematic: rec.cinematic,
+    };
+    if info.film != now {
+        info.film = now;
+    }
+}
+
+/// Opens a folder in the system's file manager.
+fn open_folder(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't make {}: {e}", dir.display()))?;
+    let opener = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(dir).spawn().map(|_| ()).map_err(|_| format!("The videos are in {}", dir.display()))
+}
+
+pub fn page(focus: &Focus, settings: &Settings, info: &WorldInfo) -> (String, Vec<Item>) {
+    let mut v = vec![];
+    match info.film.recording {
+        Some((s, late)) => {
+            v.push(button("Stop recording", Act::Film(Ask::Record)));
+            v.push(note(format!("Recording {}:{:02}{}", s / 60, s % 60, if late > 0 { format!(", {late} frames came late") } else { String::new() })));
+        }
+        None => v.push(button("Record with a camera crew", Act::Film(Ask::Record))),
+    }
+    v.extend([
+        go("Camera crew", Act::Film(Ask::Options), if info.film.crew { "On" } else { "" }),
         button("Free camera", Act::Film(Ask::Fly)),
         button("Hide everything but the world", Act::Film(Ask::Hide)),
         toggle("Streamer mode", "streamer", settings.streamer),
         note("Streamer mode keeps names, codes and private messages off your screen."),
         button("Back", Act::Back),
-    ];
+    ]);
     if !focus.status.is_empty() {
         v.push(note(focus.status.clone()));
     }
     ("Stream and film".into(), v)
 }
 
-pub fn acts(mut acts: ResMut<Acts>, mut focus: ResMut<Focus>, mut film: ResMut<Film>, mut me: ResMut<Me>, info: Res<WorldInfo>, net: Res<Net>, lib: Res<Library>, c: Res<Controls>, voxels: Res<crate::world::Voxels>) {
+/// The camera crew: a camera that follows like an operator, to watch or record.
+pub fn crew_page(focus: &Focus, info: &WorldInfo) -> (String, Vec<Item>) {
+    let f = &info.film;
+    let mut v = vec![
+        button(if f.crew { "Stop the camera crew" } else { "Watch with a camera crew" }, Act::Film(Ask::Crew)),
+        go("Style", Act::Film(Ask::Style), f.style),
+        go("Size of the video", Act::Film(Ask::Quality), f.quality),
+        go("Keep the screen in the film", Act::Film(Ask::Hud), if f.keep_hud { "Yes" } else { "No" }),
+        go("Step every frame", Act::Film(Ask::Cinematic), if f.cinematic { "On" } else { "Off" }),
+        button("Open the videos folder", Act::Film(Ask::Folder)),
+        note("Stepping every frame is slower but never drops one, and has no sound."),
+        button("Back", Act::Back),
+    ];
+    if !focus.status.is_empty() {
+        v.push(note(focus.status.clone()));
+    }
+    ("Camera crew".into(), v)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn acts(mut acts: ResMut<Acts>, mut focus: ResMut<Focus>, mut film: ResMut<Film>, mut me: ResMut<Me>, info: Res<WorldInfo>, net: Res<Net>, lib: Res<Library>, c: Res<Controls>, voxels: Res<crate::world::Voxels>, mut crew: ResMut<Crew>, mut rec: ResMut<Record>, mut settings: ResMut<Settings>, tracks: Option<Res<crate::music::Tracks>>) {
     if !acts.0.iter().any(|a| matches!(a, Act::Film(_))) {
         return;
     }
@@ -88,6 +166,67 @@ pub fn acts(mut acts: ResMut<Acts>, mut focus: ResMut<Focus>, mut film: ResMut<F
         focus.status.clear();
         match ask {
             Ask::Open => focus.go(Screen::Film),
+            Ask::Options => focus.go(Screen::Crew),
+            Ask::Crew => {
+                if crew.on {
+                    crew.stop();
+                    film.hidden = false;
+                } else if info.in_world {
+                    crew.start();
+                    film.says = ("The camera crew follows you. Any menu brings everything back".into(), 4.0);
+                    focus.go(Screen::Playing);
+                } else {
+                    focus.status = "There's no world to film yet.".into();
+                }
+            }
+            Ask::Style => crew.style = crew.style.next(),
+            Ask::Quality => rec.quality = rec.quality.next(crate::record::handheld(&settings)),
+            Ask::Hud => crew.keep_hud = !crew.keep_hud,
+            Ask::Cinematic => {
+                if info.joined {
+                    focus.status = "Stepping every frame is for your own worlds: others can't wait.".into();
+                } else {
+                    rec.cinematic = !rec.cinematic;
+                }
+            }
+            Ask::Folder => {
+                if let Err(e) = open_folder(&crate::record::folder()) {
+                    focus.status = e;
+                }
+            }
+            Ask::Record if rec.on() => {
+                rec.stop();
+                if !rec.crew_before {
+                    crew.stop();
+                    film.hidden = false;
+                }
+                focus.status = "Finishing the file...".into();
+            }
+            Ask::Record => {
+                if !info.in_world {
+                    focus.status = "There's no world to film yet.".into();
+                } else if settings.young {
+                    focus.status = "Recording is off for younger players.".into();
+                } else {
+                    let credits = tracks.as_ref().map(|t| t.credits()).unwrap_or_default();
+                    let fixed = rec.cinematic && !info.joined;
+                    match rec.start(&settings, fixed, &credits) {
+                        Ok(_) => {
+                            rec.crew_before = crew.on;
+                            if !crew.on {
+                                crew.start();
+                            }
+                            // other players' names and codes stay off what's filmed
+                            if !crate::streamer::names(&net).is_empty() {
+                                settings.streamer = true;
+                            }
+                            film.hidden = !crew.keep_hud;
+                            focus.go(Screen::Playing);
+                        }
+                        Err(why) => focus.status = why,
+                    }
+                }
+            }
             Ask::Hide => {
                 film.hidden = true;
                 film.says = ("Any menu brings everything back".into(), 3.0);

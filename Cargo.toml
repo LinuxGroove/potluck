@@ -19,3 +19,7 @@ opt-level = 3
 codegen-units = 4
 lto = "thin"
 
+
+[patch.crates-io]
+# the game's sound can be copied into a film (vendor/bevy_audio/LINUXGROOVE.md)
+bevy_audio = { path = "vendor/bevy_audio" }
