@@ -1,0 +1,19 @@
+[package]
+name = "potluck-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Potluck as the library Android's app loads (mobile/android)"
+
+[lib]
+name = "potluck_android"
+crate-type = ["cdylib"]
+# nothing here runs anywhere but on Android
+test = false
+doctest = false
+
+# not under a target: Bevy's derives look for it here
+[dependencies]
+bevy = { version = "0.20.1", features = ["android-game-activity"] }
+potluck = { path = "../potluck" }

@@ -157,7 +157,8 @@ pub fn handheld() -> bool {
 
 #[cfg(not(target_os = "linux"))]
 pub fn handheld() -> bool {
-    false
+    // phones and tablets
+    cfg!(target_os = "android")
 }
 
 /// Whether a product name or chassis type is a handheld's: chassis types 30

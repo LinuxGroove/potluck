@@ -201,6 +201,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
+ "simd_cesu8",
  "thiserror 2.0.21",
 ]
 
@@ -6799,6 +6800,14 @@ dependencies = [
  "toml_edit",
  "tungstenite",
  "ureq",
+]
+
+[[package]]
+name = "potluck-android"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "potluck",
 ]
 
 [[package]]

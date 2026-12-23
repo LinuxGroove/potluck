@@ -5081,6 +5081,10 @@ pub fn cursor(
     mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
     mut was: Local<(bool, bool)>,
 ) {
+    // fingers need no cursor held (and phones have none)
+    if crate::touch::on() {
+        return;
+    }
     let Ok((window, mut opts)) = windows.single_mut() else { return };
     let grab = focus.playing() || focus.screen == Screen::Shooting;
     let ask = grab != was.0 || (window.focused && !was.1) || mouse.just_pressed(MouseButton::Left);

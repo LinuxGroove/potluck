@@ -358,6 +358,8 @@ pub fn device_label() -> &'static str {
         "Windows"
     } else if cfg!(target_os = "macos") {
         "Mac"
+    } else if cfg!(target_os = "android") {
+        "Android"
     } else {
         "Linux"
     }
@@ -502,6 +504,8 @@ fn platform() -> &'static str {
         "windows"
     } else if cfg!(target_os = "macos") {
         "macos"
+    } else if cfg!(target_os = "android") {
+        "android"
     } else {
         "linux"
     }
@@ -1957,6 +1961,7 @@ pub fn ping_body(install: &str) -> serde_json::Value {
         "linux" => "Linux",
         "windows" => "Windows",
         "macos" => "macOS",
+        "android" => "Android",
         o => o,
     };
     let arch = match std::env::consts::ARCH {

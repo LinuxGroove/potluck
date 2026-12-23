@@ -20,6 +20,7 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a -s "-screen 0 
 tools/tiers.sh [out=/tmp/potluck-tiers] [size=2560x1440] [binary]   # every lighting tier from four places, with frame rates and memory (on a real graphics card)
 POTLUCK_MEMORY=30 cargo run --bin potluck -- --play   # a line of RAM and graphics memory every 30 s (--memory=30 too); every run logs the full report when it quits
 python3 tools/memory_watch.py [~/potluck-memory] [2]   # writes down every Potluck process's RAM, graphics memory and CPU on this machine, from outside
+tools/android.sh [arm64-v8a|x86_64]        # the Android APK (needs the SDK and NDK; mobile/android/README.md); cargo run --bin potluck -- --touch tries its controls with a mouse
 tools/snap-project.sh potluck-server && (cd build/potluck-server && snapcraft pack)   # the server snap (potluck-market for the market's)
 CYCLES_DEVICE=OPTIX python tools/blocks.py -- assets/blocks 256 [only=grass_top,dirt]   # bake block textures (bpy wheel in a venv; drop CYCLES_DEVICE without a GPU)
 POTLUCK_SITE_DATA=$PWD/build/site-data cargo test -p potluck site:: && python3 tools/website.py   # the website in build/site, from the game's own data (site/README.md; tools/site-shots.sh shoots its pictures)
@@ -40,6 +41,7 @@ Run the tests before every commit. The market's tests find PostgreSQL in /usr/li
 | `src/cube_icon.rs` | Little isometric pictures of blocks for slots (hotbar, backpack, chests, Blocks sheet): `bake` draws a block's boxes from its own tiles with a shade down each side, a thin outline and a soft shadow, once at start (`BlockAtlas.cubes`, `thing_icon`) or when a creation's block arrives (`made::draw`); plants, water, thin sheets, gates and banners stay flat tiles. The hotbar's chosen slot lifts 2 px and grows 8% in one step (`HotbarIcon`), never eased |
 | `src/mesh.rs`, `textures.rs`, `render.rs` | 32³ chunk meshing in three layers, the generated block atlas (glowing tiles kept apart), sky, sun, lanterns, the lighting tiers (`Tier`: Low, Medium, High, Ultra) |
 | `src/player.rs`, `input.rs` | Walking, flying, building, survival; controls read once a frame into `Controls` |
+| `src/touch.rs`, `crates/potluck-android/`, `mobile/android/` | Playing by touch (on Android, or `--touch`): fingers are taken before Bevy sees them and end up in `Controls`; the game's `main.rs` as Android's library, which `cargo build` leaves out (`default-members`); and the app round it (its README has installing and what isn't there yet). `.github/workflows/android.yml` builds the APK |
 | `src/script.rs` | Luau VMs (one per creation, sandboxed, memory and time limits), the API, knobs, events, hot reload keeping creatures' state |
 | `src/behaviours.rs` | What creatures do with no code (world 0.10's `behaviors`): wandering, following food or whoever used them, running from a hit, chatter |
 | `src/halves.rs` | Client halves: a creation's `client` file, run on each player's own game with `@potluck/net` and a small part of the API |

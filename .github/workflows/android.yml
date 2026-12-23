@@ -1,0 +1,140 @@
+name: Android
+
+# Builds an APK to install by hand on a phone (mobile/android/README.md), and
+# starts the same game in an emulator. Pull requests run it only when they
+# touch what Android has of its own.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/android.yml
+      - mobile/android/**
+      - crates/potluck-android/**
+      - crates/potluck/src/touch.rs
+      - crates/potluck/src/main.rs
+      - tools/android*.sh
+      - Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # the runner has this one already
+  NDK: 29.0.14206865
+  CARGO_NDK: 4.1.2
+
+# a newer push replaces a build that's still running
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  apk:
+    name: APK for phones
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Stamp the version
+        run: tools/version.sh | tee VERSION
+      - name: Set the game server key
+        env:
+          GAME_SERVER_KEY: ${{ secrets.GAME_SERVER_KEY }}
+        run: |
+          if [ -z "$GAME_SERVER_KEY" ]; then
+            echo "::warning::GAME_SERVER_KEY is not set; this build can't share on the public game server"
+            exit 0
+          fi
+          case "$GAME_SERVER_KEY" in
+            *[!A-Za-z0-9_-]*) echo "::error::GAME_SERVER_KEY may only contain letters, digits, '-' and '_'"; exit 1 ;;
+          esac
+          printf '%s\n' "$GAME_SERVER_KEY" > server.key
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Build the APK
+        run: |
+          command -v cargo-ndk || cargo install cargo-ndk --locked --version "$CARGO_NDK"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK"
+          tools/android.sh arm64-v8a
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs build/android/*.apk
+          "$tools/zipalign" -c -P 16 4 build/android/*.apk
+          "$tools/aapt2" dump badging build/android/*.apk | head -20
+          ls -l build/android
+      # not zipped, so a phone's browser downloads something it can open
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/android/*.apk
+          archive: false
+          retention-days: 30
+
+  emulator:
+    name: Starts in an emulator
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Stamp the version
+        run: tools/version.sh | tee VERSION
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Build it for the emulator
+        env:
+          # quicker to build; only the phone's has to be small and fast
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          command -v cargo-ndk || cargo install cargo-ndk --locked --version "$CARGO_NDK"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK"
+          tools/android.sh x86_64
+          # room for the emulator
+          rm -rf target/x86_64-linux-android/release/{deps,build,incremental}
+          df -h /
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start the game
+        uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 40
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 6144M
+          disk-size: 6000M
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu swiftshader_indirect -feature Vulkan
+          script: tools/android-smoke.sh build/android/*.apk build/android-smoke
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-emulator
+          path: build/android-smoke
+          retention-days: 14

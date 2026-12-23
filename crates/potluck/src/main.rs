@@ -108,12 +108,19 @@ fn music_tracks() -> music::Tracks {
     })
 }
 
+/// What the game was started with: the command line, or on Android, which has
+/// none, what mobile/android read from `args.txt` (POTLUCK_ARGS).
+fn launch_args() -> impl Iterator<Item = String> {
+    let more = std::env::var("POTLUCK_ARGS").unwrap_or_default();
+    std::env::args().chain(more.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+}
+
 /// In a browser there's no command line: the page's address stands in for it,
 /// `?play&lighting=low` working as `--play --lighting=low`.
-fn main() {
+pub fn main() {
     // `--test=` and `--typecheck=` check a creation in the terminal and stop,
     // with no window, so anyone with only the game can run them
-    for a in std::env::args() {
+    for a in launch_args() {
         if let Some(what) = a.strip_prefix("--test=") {
             std::process::exit(potluck::cli::test("potluck", what, potluck::SEED));
         }
@@ -149,7 +156,7 @@ fn main() {
     }
     let mut settings = settings::Settings::load();
     share::launch_ping(&settings.server);
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = launch_args().collect();
     let opt = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("--{k}=")).map(|s| s.to_string()));
     // try a lighting tier without changing the setting: --lighting=high
     if let Some(l) = opt("lighting") {
@@ -343,6 +350,8 @@ fn main() {
     // what it holds in memory, logged on quitting (and every so often with
     // --memory[=seconds] or POTLUCK_MEMORY=seconds)
     memory::add(&mut app, &args);
+    // playing by touch: phones and tablets, or --touch to try it with a mouse
+    touch::add(&mut app, &args);
     // where a frame's time goes, logged with a shot: --timings
     if args.iter().any(|a| a == "--timings") {
         app.add_plugins((bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(), bevy::render::diagnostic::RenderDiagnosticsPlugin));

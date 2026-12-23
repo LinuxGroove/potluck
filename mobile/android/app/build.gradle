@@ -1,0 +1,61 @@
+plugins {
+    id "com.android.application"
+}
+
+// tools/android.sh passes both; versionCode has to go up with every build
+def name = providers.gradleProperty("potluckVersion").getOrElse("0.0.0-dev")
+def code = providers.gradleProperty("potluckCode").getOrElse("1").toInteger()
+
+android {
+    namespace = "com.linuxgroove.potluck"
+    compileSdk = 36
+
+    defaultConfig {
+        // builds to install by hand are an app of their own, so they never
+        // stand in the way of the one from a store, which has another key
+        applicationId = "com.linuxgroove.potluck.test"
+        minSdk = 26
+        targetSdk = 36
+        versionName = name
+        versionCode = code
+    }
+
+    signingConfigs {
+        // a key anyone can read, only so a new test build installs over the
+        // last one; a store build needs a real one, kept as a secret
+        sideload {
+            storeFile = rootProject.file("test.keystore")
+            storePassword = "potluck-test"
+            keyAlias = "test"
+            keyPassword = "potluck-test"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            signingConfig = signingConfigs.sideload
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // keeps the names in crash reports
+    packaging {
+        jniLibs.keepDebugSymbols += "**/*.so"
+    }
+
+    lint {
+        checkReleaseBuilds = false
+    }
+}
+
+dependencies {
+    // the version android-activity 0.6 (in Cargo.lock) is built against
+    implementation "androidx.games:games-activity:4.4.0"
+    implementation "androidx.appcompat:appcompat:1.7.1"
+    implementation "androidx.core:core:1.16.0"
+}

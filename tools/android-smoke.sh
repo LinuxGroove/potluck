@@ -1,0 +1,64 @@
+#!/bin/sh
+# Installs an APK on the emulator (or a phone) adb sees, starts it, and takes
+# pictures of the title and of a world, holding it to not having crashed.
+#
+#   tools/android-smoke.sh APK [out folder]
+set -eu
+apk=$1
+out=${2:-build/android-smoke}
+app=com.linuxgroove.potluck.test
+files=/sdcard/Android/data/$app/files
+mkdir -p "$out"
+
+finish() {
+	adb logcat -d >"$out/logcat.txt" || true
+	adb pull "$files/logs" "$out/" >/dev/null 2>&1 || true
+}
+trap finish EXIT
+
+# start NAME SECONDS ARGS...: a fresh start with these arguments, and a picture
+start() {
+	name=$1 wait=$2
+	shift 2
+	adb shell am force-stop $app
+	adb shell mkdir -p "$files"
+	# tests aren't players: no launch ping
+	adb shell "echo '$* DO_NOT_TRACK=1' > $files/args.txt"
+	adb shell am start -W -n $app/com.linuxgroove.potluck.MainActivity
+	n=0
+	while [ $n -lt "$wait" ]; do
+		sleep 15
+		n=$((n + 15))
+		if ! adb shell pidof $app >/dev/null; then
+			echo "$name: the game stopped after about $n s" >&2
+			adb logcat -d | grep -iE "potluck|RustStdout|panick|DEBUG  *:|AndroidRuntime" | tail -80 >&2
+			exit 1
+		fi
+		adb exec-out screencap -p >"$out/$name.png"
+	done
+	echo "$name: still running after $wait s"
+}
+
+adb install -r "$apk"
+adb logcat -c
+start title 90 --nosplash
+start world 180 --play --lighting=low
+# walk, and put a finger on Break
+size=$(adb shell wm size | sed 's/.*: //' | tr -d '\r')
+a=${size%x*} b=${size#*x}
+if [ "$a" -gt "$b" ]; then w=$a h=$b; else w=$b h=$a; fi
+adb shell input swipe $((h / 4)) $((h * 3 / 4)) $((h / 4)) $((h / 2)) 4000
+sleep 10
+adb exec-out screencap -p >"$out/walked.png"
+adb shell input tap $((w / 2 - h * 184 / 720)) $((h * 46 / 720))
+sleep 20
+adb exec-out screencap -p >"$out/paused.png"
+adb shell pidof $app >/dev/null
+# home and back, as a player leaves it
+adb shell input keyevent KEYCODE_HOME
+sleep 10
+adb shell am start -W -n $app/com.linuxgroove.potluck.MainActivity
+sleep 30
+adb exec-out screencap -p >"$out/back.png"
+adb shell pidof $app >/dev/null
+echo "came back from the background"
