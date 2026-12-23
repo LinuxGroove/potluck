@@ -364,9 +364,7 @@ And the type checker: `Pocket Cat: nothing the type checker is sure is wrong`.
 
 ## Step 7: Put it on the market
 
-Run the market's checks first (from source: `target/release/potluck-share check /path/to/pocket-cat`). **You should see** `pass  Made for Potluck: a creature called Pocket Cat`, `pass  Sounds: makes 1 sound of its own` and `pass  Code: every file compiles`.
-
-Then, as in Tutorial 2: **Esc**, **Creations in this world**, Pocket Cat, **Look inside**, **Share**, and choose **Share by code only** or **Share to Everyone**. **You should see** a code your friends can type into **Enter a code**. Their world gets your cats, with your fur color knob and all.
+The market checks your creation as you share it and tells you what to fix. As in Tutorial 2: **Esc**, **Creations in this world**, Pocket Cat, **Look inside**, **Share**, and choose **Share by code only** or **Share to Everyone**. **You should see** a code your friends can type into **Enter a code**. Their world gets your cats, with your fur color knob and all.
 
 > A **cover picture** makes your creation's card nicer: frame the cat in the world and ask your helper to take one with its `screenshot` tool.
 

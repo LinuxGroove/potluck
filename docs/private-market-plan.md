@@ -82,6 +82,10 @@ Roughly **1 to 1.5 weeks of one thread's time**, mostly S1. Opus at medium effor
 - Threads working on the market need the private repository added to the project; threads on the client need nothing new.
 - The private repo's `CLAUDE.md` says it **must not** copy public files in; it uses the submodule.
 
+## Status, 2026-12-23
+
+S1, S2, S3 and S4 are done: the market and its snap are built and published from `LinuxGroove/potluck-market`, and the code, tests, deploy files and snap build are gone from this repository. What S4 settled: the maker's `potluck-share check` command went with it (the tutorials now say the market checks a creation as it's shared; a public checks crate and a `potluck check` command remain an option), the arcade terms text the layout test used is copied into `fits.rs`, and the game's market tests run against the private repository's build (`POTLUCK_TEST_MARKET_BIN`). The sections below are the plan as it was written.
+
 ## What S1 and S2 found, and what S4 still needs
 
 S1 (this repository) and S2 (`LinuxGroove/potluck-market`, pull request 1 there) are built. S4, taking `crates/share-service` out of this repository, has four things to settle first, found while doing S2:
