@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 54), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 54), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 1), ("shop", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -554,6 +554,8 @@ pub struct GameShared {
     pub stages: crate::stage::Stages,
     /// What games keep for the players here (`saves`).
     pub saves: crate::saves::Saves,
+    /// What the players here have for good in games (`shop`).
+    pub shop: crate::shop::Shop,
     /// What each creation grants each player (`world.perk`), where it isn't
     /// 0: (player, creation, index into `PERKS`).
     pub perks: BTreeMap<(u32, String, usize), f32>,
@@ -1108,6 +1110,8 @@ pub(crate) struct Waiting {
     heard_from: HashMap<u32, f32>,
     /// What `saves.ready` calls.
     saves_ready: Option<Function>,
+    /// What `shop.on` calls.
+    shop_on: Option<Function>,
 }
 
 impl Waiting {
@@ -2063,6 +2067,7 @@ impl Vm {
         // a mistake in what it does to the screen is told here, as one in a sound is
         potluck_hud::Def::read(&creation.manifest.hud)?;
         let tunes = potluck_hud::tunes::read(&creation.manifest.tunes)?;
+        crate::shop::read(&creation.manifest.products, &creation.manifest.pictures)?;
         if creation.manifest.pictures.len() > potluck_hud::MAX_PICTURES {
             return Err(format!("a creation has at most {} [pictures]", potluck_hud::MAX_PICTURES));
         }
@@ -3640,6 +3645,61 @@ impl Vm {
                     })?,
                 )?;
             }
+            // shop 0.1: what players have for good in this game (`crate::shop`)
+            let shop = lua.create_table()?;
+            {
+                let offers = Arc::new(creation.manifest.products.clone());
+                let known = |offers: &potluck_catalog::products::Products, id: &str| -> mlua::Result<()> {
+                    if offers.contains_key(id) {
+                        return Ok(());
+                    }
+                    let all: Vec<&str> = offers.keys().map(String::as_str).collect();
+                    Err(bad(format!("there's no [products.{id}] in potluck.toml{}", if all.is_empty() { String::new() } else { format!(" (there's {})", all.join(", ")) })))
+                };
+                let (sh, me, w) = (shared.clone(), creation.id.clone(), waiting.clone());
+                shop.set(
+                    "on",
+                    lua.create_function(move |_, f: Function| {
+                        if w.lock().unwrap().shop_on.replace(f).is_some() {
+                            return Err(bad("shop.on takes one function: it hears of everything everyone has"));
+                        }
+                        sh.lock().unwrap().shop.want(&me);
+                        Ok(())
+                    })?,
+                )?;
+                let (sh, me, o) = (shared.clone(), creation.id.clone(), offers.clone());
+                shop.set(
+                    "owns",
+                    lua.create_function(move |_, (player, id): (Value, String)| {
+                        known(&o, &id)?;
+                        let mut sh = sh.lock().unwrap();
+                        sh.shop.wants.insert(me.clone());
+                        Ok(sh.shop.owns(&me, pid_of(&player)?, &id))
+                    })?,
+                )?;
+                let (sh, me, o) = (shared.clone(), creation.id.clone(), offers.clone());
+                shop.set(
+                    "offer",
+                    lua.create_function(move |_, (player, id): (Value, String)| {
+                        known(&o, &id)?;
+                        let pid = pid_of(&player)?;
+                        let mut sh = sh.lock().unwrap();
+                        sh.shop.wants.insert(me.clone());
+                        let now = sh.ui.time;
+                        Ok(sh.shop.offer(&me, pid, &id, now))
+                    })?,
+                )?;
+                shop.set(
+                    "list",
+                    lua.create_function(move |lua, ()| {
+                        let t = lua.create_table()?;
+                        for (id, p) in offers.iter() {
+                            t.push(lua.create_table_from([("id", id.as_str()), ("name", &p.name), ("kind", &p.kind), ("about", &p.about)])?)?;
+                        }
+                        Ok(t)
+                    })?,
+                )?;
+            }
             // power 0.1: loads other creations register with the grids the
             // Power creation works out
             let power = lua.create_table()?;
@@ -3819,6 +3879,7 @@ impl Vm {
                         "hud" => Value::Table(hud.clone()),
                         "stage" => Value::Table(stage.clone()),
                         "saves" => Value::Table(saves.clone()),
+                        "shop" => Value::Table(shop.clone()),
                         "test" => Value::Table(t2.clone()),
                         "sky" => Value::Table(sky.clone()),
                         "power" => Value::Table(power.clone()),
@@ -5077,6 +5138,7 @@ impl Scripts {
         sh.haste_changed.extend(hasted);
         sh.stages.forget_creation(id);
         sh.saves.wants.remove(id);
+        sh.shop.stop(id);
         sh.might.retain(|k, _| k.1 != id);
         let gifted: Vec<u32> = sh.perks.keys().filter(|k| k.1 == id).map(|k| k.0).collect();
         sh.perks.retain(|k, _| k.1 != id);
@@ -6361,6 +6423,14 @@ impl Scripts {
                     for (pid, kept) in settled {
                         let Some(p) = players.iter().find(|p| p.id == pid) else { continue };
                         f.call::<()>((player_table(lua, p)?, kept))?;
+                    }
+                }
+                // what players have in it (shop 0.1)
+                if let Some(f) = { let g = waiting.lock().unwrap().shop_on.clone(); g } {
+                    let news = drop_shared.lock().unwrap().shop.news(id, |p| players.iter().any(|q| q.id == p));
+                    for (pid, product) in news {
+                        let Some(p) = players.iter().find(|p| p.id == pid) else { continue };
+                        f.call::<()>((player_table(lua, p)?, product))?;
                     }
                 }
                 // what players did to blocks

@@ -90,6 +90,8 @@ pub enum Doing {
     FriendCode,
     /// Telling how a visit to Discover went.
     Saw,
+    /// Getting something a game offers.
+    Get,
 }
 
 struct Rule {
@@ -105,7 +107,7 @@ struct Rule {
 }
 
 impl Doing {
-    pub const ALL: [Doing; 11] = [Doing::Ask, Doing::Invite, Doing::Follow, Doing::Vote, Doing::Favorite, Doing::Report, Doing::Suggest, Doing::List, Doing::Rename, Doing::FriendCode, Doing::Saw];
+    pub const ALL: [Doing; 12] = [Doing::Ask, Doing::Invite, Doing::Follow, Doing::Vote, Doing::Favorite, Doing::Report, Doing::Suggest, Doing::List, Doing::Rename, Doing::FriendCode, Doing::Saw, Doing::Get];
 
     fn rule(self) -> Rule {
         const NONE: (i64, i64) = (i64::MAX, 1);
@@ -121,6 +123,7 @@ impl Doing {
             Doing::List => r("list", [3, 5, 20], NONE, NONE, "share something new to Everyone"),
             Doing::Rename => r("rename", [3, 3, 3], NONE, NONE, "change your name or picture"),
             Doing::Saw => r("saw", [60, 60, 60], (6, 600), NONE, "tell us more"),
+            Doing::Get => r("get", [30, 60, 100], (10, 600), (10, DAY), "get more things"),
             Doing::FriendCode => r("friend_code", [3, 3, 3], NONE, NONE, "make a new friend code"),
         }
     }

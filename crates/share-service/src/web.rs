@@ -185,6 +185,7 @@ pub(crate) fn layout_with(app: &App, p: &Page, title: &str, q: &str, social: Opt
                                 a href="/fleet" { "Fleet" }
                                 a href="/fleet/testing" { "Testing" }
                                 a href="/fleet/video" { "Video creators" }
+                                a href="/fleet/shop" { "Offers" }
                                 a href="/fleet/audit" { "Who did what" }
                                 a href=(app.cfg.public_url) { "Market" }
                             }
@@ -556,6 +557,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                     }
                 }
                 (contents(&toml, &files))
+                (crate::shop_web::offers(&app, &c, &toml, mine, parent.as_ref().map(|p| p.license.as_str())))
                 @if toml.is_world() {
                     @let runs = app.world_runs(&c);
                     div.box {
@@ -1220,6 +1222,7 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
                 a.btn href="/me/devices" { "Your devices" }
                 a.btn href="/me/servers" { "Your servers" }
                 a.btn href="/me/saves" { "Your progress in games" }
+                a.btn href="/me/things" { "Things you have" }
                 @if !me.young { a.btn href="/me/video" { "Video creators" } }
                 form.inline method="post" action="/signout" { button.btn type="submit" { "Sign out" } }
             }

@@ -182,6 +182,8 @@ pub struct Me {
     /// Messages creations sent their client halves on this game, for
     /// `halves::run` to hand over.
     pub notes: Vec<crate::script::Note>,
+    /// What the world told this game about the shop.
+    pub shop: Vec<crate::shop::Tell>,
     /// How many lots of changes to the pockets creations have made here
     /// (`world.give`, `world.take`), for the host to know a report is new.
     pub pockets_seen: u32,
@@ -316,6 +318,7 @@ impl Default for Me {
             panel: None,
             captions: vec![],
             notes: vec![],
+            shop: vec![],
             pockets_seen: 0,
             cursor: None,
             fetching: None,

@@ -41,7 +41,7 @@ end)
 | [`@potluck/ui`](#ui) | 0.8 | 9 |
 | [`@potluck/sound`](#sound) | 0.3 | 3 |
 | [`@potluck/net`](#net) | 0.2 | 2 |
-| [`@potluck/test`](#test) | 0.18 | 41 |
+| [`@potluck/test`](#test) | 0.18 | 44 |
 | [`@potluck/sky`](#sky) | 0.2 | 8 |
 | [`@potluck/power`](#power) | 0.1 | 5 |
 | [`@potluck/portals`](#portals) | 0.3 | 4 |
@@ -50,6 +50,7 @@ end)
 | [`@potluck/hud`](#hud) | 0.1 | 5 |
 | [`@potluck/stage`](#stage) | 0.1 | 7 |
 | [`@potluck/saves`](#saves) | 0.1 | 6 |
+| [`@potluck/shop`](#shop) | 0.1 | 4 |
 
 ## world
 
@@ -315,6 +316,10 @@ test.shown: (player: Player | number, id: string) -> string?
 test.stage: (player: Player | number) -> { [string]: any }
 -- 0.18: what @potluck/saves keeps for them, by key, also once they've left
 test.saved: (player: Player | number) -> { [string]: any }
+-- 0.18: what @potluck/shop offered them since you last asked; saying yes to something; and what they have
+test.offered: (player: Player | number) -> string?
+test.get: (player: Player | number, product: string) -> ()
+test.owns: (player: Player | number, product: string) -> boolean
 -- 0.18: they go; test.player with the same name brings them back
 test.leave: (player: Player | number) -> ()
 -- 0.12: a container's slots and things
@@ -435,6 +440,19 @@ saves.keys: (player: Player | number) -> { string }
 saves.used: (player: Player | number) -> number
 -- "official" with their account, "here" on the host's computer, "nowhere", or nil until it's ready
 saves.kind: (player: Player | number) -> string?
+```
+
+## shop
+
+`local shop = require("@potluck/shop@0.1")`
+
+```luau
+-- called for everything each player has: as they come in, when they get it, and again after a reload
+shop.on: (fn: (player: Player, product: string) -> ()) -> ()
+shop.owns: (player: Player | number, product: string) -> boolean
+-- false when they have it, or you offered them something in the last 10 seconds
+shop.offer: (player: Player | number, product: string) -> boolean
+shop.list: () -> { { id: string, name: string, kind: string, about: string } }
 ```
 
 ## A creature

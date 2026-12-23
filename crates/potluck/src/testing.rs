@@ -107,6 +107,10 @@ function test.daytime(time) ask("daytime", time) end
 -- 0.16: the host opens or closes the share screen (`world.sharing`)
 function test.sharing(on) ask("sharing", on) end
 -- 0.17: whether a creation has a player carry something (`world.carry`)
+-- 0.18: what `@potluck/shop` offered a player last, them saying yes, and what they have
+function test.offered(player) return ask("offered", player) end
+function test.get(player, product) ask("get", player, product) end
+function test.owns(player, product) return ask("owns", player, product) end
 function test.carrying(player) return ask("carrying", player) end
 -- 0.11: a player types a command creations answer ("home"), heard as `command`
 function test.command(player, name) ask("command", player, name) end
@@ -384,6 +388,9 @@ struct Harness {
     /// those it can't keep anything for, and everyone who ever came.
     saved: BTreeMap<String, serde_json::Value>,
     unsaved: std::collections::BTreeSet<String>,
+    /// What it was last seen to offer each player (`test.offered`), and all it offers.
+    offered: BTreeMap<u32, String>,
+    offers: Vec<String>,
     came: Vec<(u32, String)>,
     /// Real time the creation's ticks took, together and the longest.
     spent: Duration,
@@ -398,7 +405,7 @@ enum Stop {
 
 impl Harness {
     fn new(creation: &Creation, voxels: Voxels, src: &str) -> Result<Harness, String> {
-        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default(), sent_on: false, saved: BTreeMap::new(), unsaved: Default::default(), came: vec![], spent: Duration::ZERO, longest: Duration::ZERO };
+        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default(), sent_on: false, saved: BTreeMap::new(), unsaved: Default::default(), offered: BTreeMap::new(), offers: creation.manifest.products.keys().cloned().collect(), came: vec![], spent: Duration::ZERO, longest: Duration::ZERO };
         h.scripts.start(creation, &mut h.herd).map_err(|e| format!("it didn't start: {e}"))?;
         let Harness { scripts, voxels, herd, id, .. } = &mut h;
         let vm = scripts.vms.get_mut(id.as_str()).ok_or("it didn't start")?;
@@ -842,6 +849,14 @@ impl Harness {
                     }
                     _ => {}
                 }
+                // what they have in it for good already
+                let owns: Vec<String> = opts.as_ref().and_then(|o| o.get::<Option<Vec<String>>>("owns").ok().flatten()).unwrap_or_default();
+                if let Some(id) = owns.iter().find(|id| !self.offers.contains(id)) {
+                    return Err(Stop::Problem(format!("test.player: there's no [products.{id}] in potluck.toml")));
+                }
+                for id in &owns {
+                    self.scripts.shared.lock().unwrap().shop.got(&self.id, FIRST_PLAYER + n, id);
+                }
                 let survival = opts.as_ref().and_then(|o| o.get::<Option<bool>>("survival").ok().flatten()).unwrap_or(false);
                 // what they carry, put in their pockets as the game would
                 let mut pockets = crate::items::Slots::default();
@@ -1067,6 +1082,29 @@ impl Harness {
             "sharing" => {
                 let on = arg(1).and_then(|v| v.as_boolean()).unwrap_or(false);
                 self.scripts.set_sharing(on);
+                nothing
+            }
+            "offered" => {
+                let p = self.player(arg(1), "offered")?.id;
+                for (pid, _, product) in self.scripts.shared.lock().unwrap().shop.take_offers() {
+                    self.offered.insert(pid, product);
+                }
+                match self.offered.remove(&p) {
+                    Some(id) => one(Value::String(self.lua().create_string(id).map_err(fail)?)),
+                    None => one(Value::Nil),
+                }
+            }
+            "get" | "owns" => {
+                let p = self.player(arg(1), &op)?.id;
+                let id = arg(2).and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap_or_default();
+                let mut sh = self.scripts.shared.lock().unwrap();
+                if op == "owns" {
+                    return one(Value::Boolean(sh.shop.owns(&self.id, p, &id)));
+                }
+                if !self.offers.contains(&id) {
+                    return Err(Stop::Problem(format!("test.get: there's no [products.{id}] in potluck.toml")));
+                }
+                sh.shop.got(&self.id, p, &id);
                 nothing
             }
             "carrying" => {

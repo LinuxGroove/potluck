@@ -285,7 +285,7 @@ fn main() {
         .add_systems(Update, ui::drop_outside.after(ui::menu_input).before(game::do_acts))
         .add_plugins((stage::view::add, stage::tune::add))
         .init_resource::<party::Line>()
-        .add_systems(Update, (party::tick.after(chat::acts).before(worlds::acts), (video::keep, video::acts, arcade::acts, arcade::wait, numbers::acts, film::acts).chain().after(party::tick).before(worlds::acts), party::acts.after(worlds::acts).before(game::do_acts), party::corner))
+        .add_systems(Update, (party::tick.after(chat::acts).before(worlds::acts), (video::keep, video::acts, arcade::acts, arcade::wait, numbers::acts, film::acts, shop::acts).chain().after(party::tick).before(worlds::acts), party::acts.after(worlds::acts).before(game::do_acts), party::corner))
         .add_systems(Update, input::trace_pointer)
         .init_resource::<film::Film>()
         .add_systems(Update, (film::fly.after(input::read).before(ui::menu_input).before(player::place_camera), film::says))

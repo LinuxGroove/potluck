@@ -98,6 +98,9 @@ pub struct Manifest {
     /// What it feels like or when it fits, up to three from the list.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub themes: Vec<String>,
+    /// What it offers players to have for good: `[products.moon]` (`shop`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub products: potluck_catalog::products::Products,
     /// Other creations it's built from, by the name it gives them:
     /// `[uses]`, each a market code and a version (`crate::uses`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -192,6 +195,7 @@ impl Default for Manifest {
             game: Default::default(),
             themes: vec![],
             uses: BTreeMap::new(),
+            products: BTreeMap::new(),
         }
     }
 }

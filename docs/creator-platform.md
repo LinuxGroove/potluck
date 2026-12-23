@@ -1,6 +1,6 @@
 # A creator's dream: games with their own signature
 
-Status: plan only (2026-12-22). Nothing here is built. Ken's goal: people make entirely new games and worlds inside Potluck, each with its own creative signature, and creators can replace the map, hotbar, health, XP and the rest. This page is also the review of [market-discovery.md](market-discovery.md) and [menu-system.md](menu-system.md) against that goal.
+Status: built (December 2026, pull request 212), except the last stage: the two games Kaden and Drew make (section 10). Written as the plan, and kept as the reasons why. Ken's goal: people make entirely new games and worlds inside Potluck, each with its own creative signature, and creators can replace the map, hotbar, health, XP and the rest. This page is also the review of [market-discovery.md](market-discovery.md) and [menu-system.md](menu-system.md) against that goal.
 
 ![Four games in the same engine, each with its own screen](market-discovery/c-four-games.jpg)
 

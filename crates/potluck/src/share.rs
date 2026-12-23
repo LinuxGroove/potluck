@@ -106,6 +106,7 @@ pub enum Done {
     Followed(String, bool),
     Arcade(crate::arcade::News),
     Numbers(crate::numbers::News),
+    Shop(crate::shop::News),
     /// The makers this player follows, and how many follow them.
     Follows(Vec<Maker>, i64),
     /// All the player's own creations on the market.
@@ -838,6 +839,15 @@ fn trusted_key(market: &str, shown: &str) -> Result<String, String> {
         }
         None => Err("the market didn't say how to check its signatures".into()),
     }
+}
+
+/// The key a market's signatures are checked with, if this game knows it.
+pub fn kept_key(market: &str) -> Option<String> {
+    if let Some(k) = MARKET_KEY.filter(|_| market.trim_end_matches('/') == DEFAULT_MARKET) {
+        return Some(k.to_string());
+    }
+    let keys: BTreeMap<String, String> = serde_json::from_str(&std::fs::read_to_string(crate::settings::data_dir().join("market-keys.json")).ok()?).ok()?;
+    keys.get(market).cloned()
 }
 
 fn mine_cache_path() -> std::path::PathBuf {
@@ -1718,6 +1728,33 @@ impl ShareJobs {
             };
             let r = r.map_err(|e| sentence(&e.text())).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
             Done::Arcade(crate::arcade::News::Stands(code, r))
+        });
+    }
+
+    /// A note of what the player has in a creation, for the world they're in.
+    pub fn owned(&self, who: &Who, creation: &str, code: &str, word: &str) {
+        let (creation, path, word) = (creation.to_string(), format!("/api/c/{code}/owned"), word.to_string());
+        self.run(who, move |c| match c.market("POST", &path, Some(json!({ "word": word }))).ok().and_then(|v| v["note"].as_str().map(String::from)) {
+            Some(note) => Done::Shop(crate::shop::News::Note(creation, note)),
+            None => Done::Quiet,
+        });
+    }
+
+    /// What the market says about something a game offers.
+    pub fn product(&self, who: &Who, code: &str, product: &str) {
+        let (code, product) = (code.to_string(), product.to_string());
+        self.run(who, move |c| {
+            let r = c.market("GET", &format!("/api/c/{code}/offers/{product}"), None).map_err(|e| sentence(&e.text())).and_then(|v| serde_json::from_value(v).map_err(|_| "This needs a newer Potluck.".into()));
+            Done::Shop(crate::shop::News::Info(code, product, r))
+        });
+    }
+
+    /// Yes to it. `parent` is whether a parent said so, for a younger player.
+    pub fn get_product(&self, who: &Who, code: &str, product: &str, parent: bool) {
+        let (code, product) = (code.to_string(), product.to_string());
+        self.run(who, move |c| {
+            let r = c.market("POST", &format!("/api/c/{code}/offers/{product}"), Some(json!({ "parent": parent }))).map(|_| ()).map_err(|e| sentence(&e.text()));
+            Done::Shop(crate::shop::News::Got(code, product, r))
         });
     }
 

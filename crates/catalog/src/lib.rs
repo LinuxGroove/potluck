@@ -19,6 +19,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod calendar;
+pub mod products;
 pub mod names;
 
 /// How a game plays: (key, what players see).

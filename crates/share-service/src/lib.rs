@@ -42,6 +42,8 @@ pub mod tags;
 pub mod testpg;
 pub mod saves;
 pub mod saves_web;
+pub mod shop;
+pub mod shop_web;
 pub mod video;
 pub mod video_web;
 pub mod web;
@@ -70,6 +72,7 @@ pub fn router(app: std::sync::Arc<market::App>) -> axum::Router {
         .merge(arcade_web::routes())
         .merge(video_web::routes())
         .merge(makers_web::routes())
+        .merge(shop_web::routes())
         .with_state(app)
 }
 

@@ -554,6 +554,41 @@ end)
 - Players start over themselves, on the market's website. Never make them lose something because a key is missing: a new version of your game meets old progress, so give every `get` an `or`. If you change what a key means, keep a `version` key and bring old progress up to date in `ready`. If an update does spoil someone's progress, they can go back to how it was before it.
 - Tests: `test.player("Ada", { saved = { coins = 5 } })` comes with progress, `test.saved(player)` is what's kept, and `test.leave(player)` followed by `test.player` with the same name is the next round.
 
+<!-- page: shop | Things players have for good in your game (`shop`): passes and things to wear -->
+
+### `@potluck/shop` 0.1
+
+Things a player gets once and has for good in your game: a pass that opens nine more holes, a hat, a color for their kart. Everything is free for now. Name them in `potluck.toml`, up to 20:
+
+```toml
+[needs]
+shop = "0.1"
+
+[products.moon]              # small letters, digits and _; never change it, since players have it by this name
+name = "The moon course"
+kind = "pass"                # "pass" opens something, "item" is a thing they have
+about = "Nine more holes, where every ball flies three times as far."
+```
+
+```luau
+local shop = require("@potluck/shop")
+local open = {}
+shop.on(function(player, product)              -- everything each player has, as they come in and as they get it
+	if product == "moon" then open[player.id] = true end
+end)
+input.on("moon", function(player)
+	if not open[player.id] then shop.offer(player, "moon") end
+end)
+```
+
+- `shop.on(fn)` calls `fn(player, product)` for each thing a player has: a moment after they come in, when they say yes to something, and again after a reload. Give it one function, and do in it whatever the thing is for.
+- `shop.offer(player, product)` asks them. Potluck asks on a screen of its own, with the name and the words the market has, over your game and never over a menu, and a player under 13 needs a parent's yes. It returns false when they have it already or you offered them something in the last 10 seconds. There's no answer to wait for: `shop.on` hears a yes, and a no is a no (they aren't asked about it again for 30 seconds).
+- `shop.owns(player, product)` says whether they have it as far as this world knows, and `shop.list()` is what potluck.toml says: `id`, `name`, `kind` and `about`.
+- Until your game is shared, what's got in it is for practice, and gone when the world is left. Afterwards it's on the player's account, in every world and version of your game. A new version can't take it back, so don't take a product out that players have.
+- Offer when a player asks for something (a button, a door they walk up to), not as they come in. No countdowns, no surprises about what's in it, and nothing that helps one player beat another. The market's checks read the words, and staff can stop a game offering anything new.
+- Never say a price or ask for money in your own words.
+- Tests: `test.player("Ada", { owns = { "moon" } })` has it already, `test.offered(player)` is what you offered them since the last time you looked, `test.get(player, "moon")` says yes for them, and `test.owns(player, "moon")` says whether they have it.
+
 <!-- page: buttons | Buttons of your own (`input`) -->
 
 ### `@potluck/input` 0.1
@@ -977,6 +1012,7 @@ end)
 - `test.danger(level)` (0.7) sets the world's danger for the case (`"peaceful"`, `"gentle"`, `"normal"` or `"hard"`; Gentle until it's set). A survival player whose health runs out in a case is heard as `player_fell` where they stand, and is whole again.
 - `test.stage(player)` (0.18) is what `@potluck/stage` has them see now: `camera`, `world`, `music`, `dress`, `moves` and `title`, each with what you set, or nil when it's Potluck's own.
 - `test.saved(player)` (0.18) is what `@potluck/saves` keeps for them, by key, also once they've left. `test.player`'s `saved = { coins = 5 }` is what they come with, and `saved = false` is a player nothing can be kept for. `test.leave(player)` (0.18) has them go, and `test.player` with the same name brings them back.
+- `test.offered(player)`, `test.get(player, product)` and `test.owns(player, product)` (0.18) are for `@potluck/shop`: what they were offered last, them saying yes, and what they have. `test.player`'s `owns = { "moon" }` is what they had before.
 - `test.carrying(player)` (0.17) says whether `world.carry` has them carry something.
 - `test.sharing(on)` (0.16) opens or closes the host's share screen, for `world.sharing`.
 - `test.daytime(time)` (0.8) sets the time of day for the case, 0 to 1 (0 midnight, 0.25 sunrise, 0.5 noon), and it stays there: the sun doesn't go around in a case. Set it past 0.5 and then back near 0 to have a day go by. The sky starts clear, in spring after the thaw (0.3 of the way through), and `sky.set_weather` and `sky.set_season` set it for the case.

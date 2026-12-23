@@ -203,6 +203,21 @@ What to keep, all in `/var/snap/potluck-market/common/`:
 
 Files: with `store=s3` and `s3.public-url` (a bucket with a CDN in front), the game fetches creations' files from the CDN and the market only sends small JSON. Files are named by their SHA-256 and never change, so they cache forever (`/f/<sha>` already says `immutable`).
 
+### Updating to the creator platform
+
+Nothing has to be started over. The market adds its new columns and tables at its first start and runs its one-time changes once (`db::ONCE`, remembered in `done_once`); worlds, saves and codes stay as they are.
+
+1. **Back up the market**: `sudo snap save potluck-market` keeps everything, PostgreSQL and Forgejo too.
+2. **Servers and nodes first**, then the market, then the games. The game and its servers have to be the same `PROTOCOL` (89), so tell testers to update the same day. An older server still reports to the new market, and a newer one to an older market.
+3. **Official servers become ours by themselves.** Servers the market already lists as official get `ours`, which is what lets them keep players' progress. A server added later gets it from the token `sudo potluck-market.admin server-token HANDLE NAME` makes. Never give that token to anyone else's server: it can read and write what players keep.
+4. **The Arcade** stays off until a node's `server.toml` says `arcade = true` under `[fleet]`. Only turn it on where neither the market nor the Lobby runs.
+5. **Look round the staff pages**: `/fleet/arcade`, `/fleet/video` and `/fleet/shop` are new, and creations that were checked for all ages keep it.
+6. **The website** needs a new run of its workflow after the market's update, to pick up the rows, genres and themes.
+
+To go back, `sudo snap revert potluck-market`. The older market ignores the new columns and tables, so nothing is lost but what was made in the new ones since; `sudo snap restore` brings back the backup whole.
+
+A market only for trying things sets `sudo snap set potluck-market shop-test=true`, which marks everything players get as for testing.
+
 ### Play testing
 
 Invited grown-ups send feedback from a secret page, and the market files each report as a GitHub issue in LinuxGroove/potluck (label `playtest`), then shows the tester whether it's open, assigned, fixed or closed as won't fix. It does nothing until a token is entered. Run it on the fleet console's **Testing** page (admins only):

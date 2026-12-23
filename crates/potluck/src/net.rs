@@ -260,6 +260,8 @@ pub enum Msg {
     /// An op set the time of day.
     Time(f32),
     Tweak { id: String, knobs: BTreeMap<String, serde_json::Value> },
+    /// What someone has, or is offered, in a game (`shop`, PROTOCOL 89).
+    Shop(crate::shop::Tell),
     /// The creation that has your controls now (`input.focus`), or none.
     Focus(Option<String>),
     /// A line a creation shows on your screen (`ui.show`), or hides with None.
@@ -2047,6 +2049,14 @@ impl Net {
         }
     }
 
+    pub fn send_shop(&self, pid: u32, t: crate::shop::Tell) {
+        if let Role::Host(h) = &self.role {
+            if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
+                let _ = o.send(frame_msg(&Msg::Shop(t)));
+            }
+        }
+    }
+
     /// What a creation shows one player, or asks them.
     pub fn send_ui(&self, pid: u32, change: crate::script::UiChange) {
         if let Role::Host(h) = &self.role {
@@ -3113,6 +3123,7 @@ pub fn client_net(
                 Msg::Sky(sky) => weather.take(sky),
                 Msg::Strike(at) => crate::sky::strike(&mut weather, &mut thunder, Vec3::from_array(at), Some(me.pos)),
                 Msg::Net(n) => me.notes.push(n),
+                Msg::Shop(t) => me.shop.push(t),
                 Msg::Pockets { seq, changes } => {
                     me.change_pockets(&changes);
                     me.pockets_seen = seq;

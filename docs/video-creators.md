@@ -1,6 +1,6 @@
 # Video creators: helping people film and share Potluck
 
-**Status: plan (Ken, 2026-12-22). Nothing here is built.** Ken asked for a way to encourage YouTubers and streamers to play and promote Potluck and the games people make in it, with an application that a staff member approves, and with approved creators able to play under a different name so nobody recognizes them.
+**Status: built (Ken's ask, December 2026, pull request 212).** Known limits: a ban on one server goes by the name it saw, blocked players aren't kept apart from someone incognito, and early access is given by hand. Ken asked for a way to encourage YouTubers and streamers to play and promote Potluck and the games people make in it, with an application that a staff member approves, and with approved creators able to play under a different name so nobody recognizes them.
 
 "Video creators" here means people who film or stream. People who make games in Potluck are "makers".
 

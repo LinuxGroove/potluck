@@ -218,6 +218,7 @@ pub fn open(conn: &str) -> crate::sql::Result<Connection> {
     conn.execute_batch(crate::saves::SCHEMA)?;
     conn.execute_batch(crate::discover::SCHEMA)?;
     conn.execute_batch(crate::makers::SCHEMA)?;
+    conn.execute_batch(crate::shop::SCHEMA)?;
     conn.execute_batch(crate::groups::SCHEMA)?;
     conn.execute_batch(crate::tags::SCHEMA)?;
     conn.execute_batch(crate::worlds::SCHEMA)?;

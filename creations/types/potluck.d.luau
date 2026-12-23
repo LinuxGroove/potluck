@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.54, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.18, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.1
+-- @potluck/world 0.54, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.18, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.1, @potluck/shop 0.1
 
 export type Position = vector | { number }
 
@@ -287,6 +287,18 @@ export type Saves = {
 	kind: (player: Player | number) -> string?,
 }
 
+-- @potluck/shop 0.1: what players have for good in your game, as
+-- `[products.id]` in potluck.toml says: a pass that opens a part of it, or
+-- a thing. You only offer: Potluck asks the player on a screen of its own.
+export type Shop = {
+	-- called for everything each player has: as they come in, when they get it, and again after a reload
+	on: (fn: (player: Player, product: string) -> ()) -> (),
+	owns: (player: Player | number, product: string) -> boolean,
+	-- false when they have it, or you offered them something in the last 10 seconds
+	offer: (player: Player | number, product: string) -> boolean,
+	list: () -> { { id: string, name: string, kind: string, about: string } },
+}
+
 export type Input = {
 	on: (action: string, fn: (player: Player) -> ()) -> (),
 	held: (action: string, player: Player | number) -> boolean,
@@ -409,6 +421,10 @@ export type Test = {
 	stage: (player: Player | number) -> { [string]: any },
 	-- 0.18: what @potluck/saves keeps for them, by key, also once they've left
 	saved: (player: Player | number) -> { [string]: any },
+	-- 0.18: what @potluck/shop offered them since you last asked; saying yes to something; and what they have
+	offered: (player: Player | number) -> string?,
+	get: (player: Player | number, product: string) -> (),
+	owns: (player: Player | number, product: string) -> boolean,
 	-- 0.18: they go; test.player with the same name brings them back
 	leave: (player: Player | number) -> (),
 	asked: (player: Player | number) -> { title: string, text: string, choices: { string }, slots: number, things: { { name: string, count: number } } }?, -- 0.12: a container's slots and things

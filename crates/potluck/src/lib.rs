@@ -54,6 +54,7 @@ pub mod noise;
 pub mod p2p;
 pub mod arcade;
 pub mod numbers;
+pub mod shop;
 pub mod film;
 pub mod party;
 pub mod video;
@@ -149,7 +150,7 @@ pub fn sim(app: &mut App, seed: u32) {
             (game::share_hold, game::host_step, game::chest_lids, net::host_net, game::reloads, game::fetch_uses, game::share_results, game::share_heartbeat).chain().in_set(Sim),
         )
         .add_systems(Update, chat::run.after(Sim))
-        .add_plugins((sky::SkyPlugin, saves::add));
+        .add_plugins((sky::SkyPlugin, saves::add, shop::add));
     // sounds, where there's a speaker: the game, not the server
     if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
         sound::add(app);

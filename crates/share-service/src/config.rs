@@ -28,6 +28,9 @@ pub struct Config {
     /// Accept `dev:<id>:<name>` instead of a game sign-in: for tests and trying
     /// the service on one machine only. Refused when `public_url` is https.
     pub dev_accounts: bool,
+    /// What players get in games is marked as for testing (`shop.rs`): a
+    /// market to try things on, never the one people use.
+    pub shop_test: bool,
     /// Let the server list check servers on this machine and private
     /// networks: for tests and a market on a LAN only.
     pub private_servers: bool,
@@ -125,6 +128,7 @@ impl Default for Config {
             hide_after_reports: 5,
             words: None,
             dev_accounts: false,
+            shop_test: false,
             private_servers: false,
             relay: String::new(),
             relay_token: String::new(),

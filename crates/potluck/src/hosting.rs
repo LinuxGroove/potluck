@@ -544,19 +544,25 @@ pub fn same_address(a: &str, b: &str) -> bool {
     tidy(a) == tidy(b)
 }
 
+/// What the market signed, as JSON text: the JSON, a dot, the signature.
+pub fn signed(text: &str, key: &str) -> Result<String, &'static str> {
+    let (body, sig) = text.rsplit_once('.').ok_or("that isn't a pass")?;
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let json = b64.decode(body).map_err(|_| "that isn't a pass")?;
+    let json = String::from_utf8(json).map_err(|_| "that isn't a pass")?;
+    let sig = b64.decode(sig).map_err(|_| "that isn't a pass")?;
+    let sig = base64::engine::general_purpose::STANDARD.encode(sig);
+    if !crate::share::verify(key, &json, &sig) {
+        return Err("the market didn't sign that pass");
+    }
+    Ok(json)
+}
+
 impl Pass {
     /// A pass as the market writes it: the JSON, a dot, the signature.
     pub fn open(text: &str, key: &str, address: &str) -> Result<Pass, &'static str> {
-        let (body, sig) = text.rsplit_once('.').ok_or("that isn't a pass")?;
-        use base64::Engine;
-        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        let json = b64.decode(body).map_err(|_| "that isn't a pass")?;
-        let json = String::from_utf8(json).map_err(|_| "that isn't a pass")?;
-        let sig = b64.decode(sig).map_err(|_| "that isn't a pass")?;
-        let sig = base64::engine::general_purpose::STANDARD.encode(sig);
-        if !crate::share::verify(key, &json, &sig) {
-            return Err("the market didn't sign that pass");
-        }
+        let json = signed(text, key)?;
         let p: Pass = serde_json::from_str(&json).map_err(|_| "that isn't a pass")?;
         if p.exp < now() {
             return Err("that pass ran out; join again");

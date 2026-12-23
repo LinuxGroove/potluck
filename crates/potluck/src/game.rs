@@ -36,6 +36,10 @@ pub enum Action {
     Answer { ask: u32, choice: Option<u32> },
     /// A message from this player's client half to its creation (`@potluck/net`).
     Net(crate::script::Note),
+    /// What the market says this player has in a creation (`shop`).
+    Owns { creation: String, note: String },
+    /// Something got in a game that isn't shared yet, for practice.
+    Practice { creation: String, product: String },
     /// What this player carries now (survival): the slots with something
     /// in, as (slot, thing, how many); and how many lots of the host's
     /// changes they've had (`world.pockets`).
@@ -683,6 +687,8 @@ pub fn host_step(
             }
             Action::Answer { ask, choice } => scripts.answer(pid, ask, choice),
             Action::Net(note) => scripts.hear(pid, note),
+            // taken before this (`shop::take`)
+            Action::Owns { .. } | Action::Practice { .. } => {}
             // a world that keeps them in a mode treats them by it, whatever their game says
             Action::Pockets { survival, slots, seen } => {
                 // a guest's pockets are checked against what the host can account for
@@ -3140,6 +3146,7 @@ pub fn share_results(
             }
             // what was chosen stays chosen as the market's things come in
             Done::Looked(path, answer) => keep_choice(&mut focus, |f| crate::discover::heard(&mut f.discover, path, answer)),
+            Done::Shop(n) => crate::shop::heard(n, &mut focus, &mut acts),
             Done::Numbers(n) => {
                 if let Some(code) = crate::numbers::heard(n, &mut focus) {
                     shares.numbers(&crate::share::Who::of(&settings), &code);

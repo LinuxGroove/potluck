@@ -1,6 +1,6 @@
 # One menu system for all of Potluck
 
-Status: plan only (2026-12-22), except U0, which is built in pull request 211 and waiting for review. These rules are for Potluck's own menus. Inside a game its maker owns the screen: see [creator-platform.md](creator-platform.md). Companion to [market-discovery.md](market-discovery.md). Ken's ask: the feel and usability must be the same on every screen, so review all the menus, refresh them where it helps, and mock everything including the flows.
+Status: built (December 2026, pull request 212). These rules are for Potluck's own menus. Inside a game its maker owns the screen: see [creator-platform.md](creator-platform.md). Companion to [market-discovery.md](market-discovery.md). Ken's ask: the feel and usability must be the same on every screen, so review all the menus, refresh them where it helps, and mock everything including the flows.
 
 Pictures are in [market-discovery/](market-discovery/): `m-*.png` (screens), `m-parts.png` (the parts every screen is built from), `f-*.png` (flows). They use the game's real fonts (Bungee and Barlow) and its open air and sheet styles from `docs/` and `ui/draw.rs`.
 

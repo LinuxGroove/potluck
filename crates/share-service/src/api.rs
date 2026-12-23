@@ -46,6 +46,8 @@ pub fn routes() -> Router<Shared> {
         .route("/api/c/{code}/vote", post(vote))
         .route("/api/c/{code}/numbers", get(numbers))
         .route("/api/c/{code}/feature", post(ask_feature))
+        .route("/api/c/{code}/offers/{id}", get(product).post(get_product))
+        .route("/api/c/{code}/owned", post(owned))
         .route("/api/discover", get(discover))
         .route("/api/discover/saw", post(saw))
         .route("/api/items", post(items))
@@ -859,6 +861,37 @@ async fn jams(State(app): State<Shared>) -> R<Json<Value>> {
         None => Value::Null,
     };
     Ok(Json(json!({ "current": current, "last": last })))
+}
+
+/// Something a creation offers players to have for good.
+async fn product(State(app): State<Shared>, h: HeaderMap, Path((code, id)): Path<(String, String)>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.product(&a, &code, &id).await?))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct GetReq {
+    /// A parent typed the PIN for this one.
+    parent: bool,
+}
+
+async fn get_product(State(app): State<Shared>, h: HeaderMap, Path((code, id)): Path<(String, String)>, Json(r): Json<GetReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.get_product(&a, &code, &id, r.parent).await?;
+    Ok(Json(json!({ "have": true })))
+}
+
+#[derive(Deserialize)]
+struct OwnedReq {
+    /// The word the world they're in made up.
+    word: String,
+}
+
+/// What the player has in a creation, signed for the world they're in.
+async fn owned(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<OwnedReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "note": app.owned_note(&a, &code, &r.word)? })))
 }
 
 /// How one of the player's own creations is doing.

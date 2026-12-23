@@ -130,6 +130,8 @@ pub enum Screen {
     /// Streamer mode and the camera tools; and the free camera, with nothing drawn.
     Film,
     Shooting,
+    /// Something a game offers, in Potluck's own words.
+    Get,
     /// Going back a version, or taking a creation off the market.
     Undo(String),
     /// One friend, by handle: their world, removing or blocking them.
@@ -250,6 +252,8 @@ pub enum Act {
     Numbers(crate::numbers::Ask),
     /// Filming (`film::acts`).
     Film(crate::film::Ask),
+    /// Yes or no to something a game offers (`shop::acts`).
+    Shop(crate::shop::Ask),
     /// A maker the player follows.
     OpenFollowing(String),
     /// Discover's search.
@@ -845,6 +849,9 @@ pub struct Focus {
     pub seat: Option<crate::arcade::Seat>,
     pub stands: Option<crate::arcade::Stands>,
     pub numbers: Option<crate::numbers::Numbers>,
+    /// What a game offers now, and the one whose thing was just got.
+    pub offered: Option<crate::shop::Offered>,
+    pub got: Option<String>,
     /// The worlds kept for mini games, what the market said of which the
     /// official servers run, and the code being fetched to play (and whether
     /// to host it).
@@ -1073,6 +1080,8 @@ impl Default for Focus {
             seat: None,
             stands: None,
             numbers: None,
+            offered: None,
+            got: None,
             video: None,
             screen: Screen::Title,
             sel: 0,
@@ -3305,6 +3314,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
         Screen::Offer(code) => crate::arcade::offer_page(focus, code),
         Screen::Numbers(code) => crate::numbers::page(focus, code),
         Screen::Film => crate::film::page(focus, settings),
+        Screen::Get => crate::shop::page(focus, settings),
         Screen::Shooting => (String::new(), vec![]),
         Screen::PartyInvite => crate::party::invite_page(focus),
         Screen::PartyMember(h) => crate::party::member_page(focus, h),
@@ -3348,6 +3358,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                 vec![
                     note(match **next {
                         Act::HelperOn(_) => "An AI helper is another program on this computer that can write creations here. A parent types the PIN to turn it on.",
+                        Act::Shop(_) => "Something to have in a game needs a parent's OK for a player under 13. It's free. A parent types the PIN here.",
                         _ => "New friends for a player under 13 need a parent's OK. A parent types the PIN here.",
                     }),
                     Item { label: "PIN".into(), kind: Kind::Field { key: "okpin".into(), value: pin.clone() } },
@@ -4223,6 +4234,7 @@ pub fn menu_input(
             Screen::NewWorld(host) => Some(Act::NewWorldCancel(*host)),
             Screen::Trip => Some(Act::Social(crate::party::Ask::Stay)),
             Screen::Seat | Screen::Offer(_) | Screen::Numbers(_) | Screen::Film => Some(Act::Back),
+            Screen::Get => Some(Act::Shop(crate::shop::Ask::No)),
             Screen::Friend(_) | Screen::ParentOk(_) | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::PartyInvite | Screen::PartyMember(_) | Screen::Video | Screen::OwnName(_) => Some(Act::Back),
             Screen::Unpublish(id) => Some(Act::Inside(id.clone())),
             Screen::GoBack(id) => Some(Act::OpenUndo(id.clone())),

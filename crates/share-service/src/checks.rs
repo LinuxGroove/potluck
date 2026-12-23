@@ -57,6 +57,9 @@ pub struct Toml {
     /// What it feels like or when it fits.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub themes: Vec<String>,
+    /// What it offers players to have for good: `[products]` (`shop.rs`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub products: potluck_catalog::products::Products,
     /// Creations it's built from (the game's `uses::UseRef`): `[uses]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub uses: BTreeMap<String, Use>,
@@ -583,7 +586,7 @@ const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.54"), ("tweak", "0.1"), ("game", "0.3"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.8"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.18"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.3"), ("hud", "0.1"), ("stage", "0.1"), ("saves", "0.1")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.54"), ("tweak", "0.1"), ("game", "0.3"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.8"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.18"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.3"), ("hud", "0.1"), ("stage", "0.1"), ("saves", "0.1"), ("shop", "0.1")];
 /// A kind as the market knows it: "blocks", "Block" and " creatures " are
 /// "block" and "creature", so a plural or a capital doesn't stop a share.
 /// Anything else comes back as written, trimmed and lowercased, for the check
@@ -942,6 +945,15 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
         });
     }
 
+    // What it offers players to have for good (shop 0.1)
+    if let Some(m) = manifest.as_ref().filter(|m| !m.products.is_empty()) {
+        let problems = potluck_catalog::products::problems(&m.products, |p| m.pictures.contains_key(p));
+        out.push(match problems.is_empty() {
+            true => Check::new("Offers", "pass", format!("offers {} thing{} to have, free", m.products.len(), if m.products.len() == 1 { "" } else { "s" })),
+            false => Check::new("Offers", "fail", problems.join("; ")),
+        });
+    }
+
     // What it does to the screen (hud 0.1), read as the game reads it
     if let Some(m) = manifest.as_ref().filter(|m| !m.hud.is_empty() || !m.pictures.is_empty()) {
         out.push(hud_check(&m.hud, &m.pictures));
@@ -997,6 +1009,10 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
         let mut in_code = Vec::new();
         // what players see its blocks called
         if let Some(m) = &manifest {
+            for p in m.products.values() {
+                in_code.extend(words.find(&p.name));
+                in_code.extend(words.find(&p.about));
+            }
             for key in m.pictures.keys() {
                 in_code.extend(words.find(key));
             }

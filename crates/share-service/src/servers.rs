@@ -255,8 +255,14 @@ impl App {
     }
 
     fn sign_pass(&self, body: PassBody) -> R<String> {
+        self.sign_json(&body)
+    }
+
+    /// Something the market says, signed: the JSON, a dot, the signature. A
+    /// new kind must never read as a pass (it has a `handle` and a `name`).
+    pub(crate) fn sign_json(&self, body: &impl serde::Serialize) -> R<String> {
         use base64::Engine;
-        let json = serde_json::to_string(&body).map_err(|e| crate::market::Fail { status: 500, message: e.to_string() })?;
+        let json = serde_json::to_string(body).map_err(|e| crate::market::Fail { status: 500, message: e.to_string() })?;
         let sig = codes::sign(&self.key, &json);
         let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
         let sig = base64::engine::general_purpose::STANDARD.decode(sig).unwrap_or_default();

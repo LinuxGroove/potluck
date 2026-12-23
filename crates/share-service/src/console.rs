@@ -16,6 +16,7 @@ mod schedule;
 mod templates;
 mod games;
 mod testing;
+mod shop;
 mod video;
 mod worlds;
 
@@ -65,6 +66,9 @@ pub fn routes() -> Router<Shared> {
         .route("/fleet/nodes", post(add_node))
         .route("/fleet/staff", post(set_staff))
         .route("/fleet/audit", get(audit_page))
+        .route("/fleet/shop", get(shop::page))
+        .route("/fleet/shop/back", post(shop::back))
+        .route("/fleet/shop/stop", post(shop::stop))
         .route("/fleet/video", get(video::page))
         .route("/fleet/video/decide", post(video::decide))
         .route("/fleet/video/end", post(video::stop))

@@ -1,6 +1,6 @@
 # Discovery: finding games and worlds in Potluck
 
-Status: plan only, reviewed 2026-12-22. Nothing here is built. The review, the creator side (own HUD, map, menus, camera, music, saves) and the **current build order** are in [creator-platform.md](creator-platform.md); where the two differ, that page wins. Ken's framing: play inside a world stays Minecraft-like, but **finding** something to play should feel like Roblox: open the game, see rows of things worth playing, press Play, and be in a round with friends in seconds. Aim for at least as compelling, and more interesting, so people want to make games for it.
+Status: built (December 2026, pull request 212), apart from anything that costs money and private rooms on our servers. Written as the plan, and kept as the reasons why. The review, the creator side (own HUD, map, menus, camera, music, saves) and the **current build order** are in [creator-platform.md](creator-platform.md); where the two differ, that page wins. Ken's framing: play inside a world stays Minecraft-like, but **finding** something to play should feel like Roblox: open the game, see rows of things worth playing, press Play, and be in a round with friends in seconds. Aim for at least as compelling, and more interesting, so people want to make games for it.
 
 Mockups (1280 x 720, controller layout shown): [docs/market-discovery/](market-discovery/). The menu review, rules and all other screens are in [menu-system.md](menu-system.md).
 
