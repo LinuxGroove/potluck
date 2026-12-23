@@ -1,0 +1,103 @@
+# Public maps for the worlds we host
+
+A web page for every official world that shows it from above, like MineBounds' World Map (a map with a layer panel and counts: mines, camps, bosses, shops, spawn). Anyone can open it with no account and no game. Plan only; nothing is built.
+
+About the reference: the link opens `minebounds.com/worldmap`. What I could read of it is a "Map layers" panel (Hide all, a checkbox and a count per kind of marker) over a map with a compass. I could not see pan, zoom, popups or live players, so none of those are copied from it; the mockups below are our own take.
+
+## What players get
+
+- `/map/<world>` on the market's site, linked from the Servers page, the Lobby's portals, a world's status page and the website. Pan, zoom, coordinates under the cursor, a scale and a compass.
+- A layer panel with counts: Spawn and the Green, Arches and portals, Villages, Ruins found, Places, Players, Biomes, Busy areas.
+- Click a marker for a card (name, kind, position, how many players found it). **Copy position** and **Open in Potluck** (`potluck://join/ADDRESS`, which only fills in the Join screen, as today).
+- A world picker for every public world, and search over places.
+- Phone layout: the panel becomes a sheet at the bottom.
+
+Mockups (one self-contained HTML file with made-up terrain in the game's own map colors, `docs/public-maps/mockup.html`):
+
+| | |
+|---|---|
+| ![Desktop](public-maps/webmap-desktop.png) | ![Phone](public-maps/webmap-phone.png) |
+| ![Zoomed out, with fog and a grid](public-maps/webmap-zoomed-out.png) | ![Busy areas](public-maps/webmap-busy.png) |
+
+## What it shows, and what it never shows
+
+The map is the surface seen from above, drawn by the same code as the in-game map (`map::surface` and `map::shade`: slopes lit from the north, water bluer when deeper, the default `Palette` that servers and tests already use). So there is nothing new to decide about looks.
+
+Never shown, on any layer:
+
+- **Underground, caves, ores, vaults, workings.** Surface only. No level view, no x-ray, no way to find where a Diggings or a Gloom Hollow is. (A world's `hide_ores` exists to stop x-ray packs; a surface map must not undo it.)
+- **Signs, frames, shelves, chests, anything written.** Blocks only, never `Voxels::notes`.
+- **Creatures and creation state.** No store, boards or boss state.
+- **Ruins nobody found.** The Ruins layer lists only what at least one player has reached, so the map can't be a treasure map for the Old Greens, Far Ruins or the Long Dusk's courts.
+- **Unexplored land.** Past the island the land is made from the seed. The map draws only columns a player has loaded; the rest is dark (the mockup's zoomed-out view). That also bounds the cost.
+
+Players and younger players (the part the game's rules decide):
+
+- **Younger players never appear.** Not as dots, not in the count's names, not in chat. Their builds appear as blocks like anyone's (they're blocks, not people).
+- **Adults are off the map by default.** A signed-in player chooses "Show me on world maps" in Settings, You (a new setting, off, and absent from the Hello for younger players). The market already hides what someone hides (`live.rs`: hidden and offline look the same), so this follows that rule. Their dot shows five minutes late, rounded to 8 blocks, so the map can't be used to find or chase someone live. Handles only, never a real name.
+- **The count of players online is public** (it already is on the Servers page), names are not.
+- **Whole worlds**: all-ages worlds are public. A world that isn't all ages is shown only to signed-in adults (a login wall, no tiles on the public API), as the market treats listed servers today.
+- **Moderation.** Builds can be rude from above. Staff get a "Hide map" and "Hide this area" at `/fleet` (the console already audits staff actions), and the map is re-rendered from the world, so a removed build leaves the map on the next update. Reports go through the existing report path.
+- **Account safety.** Nothing on the page needs a cookie or sign-in. No analytics beyond the market's own request counts.
+
+## Which worlds
+
+1. **First: official public worlds** (the Lobby, public islands on pot1 and pot2). Worlds whose `seed = "void"` (mini games, the Arcade) get no map; there's no land.
+2. **Later: a world an owner chooses to share** (Share the map, a toggle on the world's page), for worlds we host for players. Worlds shared from home (iroh) have no node, so no map; later, if the host's game uploads tiles, it needs its own plan.
+
+## How it works
+
+```
+ potluck-server (on a node)                         market (potluck-share)                    visitor
+ world in memory ── dirty columns ──▶ renderer ──▶  /api/fleet/maptiles  ──▶ tile store ──▶  /api/public/map/<world>/<z>/<x>/<y>.png
+                  (Voxels::map_dirty)  256² PNGs     (node token, as backups)  (by hash)       /map/<world>  (page + viewer)
+                  ── markers.json ─────────────────▶ heartbeat ─────────────▶ db              /api/public/map/<world>/markers.json
+```
+
+**Render on the node, not the market.** The world is already in memory there, and the market never holds a world's blocks (backups are files by hash, in `PW3`/`W5` form). A render from backups would need the market to decode every world format and run the generator for every wild column. The node already has `Voxels`, the generator and `map::surface`.
+
+1. **Renderer** (`crates/potluck/src/webmap.rs`, public repo, headless: no Bevy windows, no GPU). It takes a `Voxels` and a list of dirty columns and writes 256 x 256 PNG tiles: zoom 0 is one pixel a block (a tile is 8 x 8 columns), each zoom out halves it down to one tile for the whole island. Tiles are `<z>/<x>/<y>.png`; only explored columns are drawn (`Voxels` knows which columns it has made or changed). `potluck-server --map=OUT_DIR` renders a world folder once, which is also how it is tested and how a local server can make its own map.
+2. **Schedule.** Every five minutes (a server setting, `map_every`), re-render only the tiles with changed columns (`Voxels::map_dirty`, `serial`), nothing when nobody is in the world, and a full re-render once a night. Rendering runs on `AsyncComputeTaskPool`, one job at a time, never inside a tick.
+3. **Upload.** Changed tiles go to the market with the same file call backups use (`/api/fleet/files/<sha>`) plus a small `maptiles` manifest per world (tile path to hash, version number). Hash-named files mean unchanged tiles are never sent twice, and the market serves them with `Cache-Control: immutable` behind its CDN.
+4. **Markers** are rebuilt with each render and sent in the heartbeat's world status: the Green, arches (`portals.rs`), villages and ruins found (from the creations' own stores, behind `exists`), Places (the world's waypoints that staff or the owner marked public), and opted-in players. Creations never see the map; the base ones that have places to show expose them through one small function the server reads.
+5. **Serving.** The market serves tiles and markers under `/api/public/map/…` (open to any origin, cached, anonymous, same rules as `/api/public/*`: the all-ages filter is in one place, `PUBLIC` in `public.rs`) and the page under `/map/<world>`.
+6. **Viewer** (`site/static/map.js`, public repo, no libraries, like `market/piece.js`): a tile layer on a canvas, pointer and touch pan and zoom, keyboard arrows and +/- (and a text list of places, so it works without a mouse), markers as DOM elements. The website serves the same file for an embed (`<iframe src=…/map/<world>?embed=1>`), so the website, Servers page and portals share one viewer.
+
+### Where it lives
+
+PR 217 moves the market server to private repos. The split follows that rule (public: what a player's game or a self-hoster needs; private: the service):
+
+| Piece | Repo |
+|---|---|
+| Renderer, tile format, `--map`, the setting, the node's upload | `LinuxGroove/potluck` (public, AGPL; it is part of `potluck-server`, which anyone can run) |
+| Viewer (`map.js`, CSS), the page's design | `LinuxGroove/potluck` under `site/` |
+| `/api/fleet/maptiles`, the tile store, `/api/public/map/*`, `/map/<world>`, the console's Hide controls, the markers table | `LinuxGroove/potluck-market` (private) once the split lands; until then `crates/share-service` in potluck, built so the move is a rename |
+
+Self-hosters get the renderer and the viewer, so a server of their own can publish its map to its own status page with no market.
+
+## Cost (estimates, to be measured with `potluck-bots` and a real world)
+
+- A PNG tile of land is roughly 20 to 40 KB. The island is 384 x 384 blocks: about 4 zoom-0 tiles plus the zoom levels above them, under 1 MB. A world players have walked 2,000 blocks across might be 1,000 tiles, tens of MB. Unchanged tiles are never re-sent.
+- Render time per column is the cost of `surface` (a vertical scan to the first solid, plus water depth); the in-game map does 32 columns per quarter second on the client, so the server can do a few thousand a second on one thread. A nightly full render of the island is tens of milliseconds a tile. I'd measure it, but I don't expect it to show in the 2 ms tick; it runs off the tick thread.
+- Network: a few tiles every five minutes per busy world, plus markers in the heartbeat (a few KB). Nothing grows with the number of players looking: the CDN serves them.
+
+## Build order
+
+| Step | What | Done when |
+|---|---|---|
+| M0 | `webmap.rs` renderer and `--map=DIR`; tests on the sample island (tile edges meet, every zoom matches the one below, unexplored is empty, nothing underground ever changes a pixel); golden picture of the island | `potluck-server --map` writes the island, and I can look at it |
+| M1 | Tile upload and store, `/api/public/map/*`, `/map/<world>` with the viewer, no markers; Servers page links | Opening the page for pot1's Lobby world shows its island |
+| M2 | Markers and layers: Green, arches, villages, ruins found, Places; search; deep link to Join | Layer panel with counts as in the mockup |
+| M3 | Players layer (opt-in setting, delayed, rounded, never younger), Busy areas (block changes this week) | Off by default, tested with a younger account |
+| M4 | Console: hide map or area, audit log; owner-shared worlds; embed on the website | Staff can remove a build from the map |
+| Later | Weekly time lapse from the daily backups (the nightly render, kept); a biome layer; a Long Dusk tab | Only if players ask |
+
+Tests that belong with each step: no creation, sign, chest or younger player's identity reaches a tile, a marker or the API (a test builds a world with all of them and greps the output); a non-all-ages world answers 404 to anonymous requests; the page works with scripts failing to load (a list of places remains).
+
+## Decisions for Ken
+
+1. **Players on the map.** Recommended: opt-in, delayed, rounded, adults only. Alternative: no players at all in the first release (simpler, nothing to get wrong). Either way younger players never appear.
+2. **Explored only, or the whole seed?** Recommended: explored only (cheaper, no spoilers, the map fills in as the world is played).
+3. **Ruins and villages.** Recommended: only once found. Alternative: show villages always (they're easy to find anyway) and only hide ruins.
+4. **Owner-shared worlds** in M4, or leave it to official worlds only for now?
+5. **Where the page is.** On the market's own site (`/map/<world>`, recommended: same host as the Servers page and the API) or on the GitHub Pages website with the viewer fetching tiles from the market.
