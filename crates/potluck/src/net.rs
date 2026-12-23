@@ -395,6 +395,12 @@ pub fn decode(w: Wire) -> Option<Event> {
 /// Lobby, another node's front and a copy of a game are three.
 pub const SENT_ON_MOST: u8 = 5;
 
+/// Whether a world is the one asked for when joining (`Net::went`), or a copy
+/// of it (`bedwars-2` of `bedwars`).
+pub(crate) fn bound_for(went: &str, world: &str) -> bool {
+    !went.is_empty() && (went == world || world.strip_prefix(went).and_then(|n| n.strip_prefix('-')).is_some_and(|n| n.parse::<u32>().is_ok()))
+}
+
 pub fn frame_msg(m: &Msg) -> Vec<u8> {
     let mut out = vec![0u8];
     out.extend_from_slice(&serde_json::to_vec(m).unwrap_or_default());
@@ -3058,13 +3064,16 @@ pub fn client_net(
                         toasts.push(note);
                     }
                     let mut address = address;
+                    let on_the_way = matches!(&net.role, Role::Client(c) if !c.welcomed) || bound_for(&net.went, &world);
                     if let Role::Client(c) = &mut net.role {
                         // leaving on purpose isn't losing the connection
                         c.welcomed = false;
                         address = crate::portals::resolve(&c.addr, &address);
                     }
-                    // whoever leads a party takes it along (`party::tick`)
-                    if net.leads {
+                    // whoever leads a party takes it along through a portal
+                    // (`party::tick`); a server only showing the way to where
+                    // the party's going already finds each of them their seat
+                    if net.leads && !on_the_way {
                         net.led = Some((address, world, ticket));
                         return;
                     }

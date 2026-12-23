@@ -408,12 +408,15 @@ pub fn tick(
     }
 
     // someone with friends asks from then on, on every start
-    let has = focus.friends.as_ref().is_some_and(|f| !f.friends.is_empty());
+    let has = focus.friends.as_ref().is_some_and(|f| !f.friends.is_empty()) || !focus.live.friends.is_empty();
     if has && !settings.has_friends {
         settings.has_friends = true;
         settings.save();
     }
-    if !settings.age_asked || !(settings.has_friends || settings.mask.is_some()) || settings.market.is_empty() {
+    // and anyone looking at who's on or who to invite: a new friend may have
+    // said yes since
+    let looking = matches!(focus.screen, Screen::Friends | Screen::PartyInvite) || focus.live.party.is_some();
+    if !settings.age_asked || !(settings.has_friends || settings.mask.is_some() || looking) || settings.market.is_empty() {
         return;
     }
     let place = here(&net, &focus, &info);

@@ -621,7 +621,14 @@ impl App {
         let count = all.len();
         if count < FEW {
             let id = if make { "everything" } else { "all" };
-            put(&mut page, id, if make { "Everything to make with" } else { "Everything to play" }, "", all.iter().map(|x| x.1.clone()).collect(), 1);
+            // what's in a row above isn't here again
+            let title = match (make, page.rows.is_empty()) {
+                (true, true) => "Everything to make with",
+                (true, false) => "More to make with",
+                (false, true) => "Everything to play",
+                (false, false) => "More to play",
+            };
+            put(&mut page, id, title, "", all.iter().map(|x| x.1.clone()).collect(), 1);
         } else {
             put(&mut page, "trending", "Trending", "", all.iter().filter(|x| x.0 > 0.0).map(|x| x.1.clone()).collect(), ROW_LEAST);
             let new: Vec<Item> = all.iter().filter(|x| x.1.badge == "new").map(|x| x.1.clone()).collect();

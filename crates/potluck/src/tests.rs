@@ -1093,6 +1093,19 @@ fn leaving_closes_a_quiet_connection() {
 /// that leads back to the Lobby) are given up on.
 #[test]
 fn a_player_sent_round_in_circles_comes_back() {
+    sent_round_in_circles(false);
+}
+
+/// A server showing a leader the way isn't a portal they walked into: they
+/// follow it like anyone, and the party isn't taken on a second trip.
+#[test]
+fn a_party_leader_follows_the_way_to_their_seat() {
+    sent_round_in_circles(true);
+    assert!(crate::net::bound_for("a-k7m2qx4p-1", "a-k7m2qx4p-1-2") && crate::net::bound_for("bedwars", "bedwars"));
+    assert!(!crate::net::bound_for("", "bedwars-1") && !crate::net::bound_for("lobby", "bedwars-1") && !crate::net::bound_for("bed", "bed-room"));
+}
+
+fn sent_round_in_circles(leads: bool) {
     use crate::net::{self, Msg, Net, Role};
     home();
     let port = free_port();
@@ -1116,6 +1129,7 @@ fn a_player_sent_round_in_circles_comes_back() {
     app.init_resource::<crate::player::Me>().init_resource::<crate::mesh::ChunkEntities>().init_resource::<crate::waypoints::Travel>().insert_resource(crate::KnobEdits::default()).add_systems(Update, net::client_net);
     app.insert_resource(crate::settings::Settings { name: "Ada".into(), market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), ..Default::default() });
     app.world_mut().resource_mut::<Net>().join(&address, "Ada", None, false).unwrap();
+    app.world_mut().resource_mut::<Net>().leads = leads;
     let (t, mut joins) = (Instant::now(), 1);
     while matches!(app.world().resource::<Net>().role, Role::Client(_)) {
         app.update();
