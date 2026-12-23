@@ -26,9 +26,11 @@ struct Test {
     /// Where the thickest nearby forest is, and whether we've gone there.
     forest: Option<(i32, i32)>,
     gone: bool,
+    /// With no crew at all: the player's own view, to compare frame rates.
+    crew: bool,
 }
 
-pub fn add(app: &mut App, secs: f32, quality: Option<String>, record: bool, forest: bool) {
+pub fn add(app: &mut App, secs: f32, quality: Option<String>, record: bool, forest: bool, crew: bool) {
     let quality = quality.and_then(|q| match q.as_str() {
         "720x30" => Some(Quality::P720x30),
         "1080x30" => Some(Quality::P1080x30),
@@ -36,7 +38,7 @@ pub fn add(app: &mut App, secs: f32, quality: Option<String>, record: bool, fore
         "1440x60" => Some(Quality::P1440x60),
         _ => None,
     });
-    app.insert_resource(Test { secs, record, quality, ready: 0.0, began: None, stopped: None, frames: Vec::new(), forest: if forest { find_forest() } else { None }, gone: false })
+    app.insert_resource(Test { secs, record, quality, ready: 0.0, began: None, stopped: None, frames: Vec::new(), forest: if forest { find_forest() } else { None }, gone: false, crew })
         .add_systems(Update, drive.after(crate::input::read).before(crate::ui::menu_input));
 }
 
@@ -111,7 +113,9 @@ fn drive(real: Res<Time<Real>>, mut t: ResMut<Test>, mut c: ResMut<Controls>, mu
     let now = t.ready;
     let Some(began) = t.began else {
         t.began = Some(now);
-        acts.0.push(Act::Film(if t.record { Ask::Record } else { Ask::Crew }));
+        if t.crew {
+            acts.0.push(Act::Film(if t.record { Ask::Record } else { Ask::Crew }));
+        }
         info!("filmtest: filming starts ({}, {:?})", if t.record { "recording" } else { "crew only" }, rec.quality);
         return;
     };
@@ -137,7 +141,8 @@ fn drive(real: Res<Time<Real>>, mut t: ResMut<Test>, mut c: ResMut<Controls>, mu
             info!("filmtest: recorded {secs:.1} s, {dropped} frames dropped");
         }
         t.stopped = Some(now);
-        if t.record {
+        if !t.crew {
+        } else if t.record {
             acts.0.push(Act::Film(Ask::Record));
         } else {
             acts.0.push(Act::Film(Ask::Crew));
