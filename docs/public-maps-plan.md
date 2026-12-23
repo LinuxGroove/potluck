@@ -85,7 +85,7 @@ Self-hosters get the renderer and the viewer, so a server of their own can publi
 
 | Step | What | Done when |
 |---|---|---|
-| M0 | `webmap.rs` renderer and `--map=DIR`; tests on the sample island (tile edges meet, every zoom matches the one below, unexplored is empty, nothing underground ever changes a pixel); golden picture of the island | `potluck-server --map` writes the island, and I can look at it |
+| M0 | First, time `map::surface` and PNG encoding on the real island and write the numbers into this page. Then `webmap.rs` renderer and `--map=DIR`; tests on the sample island (tile edges meet, every zoom matches the one below, unexplored is empty, nothing underground ever changes a pixel); golden picture of the island | `potluck-server --map` writes the island, and I can look at it |
 | M1 | Tile upload and store, `/api/public/map/*`, `/map/<world>` with the viewer, no markers; Servers page links | Opening the page for pot1's Lobby world shows its island |
 | M2 | Markers and layers: Green, arches, villages, ruins found, Places; search; deep link to Join | Layer panel with counts as in the mockup |
 | M3 | Players layer (opt-in setting, delayed, rounded, never younger), Busy areas (block changes this week) | Off by default, tested with a younger account |
@@ -94,10 +94,23 @@ Self-hosters get the renderer and the viewer, so a server of their own can publi
 
 Tests that belong with each step: no creation, sign, chest or younger player's identity reaches a tile, a marker or the API (a test builds a world with all of them and greps the output); a non-all-ages world answers 404 to anonymous requests; the page works with scripts failing to load (a list of places remains).
 
-## Decisions for Ken
+## Decided (Ken, 2026-12-23: "follow all your suggestions")
 
-1. **Players on the map.** Recommended: opt-in, delayed, rounded, adults only. Alternative: no players at all in the first release (simpler, nothing to get wrong). Either way younger players never appear.
-2. **Explored only, or the whole seed?** Recommended: explored only (cheaper, no spoilers, the map fills in as the world is played).
-3. **Ruins and villages.** Recommended: only once found. Alternative: show villages always (they're easy to find anyway) and only hide ruins.
-4. **Owner-shared worlds** in M4, or leave it to official worlds only for now?
-5. **Where the page is.** On the market's own site (`/map/<world>`, recommended: same host as the Servers page and the API) or on the GitHub Pages website with the viewer fetching tiles from the market.
+1. Players on the map: opt-in, adults only, delayed and rounded; younger players never.
+2. Explored land only.
+3. Ruins only once found; villages always shown.
+4. Owner-shared worlds are in (M4). Ken also asked whether every hosted world can have a map if it's cheap; see "Every world" below.
+5. The page lives on the market's own site, `/map/<world>`.
+
+## Every world: what it costs the server
+
+Not measured yet. I tried to time the real renderer in the cloud container, but the game's crate doesn't build there (it needs system libraries the container can't install), so these numbers are estimates from the code. M0 starts with that measurement on Ken's machines or CI and replaces them.
+
+- **Work per update is small.** A column is one downward scan (`surface`) and a shade. I estimate 1 to 3 microseconds a column, so the whole 384 x 384 island is about a quarter to half a second on one thread, once. After that only columns that changed are redrawn: a busy world changes a few thousand columns in five minutes, which is a few milliseconds, plus a handful of 256-pixel PNGs to encode (roughly 5 to 15 ms each).
+- **It never touches the tick.** It runs on a background thread, one job at a time, and skips when the world is empty. Against today's measured 2 ms tick for 50 players, the map is well under 1% of one core on a busy world, and zero on an idle one.
+- **Sleeping worlds cost nothing.** A world renders once just before it sleeps, uploads, and its last tiles keep being served (from the store and the CDN) while no process runs. So a map for every world, including ones nobody is in, adds storage, not CPU or memory.
+- **Memory:** the renderer keeps no copy of the world; it reads the live blocks. Held tiles are only the dirty list (a few KB).
+- **Storage and traffic:** about 1 MB for a fresh island, tens of MB for a world explored far; unchanged tiles are never re-sent. Viewers hit the CDN, not the world.
+- **The real cost of "every world" is privacy and moderation, not CPU.** So the rule: every *official* world gets a map. Worlds we host for players are **off until the owner turns Share the map on** (one toggle; all-ages only, same rules as above). Maps are always rendered cheaply, but a player's private build shouldn't become public by default. If Ken wants it on by default for all-ages player worlds, that's one flag, and it needs the Hide controls (M4) first.
+
+Cost knobs, if a node ever feels it: `map_every` (default 5 minutes), a cap on tiles uploaded per hour per world, and `map = false` per world in `server.toml`.
