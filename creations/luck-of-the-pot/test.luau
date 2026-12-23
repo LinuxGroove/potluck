@@ -55,3 +55,24 @@ test.case("the coins meter shows and errands pay", function()
 	test.wait(3)
 	test.check(world.has(p, "Cobblestone") == 0, "the stone went to Brack")
 end)
+
+test.case("the guild hall can't be dug up or built over", function()
+	local p = test.player("Di", { survival = true, carrying = { Dirt = 4 } })
+	test.wait(3)
+	local function try(x: number, z: number): (boolean, boolean)
+		local top = world.top(x, z)
+		local y = top + 3
+		while y > top - 30 and world.block(vector.create(x, y, z)) == "Air" do
+			y -= 1
+		end
+		test.check(y > top - 30, "there is something to dig at " .. x .. "," .. z)
+		local was = world.block(vector.create(x, y, z))
+		local a, b = test.place(p, vector.create(x, top + 6, z), "Dirt"), test.dig(p, vector.create(x, y, z))
+		return a, b
+	end
+	local in_place, in_dig = try(196, 186)
+	test.check(in_place == false, "no building in the hall's yard")
+	test.check(not in_dig, "no digging in the hall's yard")
+	local out_place = try(230, 230)
+	test.check(out_place ~= false, "the rest of town can still be built on")
+end)

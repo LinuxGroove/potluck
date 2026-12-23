@@ -310,6 +310,8 @@ pub enum Act {
     /// A kept world's own page: rename it, delete it.
     OpenForget(String),
     ForgetWorld(String),
+    /// A story's world, cleared to the way it began.
+    StartOver(String),
     RenameWorld(String),
     /// The next danger round for a kept world.
     WorldDanger(String),
@@ -2521,7 +2523,11 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                     v.push(button(format!("Danger: {}", k.danger.label()), Act::WorldDanger(id.clone())));
                     v.push(note(danger_note(k.danger)));
                     v.push(button(format!("Starting kit for new players: {}", on(!k.kit.is_empty())), Act::WorldSetting(id.clone(), "starting_kit".into())));
-                    if settings.sharing {
+                    if k.story {
+                        v.push(button("Start the story over", Act::StartOver(id.clone())));
+                        v.push(note("Clears what you built and your progress in this story. Close it first."));
+                    }
+                    if settings.sharing && !(k.story && k.from.is_some()) {
                         v.push(button("Share it on the market", Act::OpenPublish(id.clone())));
                     }
                     v.push(button(format!("Delete {} for good", k.name), Act::ForgetWorld(id.clone())));
@@ -2531,10 +2537,16 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                     v.push(button(format!("Creatures start fires: {}", on(k.rules.mob_griefing)), Act::WorldRule(id.clone(), "mob_griefing".into())));
                     v.push(button(format!("Players can hurt each other: {}", on(k.rules.pvp)), Act::WorldRule(id.clone(), "pvp".into())));
                     v.push(button(format!("Keep what you carry: {}", on(k.rules.keep_inventory)), Act::WorldRule(id.clone(), "keep_inventory".into())));
-                    v.push(button(format!("Cheats: {}", on(k.cheats)), Act::WorldSetting(id.clone(), "cheats".into())));
+                    if !k.story {
+                        v.push(button(format!("Cheats: {}", on(k.cheats)), Act::WorldSetting(id.clone(), "cheats".into())));
+                    }
                     v.push(button(format!("Collaborative mode: {}", on(k.rules.guests_bring)), Act::WorldRule(id.clone(), "guests_bring".into())));
                     v.push(note("Collaborative mode lets everyone who joins bring their own creations and tweak the ones running."));
-                    v.push(button(format!("Mode kept: {}", crate::worlds::mode_label(k.mode)), Act::WorldMode(id.clone())));
+                    if k.story {
+                        v.push(note("A story is played as written: survival, no cheats."));
+                    } else {
+                        v.push(button(format!("Mode kept: {}", crate::worlds::mode_label(k.mode)), Act::WorldMode(id.clone())));
+                    }
                 }
                 _ => {
                     v.push(button(format!("The day goes by: {}", on(k.daylight)), Act::WorldSetting(id.clone(), "daylight".into())));

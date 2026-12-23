@@ -515,6 +515,11 @@ fn read_kept(d: &Path) -> Result<Kept, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(format!("couldn't read {}: {e}", d.join(worldcfg::FILE).display())),
     }
+    // a story is played as written, whatever its settings file says
+    if k.story {
+        k.cheats = false;
+        k.mode = Some(true);
+    }
     Ok(k)
 }
 
@@ -552,7 +557,7 @@ pub fn flip_rule(id: &str, rule: &str) -> Result<crate::script::WorldRules, Stri
 /// gives it: "cheats" or "daylight".
 pub fn flip_setting(id: &str, what: &str) -> Result<Kept, String> {
     change(id, |k| match what {
-        "cheats" => k.cheats = !k.cheats,
+        "cheats" => k.cheats = !k.cheats && !k.story,
         "starting_kit" => k.kit = if k.kit.is_empty() { starter_kit() } else { vec![] },
         "daylight" => k.daylight = !k.daylight,
         _ => {}
@@ -566,6 +571,23 @@ pub fn forget(id: &str) -> Result<(), String> {
         return Err("no such world".into());
     }
     std::fs::remove_dir_all(&d).map_err(|e| format!("couldn't delete {}: {e}", d.display()))
+}
+
+/// Starts a story over: what was built, what its creations kept and where the
+/// player stood are cleared, and the seed, the settings and the creations stay.
+pub fn start_over(id: &str) -> Result<(), String> {
+    let d = dir(id).ok_or("no such world")?;
+    let kept: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    if !kept.story {
+        return Err("only a story can start over".into());
+    }
+    for f in ["world.potluck", "store.json", "player.json", "boards.json"] {
+        let p = d.join(f);
+        if p.exists() {
+            std::fs::remove_file(&p).map_err(|e| format!("couldn't clear {f}: {e}"))?;
+        }
+    }
+    Ok(())
 }
 
 /// Saves the world as it is into its folder.
@@ -1286,6 +1308,18 @@ pub fn acts(
                     match forget(&id) {
                         Ok(()) => toasts.push("Deleted the world"),
                         Err(e) => toasts.push(format!("Couldn't delete the world: {e}")),
+                    }
+                    focus.worlds = list();
+                    focus.go(Screen::Worlds(false));
+                }
+            }
+            Act::StartOver(id) => {
+                if current.id.as_deref() == Some(id.as_str()) {
+                    focus.status = "That story is open. Leave it first.".into();
+                } else {
+                    match start_over(&id) {
+                        Ok(()) => toasts.push("Started the story over"),
+                        Err(e) => toasts.push(format!("Couldn't start it over: {e}")),
                     }
                     focus.worlds = list();
                     focus.go(Screen::Worlds(false));

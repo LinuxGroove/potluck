@@ -17,6 +17,7 @@ local world = require("@potluck/world@0.55")
 local tweak = require("@potluck/tweak")
 local ui = require("@potluck/ui@0.5")
 local store = require("@potluck/store")
+local arena = require("@potluck/arena@0.3")
 print("loaded modules")
 
 local knobs = tweak {
@@ -92,6 +93,16 @@ end
 
 -- Master Ellin, Guildmistress of the Open Hand: her hall is at HALL.
 local HALL = vector.create(196, 64, 186)
+
+-- The guild hall and its yard are part of the story, so nothing in them
+-- changes: no breaking, no building (areas aren't saved, so say it every start).
+world.after(1, function()
+	arena.area("hall", {
+		min = vector.create(HALL.x - 7, 0, HALL.z - 7),
+		max = vector.create(HALL.x + 7, 120, HALL.z + 7),
+		rule = "all",
+	})
+end)
 
 -- The next undone story beat of a player's, or nil when the act is done.
 local function next_beat(p: world.Player): (string?, string)

@@ -928,6 +928,13 @@ fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
     assert!(told.story && !told.cheats && told.mode == Some(true) && told.seed == 31, "a story keeps survival and has no cheats");
     story.files.insert("world.toml".into(), toml::to_string(&worlds::Plan { seed: 31, generator: crate::world::GEN + 1, ..Default::default() }).unwrap());
     assert!(worlds::unpack(&story, "STRY2345").unwrap_err().contains("newer Potluck"));
+    // its settings file can't turn cheats back on, and it can start over
+    let mut again = worlds::flip_setting(&told.id, "cheats").unwrap();
+    assert!(!again.cheats, "no cheats in a story");
+    again = worlds::reread(&told.id).unwrap();
+    assert!(!again.cheats && again.mode == Some(true));
+    worlds::start_over(&told.id).unwrap();
+    assert!(worlds::start_over(&kept.id).unwrap_err().contains("only a story"));
     for id in [kept.id, got.id, told.id] {
         worlds::forget(&id).unwrap();
     }
