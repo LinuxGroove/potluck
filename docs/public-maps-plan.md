@@ -75,17 +75,17 @@ PR 217 moves the market server to private repos. The split follows that rule (pu
 
 Self-hosters get the renderer and the viewer, so a server of their own can publish its map to its own status page with no market.
 
-## Cost (estimates, to be measured with `potluck-bots` and a real world)
+## Cost (the render is measured; storage for a big world is an estimate)
 
-- A PNG tile of land is roughly 20 to 40 KB. The island is 384 x 384 blocks: about 4 zoom-0 tiles plus the zoom levels above them, under 1 MB. A world players have walked 2,000 blocks across might be 1,000 tiles, tens of MB. Unchanged tiles are never re-sent.
-- Render time per column is the cost of `surface` (a vertical scan to the first solid, plus water depth); the in-game map does 32 columns per quarter second on the client, so the server can do a few thousand a second on one thread. A nightly full render of the island is tens of milliseconds a tile. I'd measure it, but I don't expect it to show in the 2 ms tick; it runs off the tick thread.
+- A PNG tile of land is about 41 KB (measured). The island is 4 zoom-0 tiles plus the zoom levels above them, about 220 KB. A world players have walked 2,000 blocks across is about 60 zoom-0 tiles, a few MB. Unchanged tiles are never re-sent.
+- Render time per column is 0.45 microseconds for `surface` (measured), so about two million columns a second on one thread. It runs off the tick thread.
 - Network: a few tiles every five minutes per busy world, plus markers in the heartbeat (a few KB). Nothing grows with the number of players looking: the CDN serves them.
 
 ## Build order
 
 | Step | What | Done when |
 |---|---|---|
-| M0 | First, time `map::surface` and PNG encoding on the real island and write the numbers into this page. Then `webmap.rs` renderer and `--map=DIR`; tests on the sample island (tile edges meet, every zoom matches the one below, unexplored is empty, nothing underground ever changes a pixel); golden picture of the island | `potluck-server --map` writes the island, and I can look at it |
+| M0 | `webmap.rs` renderer and `--map=DIR`; tests on the sample island (tile edges meet, every zoom matches the one below, unexplored is empty, nothing underground ever changes a pixel); golden picture of the island | `potluck-server --map` writes the island, and I can look at it |
 | M1 | Tile upload and store, `/api/public/map/*`, `/map/<world>` with the viewer, no markers; Servers page links | Opening the page for pot1's Lobby world shows its island |
 | M2 | Markers and layers: Green, arches, villages, ruins found, Places; search; deep link to Join | Layer panel with counts as in the mockup |
 | M3 | Players layer (opt-in setting, delayed, rounded, never younger), Busy areas (block changes this week) | Off by default, tested with a younger account |
@@ -104,10 +104,19 @@ Tests that belong with each step: no creation, sign, chest or younger player's i
 
 ## Every world: what it costs the server
 
-Not measured yet. I tried to time the real renderer in the cloud container, but the game's crate doesn't build there (it needs system libraries the container can't install), so these numbers are estimates from the code. M0 starts with that measurement on Ken's machines or CI and replaces them.
+Measured on 2026-12-23 in the cloud container (4 vCPUs, release build of `map::surface` and `map::shade` on the generated island, one thread, three runs):
 
-- **Work per update is small.** A column is one downward scan (`surface`) and a shade. I estimate 1 to 3 microseconds a column, so the whole 384 x 384 island is about a quarter to half a second on one thread, once. After that only columns that changed are redrawn: a busy world changes a few thousand columns in five minutes, which is a few milliseconds, plus a handful of 256-pixel PNGs to encode (roughly 5 to 15 ms each).
-- **It never touches the tick.** It runs on a background thread, one job at a time, and skips when the world is empty. Against today's measured 2 ms tick for 50 players, the map is well under 1% of one core on a busy world, and zero on an idle one.
+| What | Time |
+|---|---|
+| Looking down every column of the 384 x 384 island (`surface`) | 60 to 67 ms, 0.41 to 0.46 microseconds a column |
+| Shading all of them (`shade`, slopes and water) | about 4 ms |
+| Encoding the island as four 256 x 256 PNG tiles (default compression) | about 1.6 ms for all four |
+| Size of those four tiles | 165 KB, about 41 KB a tile |
+
+So **the whole island redraws in about 75 ms of one core**, and a nightly full render of a world explored 2,000 blocks across (about 60 tiles at zoom 0, plus the levels above) would be well under a second. This is far cheaper than my first guess. It does not include making the island (2.5 s, which a world pays once when it is created) or the upload.
+
+- **Work per update is tiny.** After the first draw only changed columns are redrawn: a busy world changes a few thousand columns in five minutes, which is a millisecond or two, plus encoding the few tiles they touch.
+- **It never touches the tick.** It runs on a background thread, one job at a time, and skips when the world is empty. Against the measured 2 ms tick for 50 players, the map is far under 1% of one core on a busy world, and zero on an idle one.
 - **Sleeping worlds cost nothing.** A world renders once just before it sleeps, uploads, and its last tiles keep being served (from the store and the CDN) while no process runs. So a map for every world, including ones nobody is in, adds storage, not CPU or memory.
 - **Memory:** the renderer keeps no copy of the world; it reads the live blocks. Held tiles are only the dirty list (a few KB).
 - **Storage and traffic:** about 1 MB for a fresh island, tens of MB for a world explored far; unchanged tiles are never re-sent. Viewers hit the CDN, not the world.
