@@ -29,7 +29,7 @@ local store = require("@potluck/store")
 -- The goals of Act 1, in the order the story walks them. `group = "Story"`
 -- so the arrows know them, `after` the id each waits for. Ellin's hall is
 -- the first place the arrows lead to.
-local STORY: { { id: string, title: string, text: string, at: vector? } } = {
+local STORY: { { id: string, title: string, text: string, at: vector?, has: string? } } = {
 	{ id = "arrive", title = "A Letter for You", text = "Read the letter in the chest at your camp. Someone expects you.", at = vector.create(198, 64, 198) },
 	{ id = "ellin", title = "The Guild Hall", text = "Follow the arrows to the Guild Hall of the Open Hand and speak with Master Ellin.", at = vector.create(196, 64, 186) },
 	{ id = "dig", title = "First Borrowings", text = "Break 12 blocks of soil or stone around town and bring back what they give.", at = nil },
@@ -37,6 +37,11 @@ local STORY: { { id: string, title: string, text: string, at: vector? } } = {
 	{ id = "stew", title = "Ladle Some Stew", text = "Use the cooking pot at the First Pot tavern and take a bowl of bean stew.", at = vector.create(203, 64, 190) },
 	{ id = "market", title = "A Fair Trade", text = "Trade anything with Moss the pedlar at his stall in the market square.", at = vector.create(208, 64, 194) },
 	{ id = "mark", title = "The Adventurer's Mark", text = "Return to Master Ellin. She has something for you.", at = vector.create(196, 64, 186) },
+	-- Act 2, Hearth and Field: each beat is done by holding the thing.
+	{ id = "seeds", title = "Something to Sow", text = "Ellin's cousin farms past the east gate. Find Seeds (break tall grass) and keep them.", at = nil, has = "Seeds" },
+	{ id = "milk", title = "Milk for the Feast", text = "Feed a goat and fill a bucket: the feast needs milk.", at = nil, has = "Milk bucket" },
+	{ id = "honey", title = "A Bee's Gift", text = "The bees keep honey in their hives. Bring some home.", at = nil, has = "Honey" },
+	{ id = "bread", title = "Bake Bread", text = "Wheat, a furnace and patience: make a loaf of Bread.", at = nil, has = "Bread" },
 }
 
 world.goals((function()
@@ -75,7 +80,7 @@ local dug: { [number]: number } = {}
 -- reload keeps it.
 local progress: { [number]: { [string]: boolean } } = store.get("progress") or {}
 local function did(p: world.Player, id: string): boolean
-	return (progress[p.id] or {})[id] or false
+	return (progress[p.id] or {})[id] or world.achieved(p, id) or false
 end
 local function advance(p: world.Player, id: string)
 	progress[p.id] = progress[p.id] or {}
@@ -306,6 +311,21 @@ world.on("item_used", function(player, item, _aim)
 	local owing = owes(player)
 	if owing == "market" and item then
 		world.achieve(player, "market")
+	end
+end)
+
+-- Act 2's beats are done by holding the thing; look every few seconds.
+world.every(3, function()
+	for _, p in world.players() do
+		local id = next_beat(p)
+		for _, beat in STORY do
+			if beat.id == id and beat.has and world.has(p, beat.has) >= 1 then
+				world.achieve(p, beat.id)
+				advance(p, beat.id)
+				world.reward(p, 30)
+				tell(p, beat.title .. ": done. The story goes on.")
+			end
+		end
 	end
 end)
 

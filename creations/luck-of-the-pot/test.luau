@@ -76,3 +76,13 @@ test.case("the guild hall can't be dug up or built over", function()
 	local out_place = try(230, 230)
 	test.check(out_place ~= false, "the rest of town can still be built on")
 end)
+
+test.case("holding what an Act 2 beat asks for completes it", function()
+	local p = test.player("Bo")
+	test.wait(3)
+	for _, id in { "ellin", "dig", "bench", "stew", "market", "mark" } do
+		world.achieve(p, id)
+	end
+	test.wait(8)
+	test.check(world.achieved(p, "seeds"), "holding seeds finishes that beat (the test player holds everything)")
+end)
