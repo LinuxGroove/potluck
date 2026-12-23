@@ -459,10 +459,12 @@ market's listing checklist, which is the reason to have one.
   or a party makes the player the host, on their system. No Arcade hosting, no
   LinuxGroove copies.
 
+### Also decided
+
+- **Remix:** stories are remixable by default like creations (Ken, 2026-12-23); the official one is CC BY 4.0.
+
 ### Still open
 
-- **Terms:** are stories remixable by default like creations? Assumed yes (CC BY 4.0 for
-  the official one).
 - **Cheating at home:** because the host holds everyone's story data, a modified game
   could write itself a million coins. That is harmless here (no boards, no money, no
   shop), so stories offer none of those; a story that publishes boards would need the
