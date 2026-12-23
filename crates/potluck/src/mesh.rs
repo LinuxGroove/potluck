@@ -841,7 +841,8 @@ fn ground_cover(m: &mut MeshData, w: &Voxels, atlas: &BlockAtlas, x: i32, y: i32
         m.quad_tinted([(tl + down).into(), (tr + down).into(), tr.into(), tl.into()], up, lip, [rgba(tint * 0.72), rgba(tint * 0.72), rgba(tint), rgba(tint)], false);
     }
     let keep = if cover.off.lod { 1.0 } else { detail.tufts() };
-    if above != AIR || cover.density <= 0.0 || keep <= 0.0 || cover.off.tufts || is_bare(w, IVec3::new(x, y, z)) {
+    // (no tufts in the film camera's way)
+    if above != AIR || cover.density <= 0.0 || keep <= 0.0 || cover.off.tufts || is_bare(w, IVec3::new(x, y, z)) || cover.thin.is_some_and(|t| t.holds(x, y + 1, z)) {
         return;
     }
     for pass in 0..2 {
@@ -1140,12 +1141,14 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     let snowy_top = |x: i32, y: i32, z: i32| snow.as_ref().is_some_and(|s| s[((z - o.z) * CHUNK + (x - o.x)) as usize] == y + 1) && !is_bare(w, IVec3::new(x, y, z));
     let opaque = |x: i32, y: i32, z: i32| blocks::is_opaque(w.get(x, y, z));
     // leaves the film camera has cleared away
-    let gone = |x: i32, y: i32, z: i32, id: BlockId| cover.thin.is_some_and(|t| blocks::is_leaves(id) && t.holds(x, y, z));
+    let gone = |x: i32, y: i32, z: i32, id: BlockId| cover.thin.is_some_and(|t| (blocks::is_leaves(id) || blocks::shape(id) == Shape::Cross) && t.holds(x, y, z));
     for y in o.y..o.y + CHUNK {
         for z in o.z..o.z + CHUNK {
             for x in o.x..o.x + CHUNK {
                 let id = w.get(x, y, z);
                 if id == AIR || gone(x, y, z, id) {
+                    // a chunk with something cleared is still one to mesh again when the clearing moves
+                    varies |= id != AIR;
                     continue;
                 }
                 let def = blocks::block(id);

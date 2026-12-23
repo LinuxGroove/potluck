@@ -472,15 +472,15 @@ fn snap(p: Vec3, grid: f32) -> Vec3 {
 pub fn thin(mut crew: ResMut<Crew>, me: Res<Me>, mut cover: ResMut<crate::mesh::Cover>, mut voxels: ResMut<Voxels>, chunks: Res<crate::mesh::ChunkEntities>, time: Res<Time>) {
     crew.thin_wait -= time.delta_secs();
     let want = me.crew.map(|e| crate::mesh::Thin {
-        camera: snap(e.at, 2.0),
-        player: snap(me.pos + Vec3::Y * HEAD, 2.0),
-        wide: 3.2,
+        camera: snap(e.at, 1.0),
+        player: snap(me.pos + Vec3::Y * HEAD, 1.0),
+        wide: 3.6,
         narrow: 1.3,
     });
     if want == crew.thinned || (want.is_some() && crew.thin_wait > 0.0) {
         return;
     }
-    crew.thin_wait = 0.3;
+    crew.thin_wait = 0.12;
     // the chunks of leaves and plants that the old or the new clearing reaches
     let mut reach = |t: &crate::mesh::Thin| {
         let (lo, hi) = t.chunks();
