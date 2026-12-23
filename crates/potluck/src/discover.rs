@@ -1063,7 +1063,7 @@ pub fn thing_items(key: &str, focus: &Focus, lib: &Library, settings: &Settings,
                     for n in &t.news {
                         let when = crate::worlds::ago(n.at.max(0) as u64);
                         v.push(Line { label: format!("Version {}  \u{b7}  {when}", n.version), kind: Kind::Head });
-                        v.push(note(if n.note.trim().is_empty() { "The maker didn't say what changed.".to_string() } else { n.note.clone() }));
+                        v.push(note(if n.note.trim().is_empty() || n.note.trim() == format!("Version {}", n.version) { "The maker didn't say what changed.".to_string() } else { n.note.clone() }));
                     }
                 }
                 Some(_) => v.push(note(if i.official { "Changes to Potluck's own games come with new versions of the game." } else { "Nothing new to tell." })),

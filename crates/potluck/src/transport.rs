@@ -108,13 +108,20 @@ impl<S: Write> Write for Prefixed<S> {
 fn pump<S: Read + Write>(mut ws: WebSocket<S>, id: u32, tx: Sender<Wire>, out: Receiver<Vec<u8>>) {
     'outer: loop {
         let mut wrote = false;
-        for f in out.try_iter() {
-            if ws.write(Message::Binary(f.into())).is_err() {
-                break 'outer;
+        // nobody left to send (they left, or were let go): what was still
+        // waiting goes out, then it closes, however quiet the other end is
+        let over = loop {
+            match out.try_recv() {
+                Ok(f) => {
+                    if ws.write(Message::Binary(f.into())).is_err() {
+                        break 'outer;
+                    }
+                    wrote = true;
+                }
+                Err(e) => break e == std::sync::mpsc::TryRecvError::Disconnected,
             }
-            wrote = true;
-        }
-        if wrote && ws.flush().is_err() {
+        };
+        if wrote && ws.flush().is_err() || over {
             break;
         }
         match ws.read() {

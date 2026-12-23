@@ -1023,6 +1023,18 @@ fn pasting_goes_into_fields_and_the_keyboard_on_the_screen() {
     assert!(!k.press());
     assert_eq!(k.text, "K7F-Q2M");
     // a paste that wouldn't fit leaves the field as it was
+    // an address can be typed with a pad: everything it needs is on the keys
+    let typed: String = (0..4).flat_map(|row| (0..10).map(move |col| (row, col))).map(|(row, col)| {
+        let mut k = crate::keyboard::Keys::new("address", "", "", 9);
+        (k.row, k.col) = (row, col);
+        k.press();
+        k.text
+    }).collect();
+    assert!("wss://host-1.example.org:47126/w/2".chars().all(|c| typed.contains(c)), "{typed}");
+    let mut sign = crate::keyboard::Keys::new("say", "", "", 9);
+    (sign.row, sign.col, sign.capitals) = (0, 0, true);
+    sign.press();
+    assert_eq!(sign.text, "!");
     let mut full = crate::keyboard::Keys::new("worldcode", "", "ABCDEFGHIJK", 12);
     (full.row, full.col) = (4, 2);
     full.press();
@@ -1058,6 +1070,66 @@ fn talk(server: &Receiver<Wire>, client: &Receiver<Wire>, to_server: &std::sync:
         Wire::Data(_, b) => assert_eq!(b.len(), 300_000, "a whole world's worth arrives in one piece"),
         _ => panic!("expected data"),
     }
+}
+
+/// A game that leaves (or a host that lets someone go) closes its side even
+/// when the other end never says another word, so no connection is left behind.
+#[test]
+fn leaving_closes_a_quiet_connection() {
+    let port = free_port();
+    let (stx, srx) = channel();
+    transport::listen(port, None, stx, status(), Arc::new(Mutex::new(0))).unwrap();
+    let (ctx, crx) = channel();
+    let to_server = transport::connect(&format!("127.0.0.1:{port}"), port, ctx).unwrap();
+    to_server.send(b"\x00last words".to_vec()).unwrap();
+    drop((to_server, crx));
+    let Wire::Joined(_, to_client) = wait(&srx, "a joiner") else { panic!("expected a joiner") };
+    assert!(matches!(wait(&srx, "what was still to go"), Wire::Data(_, b) if b == b"\x00last words"));
+    assert!(matches!(wait(&srx, "the end"), Wire::Gone(_)));
+    drop(to_client);
+}
+
+/// Servers that send a player on to each other for ever (a world's address
+/// that leads back to the Lobby) are given up on.
+#[test]
+fn a_player_sent_round_in_circles_comes_back() {
+    use crate::net::{self, Msg, Net, Role};
+    home();
+    let port = free_port();
+    let (stx, srx) = channel();
+    transport::listen(port, None, stx, status(), Arc::new(Mutex::new(0))).unwrap();
+    let address = format!("ws://127.0.0.1:{port}");
+    let round = address.clone();
+    std::thread::spawn(move || {
+        let mut outs = std::collections::HashMap::new();
+        for w in srx {
+            match w {
+                Wire::Joined(id, out) => drop(outs.insert(id, out)),
+                Wire::Data(id, _) => drop(outs[&id].send(net::frame_msg(&Msg::Go { address: round.clone(), note: "Off to Bed Wars...".into(), world: "bedwars".into(), ticket: None }))),
+                _ => {}
+            }
+        }
+    });
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.init_resource::<crate::player::Me>().init_resource::<crate::mesh::ChunkEntities>().init_resource::<crate::waypoints::Travel>().insert_resource(crate::KnobEdits::default()).add_systems(Update, net::client_net);
+    app.insert_resource(crate::settings::Settings { name: "Ada".into(), market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), ..Default::default() });
+    app.world_mut().resource_mut::<Net>().join(&address, "Ada", None, false).unwrap();
+    let (t, mut joins) = (Instant::now(), 1);
+    while matches!(app.world().resource::<Net>().role, Role::Client(_)) {
+        app.update();
+        for a in std::mem::take(&mut app.world_mut().resource_mut::<crate::ui::Acts>().0) {
+            if let crate::ui::Act::JoinAddress(to) = a {
+                joins += 1;
+                app.world_mut().resource_mut::<Net>().join(&to, "Ada", None, false).unwrap();
+            }
+        }
+        assert!(t.elapsed() < Duration::from_secs(20) && joins < 20, "still going round after {joins}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(joins, 1 + net::SENT_ON_MOST as usize);
+    assert!(app.world().resource::<crate::ui::Focus>().status.contains("round in circles"));
 }
 
 #[test]

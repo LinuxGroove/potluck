@@ -727,7 +727,11 @@ impl Multi {
                 return a.clone();
             }
         }
-        if self.world_paths && !base.address.is_empty() && Some(id.to_string()) != self.front() {
+        // paths are the proxy's doing, and a proxy means wss: at a plain ws
+        // address the front world answers every path itself, so a world is
+        // reached at its own port there
+        let plain = base.address.starts_with("ws://") || base.address.starts_with("http://");
+        if self.world_paths && !plain && !base.address.is_empty() && Some(id.to_string()) != self.front() {
             if let Some((_, port)) = self.ports(base).into_iter().find(|(i, _)| i == id) {
                 return path_address(&base.address, port);
             }
@@ -1635,6 +1639,13 @@ sleep_after = "5m"
         assert_eq!(m.address_of(&c, "lobby"), "wss://lobby.example.org");
         assert_eq!(m.address_of(&c, "meadow"), "wss://meadow.example.org");
         assert_eq!(m.address_of(&c, "wilds"), "wss://lobby.example.org:47128");
+        // paths are for a server behind a proxy, never a plain address
+        let paths = |a: &str| {
+            let c = ServerConfig { address: a.into(), ..c.clone() };
+            Multi { world_paths: true, ..m.clone() }.address_of(&c, "wilds")
+        };
+        assert_eq!(paths("wss://lobby.example.org"), "wss://lobby.example.org/w/47128");
+        assert_eq!(paths("ws://192.0.2.4:47126"), "ws://192.0.2.4:47128");
     }
 
     #[test]

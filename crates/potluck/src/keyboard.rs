@@ -11,6 +11,10 @@ use crate::settings::Settings;
 use crate::ui::{Act, Acts, Fonts, Focus, Item, Kind, Screen, DIM, INK, MINT};
 
 const ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?"];
+/// What an address needs in place of the last keys of two rows.
+const ADDRESS_ROWS: [&str; 2] = ["asdfghjkl-", "zxcvbnm:./"];
+/// What capitals make of the keys that have none.
+const SIGNS: [(&str, &str); 2] = [("1234567890", "!@#$%^&*()"), ("',.?-:/", "\":/-_;+")];
 /// The last row's wide keys.
 const WIDE: [&str; 5] = ["Capitals", "Space", "Paste", "Delete", "Done"];
 
@@ -42,8 +46,14 @@ impl Keys {
     fn key(&self, row: usize, col: usize) -> String {
         match ROWS.get(row) {
             Some(r) => {
+                let r = if self.field == "address" && row >= 2 { ADDRESS_ROWS[row - 2] } else { r };
                 let c = r.chars().nth(col).unwrap_or(' ');
-                if self.capitals { c.to_uppercase().collect() } else { c.to_string() }
+                let sign = SIGNS.iter().find_map(|(from, to)| to.chars().nth(from.chars().position(|f| f == c)?));
+                match sign {
+                    Some(s) if self.capitals => s.to_string(),
+                    _ if self.capitals => c.to_uppercase().collect(),
+                    _ => c.to_string(),
+                }
             }
             None => WIDE[col.min(WIDE.len() - 1)].to_string(),
         }

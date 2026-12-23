@@ -3367,7 +3367,10 @@ pub fn share_results(
                 shares.pass(&Who::of(&settings), &address);
             }
             Done::Servers(list) => {
-                focus.status = if list.is_empty() { "No servers are listed on the market right now.".into() } else { String::new() };
+                // asked for by other pages too, which have their own words
+                if focus.screen == Screen::Servers {
+                    focus.status = if list.is_empty() { "No servers are listed on the market right now.".into() } else { String::new() };
+                }
                 focus.servers = list;
             }
             Done::Suggested { id, code } => {

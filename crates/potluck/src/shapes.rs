@@ -68,6 +68,11 @@ impl Shape {
             })
             .collect();
         out.insert("potluck.toml".into(), text);
+        // and what it says of itself on the screen, where the code spells it out
+        let plain: String = name.chars().filter(|c| !c.is_control()).collect::<String>().replace('\\', "\\\\").replace('"', "\\\"");
+        for text in out.iter_mut().filter(|(n, _)| n.ends_with(".luau")).map(|(_, t)| t) {
+            *text = text.lines().map(|l| if l.trim_start().starts_with("--") { l.to_string() } else { l.replace(self.game, &plain) } + "\n").collect();
+        }
         out
     }
 
@@ -164,6 +169,11 @@ mod tests {
             assert!(m.minigame && m.client.is_some() && !m.hud.is_empty(), "{} has a screen of its own", s.id);
             let c = s.creation();
             assert_eq!(c.manifest.name, s.game);
+            // renamed, no code still says the example's name, and it all still reads
+            let left: Vec<&str> = files.iter().filter(|(n, _)| n.ends_with(".luau")).flat_map(|(_, t)| t.lines()).filter(|l| !l.trim_start().starts_with("--") && l.contains(s.game)).collect();
+            assert!(left.is_empty(), "{}: {left:?}", s.id);
+            let renamed = Creation { files: files.clone(), manifest: m, ..c.clone() };
+            assert!(crate::check::check(&renamed).is_empty(), "{}: {:?}", s.id, crate::check::check(&renamed));
             assert!(crate::check::check(&c).is_empty(), "{}: {:?}", s.id, crate::check::check(&c));
             let report = crate::testing::run(&c, &crate::world::generate(crate::SEED));
             assert!(report.passed(), "{}", report.text());

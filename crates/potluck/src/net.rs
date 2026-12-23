@@ -391,6 +391,10 @@ pub fn decode(w: Wire) -> Option<Event> {
     }
 }
 
+/// How many servers in a row may send a player on before one lets them in: a
+/// Lobby, another node's front and a copy of a game are three.
+pub const SENT_ON_MOST: u8 = 5;
+
 pub fn frame_msg(m: &Msg) -> Vec<u8> {
     let mut out = vec![0u8];
     out.extend_from_slice(&serde_json::to_vec(m).unwrap_or_default());
@@ -686,6 +690,9 @@ pub struct Net {
     pub led: Option<(String, String, Option<String>)>,
     /// The world and ticket the next join asks for (a portal's `Msg::Go`).
     pub going: Option<(String, Option<String>)>,
+    /// How many times this player was sent on since a world last let them
+    /// in: servers that send each other's players round and round are given up on.
+    pub sent_on: u8,
     /// The world of the server they asked for as they joined it, which its
     /// portals may not list (a copy of a player's game).
     pub went: String,
@@ -696,7 +703,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, went: String::new(), leads: false, led: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, portal_asks: vec![] }
     }
 }
 
@@ -2852,6 +2859,7 @@ pub fn client_net(
                     // the host's sky comes next, taken at once
                     weather.fresh = true;
                     weather.strikes.clear();
+                    net.sent_on = 0;
                     if let Role::Client(c) = &mut net.role {
                         c.welcomed = true;
                         c.welcomed_at = Some(crate::time::Instant::now());
@@ -2862,8 +2870,15 @@ pub fn client_net(
                     toasts.push(format!("Welcome to {host}"));
                 }
                 Msg::Refused(why) => {
-                    focus.status = why;
-                    net.leave();
+                    focus.status = why.clone();
+                    net.sent_on = 0;
+                    // on the way from one world to another there's no going back into the first
+                    if info.in_world {
+                        toasts.push(why);
+                        acts.0.push(crate::ui::Act::Leave);
+                    } else {
+                        net.leave();
+                    }
                     return;
                 }
                 Msg::Creation(p) => {
@@ -3027,6 +3042,18 @@ pub fn client_net(
                     }
                 }
                 Msg::Go { address, note, world, ticket } => {
+                    net.sent_on += 1;
+                    if net.sent_on > SENT_ON_MOST {
+                        net.sent_on = 0;
+                        focus.status = "That server kept sending you round in circles, so you're back here. Whoever runs it needs to look at its addresses.".into();
+                        toasts.push(focus.status.clone());
+                        if info.in_world {
+                            acts.0.push(crate::ui::Act::Leave);
+                        } else {
+                            net.leave();
+                        }
+                        return;
+                    }
                     if !note.is_empty() {
                         toasts.push(note);
                     }
