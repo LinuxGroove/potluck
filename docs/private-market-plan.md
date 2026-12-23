@@ -81,11 +81,11 @@ Roughly **1 to 1.5 weeks of one thread's time**, mostly S1. Opus at medium effor
 - Threads working on the market need the private repository added to the project; threads on the client need nothing new.
 - The private repo's `CLAUDE.md` says it **must not** copy public files in; it uses the submodule.
 
-## History, licence and secrets
+## History, license and secrets
 
 - **The public history keeps the market code.** The market has been in this repository since PR #1, and forks and clones have it. Moving it makes new work private; it doesn't take back what's been published, and rewriting public history (to purge it) would break every PR link, fork and tag, so this plan doesn't. If Ken wants the old code *gone*, that's a separate, much bigger decision.
 - **Secrets:** S6 searches the public history for anything that ever looked like a token (`git log -S` for the key names the market's config and snap use: `relay.token`, `GAME_SERVER_KEY`, Forgejo and S3 credentials, console links). Anything found is rotated, whether or not it was live.
-- **Licence:** the whole repository is AGPL-3.0-or-later (switched 2026-11-30). LinuxGroove holds the copyright (Drew, Kaden and Ken, "The LinuxGroove team"), so it can release the moved code under another licence from here on. Code already published stays AGPL for whoever has it. The private repo is all rights reserved (Ken's decision), with the base creations and the client unchanged.
+- **License:** the whole repository is AGPL-3.0-or-later (switched 2026-11-30). LinuxGroove holds the copyright (Drew, Kaden and Ken, "The LinuxGroove team"), so it can release the moved code under another license from here on. Code already published stays AGPL for whoever has it. The private repo is all rights reserved (Ken's decision), with the base creations and the client unchanged.
 
 ## How this fits the creation kit
 
@@ -105,7 +105,7 @@ The creation-kit plan (game-ideas PR #43, `infrastructure/creation-kit.md`) and 
 
 ## Decisions for Ken
 
-1. ~~What the private repo is~~ and 2. ~~its licence~~: **decided**, one private repository for every game's market, all rights reserved. Still open: its name (`creation-market` is the suggestion).
+1. ~~What the private repo is~~ and 2. ~~its license~~: **decided**, one private repository for every game's market, all rights reserved. Still open: its name (`creation-market` is the suggestion).
 3. **The public history.** Leave it (recommended), or ask for the market's history to be purged from the public repository, which breaks links and forks.
 4. **`docs/creator-terms.md`.** It's a draft, shown on the market's pages. Recommend its source of truth moves to the private repo (the market embeds it) and the public repo keeps a short note, since it needs a lawyer before anything is charged.
 5. **Access.** Add the new repository to this project so threads can work on it, and give the CI the secrets the market snap needs (`STORE_LOGIN`, and the token the nightly job uses to open pin-bump PRs).
