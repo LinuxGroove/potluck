@@ -322,6 +322,9 @@ impl Node {
             let mut last_backup: BTreeMap<String, Instant> = BTreeMap::new();
             let mut failing = false;
             while !stop.load(Ordering::SeqCst) {
+                // the market takes a backup only of worlds it has heard of, and
+                // the first beat goes out before any world is up
+                let told: std::collections::BTreeSet<String> = shared.lock().unwrap().worlds.keys().cloned().collect();
                 match self.beat(&shared) {
                     Ok(()) => {
                         if failing {
@@ -341,7 +344,7 @@ impl Node {
                     let folders = shared.lock().unwrap().folders.clone();
                     for (id, folder) in &folders {
                         let due = last_backup.get(id).map(|t| t.elapsed() >= self.sync).unwrap_or(true);
-                        if due || saved.contains(id) {
+                        if (due && told.contains(id)) || saved.contains(id) {
                             match self.back_up(id, folder) {
                                 Ok(_) => {
                                     last_backup.insert(id.clone(), Instant::now());

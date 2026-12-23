@@ -1398,10 +1398,12 @@ fn serve_worker(conn: std::os::unix::net::UnixStream, tx: Sender<(String, Up)>, 
     }
 }
 
-/// Keeps a worker inside its memory: the kernel refuses it more than its
-/// share of address space (twice its budget, as Rust and the GPU-less
-/// renderer reserve far more than they use), and it runs a little nicer
-/// than the supervisor so a busy world can't starve the rest.
+/// Keeps a worker inside its memory: the kernel refuses it more data than
+/// twice its budget (`Usage` stops it at the budget itself, by what it really
+/// uses), and it runs a little nicer than the supervisor so a busy world
+/// can't starve the rest. The limit is on data, not address space: every
+/// thread's malloc arena reserves 64 MB of addresses it never touches, so on
+/// a machine with many cores a cap on those stopped worlds before they began.
 #[cfg(unix)]
 fn limit(child: &mut Child, memory_mb: u64, arcade: bool) {
     #[cfg(target_os = "linux")]
@@ -1410,7 +1412,7 @@ fn limit(child: &mut Child, memory_mb: u64, arcade: bool) {
         if memory_mb > 0 {
             let bytes = memory_mb.saturating_mul(2 * 1024 * 1024) as libc::rlim_t;
             let lim = libc::rlimit { rlim_cur: bytes, rlim_max: bytes };
-            libc::prlimit(pid, libc::RLIMIT_AS, &lim, std::ptr::null_mut());
+            libc::prlimit(pid, libc::RLIMIT_DATA, &lim, std::ptr::null_mut());
         }
         // players' games give way to everything else here
         libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, if arcade { 10 } else { 2 });
@@ -1514,6 +1516,21 @@ mod console_tests {
         let base = ServerConfig::parse(text).unwrap();
         // a program that isn't there: worlds are planned, never run
         (Supervisor::new(base, data.join("server.toml"), data.clone(), data.join("no-such-program")).unwrap(), data)
+    }
+
+    /// What stops a hungry world is data it uses, never addresses a thread
+    /// only reserves (Elf Bowling couldn't start on a 32 core machine).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_worlds_memory_limit_is_on_data() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        limit(&mut child, 768, true);
+        let limits = std::fs::read_to_string(format!("/proc/{}/limits", child.id())).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        let soft = |what: &str| limits.lines().find_map(|l| l.strip_prefix(what)).and_then(|l| l.split_whitespace().next()).unwrap().to_string();
+        assert_eq!(soft("Max data size"), (1536u64 << 20).to_string());
+        assert_eq!(soft("Max address space"), "unlimited");
     }
 
     #[test]
