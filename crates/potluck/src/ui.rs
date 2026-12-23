@@ -428,6 +428,8 @@ pub enum Act {
     MarkCursor,
     /// The minimap nearer, further or off.
     MinimapZoom,
+    /// Ground arrows for story goals round: main story only, all, off.
+    StoryArrows,
     OpenWaypoint(u32),
     GoWaypoint(u32),
     RenameWaypoint(u32, String),

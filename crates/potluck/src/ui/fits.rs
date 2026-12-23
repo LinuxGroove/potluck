@@ -974,7 +974,7 @@ pub fn cases() -> Vec<Case> {
             long: true,
             name: "goals",
             set: |w| {
-                let g = |id: &str, group: &str, after: &str| crate::goals::Goal { id: id.into(), title: format!("Goal {id}"), text: "Break coal ore with a pickaxe, then bring it back to the furnace.".into(), group: group.into(), after: after.into(), xp: 10 };
+                let g = |id: &str, group: &str, after: &str| crate::goals::Goal { id: id.into(), title: format!("Goal {id}"), text: "Break coal ore with a pickaxe, then bring it back to the furnace.".into(), group: group.into(), after: after.into(), xp: 10, at: None };
                 crate::goals::set("fits", vec![g("a", "Mining", ""), g("b", "Mining", "a"), g("c", "Mining", "b"), g("d", "Brewing", "")]);
                 go(w, Screen::Goals);
                 focus(w).goals_done = ["fits/a".to_string()].into();

@@ -10,6 +10,9 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
+use bevy::prelude::*;
+use bevy::math::Vec3;
+
 /// The most goals one creation may list, and the longest of each part.
 pub const MAX_GOALS: usize = 128;
 pub const MAX_TITLE: usize = 40;
@@ -28,6 +31,11 @@ pub struct Goal {
     pub group: String,
     pub after: String,
     pub xp: u32,
+    /// Where the story points (story mode, PROTOCOL 73): the middle of the
+    /// block on the ground to walk to, and how wide the ground arrows spread
+    /// there (0 for none). None for an ordinary goal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<(Vec3, f32)>,
 }
 
 /// One creation's goals.
@@ -150,7 +158,7 @@ mod tests {
     use super::*;
 
     fn goal(id: &str, after: &str) -> Goal {
-        Goal { id: id.into(), title: id.into(), text: String::new(), group: "G".into(), after: after.into(), xp: 0 }
+        Goal { id: id.into(), title: id.into(), text: String::new(), group: "G".into(), after: after.into(), xp: 0, at: None }
     }
 
     #[test]

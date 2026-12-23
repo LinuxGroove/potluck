@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 54), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 1), ("shop", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 55), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 1), ("shop", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -2397,6 +2397,14 @@ impl Vm {
                                 if !xp.is_finite() || !(0.0..=MAX_XP as f64).contains(&xp) {
                                     return Err(bad(format!("a goal gives 0 to {MAX_XP} XP")));
                                 }
+                                // Where the story points (story mode, PROTOCOL 73):
+                                // ground arrows lead a player with this goal open.
+                                let at = match g.get::<Value>("at")? {
+                                    Value::Nil => None,
+                                    v => Some((vec_of(&v).ok_or_else(|| bad("a goal's at is a position"))?, 0.0)),
+                                };
+                                let spread = g.get::<Option<f64>>("spread")?.unwrap_or(0.0);
+                                let at = at.map(|(p, _)| (p, spread.clamp(0.0, 8.0) as f32));
                                 out.push(Goal {
                                     id,
                                     title: cut(title, MAX_TITLE),
@@ -2404,6 +2412,7 @@ impl Vm {
                                     group: cut(g.get::<Option<String>>("group")?.unwrap_or_else(|| "Goals".into()), MAX_GROUP),
                                     after: g.get::<Option<String>>("after")?.unwrap_or_default(),
                                     xp: xp.floor() as u32,
+                                    at,
                                 });
                                 if out.len() >= MAX_GOALS {
                                     break;

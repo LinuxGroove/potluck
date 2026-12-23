@@ -668,6 +668,15 @@ pub fn zoom_name(setting: &str) -> &'static str {
     }
 }
 
+/// What the story-arrows setting is called on screen.
+pub fn story_arrow_name(setting: &str) -> &'static str {
+    match setting {
+        "off" => "Off",
+        "all" => "All quests",
+        _ => "Main story only",
+    }
+}
+
 /// The minimap's size on the screen.
 pub const MINI: f32 = 196.0;
 
@@ -1689,6 +1698,18 @@ pub fn map_acts(
                     toasts.push(format!("Minimap: {}", zoom_name(&settings.minimap)));
                 }
             }
+            Act::StoryArrows => {
+                settings.story_arrows = match settings.story_arrows.as_str() {
+                    "main" => "all",
+                    "all" => "off",
+                    _ => "main",
+                }
+                .into();
+                settings.save();
+                if focus.playing() {
+                    toasts.push(format!("Story arrows: {}", story_arrow_name(&settings.story_arrows)));
+                }
+            }
             Act::MapPage => view.page += 1,
             other => rest.push(other),
         }
@@ -1839,6 +1860,7 @@ pub fn fill(
             v.push(button(format!("Minimap: {}", zoom_name(&settings.minimap)), Act::MinimapZoom));
             v.push(toggle("Minimap turns with you", "minimap_turns", settings.minimap_turns));
             v.push(toggle("Waypoint names over the world", "waypoint_labels", settings.waypoint_labels));
+            v.push(button(format!("Story arrows: {}", story_arrow_name(&settings.story_arrows)), Act::StoryArrows));
             v.push(button("Close", Act::Resume));
             "Map".to_string()
         }
