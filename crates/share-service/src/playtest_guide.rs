@@ -50,7 +50,7 @@ pub async fn worlds(app: &App) -> Vec<World> {
 }
 
 /// The places a report can be about that aren't an official world.
-const ELSEWHERE: [(&str, &str); 3] = [("local", "A local world (Play alone)"), ("host", "A world I hosted for friends"), ("friend", "A friend's world")];
+const ELSEWHERE: [(&str, &str); 3] = [("local", "A local world (My worlds)"), ("host", "A world I hosted for friends"), ("friend", "A friend's world")];
 const OTHER_SERVER: (&str, &str) = ("server:", "Another server");
 
 /// The form's choices of where the tester was: value and words.
@@ -168,7 +168,7 @@ pub fn first_launch() -> Markup {
                 li { "Give your birthday when asked. It only sets what you can do online, and isn't kept." }
                 li { "At " b { "Played Potluck before?" } ", choose " b { "No, I'm new here" } " and pick a name (not your real one). If you already play Potluck on another device, link to that account instead." }
                 li { "Choose your look." }
-                li { "On the title screen, try " b { "Play alone" } " first and choose " b { "A new survival world" } ". A gardener on the Green tells you the island's story, and the next goal shows at the top left (all of them under " kbd { "J" } ", or Goals on the pause menu)." }
+                li { "On the title screen, try " b { "My worlds" } " first and choose " b { "A new survival world" } ". A gardener on the Green tells you the island's story, and the next goal shows at the top left (all of them under " kbd { "J" } ", or Goals on the pause menu)." }
                 li { "Then link your account to this page (below), and join the official server." }
             }
         }
@@ -192,7 +192,7 @@ pub fn servers(worlds: &[World]) -> Markup {
                     dd { @if w.about.is_empty() { "A world on the official server: go and see." } @else { (w.about) } }
                 }
             }
-            p.sub { "Other ways to play: " b { "Host a world" } " on your own network, or choose " b { "Share this world" } " on the pause menu and give friends the code to type under " b { "Join a world" } "." }
+            p.sub { "Other ways to play: " "host one of " b { "My worlds" } " on your own network (X on a controller, F on a keyboard), or choose " b { "Share this world" } " on the pause menu and give friends the code to type under " b { "Join a world" } "." }
         }
     }
 }

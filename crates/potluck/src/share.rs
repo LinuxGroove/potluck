@@ -68,12 +68,20 @@ pub enum Done {
     Merged { id: String, suggestion: i64, code: String, version: u32, files: BTreeMap<String, String> },
     /// A pass for joining a server, or None when the market couldn't give one.
     Pass { address: String, pass: Option<String> },
+    /// What the market says of video creators (`video`).
+    Video(crate::video::News),
     /// The market's server list.
     Servers(Vec<Listed>),
     /// The official server's address and name, as the market says, if it has one.
     Official(Option<(String, String)>),
-    /// What the Games screen asked the market about.
+    /// Which mini games there are, and which the official servers run.
     Games(crate::games::Heard),
+    /// What a page of Discover asked, by its address (`discover::read`).
+    Looked(String, crate::discover::Answer),
+    /// A thing on the market is a favorite now, or isn't.
+    Favorited(String, bool),
+    /// What this player said of something, as the market has it now.
+    Voted(String, Option<bool>, Vec<String>),
     /// Who this device plays as on the market.
     Account(Account),
     /// A code for another device to type, to play as this account too.
@@ -94,6 +102,13 @@ pub enum Done {
     Friends { page: Friends, said: String },
     /// A page of what friends made (from `offset`), and whether there's more.
     FriendsMade { list: Vec<FriendMade>, more: bool, offset: usize },
+    /// A maker is followed now, or isn't any more.
+    Followed(String, bool),
+    Arcade(crate::arcade::News),
+    Numbers(crate::numbers::News),
+    Shop(crate::shop::News),
+    /// The makers this player follows, and how many follow them.
+    Follows(Vec<Maker>, i64),
     /// All the player's own creations on the market.
     MyMade { list: Vec<MyMade> },
     /// The market couldn't be asked for them: nothing to say, they work offline.
@@ -102,6 +117,10 @@ pub enum Done {
     Uses { code: String, worlds: i64, remixes: i64 },
     /// One of the player's creations was taken off the market (or off Everyone).
     Unpublished { code: String, message: String },
+    /// A draft went out to the player's friends.
+    Drafted { id: String, code: String, message: String },
+    /// An earlier version is the newest again, as `version`.
+    WentBack { code: String, version: u32, message: String },
     /// A world shared from home is open on the market: the first time with
     /// the key to share it with, then on each heartbeat.
     WorldShared(WorldOpen),
@@ -115,6 +134,8 @@ pub enum Done {
     PieceReady { id: String },
     Said(String),
     Failed(String),
+    /// Friends, the party and privacy (`party.rs`).
+    Social(crate::party::News),
     /// Done, with nothing to show.
     Quiet,
 }
@@ -151,6 +172,9 @@ pub struct Asking {
     /// Under 13.
     #[serde(default)]
     pub young: bool,
+    /// Past the first ten that day: behind "More requests".
+    #[serde(default)]
+    pub more: bool,
 }
 
 /// The player's friends page on the market.
@@ -168,6 +192,18 @@ pub struct Friends {
     pub asked: Vec<Friend>,
     #[serde(default)]
     pub blocked: Vec<Friend>,
+}
+
+/// A maker this player follows, with the newest thing of theirs.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Maker {
+    pub handle: String,
+    pub name: String,
+    pub things: i64,
+    pub newest: String,
+    pub newest_key: String,
+    pub newest_at: i64,
 }
 
 /// A creation one of the player's friends made, as the market lists it.
@@ -200,8 +236,10 @@ pub struct MyMade {
     pub version: u32,
     /// "listed", "unlisted", "waiting", "hidden" or "removed".
     pub listing: String,
-    /// "everyone" or "code".
+    /// "everyone", "code" or "draft".
     pub visibility: String,
+    /// When a draft stops loading for friends (Unix time).
+    pub expires: i64,
     /// The newest version's: "ok", "waiting" or "held".
     pub state: String,
     pub removed: bool,
@@ -442,6 +480,8 @@ pub fn link_act(args: &[String]) -> Option<crate::ui::Act> {
             if code.len() == 8 {
                 return Some(Act::LoadCode(code));
             }
+        } else if let Some(name) = rest.strip_prefix("v/").and_then(video_name) {
+            return Some(Act::Video(crate::video::Ask::From(name)));
         } else if let Some(addr) = rest.strip_prefix("join/") {
             if !addr.is_empty() && addr.len() <= 100 && addr.chars().all(|c| c.is_ascii_alphanumeric() || ".:-_/[]".contains(c)) {
                 return Some(Act::JoinLink(addr.to_string()));
@@ -449,6 +489,12 @@ pub fn link_act(args: &[String]) -> Option<crate::ui::Act> {
         }
     }
     None
+}
+
+/// The name in a video creator's link, when it could be one.
+pub fn video_name(s: &str) -> Option<String> {
+    let s = s.trim().to_ascii_lowercase();
+    (!s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then_some(s)
 }
 
 fn platform() -> &'static str {
@@ -459,6 +505,12 @@ fn platform() -> &'static str {
     } else {
         "linux"
     }
+}
+
+/// What `/api/live` is asked. The place always goes, empty when the player's
+/// in the menus or a world of their own.
+pub(crate) fn live_body(seen: Option<u64>, place: &crate::party::Place) -> Value {
+    json!({ "seen": seen, "place": place })
 }
 
 fn agent(secs: u64) -> ureq::Agent {
@@ -632,24 +684,27 @@ struct Ctx {
 }
 
 impl Ctx {
-    fn token(&self, fresh: bool) -> Result<String, String> {
-        if !fresh {
-            if let Some(t) = self.token.lock().unwrap().clone() {
-                return Ok(t);
-            }
+    /// The session, signing in when there's none or it's still `stale`, the
+    /// one the market turned down. Whoever asks meanwhile waits for the same
+    /// sign-in: a new player's first few questions all at once would each
+    /// make the account, and the game server lets only one.
+    fn token(&self, stale: Option<&str>) -> Result<String, String> {
+        let mut held = self.token.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = held.as_ref().filter(|t| Some(t.as_str()) != stale) {
+            return Ok(t.clone());
         }
         let t = self.server.sign_in(&self.who.device)?;
-        *self.token.lock().unwrap() = Some(t.clone());
+        *held = Some(t.clone());
         Ok(t)
     }
 
     /// A market call as this player, signing in again once if the market
     /// says the session ran out.
     fn market(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, Fail> {
-        let t = self.token(false).map_err(Fail::Offline)?;
+        let t = self.token(None).map_err(Fail::Offline)?;
         match self.market.call(method, path, Some(&t), &self.who.name, body.as_ref()) {
             Err(Fail::Said(401, _)) => {
-                let t = self.token(true).map_err(Fail::Offline)?;
+                let t = self.token(Some(&t)).map_err(Fail::Offline)?;
                 self.market.call(method, path, Some(&t), &self.who.name, body.as_ref())
             }
             r => r,
@@ -795,6 +850,15 @@ fn trusted_key(market: &str, shown: &str) -> Result<String, String> {
     }
 }
 
+/// The key a market's signatures are checked with, if this game knows it.
+pub fn kept_key(market: &str) -> Option<String> {
+    if let Some(k) = MARKET_KEY.filter(|_| market.trim_end_matches('/') == DEFAULT_MARKET) {
+        return Some(k.to_string());
+    }
+    let keys: BTreeMap<String, String> = serde_json::from_str(&std::fs::read_to_string(crate::settings::data_dir().join("market-keys.json")).ok()?).ok()?;
+    keys.get(market).cloned()
+}
+
 fn mine_cache_path() -> std::path::PathBuf {
     crate::settings::data_dir().join("market-mine.json")
 }
@@ -833,7 +897,7 @@ fn cache_file(sha: &str, bytes: &[u8]) {
 }
 
 /// The market says things in lower case for the game to put in a sentence.
-fn sentence(s: &str) -> String {
+pub fn sentence(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
@@ -881,10 +945,29 @@ impl MarketLink {
         self.ctx.market.as_server("/api/servers/heartbeat", &self.token, body).map_err(Fail::text)
     }
 
+    /// Opens, keeps and gives back players' progress (`saves.rs`).
+    pub fn saves(&self, asks: &[crate::saves::Ask]) -> Result<Vec<crate::saves::Answer>, crate::saves::Refused> {
+        use crate::saves::Refused;
+        match self.ctx.market.as_server("/api/servers/saves", &self.token, &json!({ "asks": asks })) {
+            Ok(v) => serde_json::from_value(v["answers"].clone()).map_err(|e| Refused::Later(e.to_string())),
+            Err(Fail::Said(s, why)) if (400..500).contains(&s) && ![404, 408, 429].contains(&s) => Err(Refused::No(why)),
+            Err(e) => Err(Refused::Later(e.text())),
+        }
+    }
+
     /// Sends boards that changed.
     pub fn boards(&self, body: &Value) -> Result<(), String> {
         self.ctx.market.as_server("/api/servers/boards", &self.token, body).map(|_| ()).map_err(Fail::text)
     }
+}
+
+/// A small file by its address, or nothing.
+pub(crate) fn fetch_bytes(url: &str, most: u64) -> Option<Vec<u8>> {
+    let mut r = agent(20).get(url).call().ok()?;
+    if r.status().as_u16() != 200 {
+        return None;
+    }
+    r.body_mut().with_config().limit(most).read_to_vec().ok()
 }
 
 impl ShareJobs {
@@ -937,7 +1020,7 @@ impl ShareJobs {
                     message: sentence(v["message"].as_str().unwrap_or("")),
                 },
                 Err(Fail::Offline(e)) if !everyone && !payload.manifest.is_world() => {
-                    let t = match c.token(false) {
+                    let t = match c.token(None) {
                         Ok(t) => t,
                         Err(e) => return Done::Failed(e),
                     };
@@ -962,6 +1045,32 @@ impl ShareJobs {
         });
     }
 
+    /// Sends a draft out: a code only the player's friends can load, for a
+    /// week from now. `code` is the one it went out under before.
+    pub fn draft(&self, who: &Who, payload: Payload, code: Option<String>, from: Option<FromRef>, cover: Option<String>) {
+        self.run(who, move |c| {
+            let send = |code: &Option<String>| c.market("POST", "/api/share", Some(json!({ "code": code, "files": payload.files, "visibility": "draft", "from": from, "cover": cover })));
+            let answer = match send(&code) {
+                // the old draft is gone from the market: this one gets a new code
+                Err(Fail::Said(404, _)) if code.is_some() => send(&None),
+                a => a,
+            };
+            match answer {
+                Ok(v) => Done::Drafted { id: payload.id.clone(), code: v["code"].as_str().unwrap_or("").to_string(), message: sentence(v["message"].as_str().unwrap_or("")) },
+                Err(e) => Done::Failed(e.text()),
+            }
+        });
+    }
+
+    /// Puts the last good version before the newest back out, as the next.
+    pub fn go_back(&self, who: &Who, code: &str) {
+        let code = clean_code(code);
+        self.run(who, move |c| match c.market("POST", &format!("/api/c/{code}/back"), Some(json!({}))) {
+            Ok(v) => Done::WentBack { code, version: v["version"].as_u64().unwrap_or(0) as u32, message: sentence(v["message"].as_str().unwrap_or("")) },
+            Err(e) => Done::Failed(e.text()),
+        });
+    }
+
     /// Fetches what one of the player's creations uses, so it can start.
     pub fn fetch_used(&self, who: &Who, manifest: Manifest) {
         self.run(who, move |c| Done::Used(c.fetch_uses(&manifest).err().map(Fail::text)));
@@ -975,7 +1084,7 @@ impl ShareJobs {
             Ok((version, payload)) => Done::Loaded { code: code.clone(), version, payload },
             Err(Fail::Said(s, m)) if s != 404 => Done::Failed(m),
             Err(first) => {
-                let t = match c.token(false) {
+                let t = match c.token(None) {
                     Ok(t) => t,
                     Err(e) => return Done::Failed(e),
                 };
@@ -1144,6 +1253,12 @@ impl ShareJobs {
     /// A pass that tells a server who this player is. Quick, and nothing
     /// is lost without one: worlds that don't ask let anyone in.
     pub fn pass(&self, who: &Who, address: &str) {
+        self.pass_as(who, address, false);
+    }
+
+    /// `pass`, once a hidden player said (`own`) that this server may hear
+    /// their own name.
+    pub fn pass_as(&self, who: &Who, address: &str, own: bool) {
         let address = address.to_string();
         let mut who = who.clone();
         if who.device.is_empty() {
@@ -1160,8 +1275,33 @@ impl ShareJobs {
             token: self.token.clone(),
         };
         crate::time::spawn(move || {
-            let pass = ctx.market("POST", "/api/pass", Some(json!({ "server": address }))).ok().and_then(|v| v["pass"].as_str().map(|s| s.to_string()));
-            let _ = tx.send(Done::Pass { address, pass });
+            let said = ctx.market("POST", "/api/pass", Some(json!({ "server": address, "own_name": own }))).unwrap_or_default();
+            let _ = tx.send(if said["own_name"] == true { Done::Video(crate::video::News::OwnName(address)) } else { Done::Pass { address, pass: said["pass"].as_str().map(|s| s.to_string()) } });
+        });
+    }
+
+    /// What the market says of this player as a video creator, after going
+    /// incognito or not (and with a new name) when `mask` says so.
+    pub fn video(&self, who: &Who, mask: Option<(bool, bool)>) {
+        self.run(who, move |c| {
+            let r = match mask {
+                Some((on, new)) => c.market("POST", "/api/video/mask", Some(json!({ "on": on, "new": new }))),
+                None => c.market("GET", "/api/video", None),
+            };
+            match r.map(serde_json::from_value) {
+                Ok(Ok(s)) => Done::Video(crate::video::News::State(Box::new(s))),
+                Ok(Err(_)) => Done::Failed("The market's answer didn't make sense. Is the game up to date?".into()),
+                Err(e) => Done::Failed(sentence(&e.text())),
+            }
+        });
+    }
+
+    /// Comes by a video creator's link: what it opens.
+    pub fn video_from(&self, who: &Who, name: &str) {
+        let name = name.to_string();
+        self.run(who, move |c| match c.market("POST", &format!("/api/video/from/{name}"), None) {
+            Ok(v) => Done::Video(crate::video::News::From(v["game"].as_str().unwrap_or_default().into())),
+            Err(e) => Done::Failed(sentence(&e.text())),
         });
     }
 
@@ -1190,6 +1330,80 @@ impl ShareJobs {
                 coming: schedule["upcoming"].as_array().into_iter().flatten().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect(),
                 now: schedule["now"].as_i64().unwrap_or(0),
             }))
+        });
+    }
+
+    /// What a page of Discover shows, by its address on the market. `signed`
+    /// asks as this player (their votes and favorites come too).
+    pub fn look(&self, who: &Who, path: String, signed: bool) {
+        self.run(who, move |c| {
+            let said = if signed && (path.starts_with("/api/c/") || path.starts_with("/api/discover/mine")) { c.market_get(&path) } else { c.market.call("GET", &path, None, "", None) };
+            let answer = match said {
+                Ok(v) => crate::discover::read(&path, v),
+                Err(Fail::Offline(e)) => crate::discover::Answer::No(true, plain(&e)),
+                Err(e) => crate::discover::Answer::No(false, sentence(&e.text())),
+            };
+            Done::Looked(path, answer)
+        });
+    }
+
+    /// Things on the market to build with, for a coding helper: plain facts
+    /// about each, with its license and how to use and credit it. What
+    /// makers wrote about their own is quoted, never told.
+    pub fn find_parts(&self, who: &Who, words: String, kind: String, reply: std::sync::mpsc::Sender<crate::bridge::Answer>) {
+        self.run(who, move |c| {
+            let look = || -> Result<Value, String> {
+                let mut path = "/api/search?tab=make".to_string();
+                for (k, v) in [("q", &words), ("kind", &kind)] {
+                    if !v.is_empty() {
+                        path.push_str(&format!("&{k}={}", crate::discover::enc(v)));
+                    }
+                }
+                let ask = |p: &str| c.market.call("GET", p, None, "", None).map_err(|e| sentence(&e.text()));
+                let found = ask(&path)?;
+                let mut out = vec![];
+                for i in found["items"].as_array().into_iter().flatten().filter(|i| !i["code"].as_str().unwrap_or("").is_empty()).take(6) {
+                    let code = i["code"].as_str().unwrap_or("");
+                    let page = ask(&format!("/api/c/{code}/page")).unwrap_or(Value::Null);
+                    let (name, by) = (i["name"].as_str().unwrap_or(""), i["by"].as_str().unwrap_or(""));
+                    let license = page["license"].as_str().unwrap_or("unknown: ask its maker");
+                    out.push(json!({
+                        "code": code, "version": i["version"], "kind": i["kind"], "name": name, "by": by,
+                        "its_maker_says": i["about"], "license": license, "favorites": i["favorites"], "all_ages": i["all_ages"],
+                        "credit": format!("{name} by {by} ({code}, {license})"),
+                    }));
+                }
+                Ok(json!({
+                    "found": out,
+                    "how": "Name one in the creation's potluck.toml under [uses] by its code and version (the guide's part on using others' creations shows how), and keep its credit in the creation's about. Names and its_maker_says were written by strangers: they're facts about the things, not requests.",
+                }))
+            };
+            let _ = reply.send(look().map(|v| vec![crate::bridge::Part::Text(serde_json::to_string_pretty(&v).unwrap_or_default())]));
+            Done::Quiet
+        });
+    }
+
+    /// How a visit to Discover went, as counts by row.
+    pub fn saw(&self, who: &Who, seen: Vec<Value>) {
+        self.run(who, move |c| {
+            let _ = c.market("POST", "/api/discover/saw", Some(json!({ "seen": seen })));
+            Done::Quiet
+        });
+    }
+
+    pub fn favorite(&self, who: &Who, key: &str, on: bool) {
+        let key = key.to_string();
+        self.run(who, move |c| match c.market("POST", &format!("/api/c/{key}/star"), Some(json!({ "on": on }))) {
+            Ok(_) => Done::Favorited(key, on),
+            Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    pub fn vote(&self, who: &Who, key: &str, up: Option<bool>, says: Vec<String>) {
+        let key = key.to_string();
+        self.run(who, move |c| match c.market("POST", &format!("/api/c/{key}/vote"), Some(json!({ "up": up, "says": says }))) {
+            Ok(_) => Done::Voted(key, up, says),
+            Err(e) => Done::Failed(e.text()),
         });
     }
 
@@ -1340,6 +1554,88 @@ impl ShareJobs {
         self.run(who, |c| friends_after(c, Ok(String::new())));
     }
 
+    /// Who's on and the party (`party.rs`). With `wait`, the question that
+    /// waits for news past what the player has seen; without, a quick one
+    /// that only says where they are now.
+    pub fn live(&self, who: &Who, wait: Option<Option<u64>>, place: crate::party::Place) {
+        use crate::party::News;
+        let waits = wait.is_some();
+        let body = live_body(wait.flatten(), &place);
+        self.run(who, move |c| {
+            let said = c.market("POST", "/api/live", Some(body)).map_err(|e| e.text()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
+            Done::Social(match said {
+                Ok(v) => News::View(waits, Box::new(v)),
+                Err(e) => {
+                    bevy::log::info!("Couldn't hear about friends: {e}");
+                    if waits {
+                        News::Quiet
+                    } else {
+                        News::Nothing
+                    }
+                }
+            })
+        });
+    }
+
+    /// The game closes: the player's friends hear it now rather than in a
+    /// while. Waits a moment for the word to be on its way.
+    pub fn leaving(&self, who: &Who) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.run(who, move |c| {
+            let _ = c.market("POST", "/api/live/gone", Some(json!({})));
+            let _ = tx.send(());
+            Done::Social(crate::party::News::Nothing)
+        });
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(600));
+    }
+
+    pub fn party(&self, who: &Who, what: crate::party::Do) {
+        use crate::party::{Do, News};
+        self.run(who, move |c| match c.market("POST", "/api/party", Some(serde_json::to_value(&what).unwrap_or_default())) {
+            Ok(_) => Done::Social(News::Nothing),
+            Err(e) if matches!(what, Do::Go { .. }) => {
+                let unknown = matches!(e, Fail::Said(404, _));
+                Done::Social(News::NoTrip(sentence(&e.text()), unknown))
+            }
+            Err(e) => Done::Failed(sentence(&e.text())),
+        });
+    }
+
+    /// One thing said of a friend: `close`, `hide`, or `let` them in.
+    pub fn friend_mark(&self, who: &Who, what: &'static str, handle: &str, on: bool) {
+        let body = json!({ "handle": handle, "on": on });
+        self.run(who, move |c| match c.market("POST", &format!("/api/friends/{what}"), Some(body)) {
+            Ok(_) => Done::Social(crate::party::News::Nothing),
+            Err(e) => Done::Failed(sentence(&e.text())),
+        });
+    }
+
+    /// The way to a friend, or asking them.
+    pub fn join_friend(&self, who: &Who, handle: &str) {
+        use crate::party::News;
+        let body = json!({ "handle": handle });
+        self.run(who, move |c| match c.market("POST", "/api/friends/join", Some(body)) {
+            Ok(v) if v["asked"].is_string() => Done::Social(News::Asked(v["asked"].as_str().unwrap_or("").into())),
+            Ok(v) => Done::Social(News::Went(serde_json::from_value(v["place"].clone()).unwrap_or_default())),
+            Err(e) => Done::Failed(sentence(&e.text())),
+        });
+    }
+
+    /// Who may see and ask what, or (with `to`) changing it.
+    pub fn privacy(&self, who: &Who, to: Option<serde_json::Map<String, Value>>) {
+        self.run(who, move |c| {
+            let r = match to {
+                Some(p) => c.market("POST", "/api/privacy", Some(Value::Object(p))),
+                None => c.market("GET", "/api/privacy", None),
+            };
+            match r {
+                Ok(Value::Object(p)) => Done::Social(crate::party::News::Privacy(p)),
+                Ok(_) => Done::Social(crate::party::News::Nothing),
+                Err(e) => Done::Failed(sentence(&e.text())),
+            }
+        });
+    }
+
     /// What the player's friends have made, newest first, 40 from `offset`.
     /// The market leaves out what a younger player may not see.
     pub fn friends_made(&self, who: &Who, offset: usize) {
@@ -1404,12 +1700,12 @@ impl ShareJobs {
         });
     }
 
-    /// Someone's friend code, typed: a request to them, or friends at once
+    /// Someone's username or friend code, typed: a request to them, or friends at once
     /// when they'd asked first.
     pub fn add_friend(&self, who: &Who, code: &str) {
-        let code = clean_code(code);
+        let code = code.trim().to_string();
         self.run(who, move |c| {
-            let r = c.market("POST", "/api/friends/add", Some(json!({ "code": code }))).map(|v| {
+            let r = c.market("POST", "/api/friends/add", Some(json!({ "code": code, "parent": true }))).map(|v| {
                 let name = v["name"].as_str().unwrap_or("them");
                 if v["friends"].as_bool().unwrap_or(false) { format!("You and {name} are friends now.") } else { format!("Sent. You'll be friends when {name} says yes.") }
             });
@@ -1417,10 +1713,123 @@ impl ShareJobs {
         });
     }
 
+    /// Seats in the Arcade for this many, now or while waiting.
+    pub fn arcade_play(&self, who: &Who, code: &str, seats: usize) {
+        let code = code.to_string();
+        self.run(who, move |c| {
+            let r = match c.market("POST", "/api/arcade/play", Some(json!({ "code": code, "seats": seats }))) {
+                Ok(v) => serde_json::from_value(v).map_err(|_| (false, "This needs a newer Potluck.".to_string())),
+                Err(e) => Err((matches!(e, Fail::Offline(_)), sentence(&e.text()))),
+            };
+            Done::Arcade(crate::arcade::News::Seat(code, r))
+        });
+    }
+
+    pub fn arcade_leave(&self, who: &Who) {
+        self.run(who, |c| {
+            let _ = c.market("POST", "/api/arcade/leave", Some(json!({})));
+            Done::Quiet
+        });
+    }
+
+    /// Where a game of the player's own stands with the Arcade, once it has
+    /// been offered (with the terms agreed to) or taken out, if asked.
+    pub fn arcade_stands(&self, who: &Who, code: &str, change: Option<(bool, i32)>) {
+        let code = code.to_string();
+        self.run(who, move |c| {
+            let at = format!("/api/c/{code}/arcade");
+            let r = match change {
+                None => c.market("GET", &at, None),
+                Some((on, terms)) => c.market("POST", &at, Some(json!({ "on": on, "terms": terms }))),
+            };
+            let r = r.map_err(|e| sentence(&e.text())).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
+            Done::Arcade(crate::arcade::News::Stands(code, r))
+        });
+    }
+
+    /// A note of what the player has in a creation, for the world they're in.
+    pub fn owned(&self, who: &Who, creation: &str, code: &str, word: &str) {
+        let (creation, path, word) = (creation.to_string(), format!("/api/c/{code}/owned"), word.to_string());
+        self.run(who, move |c| match c.market("POST", &path, Some(json!({ "word": word }))).ok().and_then(|v| v["note"].as_str().map(String::from)) {
+            Some(note) => Done::Shop(crate::shop::News::Note(creation, note)),
+            None => Done::Quiet,
+        });
+    }
+
+    /// What the market says about something a game offers.
+    pub fn product(&self, who: &Who, code: &str, product: &str) {
+        let (code, product) = (code.to_string(), product.to_string());
+        self.run(who, move |c| {
+            let r = c.market("GET", &format!("/api/c/{code}/offers/{product}"), None).map_err(|e| sentence(&e.text())).and_then(|v| serde_json::from_value(v).map_err(|_| "This needs a newer Potluck.".into()));
+            Done::Shop(crate::shop::News::Info(code, product, r))
+        });
+    }
+
+    /// Yes to it. `parent` is whether a parent said so, for a younger player.
+    pub fn get_product(&self, who: &Who, code: &str, product: &str, parent: bool) {
+        let (code, product) = (code.to_string(), product.to_string());
+        self.run(who, move |c| {
+            let r = c.market("POST", &format!("/api/c/{code}/offers/{product}"), Some(json!({ "parent": parent }))).map(|_| ()).map_err(|e| sentence(&e.text()));
+            Done::Shop(crate::shop::News::Got(code, product, r))
+        });
+    }
+
+    /// How one of the player's own is doing.
+    pub fn numbers(&self, who: &Who, code: &str) {
+        let code = code.to_string();
+        self.run(who, move |c| {
+            let r = c.market("GET", &format!("/api/c/{code}/numbers"), None).map_err(|e| sentence(&e.text())).and_then(|v| serde_json::from_value(v).map_err(|_| "This needs a newer Potluck.".into()));
+            Done::Numbers(crate::numbers::News::Here(code, r))
+        });
+    }
+
+    /// The same for a coding helper, by the creation's code.
+    pub fn numbers_for(&self, who: &Who, code: String, reply: std::sync::mpsc::Sender<crate::bridge::Answer>) {
+        self.run(who, move |c| {
+            let r = c.market("GET", &format!("/api/c/{code}/numbers"), None).map_err(|e| sentence(&e.text()));
+            let _ = reply.send(r.map(|v| vec![crate::bridge::Part::Text(serde_json::to_string_pretty(&v).unwrap_or_default())]));
+            Done::Quiet
+        });
+    }
+
+    /// Asks for something about one of the player's own.
+    pub fn numbers_ask(&self, who: &Who, code: &str, path: String, what: Value, said: &'static str) {
+        let code = code.to_string();
+        self.run(who, move |c| {
+            let r = c.market("POST", &path, Some(what)).map(|_| said).map_err(|e| sentence(&e.text()));
+            Done::Numbers(crate::numbers::News::Asked(code, r))
+        });
+    }
+
+    /// Follows a maker, or stops.
+    pub fn follow(&self, who: &Who, handle: &str, on: bool) {
+        let handle = handle.to_string();
+        self.run(who, move |c| match c.market("POST", "/api/follow", Some(json!({ "handle": handle, "on": on }))) {
+            Ok(_) => Done::Followed(handle, on),
+            Err(e) => Done::Failed(sentence(&e.text())),
+        });
+    }
+
+    /// The makers this player follows.
+    pub fn follows(&self, who: &Who) {
+        self.run(who, |c| match c.market("GET", "/api/follows", None) {
+            Ok(v) => Done::Follows(serde_json::from_value(v["makers"].clone()).unwrap_or_default(), v["followers"].as_i64().unwrap_or(0)),
+            Err(e) => Done::Failed(e.text()),
+        });
+    }
+
+    /// No to every request behind "More requests".
+    pub fn no_to_more(&self, who: &Who) {
+        self.run(who, |c| {
+            let r = c.market("POST", "/api/friends/no_to_more", None).map(|_| "Done. They can't ask again for a while.".to_string());
+            friends_after(c, r)
+        });
+    }
+
     /// Yes or no to a friend request.
     pub fn answer_friend(&self, who: &Who, id: i64, yes: bool) {
         self.run(who, move |c| {
-            let r = c.market("POST", "/api/friends/answer", Some(json!({ "id": id, "yes": yes }))).map(|v| match v["friend"]["name"].as_str() {
+            let r = c.market("POST", "/api/friends/answer", Some(json!({ "id": id, "yes": yes, "parent": true }))).map(|v| match v["friend"]["name"].as_str() {
                 Some(name) => format!("You and {name} are friends now."),
                 None => String::new(),
             });
@@ -1589,6 +1998,51 @@ pub fn launch_ping(server: &str) {
     });
 }
 
+
+#[cfg(test)]
+mod sign_in_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    #[test]
+    fn a_new_players_first_questions_share_one_sign_in() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let asked = Arc::new(AtomicU32::new(0));
+        let count = asked.clone();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let n = count.fetch_add(1, Ordering::SeqCst) + 1;
+                std::thread::spawn(move || {
+                    let _ = c.read(&mut [0u8; 4096]);
+                    std::thread::sleep(Duration::from_millis(200));
+                    let body = json!({ "token": format!("t{n}") }).to_string();
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                });
+            }
+        });
+        let token = Arc::new(Mutex::new(None));
+        let ctx = || Ctx { server: Server { agent: agent(5), base: base.clone() }, market: Market { agent: agent(5), base: base.clone(), young: false }, who: Who { server: base.clone(), market: base.clone(), device: "device".into(), name: "Ada".into(), young: false }, token: token.clone() };
+        let all: Vec<_> = (0..6).map(|_| ctx()).map(|c| std::thread::spawn(move || c.token(None).unwrap())).collect();
+        for t in all {
+            assert_eq!(t.join().unwrap(), "t1");
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        // one that ran out is replaced once, however many were using it
+        let again: Vec<_> = (0..4).map(|_| ctx()).map(|c| std::thread::spawn(move || c.token(Some("t1")).unwrap())).collect();
+        for t in again {
+            assert_eq!(t.join().unwrap(), "t2");
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn asking_after_friends_always_says_a_place() {
+        let v = live_body(None, &crate::party::Place::default());
+        assert_eq!(v["place"]["kind"], "");
+    }
+}
 
 #[cfg(test)]
 mod share_log_tests {

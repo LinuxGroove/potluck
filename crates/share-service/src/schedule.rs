@@ -233,6 +233,9 @@ impl Fleet {
         for r in rows {
             let tbl: String = r.get(3);
             let t: toml::Table = toml::from_str(&tbl).unwrap_or_default();
+            if t.get("arcade").and_then(|v| v.as_bool()) == Some(true) {
+                continue;
+            }
             let group = t.get("group").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let is_game = t.get("game").and_then(|v| v.as_bool()).unwrap_or(false);
             let key = if !group.is_empty() {

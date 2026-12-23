@@ -172,6 +172,14 @@ pub struct ServerConfig {
     pub official: bool,
 }
 
+impl ServerConfig {
+    /// Whether this is one of LinuxGroove's own servers, which the market
+    /// keeps players' progress for (it checks the token too).
+    pub fn ours(&self) -> bool {
+        (self.official || !self.multi.fleet.token.trim().is_empty()) && !self.market_token.trim().is_empty()
+    }
+}
+
 /// The `[ai]` table of server.toml.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -509,6 +517,14 @@ pub struct Pass {
     /// for, so a pass copied to another device opens nothing.
     #[serde(default)]
     pub peer: String,
+    /// The party they're on their way with, and how many it is.
+    #[serde(default)]
+    pub party: String,
+    #[serde(default)]
+    pub seats: usize,
+    /// Nobody may write to them alone or teleport to them.
+    #[serde(default)]
+    pub quiet: bool,
 }
 
 pub fn now() -> i64 {
@@ -528,19 +544,25 @@ pub fn same_address(a: &str, b: &str) -> bool {
     tidy(a) == tidy(b)
 }
 
+/// What the market signed, as JSON text: the JSON, a dot, the signature.
+pub fn signed(text: &str, key: &str) -> Result<String, &'static str> {
+    let (body, sig) = text.rsplit_once('.').ok_or("that isn't a pass")?;
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let json = b64.decode(body).map_err(|_| "that isn't a pass")?;
+    let json = String::from_utf8(json).map_err(|_| "that isn't a pass")?;
+    let sig = b64.decode(sig).map_err(|_| "that isn't a pass")?;
+    let sig = base64::engine::general_purpose::STANDARD.encode(sig);
+    if !crate::share::verify(key, &json, &sig) {
+        return Err("the market didn't sign that pass");
+    }
+    Ok(json)
+}
+
 impl Pass {
     /// A pass as the market writes it: the JSON, a dot, the signature.
     pub fn open(text: &str, key: &str, address: &str) -> Result<Pass, &'static str> {
-        let (body, sig) = text.rsplit_once('.').ok_or("that isn't a pass")?;
-        use base64::Engine;
-        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        let json = b64.decode(body).map_err(|_| "that isn't a pass")?;
-        let json = String::from_utf8(json).map_err(|_| "that isn't a pass")?;
-        let sig = b64.decode(sig).map_err(|_| "that isn't a pass")?;
-        let sig = base64::engine::general_purpose::STANDARD.encode(sig);
-        if !crate::share::verify(key, &json, &sig) {
-            return Err("the market didn't sign that pass");
-        }
+        let json = signed(text, key)?;
         let p: Pass = serde_json::from_str(&json).map_err(|_| "that isn't a pass")?;
         if p.exp < now() {
             return Err("that pass ran out; join again");
@@ -622,10 +644,23 @@ impl Rules {
         Err(format!("This world is closed for maintenance{when}.{note}"))
     }
 
+    /// The party a pass speaks for, when it's a good one.
+    /// Whether the market says to keep others' private messages and
+    /// teleports away from whoever brought this pass.
+    pub fn quiet(&self, pass: Option<&str>) -> bool {
+        pass.zip(self.market_key.as_ref()).and_then(|(p, k)| Pass::open(p, k, &self.address).ok()).is_some_and(|p| p.quiet)
+    }
+
+    pub fn party(&self, pass: Option<&str>) -> Option<crate::seats::Party> {
+        let p = Pass::open(pass?, self.market_key.as_ref()?, &self.address).ok()?;
+        crate::seats::Party::new(&p.party, p.seats)
+    }
+
     /// Whether someone coming through a portal of a server this one trusts
     /// may come in: the ticket says who they are, in place of the market's
-    /// pass (which is for an address, not a world). Returns (name, handle, young).
-    pub fn admit_ticket(&self, link: &crate::portals::Link, ticket: &str, players: usize) -> Result<(String, Option<String>, bool), String> {
+    /// pass (which is for an address, not a world). Returns (name, handle,
+    /// young, their party). Seats held for a party are for that party.
+    pub fn admit_ticket(&self, link: &crate::portals::Link, ticket: &str, players: usize) -> Result<(String, Option<String>, bool, Option<crate::seats::Party>), String> {
         self.open_now()?;
         if players >= self.max_players {
             return Err(format!("This world is full ({} players).", self.max_players));
@@ -636,6 +671,10 @@ impl Rules {
             crate::portals::open_ticket(ticket, &trusted, &me, &mut s.seen)
         }
         .map_err(|e| format!("Couldn't come through the portal: {e}."))?;
+        let kept = crate::seats::kept_from(&link.state.lock().unwrap().holds, t.party.as_ref(), now());
+        if players + kept >= self.max_players {
+            return Err("The last seats here are kept for a party on its way. Try again in a minute.".into());
+        }
         if crate::ai::is_labeled(&t.name) {
             return Err("Only AI players may end a name with (Agent).".into());
         }
@@ -657,7 +696,7 @@ impl Rules {
                 _ => return Err("This world only lets in the players on its list.".into()),
             },
         }
-        Ok((t.name.chars().take(20).collect(), handle, t.young))
+        Ok((t.name.chars().take(20).collect(), handle, t.young, t.party))
     }
 
     /// Whether someone who came peer to peer, from a world shared from

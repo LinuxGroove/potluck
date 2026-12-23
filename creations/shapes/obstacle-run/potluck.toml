@@ -1,0 +1,67 @@
+name = "Sky Hop"
+by = "Potluck"
+kind = "game"
+minigame = true
+about = "Hop along a course in the sky, against the clock. Fall and you're back at your last flag, never at the start. Your best time is kept."
+main = "main.luau"
+client = "client.luau"
+version = 1
+license = "CC-BY-4.0"
+themes = ["cute"]
+
+[game]
+genres = ["party", "racing"]
+players = [1, 16]
+minutes = 5
+
+[needs]
+world = "0.54"
+tweak = "0.1"
+game = "0.3"
+arena = "0.3"
+input = "0.1"
+sound = "0.3"
+net = "0.2"
+hud = "0.1"
+stage = "0.1"
+saves = "0.1"
+
+[actions.again]
+name = "Start over"
+pad = "Y"
+keys = "R"
+
+# Potluck's own pieces this game does without, and how the rest look
+[hud]
+accent = "#ffd166"
+font = "Round"
+hotbar = "off"
+health = "off"
+hunger = "off"
+armor = "off"
+xp = "off"
+minimap = "off"
+coordinates = "off"
+goal = "off"
+hand = "off"
+
+[tunes.hop]
+tempo = 116
+step = 0.5
+
+[tunes.hop.parts.tune]
+wave = "triangle"
+notes = "C5 . E5 G5 | A5 . G5 - | F5 . A5 C6 | B5 . G5 - | C5 . E5 G5 | A5 . C6 - | B5 A5 G5 D5 | C5 . - -"
+gain = 0.35
+
+[tunes.hop.parts.bass]
+wave = "sine"
+notes = "C3 - G3 - | F3 - C3 - | F3 - A3 - | G3 - D3 -"
+gain = 0.5
+
+[tunes.hop.parts.tick]
+wave = "noise"
+notes = "x - x x"
+decay = 0.04
+highpass = 5000
+gain = 0.2

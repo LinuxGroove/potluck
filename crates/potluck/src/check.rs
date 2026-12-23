@@ -25,7 +25,7 @@ use crate::creations::{Creation, Library, Origin, TYPES};
 
 /// Each `@potluck` module, and the type in the types file that stands for
 /// it (a client half's `net` is `ClientNet`).
-pub(crate) const MODULE_TYPES: &[(&str, &str)] = &[("world", "World"), ("tweak", "Tweak"), ("game", "Game"), ("store", "Store"), ("input", "Input"), ("ui", "UI"), ("sound", "Sound"), ("net", "Net"), ("test", "Test"), ("sky", "Sky"), ("power", "Power"), ("portals", "Portals"), ("holo", "Holo"), ("arena", "Arena")];
+pub(crate) const MODULE_TYPES: &[(&str, &str)] = &[("world", "World"), ("tweak", "Tweak"), ("game", "Game"), ("store", "Store"), ("input", "Input"), ("ui", "UI"), ("sound", "Sound"), ("net", "Net"), ("test", "Test"), ("sky", "Sky"), ("power", "Power"), ("portals", "Portals"), ("holo", "Holo"), ("arena", "Arena"), ("hud", "Hud"), ("stage", "Stage"), ("saves", "Saves"), ("shop", "Shop")];
 
 /// The name the types file is checked under.
 const TYPES_MODULE: &str = "@potluck/types";
@@ -78,6 +78,7 @@ impl FileResolver for Files<'_> {
             let m = m.split('@').next().unwrap_or_default();
             let ty = match MODULE_TYPES.iter().find(|(n, _)| *n == m)?.1 {
                 "Net" if self.client => "ClientNet",
+                "Hud" if self.client => "ClientHud",
                 t => t,
             };
             format!("local T = require(\"{TYPES_MODULE}\")\nreturn (nil :: any) :: T.{ty}\n")
@@ -237,6 +238,10 @@ fn known_table(name: &str) -> Option<(String, Vec<String>)> {
         "Portals" => "portals",
         "Holo" => "holo",
         "Arena" => "arena",
+        "Hud" | "ClientHud" => "hud",
+        "Stage" => "stage",
+        "Saves" => "saves",
+        "Shop" => "shop",
         _ => return None,
     };
     Some((module.to_string(), type_keys(name)))

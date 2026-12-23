@@ -927,6 +927,8 @@ pub fn sky(
     }
     // in the Long Dusk the sun stands where it always does over that spot
     let here = (crate::world::Place::at(me.pos) == crate::world::Place::Dusk).then(|| crate::world::dusk::sky_time(me.pos.x));
+    // or where the game being played keeps it
+    let here = me.air_now.as_ref().and_then(|a| a.time).or(here);
     if clock.here != here {
         clock.here = here;
     }

@@ -24,7 +24,7 @@ section: make
       <p>The dev bridge is a small MCP server inside the game. It answers only programs on your own computer, and it's off until you turn it on. Any helper that can talk to an MCP server over HTTP works; pick yours below.</p>
     </header>
     <ol class="loop">
-      <li><h3>Play</h3><p><a href="{{ link get.html }}">Get Potluck</a> and start a world with Play alone. Creative is easiest for making things.</p></li>
+      <li><h3>Play</h3><p><a href="{{ link get.html }}">Get Potluck</a> and start a world under My worlds. Creative is easiest for making things.</p></li>
       <li><h3>Turn on the bridge</h3><p>In <b>Settings</b>, turn on <b>Dev bridge for coding helpers on this computer</b>. (From the command line, <code>--bridge</code> does the same.)</p></li>
       <li><h3>Tell your helper</h3><p>Once, add the game as an MCP server over HTTP. Pick your tool below for the exact lines.</p></li>
       <li><h3>Ask</h3><p>Open your helper in your creations folder and say what you'd like. It reads the API's guide from the game before it writes a line.</p></li>
@@ -114,7 +114,7 @@ url = "http://127.0.0.1:47130/mcp"</code></pre>
     </div>
     <p class="fine">Where a tool is new or changes quickly, its own page, linked in its tab, is the last word. Whatever you use, the bridge is the same: the tools below work the same way in every helper.</p>
     <div class="note">
-      <p><b>Where creations live.</b> Your own go in the <code>creations</code> folder of Potluck's folder: <code>~/snap/potluck/common/creations</code> for the snap, <code>~/.local/share/potluck/creations</code> built from source. Remix anything from Look inside and the game makes a folder there for you, with a copy of the API's guide (<code>AGENTS.md</code>) and its types beside the code, so any coding helper knows what's there, bridge or not.</p>
+      <p><b>Where creations live.</b> Your own go in the <code>creations</code> folder of Potluck's folder: <code>~/snap/potluck/common/creations</code> for the snap, <code>~/.local/share/potluck/creations</code> built from source. Remix anything from Look inside and the game makes a folder there for you, with the start of the API's guide (<code>AGENTS.md</code>), its pages in <code>.potluck/guide</code> and its types beside the code, so any coding helper knows what's there, bridge or not.</p>
     </div>
   </div>
 </section>
@@ -194,7 +194,7 @@ url = "http://127.0.0.1:47130/mcp"</code></pre>
     <header>
       <p class="kicker">The creation API</p>
       <h2>{{ count modules }} modules, each with its own version</h2>
-      <p><a href="{{ link make/api.html }}">The whole guide</a> is the same <code>AGENTS.md</code> every remix carries and the bridge hands to your helper. Every base creation is an example of it, <a href="{{ link field-guide/creations/index.html }}">with all its code</a>.</p>
+      <p><a href="{{ link make/api.html }}">The whole guide</a> is the one the game gives you and your helper, there cut into short pages so a helper reads only what the job needs. Every base creation is an example of it, <a href="{{ link field-guide/creations/index.html }}">with all its code</a>.</p>
     </header>
     {{ modules }}
     <div class="buttons" style="margin-top:2rem">

@@ -678,10 +678,19 @@ pub struct Dot {
     pub r: f32,
 }
 
+/// The minimap's shape: Potluck's round one, or what a game asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Frame {
+    Round,
+    Square,
+    /// Square, in the browns of an old paper map.
+    Parchment,
+}
+
 /// Draws the minimap into `out` (`size` square, RGBA): a round window on
 /// the map centred on `centre`, turned so `facing` is up when `turn` is
 /// set (otherwise north is up), with dots and an arrow for the player.
-pub fn draw_minimap(out: &mut [u8], size: usize, map: &MapImage, centre: Vec2, facing: Vec2, turn: bool, per_px: f32, dots: &[Dot]) {
+pub fn draw_minimap(out: &mut [u8], size: usize, map: &MapImage, centre: Vec2, facing: Vec2, turn: bool, per_px: f32, dots: &[Dot], frame: Frame) {
     let c = size as f32 / 2.0;
     let r = c - 1.0;
     let f = if facing.length() > 1e-4 { facing.normalize() } else { Vec2::NEG_Y };
@@ -696,7 +705,7 @@ pub fn draw_minimap(out: &mut [u8], size: usize, map: &MapImage, centre: Vec2, f
     for py in 0..size {
         for px in 0..size {
             let (sx, sy) = (px as f32 + 0.5 - c, py as f32 + 0.5 - c);
-            let d = (sx * sx + sy * sy).sqrt();
+            let d = if frame == Frame::Round { (sx * sx + sy * sy).sqrt() } else { sx.abs().max(sy.abs()) };
             let i = (py * size + px) * 4;
             if d > r + 0.5 {
                 out[i..i + 4].copy_from_slice(&[0, 0, 0, 0]);
@@ -704,6 +713,12 @@ pub fn draw_minimap(out: &mut [u8], size: usize, map: &MapImage, centre: Vec2, f
             }
             let w = to_world(sx, sy);
             let mut col = map.at(w.x, w.y);
+            if frame == Frame::Parchment {
+                // the land's lightness, in ink on paper
+                let l = (col[0] as f32 * 0.3 + col[1] as f32 * 0.59 + col[2] as f32 * 0.11) / 255.0;
+                let ink = |dark: f32, light: f32| (dark + (light - dark) * (0.25 + 0.75 * l)) as u8;
+                col = [ink(88.0, 238.0), ink(62.0, 218.0), ink(34.0, 176.0), 255];
+            }
             // a dark rim with a light edge
             if d > r - 3.0 {
                 col = if d > r - 1.0 { [230, 232, 236, 255] } else { [16, 18, 24, 255] };
@@ -719,7 +734,8 @@ pub fn draw_minimap(out: &mut [u8], size: usize, map: &MapImage, centre: Vec2, f
             return;
         }
         let (sx, sy) = (px as f32 + 0.5 - c, py as f32 + 0.5 - c);
-        if (sx * sx + sy * sy).sqrt() > r - 3.0 {
+        let d = if frame == Frame::Round { (sx * sx + sy * sy).sqrt() } else { sx.abs().max(sy.abs()) };
+        if d > r - 3.0 {
             return;
         }
         let i = (py as usize * size + px as usize) * 4;
@@ -970,7 +986,7 @@ pub fn draw_hud(
 ) {
     let (map, me, settings, focus, info, herd, net, waypoints, time) = state;
     let per_px = zoom_of(&settings.minimap);
-    let show = info.in_world && !info.no_map && per_px > 0.0 && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
+    let show = info.in_world && !info.no_map && !info.hides("minimap") && per_px > 0.0 && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
     for mut v in &mut root {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }
@@ -990,12 +1006,12 @@ pub fn draw_hud(
             if let Some(mut img) = picture.single().ok().and_then(|p| images.get_mut(&p.image)) {
                 let size = MINI as usize;
                 let data = img.data.get_or_insert_with(|| vec![0; size * size * 4]);
-                draw_minimap(data, size, &map, Vec2::new(me.pos.x, me.pos.z), f, turn, per_px, &dots);
+                draw_minimap(data, size, &map, Vec2::new(me.pos.x, me.pos.z), f, turn, per_px, &dots, Frame::Round);
             }
         }
         if let Ok(mut t) = texts.p0().single_mut() {
             let p = me.pos.floor().as_ivec3();
-            let line = format!("{}, {}, {}{}", p.x, p.y, p.z, if map.level.is_some() { "  ·  this level" } else { "" });
+            let line = if info.hides("coordinates") { String::new() } else { format!("{}, {}, {}{}", p.x, p.y, p.z, if map.level.is_some() { "  ·  this level" } else { "" }) };
             if t.0 != line {
                 t.0 = line;
             }
@@ -1031,10 +1047,11 @@ pub fn draw_hud(
             }
         }
     }
-    let labels = settings.waypoint_labels && info.in_world && !info.no_map && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
+    let labels = settings.waypoint_labels && info.in_world && !info.no_map && !info.hides("waypoints") && matches!(focus.screen, Screen::Playing | Screen::Panel | Screen::Chat);
     // with chat open, names that would sit behind it are left out
-    let clear_of = if focus.screen == Screen::Chat { crate::chat::WIDTH + 60.0 } else { 0.0 };
     let view = cam.single().ok();
+    let tall = view.and_then(|(c, _)| c.logical_viewport_size()).map_or(720.0, |v| v.y);
+    let clear_of = if focus.screen == Screen::Chat { crate::chat::width(tall) + 60.0 * crate::ui::draw::scale(tall) } else { 0.0 };
     // marked on the map, a waypoint stands on the ground there
     let spot_of = |w: &waypoints::Waypoint| if w.at[1] > 0 { w.pos() } else { w.pos().with_y(map.height(w.pos().x, w.pos().z) as f32 + 1.0) };
     for (pin, mut node, mut vis, kids) in &mut world_pins {
@@ -1071,7 +1088,7 @@ pub fn draw_hud(
 
 /// Creations' lines in the top right go under the minimap while it shows.
 pub fn make_room(settings: Res<Settings>, info: Res<WorldInfo>, mut pieces: Query<(&crate::ui::PieceText, &mut Node)>) {
-    let top = if zoom_of(&settings.minimap) > 0.0 && !info.no_map { MINI + 40.0 } else { 14.0 };
+    let top = if zoom_of(&settings.minimap) > 0.0 && !info.no_map && !info.hides("minimap") { MINI + 40.0 } else { 14.0 };
     for (p, mut n) in &mut pieces {
         if p.0 == 0 && n.top != px(top) {
             n.top = px(top);
@@ -1110,10 +1127,15 @@ pub const MAX_ZOOM: f32 = 16.0;
 /// The menu's width on the right of the full map.
 pub const PANEL: f32 = 420.0;
 
+/// The menu's width at a window's height: it scales as every menu does.
+pub fn panel(window_height: f32) -> f32 {
+    PANEL * crate::ui::draw::scale(window_height)
+}
+
 impl MapView {
     /// The middle of the part of the screen the map has (left of the menu).
     pub fn middle(window: Vec2) -> Vec2 {
-        Vec2::new((window.x - PANEL).max(200.0) / 2.0, window.y / 2.0)
+        Vec2::new((window.x - panel(window.y)).max(200.0) / 2.0, window.y / 2.0)
     }
 
     pub fn to_screen(&self, window: Vec2, w: Vec2) -> Vec2 {
@@ -1491,7 +1513,7 @@ pub fn map_input(
         view.cursor = view.centre;
     }
     // the mouse, over the map (not the menu on the right)
-    let pointer = window.cursor_position().filter(|p| p.x < win.x - PANEL);
+    let pointer = window.cursor_position().filter(|p| p.x < win.x - panel(win.y));
     if let Some(p) = pointer {
         if scroll.delta.y != 0.0 {
             view.zoom_by(win, p, if scroll.delta.y > 0.0 { 1.25 } else { 0.8 });
@@ -1543,11 +1565,12 @@ pub fn map_acts(
     // ops go anywhere (`Net::trip_rules`), as their /tp does
     let (survival, world_allows) = net.trip_rules(settings.survival);
     // the word of a map-less world can come after the map was opened
-    if info.no_map && on_map(&focus.screen) {
+    let no_map = info.no_map || info.map_off;
+    if no_map && on_map(&focus.screen) {
         focus.go(Screen::Playing);
     }
     for act in std::mem::take(&mut acts.0) {
-        if info.no_map && map_act(&act) {
+        if no_map && map_act(&act) {
             if matches!(act, Act::OpenMap | Act::OpenShared(_) | Act::MarkHere | Act::MinimapZoom) {
                 toasts.push(NO_MAP);
             }
@@ -1712,7 +1735,7 @@ pub fn keys(c: Res<Controls>, mut focus: ResMut<Focus>, info: Res<WorldInfo>, mu
     if !focus.playing() || !info.in_world {
         return;
     }
-    if info.no_map {
+    if info.no_map || info.map_off {
         if c.map || c.mark || c.minimap {
             toasts.push(NO_MAP);
         }

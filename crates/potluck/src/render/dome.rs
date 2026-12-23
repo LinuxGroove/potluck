@@ -16,7 +16,7 @@ use crate::noise::smooth;
 use crate::player::MainCamera;
 
 /// Inside the camera's reach (900); the clouds have faded out before it.
-const RADIUS: f32 = 870.0;
+pub const RADIUS: f32 = 870.0;
 /// Rings from straight down to straight up, closest round the horizon.
 const RINGS: u32 = 32;
 const SEGS: u32 = 64;

@@ -173,3 +173,23 @@ header.top::after { content: ""; position: absolute; left: 0; right: 0; bottom: 
 .pscene, .pholder { transform-style: preserve-3d; position: relative; width: 0; height: 0; }
 .pscene canvas, .pholder canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; image-rendering: pixelated; }
 .pview-buttons { display: flex; gap: 8px; margin: 10px 0 16px; flex-wrap: wrap; }
+
+/* the front page's rows: they scroll sideways on their own, never the page */
+section.row { margin: 26px 0; }
+section.row h2 { margin: 0 0 10px; }
+.tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 230px); gap: 14px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x proximity; }
+.tile { position: relative; scroll-snap-align: start; }
+.tile .stats { flex-wrap: wrap; }
+.tile .live { color: var(--brand); font-weight: 700; }
+.tile .badge { position: absolute; top: 22px; left: 24px; background: var(--ink); color: var(--bg); }
+span.cover.none { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; margin: 0 0 8px; background: var(--chip); color: var(--dim); font-family: var(--display); font-size: 34px; }
+form.vote { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0 16px; font-weight: 700; }
+
+/* how a creation is doing */
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding: 8px 0 0; border-bottom: 1px solid var(--line); }
+.bars span { flex: 1; min-width: 2px; background: var(--mint); border-radius: 3px 3px 0 0; }
+.scroll { overflow-x: auto; }
+table.nums { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.nums th { text-align: left; color: var(--dim); font-weight: 700; padding: 6px 10px 6px 0; }
+table.nums td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); }
+table.nums td + td, table.nums th + th { text-align: right; font-variant-numeric: tabular-nums; }

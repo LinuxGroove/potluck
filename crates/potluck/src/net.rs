@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 88;
+pub const PROTOCOL: u32 = 89;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -260,6 +260,8 @@ pub enum Msg {
     /// An op set the time of day.
     Time(f32),
     Tweak { id: String, knobs: BTreeMap<String, serde_json::Value> },
+    /// What someone has, or is offered, in a game (`shop`, PROTOCOL 89).
+    Shop(crate::shop::Tell),
     /// The creation that has your controls now (`input.focus`), or none.
     Focus(Option<String>),
     /// A line a creation shows on your screen (`ui.show`), or hides with None.
@@ -286,6 +288,10 @@ pub enum Msg {
     Xp(u32),
     /// How much faster than usual you dig now (`world.haste`).
     Haste(f32),
+    /// What games change besides the screen (`stage`).
+    Stage(Box<crate::stage::Stage>),
+    /// A push: added to how fast this player's going.
+    Push([f32; 3]),
     /// What perks you have now (`world.perk`), in `script::PERKS` order.
     Perks(Vec<f32>),
     /// A creation hurt you, but only down to some health: (how much, the
@@ -385,6 +391,16 @@ pub fn decode(w: Wire) -> Option<Event> {
     }
 }
 
+/// How many servers in a row may send a player on before one lets them in: a
+/// Lobby, another node's front and a copy of a game are three.
+pub const SENT_ON_MOST: u8 = 5;
+
+/// Whether a world is the one asked for when joining (`Net::went`), or a copy
+/// of it (`bedwars-2` of `bedwars`).
+pub(crate) fn bound_for(went: &str, world: &str) -> bool {
+    !went.is_empty() && (went == world || world.strip_prefix(went).and_then(|n| n.strip_prefix('-')).is_some_and(|n| n.parse::<u32>().is_ok()))
+}
+
 pub fn frame_msg(m: &Msg) -> Vec<u8> {
     let mut out = vec![0u8];
     out.extend_from_slice(&serde_json::to_vec(m).unwrap_or_default());
@@ -431,6 +447,10 @@ pub struct Remote {
     /// On the host: the piece files this player has been given, and how
     /// many they've given the host.
     pub given: HashSet<String>,
+    /// The party they came with, and while they're being sent on to a
+    /// world for it, that (`seats.rs`).
+    pub party: Option<crate::seats::Party>,
+    pub trip: bool,
     pub gave: u8,
     /// Their swings so far, counting round (`Me::swings`).
     pub swings: u8,
@@ -438,6 +458,8 @@ pub struct Remote {
     pub sneak: bool,
     /// Under 13, as the player said when they joined.
     pub young: bool,
+    /// Private messages and teleports to them are off (`Rules::quiet`).
+    pub quiet: bool,
     /// Came peer to peer: their key, and whether through the relay now.
     pub link: Option<Link>,
     /// An op here (the host's): on the server's list, or made one by an op.
@@ -462,6 +484,10 @@ pub struct Remote {
     /// move the host made: arriving, a /tp, being thrown, falling).
     pub stride: (f32, f32, f64),
     pub free_until: f64,
+    /// How the game being played has them move, and what it has them wear
+    /// (`stage`).
+    pub moves: crate::stage::Moves,
+    pub dress: Option<crate::stage::Dress>,
     /// When the host last let them jump somewhere (a trip) by themselves.
     pub jumped_at: f64,
     /// Their health as the host counts it in survival: what creations did to
@@ -486,9 +512,20 @@ pub struct Remote {
     /// What an AI player last said it's doing (`ai::tidy_goal`).
     pub ai_goal: String,
     out: Option<Sender<Vec<u8>>>,
-    welcomed: bool,
+    pub welcomed: bool,
     /// What this player has been told, so only changes go out.
     seen: Seen,
+}
+
+impl Remote {
+    /// The look others see: a game's uniform over their own.
+    pub fn wearing(&self) -> Option<crate::skins::SkinId> {
+        match (&self.dress, &self.skin) {
+            (Some(d), Some(own)) => Some(d.over(own)),
+            (Some(d), None) => Some(d.over(&crate::skins::SkinId::builtin(""))),
+            _ => self.skin.clone(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -512,7 +549,7 @@ fn r2v(v: Vec3) -> [f32; 3] {
 }
 
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, link: None, op: false, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, quiet: false, link: None, op: false, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -568,10 +605,10 @@ pub struct ClientNet {
     out: Sender<Vec<u8>>,
     pub host_name: String,
     players: BTreeMap<u32, Remote>,
-    welcomed: bool,
+    pub welcomed: bool,
     /// When this world let us in, for how long its name stays on screen.
     welcomed_at: Option<crate::time::Instant>,
-    addr: String,
+    pub addr: String,
     /// Everyone in the world, as the host last said.
     pub roster: Vec<String>,
     /// What the world lets players do, from its welcome.
@@ -653,8 +690,21 @@ pub struct Net {
     /// have their commands. Off in a world that says so (`cheats = false`
     /// in a world's world.toml or a server's server.toml).
     pub cheats: bool,
+    /// This player leads a party, so a portal takes all of them; and where
+    /// one just sent this player.
+    pub leads: bool,
+    pub led: Option<(String, String, Option<String>)>,
+    /// Where a server is showing a party's leader the way to: that join is
+    /// theirs alone, since everyone else is shown the way too (`party::acts`).
+    pub shown: Option<String>,
     /// The world and ticket the next join asks for (a portal's `Msg::Go`).
     pub going: Option<(String, Option<String>)>,
+    /// How many times this player was sent on since a world last let them
+    /// in: servers that send each other's players round and round are given up on.
+    pub sent_on: u8,
+    /// The world of the server they asked for as they joined it, which its
+    /// portals may not list (a copy of a player's game).
+    pub went: String,
     /// Players asking to go through a portal, by its id or name (the
     /// pause menu, `/world`, creations' `portals.send`), for `travel`.
     pub portal_asks: Vec<(u32, String)>,
@@ -662,7 +712,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![] }
     }
 }
 
@@ -740,6 +790,25 @@ pub fn local_ip() -> String {
 }
 
 impl Net {
+    /// The party a player is being sent on with, until they are.
+    pub fn trip_of(&self, pid: u32) -> Option<crate::seats::Party> {
+        let Role::Host(h) = &self.role else { return None };
+        h.players.get(&pid).filter(|p| p.trip).and_then(|p| p.party.clone())
+    }
+
+    pub fn trip_done(&mut self, pid: u32) {
+        if let Role::Host(h) = &mut self.role {
+            if let Some(p) = h.players.get_mut(&pid) {
+                p.trip = false;
+            }
+        }
+    }
+
+    /// Who here came with a party, and which.
+    pub fn parties(&self) -> Vec<(u32, &str)> {
+        self.remote_players().iter().filter_map(|p| Some((p.id, p.party.as_ref()?.id.as_str()))).collect()
+    }
+
     pub fn remote_players(&self) -> Vec<&Remote> {
         match &self.role {
             Role::Solo => vec![],
@@ -869,6 +938,7 @@ impl Net {
     pub fn join(&mut self, addr: &str, name: &str, pass: Option<String>, young: bool) -> Result<(), String> {
         let going = self.going.take().unwrap_or_default();
         self.leave();
+        self.went = going.0.clone();
         let (tx, rx) = channel();
         let out = transport::connect(addr, PORT, tx)?;
         let _ = out.send(frame_msg(&Msg::Hello { name: name.to_string(), protocol: PROTOCOL, pass, young, skin: self.skin.clone(), ai: None, world: going.0.clone(), ticket: going.1.clone(), base: crate::creations::base_print().into() }));
@@ -1301,21 +1371,21 @@ pub fn host_net(
                     }
                     let is_ai = ai.is_some() && p.ai_ok;
                     let admitted = if let (true, Some(a)) = (is_ai, &ai) {
-                        rules.admit_ai(&a.persona, here, ais_here).map(|shown| (shown, None, false))
+                        rules.admit_ai(&a.persona, here, ais_here).map(|shown| (shown, None, false, None))
                     } else if ai.is_some() {
                         Err("That isn't an AI player.".into())
                     } else {
                         match &peer {
-                            Some(peer) => rules.admit_peer(pass.as_deref(), here, peer),
+                            Some(peer) => rules.admit_peer(pass.as_deref(), here, peer).map(|(shown, handle, young)| (shown, handle, young, None)),
                             // through a portal: the ticket says who they are
                             None => match (&ticket, &rules.link) {
                                 // a ticket this world can't take still leaves the market's pass
-                                (Some(t), Some(link)) => rules.admit_ticket(link, t, here).or_else(|e| if pass.as_deref().is_some_and(|p| !p.is_empty()) { rules.admit(&name, pass.as_deref(), here).map(|(shown, handle)| (shown, handle, young)) } else { Err(e) }),
-                                _ => rules.admit(&name, pass.as_deref(), here).map(|(shown, handle)| (shown, handle, young)),
+                                (Some(t), Some(link)) => rules.admit_ticket(link, t, here).or_else(|e| if pass.as_deref().is_some_and(|p| !p.is_empty()) { rules.admit(&name, pass.as_deref(), here).map(|(shown, handle)| (shown, handle, young, None)) } else { Err(e) }),
+                                _ => rules.admit(&name, pass.as_deref(), here).map(|(shown, handle)| (shown, handle, young, rules.party(pass.as_deref()))),
                             },
                         }
                     };
-                    let (shown, handle, young) = match admitted {
+                    let (shown, handle, young, party) = match admitted {
                         Ok(w) => w,
                         Err(why) => {
                             let _ = out.send(frame_msg(&Msg::Refused(why)));
@@ -1331,14 +1401,11 @@ pub fn host_net(
                         }
                         if !world.is_empty() && world != link.here() {
                             match link.find(&world) {
-                                Some(to) if to.state == crate::portals::State::Open && {
-                                    // a pool's portal is open when any copy is, but the copy
-                                    // that takes this player may be asleep: it wakes first
-                                    let list = link.state.lock().unwrap().portals.clone();
-                                    crate::travel::pick(&list, &to).is_some_and(|q| q.state == crate::portals::State::Open)
-                                } => {
+                                // a pool's portal is open when any copy is, but the copy that
+                                // takes this player may be asleep: it wakes first
+                                Some(to) if to.state == crate::portals::State::Open && link.choose(&to, party.as_ref()).map_or(party.is_some(), |q| q.state == crate::portals::State::Open) => {
                                     let op = rules.is_op(handle.as_deref(), &shown);
-                                    match crate::travel::go_msg(link, &to, &shown, handle.as_deref(), young, op) {
+                                    match crate::travel::go_msg(link, &to, &shown, handle.as_deref(), young, op, party.as_ref()) {
                                         Ok(go) => {
                                             let _ = out.send(frame_msg(&go));
                                             continue;
@@ -1355,12 +1422,18 @@ pub fn host_net(
                         }
                     }
                     p.ai = is_ai;
+                    if let Some(link) = &rules.link {
+                        link.seated(party.as_ref(), &shown);
+                    }
+                    p.trip = ask_after.is_some();
+                    p.party = party;
                     // nobody else may carry the label, and an AI player is never an op
                     p.op = !is_ai && rules.is_op(handle.as_deref(), &shown);
                     p.kept = rules.mode.kept();
                     p.name = shown;
                     p.handle = handle;
                     p.young = young;
+                    p.quiet = rules.quiet(pass.as_deref());
                     p.skin = skin.and_then(|s| s.cleaned(young));
                     if let Some(link) = &rules.link {
                         crate::travel::bring_pockets(link, &p.name, &scripts);
@@ -1751,9 +1824,9 @@ pub fn host_net(
         let mut everyone = vec![];
         if let Some(me) = &me {
             let (held, worn) = (Some(me.held(settings.survival)), Some(net.worn));
-            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.skin_id()), swings: Some(me.swings), sneak: Some(me.sneak > 0.5), pieces: Some(net.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(crate::tagpass::resolve_own(&net.tag_pass, &net.tag_choice)) });
+            everyone.push(PlayerSnap { id: 1, name: settings.name.clone(), pos: r2v(me.pos), yaw: r2(me.yaw), held, worn, skin: Some(settings.dress.as_ref().map_or_else(|| settings.skin_id(), |d| d.over(&settings.skin_id()))), swings: Some(me.swings), sneak: Some(me.sneak > 0.5), pieces: Some(net.pieces.iter().filter(|_| settings.dress.is_none()).filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(crate::tagpass::resolve_own(&net.tag_pass, &net.tag_choice)) });
         }
-        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.skin.clone(), swings: Some(p.swings), sneak: Some(p.sneak), pieces: Some(p.pieces.iter().filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(p.tag.clone()) }));
+        everyone.extend(net.remote_players().iter().map(|p| PlayerSnap { id: p.id, name: p.name.clone(), pos: r2v(p.pos), yaw: r2(p.yaw), held: Some(p.held), worn: Some(p.worn), skin: p.wearing(), swings: Some(p.swings), sneak: Some(p.sneak), pieces: Some(p.pieces.iter().filter(|_| p.dress.is_none()).filter(|i| crate::pieces::file_of(i).is_some()).cloned().collect()), tag: Some(p.tag.clone()) }));
         let bodies = snap_bodies(&herd);
         let mut watchers: HashSet<u32> = net.remote_players().iter().filter(|p| p.watch).map(|p| p.id).collect();
         if net.own_arena.1 {
@@ -1825,7 +1898,7 @@ pub fn host_net(
             h.since_status = 0.0;
             let ais = h.players.values().filter(|p| p.welcomed && p.ai).count();
             *h.status.lock().unwrap() = serde_json::json!({
-                "name": h.name, "players": all, "humans": all.len().saturating_sub(ais), "ai_players": ais, "ai_max": h.rules.ai_players, "max_players": h.rules.max_players, "creations": creations,
+                "name": h.name, "players": all.len(), "humans": all.len().saturating_sub(ais), "ai_players": ais, "ai_max": h.rules.ai_players, "max_players": h.rules.max_players, "creations": creations,
                 "creatures": herd.bodies.len(), "version": crate::share::version(), "protocol": PROTOCOL,
                 "tick_ms": ticks.average_ms(), "tick_ms_max": ticks.max_ms(), "bytes_per_second": h.sent.1,
                 "up_seconds": ticks.up_seconds(),
@@ -1992,6 +2065,14 @@ impl Net {
         }
     }
 
+    pub fn send_shop(&self, pid: u32, t: crate::shop::Tell) {
+        if let Role::Host(h) = &self.role {
+            if let Some(o) = h.players.get(&pid).and_then(|p| p.out.as_ref()) {
+                let _ = o.send(frame_msg(&Msg::Shop(t)));
+            }
+        }
+    }
+
     /// What a creation shows one player, or asks them.
     pub fn send_ui(&self, pid: u32, change: crate::script::UiChange) {
         if let Role::Host(h) = &self.role {
@@ -2073,6 +2154,11 @@ impl Net {
     }
 
     /// Whether a player here said they're under 13 (the host).
+    /// Whether private messages and teleports pass this player by.
+    pub fn quiet_of(&self, pid: u32) -> bool {
+        matches!(&self.role, Role::Host(h) if h.players.get(&pid).is_some_and(|p| p.quiet))
+    }
+
     pub fn young_of(&self, pid: u32) -> bool {
         match &self.role {
             Role::Host(h) => h.players.get(&pid).is_some_and(|p| p.young),
@@ -2223,6 +2309,15 @@ impl Net {
     }
 
     /// Takes any move of a guest's for a while: the host moved them itself.
+    /// How the game has a player move, and what it has them wear.
+    pub fn set_stage(&mut self, pid: u32, s: &crate::stage::Stage) {
+        if let Role::Host(h) = &mut self.role {
+            if let Some(p) = h.players.get_mut(&pid) {
+                (p.moves, p.dress) = (s.moves(), s.dress.clone());
+            }
+        }
+    }
+
     pub fn free_move(&mut self, pid: u32, secs: f64) {
         if let Role::Host(h) = &mut self.role {
             let now = h.now;
@@ -2249,8 +2344,12 @@ impl Net {
         let dt = (now - *then).clamp(0.0, 5.0) as f32;
         *then = now;
         let (fast, rise) = if survival { (SURVIVAL_STRIDE, SURVIVAL_UP) } else { (CREATIVE_STRIDE, CREATIVE_STRIDE) };
-        *across = (*across + dt * fast).min(STRIDE_AHEAD);
-        *up = (*up + dt * rise).min(UP_AHEAD);
+        // a game's own moves: quicker, higher, or flying
+        let m = &p.moves;
+        let (fast, rise) = (fast * m.speed.max(1.0), rise * m.jump.max(1.0) * m.jumps as f32);
+        let (fast, rise) = if m.fly { (fast.max(CREATIVE_STRIDE * m.speed.max(1.0)), rise.max(CREATIVE_STRIDE)) } else { (fast, rise) };
+        *across = (*across + dt * fast).min(STRIDE_AHEAD * m.speed.max(1.0));
+        *up = (*up + dt * rise).min(UP_AHEAD * m.jump.max(1.0) * m.jumps as f32);
         if now < p.free_until || riding {
             return true;
         }
@@ -2769,6 +2868,7 @@ pub fn client_net(
                     // the host's sky comes next, taken at once
                     weather.fresh = true;
                     weather.strikes.clear();
+                    net.sent_on = 0;
                     if let Role::Client(c) = &mut net.role {
                         c.welcomed = true;
                         c.welcomed_at = Some(crate::time::Instant::now());
@@ -2779,8 +2879,15 @@ pub fn client_net(
                     toasts.push(format!("Welcome to {host}"));
                 }
                 Msg::Refused(why) => {
-                    focus.status = why;
-                    net.leave();
+                    focus.status = why.clone();
+                    net.sent_on = 0;
+                    // on the way from one world to another there's no going back into the first
+                    if info.in_world {
+                        toasts.push(why);
+                        acts.0.push(crate::ui::Act::Leave);
+                    } else {
+                        net.leave();
+                    }
                     return;
                 }
                 Msg::Creation(p) => {
@@ -2796,7 +2903,7 @@ pub fn client_net(
                             lib.running.push(pid);
                         }
                     } else if careful && !p.all_ages {
-                        focus.status = format!("This world runs {}, which hasn't been checked for all ages yet. A parent can allow worlds like this in Parent settings.", p.manifest.name);
+                        focus.status = format!("This world runs {}, which hasn't been checked for all ages yet. A parent can allow worlds like this in Family.", p.manifest.name);
                         net.leave();
                         return;
                     } else if let Ok(c) = Creation::from_payload(p, Origin::Friend(host)) {
@@ -2944,16 +3051,37 @@ pub fn client_net(
                     }
                 }
                 Msg::Go { address, note, world, ticket } => {
+                    net.sent_on += 1;
+                    if net.sent_on > SENT_ON_MOST {
+                        net.sent_on = 0;
+                        focus.status = "That server kept sending you round in circles, so you're back here. Whoever runs it needs to look at its addresses.".into();
+                        toasts.push(focus.status.clone());
+                        if info.in_world {
+                            acts.0.push(crate::ui::Act::Leave);
+                        } else {
+                            net.leave();
+                        }
+                        return;
+                    }
                     if !note.is_empty() {
                         toasts.push(note);
                     }
                     let mut address = address;
+                    let on_the_way = matches!(&net.role, Role::Client(c) if !c.welcomed) || bound_for(&net.went, &world);
                     if let Role::Client(c) = &mut net.role {
                         // leaving on purpose isn't losing the connection
                         c.welcomed = false;
                         address = crate::portals::resolve(&c.addr, &address);
                     }
+                    // whoever leads a party takes it along through a portal
+                    // (`party::tick`); a server only showing the way to where
+                    // the party's going already finds each of them their seat
+                    if net.leads && !on_the_way {
+                        net.led = Some((address, world, ticket));
+                        return;
+                    }
                     net.going = (!world.is_empty() || ticket.is_some()).then_some((world, ticket));
+                    net.shown = net.leads.then(|| address.clone());
                     acts.0.push(crate::ui::Act::JoinAddress(address));
                     return;
                 }
@@ -3035,6 +3163,7 @@ pub fn client_net(
                 Msg::Sky(sky) => weather.take(sky),
                 Msg::Strike(at) => crate::sky::strike(&mut weather, &mut thunder, Vec3::from_array(at), Some(me.pos)),
                 Msg::Net(n) => me.notes.push(n),
+                Msg::Shop(t) => me.shop.push(t),
                 Msg::Pockets { seq, changes } => {
                     me.change_pockets(&changes);
                     me.pockets_seen = seq;
@@ -3056,6 +3185,8 @@ pub fn client_net(
                 Msg::Absorb(points, seconds) if points.is_finite() && seconds.is_finite() => me.absorbing(points, seconds),
                 Msg::Xp(xp) => me.xp = Some(xp),
                 Msg::Sent { at, name, facing } => me.sent = Some((Vec3::from_array(at), name.chars().take(40).collect(), facing.map(Vec3::from_array))),
+                Msg::Stage(s) => me.stage = s.tidy(),
+                Msg::Push(p) => me.pushed(Vec3::from_array(p)),
                 Msg::Haste(n) if n.is_finite() => me.haste = n.clamp(1.0 / crate::script::MAX_KNACK as f32, crate::script::MAX_KNACK as f32),
                 Msg::Perks(list) => {
                     for (mine, level) in me.perks.iter_mut().zip(list) {

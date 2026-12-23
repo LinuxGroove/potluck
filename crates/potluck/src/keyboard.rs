@@ -11,6 +11,10 @@ use crate::settings::Settings;
 use crate::ui::{Act, Acts, Fonts, Focus, Item, Kind, Screen, DIM, INK, MINT};
 
 const ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?"];
+/// What an address needs in place of the last keys of two rows.
+const ADDRESS_ROWS: [&str; 2] = ["asdfghjkl-", "zxcvbnm:./"];
+/// What capitals make of the keys that have none.
+const SIGNS: [(&str, &str); 2] = [("1234567890", "!@#$%^&*()"), ("',.?-:/", "\":/-_;+")];
 /// The last row's wide keys.
 const WIDE: [&str; 5] = ["Capitals", "Space", "Paste", "Delete", "Done"];
 
@@ -42,8 +46,14 @@ impl Keys {
     fn key(&self, row: usize, col: usize) -> String {
         match ROWS.get(row) {
             Some(r) => {
+                let r = if self.field == "address" && row >= 2 { ADDRESS_ROWS[row - 2] } else { r };
                 let c = r.chars().nth(col).unwrap_or(' ');
-                if self.capitals { c.to_uppercase().collect() } else { c.to_string() }
+                let sign = SIGNS.iter().find_map(|(from, to)| to.chars().nth(from.chars().position(|f| f == c)?));
+                match sign {
+                    Some(s) if self.capitals => s.to_string(),
+                    _ if self.capitals => c.to_uppercase().collect(),
+                    _ => c.to_string(),
+                }
             }
             None => WIDE[col.min(WIDE.len() - 1)].to_string(),
         }
@@ -100,8 +110,11 @@ pub fn max_len(field: &str) -> usize {
     match field {
         "say" => crate::chat::MAX_LEN,
         "name" => 20,
+        "game_name" => 40,
         "waypoint" => 32,
-        "worldcode" | "friendcode" => 12,
+        "worldcode" => 12,
+        // a username, or a code
+        "friendcode" => 32,
         "fb_title" => 100,
         "fb_body" => 5000,
         "okpin" => 8,
@@ -207,7 +220,7 @@ pub fn after(items: &[Item], field: &str, text: &str) -> Option<Act> {
 }
 
 /// Draws the keyboard when it's open, again whenever it changes.
-pub fn draw(mut commands: Commands, focus: Res<Focus>, fonts: Res<Fonts>, roots: Query<Entity, With<KeyboardRoot>>, mut was: Local<Option<Keys>>) {
+pub fn draw(mut commands: Commands, focus: Res<Focus>, fonts: Res<Fonts>, roots: Query<Entity, With<KeyboardRoot>>, windows: Query<&Window, With<bevy::window::PrimaryWindow>>, mut was: Local<Option<Keys>>) {
     if *was == focus.keyboard {
         return;
     }
@@ -228,7 +241,7 @@ pub fn draw(mut commands: Commands, focus: Res<Focus>, fonts: Res<Fonts>, roots:
                 height: percent(100),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::FlexEnd,
-                padding: UiRect { bottom: px(40), left: px(if focus.screen == Screen::Chat { crate::chat::WIDTH + 30.0 } else { 0.0 }), ..default() },
+                padding: UiRect { bottom: px(40), left: px(if focus.screen == Screen::Chat { crate::chat::width(windows.single().map_or(720.0, |w| w.height())) + 30.0 } else { 0.0 }), ..default() },
                 ..default()
             },
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),

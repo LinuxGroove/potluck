@@ -234,6 +234,9 @@ def main():
     shutil.copytree(SITE / "static", out / "static")
     if (SITE / "img").exists():
         shutil.copytree(SITE / "img", out / "img")
+    # Potluck's own games' covers, the same ones the game and the market show
+    if (ROOT / "assets" / "covers").exists():
+        shutil.copytree(ROOT / "assets" / "covers", out / "img" / "covers")
     site = Site(data, out, config)
     site.pictures()
     from sitelib import pages

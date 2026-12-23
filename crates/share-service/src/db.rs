@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS queue (
     id BIGSERIAL PRIMARY KEY,
     creation BIGINT NOT NULL,
     version BIGINT NOT NULL,
-    -- 'new_maker', 'update', 'reports' or 'checks'
+    -- 'new_maker', 'update', 'ages', 'reports' or 'checks'
     why TEXT NOT NULL,
     detail TEXT NOT NULL DEFAULT '',
     created BIGINT NOT NULL,
@@ -210,6 +210,15 @@ pub fn open(conn: &str) -> crate::sql::Result<Connection> {
     conn.execute_batch(crate::devices::SCHEMA)?;
     conn.execute_batch(crate::jams::SCHEMA)?;
     conn.execute_batch(crate::friends::SCHEMA)?;
+    conn.execute_batch(crate::follows::SCHEMA)?;
+    conn.execute_batch(crate::limits::SCHEMA)?;
+    conn.execute_batch(crate::privacy::SCHEMA)?;
+    conn.execute_batch(crate::live::SCHEMA)?;
+    conn.execute_batch(crate::video::SCHEMA)?;
+    conn.execute_batch(crate::saves::SCHEMA)?;
+    conn.execute_batch(crate::discover::SCHEMA)?;
+    conn.execute_batch(crate::makers::SCHEMA)?;
+    conn.execute_batch(crate::shop::SCHEMA)?;
     conn.execute_batch(crate::groups::SCHEMA)?;
     conn.execute_batch(crate::tags::SCHEMA)?;
     conn.execute_batch(crate::worlds::SCHEMA)?;
@@ -219,6 +228,9 @@ pub fn open(conn: &str) -> crate::sql::Result<Connection> {
     conn.execute_batch(crate::playtest::LET_TESTERS_IN)?;
     crate::groups::seed(&conn)?;
     add_columns(&conn)?;
+    do_once(&conn)?;
+    // a market from before `checked_name`: what's checked now is what was seen
+    conn.execute_batch("UPDATE creations c SET checked_name = name, checked_about = about, checked_cover = cover WHERE checked_name = '' AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.n = c.latest AND v.all_ages = 1 AND v.state = 'ok')")?;
     Ok(conn)
 }
 
@@ -243,9 +255,62 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("creations", "cover", "TEXT NOT NULL DEFAULT ''"),
     // one of the market's own fleet nodes (listed from the fleet instead)
     ("servers", "official", "BIGINT NOT NULL DEFAULT 0"),
+    // its token was made on the market's own machine: only then does the
+    // market believe it's official, and let it keep players' progress
+    ("servers", "ours", "BIGINT NOT NULL DEFAULT 0"),
     // its newest version's manifest says it's a mini game
     ("creations", "minigame", "BIGINT NOT NULL DEFAULT 0"),
+    // what a moderator saw when they last checked it for all ages
+    ("creations", "checked_name", "TEXT NOT NULL DEFAULT ''"),
+    ("creations", "checked_about", "TEXT NOT NULL DEFAULT ''"),
+    ("creations", "checked_cover", "TEXT NOT NULL DEFAULT ''"),
+    // what its newest version says about itself: genres and themes as words
+    // with spaces round them, and how many players (0: it doesn't say)
+    ("creations", "genres", "TEXT NOT NULL DEFAULT ''"),
+    ("creations", "themes", "TEXT NOT NULL DEFAULT ''"),
+    ("creations", "players_min", "BIGINT NOT NULL DEFAULT 0"),
+    ("creations", "players_max", "BIGINT NOT NULL DEFAULT 0"),
+    ("creations", "minutes", "BIGINT NOT NULL DEFAULT 0"),
+    // 0 only when it says it doesn't work on a controller
+    ("creations", "pad", "BIGINT NOT NULL DEFAULT 1"),
+    // when it was first listed for everyone, which its age counts from
+    ("creations", "listed_at", "BIGINT NOT NULL DEFAULT 0"),
+    // a draft for friends stops loading then (unix seconds)
+    ("creations", "expires", "BIGINT NOT NULL DEFAULT 0"),
+    // seconds played on servers the market measures (its own), and the few
+    // more requests a day a rank may one day give
+    ("accounts", "measured", "BIGINT NOT NULL DEFAULT 0"),
+    ("accounts", "extra_asks", "BIGINT NOT NULL DEFAULT 0"),
+    // a request made by username: its sender sees only the username back
+    ("friend_requests", "by_name", "BIGINT NOT NULL DEFAULT 0"),
+    // one that was never going to arrive (a block, a child, their privacy):
+    // the sender's list shows it as any other
+    ("friend_requests", "unseen", "BIGINT NOT NULL DEFAULT 0"),
+    // someone blocked while they played under a made-up name: what the
+    // player's list calls them
+    ("blocks", "seen_as", "TEXT NOT NULL DEFAULT ''"),
+    // the holiday a jam is for ('' for a week's jam); its entries say so too
+    ("jams", "holiday", "TEXT NOT NULL DEFAULT ''"),
 ];
+
+/// Something done once to a market that was running before this version, in
+/// the order they're written here, and never again.
+const ONCE: &[(&str, &str)] = &[
+    // things already listed have been since about when they were made
+    ("listed_at", "UPDATE creations SET listed_at = created WHERE listing = 'listed' AND listed_at = 0"),
+    // the official servers from before the market asked for more than their word
+    ("servers_ours", "UPDATE servers SET ours = 1 WHERE official = 1"),
+];
+
+fn do_once(conn: &Connection) -> crate::sql::Result<()> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS done_once (key TEXT PRIMARY KEY, at BIGINT NOT NULL)")?;
+    for (key, sql) in ONCE {
+        if conn.execute("INSERT INTO done_once (key, at) VALUES (?1, ?2) ON CONFLICT DO NOTHING", params![key, now()])? > 0 {
+            conn.execute_batch(sql)?;
+        }
+    }
+    Ok(())
+}
 
 fn add_columns(conn: &Connection) -> crate::sql::Result<()> {
     for (table, column, def) in ADDED {
@@ -305,7 +370,7 @@ pub fn account_by_handle(db: &Connection, handle: &str) -> crate::sql::Result<Op
 
 /// Names Forgejo or the market keep for themselves.
 const RESERVED: &[&str] = &[
-    "actions", "admin", "api", "assets", "avatar", "avatars", "forgejo", "ghost", "gitea", "profile", "root", "c", "explore", "git", "issues", "login", "market", "moderator", "new", "notifications", "org", "potluck", "pulls", "repo", "review", "search", "signin", "signout", "static", "user", "users", "f", "me", "help", "about", "servers", "jams", "groups", "tags",
+    "actions", "admin", "api", "assets", "avatar", "avatars", "forgejo", "ghost", "gitea", "profile", "root", "c", "explore", "git", "issues", "login", "market", "moderator", "new", "notifications", "org", "potluck", "pulls", "repo", "review", "search", "signin", "signout", "static", "user", "users", "f", "me", "help", "about", "servers", "jams", "groups", "tags", "v", "w",
 ];
 
 /// Whether a handle may be taken as it is: 2 to 24 of lowercase letters,
@@ -345,7 +410,7 @@ pub fn free_handle(db: &Connection, name: &str) -> crate::sql::Result<String> {
     }
     let mut handle = base.clone();
     let mut n = 2;
-    while RESERVED.contains(&handle.as_str()) || account_by_handle(db, &handle)?.is_some() {
+    while RESERVED.contains(&handle.as_str()) || account_by_handle(db, &handle)?.is_some() || crate::video::is_mask(db, &handle)? {
         handle = format!("{base}{n}");
         n += 1;
     }
@@ -391,22 +456,56 @@ pub struct Creation {
     pub remixes: i64,
     pub created: i64,
     pub updated: i64,
-    /// Its newest version was checked for all ages by a moderator.
+    /// A moderator checked a version of it for all ages (`approved`).
     pub all_ages: bool,
+    /// The newest version checked for all ages, or 0. Younger players and
+    /// the public pages stay on it until a newer one has been looked at.
+    pub approved: i64,
+    /// Its name, about line and picture as they were when that version was
+    /// checked (empty when nothing has changed since).
+    pub checked_name: String,
+    pub checked_about: String,
+    pub checked_cover: String,
     /// The hash of its cover picture in the store, or empty.
     pub cover: String,
+    pub minigame: bool,
+    pub genres: Vec<String>,
+    pub themes: Vec<String>,
+    /// The fewest and most players; 0 when it doesn't say.
+    pub players: (i64, i64),
+    pub minutes: i64,
+    pub pad: bool,
+    /// When it was first listed; 0 for never.
+    pub listed_at: i64,
+    /// When a draft stops loading for friends.
+    pub expires: i64,
 }
 
 impl Creation {
     pub fn path(&self) -> String {
         format!("{}/{}", self.handle, self.slug)
     }
+    /// This creation as a moderator checked it for all ages: that version,
+    /// under the name, about line and picture it had then.
+    pub fn checked(mut self) -> Self {
+        if self.approved > 0 && self.approved < self.latest && !self.checked_name.is_empty() {
+            self.latest = self.approved;
+            self.name = self.checked_name.clone();
+            self.about = self.checked_about.clone();
+            self.cover = self.checked_cover.clone();
+        }
+        self
+    }
+    /// Something only its maker's friends can load, for a while.
+    pub fn draft(&self) -> bool {
+        self.visibility == "draft"
+    }
     pub fn visible_to_all(&self) -> bool {
-        matches!(self.listing.as_str(), "listed" | "unlisted" | "waiting")
+        !self.draft() && matches!(self.listing.as_str(), "listed" | "unlisted" | "waiting")
     }
 }
 
-pub const CREATION: &str = "SELECT c.id, c.code, c.owner, a.handle, a.name, c.slug, c.name, c.kind, c.about, c.licence, c.visibility, c.listing, c.parent, c.parent_version, c.base, c.latest, c.stars, c.plays, c.remixes, c.created, c.updated, COALESCE((SELECT v.all_ages FROM versions v WHERE v.creation = c.id AND v.n = c.latest), 0), c.cover FROM creations c JOIN accounts a ON a.user_id = c.owner";
+pub const CREATION: &str = "SELECT c.id, c.code, c.owner, a.handle, a.name, c.slug, c.name, c.kind, c.about, c.licence, c.visibility, c.listing, c.parent, c.parent_version, c.base, c.latest, c.stars, c.plays, c.remixes, c.created, c.updated, COALESCE((SELECT MAX(v.n) FROM versions v WHERE v.creation = c.id AND v.all_ages = 1 AND v.state = 'ok'), 0), c.cover, c.checked_name, c.checked_about, c.checked_cover, c.minigame, c.genres, c.themes, c.players_min, c.players_max, c.minutes, c.pad, c.listed_at, c.expires FROM creations c JOIN accounts a ON a.user_id = c.owner";
 
 pub fn creation_row(r: &Row) -> crate::sql::Result<Creation> {
     Ok(Creation {
@@ -431,16 +530,44 @@ pub fn creation_row(r: &Row) -> crate::sql::Result<Creation> {
         remixes: r.get(18)?,
         created: r.get(19)?,
         updated: r.get(20)?,
-        all_ages: r.get(21)?,
+        all_ages: r.get::<_, i64>(21)? > 0,
+        approved: r.get(21)?,
         cover: r.get(22)?,
+        checked_name: r.get(23)?,
+        checked_about: r.get(24)?,
+        checked_cover: r.get(25)?,
+        minigame: r.get(26)?,
+        genres: words_of(&r.get::<_, String>(27)?),
+        themes: words_of(&r.get::<_, String>(28)?),
+        players: (r.get(29)?, r.get(30)?),
+        minutes: r.get(31)?,
+        pad: r.get(32)?,
+        listed_at: r.get(33)?,
+        expires: r.get(34)?,
     })
+}
+
+fn words_of(s: &str) -> Vec<String> {
+    s.split_whitespace().map(|w| w.to_string()).collect()
+}
+
+/// Words as kept in a column, each with a space on both sides, so one can
+/// be looked for with LIKE.
+pub fn kept_words(w: &[String]) -> String {
+    if w.is_empty() { String::new() } else { format!(" {} ", w.join(" ")) }
 }
 
 pub fn creation(db: &Connection, id: i64) -> crate::sql::Result<Option<Creation>> {
     db.query_row(&format!("{CREATION} WHERE c.id = ?1"), [id], creation_row).optional()
 }
 
+/// A creation by its code. A draft isn't one yet to anything but sharing,
+/// loading and reporting (`any_by_code`).
 pub fn creation_by_code(db: &Connection, code: &str) -> crate::sql::Result<Option<Creation>> {
+    Ok(any_by_code(db, code)?.filter(|c| !c.draft()))
+}
+
+pub fn any_by_code(db: &Connection, code: &str) -> crate::sql::Result<Option<Creation>> {
     db.query_row(&format!("{CREATION} WHERE c.code = ?1"), [code], creation_row).optional()
 }
 
@@ -466,6 +593,8 @@ pub struct Version {
     pub state: String,
     pub note: String,
     pub created: i64,
+    /// A moderator checked this version for all ages.
+    pub all_ages: bool,
 }
 
 fn version_row(r: &Row) -> crate::sql::Result<Version> {
@@ -480,10 +609,11 @@ fn version_row(r: &Row) -> crate::sql::Result<Version> {
         state: r.get(7)?,
         note: r.get(8)?,
         created: r.get(9)?,
+        all_ages: r.get::<_, i64>(10)? > 0,
     })
 }
 
-const VERSION: &str = "SELECT creation, n, git_commit, manifest, signature, size, checks, state, note, created FROM versions";
+const VERSION: &str = "SELECT creation, n, git_commit, manifest, signature, size, checks, state, note, created, all_ages FROM versions";
 
 pub fn version(db: &Connection, creation: i64, n: i64) -> crate::sql::Result<Option<Version>> {
     db.query_row(&format!("{VERSION} WHERE creation = ?1 AND n = ?2"), params![creation, n], version_row).optional()
@@ -493,6 +623,17 @@ pub fn versions(db: &Connection, creation: i64) -> crate::sql::Result<Vec<Versio
     let mut st = db.prepare(&format!("{VERSION} WHERE creation = ?1 ORDER BY n DESC"))?;
     let rows = st.query_map([creation], version_row)?;
     rows.collect()
+}
+
+/// The newest version a moderator checked for all ages: what younger players load.
+pub fn approved(db: &Connection, creation: i64) -> crate::sql::Result<Option<Version>> {
+    db.query_row(&format!("{VERSION} WHERE creation = ?1 AND all_ages = 1 AND state = 'ok' ORDER BY n DESC LIMIT 1"), [creation], version_row).optional()
+}
+
+/// Remembers what a moderator saw as they checked a creation for all ages.
+pub fn keep_checked(db: &Connection, creation: i64, n: i64) -> crate::sql::Result<()> {
+    db.execute("UPDATE creations SET checked_name = name, checked_about = about, checked_cover = cover WHERE id = ?1 AND latest = ?2", params![creation, n])?;
+    Ok(())
 }
 
 /// The newest version others may load: anything that passed its checks.
@@ -584,7 +725,10 @@ mod tests {
             ("boards.rs", include_str!("boards.rs")),
             ("db.rs", include_str!("db.rs")),
             ("devices.rs", include_str!("devices.rs")),
+            ("discover.rs", include_str!("discover.rs")),
             ("friends.rs", include_str!("friends.rs")),
+            ("limits.rs", include_str!("limits.rs")),
+            ("privacy.rs", include_str!("privacy.rs")),
             ("groups.rs", include_str!("groups.rs")),
             ("jams.rs", include_str!("jams.rs")),
             ("public.rs", include_str!("public.rs")),

@@ -4,12 +4,35 @@ kind = "game"
 minigame = true
 about = "Two teams race to hold the yellow zone in the middle of the platform. Stand in it with nobody from the other team and your team scores; share it and nobody does. First to the score, or the most when time runs out, wins. A small mini game to remix: it shows the waiting room, teams, rounds and boards every mini game uses. No fighting, for everyone."
 main = "main.luau"
+client = "client.luau"
 version = 1
 license = "CC-BY-4.0"
+
+[game]
+genres = ["party", "versus"]
+players = [2, 12]
+minutes = 5
+teams = true
 
 [needs]
 world = "0.51"
 tweak = "0.1"
 game = "0.2"
 ui = "0.3"
+hud = "0.1"
+stage = "0.1"
 arena = "0.1"
+
+# its own screen: no hearts or hunger here, and the score in client.luau
+[hud]
+accent = "#ffd84a"
+font = "Block"
+hotbar = "off"
+health = "off"
+hunger = "off"
+armor = "off"
+xp = "off"
+minimap = "off"
+coordinates = "off"
+goal = "off"
+hand = "off"

@@ -66,9 +66,20 @@ fn folder() -> PathBuf {
 }
 
 /// A file name safe for any creation's id.
-pub(crate) fn file(id: &str) -> PathBuf {
+fn safe(id: &str) -> String {
     let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-    folder().join(format!("{safe}.png"))
+    format!("{safe}.png")
+}
+
+/// Where the card picture the game takes of a creation is kept.
+pub(crate) fn file(id: &str) -> PathBuf {
+    folder().join(safe(id))
+}
+
+/// Where a cover its maker framed and took themselves is kept: the game's
+/// screen as it was, never a file from somewhere else.
+pub(crate) fn taken(id: &str) -> PathBuf {
+    crate::settings::data_dir().join("pictures").join("covers").join(safe(id))
 }
 
 fn load(path: &std::path::Path) -> Option<Image> {
@@ -76,6 +87,14 @@ fn load(path: &std::path::Path) -> Option<Image> {
     let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?.to_rgba8();
     let (w, h) = img.dimensions();
     Some(Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, img.into_raw(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD))
+}
+
+/// The cover of one of Potluck's own mini games, the size it's shown.
+fn built_in(id: &str) -> Option<Image> {
+    let img = image::load_from_memory_with_format(potluck_catalog::covers::of(id)?, image::ImageFormat::Jpeg).ok()?;
+    let (w, h) = (SIZE.x * 2, SIZE.y * 2);
+    let data = img.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgba8().into_raw();
+    Some(Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD))
 }
 
 /// Where to stand to look a creature in the face: in front, a little above,
@@ -131,7 +150,12 @@ pub fn take(
     if !photos.loaded {
         photos.loaded = true;
         for id in lib.list.keys() {
-            if let Some(img) = load(&file(id)) {
+            // one of Potluck's own games has a cover, and is never photographed
+            let cover = lib.list[id].origin == crate::creations::Origin::Base;
+            if let Some(img) = cover.then(|| built_in(id)).flatten() {
+                photos.list.insert(id.clone(), images.add(img));
+                photos.fresh.insert(id.clone());
+            } else if let Some(img) = load(&file(id)) {
                 let h = images.add(img);
                 photos.list.insert(id.clone(), h);
             }
@@ -229,4 +253,21 @@ pub fn take(
     }
     photos.target = Some(h);
     photos.taking = Some((b.creation.clone(), cam, 0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_game_of_potlucks_own_has_a_cover() {
+        for id in crate::creations::ON_REQUEST {
+            let jpg = potluck_catalog::covers::of(id).unwrap_or_else(|| panic!("{id} has no assets/covers/{id}.jpg"));
+            assert!(jpg.len() < 400 * 1024, "{id}'s cover is {} KB", jpg.len() / 1024);
+            let img = image::load_from_memory_with_format(jpg, image::ImageFormat::Jpeg).unwrap().to_rgba8();
+            assert_eq!(img.dimensions(), (1280, 720), "{id}");
+            assert!(worth_keeping(&img), "{id}'s cover shows nothing");
+            assert_eq!(built_in(id).unwrap().size(), SIZE * 2);
+        }
+    }
 }

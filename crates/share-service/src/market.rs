@@ -38,6 +38,12 @@ pub struct App {
     pub playtest_sync: tokio::sync::Mutex<()>,
     /// The shared HTTP client, also the automated reviewer's.
     pub http: reqwest::Client,
+    /// Discover's pages, kept a minute (`discover::Page`).
+    pub discovered: crate::discover::Kept,
+    /// Who's on, where, and their parties (`live.rs`).
+    pub live: crate::live::Live,
+    /// Who's waiting for a seat in a player's game (`arcade.rs`).
+    pub arcade: crate::arcade::Line,
 }
 
 #[derive(Debug)]
@@ -143,13 +149,35 @@ macro_rules! base {
     };
 }
 
-pub const BASE: &[(&str, &[(&str, &str)])] = base!["mossback", "woolly" + "test.luau", "pebble-crab", "glowbug", "gnome", "duck", "frog", "mole", "pup", "rodeo-ram" + "client.luau", "jelly", "tag-bot", "villagers" + "trades.luau" + "looks.luau" + "villages.luau" + "test.luau", "gloomlings", "workbench", "farming" + "test.luau", "hunger" + "test.luau", "tools" + "test.luau", "balloon" + "client.luau" + "test.luau", "old-greens" + "test.luau", "hedgehog" + "hedgehog.bbmodel" + "test.luau", "storage" + "test.luau", "brickworks" + "test.luau", "mining" + "test.luau", "fire" + "test.luau", "furnace" + "test.luau", "circuits" + "test.luau", "power" + "test.luau", "water" + "test.luau", "armor" + "test.luau", "ranged" + "test.luau", "hens" + "test.luau", "goats" + "test.luau", "bees" + "test.luau", "lost-packs" + "test.luau", "crawlers" + "test.luau", "boars" + "test.luau", "imps" + "test.luau", "sentinels" + "test.luau", "charms" + "test.luau", "rails" + "test.luau", "weather" + "climate.luau" + "test.luau", "diggings" + "test.luau", "curator" + "test.luau", "gloom-hollow" + "test.luau", "crystal-grottos" + "test.luau", "lost-workshop" + "test.luau", "moonsilver-vault" + "test.luau", "mole-runs" + "test.luau", "deep-kitchen" + "test.luau", "music-boxes" + "test.luau", "glimmerfly" + "test.luau", "sparring" + "test.luau", "brewing" + "test.luau", "fish" + "test.luau", "sea-turtles" + "test.luau", "boats" + "test.luau", "sea-wrecks" + "test.luau", "moon-jellies" + "test.luau", "eels" + "test.luau", "bogles" + "test.luau", "puffcaps" + "test.luau", "rockjaws" + "test.luau", "ponies" + "test.luau", "alpacas" + "test.luau", "frostwisps" + "test.luau", "sandsnappers" + "test.luau", "duskwasps" + "test.luau", "fenlures" + "test.luau", "danglers" + "test.luau", "pilferlings" + "test.luau", "gloam" + "warden.bbmodel" + "sovereign.bbmodel" + "bellwright.bbmodel" + "test.luau", "long-dusk" + "test.luau", "hush" + "test.luau", "far-ruins" + "test.luau", "goals" + "goals.luau" + "test.luau", "rainbows" + "test.luau", "hearths" + "test.luau", "timber" + "test.luau", "songbirds" + "test.luau", "hybrids" + "test.luau", "griffin" + "test.luau", "phoenix" + "test.luau", "bedwars" + "round.luau" + "test.luau", "skywars" + "round.luau" + "test.luau", "buildbattle" + "round.luau" + "test.luau", "wrangle" + "round.luau" + "test.luau", "trapsmith" + "round.luau" + "test.luau", "zone-rush" + "round.luau" + "test.luau"];
+pub const BASE: &[(&str, &[(&str, &str)])] = base!["mossback", "woolly" + "test.luau", "pebble-crab", "glowbug", "gnome", "duck", "frog", "mole", "pup", "rodeo-ram" + "client.luau", "jelly", "tag-bot", "villagers" + "trades.luau" + "looks.luau" + "villages.luau" + "test.luau", "gloomlings", "workbench", "farming" + "test.luau", "hunger" + "test.luau", "tools" + "test.luau", "balloon" + "client.luau" + "test.luau", "old-greens" + "test.luau", "hedgehog" + "hedgehog.bbmodel" + "test.luau", "storage" + "test.luau", "brickworks" + "test.luau", "mining" + "test.luau", "fire" + "test.luau", "furnace" + "test.luau", "circuits" + "test.luau", "power" + "test.luau", "water" + "test.luau", "armor" + "test.luau", "ranged" + "test.luau", "hens" + "test.luau", "goats" + "test.luau", "bees" + "test.luau", "lost-packs" + "test.luau", "crawlers" + "test.luau", "boars" + "test.luau", "imps" + "test.luau", "sentinels" + "test.luau", "charms" + "test.luau", "rails" + "test.luau", "weather" + "climate.luau" + "test.luau", "diggings" + "test.luau", "curator" + "test.luau", "gloom-hollow" + "test.luau", "crystal-grottos" + "test.luau", "lost-workshop" + "test.luau", "moonsilver-vault" + "test.luau", "mole-runs" + "test.luau", "deep-kitchen" + "test.luau", "music-boxes" + "test.luau", "glimmerfly" + "test.luau", "sparring" + "test.luau", "brewing" + "test.luau", "fish" + "test.luau", "sea-turtles" + "test.luau", "boats" + "test.luau", "sea-wrecks" + "test.luau", "moon-jellies" + "test.luau", "eels" + "test.luau", "bogles" + "test.luau", "puffcaps" + "test.luau", "rockjaws" + "test.luau", "ponies" + "test.luau", "alpacas" + "test.luau", "frostwisps" + "test.luau", "sandsnappers" + "test.luau", "duskwasps" + "test.luau", "fenlures" + "test.luau", "danglers" + "test.luau", "pilferlings" + "test.luau", "gloam" + "warden.bbmodel" + "sovereign.bbmodel" + "bellwright.bbmodel" + "test.luau", "long-dusk" + "test.luau", "hush" + "test.luau", "far-ruins" + "test.luau", "goals" + "goals.luau" + "test.luau", "rainbows" + "test.luau", "hearths" + "test.luau", "timber" + "test.luau", "songbirds" + "test.luau", "hybrids" + "test.luau", "griffin" + "test.luau", "phoenix" + "test.luau", "bedwars" + "round.luau" + "test.luau", "skywars" + "round.luau" + "test.luau", "buildbattle" + "round.luau" + "test.luau", "wrangle" + "round.luau" + "test.luau", "trapsmith" + "round.luau" + "test.luau", "zone-rush" + "round.luau" + "client.luau" + "test.luau", "potluck-hud" + "client.luau"];
 
 pub const POTLUCK: &str = "potluck";
 
+/// How long a draft loads for its maker's friends, and how many a maker has out.
+const DRAFT_FOR: i64 = 7 * 86400;
+const DRAFTS: i64 = 10;
+
+/// Whether someone may see a creation that's a draft: its maker, their
+/// friends while it lasts, and moderators.
+pub(crate) fn may_try(db: &Connection, c: &Creation, who: Option<&Account>) -> R<()> {
+    if !c.draft() || who.is_some_and(|w| w.user_id == c.owner || w.moderator) {
+        return Ok(());
+    }
+    if !match who {
+        Some(w) => crate::friends::are_friends(db, &w.user_id, &c.owner)?,
+        None => false,
+    } {
+        return fail(403, "that's a draft, which only its maker's friends can try");
+    }
+    if c.expires <= now() {
+        return fail(410, "that draft has run out: ask its maker to share it again");
+    }
+    Ok(())
+}
+
 impl App {
     pub fn new(cfg: Config, conn: Connection, git: Forgejo, store: Store, ids: Identity, key: SigningKey, words: Words, http: reqwest::Client) -> App {
-        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new(), playtest_submit: Default::default(), playtest_filing: Default::default(), playtest_sync: Default::default(), http }
+        App { cfg, db: Mutex::new(conn), git, store, ids, key, words, writing: tokio::sync::Mutex::new(()), fleet: std::sync::OnceLock::new(), playtest_submit: Default::default(), playtest_filing: Default::default(), playtest_sync: Default::default(), http, discovered: Default::default(), live: Default::default(), arcade: Default::default() }
     }
 
     /// The index, for a moment: never held across an await.
@@ -302,11 +330,11 @@ impl App {
             "INSERT INTO creations (code, owner, slug, name, kind, about, licence, visibility, listing, parent, parent_version, base, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'unlisted', ?9, ?10, ?11, ?12, ?12)",
             params![code, me.user_id, slug, toml.name, toml.kind, toml.about, toml.license, visibility, parent.as_ref().map(|p| p.0.id), parent.as_ref().map(|p| p.1), base, t],
         )?;
-        if let Some((p, _)) = &parent {
+        if let Some((p, _)) = parent.as_ref().filter(|_| visibility != "draft") {
             db.execute("UPDATE creations SET remixes = remixes + 1 WHERE id = ?1", [p.id])?;
             db::log(&db, &me.user_id, "remix", &p.code, &code);
         }
-        Ok(db::creation_by_code(&db, &code)?.expect("just made"))
+        Ok(db::any_by_code(&db, &code)?.expect("just made"))
     }
 
     /// Saves files as the next version of a creation: checks, a commit (or
@@ -384,6 +412,9 @@ impl App {
             msg = "saved, but it's hidden while a moderator looks at it".to_string();
         } else if held {
             msg = format!("version {n} is saved for you, but nobody else can load it yet: {}", results.iter().filter(|c| c.result == "fail").map(|c| format!("{} ({})", c.name.to_lowercase(), c.note)).collect::<Vec<_>>().join("; "));
+        } else if c.draft() {
+            listing = "draft".into();
+            msg = "your friends can load it for a week; nobody else can".into();
         } else if !wants_everyone {
             listing = "unlisted".into();
             msg = "anyone with the code can load it".into();
@@ -408,15 +439,19 @@ impl App {
             db.execute("INSERT INTO files (creation, n, path, sha256, size) VALUES (?1, ?2, ?3, ?4, ?5)", params![c.id, n, path, f.sha256, f.size as i64])?;
         }
         db.execute(
-            "UPDATE creations SET latest = ?2, name = ?3, kind = ?4, about = ?5, licence = ?6, listing = ?7, updated = ?8, minigame = ?9 WHERE id = ?1",
-            params![c.id, n, if toml.name.is_empty() { c.name.clone() } else { toml.name.clone() }, toml.kind, toml.about, toml.license, listing, t, toml.minigame as i64],
+            "UPDATE creations SET latest = ?2, name = ?3, kind = ?4, about = ?5, licence = ?6, listing = ?7, updated = ?8, minigame = ?9, genres = ?10, themes = ?11, players_min = ?12, players_max = ?13, minutes = ?14, pad = ?15 WHERE id = ?1",
+            params![c.id, n, if toml.name.is_empty() { c.name.clone() } else { toml.name.clone() }, toml.kind, toml.about, toml.license, listing, t, toml.minigame as i64, db::kept_words(&toml.game.genres), db::kept_words(&toml.themes), toml.game.players.map_or(0, |p| p.0 as i64), toml.game.players.map_or(0, |p| p.1 as i64), toml.game.minutes.unwrap_or(0) as i64, toml.game.pad.unwrap_or(true) as i64],
         )?;
         if state == "waiting" {
             let why = if c.listing == "listed" { "update" } else { "new_maker" };
             db::enqueue(&db, c.id, n, why, "")?;
+        } else if state == "ok" && c.all_ages && c.base.is_none() {
+            // a trusted maker's update is out at once, but younger players
+            // stay on the checked version until someone looks at this one
+            db::enqueue(&db, c.id, n, "ages", "")?;
         }
         // The game's own creations aren't a stranger's code: no person needs to look.
-        if !held && c.base.is_none() && checks::warned(&results) {
+        if !held && c.base.is_none() && !c.draft() && checks::warned(&results) {
             let notes: Vec<String> = results.iter().filter(|c| c.result == "warn").map(|c| format!("{}: {}", c.name, c.note)).collect();
             db::enqueue(&db, c.id, n, "checks", &notes.join("; "))?;
         }
@@ -472,6 +507,7 @@ impl App {
         let _w = self.writing.lock().await;
         let mut visibility = match req.visibility.as_str() {
             "everyone" => "everyone",
+            "draft" => "draft",
             _ => "code",
         };
         let not_yet = visibility == "everyone" && self.cfg.invite_only && !me.beta;
@@ -483,14 +519,29 @@ impl App {
         let files = req.files;
         let mut toml: Toml = files.get("potluck.toml").and_then(|t| toml::from_str(t).ok()).unwrap_or_default();
         toml.kind = checks::normal_kind(&toml.kind);
+        // new to Everyone: a few a day, so one account can't fill the queue
+        let mut first = false;
+        if visibility == "everyone" {
+            let db = self.db();
+            first = match req.code.as_deref().map(codes::clean).filter(|c| !c.is_empty()) {
+                Some(code) => db::any_by_code(&db, &code)?.is_some_and(|c| c.owner == me.user_id && c.visibility != "everyone" && c.listed_at == 0),
+                None => true,
+            };
+            if first {
+                crate::limits::may(&db, me, crate::limits::Doing::List, "")?;
+            }
+        }
         let c = match req.code.as_deref().map(codes::clean).filter(|c| !c.is_empty()) {
             Some(code) => {
-                let Some(c) = db::creation_by_code(&self.db(), &code)? else { return fail(404, "no creation has that code") };
+                let Some(c) = db::any_by_code(&self.db(), &code)? else { return fail(404, "no creation has that code") };
                 if c.owner != me.user_id {
                     return fail(403, "that's someone else's creation: remix it to share your own");
                 }
                 if c.listing == "removed" {
                     return fail(410, "that creation was taken down");
+                }
+                if c.draft() != (visibility == "draft") {
+                    return fail(409, "a draft has a code of its own: share this one without a code");
                 }
                 if c.visibility != visibility {
                     let db = self.db();
@@ -515,14 +566,24 @@ impl App {
                         return fail(409, NOTHING_CHANGED);
                     }
                 }
+                if visibility == "draft" && self.db().query_row("SELECT COUNT(*) FROM creations WHERE owner = ?1 AND visibility = 'draft' AND expires > ?2", params![me.user_id, now()], |r| r.get::<_, i64>(0))? >= DRAFTS {
+                    return fail(429, &format!("you have {DRAFTS} drafts out: wait for one to run out, or share one of them again"));
+                }
                 self.new_creation(me, &toml, visibility, parent, None).await?
             }
         };
-        let total: usize = files.iter().map(|(k, v)| k.len() + v.len()).sum();
+        let total = checks::size(&files);
         if total > if toml.is_world() { checks::MAX_WORLD_SIZE * 2 } else { checks::MAX_SIZE * 2 } || files.len() > checks::MAX_FILES * 2 {
             return fail(413, "that creation is far too big");
         }
-        let mut shared = self.publish_with(me, &c, files, req.note.as_deref().unwrap_or(""), None, req.force).await?;
+        // a draft shared again with nothing new just runs longer
+        let mut shared = self.publish_with(me, &c, files, req.note.as_deref().unwrap_or(""), None, req.force || c.draft()).await?;
+        if first {
+            crate::limits::did(&self.db(), me, crate::limits::Doing::List, &c.code)?;
+        }
+        if c.draft() {
+            self.db().execute("UPDATE creations SET expires = ?2 WHERE id = ?1", params![c.id, now() + DRAFT_FOR])?;
+        }
         if let Some(cover) = req.cover.as_deref().filter(|c| !c.is_empty()) {
             if let Err(why) = self.set_cover(&c, cover).await {
                 shared.message = format!("{}. The cover picture wasn't used: {why}", shared.message);
@@ -574,10 +635,10 @@ impl App {
 
     /// What a code loads: the signed manifest of the newest version anyone
     /// may load (or its maker's newest), counting a play.
-    pub fn load(&self, code: &str, version: Option<i64>, who: Option<&Account>, anon: &str) -> R<(Creation, db::Version)> {
+    pub fn load(&self, code: &str, version: Option<i64>, who: Option<&Account>, young: bool, anon: &str) -> R<(Creation, db::Version)> {
         let code = codes::clean(code);
         let db = self.db();
-        let Some(c) = db::creation_by_code(&db, &code)? else { return fail(404, "no creation has that code") };
+        let Some(c) = db::any_by_code(&db, &code)? else { return fail(404, "no creation has that code") };
         let mine = who.is_some_and(|w| w.user_id == c.owner || w.moderator);
         if c.listing == "removed" && !mine {
             return fail(410, "that creation was taken down");
@@ -585,13 +646,21 @@ impl App {
         if c.listing == "hidden" && !mine {
             return fail(451, "that creation is hidden while a moderator looks at it");
         }
+        may_try(&db, &c, who)?;
         let v = match version {
             Some(n) => db::version(&db, c.id, n)?.filter(|v| mine || v.state != "held"),
             None if mine => db::version(&db, c.id, c.latest)?,
-            None => db::loadable(&db, c.id)?,
+            None if c.draft() => db::loadable(&db, c.id)?,
+            // younger players stay on the version that was checked for them
+            None => match if young { db::approved(&db, c.id)? } else { None } {
+                Some(v) => Some(v),
+                None => db::loadable(&db, c.id)?,
+            },
         };
         let Some(v) = v else { return fail(404, "that creation has no version you can load yet") };
-        count_play(&db, &c, who, anon)?;
+        if !c.draft() {
+            count_play(&db, &c, who, anon)?;
+        }
         Ok((c, v))
     }
 
@@ -611,6 +680,7 @@ impl App {
     pub fn star(&self, me: &Account, code: &str, on: bool) -> R<i64> {
         let db = self.db();
         let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
+        crate::limits::take(&db, me, crate::limits::Doing::Favorite, &c.code)?;
         let changed = if on {
             db.execute("INSERT INTO stars (user_id, creation, created) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![me.user_id, c.id, now()])?
         } else {
@@ -643,7 +713,7 @@ impl App {
     /// code. A moderator's `removed` and `hidden` are theirs to lift.
     pub fn unpublish(&self, me: &Account, code: &str, mode: &str) -> R<&'static str> {
         let db = self.db();
-        let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
+        let Some(c) = db::any_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
         if c.owner != me.user_id {
             return fail(403, "that's someone else's creation");
         }
@@ -652,6 +722,11 @@ impl App {
         }
         if matches!(c.listing.as_str(), "removed" | "hidden") {
             return fail(409, "a moderator has this one, so only they can change it");
+        }
+        // a draft just ends early: nothing of anyone else's can be built on one
+        if c.draft() {
+            db.execute("UPDATE creations SET expires = ?2 WHERE id = ?1", params![c.id, now()])?;
+            return Ok("friends can't load it any more");
         }
         let (listing, visibility, said) = match mode {
             "withdraw" => ("withdrawn", c.visibility.as_str(), "it's off the market; worlds and remixes that use it still load it, and anyone with the code can too"),
@@ -670,6 +745,54 @@ impl App {
         self.db().query_row("SELECT 1 FROM stars WHERE user_id = ?1 AND creation = ?2", params![me.user_id, c.id], |_| Ok(())).optional().ok().flatten().is_some()
     }
 
+    /// Puts an earlier version back: its files as the next version, with the
+    /// say a moderator had on it then. Rounds under way finish on what they
+    /// started. With no version, the last good one before this.
+    pub async fn go_back(&self, me: &Account, code: &str, to: Option<i64>) -> R<Shared> {
+        let _w = self.writing.lock().await;
+        let (c, v) = {
+            let db = self.db();
+            let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
+            if c.owner != me.user_id {
+                return fail(403, "that's someone else's creation");
+            }
+            if matches!(c.listing.as_str(), "removed" | "hidden") {
+                return fail(409, "a moderator has this one, so only they can change it");
+            }
+            let to = match to {
+                Some(n) => Some(n),
+                None => db.query_row("SELECT MAX(n) FROM versions WHERE creation = ?1 AND n < ?2 AND state <> 'held'", params![c.id, c.latest], |r| r.get(0))?,
+            };
+            let v = match to {
+                Some(n) if n < c.latest => db::version(&db, c.id, n)?.filter(|v| v.state != "held"),
+                _ => None,
+            };
+            let Some(v) = v else { return fail(404, "there's no earlier version to go back to") };
+            (c, v)
+        };
+        let files = self.version_files(&c, v.n).await?;
+        let mut shared = self.publish_with(me, &c, files, &format!("Back to version {}", v.n), None, true).await?;
+        if shared.state == "held" {
+            return Ok(shared);
+        }
+        let db = self.db();
+        // a moderator saw exactly this before
+        if v.state == "ok" && shared.state == "waiting" {
+            db.execute("UPDATE versions SET state = 'ok' WHERE creation = ?1 AND n = ?2", params![c.id, shared.version])?;
+            shared.state = "ok".into();
+        }
+        if v.all_ages {
+            db.execute("UPDATE versions SET all_ages = 1 WHERE creation = ?1 AND n = ?2", params![c.id, shared.version])?;
+            db::keep_checked(&db, c.id, shared.version)?;
+        }
+        if v.state == "ok" {
+            let left = if v.all_ages { "" } else { " AND why <> 'ages'" };
+            db.execute(&format!("UPDATE queue SET open = 0, decided_by = ?3, decision = 'went_back', decided_at = ?4 WHERE creation = ?1 AND version = ?2 AND open = 1{left}"), params![c.id, shared.version, me.user_id, now()])?;
+        }
+        shared.message = format!("version {} is version {} again; rounds under way finish on what they started", shared.version, v.n);
+        Ok(shared)
+    }
+
     /// A player's report. Every report puts the creation in front of a
     /// moderator; enough different players hide it until one decides.
     pub fn report(&self, me: &Account, code: &str, reason: &str, note: &str) -> R<()> {
@@ -678,14 +801,15 @@ impl App {
             _ => return fail(400, "pick a reason: unkind, unsafe, broken, copied or other"),
         };
         let db = self.db();
-        let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
+        let Some(c) = db::any_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
         if c.owner == me.user_id {
             return fail(400, "you can't report your own creation");
         }
-        let recent: i64 = db.query_row("SELECT COUNT(*) FROM reports WHERE reporter = ?1 AND created > ?2", params![me.user_id, now() - 3600], |r| r.get(0))?;
-        if recent >= 10 {
-            return fail(429, "that's a lot of reports in an hour; a moderator will get to them");
+        // danger is always heard; other reasons have a day's limit
+        if reason != "unsafe" {
+            crate::limits::take(&db, me, crate::limits::Doing::Report, &c.code)?;
         }
+        crate::limits::complaint(&db, &me.user_id, &c.owner)?;
         let note: String = note.chars().take(500).collect();
         db.execute(
             "INSERT INTO reports (creation, version, reporter, reason, note, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (creation, reporter) DO UPDATE SET reason = ?4, note = ?5, open = 1",
@@ -693,7 +817,7 @@ impl App {
         )?;
         let open: i64 = db.query_row("SELECT COUNT(*) FROM reports WHERE creation = ?1 AND open = 1", [c.id], |r| r.get(0))?;
         db::enqueue(&db, c.id, c.latest, "reports", &format!("{open} open"))?;
-        if open >= self.cfg.hide_after_reports as i64 && matches!(c.listing.as_str(), "listed" | "unlisted" | "waiting" | "withdrawn") {
+        if open >= self.cfg.hide_after_reports as i64 && matches!(c.listing.as_str(), "listed" | "unlisted" | "waiting" | "withdrawn" | "draft") {
             db.execute("UPDATE creations SET hidden_from = listing, listing = 'hidden' WHERE id = ?1", [c.id])?;
             if let Some(c) = db::creation(&db, c.id)? {
                 db::index_search(&db, &c, "")?;
@@ -744,6 +868,7 @@ impl App {
             None => {
                 let id: i64 = {
                     let db = self.db();
+                    crate::limits::take(&db, me, crate::limits::Doing::Suggest, &parent.owner)?;
                     db.query_row(
                         "INSERT INTO suggestions (creation, from_creation, from_version, pull, by_user, title, body, state, created) VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, 'opening', ?7) RETURNING id",
                         params![parent.id, remix.id, remix.latest, me.user_id, title, body, now()],
@@ -943,14 +1068,21 @@ impl App {
     }
 
     /// A moderator marks a creation's newest version checked for all ages,
-    /// or takes the mark off. A new version starts without it.
+    /// or takes the mark off every version. A new version starts without it,
+    /// and younger players stay on the last one checked until it's looked at.
     pub fn set_all_ages(&self, moderator: &Account, code: &str, on: bool) -> R<()> {
         if !moderator.moderator {
             return fail(403, "only moderators can do that");
         }
         let db = self.db();
         let Some(c) = db::creation_by_code(&db, &codes::clean(code))? else { return fail(404, "no creation has that code") };
-        db.execute("UPDATE versions SET all_ages = ?3 WHERE creation = ?1 AND n = ?2", params![c.id, c.latest, on])?;
+        if on {
+            db.execute("UPDATE versions SET all_ages = 1, state = CASE state WHEN 'waiting' THEN 'ok' ELSE state END WHERE creation = ?1 AND n = ?2", params![c.id, c.latest])?;
+            db::keep_checked(&db, c.id, c.latest)?;
+            db.execute("UPDATE queue SET open = 0, decided_by = ?2, decision = 'list_all', decided_at = ?3 WHERE creation = ?1 AND why = 'ages' AND open = 1", params![c.id, moderator.user_id, now()])?;
+        } else {
+            db.execute("UPDATE versions SET all_ages = 0 WHERE creation = ?1", [c.id])?;
+        }
         db::log(&db, &moderator.user_id, if on { "all_ages" } else { "not_all_ages" }, &c.code, "");
         Ok(())
     }
@@ -973,8 +1105,9 @@ impl App {
             Ok(())
         };
         match decision {
-            // looked at and fine: the waiting versions are ok, and it's listed if its maker asked
+            // looked at and fine, though not for the youngest: the waiting versions are ok, and it's listed if its maker asked
             "list" => {
+                db.execute("UPDATE versions SET all_ages = 0 WHERE creation = ?1", [creation])?;
                 db.execute("UPDATE versions SET state = 'ok' WHERE creation = ?1 AND state = 'waiting' AND n <= ?2", params![creation, version])?;
                 let listing = if c.listing == "withdrawn" { "withdrawn" } else if c.visibility == "everyone" { "listed" } else { "unlisted" };
                 db.execute("UPDATE creations SET listing = ?2, hidden_from = NULL WHERE id = ?1", params![creation, listing])?;
@@ -984,6 +1117,7 @@ impl App {
             // looked at, fine for everyone, and fine for the youngest players too
             "list_all" => {
                 db.execute("UPDATE versions SET state = 'ok', all_ages = 1 WHERE creation = ?1 AND ((state = 'waiting' AND n <= ?2) OR n = ?2)", params![creation, version])?;
+                db::keep_checked(&db, creation, version)?;
                 let listing = if c.listing == "withdrawn" { "withdrawn" } else if c.visibility == "everyone" { "listed" } else { "unlisted" };
                 db.execute("UPDATE creations SET listing = ?2, hidden_from = NULL WHERE id = ?1", params![creation, listing])?;
                 db.execute("UPDATE reports SET open = 0 WHERE creation = ?1", [creation])?;
@@ -1121,6 +1255,9 @@ impl App {
         }
         let avatar = avatar.map(|a| a.encode()).unwrap_or_else(|| me.avatar.clone());
         let db = self.db();
+        if name != me.name || avatar != me.avatar {
+            crate::limits::take(&db, me, crate::limits::Doing::Rename, "")?;
+        }
         db.execute("UPDATE accounts SET name = ?2, about = ?3, avatar = ?4, named_on_web = 1 WHERE user_id = ?1", params![me.user_id, name, about, avatar])?;
         db::log(&db, &me.user_id, "profile", &me.handle, "");
         // Search finds creations by their maker's name too.

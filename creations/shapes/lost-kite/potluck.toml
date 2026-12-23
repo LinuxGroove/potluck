@@ -1,0 +1,59 @@
+name = "The Lost Kite"
+by = "Potluck"
+kind = "game"
+minigame = true
+about = "A small story to walk through. The wind took Pip's kite, and somebody on the sky path saw where it went. Come back later and you're where you left off."
+main = "main.luau"
+client = "client.luau"
+version = 1
+license = "CC-BY-4.0"
+themes = ["cozy", "cute"]
+
+[game]
+genres = ["roleplay"]
+players = [1, 8]
+minutes = 6
+
+[needs]
+world = "0.54"
+tweak = "0.1"
+game = "0.3"
+arena = "0.3"
+input = "0.1"
+net = "0.2"
+sound = "0.3"
+hud = "0.1"
+stage = "0.1"
+saves = "0.1"
+
+[actions.again]
+name = "Tell it again"
+pad = "Y"
+keys = "R"
+
+[hud]
+accent = "#e07a5f"
+font = "Handwritten"
+hotbar = "off"
+health = "off"
+hunger = "off"
+armor = "off"
+xp = "off"
+minimap = "off"
+coordinates = "off"
+goal = "off"
+hand = "off"
+
+[tunes.path]
+tempo = 92
+step = 0.5
+
+[tunes.path.parts.tune]
+wave = "triangle"
+notes = "A4 . C5 E5 | D5 . C5 A4 | G4 . A4 C5 | A4 . . - | A4 . C5 E5 | G5 . E5 C5 | D5 . B4 G4 | A4 . . -"
+gain = 0.35
+
+[tunes.path.parts.hum]
+wave = "sine"
+notes = "A2 - E3 - | D3 - A2 - | G2 - D3 - | A2 - E3 -"
+gain = 0.45

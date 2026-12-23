@@ -7,6 +7,7 @@
 use bevy::text::LetterSpacing;
 
 pub mod picker;
+pub mod shelves;
 
 use super::goalweb::{self, State, NODE, PITCH};
 use super::*;
@@ -51,16 +52,21 @@ pub fn look(s: &Screen) -> Look {
     match s {
         Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) => Look::Map,
         Screen::Chat => Look::Chat,
-        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Games | Screen::GamePage(_) => Look::Sheet,
+        Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Link | Screen::Inside(_) | Screen::Suggestions(_) | Screen::Servers | Screen::Friends | Screen::PartyInvite | Screen::FriendsMade | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::Unpublish(_) | Screen::GoBack(_) | Screen::Offer(_) | Screen::Numbers(_) | Screen::ShareWorld | Screen::About | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_) => Look::Sheet,
         _ => Look::Air,
     }
+}
+
+/// How much a menu is scaled at a window's height (a 720 line window is 1).
+pub fn scale(window_height: f32) -> f32 {
+    (window_height / 720.0).clamp(0.75, 2.5)
 }
 
 /// Whether the world behind a screen is softened (`render::MenuBlur`):
 /// not on the title, where the island is the picture, nor where you watch
 /// the world change (Tweak), talk over it or see yourself in it (Your look).
 pub fn blurs(s: &Screen) -> bool {
-    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look | Screen::Maker)
+    !matches!(s, Screen::Playing | Screen::Title | Screen::Tweak(_) | Screen::Chat | Screen::Panel | Screen::Own | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Look | Screen::Maker | Screen::Arrange | Screen::Shooting)
 }
 
 /// Rows with something to change on the right (settings) draw smaller and
@@ -68,6 +74,8 @@ pub fn blurs(s: &Screen) -> bool {
 #[derive(Clone, Copy, PartialEq)]
 enum Rows {
     Menu,
+    /// The title's lines, closer so what's going on right now fits under them.
+    Title,
     Values,
     Small,
 }
@@ -82,6 +90,7 @@ const LINE: f32 = 1.2;
 fn row_size(rows: Rows) -> (f32, f32) {
     match rows {
         Rows::Menu => (23.0, 6.0),
+        Rows::Title => (20.5, 4.0),
         Rows::Values => (20.0, 7.0),
         Rows::Small => (19.0, 8.0),
     }
@@ -91,6 +100,7 @@ fn row_size(rows: Rows) -> (f32, f32) {
 fn row_gap(rows: Rows) -> f32 {
     match rows {
         Rows::Menu => 2.0,
+        Rows::Title => 1.0,
         Rows::Values => 3.0,
         // the map's list and chat
         Rows::Small => 4.0,
@@ -101,7 +111,7 @@ fn row_gap(rows: Rows) -> f32 {
 const TITLE: f32 = 42.0;
 const SHEET_TITLE: f32 = 36.0;
 /// The title screen's picture of the name is this wide.
-const LOGO: f32 = 380.0;
+const LOGO: f32 = 296.0;
 /// A code shown big (to read out or type in).
 const BIG: f32 = 50.0;
 /// A QR code's side.
@@ -166,6 +176,9 @@ fn item_height(item: &Item, wide: f32, rows: Rows, after_row: bool) -> f32 {
         Kind::Qr => QR + 14.0 + gap,
         Kind::Node(_) => 0.0,
         Kind::Chip(_) => 24.0,
+        // drawn on shelves (`shelves`), measured there
+        Kind::Place(..) => 0.0,
+        Kind::Head => 16.0 * LINE + 8.0 + gap,
         kind => {
             let (size, pad) = row_size(rows);
             let size = size * LINE_SCALE;
@@ -176,6 +189,7 @@ fn item_height(item: &Item, wide: f32, rows: Rows, after_row: bool) -> f32 {
                 Kind::Choice { value, colour, .. } => (value.chars().count() as f32 * 19.0 * 0.55 + 50.0 + if colour.is_some() { 34.0 } else { 0.0 }).max(160.0),
                 Kind::Swatch { .. } => 160.0,
                 Kind::Field { .. } => 216.0,
+                Kind::Go(_, state) => state.chars().count() as f32 * 15.0 * 0.55 + 10.0,
                 _ => 30.0,
             };
             let text = lines(&item.label, size, wide - 44.0 - value) * size * LINE;
@@ -197,7 +211,14 @@ fn fit(items: &[Item], h: &[f32], sel: usize, first: usize, room: f32) -> (usize
     if total <= room || items.is_empty() {
         return (0, items.len());
     }
-    let sel = sel.min(items.len() - 1);
+    let mut sel = sel.min(items.len() - 1);
+    // nothing to choose further down: what's written under the last line
+    // comes along, or "More below" would lead nowhere
+    if !items[sel + 1..].iter().any(Item::selectable) {
+        while sel + 1 < items.len() && h[sel..=sel + 1].iter().sum::<f32>() <= room {
+            sel += 1;
+        }
+    }
     let mut first = first.min(sel);
     // a heading just above the selection comes along
     if first == sel && sel > 0 && matches!(items[sel - 1].kind, Kind::Note) {
@@ -238,7 +259,7 @@ fn head_notes(screen: &Screen, items: &[Item]) -> (Option<String>, Option<String
             Some(k) => (Some(k), None, 1),
             None => (None, None, 0),
         },
-        Screen::Settings | Screen::Library | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Controls | Screen::Keys | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => (None, None, 0),
+        Screen::Settings | Screen::Library | Screen::Discover(_) | Screen::GamePage(_) | Screen::Friends | Screen::Worlds(_) | Screen::ThisWorld | Screen::Blocks | Screen::Backpack | Screen::Chest | Screen::Guide | Screen::Controls | Screen::Keys | Screen::Map | Screen::Waypoint(_) | Screen::Shared(_) | Screen::Chat => (None, None, 0),
         _ => match note_at(0) {
             Some(sub) => (None, Some(sub), 1),
             None => (None, None, 0),
@@ -260,9 +281,15 @@ fn prompts(screen: &Screen, item: Option<&Item>, info: &WorldInfo, moving: bool)
         _ => "Choose",
     };
     let mut v = vec![(MenuPrompt::Accept, "A", "Enter", choose)];
-    if *screen == Screen::Games {
-        if matches!(item.map(|i| &i.kind), Some(Kind::Card(_))) {
-            v[0].3 = "Open";
+    if let Some(Kind::Place(act, _)) = item.map(|i| &i.kind) {
+        v[0].3 = match act {
+            Act::PlayWorld(..) | Act::SoloGame(_) => "Play",
+            Act::JoinCode(_) | Act::JoinAddress(_) | Act::JoinOfficialGame(..) => "Join",
+            _ => "Open",
+        };
+    }
+    if matches!(screen, Screen::Discover(_) | Screen::GamePage(_)) {
+        if matches!(screen, Screen::Discover(_)) && !matches!(item.map(|i| &i.kind), Some(Kind::Field { .. })) {
             v.push((MenuPrompt::Interact, "X", "F", "Search"));
         }
         v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages"));
@@ -318,7 +345,15 @@ fn prompts(screen: &Screen, item: Option<&Item>, info: &WorldInfo, moving: bool)
     }
     match screen {
         Screen::Title => return v,
-        Screen::Settings | Screen::Library | Screen::FriendsMade | Screen::Blocks | Screen::NewWorld(_) | Screen::Forget(_) => v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages")),
+        Screen::Worlds(host) => {
+            if matches!(item.map(|i| &i.kind), Some(Kind::Go(Act::PlayWorld(..), _))) {
+                v[0].3 = if *host { "Play and host" } else { "Play" };
+                if !*host {
+                    v.push((MenuPrompt::Interact, "X", "F", "Play and host"));
+                }
+            }
+        }
+        Screen::Settings | Screen::Library | Screen::Friends | Screen::FriendsMade | Screen::Blocks | Screen::NewWorld(_) | Screen::Forget(_) => v.push((MenuPrompt::Page, "LB RB", "Tab", "Pages")),
         Screen::Tweak(_) => v.push((MenuPrompt::Accept, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn")),
         Screen::Look => v.push((MenuPrompt::Turn, "\u{2039} \u{203a}", "\u{2039} \u{203a}", "Turn around")),
         Screen::Maker => {
@@ -353,10 +388,17 @@ pub fn draw_menu(
     halves: Res<crate::halves::Halves>,
     windows: Query<&Window, With<PrimaryWindow>>,
     controls: Res<Controls>,
-    photos: Res<crate::photos::Photos>,
+    (photos, covers): (Res<crate::photos::Photos>, Res<crate::discover::Covers>),
     atlas: Option<Res<BlockAtlas>>,
     hints: Res<crate::check::Hints>,
 ) {
+    // a creation's own screen is drawn by `hud::draw`
+    if focus.screen == Screen::Own {
+        for e in &roots {
+            commands.entity(e).despawn();
+        }
+        return;
+    }
     let (title, items) = menu_items(&focus, &lib, &scripts, &settings, &info);
     if let Some(url) = items.iter().find(|i| i.kind == Kind::Qr).map(|i| i.label.clone()) {
         if focus.qr.as_ref().map(|q| &q.0) != Some(&url) {
@@ -383,27 +425,28 @@ pub fn draw_menu(
     };
     let look = look(&focus.screen);
     let win = windows.single().map(|w| Vec2::new(w.width(), w.height())).unwrap_or(Vec2::new(1280.0, 720.0));
-    let s = match look {
-        Look::Map | Look::Chat => 1.0,
-        _ => (win.y / 720.0).clamp(0.75, 2.5),
-    };
+    let s = scale(win.y);
     let logo_aspect = images.get(&fonts.logo).map(|i| i.width() as f32 / i.height().max(1) as f32).unwrap_or(4.0);
     let ctx = Ctx { s, fonts: fonts.clone(), qr: focus.qr.as_ref().map(|q| q.1.clone()), pad: controls.pad, logo_aspect };
     let pages = pages(&focus, &info);
     let (kicker, sub, skip) = head_notes(&focus.screen, &items);
     let rows = if look == Look::Map || look == Look::Chat {
         Rows::Small
+    } else if focus.screen == Screen::Title {
+        Rows::Title
     } else if look == Look::Sheet || matches!(focus.screen, Screen::Controls | Screen::Keys) || items.iter().any(|i| matches!(i.kind, Kind::Slider { .. } | Kind::Toggle { .. } | Kind::Swatch { .. } | Kind::Field { .. } | Kind::Choice { .. })) {
         Rows::Values
     } else {
         Rows::Menu
     };
     let width = match (look, &focus.screen) {
-        (Look::Map, _) => crate::map::PANEL - 20.0,
-        (Look::Chat, _) => crate::chat::WIDTH,
+        (Look::Map, _) => (crate::map::PANEL - 20.0) * s,
+        (Look::Chat, _) => crate::chat::WIDTH * s,
         (_, Screen::Settings | Screen::NewWorld(_) | Screen::Forget(_)) => 1020.0 * s,
         (Look::Sheet, Screen::Inside(_)) => 470.0 * s,
-        (Look::Sheet, Screen::GamePage(_)) => 860.0 * s,
+        // beside its picture, filling the sheet
+        (Look::Sheet, Screen::GamePage(_)) => win.x - (2.0 * 70.0 + 36.0 + 26.0 + shelves::PAGE_DETAIL) * s,
+        (_, Screen::Title) => 470.0 * s,
         (Look::Sheet, _) => 700.0 * s,
         // the look maker stays clear of the mirror on the right
         (_, Screen::Maker) => 560.0 * s,
@@ -417,12 +460,11 @@ pub fn draw_menu(
         Look::Sheet => width.min(win.x - (2.0 * 30.0 + 24.0) * s),
         _ => width,
     };
-    // the list's own width, for wrapping (the map and chat are drawn unscaled)
-    let unscaled = look == Look::Map || look == Look::Chat;
+    // the list's own width, for wrapping
     let list_w = match focus.screen {
         Screen::Settings | Screen::NewWorld(_) | Screen::Forget(_) => width - 340.0 * s,
         _ => width,
-    } / if unscaled { 1.0 } else { s };
+    } / s;
     // what fits: cards (or blocks) by rows, anything else by height
     let cards: Vec<usize> = items.iter().enumerate().filter(|(_, i)| matches!(i.kind, Kind::Card(_) | Kind::Tile(_) | Kind::Slot(_) | Kind::Stash(_))).map(|(n, _)| n).collect();
     let grid = match focus.screen {
@@ -435,6 +477,10 @@ pub fn draw_menu(
         _ => Grid::new(win, s, !cards.is_empty() && look == Look::Sheet),
     };
     let title_screen = focus.screen == Screen::Title;
+    // tiles in rows, and the strip along the title
+    let shelf = shelves::Shelves::new(win, s, title_screen);
+    let strip = if title_screen { items.iter().position(|i| i.kind == Kind::Head) } else { None };
+    let tiles = matches!(focus.screen, Screen::Discover(_)) || matches!(focus.screen, Screen::GamePage(_)) && items.iter().any(|i| matches!(i.kind, Kind::Place(..)));
     // chat's oldest lines that don't fit, let go rather than scrolled to
     let mut gone = 0;
     let (first, end) = if grid.on {
@@ -447,16 +493,18 @@ pub fn draw_menu(
             top = row + 1 - grid.rows;
         }
         (top * grid.cols, (top * grid.cols + grid.cols * grid.rows).min(cards.len()))
+    } else if tiles {
+        shelf.fit(&items, focus.sel, focus.first)
     } else {
-        let list = &items[skip.min(items.len())..];
-        let mut h: Vec<f32> = list.iter().enumerate().map(|(n, i)| item_height(i, list_w - 30.0, rows, n > 0 && is_row(&list[n - 1])) * if unscaled { 1.0 } else { s }).collect();
+        let list = &items[skip.min(items.len())..strip.unwrap_or(items.len())];
+        let mut h: Vec<f32> = list.iter().enumerate().map(|(n, i)| item_height(i, list_w - 30.0, rows, n > 0 && is_row(&list[n - 1])) * s).collect();
         // what's drawn beside something takes no height of its own
         for n in 0..list.len() {
             let with = beside(list, n);
             if with == 0 {
                 continue;
             }
-            let k = if unscaled { 1.0 } else { s };
+            let k = s;
             h[n] = if list[n].kind == Kind::Big {
                 let code = list[n].label.chars().count() as f32 * BIG * HEADING_SCALE * 0.8;
                 let note = lines(&list[n + 1].label, 15.0, BESIDE_BIG.min(list_w - code - 26.0)) * 15.0 * LINE;
@@ -486,7 +534,7 @@ pub fn draw_menu(
                     x += w + if x > 0.0 { 8.0 } else { 0.0 };
                 }
             }
-            h[start] = (rows_n * (16.0 * LINE + 18.0) + (rows_n - 1.0) * 8.0 + 8.0) * if unscaled { 1.0 } else { s };
+            h[start] = (rows_n * (16.0 * LINE + 18.0) + (rows_n - 1.0) * 8.0 + 8.0) * s;
             h[start + 1..n].fill(0.0);
         }
         let sheet = look == Look::Sheet;
@@ -509,13 +557,15 @@ pub fn draw_menu(
             + if kicker.is_some() { 12.5 * LINE + 6.0 } else { 0.0 }
             + if title_screen { 24.0 } else if sheet { 16.0 } else { 18.0 }
             // the maker's pages, across the top of its list
-            + if matches!(focus.screen, Screen::Maker | Screen::FriendsMade) { ACROSS_TABS + ACROSS_GAP + row_gap(rows) } else { 0.0 };
+            + if matches!(focus.screen, Screen::Maker | Screen::FriendsMade | Screen::Friends) { ACROSS_TABS + ACROSS_GAP + row_gap(rows) } else { 0.0 };
         // a sheet's padding and its prompts; for Look inside, the sheet fills the screen
         let room = match look {
-            Look::Map => win.y - 40.0 - 52.0 - 52.0 - 26.0 - 60.0,
-            Look::Chat => win.y - 80.0 - 52.0 - 26.0 - 60.0,
+            Look::Map => win.y - (40.0 + 52.0 + 52.0 + 26.0 + 60.0) * s,
+            Look::Chat => win.y - (80.0 + 52.0 + 26.0 + 60.0) * s,
+            Look::Sheet if matches!(focus.screen, Screen::GamePage(_)) => win.y - (2.0 * 24.0 + 22.0 + 18.0 + 50.0 + 14.0 + 44.0) * s,
             Look::Sheet if side.is_some() => win.y - (2.0 * 24.0 + 22.0 + 18.0 + head + 16.0 + 26.0) * s,
             Look::Sheet => win.y * 0.94 - (26.0 + 22.0 + head + 16.0 + 26.0) * s,
+            Look::Air if strip.is_some() => win.y - (AIR_TOP + AIR_BOTTOM + head + shelf.strip_height()) * s,
             Look::Air => win.y - (AIR_TOP + AIR_BOTTOM + head) * s,
         }
         .max(200.0)
@@ -531,15 +581,16 @@ pub fn draw_menu(
         }
         let (list, h, skip) = (&list[gone..], &h[gone..], skip + gone);
         // when it doesn't all fit, "More above" and "More below" take room too
-        let room = if total > room { room - 2.0 * (12.0 * LINE + 4.0) * if unscaled { 1.0 } else { s } } else { room };
+        let room = if total > room { room - 2.0 * (12.0 * LINE + 4.0) * s } else { room };
         let (a, b) = fit(list, h, focus.sel.saturating_sub(skip), focus.first.saturating_sub(skip), room);
         (a + skip, b + skip)
     };
     let skip = skip + gone;
     let running: Vec<&String> = if focus.screen == Screen::Library { lib.running.iter().collect() } else { vec![] };
     // made blocks' pictures arrive after their tiles
-    let pictures = photos.version + atlas.as_ref().map_or(0, |a| (a.icons.len() + a.cubes.len()) as u64);
-    let sig = format!("{:?}|{:?}{}|{title}|{items:?}|{}|{}|{:?}|{first}|{end}|{s}|{}|{}|{pages:?}|{running:?}|{pictures}|{}|{:?}|{:?}|{}|{}|{}", focus.screen, focus.goals_pan, focus.goals_at, focus.sel, focus.scroll, side, ctx.pad, info.in_world, grid.cols, (focus.cursor, &focus.drag), focus.guide, focus.guide_page, focus.near_table, crate::recipes::generation());
+    let pictures = photos.version + covers.version + atlas.as_ref().map_or(0, |a| (a.icons.len() + a.cubes.len()) as u64);
+    let at = &focus.discover.at;
+    let sig = format!("{at:?}{:?}|{:?}{}|{title}|{items:?}|{}|{}|{:?}|{first}|{end}|{s}|{}|{}|{pages:?}|{running:?}|{pictures}|{}|{:?}|{:?}|{}|{}|{}", focus.screen, focus.goals_pan, focus.goals_at, focus.sel, focus.scroll, side, ctx.pad, info.in_world, grid.cols, (focus.cursor, &focus.drag), focus.guide, focus.guide_page, focus.near_table, crate::recipes::generation());
     if sig == focus.sig {
         return;
     }
@@ -547,6 +598,8 @@ pub fn draw_menu(
     focus.first = first;
     if grid.on {
         focus.cols = grid.cols;
+    } else if tiled(&focus.screen) {
+        focus.cols = shelf.cols;
     }
     focus.items = items.clone();
     for e in &roots {
@@ -555,6 +608,13 @@ pub fn draw_menu(
     if focus.playing() {
         return;
     }
+    let drawn = match strip {
+        Some(at) => (at + 1..items.len()).collect(),
+        None if tiles => shelf.drawn(&items, focus.sel, first, end, &focus),
+        None => vec![],
+    };
+    crate::discover::shown(&mut focus, &drawn);
+    let pics = shelves::Pictures { lib: &lib, photos: &photos, covers: &covers, atlas: atlas.as_deref() };
     let sel = focus.sel;
     let item_sel = items.get(sel);
     let mut bottom = prompts(&focus.screen, item_sel, &info, focus.cursor.is_some());
@@ -564,8 +624,8 @@ pub fn draw_menu(
     }
     let m = Menu { title, items: &items, skip, first, end, sel, kicker, sub, rows, width, pages, prompts: bottom };
     match look {
-        Look::Air => air(&mut commands, &ctx, &m, &focus, &info),
-        Look::Sheet => sheet(&mut commands, &ctx, win, &m, &focus, &lib, &photos, side, &grid, &cards, atlas.as_deref()),
+        Look::Air => air(&mut commands, &ctx, &m, &focus, strip.map(|_| (&shelf, &pics))),
+        Look::Sheet => sheet(&mut commands, &ctx, win, &m, &focus, &pics, side, &grid, &cards, tiles.then_some(&shelf)),
         Look::Map | Look::Chat => panel(&mut commands, &ctx, &m, look),
     }
 }
@@ -690,7 +750,7 @@ fn head(p: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, big: bool, size: f32)
 }
 
 /// The open air menus: the shade, the words, the prompts.
-fn air(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, info: &WorldInfo) {
+fn air(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, strip: Option<(&shelves::Shelves, &shelves::Pictures)>) {
     let title_screen = focus.screen == Screen::Title;
     let settings = focus.screen == Screen::Settings;
     root(commands).with_children(|root| {
@@ -699,7 +759,7 @@ fn air(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, info: &World
             position_type: PositionType::Absolute,
             left: ctx.u(AIR_LEFT),
             top: ctx.u(AIR_TOP),
-            bottom: ctx.u(AIR_BOTTOM),
+            bottom: ctx.u(AIR_BOTTOM + strip.map_or(0.0, |s| s.0.strip_height())),
             width: px(m.width),
             flex_direction: FlexDirection::Column,
             ..default()
@@ -732,6 +792,9 @@ fn air(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, info: &World
                 col.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(row_gap(m.rows)), margin: UiRect::bottom(Val::Auto), ..default() }).with_children(|l| list(l, ctx, m));
             }
         });
+        if let Some((sh, pics)) = strip {
+            shelves::strip(root, ctx, m, sh, pics);
+        }
         prompt_bar(root, ctx, &m.prompts, Some(ctx.u(AIR_LEFT)));
         if title_screen {
             // this week's jam and the version, in the corner
@@ -742,7 +805,6 @@ fn air(commands: &mut Commands, ctx: &Ctx, m: &Menu, focus: &Focus, info: &World
                 c.spawn((Text::new(crate::share::version()), ctx.plain(12.0), TextColor(FAINT)));
             });
         }
-        let _ = info;
     });
 }
 
@@ -844,7 +906,7 @@ fn list(p: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu) {
         item(p, ctx, i, &m.items[i], i == m.sel, m.rows, i > 0 && is_row(&m.items[i - 1]));
         i += 1;
     }
-    if m.end < m.items.len() {
+    if m.items[m.end..].iter().any(|i| !matches!(i.kind, Kind::Head | Kind::Place(..))) {
         more(p, ctx, false);
     }
 }
@@ -910,6 +972,10 @@ fn item(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, item: &Item, picked: 
             ))
             .with_child((Text::new(item.label.clone()), ctx.round(16.0, 600), TextColor(if picked { WHITE } else { INK })));
         }
+        Kind::Head => {
+            p.spawn((Text::new(item.label.clone()), ctx.round(16.0, 700), TextColor(INK), Node { margin: UiRect::vertical(ctx.u(4.0)), ..default() }));
+        }
+        Kind::Place(..) => {}
         _ => row(p, ctx, i, item, picked, rows),
     }
 }
@@ -919,7 +985,7 @@ fn row(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, item: &Item, picked: b
     let (size, pad_y) = row_size(rows);
     let colour = match (picked, rows) {
         (true, _) => WHITE,
-        (false, Rows::Menu) => SOFT,
+        (false, Rows::Menu | Rows::Title) => SOFT,
         (false, _) => INK,
     };
     let mut b = p.spawn((
@@ -948,7 +1014,7 @@ fn row(p: &mut ChildSpawnerCommands, ctx: &Ctx, i: usize, item: &Item, picked: b
             ));
         }
         b.spawn((Text::new(item.label.clone()), ctx.round(size, 600), TextColor(colour), Node { flex_shrink: 1.0, ..default() }));
-        if rows != Rows::Menu {
+        if !matches!(rows, Rows::Menu | Rows::Title) || matches!(item.kind, Kind::Go(..)) {
             value(b, ctx, item, picked);
         }
     });
@@ -1011,6 +1077,11 @@ fn value(b: &mut ChildSpawnerCommands, ctx: &Ctx, item: &Item, picked: bool) {
                 f.spawn((Text::new(shown), ctx.plain(16.0), TextColor(INK))).with_child((TextSpan::new(if picked { "|" } else { "" }), ctx.plain(16.0), TextColor(MINT)));
             });
         }
+        Kind::Go(_, state) => {
+            if !state.is_empty() {
+                b.spawn((Text::new(state.clone()), ctx.plain(15.0), TextColor(if picked { SOFT } else { FAINT }), TextLayout::no_wrap()));
+            }
+        }
         Kind::Button(Act::OpenControls | Act::OpenDevices | Act::OpenParents | Act::Market(..)) => arrow(b, "\u{203a}"),
         _ => {}
     }
@@ -1070,9 +1141,9 @@ fn prompt_bar(p: &mut ChildSpawnerCommands, ctx: &Ctx, prompts: &[(MenuPrompt, &
 
 /// The sheet: a near-solid card over the softened world.
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
-fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus, lib: &Library, photos: &crate::photos::Photos, side: Option<Side>, grid: &Grid, cards: &[usize], atlas: Option<&BlockAtlas>) {
-    let full = grid.on || side.is_some() || matches!(focus.screen, Screen::Library | Screen::Goals | Screen::Games | Screen::Friends);
+fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus, pics: &shelves::Pictures, side: Option<Side>, grid: &Grid, cards: &[usize], shelf: Option<&shelves::Shelves>) {
+    let (lib, photos, atlas) = (pics.lib, pics.photos, pics.atlas);
+    let full = grid.on || side.is_some() || matches!(focus.screen, Screen::Library | Screen::Goals | Screen::Discover(_) | Screen::GamePage(_));
     let mut r = root(commands);
     r.insert((BackgroundColor(slate(0.32)), Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }));
     r.with_children(|root| {
@@ -1099,12 +1170,10 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
                 web(sh, ctx, m, focus, win);
             } else if focus.screen == Screen::Library {
                 creations(sh, ctx, m, focus, lib, photos, grid, cards, atlas);
-            } else if focus.screen == Screen::Friends && m.items.iter().any(|i| i.kind == Kind::Note && i.label == crate::ui::FRIENDS_LIST) {
-                friends_sheet(sh, ctx, m, win);
-            } else if focus.screen == Screen::Games {
-                games(sh, ctx, m, focus, lib, grid, cards, atlas);
+            } else if let Some(shelf) = shelf {
+                shelves::page(sh, ctx, m, focus, shelf, pics);
             } else if let Screen::GamePage(key) = &focus.screen {
-                game_page(sh, ctx, m, focus, lib, key, atlas);
+                shelves::thing(sh, ctx, m, focus, key, pics);
             } else if focus.screen == Screen::Blocks {
                 block_sheet(sh, ctx, m, lib, grid, cards, atlas);
             } else if focus.screen == Screen::Guide {
@@ -1118,7 +1187,7 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
             } else {
                 sh.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::bottom(ctx.u(16.0)), flex_shrink: 0.0, ..default() }).with_children(|h| head(h, ctx, m, false, SHEET_TITLE));
                 // the friends' market's kinds, across the top as the maker's pages are
-                if let (Some((pages, on)), Screen::FriendsMade) = (m.pages, &focus.screen) {
+                if let (Some((pages, on)), Screen::FriendsMade | Screen::Friends) = (m.pages, &focus.screen) {
                     sh.spawn(Node { margin: UiRect::bottom(ctx.u(ACROSS_GAP)), flex_shrink: 0.0, ..default() }).with_children(|t| tabs_across(t, ctx, pages, on));
                 }
                 sh.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::left(ctx.u(4.0)), flex_shrink: 1.0, overflow: Overflow::clip(), ..default() }).with_children(|l| {
@@ -1146,35 +1215,6 @@ fn sheet(commands: &mut Commands, ctx: &Ctx, win: Vec2, m: &Menu, focus: &Focus,
                 });
             }
             prompt_bar(sh, ctx, &m.prompts, None);
-        });
-    });
-}
-
-/// The Friends sheet: what you do on the left, and on the right a panel
-/// that says it's your list of friends, with requests at the top to accept
-/// or decline.
-fn friends_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, win: Vec2) {
-    let at = m.items.iter().position(|i| i.kind == Kind::Note && i.label == crate::ui::FRIENDS_LIST).unwrap_or(m.items.len());
-    sh.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::bottom(ctx.u(14.0)), flex_shrink: 0.0, ..default() }).with_children(|h| head(h, ctx, m, false, SHEET_TITLE));
-    // as many of the right-hand rows as fit, with the chosen one among them
-    let from = at + 1;
-    let wide = (win.x - 2.0 * 70.0 * ctx.s) * 0.5 - 90.0 * ctx.s;
-    let h: Vec<f32> = (from..m.items.len())
-        .map(|n| if n > from && beside(m.items, n - 1) > 0 && matches!(m.items[n].kind, Kind::Chip(_)) { 0.0 } else { item_height(&m.items[n], wide / ctx.s, m.rows, false) * ctx.s })
-        .collect();
-    let room = (win.y - (2.0 * 24.0 + 22.0 + 18.0 + 120.0 + 26.0 + 60.0) * ctx.s).max(200.0 * ctx.s);
-    let (a, b) = fit(&m.items[from..], &h, m.sel.saturating_sub(from), 0, room);
-    sh.spawn(Node { column_gap: ctx.u(28.0), flex_grow: 1.0, flex_shrink: 1.0, min_height: px(0), ..default() }).with_children(|cols| {
-        cols.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.5, flex_basis: px(0), min_width: px(0), row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::left(ctx.u(4.0)), overflow: Overflow::clip(), ..default() }).with_children(|l| {
-            list(l, ctx, &Menu { items: &m.items[..at], first: 0, skip: 0, end: at, ..clone_menu(m) });
-        });
-        cols.spawn((
-            Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), min_width: px(0), row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::new(ctx.u(30.0), ctx.u(16.0), ctx.u(16.0), ctx.u(14.0)), border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
-            BackgroundColor(white(0.06)),
-        ))
-        .with_children(|r| {
-            r.spawn((Text::new("YOUR FRIENDS"), ctx.kicker(12.5, 1.4), TextColor(MINT), Node { margin: UiRect::bottom(ctx.u(4.0)), ..default() }));
-            list(r, ctx, &Menu { first: from + a, skip: from, end: from + b, ..clone_menu(m) });
         });
     });
 }
@@ -1328,6 +1368,10 @@ fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, 
             left.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(grid.cols as u16, 1.0), column_gap: ctx.u(14.0), row_gap: ctx.u(14.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), ..default() }).with_children(|g| {
                 for k in m.first..m.end {
                     let Some(&n) = cards.get(k) else { continue };
+                    if let Kind::Card(Act::OpenMyMade(_)) = &m.items[n].kind {
+                        cloud_card(g, ctx, n, &m.items[n].label, n == m.sel);
+                        continue;
+                    }
                     let Kind::Card(Act::Inside(id)) = &m.items[n].kind else { continue };
                     let Some(c) = lib.list.get(id) else { continue };
                     card(g, ctx, n, c, n == m.sel, lib.running.contains(id), photos.get(id), made_icon(atlas, c));
@@ -1339,11 +1383,11 @@ fn creations(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, 
                 left.spawn((Text::new(format!("Row {} of {}", m.first / grid.cols + 1, rows.max(1))), ctx.plain(12.0), TextColor(FAINT)));
             }
         });
-        // the friends' market above the chosen creation's page, so the cards keep their room
-        let market = m.items.iter().position(|it| it.kind == Kind::Button(Act::OpenFriendsMade));
-        if market.is_some() || chosen.is_some() {
+        // making and finding more above the chosen creation's page, so the cards keep their room
+        let buttons: Vec<usize> = (0..m.items.len()).filter(|&n| matches!(m.items[n].kind, Kind::Button(_))).collect();
+        if !buttons.is_empty() || chosen.is_some() {
             body.spawn(Node { flex_direction: FlexDirection::Column, width: ctx.u(Grid::DETAIL), flex_shrink: 0.0, row_gap: ctx.u(10.0), ..default() }).with_children(|right| {
-                if let Some(n) = market {
+                for n in buttons {
                     item(right, ctx, n, &m.items[n], n == m.sel, m.rows, false);
                 }
                 if let Some(c) = chosen {
@@ -2212,6 +2256,29 @@ fn card(g: &mut ChildSpawnerCommands, ctx: &Ctx, n: usize, c: &crate::creations:
     });
 }
 
+/// One of the player's own that's on the market and not here yet: its name
+/// and that, with no picture, since the game takes those from what it has.
+fn cloud_card(g: &mut ChildSpawnerCommands, ctx: &Ctx, n: usize, label: &str, picked: bool) {
+    let (name, state) = label.split_once("  \u{b7}  ").unwrap_or((label, ""));
+    let mut e = g.spawn((
+        Interaction::default(),
+        MenuButton(n),
+        Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::FlexEnd, border_radius: BorderRadius::all(ctx.u(14.0)), overflow: Overflow::clip(), min_width: px(0), padding: UiRect::new(ctx.u(12.0), ctx.u(12.0), ctx.u(8.0), ctx.u(9.0)), row_gap: ctx.u(1.0), ..default() },
+        BackgroundColor(white(0.05)),
+    ));
+    if picked {
+        e.insert(Outline::new(ctx.u(3.0), px(0), MINT));
+    }
+    e.with_children(|meta| {
+        meta.spawn((Text::new(name.to_string()), ctx.round(17.0, 600), TextColor(if picked { WHITE } else { INK }), TextLayout::no_wrap()));
+        let mut state = state.to_string();
+        if let Some(first) = state.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        meta.spawn((Text::new(state), ctx.plain(12.5), TextColor(FAINT), TextLayout::no_wrap()));
+    });
+}
+
 /// The chosen creation, bigger, with what it is and where it's from.
 fn detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Creation, here: bool, photo: Option<Handle<Image>>, icon: Option<Handle<Image>>) {
     let m = &c.manifest;
@@ -2249,20 +2316,20 @@ fn detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, c: &crate::creations::Crea
 fn panel(commands: &mut Commands, ctx: &Ctx, m: &Menu, look: Look) {
     let on_map = look == Look::Map;
     let (justify, align, dim, pad) = if on_map {
-        (JustifyContent::FlexEnd, AlignItems::Center, Color::NONE, UiRect::all(px(20)))
+        (JustifyContent::FlexEnd, AlignItems::Center, Color::NONE, UiRect::all(ctx.u(20.0)))
     } else {
-        (JustifyContent::FlexStart, AlignItems::FlexEnd, Color::srgba(0.0, 0.0, 0.0, 0.15), UiRect::all(px(18)))
+        (JustifyContent::FlexStart, AlignItems::FlexEnd, Color::srgba(0.0, 0.0, 0.0, 0.15), UiRect::all(ctx.u(18.0)))
     };
     let mut r = root(commands);
     r.insert((Node { width: percent(100), height: percent(100), position_type: PositionType::Absolute, justify_content: justify, align_items: align, padding: pad, ..default() }, BackgroundColor(dim)));
     r.with_children(|root| {
         root.spawn((
-            Node { flex_direction: FlexDirection::Column, width: px(m.width), max_height: percent(100), padding: UiRect::new(px(26), px(22), px(22), px(20)), row_gap: px(4), border_radius: BorderRadius::all(px(18)), overflow: Overflow::clip(), ..default() },
+            Node { flex_direction: FlexDirection::Column, width: px(m.width), max_height: percent(100), padding: UiRect::new(ctx.u(26.0), ctx.u(22.0), ctx.u(22.0), ctx.u(20.0)), row_gap: ctx.u(4.0), border_radius: BorderRadius::all(ctx.u(18.0)), overflow: Overflow::clip(), ..default() },
             BackgroundColor(slate(0.88)),
         ))
         .with_children(|p| {
             if !m.title.is_empty() {
-                p.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(INK), ctx.shadow(2.0, 0.28), Node { margin: UiRect::bottom(px(8)), ..default() }));
+                p.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(INK), ctx.shadow(2.0, 0.28), Node { margin: UiRect::bottom(ctx.u(8.0)), ..default() }));
             }
             list(p, ctx, m);
             if !on_map {
@@ -2272,108 +2339,26 @@ fn panel(commands: &mut Commands, ctx: &Ctx, m: &Menu, look: Look) {
     });
 }
 
-/// A game's badge in the corner of its picture: who's playing on the
-/// official servers, or that it's on the market.
-fn game_badge(p: &mut ChildSpawnerCommands, ctx: &Ctx, g: &crate::games::Game) {
-    let Some((text, live)) = g.badge() else { return };
-    p.spawn((
-        Node { position_type: PositionType::Absolute, left: ctx.u(8.0), top: ctx.u(8.0), padding: UiRect::axes(ctx.u(7.0), ctx.u(3.0)), border_radius: BorderRadius::all(ctx.u(5.0)), ..default() },
-        BackgroundColor(if live { MINT } else { amber(1.0) }),
-    ))
-    .with_child((Text::new(text), ctx.kicker(10.5, 0.6), TextColor(Color::srgb(0.05, 0.16, 0.14))));
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn game_picture(p: &mut ChildSpawnerCommands, ctx: &Ctx, g: &crate::games::Game, lib: &Library, atlas: Option<&BlockAtlas>, letter: f32) {
-    let icon = g.here.as_ref().and_then(|id| lib.list.get(id)).and_then(|c| made_icon(atlas, c));
-    p.spawn(Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..default() }).with_children(|w| {
-        picture_of(w, ctx, "game", &g.name, None, icon, false, letter);
-        game_badge(w, ctx, g);
-    });
-}
-
-/// The chosen game, described.
-fn game_detail(body: &mut ChildSpawnerCommands, ctx: &Ctx, g: &crate::games::Game, lib: &Library, atlas: Option<&BlockAtlas>, wide: f32) {
-    body.spawn((
-        Node { flex_direction: FlexDirection::Column, width: ctx.u(wide), flex_shrink: 0.0, align_self: AlignSelf::FlexStart, border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
-        BackgroundColor(white(0.05)),
-    ))
-    .with_children(|d| {
-        game_picture(d, ctx, g, lib, atlas, 96.0);
-        d.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::all(ctx.u(18.0)), row_gap: ctx.u(10.0), ..default() }).with_children(|t| {
-            t.spawn((Text::new(if g.by.is_empty() { "Mini game".to_string() } else { format!("Mini game by {}", g.by) }.to_uppercase()), ctx.kicker(12.5, 1.4), TextColor(MINT)));
-            t.spawn((Text::new(g.name.clone()), ctx.heading(26.0), TextColor(INK)));
-            t.spawn((Text::new(g.about.clone()), ctx.plain(14.0), TextColor(SOFT)));
-            t.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: ctx.u(6.0), row_gap: ctx.u(6.0), ..default() }).with_children(|f| {
-                for fact in g.facts() {
-                    f.spawn((Node { padding: UiRect::axes(ctx.u(8.0), ctx.u(4.0)), border_radius: BorderRadius::all(ctx.u(6.0)), ..default() }, BackgroundColor(white(0.08)))).with_child((Text::new(fact), ctx.plain(12.0), TextColor(SOFT)));
-                }
-            });
-        });
-    });
-}
-
-/// The Games sheet: pages across the top, a card for each game, the chosen
-/// one beside them and the search under them.
-#[allow(clippy::too_many_arguments)]
-fn games(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Library, grid: &Grid, cards: &[usize], atlas: Option<&BlockAtlas>) {
-    sh.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, column_gap: ctx.u(20.0), flex_shrink: 0.0, ..default() }).with_children(|top| {
-        top.spawn((Text::new(m.title.clone()), ctx.heading(36.0), TextColor(INK), ctx.shadow(3.0, 0.28)));
-        if let Some((pages, on)) = m.pages {
-            tabs_across(top, ctx, pages, on);
-        }
-    });
-    let all = games_shown(focus, lib);
-    let of = |n: usize| match m.items.get(n).map(|i| &i.kind) {
-        Some(Kind::Card(Act::GamePage(key))) => all.iter().find(|g| g.key == *key),
-        _ => None,
-    };
-    // the search keeps the last card described
-    let chosen = of(m.sel).or_else(|| cards.first().and_then(|&n| of(n)));
-    sh.spawn(Node { column_gap: ctx.u(24.0), flex_grow: 1.0, min_height: px(0), margin: UiRect::top(ctx.u(16.0)), ..default() }).with_children(|body| {
-        body.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), row_gap: ctx.u(12.0), ..default() }).with_children(|left| {
-            for it in m.items.iter().filter(|i| i.kind == Kind::Note) {
-                left.spawn((Node { padding: UiRect::axes(ctx.u(14.0), ctx.u(10.0)), border_radius: BorderRadius::all(ctx.u(10.0)), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgba(1.0, 0.77, 0.36, 0.12))))
-                    .with_child((Text::new(it.label.clone()), ctx.plain(14.5), TextColor(SOFT)));
-            }
-            left.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(grid.cols as u16, 1.0), column_gap: ctx.u(14.0), row_gap: ctx.u(14.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), ..default() }).with_children(|g| {
-                for k in m.first..m.end {
-                    let Some(&n) = cards.get(k) else { continue };
-                    let Some(game) = of(n) else { continue };
-                    let picked = n == m.sel;
-                    let mut e = g.spawn((Interaction::default(), MenuButton(n), Node { flex_direction: FlexDirection::Column, border_radius: BorderRadius::all(ctx.u(14.0)), overflow: Overflow::clip(), min_width: px(0), ..default() }, BackgroundColor(white(0.05))));
-                    if picked {
-                        e.insert((Outline::new(ctx.u(3.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.35), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(24.0) }])));
-                    }
-                    e.with_children(|card| {
-                        game_picture(card, ctx, game, lib, atlas, 64.0);
-                        card.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::new(ctx.u(12.0), ctx.u(12.0), ctx.u(8.0), ctx.u(9.0)), row_gap: ctx.u(1.0), ..default() }).with_children(|meta| {
-                            meta.spawn((Text::new(game.name.clone()), ctx.round(17.0, 600), TextColor(if picked { WHITE } else { INK }), TextLayout::no_wrap()));
-                            meta.spawn((Text::new(if game.by.is_empty() { "Official servers".to_string() } else { format!("by {}", game.by) }), ctx.plain(12.5), TextColor(FAINT), TextLayout::no_wrap()));
-                        });
-                    });
-                }
-            });
-            if m.first > 0 || m.end < cards.len() {
-                left.spawn((Text::new(format!("Row {} of {}", m.first / grid.cols + 1, cards.len().div_ceil(grid.cols).max(1))), ctx.plain(12.0), TextColor(FAINT)));
-            }
-            search_row(left, ctx, m, "a game or its maker");
-        });
-        if let Some(g) = chosen {
-            game_detail(body, ctx, g, lib, atlas, Grid::DETAIL);
-        }
-    });
-}
-
-/// One game's page: what to do with it, and what it is.
-fn game_page(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, lib: &Library, key: &str, atlas: Option<&BlockAtlas>) {
-    let all = crate::games::all(lib, &focus.games_worlds, &focus.games_heard);
-    sh.spawn(Node { column_gap: ctx.u(40.0), min_height: px(0), ..default() }).with_children(|body| {
-        body.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: px(0), row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::left(ctx.u(26.0)), ..default() }).with_children(|left| {
-            left.spawn((Text::new(m.title.clone()), ctx.heading(34.0), TextColor(INK), ctx.shadow(3.0, 0.28), Node { margin: UiRect::bottom(ctx.u(16.0)), ..default() }));
-            list(left, ctx, m);
-        });
-        if let Some(g) = all.iter().find(|g| g.key == key) {
-            game_detail(body, ctx, g, lib, atlas, 380.0);
-        }
-    });
+    /// A long menu's last button brings the words under it along, and a list
+    /// scrolled anywhere else keeps the line chosen on the screen.
+    #[test]
+    fn nothing_is_left_below_the_last_button() {
+        let mut items: Vec<Item> = (0..12).map(|i| crate::ui::button(&i.to_string(), Act::Back)).collect();
+        items.push(crate::ui::note("What the last one does"));
+        items.push(crate::ui::note(""));
+        let h = vec![40.0; items.len()];
+        assert_eq!(fit(&items, &h, 11, 0, 200.0), (9, 14));
+        assert_eq!(fit(&items, &h, 0, 0, 200.0), (0, 5));
+        let (a, b) = fit(&items, &h, 6, 0, 200.0);
+        assert!(a <= 6 && 6 < b);
+        // words too long to fit beside it never push the button away
+        let mut tall = h.clone();
+        tall[12] = 190.0;
+        let (a, b) = fit(&items, &tall, 11, 0, 200.0);
+        assert!(a <= 11 && 11 < b);
+    }
 }

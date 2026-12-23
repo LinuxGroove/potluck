@@ -150,7 +150,7 @@ sudo snap set potluck-server_w2 name="Lantern Bay" port=47202 beacon=false
 
 On the market's machine, leave `domain` off the worlds (the market's Caddy has ports 80 and 443) and list them on the market's snap instead: `sudo snap set potluck-market proxy.worlds="w1.worlds.example.org=47201 w2.worlds.example.org=47202"`. Either way, give each world a name under one wildcard DNS record (`*.worlds.example.org` pointing at the machine), and Caddy fetches a certificate for each. Each world's `server.toml` still sets its `address` for the server list.
 
-A server of many worlds (`[[world]]`s) doesn't need a name for each: with `world_paths = true` in its `server.toml`, a world with no `address` is reached at `<the server's address>/w/<port>`, which both snaps' proxies pass on for ports 47126 to 47179.
+A server of many worlds (`[[world]]`s) doesn't need a name for each: with `world_paths = true` in its `server.toml`, a world with no `address` is reached at `<the server's address>/w/<port>`, which both snaps' proxies pass on for ports 47126 to 47179. That needs a `wss://` address: at a plain `ws://` one there's no proxy, so each world is reached at its own port on the same host.
 
 The game would also join a path (`wss://worlds.example.org/w/1` reaches the server, which ignores the path), but the market's server list only takes addresses without one (`status_url` in `servers.rs`), so names are the way to list several worlds on one machine until that changes.
 
@@ -202,6 +202,21 @@ What to keep, all in `/var/snap/potluck-market/common/`:
 | `caddy/` | Certificates | none needed; Caddy fetches them again |
 
 Files: with `store=s3` and `s3.public-url` (a bucket with a CDN in front), the game fetches creations' files from the CDN and the market only sends small JSON. Files are named by their SHA-256 and never change, so they cache forever (`/f/<sha>` already says `immutable`).
+
+### Updating to the creator platform
+
+Nothing has to be started over. The market adds its new columns and tables at its first start and runs its one-time changes once (`db::ONCE`, remembered in `done_once`); worlds, saves and codes stay as they are.
+
+1. **Back up the market**: `sudo snap save potluck-market` keeps everything, PostgreSQL and Forgejo too.
+2. **Servers and nodes first**, then the market, then the games. The game and its servers have to be the same `PROTOCOL` (89), so tell testers to update the same day. A snap that was disabled has to be enabled first (`sudo snap enable potluck-server`): snapd won't update it otherwise. An older server still reports to the new market, and a newer one to an older market.
+3. **Official servers become ours by themselves.** Servers the market already lists as official get `ours`, which is what lets them keep players' progress. A server added later gets it from the token `sudo potluck-market.admin server-token HANDLE NAME` makes. Never give that token to anyone else's server: it can read and write what players keep.
+4. **The Arcade** stays off until a node's `server.toml` says `arcade = true` under `[fleet]`. Only turn it on where neither the market nor the Lobby runs.
+5. **Look round the staff pages**: `/fleet/arcade`, `/fleet/video` and `/fleet/shop` are new, and creations that were checked for all ages keep it.
+6. **The website** needs a new run of its workflow after the market's update, to pick up the rows, genres and themes.
+
+To go back, `sudo snap revert potluck-market`. The older market ignores the new columns and tables, so nothing is lost but what was made in the new ones since; `sudo snap restore` brings back the backup whole.
+
+A market only for trying things sets `sudo snap set potluck-market shop-test=true`, which marks everything players get as for testing.
 
 ### Play testing
 
@@ -343,6 +358,16 @@ Players should be able to press **Play online** and land in a busy world without
 - **Regions.** The same fleet in each region (US East first, then Europe), with placement choosing by the player's region. Worlds don't talk to each other, so regions need nothing shared but the market.
 
 A fleet scales with machines: ten thousand players online is two hundred worlds of fifty, or forty of two hundred and fifty once the network work below is done.
+
+### The Arcade: players' games on our servers
+
+A maker offers a game from its page, in the game or on the web (`/c/CODE/arcade`). It gets in once its newest version is checked for all ages, enough different people have played it in a week, and a node has tried it: the node runs `potluck-server --trial=CODE@N`, which plays the game's own tests and then a minute with a room of bots, and the market holds the numbers to its budgets (8 ms a tick on average, 60 ms at the longest, 24 MB). Each new version has a trial too, and its pool replaces the old one, whose rounds finish first.
+
+- **Which machines.** Only nodes whose `server.toml` says `[fleet] arcade = true` (with `world_paths = true` and an `address`). Leave it off on the machine with the market, its key and the Lobby: games strangers wrote never run there. Today that means pot2 only.
+- **What it costs.** Nothing while nobody plays: a game's copies are `[[world]]`s that sleep. Play wakes one, which takes a few seconds, and it sleeps again two minutes after the last player leaves. Staff set how many may be awake at once, how many copies a game has and how many games there are at `/fleet/arcade`; past that, players wait their turn. Official games never wait. Start with 8 rounds at once on a VPS-3 and measure before raising it.
+- **When one misbehaves.** A copy that uses more than its 768 MB, or a whole processor for a minute, is stopped for good; the game leaves the Arcade and its maker reads why. Three reports in a day do the same until somebody has looked. At `/fleet/arcade` staff can close a game (its rounds finish) or stop it at once. Their processes run at a lower priority than everything else on the machine.
+- **Limits to know.** All of a game's copies are on one machine. A node has room for 50 worlds made this way (ports 47130 to 47179), so 20 games of two copies fit with space for new versions to take over.
+- **Updating.** Update the nodes before the market, since an older node can't read the Arcade's requests. A market with no Arcade node just never tries a game.
 
 ### Stage 2: one big world across several servers
 

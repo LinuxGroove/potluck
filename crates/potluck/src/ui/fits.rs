@@ -78,7 +78,7 @@ fn friends() -> crate::share::Friends {
     crate::share::Friends {
         code: "B7K2QX9M".into(),
         friends: vec![f("Drew"), f("Kaden"), f("Sam"), f("Robin")],
-        asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false }],
+        asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false, more: false }],
         asked: vec![f("Jo")],
         blocked: vec![f("Pat")],
     }
@@ -104,6 +104,69 @@ fn mine(w: &mut World) -> String {
     let id = c.id.clone();
     lib.list.insert(id.clone(), c);
     id
+}
+
+/// What the market says on an ordinary day, for Discover.
+fn found(w: &mut World) {
+    use crate::discover::{heard, read, Recent};
+    let item = |n: usize, name: &str, kind: &str, play: &str| {
+        serde_json::json!({ "key": if n == 0 { "K7M2QX4P".to_string() } else { format!("ABCD{n:04}") }, "code": if n == 0 { "K7M2QX4P".to_string() } else { format!("ABCD{n:04}") }, "name": name, "kind": kind, "play": play,
+            "about": "Two teams on floating islands, one beam of light to carry across, and a storm that closes in. Bring friends, or play the bots while you wait for them to turn up.",
+            "by": "Kaden the Magnificent", "handle": "kaden", "genres": ["party", "tag"], "themes": ["winter"], "players": [2, 16], "minutes": 10, "pad": true, "all_ages": true, "liked": 94, "playing": 12 * (n as i64 % 3), "favorites": 31, "remixes": 4, "version": 3, "updated": 1_700_000_000, "badge": "new" })
+    };
+    let names = ["Lantern Relay", "A game with a really long name that goes on", "Moss Kart", "Island Tag", "Rope Bridge", "Snowball Hill", "Gloom Tag", "Parkour Tower"];
+    let list = |kind: &str, play: &str, from: usize| (0..8).map(|n| item(from + n, names[n], kind, play)).collect::<Vec<_>>();
+    let kinds = serde_json::json!([["party", "Party"], ["tag", "Tag and chase"], ["race", "Racing"], ["puzzle", "Puzzles"], ["build", "Building"], ["story", "Stories"], ["fight", "Battles"]]);
+    let themes = serde_json::json!([["winter", "Winter holidays"], ["space", "Space"], ["ocean", "Ocean"], ["spooky", "Spooky"]]);
+    let page = |kind: &str, play: &str| {
+        serde_json::json!({ "rows": [
+            { "id": "now", "title": "Popular right now", "items": list(kind, play, 0) },
+            { "id": "holiday", "title": "Winter holidays", "items": list(kind, play, 8) },
+            { "id": "new", "title": "New this week", "items": list(kind, play, 16) },
+            { "id": "liked", "title": "Most liked", "items": list(kind, play, 24) } ],
+            "genres": kinds, "themes": themes, "holiday": { "theme": "winter", "name": "Winter holidays", "ends": 4_000_000_000i64 } })
+    };
+    let more = |v: Vec<serde_json::Value>| serde_json::json!({ "items": v, "more": true });
+    let one = serde_json::json!({ "item": item(0, "Lantern Relay", "game", "round"), "news": [{ "version": 3, "note": "A new map, the Harbor, and the beam no longer gets stuck in the bridge.", "at": 1_700_000_000 }, { "version": 2, "note": "", "at": 1_690_000_000 }],
+        "license": "CC-BY-4.0", "made_with": list("creature", "", 40), "used_by": [], "remixes": list("game", "round", 50), "chips": { "friends": 9, "maps": 4, "funny": 2 }, "also": list("game", "round", 60), "me": { "vote": true, "favorite": true, "played": true, "mine": false, "following": true } });
+    let mut f = focus(w);
+    f.worlds = kept(3);
+    f.open_worlds = vec![crate::share::OpenWorld { code: "K7FQ2M".into(), name: "Moss Valley".into(), by: "Drew".into(), handle: "drew".into(), players: 3, ..default() }];
+    f.friends_made = Some(friends_made());
+    let s = &mut f.discover;
+    s.recent = vec![Recent { what: "world".into(), id: "w0".into(), name: "Ken's island".into(), ..default() }, Recent { what: "game".into(), id: "bedwars".into(), name: "Bed Wars".into(), key: "base:bedwars".into(), ..default() }];
+    // every page asks for its own address: answer each as it would be asked
+    s.genre = String::new();
+    for make in [false, true] {
+        let (kind, play) = if make { ("creature", "") } else { ("game", "round") };
+        for p in 0..5 {
+            // something is typed on the search
+            s.typed = if p == crate::discover::SEARCH { "tag".into() } else { String::new() };
+            for path in crate::discover::paths(s, make, p) {
+                let v = if path.starts_with("/api/search") { more(list(kind, play, 0)) } else { page(kind, play) };
+                let answer = read(&path, v);
+                heard(s, path, answer);
+            }
+        }
+    }
+    let path = crate::discover::thing("K7M2QX4P");
+    let answer = read(&path, one);
+    heard(s, path, answer);
+}
+
+fn makers(w: &mut World) {
+    let mut f = focus(w);
+    f.friends = Some(friends());
+    f.followers = 12;
+    f.makers = Some((1..=8).map(|n| crate::share::Maker { handle: format!("m{n}"), name: if n == 1 { "Kaden the Magnificent".into() } else { format!("Maker {n}") }, things: n, newest: "A game with a really long name that goes on".into(), newest_key: "K7M2QX4P".into(), newest_at: 1_700_000_000 }).collect());
+}
+
+fn offline(w: &mut World) {
+    let mut f = focus(w);
+    let s = &mut f.discover;
+    for path in crate::discover::paths(s, false, 0) {
+        crate::discover::heard(s, path, crate::discover::Answer::No(true, "No answer.".into()));
+    }
 }
 
 /// Every menu, with a full but ordinary amount on it.
@@ -384,7 +447,39 @@ pub fn cases() -> Vec<Case> {
         Case { long: false, name: "host a world", set: |w| { go(w, Screen::Worlds(true)); focus(w).worlds = kept(5) } },
         Case { long: false, name: "a first world", set: |w| { go(w, Screen::Worlds(false)) } },
         Case { long: false, name: "a first world to host", set: |w| { go(w, Screen::Worlds(true)) } },
-        Case { long: false, name: "games", set: |w| go(w, Screen::Games) },
+        Case { long: true, name: "discover", set: |w| { found(w); go(w, Screen::Discover(false)) } },
+        Case { long: true, name: "discover, further down", set: |w| { found(w); go(w, Screen::Discover(false)); focus(w).sel = 30 } },
+        Case { long: true, name: "discover, no internet", set: |w| { offline(w); go(w, Screen::Discover(false)) } },
+        Case { long: true, name: "discover, games", set: |w| { found(w); focus(w).discover.pages[0] = 1; go(w, Screen::Discover(false)) } },
+        Case { long: true, name: "discover, worlds", set: |w| { found(w); focus(w).discover.pages[0] = 2; go(w, Screen::Discover(false)) } },
+        Case { long: true, name: "discover, friends", set: |w| { found(w); focus(w).discover.pages[0] = 3; go(w, Screen::Discover(false)) } },
+        Case { long: true, name: "discover, search", set: |w| { found(w); focus(w).discover.pages[0] = 4; go(w, Screen::Discover(false)) } },
+        Case { long: true, name: "discover, search where friends are", set: |w| { found(w); let mut f = focus(w); f.live = crate::party::sample(); f.discover.friends = Some(f.live.games_friends_are_in().join(",")); f.discover.pages[0] = 4; drop(f); go(w, Screen::Discover(false)) } },
+        Case { long: false, name: "a maker you follow", set: |w| { makers(w); go(w, Screen::Following("m1".into())) } },
+        Case { long: true, name: "makers you follow", set: |w| { makers(w); go(w, Screen::Friends); focus(w).social = SOCIAL_PAGES.len() - 2 } },
+        Case { long: true, name: "make and collect", set: |w| { found(w); go(w, Screen::Discover(true)) } },
+        Case { long: true, name: "make and collect, creatures", set: |w| { found(w); focus(w).discover.pages[1] = 1; go(w, Screen::Discover(true)) } },
+        Case { long: false, name: "title, with everything", set: |w| { found(w); jam(w); focus(w).friends = Some(friends()); go(w, Screen::Title) } },
+        Case { long: false, name: "this world", set: |w| { jam(w); focus(w).this_world = Some("w0".into()); focus(w).status = "Saved.".into(); go(w, Screen::ThisWorld) } },
+        Case { long: false, name: "report by code", set: |w| go(w, Screen::ReportCode("K7M2QX4P".into())) },
+        Case { long: true, name: "a market game's page", set: |w| { found(w); go(w, Screen::GamePage("K7M2QX4P".into())) } },
+        Case { long: false, name: "waiting for a seat", set: |w| { focus(w).seat = Some(crate::arcade::Seat { name: "Sky golf with friends".into(), said: Some(crate::arcade::Go::Waiting { place: 12 }), ..Default::default() }); go(w, Screen::Seat) } },
+        Case { long: false, name: "stream and film", set: |w| { focus(w).status = "The free camera is for your own worlds, for watching a round, and for games that allow it.".into(); go(w, Screen::Film) } },
+        Case { long: false, name: "something a game offers", set: |w| { focus(w).offered = Some(crate::shop::sample()); go(w, Screen::Get) } },
+        Case { long: true, name: "how a game is doing", set: |w| { focus(w).numbers = Some(crate::numbers::sample()); go(w, Screen::Numbers("K7M2QX4P".into())) } },
+        Case { long: false, name: "no seat came", set: |w| { focus(w).seat = Some(crate::arcade::Seat { name: "Sky golf with friends".into(), no: "That game doesn't have 8 seats, so your party can't stay together there.".into(), ..Default::default() }); go(w, Screen::Seat) } },
+        Case {
+            long: false,
+            name: "a game's place in the arcade",
+            set: |w| {
+                // the market's own words (`TERMS_SAY`), so they're sure to fit
+                let say = include_str!("../../../share-service/src/arcade.rs").split_once("TERMS_SAY").unwrap().1.split_once("];").unwrap().0.lines().filter_map(|l| l.trim().strip_prefix('"')?.strip_suffix("\",").map(String::from)).collect();
+                focus(w).stands = Some(crate::arcade::Stands { state: "failed".into(), words: "With 16 players it takes 12.4 ms of every tick, and the Arcade allows 8.".into(), terms: 1, say });
+                go(w, Screen::Offer("K7M2QX4P".into()));
+            },
+        },
+        Case { long: false, name: "a game's news", set: |w| { found(w); go(w, Screen::GamePage("K7M2QX4P".into())); focus(w).discover.part = 1 } },
+        Case { long: true, name: "what goes with a game", set: |w| { found(w); go(w, Screen::GamePage("K7M2QX4P".into())); focus(w).discover.part = 2 } },
         Case { long: false, name: "a game's page", set: |w| go(w, Screen::GamePage("bedwars".into())) },
         Case { long: false, name: "which world", set: |w| { go(w, Screen::Forget(String::new())); focus(w).worlds = kept(6) } },
         Case {
@@ -495,6 +590,39 @@ pub fn cases() -> Vec<Case> {
             },
         },
         Case { long: false, name: "load a code", set: |w| { go(w, Screen::Code); focus(w).status = "No creation has that code. Check it and try again.".into() } },
+        Case {
+            long: false,
+            name: "arranging the hud",
+            set: |w| {
+                let id = mine(w);
+                let mut f = std::mem::take(&mut *focus(w));
+                let lib = &mut *w.resource_mut::<Library>();
+                crate::arrange::act(&Act::Arrange(id), &mut f, lib);
+                for key in ["part", "part", "size"] {
+                    crate::arrange::act(&Act::ArrangeTurn(key, 1), &mut f, lib);
+                }
+                *focus(w) = f;
+            },
+        },
+        Case { long: false, name: "new game", set: |w| go(w, Screen::NewGame) },
+        Case {
+            long: false,
+            name: "naming a new game",
+            set: |w| {
+                go(w, Screen::NameGame("lost-kite".into()));
+                focus(w).fields.insert("game_name".into(), "The Longest Name A Game Can Have, Forty".into());
+                focus(w).status = "A game's name is 2 to 40 letters.".into();
+            },
+        },
+        Case { long: false, name: "an AI helper, off", set: |w| go(w, Screen::Helper) },
+        Case {
+            long: true,
+            name: "an AI helper, waiting",
+            set: |w| {
+                w.resource_mut::<Settings>().dev_bridge = true;
+                go(w, Screen::Helper);
+            },
+        },
         Case { long: false, name: "look inside", set: |w| go(w, Screen::Inside("mossback".into())) },
         Case {
             long: false,
@@ -533,6 +661,19 @@ pub fn cases() -> Vec<Case> {
                 focus(w).status = "Shared. It's on the market as N8GT-3WFA.".into();
             },
         },
+        Case {
+            long: false,
+            name: "a draft out with friends",
+            set: |w| {
+                let id = mine(w);
+                w.resource_mut::<Library>().drafts.insert(id.clone(), crate::creations::Draft { code: "Q8RT2PXA".into(), sent: crate::ui::now_unix() });
+                go(w, Screen::TestDraft(id));
+                focus(w).status = "Your friends can load it with its code until this day next week.".into();
+            },
+        },
+        Case { long: false, name: "test with friends", set: |w| { let id = mine(w); go(w, Screen::TestDraft(id)); focus(w).status = "Sending it...".into() } },
+        Case { long: false, name: "go back or take it down", set: |w| { let id = mine(w); go(w, Screen::Undo(id)) } },
+        Case { long: false, name: "go back a version", set: |w| { let id = mine(w); go(w, Screen::GoBack(id)); focus(w).status = "Asking the market...".into() } },
         Case { long: false, name: "suggest a change", set: |w| { let id = mine(w); go(w, Screen::Suggest(id)) } },
         Case {
             long: false,
@@ -544,13 +685,37 @@ pub fn cases() -> Vec<Case> {
                 focus(w).suggestions = vec![s(1, "Faster walking and a bigger jump", "Drew"), s(2, "A hat", "Kaden")];
             },
         },
+        Case {
+            // a map with waypoints is a long list, paged by the map itself
+            long: true,
+            name: "map list",
+            set: |w| {
+                use crate::ui::{button, note, toggle};
+                go(w, Screen::Map);
+                let mut v = vec![
+                    button("Mark the spot you picked", Act::MarkCursor),
+                    button("Mark where I am", Act::MarkHere),
+                    button("Back to where I am", Act::MapHome),
+                    note("Waypoints, page 1 of 2"),
+                ];
+                for n in 0..2 {
+                    v.push(button(format!("Waypoint {n}  \u{b7}{} blocks  \u{b7}  not stood at yet", 100 * n), Act::OpenWaypoint(n)));
+                }
+                v.push(button("More waypoints", Act::MapPage));
+                v.push(button("Minimap: Medium", Act::MinimapZoom));
+                v.push(toggle("Minimap turns with you", "minimap_turns", true));
+                v.push(toggle("Waypoint names over the world", "waypoint_labels", true));
+                v.push(button("Close", Act::Resume));
+                focus(w).made = ("Map".into(), v);
+            },
+        },
         Case { long: false, name: "report it", set: |w| go(w, Screen::Report("mossback".into())) },
         Case {
             long: false,
             name: "the market",
             set: |w| {
                 go(w, Screen::Link);
-                focus(w).link = Some(("https://market.potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "The market".into()));
+                focus(w).link = Some(("https://market.potluck.linuxgroove.com/in/7QK2-M9XD-PL4F-W2HZ".into(), "Make and collect".into()));
             },
         },
         Case { long: false, name: "share this world", set: |w| go(w, Screen::ShareWorld) },
@@ -570,13 +735,34 @@ pub fn cases() -> Vec<Case> {
             },
         },
         Case { long: false, name: "invite a friend", set: |w| { go(w, Screen::Invite); focus(w).friends = Some(friends()) } },
-        Case { long: false, name: "friends", set: |w| { go(w, Screen::Friends); focus(w).friends = Some(friends()) } },
+        Case { long: false, name: "friends", set: |w| { go(w, Screen::Friends); focus(w).social = 1; focus(w).friends = Some(friends()) } },
+        Case { long: false, name: "social, no party", set: |w| go(w, Screen::Friends) },
+        Case { long: true, name: "a party", set: |w| { go(w, Screen::Friends); focus(w).live = crate::party::sample() } },
+        Case { long: false, name: "inviting to the party", set: |w| { go(w, Screen::PartyInvite); focus(w).live = crate::party::sample() } },
+        Case { long: false, name: "one of the party", set: |w| { go(w, Screen::PartyMember("kes".into())); focus(w).live = crate::party::sample() } },
+        Case { long: false, name: "the party's off", set: |w| { go(w, Screen::Trip); focus(w).live = crate::party::sample(); focus(w).trip_left = 8.0 } },
+        Case { long: false, name: "video creator, incognito", set: |w| { go(w, Screen::Video); focus(w).video = Some(crate::video::sample()) } },
+        Case { long: false, name: "applying as a video creator", set: |w| { go(w, Screen::Video); focus(w).video = Some(default()) } },
+        Case { long: false, name: "joining under their own name", set: |w| go(w, Screen::OwnName("play.example.org:47126".into())) },
+        Case { long: true, name: "a friend who's playing", set: |w| { focus(w).live = crate::party::sample(); go(w, Screen::Friend("kes".into())) } },
+        Case {
+            long: true,
+            name: "social's privacy",
+            set: |w| {
+                go(w, Screen::Friends);
+                let mut f = focus(w);
+                f.friends = Some(friends());
+                f.social = SOCIAL_PAGES.len() - 1;
+                f.privacy = serde_json::json!({ "offline": false, "asks": "anyone", "online": "all", "playing": "close", "last_on": "nobody", "join": "ask", "invite": "all", "asked": true }).as_object().cloned();
+            },
+        },
         Case { long: false, name: "a friend", set: |w| { focus(w).friends = Some(friends()); go(w, Screen::Friend("drew".into())) } },
         Case {
             long: true,
             name: "friends, a long list",
             set: |w| {
                 go(w, Screen::Friends);
+                focus(w).social = 1;
                 let mut f = friends();
                 for i in 0..14 {
                     f.friends.push(crate::share::Friend { handle: format!("friend{i}"), name: format!("Friend number {i}") });
@@ -679,7 +865,17 @@ pub fn cases() -> Vec<Case> {
                 go(w, Screen::Find);
             },
         },
-        Case { long: false, name: "creations", set: |w| { jam(w); go(w, Screen::Library) } },
+        Case { long: false, name: "the workshop, nothing made yet", set: |w| { jam(w); go(w, Screen::Library) } },
+        Case {
+            long: false,
+            name: "the workshop",
+            set: |w| {
+                jam(w);
+                focus(w).my_made = Some((0..3).map(|i| crate::share::MyMade { code: format!("ABCD000{i}"), name: "A very long name for a creature that lives only on the market".into(), ..Default::default() }).collect());
+                go(w, Screen::Library);
+                focus(w).shelf = 1;
+            },
+        },
         Case { long: false, name: "blocks", set: |w| go(w, Screen::Blocks) },
         Case {
             long: false,
@@ -766,6 +962,7 @@ pub fn cases() -> Vec<Case> {
             name: "friends, with many friends",
             set: |w| {
                 go(w, Screen::Friends);
+                focus(w).social = 1;
                 let mut f = friends();
                 f.friends = (1..=16).map(|n| crate::share::Friend { handle: format!("f{n}"), name: format!("Friend {n}") }).collect();
                 focus(w).friends = Some(f);
@@ -829,6 +1026,7 @@ pub fn app(size: (u32, u32)) -> App {
         .init_resource::<crate::halves::Halves>()
         .init_resource::<Controls>()
         .init_resource::<crate::photos::Photos>()
+        .init_resource::<crate::discover::Covers>()
         .init_resource::<crate::check::Hints>()
         .add_systems(Startup, fonts);
     // the camera knows its target's size from the renderer, which isn't here
@@ -1013,7 +1211,7 @@ fn a_world_with_no_map_offers_none_in_its_pause_menu() {
     draw(&mut a, &case, false);
     let w = a.world_mut();
     let (_, items) = menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<Settings>(), w.resource::<WorldInfo>());
-    assert!(items.iter().any(|i| i.label == "Worlds"));
+    assert!(items.iter().any(|i| i.label == "Other worlds here"));
     assert!(!items.iter().any(|i| i.label == "Map"), "no map button");
 }
 

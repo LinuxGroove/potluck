@@ -62,7 +62,7 @@ local TOPICS = {
 	},
 	{
 		"Playing together",
-		"Host a world from the title screen, or join theirs. Servers on the market are always on.\n\nRide a mossback if you dare, and try the Rodeo Ram by the paddock.",
+		"Share your world from the pause menu, or join theirs. Servers on the market are always on.\n\nRide a mossback if you dare, and try the Rodeo Ram by the paddock.",
 	},
 }
 

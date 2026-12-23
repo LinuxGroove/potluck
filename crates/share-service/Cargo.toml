@@ -26,6 +26,8 @@ similar = "3"
 mlua = { version = "0.12.3", features = ["luau", "vendored", "send"] }
 futures-util = "0.3"
 potluck-pieces = { path = "../pieces" }
+potluck-hud = { path = "../hud" }
+potluck-catalog = { path = "../catalog" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 deadpool-postgres = "0.14"

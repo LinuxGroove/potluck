@@ -138,6 +138,7 @@ kbd, .key { font: 600 0.8em/1 var(--text); display: inline-block; padding: 0.25e
 a.tile:hover { border-color: var(--mint); }
 .band.alt .tile { background: var(--bg); }
 .tile > img { width: 3.5rem; height: 3.5rem; object-fit: contain; }
+.tile img.cover { width: 100%; height: auto; border-radius: 4px; }
 .tile > div { display: grid; gap: 0.45rem; align-content: start; min-width: 0; }
 .tile > div:only-child { grid-column: 1 / -1; }
 .tile h3 { font-size: var(--step-1); }

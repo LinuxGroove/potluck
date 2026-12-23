@@ -7,6 +7,11 @@ main = "main.luau"
 version = 1
 license = "CC-BY-4.0"
 
+[game]
+genres = ["racing", "building"]
+players = [2, 8]
+minutes = 12
+
 [needs]
 world = "0.51"
 tweak = "0.1"

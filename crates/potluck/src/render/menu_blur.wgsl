@@ -34,5 +34,9 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         sum += vec4<f32>(min(textureSample(screen_texture, screen_sampler, in.uv + outer * texel).rgb, vec3<f32>(1.0)), 1.0) * 0.035;
     }
     let dim = 1.0 - 0.14 * blur.amount;
-    return vec4<f32>(sum.rgb * dim, centre.a);
+    let soft = max(sum.rgb * dim, vec3<f32>(0.0));
+    // so smooth, a night sky's steps would show as bands: a still grain of
+    // about one step of the screen's own hides them
+    let grain = fract(52.9829189 * fract(dot(floor(in.position.xy), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+    return vec4<f32>(max(soft + grain * 2.2 / 255.0 * pow(soft, vec3<f32>(0.545)), vec3<f32>(0.0)), centre.a);
 }

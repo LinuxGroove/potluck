@@ -2,6 +2,8 @@
 //! run it whole: see main.rs for the binary.
 
 pub mod api;
+pub mod arcade;
+pub mod arcade_web;
 pub mod avatar;
 pub mod boards;
 pub mod checks;
@@ -10,7 +12,9 @@ pub mod config;
 pub mod console;
 pub mod db;
 pub mod devices;
+pub mod discover;
 pub mod fleet;
+pub mod follows;
 pub mod games;
 pub mod forgejo;
 pub mod friends;
@@ -18,11 +22,16 @@ pub mod groups;
 pub mod highlight;
 pub mod identity;
 pub mod jams;
+pub mod limits;
+pub mod live;
+pub mod makers;
+pub mod makers_web;
 pub mod market;
 pub mod pieces;
 pub mod playtest;
 pub mod playtest_guide;
 pub mod playtest_web;
+pub mod privacy;
 pub mod public;
 pub mod review;
 pub mod schedule;
@@ -31,7 +40,14 @@ pub mod sql;
 pub mod store;
 pub mod tags;
 pub mod testpg;
+pub mod saves;
+pub mod saves_web;
+pub mod shop;
+pub mod shop_web;
+pub mod video;
+pub mod video_web;
 pub mod web;
+pub mod web_discover;
 pub mod worlds;
 
 #[cfg(test)]
@@ -48,9 +64,15 @@ pub fn router(app: std::sync::Arc<market::App>) -> axum::Router {
         r = r.merge(console::routes()).merge(console::signin_routes());
     }
     r.merge(web::routes())
+        .merge(web_discover::routes())
         .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
         // apart from the rest: a screenshot is bigger than anything else sent
         .merge(playtest_web::routes())
+        .merge(saves_web::routes())
+        .merge(arcade_web::routes())
+        .merge(video_web::routes())
+        .merge(makers_web::routes())
+        .merge(shop_web::routes())
         .with_state(app)
 }
 

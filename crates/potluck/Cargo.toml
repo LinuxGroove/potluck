@@ -9,9 +9,13 @@ description = "A block sandbox where everything is made by someone you know"
 [dependencies]
 bevy = "0.20.1"
 potluck-pieces = { path = "../pieces" }
+potluck-hud = { path = "../hud" }
+potluck-catalog = { path = "../catalog" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.9"
+# changes a line of a creation's potluck.toml and leaves the rest as its maker wrote it
+toml_edit = "0.25"
 # the market: its signed manifests, files by hash, and QR codes for phones
 ed25519-dalek = "3"
 sha2 = "0.11"
@@ -19,7 +23,7 @@ base64 = "0.22"
 flate2 = "1"
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
 # the dev bridge's screenshots, as PNG (the same image crate Bevy uses)
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # sharing a world from home: QUIC dialled by key, through NATs, with our relay as the fallback
 # type checking creations as they're made: Luau's own checker, in Rust (MIT)
 strsim = "0.11"

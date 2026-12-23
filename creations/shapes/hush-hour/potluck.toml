@@ -1,0 +1,40 @@
+name = "Hush Hour"
+by = "Potluck"
+kind = "game"
+minigame = true
+about = "Hide and seek in a garden at dusk. Hide while the seeker counts, then keep very still. Whoever is found seeks too, and the last one hidden wins."
+main = "main.luau"
+client = "client.luau"
+version = 1
+license = "CC-BY-4.0"
+themes = ["autumn"]
+
+[game]
+genres = ["party"]
+players = [2, 16]
+minutes = 5
+
+[needs]
+world = "0.54"
+tweak = "0.1"
+game = "0.3"
+arena = "0.3"
+sound = "0.3"
+hud = "0.1"
+stage = "0.1"
+
+# names over heads and the map would give hiders away
+[hud]
+accent = "#f2a65a"
+font = "Handwritten"
+names = "off"
+minimap = "off"
+map = "off"
+coordinates = "off"
+hotbar = "off"
+health = "off"
+hunger = "off"
+armor = "off"
+xp = "off"
+goal = "off"
+hand = "off"

@@ -69,6 +69,19 @@ struct PassBody {
     /// only the device that asked can use it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     peer: String,
+    /// On its way with a party: the party's name for this trip and how many
+    /// seats it needs, so a server keeps it together (`live.rs`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    party: String,
+    #[serde(default, skip_serializing_if = "is_none")]
+    seats: u32,
+    /// No private messages to them or from them, as with a younger player.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    quiet: bool,
+}
+
+fn is_none(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -220,18 +233,36 @@ impl App {
     /// A pass for one server (or any, with an empty address): the market's
     /// signature over who this is, for a few minutes.
     pub fn pass(&self, me: &Account, server: &str) -> R<String> {
-        self.sign_pass(PassBody { handle: me.handle.clone(), name: me.name.clone(), aud: clip(server, 200), exp: now() + PASS_SECONDS, young: me.young, peer: String::new() })
+        let (party, seats) = self.party_pass(me, server).unwrap_or_default();
+        // a video creator playing incognito goes by the name made for them,
+        // and only on our own servers: `ask_first` says so before any other
+        let mask = if self.is_ours(server)? { crate::video::mask_of(&self.db(), &me.user_id)? } else { None };
+        let quiet = mask.is_some();
+        let (handle, name) = mask.map_or((me.handle.clone(), me.name.clone()), |m| (m.handle, m.name));
+        self.sign_pass(PassBody { quiet, handle, name, aud: clip(server, 200), exp: now() + PASS_SECONDS, young: me.young, peer: String::new(), party, seats })
+    }
+
+    /// Whether a server would hear a video creator's own name while they're
+    /// incognito: their game asks them before joining.
+    pub fn ask_first(&self, me: &Account, server: &str) -> R<bool> {
+        Ok(crate::video::mask_of(&self.db(), &me.user_id)?.is_some() && !self.is_ours(server)?)
     }
 
     /// A pass into a world shared from home: for the host with key `host`
     /// (`aud` is `p2p:<host>`), and only for the player whose key is `peer`.
     pub fn peer_pass(&self, me: &Account, host: &str, peer: &str) -> R<String> {
-        self.sign_pass(PassBody { handle: me.handle.clone(), name: me.name.clone(), aud: format!("p2p:{host}"), exp: now() + PASS_SECONDS, young: me.young, peer: peer.to_string() })
+        self.sign_pass(PassBody { handle: me.handle.clone(), name: me.name.clone(), aud: format!("p2p:{host}"), exp: now() + PASS_SECONDS, young: me.young, peer: peer.to_string(), party: String::new(), seats: 0, quiet: false })
     }
 
     fn sign_pass(&self, body: PassBody) -> R<String> {
+        self.sign_json(&body)
+    }
+
+    /// Something the market says, signed: the JSON, a dot, the signature. A
+    /// new kind must never read as a pass (it has a `handle` and a `name`).
+    pub(crate) fn sign_json(&self, body: &impl serde::Serialize) -> R<String> {
         use base64::Engine;
-        let json = serde_json::to_string(&body).map_err(|e| crate::market::Fail { status: 500, message: e.to_string() })?;
+        let json = serde_json::to_string(body).map_err(|e| crate::market::Fail { status: 500, message: e.to_string() })?;
         let sig = codes::sign(&self.key, &json);
         let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
         let sig = base64::engine::general_purpose::STANDARD.decode(sig).unwrap_or_default();
@@ -282,6 +313,15 @@ impl App {
         found.ok_or(crate::market::Fail { status: 401, message: "that server token isn't one the market made, or it was removed".into() })
     }
 
+    /// A server LinuxGroove runs, by its token.
+    pub(crate) fn our_server(&self, token: &str) -> R<i64> {
+        let (id, _) = self.server_by_token(token)?;
+        if !self.db().prepare_cached("SELECT 1 FROM servers WHERE id = ?1 AND ours = 1")?.exists([id])? {
+            return fail(403, "only the market's own servers keep players' progress");
+        }
+        Ok(id)
+    }
+
     /// A server saying it's up. It's listed once the market has reached its
     /// status page at the address it gives.
     pub async fn heartbeat(&self, token: &str, hb: Heartbeat) -> R<Value> {
@@ -313,7 +353,8 @@ impl App {
             "UPDATE servers SET name = ?2, about = ?3, address = ?4, players = ?5, max_players = ?6, join_rule = ?7, creations = ?8, version = ?9, last_seen = ?10, all_ages = ?11 WHERE id = ?1",
             params![id, name, about, address, hb.players.clamp(0, 10_000), hb.max_players.clamp(0, 10_000), join, Value::Array(creations).to_string(), clip(&hb.version, 40), now(), hb.all_ages],
         )?;
-        db.execute("UPDATE servers SET official = ?2 WHERE id = ?1", params![id, hb.official])?;
+        // its own word isn't enough to be one of ours
+        db.execute("UPDATE servers SET official = CASE WHEN ?2 THEN ours ELSE 0 END WHERE id = ?1", params![id, hb.official])?;
         if let Some(ok) = reachable {
             db.execute("UPDATE servers SET probed = ?2, reachable = ?3 WHERE id = ?1", params![id, now(), ok])?;
         }
@@ -359,7 +400,8 @@ impl App {
                 continue;
             }
             for s in b.scores.into_iter().take(100) {
-                if !s.value.is_finite() {
+                // a made-up name's scores would give them away, or bury others'
+                if !s.value.is_finite() || s.handle.as_deref().is_some_and(|h| crate::video::is_mask(&db, h).unwrap_or(false)) {
                     continue;
                 }
                 let who = s.handle.clone().map(|h| format!("@{h}")).unwrap_or_else(|| clip(&s.name, 32));

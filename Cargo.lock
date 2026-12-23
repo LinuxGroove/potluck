@@ -6785,6 +6785,8 @@ dependencies = [
  "luau-config",
  "luau-syntax",
  "mlua",
+ "potluck-catalog",
+ "potluck-hud",
  "potluck-pieces",
  "potluck-share",
  "qrcode",
@@ -6796,8 +6798,25 @@ dependencies = [
  "strsim",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
+ "toml_edit",
  "tungstenite",
  "ureq",
+]
+
+[[package]]
+name = "potluck-catalog"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "potluck-hud"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6826,6 +6845,8 @@ dependencies = [
  "maud",
  "mlua",
  "postgres",
+ "potluck-catalog",
+ "potluck-hud",
  "potluck-pieces",
  "reqwest",
  "rusty-s3",

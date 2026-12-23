@@ -1216,19 +1216,27 @@ fn maker_pieces(focus: &crate::ui::Focus, settings: &crate::settings::Settings) 
 /// What this player wears, for the hello and the host (`Net::skin`), kept
 /// as settings say.
 pub fn keep(settings: Res<crate::settings::Settings>, mut net: ResMut<crate::net::Net>) {
+    dress(&settings, &mut net);
+}
+
+/// `keep`, at once: what a hello says is right from the start.
+pub fn dress(settings: &crate::settings::Settings, net: &mut crate::net::Net) {
+    let hidden = settings.mask.is_some();
     let now = Some(settings.skin_id());
     if net.skin != now {
         net.skin = now;
     }
-    if net.name != settings.name {
-        net.name = settings.name.clone();
+    if net.name != settings.shown_name() {
+        net.name = settings.shown_name().to_string();
     }
-    if net.pieces != settings.pieces {
-        net.pieces = settings.pieces.clone();
+    let pieces: &[String] = if hidden { &[] } else { &settings.pieces };
+    if net.pieces != pieces {
+        net.pieces = pieces.to_vec();
     }
-    if net.tag_pass != settings.tag_pass || net.tag_choice != settings.tag_choice {
-        net.tag_pass = settings.tag_pass.clone();
-        net.tag_choice = settings.tag_choice.clone();
+    let (pass, choice) = if hidden { ("", "") } else { (settings.tag_pass.as_str(), settings.tag_choice.as_str()) };
+    if net.tag_pass != pass || net.tag_choice != choice {
+        net.tag_pass = pass.to_string();
+        net.tag_choice = choice.to_string();
     }
 }
 

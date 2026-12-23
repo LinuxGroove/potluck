@@ -1,0 +1,20 @@
+name = "Potluck's HUD"
+by = "Potluck"
+kind = "hud"
+about = "Potluck's own screen, made with the same pieces you have: health, food, armor, breath, XP, the hotbar and the map. Remix it and bring yours into a world to play with a screen of your own."
+main = "main.luau"
+client = "client.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+hud = "0.1"
+
+# What pieces are drawn in unless they say. Change these two first: the whole
+# screen follows.
+[hud]
+accent = "#f5f7fa"
+font = "Bold"
+# A part can also be moved or restyled right here, with no code. Every part is
+# in client.luau as a piece too; a piece there wins over a line here.
+crosshair = { style = "plus" }

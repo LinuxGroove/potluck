@@ -508,8 +508,8 @@ async fn keep_identity_puts_the_makers_name_back() {
 
 /// Younger players share by code, send no suggestions to strangers and have
 /// no line about them on their profile. A moderator checks a creation for
-/// all ages, Explore's filter finds it (and the base game), and a new
-/// version starts without the mark.
+/// all ages, Explore's filter finds it (and the base game), and while a new
+/// version waits to be looked at, younger players stay on the checked one.
 #[tokio::test]
 async fn younger_players_and_checked_for_all_ages() {
     let Some(m) = start().await else { return };
@@ -558,12 +558,39 @@ async fn younger_players_and_checked_for_all_ages() {
     let (_, page) = m.page(&format!("/?ages=all&q=Kid+{}", m.run), None).await;
     assert!(!page.contains(&codes::pretty(&kid_code)));
 
-    // a new version starts without the mark until someone looks again
+    // a new version waits, and the checked one stays where it was
     let (_, s) = m.call(Some(&bo), "POST", "/api/share", Some(json!({ "code": bo_code, "files": mossback_with(&name, &bo.name, "\n-- gentle\n-- and new\n"), "visibility": "everyone" }))).await;
     assert_eq!(s["version"], 2, "{s}");
-    assert!(!db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap().all_ages);
+    let c = db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap();
+    assert_eq!((c.all_ages, c.approved, c.latest), (true, 1, 2), "still there for younger players");
+    let manifest = |v: &serde_json::Value| serde_json::from_str::<serde_json::Value>(v["manifest"].as_str().unwrap_or("{}")).unwrap();
+    let (_, v) = m.call(None, "GET", &format!("/api/public/creations/{bo_code}"), None).await;
+    assert_eq!(v["version"], 1, "the website shows the one that was checked");
+    let (_, v) = m.call(Some(&kid), "GET", &format!("/api/c/{bo_code}"), None).await;
+    assert_eq!((manifest(&v)["version"].as_i64(), v["all_ages"].as_bool()), (Some(1), Some(true)), "{v}");
+    // a trusted maker's update is out at once for everyone else
+    m.app.db().execute("UPDATE accounts SET trusted = 1 WHERE user_id = ?1", [format!("dev-Bo-{}", m.run)]).unwrap();
+    let newer = format!("Bo's new name {}", m.run);
+    let (_, s) = m.call(Some(&bo), "POST", "/api/share", Some(json!({ "code": bo_code, "files": mossback_with(&newer, &bo.name, "\n-- gentle\n-- and newer\n"), "visibility": "everyone" }))).await;
+    assert_eq!(s["version"], 3, "{s}");
+    let (_, v) = m.call(Some(&bo), "GET", &format!("/api/c/{bo_code}"), None).await;
+    assert_eq!((manifest(&v)["version"].as_i64(), v["all_ages"].as_bool()), (Some(3), Some(false)), "{v}");
+    let (_, v) = m.call(Some(&kid), "GET", &format!("/api/c/{bo_code}"), None).await;
+    assert_eq!(manifest(&v)["version"], 1, "{v}");
+    let (_, v) = m.call(None, "GET", &format!("/api/public/creations/{bo_code}"), None).await;
+    assert_eq!(v["version"], 1);
+    let c = db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap();
+    assert_eq!(c.name, newer);
+    assert_eq!(c.checked().name, name, "the name younger players see is the one that was looked at");
+    // looked at: everyone is on the newest
     m.app.set_all_ages(&mo_acct, &bo_code, true).unwrap();
-    assert!(db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap().all_ages);
+    let c = db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap();
+    assert_eq!((c.approved, c.latest), (3, 3));
+    let (_, v) = m.call(Some(&kid), "GET", &format!("/api/c/{bo_code}"), None).await;
+    assert_eq!(manifest(&v)["version"], 3, "{v}");
+    // and a moderator can take the mark off altogether
+    m.app.set_all_ages(&mo_acct, &bo_code, false).unwrap();
+    assert!(!db::creation_by_code(&m.app.db(), &bo_code).unwrap().unwrap().all_ages);
 }
 
 /// The game's Games screen: mini games others made, once a moderator has
@@ -649,6 +676,8 @@ async fn jams_and_the_green() {
     assert_eq!(jams["current"]["entries"][0]["code"], code.as_str(), "{jams}");
     let (_, page) = m.page(&to, None).await;
     assert!(page.contains(&codes::pretty(&code)), "the jam's page lists it");
+    // Potluck's own games have covers built in
+    assert_eq!((m.page("/cover/base:bedwars", None).await.0, m.page("/cover/base:nothing", None).await.0), (200, 404));
     let (_, page) = m.page("/", None).await;
     assert!(page.contains(&format!("/jams/{slug}")), "Explore shows the jam running now");
     let (_, page) = m.page(&format!("/c/{code}"), None).await;
@@ -731,4 +760,231 @@ fn a_copy_is_not_a_remix() {
     let mut extra = copy.clone();
     extra.insert("new.txt".into(), "hi".into());
     assert!(!crate::market::same_but_identity(&original, &extra), "and a new file");
+}
+
+/// A draft is for its maker's friends, for a while, and is nowhere else.
+#[tokio::test]
+async fn drafts_are_for_friends_and_run_out() {
+    let Some(m) = start().await else { return };
+    let (ada, bo, cy) = (m.player("Ada"), m.player("Bo"), m.player("Cy"));
+    let share = |code: Option<&str>, more: &str, visibility: &str| json!({ "code": code, "files": mossback_with(&format!("Rough {}", m.run), &ada.name, more), "visibility": visibility });
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(share(None, "\n-- one\n", "draft"))).await;
+    assert_eq!(status, 200, "{s}");
+    assert_eq!(s["listing"], "draft");
+    let code = s["code"].as_str().unwrap().to_string();
+    for p in [&bo, &cy] {
+        m.call(Some(p), "GET", "/api/me", None).await;
+    }
+    m.app.db().execute("INSERT INTO friends (a, b, since) VALUES (?1, ?2, 0), (?2, ?1, 0)", crate::sql::params![format!("dev-Ada-{}", m.run), format!("dev-Bo-{}", m.run)]).unwrap();
+    assert_eq!(m.load(Some(&bo), &code).await.0, 200);
+    assert_eq!(m.load(Some(&cy), &code).await.0, 403);
+    assert_eq!(m.load(None, &code).await.0, 403, "servers load as nobody");
+    assert_eq!(m.page(&format!("/c/{code}"), None).await.0, 403);
+    assert!(!m.page("/", None).await.1.contains(&format!("Rough {}", m.run)));
+    let (status, _) = m.call(Some(&ada), "POST", "/api/share", Some(share(Some(&code), "\n-- two\n", "code"))).await;
+    assert_eq!(status, 409, "what's shared for real has a code of its own");
+    // nothing new: it only runs longer
+    m.app.db().execute("UPDATE creations SET expires = 5 WHERE code = ?1", [&code]).unwrap();
+    assert_eq!(m.load(Some(&bo), &code).await.0, 410);
+    assert_eq!(m.load(Some(&ada), &code).await.0, 200, "it's still its maker's");
+    assert_eq!(m.call(Some(&ada), "POST", "/api/share", Some(share(Some(&code), "\n-- one\n", "draft"))).await.0, 200);
+    assert_eq!(m.load(Some(&bo), &code).await.0, 200);
+    let (_, list) = m.call(Some(&ada), "GET", "/api/mine", None).await;
+    let one = list["creations"].as_array().unwrap().iter().find(|c| c["code"] == code.as_str()).unwrap();
+    assert!(one["visibility"] == "draft" && one["expires"].as_i64() > Some(db::now()));
+    // and its maker can end it before then
+    assert_eq!(m.call(Some(&ada), "POST", &format!("/api/c/{code}/unpublish"), Some(json!({ "mode": "withdraw" }))).await.0, 200);
+    assert_eq!(m.load(Some(&bo), &code).await.0, 410);
+}
+
+/// Going back puts an earlier version's files out again as the next one,
+/// with what a moderator said of it.
+#[tokio::test]
+async fn a_maker_goes_back_to_a_version_that_worked() {
+    let Some(m) = start().await else { return };
+    let (ada, bo) = (m.player("Ada"), m.player("Bo"));
+    let share = |code: Option<&str>, more: &str| json!({ "code": code, "files": mossback_with(&format!("Steady {}", m.run), &ada.name, more), "visibility": "everyone" });
+    m.call(Some(&ada), "GET", "/api/me", None).await;
+    m.app.db().execute("UPDATE accounts SET beta = 1 WHERE handle LIKE ?1", [format!("%{}", m.run)]).unwrap();
+    let (status, s) = m.call(Some(&ada), "POST", "/api/share", Some(share(None, "\n-- good\n"))).await;
+    assert_eq!(status, 200, "{s}");
+    let code = s["code"].as_str().unwrap().to_string();
+    let back = |v: Option<i64>| json!({ "version": v });
+    assert_eq!(m.call(Some(&ada), "POST", &format!("/api/c/{code}/back"), Some(back(None))).await.0, 404, "nothing before the first");
+    m.app.db().execute("UPDATE versions SET state = 'ok', all_ages = 1 WHERE n = 1 AND creation = (SELECT id FROM creations WHERE code = ?1)", [&code]).unwrap();
+    m.app.db().execute("UPDATE creations SET listing = 'listed' WHERE code = ?1", [&code]).unwrap();
+    m.app.db().execute("UPDATE queue SET open = 0", crate::sql::params![]).unwrap();
+    assert_eq!(m.call(Some(&ada), "POST", "/api/share", Some(share(Some(&code), "\n-- broken\n"))).await.0, 200);
+    m.call(Some(&bo), "GET", "/api/me", None).await;
+    assert_eq!(m.call(Some(&bo), "POST", &format!("/api/c/{code}/back"), Some(back(None))).await.0, 403);
+    let (status, s) = m.call(Some(&ada), "POST", &format!("/api/c/{code}/back"), Some(back(None))).await;
+    assert_eq!((status, s["version"].as_i64(), s["state"].as_str()), (200, Some(3), Some("ok")), "{s}");
+    let (status, _, v) = m.load(None, &code).await;
+    assert_eq!(status, 200);
+    assert!(m.app.db().query_row("SELECT all_ages FROM versions WHERE n = 3 AND creation = (SELECT id FROM creations WHERE code = ?1)", [&code], |r| r.get::<_, bool>(0)).unwrap());
+    assert_eq!(v["version"].as_i64(), Some(3), "{v}");
+    let files = |n: i64| -> Vec<(String, String)> {
+        m.app.db().prepare("SELECT path, sha256 FROM files WHERE n = ?1 AND creation = (SELECT id FROM creations WHERE code = ?2) ORDER BY path").unwrap().query_map(crate::sql::params![n, code], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().flatten().collect()
+    };
+    assert!(files(1) == files(3) && files(1) != files(2));
+    let open: i64 = m.app.db().query_row("SELECT COUNT(*) FROM queue WHERE open = 1 AND creation = (SELECT id FROM creations WHERE code = ?1)", [&code], |r| r.get(0)).unwrap();
+    assert_eq!(open, 0, "nobody has to look at it twice");
+}
+
+#[tokio::test]
+async fn follows_and_favorites_have_rows_of_their_own() {
+    let Some(m) = start().await else { return };
+    let (ada, bo) = (m.player("ada"), m.player("bo"));
+    let share = |name: &str| json!({ "files": { "potluck.toml": format!("name = \"{name}\"\nkind = \"creature\"\nabout = \"A small one.\"\nlicense = \"CC-BY-4.0\"\n"), "main.luau": "print(1)\n" }, "visibility": "everyone" });
+    let (_, me) = m.call(Some(&ada), "GET", "/api/me", None).await;
+    let handle = me["handle"].as_str().unwrap().to_string();
+    m.app.db().execute("UPDATE accounts SET trusted = 1, beta = 1 WHERE handle = ?1", [&handle]).unwrap();
+    let (s, a) = m.call(Some(&ada), "POST", "/api/share", Some(share("Pebble"))).await;
+    assert_eq!(s, 200, "{a}");
+    let code = a["code"].as_str().unwrap().to_string();
+    // its page says the maker can be followed, and then that they are
+    let (_, t) = m.call(Some(&bo), "GET", &format!("/api/c/{code}/page"), None).await;
+    assert_eq!(t["me"]["following"], false, "{t}");
+    let (s, v) = m.call(Some(&bo), "POST", "/api/follow", Some(json!({ "handle": handle, "on": true }))).await;
+    assert_eq!((s, &v["following"]), (200, &json!(true)));
+    m.call(Some(&bo), "POST", &format!("/api/c/{code}/star"), Some(json!({ "on": true }))).await;
+    let (_, t) = m.call(Some(&bo), "GET", &format!("/api/c/{code}/page"), None).await;
+    assert_eq!(t["me"]["following"], true);
+    let (_, l) = m.call(Some(&bo), "GET", "/api/follows", None).await;
+    assert_eq!((&l["makers"][0]["newest"], &l["makers"][0]["things"]), (&json!("Pebble"), &json!(1)));
+    let (_, page) = m.call(Some(&bo), "GET", "/api/discover/mine?tab=make", None).await;
+    let rows: Vec<&str> = page["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert_eq!(rows, ["follows", "favorites"], "{page}");
+    let (_, play) = m.call(Some(&bo), "GET", "/api/discover/mine?tab=play", None).await;
+    assert_eq!(play["rows"], json!([]), "a creature is nothing to play");
+    assert_eq!(m.call(None, "GET", "/api/discover/mine", None).await.0, 401);
+    // a younger player sees only what's been checked for all ages
+    let mut kid = m.player("kid");
+    kid.young = true;
+    m.call(Some(&kid), "POST", "/api/follow", Some(json!({ "handle": handle, "on": true }))).await;
+    let (_, page) = m.call(Some(&kid), "GET", "/api/discover/mine?tab=make", None).await;
+    assert_eq!(page["rows"], json!([]));
+    // only what's asked for, where friends are
+    let (_, found) = m.call(None, "GET", "/api/search?keys=NOTHERE1", None).await;
+    assert_eq!(found["items"], json!([]));
+    // a kid's new friend needs their parent's word
+    let (_, f) = m.call(Some(&ada), "GET", "/api/friends", None).await;
+    let fcode = f["code"].as_str().unwrap();
+    assert_eq!(m.call(Some(&kid), "POST", "/api/friends/add", Some(json!({ "code": fcode }))).await.0, 403);
+    assert_eq!(m.call(Some(&kid), "POST", "/api/friends/add", Some(json!({ "code": fcode, "parent": true }))).await.0, 200);
+}
+
+/// A maker offers a game to the Arcade, a node tries it, its pool is made and
+/// woken for whoever presses Play, a new version takes over from the old one,
+/// and one that breaks its budgets is out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_players_game_goes_through_the_arcade() {
+    let Some(m) = start().await else { return };
+    m.app.seed_base().await.expect("the base creations");
+    let f = Arc::new(crate::fleet::Fleet::open(&crate::testpg::database(), &m.dir).await.unwrap());
+    assert!(m.app.fleet.set(f.clone()).is_ok());
+    f.add_node("pot2").await.unwrap();
+    let beat = |worlds: Vec<Value>, done: Value| {
+        let b: crate::fleet::Beat = serde_json::from_value(json!({ "key": "k", "revision": "1", "capacity": { "arcade": true, "cpus": 8, "load": 0.5, "memory_mb": 16000, "free_mb": 9000 }, "worlds": worlds, "done": done })).unwrap();
+        let f = f.clone();
+        async move { f.heartbeat("pot2", &b).await.unwrap()["actions"].as_array().unwrap().clone() }
+    };
+    let copy = |table: &str, id: &str, n: i64, state: &str, more: Value| {
+        let mut t: toml::Table = table.parse().unwrap();
+        t.insert("id".into(), format!("{id}-{n}").into());
+        let mut w = json!({ "id": format!("{id}-{n}"), "name": "Moss chase", "state": state, "address": format!("wss://pot2/w/{n}"), "max": 20, "status": { "players": 0, "round": "waiting" }, "table": t.to_string() });
+        for (k, v) in more.as_object().unwrap() {
+            w[k] = v.clone();
+        }
+        w
+    };
+    let (bo, mo, al) = (m.player("Bo"), m.player("Mo"), m.player("Al"));
+    for p in [&bo, &mo, &al] {
+        m.call(Some(p), "GET", "/api/me", None).await;
+    }
+    m.app.db().execute("UPDATE accounts SET beta = 1 WHERE user_id = ?1", [format!("dev-Bo-{}", m.run)]).unwrap();
+    m.app.db().execute("UPDATE accounts SET moderator = 1 WHERE user_id = ?1", [format!("dev-Mo-{}", m.run)]).unwrap();
+    let mo_acct = db::account(&m.app.db(), &format!("dev-Mo-{}", m.run)).unwrap().unwrap();
+    let files = |more: &str| {
+        let mut files = mossback_with(&format!("Moss chase {}", m.run), &bo.name, more);
+        let mut toml: toml::Table = files["potluck.toml"].parse().unwrap();
+        toml.insert("minigame".into(), true.into());
+        files.insert("potluck.toml".into(), toml::to_string_pretty(&toml).unwrap());
+        files
+    };
+    let (status, s) = m.call(Some(&bo), "POST", "/api/share", Some(json!({ "files": files("\n-- chase\n"), "visibility": "everyone", "from": { "base": "mossback", "version": 1 } }))).await;
+    assert_eq!(status, 200, "{s}");
+    let code = s["code"].as_str().unwrap().to_string();
+    let at = format!("/api/c/{code}/arcade");
+    let offer = json!({ "on": true, "terms": crate::arcade::TERMS });
+    assert_eq!(m.call(Some(&al), "POST", &at, Some(offer.clone())).await.0, 403, "only its maker");
+    assert_eq!(m.call(Some(&bo), "POST", &at, Some(offer.clone())).await.0, 409, "nobody has looked at it yet");
+    m.app.decide(&mo_acct, m.queue_item(&code), "list_all", "sweet").unwrap();
+    assert_eq!(m.call(Some(&bo), "POST", &at, Some(json!({ "on": true, "terms": 0 }))).await.0, 409, "without the terms");
+    let (s, v) = m.call(Some(&bo), "POST", &at, Some(offer.clone())).await;
+    assert_eq!((s, &v["state"]), (200, &json!("asked")), "{v}");
+    // nobody has played it: no trial yet
+    beat(vec![], json!([])).await;
+    let t = db::now();
+    m.app.arcade_tend(&f, t).await.unwrap();
+    assert!(!beat(vec![], json!([])).await.iter().any(|a| a["kind"] == "trial"));
+    f.arcade_waive(&code).await.unwrap();
+    m.app.arcade_tend(&f, t).await.unwrap();
+    let a = beat(vec![], json!([])).await;
+    let trial = a.iter().find(|a| a["kind"] == "trial").expect("a trial").clone();
+    assert_eq!(trial["text"], format!("{code}@1"));
+    let good = json!({ "problem": "", "bots": 8, "tick_ms": 1.5, "peak_ms": 12.0, "memory_mb": 3.0 }).to_string();
+    beat(vec![], json!([{ "id": trial["id"], "ok": true, "text": good }])).await;
+    m.app.arcade_tend(&f, t).await.unwrap();
+    let a = beat(vec![], json!([])).await;
+    let made = a.iter().find(|a| a["kind"] == "create").expect("its pool").clone();
+    let (pool, table) = (made["world"].as_str().unwrap().to_string(), made["table"].as_str().unwrap().to_string());
+    assert_eq!(pool, format!("a-{}-1", code.to_lowercase()));
+    assert!(table.contains(&format!("{code}@1")) && table.contains("arcade = true"), "{table}");
+    // its two copies sleep until somebody plays
+    let both = |a: &str, b: &str| vec![copy(&table, &pool, 1, a, json!({})), copy(&table, &pool, 2, b, json!({}))];
+    beat(both("asleep", "asleep"), json!([{ "id": made["id"], "ok": true, "text": "" }])).await;
+    let (_, d) = m.call(None, "GET", "/api/public/games", None).await;
+    assert!(d["games"].as_array().unwrap().iter().any(|g| g["code"] == code.as_str()), "{d}");
+    let play = || m.call(Some(&al), "POST", "/api/arcade/play", Some(json!({ "code": code, "seats": 2 })));
+    let (s, v) = play().await;
+    assert_eq!((s, &v["state"]), (200, &json!("starting")), "{v}");
+    let a = beat(both("asleep", "asleep"), json!([])).await;
+    let wake = a.iter().find(|a| a["kind"] == "wake").expect("one is woken")["world"].as_str().unwrap().to_string();
+    let first = wake.ends_with("-1");
+    beat(if first { both("open", "asleep") } else { both("asleep", "open") }, json!([])).await;
+    let (_, v) = play().await;
+    assert_eq!((&v["state"], &v["world"]), (&json!("ready"), &json!(wake)), "{v}");
+    let party = m.call(Some(&al), "POST", "/api/arcade/play", Some(json!({ "code": code, "seats": 3 }))).await;
+    assert_eq!(party.0, 200, "{}", party.1);
+    // a new version, checked, is tried and takes over; the old copies go
+    let (s, v) = m.call(Some(&bo), "POST", "/api/share", Some(json!({ "files": files("\n-- chase two\n"), "visibility": "everyone", "code": code }))).await;
+    assert_eq!((s, &v["version"]), (200, &json!(2)), "{v}");
+    m.app.set_all_ages(&mo_acct, &code, true).unwrap();
+    m.app.arcade_tend(&f, t).await.unwrap();
+    let a = beat(both("open", "asleep"), json!([])).await;
+    let trial = a.iter().find(|a| a["kind"] == "trial").expect("the new version's trial").clone();
+    assert_eq!(trial["text"], format!("{code}@2"));
+    beat(both("open", "asleep"), json!([{ "id": trial["id"], "ok": true, "text": good }])).await;
+    m.app.arcade_tend(&f, t).await.unwrap();
+    let a = beat(both("open", "asleep"), json!([])).await;
+    assert_eq!(a.iter().filter(|a| a["kind"] == "remove" && a["text"] == "").count(), 2, "{a:?}");
+    let made = a.iter().find(|a| a["kind"] == "create").expect("the new pool").clone();
+    let pool2 = made["world"].as_str().unwrap().to_string();
+    assert_eq!(pool2, format!("a-{}-2", code.to_lowercase()));
+    // one of its copies broke a budget: it's out, and its maker is told why
+    let table = made["table"].as_str().unwrap();
+    let why = "It kept a whole processor busy for a minute.";
+    beat(vec![copy(table, &pool2, 1, "down", json!({ "over": why })), copy(table, &pool2, 2, "asleep", json!({}))], json!([])).await;
+    m.app.arcade_tend(&f, t).await.unwrap();
+    let (_, v) = m.call(Some(&bo), "GET", &at, None).await;
+    assert_eq!((&v["state"], &v["words"]), (&json!("paused"), &json!(why)), "{v}");
+    assert_eq!(play().await.0, 409);
+    // taking it out doesn't get round the day's wait
+    m.call(Some(&bo), "POST", &at, Some(json!({ "on": false }))).await;
+    assert_eq!(m.call(Some(&bo), "POST", &at, Some(offer)).await.0, 409);
+    // the web says the same, with the terms
+    let (cookie, _) = m.web_session(&bo, "/").await;
+    let (s, page) = m.page(&format!("/c/{code}/arcade"), Some(&cookie)).await;
+    assert!(s == 200 && page.contains(why) && page.contains("What you agree to"), "{s}");
 }

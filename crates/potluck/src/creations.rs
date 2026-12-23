@@ -14,6 +14,13 @@ use crate::settings::data_dir;
 const MAX_FILE: u64 = 128 * 1024;
 const MAX_FILES: usize = 64;
 pub const MAX_SIZE: usize = 384 * 1024;
+
+/// Files Potluck puts in every creation's folder: they grow with the API,
+/// so they don't count against what a maker may share. In step with the
+/// market's `checks::ours`.
+pub fn ours(name: &str) -> bool {
+    matches!(name, "AGENTS.md" | "types/potluck.d.luau")
+}
 /// How big a shared world or game can be: its blocks come along, packed.
 pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
 
@@ -52,6 +59,10 @@ pub struct Manifest {
     /// pitch and a length (`sound::recipe` reads them).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub sounds: BTreeMap<String, serde_json::Value>,
+    /// Music of its own, as notes: `[tunes.chase]` with a tempo and its
+    /// parts (`potluck_hud::tunes` reads them, `@potluck/stage` plays them).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tunes: BTreeMap<String, serde_json::Value>,
     /// Blocks of its own, drawn in letters: `[blocks.marble]` with its
     /// colours and pictures (`made::read` reads them).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -60,6 +71,13 @@ pub struct Manifest {
     /// kind, colours and a picture (`made::items::read` reads them).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, serde_json::Value>,
+    /// What it changes about the player's screen: `[hud]`, a part of
+    /// Potluck's own at a time (`potluck_hud::Def` reads it).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hud: BTreeMap<String, serde_json::Value>,
+    /// Pictures for its screens, drawn in letters: `[pictures.shield]`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pictures: BTreeMap<String, serde_json::Value>,
     /// Where it runs: "world" (or nothing), on the world's host, changing
     /// play for everyone; or "player", a screen creation: only its client
     /// half, on the player's own game in any world, seeing nothing of the
@@ -73,6 +91,16 @@ pub struct Manifest {
     /// asked for (a kept world's `enable`, a server's `creations`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub minigame: bool,
+    /// How a game plays, for people looking for one: `[game]`, its genres,
+    /// how many players and about how long (`potluck_catalog`).
+    #[serde(skip_serializing_if = "potluck_catalog::Game::is_empty")]
+    pub game: potluck_catalog::Game,
+    /// What it feels like or when it fits, up to three from the list.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub themes: Vec<String>,
+    /// What it offers players to have for good: `[products.moon]` (`shop`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub products: potluck_catalog::products::Products,
     /// Other creations it's built from, by the name it gives them:
     /// `[uses]`, each a market code and a version (`crate::uses`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -131,6 +159,16 @@ pub struct Mark {
     pub everyone: bool,
 }
 
+/// A draft of one of the player's creations out with their friends: a code
+/// of its own that only friends can load, for a while. The market says until
+/// when (`MyMade.expires`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Draft {
+    pub code: String,
+    /// Unix time it was last sent out.
+    pub sent: i64,
+}
+
 impl Default for Manifest {
     fn default() -> Self {
         Self {
@@ -147,11 +185,17 @@ impl Default for Manifest {
             actions: BTreeMap::new(),
             client: None,
             sounds: BTreeMap::new(),
+            tunes: BTreeMap::new(),
             blocks: BTreeMap::new(),
             items: BTreeMap::new(),
             side: String::new(),
             minigame: false,
+            hud: BTreeMap::new(),
+            pictures: BTreeMap::new(),
+            game: Default::default(),
+            themes: vec![],
             uses: BTreeMap::new(),
+            products: BTreeMap::new(),
         }
     }
 }
@@ -223,9 +267,10 @@ impl Creation {
         if self.origin == Origin::Base { self.manifest.name.clone() } else { format!("{} by {}", self.manifest.name, self.manifest.by) }
     }
 
-    /// The picture for its card on the market, as base64: `cover.png` (or
-    /// `.jpg`, `.jpeg`, `.webp`) in its folder, else the card picture the
-    /// game took of it. The market checks and shrinks it.
+    /// The picture for its card on the market, as base64: the one its
+    /// maker took of the game's screen, else the card picture the game took of
+    /// it. Only pictures the game takes are covers, so files in the creation's
+    /// folder are never used. The market checks and shrinks it.
     pub fn cover(&self) -> Option<String> {
         use base64::Engine;
         let bytes = std::fs::read(self.cover_path()?).ok()?;
@@ -234,8 +279,7 @@ impl Creation {
 
     /// Where that picture is, without reading it.
     pub fn cover_path(&self) -> Option<PathBuf> {
-        let own = self.dir.iter().flat_map(|d| ["png", "jpg", "jpeg", "webp"].map(|e| d.join(format!("cover.{e}"))));
-        own.chain(std::iter::once(crate::photos::file(&self.id))).find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= 4 * 1024 * 1024))
+        [crate::photos::taken(&self.id), crate::photos::file(&self.id)].into_iter().find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= 4 * 1024 * 1024))
     }
 
     pub fn payload(&self) -> Payload {
@@ -251,7 +295,7 @@ impl Creation {
     }
 
     pub fn from_payload(p: Payload, origin: Origin) -> Result<Creation, String> {
-        let size: usize = p.files.iter().map(|(k, v)| k.len() + v.len()).sum();
+        let size: usize = p.files.iter().filter(|(k, _)| !ours(k)).map(|(k, v)| k.len() + v.len()).sum();
         let most = if p.manifest.is_world() { MAX_WORLD_SIZE } else { MAX_SIZE };
         if size > most || p.files.len() > MAX_FILES {
             return Err("that creation is too big".into());
@@ -309,6 +353,19 @@ pub fn slug(s: &str) -> String {
     if out.is_empty() { "creation".into() } else { out }
 }
 
+/// Writes a creation's files into its folder, and what editors read beside it.
+fn write_files(dir: &Path, files: &BTreeMap<String, String>) -> Result<(), String> {
+    for (name, text) in files {
+        let p = dir.join(name);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("couldn't make {}: {e}", parent.display()))?;
+        }
+        std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
+    }
+    crate::editor::write(&mine_dir());
+    Ok(())
+}
+
 /// The base game's creations, built in: each one's potluck.toml and
 /// main.luau, the files after a `+`, and the API's notes and types.
 macro_rules! base {
@@ -336,7 +393,7 @@ pub const ENGINE_BASE: &[&str] = &["gates", "hearths"];
 /// which take a world over.
 pub const ON_REQUEST: &[&str] = &["bedwars", "skywars", "buildbattle", "wrangle", "trapsmith", "zone-rush"];
 
-const BASE: &[(&str, &[(&str, &str)])] = base!["mossback", "woolly" + "test.luau", "pebble-crab", "glowbug", "gnome", "duck", "frog", "mole", "pup", "rodeo-ram" + "client.luau", "jelly", "tag-bot", "villagers" + "trades.luau" + "looks.luau" + "villages.luau" + "test.luau", "gloomlings", "workbench", "farming" + "test.luau", "hunger" + "test.luau", "tools" + "test.luau", "balloon" + "client.luau" + "test.luau", "old-greens" + "test.luau", "hedgehog" + "hedgehog.bbmodel" + "test.luau", "storage" + "test.luau", "brickworks" + "test.luau", "mining" + "test.luau", "fire" + "test.luau", "furnace" + "test.luau", "circuits" + "test.luau", "power" + "test.luau", "water" + "test.luau", "armor" + "test.luau", "ranged" + "test.luau", "hens" + "test.luau", "goats" + "test.luau", "bees" + "test.luau", "lost-packs" + "test.luau", "crawlers" + "test.luau", "boars" + "test.luau", "imps" + "test.luau", "sentinels" + "test.luau", "charms" + "test.luau", "rails" + "test.luau", "weather" + "climate.luau" + "test.luau", "diggings" + "test.luau", "curator" + "test.luau", "gloom-hollow" + "test.luau", "crystal-grottos" + "test.luau", "lost-workshop" + "test.luau", "moonsilver-vault" + "test.luau", "mole-runs" + "test.luau", "deep-kitchen" + "test.luau", "music-boxes" + "test.luau", "glimmerfly" + "test.luau", "sparring" + "test.luau", "brewing" + "test.luau", "fish" + "test.luau", "sea-turtles" + "test.luau", "boats" + "test.luau", "sea-wrecks" + "test.luau", "moon-jellies" + "test.luau", "eels" + "test.luau", "bogles" + "test.luau", "puffcaps" + "test.luau", "rockjaws" + "test.luau", "ponies" + "test.luau", "alpacas" + "test.luau", "frostwisps" + "test.luau", "sandsnappers" + "test.luau", "duskwasps" + "test.luau", "fenlures" + "test.luau", "danglers" + "test.luau", "pilferlings" + "test.luau", "gloam" + "warden.bbmodel" + "sovereign.bbmodel" + "bellwright.bbmodel" + "test.luau", "long-dusk" + "test.luau", "hush" + "test.luau", "far-ruins" + "test.luau", "goals" + "goals.luau" + "test.luau", "rainbows" + "test.luau", "hearths" + "test.luau", "timber" + "test.luau", "songbirds" + "test.luau", "hybrids" + "test.luau", "griffin" + "test.luau", "phoenix" + "test.luau", "lobby", "gates" + "test.luau", "bedwars" + "round.luau" + "test.luau", "skywars" + "round.luau" + "test.luau", "buildbattle" + "round.luau" + "test.luau", "wrangle" + "round.luau" + "test.luau", "trapsmith" + "round.luau" + "test.luau", "zone-rush" + "round.luau" + "test.luau"];
+const BASE: &[(&str, &[(&str, &str)])] = base!["mossback", "woolly" + "test.luau", "pebble-crab", "glowbug", "gnome", "duck", "frog", "mole", "pup", "rodeo-ram" + "client.luau", "jelly", "tag-bot", "villagers" + "trades.luau" + "looks.luau" + "villages.luau" + "test.luau", "gloomlings", "workbench", "farming" + "test.luau", "hunger" + "test.luau", "tools" + "test.luau", "balloon" + "client.luau" + "test.luau", "old-greens" + "test.luau", "hedgehog" + "hedgehog.bbmodel" + "test.luau", "storage" + "test.luau", "brickworks" + "test.luau", "mining" + "test.luau", "fire" + "test.luau", "furnace" + "test.luau", "circuits" + "test.luau", "power" + "test.luau", "water" + "test.luau", "armor" + "test.luau", "ranged" + "test.luau", "hens" + "test.luau", "goats" + "test.luau", "bees" + "test.luau", "lost-packs" + "test.luau", "crawlers" + "test.luau", "boars" + "test.luau", "imps" + "test.luau", "sentinels" + "test.luau", "charms" + "test.luau", "rails" + "test.luau", "weather" + "climate.luau" + "test.luau", "diggings" + "test.luau", "curator" + "test.luau", "gloom-hollow" + "test.luau", "crystal-grottos" + "test.luau", "lost-workshop" + "test.luau", "moonsilver-vault" + "test.luau", "mole-runs" + "test.luau", "deep-kitchen" + "test.luau", "music-boxes" + "test.luau", "glimmerfly" + "test.luau", "sparring" + "test.luau", "brewing" + "test.luau", "fish" + "test.luau", "sea-turtles" + "test.luau", "boats" + "test.luau", "sea-wrecks" + "test.luau", "moon-jellies" + "test.luau", "eels" + "test.luau", "bogles" + "test.luau", "puffcaps" + "test.luau", "rockjaws" + "test.luau", "ponies" + "test.luau", "alpacas" + "test.luau", "frostwisps" + "test.luau", "sandsnappers" + "test.luau", "duskwasps" + "test.luau", "fenlures" + "test.luau", "danglers" + "test.luau", "pilferlings" + "test.luau", "gloam" + "warden.bbmodel" + "sovereign.bbmodel" + "bellwright.bbmodel" + "test.luau", "long-dusk" + "test.luau", "hush" + "test.luau", "far-ruins" + "test.luau", "goals" + "goals.luau" + "test.luau", "rainbows" + "test.luau", "hearths" + "test.luau", "timber" + "test.luau", "songbirds" + "test.luau", "hybrids" + "test.luau", "griffin" + "test.luau", "phoenix" + "test.luau", "lobby", "gates" + "test.luau", "bedwars" + "round.luau" + "test.luau", "skywars" + "round.luau" + "test.luau", "buildbattle" + "round.luau" + "test.luau", "wrangle" + "round.luau" + "test.luau", "trapsmith" + "round.luau" + "test.luau", "zone-rush" + "round.luau" + "client.luau" + "test.luau", "potluck-hud" + "client.luau"];
 
 pub const AGENTS_MD: &str = include_str!("../../../creations/AGENTS.md");
 pub const TYPES: &str = include_str!("../../../creations/types/potluck.d.luau");
@@ -351,6 +408,8 @@ pub struct Library {
     pub changed: Vec<String>,
     /// The market's codes for creations, by id (market.json).
     pub marks: BTreeMap<String, Mark>,
+    /// Drafts out with friends, by creation id (drafts.json).
+    pub drafts: BTreeMap<String, Draft>,
     /// Counts the worlds started or joined, so client halves start afresh
     /// in each.
     pub world: u32,
@@ -415,6 +474,12 @@ impl Library {
         ON_REQUEST.contains(&id) || self.list.get(id).is_some_and(|c| c.manifest.minigame)
     }
 
+    /// Whether a base creation waits to be brought into a world: the arena
+    /// games, and Potluck's own HUD, there to look inside and remix.
+    pub fn waits(&self, id: &str) -> bool {
+        self.is_minigame(id) || self.list.get(id).is_some_and(|c| c.manifest.kind == "hud")
+    }
+
     /// Whether a mini game is running in this world.
     pub fn minigame_running(&self) -> bool {
         self.running.iter().any(|id| self.is_minigame(id))
@@ -436,6 +501,10 @@ impl Library {
         }
         let _ = std::fs::write(screens_path(), serde_json::to_string(&self.screens).unwrap_or_default());
     }
+}
+
+fn drafts_path() -> PathBuf {
+    data_dir().join("drafts.json")
 }
 
 fn marks_path() -> PathBuf {
@@ -528,6 +597,7 @@ impl Library {
             }
         }
         lib.marks = std::fs::read_to_string(marks_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        lib.drafts = std::fs::read_to_string(drafts_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         // the screen creations the player keeps on
         let on: Vec<String> = std::fs::read_to_string(screens_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         lib.screens = on.into_iter().filter(|id| lib.list.get(id).is_some_and(|c| c.manifest.on_screen_only())).collect();
@@ -559,6 +629,18 @@ impl Library {
         let _ = std::fs::create_dir_all(data_dir());
         if let Ok(t) = serde_json::to_string_pretty(&m) {
             let _ = std::fs::write(tweaks_path(), t);
+        }
+    }
+
+    /// Remembers the code a creation's draft is out under, or that it has none.
+    pub fn draft(&mut self, id: &str, draft: Option<Draft>) {
+        match draft {
+            Some(d) => self.drafts.insert(id.to_string(), d),
+            None => self.drafts.remove(id),
+        };
+        let _ = std::fs::create_dir_all(data_dir());
+        if let Ok(t) = serde_json::to_string_pretty(&self.drafts) {
+            let _ = std::fs::write(drafts_path(), t);
         }
     }
 
@@ -678,7 +760,7 @@ impl Library {
         if let Some(old) = self.list.get(id).filter(|c| !matches!(c.origin, Origin::Mine | Origin::Base)) {
             return Err(format!("{} from another world has that id: give the folder another name", old.manifest.name));
         }
-        for (name, text) in [("AGENTS.md", AGENTS_MD), ("types/potluck.d.luau", TYPES)] {
+        for (name, text) in [("AGENTS.md", crate::guide::for_folder()), ("types/potluck.d.luau", TYPES.to_string())] {
             let p = dir.join(name);
             if !p.exists() {
                 if let Some(parent) = p.parent() {
@@ -703,21 +785,24 @@ impl Library {
 
     /// Copies a creation into the player's folder to change as their own.
     pub fn remix(&mut self, id: &str, me: &str) -> Result<String, String> {
+        self.remix_as(id, me, None)
+    }
+
+    /// A remix under a name of its own: a new game started from another.
+    pub fn remix_as(&mut self, id: &str, me: &str, name: Option<&str>) -> Result<String, String> {
         let src = self.list.get(id).ok_or("that creation isn't here")?.clone();
-        let base = slug(&format!("{}-{}", src.manifest.name, me));
-        let mut new_id = base.clone();
-        let mut n = 2;
-        while self.list.contains_key(&new_id) || mine_dir().join(&new_id).exists() {
-            new_id = format!("{base}-{n}");
-            n += 1;
-        }
+        let base = slug(&name.map_or_else(|| format!("{}-{}", src.manifest.name, me), String::from));
+        let new_id = self.free_id(&base);
         let dir = mine_dir().join(&new_id);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
         let mut manifest = src.manifest.clone();
         manifest.remix_of = Some(match &src.code {
             Some(code) => format!("{} ({code})", src.manifest.name),
             None => format!("{} by {}", src.manifest.name, src.manifest.by),
         });
+        if let Some(n) = name {
+            manifest.name = n.to_string();
+            manifest.about = String::new();
+        }
         manifest.by = me.to_string();
         manifest.version = 1;
         manifest.from = match (&src.origin, self.marks.get(id)) {
@@ -727,53 +812,62 @@ impl Library {
         };
         let mut files = src.files.clone();
         files.insert("potluck.toml".into(), toml::to_string_pretty(&manifest).unwrap_or_default());
-        files.insert("AGENTS.md".into(), AGENTS_MD.into());
+        files.insert("AGENTS.md".into(), crate::guide::for_folder());
         files.insert("types/potluck.d.luau".into(), TYPES.into());
-        for (name, text) in &files {
-            let p = dir.join(name);
-            if let Some(parent) = p.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
-        }
-        crate::editor::write(&mine_dir());
+        write_files(&dir, &files)?;
         let mut c = load_dir(&new_id, &dir).ok_or("couldn't read the remix back")?;
         c.knobs = src.knobs.clone();
         self.list.insert(new_id.clone(), c);
         Ok(new_id)
     }
 
-    /// Keeps a creation of the player's own that the market had and this
-    /// device hadn't: its files go in their folder like any they made, and the
-    /// mark says it's already on the market, so sharing again makes its next
-    /// version and not a second code.
-    pub fn install_mine(&mut self, p: Payload, code: &str, version: u32, everyone: bool) -> Result<String, String> {
-        let base = slug(&p.id);
-        let mut id = base.clone();
+    /// A game of the player's own from a starting shape: theirs from the
+    /// first line, a remix of nothing.
+    pub fn start_from(&mut self, shape: &crate::shapes::Shape, name: &str, me: &str, about: &str) -> Result<String, String> {
+        let id = self.free_id(&slug(name));
+        let dir = mine_dir().join(&id);
+        let mut files = shape.files(name, me, about);
+        files.insert("AGENTS.md".into(), crate::guide::for_folder());
+        files.insert("types/potluck.d.luau".into(), TYPES.into());
+        write_files(&dir, &files)?;
+        let c = load_dir(&id, &dir).ok_or("couldn't read the new game back")?;
+        self.list.insert(id.clone(), c);
+        Ok(id)
+    }
+
+    /// A folder name nothing here has yet: `base`, or with a number after it.
+    fn free_id(&self, base: &str) -> String {
+        let mut id = base.to_string();
         let mut n = 2;
         while self.list.contains_key(&id) || mine_dir().join(&id).exists() {
             id = format!("{base}-{n}");
             n += 1;
         }
+        id
+    }
+
+    /// Keeps a creation of the player's own that the market had and this
+    /// device hadn't: its files go in their folder like any they made, and the
+    /// mark says it's already on the market, so sharing again makes its next
+    /// version and not a second code.
+    pub fn install_mine(&mut self, p: Payload, code: &str, version: u32, everyone: bool, draft: bool) -> Result<String, String> {
+        let base = slug(&p.id);
+        let id = self.free_id(&base);
         let mut c = Creation::from_payload(p, Origin::Mine)?;
         let dir = mine_dir().join(&id);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
         let mut files = c.files.clone();
-        files.entry("AGENTS.md".into()).or_insert_with(|| AGENTS_MD.into());
+        files.entry("AGENTS.md".into()).or_insert_with(crate::guide::for_folder);
         files.entry("types/potluck.d.luau".into()).or_insert_with(|| TYPES.into());
-        for (name, text) in &files {
-            let p = dir.join(name);
-            if let Some(parent) = p.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            std::fs::write(&p, text).map_err(|e| format!("couldn't write {}: {e}", p.display()))?;
-        }
-        crate::editor::write(&mine_dir());
+        write_files(&dir, &files)?;
         let knobs = std::mem::take(&mut c.knobs);
         let mut c = load_dir(&id, &dir).ok_or("couldn't read it back")?;
         c.knobs = knobs;
         self.list.insert(id.clone(), c);
-        self.mark(&id, Mark { code: code.to_string(), version, everyone });
+        if draft {
+            self.draft(&id, Some(Draft { code: code.to_string(), sent: crate::ui::now_unix() }));
+        } else {
+            self.mark(&id, Mark { code: code.to_string(), version, everyone });
+        }
         Ok(id)
     }
 

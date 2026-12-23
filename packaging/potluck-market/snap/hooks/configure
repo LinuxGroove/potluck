@@ -26,6 +26,10 @@ if [ -n "$url" ] && ! url_ok "$url"; then
   fail "url must be an http:// or https:// address"
 fi
 url_ok "$(cfg nakama https://play.linuxgroove.com)" || fail "nakama must be the game server's http:// or https:// address"
+case "$(cfg shop-test false)" in
+  true | false) ;;
+  *) fail "shop-test must be true or false" ;;
+esac
 case "$(cfg invite-only true)" in
   true | false) ;;
   *) fail "invite-only must be true or false" ;;
@@ -138,6 +142,6 @@ restart_if_changed() {
   fi
   echo "$sum" >"$applied/$name"
 }
-restart_if_changed market domain url nakama invite-only hide-after-reports email-domain store s3 relay official console github metrics
+restart_if_changed market domain url nakama invite-only shop-test hide-after-reports email-domain store s3 relay official console github metrics
 restart_if_changed proxy domain email proxy relay.mode relay.cert
 restart_if_changed relay domain url relay

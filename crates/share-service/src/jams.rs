@@ -36,6 +36,8 @@ pub const DAY: i64 = 86400;
 pub const FAVOURITES: usize = 4;
 /// How long a jam's favourites stay on new worlds' Greens after it ends.
 pub const ON_THE_GREEN: i64 = 30 * DAY;
+/// How long before a holiday's row starts its jam is announced.
+pub const ANNOUNCED: i64 = 56 * DAY;
 /// Entries one maker may have in one jam.
 pub const PER_MAKER: i64 = 3;
 
@@ -47,9 +49,17 @@ pub struct Jam {
     pub about: String,
     pub starts: i64,
     pub ends: i64,
+    /// The holiday it's for, which its entries have as a theme; "" for the
+    /// week's jam.
+    pub holiday: String,
 }
 
 impl Jam {
+    /// Whether this one could be entered, if it's shared with everyone.
+    pub fn takes(&self, c: &Creation) -> bool {
+        self.running() && c.base.is_none() && c.visibility == "everyone" && matches!(c.listing.as_str(), "listed" | "waiting") && (self.holiday.is_empty() || c.themes.contains(&self.holiday))
+    }
+
     pub fn running(&self) -> bool {
         let n = now();
         self.starts <= n && n < self.ends
@@ -74,10 +84,10 @@ pub struct Arch {
     pub why: String,
 }
 
-const COLS: &str = "id, slug, theme, about, starts, ends";
+const COLS: &str = "id, slug, theme, about, starts, ends, holiday";
 
 fn jam_row(r: &crate::sql::Row) -> crate::sql::Result<Jam> {
-    Ok(Jam { id: r.get(0)?, slug: r.get(1)?, theme: r.get(2)?, about: r.get(3)?, starts: r.get(4)?, ends: r.get(5)? })
+    Ok(Jam { id: r.get(0)?, slug: r.get(1)?, theme: r.get(2)?, about: r.get(3)?, starts: r.get(4)?, ends: r.get(5)?, holiday: r.get(6)? })
 }
 
 fn jams_where(db: &Connection, clause: &str, args: &[&dyn crate::sql::ToValue]) -> crate::sql::Result<Vec<Jam>> {
@@ -102,6 +112,18 @@ fn entries(db: &Connection, jam: &Jam) -> crate::sql::Result<Vec<Entry>> {
         .collect()
 }
 
+/// The jams running at a time, each with its listed entries' codes:
+/// (slug, theme, holiday, codes).
+pub fn in_jams(db: &Connection, t: i64) -> R<Vec<(String, String, String, Vec<String>)>> {
+    let mut v = vec![];
+    for j in jams_where(db, "WHERE starts <= ?1 AND ends > ?1 ORDER BY holiday, ends", &[&t])? {
+        let mut st = db.prepare("SELECT c.code FROM jam_entries e JOIN creations c ON c.id = e.creation WHERE e.jam = ?1 AND c.listing = 'listed'")?;
+        let codes = st.query_map([j.id], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        v.push((j.slug, j.theme, j.holiday, codes));
+    }
+    Ok(v)
+}
+
 impl App {
     /// A new jam, from a moderator: a theme, a few words about it, and when
     /// it runs. Jams don't overlap.
@@ -118,11 +140,31 @@ impl App {
             return fail(400, "a jam runs for 1 to 31 days");
         }
         let starts = if starts <= 0 { now() } else { starts };
-        let ends = starts + days * DAY;
+        self.new_jam(moderator, theme, &about, starts, starts + days * DAY, "")
+    }
+
+    /// A holiday's jam, beside the week's: open from now (or eight weeks
+    /// before the holiday's row starts, if that's later) till two weeks into
+    /// it, so what people liked in it is found while it's still on.
+    pub fn holiday_jam(&self, moderator: &Account, holiday: &str, year: i64) -> R<Jam> {
+        if !moderator.moderator {
+            return fail(403, "only moderators can start a jam");
+        }
+        let Some((name, potluck_catalog::Sort::Holiday)) = potluck_catalog::theme(holiday) else { return fail(404, "that isn't a holiday on the list") };
+        let Some((from, to)) = crate::discover::window(&self.db(), holiday, year)? else { return fail(400, "give the holiday its dates for that year first") };
+        let ends = from + (14 * DAY).min((to - from) / 2);
+        if ends <= now() {
+            return fail(409, "it's too late for this year's");
+        }
+        let about = format!("Make something for {name}, or dress up a game you already have. Name the theme in its potluck.toml, share it with Everyone and enter it here. What's sent in two weeks before {} is looked at in time.", crate::web::day_of(from));
+        self.new_jam(moderator, format!("{name} {year}"), &about, now().max(from - ANNOUNCED), ends, holiday)
+    }
+
+    fn new_jam(&self, moderator: &Account, theme: String, about: &str, starts: i64, ends: i64, holiday: &str) -> R<Jam> {
         let db = self.db();
-        let overlap: i64 = db.query_row("SELECT COUNT(*) FROM jams WHERE starts < ?2 AND ends > ?1", params![starts, ends], |r| r.get(0))?;
+        let overlap: i64 = db.query_row("SELECT COUNT(*) FROM jams WHERE starts < ?2 AND ends > ?1 AND holiday = ?3", params![starts, ends, holiday], |r| r.get(0))?;
         if overlap > 0 {
-            return fail(409, "another jam runs then: one at a time");
+            return fail(409, if holiday.is_empty() { "another jam runs then: one at a time" } else { "that holiday has its jam already" });
         }
         let base = slug(&theme);
         let mut s = base.clone();
@@ -132,12 +174,12 @@ impl App {
             n += 1;
         }
         let id: i64 = db.query_row(
-            "INSERT INTO jams (slug, theme, about, starts, ends, made_by, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
-            params![s, theme, about, starts, ends, moderator.user_id, now()],
+            "INSERT INTO jams (slug, theme, about, starts, ends, made_by, created, holiday) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id",
+            params![s, theme, about, starts, ends, moderator.user_id, now(), holiday],
             |r| r.get(0),
         )?;
         db::log(&db, &moderator.user_id, "jam", &s, &theme);
-        Ok(Jam { id, slug: s, theme, about, starts, ends })
+        Ok(Jam { id, slug: s, theme, about: about.into(), starts, ends, holiday: holiday.into() })
     }
 
     /// Every jam, the newest first.
@@ -150,10 +192,15 @@ impl App {
         list.pop().ok_or(crate::market::Fail { status: 404, message: "there's no jam called that".into() })
     }
 
-    /// The jam running now, if there is one.
+    /// The week's jam, if one is running.
     pub fn current_jam(&self) -> R<Option<Jam>> {
         let n = now();
-        Ok(jams_where(&self.db(), "WHERE starts <= ?1 AND ends > ?1 ORDER BY starts DESC LIMIT 1", &[&n])?.pop())
+        Ok(jams_where(&self.db(), "WHERE starts <= ?1 AND ends > ?1 AND holiday = '' ORDER BY starts DESC LIMIT 1", &[&n])?.pop())
+    }
+
+    /// Every jam that can be entered now: the week's and any holiday's.
+    pub fn running_jams(&self) -> R<Vec<Jam>> {
+        Ok(jams_where(&self.db(), "WHERE starts <= ?1 AND ends > ?1 ORDER BY holiday, ends", &[&now()])?)
     }
 
     pub fn jam_entries(&self, jam: &Jam) -> R<Vec<Entry>> {
@@ -175,14 +222,15 @@ impl App {
         Ok(jams_where(&self.db(), "WHERE id IN (SELECT jam FROM jam_entries WHERE creation = ?1) ORDER BY starts DESC", &[&c.id])?)
     }
 
-    /// The maker's creations that could go in the jam running now.
-    pub fn could_enter(&self, me: &Account) -> R<Vec<Creation>> {
-        let Some(jam) = self.current_jam()? else { return Ok(vec![]) };
-        Ok(db::creations_where(
+    /// The maker's creations that could go in a jam.
+    pub fn could_enter(&self, me: &Account, jam: &Jam) -> R<Vec<Creation>> {
+        let mut list = db::creations_where(
             &self.db(),
             "WHERE c.owner = ?1 AND c.visibility = 'everyone' AND c.listing IN ('listed', 'waiting') AND c.base IS NULL AND c.id NOT IN (SELECT creation FROM jam_entries WHERE jam = ?2) ORDER BY c.updated DESC",
             &[&me.user_id, &jam.id],
-        )?)
+        )?;
+        list.retain(|c| jam.takes(c));
+        Ok(list)
     }
 
     /// Puts one of the maker's creations in a jam while it runs. It has to
@@ -200,6 +248,9 @@ impl App {
         }
         if c.visibility != "everyone" || !matches!(c.listing.as_str(), "listed" | "waiting") {
             return fail(409, "share it to Everyone first: jam entries are on the market for anyone to try");
+        }
+        if !jam.takes(&c) {
+            return fail(409, format!("add \"{}\" to the themes in its potluck.toml and share it again: that's how it gets in the holiday's row too", jam.holiday));
         }
         let mine: i64 = db.query_row(
             "SELECT COUNT(*) FROM jam_entries e JOIN creations c ON c.id = e.creation WHERE e.jam = ?1 AND c.owner = ?2",
@@ -249,10 +300,10 @@ impl App {
                 }
             }
         }
-        if let Some(jam) = self.current_jam()? {
+        for jam in self.running_jams()? {
             for e in self.jam_entries(&jam)? {
                 if arches.len() < FAVOURITES && fits(&e.creation, &arches) {
-                    arches.push(Arch { why: format!("In this week's jam, {}", jam.theme), creation: e.creation });
+                    arches.push(Arch { why: if jam.holiday.is_empty() { format!("In this week's jam, {}", jam.theme) } else { format!("In the {} jam", jam.theme) }, creation: e.creation });
                 }
             }
         }
@@ -266,6 +317,11 @@ impl App {
                 if arches.len() < FAVOURITES && fits(&c, &arches) {
                     arches.push(Arch { why: "Trending on the market".into(), creation: c });
                 }
+            }
+        }
+        if young {
+            for a in &mut arches {
+                a.creation = a.creation.clone().checked();
             }
         }
         Ok(arches)

@@ -29,12 +29,21 @@ pub struct Toml {
     /// Sounds of its own (`@potluck/sound` 0.2): `[sounds.moo]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub sounds: BTreeMap<String, toml::Value>,
+    /// Music of its own (stage 0.1): `[tunes.chase]`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tunes: BTreeMap<String, serde_json::Value>,
     /// Blocks of its own (world 0.12): `[blocks.marble]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub blocks: BTreeMap<String, toml::Value>,
     /// Items of its own (world 0.25): `[items.lamp_oil]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub items: BTreeMap<String, toml::Value>,
+    /// What it changes about the player's screen (hud 0.1): `[hud]`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hud: BTreeMap<String, serde_json::Value>,
+    /// Pictures for its screens: `[pictures.shield]`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pictures: BTreeMap<String, serde_json::Value>,
     /// "player" for a screen creation: its client half alone, on the
     /// player's own game (the game's `Manifest::on_screen_only`).
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -42,6 +51,15 @@ pub struct Toml {
     /// A mini game that takes a world over (the game's `Manifest::minigame`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub minigame: bool,
+    /// How a game plays: `[game]`.
+    #[serde(skip_serializing_if = "potluck_catalog::Game::is_empty")]
+    pub game: potluck_catalog::Game,
+    /// What it feels like or when it fits.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub themes: Vec<String>,
+    /// What it offers players to have for good: `[products]` (`shop.rs`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub products: potluck_catalog::products::Products,
     /// Creations it's built from (the game's `uses::UseRef`): `[uses]`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub uses: BTreeMap<String, Use>,
@@ -537,12 +555,38 @@ pub fn item_problems(items: &BTreeMap<String, toml::Value>) -> Vec<String> {
     out
 }
 
+/// What a creation's `[hud]` and `[pictures]` come to: whether the game can
+/// read them, and whether it all fits the screens people play on. What its
+/// client half draws is checked by the dev bridge, which runs it.
+fn hud_check(hud: &BTreeMap<String, serde_json::Value>, pictures: &BTreeMap<String, serde_json::Value>) -> Check {
+    let mut problems: Vec<String> = pictures.iter().filter_map(|(n, v)| potluck_hud::Picture::read(n, v).err()).collect();
+    if pictures.len() > potluck_hud::MAX_PICTURES {
+        problems.push(format!("{} pictures, and the most is {}", pictures.len(), potluck_hud::MAX_PICTURES));
+    }
+    match potluck_hud::Def::read(hud) {
+        Err(e) => problems.push(e),
+        Ok(d) => {
+            let list = d.pieces();
+            let roots: Vec<(String, &potluck_hud::Piece)> = list.iter().map(|(n, p)| (n.clone(), p)).collect();
+            problems.extend(potluck_hud::problems(&roots));
+            let over = potluck_hud::overlaps(&roots);
+            if problems.is_empty() && !over.is_empty() {
+                return Check::new("Screen", "warn", over.join("; "));
+            }
+        }
+    }
+    match problems.is_empty() {
+        true => Check::new("Screen", "pass", "its screen fits every size people play at"),
+        false => Check::new("Screen", "fail", problems.join("; ")),
+    }
+}
+
 /// The sides a box can join toward (the game's `made::SIDE_NAMES`).
 const SIDE_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
 
 /// The API modules this service knows and the versions games have. Keep in
 /// step with the modules in the game's script.rs.
-pub const MODULES: &[(&str, &str)] = &[("world", "0.53"), ("tweak", "0.1"), ("game", "0.2"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.8"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.17"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.3")];
+pub const MODULES: &[(&str, &str)] = &[("world", "0.54"), ("tweak", "0.1"), ("game", "0.3"), ("store", "0.1"), ("input", "0.1"), ("ui", "0.8"), ("sound", "0.3"), ("net", "0.2"), ("test", "0.18"), ("sky", "0.2"), ("power", "0.1"), ("portals", "0.3"), ("holo", "0.2"), ("arena", "0.3"), ("hud", "0.1"), ("stage", "0.1"), ("saves", "0.1"), ("shop", "0.1")];
 /// A kind as the market knows it: "blocks", "Block" and " creatures " are
 /// "block" and "creature", so a plural or a capital doesn't stop a share.
 /// Anything else comes back as written, trimmed and lowercased, for the check
@@ -562,11 +606,25 @@ pub fn normal_kind(kind: &str) -> String {
     k
 }
 
-pub const KINDS: &[&str] = &["creature", "block", "item", "food", "vehicle", "sky", "building", "music", "npc", "tool", "game", "mod", "world", "thing"];
+pub const KINDS: &[&str] = &["creature", "block", "item", "food", "vehicle", "sky", "building", "music", "npc", "tool", "game", "mod", "world", "hud", "thing"];
 pub const LICENSES: &[&str] = &["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"];
 
 pub const MAX_FILES: usize = 64;
 pub const MAX_FILE: usize = 128 * 1024;
+/// The most one of Potluck's own files may be.
+pub const MAX_OURS: usize = 512 * 1024;
+
+/// Files Potluck puts in every creation's folder: they grow with the API,
+/// so they don't count against what a maker may share. In step with
+/// `creations::ours` in the game.
+pub fn ours(name: &str) -> bool {
+    matches!(name, "AGENTS.md" | "types/potluck.d.luau")
+}
+
+/// How much of its size limit a creation uses.
+pub fn size(files: &BTreeMap<String, String>) -> usize {
+    files.iter().filter(|(k, _)| !ours(k)).map(|(k, v)| k.len() + v.len()).sum()
+}
 pub const MAX_SIZE: usize = 384 * 1024;
 /// A shared world or game, packed (the game's `creations::MAX_WORLD_SIZE`).
 pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
@@ -714,7 +772,7 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
     // Size and file names
     let world = files.get("potluck.toml").and_then(|t| toml::from_str::<Toml>(t).ok()).is_some_and(|t| t.is_world());
     let most = if world { MAX_WORLD_SIZE } else { MAX_SIZE };
-    let total: usize = files.iter().map(|(k, v)| k.len() + v.len()).sum();
+    let total = size(files);
     let mut size_problems = Vec::new();
     if files.len() > MAX_FILES {
         size_problems.push(format!("it has {} files, and the most is {MAX_FILES}", files.len()));
@@ -728,8 +786,8 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
             size_problems.push(format!("{name} has a name that isn't allowed"));
         } else if !TEXT.contains(&ext) {
             size_problems.push(format!("{name} isn't a kind of file creations can have yet"));
-        } else if text.len() > MAX_FILE {
-            size_problems.push(format!("{name} is over {} KB", MAX_FILE / 1024));
+        } else if text.len() > if ours(name) { MAX_OURS } else { MAX_FILE } {
+            size_problems.push(format!("{name} is over {} KB", if ours(name) { MAX_OURS } else { MAX_FILE } / 1024));
         }
     }
     out.push(match size_problems.is_empty() {
@@ -763,6 +821,7 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
             if m.name.trim().is_empty() || m.name.chars().count() > 48 {
                 problems.push("its name must be 1 to 48 letters".to_string());
             }
+            problems.extend(potluck_catalog::problems(&m.game, &m.themes));
             if m.about.chars().count() > 500 {
                 problems.push("its about is over 500 letters".into());
             }
@@ -852,6 +911,14 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
         });
     }
 
+    // Its own music (stage 0.1)
+    if let Some(m) = manifest.as_ref().filter(|m| !m.tunes.is_empty()) {
+        out.push(match potluck_hud::tunes::read(&m.tunes) {
+            Ok(t) => Check::new("Music", "pass", format!("has {} tune{} of its own", t.len(), if t.len() == 1 { "" } else { "s" })),
+            Err(e) => Check::new("Music", "fail", e),
+        });
+    }
+
     // Its own blocks (world 0.12)
     if let Some(m) = manifest.as_ref().filter(|m| !m.blocks.is_empty()) {
         let problems = block_problems(&m.blocks);
@@ -876,6 +943,20 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
             true => Check::new("Items", "pass", format!("makes {} item{} of its own", m.items.len(), if m.items.len() == 1 { "" } else { "s" })),
             false => Check::new("Items", "fail", problems.join("; ")),
         });
+    }
+
+    // What it offers players to have for good (shop 0.1)
+    if let Some(m) = manifest.as_ref().filter(|m| !m.products.is_empty()) {
+        let problems = potluck_catalog::products::problems(&m.products, |p| m.pictures.contains_key(p));
+        out.push(match problems.is_empty() {
+            true => Check::new("Offers", "pass", format!("offers {} thing{} to have, free", m.products.len(), if m.products.len() == 1 { "" } else { "s" })),
+            false => Check::new("Offers", "fail", problems.join("; ")),
+        });
+    }
+
+    // What it does to the screen (hud 0.1), read as the game reads it
+    if let Some(m) = manifest.as_ref().filter(|m| !m.hud.is_empty() || !m.pictures.is_empty()) {
+        out.push(hud_check(&m.hud, &m.pictures));
     }
 
     // Its Blockbench models (world 0.11), read as the game reads them
@@ -928,6 +1009,13 @@ pub fn run(files: &BTreeMap<String, String>, words: &Words, banned: &dyn Fn(&str
         let mut in_code = Vec::new();
         // what players see its blocks called
         if let Some(m) = &manifest {
+            for p in m.products.values() {
+                in_code.extend(words.find(&p.name));
+                in_code.extend(words.find(&p.about));
+            }
+            for key in m.pictures.keys() {
+                in_code.extend(words.find(key));
+            }
             for (key, b) in m.blocks.iter().chain(&m.items) {
                 in_code.extend(words.find(key));
                 for said in ["name", "says", "relic", "card"] {

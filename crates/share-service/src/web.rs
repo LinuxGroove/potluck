@@ -69,11 +69,13 @@ pub fn routes() -> Router<Shared> {
         .route("/c/{code}/s/{id}", get(suggestion))
         .route("/c/{code}/star", post(star))
         .route("/c/{code}/all-ages", post(all_ages))
+        .route("/c/{code}/back", post(go_back))
         .route("/c/{code}/remix", post(remix))
         .route("/c/{code}/report", post(report))
         .route("/c/{code}/s/{id}/merge", post(merge))
         .route("/c/{code}/s/{id}/close", post(close))
         .route("/{who}", get(maker))
+        .route("/{who}/follow", post(follow))
         .route("/signin", get(signin_help))
         .route("/signin/{ticket}", get(signin))
         .route("/signout", post(signout))
@@ -100,6 +102,7 @@ pub fn routes() -> Router<Shared> {
         .route("/review/{id}", get(review_item).post(decide))
         .route("/review/piece/{id}", post(decide_piece))
         .route("/review/maker", post(maker_flag))
+        .route("/review/pause", post(pause_account))
         .route("/review/invites", post(make_invites))
         .route("/git/{owner}/{repo}/{*rest}", get(git).post(git))
         .route("/robots.txt", get(robots))
@@ -181,6 +184,8 @@ pub(crate) fn layout_with(app: &App, p: &Page, title: &str, q: &str, social: Opt
                             nav.top {
                                 a href="/fleet" { "Fleet" }
                                 a href="/fleet/testing" { "Testing" }
+                                a href="/fleet/video" { "Video creators" }
+                                a href="/fleet/shop" { "Offers" }
                                 a href="/fleet/audit" { "Who did what" }
                                 a href=(app.cfg.public_url) { "Market" }
                             }
@@ -192,8 +197,9 @@ pub(crate) fn layout_with(app: &App, p: &Page, title: &str, q: &str, social: Opt
                             input type="search" name="q" value=(q) placeholder="Search creations, makers and code" aria-label="Search";
                         }
                         nav.top {
+                            a href="/" { "Play" }
+                            a href="/make" { "Make and collect" }
                             a href="/?sort=new" { "New" }
-                            a href="/?sort=remixed" { "Most remixed" }
                             a href="/pieces" { "Pieces" }
                             a href="/boards" { "Boards" }
                             a href="/jams" { "Jams" }
@@ -241,7 +247,7 @@ pub(crate) fn error_page(app: &App, p: &Page, status: u16, message: &str) -> Res
     (s, layout(app, p, "Not here", "", html! { div.empty { h1 { "Not here" } p { (message) } p { @if p.console { a.btn href="/fleet" { "Back to the fleet" } } @else { a.btn href="/" { "Back to Explore" } } } } })).into_response()
 }
 
-fn fail_page(app: &App, p: &Page, f: Fail) -> Response {
+pub(crate) fn fail_page(app: &App, p: &Page, f: Fail) -> Response {
     error_page(app, p, f.status, &f.message)
 }
 
@@ -280,7 +286,7 @@ fn card(c: &Creation) -> Markup {
 }
 
 /// A maker's block head, drawn by /avatar/HANDLE.svg.
-fn head(handle: &str, size: u32) -> Markup {
+pub(crate) fn head(handle: &str, size: u32) -> Markup {
     html! { img.face src={ "/avatar/" (handle) ".svg" } width=(size) height=(size) alt=""; }
 }
 
@@ -298,6 +304,7 @@ fn listing_note(c: &Creation, latest_state: &str, mine: bool) -> Markup {
     html! {
         @match (c.listing.as_str(), latest_state) {
             ("removed", _) => div.note.bad { "This creation was taken down." },
+            ("draft", s) if s != "held" => div.note.warn { "A draft: only its maker's friends can load it, until " (crate::console::utc(c.expires).chars().take(10).collect::<String>()) "." },
             ("hidden", _) => div.note.bad { "Hidden while a moderator looks at reports about it." },
             (_, "held") if mine => div.note.bad { "Your newest version didn't pass its checks, so nobody else can load it yet. See Checks below." },
             ("waiting", _) if mine => div.note.warn { "A moderator will look at this before it's listed on the market. Anyone with the code can load it now." },
@@ -324,6 +331,9 @@ struct ExploreQ {
 
 async fn explore(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ExploreQ>) -> Response {
     let p = page(&app, &h);
+    if q.sort.is_empty() && q.kind.is_empty() && q.q.is_empty() && q.ages.is_empty() {
+        return crate::web_discover::home(&app, &p, "play").await;
+    }
     let list = {
         let db = app.db();
         let order = match q.sort.as_str() {
@@ -333,13 +343,14 @@ async fn explore(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Explor
         };
         let kind = if crate::checks::KINDS.contains(&q.kind.as_str()) { q.kind.clone() } else { String::new() };
         let fts = db::search_query(&q.q);
-        let ages = if q.ages == "all" { "AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.n = c.latest AND v.all_ages = 1)" } else { "" };
+        let ages = if q.ages == "all" { "AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.all_ages = 1 AND v.state = 'ok')" } else { "" };
         let r = if !fts.is_empty() {
             db::creations_where(&db, &format!("JOIN search s ON s.code = c.code WHERE c.listing = 'listed' AND s.doc @@ to_tsquery('simple', ?1) AND (?2 = '' OR c.kind = ?2) {ages} ORDER BY ts_rank(s.doc, to_tsquery('simple', ?1)) DESC LIMIT 60"), &[&fts, &kind])
         } else {
             db::creations_where(&db, &format!("WHERE c.listing = 'listed' AND (?1 = '' OR c.kind = ?1) {ages} ORDER BY {order} LIMIT 60"), &[&kind])
         };
         match r {
+            Ok(l) if q.ages == "all" => l.into_iter().map(|c| c.checked()).collect(),
             Ok(l) => l,
             Err(e) => return fail_page(&app, &p, e.into()),
         }
@@ -417,8 +428,12 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
     if clean != code {
         return Redirect::permanent(&format!("/c/{clean}")).into_response();
     }
-    let Ok(Some(c)) = db::creation_by_code(&app.db(), &clean) else { return error_page(&app, &p, 404, "No creation has that code. Codes are eight letters and numbers, like N8GT-3WFA.") };
-    if !can_see(&c, &p.me) {
+    let Ok(Some(c)) = db::any_by_code(&app.db(), &clean) else { return error_page(&app, &p, 404, "No creation has that code. Codes are eight letters and numbers, like N8GT-3WFA.") };
+    if c.draft() {
+        if let Err(e) = crate::market::may_try(&app.db(), &c, p.me.as_ref()) {
+            return error_page(&app, &p, e.status, &e.message);
+        }
+    } else if !can_see(&c, &p.me) {
         return error_page(&app, &p, if c.listing == "removed" { 410 } else { 451 }, if c.listing == "removed" { "That creation was taken down." } else { "That creation is hidden while a moderator looks at it." });
     }
     let mine = p.me.as_ref().is_some_and(|m| m.user_id == c.owner);
@@ -433,7 +448,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
     };
     let boards = app.boards_for(&c.code).unwrap_or_default();
     let in_jams = app.jams_of(&c).unwrap_or_default();
-    let can_enter = app.current_jam().ok().flatten().filter(|_| mine).filter(|j| !in_jams.iter().any(|i| i.id == j.id) && c.visibility == "everyone" && matches!(c.listing.as_str(), "listed" | "waiting") && c.base.is_none());
+    let can_enter: Vec<crate::jams::Jam> = if mine { app.running_jams().unwrap_or_default().into_iter().filter(|j| !in_jams.iter().any(|i| i.id == j.id) && j.takes(&c)).collect() } else { vec![] };
     let shown = q.v.and_then(|n| versions.iter().find(|v| v.n == n && (mine || v.state != "held"))).or_else(|| if mine { versions.first() } else { versions.iter().find(|v| v.state != "held") });
     let Some(shown) = shown.cloned() else { return error_page(&app, &p, 404, "This creation has no version you can see yet.") };
     let manifest: Option<Manifest> = serde_json::from_str(&shown.manifest).ok();
@@ -461,6 +476,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
         _ => code_tab(&c, &files, &q.file, shown.n),
     };
     let tab_link = |t: &str| format!("/c/{}?tab={t}", c.code);
+    let facts = crate::web_discover::facts(&app, &p, &c).await;
     let clone = format!("git clone {}/git/{}.git", app.cfg.public_url, c.path());
     let body = html! {
         @if q.done == "change" { div.note { "Change something first, then remix it. Open it in Potluck, make it your own, and share it from there." } }
@@ -481,16 +497,18 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                     @if c.all_ages { " · " span.tag.ok { "Checked for all ages" } }
                     @for j in &in_jams { " · " a.tag href={ "/jams/" (j.slug) } { "In the " (j.theme) " jam" } }
                 }
-                @if let Some(j) = &can_enter {
+                @for j in &can_enter {
                     form.inline method="post" action={ "/jams/" (j.slug) "/enter" } {
                         input type="hidden" name="code" value=(c.code);
-                        button.btn type="submit" { "Enter it in this week's jam: " (j.theme) }
+                        button.btn type="submit" { @if j.holiday.is_empty() { "Enter it in this week's jam: " (j.theme) } @else { "Enter it in the " (j.theme) " jam" } }
                     }
                 }
+                @if mine && !c.draft() { a.btn href={ "/c/" (c.code) "/numbers" } { "How it's doing" } " " }
+                @if mine && c.minigame && c.visible_to_all() { a.btn href={ "/c/" (c.code) "/arcade" } { "The Arcade" } }
                 @if p.me.as_ref().is_some_and(|m| m.moderator) && c.latest > 0 {
                     form.inline method="post" action={ "/c/" (c.code) "/all-ages" } {
                         button.btn type="submit" name="on" value=(if c.all_ages { "0" } else { "1" }) {
-                            @if c.all_ages { "Not for all ages" } @else { "Checked for all ages" }
+                            @if c.all_ages { "Take off the all ages list" } @else { "Mark it checked for all ages" }
                         }
                     }
                 }
@@ -500,17 +518,19 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                 a.btn.pri href={ "potluck://c/" (c.code) } { "Open in Potluck" }
                 @if p.me.is_some() && c.visible_to_all() {
                     form.inline method="post" action={ "/c/" (c.code) "/star" } {
-                        button.btn type="submit" name="on" value=(if starred { "0" } else { "1" }) { @if starred { "Starred" } @else { "Star" } " · " (c.stars) }
+                        button.btn type="submit" name="on" value=(if starred { "0" } else { "1" }) { @if starred { "Favorited" } @else { "Favorite" } " · " (c.stars) }
                     }
                     @if !mine {
                         form.inline method="post" action={ "/c/" (c.code) "/remix" } { button.btn type="submit" { "Remix" } }
                     }
                 } @else if p.me.is_none() {
-                    a.btn href="/signin" { "Star · " (c.stars) }
+                    a.btn href="/signin" { "Favorite · " (c.stars) }
                 }
             }
         }
         @if !c.about.is_empty() { p { (c.about) } }
+        (facts)
+        (crate::makers_web::videos(&app, &p, &c))
         nav.tabs {
             a.on[tab == "code"] href=(tab_link("code")) { "Code" }
             a.on[tab == "versions"] href=(tab_link("versions")) { "Versions" i { (versions.iter().filter(|v| mine || v.state != "held").count()) } }
@@ -537,6 +557,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
                     }
                 }
                 (contents(&toml, &files))
+                (crate::shop_web::offers(&app, &c, &toml, mine, parent.as_ref().map(|p| p.license.as_str())))
                 @if toml.is_world() {
                     @let runs = app.world_runs(&c);
                     div.box {
@@ -606,7 +627,7 @@ async fn creation(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Stri
 fn contents(toml: &crate::checks::Toml, files: &BTreeMap<String, String>) -> Markup {
     let models: Vec<(&String, usize)> = files.iter().filter(|(n, _)| n.ends_with(".bbmodel")).map(|(n, t)| (n, crate::checks::model_cubes(t).unwrap_or(0))).collect();
     let tests = files.contains_key("test.luau");
-    if toml.actions.is_empty() && toml.sounds.is_empty() && toml.blocks.is_empty() && toml.items.is_empty() && models.is_empty() && toml.client.is_none() && !tests {
+    if toml.actions.is_empty() && toml.sounds.is_empty() && toml.blocks.is_empty() && toml.items.is_empty() && models.is_empty() && toml.hud.is_empty() && toml.client.is_none() && !tests {
         return html! {};
     }
     html! {
@@ -635,6 +656,9 @@ fn contents(toml: &crate::checks::Toml, files: &BTreeMap<String, String>) -> Mar
                 }
                 @for (file, cubes) in &models {
                     li { "A Blockbench model, " b { (file) } span.sub { " · " (count(*cubes as i64, "cube")) } }
+                }
+                @if !toml.hud.is_empty() {
+                    li { "A screen of its own" span.sub { " · changes " (toml.hud.keys().filter(|k| potluck_hud::part(k).is_some()).cloned().collect::<Vec<_>>().join(", ")) } }
                 }
                 @if let Some(client) = &toml.client {
                     li { "A client half, " b { (client) } span.sub { " · runs on each player's own game" } }
@@ -749,6 +773,12 @@ fn versions_tab(c: &Creation, versions: &[db::Version], mine: bool) -> Markup {
                     (state_tag(&v.state))
                     @if v.n > 1 { a href={ "/c/" (c.code) "/v/" (v.n) } { "what changed" } }
                     a href={ "/c/" (c.code) "?v=" (v.n) } { "code" }
+                    @if mine && !c.draft() && v.n < c.latest && v.state != "held" {
+                        form.inline method="post" action={ "/c/" (c.code) "/back" } {
+                            input type="hidden" name="version" value=(v.n);
+                            button.btn type="submit" { "Go back to this one" }
+                        }
+                    }
                     span.mono.when { (&v.git_commit[..v.git_commit.len().min(10)]) " · " (ago(v.created)) }
                 }
             }
@@ -941,6 +971,43 @@ async fn star(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>,
     }
 }
 
+async fn follow(State(app): State<Shared>, h: HeaderMap, Path(who): Path<String>, Form(f): Form<StarForm>) -> Response {
+    let p = page(&app, &h);
+    if let Err(r) = same_site(&app, &h) {
+        return r;
+    }
+    let me = match need_me(&app, &p) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let handle = who.trim_start_matches('@');
+    match app.follow(&me, handle, f.on == "1") {
+        Ok(_) => Redirect::to(&format!("/@{handle}")).into_response(),
+        Err(e) => fail_page(&app, &p, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct BackForm {
+    version: i64,
+}
+
+/// A maker puts an earlier version back.
+async fn go_back(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Form(f): Form<BackForm>) -> Response {
+    let p = page(&app, &h);
+    if let Err(r) = same_site(&app, &h) {
+        return r;
+    }
+    let me = match need_me(&app, &p) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    match app.go_back(&me, &code, Some(f.version)).await {
+        Ok(_) => Redirect::to(&format!("/c/{}?tab=versions", codes::clean(&code))).into_response(),
+        Err(e) => fail_page(&app, &p, e),
+    }
+}
+
 /// A moderator marks a creation's newest version checked for all ages, or not.
 async fn all_ages(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Form(f): Form<StarForm>) -> Response {
     let p = page(&app, &h);
@@ -1032,6 +1099,8 @@ async fn maker(State(app): State<Shared>, h: HeaderMap, Path(who): Path<String>)
     let Ok(Some(a)) = db::account_by_handle(&app.db(), handle) else { return error_page(&app, &p, 404, "There's no maker with that name.") };
     let me_too = p.me.as_ref().is_some_and(|m| m.user_id == a.user_id);
     let list = db::creations_where(&app.db(), "WHERE c.owner = ?1 AND c.listing = 'listed' ORDER BY c.updated DESC", &[&a.user_id]).unwrap_or_default();
+    // absent for the maker themselves, and for anyone who can't be followed
+    let follows = p.me.as_ref().and_then(|m| crate::follows::on_page(&app.db(), m, &a.user_id).ok().flatten());
     let body = html! {
         div.maker {
             (head(&a.handle, 72))
@@ -1039,6 +1108,12 @@ async fn maker(State(app): State<Shared>, h: HeaderMap, Path(who): Path<String>)
                 h1 { (a.name) }
                 p.sub { "@" (a.handle) (copy_btn(&a.handle, "handle")) " · making things since " (ago(a.created)) @if me_too { " · " a href="/me/profile" { "edit your profile" } } }
                 @if !a.about.is_empty() { p.about { (a.about) } }
+                (crate::makers_web::badges(&app, &a, "made"))
+                @if let Some(on) = follows {
+                    form.inline method="post" action={ "/@" (a.handle) "/follow" } {
+                        button.btn type="submit" name="on" value=(if on { "0" } else { "1" }) { @if on { "Following" } @else { "Follow" } }
+                    }
+                }
             }
         }
         @if list.is_empty() { div.empty { "Nothing on the market yet." } } @else { div.grid { @for c in &list { (card(c)) } } }
@@ -1067,7 +1142,7 @@ async fn world_page(State(app): State<Shared>, h: HeaderMap, Path(code): Path<St
             h1 { (name) }
             p.code style="font-size:2.4em;letter-spacing:.12em;margin:.3em 0" { b { (crate::worlds::pretty(&clean)) } (copy_btn(&crate::worlds::pretty(&clean), "world code")) }
             p { "In Potluck, choose " b { "Join a world" } " and type this code. You play straight from their computer: the market only introduces you." }
-            @if who == "friends" { p.sub { "It's for its host's friends: swap friend codes with them first, under Friends." } }
+            @if who == "friends" { p.sub { "It's for its host's friends: add them first, under Social." } }
             p.sub { @if open { "It's open now." } @else { "It isn't open right now. It works again when its host shares it." } }
         }
     };
@@ -1138,12 +1213,17 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
                         p { @if app.cfg.invite_only && me.beta { span.tag.ok { "In the closed beta" } " " } @if testing.is_some() { span.tag.ok { "Play tester" } } }
                     }
                     @if !me.about.is_empty() { p.about { (me.about) } }
+                    (crate::makers_web::badges(&app, &me, "made"))
+                    (crate::makers_web::badges(&app, &me, "played"))
                 }
             }
             div.acts {
                 a.btn.pri href="/me/profile" { "Edit your profile" }
                 a.btn href="/me/devices" { "Your devices" }
                 a.btn href="/me/servers" { "Your servers" }
+                a.btn href="/me/saves" { "Your progress in games" }
+                a.btn href="/me/things" { "Things you have" }
+                @if !me.young { a.btn href="/me/video" { "Video creators" } }
                 form.inline method="post" action="/signout" { button.btn type="submit" { "Sign out" } }
             }
         }
@@ -1168,6 +1248,7 @@ async fn me(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MeQ>) -> Re
                         a href={ "/c/" (c.code) } { b { (c.name) } }
                         span.codechip { (pretty(&c.code)) }
                         span.tag { (c.listing) }
+                        a href={ "/c/" (c.code) "/numbers" } { "How it's doing" }
                         span.when { "version " (c.latest) " · " (ago(c.updated)) }
                     }
                 }
@@ -1294,7 +1375,7 @@ async fn avatar(State(app): State<Shared>, Path(file): Path<String>, Query(q): Q
 
 // ---------- the review queue ----------
 
-fn moderator(app: &App, p: &Page) -> Result<Account, Response> {
+pub(crate) fn moderator(app: &App, p: &Page) -> Result<Account, Response> {
     match &p.me {
         Some(m) if m.moderator => Ok(m.clone()),
         Some(_) => Err(error_page(app, p, 403, "The review queue is for moderators.")),
@@ -1306,6 +1387,7 @@ fn why_text(why: &str) -> &'static str {
     match why {
         "new_maker" => "a new maker's first share to Everyone",
         "update" => "a new version from a maker who isn't trusted yet",
+        "ages" => "a new version of something checked for all ages (younger players keep the last one until you look)",
         "reports" => "players reported it",
         "checks" => "a check wants a person to look",
         _ => "to look at",
@@ -1359,6 +1441,7 @@ async fn review(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ReviewQ
         let mut st = db.prepare("SELECT l.at, COALESCE(a.handle, l.actor), l.action, l.target, l.note FROM log l LEFT JOIN accounts a ON a.user_id = l.actor WHERE l.action IN ('list','unlist','hide','remove','dismiss','hide','trusted=true','trusted=false','beta=true','banned=true','moderator=true') ORDER BY l.id DESC LIMIT 30").unwrap();
         st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map(|r| r.flatten().collect()).unwrap_or_default()
     };
+    let pauses = crate::limits::all_paused(&app.db()).unwrap_or_default();
     // One row per version, with every reason it's waiting.
     let mut groups: Vec<(i64, Creation, i64, Vec<(String, String)>, i64)> = Vec::new();
     for (id, c, v, why, detail, t) in items {
@@ -1367,8 +1450,15 @@ async fn review(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ReviewQ
             None => groups.push((id, c, v, vec![(why, detail)], t)),
         }
     }
+    // a holiday won't wait: what's for one that's near is next after reports
+    let near: Vec<&str> = {
+        let t = now();
+        potluck_catalog::THEMES.iter().map(|x| x.0).filter(|h| (0..4).any(|w| potluck_catalog::calendar::is_on(h, t + w * 14 * crate::limits::DAY))).collect()
+    };
+    groups.sort_by_key(|g| (!g.3.iter().any(|w| w.0 == "reports"), !g.1.themes.iter().any(|x| near.contains(&x.as_str()))));
     let body = html! {
         h1 { "Review queue" }
+        p { a href="/review/rows" { "Rows and holidays on the front page" } " · " a href="/review/makers" { "Featuring, videos and votes" } }
         p.sub { "Creations wait here before they're listed for Everyone, when players report them, and when a check wants a person to look. Reported ones come first." }
         @if !q.invites.is_empty() {
             div.note.ok { "New invite codes: " span.mono { (q.invites.replace(',', ", ")) } (copy_btn(&q.invites.replace(',', ", "), "invite codes")) }
@@ -1420,6 +1510,23 @@ async fn review(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ReviewQ
                         }
                         select name="on" { option value="1" { "Yes" } option value="0" { "No" } }
                         button.btn type="submit" { "Change" }
+                    }
+                }
+                div.box {
+                    h4 { "Can't ask or invite anyone" }
+                    @if pauses.is_empty() { p.sub { "Nobody is paused." } }
+                    @for x in &pauses {
+                        form.inline method="post" action="/review/pause" {
+                            input type="hidden" name="handle" value=(x.handle);
+                            input type="hidden" name="days" value="0";
+                            span { b { "@" (x.handle) } " " span.sub { (x.why) ", " (if x.until >= crate::limits::FOREVER { "until you decide".to_string() } else { format!("ends {}", crate::limits::when(x.until - now())) }) } }
+                            button.btn type="submit" { "Lift" }
+                        }
+                    }
+                    form.stack method="post" action="/review/pause" {
+                        input name="handle" placeholder="handle" required;
+                        input name="days" type="number" min="0" max="365" value="7" aria-label="Days";
+                        button.btn type="submit" { "Pause for these days" }
                     }
                 }
                 div.box {
@@ -1619,6 +1726,32 @@ async fn maker_flag(State(app): State<Shared>, h: HeaderMap, Form(f): Form<FlagF
         Err(r) => return r,
     };
     match app.set_flag(&m, f.handle.trim().trim_start_matches('@'), &f.flag, f.on == "1") {
+        Ok(()) => Redirect::to("/review").into_response(),
+        Err(e) => fail_page(&app, &p, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct PauseForm {
+    handle: String,
+    days: i64,
+}
+
+async fn pause_account(State(app): State<Shared>, h: HeaderMap, Form(f): Form<PauseForm>) -> Response {
+    let p = page(&app, &h);
+    if let Err(r) = same_site(&app, &h) {
+        return r;
+    }
+    let m = match moderator(&app, &p) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let done = (|| {
+        let db = app.db();
+        let Some(who) = db::account_by_handle(&db, f.handle.trim().trim_start_matches('@'))? else { return crate::market::fail(404, "nobody has that handle") };
+        crate::limits::set_pause(&db, &m, &who, f.days)
+    })();
+    match done {
         Ok(()) => Redirect::to("/review").into_response(),
         Err(e) => fail_page(&app, &p, e),
     }
@@ -2249,10 +2382,15 @@ async fn jams_page(State(app): State<Shared>, h: HeaderMap) -> Response {
         Ok(l) => l,
         Err(e) => return fail_page(&app, &p, e),
     };
-    let current = all.iter().find(|j| j.running()).cloned();
+    let current = all.iter().find(|j| j.running() && j.holiday.is_empty()).cloned();
+    let holidays: Vec<(&crate::jams::Jam, usize, Vec<Creation>)> = all
+        .iter()
+        .filter(|j| j.running() && !j.holiday.is_empty())
+        .map(|j| (j, app.jam_entries(j).map_or(0, |e| e.len()), p.me.as_ref().and_then(|m| app.could_enter(m, j).ok()).unwrap_or_default()))
+        .collect();
     let entries = current.as_ref().map(|j| app.jam_entries(j).unwrap_or_default()).unwrap_or_default();
     let mine = match (&p.me, &current) {
-        (Some(me), Some(_)) => app.could_enter(me).unwrap_or_default(),
+        (Some(me), Some(j)) => app.could_enter(me, j).unwrap_or_default(),
         _ => vec![],
     };
     let past: Vec<(crate::jams::Jam, Vec<crate::jams::Entry>)> = all.iter().filter(|j| j.over()).take(12).map(|j| (j.clone(), app.favourites(j).unwrap_or_default())).collect();
@@ -2275,7 +2413,16 @@ async fn jams_page(State(app): State<Shared>, h: HeaderMap) -> Response {
                     div.grid { @for e in &entries { (card(&e.creation)) } }
                 }
             }
-            None => { div.empty { "No jam is running just now." } }
+            None => { @if holidays.is_empty() { div.empty { "No jam is running just now." } } }
+        }
+        @for (j, n, mine) in &holidays {
+            div.jam {
+                span.kind { "Holiday jam" }
+                h2 { a href={ "/jams/" (j.slug) } { (j.theme) } }
+                @if !j.about.is_empty() { p { (j.about) } }
+                p.sub { (jam_dates(j)) " · " (entries_count(*n)) }
+                (enter_form(j, mine))
+            }
         }
         @if !coming.is_empty() {
             h2 { "Coming up" }
@@ -2322,7 +2469,7 @@ async fn jam_page(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<Stri
     };
     let entries = app.jam_entries(&j).unwrap_or_default();
     let mine = match &p.me {
-        Some(me) if j.running() => app.could_enter(me).unwrap_or_default(),
+        Some(me) if j.running() => app.could_enter(me, &j).unwrap_or_default(),
         _ => vec![],
     };
     let me = p.me.as_ref().map(|m| m.user_id.clone()).unwrap_or_default();
@@ -2490,7 +2637,7 @@ async fn piece_page(State(app): State<Shared>, h: HeaderMap, Path(id): Path<Stri
         let db = app.db();
         crate::pieces::get(&db, &id).ok().flatten()
     };
-    let Some((l, hidden, owner)) = listed.filter(|(l, hidden, owner)| crate::pieces::visible(l, *hidden, owner, p.me.as_ref(), young)) else {
+    let Some((l, ..)) = listed.filter(|(l, hidden, owner)| crate::pieces::visible(l, *hidden, owner, p.me.as_ref(), young)) else {
         return error_page(&app, &p, 404, "No piece has that id, or it isn't shown yet.");
     };
     let bytes = match app.piece_file(p.me.as_ref(), young, &id).await {

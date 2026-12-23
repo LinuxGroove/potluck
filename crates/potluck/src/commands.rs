@@ -52,6 +52,7 @@ pub enum Command {
     Msg(String),
     /// What follows `/r`: the words.
     Reply(String),
+    Party(String),
     /// To a place: x, then y if given, then z.
     Tp(Coord, Option<Coord>, Coord),
     /// To a player, by name; or, for ops, one player to another.
@@ -144,6 +145,8 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
         "msg" | "tell" | "w" | "whisper" => Ok(Command::Msg(args.into())),
         "r" | "reply" if args.is_empty() => Err("/r words: an answer to whoever last sent you a private message.".into()),
         "r" | "reply" => Ok(Command::Reply(args.into())),
+        "p" | "party" if args.is_empty() => Err("/p words: only your party sees them.".into()),
+        "p" | "party" => Ok(Command::Party(args.into())),
         "tp" | "teleport" => {
             let parts: Vec<&str> = args.split_whitespace().collect();
             let coords: Option<Vec<Coord>> = parts.iter().map(|p| Coord::parse(p)).collect();
@@ -222,6 +225,7 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
 pub const HELP: &[(&str, &str)] = &[
     ("/msg NAME words", "only they see them"),
     ("/r words", "answers the last private message"),
+    ("/p words", "only your party sees them, wherever they are"),
     ("/tp X Y Z  or  /tp NAME", "go there, while building"),
     ("/gamemode survival  or  creative", "switch, as in Settings"),
     ("/gamemode spectator", "float and watch; survival or creative ends it"),
@@ -407,6 +411,8 @@ pub fn local(cmd: Result<Command, String>, text: &str, mut h: Here) {
             }
             h.say(if on { "Flying: Jump rises, Crouch sinks." } else { "Walking." });
         }
+        // through the market, not this world
+        Command::Party(words) => h.chat.party.push(words),
         Command::Msg(_) | Command::Reply(_) | Command::ModeOf { .. } | Command::Op(_) | Command::Deop(_) => h.chat.out.push(Say { text: text.into(), place: None }),
     }
 }
@@ -870,7 +876,7 @@ pub struct Words<'a> {
 }
 
 const AI: &str = "/ai list: where every AI player is and what it's doing. /ai find NAME: where any player is. /tp NAME OTHER sends one. /ai pause, /ai resume and /ai stop hold, free or send away the AI players.";
-const COMMANDS: &[&str] = &["/find", "/fly", "/gamemode", "/help", "/home", "/msg", "/r", "/tp"];
+const COMMANDS: &[&str] = &["/find", "/fly", "/gamemode", "/help", "/home", "/msg", "/p", "/r", "/tp"];
 const OP_COMMANDS: &[&str] = &["/ai", "/deop", "/give", "/kit", "/op", "/season", "/time", "/weather"];
 const QUANTITIES: &[&str] = &["1", "5", "10", "32", "64"];
 

@@ -12,7 +12,7 @@ The concept is idea 26 in [game-ideas](https://github.com/LinuxGroove/game-ideas
 
 ## Playing
 
-The first time, the game asks your birthday (it sets what you can do online and isn't kept), a name and a look. **Play alone** makes a world: choose **Survival** to gather, craft, eat and get through the night, or **Creative** to build with every block and fly. **Play online** takes you to the official server's Lobby, where arches lead to always-on worlds and mini games. The Gnome Gardeners on the Green tell you the island's story (its old greens went cold long ago; light them again) and answer questions, the next goal shows at the top left in survival, and **Goals** (J, or the pause menu) lists them all.
+The first time, the game asks your birthday (it sets what you can do online and isn't kept), a name and a look. **My worlds** makes a world: choose **Survival** to gather, craft, eat and get through the night, or **Creative** to build with every block and fly. **Play** has every game and world, and the way to the official server's Lobby, where arches lead to always-on worlds and mini games. The Gnome Gardeners on the Green tell you the island's story (its old greens went cold long ago; light them again) and answer questions, the next goal shows at the top left in survival, and **Goals** (J, or the pause menu) lists them all.
 
 | | Keyboard and mouse | Controller |
 |---|---|---|
@@ -39,14 +39,14 @@ If the game closes by itself, it leaves a crash report and its log in the `logs`
 
 ### Playing with friends
 
-- **On the same network:** one player chooses Host a world; the others choose Join a world, where the world shows up by itself.
+- **On the same network:** one player hosts a world from My worlds (X, or F); the others choose Join a world, where the world shows up by itself.
 - **Over the internet:** run `potluck-server` somewhere friends can reach (below), and everyone joins by its address: `192.168.1.20`, `potluck.example.org:47126` or `https://potluck.example.org`. Servers listed on the market show under **Servers on the market** in Join a world.
 
 Creations the host or anyone else brings into a world are sent to everyone who joins, and Tweak changes show for everyone at once.
 
 ## The market
 
-Share something you made from Look inside: **Share to Everyone** puts it on the market at [market.potluck.linuxgroove.com](https://market.potluck.linuxgroove.com) once a moderator has looked at it, and **Share by code only** gives it a code for the people you tell. Each creation keeps one code, and sharing it again makes its next version. On the web anyone can read its code, its versions and what changed in each, and its family tree of remixes.
+Share something you made from Look inside: **Share to Everyone** puts it on the market at [market.potluck.linuxgroove.com](https://market.potluck.linuxgroove.com) once a moderator has looked at it, and **Share by code only** gives it a code for the people you tell. Each creation keeps one code, and sharing it again makes its next version. **Test with friends** makes a draft first: a code of its own that only your friends can load, for a week. If a new version turns out broken, **Go back a version** puts the one before it out again. On the web anyone can read its code, its versions and what changed in each, and its family tree of remixes.
 
 Remix something from the market and change it, and **Suggest my change to the original** sends your change to its maker. They see it under **Changes others suggested**, can try your remix in their world, and merge it into theirs from the game, with your name on the change.
 
@@ -60,7 +60,7 @@ Each week a moderator sets a theme ("Things that float") on the market's **Jams*
 
 ### Younger players and parents
 
-The first time the game starts it asks the player's birthday (month and year, not kept), which sets whether they play as a younger player (under 13). Younger players share by code only, for friends; they can't send suggestions to other makers; their market profile has no line about them; and the server list shows only servers that say they're for all ages, while listed servers that don't turn them away (a friend's world always lets them in). **Settings, Parent settings** changes the age and can turn sharing or servers from the market's list off, behind a PIN of 4 to 8 numbers, kept only as a hash. A forgotten PIN can be cleared by deleting the `parent_pin` line from `settings.toml` in Potluck's folder.
+The first time the game starts it asks the player's birthday (month and year, not kept), which sets whether they play as a younger player (under 13). Younger players share by code only, for friends; they can't send suggestions to other makers; their market profile has no line about them; and the server list shows only servers that say they're for all ages, while listed servers that don't turn them away (a friend's world always lets them in). **Settings, Family** changes the age and can turn sharing or servers from the market's list off, behind a PIN of 4 to 8 numbers, kept only as a hash. A forgotten PIN can be cleared by deleting the `parent_pin` line from `settings.toml` in Potluck's folder.
 
 On the market, a moderator can mark a creation **Checked for all ages** (when they list it, or later on its page), and Explore has a filter for those. The base game's creations are checked for all ages, and a new version starts without the mark until someone looks again.
 

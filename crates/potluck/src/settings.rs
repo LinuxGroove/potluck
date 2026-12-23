@@ -36,6 +36,11 @@ pub struct Settings {
     /// keeps them in another mode (a server's `mode`, or an op's
     /// `/gamemode`): what's saved, and what they go back to on leaving.
     #[serde(skip)]
+    pub mask: Option<crate::video::Mask>,
+    /// The uniform the game being played has them in (`stage`). Not kept.
+    #[serde(skip)]
+    pub dress: Option<crate::stage::Dress>,
+    #[serde(skip)]
     pub own_survival: Option<bool>,
     /// Holding Ctrl sprints, instead of a press turning sprint on and off.
     pub sprint_hold: bool,
@@ -83,6 +88,9 @@ pub struct Settings {
     pub name_tags: bool,
     /// The next goal to do, at the top left while playing.
     pub next_goal: bool,
+    /// Whether a game may move, restyle or replace parts of the HUD; off
+    /// keeps Potluck's own.
+    pub game_huds: bool,
     /// A hurt pushes you back a little.
     pub knockback: bool,
     /// How health and hunger show: "icons" (hearts and drumsticks),
@@ -105,11 +113,16 @@ pub struct Settings {
     pub minimap_turns: bool,
     /// Waypoints' names and distances over the world.
     pub waypoint_labels: bool,
+    /// Streamer mode: other players show as "Player 12", chat is hidden and
+    /// codes and addresses are covered, for playing where others watch.
+    pub streamer: bool,
     /// A parent can turn chat off: no lines shown, none sent.
     pub chat: bool,
     /// Who may join this player's world when they share it from home:
     /// "friends" or "code" (anyone with the code).
     pub world_who: String,
+    /// Has friends on the market, so the game asks who's on (`party.rs`).
+    pub has_friends: bool,
     /// Worlds shared from home always go through LinuxGroove's relay, so
     /// friends never see this computer's address. On for younger players.
     pub through_relay: bool,
@@ -165,6 +178,8 @@ impl Default for Settings {
             market: crate::share::DEFAULT_MARKET.into(),
             device: String::new(),
             survival: false,
+            mask: None,
+            dress: None,
             own_survival: None,
             sprint_hold: false,
             spectator: false,
@@ -185,6 +200,7 @@ impl Default for Settings {
             left_handed: false,
             name_tags: false,
             next_goal: true,
+            game_huds: true,
             knockback: true,
             vitals: "icons".into(),
             vitals_shake: true,
@@ -194,8 +210,10 @@ impl Default for Settings {
             minimap: "middle".into(),
             minimap_turns: false,
             waypoint_labels: true,
+            streamer: false,
             chat: true,
             world_who: "friends".into(),
+            has_friends: false,
             through_relay: false,
             share_worlds: true,
             join_worlds: true,
@@ -217,42 +235,7 @@ fn default_name() -> String {
     petname(&random_hex(6))
 }
 
-const PET_ADJECTIVES: [&str; 48] = [
-    "Brave", "Bright", "Calm", "Clever", "Cozy", "Curious", "Dapper", "Eager", "Fancy", "Fluffy", "Friendly", "Gentle", "Giddy", "Glad", "Golden", "Happy", "Humble", "Jolly", "Kind", "Lively", "Lucky", "Merry", "Mighty", "Mossy",
-    "Nimble", "Noble", "Peppy", "Plucky", "Polite", "Proud", "Quick", "Quiet", "Rosy", "Silly", "Sleepy", "Snappy", "Snug", "Sunny", "Swift", "Tidy", "Toasty", "Tiny", "Warm", "Whistling", "Wild", "Wise", "Witty", "Zesty",
-];
-const PET_ANIMALS: [&str; 40] = [
-    "Badger", "Beaver", "Bunny", "Capybara", "Cricket", "Crow", "Duckling", "Falcon", "Ferret", "Finch", "Fox", "Frog", "Gecko", "Goat", "Heron", "Hedgehog", "Kitten", "Koala", "Lamb", "Llama", "Magpie", "Marmot", "Mole", "Moth", "Newt", "Otter", "Owl", "Panda",
-    "Penguin", "Pony", "Puffin", "Quail", "Robin", "Seal", "Sparrow", "Squirrel", "Tortoise", "Turtle", "Vole", "Wombat",
-];
-
-/// A friendly name made from `seed` (any text): the same seed, the same name.
-/// Adjective, adjective, animal, as in Dustin Kirkland's petname, with the
-/// words run together and 20 letters at most.
-pub fn petname(seed: &str) -> String {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in seed.bytes() {
-        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
-    }
-    let mut next = |n: usize| {
-        h ^= h >> 29;
-        h = h.wrapping_mul(0xbf58476d1ce4e5b9);
-        h ^= h >> 32;
-        (h % n as u64) as usize
-    };
-    let a = PET_ADJECTIVES[next(PET_ADJECTIVES.len())];
-    let mut b = PET_ADJECTIVES[next(PET_ADJECTIVES.len())];
-    if b == a {
-        b = PET_ADJECTIVES[(PET_ADJECTIVES.iter().position(|w| *w == a).unwrap_or(0) + 1) % PET_ADJECTIVES.len()];
-    }
-    let animal = PET_ANIMALS[next(PET_ANIMALS.len())];
-    let full = format!("{a}{b}{animal}");
-    if full.chars().count() <= 20 {
-        full
-    } else {
-        format!("{a}{animal}")
-    }
-}
+pub use potluck_catalog::names::petname;
 
 /// Where Potluck keeps settings, creations and worlds.
 pub fn data_dir() -> PathBuf {
@@ -299,14 +282,34 @@ impl Settings {
     /// The look this player wears: the one they chose, or one picked from
     /// this device's id, the same every time.
     pub fn look(&self) -> crate::skins::Look {
+        if let Some(d) = &self.dress {
+            return d.over(&self.skin_id()).look(0);
+        }
+        self.own_look()
+    }
+
+    /// The player's own look, whatever the game being played has them in.
+    pub fn own_look(&self) -> crate::skins::Look {
+        if let Some(m) = &self.mask {
+            return m.look().clone();
+        }
         let n = crate::skins::device_number(&self.device);
         let look = self.skin.as_ref().map_or_else(|| crate::skins::pick(n).clone(), |s| s.look(n));
         look.wearing(self.pieces.iter().filter_map(|id| crate::pieces::cached(id).map(|p| (id.clone(), p))).collect())
     }
 
+    /// The name this player goes by where they are: their own, or the
+    /// made-up one while they're incognito.
+    pub fn shown_name(&self) -> &str {
+        self.mask.as_ref().map_or(&self.name, |m| &m.name)
+    }
+
     /// The tag this player may show now, as hosts will resolve it (`own:ID`,
     /// `house:NAME` or empty): their choice, backed by a pass that hasn't run out.
     pub fn my_tag(&self) -> String {
+        if self.mask.is_some() {
+            return String::new();
+        }
         crate::tagpass::resolve_own(&self.tag_pass, &self.tag_choice)
     }
 
@@ -317,7 +320,10 @@ impl Settings {
 
     /// The skin to tell other games about.
     pub fn skin_id(&self) -> crate::skins::SkinId {
-        self.skin.clone().unwrap_or_else(|| self.look().skin())
+        if let Some(m) = &self.mask {
+            return m.look().skin();
+        }
+        self.skin.clone().unwrap_or_else(|| self.own_look().skin())
     }
 
     /// A PIN as it's kept: never the digits themselves.

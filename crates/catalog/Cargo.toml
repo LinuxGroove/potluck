@@ -1,0 +1,11 @@
+[package]
+name = "potluck-catalog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "What Potluck says about a game or creation when it lists it: genres, themes and the facts of play, checked the same way by the game and the market"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "display"] }

@@ -41,7 +41,7 @@ pub const TEST_MODULE: &str = r#"
 local test = {}
 -- what the harness and the module share: the cases, and what the harness
 -- says about the world before each part of a case runs
-local h = { cases = {}, running = false, kinds = {}, bodies = {}, health = {}, absorb = {}, foods = {}, shown = {}, asked = {}, heard = {}, sent = {} }
+local h = { cases = {}, people = {}, running = false, kinds = {}, bodies = {}, health = {}, absorb = {}, foods = {}, shown = {}, asked = {}, heard = {}, sent = {}, stage = {}, saved = {} }
 local function ask(op, ...)
 	if not h.running or not coroutine.isyieldable() then
 		error("test." .. op .. " works only in a case, while the creation's tests run", 3)
@@ -71,7 +71,13 @@ function test.case(name, fn)
 end
 -- what a player does, and time passing: these hand over to the game
 function test.wait(seconds) ask("wait", seconds) end
-function test.player(name, opts) return ask("player", name, opts) end
+function test.player(name, opts)
+	local p = ask("player", name, opts)
+	h.people[p.id] = p
+	return p
+end
+-- 0.18: a player goes; test.player with the same name brings them back
+function test.leave(player) ask("leave", player) end
 function test.move(player, at) return ask("move", player, at) end
 function test.place(player, at, block, facing) return ask("place", player, at, block, facing) end
 function test.dig(player, at) return ask("dig", player, at) end
@@ -95,11 +101,16 @@ function test.answer(player, choice) ask("answer", player, choice) end
 function test.hold(player, block) ask("hold", player, block) end
 function test.from_half(player, topic, value) ask("from_half", player, topic, value) end
 function test.danger(level) ask("danger", level) end
+function test.holiday(name) ask("holiday", name) end
 function test.rule(name, on) ask("rule", name, on) end
 function test.daytime(time) ask("daytime", time) end
 -- 0.16: the host opens or closes the share screen (`world.sharing`)
 function test.sharing(on) ask("sharing", on) end
 -- 0.17: whether a creation has a player carry something (`world.carry`)
+-- 0.18: what `@potluck/shop` offered a player last, them saying yes, and what they have
+function test.offered(player) return ask("offered", player) end
+function test.get(player, product) ask("get", player, product) end
+function test.owns(player, product) return ask("owns", player, product) end
 function test.carrying(player) return ask("carrying", player) end
 -- 0.11: a player types a command creations answer ("home"), heard as `command`
 function test.command(player, name) ask("command", player, name) end
@@ -146,6 +157,16 @@ function test.shown(player, id)
 	seen("shown")
 	local s = h.shown[pid(player, "shown")]
 	return s and s[id]
+end
+-- 0.18: what `@potluck/stage` has a player see: camera, world, music, dress, moves, title
+function test.stage(player)
+	seen("stage")
+	return h.stage[pid(player, "stage")] or {}
+end
+-- 0.18: what `@potluck/saves` keeps for a player, here or gone
+function test.saved(player)
+	seen("saved")
+	return h.saved[pid(player, "saved")] or {}
 end
 function test.asked(player)
 	seen("asked")
@@ -263,6 +284,79 @@ pub fn run_in(creation: &Creation, seed: u32, bytes: &[u8]) -> Report {
     Report { name, problem: None, cases }
 }
 
+/// Plays a creation with bots in a copy of the world for a while, and says
+/// what one of them saw, what it printed and what went wrong: the dev
+/// bridge's `play` with `bots`.
+pub fn rehearse(creation: &Creation, seed: u32, bytes: &[u8], bots: usize, seconds: u32) -> Result<String, String> {
+    let world = Voxels::decode(seed, bytes).unwrap_or_else(|| Voxels::empty(seed));
+    let started = Instant::now();
+    let (h, case) = play_bots(creation, world, bots, seconds)?;
+    let vm = &h.scripts.vms[&h.id];
+    let mut s = format!("{}: {bots} bots played {:.0} s (worked out in {:.0} s). What the first of them saw, as it changed, and what the creation printed:\n", creation.manifest.name, case.played, started.elapsed().as_secs_f32());
+    for l in &vm.log {
+        s.push_str(l);
+        s.push('\n');
+    }
+    match case.problem {
+        Some(p) => s.push_str(&format!("It stopped: {p}\n")),
+        None => s.push_str("Nothing went wrong.\n"),
+    }
+    s.push_str(&vm.budget());
+    Ok(s)
+}
+
+/// How a game's trial for the Arcade went (`potluck-server --trial`): the
+/// market judges the numbers (`arcade::judged` there).
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct Trial {
+    /// What went wrong, in words for its maker; empty when nothing did.
+    pub problem: String,
+    pub cases: usize,
+    pub bots: usize,
+    /// Real time its ticks took, in ms: for each tenth of a second of play,
+    /// and the longest.
+    pub tick_ms: f32,
+    pub peak_ms: f32,
+    pub memory_mb: f32,
+}
+
+/// Runs a game's own tests in `world`, then a room of bots playing it on
+/// empty land, as an Arcade copy would run it.
+pub fn trial(creation: &Creation, world: &Voxels, bots: usize, seconds: u32) -> Trial {
+    let mut t = Trial { bots, ..Default::default() };
+    let r = run(creation, world);
+    t.cases = r.cases.len();
+    if let Some(p) = &r.problem {
+        t.problem = format!("Its own tests have to pass, and {p}.");
+        return t;
+    }
+    if let Some(c) = r.cases.iter().find(|c| !c.passed) {
+        t.problem = format!("Its own test \"{}\" failed: {}", c.name, c.problem.as_deref().unwrap_or("it failed"));
+        return t;
+    }
+    match play_bots(creation, Voxels::empty(crate::world::VOID_SEED), bots, seconds) {
+        Err(e) => t.problem = format!("It didn't start: {e}"),
+        Ok((h, case)) => {
+            if let Some(p) = case.problem {
+                t.problem = format!("With {bots} bots playing it stopped: {p}");
+            }
+            t.tick_ms = h.spent.as_secs_f32() * 1000.0 / (case.played * 10.0).max(1.0);
+            t.peak_ms = h.longest.as_secs_f32() * 1000.0;
+            t.memory_mb = h.scripts.vms[&h.id].memory() as f32 / (1 << 20) as f32;
+        }
+    }
+    t
+}
+
+fn play_bots(creation: &Creation, world: Voxels, bots: usize, seconds: u32) -> Result<(Harness, Case), String> {
+    let actions: Vec<String> = creation.manifest.actions.keys().map(|a| format!("{a:?}")).collect();
+    let src = format!("local BOTS, SECONDS, ACTIONS = {bots}, {seconds}, {{{}}} {}", actions.join(", "), include_str!("testing/bots.luau"));
+    let mut h = Harness::new(creation, world, &src)?;
+    h.sent_on = true;
+    let case = h.case(0, "bots");
+    Ok((h, case))
+}
+
 /// One case's world: the creation running alone, with its test file loaded.
 struct Harness {
     id: String,
@@ -287,6 +381,20 @@ struct Harness {
     sent: BTreeMap<u32, BTreeMap<String, (serde_json::Value, u32)>>,
     /// Trees falling (`world.fell`), as the host would fall them.
     trunks: crate::trunk::Trunks,
+    /// Players go where `world.send` says, as their games would take them
+    /// (tests put players where they want them themselves).
+    sent_on: bool,
+    /// What the creation keeps for each player (`test.saved`), by name,
+    /// those it can't keep anything for, and everyone who ever came.
+    saved: BTreeMap<String, serde_json::Value>,
+    unsaved: std::collections::BTreeSet<String>,
+    /// What it was last seen to offer each player (`test.offered`), and all it offers.
+    offered: BTreeMap<u32, String>,
+    offers: Vec<String>,
+    came: Vec<(u32, String)>,
+    /// Real time the creation's ticks took, together and the longest.
+    spent: Duration,
+    longest: Duration,
 }
 
 /// Why a case stops early.
@@ -297,13 +405,13 @@ enum Stop {
 
 impl Harness {
     fn new(creation: &Creation, voxels: Voxels, src: &str) -> Result<Harness, String> {
-        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default() };
+        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default(), sent_on: false, saved: BTreeMap::new(), unsaved: Default::default(), offered: BTreeMap::new(), offers: creation.manifest.products.keys().cloned().collect(), came: vec![], spent: Duration::ZERO, longest: Duration::ZERO };
         h.scripts.start(creation, &mut h.herd).map_err(|e| format!("it didn't start: {e}"))?;
         let Harness { scripts, voxels, herd, id, .. } = &mut h;
         let vm = scripts.vms.get_mut(id.as_str()).ok_or("it didn't start")?;
         let mut log = Vec::new();
         // the top level runs with a load's time, as main.luau's does
-        vm.session(voxels, herd, &[], &mut scripts.out, id, 0.0, &mut log, |lua, _| lua.load(src).set_name(format!("@{FILE}")).exec()).map_err(|e| format!("{FILE} didn't load: {e}"))?;
+        vm.session(voxels, herd, &[], &mut scripts.out, id, 0.0, &mut log, |lua, vm| lua.load(src).set_name(format!("@{FILE}")).call::<()>(vm.test_harness.clone())).map_err(|e| format!("{FILE} didn't load: {e}"))?;
         Ok(h)
     }
 
@@ -418,6 +526,7 @@ impl Harness {
 
     fn tell(&mut self) -> mlua::Result<()> {
         self.listen();
+        self.scripts.shared.lock().unwrap().saves.note(&self.came, &mut self.saved);
         let players = self.scripts.players.clone();
         let (shown, asked) = {
             let sh = self.scripts.shared.lock().unwrap();
@@ -445,7 +554,7 @@ impl Harness {
                 }
             }
         }
-        let Harness { scripts, herd, id, health, absorb, heard, sent, .. } = self;
+        let Harness { scripts, herd, id, health, absorb, heard, sent, saved, came, .. } = self;
         let vm = scripts.vms.get_mut(id.as_str()).expect("the creation runs");
         let lua = &vm.lua;
         let h = vm.test_harness.clone();
@@ -466,6 +575,13 @@ impl Harness {
         }
         h.set("bodies", bodies)?;
         let healths = lua.create_table()?;
+        // where they are now, in the tables test.player gave
+        let people: Table = h.get("people")?;
+        for p in &players {
+            if let Some(t) = people.get::<Option<Table>>(p.id)? {
+                t.raw_set("position", script::vector(p.pos))?;
+            }
+        }
         for p in &players {
             healths.set(p.id, health.get(&p.id).copied().unwrap_or(20.0))?;
         }
@@ -485,6 +601,18 @@ impl Harness {
             s.set(pid, lua.create_table_from(pieces)?)?;
         }
         h.set("shown", s)?;
+        let s = lua.create_table()?;
+        for p in &players {
+            s.set(p.id, scripts.shared.lock().unwrap().stages.of(p.id).to_lua(lua)?)?;
+        }
+        h.set("stage", s)?;
+        let s = lua.create_table()?;
+        for (pid, name) in came.iter() {
+            if let Some(v) = saved.get(name) {
+                s.set(*pid, script::from_json(lua, v)?)?;
+            }
+        }
+        h.set("saved", s)?;
         let a = lua.create_table()?;
         for (pid, panel) in asked {
             let t = lua.create_table()?;
@@ -529,6 +657,12 @@ impl Harness {
         }
     }
 
+    /// Players' progress, as a host would open and keep it.
+    fn keep_saves(&mut self) {
+        let here: Vec<u32> = self.came.iter().map(|p| p.0).filter(|&p| self.scripts.players.iter().any(|q| q.id == p) || self.scripts.leaving(p)).collect();
+        self.scripts.shared.lock().unwrap().saves.pretend(&self.came, &here, &mut self.saved, &self.unsaved);
+    }
+
     /// World time passing, as the game passes it.
     fn pass(&mut self, secs: f32) {
         let steps = (secs.max(0.0) / STEP).round() as usize;
@@ -536,7 +670,12 @@ impl Harness {
             creatures::step(&mut self.herd, &self.voxels, STEP, &mut self.rng);
             let people: Vec<Vec3> = self.scripts.players.iter().map(|p| p.pos).collect();
             creatures::doors(&mut self.herd, &mut self.voxels, &people, STEP);
+            let began = Instant::now();
             self.scripts.tick(&mut self.voxels, &mut self.herd, STEP);
+            let took = began.elapsed();
+            self.spent += took;
+            self.longest = self.longest.max(took);
+            self.keep_saves();
             creatures::separate(&mut self.herd, &self.voxels, &people);
             // what play would send to players' games, done here; and what
             // lay on the ground is picked up at once
@@ -553,6 +692,15 @@ impl Harness {
                 self.scripts.hurt_player(pid, amount);
             }
             self.scripts.mark_fallen(&landed.lying);
+            if self.sent_on {
+                let sends = std::mem::take(&mut self.scripts.shared.lock().unwrap().sends);
+                for (pid, to, _, _) in sends {
+                    self.make_land_round(to);
+                    if let Some(p) = self.scripts.players.iter_mut().find(|p| p.id == pid) {
+                        p.pos = to;
+                    }
+                }
+            }
             let _ = self.scripts.pocket_changes();
             for (pid, points, _) in self.scripts.absorb_changes() {
                 let a = self.absorb.entry(pid).or_insert(0.0);
@@ -678,7 +826,7 @@ impl Harness {
                 nothing
             }
             "player" => {
-                let n = self.scripts.players.len() as u32;
+                let n = self.came.len() as u32;
                 let name = arg(1).and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap_or_else(|| format!("Tester {}", n + 1));
                 let opts = match arg(2) {
                     Some(Value::Table(t)) => Some(t.clone()),
@@ -689,6 +837,26 @@ impl Harness {
                     Vec3::new(g.x, self.voxels.top(g.x as i32, g.z as i32) as f32 + 1.0, g.z)
                 });
                 self.make_land_round(at);
+                // what they come with from before (`saved`), or false for a
+                // player nothing can be kept for
+                match opts.as_ref().and_then(|o| o.get::<Value>("saved").ok()) {
+                    Some(Value::Boolean(false)) => {
+                        self.unsaved.insert(name.clone());
+                    }
+                    Some(v @ Value::Table(_)) => {
+                        let j = script::to_json(&v, 0).filter(|j| j.is_object()).ok_or_else(|| Stop::Problem("test.player: saved is a table of what saves.set would keep, by key".into()))?;
+                        self.saved.insert(name.clone(), j);
+                    }
+                    _ => {}
+                }
+                // what they have in it for good already
+                let owns: Vec<String> = opts.as_ref().and_then(|o| o.get::<Option<Vec<String>>>("owns").ok().flatten()).unwrap_or_default();
+                if let Some(id) = owns.iter().find(|id| !self.offers.contains(id)) {
+                    return Err(Stop::Problem(format!("test.player: there's no [products.{id}] in potluck.toml")));
+                }
+                for id in &owns {
+                    self.scripts.shared.lock().unwrap().shop.got(&self.id, FIRST_PLAYER + n, id);
+                }
                 let survival = opts.as_ref().and_then(|o| o.get::<Option<bool>>("survival").ok().flatten()).unwrap_or(false);
                 // what they carry, put in their pockets as the game would
                 let mut pockets = crate::items::Slots::default();
@@ -700,11 +868,18 @@ impl Harness {
                 }
                 let p = PlayerInfo { id: FIRST_PLAYER + n, name, pos: at };
                 self.scripts.players.push(p.clone());
+                self.came.push((p.id, p.name.clone()));
                 self.scripts.set_pockets(p.id, survival, &pockets.filled(), 0, None);
                 // known by name at once, for their XP and charms
                 self.scripts.shared.lock().unwrap().names.insert(p.id, p.name.clone());
                 self.health.insert(p.id, 20.0);
                 one(Value::Table(script::player_table(self.lua(), &p).map_err(fail)?))
+            }
+            "leave" => {
+                let p = self.player(arg(1), "leave")?;
+                self.scripts.players.retain(|q| q.id != p.id);
+                self.health.remove(&p.id);
+                nothing
             }
             "move" => {
                 let p = self.player(arg(1), "move")?;
@@ -890,6 +1065,14 @@ impl Harness {
                 self.scripts.set_rules(rules);
                 nothing
             }
+            "holiday" => {
+                let name = arg(1).and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap_or_default();
+                if !name.is_empty() && !potluck_catalog::theme(&name).is_some_and(|t| t.1 == potluck_catalog::Sort::Holiday) {
+                    return Err(Stop::Problem(format!("test.holiday: \"{name}\" isn't a holiday (christmas, halloween and the others in the list of themes)")));
+                }
+                self.scripts.set_holiday(Some(name));
+                nothing
+            }
             "danger" => {
                 let level = arg(1).and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap_or_default();
                 let d = script::Danger::parse(&level).ok_or_else(|| Stop::Problem(format!("test.danger: \"{level}\" isn't a danger (peaceful, gentle, normal or hard)")))?;
@@ -899,6 +1082,29 @@ impl Harness {
             "sharing" => {
                 let on = arg(1).and_then(|v| v.as_boolean()).unwrap_or(false);
                 self.scripts.set_sharing(on);
+                nothing
+            }
+            "offered" => {
+                let p = self.player(arg(1), "offered")?.id;
+                for (pid, _, product) in self.scripts.shared.lock().unwrap().shop.take_offers() {
+                    self.offered.insert(pid, product);
+                }
+                match self.offered.remove(&p) {
+                    Some(id) => one(Value::String(self.lua().create_string(id).map_err(fail)?)),
+                    None => one(Value::Nil),
+                }
+            }
+            "get" | "owns" => {
+                let p = self.player(arg(1), &op)?.id;
+                let id = arg(2).and_then(|v| v.as_string().map(|s| s.to_string_lossy())).unwrap_or_default();
+                let mut sh = self.scripts.shared.lock().unwrap();
+                if op == "owns" {
+                    return one(Value::Boolean(sh.shop.owns(&self.id, p, &id)));
+                }
+                if !self.offers.contains(&id) {
+                    return Err(Stop::Problem(format!("test.get: there's no [products.{id}] in potluck.toml")));
+                }
+                sh.shop.got(&self.id, p, &id);
                 nothing
             }
             "carrying" => {

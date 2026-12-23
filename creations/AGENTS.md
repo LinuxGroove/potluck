@@ -19,7 +19,9 @@ For every function's signature on one page, see the [API quick reference](https:
 
 Modules are versioned on their own, never by the game's version: `require("@potluck/world")` or, to be exact, `require("@potluck/world@0.34")`. A newer minor version only adds to an older one, so a creation made for `world 0.1` runs with 0.34. The game's `docs/api.md` is the promise that goes with the versions, and lists the limits.
 
-### `@potluck/world` 0.51
+<!-- page: world | Blocks, places, creatures' bodies, players and timers: the base of `@potluck/world` -->
+
+### `@potluck/world` 0.54
 
 Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` working on them, `.x`, `.y` and `.z` to read them. A table `{ x, y, z }` works too. y is up; one block is 1.
 
@@ -49,7 +51,7 @@ Positions are Luau vectors: `vector.create(x, y, z)`, with `+`, `-` and `*` work
 - The Long Dusk (0.33) is a second place, far past the wild where nobody walks to it (from x = 20480 east), where the sun never moves: high over the salt flats and mesas of the Glare in the west, low over the copper woods of the Gold, setting in the Gloaming and gone in the frozen Long Night in the east. `world.place(pos)` says which place a spot is in, `"home"` or `"dusk"`, and `world.biome` names its lands `"glare"`, `"gold"`, `"gloaming"` and `"long_night"`. `world.daylight(pos)` there is its own standing sun's light. `world.send(player, pos, name?)` sends a player there at once, through the dark as a waypoint does, landing on the ground near `pos` (or exactly there when it's clear), and their game says "You're at" `name` (the place's, if it's left out); it says whether it sent them, and a later send to the same player replaces it. The Long Dusk creation's mirrors are the way there and back. Its own blocks: `"Dusk grass"`, `"Gloam grass"`, `"Rime"`, `"Salt crust"`, `"Duskstone"` and `"Duskstone bricks"` (with stairs, slabs and walls), `"Glarestone"`, `"Sunstone ore"`, `"Starglass"`, `"Nightglass"`, duskwood (`"Duskwood log"`, `"Duskwood leaves"`, `"Duskwood planks"`, with stairs and slabs), `"Ember pod"`, `"Lamp lily"` and `"Sunreed"`. Base creations that build or bring creatures round players leave players in the Long Dusk alone; a creation of yours should too, unless it's made for there.
 - `world.send(player, pos, name, { facing = spot })` (the last part new in 0.53) sends a player somewhere at once, looking at `facing`. A spectator (`arena.mode`) arrives exactly at `pos`, in the air if that is where it is.
 - `world.players()` is a list of players; `world.nearest_player(pos, radius?)` is the nearest one, or nil. A player is `{ id, name, position }`.
-- `world.spawn(kind, pos)` adds a creature; `world.creatures(kind?)` lists this creation's creatures by id.
+- `world.spawn(kind, pos)` adds a creature; `world.creatures(kind?)` lists the ids of this creation's creatures. `world.get_creature(id)` (new in 0.54) is the creature with that id, the same table its handlers have as `self`, or nil once it's gone: `for _, id in world.creatures(Gem) do local gem = world.get_creature(id) ... end`.
 - `world.spot(name)` is a named place: `"green"`, `"paddock"`, `"creek"` (north-east of the Green), `"start"`.
 - `world.say(text)` shows a message to everyone. `world.time()` is seconds since the world started. `world.sharing()` (new in 0.51) is true while the host has the Share this world screen open, so a game can hold its countdown until they're done. `world.carry(player, body)` (new in 0.52) has a player carry something: `body` is boxes as a creature's (`size`, `at`, `color`, at most 64), drawn in 3D in their hand in place of what they hold, and no bigger than a block. While they carry it, Interact is heard as `item_used` (with no item) whatever they aim at. `world.carry(player, nil)` puts it down. `world.random()` is 0 to 1; `world.random(a, b)` is between a and b.
 - `print(...)` writes to the creation's log, shown in Look inside.
@@ -70,6 +72,8 @@ world.on("player_left", function(player) print(player.name .. " went home") end)
 - `world.after(seconds, fn)` calls `fn` once, `seconds` from now; `world.every(seconds, fn)` calls it every `seconds`. Both return an id for `world.cancel(id)`. Timers run on the world's ticks, ten a second, so 0.1 is the shortest; at most 64 wait at once.
 - `world.on(event, fn)`: `"player_joined"` when someone arrives in the world and `"player_left"` when they go, each with the player. Players already here when the creation starts are in `world.players()`. Block events are below (0.5).
 - A creation's top level runs again when it reloads, and sets its timers and handlers up again. Timers started inside handlers don't carry over a reload.
+
+<!-- page: players | What players carry, health, day and light, and hearing what players do -->
 
 The blocks players carry (new in 0.3), for trading, crafting and prizes:
 
@@ -132,6 +136,8 @@ end)
 - It shares the 64 a tick with the block events.
 - `world.on("item_placed", fn)` (new in 0.48) hears a player press Place on a block with a seed in hand (any item whose name ends in "seeds"), calling `fn(player, at, name)` with the middle of the block and the seed's name. Plant it there; `block_used` doesn't hear sowing.
 - `world.aims(item, on?)` (0.19) makes a thing to hold always aimed: Interact with it in hand is heard as `item_used` whatever it points at, a block or a creature in reach too (aiming at the middle of it), and never as `block_used` or `used`. `world.aims(item, false)` makes it as before.
+
+<!-- page: fighting | Shooting, throwing, danger, XP, healing, hurting and guarding -->
 
 Shooting and throwing (new in 0.19), for bows, slings, spears and anything else that flies:
 
@@ -245,6 +251,8 @@ world.guard(player, 1)     -- every hurt in full again
 - `world.guard(player, share)` is how much of every `world.hurt` reaches that player, 0 to 1, from any creation: a Gloomling's bite, say. Falls, which the player's own game works out, aren't guarded. It stays until the creation changes it again, stops, or the player leaves.
 - When several creations set it, their shares multiply. A hurt armor shouldn't help with, like starving or burning, says `{ guarded = false }`: `world.hurt(player, 1, { down_to = 10, guarded = false })`. `down_to` holds either way.
 
+<!-- page: gear | What players wear and hold, tools, and what breaking a block gives -->
+
 What a player is seen wearing (new in 0.24), drawn on them by every game:
 
 ```luau
@@ -285,6 +293,8 @@ world.drops("Iron ore", nil)                                    -- gives itself 
 - `world.drops(block, rule)` says what a survival player gets for breaking `block`: `gives` (a block or item's name, false for nothing, or left out for the block itself), `count` (a number from 0 to 64, or `{ least, most }` for somewhere between, 1 if left out) and `level`, the level of tool it needs (0 to 9, 0 if left out). nil puts it back to giving itself. When several creations say what a block gives, the one that said it last counts; a creation's rules go when it stops.
 - `level` in `world.digging` is how hard a block a thing reaches, 0 to 9, among the kinds it digs faster than a hand (speed above 1). A block whose drop has a level doesn't break at all until the player holds something of that level or more, and the game tells them which tool would. Empty hands are level 0. When several creations give the same thing a level, the highest counts.
 - The base game's levels: wooden tools 1 and stone 2. The mining creation's coal ore needs level 1 and its other ores 2, for now.
+
+<!-- page: creatures | What creatures do: handlers, walking, flying, riding, paths, behaviors with no code -->
 
 A creature's handlers, written as `function Kind:handler(...)`:
 
@@ -363,6 +373,8 @@ local Woolly = world.creature {
 - `chatter`: lines it says now and then (every 10 to 35 seconds) and when it's used, one at random, 80 letters each.
 - `sound`: one of the game's sounds or the creation's own (`sound.names()`), with its chatter, and when it's used or hit. It needn't `require` `@potluck/sound`.
 - Behaviors act first, each tick and when it's used or hit, and then its own handlers run, so its code has the last word: a `tick` that calls `self:walk_to` takes it somewhere else, and a `hit` that calls `self:say` says something else. A creature being ridden doesn't follow anyone. Kinds that `become` one another can share one table of behaviors, or have their own.
+
+<!-- page: making | Blocks and items of your own, drawn in letters in `potluck.toml` -->
 
 #### Blocks of its own (0.12)
 
@@ -488,6 +500,8 @@ end
 
 - Up to 32 items a creation, 256 in a world. A name in `potluck.toml` is lowercase letters, digits and `_`, and what players see it called can't be one of the game's blocks or items. A world gives a creation's items their ids each time it starts; save things by name, as `store` and pockets do.
 
+<!-- page: keeping | Knobs anyone can turn, what a world keeps (`store`) and what each player keeps (`saves`) -->
+
 ### `@potluck/tweak` 0.1
 
 ```luau
@@ -518,7 +532,64 @@ print(store.used() .. " bytes of 65536")
 
 - `store.get(key)` is the value kept under `key`, or nil. `store.set(key, value)` keeps it; nil forgets it. Keys are 1 to 64 letters. Values are numbers, strings, true or false, vectors and tables of those (six deep); functions and creatures aren't kept.
 - `store.keys()` lists the keys; `store.used()` is the bytes they take as JSON. Each creation has 64 KB in each world, and `store.set` fails with an error past it.
-- Each world keeps its own: a server saves it with the world (`store.json`), and so does each world a player keeps in the game (Play alone's list). A friend's world keeps it on the friend's game.
+- Each world keeps its own: a server saves it with the world (`store.json`), and so does each world a player keeps in the game (My worlds). A friend's world keeps it on the friend's game.
+
+### `@potluck/saves` 0.1
+
+What your game keeps for each player, up to 64 KB each: coins, levels, what they unlocked. Unlike `store`, which belongs to one world, it follows the player to the next round, another copy of your game and your next version.
+
+```luau
+local saves = require("@potluck/saves")
+saves.ready(function(player, kept)              -- their progress is here
+	local coins = saves.get(player, "coins") or 0
+	saves.set(player, "coins", coins + 1)       -- kept by itself, a few seconds later and as they leave
+	print(player.name .. " has " .. coins + 1 .. " coins, kept " .. (saves.kind(player) or "?"))
+end)
+```
+
+- `saves.ready(fn)` calls `fn(player, kept)` once for each player, when their progress is here (a moment after `player_joined`, up to 20 seconds when the market is slow), and again for everyone after a reload. Give it one function, and start everything that needs their progress there: `get` and `set` before it are errors. `kept` is false when nothing can be kept this time, because they aren't signed in on Potluck's servers or it couldn't be reached. Your game still works: `set` and `get` last until they leave, and the player has been told.
+- `saves.get(player, key)` is what was kept, or nil. `saves.set(player, key, value)` keeps it; nil forgets it. Keys and values are as `store`'s. It's kept every 10 seconds while it changes, and as they leave (in `player_left` you can still `set`).
+- `saves.keys(player)` lists the keys and `saves.used(player)` is the bytes they take of 65536. Past that `set` is an error.
+- `saves.kind(player)` is `"official"` on Potluck's own servers, where it's kept with the player's account; `"here"` when somebody hosts your game, whose computer keeps its own (a host could change it, so it never mixes with the real one); `"nowhere"`, or nil before it's ready.
+- Players start over themselves, on the market's website. Never make them lose something because a key is missing: a new version of your game meets old progress, so give every `get` an `or`. If you change what a key means, keep a `version` key and bring old progress up to date in `ready`. If an update does spoil someone's progress, they can go back to how it was before it.
+- Tests: `test.player("Ada", { saved = { coins = 5 } })` comes with progress, `test.saved(player)` is what's kept, and `test.leave(player)` followed by `test.player` with the same name is the next round.
+
+<!-- page: shop | Things players have for good in your game (`shop`): passes and things to wear -->
+
+### `@potluck/shop` 0.1
+
+Things a player gets once and has for good in your game: a pass that opens nine more holes, a hat, a color for their kart. Everything is free for now. Name them in `potluck.toml`, up to 20:
+
+```toml
+[needs]
+shop = "0.1"
+
+[products.moon]              # small letters, digits and _; never change it, since players have it by this name
+name = "The moon course"
+kind = "pass"                # "pass" opens something, "item" is a thing they have
+about = "Nine more holes, where every ball flies three times as far."
+```
+
+```luau
+local shop = require("@potluck/shop")
+local open = {}
+shop.on(function(player, product)              -- everything each player has, as they come in and as they get it
+	if product == "moon" then open[player.id] = true end
+end)
+input.on("moon", function(player)
+	if not open[player.id] then shop.offer(player, "moon") end
+end)
+```
+
+- `shop.on(fn)` calls `fn(player, product)` for each thing a player has: a moment after they come in, when they say yes to something, and again after a reload. Give it one function, and do in it whatever the thing is for.
+- `shop.offer(player, product)` asks them. Potluck asks on a screen of its own, with the name and the words the market has, over your game and never over a menu, and a player under 13 needs a parent's yes. It returns false when they have it already or you offered them something in the last 10 seconds. There's no answer to wait for: `shop.on` hears a yes, and a no is a no (they aren't asked about it again for 30 seconds).
+- `shop.owns(player, product)` says whether they have it as far as this world knows, and `shop.list()` is what potluck.toml says: `id`, `name`, `kind` and `about`.
+- Until your game is shared, what's got in it is for practice, and gone when the world is left. Afterwards it's on the player's account, in every world and version of your game. A new version can't take it back, so don't take a product out that players have.
+- Offer when a player asks for something (a button, a door they walk up to), not as they come in. No countdowns, no surprises about what's in it, and nothing that helps one player beat another. The market's checks read the words, and staff can stop a game offering anything new.
+- Never say a price or ask for money in your own words.
+- Tests: `test.player("Ada", { owns = { "moon" } })` has it already, `test.offered(player)` is what you offered them since the last time you looked, `test.get(player, "moon")` says yes for them, and `test.owns(player, "moon")` says whether they have it.
+
+<!-- page: buttons | Buttons of your own (`input`) -->
 
 ### `@potluck/input` 0.1
 
@@ -553,6 +624,8 @@ end)
 - `input.focus(player)` takes a player's controls, so its actions are live wherever they are; `input.focus(player, false)` gives them back. One creation has a player's controls at a time: the last to ask. `input.focused(player)` says whether this one has them.
 - Players can move any action to other buttons (Settings, Controls, Keys and mouse, Ride and mini game buttons), so say what an action does by its name, never by a button. A creation has at most 8 actions. One with a pad button for every action is **pad friendly** on the market.
 
+<!-- page: ui | Lines, meters, questions and containers with one call (`ui`) -->
+
 ### `@potluck/ui` 0.8
 
 Lines on a player's screen, meters beside the health bar (new in 0.2), and questions with choices.
@@ -586,6 +659,137 @@ end)
 - `ui.close(player)` takes this creation's question back off their screen, and `fn` isn't called.
 - The panel opens when the player isn't in a menu, and the game always adds who it's from and a Close button. One question from each creation waits for a player at a time. After a player closes one, the creation's questions to them get nil at once for 10 seconds, so ask again only when they come back to it (using one of its creatures, or a block it hears `block_used` for, lets it ask at once).
 - Lines and questions go when the creation stops, and a reload takes its questions away (its lines stay until it shows them again). A player who leaves takes theirs with them, and their `fn` isn't called.
+
+<!-- page: hud | The whole screen made your own: Potluck's parts, your pieces, your screens (`hud`) -->
+
+### `@potluck/hud` 0.1
+
+Your game's screen, made your own: turn off, move or restyle any part of Potluck's HUD, draw your own in its place, and open whole screens of your own (a shop, a map, an inventory). Nothing here is all or nothing: change one part and the rest stay as they are.
+
+**The quick way, in `potluck.toml`.** No code needed:
+
+```toml
+[hud]
+accent = "#ffb454"                                   # what pieces are drawn in unless they say
+font = "Block"                                       # see The fonts, below
+hunger = "off"                                       # this part is gone
+health = { style = "orb", at = "bottom left", size = 110, color = "#c62f3b" }
+minimap = { style = "parchment", at = "top right" }
+hotbar = { style = "held", at = "bottom right" }
+```
+
+The parts: `hotbar`, `health`, `hunger`, `armor`, `air`, `xp`, `effects`, `meters`, `minimap`, `coordinates`, `waypoints`, `map`, `crosshair`, `held`, `prompts`, `goal`, `world`, `names`, `messages`, `backpack` and `hand`. Each takes `"off"`, or (for those that can move) a table of `at`, `offset`, `size`, `style`, `color`, `back` and `label` (true or false). Health, hunger, armor, air and xp are drawn as a `bar`, an `orb`, a `ring`, `segments` or a `number`; the minimap is `round`, `square` or `parchment`; the crosshair a `plus`, a `dot` or a `circle`.
+
+**The fonts**, for `font` here or on any piece: `Plain`, `Bold` and `Block` are Potluck's own; `Round` (friendly), `Old book`, `Carved` (stone and legends), `Handwritten`, `Cartoon`, `Spooky`, `Terminal` (an old computer), `Space` and `Stencil` (army crates). `Space`, `Stencil` and `Block` are wide, so keep them for titles and numbers. There are no fonts of your own.
+
+The same without typing: with your creation running, open its page and choose **Arrange the HUD** to move, restyle, recolor or turn off each part in the running game. It writes these same lines and leaves the rest of the file alone.
+
+Potluck's own screen is made this way too, as the creation **Potluck's HUD** (`potluck-hud`, kind `hud`): Remix it to start from a whole screen. A creation of kind `hud` changes the screen of any world it's brought into.
+
+**Your own pieces, in the client half** (`client = "client.luau"`):
+
+```luau
+local hud = require("@potluck/hud")
+hud.add("purse", hud.row {
+	at = "top left", pad = 10, gap = 8, back = "#1b1430c0", round = 12,
+	hud.item { name = "Gold ingot", size = 28 },
+	hud.text { text = hud.bind("gold", "{} gold"), size = 22 },
+})
+```
+
+and in the main file, on the host:
+
+```luau
+local hud = require("@potluck/hud")
+hud.set(player, "gold", 25)            -- every piece tied to "gold" follows
+hud.set(nil, "wave", 3, 10)            -- nil: everyone; 10 is the most it can be, for a bar
+```
+
+- Pieces that hold others: `row`, `column`, `grid` (`columns`), `box` (on top of each other). What they show: `text`, `bar`, `ring`, `orb`, `segments`, `timer` (seconds as 1:05), `item` (by its name), `picture` (yours, below), `creature` (a creation's picture, by its id), `slots` (the hotbar), `map` (`style`, `zoom`, `marks`, and `players = true` to show who's near, which a hiding game leaves out), `button` (in screens only) and `space`.
+- What any of them takes: `at` (`"top left"`, `"top"`, `"center"`, `"bottom right"`...), `offset = { x, y }` in from there, `width`, `height`, `size`, `pad`, `gap`, `back`, `border`, `border_color`, `round`, `color`, `align`, `font`, and `show` (there only while that value isn't 0 or empty).
+- `hud.bind(name, words?)` ties to a value: one you `set` (in either half), else one of the game's: `health`, `max_health`, `food`, `armor`, `air`, `xp` (0 to 1 toward the next level), `level`, `held`, `held_count`, `slot`, `aim`, `x`, `y`, `z`, `coordinates`, `facing`, `speed`, `players`, `daytime`, `survival`. `words` puts it in a sentence, `{}` where it goes and `{max}` for its most.
+- A piece added under a part's name (`hud.add("health", ...)`) takes that part's place.
+- `hud.set` is cheap: only what shows it changes. Adding the same piece again does nothing, so there's no harm in calling `hud.add` often.
+- `hud.part(player, "minimap", "off")` changes a part while the game runs, from either half (without `player` in the client half); nil puts it back.
+
+**Screens of your own**, which the player works with a pad, keys or a mouse with nothing more from you:
+
+```luau
+-- client.luau
+hud.screen("shop", function()
+	return hud.column {
+		pad = 24, gap = 12, back = "#1b1430f0", round = 16,
+		hud.text { text = "Pick your gear", size = 30, font = "Block" },
+		hud.button { text = "Wool, 4 gold", press = function() net.send("buy", "wool") end },
+	}
+end)
+-- main.luau
+hud.open(player, "shop")
+hud.closed(function(player) print(player.name .. " left the shop") end)
+```
+
+A function screen is asked again after each press (and by `hud.refresh()`), so it shows what changed. Potluck adds a thin strip saying whose screen it is; Back closes it, always, and Potluck's own menus can always be opened. The host decides what a press does: treat what a client half sends as a wish, and check it.
+
+Pictures are drawn in letters, up to 64 each way, 32 of them:
+
+```toml
+[pictures.shield]
+colors = { b = "#3b6fd4", w = "#f4f1e8" }
+rows = ["bbwbb", "bbwbb", "wwwww", ".bwb.", "..w.."]
+```
+
+One creation has the screen at a time: the mini game being played, or else one of kind `hud`. Others' pieces show small, three at most. Players can turn games' changes off for themselves (Settings), so say anything that matters in the world too. The market checks that everything fits screens from 5:4 to 21:9 and that words are 12 or bigger; keep every button and word readable on a handheld.
+
+<!-- page: stage | Cameras, colors, music, uniforms, how players move (`stage`) -->
+
+### `@potluck/stage` 0.1
+
+The rest of how your game feels: where the camera stands, the colors of the world, music, uniforms, how players move. In the main file:
+
+```luau
+local stage = require("@potluck/stage")
+stage.camera(player, { view = "top", distance = 18 })
+stage.world(nil, { sky = "#2b1055", horizon = "#ff7a59", fog = "#ff9a76", reach = 90, light = "#ffd2a8" })
+stage.dress(player, { top = "#c62f3b", trim = "#f4f1e8" })
+stage.moves(player, { speed = 1.3, jumps = 2, gravity = 0.8 })
+stage.music(player, "chase", { parts = { "drums", "bass" } })
+stage.title(nil, "Round 2", { line = "Hold the bridge", color = "#ffcc00", seconds = 3 })
+stage.push(player, { x = 0, y = 14, z = 0 })
+```
+
+- `nil` for the player is everyone here now, so set things for someone who joins later in `player_joined`. Leaving out the table gives that thing back to Potluck (`stage.camera(player)`), as does your creation stopping. Each call replaces the whole of what that call set before.
+- `camera`'s `view` is `"first"`, `"behind"`, `"shoulder"`, `"top"` (looking down, `tilt` how steeply), `"side"` (`facing` the way it looks, in radians; `lane = true` keeps players walking along the picture) or `"fixed"` (standing `at`, looking at `look`, or at the player). In top, side and fixed views the stick or the keys walk the way the picture faces and the player turns to where they walk. Changes glide over `blend` seconds. There's no shake, roll or zoom, on purpose: they make people ill.
+- `world` colors everything over the time of day and the weather: `sky`, `horizon`, `fog`, `light` as `"#rrggbb"`, `reach` in blocks, `warmth` and `bright` from -1 to 1, `color` from 0 (nearly gray) to 2, and `time` holds the sky at a time of day.
+- `dress` puts a uniform over each player's own look (`top`, `trim`, `pants`, `shoes`, `hair`), or a whole costume (`look`, a code from the look maker). Players' own hats and glasses come off meanwhile.
+- `moves`: `speed`, `jump` and `gravity` are times the usual, `jumps` how many before landing, `fly = true` lets them fly. The host checks them, so nobody gains by changing their own game.
+- `push` adds to how fast a player is going, in blocks a second: jump pads, bumpers, wind.
+- `title` fades big words in and out. Nothing waits for it and it takes no buttons.
+
+**Your own music** is notes in `potluck.toml`, so it's a few lines you can write, read and remix:
+
+```toml
+[tunes.chase]
+tempo = 128                      # beats a minute
+step = 0.5                       # beats a step takes
+
+[tunes.chase.parts.bass]
+wave = "saw"                     # sine, triangle, saw, square or noise
+notes = "E2 . E2 G2 | A2 . G2 - | E2 . E2 G2 | B2 . A2 -"
+gain = 0.6
+lowpass = 600                    # Hz: darker
+
+[tunes.chase.parts.drums]
+wave = "noise"
+notes = "x . x x"
+decay = 0.06
+highpass = 3000
+```
+
+A note is a letter and an octave (`C4`, `F#3`, `Bb4`), `C4+E4+G4` is a chord, `x` a hit, `.` holds the last note, `-` is a rest and `|` is only for reading. A shorter part goes round by itself, so four steps of drums fit under sixteen of bass. Name fewer `parts` while it's calm and more as it heats up: they come in and out in time, without starting over. Potluck's own music waits while yours plays; `stage.music(player, "")` is quiet. Use only tunes you made up or old ones nobody owns.
+
+Players can turn off games' cameras and colors with the rest of their screen (Settings), so a game should still make sense seen from behind.
+
+<!-- page: sound | Sounds, the game's and your own (`sound`) -->
 
 ### `@potluck/sound` 0.3
 
@@ -661,6 +865,8 @@ sound.play_for(player, "tada")
 - Every sound is made as loud as the game's own, so set how loud it plays with `volume`. A sound is made once on each game and again only when its table changes, so tweak it, save, and play it again to hear the difference.
 - A table that can't be read (`piitch`, a wave that isn't one) stops the creation loading, and Look inside says which and why. The market checks them too.
 
+<!-- page: client | The client half: code on each player's own game (`net`) -->
+
 ### `@potluck/net` 0.2
 
 A creation can have a **client half**: a second file, named by `client` in potluck.toml, that runs on each player's own game while the main file runs on the world's host. Use it for what only that player sees and that would otherwise mean a message ten times a second: a clock ticking down, a line that follows what they do, a sound only for them. The half never changes the world. It hears what its creation sends it and answers the same way, and from net 0.2 it reads that player's game's copy of the world: the blocks, the ground and the players near enough to see. The balloon's half shows its rider how high they are.
@@ -691,7 +897,7 @@ net.send("ready", { name = net.me().name })
 - In the client half: `net.send(topic, value?)` sends a message to the main file, `net.on(topic, fn(value))` is called for each message the main file sends this player, and `net.me()` is this player (`id`, `name` and where they stand, and from 0.2 `look`, which way they look, and `aim`, the middle of the block they aim at, or nil).
 - A topic is 1 to 32 letters. A value is what the store keeps (numbers, strings, true or false, vectors, and tables of those), at most 4 KB as JSON.
 - The main file sends at most 30 messages a second, and each player's half 10; past that, `send` returns false and the message isn't sent. The host drops what a half sends beyond that too.
-- What a client half has: `@potluck/net`; `@potluck/ui`'s `show` and `hide`, for this player only (`player` is nil, or `net.me()`), at most 8 lines; `@potluck/sound`'s `play`, heard only by this player; and from `@potluck/world` its timers (`after`, `every`, `cancel`), `time` (seconds since this half started, so send it lengths of time rather than the host's times), `random`, `spot`, `daytime` and `daylight` (this game's clock). The rest of the API is the main file's, and says so if a half calls it.
+- What a client half has: `@potluck/net`; `@potluck/hud`, all of it; `@potluck/ui`'s `show` and `hide`, for this player only (`player` is nil, or `net.me()`), at most 8 lines; `@potluck/sound`'s `play`, heard only by this player; and from `@potluck/world` its timers (`after`, `every`, `cancel`), `time` (seconds since this half started, so send it lengths of time rather than the host's times), `random`, `spot`, `daytime` and `daylight` (this game's clock). The rest of the API is the main file's, and says so if a half calls it.
 - From net 0.2 a client half reads too: `world.block`, `world.top`, `world.find_block` and `world.kind` from this game's copy of the world, and `world.players` and `world.nearest_player` for the players it knows of (this player first, then those near enough to see). A guest's copy is the host's as it last heard, so it can be a moment behind; anything that matters (who won, what's in a chest) stays the main file's to decide and send.
 - A half starts when its player arrives or the creation loads, and starts again, fresh, whenever any of the creation's files change. If it needs to know what's going on, have it say hello (`net.send("hello")`) and answer that from the main file.
 - Its lines share ids with the main file's lines for that player, so the last to show one wins. Its lines go when it stops.
@@ -704,6 +910,8 @@ A creation with `side = "player"` in potluck.toml is a **screen creation**: only
 #### Bringing creations into someone else's world
 
 Whoever hosts a world decides what runs in it. Bringing a creation (anything but a screen creation) to a world you joined, or tweaking one of its creations, works only when its host has turned on **Collaborative mode** (the world's Change page), or for a server's ops; otherwise the game says so. Alone, anything goes.
+
+<!-- page: sky | Weather, seasons, power beside a block and portals (`sky`, `power`, `portals`) -->
 
 ### `@potluck/sky` 0.2
 
@@ -741,7 +949,9 @@ Loads on the Power creation's grids. `power.consume(at, watts, class?)` says the
 - `portals.send(player, id)` takes a player (by id) to that world, checked by the host as the Worlds menu is: younger players only to worlds for all ages, nobody into a full or closed world but ops, an asleep world woken first. It's false when there's no such player, and an error for a world that isn't in the list. `portals.here()` is this world's id, or nil.
 - The base Lobby creation is the example: on a Lobby the server makes itself it builds an arch for each world north of the Green, lights it by the world's state, shows its name and players to whoever walks up, and sends whoever walks through.
 
-### `@potluck/game` 0.2
+<!-- page: games | Mini games: rounds, areas, boards and parties (`game`, `arena`) -->
+
+### `@potluck/game` 0.3
 
 For mini games: boards and other servers.
 
@@ -759,12 +969,15 @@ end
 
 - `game.score(board, player, value, { lower = true }?)` puts a player's score on one of this creation's boards. A board keeps each player's best (highest, or lowest with `lower`), up to 100 players, and at most 16 boards a creation. On a server in the market's list, boards also show on the creation's page.
 - `game.add(board, player, amount?)` adds `amount` (1 by default) to a player's count on a board, highest first. Use it for wins, kills and games played: on a server that runs several copies of a world, every copy's counts add up on one board, where `game.score` would keep only the best from one copy.
-- `game.round(phase)` says where a mini game's round is: "waiting", "starting", "playing" or "ending". A server running copies of the world (`copies` in its server.toml) sends players to the fullest copy still waiting or starting, and wakes another when every copy is playing. Say it whenever the round moves on.
+- `game.round(phase, { max = 8 }?)` says where a mini game's round is: "waiting", "starting", "playing" or "ending". A server running copies of the world (`copies` in its server.toml) sends players to the fullest copy still waiting or starting, and wakes another when every copy is playing. Say it whenever the round moves on. `max` is how many one round takes, so a party of friends is only sent where all of it gets to play.
+- `game.party(player)` is a number for the party a player came with: players with the same number came together, so put them on the same team. It's nil for someone who came alone. `game.coming()` is how many of a party are still on their way, with their seats kept for up to 45 seconds: hold a countdown's last seconds while it's more than 0. Both are quiet (nil and 0) in a world hosted at home.
 - `game.board(board, n?)` is the best `n` (10 by default) as `{ name, value }`, best first.
 - `game.links()` is the names of the other servers this one can send players to (its `[links]`, set by whoever runs it). Alone or hosting from the game it's empty.
 - `game.send(player, link, note?)` sends a player to one of those servers, showing them `note`. The player at the keyboard of a hosted world stays: they are the world.
 
-### `@potluck/test` 0.16
+<!-- page: tests | A creation's own tests (`test`) -->
+
+### `@potluck/test` 0.18
 
 A creation's own tests, in `test.luau` beside `main.luau`. They run only when asked for: the dev bridge's `test` tool, or `potluck-server --test=balloon` (an id or a folder, or `all` for every creation that has tests; it ends with 1 if any failed, for scripts). Each case plays in a world of its own: a copy of the world with only this creation in it, its knobs as its code sets them, and players made for the test. Nothing a test does reaches the world anyone plays in. It needn't be in `[needs]`. The base game's balloon and woolly have tests to read.
 
@@ -791,16 +1004,45 @@ end)
 - `test.case(name, fn)` adds a case (64 at most). It passes if `fn` returns, and fails at the first error, saying the line. It fails too if the creation's own code goes wrong while it plays.
 - `test.check(ok, message?)` fails the case unless `ok`; `test.same(got, want, message?)` unless the two are equal, and says both.
 - `test.wait(seconds)` lets the world play on: creatures move, and the creation's ticks, timers and events run, as in play. A case may play 600 s at most, and take 30 s of real time.
-- `test.player(name?, { at = pos, survival = true, carrying = { ["Cream wool"] = 2 } }?)` brings a player in, on the Green unless `at` says where. In creative they have every block, as in play. `test.move(player, pos)` moves them, and the table you hold with them, and makes the land round where they go, as the game does round players (past the island, a case's world has only the land a player has been near; `test.player` makes it round where they start too).
+- `test.player(name?, { at = pos, survival = true, carrying = { ["Cream wool"] = 2 } }?)` brings a player in, on the Green unless `at` says where. In creative they have every block, as in play. `test.move(player, pos)` moves them (and the table you hold says where they are now, also after `world.send`, 0.18), and makes the land round where they go, as the game does round players (past the island, a case's world has only the land a player has been near; `test.player` makes it round where they start too).
 - What players do: `test.place(player, pos, block, facing?)` (`facing` for a block that turns, 0.5; north if left out) and `test.dig(player, pos)` (heard as `block_placed` and `block_broken`; a survival player puts down only what they carry, and keeps what they dig, as `world.drops` says; `test.dig` returns false, breaking nothing, when what they hold can't break it, 0.4), `test.use_block(player, pos)`, `test.use_item(player, aim?)` (Interact on nothing, heard as `item_used`, looking `aim` or north; 0.6), `test.use(player, creature)` and `test.hit(player, creature)` (or, 0.9, `test.hit(player, other_player)`, heard as `player_hit` after a tenth of a second), `test.ride(player, creature)` and `test.get_off(player)`, `test.press(player, action)` and `test.release(player, action)` for its `[actions]`, `test.answer(player, choice)` for the question in front of them (choices count from 1), `test.hold(player, block)` for what's in their hand (nil for nothing), and `test.from_half(player, topic, value?)`, a message from that player's client half as `net.send` sends it there (0.3). Placing, digging, using a block, pressing, answering and messages from a half pass a tenth of a second so the creation hears them; using, hitting and riding a creature are heard at once.
 - Looking: `test.kind(name)` is one of its kinds, for `world.creatures` and `world.spawn`. `test.creature(id)` is a creature's table (`position`, `kind`, `rider` and the fields its code keeps), or nil once it's gone; it's the same table from one moment to the next. `test.health(player)` is their health (20 is full), `test.shown(player, id)` the text of one of its pieces on their screen, or nil, `test.asked(player)` the question in front of them (`title`, `text`, `choices`), or nil, and `test.heard(name)` how many times the creation has played that sound (its own or the game's, by the name it plays) since the case began (0.2). `test.sent(player, topic)` is the last value the creation sent that player's client half on that topic (true for a message with no value), and how many times it has since the case began: `nil, 0` if it hasn't (0.3). The half itself doesn't run in a case.
 - `test.rule(name, on)` (0.9) sets one of the world's rules for the case (`world.rule`; fire spreads and creatures change the world, players can't hurt each other, until it's set).
+- `test.holiday(name)` (0.18) makes it a holiday for the case, whatever today is (`world.holiday`), and `test.holiday("")` an ordinary day.
 - `test.danger(level)` (0.7) sets the world's danger for the case (`"peaceful"`, `"gentle"`, `"normal"` or `"hard"`; Gentle until it's set). A survival player whose health runs out in a case is heard as `player_fell` where they stand, and is whole again.
+- `test.stage(player)` (0.18) is what `@potluck/stage` has them see now: `camera`, `world`, `music`, `dress`, `moves` and `title`, each with what you set, or nil when it's Potluck's own.
+- `test.saved(player)` (0.18) is what `@potluck/saves` keeps for them, by key, also once they've left. `test.player`'s `saved = { coins = 5 }` is what they come with, and `saved = false` is a player nothing can be kept for. `test.leave(player)` (0.18) has them go, and `test.player` with the same name brings them back.
+- `test.offered(player)`, `test.get(player, product)` and `test.owns(player, product)` (0.18) are for `@potluck/shop`: what they were offered last, them saying yes, and what they have. `test.player`'s `owns = { "moon" }` is what they had before.
 - `test.carrying(player)` (0.17) says whether `world.carry` has them carry something.
 - `test.sharing(on)` (0.16) opens or closes the host's share screen, for `world.sharing`.
 - `test.daytime(time)` (0.8) sets the time of day for the case, 0 to 1 (0 midnight, 0.25 sunrise, 0.5 noon), and it stays there: the sun doesn't go around in a case. Set it past 0.5 and then back near 0 to have a day go by. The sky starts clear, in spring after the thaw (0.3 of the way through), and `sky.set_weather` and `sky.set_season` set it for the case.
 - The rest of the API works in a case as in `main.luau`: `world.block`, `world.pockets`, `store.get` and so on. `main.luau`'s locals aren't reachable: use `test.kind` and `test.creature`.
 - `wait`, `player`, `move` and what players do hand over to the game, so give each a line of its own rather than putting one inside a call to `world` or a creature: `local p = test.player()` and then `world.spawn(kind, p.position)`, not `world.spawn(kind, test.player().position)`.
+
+<!-- page: found | Genres, themes and how players find it -->
+
+## Being found: genres, themes and what a game says about itself
+
+Players look for something to play by genre, by theme and by how many of them there are. Say so in `potluck.toml` (all of it optional):
+
+```toml
+themes = ["cozy", "winter"]     # up to three, for any kind of creation
+
+[game]
+genres = ["party", "versus"]    # up to three
+players = [2, 16]               # the fewest and the most who can play
+minutes = 8                     # about how long one go takes
+teams = true
+```
+
+- Genres: `party`, `survival`, `coop`, `versus`, `racing`, `building`, `puzzle`, `roleplay`, `minigames`, `showcase`.
+- Themes: the seasons `winter`, `spring`, `summer`, `autumn`; one holiday from `new-year`, `lunar-new-year`, `valentines`, `easter`, `independence-day`, `halloween`, `diwali`, `thanksgiving`, `hanukkah`, `christmas`; and the styles `cozy`, `spooky`, `cute`, `retro`, `sci-fi`, `fantasy`, `western`, `underwater`, `space`, `farm`, `transport`. A holiday's games get a row of their own at the top while it's on, every year, so a holiday game is worth sharing a few weeks early.
+- **Holidays.** `world.holiday("christmas")` (world 0.54) is whether it's that holiday's time of year, and `world.holiday()` is the one on now, or nil. So a game you already have can dress up for it and go back by itself: name the theme, and put snow and lights up while it's on. The game keeps its rating and favorites from year to year, and changing it for the new year puts it with the new games again. Each big holiday has a jam that's announced eight weeks before.
+- `film = true` in `[game]` lets players use the free camera anywhere in it, for making videos. Leave it out where seeing round corners would spoil the game; anyone watching a round can use it already.
+- `pad = false` in `[game]` only if something in it can't be done on a controller. Better: make it work.
+- Pick what's true. A person looks at it, and a game that's only labeled Christmas doesn't stay in the row.
+
+<!-- page: start -->
 
 ## Rules of the sandbox
 
@@ -828,23 +1070,33 @@ Everything it can only guess at stays quiet, so no hints doesn't mean the code i
 
 ### With a coding helper: the dev bridge
 
-A coding helper on the same computer can work with the game while you play: turn on **Settings, Dev bridge for coding helpers on this computer** (or start the game with `--bridge`) and add `http://127.0.0.1:47130/mcp` to the helper as an MCP server over HTTP (in Claude Code, `claude mcp add --transport http potluck http://127.0.0.1:47130/mcp`). It answers only programs on this computer, and it's off until you turn it on. Its tools:
+A coding helper on the same computer can work with the game while you play: choose **Workshop, Make with an AI helper** and turn it on (or turn on **Settings, Online, Dev bridge for coding helpers on this computer**, or start the game with `--bridge`) and add `http://127.0.0.1:47130/mcp` to the helper as an MCP server over HTTP (in Claude Code, `claude mcp add --transport http potluck http://127.0.0.1:47130/mcp`). It answers only programs on this computer, and it's off until you turn it on. Its tools:
 
 - `creations`: every creation in the game, which are running, the folder each of yours is in, their errors, knobs, actions, creatures, memory and load time.
-- `guide`: this file (or, with `types`, the API's types).
+- `guide`: this guide: the start of it and the list of its pages, or one `page`, a finished `example` to read, or the API's `types`.
+- `new_game`: starts a game of the player's own from a starting shape that works (a team arena, an obstacle run, collect and upgrade, co-op defense, hide and seek or a story walk), or from any creation you name, in a new folder. It also offers ready-made requests (MCP prompts): make a mini game, give my game its own look, find out why it's slow, get it ready to share.
 - `reload`: reads a creation's folder again and starts or restarts it, keeping its creatures; an error says which file and line, and the last good version keeps running. A new folder in your creations folder is a new creation: give it a `potluck.toml` and `main.luau` and reload it by the folder's name (it gets this file and the types).
 - `log`: what it printed, its last error, and its client half's lines.
 - `run`: a few lines of Luau inside a running creation, as if they were part of its code (`return #require("@potluck/world").creatures()`), with what they printed and returned. Its files' locals aren't reachable, and it has one tick's time.
 - `test`: runs its own tests (`test.luau`, as saved in its folder) in a copy of the world, and says which cases passed and why the others failed, with the line and what it printed. Nothing it does reaches the world.
 - `check`: runs the type checker over its files as saved, and lists what it's sure is wrong, with the file and line (see The type checker above).
-- `publish`: shares one of your own creations on the market as you, by its code (`to` is `code`, the default) or to Everyone (`everyone`, listed once a moderator has looked at it). The game asks you first, naming the creation and who can see it, and nothing is shared unless you say yes; the helper waits up to two minutes for your answer. Sharing again makes the next version. A `cover.png` (or `.jpg`, `.webp`) in the creation's folder goes with it as the picture on its card; the market checks it and shrinks it to fit 960 by 540. Run `test` and `check` before it.
+- `publish`: shares one of your own creations on the market as you, by its code (`to` is `code`, the default) or to Everyone (`everyone`, listed once a moderator has looked at it). The game asks you first, naming the creation and who can see it, and nothing is shared unless you say yes; the helper waits up to two minutes for your answer. Sharing again makes the next version. The picture on its card is always one the game took: the last `screenshot` with `cover`, or else the game's own picture of the creation. Picture files in the folder aren't used. Run `test` and `check` before it. The maker can also do two things under Share: **Test with friends** makes a draft code only their friends can load, for a week, with no review and no listing, and **Go back a version** puts the version before a broken one out again.
 - `tweak`: turns one of its knobs, as Tweak does.
 - `look_around`: where you are and what's near you: the block you look at, creatures with their creation, kind, rider and the fields their code keeps, other players, the blocks about and the time of day.
-- `screenshot`: the screen as it is, as a picture. With `cover` set to one of your creations' ids it also keeps the picture as that creation's `cover.png`, for `publish` to send.
+- `saves`: what one of your own running creations keeps for the players in this world (`@potluck/saves`), and how much of the 64 KB each uses. With `start_over` and a `player` it empties theirs first and `saves.ready` calls again, to try the first time someone plays. It never touches progress on LinuxGroove's servers.
+- `hud_preview`: a running creation's HUD, and its screen if one is open, drawn by itself at a handheld's, a desktop's and a 4K screen's size, with what runs off which screen, words too small and what overlaps. `reload` first.
+- `play`: tries what you made. With `steps` it presses the game's buttons in your world for up to 20 s (`[{ "walk": [0, 1], "seconds": 2 }, { "press": ["dash"] }, { "picture": true }]`) and says where you ended up, what creations printed and what's on the screen; it works creations' own screens and questions, never Potluck's menus. With `creation` and `bots` it has bots play that creation in a copy of the world for `seconds` of the game's time, and says what the first of them saw, what was printed, what went wrong and how long the ticks took.
+- `numbers`: how a creation the player shared is doing on the market: players by day, minutes played, who comes back, where people find it, and what they say. Totals only.
+- `find_parts`: looks on the market for creatures, items, blocks and HUDs of others' you may use, with the code and version for `[uses]`, the license and the credit to give.
+- `screenshot`: the screen as it is, as a picture. With `cover` set to one of your creations' ids the game also keeps the picture as that creation's cover, for `publish` to send.
+
+<!-- page: sky -->
 
 ## Gates and titles (`@potluck/holo` 0.2)
 
 `holo.gate(key, spec)` places a glowing gate (`style` `"rift"`, `"glyph"` or `"voxel"`, `at` the bottom middle of the opening, `facing`, `width`, `height`, `color`, `color2`, `frame`), `holo.title(key, spec)` a title (`style` `"rift"`, `"glyph"`, `"voxel"` or `"graffiti"`, `text`, `line2`, `at`, `width` in blocks from 20 blocks away, `color`). `holo.remove(key)`, `holo.clear()` and `holo.list()` manage them, and `holo.sign(at, lines?)` reads or writes a Sign block's lines. They are the same for everyone and saved with the world. Add `holo = "0.1"` to `[needs]`. See docs/portals.md.
+
+<!-- page: games -->
 
 ## Arenas for mini games (`@potluck/arena` 0.3)
 
@@ -871,8 +1123,8 @@ if arena.placed(at) then ... end -- a player put that block there since
 
 ### Making a mini game
 
-A mini game is a creation with `minigame = true` in its potluck.toml. It takes a whole world over, so it runs only where it's asked for: **Games** on the title screen, or **Host a game** under Host a world (a private world for your friends, with a code, a waiting room and teams), a kept world that enables it, or a server's `[[world]] game = "CODE"` (a pool of copies behind the Lobby, always day, no land).
+A mini game is a creation with `minigame = true` in its potluck.toml. It takes a whole world over, so it runs only where it's asked for: its page under **Play** on the title screen (alone, or **Host for friends**: a private world with a code, a waiting room and teams), a kept world that enables it, or a server's `[[world]] game = "CODE"` (a pool of copies behind the Lobby, always day, no land).
 
-The quickest start is to Remix **Zone Rush**, the smallest whole mini game. Keep its `round.luau`, the same file in every mini game: it makes the waiting room, the countdown, rounds, spectators for late joiners, the clock and lines on the left, and putting the map back. You give `round.new` the game's `room` (the waiting room's title), `build` (the map, made a piece at a time), `start(ids)`, `tick(dt)`, `reset`, and optionally `lines`, `joined` and `left`; call `round.finish(r, "Red wins")` when it's over. Everyone in a round is in survival with empty pockets, and the host who is playing is held to it as a guest is. Count wins and plays with `game.add(board, player, n)`, so they add up across copies and on a server's boards. Set `min`, `max`, `wait` and `length` as `tweak` knobs, so a host can change them.
+The quickest start is **New game** in the Workshop, which gives you a whole small game to change: a team arena (Zone Rush), an obstacle run, collect and upgrade, co-op defense, hide and seek, or a story walk. The first, fourth and fifth are played in rounds. In those, keep `round.luau`, the same file in every mini game: it makes the waiting room, the countdown, rounds, spectators for late joiners, the clock and lines on the left, and putting the map back. You give `round.new` the game's `room` (the waiting room's title), `build` (the map, made a piece at a time), `start(ids)`, `tick(dt)`, `reset`, and optionally `lines`, `joined` and `left`; call `round.finish(r, "Red wins")` when it's over. Everyone in a round is in survival with empty pockets, and the host who is playing is held to it as a guest is. Count wins and plays with `game.add(board, player, n)`, so they add up across copies and on a server's boards. Set `min`, `max`, `wait` and `length` as `tweak` knobs, so a host can change them.
 
 Keep the map in the sky near (192, 70, -560), start it from the first tick of the creation, and test it with `test.player` and `test.wait`, as Zone Rush's test.luau does.

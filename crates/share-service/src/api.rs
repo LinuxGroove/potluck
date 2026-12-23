@@ -42,7 +42,21 @@ pub fn routes() -> Router<Shared> {
         .route("/api/c/{code}/report", post(report))
         .route("/api/c/{code}/star", post(star))
         .route("/api/c/{code}/uses", get(uses))
+        .route("/api/c/{code}/page", get(thing))
+        .route("/api/c/{code}/vote", post(vote))
+        .route("/api/c/{code}/numbers", get(numbers))
+        .route("/api/c/{code}/feature", post(ask_feature))
+        .route("/api/c/{code}/offers/{id}", get(product).post(get_product))
+        .route("/api/c/{code}/owned", post(owned))
+        .route("/api/discover", get(discover))
+        .route("/api/discover/saw", post(saw))
+        .route("/api/items", post(items))
+        .route("/api/search", get(search))
         .route("/api/c/{code}/unpublish", post(unpublish))
+        .route("/api/c/{code}/arcade", get(arcade_of).post(arcade_offer))
+        .route("/api/arcade/play", post(arcade_play))
+        .route("/api/arcade/leave", post(arcade_leave))
+        .route("/api/c/{code}/back", post(go_back))
         .route("/api/c/{code}/suggest", post(suggest))
         .route("/api/c/{code}/suggestions", get(suggestions))
         .route("/api/suggestions/{id}", get(suggestion))
@@ -69,12 +83,28 @@ pub fn routes() -> Router<Shared> {
         .route("/api/official", get(official))
         .route("/api/servers/heartbeat", post(heartbeat))
         .route("/api/servers/boards", post(boards_post))
+        .route("/api/servers/saves", post(saves))
         .route("/api/c/{code}/boards", get(boards))
         .route("/api/friends", get(friends))
         .route("/api/friends/creations", get(friends_creations))
         .route("/api/friends/code", post(friend_code))
+        .route("/api/follow", post(follow))
+        .route("/api/follows", get(follows))
+        .route("/api/discover/mine", get(discover_mine))
         .route("/api/friends/add", post(add_friend))
         .route("/api/friends/answer", post(answer_friend))
+        .route("/api/friends/no_to_more", post(no_to_more))
+        .route("/api/video", get(video))
+        .route("/api/video/mask", post(video_mask))
+        .route("/api/video/from/{slug}", post(video_from))
+        .route("/api/live", post(live_now))
+        .route("/api/live/gone", post(live_gone))
+        .route("/api/party", post(party))
+        .route("/api/friends/close", post(close_friend))
+        .route("/api/friends/hide", post(hide_from))
+        .route("/api/friends/join", post(join_friend))
+        .route("/api/friends/let", post(let_join))
+        .route("/api/privacy", get(privacy).post(set_privacy))
         .route("/api/friends/remove", post(remove_friend))
         .route("/api/friends/block", post(block))
         .route("/api/friends/unblock", post(unblock))
@@ -268,7 +298,7 @@ async fn mine(State(app): State<Shared>, h: HeaderMap, Query(q): Query<MineQ>) -
         let state = versions.iter().find(|v| v["n"] == c.latest).and_then(|v| v["state"].as_str()).unwrap_or("").to_string();
         out.push(json!({
             "code": c.code, "name": c.name, "kind": c.kind, "about": c.about, "version": c.latest, "listing": c.listing,
-            "visibility": c.visibility, "state": state, "versions": versions, "removed": c.listing == "removed", "withdrawn": c.listing == "withdrawn",
+            "visibility": c.visibility, "state": state, "versions": versions, "removed": c.listing == "removed", "expires": c.expires, "withdrawn": c.listing == "withdrawn",
             "cover": !c.cover.is_empty(), "all_ages": c.all_ages, "updated": c.updated,
             "suggestions": open, "stars": c.stars, "plays": c.plays, "remixes": c.remixes, "url": app.url(c),
         }));
@@ -284,11 +314,13 @@ struct LoadQ {
 async fn load(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Query(q): Query<LoadQ>) -> R<Json<Value>> {
     let a = maybe_who(&app, &h).await;
     let anon = h.get("x-forwarded-for").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let (c, v) = app.load(&code, q.v, a.as_ref(), &anon)?;
+    let kid = young(&h).unwrap_or_else(|| a.as_ref().is_some_and(|a| a.young));
+    let (c, v) = app.load(&code, q.v, a.as_ref(), kid, &anon)?;
+    let latest = if kid && c.approved > 0 { c.approved } else { c.latest };
     Ok(Json(json!({
         "manifest": v.manifest, "signature": v.signature, "key": codes::public_key(&app.key),
-        "listing": c.listing, "latest": c.latest, "state": v.state, "url": app.url(&c),
-        "all_ages": c.all_ages && v.n == c.latest,
+        "listing": c.listing, "latest": latest, "state": v.state, "url": app.url(&c),
+        "all_ages": v.all_ages && v.state == "ok",
     })))
 }
 
@@ -366,6 +398,59 @@ async fn unpublish(State(app): State<Shared>, h: HeaderMap, Path(code): Path<Str
     let a = who(&app, &h).await?;
     let said = app.unpublish(&a, &code, &r.mode)?;
     Ok(Json(json!({ "ok": true, "message": said })))
+}
+
+/// Where a maker's own game stands in the Arcade.
+async fn arcade_of(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    let code = crate::codes::clean(&code);
+    if app.arcade_facts(&code)?.is_none_or(|f| f.1 != a.user_id) {
+        return crate::market::fail(403, "only its maker can see that");
+    }
+    Ok(Json(app.arcade_of(&code).await?))
+}
+
+#[derive(Deserialize)]
+struct OfferReq {
+    on: bool,
+    #[serde(default)]
+    terms: i32,
+}
+
+async fn arcade_offer(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<OfferReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.arcade_offer(&a, &code, r.on, r.terms).await?))
+}
+
+#[derive(Deserialize)]
+struct SeatReq {
+    code: String,
+    #[serde(default)]
+    seats: i64,
+}
+
+/// Play, and asked again every couple of seconds until there's a seat.
+async fn arcade_play(State(app): State<Shared>, h: HeaderMap, Json(r): Json<SeatReq>) -> R<Json<crate::arcade::Go>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.arcade_play(&a, &r.code, r.seats).await?))
+}
+
+async fn arcade_leave(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.arcade_leave(&a);
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct BackReq {
+    #[serde(default)]
+    version: Option<i64>,
+}
+
+/// An earlier version put back as the next one.
+async fn go_back(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<BackReq>) -> R<Json<crate::market::Shared>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.go_back(&a, &code, r.version).await?))
 }
 
 #[derive(Deserialize)]
@@ -494,12 +579,18 @@ async fn invite(State(app): State<Shared>, h: HeaderMap, Json(r): Json<InviteReq
 struct PassReq {
     #[serde(default)]
     server: String,
+    /// Incognito, and fine with this server hearing who they are.
+    #[serde(default)]
+    own_name: bool,
 }
 
 /// A pass for joining a server: who the market says this player is.
 async fn pass(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
-    let server = serde_json::from_slice::<PassReq>(&body).unwrap_or_default().server;
+    let PassReq { server, own_name } = serde_json::from_slice(&body).unwrap_or_default();
+    if !own_name && app.ask_first(&a, &server)? {
+        return Ok(Json(json!({ "own_name": true })));
+    }
     Ok(Json(json!({ "pass": app.pass(&a, &server)?, "expires_in": crate::servers::PASS_SECONDS })))
 }
 
@@ -511,6 +602,109 @@ async fn hosted_games(State(app): State<Shared>, h: HeaderMap) -> Json<Value> {
         Err(_) => vec![],
     };
     Json(json!({ "hosted": crate::public::hosted(&worlds, &app.cfg.official, young(&h).unwrap_or(true)) }))
+}
+
+/// Who's in the official worlds and games now, for Discover.
+pub async fn live(app: &App, young: bool) -> crate::discover::Now {
+    let worlds = match crate::fleet::fleet(app) {
+        Ok(f) => f.official_worlds().await.unwrap_or_default(),
+        Err(_) => vec![],
+    };
+    let mut pools = crate::public::hosted(&worlds, &app.cfg.official, young);
+    if let Ok(f) = crate::fleet::fleet(app) {
+        pools.extend(f.arcade_pools().await.unwrap_or_default());
+    }
+    crate::discover::Now { pools, worlds: worlds.into_iter().filter(|w| w["game"] != true).collect() }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TabQ {
+    tab: String,
+}
+
+/// What there is to play, or (`?tab=make`) to make with, in rows. Anyone may
+/// ask; a game that doesn't say its player's age gets what's for all ages.
+async fn discover(State(app): State<Shared>, h: HeaderMap, Query(q): Query<TabQ>) -> R<Json<crate::discover::Page>> {
+    let young = young(&h).unwrap_or(true);
+    Ok(Json(app.discover(young, &q.tab, &live(&app, young).await)?))
+}
+
+/// The rows that are this player's own, for the top of the same page.
+async fn discover_mine(State(app): State<Shared>, h: HeaderMap, Query(q): Query<TabQ>) -> R<Json<crate::discover::Page>> {
+    let a = who(&app, &h).await?;
+    let live = live(&app, a.young).await;
+    Ok(Json(app.discover_mine(&a, q.tab == "make", &live)?))
+}
+
+#[derive(Deserialize)]
+struct FollowReq {
+    handle: String,
+    on: bool,
+}
+
+async fn follow(State(app): State<Shared>, h: HeaderMap, Json(r): Json<FollowReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "following": app.follow(&a, &r.handle, r.on)? })))
+}
+
+async fn follows(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.follows(&a)?))
+}
+
+async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<crate::discover::Look>) -> R<Json<Value>> {
+    let young = young(&h).unwrap_or(true);
+    let (list, more) = app.look(young, &q, &live(&app, young).await)?;
+    Ok(Json(json!({ "items": list, "more": more })))
+}
+
+#[derive(Deserialize)]
+struct KeysReq {
+    keys: Vec<String>,
+}
+
+/// Things by their codes, as they are now: a game's own Continue row.
+async fn items(State(app): State<Shared>, h: HeaderMap, Json(r): Json<KeysReq>) -> R<Json<Value>> {
+    let young = young(&h).unwrap_or(true);
+    let keys: Vec<String> = r.keys.iter().take(48).map(|k| crate::discover::key_of(k)).collect();
+    Ok(Json(json!({ "items": app.items(young, &keys, &live(&app, young).await)? })))
+}
+
+async fn thing(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> R<Json<Value>> {
+    let me = maybe_who(&app, &h).await;
+    let young = young(&h).unwrap_or(me.as_ref().is_none_or(|m| m.young));
+    Ok(Json(app.thing(me.as_ref(), young, &code, &live(&app, young).await)?))
+}
+
+#[derive(Deserialize)]
+struct VoteReq {
+    /// true, false, or null for neither.
+    up: Option<bool>,
+    #[serde(default)]
+    says: Vec<String>,
+}
+
+async fn vote(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<VoteReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.vote(&a, &code, r.up, &r.says)?))
+}
+
+#[derive(Deserialize)]
+struct SawReq {
+    seen: Vec<crate::discover::Saw>,
+}
+
+/// How a visit to Discover went, as counts: signed in, so one account can't
+/// be a crowd, and not kept with who it was.
+async fn saw(State(app): State<Shared>, h: HeaderMap, Json(r): Json<SawReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    {
+        let db = app.db();
+        crate::limits::take(&db, &a, crate::limits::Doing::Saw, "")?;
+    }
+    app.saw(&r.seen)?;
+    Ok(Json(json!({})))
 }
 
 /// Where this market's own official server is, for the game's title.
@@ -544,6 +738,17 @@ fn server_token(h: &HeaderMap) -> R<String> {
 async fn heartbeat(State(app): State<Shared>, h: HeaderMap, Json(hb): Json<crate::servers::Heartbeat>) -> R<Json<Value>> {
     let t = server_token(&h)?;
     Ok(Json(app.heartbeat(&t, hb).await?))
+}
+
+#[derive(Deserialize)]
+struct SavesReq {
+    asks: Vec<crate::saves::Ask>,
+}
+
+/// Our own servers opening, keeping and giving back players' progress.
+async fn saves(State(app): State<Shared>, h: HeaderMap, Json(b): Json<SavesReq>) -> R<Json<Value>> {
+    let t = server_token(&h)?;
+    Ok(Json(json!({ "answers": app.saves(&t, b.asks)? })))
 }
 
 #[derive(Deserialize)]
@@ -587,12 +792,24 @@ async fn file(State(app): State<Shared>, Path(sha): Path<String>) -> Response {
 }
 
 /// A creation's cover picture: for anyone who may see the creation.
+///
+/// While a newer version of something checked for all ages waits to be looked
+/// at, everyone but its maker and the moderators gets the checked picture.
 async fn cover(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> Response {
+    // one of Potluck's own games, by `base:ID`
+    if let Some(base) = code.strip_prefix("base:") {
+        return match potluck_catalog::covers::of(base.trim_end_matches(".jpg")) {
+            Some(bytes) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "public, max-age=3600"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
+            None => (StatusCode::NOT_FOUND, "no cover").into_response(),
+        };
+    }
     let me = crate::web::page(&app, &h).me;
     let found = db::creation_by_code(&app.db(), &crate::codes::clean(code.trim_end_matches(".jpg"))).ok().flatten();
     let Some(c) = found.filter(|c| !c.cover.is_empty() && (c.visible_to_all() || me.as_ref().is_some_and(|m| m.user_id == c.owner || m.moderator))) else {
         return (StatusCode::NOT_FOUND, "no cover").into_response();
     };
+    let own = me.as_ref().is_some_and(|m| m.user_id == c.owner || m.moderator);
+    let c = if own { c } else { c.checked() };
     if db::is_banned_file(&app.db(), &c.cover) {
         return (StatusCode::GONE, "that picture was taken down").into_response();
     }
@@ -651,6 +868,56 @@ async fn jams(State(app): State<Shared>) -> R<Json<Value>> {
         None => Value::Null,
     };
     Ok(Json(json!({ "current": current, "last": last })))
+}
+
+/// Something a creation offers players to have for good.
+async fn product(State(app): State<Shared>, h: HeaderMap, Path((code, id)): Path<(String, String)>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.product(&a, &code, &id).await?))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct GetReq {
+    /// A parent typed the PIN for this one.
+    parent: bool,
+}
+
+async fn get_product(State(app): State<Shared>, h: HeaderMap, Path((code, id)): Path<(String, String)>, Json(r): Json<GetReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.get_product(&a, &code, &id, r.parent).await?;
+    Ok(Json(json!({ "have": true })))
+}
+
+#[derive(Deserialize)]
+struct OwnedReq {
+    /// The word the world they're in made up.
+    word: String,
+}
+
+/// What the player has in a creation, signed for the world they're in.
+async fn owned(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<OwnedReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "note": app.owned_note(&a, &code, &r.word)? })))
+}
+
+/// How one of the player's own creations is doing.
+async fn numbers(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>) -> R<Json<crate::makers::Numbers>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.numbers(&a, &code)?))
+}
+
+#[derive(Deserialize)]
+struct FeatureReq {
+    /// Days from now.
+    days: i64,
+    why: String,
+}
+
+async fn ask_feature(State(app): State<Shared>, h: HeaderMap, Path(code): Path<String>, Json(r): Json<FeatureReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.ask_feature(&a, &code, db::now() + r.days.clamp(0, 90) * crate::limits::DAY, &r.why)?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]
@@ -714,10 +981,24 @@ async fn friend_code(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> 
 #[derive(Deserialize)]
 struct CodeReq {
     code: String,
+    /// A younger player's game asked their parent first (or the parent said
+    /// it needn't).
+    #[serde(default)]
+    parent: bool,
+}
+
+/// A younger player's new friend is their parent's to say yes to: a game
+/// that didn't ask can't add one.
+fn parent_said(a: &Account, parent: bool) -> R<()> {
+    if a.young && !parent {
+        return Err(Fail { status: 403, message: "a parent has to say yes to new friends: update Potluck and try again".into() });
+    }
+    Ok(())
 }
 
 async fn add_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<CodeReq>) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
+    parent_said(&a, r.parent)?;
     Ok(Json(serde_json::to_value(app.add_friend(&a, &r.code)?).unwrap_or_default()))
 }
 
@@ -725,17 +1006,108 @@ async fn add_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<CodeR
 struct AnswerReq {
     id: i64,
     yes: bool,
+    #[serde(default)]
+    parent: bool,
 }
 
 async fn answer_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<AnswerReq>) -> R<Json<Value>> {
     let a = who(&app, &h).await?;
+    if r.yes {
+        parent_said(&a, r.parent)?;
+    }
     let friend = app.answer_friend(&a, r.id, r.yes)?;
     Ok(Json(json!({ "friend": friend })))
+}
+
+async fn no_to_more(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!({ "answered": app.no_to_more(&a)? })))
+}
+
+async fn privacy(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!(app.privacy(&a)?)))
+}
+
+async fn set_privacy(State(app): State<Shared>, h: HeaderMap, Json(p): Json<crate::privacy::Privacy>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(json!(app.set_privacy(&a, &p)?)))
 }
 
 #[derive(Deserialize)]
 struct HandleReq {
     handle: String,
+}
+
+/// What a video creator's game shows: their place in the program, whether
+/// they may play incognito and as whom, and what came of their link.
+async fn video(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.video_state(&a)?))
+}
+
+#[derive(Deserialize)]
+struct MaskReq {
+    on: bool,
+    #[serde(default)]
+    new: bool,
+}
+
+async fn video_mask(State(app): State<Shared>, h: HeaderMap, Json(r): Json<MaskReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.video_mask(&a, r.on, r.new)?))
+}
+
+async fn video_from(State(app): State<Shared>, h: HeaderMap, Path(slug): Path<String>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.video_came(&a, &slug)?))
+}
+
+/// Who's on and where, this player's party and what they're asked: answers
+/// when there's news, or after a while (`live::WAIT`).
+async fn live_now(State(app): State<Shared>, h: HeaderMap, Json(r): Json<crate::live::Ask>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.live(&a, &r).await?))
+}
+
+async fn live_gone(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.gone(&a)?;
+    Ok(Json(json!({})))
+}
+
+async fn party(State(app): State<Shared>, h: HeaderMap, Json(r): Json<crate::live::Do>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.party(&a, r).await?))
+}
+
+#[derive(Deserialize)]
+struct HandleOnReq {
+    handle: String,
+    on: bool,
+}
+
+async fn close_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleOnReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.set_close(&a, &r.handle, r.on)?;
+    Ok(Json(json!({})))
+}
+
+async fn hide_from(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleOnReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.set_hidden(&a, &r.handle, r.on)?;
+    Ok(Json(json!({})))
+}
+
+async fn join_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    Ok(Json(app.join_friend(&a, &r.handle)?))
+}
+
+async fn let_join(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleOnReq>) -> R<Json<Value>> {
+    let a = who(&app, &h).await?;
+    app.let_join(&a, &r.handle, r.on)?;
+    Ok(Json(json!({})))
 }
 
 async fn remove_friend(State(app): State<Shared>, h: HeaderMap, Json(r): Json<HandleReq>) -> R<Json<Value>> {

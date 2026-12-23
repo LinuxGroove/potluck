@@ -166,7 +166,8 @@ all_ages = false
 
 # Worlds with no `address` of their own are reached on this server's name,
 # at <address>/w/<port>, so a new one needs no new DNS record. The snaps'
-# web proxies pass those paths on (ports 47126 to 47179).
+# web proxies pass those paths on (ports 47126 to 47179). A plain ws://
+# address has no proxy: worlds there are at their own ports.
 # world_paths = false
 #
 # Several worlds on one server (docs/multi-world-plan.md): with any
@@ -272,3 +273,4 @@ all_ages = false
 # market = "https://market.example.org"
 # node = "pot2"
 # token = ""
+# arcade = false      # true takes players' games from the Arcade: never where the market or a Lobby runs

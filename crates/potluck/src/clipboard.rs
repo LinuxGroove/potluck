@@ -15,6 +15,22 @@ pub fn paste() -> String {
     }
 }
 
+/// Puts text on the clipboard; false where there's none.
+pub fn copy(s: &str) -> bool {
+    #[cfg(test)]
+    if test::FAKE.with(|f| f.borrow().is_some()) {
+        test::FAKE.with(|f| *f.borrow_mut() = Some(s.to_string()));
+        return true;
+    }
+    // on Linux what's copied goes when the one that copied it does, so it's kept
+    static HELD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
+    let Ok(mut held) = HELD.lock() else { return false };
+    if held.is_none() {
+        *held = arboard::Clipboard::new().ok();
+    }
+    held.as_mut().is_some_and(|c| c.set_text(s.to_string()).is_ok())
+}
+
 /// One line, no control characters, no space at either end: a pasted code or
 /// address often brings a newline or a space along.
 pub fn tidy(s: &str) -> String {

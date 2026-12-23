@@ -46,6 +46,12 @@ pub enum ActionKind {
     Drain,
     /// The schedule opened a mini game again.
     Open,
+    /// An Arcade copy nobody needs any more: its round finishes (`text`
+    /// "now" doesn't wait for it), and it goes, save and all.
+    Remove,
+    /// Try a player's game out for the Arcade: `text` is its code and
+    /// version, `until` how many bots play it.
+    Trial,
 }
 
 /// Something the console asked a node to do.
@@ -135,6 +141,8 @@ pub struct Node {
     backups: bool,
     /// Whether worlds here can be reached on the node's own name, by path.
     paths: bool,
+    /// It takes players' games from the Arcade.
+    arcade: bool,
     agent: ureq::Agent,
 }
 
@@ -158,6 +166,7 @@ impl Node {
             sync: Duration::from_secs(f.sync_minutes.max(1) as u64 * 60),
             backups: f.backups,
             paths: cfg.multi.world_paths && !cfg.address.is_empty(),
+            arcade: f.arcade && cfg.multi.world_paths && !cfg.address.is_empty(),
             agent,
         })
     }
@@ -196,7 +205,7 @@ impl Node {
                     serde_json::json!({
                         "id": id, "name": cfg.name, "state": state, "address": cfg.address, "max": cfg.max_players,
                         "all_ages": cfg.all_ages, "mode": crate::portals::mode_word(cfg.mode), "status": st,
-                        "table": sh.tables.get(id).cloned().unwrap_or_default(), "draining": sh.draining.contains(id),
+                        "table": sh.tables.get(id).cloned().unwrap_or_default(), "draining": sh.draining.contains(id), "over": sh.over.get(id).cloned().unwrap_or_default(),
                     })
                 })
                 .collect();
@@ -207,7 +216,7 @@ impl Node {
             "node": self.node, "region": self.region, "version": crate::share::version(), "protocol": crate::net::PROTOCOL,
             // which build of the snap this is, when it runs from one
             "revision": std::env::var("SNAP_REVISION").unwrap_or_default(),
-            "key": self.public_key, "address": self.address, "capacity": capacity_with(self.paths), "worlds": worlds, "done": done,
+            "key": self.public_key, "address": self.address, "capacity": capacity_with(self.paths, self.arcade), "worlds": worlds, "done": done,
         });
         let v = self.post("/api/fleet/heartbeat", &body)?;
         let actions: Vec<Action> = serde_json::from_value(v["actions"].clone()).unwrap_or_default();
@@ -284,12 +293,38 @@ impl Node {
         Ok(sent)
     }
 
+    /// Hears at once when the market has something for this node, so a
+    /// player isn't kept waiting for the next heartbeat.
+    fn listen(&self, shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>) {
+        let (agent, url, auth) = (self.agent.clone(), format!("{}/api/fleet/wait", self.market), self.auth());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let said = agent.get(&url).header("Authorization", &auth).call().ok().filter(|r| r.status().as_u16() == 200).and_then(|mut r| r.body_mut().read_to_string().ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+                match said {
+                    Some(v) if v["news"] == true => {
+                        shared.lock().unwrap().beat_now = true;
+                        // the heartbeat fetches it before this asks again
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                    Some(_) => {}
+                    None => std::thread::sleep(Duration::from_secs(BEAT)),
+                }
+            }
+        });
+    }
+
     /// Runs the heartbeat and the backups until `stop`.
     pub fn run(self, shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>) {
+        if self.arcade {
+            self.listen(shared.clone(), stop.clone());
+        }
         std::thread::spawn(move || {
             let mut last_backup: BTreeMap<String, Instant> = BTreeMap::new();
             let mut failing = false;
             while !stop.load(Ordering::SeqCst) {
+                // the market takes a backup only of worlds it has heard of, and
+                // the first beat goes out before any world is up
+                let told: std::collections::BTreeSet<String> = shared.lock().unwrap().worlds.keys().cloned().collect();
                 match self.beat(&shared) {
                     Ok(()) => {
                         if failing {
@@ -309,7 +344,7 @@ impl Node {
                     let folders = shared.lock().unwrap().folders.clone();
                     for (id, folder) in &folders {
                         let due = last_backup.get(id).map(|t| t.elapsed() >= self.sync).unwrap_or(true);
-                        if due || saved.contains(id) {
+                        if (due && told.contains(id)) || saved.contains(id) {
                             match self.back_up(id, folder) {
                                 Ok(_) => {
                                     last_backup.insert(id.clone(), Instant::now());
@@ -319,11 +354,14 @@ impl Node {
                         }
                     }
                 }
-                for _ in 0..BEAT {
+                for _ in 0..BEAT * 4 {
                     if stop.load(Ordering::SeqCst) {
                         return;
                     }
-                    std::thread::sleep(Duration::from_secs(1));
+                    std::thread::sleep(Duration::from_millis(250));
+                    if std::mem::take(&mut shared.lock().unwrap().beat_now) {
+                        break;
+                    }
                 }
             }
         });
@@ -331,9 +369,10 @@ impl Node {
 }
 
 /// What this machine has, and whether its worlds can be reached by path.
-fn capacity_with(paths: bool) -> serde_json::Value {
+fn capacity_with(paths: bool, arcade: bool) -> serde_json::Value {
     let mut c = capacity();
     c["paths"] = paths.into();
+    c["arcade"] = arcade.into();
     c
 }
 

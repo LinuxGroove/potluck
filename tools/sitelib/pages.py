@@ -260,6 +260,12 @@ class Pages:
                 '<p class="muted">Times are in your time zone. A game shown as ??? is a surprise until it opens.</p></div>'
                 '<script src="' + self.site.rel(page, "static/schedule.js") + '" defer></script>')
 
+    def slot_cover(self, page, game, alt):
+        """The cover of one of Potluck's own games, from assets/covers."""
+        if not (self.site.out / "img" / "covers" / f"{game}.jpg").exists():
+            return ""
+        return f'<img class="cover" src="{self.site.rel(page, f"img/covers/{game}.jpg")}" alt="{esc(alt)}" loading="lazy" decoding="async" width="1280" height="720">'
+
     def slot_shot(self, page, name, alt, cls="", sizes="100vw"):
         return self.shot(page, name, alt, cls, sizes, eager=cls == "bg")
 
@@ -971,12 +977,13 @@ class Pages:
     def api_pages(self):
         root = self.site.ROOT
         for src, page, title, desc, kicker in (
-            (root / "creations" / "AGENTS.md", "make/api.html", "The creation API", "Every module of Potluck's creation API, as the game copies it into every remix for you and your coding helper.", "AGENTS.md"),
+            (root / "creations" / "AGENTS.md", "make/api.html", "The creation API", "Every module of Potluck's creation API, as the game gives it to you and your coding helper, there in short pages.", "AGENTS.md"),
             (root / "docs" / "api-reference.md", "make/reference.html", "API quick reference", "Every function of Potluck's creation API with its signature, module by module.", "docs/api-reference.md"),
             (root / "docs" / "api.md", "make/promise.html", "The API's promise", "What stays working in Potluck's creation API as it grows, and the sandbox's limits.", "docs/api.md"),
         ):
             toc = []
-            text = src.read_text()
+            # the marks that cut the guide into the game's pages
+            text = re.sub(r"^<!-- page: .*-->\n", "", src.read_text(), flags=re.M)
             # the document's own title is the page's
             text = re.sub(r"\A#\s+.*\n", "", text)
             prose = markup.markdown(text, link=self.doc_link(src, page), toc=toc)

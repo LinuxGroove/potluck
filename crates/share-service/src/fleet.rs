@@ -169,6 +169,8 @@ CREATE TABLE IF NOT EXISTS fleet_deploys (
 pub struct Fleet {
     pub pool: Pool,
     salt: Vec<u8>,
+    /// Told when a node should hear something at once (`arcade.rs`).
+    pub news: tokio::sync::Notify,
 }
 
 impl From<tokio_postgres::Error> for Fail {
@@ -202,7 +204,9 @@ impl Fleet {
         let mgr = Manager::from_config(pg, NoTls, ManagerConfig { recycling_method: RecyclingMethod::Fast });
         let pool = Pool::builder(mgr).max_size(12).build().map_err(|e| e.to_string())?;
         let c = pool.get().await.map_err(|e| format!("couldn't reach PostgreSQL: {e}"))?;
-        c.batch_execute(SCHEMA).await.map_err(|e| format!("couldn't make the fleet's tables: {e}"))?;
+        for tables in [SCHEMA, crate::arcade::SCHEMA] {
+            c.batch_execute(tables).await.map_err(|e| format!("couldn't make the fleet's tables: {e}"))?;
+        }
         drop(c);
         let path = data.join("fleet-salt");
         let salt = match std::fs::read_to_string(&path) {
@@ -213,7 +217,7 @@ impl Fleet {
                 s.into_bytes()
             }
         };
-        Ok(Fleet { pool, salt })
+        Ok(Fleet { pool, salt, news: Default::default() })
     }
 
     /// A player's market handle as the fleet counts it: never the handle.
@@ -279,6 +283,7 @@ impl Fleet {
                 .await?;
             ids.push(r.get(0));
         }
+        self.nudge();
         Ok(ids)
     }
 
@@ -388,10 +393,14 @@ impl Fleet {
             }
         }
         let minute = t / 60 * 60;
+        let before: std::collections::HashMap<String, i64> = c.query("SELECT id, seen FROM fleet_worlds WHERE node = $1", &[&node]).await?.iter().map(|r| (r.get(0), r.get(1))).collect();
         for w in &b.worlds {
             let mut status = w.status.clone();
             if let Some(o) = status.as_object_mut() {
                 o.insert("draining".into(), w.draining.into());
+                if !w.over.is_empty() {
+                    o.insert("over".into(), w.over.clone().into());
+                }
             }
             let s = &status;
             let players = s["players"].as_i64().unwrap_or(0) as i32;
@@ -450,6 +459,15 @@ impl Fleet {
                 ],
             )
             .await?;
+            // how long each signed-in player played, since the last heartbeat:
+            // what counts for thumbs and standing, as it can't be made up
+            let handles: Vec<String> = s["handles"].as_array().into_iter().flatten().filter_map(|h| h.as_str()).map(|h| h.to_string()).collect();
+            let secs = (t - before.get(&w.id).copied().unwrap_or(t)).clamp(0, 60);
+            if !handles.is_empty() && secs > 0 {
+                if let Err(e) = self.measure(&c, &handles, crate::discover::plays(&w.table), secs, t).await {
+                    eprintln!("potluck-share: measuring play in {}: {e}", w.id);
+                }
+            }
             let day = t / 86400 * 86400;
             for handle in s["handles"].as_array().into_iter().flatten().filter_map(|h| h.as_str()) {
                 let hash = self.player_hash(handle);
@@ -477,6 +495,30 @@ impl Fleet {
         drop(c);
         let portals = self.portals(Some(node)).await?;
         Ok(json!({ "actions": actions, "leases": leases, "portals": portals, "keys": keys }))
+    }
+
+    /// Adds a few seconds' play to everyone in a world, and to the game it
+    /// plays; now and then, notes who's playing together, so they can ask to
+    /// be friends.
+    async fn measure(&self, c: &tokio_postgres::Client, handles: &[String], game: Option<String>, secs: i64, t: i64) -> Result<(), tokio_postgres::Error> {
+        c.execute("UPDATE accounts SET measured = measured + $1 WHERE handle = ANY($2)", &[&secs, &handles]).await?;
+        if let Some(g) = &game {
+            c.execute(
+                "INSERT INTO play_time (game, who, day, seconds) SELECT $1, user_id, $2, $3 FROM accounts WHERE handle = ANY($4)
+                 ON CONFLICT (game, who, day) DO UPDATE SET seconds = LEAST(play_time.seconds + EXCLUDED.seconds, $5)",
+                &[g, &(t / 86400), &secs, &handles, &crate::discover::DAY_MOST],
+            )
+            .await?;
+        }
+        if (2..=40).contains(&handles.len()) && t % 300 < secs {
+            c.execute(
+                "INSERT INTO played_with (a, b, at) SELECT x.user_id, y.user_id, $1 FROM accounts x, accounts y WHERE x.handle = ANY($2) AND y.handle = ANY($2) AND x.user_id <> y.user_id
+                 ON CONFLICT (a, b) DO UPDATE SET at = EXCLUDED.at",
+                &[&t, &handles],
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// Every world of the fleet as a portal (`crate::portals::Portal` in
@@ -510,8 +552,12 @@ impl Fleet {
         Ok(rows
             .iter()
             .filter(|r| {
-                // a game the schedule closed has no gate and no row
+                // a game the schedule closed has no gate and no row, and
+                // players' games are found in Discover (`arcade_pools`)
                 let t_: toml::Table = toml::from_str(&r.get::<_, String>(8)).unwrap_or_default();
+                if t_.get("arcade").and_then(|v| v.as_bool()) == Some(true) {
+                    return false;
+                }
                 let group = t_.get("group").and_then(|v| v.as_str()).unwrap_or("");
                 !closed.contains(if group.is_empty() { r.get::<_, &str>(0) } else { group })
             })
@@ -782,6 +828,8 @@ pub struct BeatWorld {
     pub table: String,
     /// The schedule closed it: it finishes its round and stops.
     pub draining: bool,
+    /// Why the node stopped it for good: a player's game past its budgets.
+    pub over: String,
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -804,6 +852,7 @@ pub struct FileRef {
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/fleet/heartbeat", post(heartbeat))
+        .route("/api/fleet/wait", get(wait))
         .route("/api/fleet/files/missing", post(missing))
         .route("/api/fleet/files/{sha}", put(put_file).get(get_file).layer(axum::extract::DefaultBodyLimit::max(MAX_FILE)))
         .route("/api/fleet/manifest", post(manifest))
@@ -830,6 +879,15 @@ async fn heartbeat(State(app): State<Shared>, h: HeaderMap, Json(b): Json<Beat>)
     let f = fleet(&app)?;
     let node = f.node_of(&h).await?;
     Ok(Json(f.heartbeat(&node, &b).await?))
+}
+
+/// Answers once there's something for the node to do, or after a while: a
+/// player waits for the copy that's woken for them, so it can't take a
+/// heartbeat's time.
+async fn wait(State(app): State<Shared>, h: HeaderMap) -> R<Json<Value>> {
+    let f = fleet(&app)?;
+    let node = f.node_of(&h).await?;
+    Ok(Json(json!({ "news": f.wait_for(&node, 20).await? })))
 }
 
 #[derive(Deserialize)]
@@ -987,6 +1045,9 @@ pub fn chores(app: Shared, f: Arc<Fleet>) {
             if let Err(e) = f.advance_moves().await {
                 eprintln!("potluck-share: moving worlds: {}", e.message);
             }
+            if let Err(e) = app.arcade_tend(&f, now()).await {
+                eprintln!("potluck-share: the Arcade: {}", e.message);
+            }
             if n % 10 == 0 {
                 if let Err(e) = f.roll_up().await {
                     eprintln!("potluck-share: the fleet's metrics: {}", e.message);
@@ -1080,6 +1141,33 @@ mod tests {
         let hours: i64 = c.query_one("SELECT count(*) FROM metrics_hour", &[]).await.unwrap().get(0);
         assert!(hours >= 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn play_is_measured_between_heartbeats() {
+        let dir = std::env::temp_dir().join(format!("potluck-fleet-{}", new_token(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = crate::testpg::database();
+        let db = crate::db::open(&at).unwrap();
+        for who in ["ada", "bob"] {
+            db.execute("INSERT INTO accounts (user_id, handle, name, created) VALUES (?1, ?1, ?1, 0)", [who]).unwrap();
+        }
+        let f = Fleet::open(&at, &dir).await.unwrap();
+        f.add_node("pot1").await.unwrap();
+        let mut b = beat(&[("bedwars-1", "open", 2)], vec![]);
+        b.worlds[0].status = json!({ "players": 2, "handles": ["ada", "bob"] });
+        b.worlds[0].table = "id = \"bedwars-1\"\nbase_only = [\"bedwars\"]".into();
+        f.heartbeat("pot1", &b).await.unwrap();
+        let secs = |sql: &str| db.query_row::<_, i64>(sql, (), |r| r.get(0)).unwrap();
+        assert_eq!(secs("SELECT SUM(measured)::BIGINT FROM accounts"), 0, "nothing's known before the first heartbeat");
+        for (ago, total) in [(15, 15), (4000, 75)] {
+            db.execute("UPDATE fleet_worlds SET seen = seen - ?1", [ago]).unwrap();
+            f.heartbeat("pot1", &b).await.unwrap();
+            let got = secs("SELECT measured FROM accounts WHERE handle = 'ada'");
+            assert!((total..=total + 3).contains(&got), "{got}: a node that was away counts a minute at most");
+        }
+        assert!(secs("SELECT seconds FROM play_time WHERE game = 'base:bedwars' AND who = 'bob'") >= 75);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

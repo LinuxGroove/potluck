@@ -213,7 +213,7 @@ To show it to **Everyone** on the market, choose **Share to Everyone**. A modera
 
 ![The game asking: Your coding helper asks to share Honey Sandwich on the market as you. Share by code, or Not now](img/item-helper-asks-to-share.jpg)
 
-**A picture for its card:** put a `cover.png` (up to 960 by 540) in the folder, and it goes with the creation as the picture on its market card. With your helper, the bridge's `screenshot` tool can take one for you.
+**A picture for its card:** the game takes it, so players always see what they'll get. Without doing anything you get the game's own picture of your creation. With your helper, frame it in the world and ask for a cover: the bridge's `screenshot` tool takes it.
 
 When you change your creation later, **Share a new version** makes version 2 and everyone who loads the code gets it.
 

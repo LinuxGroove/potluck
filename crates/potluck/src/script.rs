@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 53), ("tweak", 0, 1), ("game", 0, 2), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 17), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 54), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 1), ("shop", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -453,6 +453,12 @@ pub struct GameShared {
     pub scores_out: Option<Vec<crate::portals::Scored>>,
     /// Where a mini game's round is (`game.round`), "" with none.
     pub round: String,
+    /// How many a round takes (`game.round`'s `max`), 0 when it hasn't said.
+    pub round_max: usize,
+    /// Players who came as a party, by a number each party here has
+    /// (`game.party`), and how many of any party are still on their way.
+    pub parties: BTreeMap<u32, u32>,
+    pub coming: usize,
     pub links: Vec<String>,
     pub store: Store,
     /// The server turned teleporting off (`world.may_travel`), and who it
@@ -474,6 +480,8 @@ pub struct GameShared {
     pub day: Option<f32>,
     /// How dangerous this world is (`world.danger`).
     pub danger: Danger,
+    /// The holiday a creation's test asks for, in place of the calendar's.
+    pub holiday: Option<String>,
     /// What this world allows (`world.rule`).
     pub rules: WorldRules,
     /// Hurts (less than 0) and heals creations gave players since the host
@@ -498,6 +506,8 @@ pub struct GameShared {
     /// How much of each hurt each creation lets through to each player
     /// (`world.guard`, armor), where it isn't 1: (player, creation).
     pub guard: BTreeMap<(u32, String), f32>,
+    /// What each player's game was last told it comes to, of 20.
+    pub armor_told: BTreeMap<u32, i32>,
     /// What each player has in hand, as their game last said (`world.held`).
     pub held: HashMap<u32, Thing>,
     /// How much faster holding something digs each kind of block, and how
@@ -540,6 +550,12 @@ pub struct GameShared {
     pub haste: BTreeMap<(u32, String), f32>,
     /// Players whose haste changed since the host last looked.
     pub haste_changed: BTreeSet<u32>,
+    /// What games change besides the screen (`stage`).
+    pub stages: crate::stage::Stages,
+    /// What games keep for the players here (`saves`).
+    pub saves: crate::saves::Saves,
+    /// What the players here have for good in games (`shop`).
+    pub shop: crate::shop::Shop,
     /// What each creation grants each player (`world.perk`), where it isn't
     /// 0: (player, creation, index into `PERKS`).
     pub perks: BTreeMap<(u32, String, usize), f32>,
@@ -876,8 +892,14 @@ impl UiState {
         let key = (who, creation.to_string(), id.to_string());
         match piece {
             Some(p) => {
-                let ids: BTreeSet<&String> = self.pieces.keys().filter(|k| k.1 == creation).map(|k| &k.2).collect();
-                if !ids.contains(&key.2) && ids.len() >= MAX_PIECES {
+                // a HUD's values are counted apart from lines and meters
+                let hud = id.starts_with(crate::hud::ID);
+                let most = if hud { crate::hud::lua::MAX_VALUES } else { MAX_PIECES };
+                let ids: BTreeSet<&String> = self.pieces.keys().filter(|k| k.1 == creation && k.2.starts_with(crate::hud::ID) == hud).map(|k| &k.2).collect();
+                if !ids.contains(&key.2) && ids.len() >= most {
+                    if hud {
+                        return Err(format!("a creation keeps at most {most} values on a screen"));
+                    }
                     return Err(format!("a creation can show at most {MAX_PIECES} pieces: ui.hide one first, or show it again with the same id"));
                 }
                 if self.pieces.get(&key) != Some(&p) {
@@ -1086,6 +1108,10 @@ pub(crate) struct Waiting {
     strike_budget: f32,
     /// Messages each player's client half may still send it.
     heard_from: HashMap<u32, f32>,
+    /// What `saves.ready` calls.
+    saves_ready: Option<Function>,
+    /// What `shop.on` calls.
+    shop_on: Option<Function>,
 }
 
 impl Waiting {
@@ -1216,6 +1242,9 @@ pub struct Vm {
     shapes: BTreeMap<String, serde_json::Value>,
     pub(crate) kind_tables: HashMap<String, Table>,
     instances: HashMap<u64, Table>,
+    /// The same tables by id in Lua, for `world.get_creature`, which may ask
+    /// for one before its first tick (it hears `spawned` then all the same).
+    by_id: Table,
     /// What `@potluck/test` shares with the harness: the cases its
     /// `test.luau` gave, and what the harness tells it (`testing.rs`).
     pub(crate) test_harness: Table,
@@ -1986,6 +2015,28 @@ fn parse_knobs(lua: &Lua, spec: &Table, saved: &BTreeMap<String, KnobValue>, out
     Ok(values)
 }
 
+/// A creature's table, which finds its handlers and methods in its kind's.
+fn creature_table(lua: &Lua, kind: &Table, id: u64) -> mlua::Result<Table> {
+    let t = lua.create_table()?;
+    let mt = lua.create_table()?;
+    mt.set("__index", kind.clone())?;
+    t.set_metatable(Some(mt))?;
+    t.raw_set("id", id)?;
+    Ok(t)
+}
+
+/// Where a creature is now and who's on it, in its table.
+fn fill_creature(lua: &Lua, t: &Table, b: &Body, players: &[PlayerInfo]) -> mlua::Result<()> {
+    t.raw_set("position", vector(b.pos))?;
+    t.raw_set("kind", b.kind.as_str())?;
+    t.raw_set("facing", vector(Quat::from_rotation_y(b.yaw) * Vec3::NEG_Z))?;
+    let rider = match b.rider.and_then(|r| players.iter().find(|p| p.id == r)) {
+        Some(p) => Value::Table(player_table(lua, p)?),
+        None => Value::Nil,
+    };
+    t.raw_set("rider", rider)
+}
+
 impl Vm {
     /// Starts a creation in a new sandbox. An error leaves no VM, and the
     /// caller keeps the last good one running.
@@ -2013,6 +2064,16 @@ impl Vm {
             Ok(VmState::Continue)
         });
         let own = crate::sound::Own::of(&creation.id, &creation.manifest.sounds)?;
+        // a mistake in what it does to the screen is told here, as one in a sound is
+        potluck_hud::Def::read(&creation.manifest.hud)?;
+        let tunes = potluck_hud::tunes::read(&creation.manifest.tunes)?;
+        crate::shop::read(&creation.manifest.products, &creation.manifest.pictures)?;
+        if creation.manifest.pictures.len() > potluck_hud::MAX_PICTURES {
+            return Err(format!("a creation has at most {} [pictures]", potluck_hud::MAX_PICTURES));
+        }
+        for (name, v) in &creation.manifest.pictures {
+            potluck_hud::Picture::read(name, v)?;
+        }
         let state = Arc::new(Mutex::new(LoadState { saved: saved.clone(), ..default() }));
         let waiting = Arc::new(Mutex::new(Waiting { sound_budget: SOUNDS_A_SECOND, note_budget: NOTES_A_SECOND, strike_budget: crate::sky::STRIKES_AT_ONCE, ..default() }));
         let setup = || -> mlua::Result<(Table, Table, Table, Table, Table, Table, Table)> {
@@ -2190,6 +2251,23 @@ impl Vm {
                 // world 0.21: how dangerous the world is
                 let sh = shared.clone();
                 world.set("danger", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().danger.as_str()))?)?;
+                // world 0.54: whose time of year it is, by this computer's clock
+                let sh = shared.clone();
+                world.set("holiday", lua.create_function(move |lua, name: Option<String>| {
+                    let on: Vec<String> = match &sh.lock().unwrap().holiday {
+                        // a test may say it's an ordinary day
+                        Some(h) => Some(h.clone()).into_iter().filter(|h| !h.is_empty()).collect(),
+                        None => potluck_catalog::calendar::on(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)).into_iter().map(str::to_string).collect(),
+                    };
+                    match name {
+                        Some(n) if !potluck_catalog::theme(&n).is_some_and(|t| t.1 == potluck_catalog::Sort::Holiday) => {
+                            let all: Vec<&str> = potluck_catalog::THEMES.iter().filter(|t| t.2 == potluck_catalog::Sort::Holiday).map(|t| t.0).collect();
+                            Err(mlua::Error::runtime(format!("\"{n}\" isn't a holiday: pick from {}", all.join(", "))))
+                        }
+                        Some(n) => Ok(mlua::Value::Boolean(on.contains(&n))),
+                        None => on.first().map(|h| lua.create_string(h).map(mlua::Value::String)).unwrap_or(Ok(mlua::Value::Nil)),
+                    }
+                })?)?;
                 // world 0.28: what the world allows
                 let sh = shared.clone();
                 world.set(
@@ -3409,6 +3487,77 @@ impl Vm {
                 )?;
                 net.set("me", lua.create_function(|_, ()| -> mlua::Result<()> { Err(bad("net.me is for a client half, which runs on one player's game")) })?)?;
             }
+            // hud 0.1: the values a player's own HUD shows, and its screens
+            let hud = lua.create_table()?;
+            let stage = crate::stage::bind(&lua, &shared, &creation.id, &tunes)?;
+            {
+                let who_of = |v: &Value| -> mlua::Result<Option<u32>> { if v.is_nil() { Ok(None) } else { pid_of(v).map(Some) } };
+                let said = |at: &str, text: String| Piece { text, at: at.into(), meter: None, icon: None, food: None };
+                let name_of = |s: &str| if potluck_hud::name_ok(s) { Ok(format!("{}{s}", crate::hud::ID)) } else { Err(bad(format!("a value's or a screen's name is 1 to 32 letters, numbers, _ or - (not \"{s}\")"))) };
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                hud.set(
+                    "set",
+                    lua.create_function(move |_, (player, name, value, max): (Value, String, Value, Option<f64>)| {
+                        let who = who_of(&player)?;
+                        let id = name_of(&name)?;
+                        let v = crate::hud::lua::plain(&value)?;
+                        let piece = (!v.is_null()).then(|| said(crate::hud::VALUE, serde_json::json!([v, max.filter(|m| m.is_finite() && *m > 0.0)]).to_string()));
+                        sh.lock().unwrap().ui.set_piece(who, &me, &id, piece).map_err(bad)
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                hud.set(
+                    "part",
+                    lua.create_function(move |_, (player, name, change): (Value, String, Value)| {
+                        let who = who_of(&player)?;
+                        let v = crate::hud::lua::plain(&change)?;
+                        if !v.is_null() || potluck_hud::part(&name).is_none() {
+                            potluck_hud::Change::read(&name, &v).map_err(bad)?;
+                        }
+                        let piece = (!v.is_null()).then(|| said(crate::hud::PART, v.to_string()));
+                        sh.lock().unwrap().ui.set_piece(who, &me, &format!("{}part:{name}", crate::hud::ID), piece).map_err(bad)
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                let opened = std::cell::Cell::new(0u32);
+                let client = creation.manifest.client.is_some();
+                hud.set(
+                    "open",
+                    lua.create_function(move |_, (player, name): (Value, String)| {
+                        let pid = pid_of(&player)?;
+                        name_of(&name)?;
+                        if !client {
+                            return Err(bad("hud.open opens a screen this creation's client half made with hud.screen: add client = \"client.luau\" to potluck.toml"));
+                        }
+                        // the number makes opening the same one again heard
+                        opened.set(opened.get().wrapping_add(1));
+                        sh.lock().unwrap().ui.set_piece(Some(pid), &me, &format!("{}open:", crate::hud::ID), Some(said(crate::hud::OPEN, format!("{name}#{}", opened.get())))).map_err(bad)
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                hud.set(
+                    "close",
+                    lua.create_function(move |_, player: Value| {
+                        let who = who_of(&player)?;
+                        sh.lock().unwrap().ui.set_piece(who, &me, &format!("{}open:", crate::hud::ID), None).map_err(bad)
+                    })?,
+                )?;
+                let w = waiting.clone();
+                hud.set(
+                    "closed",
+                    lua.create_function(move |_, f: Function| {
+                        let mut w = w.lock().unwrap();
+                        if w.handlers() >= MAX_HANDLERS {
+                            return Err(too_many_handlers());
+                        }
+                        w.net_on.push((crate::hud::CLOSED.into(), f));
+                        Ok(())
+                    })?,
+                )?;
+                for name in ["add", "remove", "screen", "bind", "get", "refresh"].into_iter().chain(potluck_hud::KINDS.iter().map(|k| k.0)) {
+                    hud.set(name, lua.create_function(move |_, _: mlua::Variadic<Value>| -> mlua::Result<()> { Err(bad(format!("hud.{name} works in the creation's client half, which draws on the player's own screen: name one with client = \"client.luau\" in potluck.toml"))) })?)?;
+                }
+            }
             // store 0.1: what this creation keeps in this world
             let store = lua.create_table()?;
             {
@@ -3438,6 +3587,118 @@ impl Vm {
                 store.set("keys", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().store.keys(&me)))?)?;
                 let (sh, me) = (shared.clone(), creation.id.clone());
                 store.set("used", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().store.used(&me)))?)?;
+            }
+            // saves 0.1: what this game keeps for each player, wherever and
+            // whenever they play it (`crate::saves`)
+            let saves = lua.create_table()?;
+            {
+                let (sh, me, w) = (shared.clone(), creation.id.clone(), waiting.clone());
+                saves.set(
+                    "ready",
+                    lua.create_function(move |_, f: Function| {
+                        let mut w = w.lock().unwrap();
+                        if w.saves_ready.replace(f).is_some() {
+                            return Err(bad("saves.ready takes one function: do everything a player's progress starts in it"));
+                        }
+                        sh.lock().unwrap().saves.want(&me);
+                        Ok(())
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set(
+                    "get",
+                    lua.create_function(move |lua, (player, key): (Value, String)| {
+                        let pid = pid_of(&player)?;
+                        let kept = sh.lock().unwrap().saves.sheet(&me, pid).map_err(bad)?.get(&key).cloned();
+                        kept.map_or(Ok(Value::Nil), |j| from_json(lua, &j))
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set(
+                    "set",
+                    lua.create_function(move |_, (player, key, value): (Value, String, Value)| {
+                        let pid = pid_of(&player)?;
+                        if key.is_empty() || key.chars().count() > 64 {
+                            return Err(bad("a saves key is 1 to 64 letters"));
+                        }
+                        let j = match &value {
+                            Value::Nil => None,
+                            v => Some(to_json(v, 0).ok_or_else(|| bad("saves keep numbers, strings, true or false, vectors, and tables of those"))?),
+                        };
+                        sh.lock().unwrap().saves.sheet(&me, pid).and_then(|s| s.set(&key, j)).map_err(bad)
+                    })?,
+                )?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set("keys", lua.create_function(move |_, player: Value| sh.lock().unwrap().saves.sheet(&me, pid_of(&player)?).map(|s| s.keys()).map_err(bad))?)?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set("used", lua.create_function(move |_, player: Value| sh.lock().unwrap().saves.sheet(&me, pid_of(&player)?).map(|s| s.used()).map_err(bad))?)?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set(
+                    "kind",
+                    lua.create_function(move |_, player: Value| {
+                        let at = sh.lock().unwrap().saves.sheet(&me, pid_of(&player)?).ok().map(|s| s.at);
+                        Ok(at.map(|a| match a {
+                            crate::saves::At::Official => "official",
+                            crate::saves::At::Here => "here",
+                            _ => "nowhere",
+                        }))
+                    })?,
+                )?;
+            }
+            // shop 0.1: what players have for good in this game (`crate::shop`)
+            let shop = lua.create_table()?;
+            {
+                let offers = Arc::new(creation.manifest.products.clone());
+                let known = |offers: &potluck_catalog::products::Products, id: &str| -> mlua::Result<()> {
+                    if offers.contains_key(id) {
+                        return Ok(());
+                    }
+                    let all: Vec<&str> = offers.keys().map(String::as_str).collect();
+                    Err(bad(format!("there's no [products.{id}] in potluck.toml{}", if all.is_empty() { String::new() } else { format!(" (there's {})", all.join(", ")) })))
+                };
+                let (sh, me, w) = (shared.clone(), creation.id.clone(), waiting.clone());
+                shop.set(
+                    "on",
+                    lua.create_function(move |_, f: Function| {
+                        if w.lock().unwrap().shop_on.replace(f).is_some() {
+                            return Err(bad("shop.on takes one function: it hears of everything everyone has"));
+                        }
+                        sh.lock().unwrap().shop.want(&me);
+                        Ok(())
+                    })?,
+                )?;
+                let (sh, me, o) = (shared.clone(), creation.id.clone(), offers.clone());
+                shop.set(
+                    "owns",
+                    lua.create_function(move |_, (player, id): (Value, String)| {
+                        known(&o, &id)?;
+                        let mut sh = sh.lock().unwrap();
+                        sh.shop.wants.insert(me.clone());
+                        Ok(sh.shop.owns(&me, pid_of(&player)?, &id))
+                    })?,
+                )?;
+                let (sh, me, o) = (shared.clone(), creation.id.clone(), offers.clone());
+                shop.set(
+                    "offer",
+                    lua.create_function(move |_, (player, id): (Value, String)| {
+                        known(&o, &id)?;
+                        let pid = pid_of(&player)?;
+                        let mut sh = sh.lock().unwrap();
+                        sh.shop.wants.insert(me.clone());
+                        let now = sh.ui.time;
+                        Ok(sh.shop.offer(&me, pid, &id, now))
+                    })?,
+                )?;
+                shop.set(
+                    "list",
+                    lua.create_function(move |lua, ()| {
+                        let t = lua.create_table()?;
+                        for (id, p) in offers.iter() {
+                            t.push(lua.create_table_from([("id", id.as_str()), ("name", &p.name), ("kind", &p.kind), ("about", &p.about)])?)?;
+                        }
+                        Ok(t)
+                    })?,
+                )?;
             }
             // power 0.1: loads other creations register with the grids the
             // Power creation works out
@@ -3575,7 +3836,6 @@ impl Vm {
                     })?,
                 )?;
                 let sh = shared.clone();
-                let sh = shared.clone();
                 portals.set("here", lua.create_function(move |_, ()| Ok(sh.lock().unwrap().portal_list.iter().find(|p| p.here).map(|p| p.id.clone())))?)?;
             }
             let holo = lua.create_table()?;
@@ -3616,6 +3876,10 @@ impl Vm {
                         "ui" => Value::Table(ui.clone()),
                         "sound" => Value::Table(sound.clone()),
                         "net" => Value::Table(net.clone()),
+                        "hud" => Value::Table(hud.clone()),
+                        "stage" => Value::Table(stage.clone()),
+                        "saves" => Value::Table(saves.clone()),
+                        "shop" => Value::Table(shop.clone()),
                         "test" => Value::Table(t2.clone()),
                         "sky" => Value::Table(sky.clone()),
                         "power" => Value::Table(power.clone()),
@@ -3642,6 +3906,8 @@ impl Vm {
         let (world, base, game, test_harness, portals, holo, arena) = setup().map_err(|e| e.to_string())?;
         let main = creation.manifest.main.clone();
         let src = creation.files.get(&main).ok_or_else(|| format!("{} has no {main}", creation.manifest.name))?;
+        // creatures' tables by id, for world.get_creature
+        let by_id = lua.create_table().map_err(|e| e.to_string())?;
         let mut vm = Vm {
             lua,
             world,
@@ -3659,6 +3925,7 @@ impl Vm {
             kind_tables: HashMap::new(),
             test_harness,
             instances: HashMap::new(),
+            by_id,
             knobs: vec![],
             log: vec![],
             error: None,
@@ -4057,6 +4324,7 @@ impl Vm {
                 let p = vec_of(&p).ok_or_else(|| bad("world.block needs a position"))?;
                 Ok(blocks::block(c.borrow().voxels.at(p.floor().as_ivec3())).name)
             })?)?;
+            let dl = self.deadline.clone();
             world.set("set_block", s.create_function(move |_, (p, name, facing): (Value, String, Option<String>)| {
                 let p = vec_of(&p).ok_or_else(|| bad("world.set_block needs a position"))?.floor().as_ivec3();
                 let Some(id) = blocks::by_name(&name) else {
@@ -4066,6 +4334,13 @@ impl Vm {
                     return Err(bad(format!("there's no block called \"{name}\"")));
                 };
                 let mut ctx = c.borrow_mut();
+                // land made from the seed to put it on isn't the creation's time
+                let key = bevy::math::IVec2::new(p.x.div_euclid(32), p.z.div_euclid(32));
+                if !ctx.voxels.has(key) {
+                    let t = Instant::now();
+                    ctx.voxels.ensure(key);
+                    dl.lock().unwrap().grant(t.elapsed());
+                }
                 // a block that turns faces the way it's told, or the way
                 // the one it takes the place of faced (world 0.15)
                 let q = match facing {
@@ -4309,6 +4584,24 @@ impl Vm {
                 let ctx = c.borrow();
                 let ids: Vec<u64> = ctx.herd.bodies.values().filter(|b| b.creation == ctx.creation && name.as_ref().is_none_or(|n| *n == b.kind)).map(|b| b.id).collect();
                 Ok(ids)
+            })?)?;
+            // world 0.54: a creature's own table, from its id
+            let kt = self.kind_tables.clone();
+            let by_id = self.by_id.clone();
+            world.set("get_creature", s.create_function(move |lua, id: u64| {
+                let ctx = c.borrow();
+                let Some(b) = ctx.herd.bodies.get(&id).filter(|b| b.creation == ctx.creation) else { return Ok(None) };
+                let t = match by_id.raw_get::<Option<Table>>(id)? {
+                    Some(t) => t,
+                    None => {
+                        let Some(kind) = kt.get(&b.kind) else { return Ok(None) };
+                        let t = creature_table(lua, kind, id)?;
+                        by_id.raw_set(id, t.clone())?;
+                        t
+                    }
+                };
+                fill_creature(lua, &t, b, ctx.players)?;
+                Ok(Some(t))
             })?)?;
             // world 0.49: hitching by id, for creatures of this creation
             world.set("hitch", s.create_function(move |_, (follower, leader, opts): (u64, u64, Option<Table>)| {
@@ -4608,13 +4901,27 @@ impl Vm {
                 Ok(())
             })?)?;
             let sh = shared.clone();
-            game.set("round", s.create_function(move |_, phase: String| {
+            game.set("round", s.create_function(move |_, (phase, opts): (String, Option<Table>)| {
                 if !matches!(phase.as_str(), "waiting" | "starting" | "playing" | "ending" | "") {
                     return Err(bad("a round is \"waiting\", \"starting\", \"playing\" or \"ending\""));
                 }
-                sh.lock().unwrap().round = phase;
+                // game 0.3: how many it takes, so a party is only sent where all of it plays
+                let max = match opts {
+                    Some(o) => o.get::<Option<usize>>("max")?.unwrap_or(0).min(256),
+                    None => 0,
+                };
+                let mut sh = sh.lock().unwrap();
+                sh.round = phase;
+                sh.round_max = max;
                 Ok(())
             })?)?;
+            let sh = shared.clone();
+            game.set("party", s.create_function(move |_, player: Value| {
+                let pid = player_id(&player)?;
+                Ok(sh.lock().unwrap().parties.get(&pid).copied())
+            })?)?;
+            let sh = shared.clone();
+            game.set("coming", s.create_function(move |_, ()| Ok(sh.lock().unwrap().coming))?)?;
             let sh = shared.clone();
             game.set("board", s.create_function(move |lua, (board, n): (String, Option<usize>)| {
                 let creation = c.borrow().creation.to_string();
@@ -4669,12 +4976,14 @@ impl Vm {
         if let Some(t) = self.instances.get(&b.id) {
             return Ok((t.clone(), false));
         }
-        let kind = self.kind_tables.get(&b.kind).ok_or_else(|| bad("no such kind"))?;
-        let t = self.lua.create_table()?;
-        let mt = self.lua.create_table()?;
-        mt.set("__index", kind.clone())?;
-        t.set_metatable(Some(mt))?;
-        t.raw_set("id", b.id)?;
+        let t = match self.by_id.raw_get::<Option<Table>>(b.id)? {
+            Some(t) => t,
+            None => {
+                let kind = self.kind_tables.get(&b.kind).ok_or_else(|| bad("no such kind"))?;
+                creature_table(&self.lua, kind, b.id)?
+            }
+        };
+        self.by_id.raw_set(b.id, t.clone())?;
         self.instances.insert(b.id, t.clone());
         Ok((t, true))
     }
@@ -4685,15 +4994,7 @@ impl Vm {
     }
 
     pub(crate) fn fill(&self, t: &Table, b: &Body, players: &[PlayerInfo]) -> mlua::Result<()> {
-        t.raw_set("position", vector(b.pos))?;
-        t.raw_set("kind", b.kind.as_str())?;
-        t.raw_set("facing", vector(Quat::from_rotation_y(b.yaw) * Vec3::NEG_Z))?;
-        let rider = match b.rider.and_then(|r| players.iter().find(|p| p.id == r)) {
-            Some(p) => Value::Table(player_table(&self.lua, p)?),
-            None => Value::Nil,
-        };
-        t.raw_set("rider", rider)?;
-        Ok(())
+        fill_creature(&self.lua, t, b, players)
     }
 
     fn failed(&mut self, name: &str, e: String, out: &mut Outbox) {
@@ -4835,6 +5136,9 @@ impl Scripts {
         sh.haste.retain(|k, _| k.1 != id);
         sh.power_loads.retain(|_, l| l.by != id);
         sh.haste_changed.extend(hasted);
+        sh.stages.forget_creation(id);
+        sh.saves.wants.remove(id);
+        sh.shop.stop(id);
         sh.might.retain(|k, _| k.1 != id);
         let gifted: Vec<u32> = sh.perks.keys().filter(|k| k.1 == id).map(|k| k.0).collect();
         sh.perks.retain(|k, _| k.1 != id);
@@ -4931,8 +5235,20 @@ impl Scripts {
     /// or hidden, and the panel each should see now. `players` is who's here.
     pub fn ui_changes(&mut self, players: &[u32]) -> Vec<(u32, UiChange)> {
         let mut sh = self.shared.lock().unwrap();
-        let ui = &mut sh.ui;
         let mut out = vec![];
+        // how well armor guards each player, out of 20, for games' own HUDs:
+        // only the host knows it. It goes as a value of no creation's.
+        for p in players {
+            let share: f32 = sh.guard.iter().filter(|(k, _)| k.0 == *p).map(|(_, g)| *g).product();
+            let armor = ((1.0 - share) * 20.0).round() as i32;
+            if sh.armor_told.get(p).copied().unwrap_or(0) != armor {
+                sh.armor_told.insert(*p, armor);
+                let piece = Piece { text: format!("[{armor},20]"), at: crate::hud::VALUE.into(), meter: None, icon: None, food: None };
+                out.push((*p, UiChange::Piece { creation: String::new(), id: format!("{}armor", crate::hud::ID), piece: Some(piece) }));
+            }
+        }
+        sh.armor_told.retain(|p, _| players.contains(p));
+        let ui = &mut sh.ui;
         let mut told: BTreeSet<(u32, String, String)> = BTreeSet::new();
         let mut keys: Vec<(u32, String, String)> = vec![];
         for (who, c, id) in std::mem::take(&mut ui.changed) {
@@ -4988,6 +5304,10 @@ impl Scripts {
     /// player's half sent too many this second; its handlers run on the
     /// next tick.
     pub fn hear(&mut self, player: u32, note: Note) {
+        if note.topic == crate::hud::CLOSED {
+            // they closed the screen the creation had open for them
+            let _ = self.shared.lock().unwrap().ui.set_piece(Some(player), &note.creation, &format!("{}open:", crate::hud::ID), None);
+        }
         let Some(vm) = self.vms.get(&note.creation) else { return };
         if vm.paused || note.topic.is_empty() || note.topic.chars().count() > 32 || serde_json::to_vec(&note.value).map_or(true, |b| b.len() > MAX_NOTE) {
             return;
@@ -5102,6 +5422,12 @@ impl Scripts {
         while sh.fallen.len() > 4000 {
             sh.fallen.pop_front();
         }
+    }
+
+    /// Whether a player who has gone is still to be told of (`player_left`):
+    /// what's kept for them stays open until creations have heard.
+    pub fn leaving(&self, pid: u32) -> bool {
+        self.seen.iter().any(|p| p.id == pid) && !self.players.iter().any(|p| p.id == pid)
     }
 
     pub fn take_trunks(&mut self) -> Vec<(Vec3, Vec3, Vec<(IVec3, blocks::BlockId)>, f32)> {
@@ -5303,6 +5629,11 @@ impl Scripts {
         self.shared.lock().unwrap().rules
     }
 
+    /// Makes it a holiday, whatever the calendar says: for tests.
+    pub fn set_holiday(&mut self, h: Option<String>) {
+        self.shared.lock().unwrap().holiday = h;
+    }
+
     /// How dangerous the world is, for `world.danger`.
     pub fn set_danger(&mut self, d: Danger) {
         self.shared.lock().unwrap().danger = d;
@@ -5318,6 +5649,15 @@ impl Scripts {
         let mut sh = self.shared.lock().unwrap();
         let changed = std::mem::take(&mut sh.healing_changed);
         changed.into_iter().map(|pid| (pid, sh.healing.iter().filter(|(k, _)| k.0 == pid).map(|(_, r)| *r).product::<f32>().clamp(0.0, MAX_HEALING as f32))).collect()
+    }
+
+    /// What games change for the players they changed it for (`stage`).
+    pub fn stage_changes(&mut self) -> Vec<(u32, crate::stage::Stage)> {
+        self.shared.lock().unwrap().stages.changes()
+    }
+
+    pub fn pushes(&mut self) -> Vec<crate::stage::Push> {
+        std::mem::take(&mut self.shared.lock().unwrap().stages.pushes)
     }
 
     /// How much faster than usual players dig now, for those it changed for:
@@ -5955,6 +6295,7 @@ impl Scripts {
                 sh.names.remove(&p.id);
                 sh.haste.retain(|k, _| k.0 != p.id);
                 sh.haste_changed.remove(&p.id);
+                sh.stages.forget_player(p.id);
                 sh.might.retain(|k, _| k.0 != p.id);
                 sh.perks.retain(|k, _| k.0 != p.id);
                 sh.perks_changed.remove(&p.id);
@@ -5967,6 +6308,7 @@ impl Scripts {
                 // their XP from before, if they've played here
                 sh.xp_changed.insert(p.id);
                 sh.goals_changed.insert(p.id);
+                sh.stages.tell(p.id);
             }
             sh.ui.joined.extend(joined.iter().map(|p| p.id));
             sh.ui.time = time;
@@ -6006,7 +6348,14 @@ impl Scripts {
                     herd.spawn(id, &k, at);
                 }
             }
-            vm.instances.retain(|i, _| herd.bodies.contains_key(i));
+            let by_id = vm.by_id.clone();
+            vm.instances.retain(|i, _| {
+                let here = herd.bodies.contains_key(i);
+                if !here {
+                    let _ = by_id.raw_set(*i, Value::Nil);
+                }
+                here
+            });
             // what its creatures do by themselves, before its own code
             if vm.kinds.iter().any(|k| k.behaviours.is_some()) {
                 let held = self.shared.lock().unwrap().held.clone();
@@ -6065,6 +6414,23 @@ impl Scripts {
                                 f.call::<()>(player_table(lua, p)?)?;
                             }
                         }
+                    }
+                }
+                // whose progress is here (saves 0.1), and after a reload
+                // everyone's again
+                if let Some(f) = { let g = waiting.lock().unwrap().saves_ready.clone(); g } {
+                    let settled = drop_shared.lock().unwrap().saves.settled(id);
+                    for (pid, kept) in settled {
+                        let Some(p) = players.iter().find(|p| p.id == pid) else { continue };
+                        f.call::<()>((player_table(lua, p)?, kept))?;
+                    }
+                }
+                // what players have in it (shop 0.1)
+                if let Some(f) = { let g = waiting.lock().unwrap().shop_on.clone(); g } {
+                    let news = drop_shared.lock().unwrap().shop.news(id, |p| players.iter().any(|q| q.id == p));
+                    for (pid, product) in news {
+                        let Some(p) = players.iter().find(|p| p.id == pid) else { continue };
+                        f.call::<()>((player_table(lua, p)?, product))?;
                     }
                 }
                 // what players did to blocks

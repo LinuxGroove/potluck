@@ -71,7 +71,7 @@ pub struct Beat {
     pub slot: String,
     #[serde(default)]
     pub name: String,
-    /// "friends" or "code".
+    /// "friends", "code" or "party".
     #[serde(default)]
     pub who: String,
     /// The host's iroh key, as hex.
@@ -192,7 +192,12 @@ impl App {
             name = format!("{}'s world", me.name);
         }
         // a younger player's world is for their friends
-        let who = if b.who == "code" && !me.young { "code" } else { "friends" };
+        let who = match b.who.as_str() {
+            "code" if !me.young => "code",
+            // only whoever is in the host's party when they come
+            "party" => "party",
+            _ => "friends",
+        };
         let addrs: Vec<String> = b.addrs.iter().take(8).map(|a| clip(a, 64)).filter(|a| a.parse::<std::net::SocketAddr>().is_ok()).collect();
         let db = self.db();
         let tx = db.unchecked_transaction()?;
@@ -264,12 +269,16 @@ impl App {
             return fail(404, "that isn't a world code anyone has shared");
         }
         let friends = are_friends(db, &me.user_id, &w.owner)?;
+        let together = w.who == "party" && self.same_party(&me.user_id, &w.owner);
+        if w.who == "party" && !together {
+            return fail(403, format!("{}'s world is for their party just now", host.name));
+        }
         if me.young {
             // a friend's world, kept to their friends: never a stranger's
             if !friends {
-                return fail(403, format!("you can join {}'s world once you're friends: swap friend codes under Friends", host.name));
+                return fail(403, format!("you can join {}'s world once you're friends: add each other under Social", host.name));
             }
-            if w.who != "friends" {
+            if w.who != "friends" && !together {
                 return fail(403, format!("{}'s world is open to anyone with the code just now, so younger players can't join: it works when it's set to Friends", host.name));
             }
         }
@@ -277,9 +286,17 @@ impl App {
             return fail(409, format!("{}'s world is full just now ({} players)", host.name, w.max_players));
         }
         if w.who == "friends" && !friends {
-            return fail(403, format!("{}'s world is for their friends: swap friend codes with them under Friends", host.name));
+            return fail(403, format!("{}'s world is for their friends: add them under Social", host.name));
         }
         Ok(())
+    }
+
+    /// Whether a player may come into the world with this code.
+    pub(crate) fn may_come(&self, db: &crate::sql::Connection, me: &Account, code: &str) -> R<()> {
+        match world(db, code)? {
+            Some(w) => self.may_join(db, me, &w),
+            None => fail(404, "that isn't a world code anyone has shared"),
+        }
     }
 
     /// The way into a world by its code, with a pass for this player that
@@ -297,9 +314,13 @@ impl App {
             missed(&me.user_id);
             return fail(404, "that isn't a world code anyone has shared");
         };
+        if crate::video::mask_of(&db, &me.user_id)?.is_some() && w.owner != me.user_id {
+            return fail(403, "incognito is for LinuxGroove's servers: turn it off to join a friend's world");
+        }
         self.may_join(&db, me, &w)?;
         let host = db::account(&db, &w.owner)?.ok_or(Fail { status: 404, message: "that world's host has gone".into() })?;
         allow_relay(&db, peer, now() + PLAYER_RELAY)?;
+        crate::privacy::met(&db, &me.user_id, &w.owner)?;
         db.execute("DELETE FROM world_invites WHERE world = ?1 AND friend = ?2", params![w.code, me.user_id])?;
         drop(db);
         let pass = self.peer_pass(me, &w.key, peer)?;
@@ -318,6 +339,7 @@ impl App {
         if friend.young && w.who != "friends" {
             return fail(403, format!("{} is under 13, so they can join when your world is set to Friends", friend.name));
         }
+        crate::limits::take(&db, me, crate::limits::Doing::Invite, &friend.user_id)?;
         db.execute("INSERT INTO world_invites (world, friend, sent) VALUES (?1, ?2, ?3) ON CONFLICT(world, friend) DO UPDATE SET sent = excluded.sent", params![w.code, friend.user_id, now()])?;
         Ok(friend.name)
     }
@@ -330,7 +352,8 @@ impl App {
             "SELECT w.code, w.name, a.name, a.handle, w.players, w.max_players, w.who,
                     EXISTS (SELECT 1 FROM world_invites i WHERE i.world = w.code AND i.friend = ?1)
              FROM worlds w JOIN friends f ON f.a = ?1 AND f.b = w.owner JOIN accounts a ON a.user_id = w.owner
-             WHERE w.key != '' AND w.beat >= ?2 AND a.banned = 0
+             WHERE w.key != '' AND w.beat >= ?2 AND a.banned = 0 AND w.who != 'party'
+               AND NOT EXISTS (SELECT 1 FROM hidden_from h WHERE h.account = w.owner AND h.friend = ?1)
              ORDER BY 8 DESC, w.beat DESC LIMIT 50",
         )?;
         let rows = st.query_map(params![me.user_id, now() - LIVE_FOR], |r| {

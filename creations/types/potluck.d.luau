@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.53, @potluck/tweak 0.1, @potluck/game 0.2, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.17, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3
+-- @potluck/world 0.54, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.18, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.1, @potluck/shop 0.1
 
 export type Position = vector | { number }
 
@@ -122,6 +122,7 @@ export type World = {
 	nearest_player: (pos: Position, radius: number?) -> Player?,
 	spawn: (kind: any, pos: Position) -> number,
 	creatures: (kind: any?) -> { number },
+	get_creature: (id: number) -> any?, -- 0.54: its table, as its handlers have it
 	spot: (name: string) -> vector?,
 	say: (text: string) -> (),
 	time: () -> number,
@@ -187,6 +188,7 @@ export type World = {
 	aims: (item: string, on: boolean?) -> (),
 	-- 0.21
 	danger: () -> "peaceful" | "gentle" | "normal" | "hard",
+	holiday: (name: string?) -> any, -- 0.54: with a name, whether it's that holiday's time of year; with none, the one on now, or nil
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory") -> boolean, -- 0.28: what the world allows (keep_inventory: 0.45)
 	-- 0.29: for the item guide. 0.42: a recipe may have a `shape` (rows of up to 3 letters, a space for an empty square, with a `key` from letters to names), `cut` (takes exactly the named blocks, not any planks) and `hand` (fits the backpack's 2 by 2); a station's `block` makes it a crafting grid opened by using that block
 	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string?, shape: { string }?, key: { [string]: string }?, cut: boolean?, hand: boolean? } }, options: { block: string? }?) -> (),
@@ -251,7 +253,11 @@ export type Game = {
 	-- 0.2: adds to a player's count on a board (1 when no amount is given)
 	add: (board: string, player: Player | number, amount: number?) -> (),
 	-- 0.2: where a mini game's round is, so a server sends players to a copy still filling one
-	round: (phase: "waiting" | "starting" | "playing" | "ending" | "") -> (),
+	round: (phase: "waiting" | "starting" | "playing" | "ending" | "", opts: { max: number? }?) -> (),
+	-- 0.3: a number each party of players here has (players who came together share it), or nil
+	party: (player: Player | number) -> number?,
+	-- 0.3: how many players of a party are still on their way, their seats kept for a short while
+	coming: () -> number,
 	board: (board: string, n: number?) -> { Score },
 	links: () -> { string },
 	send: (player: Player | number, link: string, note: string?) -> (),
@@ -264,6 +270,33 @@ export type Store = {
 	set: (key: string, value: Stored) -> (),
 	keys: () -> { string },
 	used: () -> number,
+}
+
+-- @potluck/saves 0.1: what a game keeps for each player, wherever and
+-- whenever they play it, up to 64 KB each. Wait for `ready`: it's called once
+-- for each player when their progress is here. `kept` is false when nothing
+-- can be kept this time (they aren't signed in, or it couldn't be reached):
+-- `set` still works, until they leave.
+export type Saves = {
+	ready: (fn: (player: Player, kept: boolean) -> ()) -> (),
+	get: (player: Player | number, key: string) -> Stored,
+	set: (player: Player | number, key: string, value: Stored) -> (),
+	keys: (player: Player | number) -> { string },
+	used: (player: Player | number) -> number,
+	-- "official" with their account, "here" on the host's computer, "nowhere", or nil until it's ready
+	kind: (player: Player | number) -> string?,
+}
+
+-- @potluck/shop 0.1: what players have for good in your game, as
+-- `[products.id]` in potluck.toml says: a pass that opens a part of it, or
+-- a thing. You only offer: Potluck asks the player on a screen of its own.
+export type Shop = {
+	-- called for everything each player has: as they come in, when they get it, and again after a reload
+	on: (fn: (player: Player, product: string) -> ()) -> (),
+	owns: (player: Player | number, product: string) -> boolean,
+	-- false when they have it, or you offered them something in the last 10 seconds
+	offer: (player: Player | number, product: string) -> boolean,
+	list: () -> { { id: string, name: string, kind: string, about: string } },
 }
 
 export type Input = {
@@ -339,6 +372,7 @@ export type TestPlayerOptions = {
 	at: Position?,
 	survival: boolean?,
 	carrying: { [string]: number }?,
+	saved: ({ [string]: any } | boolean)?, -- 0.18
 }
 
 export type Test = {
@@ -364,6 +398,7 @@ export type Test = {
 	hold: (player: Player, block: string?) -> (),
 	from_half: (player: Player, topic: string, value: Stored?) -> (), -- 0.3
 	danger: (level: "peaceful" | "gentle" | "normal" | "hard") -> (), -- 0.7: the world's, for this case
+	holiday: (name: string) -> (), -- 0.18: makes it that holiday, for this case ("" for an ordinary day)
 	rule: (name: "fire_spreads" | "mob_griefing" | "pvp" | "keep_inventory", on: boolean) -> (), -- 0.9: the world's, for this case
 	daytime: (time: number) -> (), -- 0.8: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset; it stays there
 	sharing: (on: boolean) -> (), -- 0.16
@@ -382,6 +417,16 @@ export type Test = {
 	creature: (id: number | Creature) -> Creature?,
 	health: (player: Player | number) -> number?,
 	shown: (player: Player | number, id: string) -> string?,
+	-- 0.18: what @potluck/stage has them see: camera, world, music, dress, moves and title, each nil when it's Potluck's own
+	stage: (player: Player | number) -> { [string]: any },
+	-- 0.18: what @potluck/saves keeps for them, by key, also once they've left
+	saved: (player: Player | number) -> { [string]: any },
+	-- 0.18: what @potluck/shop offered them since you last asked; saying yes to something; and what they have
+	offered: (player: Player | number) -> string?,
+	get: (player: Player | number, product: string) -> (),
+	owns: (player: Player | number, product: string) -> boolean,
+	-- 0.18: they go; test.player with the same name brings them back
+	leave: (player: Player | number) -> (),
 	asked: (player: Player | number) -> { title: string, text: string, choices: { string }, slots: number, things: { { name: string, count: number } } }?, -- 0.12: a container's slots and things
 	-- 0.2
 	heard: (name: string) -> number,
@@ -505,6 +550,104 @@ export type Arena = {
 	fill: (a: Position, b: Position, block: string) -> number,
 	mode: (player: Player | number, mode: string?) -> boolean,
 	confine: (player: Player | number, min: Position?, max: Position?) -> boolean,
+}
+
+-- @potluck/stage 0.1: what else a game makes its own. For every call,
+-- player nil is everyone here now, and no table gives the thing back.
+export type StageCamera = {
+	view: "first" | "behind" | "shoulder" | "top" | "side" | "fixed",
+	-- blocks from the player, 2 to 40
+	distance: number?,
+	-- how far over their feet it looks
+	height: number?,
+	-- the way a top or side view looks, in radians, as a creature's facing (0 is north)
+	facing: number?,
+	-- how steeply a top view looks down, 0.3 to 1.55
+	tilt: number?,
+	-- where a fixed camera stands, and what it looks at (the player when left out)
+	at: Position?,
+	look: Position?,
+	-- a side view where players walk only along the picture
+	lane: boolean?,
+	-- seconds a change of view takes, 0.4 to 5
+	blend: number?,
+}
+export type StageWorld = {
+	sky: string?,
+	horizon: string?,
+	fog: string?,
+	-- how far the fog lets anyone see, 16 to 520 blocks
+	reach: number?,
+	light: string?,
+	-- cooler (-1) to warmer (1)
+	warmth: number?,
+	-- how rich the colors are, 0 to 2
+	color: number?,
+	-- darker (-1) to brighter (1)
+	bright: number?,
+	-- the time of day the sky shows, 0 to 1
+	time: number?,
+}
+export type StageDress = { look: string?, top: string?, trim: string?, pants: string?, shoes: string?, hair: string? }
+export type StageMoves = { speed: number?, jump: number?, gravity: number?, jumps: number?, fly: boolean? }
+export type Stage = {
+	camera: (player: Player | number | nil, camera: StageCamera?) -> (),
+	world: (player: Player | number | nil, look: StageWorld?) -> (),
+	dress: (player: Player | number | nil, clothes: StageDress?) -> (),
+	moves: (player: Player | number | nil, moves: StageMoves?) -> (),
+	-- one of its own [tunes]; "" is quiet, nil gives Potluck's music back
+	music: (player: Player | number | nil, tune: string?, options: { parts: { string }?, volume: number? }?) -> (),
+	title: (player: Player | number | nil, title: string, options: { line: string?, color: string?, seconds: number? }?) -> (),
+	push: (player: Player | number, speed: Position) -> (),
+}
+
+-- @potluck/hud 0.1: a player's screen made the game's own. In the main file
+-- `set` gives a value the pieces show (player nil is everyone), `part`
+-- changes one of Potluck's own parts as [hud] does, and `open` shows a
+-- screen the client half made; `closed` hears when a player closes it.
+export type Hud = {
+	set: (player: Player | number | nil, name: string, value: any, max: number?) -> (),
+	part: (player: Player | number | nil, name: string, change: any) -> (),
+	open: (player: Player | number, screen: string) -> (),
+	close: (player: Player | number | nil) -> (),
+	closed: (fn: (player: Player) -> ()) -> (),
+}
+
+-- In a client half: the pieces themselves. Sizes are for a screen 720 lines
+-- tall and scale with it. A value is a number, words, or hud.bind("name").
+export type HudBind = { bind: string, words: string? }
+export type HudPiece = { kind: string, [string]: any }
+export type HudMaker = (spec: any) -> HudPiece
+export type ClientHud = {
+	bind: (name: string, words: string?) -> HudBind,
+	add: (name: string, piece: HudPiece) -> (),
+	remove: (name: string) -> (),
+	set: (name: string, value: any, max: number?) -> (),
+	get: (name: string) -> any,
+	part: (name: string, change: any) -> (),
+	screen: (name: string, piece: any) -> (),
+	open: (name: string) -> (),
+	refresh: () -> (),
+	close: () -> (),
+	opened: () -> string?,
+	closed: (fn: (name: string) -> ()) -> (),
+	box: HudMaker,
+	row: HudMaker,
+	column: HudMaker,
+	grid: HudMaker,
+	text: HudMaker,
+	picture: HudMaker,
+	item: HudMaker,
+	creature: HudMaker,
+	bar: HudMaker,
+	ring: HudMaker,
+	orb: HudMaker,
+	segments: HudMaker,
+	timer: HudMaker,
+	slots: HudMaker,
+	map: HudMaker,
+	button: HudMaker,
+	space: HudMaker,
 }
 
 return {}

@@ -40,7 +40,7 @@ impl App {
             "games" => "c.kind = 'game'",
             _ => "c.kind NOT IN ('world', 'game')",
         };
-        let ages = if all_ages_only { "AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.n = c.latest AND v.all_ages = 1)" } else { "" };
+        let ages = if all_ages_only { "AND EXISTS (SELECT 1 FROM versions v WHERE v.creation = c.id AND v.all_ages = 1 AND v.state = 'ok')" } else { "" };
         let week = now() / 86400 - 6;
         let mut list: Vec<(&str, &str, &str, String)> = vec![
             ("played", "Most played this week", "play", format!("(SELECT COUNT(*) FROM plays p WHERE p.creation = c.id AND p.day >= {week})")),
@@ -57,7 +57,7 @@ impl App {
             let sql = format!("SELECT c.id, {value} AS n FROM creations c JOIN accounts a ON a.user_id = c.owner WHERE c.listing = 'listed' AND a.banned = 0 AND {kinds} {ages} AND {value} > 0 ORDER BY n DESC, c.updated DESC LIMIT {TOP}");
             let mut st = db.prepare(&sql)?;
             let ids: Vec<(i64, i64)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.flatten().collect();
-            let rows = ids.into_iter().filter_map(|(id, value)| db::creation(&db, id).ok().flatten().map(|creation| Row { creation, value })).collect();
+            let rows = ids.into_iter().filter_map(|(id, value)| db::creation(&db, id).ok().flatten().map(|c| if all_ages_only { c.checked() } else { c }).map(|creation| Row { creation, value })).collect();
             out.push(Board { key: key.into(), title: title.into(), unit: unit.into(), rows });
         }
         Ok(out)

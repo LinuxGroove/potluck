@@ -8,7 +8,7 @@
 -- a waiting room, a countdown, the round, the result and putting the map
 -- back, over and over. A game gives `round.new` its map and what to do when
 -- the round starts, ticks and ends; everything else is here to read and
--- change. It runs only in a world that asks for it (Host a game, or a
+-- change. It runs only in a world that asks for it (its page under Play, or a
 -- server's `game = "CODE"`), and takes that world over.
 
 local world = require("@potluck/world@0.44")
@@ -16,6 +16,8 @@ local ui = require("@potluck/ui@0.3")
 local game = require("@potluck/game@0.2")
 local tweak = require("@potluck/tweak")
 local arena = require("@potluck/arena@0.1")
+local hud = require("@potluck/hud")
+local stage = require("@potluck/stage")
 local round = require("./round")
 
 local knobs = tweak {
@@ -107,6 +109,15 @@ local function in_zone(at: vector): boolean
 	return math.abs(d.x) <= ZONE + 0.5 and math.abs(d.z) <= ZONE + 0.5 and d.y >= -1 and d.y <= 4
 end
 
+-- the score, for everyone's client.luau to draw
+local function show_score(zone: string)
+	for _, t in TEAMS do
+		hud.set(nil, t.color, score[t.color] or 0, knobs.goal)
+	end
+	hud.set(nil, "zone", zone)
+	hud.set(nil, "time", math.max(0, math.ceil(ends - world.time())))
+end
+
 local function start(ids: { number })
 	playing = true
 	team_of, score = {}, {}
@@ -118,9 +129,12 @@ local function start(ids: { number })
 		team_of[id] = t
 		stat(id, "Games played", 1)
 		world.send(id, start_of(t), t.name .. " team")
+		stage.dress(id, { top = t.tint, trim = "#ffffff" })
 		ui.show(id, "team", "You're on " .. t.name .. ". Hold the yellow zone alone.", { at = "bottom" })
 	end
 	ends = world.time() + knobs.length
+	show_score("Nobody holds the zone")
+	hud.set(nil, "on", 1)
 	world.say("Zone Rush! Hold the yellow zone.")
 end
 
@@ -172,6 +186,7 @@ local function round_tick(_dt: number)
 	if n == 1 and alone then
 		score[alone.color] += 1
 	end
+	show_score(if n == 2 then "Both teams are in the zone" elseif alone then alone.name .. " holds the zone" else "Nobody holds the zone")
 	for _, t in TEAMS do
 		if (score[t.color] or 0) >= knobs.goal then
 			finish()
@@ -189,6 +204,8 @@ local function reset()
 	for id in round.here() do
 		ui.hide(id, "team")
 	end
+	stage.dress(nil)
+	hud.set(nil, "on", 0)
 	arena.reset("map")
 	arena.keep("map")
 end

@@ -449,9 +449,9 @@ fn worlds_are_kept_with_what_you_carry_and_where_you_stood() {
         let w = app.world();
         let (title, items) = crate::ui::menu_items(w.resource::<Focus>(), w.resource::<Library>(), w.resource::<Scripts>(), w.resource::<crate::settings::Settings>(), w.resource::<WorldInfo>());
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
-        assert_eq!(title, "Your worlds");
-        assert_eq!(labels[0], "A new world");
-        assert!(labels.iter().any(|l| l.starts_with(&format!("{}  \u{b7}  ", kept.name))), "{labels:?}");
+        assert_eq!(title, "My worlds");
+        assert_eq!(labels[0], "New world");
+        assert!(labels.contains(&kept.name.as_str()), "{labels:?}");
         assert!(labels.contains(&"Back"));
     }
     // the title island's gardeners asked something while the menu was up
@@ -1023,6 +1023,18 @@ fn pasting_goes_into_fields_and_the_keyboard_on_the_screen() {
     assert!(!k.press());
     assert_eq!(k.text, "K7F-Q2M");
     // a paste that wouldn't fit leaves the field as it was
+    // an address can be typed with a pad: everything it needs is on the keys
+    let typed: String = (0..4).flat_map(|row| (0..10).map(move |col| (row, col))).map(|(row, col)| {
+        let mut k = crate::keyboard::Keys::new("address", "", "", 9);
+        (k.row, k.col) = (row, col);
+        k.press();
+        k.text
+    }).collect();
+    assert!("wss://host-1.example.org:47126/w/2".chars().all(|c| typed.contains(c)), "{typed}");
+    let mut sign = crate::keyboard::Keys::new("say", "", "", 9);
+    (sign.row, sign.col, sign.capitals) = (0, 0, true);
+    sign.press();
+    assert_eq!(sign.text, "!");
     let mut full = crate::keyboard::Keys::new("worldcode", "", "ABCDEFGHIJK", 12);
     (full.row, full.col) = (4, 2);
     full.press();
@@ -1060,6 +1072,80 @@ fn talk(server: &Receiver<Wire>, client: &Receiver<Wire>, to_server: &std::sync:
     }
 }
 
+/// A game that leaves (or a host that lets someone go) closes its side even
+/// when the other end never says another word, so no connection is left behind.
+#[test]
+fn leaving_closes_a_quiet_connection() {
+    let port = free_port();
+    let (stx, srx) = channel();
+    transport::listen(port, None, stx, status(), Arc::new(Mutex::new(0))).unwrap();
+    let (ctx, crx) = channel();
+    let to_server = transport::connect(&format!("127.0.0.1:{port}"), port, ctx).unwrap();
+    to_server.send(b"\x00last words".to_vec()).unwrap();
+    drop((to_server, crx));
+    let Wire::Joined(_, to_client) = wait(&srx, "a joiner") else { panic!("expected a joiner") };
+    assert!(matches!(wait(&srx, "what was still to go"), Wire::Data(_, b) if b == b"\x00last words"));
+    assert!(matches!(wait(&srx, "the end"), Wire::Gone(_)));
+    drop(to_client);
+}
+
+/// Servers that send a player on to each other for ever (a world's address
+/// that leads back to the Lobby) are given up on.
+#[test]
+fn a_player_sent_round_in_circles_comes_back() {
+    sent_round_in_circles(false);
+}
+
+/// A server showing a leader the way isn't a portal they walked into: they
+/// follow it like anyone, and the party isn't taken on a second trip.
+#[test]
+fn a_party_leader_follows_the_way_to_their_seat() {
+    sent_round_in_circles(true);
+    assert!(crate::net::bound_for("a-k7m2qx4p-1", "a-k7m2qx4p-1-2") && crate::net::bound_for("bedwars", "bedwars"));
+    assert!(!crate::net::bound_for("", "bedwars-1") && !crate::net::bound_for("lobby", "bedwars-1") && !crate::net::bound_for("bed", "bed-room"));
+}
+
+fn sent_round_in_circles(leads: bool) {
+    use crate::net::{self, Msg, Net, Role};
+    home();
+    let port = free_port();
+    let (stx, srx) = channel();
+    transport::listen(port, None, stx, status(), Arc::new(Mutex::new(0))).unwrap();
+    let address = format!("ws://127.0.0.1:{port}");
+    let round = address.clone();
+    std::thread::spawn(move || {
+        let mut outs = std::collections::HashMap::new();
+        for w in srx {
+            match w {
+                Wire::Joined(id, out) => drop(outs.insert(id, out)),
+                Wire::Data(id, _) => drop(outs[&id].send(net::frame_msg(&Msg::Go { address: round.clone(), note: "Off to Bed Wars...".into(), world: "bedwars".into(), ticket: None }))),
+                _ => {}
+            }
+        }
+    });
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.init_resource::<crate::player::Me>().init_resource::<crate::mesh::ChunkEntities>().init_resource::<crate::waypoints::Travel>().insert_resource(crate::KnobEdits::default()).add_systems(Update, net::client_net);
+    app.insert_resource(crate::settings::Settings { name: "Ada".into(), market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), ..Default::default() });
+    app.world_mut().resource_mut::<Net>().join(&address, "Ada", None, false).unwrap();
+    app.world_mut().resource_mut::<Net>().leads = leads;
+    let (t, mut joins) = (Instant::now(), 1);
+    while matches!(app.world().resource::<Net>().role, Role::Client(_)) {
+        app.update();
+        for a in std::mem::take(&mut app.world_mut().resource_mut::<crate::ui::Acts>().0) {
+            if let crate::ui::Act::JoinAddress(to) = a {
+                joins += 1;
+                app.world_mut().resource_mut::<Net>().join(&to, "Ada", None, false).unwrap();
+            }
+        }
+        assert!(t.elapsed() < Duration::from_secs(20) && joins < 20, "still going round after {joins}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(joins, 1 + net::SENT_ON_MOST as usize);
+    assert!(app.world().resource::<crate::ui::Focus>().status.contains("round in circles"));
+}
+
 #[test]
 fn games_join_a_server_and_browsers_see_its_status() {
     let port = free_port();
@@ -1075,6 +1161,11 @@ fn games_join_a_server_and_browsers_see_its_status() {
     s.read_to_string(&mut page).unwrap();
     assert!(page.starts_with("HTTP/1.1 200"), "{page}");
     assert!(page.contains("Test &lt;world&gt;") && page.contains("1 playing"), "{page}");
+    // anyone can open it, so it never says who
+    assert!(!page.contains("Ken"), "{page}");
+    assert_eq!(transport::players_in(&serde_json::json!({ "players": 3 })), 3);
+    assert_eq!(transport::players_in(&serde_json::json!({ "players": ["Ken"] })), 1, "an older world lists them");
+    assert_eq!(transport::players_in(&serde_json::json!({})), 0);
 }
 
 #[test]
@@ -2443,7 +2534,7 @@ fn every_base_creation_runs_and_answers_players() {
         d.knobs.insert("away".into(), KnobValue::Number(300.0));
     }
     // the mini games run only where a world asks for them, and test themselves
-    let base: Vec<&Creation> = lib.list.values().filter(|c| c.origin == Origin::Base && !crate::creations::ON_REQUEST.contains(&c.id.as_str())).collect();
+    let base: Vec<&Creation> = lib.list.values().filter(|c| c.origin == Origin::Base && !lib.waits(&c.id)).collect();
     assert!(base.len() >= 12, "a dozen creations in the base game, not {}", base.len());
     let mut voxels = world();
     voxels.changes.clear();
@@ -3327,8 +3418,9 @@ fn the_greens_arches_and_this_weeks_jam() {
     lib.marks.insert(id.clone(), Mark { code: codes[2].clone(), version: 1, everyone: true });
     assert!(acts(&focus, &lib, &settings).contains(&Act::EnterJam(id.clone())));
     assert!(!acts(&focus, &lib, &Settings { young: true, ..settings.clone() }).contains(&Act::EnterJam(id.clone())), "younger players share by code only");
-    focus.go(Screen::Pause);
-    assert!(acts(&focus, &lib, &settings).contains(&Act::Market("/jams/things-that-float".into(), "Things that float".into())));
+    focus.go(Screen::ThisWorld);
+    let v = menu_items(&focus, &lib, &scripts, &settings, &info).1;
+    assert!(v.iter().any(|i| matches!(&i.kind, Kind::Go(Act::Market(at, _), _) if at == "/jams/things-that-float")), "This world has the jam");
 
     // entering: the kite goes in; someone else's creation doesn't
     jobs.enter_jam(&who, &jam, &codes[2]);
@@ -6532,7 +6624,7 @@ fn a_coding_helper_works_on_creations_through_the_dev_bridge() {
     let (mut toasts, mut edits) = (crate::ui::Toasts::default(), crate::KnobEdits::default());
     let mut me = crate::player::Me::default();
     me.pos = mid.as_vec3() + Vec3::new(3.0, 0.0, 0.0);
-    let mut cx = Cx { lib: &mut lib, scripts: &mut scripts, herd: &mut herd, net: &mut net, toasts: &mut toasts, voxels: &mut voxels, edits: &mut edits, me: Some(&me), halves: None, in_world: true, survival: false, day: 0.5 };
+    let mut cx = Cx { lib: &mut lib, scripts: &mut scripts, herd: &mut herd, net: &mut net, toasts: &mut toasts, voxels: &mut voxels, edits: &mut edits, me: Some(&me), halves: None, in_world: true, survival: false, maker: "Ada".into(), day: 0.5 };
 
     // the handshake
     let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test helper", "version": "1" } } }).to_string();
@@ -6554,7 +6646,7 @@ fn a_coding_helper_works_on_creations_through_the_dev_bridge() {
     let (_, body, _) = bridge_post(&open, &mut cx, "POST", "", &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }).to_string());
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     let names: Vec<&str> = v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["creations", "guide", "reload", "log", "run", "test", "check", "publish", "tweak", "look_around", "screenshot"]);
+    assert_eq!(names, ["creations", "guide", "new_game", "reload", "log", "run", "test", "check", "publish", "tweak", "look_around", "find_parts", "numbers", "saves", "hud_preview", "play", "screenshot"]);
     let (_, body, _) = bridge_post(&open, &mut cx, "POST", "", &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "fly" } }).to_string());
     assert!(body.contains("-32602"), "an unknown tool is a protocol error: {body}");
 
@@ -6751,14 +6843,14 @@ fn the_minimap_is_round_with_you_in_the_middle() {
     let mut out = vec![0u8; size * size * 4];
     let me = Vec2::new(world::START.x, world::START.z);
     let friend = Dot { at: me + Vec2::new(10.0, 0.0), rgb: [255, 0, 255], r: 3.0 };
-    map::draw_minimap(&mut out, size, &m, me, map::facing(0.0), false, 1.0, &[friend]);
+    map::draw_minimap(&mut out, size, &m, me, map::facing(0.0), false, 1.0, &[friend], map::Frame::Round);
     let px = |x: usize, y: usize| &out[(y * size + x) * 4..(y * size + x) * 4 + 4];
     assert_eq!(px(0, 0)[3], 0, "outside the circle is clear");
     assert_eq!(px(32, 30), &[255, 255, 255, 255][..], "the arrow is in the middle");
     assert!(px(42, 32)[0] > 200 && px(42, 32)[1] < 80, "a friend ten blocks east is ten pixels right: {:?}", px(42, 32));
     // turned with you, facing east: the friend is straight up
     let mut out2 = vec![0u8; size * size * 4];
-    map::draw_minimap(&mut out2, size, &m, me, Vec2::X, true, 1.0, &[Dot { at: me + Vec2::new(20.0, 0.0), rgb: [255, 0, 255], r: 3.0 }]);
+    map::draw_minimap(&mut out2, size, &m, me, Vec2::X, true, 1.0, &[Dot { at: me + Vec2::new(20.0, 0.0), rgb: [255, 0, 255], r: 3.0 }], map::Frame::Round);
     let p = &out2[(12 * size + 32) * 4..(12 * size + 32) * 4 + 4];
     assert!(p[0] > 200 && p[1] < 80, "ahead is up: {p:?}");
     assert_eq!(map::next_zoom("far"), "off");
@@ -7715,6 +7807,7 @@ fn settings_come_in_pages_and_creations_on_shelves_of_cards() {
     assert_eq!(app.world().resource::<Focus>().settings_page, SETTINGS_PAGES.len() - 1, "round from the first to the last");
     app.world_mut().resource_mut::<Focus>().go(Screen::Library);
     app.world_mut().resource_mut::<Focus>().cols = 4;
+    app.world_mut().resource_mut::<Focus>().shelf = 2;
     press(&mut app, &|c| c.down = true);
     press(&mut app, &|c| c.right = true);
     let f = app.world().resource::<Focus>();
@@ -7722,6 +7815,19 @@ fn settings_come_in_pages_and_creations_on_shelves_of_cards() {
     let first = items.iter().position(|i| matches!(i.kind, Kind::Card(_))).unwrap();
     assert_eq!(f.sel, first + 5, "a row down and one along");
     let Kind::Card(Act::Inside(id)) = items[f.sel].kind.clone() else { panic!("a card") };
+    // right from the end of a row is the buttons beside the cards, and left goes back
+    for _ in 0..3 {
+        press(&mut app, &|c| c.right = true);
+    }
+    assert_eq!(items[app.world().resource::<Focus>().sel].kind, Kind::Button(Act::OpenNewGame));
+    press(&mut app, &|c| c.down = true);
+    assert_eq!(items[app.world().resource::<Focus>().sel].kind, Kind::Button(Act::OpenHelper));
+    press(&mut app, &|c| c.left = true);
+    assert_eq!(app.world().resource::<Focus>().sel, first + 3, "the end of the first row in view");
+    press(&mut app, &|c| c.down = true);
+    for _ in 0..2 {
+        press(&mut app, &|c| c.left = true);
+    }
     // X brings it in; A looks inside
     press(&mut app, &|c| c.interact = true);
     press(&mut app, &|c| c.accept = true);
@@ -14196,12 +14302,27 @@ fn my_creations_from_the_market_are_offered_until_they_are_here_and_then_keep_th
     focus.my_made = Some(vec![made("MINE0001", false), made("MINE0002", true)]);
     let codes = |f: &crate::ui::Focus, l: &Library| crate::ui::cloud_made(f, l).iter().map(|m| m.code.clone()).collect::<Vec<_>>();
     assert_eq!(codes(&focus, &lib), vec!["MINE0001"], "what the market still has and this device hasn't, not what's gone");
-    let id = lib.install_mine(payload, "MINE0001", 2, true).unwrap();
+    let id = lib.install_mine(payload, "MINE0001", 2, true, false).unwrap();
     assert_eq!(lib.list[&id].origin, Origin::Mine, "it's the player's own, so it can be edited and shared again");
     assert_eq!(lib.marks[&id].code, "MINE0001", "and sharing it again makes its next version, not a second code");
     assert_eq!(lib.marks[&id].version, 2);
     assert!(codes(&focus, &lib).is_empty(), "once it's here it isn't offered again");
     let _ = std::fs::remove_dir_all(crate::settings::data_dir().join("creations").join(&id));
+}
+
+/// What the market asks a node to do before a game is let into the Arcade.
+#[test]
+fn a_game_has_its_trial_before_the_arcade() {
+    home();
+    let lib = crate::creations::Library::load();
+    let c = lib.list["zone-rush"].clone();
+    let world = crate::world::generate(crate::SEED);
+    let t = crate::testing::trial(&c, &world, 4, 15);
+    assert_eq!(t.problem, "");
+    assert!(t.cases > 0 && t.bots == 4 && t.tick_ms > 0.0 && t.peak_ms > 0.0 && t.memory_mb > 0.0, "{t:?}");
+    let mut plain = c.clone();
+    plain.files.remove("test.luau");
+    assert!(crate::testing::trial(&plain, &world, 4, 15).problem.contains("tests"), "a game without tests isn't let in");
 }
 
 #[test]
@@ -14350,25 +14471,108 @@ fn a_mini_games_world_pauses_to_only_what_a_round_uses() {
     assert!(labels(&lib).contains(&"Back to the world".into()));
 }
 
-/// The Friends sheet lists friends on the right under their own label,
-/// with requests first, each with Accept and Decline.
+/// Make with an AI helper: a younger player needs a parent's PIN to turn it
+/// on, it comes on once the PIN is right, and turning it off needs nobody.
 #[test]
-fn the_friends_list_has_requests_at_the_top_with_accept_and_decline() {
-    use crate::share::{Asking, Friend, Friends};
-    use crate::ui::{menu_items, Act, Focus, Kind, Screen, WorldInfo, FRIENDS_LIST};
+fn an_ai_helper_needs_a_parents_yes_for_a_younger_player() {
+    use crate::ui::{menu_items, Act, Acts, Focus, Kind, Screen, WorldInfo};
+    use bevy::ecs::system::RunSystemOnce;
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { age_asked: true, young: true, ..Default::default() }).insert_resource(crate::player::Me::default());
+    app.init_resource::<crate::input::Controls>().init_resource::<Focus>().init_resource::<crate::ui::Toasts>().init_resource::<crate::render::Clock>();
+    let run = |app: &mut App, act: Act| {
+        app.world_mut().resource_mut::<Acts>().0.push(act);
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+        app.world_mut().run_system_once(crate::game::do_acts).unwrap();
+    };
+    let on = |app: &App| app.world().resource::<crate::settings::Settings>().dev_bridge;
+    run(&mut app, Act::OpenHelper);
+    assert!(app.world().resource::<Focus>().screen == Screen::Helper);
+    run(&mut app, Act::HelperOn(true));
+    assert!(!on(&app) && app.world().resource::<Focus>().status.contains("PIN"), "no PIN yet: a parent sets one first");
+    let mut settings = app.world_mut().resource_mut::<crate::settings::Settings>();
+    settings.parent_pin = settings.pin_hash("2468");
+    run(&mut app, Act::HelperOn(true));
+    assert!(matches!(&app.world().resource::<Focus>().screen, Screen::ParentOk(a) if **a == Act::HelperOn(true)));
+    run(&mut app, Act::ParentOk("1357".into()));
+    assert!(!on(&app), "not with the wrong PIN");
+    run(&mut app, Act::ParentOk("2468".into()));
+    assert!(on(&app) && app.world().resource::<Focus>().screen == Screen::Helper);
+    // each helper's line has the address in it, and goes once one is connected
+    let mut focus = Focus::default();
+    focus.go(Screen::Helper);
+    let settings = app.world().resource::<crate::settings::Settings>().clone();
+    let copies = |focus: &Focus| menu_items(focus, &Library::default(), &Scripts::default(), &settings, &WorldInfo::default()).1.iter().filter_map(|i| match &i.kind { Kind::Button(Act::CopyText(t)) if t.contains("127.0.0.1") => Some(t.clone()), _ => None }).collect::<Vec<_>>();
+    assert!(copies(&focus).len() >= 3 && copies(&focus).iter().all(|t| !t.contains("{}")), "{:?}", copies(&focus));
+    focus.helper = Some("Claude Code".into());
+    assert!(copies(&focus).is_empty());
+    run(&mut app, Act::HelperOn(false));
+    assert!(!on(&app));
+}
+
+/// `new_game` gives a helper a game of the player's own to change: a copy of
+/// Zone Rush with its own name and words, whose tests still pass.
+#[test]
+fn an_ai_helper_starts_a_game_from_one_that_works() {
+    use crate::bridge::{self, Cx};
+    use serde_json::json;
+    home();
+    let open = bridge::listen(0).unwrap();
+    let mut voxels = world();
+    let mut lib = Library::load();
+    let (mut scripts, mut herd, mut net) = (Scripts::default(), Herd::default(), crate::net::Net::default());
+    let (mut toasts, mut edits) = (crate::ui::Toasts::default(), crate::KnobEdits::default());
+    let mut cx = Cx { lib: &mut lib, scripts: &mut scripts, herd: &mut herd, net: &mut net, toasts: &mut toasts, voxels: &mut voxels, edits: &mut edits, me: None, halves: None, in_world: true, survival: false, maker: "Ada".into(), day: 0.5 };
+    assert!(bridge_tool(&open, &mut cx, "new_game", json!({ "name": "x" })).1, "a name is 2 letters at least");
+    let (text, err) = bridge_tool(&open, &mut cx, "new_game", json!({ "name": "Melting Floor", "about": "The floor melts under you." }));
+    assert!(!err && text.contains("Made Melting Floor"), "{text}");
+    let (id, dir) = cx.lib.list.iter().find(|(_, c)| c.manifest.name == "Melting Floor").map(|(id, c)| (id.clone(), c.dir.clone().unwrap())).unwrap();
+    let toml = std::fs::read_to_string(dir.join("potluck.toml")).unwrap();
+    assert!(toml.contains("The floor melts under you.") && toml.contains("minigame = true") && !toml.contains("[from]") && toml.contains("# "), "a new game, with the notes in its files: {toml}");
+    assert!(dir.join("round.luau").exists() && dir.join("../.potluck/guide/hud.md").exists());
+    let (text, err) = bridge_tool(&open, &mut cx, "guide", json!({ "example": "obstacle-run" }));
+    assert!(!err && text.contains("===== main.luau ====="));
+    let (text, err) = bridge_tool(&open, &mut cx, "guide", json!({ "page": "stage" }));
+    assert!(!err && text.contains("@potluck/stage"));
+    assert!(!cx.lib.running.contains(&id), "a mini game isn't started in the world it's made in");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Social's pages: who's playing first under Friends, requests with their
+/// answers under Requests, and the code to give out under Add friend.
+#[test]
+fn social_has_friends_requests_adding_and_privacy() {
+    use crate::share::{Asking, Friend, Friends, OpenWorld};
+    use crate::ui::{menu_items, Act, Focus, Kind, Screen, WorldInfo};
     let f = |n: &str| Friend { handle: n.to_lowercase(), name: n.into() };
     let mut focus = Focus::default();
     focus.go(Screen::Friends);
-    focus.friends = Some(Friends { code: "B7K2QX9M".into(), friends: vec![f("Drew"), f("Kaden")], asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false }], asked: vec![], blocked: vec![] });
-    let (_, items) = menu_items(&focus, &Library::default(), &Scripts::default(), &crate::settings::Settings::default(), &WorldInfo::default());
-    let at = items.iter().position(|i| i.kind == Kind::Note && i.label == FRIENDS_LIST).expect("the list is labeled");
-    // what you do comes first, with Back at its end
-    assert!(matches!(items[at - 1].kind, Kind::Button(Act::Back)));
-    let list = &items[at + 1..];
-    assert!(list[0].label.contains("Alex"), "the request is first");
-    assert!(matches!(list[1].kind, Kind::Chip(Act::AnswerFriend(4, true))) && list[1].label == "Accept");
-    assert!(matches!(list[2].kind, Kind::Chip(Act::AnswerFriend(4, false))) && list[2].label == "Decline");
-    assert!(matches!(&list[3].kind, Kind::Button(Act::OpenFriend(h)) if h == "drew"));
+    focus.friends = Some(Friends { code: "B7K2QX9M".into(), friends: vec![f("Drew"), f("Kaden")], asking: vec![Asking { id: 4, handle: "alex".into(), name: "Alex".into(), young: false, more: false }], asked: vec![], blocked: vec![f("Pat")] });
+    focus.open_worlds = vec![OpenWorld { handle: "kaden".into(), name: "Moss Valley".into(), ..Default::default() }];
+    let on = |focus: &mut Focus, page: usize| {
+        focus.social = page;
+        menu_items(focus, &Library::default(), &Scripts::default(), &crate::settings::Settings::default(), &WorldInfo::default()).1
+    };
+    let v = on(&mut focus, 0);
+    assert!(v.iter().any(|i| i.label == "Invite friends"), "the party comes first");
+    let v = on(&mut focus, 1);
+    assert!(v[0].label.contains("see Requests"), "someone waiting is said first");
+    assert!(matches!(&v[1].kind, Kind::Go(Act::OpenFriend(h), s) if h == "kaden" && s == "in Moss Valley"));
+    assert!(matches!(&v[2].kind, Kind::Go(Act::OpenFriend(h), s) if h == "drew" && s.is_empty()));
+    let v = on(&mut focus, 2);
+    assert!(v[0].label.contains("Alex"));
+    assert!(matches!(v[1].kind, Kind::Chip(Act::AnswerFriend(4, true))) && v[1].label == "Accept");
+    assert!(matches!(v[2].kind, Kind::Chip(Act::AnswerFriend(4, false))) && v[2].label == "Decline");
+    let v = on(&mut focus, 3);
+    assert!(v.iter().any(|i| i.kind == Kind::Big && i.label == "B7K2-QX9M"));
+    focus.makers = Some(vec![crate::share::Maker { handle: "lin".into(), name: "Lin".into(), things: 2, newest: "Moss Kart".into(), newest_key: "ABCD2345".into(), newest_at: 1 }]);
+    let v = on(&mut focus, 4);
+    assert!(matches!(&v[0].kind, Kind::Go(Act::OpenFollowing(h), s) if h == "lin" && s.starts_with("Moss Kart")));
+    let v = on(&mut focus, 5);
+    assert!(v.iter().any(|i| matches!(&i.kind, Kind::Button(Act::Unblock(h)) if h == "pat")));
 }
 
 /// The arms pump forward and up, then back and down, and the shoulder only
@@ -14439,4 +14643,101 @@ fn a_mini_games_box_keeps_a_player_in() {
     assert!(!net.inside_confine(me, Vec3::new(11.0, 12.0, 5.0)), "nor out of its side");
     net.set_confine(me, None);
     assert!(net.inside_confine(me, Vec3::new(99.0, 0.0, 0.0)));
+}
+
+#[test]
+fn back_goes_up_one_level_to_the_line_left() {
+    use crate::ui::{back_default, Act, Focus, Screen};
+    let mut f = Focus::default();
+    f.go(Screen::Settings);
+    f.sel = 4;
+    f.go(Screen::Keys);
+    f.go(Screen::Controls);
+    assert_eq!(f.trail.len(), 3, "the title, Settings and Keys are behind Controls");
+    assert_eq!(f.up().unwrap().screen, Screen::Keys);
+    let c = f.up().unwrap();
+    assert_eq!((c.screen.clone(), c.sel), (Screen::Settings, 4));
+    f.go_back(c);
+    assert_eq!((f.screen.clone(), f.sel), (Screen::Settings, 4), "back to the line it was left on");
+    assert_eq!(f.trail.len(), 1, "going back puts nothing more on the trail");
+    // opening a screen that's already behind comes back to it
+    f.go(Screen::Keys);
+    f.go(Screen::Settings);
+    assert_eq!(f.trail.len(), 1);
+    // the roots start the trail again
+    f.go(Screen::Friends);
+    f.go(Screen::Pause);
+    assert!(f.trail.is_empty());
+    // a question is answered, never gone back to
+    f.go(Screen::Settings);
+    f.go(Screen::Age(Box::new(Act::AskLink)));
+    f.go(Screen::Friends);
+    assert!(f.trail.iter().all(|c| !c.screen.is_question()));
+    // with nothing behind it, up one level anyway
+    assert_eq!(back_default(&Screen::Controls, false), Screen::Keys);
+    assert_eq!(back_default(&Screen::Friend("ada".into()), true), Screen::Friends);
+    assert_eq!(back_default(&Screen::Waypoint(1), true), Screen::Map);
+    assert_eq!(back_default(&Screen::Settings, true), Screen::Pause);
+    assert_eq!(back_default(&Screen::Settings, false), Screen::Title);
+}
+
+#[test]
+fn a_dialog_puts_the_safe_choice_first_and_the_last_try_last() {
+    use crate::ui::{button, dialog, note, Act, Kind};
+    let (title, items) = dialog("Sure?", vec![note("Words.")], button("Stay", Act::Back), vec![button("Do it", Act::Leave)], "It failed.");
+    assert_eq!(title, "Sure?");
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, ["Words.", "Stay", "Do it", "It failed."]);
+    assert!(matches!(&items[1].kind, Kind::Button(Act::Back)));
+}
+
+#[test]
+fn the_map_and_chat_panels_scale_like_every_menu() {
+    assert_eq!(crate::map::panel(720.0), crate::map::PANEL);
+    assert_eq!(crate::map::panel(1440.0), 2.0 * crate::map::PANEL);
+    assert_eq!(crate::chat::width(2160.0), 2.5 * crate::chat::WIDTH, "scaled no further than the rest");
+    assert_eq!(crate::chat::width(360.0), 0.75 * crate::chat::WIDTH);
+}
+
+#[test]
+fn a_draft_goes_out_to_friends_and_a_shared_creation_goes_back_a_version() {
+    use crate::creations::{Draft, Library, Mark};
+    use crate::settings::Settings;
+    use crate::ui::{draft_left, menu_items, now_unix, Act, Focus, Kind, Screen, WorldInfo};
+    home();
+    let mut lib = Library::load();
+    let id = lib.remix("mossback", "Ada").unwrap();
+    let scripts = Scripts::default();
+    let settings = Settings { age_asked: true, ..Default::default() };
+    let mut focus = Focus::default();
+    focus.go(Screen::Share(id.clone()));
+    let acts = |lib: &Library, focus: &Focus| -> Vec<Act> { menu_items(focus, lib, &scripts, &settings, &WorldInfo::default()).1.into_iter().filter_map(|i| if let Kind::Button(a) = i.kind { Some(a) } else { None }).collect() };
+    let share = acts(&lib, &focus);
+    assert!(share.contains(&Act::OpenDraft(id.clone())) && !share.contains(&Act::OpenUndo(id.clone())), "{share:?}");
+    focus.go(Screen::TestDraft(id.clone()));
+    let first = acts(&lib, &focus);
+    assert!(first.contains(&Act::DraftOut(id.clone())) && !first.contains(&Act::DraftEnd(id.clone())), "{first:?}");
+    // a draft out can be sent again or ended, and isn't its market code
+    let now = now_unix();
+    lib.draft(&id, Some(Draft { code: "DRAF0001".into(), sent: now }));
+    assert!(acts(&lib, &focus).contains(&Act::DraftEnd(id.clone())));
+    assert!(lib.list[&id].code.is_none() && !lib.marks.contains_key(&id));
+    assert_eq!(Library::load().drafts[&id].code, "DRAF0001", "it's remembered");
+    let d = lib.drafts[&id].clone();
+    assert_eq!(draft_left(&focus, &d, now), "Friends can load it for 7 more days.");
+    assert_eq!(draft_left(&focus, &d, now + 8 * 86400), "It has run out.");
+    // the market's word on when wins, and it isn't offered as one this device lacks
+    focus.my_made = Some(vec![crate::share::MyMade { code: "DRAF0001".into(), visibility: "draft".into(), expires: now + 100, ..Default::default() }]);
+    assert_eq!(draft_left(&focus, &d, now), "It runs out today.");
+    assert!(crate::ui::cloud_made(&focus, &lib).is_empty());
+    lib.draft(&id, None);
+    // going back needs a version to go back to
+    focus.go(Screen::Share(id.clone()));
+    lib.mark(&id, Mark { code: "LIVE0001".into(), version: 1, everyone: true });
+    assert!(!acts(&lib, &focus).contains(&Act::OpenUndo(id.clone())));
+    lib.mark(&id, Mark { code: "LIVE0001".into(), version: 2, everyone: true });
+    assert!(acts(&lib, &focus).contains(&Act::OpenUndo(id.clone())));
+    focus.go(Screen::GoBack(id.clone()));
+    assert!(acts(&lib, &focus).contains(&Act::GoBackDo(id.clone())));
+    let _ = std::fs::remove_dir_all(crate::settings::data_dir().join("creations").join(&id));
 }

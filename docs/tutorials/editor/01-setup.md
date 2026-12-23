@@ -44,7 +44,7 @@ In the game choose **Creations**, pick **Hedgehog**, and **Remix**.
 | File | What it is |
 |---|---|
 | `potluck.toml` | What the creation is and what it needs |
-| `AGENTS.md` | The whole API, function by function. The same text as [the API page](https://linuxgroove.github.io/potluck/make/api.html) |
+| `AGENTS.md` | What a creation is, the rules, and links to the guide's pages in `.potluck/guide`, beside your creations. All of it in one place is [the API page](https://linuxgroove.github.io/potluck/make/api.html) |
 | `types/potluck.d.luau` | Every function's types. The quickest way to see a function's arguments |
 
 Press Ctrl+Shift+F (Cmd+Shift+F on a Mac) to search them: searching `creature:say` or `ui.show` is the fastest way to learn a call.

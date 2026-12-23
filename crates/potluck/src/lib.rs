@@ -7,6 +7,7 @@ pub mod ai;
 pub mod ai_talk;
 pub mod anim;
 pub mod arena;
+pub mod arrange;
 pub mod behaviours;
 pub mod blocks;
 pub mod bridge;
@@ -25,10 +26,13 @@ pub mod creatures;
 pub mod autoplay;
 pub mod demo;
 pub mod game;
+pub mod discover;
 pub mod games;
 pub mod gear;
 pub mod green;
+pub mod guide;
 pub mod halves;
+pub mod hud;
 pub mod held;
 pub mod loot;
 pub mod trunk;
@@ -48,6 +52,12 @@ pub mod model;
 pub mod net;
 pub mod noise;
 pub mod p2p;
+pub mod arcade;
+pub mod numbers;
+pub mod shop;
+pub mod film;
+pub mod party;
+pub mod video;
 pub mod portals;
 pub mod travel;
 pub mod uses;
@@ -60,8 +70,10 @@ pub mod photos;
 pub mod player;
 pub mod render;
 pub mod script;
+pub mod seats;
 pub mod settings;
 pub mod share;
+pub mod shapes;
 pub mod shots;
 pub mod painter;
 pub mod pieces;
@@ -70,8 +82,11 @@ pub mod music;
 pub mod sky;
 pub mod sound;
 pub mod splash;
+pub mod saves;
+pub mod stage;
 pub mod tagpass;
 pub mod skytag;
+pub mod streamer;
 pub mod tags;
 pub mod testing;
 pub mod textures;
@@ -119,6 +134,8 @@ pub fn sim(app: &mut App, seed: u32) {
         .init_resource::<hosting::TickTimes>()
         .init_resource::<sound::Heard>()
         .init_resource::<halves::Halves>()
+        .init_resource::<hud::Screens>()
+        .init_resource::<hud::draw::Pictures>()
         .init_resource::<chat::Chat>()
         .init_resource::<photos::Photos>()
         .init_resource::<check::Hints>()
@@ -133,7 +150,7 @@ pub fn sim(app: &mut App, seed: u32) {
             (game::share_hold, game::host_step, game::chest_lids, net::host_net, game::reloads, game::fetch_uses, game::share_results, game::share_heartbeat).chain().in_set(Sim),
         )
         .add_systems(Update, chat::run.after(Sim))
-        .add_plugins(sky::SkyPlugin);
+        .add_plugins((sky::SkyPlugin, saves::add, shop::add));
     // sounds, where there's a speaker: the game, not the server
     if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
         sound::add(app);
