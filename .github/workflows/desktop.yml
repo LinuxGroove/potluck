@@ -70,6 +70,7 @@ jobs:
           mkdir -p dist/potluck
           cp target/release/potluck.exe target/release/potluck-server.exe LICENSE dist/potluck/
           cp assets/fonts/OFL.txt dist/potluck/fonts-OFL.txt
+          tools/fetch_ffmpeg.sh windows dist/potluck
           cd dist && 7z a -tzip "potluck-${{ steps.version.outputs.version }}-windows-x86_64.zip" potluck >/dev/null
       - name: Build for macOS
         if: matrix.os == 'macos'
@@ -99,6 +100,7 @@ jobs:
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
           PLIST
+          tools/fetch_ffmpeg.sh macos "$app/Contents/MacOS"
           codesign --force --deep -s - "$app"
           cp LICENSE dist/
           cp assets/fonts/OFL.txt dist/fonts-OFL.txt

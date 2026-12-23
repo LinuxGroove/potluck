@@ -148,6 +148,8 @@ pub struct Me {
     pub shot: Option<crate::stage::Camera>,
     /// The free camera, while filming (`film`).
     pub film: Option<crate::film::Eye>,
+    /// The camera crew's camera while it's on (`crew::step`).
+    pub crew: Option<crate::film::Eye>,
     /// Its colors, when they hold.
     pub air_now: Option<crate::stage::Air>,
     /// Jumps taken since the ground.
@@ -302,6 +304,7 @@ impl Default for Me {
             stage: Default::default(),
             shot: None,
             film: None,
+            crew: None,
             air_now: None,
             hops: 0,
             target: None,
@@ -1688,7 +1691,7 @@ pub fn place_camera(
         return;
     }
     // filming: the camera is where the player flew it
-    if let Some(eye) = me.film {
+    if let Some(eye) = me.film.or(me.crew) {
         *t = Transform::from_translation(eye.at).with_rotation(Quat::from_euler(EulerRot::YXZ, eye.yaw, eye.pitch, 0.0));
         return;
     }
@@ -1729,7 +1732,7 @@ impl View {
 impl Me {
     /// Seen through the player's own eyes (what's in hand is drawn, the body is hidden).
     pub fn first_person(&self) -> bool {
-        self.film.is_none() && self.shot.as_ref().map_or(self.view == View::First, |s| !s.shows_body())
+        self.film.is_none() && self.crew.is_none() && self.shot.as_ref().map_or(self.view == View::First, |s| !s.shows_body())
     }
     /// A game's push (`stage.push`): off the ground, unless it's flat.
     pub fn pushed(&mut self, by: Vec3) {

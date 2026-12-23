@@ -1344,6 +1344,26 @@ fn grass_grows_tufts_that_sway_and_hangs_over_edges() {
 }
 
 #[test]
+fn the_film_camera_can_clear_leaves_from_a_chunk() {
+    use crate::mesh::{Cover, Detail, Thin};
+    let mut images = Assets::<Image>::default();
+    let atlas = crate::textures::build(&mut images);
+    let mut w = world();
+    let (x, z) = (world::START.x as i32, world::START.z as i32);
+    let base = IVec3::new(x, w.top(x, z) + 4, z);
+    let o = (base / world::CHUNK) * world::CHUNK + IVec3::new(8, 8, 8);
+    for d in 0..5 {
+        w.set(o + IVec3::new(d, 0, 0), crate::blocks::LEAVES);
+    }
+    let c = o / world::CHUNK;
+    let whole = crate::mesh::mesh_chunk(&w, &atlas, c, Cover::default(), Detail::Near);
+    let around = Thin { camera: (o + IVec3::new(2, 0, 0)).as_vec3(), player: (o + IVec3::new(2, 0, 8)).as_vec3(), wide: 8.0, narrow: 8.0 };
+    let cleared = crate::mesh::mesh_chunk(&w, &atlas, c, Cover { thin: Some(around), ..default() }, Detail::Near);
+    let total = |m: &crate::mesh::ChunkMesh| m.layers.iter().map(|l| l.corners()).sum::<usize>();
+    assert!(total(&whole) > 0 && total(&cleared) < total(&whole), "leaves are in the chunk's mesh, and gone with the clearing: {} then {}", total(&whole), total(&cleared));
+}
+
+#[test]
 fn slots_show_blocks_as_little_cubes_and_leave_the_rest_flat() {
     let mut images = Assets::<Image>::default();
     let atlas = crate::textures::build(&mut images);
