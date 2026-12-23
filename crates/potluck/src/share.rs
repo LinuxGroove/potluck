@@ -507,6 +507,12 @@ fn platform() -> &'static str {
     }
 }
 
+/// What `/api/live` is asked. The place always goes, empty when the player's
+/// in the menus or a world of their own.
+pub(crate) fn live_body(seen: Option<u64>, place: &crate::party::Place) -> Value {
+    json!({ "seen": seen, "place": place })
+}
+
 fn agent(secs: u64) -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(secs))).http_status_as_error(false).build().into()
 }
@@ -678,24 +684,27 @@ struct Ctx {
 }
 
 impl Ctx {
-    fn token(&self, fresh: bool) -> Result<String, String> {
-        if !fresh {
-            if let Some(t) = self.token.lock().unwrap().clone() {
-                return Ok(t);
-            }
+    /// The session, signing in when there's none or it's still `stale`, the
+    /// one the market turned down. Whoever asks meanwhile waits for the same
+    /// sign-in: a new player's first few questions all at once would each
+    /// make the account, and the game server lets only one.
+    fn token(&self, stale: Option<&str>) -> Result<String, String> {
+        let mut held = self.token.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = held.as_ref().filter(|t| Some(t.as_str()) != stale) {
+            return Ok(t.clone());
         }
         let t = self.server.sign_in(&self.who.device)?;
-        *self.token.lock().unwrap() = Some(t.clone());
+        *held = Some(t.clone());
         Ok(t)
     }
 
     /// A market call as this player, signing in again once if the market
     /// says the session ran out.
     fn market(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, Fail> {
-        let t = self.token(false).map_err(Fail::Offline)?;
+        let t = self.token(None).map_err(Fail::Offline)?;
         match self.market.call(method, path, Some(&t), &self.who.name, body.as_ref()) {
             Err(Fail::Said(401, _)) => {
-                let t = self.token(true).map_err(Fail::Offline)?;
+                let t = self.token(Some(&t)).map_err(Fail::Offline)?;
                 self.market.call(method, path, Some(&t), &self.who.name, body.as_ref())
             }
             r => r,
@@ -1011,7 +1020,7 @@ impl ShareJobs {
                     message: sentence(v["message"].as_str().unwrap_or("")),
                 },
                 Err(Fail::Offline(e)) if !everyone && !payload.manifest.is_world() => {
-                    let t = match c.token(false) {
+                    let t = match c.token(None) {
                         Ok(t) => t,
                         Err(e) => return Done::Failed(e),
                     };
@@ -1075,7 +1084,7 @@ impl ShareJobs {
             Ok((version, payload)) => Done::Loaded { code: code.clone(), version, payload },
             Err(Fail::Said(s, m)) if s != 404 => Done::Failed(m),
             Err(first) => {
-                let t = match c.token(false) {
+                let t = match c.token(None) {
                     Ok(t) => t,
                     Err(e) => return Done::Failed(e),
                 };
@@ -1551,12 +1560,19 @@ impl ShareJobs {
     pub fn live(&self, who: &Who, wait: Option<Option<u64>>, place: crate::party::Place) {
         use crate::party::News;
         let waits = wait.is_some();
-        let body = json!({ "seen": wait.flatten(), "place": (!place.kind.is_empty()).then_some(place) });
+        let body = live_body(wait.flatten(), &place);
         self.run(who, move |c| {
-            Done::Social(match c.market("POST", "/api/live", Some(body)).ok().and_then(|v| serde_json::from_value(v).ok()) {
-                Some(v) => News::View(waits, Box::new(v)),
-                None if waits => News::Quiet,
-                None => News::Nothing,
+            let said = c.market("POST", "/api/live", Some(body)).map_err(|e| e.text()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
+            Done::Social(match said {
+                Ok(v) => News::View(waits, Box::new(v)),
+                Err(e) => {
+                    bevy::log::info!("Couldn't hear about friends: {e}");
+                    if waits {
+                        News::Quiet
+                    } else {
+                        News::Nothing
+                    }
+                }
             })
         });
     }
@@ -1982,6 +1998,51 @@ pub fn launch_ping(server: &str) {
     });
 }
 
+
+#[cfg(test)]
+mod sign_in_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    #[test]
+    fn a_new_players_first_questions_share_one_sign_in() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let asked = Arc::new(AtomicU32::new(0));
+        let count = asked.clone();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let n = count.fetch_add(1, Ordering::SeqCst) + 1;
+                std::thread::spawn(move || {
+                    let _ = c.read(&mut [0u8; 4096]);
+                    std::thread::sleep(Duration::from_millis(200));
+                    let body = json!({ "token": format!("t{n}") }).to_string();
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                });
+            }
+        });
+        let token = Arc::new(Mutex::new(None));
+        let ctx = || Ctx { server: Server { agent: agent(5), base: base.clone() }, market: Market { agent: agent(5), base: base.clone(), young: false }, who: Who { server: base.clone(), market: base.clone(), device: "device".into(), name: "Ada".into(), young: false }, token: token.clone() };
+        let all: Vec<_> = (0..6).map(|_| ctx()).map(|c| std::thread::spawn(move || c.token(None).unwrap())).collect();
+        for t in all {
+            assert_eq!(t.join().unwrap(), "t1");
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        // one that ran out is replaced once, however many were using it
+        let again: Vec<_> = (0..4).map(|_| ctx()).map(|c| std::thread::spawn(move || c.token(Some("t1")).unwrap())).collect();
+        for t in again {
+            assert_eq!(t.join().unwrap(), "t2");
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn asking_after_friends_always_says_a_place() {
+        let v = live_body(None, &crate::party::Place::default());
+        assert_eq!(v["place"]["kind"], "");
+    }
+}
 
 #[cfg(test)]
 mod share_log_tests {

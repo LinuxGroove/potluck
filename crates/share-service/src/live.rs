@@ -265,7 +265,8 @@ pub struct Live(Mutex<State>);
 pub struct Ask {
     /// The count from the last answer: the next waits until there's more.
     pub seen: Option<u64>,
-    pub place: Place,
+    /// Left out, or null, in the menus.
+    pub place: Option<Place>,
 }
 
 /// What's asked of a party, all through one door.
@@ -543,7 +544,7 @@ impl App {
         if me.banned {
             return fail(403, "this account can't go online");
         }
-        let place = self.place(me, &ask.place).await;
+        let place = self.place(me, &ask.place.clone().unwrap_or_default()).await;
         self.here(me, place)?;
         self.wait_for_news(me, ask.seen).await;
         self.view(me)
@@ -1008,6 +1009,20 @@ mod tests {
         // appearing offline is for everyone
         app.set_privacy(&ada, &Privacy { offline: true, playing: Friends::All, asked: true, ..Privacy::default() }).unwrap();
         assert_eq!(of(&app.view(&cy).unwrap(), "ada")["on"], false);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn friends_are_heard_of_from_the_menus() {
+        let (app, dir) = app();
+        let (ada, bea) = (account(&app, "ada", false), account(&app, "bea", false));
+        befriend(&app.db(), &ada.user_id, &bea.user_id).unwrap();
+        // in the menus a game says it's nowhere, however it writes that
+        for body in [json!({ "seen": null, "place": null }), json!({ "seen": null, "place": { "kind": "", "address": "", "world": "", "code": "" } }), json!({})] {
+            let ask: Ask = serde_json::from_value(body).unwrap();
+            let v = app.live(&ada, &ask).await.unwrap();
+            assert_eq!(v["friends"][0]["handle"], "bea");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 
