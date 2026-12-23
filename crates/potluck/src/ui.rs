@@ -323,6 +323,10 @@ pub enum Act {
     WorldEveryone,
     /// A kept world shared on the market: as a game when true.
     PublishWorld(String, bool),
+    /// The same world's seed and start, shared as a story.
+    PublishStory(String),
+    /// Potluck's own story: begin it, or go on with the player's copy.
+    Story,
     Host,
     JoinAddress(String),
     /// The Join screen with an address filled in, from a `potluck://join/` link: the player still presses Join.
@@ -1867,11 +1871,13 @@ fn social_state(focus: &Focus) -> String {
 /// right now, as tiles.
 fn title_items(focus: &Focus, lib: &Library, settings: &Settings) -> Vec<Item> {
     let d = &focus.discover;
-    let mut v = vec![note(if focus.status.is_empty() { "Everything here is made by someone you know.".to_string() } else { focus.status.clone() })];
+    // ten lines are all the title has room for, so the usual note gives way to the Story line
+    let mut v = if focus.status.is_empty() { vec![] } else { vec![note(focus.status.clone())] };
     if let Some(r) = d.recent.first() {
         v.push(go("Continue", Act::Continue, r.name.clone()));
     }
     let playing = d.playing();
+    v.push(go("Story", Act::Story, if d.worlds.iter().any(|w| w.story && w.from.as_deref() == Some(crate::worlds::OFFICIAL_STORY)) { "Go on".to_string() } else { String::new() }));
     v.push(go("Play", Act::Discover(false), if playing > 0 { format!("{playing} playing now") } else { String::new() }));
     v.push(button("Make and collect", Act::Discover(true)));
     v.push(go("My worlds", Act::OpenWorlds(false), match d.worlds.len() {
@@ -2624,6 +2630,8 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
             v.push(button("Share it as a world", Act::PublishWorld(id.clone(), false)));
             v.push(button("Share it as a game", Act::PublishWorld(id.clone(), true)));
             v.push(note("A game starts fresh every time someone plays it, and keeps its boards."));
+            v.push(button("Share it as a story", Act::PublishStory(id.clone())));
+            v.push(note("A story shares only the seed and where it starts. Each player gets their own copy, in survival with no cheats."));
             if let Some(code) = &k.shared {
                 v.push(note(format!("Shared as {}. Sharing again makes a new version.", pretty_code(code))));
             }

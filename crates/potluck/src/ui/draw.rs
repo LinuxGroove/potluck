@@ -90,7 +90,7 @@ const LINE: f32 = 1.2;
 fn row_size(rows: Rows) -> (f32, f32) {
     match rows {
         Rows::Menu => (23.0, 6.0),
-        Rows::Title => (20.5, 4.0),
+        Rows::Title => (19.5, 3.0),
         Rows::Values => (20.0, 7.0),
         Rows::Small => (19.0, 8.0),
     }
