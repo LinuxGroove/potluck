@@ -833,7 +833,11 @@ fn tabs_across(p: &mut ChildSpawnerCommands, ctx: &Ctx, pages: &[&str], on: usiz
     // maker's sits over a narrow list, where its names broke over lines and
     // pushed the list under the prompts: packed too, a name to a line
     let maker = pages == crate::skins::MAKER_PAGES;
-    let (pad, gap) = if pages.len() > 6 || maker { (7.0, 2.0) } else { (14.0, 6.0) };
+    // ten pages (what friends made) are packed closest and a size smaller, so
+    // the last one isn't cut off at the sheet's edge
+    let many = pages.len() > 8;
+    let (pad, gap) = if many { (4.0, 2.0) } else if pages.len() > 6 || maker { (7.0, 2.0) } else { (14.0, 6.0) };
+    let size = if many { 16.0 } else { 18.0 };
     let lines = if maker { TextLayout::no_wrap() } else { TextLayout::default() };
     p.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(gap), ..default() }).with_children(|t| {
         glyph(t, ctx, if ctx.pad { "LB" } else { "" });
@@ -844,7 +848,7 @@ fn tabs_across(p: &mut ChildSpawnerCommands, ctx: &Ctx, pages: &[&str], on: usiz
                 Node { padding: UiRect::axes(ctx.u(pad), ctx.u(7.0)), border_radius: BorderRadius::all(ctx.u(8.0)), ..default() },
                 BackgroundColor(if n == on { INK } else { Color::NONE }),
             ))
-            .with_child((Text::new(*name), ctx.round(18.0, 600), TextColor(if n == on { DARK } else { FAINT }), lines));
+            .with_child((Text::new(*name), ctx.round(size, 600), TextColor(if n == on { DARK } else { FAINT }), lines));
         }
         glyph(t, ctx, if ctx.pad { "RB" } else { "Tab" });
     });
