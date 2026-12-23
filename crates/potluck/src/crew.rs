@@ -265,13 +265,17 @@ pub fn fit(voxels: &Voxels, head: Vec3, want: Vec3) -> Vec3 {
         return head;
     }
     let way = d / len;
-    let s = crate::stage::view::clear(voxels, head, way, len);
-    let at = head + way * s;
-    if crate::player::blocked(voxels, at - Vec3::splat(0.15), Vec3::splat(0.3)) {
-        head + way * 0.3
-    } else {
-        at
+    let mut s = crate::stage::view::clear(voxels, head, way, len);
+    // room for the lens as well as the camera: a leaf a hand away fills the screen
+    while s > 0.3 && !roomy(voxels, head + way * s) {
+        s -= 0.25;
     }
+    head + way * s.max(0.3)
+}
+
+/// Whether the camera has some room round it, not just room for a point.
+pub fn roomy(voxels: &Voxels, at: Vec3) -> bool {
+    !crate::player::blocked(voxels, at - Vec3::splat(0.4), Vec3::splat(0.8))
 }
 
 /// The fastest the camera ever moves between shots, blocks a second.
@@ -320,7 +324,7 @@ impl Crew {
         let (want, look) = frame(self.dir.shot, g, self.dir.side, self.orbit);
         let goal = fit(voxels, head, want);
         let far = self.pos.distance(goal) > 60.0;
-        if !self.ready || far || (cut.is_some() && !gentle) || crate::player::blocked(voxels, self.pos - Vec3::splat(0.15), Vec3::splat(0.3)) {
+        if !self.ready || far || (cut.is_some() && !gentle) || !roomy(voxels, self.pos) {
             self.pos = goal;
             self.look = look;
             self.ready = true;
@@ -330,7 +334,7 @@ impl Crew {
             self.pos += step.clamp_length_max(MOST_SPEED * dt);
             self.look = self.look.lerp(look, 1.0 - (-dt * if gentle { 2.0 } else { 5.0 }).exp());
             // easing past the wall's edge: stay out of it
-            if crate::player::blocked(voxels, self.pos - Vec3::splat(0.15), Vec3::splat(0.3)) {
+            if !roomy(voxels, self.pos) {
                 self.pos = goal;
             }
         }
