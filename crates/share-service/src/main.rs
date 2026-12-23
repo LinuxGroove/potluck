@@ -26,6 +26,7 @@ const HELP: &str = "potluck-share: Potluck's share service and web market
   potluck-share [--config FILE] console-link NAME  a one-time link that signs a maker in on the console's own address
   potluck-share [--config FILE] fleet-node NAME    add a node to the fleet and print its token (once)
   potluck-share check FOLDER                    run the market's checks on a creation's folder
+  potluck-share test-market [--run ID] [--forgejo URL --forgejo-token T] [--relay URL --relay-token T]   a throwaway market for other programs' tests (docs/market-api.md)
 
 The config file is TOML (see deploy/market/share.toml); FORGEJO_TOKEN,
 S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY can come from the environment.";
@@ -45,6 +46,9 @@ fn main() {
     } else if let Some(i) = args.iter().position(|a| a.starts_with("--config=")) {
         config_path = Some(args[i]["--config=".len()..].to_string());
         args.remove(i);
+    }
+    if args.first().map(|s| s.as_str()) == Some("test-market") {
+        std::process::exit(potluck_share::testmode::run(&args[1..]));
     }
     if args.first().map(|s| s.as_str()) == Some("check") {
         std::process::exit(check_folder(args.get(1).map(|s| s.as_str()).unwrap_or(".")));

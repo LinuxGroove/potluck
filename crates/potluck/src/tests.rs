@@ -1525,50 +1525,109 @@ fn fake_game_server() -> String {
     addr
 }
 
-/// The market, in this process, against the Forgejo the environment names
-/// (or none, for what needs no git hosting: passes, the server list,
-/// boards). It looks at servers on this machine.
-fn start_market(forgejo: Option<(&str, &str)>, run: &str) -> (String, Arc<potluck_share::market::App>) {
-    start_market_with(forgejo, run, |_| {})
+/// A market for the tests to talk to: the market's own program in its test
+/// mode (`potluck-share test-market`, docs/market-api.md), with a
+/// throwaway PostgreSQL, started from the program `POTLUCK_TEST_MARKET_BIN`
+/// names. Without that variable the tests that need a market skip, as the
+/// ones that need a Forgejo do, so this repository tests with no market
+/// code at all.
+struct TestMarket {
+    child: std::process::Child,
+    url: String,
 }
 
-/// A market with some of its settings changed first.
-fn start_market_with(forgejo: Option<(&str, &str)>, run: &str, edit: impl FnOnce(&mut potluck_share::config::Config) + Send + 'static) -> (String, Arc<potluck_share::market::App>) {
-    let (tx, rx) = channel();
-    let (seed, forgejo, token) = match forgejo {
-        Some((f, t)) => (true, f.to_string(), t.to_string()),
-        None => (false, "http://127.0.0.1:9".to_string(), String::new()),
+impl Drop for TestMarket {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Options for a market the test starts.
+#[derive(Default)]
+struct MarketOpts {
+    forgejo: Option<(String, String)>,
+    relay: Option<(String, String)>,
+}
+
+/// Starts a market, or says why not and returns nothing.
+fn start_market(forgejo: Option<(&str, &str)>, run: &str) -> Option<(String, TestMarket)> {
+    start_market_with(run, MarketOpts { forgejo: forgejo.map(|(a, b)| (a.to_string(), b.to_string())), relay: None })
+}
+
+fn start_market_with(run: &str, opts: MarketOpts) -> Option<(String, TestMarket)> {
+    use std::io::BufRead;
+    let Ok(bin) = std::env::var("POTLUCK_TEST_MARKET_BIN") else {
+        eprintln!("skipped: set POTLUCK_TEST_MARKET_BIN to the market's program (potluck-share) to run this against a market");
+        return None;
     };
-    let run = run.to_string();
+    let mut cmd = std::process::Command::new(bin);
+    cmd.args(["test-market", "--run", run]);
+    if let Some((url, token)) = &opts.forgejo {
+        cmd.args(["--forgejo", url, "--forgejo-token", token]);
+    }
+    if let Some((url, token)) = &opts.relay {
+        cmd.args(["--relay", url, "--relay-token", token]);
+    }
+    cmd.stdout(std::process::Stdio::piped());
+    let mut child = cmd.spawn().expect("the market's program starts");
+    let out = child.stdout.take().unwrap();
+    let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-        rt.block_on(async move {
-            use potluck_share::{checks, config, market};
-            let dir = std::env::temp_dir().join(format!("potluck-market-{run}"));
-            std::fs::create_dir_all(&dir).unwrap();
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            let mut cfg = config::Config::default();
-            cfg.public_url = url.clone();
-            cfg.data = dir.clone();
-            cfg.dev_accounts = true;
-            cfg.invite_only = false;
-            cfg.forgejo.url = forgejo.trim_end_matches('/').to_string();
-            cfg.forgejo.token = token;
-            cfg.forgejo.email_domain = "test.invalid".into();
-            cfg.private_servers = true;
-            cfg.postgres = potluck_share::testpg::database();
-            edit(&mut cfg);
-            let app = Arc::new(market::App::open(cfg, checks::Words::parse("grumbleweed\n")).unwrap());
-            app.db().execute("INSERT INTO accounts (user_id, handle, name, created, beta, trusted) VALUES ('potluck', ?1, 'Potluck', 0, 1, 1)", [format!("potluck-{run}")]).unwrap();
-            if seed {
-                app.seed_base().await.unwrap();
+        for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+            if let Some(url) = line.strip_prefix("READY ") {
+                let _ = tx.send(url.to_string());
             }
-            tx.send((url, app.clone())).unwrap();
-            potluck_share::serve(listener, app).await.unwrap();
-        });
+        }
     });
-    rx.recv_timeout(Duration::from_secs(60)).expect("the market starts")
+    let url = rx.recv_timeout(Duration::from_secs(120)).expect("the market starts");
+    Some((url.clone(), TestMarket { child, url }))
+}
+
+/// What a test asks of its market behind the game's back (the market's
+/// `/test/...` calls).
+impl TestMarket {
+    fn call(&self, path: &str, body: serde_json::Value) -> serde_json::Value {
+        let mut answer = ureq::post(format!("{}/test/{path}", self.url)).send_json(&body).unwrap_or_else(|e| panic!("the market's test call {path}: {e}"));
+        answer.body_mut().read_json().expect("a JSON answer")
+    }
+    /// An account for a device's id, made if it's new: its handle.
+    fn ensure_account(&self, user_id: &str, name: &str) -> String {
+        self.call("ensure_account", serde_json::json!({ "user_id": user_id, "name": name }))["handle"].as_str().unwrap().to_string()
+    }
+    fn add_server(&self, handle: &str, name: &str) -> String {
+        self.call("add_server", serde_json::json!({ "handle": handle, "name": name }))["token"].as_str().unwrap().to_string()
+    }
+    /// The account with this handle, if there is one.
+    fn account(&self, handle: &str) -> Option<serde_json::Value> {
+        let a = self.call("account", serde_json::json!({ "handle": handle }));
+        (!a.is_null()).then_some(a)
+    }
+    /// A new recovery code, typed the way it is shown.
+    fn recovery_code(&self, handle: &str) -> String {
+        self.call("recovery_code", serde_json::json!({ "handle": handle }))["pretty"].as_str().unwrap().to_string()
+    }
+    fn recovery_made(&self, handle: &str) -> Option<i64> {
+        self.call("recovery_made", serde_json::json!({ "handle": handle }))["made"].as_i64()
+    }
+    fn devices(&self, handle: &str) -> Vec<serde_json::Value> {
+        self.call("devices", serde_json::json!({ "handle": handle })).as_array().cloned().unwrap_or_default()
+    }
+    fn rename_device(&self, handle: &str, id: i64, name: &str) -> bool {
+        self.call("rename_device", serde_json::json!({ "handle": handle, "id": id, "name": name }))["ok"].as_bool().unwrap_or(false)
+    }
+    fn unlink(&self, handle: &str, id: i64) -> bool {
+        self.call("unlink", serde_json::json!({ "handle": handle, "id": id }))["ok"].as_bool().unwrap_or(false)
+    }
+    fn new_code(&self) -> String {
+        self.call("new_code", serde_json::json!({}))["code"].as_str().unwrap().to_string()
+    }
+    fn jam_fixture(&self, owner: &str, codes: &[String]) {
+        self.call("jam_fixture", serde_json::json!({ "owner": owner, "codes": codes }));
+    }
+    fn jam_entries(&self) -> i64 {
+        self.call("jam_entries", serde_json::json!({}))["n"].as_i64().unwrap()
+    }
 }
 
 fn done(jobs: &crate::share::ShareJobs, what: &str) -> crate::share::Done {
@@ -1599,7 +1658,7 @@ fn a_remix_of_a_remix_is_suggested_and_merged_from_the_game() {
     };
     home();
     let run = crate::settings::random_hex(5);
-    let (market, _) = start_market(Some((&fj, &token)), &run);
+    let Some((market, _market)) = start_market(Some((&fj, &token)), &run) else { return };
     let server = fake_game_server();
     let who = |name: &str| Who { server: server.clone(), market: market.clone(), device: format!("{}-{run}", name.to_lowercase()), name: format!("{name} {run}"), young: false };
     let (ada, bo) = (who("Ada"), who("Bo"));
@@ -1703,7 +1762,7 @@ fn a_listed_server_lets_in_who_the_market_vouches_for() {
     use crate::share::{Done, MarketLink, ShareJobs, Who};
     home();
     let run = crate::settings::random_hex(5);
-    let (market, mkt) = start_market(None, &run);
+    let Some((market, mkt)) = start_market(None, &run) else { return };
     let server = fake_game_server();
     let who = |name: &str| Who { server: server.clone(), market: market.clone(), device: format!("{}-{run}", name.to_lowercase()), name: format!("{name} {run}"), young: false };
 
@@ -1755,8 +1814,8 @@ fn a_listed_server_lets_in_who_the_market_vouches_for() {
     assert!(why.contains(&address), "it says which address to use: {why}");
 
     // Ada lists Riverbend: a token from Your servers, then a heartbeat
-    let ada = potluck_share::db::ensure_account(&mkt.db(), &format!("dev-ada-{run}"), &format!("Ada {run}")).unwrap();
-    let (_, token) = mkt.add_server(&ada, "Riverbend").unwrap();
+    let ada = mkt.ensure_account(&format!("dev-ada-{run}"), &format!("Ada {run}"));
+    let token = mkt.add_server(&ada, "Riverbend");
     let link = MarketLink::new(&market, &token);
     let beat = serde_json::json!({ "name": "Riverbend", "about": "Rodeo nights", "address": address, "players": 1, "max_players": 50, "join": "signed-in", "creations": [{ "name": "Rodeo", "code": "ABCD2345" }], "version": "test", "all_ages": true });
     let said = link.heartbeat(&beat).expect("the heartbeat");
@@ -1879,10 +1938,7 @@ fn a_world_shared_from_home_lets_friends_in_peer_to_peer() {
     let (map, relay_url, _relay) = crate::p2p::rt().block_on(iroh::test_utils::run_relay_server_with_access(true, Arc::new(AsksTheMarket(asks.clone())))).expect("a relay");
     let relay = crate::p2p::Relay::testing(map, relay_url);
     let (relay_text, token2) = (relay.url(), token.clone());
-    let (market, _mkt) = start_market_with(None, &run, move |cfg| {
-        cfg.relay = relay_text;
-        cfg.relay_token = token2;
-    });
+    let Some((market, _mkt)) = start_market_with(&run, MarketOpts { forgejo: None, relay: Some((relay_text, token2)) }) else { return };
     asks.set((market.clone(), token.clone())).unwrap();
     let server = fake_game_server();
     let who = |name: &str, young: bool| Who { server: server.clone(), market: market.clone(), device: format!("{}-{run}", name.to_lowercase()), name: format!("{name} {run}"), young };
@@ -2161,7 +2217,7 @@ fn another_device_plays_as_you_with_a_code() {
     use crate::share::{Done, ShareJobs, Who};
     home();
     let run = crate::settings::random_hex(5);
-    let (market, mkt) = start_market(None, &run);
+    let Some((market, mkt)) = start_market(None, &run) else { return };
     let server = fake_game_server();
     // each device signs in to the game server as itself, with jobs of its own
     let device = |id: &str, name: &str| (Who { server: server.clone(), market: market.clone(), device: format!("{id}-{run}"), name: format!("{name} {run}"), young: false }, ShareJobs::default());
@@ -2192,7 +2248,7 @@ fn another_device_plays_as_you_with_a_code() {
     assert_eq!((name.as_str(), handle.as_str(), recovery), (ada.0.name.as_str(), first.handle.as_str(), false));
     let on_deck = account(&deck);
     assert!(on_deck.linked && on_deck.handle == first.handle, "the Deck plays as Ada: {on_deck:?}");
-    assert!(potluck_share::db::account_by_handle(&mkt.db(), &deck_own.handle).unwrap().is_none(), "and its empty account is gone");
+    assert!(mkt.account(&deck_own.handle).is_none(), "and its empty account is gone");
     phone.1.link_device(&phone.0, &code);
     assert!(failed(&phone.1, "the same code again").contains("run out"), "a code works once");
 
@@ -2206,8 +2262,7 @@ fn another_device_plays_as_you_with_a_code() {
 
     // Bo's device has a server of its own on the market, so it can't join Ada
     let bo_account = account(&bo);
-    let bo_row = potluck_share::db::account_by_handle(&mkt.db(), &bo_account.handle).unwrap().unwrap();
-    mkt.add_server(&bo_row, "Bo's").unwrap();
+    mkt.add_server(&bo_account.handle, "Bo's");
     ada.1.link_code(&ada.0);
     let Done::LinkCode(code) = done(&ada.1, "another link code") else { panic!("not a code") };
     bo.1.link_device(&bo.0, &code);
@@ -2215,8 +2270,8 @@ fn another_device_plays_as_you_with_a_code() {
     assert_eq!(account(&bo).handle, bo_account.handle, "Bo is still Bo");
 
     // a recovery code from the web, typed the way it was shown
-    let ada_row = potluck_share::db::account_by_handle(&mkt.db(), &first.handle).unwrap().unwrap();
-    let recovery_code = potluck_share::codes::pretty(&mkt.recovery_code(&ada_row).unwrap());
+    let ada_row = first.handle.clone();
+    let recovery_code = mkt.recovery_code(&ada_row);
     assert_eq!(recovery_code.len(), 23, "{recovery_code}");
     phone.1.link_device(&phone.0, &recovery_code);
     let Done::Linked { recovery, .. } = done(&phone.1, "the phone recovers") else { panic!("not linked") };
@@ -2225,25 +2280,25 @@ fn another_device_plays_as_you_with_a_code() {
     tablet.1.link_device(&tablet.0, &recovery_code);
     let Done::Linked { recovery, .. } = done(&tablet.1, "the tablet recovers with the same code") else { panic!("not linked") };
     assert!(recovery, "a recovery code works again until a new one replaces it");
-    assert!(mkt.recovery_made(&ada_row).unwrap().is_some(), "and it's still on her page");
+    assert!(mkt.recovery_made(&ada_row).is_some(), "and it's still on her page");
     tablet.1.unlink(&tablet.0);
     let Done::Unlinked = done(&tablet.1, "the tablet leaves again") else { panic!("not unlinked") };
 
     // the Deck leaves; the web unlinks the phone
-    let listed = mkt.devices(&ada_row).unwrap();
+    let listed = mkt.devices(&ada_row);
     assert_eq!(listed.len(), 2, "{listed:?}");
-    assert!(listed.iter().all(|d| d.label == crate::share::device_label()));
-    assert!(listed.iter().all(|d| d.short.len() == 4 && d.os == crate::share::system_name()), "{listed:?}");
-    mkt.rename_device(&ada_row, listed[0].id, "Living room Claw").unwrap();
-    assert_eq!(mkt.devices(&ada_row).unwrap()[0].label, "Living room Claw");
-    assert!(mkt.rename_device(&ada_row, 9999, "x").is_err(), "only her own devices");
+    assert!(listed.iter().all(|d| d["label"] == crate::share::device_label()));
+    assert!(listed.iter().all(|d| d["short"].as_str().is_some_and(|s| s.len() == 4) && d["os"] == crate::share::system_name()), "{listed:?}");
+    assert!(mkt.rename_device(&ada_row, listed[0]["id"].as_i64().unwrap(), "Living room Claw"));
+    assert_eq!(mkt.devices(&ada_row)[0]["label"], "Living room Claw");
+    assert!(!mkt.rename_device(&ada_row, 9999, "x"), "only her own devices");
     deck.1.unlink(&deck.0);
     let Done::Unlinked = done(&deck.1, "the Deck leaves") else { panic!("not unlinked") };
     let after = account(&deck);
     assert!(!after.linked && after.handle != first.handle, "the Deck has an account of its own again: {after:?}");
-    mkt.unlink(&ada_row, mkt.devices(&ada_row).unwrap()[0].id).unwrap();
+    assert!(mkt.unlink(&ada_row, mkt.devices(&ada_row)[0]["id"].as_i64().unwrap()));
     assert!(!account(&phone).linked);
-    assert!(mkt.devices(&ada_row).unwrap().is_empty());
+    assert!(mkt.devices(&ada_row).is_empty());
     assert_eq!(account(&ada).handle, first.handle, "the first device is always hers");
 }
 
@@ -2260,13 +2315,13 @@ fn younger_players_share_with_friends_and_play_where_its_for_all_ages() {
     use crate::ui::{menu_items, Act, Focus, Kind, Screen, WorldInfo};
     home();
     let run = crate::settings::random_hex(5);
-    let (market, mkt) = start_market(None, &run);
+    let Some((market, mkt)) = start_market(None, &run) else { return };
     let server = fake_game_server();
     let kid = Who { server: server.clone(), market: market.clone(), device: format!("kid-{run}"), name: format!("Kid {run}"), young: true };
     let jobs = ShareJobs::default();
     jobs.account(&kid);
     let Done::Account(a) = done(&jobs, "the kid's account") else { panic!("not an account") };
-    assert!(potluck_share::db::account_by_handle(&mkt.db(), &a.handle).unwrap().unwrap().young, "the market knows");
+    assert!(mkt.account(&a.handle).unwrap()["young"] == true, "the market knows");
 
     let address = "ws://rodeo.example.org";
     jobs.pass(&kid, address);
@@ -2285,7 +2340,7 @@ fn younger_players_share_with_friends_and_play_where_its_for_all_ages() {
     let older = Who { young: false, ..kid.clone() };
     jobs.account(&older);
     let Done::Account(_) = done(&jobs, "the account again") else { panic!("not an account") };
-    assert!(!potluck_share::db::account_by_handle(&mkt.db(), &a.handle).unwrap().unwrap().young);
+    assert!(mkt.account(&a.handle).unwrap()["young"] == false);
 
     // the menus
     let mut lib = Library::load();
@@ -3335,27 +3390,15 @@ fn the_greens_arches_and_this_weeks_jam() {
     use crate::ui::{menu_items, Act, Acts, Focus, Kind, Screen, WorldInfo};
     home();
     let run = crate::settings::random_hex(5);
-    let (market, mkt) = start_market(None, &run);
+    let Some((market, mkt)) = start_market(None, &run) else { return };
     let who = Who { server: fake_game_server(), market, device: format!("ada-{run}"), name: "Ada".into(), young: false };
     let jobs = ShareJobs::default();
     jobs.account(&who);
     let Done::Account(_) = done(&jobs, "Ada's account") else { panic!("not an account") };
 
     // on the market: three of Ada's creations, the raft in this week's jam
-    let codes: Vec<String> = (0..3).map(|_| potluck_share::codes::new_code()).collect();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-    {
-        let db = mkt.db();
-        for (i, name) in ["Raft", "Balloon", "Kite"].iter().enumerate() {
-            db.execute(
-                "INSERT INTO creations (code, owner, slug, name, kind, visibility, listing, plays, created, updated) VALUES (?1, ?2, ?3, ?4, 'creature', 'everyone', 'listed', ?5, ?6, ?6)",
-                (&codes[i], format!("dev-ada-{run}"), name.to_lowercase(), name, 10 - i as i64, now),
-            )
-            .unwrap();
-        }
-        db.execute("INSERT INTO jams (slug, theme, starts, ends, made_by, created) VALUES ('things-that-float', 'Things that float', ?1, ?2, 'potluck', ?1)", (now - 60, now + 7 * 86400)).unwrap();
-        db.execute("INSERT INTO jam_entries (jam, creation, entered) SELECT j.id, c.id, ?1 FROM jams j, creations c WHERE c.code = ?2", (now, &codes[0])).unwrap();
-    }
+    let codes: Vec<String> = (0..3).map(|_| mkt.new_code()).collect();
+    mkt.jam_fixture(&format!("dev-ada-{run}"), &codes);
     jobs.green(&who);
     let Done::Green { picks, jam } = done(&jobs, "the Green") else { panic!("not the Green") };
     let jam = jam.expect("the jam running now");
@@ -3426,7 +3469,7 @@ fn the_greens_arches_and_this_weeks_jam() {
     jobs.enter_jam(&who, &jam, &codes[2]);
     let Done::Entered { theme } = done(&jobs, "entering the kite") else { panic!("not entered") };
     assert_eq!(theme, "Things that float");
-    let n: i64 = mkt.db().query_row("SELECT COUNT(*) FROM jam_entries", (), |r| r.get(0)).unwrap();
+    let n = mkt.jam_entries();
     assert_eq!(n, 2);
     // Bo, on his own device
     let bo = Who { device: format!("bo-{run}"), name: "Bo".into(), ..who.clone() };

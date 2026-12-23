@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs the market's tests against a real Forgejo: the service's own
 # (crates/share-service/src/tests.rs) and the game's, which share, suggest
-# and merge from the game (crates/potluck/src/tests.rs).
+# and merge from the game (crates/potluck/src/tests.rs, which start the
+# market's program with `test-market`).
 #
 #   deploy/market/test.sh
 #
@@ -105,4 +106,9 @@ export POTLUCK_TEST_FORGEJO=http://127.0.0.1:$port
 POTLUCK_TEST_FORGEJO_TOKEN=$(cat "$token_file")
 export POTLUCK_TEST_FORGEJO_TOKEN
 cargo test -p potluck-share
+# the game's tests talk to a market of their own, started from the market's
+# program in its test mode (docs/market-api.md)
+cargo build -p potluck-share
+POTLUCK_TEST_MARKET_BIN=$PWD/target/debug/potluck-share
+export POTLUCK_TEST_MARKET_BIN
 cargo test -p potluck -- market qr remix

@@ -39,6 +39,7 @@ pub mod servers;
 pub mod sql;
 pub mod store;
 pub mod tags;
+pub mod testmode;
 pub mod testpg;
 pub mod saves;
 pub mod saves_web;

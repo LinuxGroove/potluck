@@ -6788,7 +6788,6 @@ dependencies = [
  "potluck-catalog",
  "potluck-hud",
  "potluck-pieces",
- "potluck-share",
  "qrcode",
  "rcgen",
  "rustls",
