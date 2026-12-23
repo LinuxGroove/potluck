@@ -273,11 +273,56 @@ pub fn fit(voxels: &Voxels, head: Vec3, want: Vec3) -> Vec3 {
     head + way * s.max(0.3)
 }
 
-/// Whether the way from the camera to what it looks at is clear for its first
-/// two blocks, so no wall or branch fills the picture.
-pub fn open_ahead(voxels: &Voxels, at: Vec3, look: Vec3) -> bool {
-    let Some(way) = (look - at).try_normalize() else { return true };
-    crate::stage::view::clear(voxels, at, way, 2.0) >= 2.0
+/// Where, relative to the shot, the camera stands when the shot's own spot is
+/// crowded: the other side, nearer in, or higher up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Variant {
+    pub flip: bool,
+    pub near: f32,
+    pub up: f32,
+}
+
+impl Default for Variant {
+    fn default() -> Self {
+        Variant { flip: false, near: 1.0, up: 0.0 }
+    }
+}
+
+/// How far ahead of the lens counts as in the way, blocks.
+const CROWD_REACH: f32 = 3.0;
+
+/// How much of the picture is taken by blocks and creatures right in front of
+/// the lens (0 to 1, a grid of rays over the view), plus a half if the player
+/// can't be seen from there.
+pub fn crowd(voxels: &Voxels, things: &[(Vec3, f32)], at: Vec3, look: Vec3, head: Vec3) -> f32 {
+    let Some(fwd) = (look - at).try_normalize() else { return 0.0 };
+    let side = Vec3::Y.cross(fwd).try_normalize().unwrap_or(Vec3::X);
+    let up = fwd.cross(side);
+    let hit = |way: Vec3, far: f32| -> bool {
+        if crate::stage::view::clear(voxels, at, way, far) < far {
+            return true;
+        }
+        things.iter().any(|(c, r)| {
+            let t = (*c - at).dot(way);
+            t > 0.0 && t < far + r && (at + way * t).distance(*c) < *r
+        })
+    };
+    let mut hits = 0;
+    for i in -2..=2 {
+        for j in -2..=2 {
+            let way = (fwd + side * (i as f32 * 0.17) + up * (j as f32 * 0.1)).normalize();
+            if hit(way, CROWD_REACH) {
+                hits += 1;
+            }
+        }
+    }
+    let mut score = hits as f32 / 25.0;
+    let to = head - at;
+    let dist = to.length();
+    if dist > 0.5 && hit(to / dist, dist - 0.4) {
+        score += 0.5;
+    }
+    score
 }
 
 /// Whether the camera has some room round it, not just room for a point.
@@ -299,6 +344,8 @@ pub struct Crew {
     pos: Vec3,
     look: Vec3,
     orbit: f32,
+    variant: Variant,
+    recheck: f32,
     ready: bool,
     health: f32,
     place: Option<crate::world::Place>,
@@ -307,7 +354,7 @@ pub struct Crew {
 
 impl Default for Crew {
     fn default() -> Self {
-        Crew { on: false, style: Style::default(), keep_hud: false, dir: Director::new(Style::default()), pos: Vec3::ZERO, look: Vec3::ZERO, orbit: 0.0, ready: false, health: 0.0, place: None, feet: Vec3::ZERO }
+        Crew { on: false, style: Style::default(), keep_hud: false, dir: Director::new(Style::default()), pos: Vec3::ZERO, look: Vec3::ZERO, orbit: 0.0, variant: Variant::default(), recheck: 0.0, ready: false, health: 0.0, place: None, feet: Vec3::ZERO }
     }
 }
 
@@ -322,21 +369,55 @@ impl Crew {
         self.ready = false;
     }
 
-    /// One frame of the camera: eases toward the shot, or cuts to it.
-    pub fn follow(&mut self, voxels: &Voxels, g: &Geo, b: &Beat, dt: f32, gentle: bool) -> Eye {
-        self.dir.style = self.style;
-        let cut = self.dir.step(dt, b);
-        self.orbit += dt * 0.25;
-        let head = g.feet + Vec3::Y * HEAD;
-        let (want, look) = frame(self.dir.shot, g, self.dir.side, self.orbit);
-        let mut goal = fit(voxels, head, want);
-        // something filling the view just ahead of the lens: try again from higher up
-        if !open_ahead(voxels, goal, look) {
-            let up = fit(voxels, head, want + Vec3::Y * 3.0);
-            if open_ahead(voxels, up, look) {
-                goal = up;
+    /// The spot to head for: the shot's own, or when that is crowded (heavy
+    /// forest, a wall of leaves, an animal in the lens) the nearest one that isn't.
+    fn pick(&mut self, voxels: &Voxels, things: &[(Vec3, f32)], g: &Geo, head: Vec3, look: Vec3, dt: f32) -> Vec3 {
+        let spot = |v: Variant| -> Vec3 {
+            let (want, _) = frame(self.dir.shot, g, if v.flip { -self.dir.side } else { self.dir.side }, self.orbit);
+            fit(voxels, head, head + (want - head) * v.near + Vec3::Y * v.up)
+        };
+        self.recheck -= dt;
+        if self.recheck <= 0.0 {
+            self.recheck = 0.25;
+            let now = crowd(voxels, things, spot(self.variant), look, head);
+            if now > 0.2 {
+                let mut best = (now, self.variant);
+                for flip in [false, true] {
+                    for near in [1.0, 0.7, 0.45] {
+                        for up in [0.0, 2.5] {
+                            let v = Variant { flip, near, up };
+                            // the shot's own spot first, then the smallest changes
+                            let cost = (flip as u8 as f32) * 0.03 + (1.0 - near) * 0.08 + up * 0.012;
+                            let c = crowd(voxels, things, spot(v), look, head) + cost;
+                            if c < best.0 - 0.1 {
+                                best = (c, v);
+                            }
+                        }
+                    }
+                }
+                self.variant = best.1;
+            } else if now < 0.05 && self.variant != Variant::default() {
+                // clear again: go back when the shot's own spot is clear too
+                if crowd(voxels, things, spot(Variant::default()), look, head) < 0.1 {
+                    self.variant = Variant::default();
+                }
             }
         }
+        spot(self.variant)
+    }
+
+    /// One frame of the camera: eases toward the shot, or cuts to it.
+    pub fn follow(&mut self, voxels: &Voxels, things: &[(Vec3, f32)], g: &Geo, b: &Beat, dt: f32, gentle: bool) -> Eye {
+        self.dir.style = self.style;
+        let cut = self.dir.step(dt, b);
+        if cut.is_some() {
+            self.variant = Variant::default();
+            self.recheck = 0.0;
+        }
+        self.orbit += dt * 0.25;
+        let head = g.feet + Vec3::Y * HEAD;
+        let look = frame(self.dir.shot, g, self.dir.side, self.orbit).1;
+        let goal = self.pick(voxels, things, g, head, look, dt);
         let far = self.pos.distance(goal) > 60.0;
         if !self.ready || far || (cut.is_some() && !gentle) || !roomy(voxels, self.pos) {
             self.pos = goal;
@@ -395,8 +476,10 @@ pub fn step(mut crew: ResMut<Crew>, mut film: ResMut<crate::film::Film>, focus: 
         arrived,
         close: minigame && !says_film,
     };
+    // creatures near enough to get in the lens, as balls
+    let things: Vec<(Vec3, f32)> = herd.bodies.values().filter(|b| b.pos.distance(me.pos) < 16.0).filter(|b| Vec2::new(b.pos.x - me.pos.x, b.pos.z - me.pos.z).length() > 1.5).map(|b| (b.pos + Vec3::Y * b.half.y, b.reach().max(b.half.y).min(3.0))).collect();
     let g = Geo { feet: me.pos - Vec3::Y * me.step_lag, yaw: me.yaw, pitch: me.pitch, speed: flat, subject };
-    let eye = crew.follow(&voxels, &g, &b, dt, settings.reduce_flashing);
+    let eye = crew.follow(&voxels, &things, &g, &b, dt, settings.reduce_flashing);
     me.crew = Some(eye);
 }
 
@@ -468,17 +551,17 @@ mod tests {
         crew.start();
         let mut g = geo();
         let b = Beat::default();
-        let first = crew.follow(&v, &g, &b, 1.0 / 60.0, false);
+        let first = crew.follow(&v, &[], &g, &b, 1.0 / 60.0, false);
         // the player is thrown 40 blocks: the camera follows no faster than it may
         g.feet.x += 40.0;
         let mut last = first.at;
         for _ in 0..30 {
-            let e = crew.follow(&v, &g, &b, 1.0 / 60.0, false);
+            let e = crew.follow(&v, &[], &g, &b, 1.0 / 60.0, false);
             assert!(e.at.distance(last) <= MOST_SPEED / 60.0 + 0.001, "{} in a frame", e.at.distance(last));
             last = e.at;
         }
         // it never rolls: the same yaw and pitch rebuild the same level turn
-        let e = crew.follow(&v, &g, &b, 1.0 / 60.0, false);
+        let e = crew.follow(&v, &[], &g, &b, 1.0 / 60.0, false);
         let q = Quat::from_euler(EulerRot::YXZ, e.yaw, e.pitch, 0.0);
         let (_, _, roll) = q.to_euler(EulerRot::YXZ);
         assert!(roll.abs() < 1e-4);
@@ -550,5 +633,68 @@ mod tests {
             d.step(1.0 / 60.0, &calm);
         }
         assert_eq!(d.shot, Shot::Chase);
+    }
+
+    /// A thicket: trunks and leaf blocks scattered round the player, three high.
+    fn thicket() -> Voxels {
+        let mut v = air();
+        let leaf = crate::blocks::by_name("Stone").unwrap();
+        let g = geo();
+        for x in 85..116 {
+            for z in 85..116 {
+                let h = (x * 7919 + z * 104729 + x * z) % 11;
+                let near = Vec2::new(x as f32 + 0.5 - g.feet.x, z as f32 + 0.5 - g.feet.z).length() < 1.6;
+                if h < 4 && !near {
+                    for y in 101..104 + h {
+                        v.set(IVec3::new(x, y, z), leaf);
+                    }
+                }
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn a_crowded_view_moves_the_camera_to_a_clearer_spot() {
+        let v = thicket();
+        let g = geo();
+        let head = g.feet + Vec3::Y * HEAD;
+        let mut crew = Crew::default();
+        crew.start();
+        let b = Beat::default();
+        let mut worst = 0.0f32;
+        let mut plain = 0.0f32;
+        for n in 0..300 {
+            let e = crew.follow(&v, &[], &g, &b, 1.0 / 60.0, false);
+            let (want, look) = frame(crew.dir.shot, &g, crew.dir.side, crew.orbit);
+            let own = fit(&v, head, want);
+            if n > 60 {
+                worst = worst.max(crowd(&v, &[], e.at, look, head));
+                plain += crowd(&v, &[], own, look, head);
+            }
+        }
+        assert!(plain > 0.0, "the thicket crowds the shot's own spot at times");
+        assert!(worst < 0.9, "the camera is never buried: {worst}");
+    }
+
+    #[test]
+    fn a_creature_in_the_lens_is_stepped_round() {
+        let v = air();
+        let g = geo();
+        let head = g.feet + Vec3::Y * HEAD;
+        let (want, look) = frame(Shot::Chase, &g, 1.0, 0.0);
+        let at = fit(&v, head, want);
+        let between = at + (look - at).normalize() * 1.5;
+        let things = [(between, 1.0)];
+        assert!(crowd(&v, &things, at, look, head) > 0.3);
+        let mut crew = Crew::default();
+        crew.start();
+        let b = Beat::default();
+        for _ in 0..120 {
+            crew.follow(&v, &things, &g, &b, 1.0 / 60.0, false);
+        }
+        assert_ne!(crew.variant, Variant::default());
+        let at = crew.pos;
+        assert!(crowd(&v, &things, at, look, head) < 0.3, "{}", crowd(&v, &things, at, look, head));
     }
 }
