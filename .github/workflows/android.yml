@@ -137,6 +137,7 @@ jobs:
         if: always()
         run: |
           for l in title world; do echo "== $l"; grep -v "swap chain" build/android-smoke/$l.log | head -60 | cut -c1-240; done
+          echo "== back"; tail -40 build/android-smoke/back.log | cut -c1-240 || true
           grep -hE "WARN|ERROR|panic" build/android-smoke/logs/potluck.log | sed 's/^[^ ]* *//' | cut -c1-300 | sort | uniq -c | sort -rn | head -40 || true
           grep -E "ANR|AndroidRuntime|Fatal signal|not responding|lowmemorykiller" build/android-smoke/logcat.txt | cut -c1-300 | tail -40 || true
           pip install --quiet --break-system-packages pillow

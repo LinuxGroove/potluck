@@ -207,6 +207,11 @@ pub fn main() {
     let big_blocks = std::env::var("POTLUCK_GPU_BLOCKS").is_ok_and(|v| v == "big");
     let wgpu = bevy::render::settings::WgpuSettings {
         memory_hints: if big_blocks { bevy::render::settings::MemoryHints::Performance } else { bevy::render::settings::MemoryHints::MemoryUsage },
+        // the Pixel 11's PowerVR driver aborts the game while it builds the
+        // shaders for culling on the graphics chip (bevyengine/bevy#25788;
+        // Bevy leaves them out on the Pixel 10 by its exact name). Without
+        // this feature Bevy never makes them, on any phone.
+        disabled_features: cfg!(target_os = "android").then_some(bevy::render::settings::WgpuFeatures::INDIRECT_FIRST_INSTANCE),
         ..default()
     };
     app.add_plugins(DefaultPlugins.set(bevy::render::RenderPlugin { render_creation: wgpu.into(), ..default() }).set(bevy::log::LogPlugin { custom_layer: crashlog::layer, ..default() }).set(WindowPlugin {

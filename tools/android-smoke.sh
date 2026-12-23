@@ -56,6 +56,11 @@ adb install -r "$apk"
 adb logcat -c
 start title 120 --nosplash
 adb shell cat "$files/logs/potluck.log" >"$out/title.log"
+# the Pixel 11's graphics driver aborts on the shaders Bevy makes for this
+if grep -q "GPU preprocessing is fully supported" "$out/title.log"; then
+	echo "culling on the graphics chip is on, which phones can crash on" >&2
+	exit 1
+fi
 start world 240 --play --lighting=low
 adb shell cat "$files/logs/potluck.log" >"$out/world.log"
 # walk, and put a finger on Break
@@ -73,7 +78,21 @@ adb shell pidof $app:game >/dev/null
 adb shell input keyevent KEYCODE_HOME
 sleep 10
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $app/com.linuxgroove.potluck.StartActivity
-sleep 30
-adb exec-out screencap -p >"$out/back.png"
+# the emulator is slow to bring it back, so watch for the picture
+back=
+for i in 1 2 3 4 5 6 7 8; do
+	sleep 15
+	adb exec-out screencap -p >"$out/back.png"
+	# a black picture packs down to next to nothing
+	if [ "$(wc -c <"$out/back.png")" -gt 30000 ]; then
+		back=$((i * 15))
+		break
+	fi
+done
+adb shell cat "$files/logs/potluck.log" >"$out/back.log"
 adb shell pidof $app:game >/dev/null
-echo "came back from the background"
+if [ -z "$back" ]; then
+	echo "the game came back from the background and drew nothing in 120 s" >&2
+	exit 1
+fi
+echo "came back from the background within $back s"

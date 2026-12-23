@@ -462,6 +462,7 @@ fn away(mut news: MessageReader<AppLifecycle>, mut focus: ResMut<Focus>, mut cur
     for n in news.read() {
         match n {
             AppLifecycle::WillSuspend => {
+                info!("Off the screen");
                 current.since = f32::MAX;
                 if focus.playing() {
                     focus.go(Screen::Pause);
@@ -474,6 +475,7 @@ fn away(mut news: MessageReader<AppLifecycle>, mut focus: ResMut<Focus>, mut cur
                 }
             }
             AppLifecycle::WillResume => {
+                info!("On the screen");
                 for e in hushed.drain(..) {
                     if let Ok((_, s)) = sinks.get(e) {
                         s.play();

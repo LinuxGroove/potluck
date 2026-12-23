@@ -607,6 +607,12 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
         air.ground_albedo = Vec3::new(0.02, 0.07, 0.11);
         commands.spawn(air);
     }
+    if cfg!(target_os = "android") {
+        // with 4x MSAA the Pixel 11's PowerVR chip loses most of what's drawn
+        // on the screen from frame to frame, menus first, and far less
+        // without it (AceVik's measurements in bevyengine/bevy#14710)
+        commands.entity(cam).insert(Msaa::Off);
+    }
     // for measuring what High costs: POTLUCK_HIGH_OFF=ssao,haze,taa,shadowmap
     let high_off = std::env::var("POTLUCK_HIGH_OFF").unwrap_or_default();
     let on = |what: &str| !high_off.split(',').any(|o| o.trim() == what);
