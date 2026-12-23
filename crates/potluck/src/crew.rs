@@ -273,6 +273,13 @@ pub fn fit(voxels: &Voxels, head: Vec3, want: Vec3) -> Vec3 {
     head + way * s.max(0.3)
 }
 
+/// Whether the way from the camera to what it looks at is clear for its first
+/// two blocks, so no wall or branch fills the picture.
+pub fn open_ahead(voxels: &Voxels, at: Vec3, look: Vec3) -> bool {
+    let Some(way) = (look - at).try_normalize() else { return true };
+    crate::stage::view::clear(voxels, at, way, 2.0) >= 2.0
+}
+
 /// Whether the camera has some room round it, not just room for a point.
 pub fn roomy(voxels: &Voxels, at: Vec3) -> bool {
     !crate::player::blocked(voxels, at - Vec3::splat(0.4), Vec3::splat(0.8))
@@ -322,7 +329,14 @@ impl Crew {
         self.orbit += dt * 0.25;
         let head = g.feet + Vec3::Y * HEAD;
         let (want, look) = frame(self.dir.shot, g, self.dir.side, self.orbit);
-        let goal = fit(voxels, head, want);
+        let mut goal = fit(voxels, head, want);
+        // something filling the view just ahead of the lens: try again from higher up
+        if !open_ahead(voxels, goal, look) {
+            let up = fit(voxels, head, want + Vec3::Y * 3.0);
+            if open_ahead(voxels, up, look) {
+                goal = up;
+            }
+        }
         let far = self.pos.distance(goal) > 60.0;
         if !self.ready || far || (cut.is_some() && !gentle) || !roomy(voxels, self.pos) {
             self.pos = goal;
