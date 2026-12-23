@@ -1,8 +1,12 @@
 # Story mode: status and how it meets the creator platform
 
 A full account of the story-mode work: what is built today, what remains, and how it
-lines up with the creator platform plan (`docs/creator-platform.md`, pull request #212).
-Written 22 December 2026. No code changes — planning only.
+lines up with the creator platform that pull request #212 merged into `main`
+(`docs/creator-platform.md`, `docs/market-discovery.md`, `docs/menu-system.md`).
+First written 22 December 2026; revised 23 December 2026 for Ken's asks: stories
+that players **publish on the market** (each with the **seed** that makes its world),
+a **Stories** tab in Discover next to Games and Worlds, and Potluck's own story as a
+**top-level menu item** that teaches the whole game. No code changes: planning only.
 
 ---
 
@@ -13,6 +17,15 @@ open-world exploration, a tutorial onboarding town ("Luck of the Pot Town"),
 NPC side-quests found on quest boards, animated ground arrows guiding the player
 to story NPCs (toggleable in Settings), and seven upgradable stats powered by XP
 earned from activities.
+
+Two things are now true at once, and the plan keeps them apart:
+
+1. **Potluck's own story** is built in, sits on the title menu, and walks a new player
+   through everything in the game (section 6).
+2. **A story is a kind of thing on the market**: anyone can make one, publish it with
+   the seed that starts it, and players find it under Stories (sections 4 and 5).
+   Potluck's own story uses the same format, so it is also the reference to Look
+   inside and Remix.
 
 The seven stats:
 
@@ -30,12 +43,12 @@ The seven stats:
 
 ## 2. What is implemented
 
-Branch `story-mode`, rebased onto `main` (73eb8e8), two commits:
+Branch `story-mode`, two commits on top of an older `main` (73eb8e8):
 
-- `6f89b44` — the full spec document (`docs/story-mode.md`)
-- `568546e` — engine + first creation
+- `6f89b44`: the full spec document (`docs/story-mode.md`)
+- `568546e`: engine + first creation
 
-All of the following builds and passes its checks:
+All of the following builds and passes its checks on that base:
 `cargo build -p potluck` clean;
 `potluck-server --typecheck=luck-of-the-pot` clean;
 `potluck-server --test=luck-of-the-pot` 3 of 3 cases pass.
@@ -47,141 +60,397 @@ All of the following builds and passes its checks:
 | Goals with a place and a spread | `crates/potluck/src/goals.rs`, `script.rs` | `Goal.at: Option<(Vec3, f32)>` (position + radius), serde-default so old saves load; Luau parsing accepts `at`/`spread` in `world.goals` |
 | Ground arrow trail | `crates/potluck/src/story.rs` (new), registered in `main.rs` as `story::draw` | Golden chevrons laid on the ground from the player to the open goal, following both ends as either moves |
 | Arrow settings toggle | `settings.rs` (`story_arrows`), `ui.rs` (`Act::StoryArrows`), `map.rs` (cycling button, `story_arrow_name`) | "Main story only" (default) / "All quests" / "Off", on the map settings screen |
-| Wire + versions | `net.rs` (`PROTOCOL` 89), world module 0.54 in `script.rs` `MODULES`, `checks.rs`, `potluck.toml` `needs`, `potluck.d.luau`, `docs/api.md` changelog | A new `Goal` field bumps world's version; PROTOCOL went 88→89 |
-| Type defs and guide | `creations/types/potluck.d.luau`, `docs/api.md` | `world.goals` entries documented with `at`/`spread`, 0.54 changelog entry |
+| Wire + versions | `net.rs` (`PROTOCOL` 89), world module 0.54 in `script.rs` `MODULES`, `checks.rs`, `potluck.toml` `needs`, `potluck.d.luau`, `docs/api.md` changelog | **Both numbers are now taken on `main`** (see 3.2) |
+| Type defs and guide | `creations/types/potluck.d.luau`, `docs/api.md` | `world.goals` entries documented with `at`/`spread` |
 | BASE registration | `creations.rs` | `"luck-of-the-pot" + "test.luau"` appended to the embedded BASE list |
 
 ### The creation (`creations/luck-of-the-pot/`)
 
-- `potluck.toml` — requires `@potluck/world@0.54`, `@potluck/ui@0.5`.
+- `potluck.toml`: requires `@potluck/world@0.54`, `@potluck/ui@0.5`.
 - `main.luau` (~250 lines):
-  - STORY beat list, chained with `after`: arrive → get the letter → speak with
-    Master Ellin → dig → carry → craft → cook → trade.
+  - STORY beat list, chained with `after`: arrive, get the letter, speak with
+    Master Ellin, dig, carry, craft, cook, trade.
   - `world.goals` places each beat on the map (`at`), so arrows guide the player.
   - `advance(p, id)` records progress in `store` and calls `world.achieve`.
   - Master Ellin and the Posted board are spawned creature kinds; talking is `ui.ask`
     dialogue; the board sets errands watched by a `settle()` watcher, paying coins and XP.
   - Level-ups grant stat points allocated across the seven stats; totals live in `store`.
   - `block_broken` counts digs toward the "dig" beat; `player_joined` advances "arrive".
-- `test.luau` — three cases: arrival (letter + Ellin present), speaking with Ellin
-  opens the dig beat, the coins meter shows and errands pay.
+- `test.luau`: three cases: arrival (letter + Ellin present), speaking with
+  Ellin opens the dig beat, the coins meter shows and errands pay.
 
 ### Deliberately left out of this branch
 
-- `creations/ledger/` and `docs/economy.md` — separate economy work, committed on
-  its own `economy` branch (commit `5b3671c`), not part of story mode.
+- `creations/ledger/` and `docs/economy.md`: separate economy work, on its own
+  `economy` branch (commit `5b3671c`), not part of story mode.
 
 ### Known test-suite notes
 
-- `cargo test -p potluck`: everything relevant passes. Failures elsewhere are
-  environmental (share-service tests need PostgreSQL, not installed here) or
-  flaky-under-load tests that pass in isolation.
-- Story mode's own checks (build, typecheck, its 3 tests, the type-checker test
-  over BASE) are green.
+- Failures elsewhere in `cargo test -p potluck` are environmental (share-service tests
+  need PostgreSQL, not installed here) or flaky under load and pass in isolation.
 
 ---
 
-## 3. What is not implemented yet
+## 3. What changed under it: what #212 already put on `main`
 
-From the spec, in rough order of when each becomes buildable:
+Story mode was written before the platform and assumed pieces that did not exist yet.
+Pull request #212 merged all of them (`main` at 7562abb, `PROTOCOL` 89). That changes
+the plan in three ways.
 
-1. **Acts beyond the tutorial** — the full six-act campaign, its towns and NPCs,
-   dialogue trees beyond the tutorial beats.
-2. **Guild quest boards in other towns** — repeatable side-quest tiers
-   (bronze/silver/gold), refresh timers, reputation with each guild.
-3. **Profession XP hooks** — block-event hooks beyond digging so each stat grows
-   from its intended activity (see the table in section 1).
-4. **Wild events on timers** — ambient happenings between towns that hand out
-   XP and pull players toward story beats.
-5. **Arrow behavior refinements** — "off after Act 1's first guided walk" nuance,
-   arrows for every party member, off-screen edge indicators.
-6. **Visual verification** — `--shot` / `--demo` passes over the arrows and the
-   tutorial flow, and layout checks at every screen size.
-7. **Stats/XP progression tuning** — curve per stat, caps, respec, what a high
-   stat actually changes in the world.
+### 3.1 Nothing is waiting on the platform any more
 
----
+The old order waited for C1 (hud), C2 (stage) and C3 (saves). They are in `main`
+as modules `hud 0.1`, `stage 0.1`, `saves 0.1` and `shop 0.1` (see `MODULES` in
+`script.rs`), along with Discover, the Arcade, parties and the menu foundations (U0,
+U1: the new title and the glossary). Story mode can be rebuilt on them straight away.
 
-## 4. How story mode meets the creator platform
+### 3.2 The version collision is real, and decided
 
-Pull request #212 (`claude/project-thread-t7tm51`) builds the whole creator
-platform: `@potluck/hud`, `@potluck/stage`, `@potluck/saves`, `@potluck/shop`,
-Discover, the Arcade, parties, video creators. Story mode predates it and a few
-of its choices are the opposite of what the platform now enables. The plan here
-is to rebuild story mode **on** the platform, not beside it.
+#212 took `PROTOCOL` 89 and world module 0.54, **the same numbers story mode took
+for `Goal.at`**. On `main`, `Goal` still has no `at` or `spread`. Resolution:
 
-### 4.1 The conflicts, and what changes
+- Rebase `story-mode` onto `main` (not onto #212's old branch: it is merged).
+- Keep `main`'s 89 and 0.54, and re-bump for story mode's own change: **`PROTOCOL` 90,
+  world 0.55**, in `net.rs`, `script.rs` `MODULES`, `checks.rs` (the market's copy),
+  `potluck.toml` `needs`, `potluck.d.luau` and the `docs/api.md` change list.
+- `creations/luck-of-the-pot` moves from `@potluck/world@0.54` to 0.55.
+- Re-run the BASE type-checker test and `luck-of-the-pot`'s three cases after the
+  rebase. Also check that a market which has not been updated can still serve older
+  games (markets and servers must update cleanly, Ken's rule for #212; the update
+  notes live in `docs/hosting.md`, "Updating to the creator platform").
+
+### 3.3 The conflicts between old story mode and the platform
 
 | Story mode today | Conflict | What it becomes |
 |---|---|---|
-| Progress + 7 stats in per-creation `store` (64 KB per world) | `@potluck/saves` keeps progress **per player, per game, following them between copies and rounds** (C3). Per-world store dies when a round ends — exactly the trap the platform plan names. | Beats, coins, XP and the seven stats move to `@potluck/saves`, keyed per player. Store keeps only per-world throwaway state. |
-| Objective text via `ui.show`/`ui.meter`/`ui.ask` | The platform replaces these with `@potluck/hud` levels 2–3 (C1): own screens, bindings, rings, custom layouts; the "3 shared meters" limit is called out as a gap being closed. | Objective banner as a bound text piece; coins and XP as a bar/ring bound to saves-backed values; the stat-allocation screen and errand board as level-3 own screens (`hud.open`), with pad navigation for free. |
-| Ground arrows drawn by the engine (`story.rs`) + a Settings toggle | Screen ownership now belongs to the game; the platform's player-comfort rules ("Use Potluck's HUD") and `hud.map` pieces make per-game arrows a maker concern, not an engine Settings entry. | Arrows become part of the game's own HUD (a map/goal piece). The engine `story.rs` and the Settings toggle are retired once parity is reached. |
-| `Luck of the Pot` runs as a creation inside a normal world | The platform's target form is a **game**: own HUD, camera, music, title card, results, Arcade hosting. Workshop's New game even includes a **"story walk"** starting shape (C4). | Rebuilt as a proper game with `main = "world.toml"` packaging, Arcade-ready. |
-| No title card, default camera, game soundtrack | `@potluck/stage` (C2) provides a title card, camera views, layered music, world look. | Title card per act, results card at act end, one or two slow-blend camera moments, calm/chase/victory music layers. |
-
-### 4.2 The version collision
-
-PR #212 takes `PROTOCOL` 88→89 and world→0.54 — **the same versions story-mode
-took in its rebase**. The two branches conflict directly. Resolution:
-
-- Rebase `story-mode` onto `claude/project-thread-t7tm51` (or wait for #212 to
-  merge into `main`, which is cleaner), keep the higher of each version, and
-  re-bump (`PROTOCOL` 90, world 0.55) if story mode lands after.
-- `Goal.at`/`spread` survives: the platform plan doesn't touch goals. Re-verify
-  `luck-of-the-pot`'s tests and the BASE type-checker test after the rebase.
-
-### 4.3 Roadmap alignment — the order to do it in
-
-The platform's own staging (C0→C4, D0→D5, S1→S2) dictates what story mode can
-build on. Tracking it rather than landing early on primitives that will be
-replaced:
-
-| Step | Story mode work | Depends on |
-|---|---|---|
-| S0 | Rebase story-mode onto #212; resolve PROTOCOL/world-version collision | #212 merged (or rebase on the branch) |
-| S1 | Rebuild the presentation on `@potluck/hud`: objective banner, coins/XP bars, stat screen, errand board as own screens | C1 (`@potluck/hud` levels 2–3) |
-| S2 | Retire the engine arrows + Settings toggle; arrows as the game's own HUD/map piece with goal `at`/`spread` data | C1 |
-| S3 | Signature: title card per act, results card, slow-blend camera moments, layered music | C2 (`@potluck/stage`) |
-| S4 | Move beats, coins, XP and the seven stats to `@potluck/saves` — progress follows the player | C3 (`@potluck/saves`) |
-| S5 | Publish as a game (Arcade-ready); shape the campaign code into the Workshop's "story walk" starting shape so other makers begin a story game from it | C3 + D3 (Arcade hosting); C4 for the starting shape |
-| S6 | Hold it to the platform's proof bar (see 4.4) throughout | — |
-
-Realistic landing point for the full conversion: **C3**, with C0/C1 groundwork early.
-The remaining spec items in section 3 (acts 2–6, guild boards, profession XP,
-wild events) slot in after S4, when progress is portable and screens are owned.
-
-### 4.4 The bar to hold it to
-
-The plan's proof is "four screenshots that look like four different games." A
-story game can't be a G1 proof game (those are by Kaden and Drew on ordinary
-accounts), but it should meet the same requirements wherever they overlap:
-
-- replaces several HUD parts (objective, coins, XP, map guidance);
-- at least one screen of its own (stat allocation, errand board);
-- progress that follows the player (`@potluck/saves`);
-- works fully on a pad;
-- passes the same fits-at-every-screen-size checks menus run (`ui/fits.rs` style);
-- remixable: the seven-stat/XP system generic and liftable — "being readable is
-  the edge", so someone can Look inside and take it with credit.
-
-### 4.5 Dev-bridge friendliness
-
-The platform's rule: a new part isn't finished until a helper can use it, test it
-and see the result. Story mode's tutorial flow is a natural `play` tool scenario —
-once C1's `play` and `hud_preview` bridge tools land, add ready-made requests for
-"walk the tutorial and report where the arrows or beats break".
+| Progress + 7 stats in per-creation `store` (64 KB per world) | `@potluck/saves` keeps progress per player, per game, following them between copies and rounds. Store dies with the world. | Beats, coins, XP, stats and the codex (section 6.3) move to `@potluck/saves`, keyed per story. Store keeps only per-world throwaway state. |
+| Objective text via `ui.show`/`ui.meter`/`ui.ask` | `@potluck/hud` levels 2 and 3 replace these: own screens, bindings, custom layouts. | Objective banner as a bound text piece; coins and XP as bars bound to saves; the stat screen, journal and errand board as own screens (`hud.open`), pad navigation included. |
+| Ground arrows drawn by the engine (`story.rs`) + a Settings toggle | Screen ownership now belongs to the game; arrows are a maker concern. | The arrow becomes a HUD or map piece of the story. Check `potluck-hud`'s `KINDS` first: if no goal-pointer piece exists, add one there (the market checks pieces too) before retiring `story.rs` and the Settings entry. Until parity, the engine arrows stay. |
+| `Luck of the Pot` is a creation in an ordinary world | The platform's target is a packaged **game** with its own HUD, camera, music, title card and results. | A packaged **story** (section 4), a sibling of game and world. |
+| Default camera and soundtrack | `@potluck/stage` gives a title card, camera views, layered music, a world look. | Title card per act, results card at act end, a slow-blend camera moment or two, calm/chase/victory music layers. |
 
 ---
 
-## 5. Summary
+## 4. Stories as a thing you can publish
 
-- **Built:** goal places + engine ground arrows + Settings toggle (world 0.54,
-  PROTOCOL 89), the tutorial town creation with beat chain, errands, coins/XP and
-  the seven stats, and its three passing tests — all on branch `story-mode`.
-- **Missing:** acts 2–6, other towns' guild boards, side-quest tiers, profession
-  XP hooks, wild events, arrow polish, visual and layout verification, stat tuning.
-- **Next, and how it meets the new plan:** rebase onto #212, then rebuild on
-  `@potluck/hud` (C1), `@potluck/stage` (C2) and `@potluck/saves` (C3), retire the
-  engine arrows for the game's own HUD, publish as an Arcade game and hand the
-  campaign scaffolding over as the "story walk" starting shape (C4).
+### 4.1 What a story is
+
+A **story** is a world package (like a shared world or game) with a fixed starting
+point and a path through it. Three things set it apart:
+
+| | World | Game | **Story** |
+|---|---|---|---|
+| Starts from | its seed and saved blocks | fresh every time, same seed | **its seed, every player's own copy**, same start |
+| Who keeps progress | the world's host | boards only | **each player, in `@potluck/saves`**, wherever they play |
+| Blocks the player changes | kept in the world | thrown away | **kept in their own copy** (My worlds), so a built house stays |
+| Shape of play | wander and build | rounds | **chapters, a journal and goals with places** |
+
+A story is neither of the others, so it gets a kind of its own, `story`, beside `world`
+and `game`. The code that already treats world and game packages alike
+(`Manifest::is_world` in `creations.rs`, the same test in the market's `checks.rs`, the
+size caps `MAX_WORLD_SIZE`) learns the third word; nothing else about packaging changes.
+
+### 4.2 The seed is part of the story
+
+Ken's ask: every story carries the seed, so players start from the same place the maker
+wrote it for. The package already has a home for it: `world.toml` is a `worlds::Plan`
+with `seed`, `start`, `start_biome`, `time_start`, `danger` and the creations it needs.
+A story uses those as they are:
+
+- `seed` is **required**, and sets the new copy's seed when a player begins
+  (`worlds::unpack` already does this for a world).
+- `start` (where the player appears) or `start_biome` (so `worldcfg::find_start` picks
+  the nearest land of that biome) must be given, so the first minute is the one the
+  maker saw. Shown on the page as "Starts in the same world every time".
+- **Pin the generator version.** `world::GEN` is bumped whenever what a seed makes
+  changes (CLAUDE.md), and a story with towns and goals placed on the map would silently
+  break. `Plan` gets a `gen` field, filled in when the story is shared. Beginning a
+  story whose `gen` is older than the game's offers the plain choices: play anyway (goals
+  may sit in the wrong place), or play the version that matches (not possible for the
+  game; so the market marks the story "needs an update" and tells its maker). A test
+  makes the official story's start and every goal reachable at the current `GEN`.
+- **Prefer building from the seed to hand-placed blocks.** A story's towns are best
+  laid out by its own creation at the start, from the seed, with the `fits` checks the
+  Villagers and Old Greens already use, so a small generator bump does not move them.
+  The package may also carry blocks (the existing up to 1.5 MB, `MAX_WORLD_SIZE`) for
+  anything a maker built by hand.
+
+The `[story]` table in `potluck.toml` carries only what the page and the checks need
+(never a second copy of the seed):
+
+```toml
+kind = "story"
+main = "world.toml"
+
+[story]
+chapters = 6
+minutes = 180        # a rough length, shown on the page
+players = [1, 4]     # co-op with friends is host + guests, as worlds are
+gen = 7              # world::GEN at the time it was shared
+
+themes = ["cozy"]
+[game]
+genres = ["roleplay", "coop"]
+pad = true
+```
+
+### 4.3 Playing a story
+
+- **Begin** makes a kept world from the story's `Plan` (`worlds::unpack` already does
+  this for a world: a new `Kept` with the seed, fetching its creations) marked
+  `Kept.story = CODE`. It appears in **My worlds** with the story's cover and name, and
+  is also what **Continue** returns to.
+- Blocks and the player's own pockets are kept like any kept world. **Journal, stats,
+  coins, XP and the codex are in `@potluck/saves`** under the story's code. On
+  LinuxGroove's servers they follow the player; hosting at home keeps separate ones, as
+  everywhere else (`creator-platform.md`, section 4).
+- **Co-op:** the host runs it; guests bring their own saves where the host is on our
+  servers. A late guest gets a catch-up scene from the guild master (spec section 3.3).
+- **Retire a copy** from the Change page deletes the world but not the saves, so
+  beginning the story again offers "Start over" (clears the saves, after a confirm in
+  the one dialog) or "Keep my journal".
+
+### 4.4 Publishing a story
+
+From the game, using what exists:
+
+1. **Workshop, New story.** The platform's New game list has a "story walk" starting
+   shape (C4). It becomes **New story**: a starter that uses the story kit (4.6), with
+   the seed picker from New world (a number or any words, `seed_of`) and its preview.
+2. **Make it.** The maker places goals with `world.goals` (`at`, `spread`), writes
+   scenes with the kit, and tests with `test.luau`.
+3. **Share as a story.** The Change page's **Share it on the market** (today
+   `Screen::PublishWorld`: as a world or as a game) gets a third choice, **as a
+   story**. `worlds::package` writes `world.toml` (seed, start, `gen`, wanted creations)
+   and any blocks, and the market checks it like a game: listing checklist, cover photo,
+   genres, themes, review for all ages.
+
+Market checks for a story, added to `checks.rs` (keep in step with the game's own
+`Manifest`): kind and `main` agree; `world.toml` has a `seed` and a start; at least three
+goals with a place (`at`) or an equivalent journal beat; every creation it wants is
+shared and loadable by others (as worlds already require); a title card (`@potluck/stage`);
+pad support stated; chapters 1 to 30; no free-typed player text (the platform's rule for
+game screens). The listing checklist in the Workshop says what is missing.
+
+### 4.5 Where stories sit among the market's existing parts
+
+- **Creator rules hold:** a story's screens replace the HUD only through `@potluck/hud`,
+  keep the Menu button, and never ask for an account, code, PIN or money.
+- **Ages:** a story is checked for all ages like a game before young players see it.
+- **Boards and numbers:** plays, favorites and thumbs count as for games; "players this
+  week" counts people who began it. A **chapter-reached** number replaces "round length"
+  in the maker's numbers page, which is what tells a maker where players give up.
+- **Remix and Look inside:** the whole story is readable and remixable; the license
+  line is shown as for every creation.
+- **Seeds are not secrets.** Players can read the seed in Look inside. That is fine.
+
+### 4.6 The story kit
+
+Most of the existing `luck-of-the-pot` is not the tutorial; it is a reusable engine:
+the beat graph, dialogue, errand boards, the seven-stat screen, XP and the codex. It
+moves into a **pack** creation, `creations/story-kit` (a creation whose users name it in
+`[uses]`, the way world 0.50 already allows), so the official story and any maker's
+story share it, each with its own acts. The kit is the "seven-stat/XP system generic and
+liftable" the platform asks for ("being readable is the edge"). It adds no new API
+module at first; `@potluck/world`, `hud`, `stage` and `saves` are enough.
+
+---
+
+## 5. Discover: a Stories tab
+
+Discover's Play side today has the tabs Home, Games, Worlds, Friends, Search (`PLAY` in
+`discover.rs`). Stories get their own, between Worlds and Friends:
+
+| Tab | Shows |
+|---|---|
+| Home | Continue, friends, then rows (a **Stories** row appears once it has four things, like every row) |
+| Games | rounds |
+| Worlds | places others run |
+| **Stories** | **market stories, Potluck's own story first** |
+| Friends | what friends are playing |
+| Search | codes, addresses, text search |
+
+- **Tiles** say **Story** in the kind chip. Where a game says "players now", a story
+  says "chapters" and a length ("6 chapters, about 3 hours"). Thumbs percent, Favorite,
+  maker, pad icon and badges (Official, New, Staff pick) are as for every tile.
+- **Page** (`Screen::GamePage`, one layout for every kind): big **Begin** (or
+  **Continue**, with the chapter you reached), **Play with friends** (host + friends,
+  as Host for friends on games), Favorite, thumbs, chapter list (titles only, no
+  spoilers beyond them), "Starts in the same world every time", cover and screenshots,
+  maker with Follow, **Look inside**, **Remix**, "made with" things, remixes, report.
+  A story the player has begun shows its saves: chapter and last played.
+- **Rows** from the same `/api/discover` and `/api/search`: Trending stories, New and
+  rising, Staff picks, From makers you follow, Top rated, "Story to play with friends",
+  and genre rows when the catalog is large. While fewer than about 30 exist, one grid
+  with genre chips, as the plan already does for games.
+- **Market:** `discover.rs` gives `play: "story"` for kind `story` (today it is
+  `"world"`, `"round"` or empty) and `kind=story` filters. The web front page gets the
+  same tab, and the website's snapshot (`tools/market_snapshot.py`) builds a page per
+  story with the same all-ages rule. **Make and collect** is unchanged: a story is
+  something to play, not something to add.
+- **Workshop** lists stories in its type filter (All, Games, Worlds, **Stories**,
+  Creatures, ...), with the listing checklist and the chapter-reached numbers.
+- **Younger players** see only all-ages stories, and only friends they have approved.
+- **Controller:** nothing new: the tab is another page of the same focus grid
+  (LB and RB), with `ui/fits.rs` getting the tab and the page at its thirteen sizes.
+- **Old games and clients:** the market serves stories only to games that send the new
+  version, as it does for other new kinds, so nobody's menu shows a tile it can't
+  open; the web shows them to everyone.
+
+---
+
+## 6. Potluck's own story: a top-level menu item
+
+### 6.1 The title line
+
+`title_items` in `ui.rs` is now: Continue, Play, Make and collect, My worlds, Social,
+Workshop, Settings, Quit. The new line goes second:
+
+| Line | Right-hand note | Opens |
+|---|---|---|
+| Continue | last world, story or game | straight in (hidden until there is something to go back to) |
+| **Story** | "Begin" or "Chapter 3: The Lantern Road" | the official story: Begin (new world from the story's seed) or Continue; a small page with **Start over**, **Play with friends** and a "How to play" line |
+| Play, Make and collect, ... | unchanged | |
+
+That makes nine lines with Continue, which is the limit for an open-air list (menu-system
+rule 1), and eight until the player has anything to continue. `ui/fits.rs` gets the new
+Title at its thirteen sizes. **Story** is the glossary's word for "a campaign with a seed
+and a journal, progress per player"; the glossary in `docs/menu-system.md` gets its row
+(Say: Story; Don't say: Campaign, Adventure). "Stories" is the Discover tab's name.
+
+- **First run** keeps its order (birthday, link, name, look), then lands on the title with
+  **Story focused** for a player with no worlds. The existing first-world choice
+  (`Act::QuickWorld`: survival or creative) stays one line below it, so nobody who just
+  wants to build is stopped.
+- **Pause** gets a Journal line while in a story (the story's own screen), inside the
+  8-line limit by moving something to This world.
+- **Offline:** the story is built in. No market, no network and online turned off must
+  all still play it (the rule every game here follows).
+
+### 6.2 What it is: it teaches the whole game
+
+An immersive campaign whose job is that, by the end, a player has met and used
+**every item, creature, mob, vehicle, block family and system in Potluck** without a
+wall of text. Setting and tone are the spec's (`story-mode.md`, section 2): the newest
+guest at a potluck, the Closed Pantry that hoards recipes, and sharing as the counter-power.
+
+| Act | Place | Teaches |
+|---|---|---|
+| 1. Luck of the Pot Town | the starting meadow (the built tutorial) | moving, digging, pockets and the backpack, the crafting grid and Workbench, cooking, trading with beads, the map, goals, chat |
+| 2. Hearth and Field | farms and villages | farming and seasons, animals (Woolly, Hens, Goats, Bees, Alpacas, Ponies), food and brewing, the Furnaces and pot, Villagers' jobs, building basics (doors, beds, fences, signs, panes) |
+| 3. Down Below | caves, ores, the Diggings | mining and tool levels, ore, Furnaces, anvil, Gnome Diggings, Crystal Grottos, Workshops, circuits, Storage and chests, light |
+| 4. The Wild Road | biomes and the sea | hostile and night creatures and how danger works, Armor, shields, bows and spears, fishing and boats, Rails and carts, the hot air balloon, riding (ponies, sea turtles, the Phoenix), the Weather and seasons |
+| 5. The Long Dusk | the second place | mirrors, evensteel, the Hush, Far Ruins, the Moon bell parts and the Gloam's stair |
+| 6. The Open Pot | the Green and the Closed Pantry's keep | the finale and its three keepers; **sharing**: Look inside, Tweak, Remix, share a creation, join a friend, host a world |
+
+- **Meeting things in the story, not in a list.** A creature, vehicle or item is
+  introduced by someone who needs it: a goat to milk before the feast, a cart to ride to
+  the quarry, a balloon to cross the gap. The first use of each is a **beat with a goal
+  place** (an arrow, if the player wants one), a line of dialogue and a reward of XP.
+- **The Pantry Ledger (the codex).** A screen of the story's own (`hud.open`, level 3)
+  that fills as the player meets or uses things: items, creatures and mobs, vehicles,
+  blocks and stations, each with its picture, a line, and where it was met. It reads
+  from the same data the field guide on the website is made from (`site.rs`), so it never
+  drifts. A completed section pays XP; a complete ledger is a relic for the Curator.
+- **Coverage is a test, not a hope.** `story_covers_everything` walks the base game's
+  items (`items::ITEMS` and what base creations make), creature kinds, rideables and
+  stations and fails on any that is neither in an act's "meet" list nor marked
+  `optional = "reason"` in the story's own data, so a new creature added to Potluck
+  forces a decision about where the story introduces it.
+- **Always open** (spec principle): the world never locks; beats wait, side quests,
+  building and farming do not.
+- **Same format as any story.** The built-in one is a `story` package, embedded the way
+  base creations are (`BASE` in `creations.rs`, in the group that runs only when asked,
+  like the mini games, so ordinary worlds never run it), and its tile in Discover is
+  badged Official. It is CC BY 4.0 like the base creations. Reading and remixing it is how
+  makers learn to write their own.
+
+### 6.3 Progress, stats and the seven attributes
+
+Unchanged from the spec (`story-mode.md`, sections 4 and 7): seven stats from level
+points, professions from play, respec at the Mirror of Intent. Only the storage changes:
+`@potluck/saves`, 64 KB per player in the story, so the journal is compact codes, stats are
+a few numbers, and the codex is a bitset by item and creature id kept by name (ids can
+move; names don't, as pockets already do).
+
+### 6.4 Camera, sound and the first minute
+
+Per the platform's comfort rules: slow blends only, no shake, roll or zoom; the player's
+settings always win. Title card per act, a results card at each act's end (skippable,
+never delays Leave), music layered calm, danger and win from the existing soundtrack
+plus a few new cues, a story look for the sky. The first minute in the story is a
+screenshot-and-demo pass on the p16g3 (`--shot` with `--screen=` and `--demo`), not a
+guess.
+
+---
+
+## 7. What is not implemented yet
+
+1. **The story format**: the `story` kind (`creations.rs`, `checks.rs`), `Plan.gen`,
+   `Kept.story`, begin/continue/start over, the market checks.
+2. **Discover and the market**: the Stories tab, tile and page, `play: "story"`,
+   `kind=story`, web and website pages, Workshop filter and listing checklist, the
+   chapter-reached numbers.
+3. **The official story's menu line**, first-run focus, Journal in Pause.
+4. **Acts 2 to 6** and their towns and NPCs, dialogue beyond the tutorial, the Pantry Ledger.
+5. **Guild quest boards in other towns**: repeatable tiers (bronze, silver, gold), refresh
+   timers, reputation.
+6. **Profession XP hooks** beyond digging, so each stat grows from its activity.
+7. **Wild events on timers** between towns.
+8. **Arrow refinements**: "off after Act 1's first guided walk", arrows for party
+   members, off-screen edge indicators; retire the engine arrows for a HUD piece.
+9. **Visual verification**: `--shot` and `--demo` over arrows, the first minute, the
+   Ledger and the Stories tab; `ui/fits.rs` cases at every size.
+10. **Stat curve tuning**: per stat, caps, respec, what a high stat changes.
+
+---
+
+## 8. Order of work
+
+The platform no longer gates anything. Each step is a pull request that stands alone
+and keeps `main` working.
+
+| Step | Work | Notes |
+|---|---|---|
+| **S0** | Rebase `story-mode` onto `main`; `PROTOCOL` 90, world 0.55; re-run the checks (3.2) | Needed first; the branch does not merge today |
+| **S1** | Presentation on `@potluck/hud`, `stage` and `saves`: objective banner, coins/XP bars, stat screen and errand board as own screens, title and results cards, progress in saves | Moves `luck-of-the-pot` off `ui.*` and `store` |
+| **S2** | The `story` kind, seed and `gen` in `Plan`, `Kept.story`, Begin/Continue/Start over, market checks, share as a story | Market deploys first (hosting.md order) |
+| **S3** | Official story's title line, its page, first-run focus, Journal; Act 1 as a packaged story on the story kit | The first visible thing; `fits.rs` for Title |
+| **S4** | Discover: Stories tab, tile, page, rows, web, website snapshot, Workshop filter and checklist | Shares the tile and page parts, so mostly data |
+| **S5** | Workshop **New story**, the seed picker and preview, `story-kit` as a pack, a maker's guide in AGENTS.md pages and the dev bridge's `play` and `hud_preview` scenarios | "A part isn't finished until a helper can use it" |
+| **S6** | Acts 2 to 6, the Pantry Ledger, the coverage test, guild boards, profession XP, wild events | The long part; tune with the average bot of each act's tests |
+| **S7** | Retire `story.rs` and the Settings arrow toggle once the HUD piece has parity; screenshot pass on the p16g3; stat tuning | |
+
+**The bar to hold it to** is the platform's: "four screenshots that look like four
+different games". The official story must replace several HUD parts (objective, coins,
+XP, guidance), have screens of its own (stats, journal, ledger, errand board), keep
+progress in `@potluck/saves`, work fully on a pad, pass the `fits.rs` checks at every
+size, and be readable enough to remix. Any maker's story is held to the same list by the
+market's listing checklist, which is the reason to have one.
+
+### Open questions for Ken
+
+- **Name of the tab.** "Stories" as asked; the title line is "Story". OK to use both?
+- **Blocks players change** in a story copy: kept (as above) or thrown away at each
+  chapter? Kept makes it feel like a world but lets a story break itself; a story may
+  reset its own places from its code either way.
+- **Co-op saves at home:** a guest on a home host keeps separate saves (the platform's
+  rule against hosts writing their guests a million coins). OK for stories too?
+- **Arcade hosting for stories**: a long, persistent copy is not a round. Plan: stories
+  are played alone, hosted for friends, or hosted on a LinuxGroove copy kept for the
+  party only (the Private room, later), not started on demand for strangers.
+- **Seed and Terms:** are stories remixable by default like creations? Assumed yes.
+
+---
+
+## 9. Summary
+
+- **Built:** goal places, engine ground arrows and a Settings toggle, the tutorial town
+  creation with its beat chain, errands, coins, XP and seven stats, three passing tests,
+  on branch `story-mode`, which now collides with `main`'s `PROTOCOL` 89 and world 0.54.
+- **Decided:** a story is a published kind of thing with the seed in its package and
+  the generator version pinned; Discover gets a Stories tab; Potluck's own story is a
+  built-in title line that teaches every item, creature, vehicle and system, in the same
+  format and with a coverage test.
+- **Next:** S0, rebase and re-bump to 90 and 0.55; then S1 and S2, and the visible
+  parts, the title line and the Stories tab, in S3 and S4.
