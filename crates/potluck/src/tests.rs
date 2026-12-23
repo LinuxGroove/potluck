@@ -14821,3 +14821,39 @@ fn a_draft_goes_out_to_friends_and_a_shared_creation_goes_back_a_version() {
     assert!(acts(&lib, &focus).contains(&Act::GoBackDo(id.clone())));
     let _ = std::fs::remove_dir_all(crate::settings::data_dir().join("creations").join(&id));
 }
+
+/// The official story's ledger names every item and every creature-making
+/// base creation in some act (or marks it optional with a reason), so adding
+/// one to Potluck forces a decision about where the story introduces it.
+#[test]
+fn story_covers_everything() {
+    let ledger: toml::Table = include_str!("../../../assets/story/ledger.toml").parse().unwrap();
+    let mut items = std::collections::HashSet::new();
+    let mut made = std::collections::HashSet::new();
+    for (key, v) in &ledger {
+        if key == "optional" {
+            made.extend(v.as_table().unwrap().keys().cloned());
+            continue;
+        }
+        let t = v.as_table().unwrap();
+        let list = |k: &str| -> Vec<String> {
+            t[k].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect()
+        };
+        items.extend(list("items"));
+        made.extend(list("creatures"));
+    }
+    for item in crate::items::ITEMS {
+        assert!(items.contains(item.name), "the story doesn't meet {:?}: add it to an act in assets/story/ledger.toml", item.name);
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../creations");
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let id = e.file_name().to_string_lossy().to_string();
+        let makes = std::fs::read_dir(e.path()).into_iter().flatten().flatten().any(|f| {
+            let n = f.file_name().to_string_lossy().to_string();
+            n.ends_with(".luau") && n != "test.luau" && std::fs::read_to_string(f.path()).map_or(false, |s| s.contains("world.creature"))
+        });
+        if makes && id != "types" {
+            assert!(made.contains(&id), "the story doesn't meet {id}'s creatures: add it to an act or [optional] in assets/story/ledger.toml");
+        }
+    }
+}
