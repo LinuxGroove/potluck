@@ -1049,7 +1049,7 @@ pub fn acts(
                 d.further = 0;
                 // from the front page, to where what's of that kind is
                 if page == 0 {
-                    d.pages[make as usize] = if make || theme { crate::discover::SEARCH } else { 1 };
+                    d.pages[make as usize] = if make || theme { crate::discover::search(make) } else { 1 };
                 }
                 focus.sel = if page == 0 { 1 } else { focus.sel.min(3) };
             }
@@ -1079,11 +1079,11 @@ pub fn acts(
                 let d = &mut focus.discover;
                 (d.genre, d.theme, d.players, d.friends, d.further) = (String::new(), String::new(), 0, None, 0);
                 d.typed = typed;
-                d.pages[make as usize] = crate::discover::SEARCH;
+                d.pages[make as usize] = crate::discover::search(make);
                 focus.go(Screen::Discover(make));
             }
             Act::DiscoverSearch(make) => {
-                focus.discover.pages[make as usize] = crate::discover::SEARCH;
+                focus.discover.pages[make as usize] = crate::discover::search(make);
                 focus.sel = 0;
                 // onto the field itself
                 focus.to_field = true;

@@ -17,9 +17,15 @@ use crate::settings::Settings;
 use crate::ui::{button, field, note, Act, Focus, Item as Line, Kind, Screen, WorldInfo};
 
 /// The pages of Play and of Make and collect.
-pub const PLAY: &[&str] = &["Home", "Games", "Worlds", "Friends", "Search"];
+pub const PLAY: &[&str] = &["Home", "Games", "Worlds", "Stories", "Friends", "Search"];
 pub const MAKE: &[&str] = &["Home", "Creatures", "Blocks", "Items and food", "Search"];
+/// Make and collect's search page; Play's is `search(false)`, one later for the Stories tab.
 pub const SEARCH: usize = 4;
+
+/// The search page of Play or of Make and collect.
+pub fn search(make: bool) -> usize {
+    if make { SEARCH } else { PLAY.len() - 1 }
+}
 /// A game's page, in parts.
 pub const PARTS: &[&str] = &["This one", "What's new", "Goes with it"];
 
@@ -371,10 +377,11 @@ fn looks(s: &State, make: bool) -> Vec<String> {
     let kind = match (make, page) {
         (false, 1) => "round",
         (false, 2) => "world",
+        (false, 3) => "story",
         (true, 1) => "creature",
         (true, 2) => "block",
         (true, 3) => "item,food,tool,weapon,armor",
-        (_, SEARCH) => "",
+        (m, n) if n == search(m) => "",
         _ => return vec![],
     };
     let mut q = format!("/api/search?tab={}", if make { "make" } else { "play" });
@@ -386,7 +393,7 @@ fn looks(s: &State, make: bool) -> Vec<String> {
             q.push_str(&format!("&{k}={}", enc(v)));
         }
     }
-    if page == SEARCH {
+    if page == search(make) {
         if s.typed.trim().is_empty() && s.genre.is_empty() && s.theme.is_empty() && s.players == 0 && s.friends.is_none() {
             return vec![];
         }
@@ -577,6 +584,7 @@ pub fn kind_word(i: &Item) -> String {
     match i.play.as_str() {
         "round" => "Game".into(),
         "world" => "World".into(),
+        "story" => "Story".into(),
         _ => crate::ui::kind_name(&i.kind).to_string(),
     }
 }
@@ -810,20 +818,20 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
                 v.push(button("Open the market in a browser", Act::Market("/".into(), "Make and collect".into())));
             }
         }
-        (false, 3) => {
+        (false, 4) => {
             friends(&mut v);
             if focus.open_worlds.is_empty() {
                 v.push(note(if settings.join_worlds { "None of your friends has a world open just now. When one does, it's here." } else { "A parent turned off joining friends' worlds." }));
             }
-            let made: Vec<Line> = focus.friends_made.iter().flatten().filter(|m| matches!(m.kind.as_str(), "game" | "world")).map(friend_tile).collect();
+            let made: Vec<Line> = focus.friends_made.iter().flatten().filter(|m| matches!(m.kind.as_str(), "game" | "world" | "story")).map(friend_tile).collect();
             row(&mut v, "Games and worlds your friends made", made);
-            let rest: Vec<Line> = focus.friends_made.iter().flatten().filter(|m| !matches!(m.kind.as_str(), "game" | "world")).take(12).map(friend_tile).collect();
+            let rest: Vec<Line> = focus.friends_made.iter().flatten().filter(|m| !matches!(m.kind.as_str(), "game" | "world" | "story")).take(12).map(friend_tile).collect();
             row(&mut v, "More from your friends", rest);
             v.push(button("Join with a code or an address", Act::OpenJoin));
             v.push(button("Social", Act::OpenFriends));
         }
         _ => {
-            if page == SEARCH {
+            if page == search(make) {
                 v.push(field("Search", "discover", focus.fields.get("discover").cloned().unwrap_or_default()));
             }
             genres(&mut v, focus, make);
@@ -841,7 +849,7 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
                 }
                 v.push(button("Join with a code or an address", Act::OpenJoin));
             }
-            if page == SEARCH {
+            if page == search(make) {
                 v.push(button("Enter a code", Act::OpenCode));
             }
         }
@@ -895,7 +903,7 @@ fn genres(v: &mut Vec<Line>, focus: &Focus, make: bool) {
             v.push(chip(format!("{name}  \u{d7}"), Act::DiscoverBy(*theme, String::new())));
         }
     }
-    if page == SEARCH && !make {
+    if page == search(make) && !make {
         let label = if s.players == 0 { "Any number of players".to_string() } else if s.players == 1 { "For 1 player  \u{d7}".into() } else { format!("For {} players  \u{d7}", s.players) };
         v.push(chip(label, Act::DiscoverPlayers));
         if s.friends.is_some() {
@@ -921,7 +929,7 @@ fn results(v: &mut Vec<Line>, focus: &Focus, lib: &Library, make: bool, page: us
         v.push(note(if s.friends.is_some() { "None of your friends is in a game just now." } else if make { "Type what you're after: a creature, a maker, a kind of block." } else { "Type a game, a world or who made it, or choose a kind above." }));
         return;
     }
-    let name = if page == SEARCH { "search".to_string() } else { format!("all-{}", if make { MAKE[page] } else { PLAY[page] }.to_lowercase().replace(' ', "-")) };
+    let name = if page == search(make) { "search".to_string() } else { format!("all-{}", if make { MAKE[page] } else { PLAY[page] }.to_lowercase().replace(' ', "-")) };
     let (mut tiles, mut more, mut waiting) = (vec![], false, false);
     for p in &paths {
         match s.got.get(p).map(|a| &a.1) {
@@ -935,11 +943,11 @@ fn results(v: &mut Vec<Line>, focus: &Focus, lib: &Library, make: bool, page: us
         }
     }
     let none = tiles.is_empty();
-    row(v, if page == SEARCH { "Found" } else { "Everything" }, shelf(tiles));
+    row(v, if page == search(make) { "Found" } else { "Everything" }, shelf(tiles));
     if waiting {
         v.push(note("Asking the market..."));
     } else if none && !s.offline(make) {
-        v.push(note(if page == SEARCH { "Nothing has that in it. Try fewer words." } else { "Nothing here yet. Make the first: the Workshop has all you need." }));
+        v.push(note(if page == search(make) { "Nothing has that in it. Try fewer words." } else { "Nothing here yet. Make the first: the Workshop has all you need." }));
     } else if more {
         v.push(button("Show more", Act::DiscoverMore));
     }
@@ -1024,7 +1032,7 @@ pub fn about(key: &str, focus: &Focus, lib: &Library) -> Option<About> {
     } else if let Some(g) = &game {
         a.item = Item { key: key.into(), code: g.code.clone().unwrap_or_default(), base: if g.ours { g.key.clone() } else { String::new() }, name: g.name.clone(), kind: "game".into(), play: "round".into(), about: g.about.clone(), by: g.by.clone(), official: g.ours, ..default() };
     } else if let Some(m) = made {
-        a.item = Item { key: m.code.clone(), code: m.code.clone(), name: m.name.clone(), kind: m.kind.clone(), play: if matches!(m.kind.as_str(), "game" | "world") { "world".into() } else { String::new() }, about: m.about.clone(), by: m.by.clone(), handle: m.handle.clone(), version: m.version as i64, cover: m.cover, remixes: m.remixes, ..default() };
+        a.item = Item { key: m.code.clone(), code: m.code.clone(), name: m.name.clone(), kind: m.kind.clone(), play: if matches!(m.kind.as_str(), "game" | "world") { "world".into() } else if m.kind == "story" { "story".into() } else { String::new() }, about: m.about.clone(), by: m.by.clone(), handle: m.handle.clone(), version: m.version as i64, cover: m.cover, remixes: m.remixes, ..default() };
     } else if let Some(c) = c {
         a.item = Item { key: key.into(), code: c.code.clone().unwrap_or_default(), name: c.manifest.name.clone(), kind: c.manifest.kind.clone(), about: c.manifest.about.clone(), by: c.manifest.by.clone(), ..default() };
     } else {
@@ -1176,6 +1184,12 @@ fn play_lines(v: &mut Vec<Line>, a: &About, focus: &Focus, lib: &Library, settin
             }
             if let Some(s) = a.opens_in {
                 v.push(note(format!("{} on the official servers.", crate::games::opens(s))));
+            }
+        }
+        "story" => {
+            if !i.code.is_empty() {
+                v.push(button("Begin the story", Act::LoadCode(i.code.clone())));
+                v.push(note("Your own copy of its world, played on this computer: survival, no cheats. Invite friends once you're in."));
             }
         }
         "world" => {
@@ -1502,10 +1516,10 @@ mod tests {
         let tile = v.iter().find(|i| i.label == "Game 3").unwrap();
         assert!(matches!(&tile.kind, Kind::Place(_, t) if t.badge.as_ref().is_some_and(|b| b.0 == "1 FRIEND IN")));
         // the search can be kept to where they are
-        focus.discover.pages[0] = SEARCH;
+        focus.discover.pages[0] = search(false);
         assert!(all(&focus).iter().any(|i| i.kind == Kind::Chip(Act::DiscoverFriends)));
         focus.discover.friends = Some("ABCD0003".into());
-        assert_eq!(paths(&focus.discover, false, SEARCH).pop().unwrap(), "/api/search?tab=play&keys=ABCD0003");
+        assert_eq!(paths(&focus.discover, false, search(false)).pop().unwrap(), "/api/search?tab=play&keys=ABCD0003");
         // its page offers to join them, and to follow whoever made it
         let path = thing("ABCD0003");
         let mut item = items_of(4, 0)[3].clone();

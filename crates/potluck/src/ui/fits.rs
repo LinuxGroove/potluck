@@ -139,9 +139,9 @@ fn found(w: &mut World) {
     s.genre = String::new();
     for make in [false, true] {
         let (kind, play) = if make { ("creature", "") } else { ("game", "round") };
-        for p in 0..5 {
+        for p in 0..if make { 5 } else { 6 } {
             // something is typed on the search
-            s.typed = if p == crate::discover::SEARCH { "tag".into() } else { String::new() };
+            s.typed = if p == crate::discover::search(make) { "tag".into() } else { String::new() };
             for path in crate::discover::paths(s, make, p) {
                 let v = if path.starts_with("/api/search") { more(list(kind, play, 0)) } else { page(kind, play) };
                 let answer = read(&path, v);
