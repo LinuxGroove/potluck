@@ -39,12 +39,20 @@ start() {
 	echo "$name: still running after $wait s"
 }
 
+# an emulator with no graphics card draws a phone's whole screen too slowly for
+# Android to wait for (a second a frame), so it gets a small one
+if adb shell getprop ro.kernel.qemu | grep -q 1 || adb shell getprop ro.boot.qemu | grep -q 1; then
+	adb shell wm size 360x800
+	adb shell wm density 160
+fi
+# Android's own note about full screen would cover the game
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install -r "$apk"
 adb logcat -c
-start title 90 --nosplash
-start world 180 --play --lighting=low
+start title 120 --nosplash
+start world 240 --play --lighting=low
 # walk, and put a finger on Break
-size=$(adb shell wm size | sed 's/.*: //' | tr -d '\r')
+size=$(adb shell wm size | tail -1 | sed 's/.*: //' | tr -d '\r')
 a=${size%x*} b=${size#*x}
 if [ "$a" -gt "$b" ]; then w=$a h=$b; else w=$b h=$a; fi
 adb shell input swipe $((h / 4)) $((h * 3 / 4)) $((h / 4)) $((h / 2)) 4000
