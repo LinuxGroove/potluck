@@ -275,6 +275,35 @@ module at first; `@potluck/world`, `hud` and `stage` are enough.
 
 ---
 
+## 4.7 What the market needs (for potluck-market)
+
+The game side is on `story-mode` (public repo). The market lives in the private
+`LinuxGroove/potluck-market` repo and needs, in this order:
+
+1. **Kind.** Add `story` to the kinds that count as worlds: `Toml::is_world` accepts
+   `"world" | "game" | "story"` when `main = "world.toml"`, and `max size` uses
+   `MAX_WORLD_SIZE` for it (the game's `creations.rs` does the same).
+2. **Modules.** `MODULES`: `@potluck/world` is now **0.55** (a goal's `at` and `spread`).
+   Keep the rest as the game's `script.rs` says.
+3. **`world.toml` check for a story.** `seed` is required. `generator` (a number, the
+   game's `world::GEN`, 7 today) is required and must not be above the newest the market
+   knows. A story ships **no** `world/N.txt` blocks and no `store.json`; refuse them.
+   Cheats and mode are the game's to force, so the market doesn't need to check them.
+   `creations` (market codes) are checked as for a world.
+4. **Listing.** A story's tile has `play: "story"` (as `"world"` and `"round"` are set
+   today). `/api/search?tab=play&kind=story` returns stories, and `kind=story` is what
+   the game's new **Stories** tab asks for. Discover's rows and trending treat it like a
+   world. The kinds list the front page returns may include `["story", "Stories"]` as a genre.
+5. **Pages.** The market's creation page and the website's list show the seed's
+   generator, chapters and minutes (from `[story]` in potluck.toml, all optional) and a
+   "Begin the story" link (`potluck://c/CODE`).
+6. **Same rules as other worlds:** all-ages review, remixes allowed by default (Ken,
+   2026-12-23), younger players' sharing by code only, boards none (a story has no boards,
+   shop or money).
+7. **Public API.** `/api/public/*` lists reviewed stories like other things.
+
+If this changes, update this section and message the market thread.
+
 ## 5. Discover: a Stories tab
 
 Discover's Play side today has the tabs Home, Games, Worlds, Friends, Search (`PLAY` in
