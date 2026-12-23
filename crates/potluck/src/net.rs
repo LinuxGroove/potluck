@@ -694,6 +694,9 @@ pub struct Net {
     /// one just sent this player.
     pub leads: bool,
     pub led: Option<(String, String, Option<String>)>,
+    /// Where a server is showing a party's leader the way to: that join is
+    /// theirs alone, since everyone else is shown the way too (`party::acts`).
+    pub shown: Option<String>,
     /// The world and ticket the next join asks for (a portal's `Msg::Go`).
     pub going: Option<(String, Option<String>)>,
     /// How many times this player was sent on since a world last let them
@@ -709,7 +712,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![] }
     }
 }
 
@@ -3078,6 +3081,7 @@ pub fn client_net(
                         return;
                     }
                     net.going = (!world.is_empty() || ticket.is_some()).then_some((world, ticket));
+                    net.shown = net.leads.then(|| address.clone());
                     acts.0.push(crate::ui::Act::JoinAddress(address));
                     return;
                 }

@@ -478,7 +478,7 @@ pub fn acts(
     mut focus: ResMut<Focus>,
     mut line: ResMut<Line>,
     mut settings: ResMut<Settings>,
-    net: Res<Net>,
+    mut net: ResMut<Net>,
     info: Res<WorldInfo>,
     shares: Res<ShareJobs>,
 ) {
@@ -486,6 +486,11 @@ pub fn acts(
     let mut rest = vec![];
     for act in std::mem::take(&mut acts.0) {
         let unasked = line.unasked.iter().position(|a| *a == act).map(|i| line.unasked.remove(i)).is_some();
+        let shown = matches!(&act, Act::JoinAddress(a) if net.shown.as_ref() == Some(a));
+        if shown {
+            net.shown = None;
+        }
+        let unasked = unasked || shown;
         let (act, approved) = match act {
             Act::Approved(a) if matches!(*a, Act::Social(_)) => (*a, true),
             a => (a, false),
@@ -906,5 +911,26 @@ mod tests {
         assert_eq!(p["join"], "all");
         turn(&mut p, "offline");
         assert_eq!(p["offline"], true);
+    }
+
+    /// A leader's own pick takes the party; a join a server showed them the
+    /// way to is theirs alone, and only that once.
+    #[test]
+    fn the_way_a_server_shows_a_leader_is_no_new_trip() {
+        let mut app = App::new();
+        app.init_resource::<Acts>().init_resource::<Focus>().init_resource::<Line>().init_resource::<Settings>().init_resource::<Net>().init_resource::<WorldInfo>().init_resource::<ShareJobs>().add_systems(Update, acts);
+        *app.world_mut().resource_mut::<Settings>() = Settings { market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), ..default() };
+        let mut v = sample();
+        v.party.as_mut().unwrap().leads = true;
+        app.world_mut().resource_mut::<Focus>().live = v;
+        let to = Act::JoinAddress("wss://a/w/47128".into());
+        app.world_mut().resource_mut::<Net>().shown = Some("wss://a/w/47128".into());
+        app.world_mut().resource_mut::<Acts>().0.push(to.clone());
+        app.update();
+        assert_eq!(app.world().resource::<Acts>().0, vec![to.clone()], "they go on");
+        assert!(app.world().resource::<Focus>().status.is_empty());
+        app.update();
+        assert!(app.world().resource::<Acts>().0.is_empty());
+        assert_eq!(app.world().resource::<Focus>().status, "Taking the party...");
     }
 }
