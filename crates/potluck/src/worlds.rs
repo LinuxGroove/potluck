@@ -56,6 +56,10 @@ pub struct Kept {
     /// keeps only its boards.
     #[serde(default)]
     pub game: bool,
+    /// A story from the market or the built-in one: its own world for each
+    /// player, cheats always off and survival kept (see docs/story-mode-plan.md).
+    #[serde(default)]
+    pub story: bool,
     /// The mini game this world is kept for (`games::world_key`): Games
     /// makes one for each, and it's left out of the player's worlds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -100,6 +104,10 @@ fn yes() -> bool {
     true
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 impl Default for Kept {
     fn default() -> Self {
         Self {
@@ -112,6 +120,7 @@ impl Default for Kept {
             rules: Default::default(),
             mode: None,
             game: false,
+            story: false,
             minigame: None,
             shared: None,
             from: None,
@@ -150,6 +159,10 @@ pub struct Plan {
     pub mode: String,
     /// A game: starts fresh every time someone plays it.
     pub game: bool,
+    /// The generator version (`world::GEN`) a story's seed was made for;
+    /// 0 for a world that doesn't say.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub generator: u32,
     /// Where players start.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<[f32; 3]>,
@@ -752,6 +765,10 @@ pub fn unpack(p: &Payload, code: &str) -> Result<Kept, String> {
     if let Some(b) = &blocks {
         crate::made::read_world(b).ok_or("its blocks are damaged")?;
     }
+    let story = p.manifest.kind == "story";
+    if story && plan.generator > crate::world::GEN {
+        return Err("This story needs a newer Potluck".into());
+    }
     let mut kept = make(Some(plan.seed))?;
     let d = dir(&kept.id).ok_or("no such world")?;
     let name: String = p.manifest.name.trim().chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect();
@@ -761,6 +778,12 @@ pub fn unpack(p: &Payload, code: &str) -> Result<Kept, String> {
     kept.danger = plan.danger;
     kept.rules = plan.rules;
     kept.cheats = plan.cheats.unwrap_or(true);
+    if story {
+        // a story is played as written: survival, no cheats, whoever hosts it
+        kept.story = true;
+        kept.cheats = false;
+        kept.mode = Some(true);
+    }
     kept.daylight = plan.daylight.unwrap_or(true);
     // only what the settings file would accept: a shared world is someone else's words
     if worldcfg::clock_of(&plan.time_start).is_some() {
@@ -769,11 +792,11 @@ pub fn unpack(p: &Payload, code: &str) -> Result<Kept, String> {
     if worldcfg::biome_of(&plan.start_biome).is_ok() && plan.start_biome != "green" {
         kept.start_biome = plan.start_biome.clone();
     }
-    kept.mode = match plan.mode.as_str() {
+    kept.mode = if story { Some(true) } else { match plan.mode.as_str() {
         "survival" => Some(true),
         "creative" => Some(false),
         _ => None,
-    };
+    } };
     kept.game = plan.game || p.manifest.kind == "game";
     kept.from = Some(code.to_string());
     kept.wants = plan.creations.into_iter().take(64).collect();

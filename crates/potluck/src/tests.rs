@@ -918,7 +918,17 @@ fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
     changed.set(spot, crate::blocks::AIR);
     worlds::save(&got.id, &changed, &lib, &scripts, &me).unwrap();
     assert_eq!(worlds::load(&got.id).unwrap().voxels.unwrap().at(spot), planks, "a game starts fresh every time");
-    for id in [kept.id, got.id] {
+    // a story is the same package with a seed: survival, no cheats, and not for an older generator
+    let mut story = p.clone();
+    story.manifest.kind = "story".into();
+    story.files.retain(|k, _| k == "potluck.toml");
+    story.files.insert("world.toml".into(), toml::to_string(&worlds::Plan { seed: 31, mode: "creative".into(), generator: crate::world::GEN, ..Default::default() }).unwrap());
+    assert!(story.manifest.is_world());
+    let told = worlds::unpack(&story, "STRY2345").unwrap();
+    assert!(told.story && !told.cheats && told.mode == Some(true) && told.seed == 31, "a story keeps survival and has no cheats");
+    story.files.insert("world.toml".into(), toml::to_string(&worlds::Plan { seed: 31, generator: crate::world::GEN + 1, ..Default::default() }).unwrap());
+    assert!(worlds::unpack(&story, "STRY2345").unwrap_err().contains("newer Potluck"));
+    for id in [kept.id, got.id, told.id] {
         worlds::forget(&id).unwrap();
     }
 }

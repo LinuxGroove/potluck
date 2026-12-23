@@ -27,7 +27,7 @@ pub const MAX_WORLD_SIZE: usize = 1536 * 1024;
 /// The most a creation of this kind can hold, all its files together (a
 /// game made of code is held to `MAX_SIZE` by the market).
 pub fn max_size(kind: &str) -> usize {
-    if matches!(kind, "world" | "game") { MAX_WORLD_SIZE } else { MAX_SIZE }
+    if matches!(kind, "world" | "game" | "story") { MAX_WORLD_SIZE } else { MAX_SIZE }
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -116,7 +116,7 @@ impl Manifest {
     /// A world or a game shared from Your worlds: a world.toml and its
     /// blocks, to play, not code to run. (A game can be code too.)
     pub fn is_world(&self) -> bool {
-        matches!(self.kind.as_str(), "world" | "game") && self.main == "world.toml"
+        matches!(self.kind.as_str(), "world" | "game" | "story") && self.main == "world.toml"
     }
 }
 

@@ -165,8 +165,8 @@ A story uses those as they are:
   maker saw. Shown on the page as "Starts in the same world every time".
 - **Pin the generator version.** `world::GEN` is bumped whenever what a seed makes
   changes (CLAUDE.md), and a story with towns and goals placed on the map would silently
-  break. `Plan` gets a `gen` field, filled in when the story is shared. Beginning a
-  story whose `gen` is older than the game's offers the plain choices: play anyway (goals
+  break. `Plan` gets a `generator` field, filled in when the story is shared. Beginning a
+  story whose `generator` is older than the game's offers the plain choices: play anyway (goals
   may sit in the wrong place), or play the version that matches (not possible for the
   game; so the market marks the story "needs an update" and tells its maker). A test
   makes the official story's start and every goal reachable at the current `GEN`.
@@ -405,7 +405,7 @@ guess.
 
 ## 7. What is not implemented yet
 
-1. **The story format**: the `story` kind (`creations.rs`, `checks.rs`), `Plan.gen`,
+1. **The story format**: the `story` kind (`creations.rs`, `checks.rs`), `Plan.generator`,
    `Kept.story`, begin/continue/start over, the market checks.
 2. **Discover and the market**: the Stories tab, tile and page, `play: "story"`,
    `kind=story`, web and website pages, Workshop filter and listing checklist, the
@@ -433,7 +433,7 @@ and keeps `main` working.
 |---|---|---|
 | **S0** | Rebase `story-mode` onto `main`; `PROTOCOL` 90, world 0.55; re-run the checks (3.2) | Needed first; the branch does not merge today |
 | **S1** | Presentation on `@potluck/hud` and `stage`: objective banner, coins/XP bars, stat screen and errand board as own screens, title and results cards, progress by player name in the world's store | Moves `luck-of-the-pot` off `ui.*` and `store` |
-| **S2** | The `story` kind, seed and `gen` in `Plan`, `Kept.story`, Begin/Continue/Start over, market checks, share as a story | Market deploys first (hosting.md order) |
+| **S2** | The `story` kind, seed and `generator` in `Plan`, `Kept.story`, Begin/Continue/Start over, market checks, share as a story | Market deploys first (hosting.md order) |
 | **S3** | Official story's title line, its page, first-run focus, Journal; Act 1 as a packaged story on the story kit | The first visible thing; `fits.rs` for Title |
 | **S4** | Discover: Stories tab, tile, page, rows, web, website snapshot, Workshop filter and checklist | Shares the tile and page parts, so mostly data |
 | **S5** | Workshop **New story**, the seed picker and preview, `story-kit` as a pack, a maker's guide in AGENTS.md pages and the dev bridge's `play` and `hud_preview` scenarios | "A part isn't finished until a helper can use it" |
