@@ -485,6 +485,26 @@ fn away(mut news: MessageReader<AppLifecycle>, mut focus: ResMut<Focus>, mut cur
     }
 }
 
+/// Tells the app round the game that there's something to see, so it takes its
+/// loading screen away (mobile/android's Loading), and writes down how fast it
+/// goes for the first two minutes: a phone has no other way to say.
+fn first_pictures(time: Res<Time<Real>>, mut frames: Local<(u32, u32, f32)>) {
+    let (all, since, at) = &mut *frames;
+    *all += 1;
+    *since += 1;
+    // the first few may still be waiting for their shaders
+    if *all == 10 {
+        let _ = std::fs::write(crate::settings::data_dir().join("drawn"), "");
+        info!("Drawing after {:.1} s", time.elapsed_secs());
+    }
+    let now = time.elapsed_secs();
+    if now - *at >= 10.0 && now < 130.0 {
+        info!("{:.1} frames a second", *since as f32 / (now - *at));
+        *at = now;
+        *since = 0;
+    }
+}
+
 /// Adds touch to the game: always on Android, with `--touch` elsewhere.
 pub fn add(app: &mut App, args: &[String]) {
     if args.iter().any(|a| a == "--touch") {
@@ -500,7 +520,7 @@ pub fn add(app: &mut App, args: &[String]) {
         .add_systems(Update, away.before(crate::ui::menu_input))
         .add_systems(Update, draw.after(crate::Sim));
     if cfg!(target_os = "android") {
-        app.add_systems(First, fit);
+        app.add_systems(First, fit).add_systems(Last, first_pictures);
     } else {
         app.add_systems(PreUpdate, mouse_finger.before(fingers));
     }

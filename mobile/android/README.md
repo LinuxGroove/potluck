@@ -42,7 +42,9 @@ A Bluetooth or USB gamepad works too, as on the desktop.
 
 ## If something goes wrong
 
-The game writes its log where a computer can read it over USB: `Android/data/com.linuxgroove.potluck.test/files/logs`. With `adb`, `adb logcat` has the same and more.
+If the game stops by itself, open it again: it shows what happened, with **Share** and **Copy** to pass it on. It has the phone's model, Android's reason and the game's log. If it stays on the loading screen for more than a couple of minutes, close it from the recent apps and open it again for the same.
+
+The log is also at `Android/data/com.linuxgroove.potluck.test/files/logs`, where a computer can read it over USB. With `adb`, `adb logcat` has the same and more.
 
 A file called `args.txt` in that `files` folder stands in for the command line, so `--play --lighting=low` there starts straight in a world.
 
@@ -54,5 +56,5 @@ A file called `args.txt` in that `files` folder stands in for the command line, 
 |---|---|
 | `crates/potluck-android/` | The game's own `main.rs` as the library the app loads, and Android's way in (`android_main`) |
 | `crates/potluck/src/touch.rs` | The stick, the buttons and menus by touch. `cargo run --bin potluck -- --touch` tries it at a desk, the mouse being one finger |
-| `mobile/android/` | The app round it: its activity, manifest and Gradle build |
+| `mobile/android/` | The app round it: the loading screen and the report after a crash (`StartActivity`), the game's window in a process of its own (`MainActivity`), and the Gradle build |
 | `mobile/android/test.keystore` | A key for test builds that anyone can read, so a new build installs over the last. Never sign anything for a store or a release with it |

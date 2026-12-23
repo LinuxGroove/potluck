@@ -29,7 +29,8 @@ pub struct Splash {
     /// Whether a frame has shown it yet: the first frames, while pipelines
     /// compile, show nothing at all (most of a second at the start, which
     /// ate most of the hold), so its clock waits until a picture of the
-    /// window shows something.
+    /// window shows something. On Android the app's own loading screen covers
+    /// those frames, so it starts seen.
     seen: bool,
     /// Pictures of the window on their way (each takes a while to come back
     /// at the start), and when the last was asked for.
@@ -92,7 +93,7 @@ pub fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         .unwrap_or_default();
     commands
         .spawn((
-            Splash { age: 0.0, waited: 0.0, seen: false, looking: 0, last_look: -LOOK_EVERY },
+            Splash { age: 0.0, waited: 0.0, seen: cfg!(target_os = "android"), looking: 0, last_look: -LOOK_EVERY },
             Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), overflow: Overflow::clip(), ..default() },
             BackgroundColor(BACK),
             GlobalZIndex(100),

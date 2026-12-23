@@ -5,4 +5,8 @@
         <item name="android:windowFullscreen">true</item>
     </style>
     <style name="Game" parent="GameBase" />
+    <!-- the loading screen stays up until this window has something to show -->
+    <style name="Playing" parent="Game">
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>

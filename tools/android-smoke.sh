@@ -23,19 +23,24 @@ start() {
 	adb shell am force-stop $app
 	adb shell mkdir -p "$files"
 	# tests aren't players: no launch ping
-	adb shell "echo '$* DO_NOT_TRACK=1' > $files/args.txt"
-	adb shell am start -W -n $app/com.linuxgroove.potluck.MainActivity
+	adb shell "echo '$* DO_NOT_TRACK=1' > $files/args.txt; chmod 666 $files/args.txt"
+	adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $app/com.linuxgroove.potluck.StartActivity
 	n=0
 	while [ $n -lt "$wait" ]; do
 		sleep 15
 		n=$((n + 15))
-		if ! adb shell pidof $app >/dev/null; then
+		if ! adb shell pidof $app:game >/dev/null; then
 			echo "$name: the game stopped after about $n s" >&2
 			adb logcat -d | grep -iE "potluck|RustStdout|panick|DEBUG  *:|AndroidRuntime" | tail -80 >&2
 			exit 1
 		fi
-		adb exec-out screencap -p >"$out/$name.png"
+		adb exec-out screencap -p >"$out/$name-$(printf %03d $n).png"
 	done
+	# the loading screen isn't the game
+	if ! adb shell ls "$files/drawn" >/dev/null 2>&1; then
+		echo "$name: the game drew nothing in $wait s" >&2
+		exit 1
+	fi
 	echo "$name: still running after $wait s"
 }
 
@@ -50,7 +55,9 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb install -r "$apk"
 adb logcat -c
 start title 120 --nosplash
+adb shell cat "$files/logs/potluck.log" >"$out/title.log"
 start world 240 --play --lighting=low
+adb shell cat "$files/logs/potluck.log" >"$out/world.log"
 # walk, and put a finger on Break
 size=$(adb shell wm size | tail -1 | sed 's/.*: //' | tr -d '\r')
 a=${size%x*} b=${size#*x}
@@ -61,12 +68,12 @@ adb exec-out screencap -p >"$out/walked.png"
 adb shell input tap $((w / 2 - h * 184 / 720)) $((h * 46 / 720))
 sleep 20
 adb exec-out screencap -p >"$out/paused.png"
-adb shell pidof $app >/dev/null
+adb shell pidof $app:game >/dev/null
 # home and back, as a player leaves it
 adb shell input keyevent KEYCODE_HOME
 sleep 10
-adb shell am start -W -n $app/com.linuxgroove.potluck.MainActivity
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $app/com.linuxgroove.potluck.StartActivity
 sleep 30
 adb exec-out screencap -p >"$out/back.png"
-adb shell pidof $app >/dev/null
+adb shell pidof $app:game >/dev/null
 echo "came back from the background"
