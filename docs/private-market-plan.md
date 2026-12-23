@@ -1,6 +1,6 @@
 # Moving the market server to a private repository
 
-A plan, not a build. Written 2026-12-23 against `main` at `d6cc0f3`, at Ken's ask: **put the market server code in a separate private repository, and keep the client (the game, `potluck-server` and the bots) buildable and testable without access to it.** Nothing is moved, and no repository is made, until Ken goes ahead. Ken has decided (2026-12-23) that **every LinuxGroove game's market side is private and all rights reserved**, so the private repo is the home of all markets, not only Potluck's; the remaining decisions are below.
+A plan, not a build. Written 2026-12-23 against `main` at `d6cc0f3`, at Ken's ask: **put the market server code in a separate private repository, and keep the client (the game, `potluck-server` and the bots) buildable and testable without access to it.** Nothing is moved until Ken goes ahead; both repositories exist and are empty. Ken has decided (2026-12-23) that **every LinuxGroove game's market side is private and all rights reserved**, and each game's market is its own private repository, so that releases never disturb another game. Ken made **`LinuxGroove/potluck-market`** (Potluck's market, the repository this plan fills) and **`LinuxGroove/creation-market`** (the future shared library, with its plan in `VISION.md`). The remaining decisions are below.
 
 ## In one paragraph
 
@@ -42,9 +42,10 @@ Today the client already compiles without the market: `crates/potluck` doesn't d
 
 ```
 LinuxGroove/potluck           (public, AGPL)       the client, pieces, hud, catalog, creations, site, docs/market-api.md
-LinuxGroove/<market repo>     (private)            the market service, its snap, its CI
+LinuxGroove/potluck-market    (private)            Potluck's market service, its snap, its CI
     potluck/                  git submodule, pinned to a public potluck commit
-    crates/...                share-service, split later (see the kit section)
+    crates/...                share-service as it is today; the generic part moves out at K5
+LinuxGroove/creation-market   (private, empty)     the shared market library, later; see its VISION.md
 ```
 
 **The dependency arrow points one way.** The private repo reads the public one (through the submodule, so it needs no token to fetch it). The public repo never mentions the private repo's files, never has a Cargo dependency on it, and its CI never needs a secret to build or test. A person with only the public repository can build every binary the game ships (`potluck`, `potluck-server`, `potluck-players`, `potluck-bots`) and run `cargo test` for all of it.
@@ -85,7 +86,7 @@ Roughly **1 to 1.5 weeks of one thread's time**, mostly S1. Opus at medium effor
 
 - **The public history keeps the market code.** The market has been in this repository since PR #1, and forks and clones have it. Moving it makes new work private; it doesn't take back what's been published, and rewriting public history (to purge it) would break every PR link, fork and tag, so this plan doesn't. If Ken wants the old code *gone*, that's a separate, much bigger decision.
 - **Secrets:** S6 searches the public history for anything that ever looked like a token (`git log -S` for the key names the market's config and snap use: `relay.token`, `GAME_SERVER_KEY`, Forgejo and S3 credentials, console links). Anything found is rotated, whether or not it was live.
-- **License:** the whole repository is AGPL-3.0-or-later (switched 2026-11-30). LinuxGroove holds the copyright (Drew, Kaden and Ken, "The LinuxGroove team"), so it can release the moved code under another license from here on. Code already published stays AGPL for whoever has it. The private repo is all rights reserved (Ken's decision), with the base creations and the client unchanged.
+- **License:** the whole repository is AGPL-3.0-or-later (switched 2026-11-30). LinuxGroove holds the copyright (Drew, Kaden and Ken, "The LinuxGroove team"), so it can release the moved code under another license from here on. Code already published stays AGPL for whoever has it. The private repos are all rights reserved (Ken's decision), with the base creations and the client unchanged.
 
 ## How this fits the creation kit
 
@@ -94,18 +95,18 @@ The creation-kit plan (game-ideas PR #43, `infrastructure/creation-kit.md`) and 
 | The kit plan says | This plan means | Conflict? |
 |---|---|---|
 | K5 moves `share-service` (minus the fleet) into **`ck-market`, a crate of the public `LinuxGroove/creation-kit` repo** (AGPL), and `potluck-share` becomes `ck-market` plus Potluck's profile and its fleet, console and server modules *in the Potluck repository* | The market server is private; the client must build without it | **Yes.** As written, K5 would publish the market server again, in the kit, and keep Potluck's fleet and console in the public Potluck repo |
-| Each game gets its own market and snap from one codebase (`bell-market`, `sunstill-market`) | Fine with a private repo, as long as that repo can hold more than Potluck's market | Only in naming: a repo called `potluck-market` is the wrong home for Dinner Bell's |
+| Each game gets its own market and snap from one codebase (`bell-market`, `sunstill-market`) | Fine: each market is its own private repository | No |
 | K2 moves the check runner (`ck-format`) out of `checks.rs`; K3 gives game and market one module registry | The checks and `MODULES` list are the server's copy of what the client knows | No, but order matters: `checks.rs` is in the move, so K2 should land on the private side |
-| The younger-player rules live only in the kit, with tests, so no market can be looser | They'd live in a private repo | A little: other games' client repos can't read the policy. All markets live in the one private repo, so it stays enforced; the *client* half of the rules stays public |
+| The younger-player rules live only in the kit, with tests, so no market can be looser | They'd live in a private repo | A little: other games' client repos can't read the policy. The policy lives in the shared `creation-market` library, which every market's CI runs, so it stays enforced; the *client* half of the rules stays public |
 | `ck-market-client`, `ck-format`, `ck-check`, `ck-runtime`, `ck-text`, `ck-net`, `ck-test`, `ck-bridge` | All client-side or format code | No. These stay public |
 
-**Decided (Ken, 2026-12-23).** The private repository is the home of **every** game's market, and it is all rights reserved. Call it something like `LinuxGroove/creation-market`. K5 of the kit becomes "inside the private repo, split `potluck-share` into a `ck-market` library crate and Potluck's profile". The public kit keeps everything but the market service (`ck-market-client` included). Dinner Bell's `bell-market` is a second binary in that repo, with the kit pinned by tag like any game.
+**Decided (Ken, 2026-12-23).** Every game's market code is private and all rights reserved, and **each game's market is its own private repository** (different release cadences; a fix for one market must disturb no other). `LinuxGroove/potluck-market` is where Potluck's market goes now. `LinuxGroove/creation-market` is a placeholder (its `VISION.md` has the plan) for the shared **library** (`ck-market`), made when a second market starts, at the kit's K5: the generic part of `potluck-share` is split out into it, tagged, and each market pins a tag, as games pin `creation-kit`. The public kit keeps everything but the market service (`ck-market-client` included). Dinner Bell's `bell-market` is then its own repository with its own snap and releases.
 
 **Sequencing.** The kit's K1 and `potluck#195` (the draft that pins the kit) don't touch the market, so they go on. K2 rewrites `checks.rs`, so pause K2 until S2 has landed (or run it in the private repo). K5 changes as above. The kit plan's K5 and decision 1 need updating to match.
 
 ## Decisions for Ken
 
-1. ~~What the private repo is~~ and 2. ~~its license~~: **decided**, one private repository for every game's market, all rights reserved. Still open: its name (`creation-market` is the suggestion).
+1. ~~What the private repos are~~ and 2. ~~their license~~: **decided**. `potluck-market` (now) and `creation-market` (later, for the shared library), each game's market its own repository, all rights reserved.
 3. **The public history.** Leave it (recommended), or ask for the market's history to be purged from the public repository, which breaks links and forks.
 4. **`docs/creator-terms.md`.** It's a draft, shown on the market's pages. Recommend its source of truth moves to the private repo (the market embeds it) and the public repo keeps a short note, since it needs a lawyer before anything is charged.
-5. **Access.** Add the new repository to this project so threads can work on it, and give the CI the secrets the market snap needs (`STORE_LOGIN`, and the token the nightly job uses to open pin-bump PRs).
+5. **Access.** Both repositories are in this project now. Still to do: give the CI the secrets the market snap needs (`STORE_LOGIN`, and the token the nightly job uses to open pin-bump PRs).
