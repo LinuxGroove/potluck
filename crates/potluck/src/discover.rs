@@ -772,9 +772,10 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
             row(v, "Friends' worlds, open now", focus.open_worlds.iter().map(open_tile).collect());
         }
     };
-    let locals = || {
+    // games on this computer; `own_only` leaves out the ones that come with Potluck
+    let locals = |own_only: bool| {
         let games = crate::games::all(lib, &focus.games_worlds, &focus.games_heard);
-        games.iter().filter(|g| g.here.is_some()).map(|g| local_tile(g, "here")).collect::<Vec<_>>()
+        games.iter().filter(|g| g.here.is_some() && !(own_only && g.ours)).map(|g| local_tile(g, "here")).collect::<Vec<_>>()
     };
     match (make, page) {
         (false, 0) => {
@@ -787,9 +788,9 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
             soon.sort_by_key(|g| g.opens_in);
             row(&mut v, "Coming up", soon.iter().map(|g| local_tile(g, "coming")).collect());
             genres(&mut v, focus, make);
-            if s.page(false).is_none() || info.in_world {
-                row(&mut v, "On this computer", locals());
-            }
+            // online, the market's rows show what comes with Potluck, but a
+            // game the player made or kept here is never left out
+            row(&mut v, "On this computer", locals(s.page(false).is_some() && !info.in_world));
             if !offline {
                 v.push(button("Go to the Lobby", Act::PlayOfficial));
             }
@@ -831,8 +832,8 @@ pub fn items(focus: &Focus, lib: &Library, settings: &Settings, info: &WorldInfo
                 row(&mut v, "Players' servers", list);
             }
             results(&mut v, focus, lib, make, page);
-            if (make, page) == (false, 1) && s.page(false).is_none() {
-                row(&mut v, "On this computer", shelf(locals()));
+            if (make, page) == (false, 1) {
+                row(&mut v, "On this computer", shelf(locals(false)));
             }
             if (make, page) == (false, 2) {
                 if !offline {
