@@ -3316,11 +3316,12 @@ pub fn share_results(
                         lib.marks.insert(id.clone(), Mark { code: code.clone(), version, everyone: false });
                     }
                     focus.status = String::new();
-                    // a mini game is played in its own world, as from Games:
-                    // in an ordinary one monsters roam and the land digs up
+                    // a mini game is played in its own world: in an ordinary
+                    // one monsters roam and the land digs up. Its page says
+                    // how, since playing it may open a world to others
                     if lib.is_minigame(&id) && !lib.game_world() && !matches!(net.role, Role::Client(_)) {
                         green.fetching = None;
-                        acts.0.push(Act::HostGame(id));
+                        focus.go(Screen::GamePage(id));
                         continue;
                     }
                     if info.in_world {

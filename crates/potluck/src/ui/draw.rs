@@ -211,7 +211,14 @@ fn fit(items: &[Item], h: &[f32], sel: usize, first: usize, room: f32) -> (usize
     if total <= room || items.is_empty() {
         return (0, items.len());
     }
-    let sel = sel.min(items.len() - 1);
+    let mut sel = sel.min(items.len() - 1);
+    // nothing to choose further down: what's written under the last line
+    // comes along, or "More below" would lead nowhere
+    if !items[sel + 1..].iter().any(Item::selectable) {
+        while sel + 1 < items.len() && h[sel..=sel + 1].iter().sum::<f32>() <= room {
+            sel += 1;
+        }
+    }
     let mut first = first.min(sel);
     // a heading just above the selection comes along
     if first == sel && sel > 0 && matches!(items[sel - 1].kind, Kind::Note) {
@@ -2330,4 +2337,28 @@ fn panel(commands: &mut Commands, ctx: &Ctx, m: &Menu, look: Look) {
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A long menu's last button brings the words under it along, and a list
+    /// scrolled anywhere else keeps the line chosen on the screen.
+    #[test]
+    fn nothing_is_left_below_the_last_button() {
+        let mut items: Vec<Item> = (0..12).map(|i| crate::ui::button(&i.to_string(), Act::Back)).collect();
+        items.push(crate::ui::note("What the last one does"));
+        items.push(crate::ui::note(""));
+        let h = vec![40.0; items.len()];
+        assert_eq!(fit(&items, &h, 11, 0, 200.0), (9, 14));
+        assert_eq!(fit(&items, &h, 0, 0, 200.0), (0, 5));
+        let (a, b) = fit(&items, &h, 6, 0, 200.0);
+        assert!(a <= 6 && 6 < b);
+        // words too long to fit beside it never push the button away
+        let mut tall = h.clone();
+        tall[12] = 190.0;
+        let (a, b) = fit(&items, &tall, 11, 0, 200.0);
+        assert!(a <= 11 && 11 < b);
+    }
 }

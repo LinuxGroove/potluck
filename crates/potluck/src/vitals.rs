@@ -334,7 +334,7 @@ pub fn spawn(mut commands: Commands, fonts: Res<Fonts>, mut images: ResMut<Asset
             TextFont { font: ui.clone().into(), font_size: FontSize::Px(17.0), ..default() },
             TextColor(if right { Color::srgb(1.0, 0.8, 0.35) } else { Color::srgb(1.0, 0.45, 0.42) }),
             TextLayout::justify(if right { Justify::Left } else { Justify::Right }),
-            TextShadow::default(),
+            crate::map::shadow(),
             Node { position_type: PositionType::Absolute, left: percent(50), margin: UiRect::left(px(if right { left } else { left + width - TEXT_WIDE })), bottom: px(bottom - 1.0), width: px(TEXT_WIDE), display: Display::None, ..default() },
             Pickable::IGNORE,
         ));

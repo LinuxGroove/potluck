@@ -78,7 +78,7 @@ pub fn page(focus: &Focus, settings: &Settings) -> (String, Vec<Item>) {
     ("Stream and film".into(), v)
 }
 
-pub fn acts(mut acts: ResMut<Acts>, mut focus: ResMut<Focus>, mut film: ResMut<Film>, mut me: ResMut<Me>, info: Res<WorldInfo>, net: Res<Net>, lib: Res<Library>, c: Res<Controls>) {
+pub fn acts(mut acts: ResMut<Acts>, mut focus: ResMut<Focus>, mut film: ResMut<Film>, mut me: ResMut<Me>, info: Res<WorldInfo>, net: Res<Net>, lib: Res<Library>, c: Res<Controls>, voxels: Res<crate::world::Voxels>) {
     if !acts.0.iter().any(|a| matches!(a, Act::Film(_))) {
         return;
     }
@@ -101,7 +101,15 @@ pub fn acts(mut acts: ResMut<Acts>, mut focus: ResMut<Focus>, mut film: ResMut<F
                         "Move and look to fly, Jump and Crouch go up and down, the wheel changes speed, Interact sets a flight, Esc stops"
                     };
                     *film = Film { speed: USUAL, says: (hint.into(), 7.0), ..default() };
-                    me.film = Some(Eye { at: me.eye(), yaw: me.yaw, pitch: me.pitch });
+                    // never from inside a block (seen from behind, or pressed to a wall)
+                    let mut at = me.eye();
+                    for _ in 0..8 {
+                        if !crate::player::blocked(&voxels, at - Vec3::splat(0.2), Vec3::splat(0.4)) {
+                            break;
+                        }
+                        at.y += 0.5;
+                    }
+                    me.film = Some(Eye { at, yaw: me.yaw, pitch: me.pitch });
                     focus.go(Screen::Shooting);
                 }
                 Err(why) => focus.status = why.into(),

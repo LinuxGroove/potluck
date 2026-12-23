@@ -4712,7 +4712,7 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                     TextFont { font: ui.clone().into(), font_size: FontSize::Px(if i == 3 { 72.0 } else { 17.0 }), ..default() },
                     TextColor(if i == 3 { Color::srgb(1.0, 0.86, 0.35) } else { INK }),
                     TextLayout::justify(if i == 0 { Justify::Right } else if i >= 2 { Justify::Center } else { Justify::Left }),
-                    TextShadow::default(),
+                    crate::map::shadow(),
                     node,
                     Visibility::Hidden,
                 ));
