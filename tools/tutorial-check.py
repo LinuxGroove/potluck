@@ -8,7 +8,6 @@ them out, one clean folder per tutorial, then runs on each creation folder:
 
   potluck-server --typecheck=DIR     always
   potluck-server --test=DIR          if it has a test.luau
-  potluck-share check DIR            always (the market's own checks)
 
     python3 tools/tutorial-check.py [--bin target/release] [tutorial.md ...]
 
@@ -59,7 +58,6 @@ def main():
     a = ap.parse_args()
     pages = [Path(p) for p in a.pages] or sorted((ROOT / "docs" / "tutorials").glob("[0-9][0-9]-*.md")) + sorted((ROOT / "docs" / "tutorials" / "editor").glob("[0-9][0-9]-*.md"))
     server = Path(a.bin) / "potluck-server"
-    share = Path(a.bin) / "potluck-share"
     home = tempfile.mkdtemp(prefix="tutorial-home-")
     env = dict(os.environ, POTLUCK_HOME=home)
     bad = 0
@@ -102,9 +100,6 @@ def main():
                     (d / "test.luau").write_text('local test = require("@potluck/test")\ntest.case("it starts", function() end)\n')
                     check(f"after {path.split('/', 1)[1]}: it starts", [server, f"--test={d}"], folder)
                     (d / "test.luau").unlink()
-        for f in folders:
-            if share.exists():
-                check("market check", [share, "check", str(work / f)], f)
     sys.exit(1 if bad else 0)
 
 

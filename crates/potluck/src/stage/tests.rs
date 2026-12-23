@@ -8,6 +8,7 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 
 use super::view::{place, shoot, shown, Blend};
+use super::Camera;
 use super::*;
 use crate::blocks;
 use crate::creations::{Creation, Manifest, Origin};

@@ -78,7 +78,6 @@ test = false
 
 [dev-dependencies]
 # the market itself, run in the tests that share from the game
-potluck-share = { path = "../share-service" }
 tokio = { version = "1", features = ["rt-multi-thread", "net"] }
 # a relay in the tests, so sharing is tested with no internet
 iroh = { version = "1.5", features = ["test-utils"] }

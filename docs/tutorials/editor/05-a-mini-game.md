@@ -329,7 +329,7 @@ Title screen: **Host a world**, **Host a game**, **Hot Spot**. Then **Share this
 
 ## Publish it
 
-Check it with `target/release/potluck-share check /path/to/creations/hot-spot` (from source), then in the game: **Creations in this world**, Hot Spot, **Look inside**, **Share**, then **Share by code only** or **Share to Everyone**. Sharing again later makes a new version.
+Then in the game: **Creations in this world**, Hot Spot, **Look inside**, **Share**, then **Share by code only** or **Share to Everyone**. The market checks it as you share and tells you what to fix. Sharing again later makes a new version.
 
 ## Troubleshooting
 

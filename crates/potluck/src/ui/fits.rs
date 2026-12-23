@@ -474,8 +474,8 @@ pub fn cases() -> Vec<Case> {
             long: false,
             name: "a game's place in the arcade",
             set: |w| {
-                // the market's own words (`TERMS_SAY`), so they're sure to fit
-                let say = include_str!("../../../share-service/src/arcade.rs").split_once("TERMS_SAY").unwrap().1.split_once("];").unwrap().0.lines().filter_map(|l| l.trim().strip_prefix('"')?.strip_suffix("\",").map(String::from)).collect();
+                // as long as the market's own words (its `TERMS_SAY`)
+                let say = ["LinuxGroove runs copies of your game on its servers, for anyone to play. It's free for you and for players.", "Your game stays yours, under the license you gave it. You can take it out whenever you like.", "Only versions checked for all ages go in. Each new one gets a trial first: its own tests, then a room of bots.", "It can't ask players for money, for anything about themselves, or to go somewhere else.", "We may close it if players report it, if it's too heavy for our servers, or if the Arcade needs the room."].map(String::from).to_vec();
                 focus(w).stands = Some(crate::arcade::Stands { state: "failed".into(), words: "With 16 players it takes 12.4 ms of every tick, and the Arcade allows 8.".into(), terms: 1, say });
                 go(w, Screen::Offer("K7M2QX4P".into()));
             },
