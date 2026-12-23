@@ -259,7 +259,6 @@ fn files(root: &Path) -> Vec<(PathBuf, Lang)> {
     out.push((root.join("tools/website.py"), Lang::Python));
     out.push((root.join("README.md"), Lang::All));
     out.push((root.join("packaging/server.toml"), Lang::All));
-    out.push((root.join("deploy/market/share.toml"), Lang::All));
     // this file's own examples are British on purpose
     out.retain(|(p, _)| !p.components().any(|c| c.as_os_str() == "target") && !p.ends_with("tests/us_english.rs"));
     out.sort_by(|a, b| a.0.cmp(&b.0));

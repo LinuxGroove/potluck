@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 
-NAMES = ("potluck", "potluck-server", "potluck-bots", "potluck-share")
+NAMES = ("potluck", "potluck-server", "potluck-bots")
 CLK = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
 MB = 1024 * 1024

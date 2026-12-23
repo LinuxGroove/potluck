@@ -92,7 +92,7 @@ potluck --test=honey-sandwich
 
 ## Publish it
 
-Check it with `target/release/potluck-share check /path/to/creations/honey-sandwich` (from source), then in the game: **Creations in this world**, Honey Sandwich, **Look inside**, **Share**, then **Share by code only** or **Share to Everyone**. Sharing again later makes a new version.
+In the game: **Creations in this world**, Honey Sandwich, **Look inside**, **Share**, then **Share by code only** or **Share to Everyone**. The market checks it as you share and tells you what to fix. Sharing again later makes a new version.
 
 ## Troubleshooting
 
