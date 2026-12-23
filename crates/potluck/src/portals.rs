@@ -1284,6 +1284,9 @@ pub struct LinkState {
     /// Seats kept for parties: in the worlds this one sent them to, and
     /// here for those sent here (`to` is this world).
     pub holds: Vec<crate::seats::Hold>,
+    /// Who came into this world with a party lately (its number, a name and
+    /// when): they can be here before the hold for them is.
+    pub sat: Vec<(String, String, i64)>,
     /// What the market said about players' progress.
     pub saves: Vec<crate::saves::Answer>,
     /// The market keeps players' progress for this server (it's one of ours).
@@ -1349,6 +1352,9 @@ impl Link {
         s.holds.iter_mut().filter(|h| h.to == here && h.party.id == party.id).for_each(|h| {
             h.who.insert(name.to_lowercase());
         });
+        let now = crate::hosting::now();
+        s.sat.retain(|(_, _, at)| now - at < crate::seats::HOLD);
+        s.sat.push((party.id.clone(), name.to_lowercase(), now));
     }
 
     pub fn here(&self) -> String {

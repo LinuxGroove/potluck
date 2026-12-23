@@ -1484,8 +1484,10 @@ pub fn hear_down(state: &Mutex<LinkState>, d: Down) {
         Down::Saves(mut list) => s.saves.append(&mut list),
         Down::Broadcast(text) => s.broadcasts.push(text),
         Down::Command { id, line } => s.commands.push((id, line)),
-        Down::Hold(h) => {
+        Down::Hold(mut h) => {
             let now = crate::hosting::now();
+            // whoever got here before this did has their seat
+            h.who.extend(s.sat.iter().filter(|(id, _, at)| *id == h.party.id && now - at < crate::seats::HOLD).map(|(_, name, _)| name.clone()));
             s.holds.retain(|o| o.good(now) && o.party.id != h.party.id);
             s.holds.push(h);
         }
@@ -1504,6 +1506,26 @@ mod console_tests {
     const POT2: &str = "address = \"wss://creative.example.org\"\nport = 47126\nworld_paths = true\n\
         [lobby]\nmode = \"remote\"\naddress = \"wss://lobby.example.org\"\n\
         [[world]]\nid = \"creative\"\nname = \"Creative\"\nport = 47126\nchat = false\nmode = \"creative\"\n";
+
+    /// The word that seats are held can come after the players they're for:
+    /// they still count as here, so the round doesn't wait for them.
+    #[test]
+    fn a_party_here_before_its_hold_is_not_waited_for() {
+        let link = crate::portals::Link::default();
+        link.state.lock().unwrap().here = "sw-1".into();
+        let party = crate::seats::Party::new("p1", 3).unwrap();
+        let hold = crate::seats::hold(&mut vec![], &party, "sw-1", Some("Ada"), crate::hosting::now()).unwrap();
+        link.seated(Some(&party), "Ada");
+        link.seated(Some(&crate::seats::Party::new("p2", 2).unwrap()), "Cy");
+        let left = || link.state.lock().unwrap().holds.iter().map(crate::seats::Hold::left).sum::<usize>();
+        hear_down(&link.state, Down::Hold(hold.clone()));
+        assert_eq!(left(), 2);
+        link.seated(Some(&party), "Bo");
+        assert_eq!(left(), 1);
+        // heard again (from another front): nobody loses their seat
+        hear_down(&link.state, Down::Hold(hold));
+        assert_eq!(left(), 1);
+    }
 
     fn action(kind: ActionKind, table: &str) -> Action {
         let t: toml::Table = toml::from_str(table).unwrap();
