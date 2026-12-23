@@ -270,7 +270,12 @@ pub fn fit(voxels: &Voxels, head: Vec3, want: Vec3) -> Vec3 {
     while s > 0.3 && !roomy(voxels, head + way * s) {
         s -= 0.25;
     }
-    head + way * s.max(0.3)
+    // never inside the player's own body, which is about a block round the head
+    if s < 1.0 {
+        let near = head + way * 1.0;
+        return if roomy(voxels, near) { near } else { head + Vec3::Y * 1.3 };
+    }
+    head + way * s
 }
 
 /// Where, relative to the shot, the camera stands when the shot's own spot is
@@ -368,6 +373,8 @@ pub struct Crew {
     /// The leaves cleared away round the camera, and when it may change.
     thinned: Option<crate::mesh::Thin>,
     thin_wait: f32,
+    /// Chunks the clearing means to mesh again, a few a frame.
+    thin_queue: Vec<IVec3>,
     variant: Variant,
     recheck: f32,
     ready: bool,
@@ -378,7 +385,7 @@ pub struct Crew {
 
 impl Default for Crew {
     fn default() -> Self {
-        Crew { on: false, style: Style::default(), keep_hud: false, dir: Director::new(Style::default()), pos: Vec3::ZERO, look: Vec3::ZERO, orbit: 0.0, thinned: None, thin_wait: 0.0, variant: Variant::default(), recheck: 0.0, ready: false, health: 0.0, place: None, feet: Vec3::ZERO }
+        Crew { on: false, style: Style::default(), keep_hud: false, dir: Director::new(Style::default()), pos: Vec3::ZERO, look: Vec3::ZERO, orbit: 0.0, thinned: None, thin_wait: 0.0, thin_queue: Vec::new(), variant: Variant::default(), recheck: 0.0, ready: false, health: 0.0, place: None, feet: Vec3::ZERO }
     }
 }
 
@@ -471,6 +478,15 @@ fn snap(p: Vec3, grid: f32) -> Vec3 {
 /// chunks it touches are meshed again a few at a time).
 pub fn thin(mut crew: ResMut<Crew>, me: Res<Me>, mut cover: ResMut<crate::mesh::Cover>, mut voxels: ResMut<Voxels>, chunks: Res<crate::mesh::ChunkEntities>, time: Res<Time>) {
     crew.thin_wait -= time.delta_secs();
+    // the chunks it marked are meshed again a few a frame, nearest the camera first, so a hitch is spread out
+    for _ in 0..4 {
+        match crew.thin_queue.pop() {
+            Some(c) => {
+                voxels.dirty.insert(c);
+            }
+            None => break,
+        }
+    }
     let want = me.crew.map(|e| crate::mesh::Thin {
         camera: snap(e.at, 1.0),
         player: snap(me.pos + Vec3::Y * HEAD, 1.0),
@@ -482,20 +498,22 @@ pub fn thin(mut crew: ResMut<Crew>, me: Res<Me>, mut cover: ResMut<crate::mesh::
     }
     crew.thin_wait = 0.12;
     // the chunks of leaves and plants that the old or the new clearing reaches
-    let mut reach = |t: &crate::mesh::Thin| {
+    let mut reach: Vec<IVec3> = Vec::new();
+    for t in crew.thinned.iter().chain(want.iter()) {
         let (lo, hi) = t.chunks();
-        for c in chunks.detail.keys() {
-            if c.cmpge(lo).all() && c.cmple(hi).all() {
-                voxels.dirty.insert(*c);
-            }
-        }
-    };
-    if let Some(t) = &crew.thinned {
-        reach(t);
+        reach.extend(chunks.detail.keys().filter(|c| c.cmpge(lo).all() && c.cmple(hi).all()));
     }
-    if let Some(t) = &want {
-        reach(t);
-    }
+    // what's still waiting from before stays in line
+    reach.extend(crew.thin_queue.drain(..));
+    reach.sort_unstable_by_key(|c| (c.x, c.y, c.z));
+    reach.dedup();
+    // popped from the end: the nearest last
+    let at = want.map_or(me.pos, |t| t.camera);
+    reach.sort_by(|a, b| {
+        let d = |c: &IVec3| (c.as_vec3() * crate::world::CHUNK as f32 + Vec3::splat(16.0)).distance(at);
+        d(b).total_cmp(&d(a))
+    });
+    crew.thin_queue = reach;
     cover.thin = want;
     crew.thinned = want;
 }
@@ -770,5 +788,28 @@ mod tests {
         assert!(!t.holds(20, 10, 12), "far to the side");
         // wide near the camera, narrow near the player
         assert!(t.holds(12, 10, 10) && !t.holds(12, 10, 16));
+    }
+
+    #[test]
+    fn the_camera_never_ends_up_inside_the_player() {
+        let mut v = air();
+        let stone = crate::blocks::by_name("Stone").unwrap();
+        let g = geo();
+        // walls all round at an arm's length
+        for x in -2i32..=2 {
+            for z in -2i32..=2 {
+                if x.abs() == 2 || z.abs() == 2 {
+                    for y in 101..110 {
+                        v.set(IVec3::new(g.feet.x.floor() as i32 + x, y, g.feet.z.floor() as i32 + z), stone);
+                    }
+                }
+            }
+        }
+        let head = g.feet + Vec3::Y * HEAD;
+        for shot in [Shot::Chase, Shot::Lead, Shot::Shoulder, Shot::Low, Shot::Orbit] {
+            let (want, _) = frame(shot, &g, 1.0, 0.0);
+            let at = fit(&v, head, want);
+            assert!(at.distance(head) >= 0.99, "{shot:?} inside the player at {:?}", at.distance(head));
+        }
     }
 }
