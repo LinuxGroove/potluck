@@ -23,9 +23,12 @@ struct Test {
     began: Option<f32>,
     stopped: Option<f32>,
     frames: Vec<f32>,
+    /// Where the thickest nearby forest is, and whether we've gone there.
+    forest: Option<(i32, i32)>,
+    gone: bool,
 }
 
-pub fn add(app: &mut App, secs: f32, quality: Option<String>, record: bool) {
+pub fn add(app: &mut App, secs: f32, quality: Option<String>, record: bool, forest: bool) {
     let quality = quality.and_then(|q| match q.as_str() {
         "720x30" => Some(Quality::P720x30),
         "1080x30" => Some(Quality::P1080x30),
@@ -33,8 +36,46 @@ pub fn add(app: &mut App, secs: f32, quality: Option<String>, record: bool) {
         "1440x60" => Some(Quality::P1440x60),
         _ => None,
     });
-    app.insert_resource(Test { secs, record, quality, ready: 0.0, began: None, stopped: None, frames: Vec::new() })
+    app.insert_resource(Test { secs, record, quality, ready: 0.0, began: None, stopped: None, frames: Vec::new(), forest: if forest { find_forest() } else { None }, gone: false })
         .add_systems(Update, drive.after(crate::input::read).before(crate::ui::menu_input));
+}
+
+/// The nearest rainforest, or failing that forest, to where play starts, by
+/// looking at the land's biomes every 16 blocks.
+fn find_forest() -> Option<(i32, i32)> {
+    use crate::world::Biome;
+    const N: i32 = 50;
+    let (cx, cz) = (186, 288);
+    // 1 for forest, 2 for rainforest, at every 16 blocks
+    let at = |i: i32, j: i32| match crate::world::biome(crate::SEED, (cx + i * 16) as f32, (cz + j * 16) as f32) {
+        Biome::Rainforest => 2,
+        Biome::Forest => 1,
+        _ => 0,
+    };
+    let grid: Vec<Vec<i32>> = (-N..=N).map(|i| (-N..=N).map(|j| at(i, j)).collect()).collect();
+    let mut best: Option<(i32, i32, i32)> = None;
+    // the cell with the most forest within 96 blocks of it, nearer winning a tie
+    for i in 6..2 * N - 5 {
+        for j in 6..2 * N - 5 {
+            if grid[i as usize][j as usize] == 0 {
+                continue;
+            }
+            let mut sum = 0;
+            for di in -6..=6 {
+                for dj in -6..=6 {
+                    sum += grid[(i + di) as usize][(j + dj) as usize];
+                }
+            }
+            let d = (i - N) * (i - N) + (j - N) * (j - N);
+            if best.is_none_or(|(_, _, bs)| sum * 1000 - d > bs) {
+                best = Some((i, j, sum * 1000 - d));
+            }
+        }
+    }
+    let (i, j, _) = best?;
+    let (x, z) = (cx + (i - N) * 16, cz + (j - N) * 16);
+    info!("filmtest: filming in the thickest forest, at {x}, {z}");
+    Some((x, z))
 }
 
 /// Seconds the world settles before filming, and the file is waited for after.
@@ -53,6 +94,12 @@ fn drive(real: Res<Time<Real>>, mut t: ResMut<Test>, mut c: ResMut<Controls>, mu
         // Back, as a player closes it (a second apart, so it isn't held)
         c.back = (real.elapsed_secs() * 2.0).fract() < 0.1;
         t.ready = t.ready.min(3.0);
+        return;
+    }
+    if let (Some((x, z)), false, true) = (t.forest, t.gone, t.ready >= SETTLE) {
+        t.gone = true;
+        t.ready = 0.0;
+        acts.0.push(Act::Say(format!("/tp {x} {z}")));
         return;
     }
     if t.ready < SETTLE {

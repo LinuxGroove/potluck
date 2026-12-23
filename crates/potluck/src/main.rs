@@ -397,7 +397,7 @@ fn main() {
     }
     // for trying the camera crew and recorder: --play --filmtest=SECONDS [--filmquality=1080x60] [--filmnorecord]
     if let Some(secs) = opt("filmtest").and_then(|s| s.parse::<f32>().ok()) {
-        filmtest::add(&mut app, secs, opt("filmquality"), !args.iter().any(|a| a == "--filmnorecord"));
+        filmtest::add(&mut app, secs, opt("filmquality"), !args.iter().any(|a| a == "--filmnorecord"), args.iter().any(|a| a == "--filmforest"));
     }
     // a scripted play-through, recorded: --demo=DIR [--size=1280x720]
     if let Some(dir) = opt("demo") {
