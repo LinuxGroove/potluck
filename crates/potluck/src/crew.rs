@@ -265,7 +265,7 @@ pub fn fit(voxels: &Voxels, head: Vec3, want: Vec3) -> Vec3 {
         return head;
     }
     let way = d / len;
-    let mut s = crate::stage::view::clear(voxels, head, way, len);
+    let mut s = clear(voxels, head, way, len);
     // room for the lens as well as the camera: a leaf a hand away fills the screen
     while s > 0.3 && !roomy(voxels, head + way * s) {
         s -= 0.25;
@@ -299,7 +299,7 @@ pub fn crowd(voxels: &Voxels, things: &[(Vec3, f32)], at: Vec3, look: Vec3, head
     let side = Vec3::Y.cross(fwd).try_normalize().unwrap_or(Vec3::X);
     let up = fwd.cross(side);
     let hit = |way: Vec3, far: f32| -> bool {
-        if crate::stage::view::clear(voxels, at, way, far) < far {
+        if clear(voxels, at, way, far) < far {
             return true;
         }
         things.iter().any(|(c, r)| {
@@ -325,9 +325,30 @@ pub fn crowd(voxels: &Voxels, things: &[(Vec3, f32)], at: Vec3, look: Vec3, head
     score
 }
 
+/// Whether something the film camera can't see through stands in this block:
+/// leaves don't, since the crew clears them out of its way (`thin`).
+fn walled(voxels: &Voxels, p: Vec3) -> bool {
+    let id = voxels.at(p.floor().as_ivec3());
+    crate::blocks::is_solid(id) && !crate::blocks::is_leaves(id)
+}
+
+/// Stops short of walls on the way from `eye` along `way`; leaves aren't
+/// walls (see `walled`).
+fn clear(voxels: &Voxels, eye: Vec3, way: Vec3, far: f32) -> f32 {
+    let mut s = 0.0;
+    while s < far {
+        s += 0.1;
+        if walled(voxels, eye + way * s) {
+            return (s - 0.4).max(0.3);
+        }
+    }
+    far
+}
+
 /// Whether the camera has some room round it, not just room for a point.
 pub fn roomy(voxels: &Voxels, at: Vec3) -> bool {
-    !crate::player::blocked(voxels, at - Vec3::splat(0.4), Vec3::splat(0.8))
+    let h = 0.4;
+    !(-1..=1).any(|x| (-1..=1).any(|y| (-1..=1).any(|z| walled(voxels, at + Vec3::new(x as f32, y as f32, z as f32) * h))))
 }
 
 /// The fastest the camera ever moves between shots, blocks a second.
@@ -344,6 +365,9 @@ pub struct Crew {
     pos: Vec3,
     look: Vec3,
     orbit: f32,
+    /// The leaves cleared away round the camera, and when it may change.
+    thinned: Option<crate::mesh::Thin>,
+    thin_wait: f32,
     variant: Variant,
     recheck: f32,
     ready: bool,
@@ -354,7 +378,7 @@ pub struct Crew {
 
 impl Default for Crew {
     fn default() -> Self {
-        Crew { on: false, style: Style::default(), keep_hud: false, dir: Director::new(Style::default()), pos: Vec3::ZERO, look: Vec3::ZERO, orbit: 0.0, variant: Variant::default(), recheck: 0.0, ready: false, health: 0.0, place: None, feet: Vec3::ZERO }
+        Crew { on: false, style: Style::default(), keep_hud: false, dir: Director::new(Style::default()), pos: Vec3::ZERO, look: Vec3::ZERO, orbit: 0.0, thinned: None, thin_wait: 0.0, variant: Variant::default(), recheck: 0.0, ready: false, health: 0.0, place: None, feet: Vec3::ZERO }
     }
 }
 
@@ -435,6 +459,45 @@ impl Crew {
         }
         eye_to(self.pos, self.look)
     }
+}
+
+/// The spot on a grid of this many blocks nearest `p`.
+fn snap(p: Vec3, grid: f32) -> Vec3 {
+    (p / grid).round() * grid
+}
+
+/// Clears the leaves between the film camera and the player, so a thick
+/// canopy never hides the shot (only while the crew's camera is in use; the
+/// chunks it touches are meshed again a few at a time).
+pub fn thin(mut crew: ResMut<Crew>, me: Res<Me>, mut cover: ResMut<crate::mesh::Cover>, mut voxels: ResMut<Voxels>, chunks: Res<crate::mesh::ChunkEntities>, time: Res<Time>) {
+    crew.thin_wait -= time.delta_secs();
+    let want = me.crew.map(|e| crate::mesh::Thin {
+        camera: snap(e.at, 2.0),
+        player: snap(me.pos + Vec3::Y * HEAD, 2.0),
+        wide: 3.2,
+        narrow: 1.3,
+    });
+    if want == crew.thinned || (want.is_some() && crew.thin_wait > 0.0) {
+        return;
+    }
+    crew.thin_wait = 0.3;
+    // the chunks of leaves and plants that the old or the new clearing reaches
+    let mut reach = |t: &crate::mesh::Thin| {
+        let (lo, hi) = t.chunks();
+        for c in chunks.detail.keys() {
+            if c.cmpge(lo).all() && c.cmple(hi).all() {
+                voxels.dirty.insert(*c);
+            }
+        }
+    };
+    if let Some(t) = &crew.thinned {
+        reach(t);
+    }
+    if let Some(t) = &want {
+        reach(t);
+    }
+    cover.thin = want;
+    crew.thinned = want;
 }
 
 /// A camera at `at` looking at `look`, level.
@@ -696,5 +759,16 @@ mod tests {
         assert_ne!(crew.variant, Variant::default());
         let at = crew.pos;
         assert!(crowd(&v, &things, at, look, head) < 0.3, "{}", crowd(&v, &things, at, look, head));
+    }
+
+    #[test]
+    fn leaves_in_the_cone_are_left_out_of_the_mesh() {
+        let t = crate::mesh::Thin { camera: Vec3::new(10.0, 10.0, 10.0), player: Vec3::new(10.0, 10.0, 16.0), wide: 3.0, narrow: 1.0 };
+        assert!(t.holds(10, 10, 10), "at the camera");
+        assert!(t.holds(10, 10, 13), "between");
+        assert!(!t.holds(10, 10, 24), "far past the player");
+        assert!(!t.holds(20, 10, 12), "far to the side");
+        // wide near the camera, narrow near the player
+        assert!(t.holds(12, 10, 10) && !t.holds(12, 10, 16));
     }
 }

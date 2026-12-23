@@ -290,7 +290,8 @@ fn main() {
         .init_resource::<film::Film>()
         .init_resource::<crew::Crew>()
         .init_resource::<record::Record>()
-        .add_systems(Update, (crew::step.after(film::fly).before(player::place_camera), film::sync.after(crew::step), record::capture, record::finished))
+        .add_systems(Update, (crew::step.after(film::fly).before(player::place_camera),
+            crew::thin.after(crew::step), film::sync.after(crew::step), record::capture, record::finished))
         .add_systems(Update, (film::fly.after(input::read).before(ui::menu_input).before(player::place_camera), film::says))
         .add_systems(PostUpdate, film::hide.before(bevy::ui::UiSystems::Prepare))
         // whose screen it is, before any of Potluck's parts draw (which are `after(Sim)`)

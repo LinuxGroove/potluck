@@ -38,6 +38,39 @@ pub struct Cover {
     /// as the season turns (`seasons`).
     pub autumn: f32,
     pub winter: f32,
+    /// Leaves left out of the meshes round the film camera (`Thin`).
+    pub thin: Option<Thin>,
+}
+
+/// Leaves to leave out round the film camera, so branches in its way don't
+/// fill the picture: a cone from the camera (wide) to the player (narrow).
+/// Only the film crew sets it, so ordinary play is drawn as always.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Thin {
+    pub camera: Vec3,
+    pub player: Vec3,
+    /// Blocks round the camera and round the player.
+    pub wide: f32,
+    pub narrow: f32,
+}
+
+impl Thin {
+    /// Whether the block at `(x, y, z)` is in the cone.
+    pub fn holds(&self, x: i32, y: i32, z: i32) -> bool {
+        let p = Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5);
+        let d = self.player - self.camera;
+        let len2 = d.length_squared().max(1e-4);
+        let t = ((p - self.camera).dot(d) / len2).clamp(0.0, 1.0);
+        p.distance(self.camera + d * t) < self.wide + (self.narrow - self.wide) * t
+    }
+
+    /// The chunks it reaches, as corners (inclusive) in chunk coordinates.
+    pub fn chunks(&self) -> (IVec3, IVec3) {
+        let r = self.wide.max(self.narrow) + 1.0;
+        let lo = (self.camera.min(self.player) - Vec3::splat(r)).floor().as_ivec3();
+        let hi = (self.camera.max(self.player) + Vec3::splat(r)).floor().as_ivec3();
+        (lo.div_euclid(IVec3::splat(CHUNK)), hi.div_euclid(IVec3::splat(CHUNK)))
+    }
 }
 
 /// The steps the land turns in: leaves turn and snow comes in a few waves,
@@ -74,7 +107,7 @@ impl Off {
 
 impl Default for Cover {
     fn default() -> Self {
-        Cover { density: 1.0, shadows: true, fin_shadows: true, off: Off::default(), autumn: 0.0, winter: 0.0 }
+        Cover { density: 1.0, shadows: true, fin_shadows: true, off: Off::default(), autumn: 0.0, winter: 0.0, thin: None }
     }
 }
 
@@ -86,7 +119,7 @@ impl Cover {
             Tier::Medium => (0.8, false),
             Tier::High | Tier::Ultra => (1.0, true),
         };
-        Cover { density, shadows, fin_shadows: tier != Tier::Low, off: Off::from_env(), autumn: 0.0, winter: 0.0 }
+        Cover { density, shadows, fin_shadows: tier != Tier::Low, off: Off::from_env(), autumn: 0.0, winter: 0.0, thin: None }
     }
 }
 
@@ -304,6 +337,11 @@ pub fn wind(time: Res<Time>, wind: Option<Res<Wind>>, mut weights: Query<&mut Mo
 }
 
 impl MeshData {
+    /// How many triangle corners it has.
+    pub fn corners(&self) -> usize {
+        self.idx.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.idx.is_empty()
     }
@@ -1101,11 +1139,13 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
     });
     let snowy_top = |x: i32, y: i32, z: i32| snow.as_ref().is_some_and(|s| s[((z - o.z) * CHUNK + (x - o.x)) as usize] == y + 1) && !is_bare(w, IVec3::new(x, y, z));
     let opaque = |x: i32, y: i32, z: i32| blocks::is_opaque(w.get(x, y, z));
+    // leaves the film camera has cleared away
+    let gone = |x: i32, y: i32, z: i32, id: BlockId| cover.thin.is_some_and(|t| blocks::is_leaves(id) && t.holds(x, y, z));
     for y in o.y..o.y + CHUNK {
         for z in o.z..o.z + CHUNK {
             for x in o.x..o.x + CHUNK {
                 let id = w.get(x, y, z);
-                if id == AIR {
+                if id == AIR || gone(x, y, z, id) {
                     continue;
                 }
                 let def = blocks::block(id);
@@ -1188,6 +1228,7 @@ pub fn mesh_chunk(w: &Voxels, atlas: &BlockAtlas, c: IVec3, cover: Cover, detail
                         for f in &FACES {
                             let (nx, ny, nz) = (x + f.n[0], y + f.n[1], z + f.n[2]);
                             let nb = w.get(nx, ny, nz);
+                            let nb = if gone(nx, ny, nz, nb) { AIR } else { nb };
                             if blocks::is_opaque(nb) || (def.shape == Shape::Cutout && nb == id) {
                                 continue;
                             }
