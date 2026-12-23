@@ -395,6 +395,10 @@ fn main() {
         // the first time the game starts, birthday, linking and a look come before anything else
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::FirstRun));
     }
+    // for trying the camera crew and recorder: --play --filmtest=SECONDS [--filmquality=1080x60] [--filmnorecord]
+    if let Some(secs) = opt("filmtest").and_then(|s| s.parse::<f32>().ok()) {
+        filmtest::add(&mut app, secs, opt("filmquality"), !args.iter().any(|a| a == "--filmnorecord"));
+    }
     // a scripted play-through, recorded: --demo=DIR [--size=1280x720]
     if let Some(dir) = opt("demo") {
         let film = opt("film").and_then(|f| f.split_once(':').map(|(n, p)| (n.to_string(), p.to_string())));

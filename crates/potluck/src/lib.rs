@@ -25,6 +25,7 @@ pub mod creations;
 pub mod creatures;
 pub mod autoplay;
 pub mod demo;
+pub mod filmtest;
 pub mod game;
 pub mod discover;
 pub mod games;
