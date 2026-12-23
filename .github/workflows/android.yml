@@ -132,6 +132,24 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu swiftshader_indirect -feature Vulkan
           script: tools/android-smoke.sh build/android/*.apk build/android-smoke
+      # while Android is new: what it drew and said, small, in the log itself
+      - name: What the emulator showed
+        if: always()
+        run: |
+          grep -hE "WARN|ERROR|panic|adapter|AdapterInfo" build/android-smoke/logs/potluck.log | cut -c1-300 | sort | uniq -c | sort -rn | head -40 || true
+          grep -E "ANR|AndroidRuntime|Fatal signal|not responding|lowmemorykiller" build/android-smoke/logcat.txt | cut -c1-300 | tail -40 || true
+          pip install --quiet --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, glob, io
+          from PIL import Image
+          for f in sorted(glob.glob("build/android-smoke/*.png")):
+              i = Image.open(f).convert("RGB")
+              size = i.size
+              i.thumbnail((640, 640))
+              b = io.BytesIO()
+              i.save(b, "JPEG", quality=60)
+              print("PICTURE", f.split("/")[-1], size, base64.b64encode(b.getvalue()).decode())
+          PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
