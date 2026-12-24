@@ -71,7 +71,7 @@ PR 217 moves the market server to private repos. The split follows that rule (pu
 |---|---|
 | Renderer, tile format, `--map`, the setting, the node's upload | `LinuxGroove/potluck` (public, AGPL; it is part of `potluck-server`, which anyone can run) |
 | Viewer (`map.js`, CSS), the page's design | `LinuxGroove/potluck` under `site/` |
-| `/api/fleet/maptiles`, the tile store, `/api/public/map/*`, `/map/<world>`, the console's Hide controls, the markers table | `LinuxGroove/potluck-market` (private) once the split lands; until then `crates/share-service` in potluck, built so the move is a rename |
+| `/api/fleet/maptiles`, the tile store, `/api/public/map/*`, `/map/<world>`, the console's Hide controls, the markers table | `LinuxGroove/potluck-market` (private; PR 217 has merged, so the service code is no longer in this repo and pins this one as a submodule) |
 
 Self-hosters get the renderer and the viewer, so a server of their own can publish its map to its own status page with no market.
 
