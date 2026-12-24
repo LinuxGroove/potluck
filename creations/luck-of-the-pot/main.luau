@@ -39,11 +39,12 @@ local STORY: { { id: string, title: string, text: string, at: vector?, has: stri
 	{ id = "mark", title = "The Adventurer's Mark", text = "Return to Master Ellin. She has something for you.", at = vector.create(196, 64, 186) },
 	-- Act 2, Hearth and Field: each beat is done by holding the thing.
 	{ id = "seeds", title = "Something to Sow", text = "Ellin's cousin farms past the east gate. Find Seeds (break tall grass) and keep them.", at = nil, has = "Seeds" },
+	{ id = "berries", title = "Wild Berries", text = "Berry bushes grow at the wood's edge. Pick some Berries.", at = nil, has = "Berries" },
+	{ id = "wool", title = "Shear a Woolly", text = "Woollies give Wool when you use Shears on them. Bring some home.", at = nil, has = "Cream wool" },
+	{ id = "dye", title = "A Little Color", text = "Dye is made from flowers. Bring one Red dye.", at = nil, has = "Red dye" },
 	{ id = "milk", title = "Milk for the Feast", text = "Feed a goat and fill a bucket: the feast needs milk.", at = nil, has = "Milk bucket" },
 	{ id = "honey", title = "A Bee's Gift", text = "The bees keep honey in their hives. Bring some home.", at = nil, has = "Honey" },
 	{ id = "bread", title = "Bake Bread", text = "Wheat, a furnace and patience: make a loaf of Bread.", at = nil, has = "Bread" },
-	{ id = "wool", title = "Shear a Woolly", text = "Shears and a patient Woolly give Wool. Make a Wool cap.", at = nil, has = "Wool cap" },
-	{ id = "dye", title = "A Little Color", text = "Dye is made from flowers. Bring one Red dye.", at = nil, has = "Red dye" },
 	{ id = "coal", title = "Into the Dark", text = "Light is life below. Mine Coal.", at = nil, has = "Coal" },
 	{ id = "copper", title = "First Metal", text = "Find copper and smelt a Copper ingot in a furnace.", at = nil, has = "Copper ingot" },
 	{ id = "iron", title = "Iron Will", text = "Iron needs a hotter fire and a better pick. Smelt an Iron ingot.", at = nil, has = "Iron ingot" },
@@ -230,7 +231,7 @@ local ERRANDS: { Errand } = {
 	{ title = "Tansy's inkcaps", says = "Bring Tansy 3 mushrooms from the wood's edge and she'll teach you her tea.", wants = { "Mushrooms" }, n = 3, coins = 8 },
 	{ title = "Soup night", says = "The tavern needs 5 potatoes or beets for soup night. They go in the pot, not your belly.", wants = { "Potatoes", "Beets" }, n = 5, coins = 12 },
 	{ title = "Stone for the oven", says = "Bring 8 cobblestone to Brack at the kiln. He's rebuilding it, again.", wants = { "Cobblestone" }, n = 8, coins = 15 },
-	{ title = "Wool for winter", says = "3 wool for Nan's loom. She'll trade a dyed cloak pattern for it.", wants = { "Wool" }, n = 3, coins = 9 },
+	{ title = "Wool for winter", says = "3 wool for Nan's loom. She'll trade a dyed cloak pattern for it.", wants = { "Cream wool" }, n = 3, coins = 9 },
 }
 
 -- The one board the whole town shares (Scripts::shared): a gate of trust
