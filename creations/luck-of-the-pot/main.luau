@@ -149,7 +149,7 @@ world.every(2, function()
 	for _, p in world.players() do
 		local at = p.position
 		local dx, dz = at.x - CAMP_X, at.z - CAMP_Z
-		if dx * dx + dz * dz < 36 and world.health(p) < 20 then
+		if dx * dx + dz * dz < 36 and (world.health(p) or 20) < 20 then
 			world.heal(p, 1)
 		end
 	end
