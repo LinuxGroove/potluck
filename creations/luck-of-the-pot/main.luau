@@ -42,6 +42,22 @@ local STORY: { { id: string, title: string, text: string, at: vector?, has: stri
 	{ id = "milk", title = "Milk for the Feast", text = "Feed a goat and fill a bucket: the feast needs milk.", at = nil, has = "Milk bucket" },
 	{ id = "honey", title = "A Bee's Gift", text = "The bees keep honey in their hives. Bring some home.", at = nil, has = "Honey" },
 	{ id = "bread", title = "Bake Bread", text = "Wheat, a furnace and patience: make a loaf of Bread.", at = nil, has = "Bread" },
+	{ id = "wool", title = "Shear a Woolly", text = "Shears and a patient Woolly give Wool. Make a Wool cap.", at = nil, has = "Wool cap" },
+	{ id = "dye", title = "A Little Color", text = "Dye is made from flowers. Bring one Red dye.", at = nil, has = "Red dye" },
+	{ id = "coal", title = "Into the Dark", text = "Light is life below. Mine Coal.", at = nil, has = "Coal" },
+	{ id = "copper", title = "First Metal", text = "Find copper and smelt a Copper ingot in a furnace.", at = nil, has = "Copper ingot" },
+	{ id = "iron", title = "Iron Will", text = "Iron needs a hotter fire and a better pick. Smelt an Iron ingot.", at = nil, has = "Iron ingot" },
+	{ id = "crystal", title = "Something Shining", text = "Crystals grow where geodes hide. Bring home a Crystal.", at = nil, has = "Crystal" },
+	{ id = "core", title = "What the Sentinels Guard", text = "Stone Sentinels guard moonsilver. Take a Sentinel core.", at = nil, has = "Sentinel core" },
+	{ id = "rod", title = "The Sea Provides", text = "Make a Fishing rod and catch a Raw fish.", at = nil, has = "Raw fish" },
+	{ id = "bow", title = "A Steady Hand", text = "Craft a Bow for the road.", at = nil, has = "Bow" },
+	{ id = "guard", title = "Armored", text = "Put something between you and the night: an Iron coat.", at = nil, has = "Iron coat" },
+	{ id = "leather", title = "Boar Season", text = "Bramble Boars leave Leather. Bring some home.", at = nil, has = "Leather" },
+	{ id = "feather", title = "Light as a Feather", text = "A Feather from a hen or a songbird.", at = nil, has = "Feather" },
+	{ id = "moon", title = "Moonsilver", text = "The Long Dusk needs moonsilver. Smelt a Moonsilver ingot.", at = nil, has = "Moonsilver ingot" },
+	{ id = "dust", title = "Gloom Dust", text = "Gloomlings leave Gloom dust, the Dusk's coin.", at = nil, has = "Gloom dust" },
+	{ id = "ember", title = "Ember in Hand", text = "Ember Imps leave an Ember. Carry it across the Dusk.", at = nil, has = "Ember" },
+	{ id = "tag", title = "Leave Your Mark", text = "Craft a Tag: the sign that you were here and will share.", at = nil, has = "Tag" },
 }
 
 world.goals((function()
@@ -146,7 +162,7 @@ function Ellin:used(p: world.Player)
 	advance(p, "ellin")
 	local id, title = next_beat(p)
 	if not id then
-		tell(p, "Ellin: The board outside has work. Tansy needs mushrooms; Brack needs stone. Come back when you've coins to spare.")
+		tell(p, "Ellin: You have met the whole pot, borrower. The Open Pot is yours: share a creation, host a friend, keep the table full. The board outside still has work.")
 		return
 	end
 	if id == "dig" then
@@ -161,6 +177,12 @@ function Ellin:used(p: world.Player)
 		tell(p, "Ellin: So you can dig, make, cook and deal. Take this: the Adventurer's Mark. The Fellowship of guilds will know you now.")
 		pay(p, 50)
 		world.give(p, "Chestplate", 1)
+	else
+		for _, beat in STORY do
+			if beat.id == id then
+				tell(p, "Ellin: " .. beat.title .. ". " .. beat.text)
+			end
+		end
 	end
 end
 
