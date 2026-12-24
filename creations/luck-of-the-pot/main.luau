@@ -145,7 +145,7 @@ end
 local Ellin = world.creature {
 	name = "Ellin",
 	speed = 0,
-	size = { 1.4, 2.6, 1.4 }, -- a wide box so a press at her lands on her, not on the herd round her
+	size = { 2.0, 3.0, 2.0 }, -- a wide box so a press at her lands on her, not on the herd round her
 	doors = true,
 	body = {
 		{ "body", size = { 0.7, 1.1, 0.45 }, at = { 0, 1.05, 0 }, color = "#5a4a68" },
@@ -186,7 +186,7 @@ end
 function Ellin:used(p: world.Player)
 	advance(p, "ellin")
 	local owed = spend.points[p.id] or 0
-	if owed > 0 and spend.ask then
+	if owed > 0 and spend.ask and asked[p.id] ~= nil then
 		spend.points[p.id] = 0
 		spend.ask(p, owed)
 		return
@@ -431,21 +431,27 @@ local function stat_of(p: world.Player, name: string): number
 	return (sheet[p.id] or {})[name] or 8
 end
 local function ask_stats(p: world.Player, points: number)
-	local choices: { string } = {}
+	-- "Decide later" comes first, so a stray Enter never spends a point
+	local choices: { string } = { "Decide later" }
 	for _, s in STATS do
 		table.insert(choices, s .. " (now " .. stat_of(p, s) .. ")")
 	end
-	table.insert(choices, "Decide later")
 	ui.ask(p, {
 		title = "You feel stronger" .. (points > 1 and " (" .. points .. " points)" or ""),
 		text = "Where shall the point go?",
 		choices = choices,
 	}, function(_q, choice)
-		if choice and choice <= #STATS then
+		local which = choice and choice - 1 or 0
+		if which >= 1 and which <= #STATS then
 			sheet[p.id] = sheet[p.id] or {}
-			sheet[p.id][STATS[choice]] = stat_of(p, STATS[choice]) + 1
+			sheet[p.id][STATS[which]] = stat_of(p, STATS[which]) + 1
 			store.set("sheet", sheet)
-			tell(p, STATS[choice] .. " rises to " .. stat_of(p, STATS[choice]) .. ".")
+			tell(p, STATS[which] .. " rises to " .. stat_of(p, STATS[which]) .. ".")
+			if points > 1 then
+				spend.points[p.id] = (spend.points[p.id] or 0) + points - 1
+			end
+		else
+			spend.points[p.id] = (spend.points[p.id] or 0) + points
 		end
 	end)
 end
