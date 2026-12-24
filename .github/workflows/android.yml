@@ -58,7 +58,8 @@ jobs:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
-          cache-on-failure: true
+          # pull requests read main's cache but don't each write their own
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -95,7 +96,8 @@ jobs:
           targets: x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
-          cache-on-failure: true
+          # pull requests read main's cache but don't each write their own
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -132,7 +134,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -camera-back none -gpu swiftshader_indirect -feature Vulkan
           script: tools/android-smoke.sh build/android/*.apk build/android-smoke
-      # while Android is new: what it drew and said, small, in the log itself
+      # what it said, in the log itself, and that it drew something
       - name: What the emulator showed
         if: always()
         run: |
@@ -142,18 +144,13 @@ jobs:
           grep -E "ANR|AndroidRuntime|Fatal signal|not responding|lowmemorykiller" build/android-smoke/logcat.txt | cut -c1-300 | tail -40 || true
           pip install --quiet --break-system-packages pillow
           python3 - <<'PY'
-          import base64, glob, io, sys
+          import glob, sys
           from PIL import Image
           black = []
           for f in sorted(glob.glob("build/android-smoke/*.png")):
               i = Image.open(f).convert("RGB")
-              size = i.size
-              dark = max(hi for _, hi in i.getextrema()) < 40
-              i.thumbnail((640, 640))
-              b = io.BytesIO()
-              i.save(b, "JPEG", quality=60)
-              print("PICTURE", f.split("/")[-1], size, base64.b64encode(b.getvalue()).decode())
-              if dark:
+              print(f, i.size)
+              if max(hi for _, hi in i.getextrema()) < 40:
                   black.append(f)
           if black:
               sys.exit(f"black, so the game drew nothing: {black}")
