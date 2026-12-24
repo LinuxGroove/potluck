@@ -108,12 +108,19 @@ fn music_tracks() -> music::Tracks {
     })
 }
 
+/// What the game was started with: the command line, or on Android, which has
+/// none, what mobile/android read from `args.txt` (POTLUCK_ARGS).
+fn launch_args() -> impl Iterator<Item = String> {
+    let more = std::env::var("POTLUCK_ARGS").unwrap_or_default();
+    std::env::args().chain(more.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+}
+
 /// In a browser there's no command line: the page's address stands in for it,
 /// `?play&lighting=low` working as `--play --lighting=low`.
-fn main() {
+pub fn main() {
     // `--test=` and `--typecheck=` check a creation in the terminal and stop,
     // with no window, so anyone with only the game can run them
-    for a in std::env::args() {
+    for a in launch_args() {
         if let Some(what) = a.strip_prefix("--test=") {
             std::process::exit(potluck::cli::test("potluck", what, potluck::SEED));
         }
@@ -149,7 +156,9 @@ fn main() {
     }
     let mut settings = settings::Settings::load();
     share::launch_ping(&settings.server);
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = launch_args().collect();
+    // what made the last game stop isn't tried again
+    let let_go = if cfg!(target_os = "android") { render::recover(&settings::data_dir(), &mut settings) } else { None };
     let opt = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("--{k}=")).map(|s| s.to_string()));
     // try a lighting tier without changing the setting: --lighting=high
     if let Some(l) = opt("lighting") {
@@ -200,6 +209,11 @@ fn main() {
     let big_blocks = std::env::var("POTLUCK_GPU_BLOCKS").is_ok_and(|v| v == "big");
     let wgpu = bevy::render::settings::WgpuSettings {
         memory_hints: if big_blocks { bevy::render::settings::MemoryHints::Performance } else { bevy::render::settings::MemoryHints::MemoryUsage },
+        // the Pixel 11's PowerVR driver aborts the game while it builds the
+        // shaders for culling on the graphics chip (bevyengine/bevy#25788;
+        // Bevy leaves them out on the Pixel 10 by its exact name). Without
+        // this feature Bevy never makes them, on any phone.
+        disabled_features: cfg!(target_os = "android").then_some(bevy::render::settings::WgpuFeatures::INDIRECT_FIRST_INSTANCE),
         ..default()
     };
     app.add_plugins(DefaultPlugins.set(bevy::render::RenderPlugin { render_creation: wgpu.into(), ..default() }).set(bevy::log::LogPlugin { custom_layer: crashlog::layer, ..default() }).set(WindowPlugin {
@@ -343,6 +357,12 @@ fn main() {
     // what it holds in memory, logged on quitting (and every so often with
     // --memory[=seconds] or POTLUCK_MEMORY=seconds)
     memory::add(&mut app, &args);
+    // playing by touch: phones and tablets, or --touch to try it with a mouse
+    touch::add(&mut app, &args);
+    if let Some(was) = let_go {
+        info!("The last game stopped on {was} lighting: back to Low");
+        app.insert_resource(render::LetGo(was));
+    }
     // where a frame's time goes, logged with a shot: --timings
     if args.iter().any(|a| a == "--timings") {
         app.add_plugins((bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(), bevy::render::diagnostic::RenderDiagnosticsPlugin));
@@ -1102,7 +1122,7 @@ fn setup(
 ) {
     let atlas = textures::build(&mut images);
     let rt = render::Raytraced::new(&settings, device.as_deref());
-    commands.insert_resource(render::make_materials(&atlas, &mut images, &mut mats, &mut waters, rt, render::Tier::of(&settings.lighting)));
+    commands.insert_resource(render::make_materials(&atlas, &mut images, &mut mats, &mut waters, rt, render::Tier::drawn(&settings.lighting)));
     commands.insert_resource(atlas);
     commands.insert_resource(rt);
     commands.insert_resource(mesh::Cover::of(render::Tier::of(&settings.lighting)));
@@ -1111,9 +1131,9 @@ fn setup(
     render::spawn_sky(&mut commands, &settings, &mut media, &mut meshes, &mut mats, rt, off.as_ref());
     render::far::spawn(&mut commands, &mut mats, &mut waters);
     render::clouds::spawn(&mut commands, &mut meshes, &mut mats, &mut images);
-    render::stars::spawn(&mut commands, &mut meshes, &mut mats, &mut images, render::Tier::of(&settings.lighting));
+    render::stars::spawn(&mut commands, &mut meshes, &mut mats, &mut images, render::Tier::drawn(&settings.lighting));
     render::rainbow::spawn(&mut commands, &mut meshes, &mut mats);
-    if render::Tier::of(&settings.lighting) == render::Tier::Low {
+    if render::Tier::drawn(&settings.lighting) == render::Tier::Low {
         render::dome::spawn(&mut commands, &mut meshes, &mut mats);
     }
     if let Some(off) = off {

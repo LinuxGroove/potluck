@@ -155,7 +155,7 @@ pub fn air(
         now.air = w.clone();
     }
     let k = now.share * now.share * (3.0 - 2.0 * now.share);
-    let (a, medium) = (now.air.clone(), Tier::of(&settings.lighting) >= Tier::Medium);
+    let (a, medium) = (now.air.clone(), Tier::drawn(&settings.lighting) >= Tier::Medium);
     if let Ok((at, mut fog, mut grade, mut ex)) = cam.single_mut().map(|c| (c.0.translation, c.1, c.2, c.3)) {
         if k > 0.0 && !me.under_water {
             if let Some(c) = a.fog.or(a.horizon).or(a.sky) {

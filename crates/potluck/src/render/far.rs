@@ -566,7 +566,7 @@ pub fn follow(
     if changed {
         far.drawn_rev += 1;
     }
-    let tier = Tier::of(&settings.lighting);
+    let tier = Tier::drawn(&settings.lighting);
     let at = (Vec2::new(focus.0.x, focus.0.z) / STEP as f32).floor().as_ivec2();
     let now = (voxels.id, far.drawn_rev, at, reach(tier).to_bits(), (cover.autumn.to_bits(), cover.winter.to_bits()));
     if far.looked == Some(now) {

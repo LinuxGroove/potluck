@@ -1084,7 +1084,27 @@ pub fn problems(app: &mut App) -> Vec<String> {
             _ => return false,
         }
     };
+    // a list by touch goes on past its view: a finger scrolls it
+    let views: std::collections::HashSet<Entity> = w.query_filtered::<Entity, With<TouchView>>().iter(w).collect();
+    let scrolled = |mut e: Entity| loop {
+        if views.contains(&e) {
+            return true;
+        }
+        match tree.get(&e) {
+            Some((Some(up), _)) => e = *up,
+            _ => return false,
+        }
+    };
     let mut out = vec![];
+    let mut shown = None;
+    // the view itself is on the screen, and tall enough to be of use
+    for (n, t) in w.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<TouchView>>().iter(w) {
+        let r = rect(n, t);
+        shown = Some(r);
+        if r.max.y > win.y + 1.0 || n.content_size().y > r.height() + 1.0 && r.height() < 200.0 {
+            out.push(format!("the list's view is {:.0} to {:.0} of {:.0}", r.min.y, r.max.y, win.y));
+        }
+    }
     let mut things = w.query_filtered::<(Entity, &ComputedNode, &UiGlobalTransform, Option<&CalculatedClip>, Option<&Text>, Has<CodeView>), Or<(With<Text>, With<ImageNode>)>>();
     let found: Vec<_> = things.iter(w).map(|(e, n, t, clip, text, code)| (e, rect(n, t), clip.cloned(), text.map(|t| t.0.clone()).unwrap_or_else(|| "a picture".into()), code)).collect();
     for (e, r, clip, what, code) in found {
@@ -1101,14 +1121,16 @@ pub fn problems(app: &mut App) -> Vec<String> {
             continue;
         }
         let slack = 1.0;
-        if r.min.y < -slack || r.max.y > win.y + slack {
+        let scrolled = scrolled(e);
+        if scrolled {
+        } else if r.min.y < -slack || r.max.y > win.y + slack {
             out.push(format!("\u{201c}{what}\u{201d} runs off the {} of the screen ({:.0} to {:.0} of {:.0})", if r.min.y < 0.0 { "top" } else { "bottom" }, r.min.y, r.max.y, win.y));
         }
         if r.min.x < -slack || r.max.x > win.x + slack {
             out.push(format!("\u{201c}{what}\u{201d} runs off the side of the screen ({:.0} to {:.0} of {:.0})", r.min.x, r.max.x, win.x));
         }
         // cut off by a box above or below
-        {
+        if !scrolled {
             match clip {
                 Some(CalculatedClip::FullyClipped) => out.push(format!("\u{201c}{what}\u{201d} is hidden by its box")),
                 Some(CalculatedClip::Rects(rects)) => {
@@ -1123,6 +1145,8 @@ pub fn problems(app: &mut App) -> Vec<String> {
                 None => {}
             }
         }
+        // (only as much of a list by touch as its view shows)
+        let r = if scrolled { shown.map_or(r, |v| r.intersect(v)) } else { r };
         if !in_prompt(e) && prompts.iter().any(|p| !p.intersect(r).is_empty() && p.intersect(r).height() > 2.0 && p.intersect(r).width() > 2.0) {
             out.push(format!("\u{201c}{what}\u{201d} is under the prompts"));
         }
@@ -1133,10 +1157,11 @@ pub fn problems(app: &mut App) -> Vec<String> {
 }
 
 /// Every case at every size, and what's wrong with each.
-pub fn report(sizes: &[(u32, u32)]) -> Vec<(String, (u32, u32), Vec<String>)> {
+pub fn report(sizes: &[(u32, u32)], touch: bool) -> Vec<(String, (u32, u32), Vec<String>)> {
     let mut out = vec![];
     for &size in sizes {
         let mut a = app(size);
+        a.world_mut().resource_mut::<Controls>().pad = !touch;
         for case in cases() {
             for last in [false, true] {
                 // a fresh start for each, as the menus would be opened
@@ -1148,11 +1173,12 @@ pub fn report(sizes: &[(u32, u32)]) -> Vec<(String, (u32, u32), Vec<String>)> {
                 lib.list.remove("my-mossback");
                 lib.marks.remove("my-mossback");
                 lib.running.clear();
+                a.world_mut().resource_mut::<Focus>().touch.always = touch;
                 draw(&mut a, &case, last);
                 let mut p = problems(&mut a);
                 // chat and the map are drawn at their own size, never smaller,
                 // so under 600 lines chat's quick lines go under More below
-                if case.long || (case.name == "chat" && size.1 < 600) {
+                if case.long || touch || (case.name == "chat" && size.1 < 600) {
                     p.retain(|l| l != "it scrolls");
                 }
                 if !p.is_empty() {
@@ -1167,7 +1193,18 @@ pub fn report(sizes: &[(u32, u32)]) -> Vec<(String, (u32, u32), Vec<String>)> {
 #[test]
 fn every_menu_fits_on_the_screen() {
     crate::tests::home();
-    let bad = report(SIZES);
+    all_fit(report(SIZES, false));
+}
+
+/// A phone, a longer one, 16:9 and a 4:3 tablet, as `touch` counts them.
+#[test]
+fn every_menu_fits_for_fingers() {
+    crate::tests::home();
+    all_fit(report(&[(1600, 720), (1680, 720), (1280, 720), (960, 720)], true));
+}
+
+#[cfg(test)]
+fn all_fit(bad: Vec<(String, (u32, u32), Vec<String>)>) {
     for (name, (w, h), p) in &bad {
         println!("{name} at {w}x{h}:");
         for l in p {

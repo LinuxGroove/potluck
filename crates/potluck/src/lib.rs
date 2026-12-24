@@ -94,6 +94,7 @@ pub mod tags;
 pub mod testing;
 pub mod textures;
 pub mod time;
+pub mod touch;
 pub mod transport;
 pub mod ui;
 pub mod underground;

@@ -14804,3 +14804,26 @@ fn a_draft_goes_out_to_friends_and_a_shared_creation_goes_back_a_version() {
     assert!(acts(&lib, &focus).contains(&Act::GoBackDo(id.clone())));
     let _ = std::fs::remove_dir_all(crate::settings::data_dir().join("creations").join(&id));
 }
+
+#[test]
+fn lighting_that_stops_a_phone_is_let_go() {
+    let home = std::env::temp_dir().join(format!("potluck-stopped-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    crate::tests::home();
+    let mut s = crate::settings::Settings { lighting: "medium".into(), ..Default::default() };
+    // nothing went wrong
+    assert_eq!(crate::render::recover(&home, &mut s), None);
+    // it stopped before Medium had run for long
+    std::fs::write(home.join("stopped"), "").unwrap();
+    assert_eq!(crate::render::recover(&home, &mut s).as_deref(), Some("medium"));
+    assert_eq!(s.lighting, "low");
+    assert_eq!(crate::render::recover(&home, &mut s), None, "once");
+    // where Medium has run well, one stop isn't its doing, but two in a row are
+    s.lighting = "medium".into();
+    std::fs::write(home.join("lighting-ok"), "medium").unwrap();
+    std::fs::write(home.join("stopped"), "").unwrap();
+    assert_eq!(crate::render::recover(&home, &mut s), None);
+    std::fs::write(home.join("stopped"), "").unwrap();
+    assert_eq!(crate::render::recover(&home, &mut s).as_deref(), Some("medium"));
+    std::fs::remove_dir_all(&home).unwrap();
+}
