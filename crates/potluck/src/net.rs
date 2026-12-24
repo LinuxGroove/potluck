@@ -171,6 +171,9 @@ pub enum Msg {
     /// A player wears these pieces now (to the host, PROTOCOL 61): ids, at
     /// most `MAX_WORN`, whose files follow as `PieceFile`s.
     Wear(Vec<String>),
+    /// Whether this player is on the world's public map (to the host,
+    /// PROTOCOL 90): only adults who turned it on get a name.
+    OnMap(bool),
     /// A piece's file, under its id (both ways): kept only when it's that
     /// file and passes the checks; the host gives it to each player once.
     PieceFile { id: String, file: String },
@@ -458,6 +461,8 @@ pub struct Remote {
     pub sneak: bool,
     /// Under 13, as the player said when they joined.
     pub young: bool,
+    /// Asked to show on the public map; kept only for adults (`Msg::OnMap`).
+    pub on_map: bool,
     /// Private messages and teleports to them are off (`Rules::quiet`).
     pub quiet: bool,
     /// Came peer to peer: their key, and whether through the relay now.
@@ -548,8 +553,30 @@ fn r2v(v: Vec3) -> [f32; 3] {
     [r2(v.x), r2(v.y), r2(v.z)]
 }
 
+impl Remote {
+    /// They asked to show (or not) on the public map: kept only for adults
+    /// signed in with a handle.
+    pub fn ask_map(&mut self, on: bool) {
+        self.on_map = on && !self.young && self.handle.is_some();
+    }
+
+    /// Who the public map shows, and where. Everyone is a dot; an adult who
+    /// asked shows by handle, and every other dot has no name and nothing
+    /// that says why (its key starts with `~` and stays on the node).
+    pub fn map_dot(&self) -> Option<(String, f32, f32)> {
+        if self.ai {
+            return None;
+        }
+        let key = match &self.handle {
+            Some(h) if self.on_map && !self.young => h.clone(),
+            _ => format!("~{}", self.id),
+        };
+        Some((key, self.pos.x, self.pos.z))
+    }
+}
+
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
-    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, quiet: false, link: None, op: false, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
+    Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, link: None, op: false, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
 
 pub struct HostNet {
@@ -644,6 +671,7 @@ pub struct ClientNet {
     told_name: String,
     /// The pieces the host was last told this player wears.
     told_pieces: Vec<String>,
+    told_map: bool,
     /// The pass and choice the host was last told.
     told_tag: (String, String),
 }
@@ -671,6 +699,8 @@ pub struct Net {
     pub skin: Option<SkinId>,
     /// The pieces this player wears over it (`skins::keep`), told the same way.
     pub pieces: Vec<String>,
+    /// Whether they asked to show on the public map (`Settings::on_map`).
+    pub on_map: bool,
     /// The tag pass and choice this player wears a tag by (`skins::keep`):
     /// told to the host the same way.
     pub tag_pass: String,
@@ -712,7 +742,7 @@ pub struct Net {
 
 impl Default for Net {
     fn default() -> Self {
-        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![] }
+        Self { role: Role::Solo, my_id: 1, lan: None, since_send: 0.0, pending: vec![], carried: Default::default(), worn: [0; 5], skin: None, name: String::new(), pieces: vec![], on_map: false, tag_pass: String::new(), tag_choice: String::new(), world_mode: None, own_arena: (None, false), own_confine: None, cheats: true, going: None, sent_on: 0, went: String::new(), leads: false, led: None, shown: None, portal_asks: vec![] }
     }
 }
 
@@ -773,6 +803,7 @@ impl ClientNet {
             told: None,
             told_name: String::new(),
             told_pieces: vec![],
+            told_map: false,
             told_tag: Default::default(),
         }
     }
@@ -1648,6 +1679,13 @@ pub fn host_net(
                             if !new.is_empty() && !taken && !crate::ai::is_labeled(&new) {
                                 p.name = new;
                             }
+                        }
+                    }
+                }
+                Msg::OnMap(on) => {
+                    if let Role::Host(h) = &mut net.role {
+                        if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
+                            p.ask_map(on);
                         }
                     }
                 }
@@ -3255,6 +3293,13 @@ pub fn client_net(
                 c.told = skin;
             }
         }
+        let on_map = net.on_map;
+        if matches!(&net.role, Role::Client(c) if c.welcomed && c.told_map != on_map) {
+            net.send_host(&Msg::OnMap(on_map));
+            if let Role::Client(c) = &mut net.role {
+                c.told_map = on_map;
+            }
+        }
         // and the pieces over it, with the files the host hasn't got
         let worn = net.pieces.clone();
         if matches!(&net.role, Role::Client(c) if c.welcomed && c.told_pieces != worn) {
@@ -3548,5 +3593,34 @@ fn loot_msg(n: crate::loot::News) -> Msg {
         },
         crate::loot::News::Count(id, n) => Msg::LooseCount(id, n),
         crate::loot::News::Gone(id) => Msg::LooseGone(id),
+    }
+}
+
+#[cfg(test)]
+mod map_tests {
+    use super::*;
+
+    #[test]
+    fn everyone_is_a_dot_and_only_adults_who_asked_have_names() {
+        let mut kid = remote_for_test(2);
+        kid.young = true;
+        kid.handle = Some("kid".into());
+        kid.ask_map(true);
+        assert!(!kid.on_map, "they can't ask for a name");
+        let (key, _, _) = kid.map_dot().unwrap();
+        assert!(key.starts_with('~') && !key.contains("kid"), "{key}");
+        // an adult who didn't ask looks the same as a kid
+        let mut adult = remote_for_test(4);
+        adult.handle = Some("ann".into());
+        let (key, _, _) = adult.map_dot().unwrap();
+        assert!(key.starts_with('~') && !key.contains("ann"), "{key}");
+        adult.ask_map(true);
+        assert_eq!(adult.map_dot().map(|d| d.0), Some("ann".to_string()));
+        adult.ask_map(false);
+        assert!(adult.map_dot().unwrap().0.starts_with('~'));
+        // a signed-out player is a dot too, never named
+        let mut guest = remote_for_test(3);
+        guest.ask_map(true);
+        assert!(guest.map_dot().unwrap().0.starts_with('~'));
     }
 }

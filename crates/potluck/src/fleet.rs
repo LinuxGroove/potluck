@@ -149,6 +149,9 @@ pub struct Node {
     /// It takes players' games from the Arcade.
     arcade: bool,
     agent: ureq::Agent,
+    /// The markers last sent for each world, so only a change is sent again.
+    markers: Mutex<BTreeMap<String, String>>,
+    dots: Mutex<BTreeMap<String, String>>,
 }
 
 impl Node {
@@ -173,6 +176,7 @@ impl Node {
             paths: cfg.multi.world_paths && !cfg.address.is_empty(),
             arcade: f.arcade && cfg.multi.world_paths && !cfg.address.is_empty(),
             agent,
+            dots: Mutex::new(BTreeMap::new()), markers: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -280,6 +284,30 @@ impl Node {
             self.post("/api/fleet/map", &serde_json::json!({ "world": id, "rev": rev, "reset": have > rev, "bounds": index["bounds"], "max_zoom": index["max_zoom"], "tile": index["tile"], "all_ages": all_ages, "tiles": files, "last": i + 1 == n }))?;
         }
         Ok(sent)
+    }
+
+    /// Sends what the world's map marks (`map/markers.json`) when it has changed.
+    /// The players who chose to be on the map, as `players.json` has them.
+    pub fn send_dots(&self, id: &str, folder: &Path) -> Result<(), String> {
+        let Ok(text) = std::fs::read_to_string(folder.join("map").join("players.json")) else { return Ok(()) };
+        if self.dots.lock().unwrap().get(id) == Some(&text) {
+            return Ok(());
+        }
+        let Ok(list) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()) };
+        self.post("/api/fleet/map/players", &serde_json::json!({ "world": id, "players": list }))?;
+        self.dots.lock().unwrap().insert(id.to_string(), text);
+        Ok(())
+    }
+
+    pub fn send_markers(&self, id: &str, folder: &Path) -> Result<(), String> {
+        let Ok(text) = std::fs::read_to_string(folder.join("map").join("markers.json")) else { return Ok(()) };
+        if self.markers.lock().unwrap().get(id) == Some(&text) {
+            return Ok(());
+        }
+        let Ok(marks) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()) };
+        self.post("/api/fleet/map/markers", &serde_json::json!({ "world": id, "markers": marks }))?;
+        self.markers.lock().unwrap().insert(id.to_string(), text);
+        Ok(())
     }
 
     fn get_json(&self, path: &str) -> Result<serde_json::Value, String> {
@@ -404,11 +432,11 @@ impl Node {
                 }
                 if !failing && last_map.elapsed() >= Duration::from_secs(MAP_EVERY) {
                     last_map = Instant::now();
-                    let worlds: Vec<(String, bool)> = shared.lock().unwrap().worlds.iter().filter(|(_, (_, _, c))| c.map).map(|(id, (_, _, c))| (id.clone(), c.all_ages)).collect();
+                    let worlds: Vec<(String, bool)> = shared.lock().unwrap().worlds.iter().filter(|(_, (_, _, c))| c.has_map()).map(|(id, (_, _, c))| (id.clone(), c.all_ages)).collect();
                     let folders = shared.lock().unwrap().folders.clone();
                     for (id, all_ages) in worlds {
                         if let Some(folder) = folders.get(&id) {
-                            if let Err(e) = self.send_map(&id, folder, all_ages) {
+                            if let Err(e) = self.send_map(&id, folder, all_ages).and_then(|_| self.send_markers(&id, folder)).and_then(|_| self.send_dots(&id, folder)) {
                                 eprintln!("potluck-server: couldn't send {id}'s map ({e})");
                             }
                         }

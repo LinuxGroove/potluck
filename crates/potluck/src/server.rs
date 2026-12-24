@@ -54,12 +54,13 @@ struct Saving {
 struct WebMap {
     keeper: Option<potluck::webmap::Keeper>,
     since: f32,
+    dots: potluck::webmap::Dots,
 }
 
 const MAP_EVERY: f32 = 30.0;
 
-fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Voxels>, opts: Res<Opts>) {
-    if !opts.cfg.map {
+fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Voxels>, opts: Res<Opts>, scripts: Res<script::Scripts>, net: Res<net::Net>) {
+    if !opts.cfg.has_map() {
         return;
     }
     map.since += time.delta_secs();
@@ -70,6 +71,21 @@ fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Vo
     let keeper = map.keeper.get_or_insert_with(|| potluck::webmap::Keeper::open(&settings::data_dir().join("map")));
     let palette = potluck::map::Palette::default();
     keeper.step(&mut voxels, &palette);
+    // what the map marks, written beside the tiles for the node to send
+    let marks = potluck::webmap::markers(&scripts.shared.lock().unwrap().store);
+    let text = serde_json::to_string(&marks).unwrap_or_default();
+    let file = settings::data_dir().join("map").join("markers.json");
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) && keeper.has_tiles() {
+        let _ = std::fs::write(&file, text);
+    }
+    // adults who turned it on, shown late and roughly (`webmap::Dots`)
+    let here = net.remote_players().into_iter().filter_map(|p| p.map_dot()).collect();
+    let dots = map.dots.step(time.elapsed_secs_f64(), here);
+    let text = serde_json::to_string(&dots).unwrap_or_default();
+    let file = settings::data_dir().join("map").join("players.json");
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) && map.keeper.as_ref().is_some_and(|k| k.has_tiles()) {
+        let _ = std::fs::write(&file, text);
+    }
 }
 
 fn arg(args: &[String], key: &str, env: &str) -> Option<String> {

@@ -124,3 +124,65 @@ fn the_keeper_writes_tiles_and_says_which_moved() {
     assert_eq!(index(&dir)["tiles"], now["tiles"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn at(x: f64, y: f64, z: f64) -> serde_json::Value {
+    serde_json::json!({ "__vector": [x, y, z] })
+}
+
+#[test]
+fn the_map_marks_what_is_built_and_found_and_nothing_else() {
+    let mut store = potluck::script::Store::default();
+    store.data.entry("villagers".into()).or_default().insert(
+        "villages".into(),
+        serde_json::json!([
+            { "name": "Oakbridge", "at": at(500.0, 30.0, -300.0), "built": true },
+            { "name": "Not yet", "at": at(900.0, 30.0, 900.0), "built": false },
+        ]),
+    );
+    let ruins = store.data.entry("far-ruins".into()).or_default();
+    ruins.insert(
+        "ruins".into(),
+        serde_json::json!([
+            { "land": "gold", "at": at(2000.0, 40.0, 100.0), "built": true },
+            { "land": "swamp", "at": at(-800.0, 40.0, 700.0), "built": true },
+            { "land": "glare", "at": at(3000.0, 40.0, 0.0), "built": false },
+        ]),
+    );
+    // the swamp's cache is still shut, near its ruin
+    ruins.insert("caches".into(), serde_json::json!({ "-795,41,705": "swamp" }));
+    let m = potluck::webmap::markers(&store);
+    let kinds: Vec<(&str, &str)> = m.iter().map(|m| (m.kind, m.name.as_str())).collect();
+    assert_eq!(kinds, [("green", "The Green"), ("arch", "The arches"), ("village", "Oakbridge"), ("ruin", "Lamplighter's rest")]);
+    let v = m.iter().find(|m| m.kind == "village").unwrap();
+    assert_eq!((v.x, v.z), (500, -300));
+    // another creation's store, even one that looks the same, marks nothing
+    store.data.entry("somebody-elses".into()).or_default().insert("villages".into(), serde_json::json!([{ "name": "Spam", "at": at(1.0, 1.0, 1.0), "built": true }]));
+    assert_eq!(potluck::webmap::markers(&store).len(), 4);
+}
+
+#[test]
+fn players_show_five_minutes_late_rounded_and_only_while_here() {
+    use potluck::webmap::{Dots, DOT_DELAY, DOT_GRID};
+    let mut d = Dots::default();
+    let at = |x: f32| vec![("ann".to_string(), x, -13.0)];
+    assert!(d.step(0.0, at(100.0)).is_empty(), "nothing shows at once");
+    assert!(d.step(100.0, at(200.0)).is_empty());
+    // five minutes on, the first place is shown, not the newest, and roughly
+    let shown = d.step(DOT_DELAY, at(300.0));
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].kind, "player");
+    assert_eq!((shown[0].x, shown[0].z), (100 / DOT_GRID * DOT_GRID + DOT_GRID / 2, -16 + DOT_GRID / 2));
+    // they turn it off or leave: gone at once
+    assert!(d.step(DOT_DELAY + 30.0, vec![]).is_empty());
+}
+
+#[test]
+fn a_younger_players_dot_has_no_name() {
+    use potluck::webmap::{Dots, DOT_DELAY};
+    let mut d = Dots::default();
+    let here = || vec![("~7".to_string(), 50.0, 50.0)];
+    d.step(0.0, here());
+    let shown = d.step(DOT_DELAY, here());
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].name, "");
+}

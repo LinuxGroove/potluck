@@ -200,6 +200,11 @@ impl Keeper {
         k
     }
 
+    /// Whether anything has been drawn.
+    pub fn has_tiles(&self) -> bool {
+        !self.revs.is_empty()
+    }
+
     /// Draws what's new or changed since the last step and writes the tiles
     /// that moved. Returns how many.
     pub fn step(&mut self, v: &mut Voxels, palette: &Palette) -> usize {
@@ -246,5 +251,106 @@ impl Keeper {
         let _ = std::fs::create_dir_all(&self.dir);
         let _ = std::fs::write(&tmp, index.to_string()).and_then(|_| std::fs::rename(&tmp, self.dir.join("index.json")));
         touched.len()
+    }
+}
+
+/// A place on the map: what the layer panel counts and the page marks.
+/// Only what is public by its nature (the Green, the arches) or has been
+/// found (a ruin whose cache someone opened); never a name a player typed.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Marker {
+    pub kind: &'static str,
+    pub name: String,
+    pub x: i32,
+    pub z: i32,
+}
+
+/// The ruins' lands as players know them (`creations/far-ruins`).
+const RUIN_NAMES: &[(&str, &str)] = &[
+    ("glare", "Sun shrine"),
+    ("gold", "Lamplighter's rest"),
+    ("gloaming", "Starwatch"),
+    ("long_night", "Frozen cairn"),
+    ("rainforest", "Vine shrine"),
+    ("swamp", "Bog hut"),
+];
+
+fn vector(v: &serde_json::Value) -> Option<(i32, i32, i32)> {
+    let a = v.get("__vector")?.as_array()?;
+    let n = |i: usize| a.get(i).and_then(|x| x.as_f64()).map(|f| f.floor() as i32);
+    Some((n(0)?, n(1)?, n(2)?))
+}
+
+/// What the map marks in a world: the Green and the arches, the villages
+/// that have been built, and the ruins somebody has found, read from the base
+/// creations' own stores (`villagers`, `far-ruins`). Ruins not yet found, and
+/// villages only planned, are left out, so the map can't point at what
+/// nobody has reached.
+pub fn markers(store: &crate::script::Store) -> Vec<Marker> {
+    let g = crate::world::GREEN;
+    let mut out = vec![
+        Marker { kind: "green", name: "The Green".into(), x: g.x as i32, z: g.z as i32 },
+        Marker { kind: "arch", name: "The arches".into(), x: g.x as i32, z: crate::world::PORTAL_Z },
+    ];
+    if let Some(list) = store.data.get("villagers").and_then(|d| d.get("villages")).and_then(|v| v.as_array()) {
+        for v in list {
+            if v["built"] != true {
+                continue;
+            }
+            let (Some((x, _, z)), Some(name)) = (vector(&v["at"]), v["name"].as_str()) else { continue };
+            out.push(Marker { kind: "village", name: name.chars().take(40).collect(), x, z });
+        }
+    }
+    if let Some(d) = store.data.get("far-ruins") {
+        // a ruin's cache goes when it's opened, so one with no shut cache near it has been found
+        let shut: Vec<(i32, i32)> = d.get("caches").and_then(|c| c.as_object()).into_iter().flatten().filter_map(|(k, _)| {
+            let p: Vec<i32> = k.split(',').filter_map(|n| n.parse().ok()).collect();
+            (p.len() == 3).then(|| (p[0], p[2]))
+        }).collect();
+        for r in d.get("ruins").and_then(|r| r.as_array()).into_iter().flatten() {
+            if r["built"] != true {
+                continue;
+            }
+            let (Some((x, _, z)), Some(land)) = (vector(&r["at"]), r["land"].as_str()) else { continue };
+            if shut.iter().any(|(sx, sz)| (sx - x).abs() <= 16 && (sz - z).abs() <= 16) {
+                continue;
+            }
+            let Some((_, name)) = RUIN_NAMES.iter().find(|(l, _)| *l == land) else { continue };
+            out.push(Marker { kind: "ruin", name: (*name).into(), x, z });
+        }
+    }
+    out
+}
+
+/// How late a player shows on the public map, and how coarsely.
+pub const DOT_DELAY: f64 = 300.0;
+pub const DOT_GRID: i32 = 8;
+
+/// Where adults who asked to be on the public map were, kept so they can be
+/// shown late: a place is given out only once it is `DOT_DELAY` seconds
+/// old, and rounded to `DOT_GRID` blocks. Someone who has left or turned it off is
+/// dropped at once, whatever the old samples say. A key starting with `~` is a younger player: shown as a dot with no
+/// name. Adults come in by handle only when they opted in.
+#[derive(Default)]
+pub struct Dots {
+    seen: std::collections::VecDeque<(f64, Vec<(String, i32, i32)>)>,
+}
+
+impl Dots {
+    /// Notes who is where at `now` (seconds) and returns who to show.
+    pub fn step(&mut self, now: f64, here: Vec<(String, f32, f32)>) -> Vec<Marker> {
+        let now_here: Vec<String> = here.iter().map(|(h, _, _)| h.clone()).collect();
+        let here = here.into_iter().map(|(h, x, z)| (h, x.floor() as i32, z.floor() as i32)).collect();
+        self.seen.push_back((now, here));
+        // the newest sample that is old enough; older ones can go
+        while self.seen.len() > 1 && self.seen[1].0 <= now - DOT_DELAY {
+            self.seen.pop_front();
+        }
+        let Some((at, list)) = self.seen.front() else { return vec![] };
+        if *at > now - DOT_DELAY {
+            return vec![];
+        }
+        let round = |v: i32| v.div_euclid(DOT_GRID) * DOT_GRID + DOT_GRID / 2;
+        list.iter().filter(|(h, _, _)| now_here.contains(h)).map(|(h, x, z)| Marker { kind: "player", name: if h.starts_with('~') { String::new() } else { h.clone() }, x: round(*x), z: round(*z) }).collect()
     }
 }

@@ -1229,6 +1229,10 @@ pub fn dress(settings: &crate::settings::Settings, net: &mut crate::net::Net) {
     if net.name != settings.shown_name() {
         net.name = settings.shown_name().to_string();
     }
+    let on_map = settings.on_map && !settings.young && !hidden;
+    if net.on_map != on_map {
+        net.on_map = on_map;
+    }
     let pieces: &[String] = if hidden { &[] } else { &settings.pieces };
     if net.pieces != pieces {
         net.pieces = pieces.to_vec();
