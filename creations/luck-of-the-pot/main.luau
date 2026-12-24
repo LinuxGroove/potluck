@@ -30,12 +30,12 @@ local store = require("@potluck/store")
 -- so the arrows know them, `after` the id each waits for. Ellin's hall is
 -- the first place the arrows lead to.
 local STORY: { { id: string, title: string, text: string, at: vector?, has: string? } } = {
-	{ id = "arrive", title = "A Letter for You", text = "Read the letter in the chest at your camp. Someone expects you.", at = vector.create(198, 64, 198) },
-	{ id = "ellin", title = "The Guild Hall", text = "Follow the arrows to the Guild Hall of the Open Hand and speak with Master Ellin.", at = vector.create(196, 64, 186) },
-	{ id = "dig", title = "First Borrowings", text = "Break 12 blocks of soil or stone around town and bring back what they give.", at = nil },
-	{ id = "bench", title = "Make Something", text = "Craft anything at the Workbench's table in the guild cellar: a plank, a stick, whatever your pockets allow.", at = vector.create(194, 63, 184) },
-	{ id = "stew", title = "Ladle Some Stew", text = "Use the cooking pot at the First Pot tavern and take a bowl of bean stew.", at = vector.create(203, 64, 190) },
-	{ id = "market", title = "A Fair Trade", text = "Trade anything with Moss the pedlar at his stall in the market square.", at = vector.create(208, 64, 194) },
+	{ id = "arrive", title = "A Letter for You", text = "A letter came with you: someone called Ellin expects you. Look for the golden arrows.", at = nil },
+	{ id = "ellin", title = "The Guild Hall", text = "Follow the arrows to Master Ellin of the Open Hand and speak with her (use her, or press Interact).", at = vector.create(196, 64, 186) },
+	{ id = "dig", title = "First Borrowings", text = "Break 12 blocks of soil, wood or stone.", at = nil },
+	{ id = "bench", title = "Make Something", text = "Craft anything: punch a tree for logs, walk over the logs to pick them up, then craft planks in your backpack.", at = nil },
+	{ id = "stew", title = "Ladle Some Stew", text = "Use a cooking pot (or a campfire) and take a dish from it.", at = nil },
+	{ id = "market", title = "Take an Errand", text = "Use the Posted board beside Ellin and take an errand from it.", at = vector.create(196, 64, 186) },
 	{ id = "mark", title = "The Adventurer's Mark", text = "Return to Master Ellin. She has something for you.", at = vector.create(196, 64, 186) },
 	-- Act 2, Hearth and Field: each beat is done by holding the thing.
 	{ id = "seeds", title = "Something to Sow", text = "Ellin's cousin farms past the east gate. Find Seeds (break tall grass) and keep them.", at = nil, has = "Seeds" },
@@ -159,18 +159,21 @@ local Ellin = world.creature {
 print("kinds made")
 
 local asked: { [number]: string } = {}
+-- stat points wait for Ellin: `spend.ask` is set where the stat menu is made
+local spend: { points: { [number]: number }, ask: ((world.Player, number) -> ())? } = { points = {}, ask = nil }
 
 -- The Pantry Ledger: what the player has met so far, beat by beat.
 local function ledger(p: world.Player)
 	local lines: { string } = {}
 	local met = 0
 	for _, beat in STORY do
-		local ok = did(p, beat.id)
-		if ok then
+		if did(p, beat.id) then
 			met += 1
+		elseif #lines < 6 then
+			table.insert(lines, "[ ] " .. beat.title .. ": " .. beat.text)
 		end
-		table.insert(lines, (ok and "[x] " or "[ ] ") .. beat.title)
 	end
+	table.insert(lines, 1, met .. " beats done. Next up:")
 	ui.ask(p, {
 		title = "The Pantry Ledger (" .. met .. " of " .. #STORY .. ")",
 		text = table.concat(lines, "\n"),
@@ -180,6 +183,12 @@ end
 
 function Ellin:used(p: world.Player)
 	advance(p, "ellin")
+	local owed = spend.points[p.id] or 0
+	if owed > 0 and spend.ask then
+		spend.points[p.id] = 0
+		spend.ask(p, owed)
+		return
+	end
 	-- asking twice about the same step opens the ledger
 	local now = next_beat(p) or "done"
 	if asked[p.id] == now then
@@ -258,6 +267,7 @@ function Poster:used(p: world.Player)
 			return
 		end
 		taken[errand.title] = true
+		world.achieve(p, "market")
 		store.set("taken", taken)
 		tell(p, "The board: " .. errand.says)
 		-- the payoff comes when they bring the goods: hear it from their pockets
@@ -312,7 +322,14 @@ end
 
 -- Spawning: the NPCs take their places once the world has laid its columns.
 world.after(2, function()
+	-- the first solid block down from the sky at the hall's spot
 	local ground = world.top(HALL.x, HALL.z)
+	for y = 120, -60, -1 do
+		if world.block(vector.create(HALL.x, y, HALL.z)) ~= "Air" then
+			ground = y
+			break
+		end
+	end
 	world.spawn(Ellin, vector.create(HALL.x + 2, ground + 1, HALL.z))
 	world.spawn(Poster, vector.create(HALL.x - 2, ground + 1, HALL.z))
 end)
@@ -366,6 +383,9 @@ end)
 -- Act 2's beats are done by holding the thing; look every few seconds.
 world.every(3, function()
 	for _, p in world.players() do
+		if not did(p, "arrive") then
+			advance(p, "arrive")
+		end
 		local id = next_beat(p)
 		for _, beat in STORY do
 			if beat.id == id and beat.has and world.has(p, beat.has) >= 1 then
@@ -411,6 +431,8 @@ local function ask_stats(p: world.Player, points: number)
 	end)
 end
 
+spend.ask = ask_stats
+
 -- Levels: XP the game grants is the story's too. Each level hands a point.
 local level_of: { [number]: number } = {}
 world.every(4, function()
@@ -423,7 +445,8 @@ world.every(4, function()
 		local was = level_of[p.id] or 1
 		if level > was then
 			level_of[p.id] = level
-			ask_stats(p, level - was)
+			spend.points[p.id] = (spend.points[p.id] or 0) + level - was
+			tell(p, "You feel stronger. Speak with Ellin to spend your points.")
 		end
 	end
 end)
