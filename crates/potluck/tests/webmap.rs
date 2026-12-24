@@ -89,3 +89,38 @@ fn drawing_again_changes_only_the_tiles_that_moved() {
     let want: std::collections::BTreeSet<_> = (0..=MAX_ZOOM).map(|z| (z, 0, 0)).collect();
     assert_eq!(touched, want);
 }
+
+fn index(dir: &std::path::Path) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(dir.join("index.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn the_keeper_writes_tiles_and_says_which_moved() {
+    let dir = std::env::temp_dir().join(format!("potluck-webmap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut v = island();
+    let p = Palette::default();
+    let mut k = potluck::webmap::Keeper::open(&dir);
+    assert!(k.step(&mut v, &p) > 0);
+    let first = index(&dir);
+    assert_eq!(first["rev"], 1);
+    assert!(dir.join("0/0/0.png").exists());
+    // nothing changed: nothing written
+    assert_eq!(k.step(&mut v, &p), 0);
+    assert_eq!(index(&dir)["rev"], 1);
+    // one block: only the tiles over it get the new revision
+    let top = surface(&v, 100, 100, WY).y;
+    v.set(IVec3::new(100, top + 1, 100), potluck::blocks::PLANKS);
+    assert!(k.step(&mut v, &p) > 0);
+    let now = index(&dir);
+    assert_eq!(now["rev"], 2);
+    for (name, rev) in now["tiles"].as_object().unwrap() {
+        let over = (0..=MAX_ZOOM).any(|z| *name == format!("{z}/0/0"));
+        assert_eq!(rev.as_u64().unwrap(), if over { 2 } else { 1 }, "{name}");
+    }
+    // a server starting again reads what it drew and finds nothing new
+    let mut again = potluck::webmap::Keeper::open(&dir);
+    assert_eq!(again.step(&mut v, &p), 0);
+    assert_eq!(index(&dir)["tiles"], now["tiles"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

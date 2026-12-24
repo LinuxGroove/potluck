@@ -104,6 +104,18 @@ impl Mosaic {
         }
     }
 
+    /// Puts a tile back from its PNG (a server starting up with the tiles it
+    /// drew last time, so land nobody has loaded since isn't forgotten).
+    pub fn set_png(&mut self, id: TileId, bytes: &[u8]) -> bool {
+        let Ok(img) = image::load_from_memory_with_format(bytes, image::ImageFormat::Png) else { return false };
+        let img = img.to_rgba8();
+        if img.width() != TILE as u32 || img.height() != TILE as u32 {
+            return false;
+        }
+        self.tiles.insert(id, img.pixels().map(|p| p.0).collect());
+        true
+    }
+
     /// Every tile there is.
     pub fn ids(&self) -> impl Iterator<Item = TileId> + '_ {
         self.tiles.keys().copied()
@@ -156,4 +168,83 @@ pub fn render(v: &Voxels, palette: &Palette) -> BTreeMap<String, Vec<u8>> {
     let mut m = Mosaic::default();
     m.draw(v, palette, &all_columns(v));
     m.ids().filter_map(|id| m.png(id).map(|b| (format!("{}/{}/{}", id.0, id.1, id.2), b))).collect()
+}
+
+/// A world's tiles on disk (`<dir>/z/x/y.png` and `index.json`), kept up to
+/// date as the world changes. A server steps it now and then; `index.json`
+/// says each tile's revision, so whatever sends the tiles on (the fleet
+/// node) knows which have changed.
+pub struct Keeper {
+    mosaic: Mosaic,
+    dir: std::path::PathBuf,
+    /// Columns loaded up to this count are drawn.
+    seen: u64,
+    rev: u64,
+    revs: BTreeMap<String, u64>,
+}
+
+impl Keeper {
+    /// Opens the folder, reading what an earlier run left in it.
+    pub fn open(dir: &std::path::Path) -> Keeper {
+        let mut k = Keeper { mosaic: Mosaic::default(), dir: dir.to_path_buf(), seen: 0, rev: 0, revs: BTreeMap::new() };
+        let Some(index) = std::fs::read_to_string(dir.join("index.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return k };
+        k.rev = index["rev"].as_u64().unwrap_or(0);
+        for (name, rev) in index["tiles"].as_object().into_iter().flatten() {
+            let parts: Vec<i32> = name.split('/').filter_map(|p| p.parse().ok()).collect();
+            if let [z, x, y] = parts[..] {
+                if std::fs::read(dir.join(format!("{name}.png"))).is_ok_and(|b| k.mosaic.set_png((z, x, y), &b)) {
+                    k.revs.insert(name.clone(), rev.as_u64().unwrap_or(0));
+                }
+            }
+        }
+        k
+    }
+
+    /// Draws what's new or changed since the last step and writes the tiles
+    /// that moved. Returns how many.
+    pub fn step(&mut self, v: &mut Voxels, palette: &Palette) -> usize {
+        let mut columns: Vec<IVec2> = v.since(self.seen).collect();
+        if v.map_dirty.len() >= 65536 {
+            columns = all_columns(v);
+        } else {
+            columns.extend(columns_of(v.map_dirty.iter().copied()));
+        }
+        v.map_dirty.clear();
+        self.seen = v.serial;
+        if columns.is_empty() {
+            return 0;
+        }
+        columns.sort_by_key(|k| (k.y, k.x));
+        columns.dedup();
+        let touched = self.mosaic.draw(v, palette, &columns);
+        if touched.is_empty() {
+            return 0;
+        }
+        self.rev += 1;
+        for id in &touched {
+            let name = format!("{}/{}/{}", id.0, id.1, id.2);
+            let path = self.dir.join(format!("{name}.png"));
+            match self.mosaic.png(*id) {
+                Some(png) => {
+                    if let Some(d) = path.parent() {
+                        let _ = std::fs::create_dir_all(d);
+                    }
+                    let tmp = path.with_extension("tmp");
+                    if std::fs::write(&tmp, png).and_then(|_| std::fs::rename(&tmp, &path)).is_ok() {
+                        self.revs.insert(name, self.rev);
+                    }
+                }
+                None => {
+                    let _ = std::fs::remove_file(&path);
+                    self.revs.remove(&name);
+                }
+            }
+        }
+        let (w, n, e, s) = self.mosaic.bounds().unwrap_or((0, 0, 0, 0));
+        let index = serde_json::json!({ "rev": self.rev, "tile": TILE, "max_zoom": MAX_ZOOM, "bounds": [w, n, e, s], "tiles": self.revs });
+        let tmp = self.dir.join("index.json.tmp");
+        let _ = std::fs::create_dir_all(&self.dir);
+        let _ = std::fs::write(&tmp, index.to_string()).and_then(|_| std::fs::rename(&tmp, self.dir.join("index.json")));
+        touched.len()
+    }
 }
