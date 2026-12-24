@@ -63,6 +63,22 @@ Players and younger players (the part the game's rules decide):
 5. **Serving.** The market serves tiles and markers under `/api/public/map/…` (open to any origin, cached, anonymous, same rules as `/api/public/*`: the all-ages filter is in one place, `PUBLIC` in `public.rs`) and the page under `/map/<world>`.
 6. **Viewer** (`site/static/map.js`, public repo, no libraries, like `market/piece.js`): a tile layer on a canvas, pointer and touch pan and zoom, keyboard arrows and +/- (and a text list of places, so it works without a mouse), markers as DOM elements. The website serves the same file for an embed (`<iframe src=…/map/<world>?embed=1>`), so the website, Servers page and portals share one viewer.
 
+### The market side, file by file
+
+Read from `LinuxGroove/potluck-market` at `91c6f7d`. Nothing here is built.
+
+| File | Change |
+|---|---|
+| `crates/share-service/src/store.rs` | A third area beside the files and `backups/`: `maptiles/`, with `put_tile` and `get_tile` (same folder or S3 code as `put_backup`/`get_backup`). Tiles get their own area because `thin_backups` in `fleet.rs` deletes any `fleet_files` row nothing in `fleet_backups` points at; a map's tiles would be swept away after the retention window. |
+| `crates/share-service/src/fleet.rs` | Table `fleet_maps (world, path, sha, rev, updated)` in the schema block, next to `fleet_backups`. Two node routes under `/api/fleet/`, in the same router and with the same node-token check (`node_of`) as `files`: `POST map/missing` (which tile hashes the store lacks), `PUT map/files/{sha}` (hash checked as `put_file` does), and `POST map/manifest` (`{world, rev, tiles: {"z/x/y": sha}}`, accepted only from the node that holds the world's lease, as `manifest` checks `fleet_worlds.node`). A node that stops being the lease holder can't overwrite a map. Markers ride in the existing heartbeat: `BeatWorld.status` is already a JSON value kept in `fleet_worlds.status`, so `status.map = {rev, markers: [...], players: n}` needs no new field. |
+| `crates/share-service/src/public.rs` | Routes beside `servers` and `games`: `GET /api/public/map/{world}/{z}/{x}/{y}.png` (looks up the sha, streams the tile, `Cache-Control: public, max-age=31536000, immutable` for the hash-named route, 60 s for the world's `index.json` that says the current revision), `GET /api/public/map/{world}` (bounds, zoom range, revision, layer counts) and `GET /api/public/map/{world}/markers`. Same `open()` headers (open to any origin). The all-ages rule goes in one place next to `PUBLIC`: a `MAP_PUBLIC` filter over `fleet_worlds` (`all_ages`, not `hidden`, not `removed`, not a game, and the world's map not hidden by staff). A world that fails it answers 404, the same as one that doesn't exist. |
+| `crates/share-service/src/web.rs` | `/map/{world}`: a page (maud, as `/servers`) that loads `map.js` and the world's index. A link per row on `servers_page` and in `official_list`. `crates/share-service/market/` gets `map.js` and map CSS from the public repo's `site/static/` (the market embeds public files through the submodule, as it does for creations). |
+| `crates/share-service/src/console.rs`, `console/` | A Maps page: each official world, its revision, tile count, size, and Hide map / Hide area, with the audit entry `fleet_audit` already writes. Viewer role sees; operator hides. |
+| `crates/share-service/src/limits.rs` | A `Doing::MapTiles` allowance per node, so a bug in a node can't flood the store (a cap on tiles and bytes an hour). |
+| `crates/share-service/src/tests.rs`, `fleet.rs` tests | A node uploads tiles and a manifest, the page and tiles are public for an all-ages world and 404 for one that isn't, a different node can't replace the manifest, and `thin_backups` leaves tiles alone. |
+
+Deploy order: the contract (`potluck/docs/market-api.md`, a new section for the map routes) and the game's node code first, as the market's CLAUDE.md requires, then the market, then the nodes (an older market ignores `status.map` and a node that gets a 404 from `map/manifest` stops trying for an hour). Additive only, so old game builds keep working.
+
 ### Where it lives
 
 PR 217 moves the market server to private repos. The split follows that rule (public: what a player's game or a self-hoster needs; private: the service):
