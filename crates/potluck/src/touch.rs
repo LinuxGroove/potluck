@@ -400,8 +400,9 @@ pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focu
     c.look += look;
     let push = f.look_stick();
     if push != Vec2::ZERO {
-        // gentle near the middle, to aim
-        let speed = 3.2 * settings.stick_sensitivity * push.length();
+        // gentle near the middle, to aim; by touch, Look sensitivity in Settings
+        // is the mouse's, as it is for a drag
+        let speed = 3.2 * settings.mouse_sensitivity * push.length();
         c.look += Vec2::new(push.x, if settings.invert_y { push.y } else { -push.y }) * speed * time.delta_secs().min(0.05);
     }
     if slot.is_some() {
