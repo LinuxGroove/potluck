@@ -88,6 +88,8 @@ const HELP: &str = "Options (or the POTLUCK_* environment variables; these win o
   --test=CREATION      run a creation's own tests (its test.luau) in a fresh world
                        and stop: an id, a folder, or all for every one that has
                        tests. It ends with 1 if any failed, for scripts and CI
+  --map=DIR            draw the world's web map into DIR (z/x/y.png tiles) and stop:
+                       the island from --seed, or a saved world with --world=FILE
   --trial=CODE[@N]     try a game from the market for the Arcade: its own tests,
                        then --bots=N bots playing it for a minute, and print how
                        it went as JSON (the fleet's nodes run this themselves)
@@ -204,6 +206,10 @@ fn main() {
     if let Some(what) = args.iter().find_map(|a| a.strip_prefix("--test=")) {
         let seed = arg(&args, "seed", "POTLUCK_SEED").and_then(|s| s.parse().ok()).unwrap_or(SEED);
         std::process::exit(potluck::cli::test("potluck-server", what, seed));
+    }
+    if let Some(out) = args.iter().find_map(|a| a.strip_prefix("--map=")) {
+        let seed = arg(&args, "seed", "POTLUCK_SEED").and_then(|s| s.parse().ok()).unwrap_or(SEED);
+        std::process::exit(potluck::cli::map("potluck-server", out, args.iter().find_map(|a| a.strip_prefix("--world=")), seed));
     }
     if let Some(what) = args.iter().find_map(|a| a.strip_prefix("--typecheck=")) {
         std::process::exit(potluck::cli::typecheck("potluck-server", what));
