@@ -14145,6 +14145,29 @@ fn torches_hang_on_the_sides_of_blocks() {
 }
 
 #[test]
+fn a_game_played_alone_keeps_its_player_in_its_mode_and_its_box() {
+    home();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    crate::sim(&mut app, crate::SEED);
+    app.insert_resource(crate::settings::Settings { market: "http://127.0.0.1:9".into(), server: "http://127.0.0.1:9".into(), ..Default::default() }).insert_resource(crate::player::Me::default());
+    let me = app.world().resource::<crate::net::Net>().my_id;
+    let (lo, hi) = (Vec3::new(200.0, 80.0, 200.0), Vec3::new(210.0, 84.0, 210.0));
+    {
+        // as `arena.mode` and `arena.confine` say it
+        let scripts = app.world().resource::<Scripts>();
+        let mut sh = scripts.shared.lock().unwrap();
+        sh.arena_modes.push((me, Some(false), true));
+        sh.arena_confines.push((me, Some((lo, hi))));
+    }
+    app.update();
+    let net = app.world().resource::<crate::net::Net>();
+    assert!(matches!(net.role, crate::net::Role::Solo), "nobody's hosting");
+    assert!(net.watching(), "they float");
+    assert_eq!(net.confine_of(me), Some((lo, hi)), "inside the box");
+}
+
+#[test]
 fn a_mini_game_makes_its_own_private_world_and_the_host_plays_it_like_a_guest() {
     use crate::creations::Library;
     let lib = Library::load();

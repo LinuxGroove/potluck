@@ -952,6 +952,7 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
     }
     net.world_mode = kept.mode;
     net.own_arena = (None, false);
+    net.own_confine = None;
     net.cheats = kept.cheats;
     // the day: going by, or held where the world says
     clock.running = kept.daylight;
@@ -1426,6 +1427,7 @@ pub fn acts(
             Act::Leave | Act::Quit => {
                 net.world_mode = None;
                 net.own_arena = (None, false);
+                net.own_confine = None;
                 net.cheats = true;
                 clock.running = true;
                 me.spawn = None;
