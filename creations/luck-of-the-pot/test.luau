@@ -80,7 +80,7 @@ end)
 test.case("holding what an Act 2 beat asks for completes it", function()
 	local p = test.player("Bo")
 	test.wait(3)
-	for _, id in { "ellin", "dig", "bench", "stew", "market", "mark" } do
+	for _, id in { "ellin", "dig", "bench", "tool", "market", "mark" } do
 		world.achieve(p, id)
 	end
 	test.wait(8)
@@ -101,7 +101,7 @@ end)
 test.case("the whole story plays through from the letter to the last beat", function()
 	local p = test.player("Di")
 	test.wait(3)
-	for _, id in { "ellin", "dig", "bench", "stew", "market", "mark" } do
+	for _, id in { "ellin", "dig", "bench", "tool", "market", "mark" } do
 		world.achieve(p, id)
 	end
 	-- the test player holds everything, so each Act 2 to 6 beat is met in turn

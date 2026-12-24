@@ -33,8 +33,8 @@ local STORY: { { id: string, title: string, text: string, at: vector?, has: stri
 	{ id = "arrive", title = "A Letter for You", text = "A letter came with you: someone called Ellin expects you. Look for the golden arrows.", at = nil },
 	{ id = "ellin", title = "The Guild Hall", text = "Follow the arrows to Master Ellin of the Open Hand and speak with her (use her, or press Interact).", at = vector.create(196, 64, 186) },
 	{ id = "dig", title = "First Borrowings", text = "Break 12 blocks of soil, wood or stone.", at = nil },
-	{ id = "bench", title = "Make Something", text = "Craft anything: punch a tree for logs, walk over the logs to pick them up, then craft planks in your backpack.", at = nil },
-	{ id = "stew", title = "Ladle Some Stew", text = "Use a cooking pot (or a campfire) and take a dish from it.", at = nil },
+	{ id = "bench", title = "Make Something", text = "Punch a tree for logs, walk over the logs to pick them up, then craft Planks in your backpack.", at = nil, has = "Planks" },
+	{ id = "tool", title = "Tool Up", text = "Craft a Wooden pickaxe: planks and sticks, in your backpack.", at = nil, has = "Wooden pickaxe" },
 	{ id = "market", title = "Take an Errand", text = "Use the Posted board beside Ellin and take an errand from it.", at = vector.create(196, 64, 186) },
 	{ id = "mark", title = "The Adventurer's Mark", text = "Return to Master Ellin. She has something for you.", at = vector.create(196, 64, 186) },
 	-- Act 2, Hearth and Field: each beat is done by holding the thing.
@@ -177,7 +177,7 @@ local function ledger(p: world.Player)
 	ui.ask(p, {
 		title = "The Pantry Ledger (" .. met .. " of " .. #STORY .. ")",
 		text = table.concat(lines, "\n"),
-		choices = { "Close" },
+		choices = {},
 	}, function() end)
 end
 
@@ -205,8 +205,8 @@ function Ellin:used(p: world.Player)
 		tell(p, "Ellin: Another letter, another pair of hands. Welcome to Luck of the Pot. Go and break a dozen blocks of soil or stone around town — the town rebuilds with what we borrow.")
 	elseif id == "bench" then
 		tell(p, "Ellin: Good work. Now craft something at the table downstairs — planks from logs, or whatever you have.")
-	elseif id == "stew" then
-		tell(p, "Ellin: Hungry work. The First Pot keeps a pot on — ladle yourself a bowl of bean stew.")
+	elseif id == "tool" then
+		tell(p, "Ellin: Good. Now a proper tool: a Wooden pickaxe from planks and sticks. Stone will be next.")
 	elseif id == "market" then
 		tell(p, "Ellin: Feed yourself and you can trade. Moss the pedlar will buy anything honest.")
 	elseif id == "mark" then
@@ -369,6 +369,9 @@ world.on("block_broken", function(player, _at, _block)
 		hint(player, "logs", "Logs drop on the ground: walk onto them to pick them up.")
 	end
 	dug[player.id] = (dug[player.id] or 0) + 1
+	if dug[player.id] == 6 and owes(player) == "dig" then
+		tell(player, "Halfway to a dozen blocks.")
+	end
 	local owing = owes(player)
 	if owing == "dig" and dug[player.id] >= 12 then
 		world.achieve(player, "dig")
@@ -381,15 +384,6 @@ world.on("recipe_craft", function(player, _station, _index, _used)
 	local owing = owes(player)
 	if owing == "bench" then
 		world.achieve(player, "bench")
-	end
-end)
-
--- The pot: using the cooking pot ladles stew (the Hunger creation feeds;
--- the story counts the taking).
-world.on("block_used", function(player, _at, block)
-	local owing = owes(player)
-	if owing == "stew" and block == "Cooking pot" then
-		world.achieve(player, "stew")
 	end
 end)
 
