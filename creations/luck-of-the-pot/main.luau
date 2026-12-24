@@ -140,7 +140,7 @@ local function surface(x: number, z: number): number
 	return world.top(x, z)
 end
 world.after(3, function()
-	for _, d in { { -2, -2 }, { 2, -2 }, { -2, 2 }, { 2, 2 } } do
+	for _, d in { { -3, -3 }, { 3, -3 }, { -3, 3 }, { 3, 3 } } do
 		local x, z = CAMP_X + d[1], CAMP_Z + d[2]
 		world.set_block(vector.create(x, surface(x, z) + 1, z), "Brazier")
 	end
