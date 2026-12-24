@@ -213,8 +213,9 @@ function Ellin:used(p: world.Player)
 		tell(p, "Ellin: Feed yourself and you can trade. Moss the pedlar will buy anything honest.")
 	elseif id == "mark" then
 		tell(p, "Ellin: So you can dig, make, cook and deal. Take this: the Adventurer's Mark. The Fellowship of guilds will know you now.")
+		advance(p, "mark")
 		pay(p, 50)
-		world.give(p, "Chestplate", 1)
+		world.give(p, "Wool coat", 1)
 	else
 		for _, beat in STORY do
 			if beat.id == id then

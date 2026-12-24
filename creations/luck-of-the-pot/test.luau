@@ -108,3 +108,16 @@ test.case("the whole story plays through from the letter to the last beat", func
 	test.wait(80)
 	test.check(world.achieved(p, "tag"), "the last beat, Leave Your Mark, is reached")
 end)
+
+test.case("Ellin hands over the Adventurer's Mark and the story moves on", function()
+	local p = test.player("Ed")
+	test.wait(3)
+	for _, id in { "ellin", "dig", "bench", "tool", "market" } do
+		world.achieve(p, id)
+	end
+	local e = npc("Ellin")
+	test.use(p, e)
+	test.use(p, e)
+	test.wait(1)
+	test.check(world.achieved(p, "mark"), "the Mark is given and its beat is done")
+end)
