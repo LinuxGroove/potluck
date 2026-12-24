@@ -1506,7 +1506,7 @@ pub fn lights(
             }
         }
         near.sort_by(|a, b| a.1.distance(me.pos).total_cmp(&b.1.distance(me.pos)).then(a.0.cmp(&b.0)));
-        let low = settings.is_some_and(|s| crate::render::Tier::of(&s.lighting) == crate::render::Tier::Low);
+        let low = settings.is_some_and(|s| crate::render::Tier::drawn(&s.lighting) == crate::render::Tier::Low);
         near.truncate(if low { CREATURE_LIGHTS_LOW } else { CREATURE_LIGHTS });
     }
     let step = time.delta_secs() * CREATURE_FADE;

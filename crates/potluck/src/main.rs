@@ -157,6 +157,8 @@ pub fn main() {
     let mut settings = settings::Settings::load();
     share::launch_ping(&settings.server);
     let args: Vec<String> = launch_args().collect();
+    // what made the last game stop isn't tried again
+    let let_go = if cfg!(target_os = "android") { render::recover(&settings::data_dir(), &mut settings) } else { None };
     let opt = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("--{k}=")).map(|s| s.to_string()));
     // try a lighting tier without changing the setting: --lighting=high
     if let Some(l) = opt("lighting") {
@@ -357,6 +359,10 @@ pub fn main() {
     memory::add(&mut app, &args);
     // playing by touch: phones and tablets, or --touch to try it with a mouse
     touch::add(&mut app, &args);
+    if let Some(was) = let_go {
+        info!("The last game stopped on {was} lighting: back to Low");
+        app.insert_resource(render::LetGo(was));
+    }
     // where a frame's time goes, logged with a shot: --timings
     if args.iter().any(|a| a == "--timings") {
         app.add_plugins((bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(), bevy::render::diagnostic::RenderDiagnosticsPlugin));
@@ -1116,7 +1122,7 @@ fn setup(
 ) {
     let atlas = textures::build(&mut images);
     let rt = render::Raytraced::new(&settings, device.as_deref());
-    commands.insert_resource(render::make_materials(&atlas, &mut images, &mut mats, &mut waters, rt, render::Tier::of(&settings.lighting)));
+    commands.insert_resource(render::make_materials(&atlas, &mut images, &mut mats, &mut waters, rt, render::Tier::drawn(&settings.lighting)));
     commands.insert_resource(atlas);
     commands.insert_resource(rt);
     commands.insert_resource(mesh::Cover::of(render::Tier::of(&settings.lighting)));
@@ -1125,9 +1131,9 @@ fn setup(
     render::spawn_sky(&mut commands, &settings, &mut media, &mut meshes, &mut mats, rt, off.as_ref());
     render::far::spawn(&mut commands, &mut mats, &mut waters);
     render::clouds::spawn(&mut commands, &mut meshes, &mut mats, &mut images);
-    render::stars::spawn(&mut commands, &mut meshes, &mut mats, &mut images, render::Tier::of(&settings.lighting));
+    render::stars::spawn(&mut commands, &mut meshes, &mut mats, &mut images, render::Tier::drawn(&settings.lighting));
     render::rainbow::spawn(&mut commands, &mut meshes, &mut mats);
-    if render::Tier::of(&settings.lighting) == render::Tier::Low {
+    if render::Tier::drawn(&settings.lighting) == render::Tier::Low {
         render::dome::spawn(&mut commands, &mut meshes, &mut mats);
     }
     if let Some(off) = off {

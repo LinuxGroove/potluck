@@ -1,6 +1,6 @@
 # Potluck on Android
 
-A first build to try on a phone or tablet. It's an app of its own, **Potluck Test**, so it never gets in the way of one from a store later.
+A first build to try on a phone or tablet. Its app id is its own (`com.linuxgroove.potluck.test`), so it never gets in the way of one from a store later.
 
 ## Installing it
 
@@ -10,7 +10,7 @@ You need a phone with a 64-bit ARM processor (nearly all since 2017), Android 8 
 2. Open the newest run with a green check, scroll down to **Artifacts** and tap the one ending in `-arm64.apk`.
 3. Open the download. The first time, Android says your browser isn't allowed to install apps: tap **Settings**, turn on **Allow from this source**, and go back.
 4. Tap **Install**. If Play Protect says it doesn't know the app, choose **More details**, then **Install anyway**. It's right not to know it: this build is signed with a test key, not a store's.
-5. Open **Potluck Test**. The first start takes longest, while the phone gets its shaders ready.
+5. Open **Potluck**. The first start takes longest, while the phone gets its shaders ready.
 
 A newer build installs over the last one the same way and keeps your worlds. Uninstalling deletes them.
 
@@ -28,7 +28,9 @@ With a computer instead: turn on USB debugging on the phone, then `adb install -
 | Run | Tap **Run** |
 | Change what's in hand | Tap the hotbar |
 | Everything else | The row along the top: **Menu**, **Bag**, **Inside**, **Map**, **Chat** |
-| In menus | Tap to choose, drag to scroll, Android's Back to go back |
+| In menus | Tap to choose, drag to scroll; **Back** at the top left, or Android's own |
+| Settings | Drag a slider, or tap where you want it; tap ‹ and › to change a choice |
+| Backpack and chests | Drag things where you want them, or tap one and then a square. Hold a finger on a stack to take half; with something picked up, hold on a square to put down one |
 | On the map | Drag to move, two fingers to zoom, tap to pick a spot |
 
 A Bluetooth or USB gamepad works too, as on the desktop.
@@ -36,11 +38,12 @@ A Bluetooth or USB gamepad works too, as on the desktop.
 ## What isn't there yet
 
 - Creations' own buttons (the balloon's burner, a mini game's moves) need a gamepad.
-- Dragging things about in the backpack: a tap picks up and puts down whole stacks.
 - Copying and pasting, and filming.
 - Sharing a world from home hasn't been tried on a phone. Servers and codes are the way to play together.
 
 ## If something goes wrong
+
+If a lighting setting stops the game, close the page that says so with **Play again** and it starts on Low. Phones have Low and Medium; Medium sees further, with longer shadows and fuller grass.
 
 If the game stops by itself, open it again: it shows what happened, with **Share** and **Copy** to pass it on. It has the phone's model, Android's reason and the game's log. If it stays on the loading screen for more than a couple of minutes, close it from the recent apps and open it again for the same.
 

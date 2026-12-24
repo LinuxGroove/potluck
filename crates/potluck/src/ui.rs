@@ -3555,7 +3555,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                     if !settings.lighting_running.is_empty() && settings.lighting_running != settings.lighting {
                         note(format!("Now {}. {} starts the next time you open the game.", cap(&settings.lighting_running), cap(&settings.lighting)))
                     } else {
-                        note("Low for handhelds and laptops, High and Ultra for graphics cards. Takes effect after a restart.")
+                        note(if crate::touch::on() { "Medium sees further, with longer shadows and fuller grass. Takes effect after a restart." } else { "Low for handhelds and laptops, High and Ultra for graphics cards. Takes effect after a restart." })
                     },
                     Item { label: "Field of view".into(), kind: Kind::Slider { key: "fov".into(), value: settings.fov as f64, min: 70.0, max: 110.0 } },
                     Item { label: "Full screen (F11)".into(), kind: Kind::Toggle { key: "fullscreen".into(), value: settings.fullscreen } },

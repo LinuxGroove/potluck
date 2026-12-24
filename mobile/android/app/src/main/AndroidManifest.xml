@@ -16,7 +16,7 @@
         android:allowNativeHeapPointerTagging="false"
         android:appCategory="game"
         android:icon="@mipmap/potluck"
-        android:label="Potluck Test"
+        android:label="Potluck"
         android:theme="@style/Game">
 
         <activity

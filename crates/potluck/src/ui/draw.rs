@@ -520,7 +520,8 @@ pub fn draw_menu(
         };
         // (Discover has a page to search on, and My creations' is a card's)
         bottom.retain(|p| matches!(p.0, MenuPrompt::Interact | MenuPrompt::Turn) && match focus.screen {
-            Screen::Discover(_) => false,
+            // (in the squares, holding a finger does it: `touch::carry`)
+            Screen::Discover(_) | Screen::Backpack | Screen::Chest => false,
             Screen::Library => matches!(items.get(focus.sel).map(|i| &i.kind), Some(Kind::Card(_))),
             _ => true,
         });
@@ -1826,7 +1827,8 @@ fn guide_sheet(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus
                     e.with_child((Text::new(format!("More recipes ({} of {pages})", focus.guide_page + 1)), ctx.plain(13.0), TextColor(INK)));
                 }
             }
-            if all.iter().any(|f| f.station == crate::recipes::TABLE) {
+            // (by touch a full page of them has no room left for it)
+            if all.iter().any(|f| f.station == crate::recipes::TABLE) && !(ctx.touch && all.len() >= GUIDE_RECIPES) {
                 d.spawn((Text::new(if focus.near_table { "+ makes it from what you carry and what's in chests near you." } else { "At a table, + makes it." }), ctx.plain(12.0), TextColor(FAINT)));
             }
         });
@@ -1972,9 +1974,17 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
     };
     sh.spawn(Node { align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|top| {
         titled(top, ctx, m, 36.0);
+        // by touch the search has the top's right to itself
+        if let Some(n) = m.items.iter().position(|it| matches!(it.kind, Kind::Field { .. })).filter(|_| ctx.touch) {
+            top.spawn(Node { margin: UiRect::left(Val::Auto), ..default() }).with_children(|t| item(t, ctx, n, &m.items[n], n == m.sel, m.rows, false));
+        }
     });
+    // on a squarer screen by touch, what's beside the squares gives way to them
+    let narrow = ctx.touch && ctx.wide < 1300.0;
     sh.spawn(Node { column_gap: ctx.u(20.0), flex_grow: 1.0, min_height: px(0), margin: UiRect::top(ctx.u(16.0)), ..default() }).with_children(|body| {
-        if page {
+        if page && narrow {
+            body.spawn(Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..default() }).with_children(|d| worn_squares(d, ctx, m, focus, atlas));
+        } else if page {
             body.spawn((
                 Node { flex_direction: FlexDirection::Column, width: ctx.u(236.0), flex_shrink: 0.0, padding: UiRect::all(ctx.u(14.0)), row_gap: ctx.u(8.0), border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
                 BackgroundColor(white(0.05)),
@@ -2000,10 +2010,16 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
             grid(left, base..back);
             left.spawn((Text::new("HOTBAR"), ctx.kicker(12.5, 1.4), TextColor(MINT), Node { margin: UiRect::top(ctx.u(10.0)), ..default() }));
             grid(left, back..base + POCKETS);
-            let buttons: Vec<usize> = m.items.iter().enumerate().filter(|(_, it)| matches!(it.kind, Kind::Button(_) | Kind::Field { .. })).map(|(n, _)| n).collect();
+            let buttons: Vec<usize> = m.items.iter().enumerate().filter(|(_, it)| matches!(it.kind, Kind::Button(_)) || !ctx.touch && matches!(it.kind, Kind::Field { .. })).map(|(n, _)| n).collect();
             if !buttons.is_empty() {
                 left.spawn(Node { margin: UiRect::top(ctx.u(14.0)), flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, column_gap: ctx.u(10.0), row_gap: ctx.u(6.0), ..default() }).with_children(|b| {
                     for n in buttons {
+                        if ctx.touch {
+                            // each a button of its own, a row or two of them
+                            b.spawn((Interaction::default(), MenuButton(n), Node { padding: UiRect::axes(ctx.u(18.0), ctx.u(13.0)), border_radius: BorderRadius::all(ctx.u(12.0)), ..default() }, BackgroundColor(white(0.12))))
+                                .with_child((Text::new(m.items[n].label.clone()), ctx.round(19.0, 600), TextColor(INK), TextLayout::no_wrap()));
+                            continue;
+                        }
                         item(b, ctx, n, &m.items[n], n == m.sel, m.rows, false);
                     }
                 });
@@ -2022,14 +2038,14 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
         });
         let on_grid = matches!(m.items.get(m.sel).map(|it| &it.kind), Some(Kind::Cell(_) | Kind::Result));
         body.spawn((
-            Node { flex_direction: FlexDirection::Column, width: ctx.u(if page { 290.0 } else { Grid::DETAIL }), flex_shrink: 0.0, padding: UiRect::all(ctx.u(18.0)), row_gap: ctx.u(10.0), border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
+            Node { flex_direction: FlexDirection::Column, width: ctx.u(if narrow { 300.0 } else if page { 290.0 } else { Grid::DETAIL }), flex_shrink: 0.0, padding: UiRect::all(ctx.u(18.0)), row_gap: ctx.u(10.0), border_radius: BorderRadius::all(ctx.u(16.0)), overflow: Overflow::clip(), ..default() },
             BackgroundColor(white(0.05)),
         ))
         .with_children(|d| {
             // the crafting grid: its squares, then what they make
             if size > 0 {
                 d.spawn((Text::new(if size == 3 { "WORKBENCH" } else { "CRAFTING" }), ctx.kicker(12.5, 1.4), TextColor(MINT)));
-                d.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(14.0), flex_shrink: 0.0, ..default() }).with_children(|row| {
+                d.spawn(Node { align_items: AlignItems::Center, column_gap: ctx.u(if narrow { 6.0 } else { 14.0 }), flex_shrink: 0.0, ..default() }).with_children(|row| {
                     row.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::auto(size as u16), column_gap: ctx.u(6.0), row_gap: ctx.u(6.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), flex_shrink: 0.0, ..default() }).with_children(|g| {
                         for k in 0..size * size {
                             let (t, count) = focus.cells[focus.cell_of(k)];
@@ -2103,6 +2119,9 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
                 None => {}
             }
             let says = match (ctx.pad, size > 0 && on_grid, focus.cursor.is_some()) {
+                _ if ctx.touch && focus.cursor.is_some() => "Tap a square to put it all down. Hold a finger on one to put down just one.",
+                _ if ctx.touch && size > 0 => "Drag things where you want them, or tap one and then a square. Hold a finger on a stack to take half. Tap what it makes to take one, hold for all.",
+                _ if ctx.touch => "Drag things where you want them, or tap one and then a square. Hold a finger on a stack to take half.",
                 (true, true, _) => "A lays a stack in a square, X one of it. A on the result takes it, X takes all.",
                 (true, false, true) => "A puts it all down, X puts one down. Hold A or X and move to put one in each square.",
                 (true, false, false) if size > 0 => "A picks up a stack, X half. Move up to a crafting square and press A to lay it there. A on the result makes it.",
@@ -2111,8 +2130,40 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
                 (false, false, true) => "Click to put it down. Right click puts one down; drag with right click for one in each square, or with left click to share it out.",
                 (false, false, false) => "Click to pick it up, right click for half. What's in the hotbar is what you can hold.",
             };
-            d.spawn((Text::new(says), ctx.plain(13.0), TextColor(FAINT), Node { margin: UiRect::top(ctx.u(6.0)), ..default() }));
+            d.spawn((Text::new(says), ctx.plain(if ctx.touch { 16.0 } else { 13.0 }), TextColor(FAINT), Node { margin: UiRect::top(ctx.u(6.0)), ..default() }));
         });
+    });
+}
+
+/// A square for each piece of armor and a shield, one over the other.
+fn worn_squares(row: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atlas: Option<&BlockAtlas>) {
+    use crate::items;
+    let names = ["HEAD", "BODY", "LEGS", "FEET", "SHIELD"];
+    row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(5.0), flex_shrink: 0.0, padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), ..default() }).with_children(|col| {
+        for (i, name) in names.iter().enumerate() {
+            let picked = m.sel == i;
+            let side = ctx.u(44.0);
+            let mut e = col.spawn((
+                Interaction::default(),
+                MenuButton(i),
+                Node { width: side, height: side, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(ctx.u(9.0)), flex_shrink: 0.0, ..default() },
+                BackgroundColor(white(if picked { 0.12 } else { 0.07 })),
+            ));
+            if picked {
+                e.insert((Outline::new(ctx.u(3.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.35), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(16.0) }])));
+            }
+            let worn = focus.worn[i];
+            e.with_children(|sq| match worn {
+                0 => {
+                    sq.spawn((Text::new(*name), ctx.kicker(9.0, 0.6), TextColor(FAINT)));
+                }
+                t => {
+                    if let Some(h) = atlas.and_then(|a| a.thing_icon(t)) {
+                        sq.spawn((ImageNode::new(h), Node { width: percent(70), height: percent(70), ..default() }));
+                    }
+                }
+            });
+        }
     });
 }
 
@@ -2121,35 +2172,8 @@ fn backpack(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, a
 fn equipment(d: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atlas: Option<&BlockAtlas>) {
     use crate::items;
     d.spawn((Text::new("EQUIPMENT"), ctx.kicker(12.5, 1.4), TextColor(MINT)));
-    let names = ["HEAD", "BODY", "LEGS", "FEET", "SHIELD"];
-    d.spawn(Node { column_gap: ctx.u(12.0), height: ctx.u(210.0), flex_shrink: 0.0, ..default() }).with_children(|row| {
-        // the squares
-        row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: ctx.u(5.0), flex_shrink: 0.0, padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), ..default() }).with_children(|col| {
-            for (i, name) in names.iter().enumerate() {
-                let picked = m.sel == i;
-                let side = ctx.u(44.0);
-                let mut e = col.spawn((
-                    Interaction::default(),
-                    MenuButton(i),
-                    Node { width: side, height: side, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(ctx.u(9.0)), flex_shrink: 0.0, ..default() },
-                    BackgroundColor(white(if picked { 0.12 } else { 0.07 })),
-                ));
-                if picked {
-                    e.insert((Outline::new(ctx.u(3.0), px(0), MINT), BoxShadow(vec![ShadowStyle { color: mint(0.35), x_offset: px(0), y_offset: px(0), spread_radius: px(0), blur_radius: ctx.u(16.0) }])));
-                }
-                let worn = focus.worn[i];
-                e.with_children(|sq| match worn {
-                    0 => {
-                        sq.spawn((Text::new(*name), ctx.kicker(9.0, 0.6), TextColor(FAINT)));
-                    }
-                    t => {
-                        if let Some(h) = atlas.and_then(|a| a.thing_icon(t)) {
-                            sq.spawn((ImageNode::new(h), Node { width: percent(70), height: percent(70), ..default() }));
-                        }
-                    }
-                });
-            }
-        });
+    d.spawn(Node { column_gap: ctx.u(12.0), height: ctx.u(if ctx.touch { 248.0 } else { 210.0 }), flex_shrink: 0.0, ..default() }).with_children(|row| {
+        worn_squares(row, ctx, m, focus, atlas);
         // the figure, as its look draws it from the front, with each piece on it
         row.spawn((Node { flex_grow: 1.0, min_width: px(0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(ctx.u(12.0)), padding: UiRect::all(ctx.u(8.0)), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)))).with_children(|fig| {
             let parts = &focus.figure;
@@ -2225,6 +2249,7 @@ pub fn cursor_stack(
     mut drawn: Local<Option<(crate::items::Thing, u32, f32)>>,
     controls: Res<Controls>,
     squares: Query<(&MenuButton, &UiGlobalTransform)>,
+    fingers: Option<Res<crate::touch::Fingers>>,
 ) {
     let Ok(win) = windows.single() else { return };
     let held = focus.cursor.filter(|_| !focus.playing());
@@ -2232,6 +2257,9 @@ pub fn cursor_stack(
     let size = 52.0 * s;
     // where the pointer is, or where the chosen square is for a pad and the keys
     let at = match (win.cursor_position(), controls.pad) {
+        // over a finger that carries it, so the finger doesn't hide it
+        _ if fingers.as_ref().is_some_and(|f| f.carrying().is_some()) => fingers.as_ref().and_then(|f| f.carrying()).map(|p| p - Vec2::Y * 46.0 * s),
+        _ if crate::touch::on() && !controls.pad => None,
         (Some(p), false) => Some(p),
         _ => None,
     };
@@ -2323,9 +2351,24 @@ fn chest(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atla
     };
     sh.spawn(Node { align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|top| {
         titled(top, ctx, m, 32.0);
+        if let Some(n) = m.items.iter().position(|it| matches!(it.kind, Kind::Field { .. })).filter(|_| ctx.touch) {
+            top.spawn(Node { margin: UiRect::left(Val::Auto), ..default() }).with_children(|t| item(t, ctx, n, &m.items[n], n == m.sel, m.rows, false));
+        }
     });
-    let wide = ctx.u(HOTBAR as f32 * 52.0 + (HOTBAR as f32 - 1.0) * 6.0);
-    sh.spawn(Node { flex_direction: FlexDirection::Column, width: wide, align_self: AlignSelf::Center, row_gap: ctx.u(5.0), margin: UiRect::top(ctx.u(10.0)), flex_shrink: 1.0, min_height: px(0), ..default() }).with_children(|col| {
+    // by touch, as big as the screen has room for: the two side by side on a
+    // long one, else one over the other
+    let held = panel.slots as usize;
+    let rows = held.div_ceil(HOTBAR).max(1) as f32;
+    let beside = ctx.touch && ctx.wide >= 1300.0;
+    let each = match ctx.touch {
+        true if beside => ((ctx.wide - 180.0) / 2.0 / HOTBAR as f32 - 6.0).min(430.0 / rows - 6.0).clamp(40.0, 74.0),
+        true => (420.0 / (rows + 4.0) - 6.0).clamp(36.0, 74.0),
+        false => 52.0,
+    };
+    let wide = ctx.u(HOTBAR as f32 * each + (HOTBAR as f32 - 1.0) * 6.0);
+    let row = if beside { FlexDirection::Row } else { FlexDirection::Column };
+    sh.spawn(Node { flex_direction: row, column_gap: ctx.u(36.0), align_self: AlignSelf::Center, row_gap: ctx.u(5.0), margin: UiRect::top(ctx.u(10.0)), flex_shrink: 1.0, min_height: px(0), ..default() }).with_children(|sides| {
+        let half = || Node { flex_direction: FlexDirection::Column, width: wide, row_gap: ctx.u(5.0), flex_shrink: 0.0, ..default() };
         let grid = |col: &mut ChildSpawnerCommands, range: std::ops::Range<usize>| {
             col.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(HOTBAR as u16, 1.0), column_gap: ctx.u(6.0), row_gap: ctx.u(6.0), padding: UiRect::all(ctx.u(4.0)), margin: UiRect::all(ctx.u(-4.0)), flex_shrink: 0.0, ..default() }).with_children(|g| {
                 for n in range {
@@ -2340,29 +2383,42 @@ fn chest(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, atla
                 }
             });
         };
-        let held = panel.slots as usize;
-        col.spawn((Text::new("INSIDE"), ctx.kicker(12.0, 1.4), TextColor(MINT)));
-        grid(col, 0..held);
-        col.spawn((Text::new("YOUR BACKPACK"), ctx.kicker(12.0, 1.4), TextColor(MINT), Node { margin: UiRect::top(ctx.u(6.0)), ..default() }));
-        let back = POCKETS - HOTBAR;
-        grid(col, held..held + back);
-        grid(col, held + back..held + POCKETS);
         // what the chosen square holds, and what to do
-        let says = match m.items.get(m.sel).map(|it| &it.kind) {
-            Some(Kind::Stash(_)) | Some(Kind::Slot(_)) if !m.items[m.sel].label.is_empty() => m.items[m.sel].label.clone(),
-            _ => String::new(),
+        let words = |col: &mut ChildSpawnerCommands| {
+            let says = match m.items.get(m.sel).map(|it| &it.kind) {
+                Some(Kind::Stash(_)) | Some(Kind::Slot(_)) if !m.items[m.sel].label.is_empty() => m.items[m.sel].label.clone(),
+                _ => String::new(),
+            };
+            col.spawn((Text::new(says), ctx.round(if ctx.touch { 18.0 } else { 15.0 }, 600), TextColor(INK), Node { margin: UiRect::top(ctx.u(4.0)), min_height: ctx.u(20.0), ..default() }));
+            let hint = match (ctx.pad, focus.cursor.is_some()) {
+                (_, true) if ctx.touch => "Tap a square to put it there. Hold a finger on one in your backpack to put down just one.",
+                (_, false) if ctx.touch => "Drag things across, or tap one and then where it goes. Hold a finger on a stack to take half.",
+                (true, true) => "Choose a square in your backpack and press A to put it down, or one in the chest to put it in. X puts one.",
+                (true, false) => "A picks up a stack, X takes half. Hold a stack over the other side and press A to put it there.",
+                (false, true) => "Click a square in your backpack to put it down, or one in the chest to put it in.",
+                (false, false) => "Click a stack to pick it up, right click for half. Shift-click moves it across at once.",
+            };
+            col.spawn((Text::new(if panel.text.is_empty() { hint.to_string() } else { format!("{}\n{hint}", panel.text) }), ctx.plain(if ctx.touch { 16.0 } else { 12.0 }), TextColor(if ctx.touch { SOFT } else { FAINT })));
+            if let Some(n) = m.items.iter().position(|it| matches!(it.kind, Kind::Field { .. })).filter(|_| !ctx.touch) {
+                item(col, ctx, n, &m.items[n], n == m.sel, m.rows, false);
+            }
         };
-        col.spawn((Text::new(says), ctx.round(15.0, 600), TextColor(INK), Node { margin: UiRect::top(ctx.u(4.0)), min_height: ctx.u(20.0), ..default() }));
-        let hint = match (ctx.pad, focus.cursor.is_some()) {
-            (true, true) => "Choose a square in your backpack and press A to put it down, or one in the chest to put it in. X puts one.",
-            (true, false) => "A picks up a stack, X takes half. Hold a stack over the other side and press A to put it there.",
-            (false, true) => "Click a square in your backpack to put it down, or one in the chest to put it in.",
-            (false, false) => "Click a stack to pick it up, right click for half. Shift-click moves it across at once.",
-        };
-        col.spawn((Text::new(if panel.text.is_empty() { hint.to_string() } else { format!("{}\n{hint}", panel.text) }), ctx.plain(12.0), TextColor(FAINT)));
-        if let Some(n) = m.items.iter().position(|it| matches!(it.kind, Kind::Field { .. })) {
-            item(col, ctx, n, &m.items[n], n == m.sel, m.rows, false);
-        }
+        sides.spawn(half()).with_children(|col| {
+            col.spawn((Text::new("INSIDE"), ctx.kicker(12.0, 1.4), TextColor(MINT)));
+            grid(col, 0..held);
+            if beside {
+                words(col);
+            }
+        });
+        sides.spawn(half()).with_children(|col| {
+            col.spawn((Text::new("YOUR BACKPACK"), ctx.kicker(12.0, 1.4), TextColor(MINT), Node { margin: UiRect::top(ctx.u(if beside { 0.0 } else { 6.0 })), ..default() }));
+            let back = POCKETS - HOTBAR;
+            grid(col, held..held + back);
+            grid(col, held + back..held + POCKETS);
+            if !beside {
+                words(col);
+            }
+        });
     });
 }
 

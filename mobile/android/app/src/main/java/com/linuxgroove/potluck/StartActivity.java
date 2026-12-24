@@ -135,6 +135,12 @@ public class StartActivity extends Activity {
     }
 
     private void report(String why) {
+        // so the game can let go of a lighting setting that stopped it (render.rs's recover)
+        try {
+            new File(getExternalFilesDir(null), "stopped").createNewFile();
+        } catch (IOException ignored) {
+            // it starts as it did
+        }
         StringBuilder s = new StringBuilder();
         s.append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(", Android ").append(Build.VERSION.RELEASE).append('\n');
         s.append(cut(why, MOST / 2)).append("\n\n");

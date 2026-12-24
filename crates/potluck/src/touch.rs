@@ -20,7 +20,7 @@ use bevy::window::{AppLifecycle, PrimaryWindow};
 
 use crate::input::Controls;
 use crate::settings::Settings;
-use crate::ui::{Focus, Fonts, MenuButton, Screen, TouchBar, TouchView, WorldInfo};
+use crate::ui::{Focus, Fonts, Kind, MenuButton, Screen, TouchBar, TouchView, WorldInfo};
 
 /// How tall the screen counts as, whatever its pixels: menus and the HUD are
 /// drawn for a 720-line window, and on a phone 720 lines of its own small
@@ -201,7 +201,31 @@ pub struct Fingers {
     low: bool,
     crouched: f32,
     playing: bool,
+    /// What a finger does on the squares of a backpack or a chest.
+    hand: Hand,
 }
+
+/// A finger on the squares things are kept in (`carry`).
+#[derive(Default, Debug, PartialEq)]
+enum Hand {
+    #[default]
+    Free,
+    /// Resting on a square (its place in the list), for so long.
+    Rests(usize, f32),
+    /// It rested long enough: what that did is done, and it chooses no more.
+    Held,
+    /// Carrying what was in the first square, over the second.
+    Carries(usize, Option<usize>),
+    /// Let go over a square. What was picked up may still be on its way from
+    /// a chest, so it waits a while for it.
+    Drops(usize, Option<usize>, f32),
+    /// Put down: what was there and came up in its place goes back to where
+    /// the first came from.
+    Swaps(usize, u8),
+}
+
+/// How long a finger rests on a square to take half, or put down one.
+const LINGER: f32 = 0.4;
 
 /// How far a stick is pushed from its middle to a thumb, y up.
 fn pushed((from, at): (Vec2, Vec2)) -> Vec2 {
@@ -214,6 +238,11 @@ impl Fingers {
     /// A finger dragging across a menu: where it came down and where it is.
     pub fn across(&self) -> Option<(Vec2, Vec2)> {
         self.down.values().find_map(|(j, at)| if let Job::Menu { from, across: Some(true), .. } = j { Some((*from, *at)) } else { None })
+    }
+
+    /// Where a finger is that carries something from square to square.
+    pub fn carrying(&self) -> Option<Vec2> {
+        matches!(self.hand, Hand::Carries(..)).then(|| self.down.values().find(|(j, _)| matches!(j, Job::Menu { .. })).map(|(_, at)| *at)).flatten()
     }
 
     /// Which way the Move stick is pushed, -1 to 1, y forward.
@@ -367,6 +396,107 @@ pub fn fingers(mut f: ResMut<Fingers>, mut news: ResMut<Messages<TouchInput>>, w
     }
 }
 
+/// Moves things between squares with a finger: dragging takes a stack where
+/// it's let go, and resting on one takes half of it (or puts down one, or
+/// makes all there is to make). A tap is `ui::menu_input`'s, as a click is.
+pub fn carry(mut f: ResMut<Fingers>, mut focus: ResMut<Focus>, buttons: Query<(&MenuButton, &ComputedNode, &UiGlobalTransform)>, mut acts: ResMut<crate::ui::Acts>, mut heard: ResMut<crate::sound::Heard>, time: Res<Time<Real>>) {
+    use crate::ui::Act;
+    if !matches!(focus.screen, Screen::Backpack | Screen::Chest) {
+        f.hand = Hand::Free;
+        return;
+    }
+    let under = |p: Vec2| buttons.iter().find(|(_, n, t)| Rect::from_center_size(t.translation, n.size()).contains(p / n.inverse_scale_factor.max(0.01))).map(|b| b.0.0);
+    let kind = |n: usize| focus.items.get(n).map(|i| i.kind.clone());
+    let full = |n: usize| match kind(n) {
+        Some(Kind::Slot(i)) => !focus.shown().0[i].empty(),
+        Some(Kind::Cell(k)) => focus.cells[focus.cell_of(k)].1 > 0,
+        Some(Kind::Stash(i)) => focus.panel.as_ref().is_some_and(|p| p.things.get(i).is_some()),
+        _ => false,
+    };
+    // picking up from a square with nothing in hand, or putting down there
+    let at = |n: usize, some: bool| match kind(n)? {
+        Kind::Slot(i) => Some(Act::Slot(i, some)),
+        Kind::Cell(k) => Some(Act::Cell(k, some)),
+        Kind::Stash(i) if focus.cursor.is_none() => Some(Act::StashTake(i, some)),
+        Kind::Stash(_) => Some(Act::StashDrop(some)),
+        _ => None,
+    };
+    let dt = time.delta_secs().min(0.1);
+    let finger = f.down.iter().find_map(|(id, (j, p))| if let Job::Menu { from, dragged, .. } = j { Some((*id, *from, *p, *dragged)) } else { None });
+    let mut act = None;
+    let mut sel = None;
+    f.hand = match (std::mem::take(&mut f.hand), finger) {
+        (Hand::Free, Some((_, from, _, _))) => under(from).map_or(Hand::Held, |n| Hand::Rests(n, 0.0)),
+        (Hand::Rests(n, _), Some((_, _, p, true))) => {
+            if focus.cursor.is_some() {
+                Hand::Carries(n, under(p))
+            } else if full(n) {
+                act = at(n, false);
+                Hand::Carries(n, under(p))
+            } else {
+                Hand::Held
+            }
+        }
+        (Hand::Rests(n, t), Some((id, ..))) if t + dt >= LINGER => {
+            act = match kind(n) {
+                Some(Kind::Result) => Some(Act::Result(true)),
+                _ if focus.cursor.is_some() || full(n) => at(n, true),
+                _ => None,
+            };
+            if act.is_some() {
+                sel = Some(n);
+                if let Some((Job::Menu { dragged, .. }, _)) = f.down.get_mut(&id) {
+                    *dragged = true;
+                }
+                Hand::Held
+            } else {
+                Hand::Rests(n, 0.0)
+            }
+        }
+        (Hand::Rests(n, t), Some(_)) => Hand::Rests(n, t + dt),
+        (Hand::Held, Some(_)) => Hand::Held,
+        (Hand::Carries(n, was), Some((_, _, p, _))) => {
+            // (a menu just drawn again has no sizes yet)
+            let over = if buttons.iter().any(|b| b.1.size().x > 0.0) { under(p) } else { was };
+            sel = over.filter(|&o| over != was && at(o, false).is_some());
+            Hand::Carries(n, over)
+        }
+        (Hand::Carries(n, over), None) => Hand::Drops(n, over, 0.0),
+        (Hand::Drops(n, over, t), None) if focus.cursor.is_some() => {
+            let _ = t;
+            // off the squares it goes back to where it was; a piece of armor
+            // let go over what's worn is put on from there
+            act = over.and_then(|o| at(o, false)).or_else(|| at(n, false));
+            sel = over.filter(|&o| at(o, false).is_some()).or(Some(n));
+            if let (Some(Kind::Gear(_)), Some((t, _))) = (over.and_then(kind), focus.cursor) {
+                acts.0.extend(act.take());
+                act = Some(Act::PutOn(crate::items::name(t).to_string()));
+                Hand::Free
+            } else if over.is_some_and(|o| o != n && matches!(kind(o), Some(Kind::Slot(_) | Kind::Cell(_)))) && matches!(kind(n), Some(Kind::Slot(_) | Kind::Cell(_))) {
+                Hand::Swaps(n, 0)
+            } else {
+                Hand::Free
+            }
+        }
+        (Hand::Drops(n, over, t), None) if t < 2.0 => Hand::Drops(n, over, t + dt),
+        (Hand::Swaps(n, 0), None) => Hand::Swaps(n, 1),
+        (Hand::Swaps(n, _), None) => {
+            if focus.cursor.is_some() {
+                act = at(n, false);
+            }
+            Hand::Free
+        }
+        _ => Hand::Free,
+    };
+    if let Some(a) = act {
+        heard.click();
+        acts.0.push(a);
+    }
+    if let Some(n) = sel {
+        focus.sel = n;
+    }
+}
+
 /// Moves the menu's list with the finger, and lets it glide on after.
 pub fn scroll(
     mut f: ResMut<Fingers>,
@@ -470,7 +600,7 @@ pub fn controls(mut f: ResMut<Fingers>, mut c: ResMut<Controls>, focus: Res<Focu
         let on_list = lists.iter().any(|(n, t)| {
             !matches!(focus.screen, Screen::Inside(_)) || f.down.values().any(|(j, _)| matches!(j, Job::Menu { from, .. } if from.x <= (t.translation.x + n.size().x / 2.0) / scale))
         });
-        if on_list {
+        if on_list || matches!(focus.screen, Screen::Backpack | Screen::Chest) {
             return;
         }
         f.pull = 0.0;
@@ -655,7 +785,7 @@ fn away(mut news: MessageReader<AppLifecycle>, mut focus: ResMut<Focus>, mut cur
 /// Tells the app round the game that there's something to see, so it takes its
 /// loading screen away (mobile/android's Loading), and writes down how fast it
 /// goes for the first two minutes: a phone has no other way to say.
-fn first_pictures(time: Res<Time<Real>>, mut frames: Local<(u32, u32, f32)>) {
+fn first_pictures(time: Res<Time<Real>>, mut frames: Local<(u32, u32, f32)>, settings: Res<Settings>, let_go: Option<Res<crate::render::LetGo>>, mut toasts: ResMut<crate::ui::Toasts>) {
     let (all, since, at) = &mut *frames;
     *all += 1;
     *since += 1;
@@ -663,8 +793,15 @@ fn first_pictures(time: Res<Time<Real>>, mut frames: Local<(u32, u32, f32)>) {
     if *all == 10 {
         let _ = std::fs::write(crate::settings::data_dir().join("drawn"), "");
         info!("Drawing after {:.1} s", time.elapsed_secs());
+        if let Some(l) = &let_go {
+            toasts.push(format!("{} lighting stopped the game last time, so it's back on Low", crate::ui::cap(&l.0)));
+        }
     }
     let now = time.elapsed_secs();
+    // it runs well on this lighting (`render::recover`)
+    if now >= 90.0 && now - time.delta_secs() < 90.0 {
+        let _ = std::fs::write(crate::settings::data_dir().join("lighting-ok"), &settings.lighting_running);
+    }
     if now - *at >= 10.0 && now < 130.0 {
         info!("{:.1} frames a second", *since as f32 / (now - *at));
         *at = now;
@@ -688,7 +825,7 @@ pub fn add(app: &mut App, args: &[String]) {
         .add_systems(PreUpdate, fingers.before(bevy::input::InputSystems))
         .add_systems(Update, controls.after(crate::input::read).before(crate::keyboard::input))
         .add_systems(Update, away.before(crate::ui::menu_input))
-        .add_systems(Update, scroll.after(controls).before(crate::ui::menu_input))
+        .add_systems(Update, (scroll, carry).after(controls).before(crate::ui::menu_input))
         .add_systems(Update, draw.after(crate::Sim));
     if cfg!(target_os = "android") {
         app.add_systems(First, fit).add_systems(Last, first_pictures);
@@ -841,10 +978,10 @@ mod tests {
     }
 
     /// The menus with fingers on them, laid out for real.
-    struct Hand(App);
+    struct Table(App);
 
-    impl Hand {
-        fn on(screen: Screen, page: usize) -> Hand {
+    impl Table {
+        fn on(screen: Screen, page: usize) -> Table {
             crate::tests::home();
             let mut app = crate::ui::fits::app((1600, 720));
             app.init_resource::<Fingers>()
@@ -863,7 +1000,7 @@ mod tests {
             f.settings_page = page;
             f.touch.always = true;
             app.world_mut().resource_mut::<Controls>().pad = false;
-            let mut hand = Hand(app);
+            let mut hand = Table(app);
             hand.wait(4);
             hand
         }
@@ -914,7 +1051,7 @@ mod tests {
 
     #[test]
     fn a_list_follows_the_finger_and_glides_to_its_end() {
-        let mut h = Hand::on(Screen::Settings, 0);
+        let mut h = Table::on(Screen::Settings, 0);
         let sel = h.focus().sel;
         let was = h.row("Link a device");
         h.drag(Vec2::new(700.0, 600.0), Vec2::new(700.0, 500.0));
@@ -938,7 +1075,7 @@ mod tests {
 
     #[test]
     fn a_slider_goes_where_the_finger_does() {
-        let mut h = Hand::on(Screen::Settings, 2);
+        let mut h = Table::on(Screen::Settings, 2);
         let t = h.track("Sound volume");
         h.drag(Vec2::new(t.max.x - 60.0, t.center().y), Vec2::new(t.min.x + t.width() * 0.25, t.center().y + 6.0));
         assert_eq!(h.settings().volume, 0.25);
@@ -955,8 +1092,8 @@ mod tests {
 
     #[test]
     fn a_choice_has_an_arrow_each_way() {
-        let mut h = Hand::on(Screen::Maker, 0);
-        let made = |h: &Hand| h.0.world().resource::<crate::ui::Acts>().0.iter().filter_map(|a| if let crate::ui::Act::Make(_, by) = a { Some(*by) } else { None }).collect::<Vec<_>>();
+        let mut h = Table::on(Screen::Maker, 0);
+        let made = |h: &Table| h.0.world().resource::<crate::ui::Acts>().0.iter().filter_map(|a| if let crate::ui::Act::Make(_, by) = a { Some(*by) } else { None }).collect::<Vec<_>>();
         let r = h.row("Body");
         let (left, right) = {
             let w = h.0.world_mut();
@@ -971,10 +1108,95 @@ mod tests {
 
     #[test]
     fn back_is_at_the_top_left_and_goes_back_once() {
-        let mut h = Hand::on(Screen::Settings, 0);
+        let mut h = Table::on(Screen::Settings, 0);
         let r = h.row("Back");
         assert!(r.min.y < 60.0 && r.min.x < 120.0 && r.height() >= 60.0, "{r:?}");
         h.tap(r.center());
         assert_eq!(h.0.world().resource::<crate::ui::Acts>().0.iter().filter(|a| matches!(a, crate::ui::Act::Back)).count(), 1);
+    }
+
+    /// The backpack with planks in its first slot, coal in its second, and
+    /// what's done to it done.
+    fn pockets() -> Table {
+        let mut h = Table::on(Screen::Backpack, 0);
+        fn done(mut acts: ResMut<crate::ui::Acts>, mut me: ResMut<crate::player::Me>, mut focus: ResMut<Focus>) {
+            for a in acts.0.drain(..) {
+                let crate::ui::Act::Slot(i, some) = a else { continue };
+                let spot = crate::ui::Spot::Slot(i);
+                if me.cursor.is_some() { crate::game::put_down(&mut me, &mut focus, spot, some) } else { crate::game::pick_up(&mut me, &mut focus, spot, some) }
+            }
+            focus.pockets = me.pockets;
+            focus.cursor = me.cursor;
+        }
+        h.0.add_systems(Update, (carry.before(crate::ui::menu_input).after(controls), done.after(crate::ui::menu_input).before(crate::ui::draw_menu)));
+        let mut me = h.0.world_mut().resource_mut::<crate::player::Me>();
+        me.pockets = crate::items::Slots::default();
+        for (i, name) in [(0, "Planks"), (1, "Coal")] {
+            me.pockets.0[i] = crate::items::Slot { thing: crate::items::by_name(name).unwrap(), count: 12 };
+        }
+        h.wait(4);
+        h
+    }
+
+    impl Table {
+        fn slot(&mut self, i: usize) -> Vec2 {
+            let n = self.focus().items.iter().position(|it| it.kind == Kind::Slot(i)).unwrap();
+            let w = self.0.world_mut();
+            w.query::<(&MenuButton, &UiGlobalTransform)>().iter(w).find(|b| b.0.0 == n).map(|(_, t)| t.translation).unwrap()
+        }
+        fn has(&self, i: usize) -> (&str, u32) {
+            let s = self.0.world().resource::<crate::player::Me>().pockets.0[i];
+            if s.empty() { ("", 0) } else { (crate::items::name(s.thing), s.count) }
+        }
+        fn held(&self) -> Option<u32> {
+            self.0.world().resource::<crate::player::Me>().cursor.map(|c| c.1)
+        }
+        fn rest(&mut self, at: Vec2) {
+            self.send(TouchPhase::Started, at);
+            for _ in 0..12 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                self.0.update();
+            }
+            self.send(TouchPhase::Ended, at);
+            self.wait(4);
+        }
+    }
+
+    #[test]
+    fn a_stack_goes_where_its_dragged() {
+        let mut h = pockets();
+        let (a, b, c) = (h.slot(0), h.slot(1), h.slot(20));
+        h.drag(a, c);
+        h.wait(6);
+        assert_eq!((h.has(0), h.has(20), h.held()), (("", 0), ("Planks", 12), None));
+        // onto something else, they trade places
+        h.drag(c, b);
+        h.wait(6);
+        assert_eq!((h.has(1), h.has(20), h.held()), (("Planks", 12), ("Coal", 12), None));
+        // let go over nothing, it goes back
+        h.drag(b, Vec2::new(4.0, 716.0));
+        h.wait(6);
+        assert_eq!((h.has(1), h.held()), (("Planks", 12), None));
+        // an empty square has nothing to drag
+        h.drag(a, c);
+        h.wait(6);
+        assert_eq!((h.has(0), h.has(20)), (("", 0), ("Coal", 12)));
+    }
+
+    #[test]
+    fn resting_on_a_stack_takes_half_and_puts_down_one() {
+        let mut h = pockets();
+        let (a, c, d) = (h.slot(0), h.slot(20), h.slot(21));
+        h.rest(a);
+        assert_eq!((h.has(0), h.held()), (("Planks", 6), Some(6)));
+        h.rest(c);
+        assert_eq!((h.has(20), h.held()), (("Planks", 1), Some(5)));
+        h.tap(d);
+        h.wait(4);
+        assert_eq!((h.has(21), h.held()), (("Planks", 5), None));
+        // and a tap picks one up, whole
+        h.tap(a);
+        h.wait(4);
+        assert_eq!((h.has(0), h.held()), (("", 0), Some(6)));
     }
 }
