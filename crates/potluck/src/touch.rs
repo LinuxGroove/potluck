@@ -464,7 +464,9 @@ fn fit(mut windows: Query<&mut Window, With<PrimaryWindow>>) {
 fn away(mut news: MessageReader<AppLifecycle>, mut focus: ResMut<Focus>, mut current: ResMut<crate::worlds::Current>, sinks: Query<(Entity, &AudioSink)>, mut hushed: Local<Vec<Entity>>) {
     for n in news.read() {
         match n {
-            AppLifecycle::WillSuspend => {
+            // Bevy's window code goes straight past the "will" ones, and runs
+            // one last frame with this news before it stops
+            AppLifecycle::WillSuspend | AppLifecycle::Suspended => {
                 info!("Off the screen");
                 current.since = f32::MAX;
                 if focus.playing() {
@@ -477,7 +479,7 @@ fn away(mut news: MessageReader<AppLifecycle>, mut focus: ResMut<Focus>, mut cur
                     }
                 }
             }
-            AppLifecycle::WillResume => {
+            AppLifecycle::WillResume | AppLifecycle::Running => {
                 info!("On the screen");
                 for e in hushed.drain(..) {
                     if let Ok((_, s)) = sinks.get(e) {
@@ -590,7 +592,9 @@ mod tests {
         struct Said(Vec<TouchPhase>);
         let mut app = App::new();
         app.add_plugins(MinimalPlugins).add_message::<TouchInput>().init_resource::<Fingers>().init_resource::<Said>();
-        app.insert_resource(Focus { screen: Screen::Title, ..default() });
+        let mut focus = Focus::default();
+        focus.screen = Screen::Title;
+        app.insert_resource(focus);
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.add_systems(PreUpdate, (fingers, |mut news: MessageReader<TouchInput>, mut said: ResMut<Said>| said.0.extend(news.read().map(|t| t.phase))).chain());
         app.world_mut().write_message(touch(TouchPhase::Started, 0, 300.0, 400.0));

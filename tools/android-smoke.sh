@@ -95,4 +95,6 @@ if [ -z "$back" ]; then
 	echo "the game came back from the background and drew nothing in 120 s" >&2
 	exit 1
 fi
+# it pauses and saves as it goes, in case Android closes it
+grep -q "Off the screen" "$out/back.log"
 echo "came back from the background within $back s"
