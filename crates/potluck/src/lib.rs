@@ -77,6 +77,7 @@ pub mod seats;
 pub mod settings;
 pub mod share;
 pub mod shapes;
+pub mod story;
 pub mod shots;
 pub mod painter;
 pub mod pieces;

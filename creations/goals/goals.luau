@@ -93,7 +93,7 @@ local RIPE = { "Wheat", "Carrots", "Potatoes", "Beans", "Pumpkin", "Melon", "Bee
 local goals: { Goal } = {
 	-- getting started: the first ten minutes
 	{ id = "timber", group = START, title = "Timber", text = "Cut down a tree and pick up a log.", any = { "* log" }, xp = 5 },
-	{ id = "planks", group = START, title = "Plank by plank", text = "Make planks from a log.", any = { "* planks" }, after = "timber", xp = 5 },
+	{ id = "planks", group = START, title = "Plank by plank", text = "Make planks from a log.", any = { "Planks", "* planks" }, after = "timber", xp = 5 },
 	{ id = "table", group = START, title = "Hands on", text = "Make a Table from planks, put it down and use it.", used = { "Table" }, after = "planks", xp = 5 },
 	{ id = "torch", group = START, title = "Let there be light", text = "Make a torch from coal and planks.", any = { "Torch" }, after = "table", xp = 5 },
 	{ id = "chest", group = START, title = "Somewhere to put it", text = "Put down a chest.", placed = { "Chest" }, after = "table", xp = 5 },
@@ -170,7 +170,7 @@ local goals: { Goal } = {
 	{ id = "door", group = BUILD, title = "Knock knock", text = "Make a door and put it down.", placed = DOORS, after = "planks", xp = 5 },
 	{ id = "house", group = BUILD, title = "A roof over your head", text = "Stand in a house: walls all round, a roof, a door, a bed and a light within reach.", scene = { DOORS, BEDS, LIGHTS }, indoors = true, after = "door", xp = 40 },
 	{ id = "storeroom", group = BUILD, title = "Storeroom", text = "Put down 4 chests.", placed = { "Chest" }, times = 4, after = "chest", xp = 10 },
-	{ id = "builder", group = BUILD, title = "Master builder", text = "Put down 1,000 blocks.", placed = { "* planks", "Stone", "Cobblestone", "* log", "Dirt", "Grass", "Sand", "Glass", "Stone bricks" }, times = 1000, after = "house", xp = 40 },
+	{ id = "builder", group = BUILD, title = "Master builder", text = "Put down 1,000 blocks.", placed = { "Planks", "* planks", "Stone", "Cobblestone", "* log", "Dirt", "Grass", "Sand", "Glass", "Stone bricks" }, times = 1000, after = "house", xp = 40 },
 
 	-- power: generator, cables, storage, then a system that works
 	{ id = "pity", group = POWER, title = "A little current", text = "Put down a pity generator.", placed = { "Pity generator" }, after = "iron_ingot", xp = 10 },

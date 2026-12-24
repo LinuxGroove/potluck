@@ -918,7 +918,24 @@ fn a_world_shared_on_the_market_brings_its_blocks_and_creations() {
     changed.set(spot, crate::blocks::AIR);
     worlds::save(&got.id, &changed, &lib, &scripts, &me).unwrap();
     assert_eq!(worlds::load(&got.id).unwrap().voxels.unwrap().at(spot), planks, "a game starts fresh every time");
-    for id in [kept.id, got.id] {
+    // a story is the same package with a seed: survival, no cheats, and not for an older generator
+    let mut story = p.clone();
+    story.manifest.kind = "story".into();
+    story.files.retain(|k, _| k == "potluck.toml");
+    story.files.insert("world.toml".into(), toml::to_string(&worlds::Plan { seed: 31, mode: "creative".into(), generator: crate::world::GEN, ..Default::default() }).unwrap());
+    assert!(story.manifest.is_world());
+    let told = worlds::unpack(&story, "STRY2345").unwrap();
+    assert!(told.story && !told.cheats && told.mode == Some(true) && told.seed == 31, "a story keeps survival and has no cheats");
+    story.files.insert("world.toml".into(), toml::to_string(&worlds::Plan { seed: 31, generator: crate::world::GEN + 1, ..Default::default() }).unwrap());
+    assert!(worlds::unpack(&story, "STRY2345").unwrap_err().contains("newer Potluck"));
+    // its settings file can't turn cheats back on, and it can start over
+    let mut again = worlds::flip_setting(&told.id, "cheats").unwrap();
+    assert!(!again.cheats, "no cheats in a story");
+    again = worlds::reread(&told.id).unwrap();
+    assert!(!again.cheats && again.mode == Some(true));
+    worlds::start_over(&told.id).unwrap();
+    assert!(worlds::start_over(&kept.id).unwrap_err().contains("only a story"));
+    for id in [kept.id, got.id, told.id] {
         worlds::forget(&id).unwrap();
     }
 }
@@ -14803,6 +14820,42 @@ fn a_draft_goes_out_to_friends_and_a_shared_creation_goes_back_a_version() {
     focus.go(Screen::GoBack(id.clone()));
     assert!(acts(&lib, &focus).contains(&Act::GoBackDo(id.clone())));
     let _ = std::fs::remove_dir_all(crate::settings::data_dir().join("creations").join(&id));
+}
+
+/// The official story's ledger names every item and every creature-making
+/// base creation in some act (or marks it optional with a reason), so adding
+/// one to Potluck forces a decision about where the story introduces it.
+#[test]
+fn story_covers_everything() {
+    let ledger: toml::Table = include_str!("../../../assets/story/ledger.toml").parse().unwrap();
+    let mut items = std::collections::HashSet::new();
+    let mut made = std::collections::HashSet::new();
+    for (key, v) in &ledger {
+        if key == "optional" {
+            made.extend(v.as_table().unwrap().keys().cloned());
+            continue;
+        }
+        let t = v.as_table().unwrap();
+        let list = |k: &str| -> Vec<String> {
+            t[k].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect()
+        };
+        items.extend(list("items"));
+        made.extend(list("creatures"));
+    }
+    for item in crate::items::ITEMS {
+        assert!(items.contains(item.name), "the story doesn't meet {:?}: add it to an act in assets/story/ledger.toml", item.name);
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../creations");
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let id = e.file_name().to_string_lossy().to_string();
+        let makes = std::fs::read_dir(e.path()).into_iter().flatten().flatten().any(|f| {
+            let n = f.file_name().to_string_lossy().to_string();
+            n.ends_with(".luau") && n != "test.luau" && std::fs::read_to_string(f.path()).map_or(false, |s| s.contains("world.creature"))
+        });
+        if makes && id != "types" {
+            assert!(made.contains(&id), "the story doesn't meet {id}'s creatures: add it to an act or [optional] in assets/story/ledger.toml");
+        }
+    }
 }
 
 #[test]

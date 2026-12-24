@@ -139,9 +139,9 @@ fn found(w: &mut World) {
     s.genre = String::new();
     for make in [false, true] {
         let (kind, play) = if make { ("creature", "") } else { ("game", "round") };
-        for p in 0..5 {
+        for p in 0..if make { 5 } else { 6 } {
             // something is typed on the search
-            s.typed = if p == crate::discover::SEARCH { "tag".into() } else { String::new() };
+            s.typed = if p == crate::discover::search(make) { "tag".into() } else { String::new() };
             for path in crate::discover::paths(s, make, p) {
                 let v = if path.starts_with("/api/search") { more(list(kind, play, 0)) } else { page(kind, play) };
                 let answer = read(&path, v);
@@ -974,7 +974,7 @@ pub fn cases() -> Vec<Case> {
             long: true,
             name: "goals",
             set: |w| {
-                let g = |id: &str, group: &str, after: &str| crate::goals::Goal { id: id.into(), title: format!("Goal {id}"), text: "Break coal ore with a pickaxe, then bring it back to the furnace.".into(), group: group.into(), after: after.into(), xp: 10 };
+                let g = |id: &str, group: &str, after: &str| crate::goals::Goal { id: id.into(), title: format!("Goal {id}"), text: "Break coal ore with a pickaxe, then bring it back to the furnace.".into(), group: group.into(), after: after.into(), xp: 10, at: None };
                 crate::goals::set("fits", vec![g("a", "Mining", ""), g("b", "Mining", "a"), g("c", "Mining", "b"), g("d", "Brewing", "")]);
                 go(w, Screen::Goals);
                 focus(w).goals_done = ["fits/a".to_string()].into();

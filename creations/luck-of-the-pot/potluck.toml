@@ -1,0 +1,13 @@
+name = "Luck of the Pot"
+by = "Potluck"
+kind = "world"
+about = "Story mode. A newcomer to Luck of the Pot Town learns the trade from Master Ellin at the Guild Hall of the Open Hand: digging, carrying, crafting, cooking, the market and the guild's first errands, guided by golden arrows on the ground that lead from wherever you stand to the next step. Three endings, one town, one very good stew."
+main = "main.luau"
+version = 1
+license = "CC-BY-4.0"
+
+[needs]
+world = "0.55"
+tweak = "0.1"
+ui = "0.5"
+arena = "0.3"
