@@ -9,6 +9,9 @@ pub fn paste() -> String {
     }
     // the browser only hands over the clipboard from a paste event, so
     // pasting there waits for the page to send those on
+    #[cfg(target_os = "android")]
+    return String::new();
+    #[cfg(not(target_os = "android"))]
     match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
         Ok(s) => tidy(&s),
         Err(_) => String::new(),
@@ -22,13 +25,22 @@ pub fn copy(s: &str) -> bool {
         test::FAKE.with(|f| *f.borrow_mut() = Some(s.to_string()));
         return true;
     }
-    // on Linux what's copied goes when the one that copied it does, so it's kept
-    static HELD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
-    let Ok(mut held) = HELD.lock() else { return false };
-    if held.is_none() {
-        *held = arboard::Clipboard::new().ok();
+    // Android's is reached through Java, which nothing here does yet
+    #[cfg(target_os = "android")]
+    {
+        let _ = s;
+        false
     }
-    held.as_mut().is_some_and(|c| c.set_text(s.to_string()).is_ok())
+    #[cfg(not(target_os = "android"))]
+    {
+        // on Linux what's copied goes when the one that copied it does, so it's kept
+        static HELD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
+        let Ok(mut held) = HELD.lock() else { return false };
+        if held.is_none() {
+            *held = arboard::Clipboard::new().ok();
+        }
+        held.as_mut().is_some_and(|c| c.set_text(s.to_string()).is_ok())
+    }
 }
 
 /// One line, no control characters, no space at either end: a pasted code or

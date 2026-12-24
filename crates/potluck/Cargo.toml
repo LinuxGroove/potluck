@@ -41,6 +41,9 @@ luau-analysis = "=0.739.0"
 luau-common = "=0.739.0"
 luau-config = "=0.739.0"
 luau-syntax = "=0.739.0"
+
+# the clipboard (Android's is reached through Java)
+[target.'cfg(not(target_os = "android"))'.dependencies]
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 
 # how long a creation's code really ran, not counting time the machine gave to others

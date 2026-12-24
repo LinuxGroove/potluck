@@ -20,6 +20,7 @@ pub struct Shelves {
     tile: f32,
     wide: f32,
     room: f32,
+    touch: bool,
 }
 
 /// What the pictures come from.
@@ -31,20 +32,20 @@ pub struct Pictures<'a> {
 }
 
 impl Shelves {
-    pub fn new(win: Vec2, s: f32, title: bool) -> Shelves {
+    pub fn new(win: Vec2, s: f32, title: bool, touch: bool) -> Shelves {
         let win = win / s;
         if title {
             // under the title's list, the same number on every screen
             let wide = win.x - AIR_LEFT - 36.0;
             let cols = discover::STRIP;
-            return Shelves { cols, tile: ((wide - GAP * (cols - 1) as f32) / cols as f32).min(186.0), wide, room: 0.0 };
+            return Shelves { cols, tile: ((wide - GAP * (cols - 1) as f32) / cols as f32).min(186.0), wide, room: 0.0, touch };
         }
         let wide = win.x - 2.0 * (40.0 + 30.0) - 8.0;
         let cols = ((wide + GAP) / (212.0 + GAP)).round().clamp(3.0, 7.0) as usize;
         let tile = (wide - GAP * (cols - 1) as f32) / cols as f32;
         // the sheet's edges and padding, its head and pages, the prompts
         let room = win.y - (2.0 * 24.0 + 22.0 + 18.0 + 50.0 + 14.0 + ABOUT + 44.0);
-        Shelves { cols, tile, wide, room }
+        Shelves { cols, tile, wide, room, touch }
     }
 
     fn tile_height(&self) -> f32 {
@@ -72,7 +73,7 @@ impl Shelves {
                 }
                 rows * CHIP_ROW + 8.0
             }
-            _ => item_height(&items[sp.start], self.wide - 30.0, Rows::Values, false),
+            _ => item_height(&items[sp.start], self.wide - 30.0, Rows::Values, false, self.touch),
         }
     }
 
@@ -209,7 +210,7 @@ fn body(p: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, sh: &S
                 });
             }
             Kind::Field { .. } => {
-                p.spawn(Node { height: ctx.u(item_height(first, sh.wide - 30.0, Rows::Values, false)), flex_shrink: 0.0, ..default() }).with_children(|r| search_row(r, ctx, m, "a name, a maker, or what it's about"));
+                p.spawn(Node { height: ctx.u(item_height(first, sh.wide - 30.0, Rows::Values, false, ctx.touch)), flex_shrink: 0.0, ..default() }).with_children(|r| search_row(r, ctx, m, "a name, a maker, or what it's about"));
             }
             _ => {
                 p.spawn(Node { padding: UiRect::left(ctx.u(4.0)), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, flex_shrink: 0.0, ..default() }).with_children(|r| item(r, ctx, sp.start, first, sp.start == m.sel, m.rows, false));
@@ -234,7 +235,7 @@ fn about(p: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, sh: &Shelves) {
 fn top(sh: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu) {
     sh.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, column_gap: ctx.u(20.0), flex_shrink: 0.0, margin: UiRect::bottom(ctx.u(14.0)), ..default() }).with_children(|t| {
         let long = m.title.chars().count() > 20;
-        t.spawn((Text::new(m.title.clone()), ctx.heading(if long { 26.0 } else { 36.0 }), TextColor(INK), ctx.shadow(3.0, 0.28)));
+        titled(t, ctx, m, if long { 26.0 } else { 36.0 });
         if let Some((pages, on)) = m.pages {
             tabs_across(t, ctx, pages, on);
         }
@@ -252,7 +253,7 @@ pub fn page(sheet: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus
 pub fn thing(sheet: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, focus: &Focus, key: &str, pics: &Pictures) {
     top(sheet, ctx, m);
     sheet.spawn(Node { column_gap: ctx.u(36.0), flex_grow: 1.0, min_height: px(0), ..default() }).with_children(|b| {
-        b.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), min_width: px(0), row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::left(ctx.u(26.0)), ..default() }).with_children(|l| list(l, ctx, m));
+        b.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), min_width: px(0), min_height: ctx.least(), row_gap: ctx.u(row_gap(m.rows)), padding: UiRect::left(ctx.u(26.0)), ..default() }).with_children(|l| list(l, ctx, m));
         let Some(a) = discover::about(key, focus, pics.lib) else { return };
         let i = &a.item;
         let t = Tile { kind: discover::kind_word(i), badge: (i.playing > 0).then(|| (format!("{} PLAYING", i.playing), true)), cover: (i.cover && !i.code.is_empty()).then(|| (i.code.clone(), i.version)), here: a.here.clone(), ..default() };
@@ -287,7 +288,7 @@ pub const PAGE_DETAIL: f32 = 400.0;
 /// The title's strip, along the bottom: what's going on right now.
 pub fn strip(root: &mut ChildSpawnerCommands, ctx: &Ctx, m: &Menu, sh: &Shelves, pics: &Pictures) {
     let Some(at) = m.items.iter().position(|i| i.kind == Kind::Head) else { return };
-    root.spawn(Node { position_type: PositionType::Absolute, left: ctx.u(AIR_LEFT), bottom: ctx.u(AIR_BOTTOM - 8.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|s| {
+    root.spawn(Node { position_type: PositionType::Absolute, left: ctx.u(AIR_LEFT), bottom: ctx.u(m.under - 8.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|s| {
         heading(s, ctx, &m.items[at].label, None);
         s.spawn(Node { column_gap: ctx.u(GAP), ..default() }).with_children(|r| {
             for (n, it) in m.items.iter().enumerate().skip(at + 1) {

@@ -49,7 +49,7 @@ fn baked_blocks() {
 
 /// Writes `music_files.rs`, every Ogg file in assets/music for the game's
 /// binary to build in (main.rs), by file name.
-fn music_files() {
+pub fn music_files() {
     let dir = std::path::Path::new("../../assets/music");
     println!("cargo:rerun-if-changed={}", if dir.exists() { "../../assets/music" } else { "../../assets" });
     let mut files: Vec<_> = std::fs::read_dir(dir)

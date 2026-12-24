@@ -156,6 +156,11 @@ pub struct Controls {
     pub page: i32,
     /// Mouse wheel notches this frame (down is more), for scrolling menus.
     pub wheel: i32,
+    /// By touch (`touch`): how far a finger dragged the map, how much two
+    /// fingers spread over it (1 is not at all), and where one tapped it.
+    pub drag: Vec2,
+    pub pinch: f32,
+    pub tap: Option<Vec2>,
     /// Q: throw away one of what's in hand (with Ctrl, all of it).
     pub drop: bool,
     stick_latch: bool,
@@ -550,6 +555,12 @@ pub fn claim_always(c: &mut Controls, lib: &Library, settings: &Settings) {
 
 /// The name of a button for prompts, on the device last used.
 pub fn glyph(pad: bool, action: &str) -> &'static str {
+    // by touch, the button on the screen
+    if !pad && crate::touch::on() {
+        if let Some(l) = crate::touch::label(action) {
+            return l;
+        }
+    }
     if !pad {
         // the key or button the player gave it, if they did
         let id = if action == "inside" { "inside" } else { action };
@@ -644,6 +655,9 @@ pub fn triggers_from_axes(
 pub fn touch_moves_cursor(touches: Res<Touches>, mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>) {
     let Some(pos) = touches.first_pressed_position() else { return };
     for mut w in &mut windows {
+        // Android has no cursor to move: only what the game looks at changes
+        #[cfg(target_os = "android")]
+        let w = w.bypass_change_detection();
         w.set_cursor_position(Some(pos));
     }
 }

@@ -97,17 +97,52 @@ impl Tier {
     pub fn of(name: &str) -> Tier {
         match name {
             "low" => Tier::Low,
+            // a phone goes no further than Medium
+            _ if crate::touch::on() => Tier::Medium,
             "high" => Tier::High,
             "ultra" => Tier::Ultra,
             _ => Tier::Medium,
         }
     }
 
+    /// The tier whose sky, light and passes are drawn. On phones that's Low's
+    /// whatever the setting: Medium's sky is worked out by compute shaders
+    /// and it stopped the game on a Pixel 11, so there Medium is Low's light
+    /// seeing further, with longer shadows and fuller grass.
+    pub fn drawn(name: &str) -> Tier {
+        if crate::touch::on() { Tier::Low } else { Self::of(name) }
+    }
+
     /// The setting after this one, round to the start.
     pub fn next(name: &str) -> &'static str {
-        Self::NAMES[(Self::of(name) as usize + 1) % Self::NAMES.len()]
+        let most = if crate::touch::on() { 2 } else { Self::NAMES.len() };
+        Self::NAMES[(Self::of(name) as usize + 1) % most]
     }
 }
+
+/// On a phone, puts the lighting back on Low when the last game stopped by
+/// itself before it had run well on what's chosen: otherwise it would stop
+/// the same way at every start, with no way to Settings. The app round the
+/// game leaves `stopped` in `home` when that happened (mobile/android's
+/// StartActivity), and the game `lighting-ok` once a tier has run a while.
+/// Gives back the tier that's let go.
+pub fn recover(home: &std::path::Path, settings: &mut Settings) -> Option<String> {
+    let ok = home.join("lighting-ok");
+    std::fs::remove_file(home.join("stopped")).ok()?;
+    let ran = std::fs::read_to_string(&ok).unwrap_or_default();
+    // a second stop in a row lets it go too
+    let _ = std::fs::remove_file(&ok);
+    if settings.lighting == "low" || ran.trim() == settings.lighting {
+        return None;
+    }
+    let was = std::mem::replace(&mut settings.lighting, "low".into());
+    settings.save();
+    Some(was)
+}
+
+/// The lighting that `recover` let go of at the start, to tell the player.
+#[derive(Resource)]
+pub struct LetGo(pub String);
 
 /// Whether a PCI device's sysfs path is on the chipset's own bus (00), where
 /// integrated graphics sit; a graphics card in a slot is on another.
@@ -157,7 +192,8 @@ pub fn handheld() -> bool {
 
 #[cfg(not(target_os = "linux"))]
 pub fn handheld() -> bool {
-    false
+    // phones and tablets
+    cfg!(target_os = "android")
 }
 
 /// Whether a product name or chassis type is a handheld's: chassis types 30
@@ -502,7 +538,7 @@ pub fn add_menu_blur(app: &mut App) {
 }
 
 pub fn menu_blur(mut commands: Commands, focus: Res<crate::ui::Focus>, info: Res<crate::ui::WorldInfo>, settings: Res<Settings>, time: Res<Time>, mut cam: Query<(Entity, Option<&mut MenuBlur>), With<MainCamera>>, mut amount: Local<f32>) {
-    let want = info.in_world && crate::ui::draw::blurs(&focus.screen) && Tier::of(&settings.lighting) != Tier::Low;
+    let want = info.in_world && crate::ui::draw::blurs(&focus.screen) && Tier::drawn(&settings.lighting) != Tier::Low;
     let goal = if want { 1.0 } else { 0.0 };
     *amount += (goal - *amount).clamp(-1.0, 1.0) * (time.delta_secs() * 7.0).min(1.0);
     if (goal - *amount).abs() < 0.01 {
@@ -537,7 +573,8 @@ pub fn screenshot(off: Option<&Offscreen>) -> bevy::render::view::screenshot::Sc
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Assets<ScatteringMedium>, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, rt: Raytraced, off: Option<&Offscreen>) {
     let tier = Tier::of(&settings.lighting);
-    let medium = tier >= Tier::Medium;
+    let drawn = Tier::drawn(&settings.lighting);
+    let medium = drawn >= Tier::Medium;
     // ray tracing does the shadows, corners and bounced light itself
     let high = tier >= Tier::High && !rt.0;
     let cam = commands.spawn((
@@ -606,6 +643,12 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
         air.ground_albedo = Vec3::new(0.02, 0.07, 0.11);
         commands.spawn(air);
     }
+    if cfg!(target_os = "android") {
+        // with 4x MSAA the Pixel 11's PowerVR chip loses most of what's drawn
+        // on the screen from frame to frame, menus first, and far less
+        // without it (AceVik's measurements in bevyengine/bevy#14710)
+        commands.entity(cam).insert(Msaa::Off);
+    }
     // for measuring what High costs: POTLUCK_HIGH_OFF=ssao,haze,taa,shadowmap
     let high_off = std::env::var("POTLUCK_HIGH_OFF").unwrap_or_default();
     let on = |what: &str| !high_off.split(',').any(|o| o.trim() == what);
@@ -643,13 +686,13 @@ pub fn spawn_sky(commands: &mut Commands, settings: &Settings, media: &mut Asset
         // (sizes must be powers of two: Bevy rounds anything else up)
         commands.insert_resource(DirectionalLightShadowMap { size: if !on("shadowmap") { 1024 } else { 2048 } });
     }
-    if tier == Tier::Low {
+    if drawn == Tier::Low {
         // a forest's shadows are most of Low's frame on integrated graphics,
         // and over Low's 80 blocks of shadow 1024 still shows each leaf block
         commands.insert_resource(DirectionalLightShadowMap { size: 1024 });
     }
     let cascades = CascadeShadowConfigBuilder {
-        num_cascades: if medium { 4 } else { 2 },
+        num_cascades: if tier >= Tier::Medium { 4 } else { 2 },
         first_cascade_far_bound: if high { 10.0 } else { 12.0 },
         maximum_distance: match tier {
             Tier::Low => 80.0,
@@ -946,7 +989,7 @@ pub fn sky(
     } else {
         (Vec3::new(-a.cos(), -up, 0.35).normalize(), 0.0)
     };
-    let medium = Tier::of(&settings.lighting) >= Tier::Medium;
+    let medium = Tier::drawn(&settings.lighting) >= Tier::Medium;
     // how near the horizon the sun is, 1 at sunset
     let low = 1.0 - crate::noise::smooth(0.02, 0.4, up);
     // the haze only shows in sunlight, so it thins away as the moon takes

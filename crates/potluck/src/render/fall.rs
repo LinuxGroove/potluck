@@ -145,7 +145,7 @@ fn roof_image() -> Image {
 
 pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<FallMaterial>>, mut images: ResMut<Assets<Image>>, settings: Res<crate::settings::Settings>) {
     let image = images.add(roof_image());
-    let low = Tier::of(&settings.lighting) == Tier::Low;
+    let low = Tier::drawn(&settings.lighting) == Tier::Low;
     for (snow, n, seed) in [(false, DROPS, 17), (true, FLAKES, 29)] {
         let n = if low { n / 2 } else { n };
         let mat = mats.add(FallMaterial { fall: FallUniform::default(), roofs: image.clone() });

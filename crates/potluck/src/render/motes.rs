@@ -52,7 +52,7 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats:
     let glow = |c: LinearRgba| StandardMaterial { base_color: Color::BLACK, emissive: c, perceptual_roughness: 1.0, ..default() };
     // Low has no bloom, so there they're dim enough to keep their colour
     // rather than burning out to white specks (as flames are, `render::make_materials`)
-    let low = crate::render::Tier::of(&settings.lighting) == crate::render::Tier::Low;
+    let low = crate::render::Tier::drawn(&settings.lighting) == crate::render::Tier::Low;
     commands.insert_resource(MoteLooks {
         mesh: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
         ember: mats.add(glow(LinearRgba::rgb(14.0, 5.0, 1.2) * if low { 0.25 } else { 600.0 })),

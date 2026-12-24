@@ -826,6 +826,8 @@ pub struct Crumb {
 
 #[derive(Resource)]
 pub struct Focus {
+    /// The list as a finger scrolls it (`touch::scroll`).
+    pub touch: TouchList,
     /// What Arrange the HUD is changing (`arrange`).
     pub arrange: crate::arrange::State,
     pub screen: Screen,
@@ -1086,6 +1088,7 @@ pub struct SharedWorld {
 impl Default for Focus {
     fn default() -> Self {
         Self {
+            touch: TouchList::default(),
             arrange: Default::default(),
             seat: None,
             stands: None,
@@ -1213,6 +1216,12 @@ impl Default for Focus {
 }
 
 impl Focus {
+    /// Whether the menus are laid out for fingers: by touch, until a pad is
+    /// picked up.
+    pub fn by_touch(&self, pad: bool) -> bool {
+        (crate::touch::on() || self.touch.always) && !pad
+    }
+
     /// The piece the painter has open, if it does.
     pub fn painting_piece(&self) -> Option<&crate::pieces::Piece> {
         if self.screen == Screen::Maker {
@@ -3568,7 +3577,7 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                     if !settings.lighting_running.is_empty() && settings.lighting_running != settings.lighting {
                         note(format!("Now {}. {} starts the next time you open the game.", cap(&settings.lighting_running), cap(&settings.lighting)))
                     } else {
-                        note("Low for handhelds and laptops, High and Ultra for graphics cards. Takes effect after a restart.")
+                        note(if crate::touch::on() { "Medium sees further, with longer shadows and fuller grass. Takes effect after a restart." } else { "Low for handhelds and laptops, High and Ultra for graphics cards. Takes effect after a restart." })
                     },
                     Item { label: "Field of view".into(), kind: Kind::Slider { key: "fov".into(), value: settings.fov as f64, min: 70.0, max: 110.0 } },
                     Item { label: "Full screen (F11)".into(), kind: Kind::Toggle { key: "fullscreen".into(), value: settings.fullscreen } },
@@ -3702,10 +3711,10 @@ pub fn menu_input(
     mut acts: ResMut<Acts>,
     mut lib_mut: ResMut<crate::KnobEdits>,
     buttons: Query<(&Interaction, &MenuButton), Changed<Interaction>>,
-    choice_boxes: Query<(&ComputedNode, &UiGlobalTransform), With<ChoiceBox>>,
+    (choice_boxes, tracks): (Query<(&ComputedNode, &UiGlobalTransform), With<ChoiceBox>>, Query<(&ComputedNode, &UiGlobalTransform, &SliderTrack)>),
     clicks: Query<(&Interaction, Option<&MenuTab>, Option<&MenuPrompt>), (Changed<Interaction>, Or<(With<MenuTab>, With<MenuPrompt>)>)>,
     time: Res<Time>,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    (windows, fingers): (Query<&Window, With<bevy::window::PrimaryWindow>>, Option<Res<crate::touch::Fingers>>),
     mut last_cursor: Local<Option<Vec2>>,
     mut heard: ResMut<crate::sound::Heard>,
 ) {
@@ -3879,6 +3888,33 @@ pub fn menu_input(
             }
             Interaction::Hovered => {}
             Interaction::None => {}
+        }
+    }
+    // by touch: the slider a finger is on goes to it, and a tap on a choice
+    // steps back only from its left arrow
+    let mut slid = None;
+    if let Some(f) = &fingers {
+        let scale = windows.single().map(|w| w.scale_factor()).unwrap_or(1.0);
+        let on = |n: &ComputedNode, t: &UiGlobalTransform| {
+            let r = Rect::from_center_size(t.translation / scale, n.size() / scale);
+            (r, r.inflate(24.0))
+        };
+        if let Some((from, at)) = f.across().or(f.tapped.map(|p| (p, p))) {
+            for (n, t, track) in &tracks {
+                let (r, near) = on(n, t);
+                if near.contains(from)
+                    && let Some(p) = selectable.iter().position(|&i| i == track.0)
+                {
+                    pos = p;
+                    slid = Some(((at.x - r.min.x) / r.width().max(1.0)).clamp(0.0, 1.0) as f64);
+                }
+            }
+        }
+        if let Some(at) = f.tapped {
+            click_back = clicked && choice_boxes.iter().any(|(n, t)| {
+                let (r, _) = on(n, t);
+                at.x >= r.min.x - 12.0 && at.x <= r.min.x + r.height() + 6.0 && at.y >= r.min.y - 12.0 && at.y <= r.max.y + 12.0
+            });
         }
     }
     // the wheel in the item guide scrolls the squares a row at a time and
@@ -4155,7 +4191,10 @@ pub fn menu_input(
         Kind::Slider { key, value, min, max } => {
             let range = max - min;
             let mut v = *value + step * range / 20.0 + c.slide as f64 * range * time.delta_secs() as f64 * 0.6;
-            if clicked {
+            if let Some(at) = slid {
+                // the same steps as the arrows take
+                v = min + (at * 20.0).round() / 20.0 * range;
+            } else if clicked && fingers.as_ref().is_none_or(|f| f.tapped.is_none()) {
                 v = *value + range / 10.0;
                 if v > *max + 1e-6 {
                     v = *min;
@@ -4485,6 +4524,29 @@ pub struct MenuButton(pub usize);
 #[derive(Component)]
 pub struct ChoiceBox;
 
+/// A slider to drag by touch, of the item with this number.
+#[derive(Component)]
+pub struct SliderTrack(pub usize);
+
+/// A list by touch, all of it, scrolled in its view; and the bar beside it.
+#[derive(Component)]
+pub struct TouchView;
+#[derive(Component)]
+pub struct TouchBar;
+
+/// Where a list a finger scrolls has got to.
+#[derive(Default)]
+pub struct TouchList {
+    /// Laid out for fingers whatever the device (the tests).
+    pub always: bool,
+    /// How far down it is.
+    pub y: f32,
+    /// Whose it is: another screen's or page's starts afresh.
+    pub key: String,
+    /// Just opened: the choice is brought into view.
+    pub find: bool,
+}
+
 /// One of a screen's pages, to click.
 #[derive(Component)]
 pub struct MenuTab(pub usize);
@@ -4642,7 +4704,7 @@ pub fn spawn_hud(mut commands: Commands, fonts: Res<Fonts>) {
                 Visibility::Hidden,
             ));
             // what you hold, above the hotbar, and what you look at, near the top
-            for (look, top, bottom) in [(false, None, Some(px(96))), (true, Some(px(74)), None)] {
+            for (look, top, bottom) in [(false, None, Some(px(96))), (true, Some(px(if crate::touch::on() { crate::touch::TOP } else { 74.0 })), None)] {
                 let mut row = Node { position_type: PositionType::Absolute, width: percent(100), justify_content: JustifyContent::Center, ..default() };
                 if let Some(t) = top {
                     row.top = t;
@@ -4944,20 +5006,27 @@ pub fn update_hud(
     }
     // what pressing would do
     let pad = c.pad;
+    let down = if pad {
+        "B"
+    } else if crate::touch::on() {
+        "Crouch"
+    } else {
+        "Shift"
+    };
     let mut prompt = String::new();
     if let Some(id) = me.riding {
         let kind = herd.bodies.get(&id).map(|b| b.kind.clone()).unwrap_or_default();
         prompt = match &me.live_prompt {
             // its own buttons, and B or Shift still gets you off
-            Some(live) => format!("Riding {kind}  ·  {live}  ·  {} to get off", if pad { "B" } else { "Shift" }),
-            None => format!("Riding {kind}  ·  {} or {} to get off", glyph(pad, "interact"), if pad { "B" } else { "Shift" }),
+            Some(live) => format!("Riding {kind}  ·  {live}  ·  {} to get off", down),
+            None => format!("Riding {kind}  ·  {} or {} to get off", glyph(pad, "interact"), down),
         };
     } else if let Some(b) = me.aim_body.and_then(|id| herd.bodies.get(&id)) {
         let name = lib.list.get(&b.creation).map(|c| c.credit()).unwrap_or(b.kind.clone());
         let verb = if b.rideable && b.rider.is_none() { "Ride" } else { "Use" };
         prompt = format!("{name}\n{} {verb}   {} Look inside", glyph(pad, "interact"), glyph(pad, "inside"));
         if b.hitch_front.is_some() || b.hitch_back.is_some() {
-            let hold = if pad { "B" } else { "Shift" };
+            let hold = down;
             let what = if b.hitch.is_some() { "Unhitch" } else { "Hitch" };
             prompt = format!("{prompt}\n{hold} + {} {what}", glyph(pad, "interact"));
         }
@@ -4981,6 +5050,10 @@ pub fn update_hud(
             // the cracks on the block show how far; the name stays
             let _ = p;
         }
+    }
+    if !pad && crate::touch::on() {
+        // the buttons on the screen already say what they do
+        prompt = prompt.replace("Use Use", "Use").replace("Inside Look inside", "Inside");
     }
     if focus.screen != Screen::Playing || info.hides("prompts") {
         // a menu is open: what pressing would do in the world doesn't apply
@@ -5103,6 +5176,10 @@ pub fn cursor(
     mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
     mut was: Local<(bool, bool)>,
 ) {
+    // fingers need no cursor held (and phones have none)
+    if crate::touch::on() {
+        return;
+    }
     let Ok((window, mut opts)) = windows.single_mut() else { return };
     let grab = focus.playing() || focus.screen == Screen::Shooting;
     let ask = grab != was.0 || (window.focused && !was.1) || mouse.just_pressed(MouseButton::Left);

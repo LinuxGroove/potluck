@@ -94,6 +94,10 @@ pub struct ServerConfig {
     /// A listed server is for players 13 and older unless this says it's
     /// for all ages: then younger players may join too.
     pub all_ages: bool,
+    /// Draw this world's web map (`webmap.rs`) into `map/` in its folder. A
+    /// fleet node sends it to the market for the public map page; nothing
+    /// else does. Turn it off to keep a world off the map.
+    pub map: bool,
     /// Keep where the ores are to this server (anti x-ray): listed servers do
     /// unless this says false, others when it says true.
     pub hide_ores: Option<bool>,
@@ -221,6 +225,7 @@ impl Default for ServerConfig {
             beacon: true,
             list: false,
             all_ages: false,
+            map: true,
             hide_ores: None,
             address: String::new(),
             market: crate::share::DEFAULT_MARKET.into(),

@@ -732,7 +732,7 @@ pub fn show(
         }
         return;
     }
-    let tier = Tier::of(&settings.lighting);
+    let tier = Tier::drawn(&settings.lighting);
     let calm = settings.reduce_flashing;
     // another world, or another tier (what's drawn differs): start again
     if live.world != voxels.id || live.tier.is_some_and(|t| t != tier) {

@@ -67,3 +67,39 @@ pub fn typecheck(program: &str, what: &str) -> i32 {
     }
     if found > 0 { 1 } else { 0 }
 }
+
+/// Draws a world's web map into a folder (`z/x/y.png` and `index.json`), from
+/// a saved world file or, with none, the island from the seed. For trying the
+/// web map by hand and for servers that publish their own.
+pub fn map(program: &str, out: &str, file: Option<&str>, seed: u32) -> i32 {
+    let v = match file {
+        Some(f) => match std::fs::read(f).ok().and_then(|b| crate::made::read_world(&b)) {
+            Some(v) => v,
+            None => {
+                eprintln!("{program}: {f} isn't a saved world");
+                return 2;
+            }
+        },
+        None => world::generate(seed),
+    };
+    let mut m = crate::webmap::Mosaic::default();
+    m.draw(&v, &crate::map::Palette::default(), &crate::webmap::all_columns(&v));
+    let mut n = 0;
+    for id in m.ids() {
+        let Some(png) = m.png(id) else { continue };
+        let path = std::path::Path::new(out).join(format!("{}/{}/{}.png", id.0, id.1, id.2));
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = std::fs::write(&path, png) {
+            eprintln!("{program}: {}: {e}", path.display());
+            return 2;
+        }
+        n += 1;
+    }
+    let (w, nn, e, s) = m.bounds().unwrap_or((0, 0, 0, 0));
+    let index = serde_json::json!({ "tile": crate::webmap::TILE, "max_zoom": crate::webmap::MAX_ZOOM, "bounds": [w, nn, e, s], "tiles": n });
+    let _ = std::fs::write(std::path::Path::new(out).join("index.json"), index.to_string());
+    println!("{n} tiles in {out}");
+    0
+}

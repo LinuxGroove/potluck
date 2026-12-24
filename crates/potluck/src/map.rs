@@ -1137,7 +1137,7 @@ pub const MAX_ZOOM: f32 = 16.0;
 pub const PANEL: f32 = 420.0;
 
 /// The menu's width at a window's height: it scales as every menu does.
-pub fn panel(window_height: f32) -> f32 {
+pub(crate) fn panel(window_height: f32) -> f32 {
     PANEL * crate::ui::draw::scale(window_height)
 }
 
@@ -1535,6 +1535,18 @@ pub fn map_input(
             view.cursor = view.to_world(win, p);
             acts.0.push(Act::MarkCursor);
         }
+    }
+    // fingers: one drags it, two bring it nearer, a tap picks the spot
+    if c.drag != Vec2::ZERO {
+        let zoom = view.zoom;
+        view.centre -= c.drag / zoom;
+        view.keep_in();
+    }
+    if c.pinch > 0.0 && c.pinch != 1.0 {
+        view.zoom_by(win, middle, c.pinch);
+    }
+    if let Some(p) = c.tap {
+        view.cursor = view.to_world(win, p);
     }
     if view.drag.is_some() {
         if mouse.pressed(MouseButton::Left) {
