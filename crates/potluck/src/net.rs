@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 91;
+pub const PROTOCOL: u32 = 90;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -172,7 +172,7 @@ pub enum Msg {
     /// most `MAX_WORN`, whose files follow as `PieceFile`s.
     Wear(Vec<String>),
     /// Whether this player is on the world's public map (to the host,
-    /// PROTOCOL 91): only adults who turned it on get a name.
+    /// PROTOCOL 90): only adults who turned it on get a name.
     OnMap(bool),
     /// A piece's file, under its id (both ways): kept only when it's that
     /// file and passes the checks; the host gives it to each player once.

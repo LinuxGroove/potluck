@@ -3571,14 +3571,12 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                     Item { label: "Market".into(), kind: Kind::Field { key: "market".into(), value: field_of("market", &settings.market) } },
                     toggle("Streamer mode", "streamer", settings.streamer),
                     note("Players show as numbers, chat is hidden and codes are covered."),
-                    toggle("Always connect through LinuxGroove", "through_relay", settings.through_relay),
-                    note(if settings.young {
-                        "For worlds shared from home. A parent decides this, in Family."
+                    if settings.young {
+                        note("Worlds shared from home always connect through LinuxGroove. A parent decides this, in Family.")
                     } else {
-                        "For worlds shared from home: friends never see your address. It can be a little slower."
-                    }),
-                    if settings.young { note("On world maps you show as a dot with no name.") } else { toggle("Show my name on world maps", "on_map", settings.on_map) },
-                    note("Worlds on LinuxGroove's servers have a public map where everyone shows as a dot, a few minutes late and roughly placed. This adds your name to yours."),
+                        toggle("Hide my address (use LinuxGroove)", "through_relay", settings.through_relay)
+                    },
+                    if settings.young { note("World maps show you as a dot with no name.") } else { toggle("Name me on maps", "on_map", settings.on_map) },
                     if settings.young { button("Make with an AI helper", Act::OpenHelper) } else { toggle("Dev bridge for coding helpers on this computer", "bridge", settings.dev_bridge) },
                     Item { label: "Helpers publish without the game asking again".into(), kind: Kind::Toggle { key: "bridge_publish".into(), value: settings.dev_bridge_publish } },
                     note("The helper must ask you itself before every publish. Off: the game asks, and you answer here."),
