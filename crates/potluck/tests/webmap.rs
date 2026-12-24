@@ -175,3 +175,14 @@ fn players_show_five_minutes_late_rounded_and_only_while_here() {
     // they turn it off or leave: gone at once
     assert!(d.step(DOT_DELAY + 30.0, vec![]).is_empty());
 }
+
+#[test]
+fn a_younger_players_dot_has_no_name() {
+    use potluck::webmap::{Dots, DOT_DELAY};
+    let mut d = Dots::default();
+    let here = || vec![("~7".to_string(), 50.0, 50.0)];
+    d.step(0.0, here());
+    let shown = d.step(DOT_DELAY, here());
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].name, "");
+}

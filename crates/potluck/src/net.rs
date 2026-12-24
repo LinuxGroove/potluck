@@ -560,10 +560,13 @@ impl Remote {
         self.on_map = on && !self.young && self.handle.is_some();
     }
 
-    /// Who the public map may show, and where: the handle and place of an
-    /// adult who asked, never anyone else.
+    /// Who the public map shows, and where. An adult who asked shows by
+    /// handle; a younger player shows as a dot with no name at all (their
+    /// key starts with `~` and stays on the node). Nobody else shows.
     pub fn map_dot(&self) -> Option<(String, f32, f32)> {
-        if self.on_map && !self.young {
+        if self.young {
+            Some((format!("~{}", self.id), self.pos.x, self.pos.z))
+        } else if self.on_map {
             Some((self.handle.clone()?, self.pos.x, self.pos.z))
         } else {
             None
@@ -3597,22 +3600,21 @@ mod map_tests {
     use super::*;
 
     #[test]
-    fn a_younger_player_never_shows_on_the_public_map() {
+    fn younger_players_show_as_dots_with_no_name() {
         let mut kid = remote_for_test(2);
         kid.young = true;
         kid.handle = Some("kid".into());
         kid.ask_map(true);
-        assert!(!kid.on_map && kid.map_dot().is_none());
-        // even if the flag got set some other way
-        kid.on_map = true;
-        assert!(kid.map_dot().is_none());
-        // no handle (not signed in): nothing to show
+        assert!(!kid.on_map, "they can't ask for a name");
+        let (key, _, _) = kid.map_dot().unwrap();
+        assert!(key.starts_with('~') && !key.contains("kid"), "{key}");
+        // an adult who didn't ask, or has no handle, doesn't show
         let mut guest = remote_for_test(3);
         guest.ask_map(true);
         assert!(guest.map_dot().is_none());
-        // an adult who asked
         let mut adult = remote_for_test(4);
         adult.handle = Some("ann".into());
+        assert!(adult.map_dot().is_none());
         adult.ask_map(true);
         assert_eq!(adult.map_dot().map(|d| d.0), Some("ann".to_string()));
         adult.ask_map(false);

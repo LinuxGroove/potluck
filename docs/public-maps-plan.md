@@ -145,3 +145,4 @@ Cost knobs, if a node ever feels it: `map_every` (default 5 minutes), a cap on t
 
 - Only regular worlds get a map. Mini games (a world with no land, or one that runs only mini games) never do (`ServerConfig::has_map`).
 - Whether a world is all ages no longer decides if its map is public: every regular world on the fleet has one, unless `map = false` or staff hide it. Players still never show unless an adult turns on Show me on world maps, so this changes nothing about who can be seen. The market's filter is `SHOWN` in `maps.rs`.
+- Younger players may show as dots, never with a name (Ken, 2026-12-24): same delay and rounding, no handle, no opt-in. Their key stays on the node.

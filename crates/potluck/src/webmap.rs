@@ -329,8 +329,8 @@ pub const DOT_GRID: i32 = 8;
 /// Where adults who asked to be on the public map were, kept so they can be
 /// shown late: a place is given out only once it is `DOT_DELAY` seconds
 /// old, and rounded to `DOT_GRID` blocks. Someone who has left or turned it off is
-/// dropped at once, whatever the old samples say. Callers pass only players who
-/// are adults, signed in and opted in; younger players never get here.
+/// dropped at once, whatever the old samples say. A key starting with `~` is a younger player: shown as a dot with no
+/// name. Adults come in by handle only when they opted in.
 #[derive(Default)]
 pub struct Dots {
     seen: std::collections::VecDeque<(f64, Vec<(String, i32, i32)>)>,
@@ -351,6 +351,6 @@ impl Dots {
             return vec![];
         }
         let round = |v: i32| v.div_euclid(DOT_GRID) * DOT_GRID + DOT_GRID / 2;
-        list.iter().filter(|(h, _, _)| now_here.contains(h)).map(|(h, x, z)| Marker { kind: "player", name: h.clone(), x: round(*x), z: round(*z) }).collect()
+        list.iter().filter(|(h, _, _)| now_here.contains(h)).map(|(h, x, z)| Marker { kind: "player", name: if h.starts_with('~') { String::new() } else { h.clone() }, x: round(*x), z: round(*z) }).collect()
     }
 }

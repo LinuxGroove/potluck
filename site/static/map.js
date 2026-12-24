@@ -225,7 +225,7 @@
   fetch(base).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
     if (!d) { read.textContent = 'There is no map for this world yet.'; return; }
     info = d;
-    marks = (d.markers || []).concat((d.players || []).map(function (p) { return { kind: 'player', name: p && p.name, x: p && p.x, z: p && p.z }; })).filter(function (m) { return m && typeof m.x === 'number' && typeof m.z === 'number' && typeof m.name === 'string'; });
+    marks = (d.markers || []).concat((d.players || []).map(function (p) { return { kind: 'player', name: (p && p.name) || 'A player', x: p && p.x, z: p && p.z }; })).filter(function (m) { return m && typeof m.x === 'number' && typeof m.z === 'number' && typeof m.name === 'string'; });
     makeDots(); places();
     var b = d.bounds;
     view.x = (b[0] + b[2]) / 2; view.z = (b[1] + b[3]) / 2;
