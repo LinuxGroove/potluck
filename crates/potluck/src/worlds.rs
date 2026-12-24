@@ -446,6 +446,10 @@ pub fn next_name() -> String {
 /// Makes a new world's folder from a seed of its own, or the one given,
 /// with the usual settings.
 /// `Kept.from` of the player's own copy of Potluck's story.
+/// Where a story starts and restarts its player: a few blocks from Ellin's
+/// hall (x, z), which Luck of the Pot places at (196, 186).
+pub const STORY_SPAWN: (f32, f32) = (199.5, 189.5);
+
 pub const OFFICIAL_STORY: &str = "potluck-story";
 
 /// The player's world for Potluck's own story: the one they've begun, or a
@@ -990,6 +994,10 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
     me.panel = None;
     // where it starts players, when it's not the hill
     me.spawn = worldcfg::biome_of(&kept.start_biome).ok().flatten().and_then(|b| worldcfg::find_start(kept.seed, b));
+    // a story brings its player back beside Ellin, never to wherever the night is
+    if kept.story {
+        me.spawn = Some(STORY_SPAWN);
+    }
     match &loaded.stood {
         Some(s) => s.put(me, voxels),
         None => {
