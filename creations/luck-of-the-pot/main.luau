@@ -158,8 +158,35 @@ local Ellin = world.creature {
 }
 print("kinds made")
 
+local asked: { [number]: string } = {}
+
+-- The Pantry Ledger: what the player has met so far, beat by beat.
+local function ledger(p: world.Player)
+	local lines: { string } = {}
+	local met = 0
+	for _, beat in STORY do
+		local ok = did(p, beat.id)
+		if ok then
+			met += 1
+		end
+		table.insert(lines, (ok and "[x] " or "[ ] ") .. beat.title)
+	end
+	ui.ask(p, {
+		title = "The Pantry Ledger (" .. met .. " of " .. #STORY .. ")",
+		text = table.concat(lines, "\n"),
+		choices = { "Close" },
+	}, function() end)
+end
+
 function Ellin:used(p: world.Player)
 	advance(p, "ellin")
+	-- asking twice about the same step opens the ledger
+	local now = next_beat(p) or "done"
+	if asked[p.id] == now then
+		ledger(p)
+		return
+	end
+	asked[p.id] = now
 	local id, title = next_beat(p)
 	if not id then
 		tell(p, "Ellin: You have met the whole pot, borrower. The Open Pot is yours: share a creation, host a friend, keep the table full. The board outside still has work.")

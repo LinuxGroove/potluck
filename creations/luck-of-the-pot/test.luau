@@ -86,3 +86,25 @@ test.case("holding what an Act 2 beat asks for completes it", function()
 	test.wait(8)
 	test.check(world.achieved(p, "seeds"), "holding seeds finishes that beat (the test player holds everything)")
 end)
+
+test.case("asking Ellin twice about the same step opens the Pantry Ledger", function()
+	local p = test.player("Cy")
+	test.wait(3)
+	local e = npc("Ellin")
+	test.check(e ~= nil, "Ellin is there")
+	test.use(p, e)
+	test.use(p, e)
+	test.wait(1)
+	test.check(test.asked(p) ~= nil, "the ledger is open")
+end)
+
+test.case("the whole story plays through from the letter to the last beat", function()
+	local p = test.player("Di")
+	test.wait(3)
+	for _, id in { "ellin", "dig", "bench", "stew", "market", "mark" } do
+		world.achieve(p, id)
+	end
+	-- the test player holds everything, so each Act 2 to 6 beat is met in turn
+	test.wait(80)
+	test.check(world.achieved(p, "tag"), "the last beat, Leave Your Mark, is reached")
+end)
