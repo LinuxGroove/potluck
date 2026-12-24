@@ -106,7 +106,7 @@ local function advance(p: world.Player, id: string)
 end
 
 local function tell(p: world.Player, text: string)
-	ui.show(p, "story", text, { at = "left" })
+	ui.show(p, "story", text, { at = "bottom" })
 	world.after(8, function()
 		ui.hide(p, "story")
 	end)
@@ -144,6 +144,7 @@ end
 local Ellin = world.creature {
 	name = "Ellin",
 	speed = 0,
+	size = { 1.4, 2.6, 1.4 }, -- a wide box so a press at her lands on her, not on the herd round her
 	doors = true,
 	body = {
 		{ "body", size = { 0.7, 1.1, 0.45 }, at = { 0, 1.05, 0 }, color = "#5a4a68" },
