@@ -3577,8 +3577,8 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
                     } else {
                         "For worlds shared from home: friends never see your address. It can be a little slower."
                     }),
-                    if settings.young { note("Younger players never show on world maps.") } else { toggle("Show me on world maps", "on_map", settings.on_map) },
-                    note("Worlds on LinuxGroove's servers have a public map. This puts your name and a rough place on it, a few minutes late."),
+                    if settings.young { note("On world maps you show as a dot with no name.") } else { toggle("Show my name on world maps", "on_map", settings.on_map) },
+                    note("Worlds on LinuxGroove's servers have a public map where everyone shows as a dot, a few minutes late and roughly placed. This adds your name to yours."),
                     if settings.young { button("Make with an AI helper", Act::OpenHelper) } else { toggle("Dev bridge for coding helpers on this computer", "bridge", settings.dev_bridge) },
                     Item { label: "Helpers publish without the game asking again".into(), kind: Kind::Toggle { key: "bridge_publish".into(), value: settings.dev_bridge_publish } },
                     note("The helper must ask you itself before every publish. Off: the game asks, and you answer here."),

@@ -36,7 +36,7 @@ const BEACON: u16 = 47127;
 const NAME_SHOWS: f32 = 8.0;
 /// Most pieces worn over a look (one a slot).
 pub const MAX_WORN: usize = 9;
-pub const PROTOCOL: u32 = 90;
+pub const PROTOCOL: u32 = 91;
 /// How far away (in blocks, across the ground) a player hears about
 /// creatures and other players.
 pub const NEAR: f32 = 144.0;
@@ -172,7 +172,7 @@ pub enum Msg {
     /// most `MAX_WORN`, whose files follow as `PieceFile`s.
     Wear(Vec<String>),
     /// Whether this player is on the world's public map (to the host,
-    /// PROTOCOL 90): only adults who turned it on, and never a younger player.
+    /// PROTOCOL 91): only adults who turned it on get a name.
     OnMap(bool),
     /// A piece's file, under its id (both ways): kept only when it's that
     /// file and passes the checks; the host gives it to each player once.
@@ -560,17 +560,18 @@ impl Remote {
         self.on_map = on && !self.young && self.handle.is_some();
     }
 
-    /// Who the public map shows, and where. An adult who asked shows by
-    /// handle; a younger player shows as a dot with no name at all (their
-    /// key starts with `~` and stays on the node). Nobody else shows.
+    /// Who the public map shows, and where. Everyone is a dot; an adult who
+    /// asked shows by handle, and every other dot has no name and nothing
+    /// that says why (its key starts with `~` and stays on the node).
     pub fn map_dot(&self) -> Option<(String, f32, f32)> {
-        if self.young {
-            Some((format!("~{}", self.id), self.pos.x, self.pos.z))
-        } else if self.on_map {
-            Some((self.handle.clone()?, self.pos.x, self.pos.z))
-        } else {
-            None
+        if self.ai {
+            return None;
         }
+        let key = match &self.handle {
+            Some(h) if self.on_map && !self.young => h.clone(),
+            _ => format!("~{}", self.id),
+        };
+        Some((key, self.pos.x, self.pos.z))
     }
 }
 
@@ -3600,7 +3601,7 @@ mod map_tests {
     use super::*;
 
     #[test]
-    fn younger_players_show_as_dots_with_no_name() {
+    fn everyone_is_a_dot_and_only_adults_who_asked_have_names() {
         let mut kid = remote_for_test(2);
         kid.young = true;
         kid.handle = Some("kid".into());
@@ -3608,16 +3609,18 @@ mod map_tests {
         assert!(!kid.on_map, "they can't ask for a name");
         let (key, _, _) = kid.map_dot().unwrap();
         assert!(key.starts_with('~') && !key.contains("kid"), "{key}");
-        // an adult who didn't ask, or has no handle, doesn't show
-        let mut guest = remote_for_test(3);
-        guest.ask_map(true);
-        assert!(guest.map_dot().is_none());
+        // an adult who didn't ask looks the same as a kid
         let mut adult = remote_for_test(4);
         adult.handle = Some("ann".into());
-        assert!(adult.map_dot().is_none());
+        let (key, _, _) = adult.map_dot().unwrap();
+        assert!(key.starts_with('~') && !key.contains("ann"), "{key}");
         adult.ask_map(true);
         assert_eq!(adult.map_dot().map(|d| d.0), Some("ann".to_string()));
         adult.ask_map(false);
-        assert!(adult.map_dot().is_none());
+        assert!(adult.map_dot().unwrap().0.starts_with('~'));
+        // a signed-out player is a dot too, never named
+        let mut guest = remote_for_test(3);
+        guest.ask_map(true);
+        assert!(guest.map_dot().unwrap().0.starts_with('~'));
     }
 }
