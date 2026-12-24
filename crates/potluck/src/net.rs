@@ -553,6 +553,24 @@ fn r2v(v: Vec3) -> [f32; 3] {
     [r2(v.x), r2(v.y), r2(v.z)]
 }
 
+impl Remote {
+    /// They asked to show (or not) on the public map: kept only for adults
+    /// signed in with a handle.
+    pub fn ask_map(&mut self, on: bool) {
+        self.on_map = on && !self.young && self.handle.is_some();
+    }
+
+    /// Who the public map may show, and where: the handle and place of an
+    /// adult who asked, never anyone else.
+    pub fn map_dot(&self) -> Option<(String, f32, f32)> {
+        if self.on_map && !self.young {
+            Some((self.handle.clone()?, self.pos.x, self.pos.z))
+        } else {
+            None
+        }
+    }
+}
+
 fn remote(id: u32, name: String, out: Option<Sender<Vec<u8>>>) -> Remote {
     Remote { id, name, handle: None, party: None, trip: false, pos: Vec3::ZERO, yaw: 0.0, held: 0, worn: [0; 5], skin: None, pieces: vec![], tag: String::new(), own_tag: String::new(), given: HashSet::new(), gave: 0, swings: 0, sneak: false, young: false, on_map: false, quiet: false, link: None, op: false, kept: None, watch: false, confine: None, fly: None, dig: (DIG_AHEAD, 0.0), changes_left: (CHANGES_AT_ONCE, 0.0), carrying: false, stride: (STRIDE_AHEAD, UP_AHEAD, 0.0), free_until: f64::INFINITY, moves: Default::default(), dress: None, jumped_at: f64::NEG_INFINITY, health: crate::player::MAX_HEALTH, healing: 1.0, absorb: 0.0, absorb_until: 0.0, healed_at: 0.0, downed_at: f64::NEG_INFINITY, ores_told: HashSet::new(), ai: false, ai_wait: None, ai_ok: false, ai_goal: String::new(), out, welcomed: false, seen: Seen::default() }
 }
@@ -1663,7 +1681,7 @@ pub fn host_net(
                 Msg::OnMap(on) => {
                     if let Role::Host(h) = &mut net.role {
                         if let Some(p) = h.players.get_mut(&id).filter(|p| p.welcomed) {
-                            p.on_map = on && !p.young && p.handle.is_some();
+                            p.ask_map(on);
                         }
                     }
                 }
@@ -3571,5 +3589,33 @@ fn loot_msg(n: crate::loot::News) -> Msg {
         },
         crate::loot::News::Count(id, n) => Msg::LooseCount(id, n),
         crate::loot::News::Gone(id) => Msg::LooseGone(id),
+    }
+}
+
+#[cfg(test)]
+mod map_tests {
+    use super::*;
+
+    #[test]
+    fn a_younger_player_never_shows_on_the_public_map() {
+        let mut kid = remote_for_test(2);
+        kid.young = true;
+        kid.handle = Some("kid".into());
+        kid.ask_map(true);
+        assert!(!kid.on_map && kid.map_dot().is_none());
+        // even if the flag got set some other way
+        kid.on_map = true;
+        assert!(kid.map_dot().is_none());
+        // no handle (not signed in): nothing to show
+        let mut guest = remote_for_test(3);
+        guest.ask_map(true);
+        assert!(guest.map_dot().is_none());
+        // an adult who asked
+        let mut adult = remote_for_test(4);
+        adult.handle = Some("ann".into());
+        adult.ask_map(true);
+        assert_eq!(adult.map_dot().map(|d| d.0), Some("ann".to_string()));
+        adult.ask_map(false);
+        assert!(adult.map_dot().is_none());
     }
 }

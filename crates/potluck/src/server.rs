@@ -79,7 +79,7 @@ fn webmap(time: Res<Time>, mut map: ResMut<WebMap>, mut voxels: ResMut<world::Vo
         let _ = std::fs::write(&file, text);
     }
     // adults who turned it on, shown late and roughly (`webmap::Dots`)
-    let here = net.remote_players().into_iter().filter(|p| p.on_map && !p.young).filter_map(|p| Some((p.handle.clone()?, p.pos.x, p.pos.z))).collect();
+    let here = net.remote_players().into_iter().filter_map(|p| p.map_dot()).collect();
     let dots = map.dots.step(time.elapsed_secs_f64(), here);
     let text = serde_json::to_string(&dots).unwrap_or_default();
     let file = settings::data_dir().join("map").join("players.json");
