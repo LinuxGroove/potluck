@@ -31,12 +31,12 @@ local store = require("@potluck/store")
 -- the first place the arrows lead to.
 local STORY: { { id: string, title: string, text: string, at: vector?, has: string? } } = {
 	{ id = "arrive", title = "A Letter for You", text = "A letter came with you: someone called Ellin expects you. Look for the golden arrows.", at = nil },
-	{ id = "ellin", title = "The Guild Hall", text = "Follow the arrows to Master Ellin of the Open Hand and speak with her (use her, or press Interact).", at = vector.create(196, 64, 186) },
+	{ id = "ellin", title = "The Guild Hall", text = "Follow the arrows to Master Ellin of the Open Hand and speak with her (use her, or press Interact).", at = vector.create(180, 64, 188) },
 	{ id = "dig", title = "First Borrowings", text = "Break 12 blocks of soil, wood or stone.", at = nil },
 	{ id = "bench", title = "Make Something", text = "Punch a tree for logs, walk over the logs to pick them up, then craft Planks in your backpack.", at = nil, has = "Planks" },
 	{ id = "tool", title = "Tool Up", text = "Craft a Wooden pickaxe: planks and sticks, in your backpack.", at = nil, has = "Wooden pickaxe" },
-	{ id = "market", title = "Take an Errand", text = "Use the Posted board beside Ellin and take an errand from it.", at = vector.create(196, 64, 186) },
-	{ id = "mark", title = "The Adventurer's Mark", text = "Return to Master Ellin. She has something for you.", at = vector.create(196, 64, 186) },
+	{ id = "market", title = "Take an Errand", text = "Use the Posted board beside Ellin and take an errand from it.", at = vector.create(180, 64, 188) },
+	{ id = "mark", title = "The Adventurer's Mark", text = "Return to Master Ellin. She has something for you.", at = vector.create(180, 64, 188) },
 	-- Act 2, Hearth and Field: each beat is done by holding the thing.
 	{ id = "seeds", title = "Something to Sow", text = "Ellin's cousin farms past the east gate. Find Seeds (break tall grass) and keep them.", at = nil, has = "Seeds" },
 	{ id = "berries", title = "Wild Berries", text = "Berry bushes grow at the wood's edge. Pick some Berries.", at = nil, has = "Berries" },
@@ -114,7 +114,7 @@ local function tell(p: world.Player, text: string)
 end
 
 -- Master Ellin, Guildmistress of the Open Hand: her hall is at HALL.
-local HALL = vector.create(196, 64, 186)
+local HALL = vector.create(180, 64, 188)
 
 -- The guild hall and its yard are part of the story, so nothing in them
 -- changes: no breaking, no building (areas aren't saved, so say it every start).
@@ -129,10 +129,11 @@ end)
 -- The camp where a story player respawns (the game starts them at CAMP_X,
 -- CAMP_Z): braziers round it, because creatures that fear light keep off,
 -- and standing there heals, so a night death isn't a loop.
-local CAMP_X, CAMP_Z = 199, 189
+local CAMP_X, CAMP_Z = 181, 190
 local function surface(x: number, z: number): number
 	for y = 120, -60, -1 do
-		if world.block(vector.create(x, y, z)) ~= "Air" then
+		local b = world.block(vector.create(x, y, z))
+		if b ~= "Air" and b ~= "Water" then
 			return y
 		end
 	end
@@ -356,7 +357,8 @@ world.after(2, function()
 	-- the first solid block down from the sky at the hall's spot
 	local ground = world.top(HALL.x, HALL.z)
 	for y = 120, -60, -1 do
-		if world.block(vector.create(HALL.x, y, HALL.z)) ~= "Air" then
+		local b = world.block(vector.create(HALL.x, y, HALL.z))
+		if b ~= "Air" and b ~= "Water" then
 			ground = y
 			break
 		end

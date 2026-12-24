@@ -70,7 +70,7 @@ test.case("the guild hall can't be dug up or built over", function()
 		local a, b = test.place(p, vector.create(x, top + 6, z), "Dirt"), test.dig(p, vector.create(x, y, z))
 		return a, b
 	end
-	local in_place, in_dig = try(196, 186)
+	local in_place, in_dig = try(180, 188)
 	test.check(in_place == false, "no building in the hall's yard")
 	test.check(not in_dig, "no digging in the hall's yard")
 	local out_place = try(230, 230)

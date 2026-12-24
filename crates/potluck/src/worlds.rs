@@ -447,8 +447,8 @@ pub fn next_name() -> String {
 /// with the usual settings.
 /// `Kept.from` of the player's own copy of Potluck's story.
 /// Where a story starts and restarts its player: a few blocks from Ellin's
-/// hall (x, z), which Luck of the Pot places at (196, 186).
-pub const STORY_SPAWN: (f32, f32) = (199.5, 189.5);
+/// hall (x, z), which Luck of the Pot places at (180, 188).
+pub const STORY_SPAWN: (f32, f32) = (181.5, 190.5);
 
 pub const OFFICIAL_STORY: &str = "potluck-story";
 
