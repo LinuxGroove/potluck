@@ -14,7 +14,7 @@ Potluck already has about 25 slash commands. This plan turns them into a full co
 | 4 | What does a command act on? | **Selectors**, narrowed to the runner's scope before any filter |
 | 5 | Where is it recorded? | A **command log** kept with each world, written before the command runs, with a copy on the market for our servers |
 | 6 | Can it be put back? | `/undo` for anything that changes blocks, items, creatures, scores, tags, data, rules or modes. **No command that can destroy something ships before its undo works** |
-| 7 | How do makers use it? | Function files in a creation, and a new `@potluck/command` module. Luau stays the scripting layer |
+| 7 | How do makers use it? | Function files, **commands of their own** for a creation, game or world (no code needed), and a new `@potluck/command` module. Luau stays the scripting layer |
 
 ## 2. What we have today
 
@@ -292,7 +292,7 @@ They live in a creation's `functions/` folder, or in the world's own `functions/
 | **Timer** | `/schedule function NAME 5s` | First |
 | **Block** | A command block that runs when powered: once, repeating or in a chain | Later release |
 
-**Whose permission?** A function runs with its owner's: a creation's file with that creation's scope, a world's file as a world operator. If a person calls it, it gets the *smaller* of theirs and the file's, so calling a function never lends anyone power. Functions can't use `/op`, `/ban`, `/staff`, `/log` or `/undo`.
+**Whose permission?** A function runs with its owner's: a creation's file with that creation's scope, a world's file as a world operator. If a person calls it, it gets the *smaller* of theirs and the file's, so calling a function never lends anyone power. Commands a maker declares are the one exception (below). Functions can't use `/op`, `/ban`, `/staff`, `/log` or `/undo`.
 
 **Command blocks** wait for a later release, as asked. Circuits already gives on and off signals, and Power gives watts. A command block would read the signal beside it the way powered rails do. Nothing here has to change for them: they're one more trigger, with their position as the context. Only operators could place or edit one.
 
@@ -310,11 +310,54 @@ Each run of `/execute as @a run ...` counts once per target. At a limit the trig
 
 **The time isn't extra.** An idle survival world already averages 5.5 ms a tick (`docs/market-discovery.md`), so commands draw on the same budget as creations' code. When a server falls behind, tick functions **skip** the runs they missed instead of catching up, so a slow moment never becomes a pile of work. The log's entry for that minute says how many were skipped.
 
+### Creators' own commands
+
+A maker can give their creation, game or world commands of its own, with or without Luau. Without it, `potluck.toml` declares them, and a function does the work. A world or game package declares them in its `world.toml`, in the same way:
+
+```toml
+[commands.start]
+about = "Starts a round"
+args = ["count: whole 1..8"]
+run = "start"            # functions/start.txt
+who = "operator"         # player, operator or developer
+alias = true             # also /start, if nothing else wants it
+
+[commands.team]
+about = "Joins a team"
+args = ["color: word red|blue"]
+run = "join"
+who = "player"
+```
+
+The arguments use the types in section 4, so errors and Tab come for free. The function reads them as `$count` and `$color`. **An argument is put in as one finished value and never read as part of a command**, so nobody can type a selector or a second command into one. Because all this is declared, the market can check it, and the game can offer it, before any code runs, as with `[actions]`.
+
+**Who may run it.** The maker picks:
+
+| `who` | Can run it |
+|---|---|
+| `player` | Everyone in the world, or in the game's area if it has one: `/zone-rush ready` |
+| `operator` | Whoever runs the world, and the creation's developer. This is how a game ships admin tools to its hosts. It's what you get if `who` is left out |
+| `developer` | Only the creation's developer, and staff |
+
+**What it can do.** A declared command runs with the creation's scope, whoever typed it, and `@s` is that person. This is the one exception to "the smaller of the two" above, and it has to be: a player alone couldn't even set a score. It's safe because the maker opened that one command on purpose, and it can never do more than the creation already can. `/function` keeps the smaller-of-two rule, so a maker's other functions stay closed.
+
+- A **`player` command is part of the game**, so using one doesn't stop a round counting for boards. An `operator` or `developer` one does.
+- When a player types an argument that takes a player, it's a name, not a selector, as everywhere else.
+
+**Names.** The full form is always the creation's name first: `/bedwars start 4`.
+
+- **Ours can't be shadowed.** Our command names are reserved, and if we add one later, ours wins. A creation whose own name is taken, by us or by another running creation, gets its market code added (`/bedwars-abcd2345`).
+- **Aliases are a bonus.** `/start` works only while one running creation asks for it. If two do, neither gets it, and typing it lists both full forms. It comes back when one of them stops.
+
+**Worlds and games.** A package's commands exist while that world or game is being played and go when it's left. Its functions reach the blocks, creatures, scores and rules of that world, but not the people running it: they can't kick, ban, change ops or send players to other worlds, because whoever shared the package is a stranger to the person hosting it. That also holds for a shared world's own `functions/`. A player's own kept world can have commands too. `worldcfg.rs` refuses tables it doesn't know and writes the file again when a setting changes, so it has to learn to read and keep them.
+
+**Seen and safe.** `/help` lists them under the creation's name with the maker's `about` line, and `/help bedwars` shows only those. Look inside shows each command, who may run it and its function. Names and `about` lines go through the market's word checks. Younger players see and run only commands from creations checked for all ages, even where a parent has let them into other worlds. All of them use the same log, limits and undo as ours. A `player` one keeps the shorter log entry of section 10, plus its undo data if it changed anything.
+
 ### With Luau
 
 A new module, `@potluck/command` 0.1, lets a creation:
 
-- add commands under its own name (`/bedwars start 4`), with the same typed arguments, errors and Tab
+- answer a declared command with Luau instead of a function, or add one while it runs, by the same rules
 - run a command within its own scope and get the result back
 - read and write its own scores, tags and data
 - name the creatures it keeps, and offer its blocks' data
@@ -343,7 +386,7 @@ As in Minecraft, other operators see a small gray line when one of them changes 
 | Command | Kept |
 |---|---|
 | **Gated**, including attempts that were refused | Everything below: the full line, where they stood, the targets, the undo data |
-| **Public** (`/home`, `/msg`, your own `/tp`...) | Who, when, which command, the result, and the other player if it names one. No position, and not the line |
+| **Public** (`/home`, `/msg`, your own `/tp`, a creation's `player` commands) | Who, when, which command, the result, and the other player if it names one. No position, and not the line. If it changed the world, its undo data too |
 | Not a command at all (a typo) | That there was one, without the words |
 
 So the log can always answer "who did this", without keeping a record of where every player, younger ones included, has been. A gated entry looks like this:
@@ -446,6 +489,7 @@ For anything too tangled to undo, LinuxGroove's servers can go back to a fleet b
 | `/function`, `/schedule`, `/reload` | W C | by what it runs | 5 |
 | `/trigger OBJECTIVE`: a player answers a creation, only for objectives opened to them | P | no | 5 |
 | `/creation enable`, `disable`, `knob` | W C | yes | 5 |
+| A creation's own, `/bedwars start` | as its maker says | by what it runs | 5 |
 
 `/gamerule` covers `fire_spreads`, `mob_griefing`, `pvp`, `keep_inventory` and the new `command_feedback`. A creation developer's `/give` is `/give` with their creation's own items only, from phase 2. Stopping, moving and backing up worlds stays in the fleet console, which asks for confirmation.
 
@@ -463,15 +507,15 @@ Each phase is a pull request or two that works by itself. Every one also updates
 | **2. Who and what** | Selectors, context, `/execute`. Grants and scopes. The market's `staff` field and ownership call, and `/staff`. Operators' moderation commands | L | A test for every command at every tier, including refused ones |
 | **3. Undo** | Undo data, `/undo`, the Command log page, then the commands that change a lot of the world | L | `/fill` then `/undo` gives back the same world, byte for byte |
 | **4. State** | Scoreboards, tags, teams, data, and saving them | M | They survive a save, a restart and a move between fleet nodes |
-| **5. Functions** | Files, load, tick, events, schedule, limits, `@potluck/command` | L | A small game made with functions alone, and a runaway loop that leaves the tick within budget |
-| **6. The market's side** | The market's copy of the log, the console page, checks on function files. In the private repository | M | Staff find and undo a command from the web |
+| **5. Functions** | Files, load, tick, events, schedule, limits, creators' own commands, `@potluck/command` | L | A small game made with functions and its own commands alone, and a runaway loop that leaves the tick within budget |
+| **6. The market's side** | The market's copy of the log, the console page, checks on function files and declared commands. In the private repository | M | Staff find and undo a command from the web |
 | **Later** | Command blocks, function macros, block history | | Their own plans |
 
 The market's changes in phase 2 have to be live before a game that needs it is released. Until they are, phase 2 works with players and world operators only.
 
 **Tests that matter most**
 
-- **Permissions:** a table of every command against every tier and scope, so a new command with no row fails the build. A creation developer reaching for another creation's creatures, a player outside their area, or a wider `@e`. `/execute as` and functions not lending power. A changed game sending gated commands. Expired, copied and tampered passes, and ones without `staff`. **Hidden ores:** every command that reads blocks, run by an op beside a buried ore, answers as if it were rock.
+- **Permissions:** a table of every command against every tier and scope, so a new command with no row fails the build. A creation developer reaching for another creation's creatures, a player outside their area, or a wider `@e`. `/execute as` and functions not lending power. A changed game sending gated commands. Expired, copied and tampered passes, and ones without `staff`. **Creators' commands:** each `who` against each tier, a selector or a second command typed into an argument, two creations wanting one alias, a creation named after one of ours, and a younger player with an unchecked creation. **Hidden ores:** every command that reads blocks, run by an op beside a buried ore, answers as if it were rock.
 - **Parsing:** a line typed against an old tree, random lines never crash it or run long, and every suggestion it offers parses.
 - **The log:** no position or line in a public command's entry, stopping the server between `started` and `done`, a full disk, an edited line.
 - **Undo:** blocks changed since, players who left, doors and beds, a command half done.
