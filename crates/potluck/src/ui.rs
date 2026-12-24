@@ -724,6 +724,14 @@ pub fn button(label: impl Into<String>, act: Act) -> Item {
     Item { label: label.into(), kind: Kind::Button(act) }
 }
 /// A place to go, with how things are there on the right.
+/// Whether letters typed this frame go to an item screen's search box. Not
+/// the key that closes the screen, and not Interact (F: "Put one in", "Take
+/// one back", "Make all"), which the screen's own hints promise does that.
+/// Letters still go in once the search box has been chosen.
+fn types_into_search(screen: &Screen, closes: bool, interact: bool, typed: &str) -> bool {
+    matches!(screen, Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Chest) && !closes && !interact && typed.chars().any(|ch| ch.is_alphabetic())
+}
+
 pub fn go(label: impl Into<String>, act: Act, state: impl Into<String>) -> Item {
     Item { label: label.into(), kind: Kind::Go(act, state.into()) }
 }
@@ -3803,7 +3811,7 @@ pub fn menu_input(
     let (_, items) = menu_items(&focus, &lib, &scripts, &settings, &info);
     // typing anywhere on an item screen goes to its search, as it's typed
     // (not the key that closes the screen, nor digits, which pick slots)
-    if matches!(focus.screen, Screen::Blocks | Screen::Backpack | Screen::Guide | Screen::Chest) && !c.blocks && c.typed.chars().any(|ch| ch.is_alphabetic()) {
+    if types_into_search(&focus.screen, c.blocks, c.interact, &c.typed) {
         if let Some(n) = items.iter().position(|i| matches!(i.kind, Kind::Field { .. })) {
             focus.sel = n;
         }
@@ -5214,7 +5222,7 @@ mod wheel_tests {
 
 #[cfg(test)]
 mod search_tests {
-    use super::{guide_things, Search};
+    use super::{guide_things, types_into_search, Screen, Search};
     use crate::items;
 
     #[test]
@@ -5239,5 +5247,17 @@ mod search_tests {
         let s = Search::new("@potluck stone");
         assert!(s.on());
         assert!(s.matches_name("Stone") && !s.matches_name("Dirt"));
+    }
+
+    #[test]
+    fn interact_key_is_not_typed_into_the_item_search() {
+        // F ("Put one in", "Make all") acts on the square; it isn't the first letter of a search
+        assert!(!types_into_search(&Screen::Backpack, false, true, "f"));
+        assert!(!types_into_search(&Screen::Chest, false, true, "f"));
+        // other letters still start a search, digits and the closing key don't
+        assert!(types_into_search(&Screen::Backpack, false, false, "s"));
+        assert!(!types_into_search(&Screen::Backpack, true, false, "e"));
+        assert!(!types_into_search(&Screen::Backpack, false, false, "3"));
+        assert!(!types_into_search(&Screen::Pause, false, false, "s"));
     }
 }
