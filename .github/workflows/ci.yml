@@ -16,7 +16,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_INCREMENTAL: "0"
 
-# Three jobs side by side, each with its own cached build (rust-cache keys on
+# Jobs side by side, each with its own cached build (rust-cache keys on
 # Cargo.lock, the toolchain and the job), so a run takes as long as the slowest.
 jobs:
   test:
@@ -24,9 +24,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      # PostgreSQL's programs: the market's tests make a throwaway cluster with them
-      - name: Install Bevy's build dependencies and PostgreSQL
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev postgresql
+      - name: Install Bevy's build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -36,28 +35,6 @@ jobs:
         run: cargo build --locked --bins
       - name: Run tests
         run: cargo test --locked
-
-  market:
-    name: Market against Forgejo
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      # PostgreSQL's programs: the market's tests make a throwaway cluster with them
-      - name: Install Bevy's build dependencies and PostgreSQL
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev postgresql
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # pull requests read main's cache but don't each write their own
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # the Forgejo release the market's tests run against
-      - uses: actions/cache@v4
-        with:
-          path: build/forgejo
-          key: forgejo-${{ hashFiles('tools/forgejo.sh') }}
-      # the market's tests that need a real Forgejo (they skip in the job above)
-      - name: Run the market's tests against Forgejo
-        run: deploy/market/test.sh
 
   raytracing:
     name: Build with ray tracing

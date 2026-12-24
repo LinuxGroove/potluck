@@ -64,7 +64,7 @@ The first time the game starts it asks the player's birthday (month and year, no
 
 On the market, a moderator can mark a creation **Checked for all ages** (when they list it, or later on its page), and Explore has a filter for those. The base game's creations are checked for all ages, and a new version starts without the mark until someone looks again.
 
-The market's service is `potluck-share` ([crates/share-service](crates/share-service)): it keeps every creation as a git repository in [Forgejo](https://forgejo.org/) and its files by hash in a folder or S3, checks every version (size, the API it needs, that the code compiles, words), signs what it serves so the game knows a code brought what the market checked, and serves the web pages. It's deployed as the `potluck-market` snap ([packaging/potluck-market](packaging/potluck-market/snap)), with Forgejo, Caddy and the relay for worlds shared from home; `deploy/market/test.sh` runs its tests against a Forgejo of its own. `potluck-share check FOLDER` runs the market's checks on a creation before sharing it.
+The market's service is `potluck-share` (in the private `LinuxGroove/potluck-market` repository): it keeps every creation as a git repository in [Forgejo](https://forgejo.org/) and its files by hash in a folder or S3, checks every version (size, the API it needs, that the code compiles, words), signs what it serves so the game knows a code brought what the market checked, and serves the web pages. It's deployed as the `potluck-market` snap (the private `LinuxGroove/potluck-market` repository), with Forgejo, Caddy and the relay for worlds shared from home; `deploy/market/test.sh` runs its tests against a Forgejo of its own. `potluck-share check FOLDER` runs the market's checks on a creation before sharing it.
 
 ## potluck-server
 
@@ -135,7 +135,7 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a -s "-screen 0 
 
 ## Releases
 
-Pushing to `main` builds the three snaps (`potluck`, `potluck-server` and `potluck-market`, for amd64 and arm64; CI installs the market's and checks every part answers) and the Windows and macOS zips; each push to `main` is published to the snaps' edge channel, and each GitHub release (tagged `vYYYY.WW.MINOR`: Releases, Draft a new release, choose a new tag, Publish) to candidate. Moving a revision on to stable is by hand, and pull requests never publish. Versions are `vYYYY.WW.MINOR` tags, derived by `tools/version.sh` as in the other LinuxGroove games.
+Pushing to `main` builds the snaps (`potluck`, `potluck-server` and `potluck-players`, for amd64 and arm64; the market's snap is built in a private repository) and the Windows and macOS zips; each push to `main` is published to the snaps' edge channel, and each GitHub release (tagged `vYYYY.WW.MINOR`: Releases, Draft a new release, choose a new tag, Publish) to candidate. Moving a revision on to stable is by hand, and pull requests never publish. Versions are `vYYYY.WW.MINOR` tags, derived by `tools/version.sh` as in the other LinuxGroove games.
 
 ## License
 

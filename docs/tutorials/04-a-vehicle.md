@@ -412,8 +412,6 @@ And `Go-kart: nothing the type checker is sure is wrong` from the type checker.
 
 ## Step 5: Put it on the market
 
-Check it: `target/release/potluck-share check /path/to/go-kart`. **You should see** `pass  Made for Potluck: a vehicle called Go-kart`, `pass  Items: makes 1 item of its own`, `pass  Sounds: makes 1 sound of its own`.
-
 A creation with a button of its own gets a **pad friendly** mark on the market when every action has a pad button, and the Horn does. Share it as in Tutorial 2: Esc, **Creations in this world**, Go-kart, **Look inside**, **Share**, then **Share by code only** or **Share to Everyone**. A friend who loads the code can make their own karts with the recipe.
 
 ## You did it!

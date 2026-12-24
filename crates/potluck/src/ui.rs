@@ -129,6 +129,8 @@ pub enum Screen {
     Numbers(String),
     /// Streamer mode and the camera tools; and the free camera, with nothing drawn.
     Film,
+    /// The camera crew's choices.
+    Crew,
     Shooting,
     /// Something a game offers, in Potluck's own words.
     Get,
@@ -1815,6 +1817,8 @@ pub struct WorldInfo {
     /// It took the full map's or the backpack's screen away.
     pub map_off: bool,
     pub backpack_off: bool,
+    /// What the camera crew and the recorder are doing, for the filming menus.
+    pub film: crate::film::Panel,
 }
 
 impl WorldInfo {
@@ -3313,7 +3317,8 @@ fn all_items(focus: &Focus, lib: &Library, scripts: &Scripts, settings: &Setting
         Screen::Seat => crate::arcade::seat_page(focus, settings),
         Screen::Offer(code) => crate::arcade::offer_page(focus, code),
         Screen::Numbers(code) => crate::numbers::page(focus, code),
-        Screen::Film => crate::film::page(focus, settings),
+        Screen::Film => crate::film::page(focus, settings, info),
+        Screen::Crew => crate::film::crew_page(focus, info),
         Screen::Get => crate::shop::page(focus, settings),
         Screen::Shooting => (String::new(), vec![]),
         Screen::PartyInvite => crate::party::invite_page(focus),
@@ -4233,7 +4238,7 @@ pub fn menu_input(
             Screen::Invite => Some(Act::Back),
             Screen::NewWorld(host) => Some(Act::NewWorldCancel(*host)),
             Screen::Trip => Some(Act::Social(crate::party::Ask::Stay)),
-            Screen::Seat | Screen::Offer(_) | Screen::Numbers(_) | Screen::Film => Some(Act::Back),
+            Screen::Seat | Screen::Offer(_) | Screen::Numbers(_) | Screen::Film | Screen::Crew => Some(Act::Back),
             Screen::Get => Some(Act::Shop(crate::shop::Ask::No)),
             Screen::Friend(_) | Screen::ParentOk(_) | Screen::FriendMade(_) | Screen::MyMade(_) | Screen::PartyInvite | Screen::PartyMember(_) | Screen::Video | Screen::OwnName(_) => Some(Act::Back),
             Screen::Unpublish(id) => Some(Act::Inside(id.clone())),

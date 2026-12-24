@@ -405,9 +405,7 @@ Open **Creations in this world**, choose **Hot Spot**, **Look inside**, **Tweak*
 
 ## Step 8: Put it on the market
 
-Check it first: `target/release/potluck-share check /path/to/hot-spot`. **You should see** `pass  Made for Potluck: a game called Hot Spot`.
-
-Then share it as in Tutorial 2: Esc, **Creations in this world**, Hot Spot, **Look inside**, **Share**, then **Share by code only** or **Share to Everyone**. Friends who load it find it under **Host a game**, and can host it on their own computers.
+The market checks your game as you share it and tells you what to fix. Share it as in Tutorial 2: Esc, **Creations in this world**, Hot Spot, **Look inside**, **Share**, then **Share by code only** or **Share to Everyone**. Friends who load it find it under **Host a game**, and can host it on their own computers.
 
 ## You did it!
 

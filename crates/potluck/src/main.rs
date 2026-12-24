@@ -288,6 +288,10 @@ fn main() {
         .add_systems(Update, (party::tick.after(chat::acts).before(worlds::acts), (video::keep, video::acts, arcade::acts, arcade::wait, numbers::acts, film::acts, shop::acts).chain().after(party::tick).before(worlds::acts), party::acts.after(worlds::acts).before(game::do_acts), party::corner))
         .add_systems(Update, input::trace_pointer)
         .init_resource::<film::Film>()
+        .init_resource::<crew::Crew>()
+        .init_resource::<record::Record>()
+        .add_systems(Update, (crew::step.after(film::fly).before(player::place_camera),
+            crew::thin.after(crew::step), film::sync.after(crew::step), record::capture, record::finished))
         .add_systems(Update, (film::fly.after(input::read).before(ui::menu_input).before(player::place_camera), film::says))
         .add_systems(PostUpdate, film::hide.before(bevy::ui::UiSystems::Prepare))
         // whose screen it is, before any of Potluck's parts draw (which are `after(Sim)`)
@@ -391,6 +395,10 @@ fn main() {
     } else if first_look {
         // the first time the game starts, birthday, linking and a look come before anything else
         app.add_systems(PostStartup, |mut acts: ResMut<ui::Acts>| acts.0.push(ui::Act::FirstRun));
+    }
+    // for trying the camera crew and recorder: --play --filmtest=SECONDS [--filmquality=1080x60] [--filmnorecord]
+    if let Some(secs) = opt("filmtest").and_then(|s| s.parse::<f32>().ok()) {
+        filmtest::add(&mut app, secs, opt("filmquality"), !args.iter().any(|a| a == "--filmnorecord"), args.iter().any(|a| a == "--filmforest"), !args.iter().any(|a| a == "--filmnocrew"));
     }
     // a scripted play-through, recorded: --demo=DIR [--size=1280x720]
     if let Some(dir) = opt("demo") {

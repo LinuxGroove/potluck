@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/potluck", "crates/share-service", "crates/pieces", "crates/hud", "crates/catalog"]
+members = ["crates/potluck", "crates/pieces", "crates/hud", "crates/catalog"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,3 +19,7 @@ opt-level = 3
 codegen-units = 4
 lto = "thin"
 
+
+[patch.crates-io]
+# the game's sound can be copied into a film (vendor/bevy_audio/LINUXGROOVE.md)
+bevy_audio = { path = "vendor/bevy_audio" }

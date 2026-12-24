@@ -193,11 +193,7 @@ The **type checker** reads your files and tells you what it's sure is wrong: a m
 
 The market is where creations are shared, so friends can load them and anyone can remix them. Before you share, run the market's own checks on your folder. If you built Potluck from source:
 
-```bash
-target/release/potluck-share check /path/to/creations/honey-sandwich
-```
-
-**You should see** lines that start with `pass`, like `pass  Items: makes 1 item of its own` and `pass  Code: every file compiles`. A `warn` about the word list is normal on your own computer: the real market has a person check words.
+The market checks your creation as you share it (its items, its code, its words) and tells you what to fix before it goes up.
 
 Now share it, from the game:
 

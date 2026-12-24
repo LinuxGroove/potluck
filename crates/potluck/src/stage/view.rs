@@ -49,7 +49,7 @@ const CUT: f32 = 48.0;
 const FIXED_WITHIN: f32 = 96.0;
 
 /// Stops short of blocks on the way from `eye` along `way`.
-fn clear(voxels: &Voxels, eye: Vec3, way: Vec3, far: f32) -> f32 {
+pub(crate) fn clear(voxels: &Voxels, eye: Vec3, way: Vec3, far: f32) -> f32 {
     let mut s = 0.0;
     while s < far {
         s += 0.1;

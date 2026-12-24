@@ -465,6 +465,8 @@ pub fn cases() -> Vec<Case> {
         Case { long: true, name: "a market game's page", set: |w| { found(w); go(w, Screen::GamePage("K7M2QX4P".into())) } },
         Case { long: false, name: "waiting for a seat", set: |w| { focus(w).seat = Some(crate::arcade::Seat { name: "Sky golf with friends".into(), said: Some(crate::arcade::Go::Waiting { place: 12 }), ..Default::default() }); go(w, Screen::Seat) } },
         Case { long: false, name: "stream and film", set: |w| { focus(w).status = "The free camera is for your own worlds, for watching a round, and for games that allow it.".into(); go(w, Screen::Film) } },
+        Case { long: false, name: "stream and film, recording", set: |w| { w.resource_mut::<WorldInfo>().film = crate::film::Panel { crew: true, recording: Some((754, 3)), style: "Cinematic", quality: "1080p, 30 a second", ..Default::default() }; focus(w).status = "Finishing the file...".into(); go(w, Screen::Film) } },
+        Case { long: false, name: "camera crew", set: |w| { w.resource_mut::<WorldInfo>().film = crate::film::Panel { style: "Cinematic", quality: "1440p, 60 a second", ..Default::default() }; focus(w).status = "Saved /home/someone/Videos/Potluck/potluck-20261223-111233.mp4".into(); go(w, Screen::Crew) } },
         Case { long: false, name: "something a game offers", set: |w| { focus(w).offered = Some(crate::shop::sample()); go(w, Screen::Get) } },
         Case { long: true, name: "how a game is doing", set: |w| { focus(w).numbers = Some(crate::numbers::sample()); go(w, Screen::Numbers("K7M2QX4P".into())) } },
         Case { long: false, name: "no seat came", set: |w| { focus(w).seat = Some(crate::arcade::Seat { name: "Sky golf with friends".into(), no: "That game doesn't have 8 seats, so your party can't stay together there.".into(), ..Default::default() }); go(w, Screen::Seat) } },
@@ -472,8 +474,8 @@ pub fn cases() -> Vec<Case> {
             long: false,
             name: "a game's place in the arcade",
             set: |w| {
-                // the market's own words (`TERMS_SAY`), so they're sure to fit
-                let say = include_str!("../../../share-service/src/arcade.rs").split_once("TERMS_SAY").unwrap().1.split_once("];").unwrap().0.lines().filter_map(|l| l.trim().strip_prefix('"')?.strip_suffix("\",").map(String::from)).collect();
+                // as long as the market's own words (its `TERMS_SAY`)
+                let say = ["LinuxGroove runs copies of your game on its servers, for anyone to play. It's free for you and for players.", "Your game stays yours, under the license you gave it. You can take it out whenever you like.", "Only versions checked for all ages go in. Each new one gets a trial first: its own tests, then a room of bots.", "It can't ask players for money, for anything about themselves, or to go somewhere else.", "We may close it if players report it, if it's too heavy for our servers, or if the Arcade needs the room."].map(String::from).to_vec();
                 focus(w).stands = Some(crate::arcade::Stands { state: "failed".into(), words: "With 16 players it takes 12.4 ms of every tick, and the Arcade allows 8.".into(), terms: 1, say });
                 go(w, Screen::Offer("K7M2QX4P".into()));
             },
