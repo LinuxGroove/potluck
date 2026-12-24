@@ -21,7 +21,7 @@ use crate::noise::Rng;
 use crate::world::{self, Voxels};
 
 /// The modules and their versions this game provides: (name, major, minor).
-pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 54), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 18), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 1), ("shop", 0, 1)];
+pub const MODULES: &[(&str, u32, u32)] = &[("world", 0, 54), ("tweak", 0, 1), ("game", 0, 3), ("store", 0, 1), ("input", 0, 1), ("ui", 0, 8), ("sound", 0, 3), ("net", 0, 2), ("test", 0, 19), ("sky", 0, 2), ("power", 0, 1), ("portals", 0, 3), ("holo", 0, 2), ("arena", 0, 3), ("hud", 0, 1), ("stage", 0, 1), ("saves", 0, 2), ("shop", 0, 1)];
 
 /// The most times one click of the grid's result makes it (a stack).
 pub const MAX_GRID_TIMES: u32 = 64;
@@ -3632,6 +3632,8 @@ impl Vm {
                 saves.set("keys", lua.create_function(move |_, player: Value| sh.lock().unwrap().saves.sheet(&me, pid_of(&player)?).map(|s| s.keys()).map_err(bad))?)?;
                 let (sh, me) = (shared.clone(), creation.id.clone());
                 saves.set("used", lua.create_function(move |_, player: Value| sh.lock().unwrap().saves.sheet(&me, pid_of(&player)?).map(|s| s.used()).map_err(bad))?)?;
+                let (sh, me) = (shared.clone(), creation.id.clone());
+                saves.set("away", lua.create_function(move |_, player: Value| sh.lock().unwrap().saves.sheet(&me, pid_of(&player)?).map(|s| s.away()).map_err(bad))?)?;
                 let (sh, me) = (shared.clone(), creation.id.clone());
                 saves.set(
                     "kind",

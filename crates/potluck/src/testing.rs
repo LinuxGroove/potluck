@@ -388,6 +388,8 @@ struct Harness {
     /// those it can't keep anything for, and everyone who ever came.
     saved: BTreeMap<String, serde_json::Value>,
     unsaved: std::collections::BTreeSet<String>,
+    /// Seconds a player was away, by name (`test.player`'s `away`).
+    away: BTreeMap<String, u64>,
     /// What it was last seen to offer each player (`test.offered`), and all it offers.
     offered: BTreeMap<u32, String>,
     offers: Vec<String>,
@@ -405,7 +407,7 @@ enum Stop {
 
 impl Harness {
     fn new(creation: &Creation, voxels: Voxels, src: &str) -> Result<Harness, String> {
-        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default(), sent_on: false, saved: BTreeMap::new(), unsaved: Default::default(), offered: BTreeMap::new(), offers: creation.manifest.products.keys().cloned().collect(), came: vec![], spent: Duration::ZERO, longest: Duration::ZERO };
+        let mut h = Harness { id: creation.id.clone(), voxels, herd: Herd::default(), scripts: Scripts::default(), rng: Rng::new(7), played: 0.0, health: BTreeMap::new(), absorb: BTreeMap::new(), healing: BTreeMap::new(), regen: false, heard: BTreeMap::new(), sent: BTreeMap::new(), trunks: crate::trunk::Trunks::default(), sent_on: false, saved: BTreeMap::new(), unsaved: Default::default(), away: BTreeMap::new(), offered: BTreeMap::new(), offers: creation.manifest.products.keys().cloned().collect(), came: vec![], spent: Duration::ZERO, longest: Duration::ZERO };
         h.scripts.start(creation, &mut h.herd).map_err(|e| format!("it didn't start: {e}"))?;
         let Harness { scripts, voxels, herd, id, .. } = &mut h;
         let vm = scripts.vms.get_mut(id.as_str()).ok_or("it didn't start")?;
@@ -660,7 +662,7 @@ impl Harness {
     /// Players' progress, as a host would open and keep it.
     fn keep_saves(&mut self) {
         let here: Vec<u32> = self.came.iter().map(|p| p.0).filter(|&p| self.scripts.players.iter().any(|q| q.id == p) || self.scripts.leaving(p)).collect();
-        self.scripts.shared.lock().unwrap().saves.pretend(&self.came, &here, &mut self.saved, &self.unsaved);
+        self.scripts.shared.lock().unwrap().saves.pretend(&self.came, &here, &mut self.saved, &self.unsaved, &self.away);
     }
 
     /// World time passing, as the game passes it.
@@ -848,6 +850,12 @@ impl Harness {
                         self.saved.insert(name.clone(), j);
                     }
                     _ => {}
+                }
+                // how long they've been gone, for `saves.away`
+                if let Some(secs) = opts.as_ref().and_then(|o| o.get::<Option<f64>>("away").ok().flatten()) {
+                    self.away.insert(name.clone(), secs.max(0.0) as u64);
+                } else {
+                    self.away.remove(&name);
                 }
                 // what they have in it for good already
                 let owns: Vec<String> = opts.as_ref().and_then(|o| o.get::<Option<Vec<String>>>("owns").ok().flatten()).unwrap_or_default();

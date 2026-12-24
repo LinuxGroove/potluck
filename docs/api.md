@@ -27,7 +27,7 @@ store = "0.1"
 | `@potluck/tweak` | 0.1 | Knobs anyone can turn in Tweak without touching the code |
 | `@potluck/game` | 0.3 | Boards of players' bests and counts, where a mini game's round is, who came as a party, and sending players on to other servers |
 | `@potluck/store` | 0.1 | A creation's own saved data in a world, with a quota |
-| `@potluck/saves` | 0.1 | What a game keeps for each player, which follows them to the next round, copy and version |
+| `@potluck/saves` | 0.2 | What a game keeps for each player, which follows them to the next round, copy and version |
 | `@potluck/shop` | 0.1 | Things players have for good in a game, which Potluck asks them about on a screen of its own |
 | `@potluck/sky` | 0.2 | The weather (rain, storms, snow, fog and wind) and the season, the same on every game in the world, and lightning |
 | `@potluck/power` | 0.1 | Loads on the Power creation's grids: a creation says a block somewhere wants watts (lights go last), and how many it was given a moment ago |
@@ -40,7 +40,7 @@ store = "0.1"
 | `@potluck/sound` | 0.3 | The game's sounds and the creation's own (made from numbers in `potluck.toml`), somewhere in the world or for one player, with subtitles |
 | `@potluck/net` | 0.2 | Messages between a creation and its client half, a second file that runs on each player's own game for what only they see, reading that game's copy of the world |
 | `@potluck/arena` | 0.3 | Mini games' areas, where the host decides what players may change, putting a map back as it was after a round, and keeping players in survival, creative or watching |
-| `@potluck/test` | 0.18 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
+| `@potluck/test` | 0.19 | A creation's own tests, in `test.luau`: cases that play in a world of their own, with players made for the test, run by the dev bridge or `potluck-server --test` |
 
 Every module planned for the API is here, and client halves read the world as well as hear their creation.
 
@@ -260,6 +260,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 ### `@potluck/saves`
 
 - **0.1**: the first version: `ready`, `get`, `set`, `keys`, `used` and `kind`.
+- **0.2**: `saves.away(player)`, whole seconds since the player's progress was last kept, as it opened (nil for a player with nothing kept before), so a game can say what happened while they were gone.
 
 ### `@potluck/shop`
 
@@ -292,6 +293,7 @@ Give each part a side by putting it left or right of the middle (`x`).
 - **0.14**: `test.sow(player, at)`: Place on a block with a seed in hand.
 - **0.13**: `test.asked` also gives a search's `find` and each thing's `where` (ui 0.6).
 - **0.18**: `test.stage(player)`, what `@potluck/stage` has a player see; `test.saved(player)`, `test.leave(player)` and `test.player`'s `saved`, for `@potluck/saves`; `test.offered`, `test.get`, `test.owns` and `test.player`'s `owns`, for `@potluck/shop`.
+- **0.19**: `test.player`'s `away` (seconds), what `saves.away` says for that player.
 - **0.17**: `test.carrying(player)`.
 - **0.16**: `test.sharing(on)` opens or closes the host's share screen.
 - **0.15**: `test.place` and `test.dig` return false, changing nothing, where an arena's area (`@potluck/arena`) doesn't let that player.

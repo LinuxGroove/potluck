@@ -1,5 +1,5 @@
 //! What players keep in a game from one round, copy or version to the next
-//! (`@potluck/saves` 0.1): 64 KB for each player in each game.
+//! (`@potluck/saves` 0.2): 64 KB for each player in each game.
 //!
 //! On LinuxGroove's servers it's kept with the player's market account: one
 //! copy of the game holds it at a time (the market's `saves.rs`), so a
@@ -53,6 +53,9 @@ pub struct Sheet {
     dirty: bool,
     /// The creation heard that it's here, so it may use it.
     told: bool,
+    /// Whole seconds since this was last kept, as it opened (`saves.away`):
+    /// none for a player with nothing kept before.
+    away: Option<u64>,
     pub at: At,
 }
 
@@ -63,7 +66,7 @@ fn size(key: &str, value: &Json) -> usize {
 
 impl Sheet {
     fn new() -> Sheet {
-        Sheet { data: BTreeMap::new(), used: 2, dirty: false, told: false, at: At::Opening }
+        Sheet { data: BTreeMap::new(), used: 2, dirty: false, told: false, away: None, at: At::Opening }
     }
 
     fn fill(&mut self, data: Json, at: At) {
@@ -89,6 +92,11 @@ impl Sheet {
 
     pub fn used(&self) -> usize {
         self.used
+    }
+
+    /// Seconds since the player's progress was last kept, when it opened.
+    pub fn away(&self) -> Option<u64> {
+        self.away
     }
 
     pub fn set(&mut self, key: &str, value: Option<Json>) -> Result<(), String> {
@@ -175,6 +183,7 @@ impl Saves {
                 }
                 s.dirty |= !s.data.is_empty();
                 s.fill(Json::Null, At::Here);
+                s.away = None;
                 s.told = false;
             }
             out.push((name, s.used, s.json()));
@@ -200,7 +209,7 @@ impl Saves {
     /// Sheets for a creation's own tests, with no keeper, after a tick:
     /// `came` is everyone who ever did, `here` who still is, and what each
     /// has stays in `kept`. Nothing is kept for those in `unkept`.
-    pub fn pretend(&mut self, came: &[(u32, String)], here: &[u32], kept: &mut BTreeMap<String, Json>, unkept: &BTreeSet<String>) {
+    pub fn pretend(&mut self, came: &[(u32, String)], here: &[u32], kept: &mut BTreeMap<String, Json>, unkept: &BTreeSet<String>, away: &BTreeMap<String, u64>) {
         self.note(came, kept);
         self.sheets.retain(|(c, pid), _| self.wants.contains(c) && here.contains(pid));
         for c in &self.wants {
@@ -209,7 +218,10 @@ impl Saves {
                     let mut s = Sheet::new();
                     match unkept.contains(name) {
                         true => s.at = At::Nowhere,
-                        false => s.fill(kept.get(name).cloned().unwrap_or_default(), At::Here),
+                        false => {
+                            s.fill(kept.get(name).cloned().unwrap_or_default(), At::Here);
+                            s.away = away.get(name).copied();
+                        }
                     }
                     s
                 });
@@ -254,6 +266,10 @@ pub struct Answer {
     /// "offline".
     pub state: String,
     pub rev: i64,
+    /// With an "ok" to an open: seconds since the market last had this
+    /// progress kept or spoken for, by its own clock. None: it's new.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub away: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<Json>,
 }
@@ -328,10 +344,17 @@ pub fn file(game: &str, who: &str) -> PathBuf {
     folder(game).join(format!("{who}.json"))
 }
 
-fn read(game: &str, who: &str, before: Option<&str>) -> Json {
-    let at = |g: &str| std::fs::read_to_string(file(g, who)).ok().and_then(|t| serde_json::from_str(&t).ok());
+/// What a host kept for a player, and how many seconds ago by this
+/// computer's clock (the file's own time), if it kept anything.
+fn read(game: &str, who: &str, before: Option<&str>) -> (Json, Option<u64>) {
+    let at = |g: &str| {
+        let path = file(g, who);
+        let data: Json = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok())?;
+        let away = std::fs::metadata(&path).and_then(|m| m.modified()).ok().map(|t| std::time::SystemTime::now().duration_since(t).map_or(0, |d| d.as_secs()));
+        Some((data, away))
+    };
     // a game its maker has shared since goes on from what it kept before
-    at(game).or_else(|| before.and_then(at)).unwrap_or_else(|| Json::Object(Default::default()))
+    at(game).or_else(|| before.and_then(at)).unwrap_or_else(|| (Json::Object(Default::default()), None))
 }
 
 fn write(path: &Path, data: &Json) {
@@ -369,6 +392,7 @@ impl Keeper {
             match (&mut b.step, a.state.as_str()) {
                 (Step::Asking { .. }, "ok") => {
                     sheet.fill(a.data.unwrap_or_default(), At::Official);
+                    sheet.away = a.away;
                     b.step = Step::Held { rev: a.rev, said: now };
                 }
                 (Step::Asking { waited, next, .. }, "wait") => {
@@ -450,7 +474,9 @@ impl Keeper {
                     }
                     if b.file {
                         let before = b.game.starts_with("code:").then(|| format!("mine:{}", key.0));
-                        sheet.fill(read(&b.game, &b.who, before.as_deref()), At::Here);
+                        let (data, away) = read(&b.game, &b.who, before.as_deref());
+                        sheet.fill(data, At::Here);
+                        sheet.away = away;
                         b.step = Step::Held { rev: 0, said: now };
                         continue;
                     }
@@ -752,7 +778,7 @@ impl Desk {
 
 fn refused(a: &Ask, why: &str) -> Answer {
     eprintln!("potluck-server: the market didn't take a player's progress ({why})");
-    Answer { place: a.place.clone(), tag: a.tag, state: if a.act == "open" { "offline" } else { "lost" }.into(), rev: a.rev, data: None }
+    Answer { place: a.place.clone(), tag: a.tag, state: if a.act == "open" { "offline" } else { "lost" }.into(), rev: a.rev, ..default() }
 }
 
 #[cfg(test)]
