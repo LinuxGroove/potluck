@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn goals_make_a_web_the_arrows_go_about() {
-        let g = |id: &str, after: &str| crate::goals::Goal { id: id.into(), title: id.into(), text: String::new(), group: "Getting started".into(), after: after.into(), xp: 0 };
+        let g = |id: &str, after: &str| crate::goals::Goal { id: id.into(), title: id.into(), text: String::new(), group: "Getting started".into(), after: after.into(), xp: 0, at: None };
         crate::goals::set("web-test", vec![g("web_a", ""), g("web_b", "web_a"), g("web_c", "web_a")]);
         let v = items(0, &["web-test/web_a".to_string()].into());
         let find = |name: &str| v.iter().position(|i| i.label == name && matches!(i.kind, Kind::Node(_))).unwrap();

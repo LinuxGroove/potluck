@@ -1,0 +1,39 @@
+# What the official story introduces, by act. A test (story_covers_everything)
+# fails if a game item or a creature-making creation is in no act and not optional.
+
+[act1]
+title = "Luck of the Pot Town"
+items = ["Wooden axe", "Stone axe", "Wooden shovel", "Stone shovel", "Wooden sword", "Stone sword", "White dye", "Light gray dye", "Gray dye", "Black dye", "Brown dye", "Red dye", "Orange dye", "Yellow dye", "Lime dye", "Green dye", "Cyan dye", "Light blue dye", "Blue dye", "Purple dye", "Magenta dye", "Pink dye"]
+creatures = ["luck-of-the-pot", "curator", "duck", "frog", "mossback", "pebble-crab"]
+
+[act2]
+title = "Hearth and Field"
+items = ["Bread", "Roasted carrots", "Watering can", "Sickle", "Hammer", "Seeds", "Berries", "Apple", "Baked potato", "Pumpkin pie", "Berry pie", "Bean stew", "Porridge", "Honey", "Honey cake", "Fried egg", "Tag", "Wooden hoe", "Stone hoe", "Stick", "Grain", "Flour"]
+creatures = ["woolly", "hens", "goats", "bees", "alpacas", "ponies", "villagers", "gnome", "hedgehog", "pup", "mole", "glowbug"]
+
+[act3]
+title = "Down Below"
+items = ["Wooden pickaxe", "Stone pickaxe", "Coal", "Raw copper", "Raw iron", "Raw gold", "Crystal", "Raw moonsilver", "Charcoal", "Flint", "Copper ingot", "Iron ingot", "Gold ingot", "Moonsilver ingot", "Flint and steel", "Copper pickaxe", "Iron pickaxe", "Moonsilver pickaxe", "Copper axe", "Iron axe", "Moonsilver axe", "Copper shovel", "Iron shovel", "Moonsilver shovel", "Copper sword", "Iron sword", "Moonsilver sword", "Copper hoe", "Iron hoe", "Moonsilver hoe", "Copper helmet", "Copper coat", "Copper leggings", "Copper boots", "Iron helmet", "Iron coat", "Iron leggings", "Iron boots", "Moonsilver helmet", "Moonsilver coat", "Moonsilver leggings", "Moonsilver boots", "Ember", "Sentinel core", "Gloom dust"]
+creatures = ["crawlers", "gloomlings", "gloom-hollow", "mole-runs", "rockjaws", "puffcaps", "danglers", "sentinels", "glimmerfly", "gloam"]
+
+[act4]
+title = "The Wild Road"
+items = ["Shears", "Bucket", "Water bucket", "Fishing rod", "Raw fish", "Cooked fish", "Wool cap", "Wool coat", "Wool leggings", "Wool boots", "Shield", "Bow", "Arrow", "Sling", "Spear", "Fish stew", "Feather", "Milk bucket", "Silk", "Leather", "Bristles", "Raw meat", "Cooked meat", "Leather cap", "Leather coat", "Leather leggings", "Leather boots"]
+creatures = ["boars", "imps", "frostwisps", "sandsnappers", "duskwasps", "fenlures", "bogles", "pilferlings", "fish", "eels", "jelly", "moon-jellies", "sea-turtles", "rails", "balloon", "griffin", "hybrids", "phoenix", "boats", "songbirds"]
+
+[act5]
+title = "The Long Dusk"
+items = []
+creatures = ["long-dusk", "hush"]
+
+[act6]
+title = "The Open Pot"
+items = []
+creatures = []
+
+[optional]
+bedwars = "mini game keeper"
+wrangle = "mini game animals"
+rodeo-ram = "mini game"
+tag-bot = "mini game"
+sleigh = "holiday event"

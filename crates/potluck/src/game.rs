@@ -3227,7 +3227,7 @@ pub fn share_results(
                 Ok(k) => {
                     current.fetch(&k.id, &shares, &settings);
                     focus.worlds = crate::worlds::list();
-                    focus.status = format!("{} is in My worlds{}", k.name, if k.game { " as a game" } else { "" });
+                    focus.status = format!("{} is in My worlds{}", k.name, if k.story { " as a story" } else if k.game { " as a game" } else { "" });
                     toasts.push(focus.status.clone());
                     if !info.in_world {
                         focus.go(Screen::Worlds(false));

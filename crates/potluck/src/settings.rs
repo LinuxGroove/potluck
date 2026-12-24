@@ -116,6 +116,9 @@ pub struct Settings {
     /// Streamer mode: other players show as "Player 12", chat is hidden and
     /// codes and addresses are covered, for playing where others watch.
     pub streamer: bool,
+    /// Ground arrows leading to a story goal's place (story mode):
+    /// "main" (the default, main story only), "all" or "off".
+    pub story_arrows: String,
     /// A parent can turn chat off: no lines shown, none sent.
     pub chat: bool,
     /// Who may join this player's world when they share it from home:
@@ -211,6 +214,7 @@ impl Default for Settings {
             minimap_turns: false,
             waypoint_labels: true,
             streamer: false,
+            story_arrows: "main".into(),
             chat: true,
             world_who: "friends".into(),
             has_friends: false,

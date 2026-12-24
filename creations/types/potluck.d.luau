@@ -1,6 +1,6 @@
 --!strict
 -- Types for the Potluck API, for editors and AI helpers. Written by the game; don't edit.
--- @potluck/world 0.54, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.18, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.1, @potluck/shop 0.1
+-- @potluck/world 0.55, @potluck/tweak 0.1, @potluck/game 0.3, @potluck/store 0.1, @potluck/input 0.1, @potluck/ui 0.8, @potluck/sound 0.3, @potluck/net 0.2, @potluck/test 0.18, @potluck/sky 0.2, @potluck/power 0.1, @potluck/portals 0.3, @potluck/holo 0.2, @potluck/arena 0.3, @potluck/hud 0.1, @potluck/stage 0.1, @potluck/saves 0.1, @potluck/shop 0.1
 
 export type Position = vector | { number }
 
@@ -193,7 +193,8 @@ export type World = {
 	-- 0.29: for the item guide. 0.42: a recipe may have a `shape` (rows of up to 3 letters, a space for an empty square, with a `key` from letters to names), `cut` (takes exactly the named blocks, not any planks) and `hand` (fits the backpack's 2 by 2); a station's `block` makes it a crafting grid opened by using that block
 	recipes: (station: string, list: { { give: string, n: number?, want: { [string]: number }?, note: string?, shape: { string }?, key: { [string]: string }?, cut: boolean?, hand: boolean? } }, options: { block: string? }?) -> (),
 	-- 0.36: goals for the Goals screen: list them, then hand them out
-	goals: (list: { { id: string, title: string, text: string?, group: string?, after: string?, xp: number? } }) -> (),
+	-- (0.44: at/spread put ground arrows on the goal, for story mode)
+	goals: (list: { { id: string, title: string, text: string?, group: string?, after: string?, xp: number?, at: Position?, spread: number? } }) -> (),
 	achieve: (player: Player, id: string) -> boolean,
 	achieved: (player: Player, id: string) -> boolean,
 	biome: (pos: Position) -> string, -- 0.30: the kind of land the seed makes there

@@ -56,6 +56,10 @@ pub struct Kept {
     /// keeps only its boards.
     #[serde(default)]
     pub game: bool,
+    /// A story from the market or the built-in one: its own world for each
+    /// player, cheats always off and survival kept (see docs/story-mode-plan.md).
+    #[serde(default)]
+    pub story: bool,
     /// The mini game this world is kept for (`games::world_key`): Games
     /// makes one for each, and it's left out of the player's worlds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -100,6 +104,10 @@ fn yes() -> bool {
     true
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 impl Default for Kept {
     fn default() -> Self {
         Self {
@@ -112,6 +120,7 @@ impl Default for Kept {
             rules: Default::default(),
             mode: None,
             game: false,
+            story: false,
             minigame: None,
             shared: None,
             from: None,
@@ -150,6 +159,10 @@ pub struct Plan {
     pub mode: String,
     /// A game: starts fresh every time someone plays it.
     pub game: bool,
+    /// The generator version (`world::GEN`) a story's seed was made for;
+    /// 0 for a world that doesn't say.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub generator: u32,
     /// Where players start.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<[f32; 3]>,
@@ -432,6 +445,31 @@ pub fn next_name() -> String {
 
 /// Makes a new world's folder from a seed of its own, or the one given,
 /// with the usual settings.
+/// `Kept.from` of the player's own copy of Potluck's story.
+/// Where a story starts and restarts its player: a few blocks from Ellin's
+/// hall (x, z), which Luck of the Pot places at (180, 188).
+pub const STORY_SPAWN: (f32, f32) = (181.5, 190.5);
+
+pub const OFFICIAL_STORY: &str = "potluck-story";
+
+/// The player's world for Potluck's own story: the one they've begun, or a
+/// new one. Always survival with no cheats, and always theirs alone.
+pub fn official_story() -> Result<String, String> {
+    if let Some(k) = list().into_iter().find(|k| k.story && k.from.as_deref() == Some(OFFICIAL_STORY)) {
+        return Ok(k.id);
+    }
+    let mut cfg = WorldConfig { name: "Potluck Story".into(), ..Default::default() };
+    cfg.game.mode = "survival".into();
+    cfg.game.locked = true;
+    cfg.game.cheats = false;
+    let mut k = create(&cfg)?;
+    k.story = true;
+    k.from = Some(OFFICIAL_STORY.into());
+    let d = dir(&k.id).ok_or("a world needs a plain name")?;
+    write_meta(&d, &k)?;
+    Ok(k.id)
+}
+
 pub fn make(seed: Option<u32>) -> Result<Kept, String> {
     create(&WorldConfig { seed: seed.map(|s| s.to_string()).unwrap_or_default(), ..Default::default() })
 }
@@ -481,6 +519,11 @@ fn read_kept(d: &Path) -> Result<Kept, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(format!("couldn't read {}: {e}", d.join(worldcfg::FILE).display())),
     }
+    // a story is played as written, whatever its settings file says
+    if k.story {
+        k.cheats = false;
+        k.mode = Some(true);
+    }
     Ok(k)
 }
 
@@ -518,7 +561,7 @@ pub fn flip_rule(id: &str, rule: &str) -> Result<crate::script::WorldRules, Stri
 /// gives it: "cheats" or "daylight".
 pub fn flip_setting(id: &str, what: &str) -> Result<Kept, String> {
     change(id, |k| match what {
-        "cheats" => k.cheats = !k.cheats,
+        "cheats" => k.cheats = !k.cheats && !k.story,
         "starting_kit" => k.kit = if k.kit.is_empty() { starter_kit() } else { vec![] },
         "daylight" => k.daylight = !k.daylight,
         _ => {}
@@ -532,6 +575,23 @@ pub fn forget(id: &str) -> Result<(), String> {
         return Err("no such world".into());
     }
     std::fs::remove_dir_all(&d).map_err(|e| format!("couldn't delete {}: {e}", d.display()))
+}
+
+/// Starts a story over: what was built, what its creations kept and where the
+/// player stood are cleared, and the seed, the settings and the creations stay.
+pub fn start_over(id: &str) -> Result<(), String> {
+    let d = dir(id).ok_or("no such world")?;
+    let kept: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
+    if !kept.story {
+        return Err("only a story can start over".into());
+    }
+    for f in ["world.potluck", "store.json", "player.json", "boards.json"] {
+        let p = d.join(f);
+        if p.exists() {
+            std::fs::remove_file(&p).map_err(|e| format!("couldn't clear {f}: {e}"))?;
+        }
+    }
+    Ok(())
 }
 
 /// Saves the world as it is into its folder.
@@ -640,6 +700,18 @@ fn listing(names: &[String]) -> String {
 /// what its creations keep, its rules, where players start and the market
 /// codes of the creations it runs, which have to be shared first.
 pub fn package(id: &str, lib: &Library, game: bool, by: &str) -> Result<Payload, String> {
+    package_kind(id, lib, if game { "game" } else { "world" }, by)
+}
+
+/// A world's seed and where it starts, as a story: no blocks and no store,
+/// so whoever loads it begins fresh, in survival and with no cheats.
+pub fn package_story(id: &str, lib: &Library, by: &str) -> Result<Payload, String> {
+    package_kind(id, lib, "story", by)
+}
+
+fn package_kind(id: &str, lib: &Library, kind: &str, by: &str) -> Result<Payload, String> {
+    let game = kind == "game";
+    let story = kind == "story";
     let d = dir(id).ok_or("no such world")?;
     let kept: Kept = read_json(&d.join("meta.json")).ok_or("no such world")?;
     let ran: Vec<Ran> = read_json(&d.join("creations.json")).unwrap_or_default();
@@ -679,9 +751,10 @@ pub fn package(id: &str, lib: &Library, game: bool, by: &str) -> Result<Payload,
         },
         game,
         start: stood.map(|s| s.pos),
+        generator: if story { crate::world::GEN } else { 0 },
         rules: kept.rules,
         creations: wants,
-        cheats: Some(kept.cheats).filter(|c| !c),
+        cheats: Some(kept.cheats && !story).filter(|c| !c),
         daylight: Some(kept.daylight).filter(|d| !d),
         time_start: kept.time_start.clone(),
         start_biome: kept.start_biome.clone(),
@@ -690,7 +763,7 @@ pub fn package(id: &str, lib: &Library, game: bool, by: &str) -> Result<Payload,
     let manifest = crate::creations::Manifest {
         name: kept.name.clone(),
         by: by.to_string(),
-        kind: if game { "game" } else { "world" }.into(),
+        kind: kind.into(),
         about: String::new(),
         main: "world.toml".into(),
         ..Default::default()
@@ -698,12 +771,12 @@ pub fn package(id: &str, lib: &Library, game: bool, by: &str) -> Result<Payload,
     let mut files = std::collections::BTreeMap::new();
     files.insert("potluck.toml".to_string(), toml::to_string(&manifest).map_err(|e| e.to_string())?);
     files.insert("world.toml".to_string(), toml::to_string(&plan).map_err(|e| e.to_string())?);
-    if let Ok(store) = std::fs::read_to_string(d.join("store.json")) {
+    if let (false, Ok(store)) = (story, std::fs::read_to_string(d.join("store.json"))) {
         if !matches!(store.trim(), "" | "{}") {
             files.insert("store.json".to_string(), store);
         }
     }
-    if let Ok(bytes) = std::fs::read(d.join("world.potluck")) {
+    if let (false, Ok(bytes)) = (story, std::fs::read(d.join("world.potluck"))) {
         for (i, piece) in pack(&bytes).iter().enumerate() {
             files.insert(format!("world/{i}.txt"), piece.clone());
         }
@@ -752,6 +825,10 @@ pub fn unpack(p: &Payload, code: &str) -> Result<Kept, String> {
     if let Some(b) = &blocks {
         crate::made::read_world(b).ok_or("its blocks are damaged")?;
     }
+    let story = p.manifest.kind == "story";
+    if story && plan.generator > crate::world::GEN {
+        return Err("This story needs a newer Potluck".into());
+    }
     let mut kept = make(Some(plan.seed))?;
     let d = dir(&kept.id).ok_or("no such world")?;
     let name: String = p.manifest.name.trim().chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect();
@@ -761,6 +838,12 @@ pub fn unpack(p: &Payload, code: &str) -> Result<Kept, String> {
     kept.danger = plan.danger;
     kept.rules = plan.rules;
     kept.cheats = plan.cheats.unwrap_or(true);
+    if story {
+        // a story is played as written: survival, no cheats, whoever hosts it
+        kept.story = true;
+        kept.cheats = false;
+        kept.mode = Some(true);
+    }
     kept.daylight = plan.daylight.unwrap_or(true);
     // only what the settings file would accept: a shared world is someone else's words
     if worldcfg::clock_of(&plan.time_start).is_some() {
@@ -769,11 +852,11 @@ pub fn unpack(p: &Payload, code: &str) -> Result<Kept, String> {
     if worldcfg::biome_of(&plan.start_biome).is_ok() && plan.start_biome != "green" {
         kept.start_biome = plan.start_biome.clone();
     }
-    kept.mode = match plan.mode.as_str() {
+    kept.mode = if story { Some(true) } else { match plan.mode.as_str() {
         "survival" => Some(true),
         "creative" => Some(false),
         _ => None,
-    };
+    } };
     kept.game = plan.game || p.manifest.kind == "game";
     kept.from = Some(code.to_string());
     kept.wants = plan.creations.into_iter().take(64).collect();
@@ -911,6 +994,10 @@ fn enter(loaded: Loaded, lib: &mut Library, scripts: &mut Scripts, herd: &mut He
     me.panel = None;
     // where it starts players, when it's not the hill
     me.spawn = worldcfg::biome_of(&kept.start_biome).ok().flatten().and_then(|b| worldcfg::find_start(kept.seed, b));
+    // a story brings its player back beside Ellin, never to wherever the night is
+    if kept.story {
+        me.spawn = Some(STORY_SPAWN);
+    }
     match &loaded.stood {
         Some(s) => s.put(me, voxels),
         None => {
@@ -992,7 +1079,7 @@ pub fn acts(
                 d.further = 0;
                 // from the front page, to where what's of that kind is
                 if page == 0 {
-                    d.pages[make as usize] = if make || theme { crate::discover::SEARCH } else { 1 };
+                    d.pages[make as usize] = if make || theme { crate::discover::search(make) } else { 1 };
                 }
                 focus.sel = if page == 0 { 1 } else { focus.sel.min(3) };
             }
@@ -1022,11 +1109,11 @@ pub fn acts(
                 let d = &mut focus.discover;
                 (d.genre, d.theme, d.players, d.friends, d.further) = (String::new(), String::new(), 0, None, 0);
                 d.typed = typed;
-                d.pages[make as usize] = crate::discover::SEARCH;
+                d.pages[make as usize] = crate::discover::search(make);
                 focus.go(Screen::Discover(make));
             }
             Act::DiscoverSearch(make) => {
-                focus.discover.pages[make as usize] = crate::discover::SEARCH;
+                focus.discover.pages[make as usize] = crate::discover::search(make);
                 focus.sel = 0;
                 // onto the field itself
                 focus.to_field = true;
@@ -1036,6 +1123,10 @@ pub fn acts(
                     queue.push_front(r.act());
                 }
             }
+            Act::Story => match official_story() {
+                Ok(id) => queue.push_front(Act::PlayWorld(id, false)),
+                Err(e) => focus.status = e,
+            },
             Act::OpenThisWorld => {
                 focus.this_world = current.id.clone();
                 focus.worlds = list();
@@ -1230,6 +1321,18 @@ pub fn acts(
                     focus.go(Screen::Worlds(false));
                 }
             }
+            Act::StartOver(id) => {
+                if current.id.as_deref() == Some(id.as_str()) {
+                    focus.status = "That story is open. Leave it first.".into();
+                } else {
+                    match start_over(&id) {
+                        Ok(()) => toasts.push("Started the story over"),
+                        Err(e) => toasts.push(format!("Couldn't start it over: {e}")),
+                    }
+                    focus.worlds = list();
+                    focus.go(Screen::Worlds(false));
+                }
+            }
             Act::WorldDanger(id) => {
                 let next = focus.worlds.iter().find(|k| k.id == id).map(|k| k.danger.next()).unwrap_or_default();
                 match set_danger(&id, next) {
@@ -1273,6 +1376,21 @@ pub fn acts(
             Act::WorldEveryone => {
                 let on = focus.fields.get("world_everyone").is_some_and(|v| v == "1");
                 focus.fields.insert("world_everyone".into(), if on { "0" } else { "1" }.into());
+            }
+            Act::PublishStory(id) => {
+                if !settings.sharing {
+                    focus.status = "A parent turned sharing off.".into();
+                    continue;
+                }
+                let everyone = !settings.young && focus.fields.get("world_everyone").is_none_or(|v| v == "1");
+                match package_story(&id, &lib, &settings.name) {
+                    Ok(p) => {
+                        focus.status = "Sharing...".into();
+                        let code = p.code.clone();
+                        shares.share(&crate::share::Who::of(&settings), p, everyone, code, None);
+                    }
+                    Err(e) => focus.status = e,
+                }
             }
             Act::PublishWorld(id, game) => {
                 if !settings.sharing {

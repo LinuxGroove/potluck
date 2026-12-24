@@ -626,13 +626,13 @@ impl Market {
     fn call(&self, method: &str, path: &str, token: Option<&str>, name: &str, body: Option<&Value>) -> Result<Value, Fail> {
         let url = format!("{}{path}", self.base);
         let res = if method == "GET" {
-            let mut r = self.agent.get(&url).header("X-Potluck-Young", if self.young { "1" } else { "0" });
+            let mut r = self.agent.get(&url).header("X-Potluck-Young", if self.young { "1" } else { "0" }).header("X-Potluck-Protocol", &crate::net::PROTOCOL.to_string());
             if let Some(t) = token {
                 r = r.header("Authorization", &format!("Bearer {t}")).header("X-Potluck-Name", name);
             }
             r.call()
         } else {
-            let mut r = self.agent.post(&url).header("Content-Type", "application/json");
+            let mut r = self.agent.post(&url).header("Content-Type", "application/json").header("X-Potluck-Protocol", &crate::net::PROTOCOL.to_string());
             if let Some(t) = token {
                 r = r.header("Authorization", &format!("Bearer {t}")).header("X-Potluck-Name", name).header("X-Potluck-Young", if self.young { "1" } else { "0" });
             }
