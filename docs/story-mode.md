@@ -17,8 +17,8 @@ Core promises:
 ## 2. Setting & tone
 
 - **The land:** the endless world from `wild.rs`, seeded fresh per playthrough (fixed default seed for handcrafted town placement, overridable). The 384×384 starting island region is reshaped by the campaign's own creations into a settled countryside.
-- **Tone:** warm, a little daft, occasionally spooky. Chatter-style NPC lines reuse `behaviours.rs` speech style. Conflicts are about communities, craft and who gets to decide what the world is made of — never about killing a dark lord with a bigger sword.
-- **Antagonist pressure rather than villain fights:** an order called **the Closed Pantry** believes the world is better when recipes are hoarded and locked. Their actions corrupt behaviours, lock creations, seal doors and (later) curse regions. The player's counter-power is literally sharing: remixing, gifting, teaching.
+- **Tone:** warm, a little daft, occasionally spooky. Chatter-style NPC lines reuse `behaviors.rs` speech style. Conflicts are about communities, craft and who gets to decide what the world is made of — never about killing a dark lord with a bigger sword.
+- **Antagonist pressure rather than villain fights:** an order called **the Closed Pantry** believes the world is better when recipes are hoarded and locked. Their actions corrupt behaviors, lock creations, seal doors and (later) curse regions. The player's counter-power is literally sharing: remixing, gifting, teaching.
 
 ## 3. Campaign architecture
 
@@ -33,7 +33,7 @@ Core promises:
 The campaign ships as a **game-kind creation** (`Manifest::is_world`, `Kept.game`): fresh world each run, boards preserved. Internally:
 
 - One orchestrator creation (`story.main`, `side = "world"`) holding the beat graph, flags, journal, reputation and arrow state in `@potluck/store`.
-- Per-town creation(s) carrying NPC spawns, guild boards, dialogue trees and town-specific ambient scripts.
+- Per-town creation(s) carrying NPC spawns, guild boards, dialog trees and town-specific ambient scripts.
 - Companion and creature creations reusing `creatures.rs` bodies with `model.rs` Blockbench bodies.
 - Chapters unlock via `game.set`/knobs so the market's type checker and tests can validate each town's scripts independently (`--test`, `--typecheck` per folder).
 
@@ -53,7 +53,7 @@ The campaign ships as a **game-kind creation** (`Manifest::is_world`, `Kept.game
 | **Vitality (VIT)** | Max hearts (+1 per 2 pts over base 10), poison/hunger-resist, fall damage reduction, sprint stamina pool |
 | **Intellect (INT)** | Spell/potion potency, `@potluck/world` interaction bonuses, crafting-yield chance (+1 bonus craft item per 15 pts, roll), enchant-style upgrades |
 | **Spirit (SPR)** | Healing given/received, curse resistance, companion morale and tame success, perception of hidden things (sees sealed Pantry marks faintly) |
-| **Presence (PRE)** | Dialogue options unlocked, trade prices (±1% per pt), crowd quests, hireling wages discount, chance NPCs volunteer hints |
+| **Presence (PRE)** | Dialog options unlocked, trade prices (±1% per pt), crowd quests, hireling wages discount, chance NPCs volunteer hints |
 | **Luck (LCK)** | Critical-hit chance (base 5%, +0.4%/pt), rare drop rates, wild-event frequency (§6.5), reroll token accrual |
 
 - Start at 8 across the board; **+1 point per level**, no caps at first (soft cap 40: points cost 2 beyond 20). Respec once per act at any guild's **Mirror of Intent** (a placed block creation).
@@ -64,7 +64,7 @@ The campaign ships as a **game-kind creation** (`Manifest::is_world`, `Kept.game
 - Character levels 1–60. XP sources, all visible in the journal ("why you leveled"):
   - Quests: main beat 200–2000 by act; guild quest 25–150 by tier; profession quests scale.
   - Ordinary life: mining/smelling/crafting/taming/trading/harvesting give small XP (throttled per activity per day so grinding isn't optimal: diminishing returns after ~30 min/activity/day, refreshed at dawn).
-  - First-time discoveries (new biome, new block type mined, new recipe learned, new creature catalogued) — flat bonus, encourages open play.
+  - First-time discoveries (new biome, new block type mined, new recipe learned, new creature catalogd) — flat bonus, encourages open play.
   - Building: XP for structures the world later "adopts" (NPCs walk past and admire; building-use triggers).
 - Level-up moment: heartbeat chime, particle ring, the journal opens a "you feel stronger" card, stat point prompt (defer-able).
 
@@ -84,9 +84,9 @@ The campaign ships as a **game-kind creation** (`Manifest::is_world`, `Kept.game
 - Accept up to 5 active guild quests; abandon freely (small reputation dip, never story-blocking).
 - Boards are hand-seeded per town at world gen from the quest-template library; template packs are creations so the community can add boards later (flagged all-ages-checked integration).
 
-### 6.2 Dialogue
+### 6.2 Dialog
 
-- Radial/tree dialogue (panel UI): topic list driven by flags, PRE, profession ranks and pending quests. Voice-free; typewriter text with portrait cards drawn in the game's pixel style.
+- Radial/tree dialog (panel UI): topic list driven by flags, PRE, profession ranks and pending quests. Voice-free; typewriter text with portrait cards drawn in the game's pixel style.
 - Options are tagged: `[Persuade — PRE 12]`, `[Timberrest local]`, `[You've read the Old Ledger]`. Failed checks never block main story — they close alternate routes, better prices or extra lore.
 - Every NPC has: a greeting rotation, a rumor pool (hints toward undiscovered quests/biomes), a gossip line reacting to recent world events (Pantries burned a bridge; blossom festival tomorrow).
 
@@ -97,7 +97,7 @@ The campaign ships as a **game-kind creation** (`Manifest::is_world`, `Kept.game
 
 ### 6.4 Journal
 
-- Tab UI (pause screen): **Story** (current beats, completed with timestamps, ending tracker), **People** (met NPCs, relationship notes), **Places** (discovered towns/landmarks, map pins), **Skills** (stats, professions), **Codex** (creatures/blocks/recipes catalogued — ties into site field-guide style data), **Settings link** for arrows.
+- Tab UI (pause screen): **Story** (current beats, completed with timestamps, ending tracker), **People** (met NPCs, relationship notes), **Places** (discovered towns/landmarks, map pins), **Skills** (stats, professions), **Codex** (creatures/blocks/recipes catalogd — ties into site field-guide style data), **Settings link** for arrows.
 
 ### 6.5 Wild events (Luck made visible)
 
@@ -105,7 +105,7 @@ The campaign ships as a **game-kind creation** (`Manifest::is_world`, `Kept.game
 
 ### 6.6 Companions
 
-- Up to 2 active companions (creatures with dialogue + combat support + a personal 3-beat arc each). Three recruitable early (act 2), two mid, one endgame. They comment on places, react to story choices, hold distinct combat roles (guardian/trickster/healer) driven by player stats.
+- Up to 2 active companions (creatures with dialog + combat support + a personal 3-beat arc each). Three recruitable early (act 2), two mid, one endgame. They comment on places, react to story choices, hold distinct combat roles (guardian/trickster/healer) driven by player stats.
 
 ### 6.7 Combat & danger
 
@@ -148,7 +148,7 @@ Crash-landing invitation (a letter arrives via the Market's green arch — ties 
 
 - Travel (foot or bought mule) to two nearby towns; learn fast-travel waypoint stones; unlock the guild network, board tiers, profession mentors.
 - Central problem emerges: sealed recipes cause "quiet famine" — behaviors go inert where creations are locked.
-- Big beat: **The Crossroads Debate** — mass dialogue scene where presence/town reps determine allies.
+- Big beat: **The Crossroads Debate** — mass dialog scene where presence/town reps determine allies.
 - Recruit companions #1 (Fen, a Warden ranger) and #2 (Brack, a trader with a wagon).
 
 ### Act 3 — The Deep Repositories
@@ -181,9 +181,9 @@ Crash-landing invitation (a letter arrives via the Market's green arch — ties 
 ## 10. Engine additions required (kept small)
 
 1. **Ground-arrow wayfinding renderer** (`§9`), off by default in vanilla, exposed to the campaign creation via a narrow host-owned channel (the campaign sets the target; the engine draws).
-2. **Panel extensions** for rich quest-board/dialogue UI (multi-column list, portraits, tagged options) — or ship these as higher-fidelity variants of `Msg::Panel`.
+2. **Panel extensions** for rich quest-board/dialog UI (multi-column list, portraits, tagged options) — or ship these as higher-fidelity variants of `Msg::Panel`.
 3. **Stats hooks:** derived-stat plumbing (speed/hearts/damage modifiers) reachable from a designated campaign creation only (a `Trusted` flag on game-kind creations, since games already ship world rules).
-4. Nothing else — boards, dialogue, storage, scripting all reuse the creation API (`Store`, `game.shared`, panels, creatures, items, UI).
+4. Nothing else — boards, dialog, storage, scripting all reuse the creation API (`Store`, `game.shared`, panels, creatures, items, UI).
 
 ## 11. Content inventory (initial)
 

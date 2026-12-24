@@ -73,7 +73,7 @@ All of the following builds and passes its checks on that base:
   - `world.goals` places each beat on the map (`at`), so arrows guide the player.
   - `advance(p, id)` records progress in `store` and calls `world.achieve`.
   - Master Ellin and the Posted board are spawned creature kinds; talking is `ui.ask`
-    dialogue; the board sets errands watched by a `settle()` watcher, paying coins and XP.
+    dialog; the board sets errands watched by a `settle()` watcher, paying coins and XP.
   - Level-ups grant stat points allocated across the seven stats; totals live in `store`.
   - `block_broken` counts digs toward the "dig" beat; `player_joined` advances "arrive".
 - `test.luau`: three cases: arrival (letter + Ellin present), speaking with
@@ -266,7 +266,7 @@ request for a LinuxGroove copy (stories never run on our servers). The listing c
 ### 4.6 The story kit
 
 Most of the existing `luck-of-the-pot` is not the tutorial; it is a reusable engine:
-the beat graph, dialogue, errand boards, the seven-stat screen, XP and the codex. It
+the beat graph, dialog, errand boards, the seven-stat screen, XP and the codex. It
 moves into a **pack** creation, `creations/story-kit` (a creation whose users name it in
 `[uses]`, the way world 0.50 already allows), so the official story and any maker's
 story share it, each with its own acts. The kit is the "seven-stat/XP system generic and
@@ -394,7 +394,7 @@ guest at a potluck, the Closed Pantry that hoards recipes, and sharing as the co
 - **Meeting things in the story, not in a list.** A creature, vehicle or item is
   introduced by someone who needs it: a goat to milk before the feast, a cart to ride to
   the quarry, a balloon to cross the gap. The first use of each is a **beat with a goal
-  place** (an arrow, if the player wants one), a line of dialogue and a reward of XP.
+  place** (an arrow, if the player wants one), a line of dialog and a reward of XP.
 - **The Pantry Ledger (the codex).** A screen of the story's own (`hud.open`, level 3)
   that fills as the player meets or uses things: items, creatures and mobs, vehicles,
   blocks and stations, each with its picture, a line, and where it was met. It reads
@@ -440,7 +440,7 @@ guess.
    `kind=story`, web and website pages, Workshop filter and listing checklist, the
    chapter-reached numbers.
 3. **The official story's menu line**, first-run focus, Journal in Pause.
-4. **Acts 2 to 6** and their towns and NPCs, dialogue beyond the tutorial, the Pantry Ledger.
+4. **Acts 2 to 6** and their towns and NPCs, dialog beyond the tutorial, the Pantry Ledger.
 5. **Guild quest boards in other towns**: repeatable tiers (bronze, silver, gold), refresh
    timers, reputation.
 6. **Profession XP hooks** beyond digging, so each stat grows from its activity.
