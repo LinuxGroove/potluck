@@ -344,8 +344,30 @@ world.on("player_joined", function(p)
 	end
 end)
 
+-- Small first-time hints, said once per player each.
+local hinted: { [number]: { [string]: boolean } } = {}
+local function hint(p: world.Player, key: string, text: string)
+	hinted[p.id] = hinted[p.id] or {}
+	if not hinted[p.id][key] then
+		hinted[p.id][key] = true
+		tell(p, text)
+	end
+end
+
+-- Dusk comes fast: say so once, with what to do about it.
+world.every(10, function()
+	if world.daylight() < 0.3 then
+		for _, p in world.players() do
+			hint(p, "night", "Night is falling. Stay near light, keep a sword in your hand, and Ellin's arrows lead somewhere safe.")
+		end
+	end
+end)
+
 -- Digging: First Borrowings counts blocks the story player breaks.
 world.on("block_broken", function(player, _at, _block)
+	if string.find(string.lower(_block or ""), "log") then
+		hint(player, "logs", "Logs drop on the ground: walk onto them to pick them up.")
+	end
 	dug[player.id] = (dug[player.id] or 0) + 1
 	local owing = owes(player)
 	if owing == "dig" and dug[player.id] >= 12 then
