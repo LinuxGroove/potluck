@@ -1891,6 +1891,8 @@ pub fn do_acts(
             Act::OpenBlocks if settings.survival => {
                 // in survival, the backpack: on the slot in hand
                 focus.pockets = me.pockets;
+                // a search left from last time would hide the squares
+                focus.fields.remove("pack_search");
                 focus.go(Screen::Backpack);
                 // with a grid to make things on, when something here says how
                 focus.craft_size = if crate::recipes::has_grid() { 2 } else { 0 };
@@ -1907,6 +1909,7 @@ pub fn do_acts(
             }
             Act::OpenTable => {
                 focus.pockets = me.pockets;
+                focus.fields.remove("pack_search");
                 focus.go(Screen::Backpack);
                 focus.craft_size = 3;
                 focus.sel = 0;
